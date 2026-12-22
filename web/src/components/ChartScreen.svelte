@@ -12,6 +12,7 @@
   // Every string printed here comes out of `$lib/chart`'s pure helpers, which
   // vitest pins; nothing here decides a figure.
   import type { GameApp } from "$lib/game.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import {
     bodyLines,
     bodyPoints,
@@ -443,9 +444,9 @@
     }
   }
 
-  let armedArbBuyCmd = $state<string | null>(null);
-  // Review B-85: Require 2-click confirmation before spending 2,500cr on `+license/buy go`.
-  let armedClusterLicenseBuy = $state<boolean>(false);
+  const twice = secondPress(() => app);
+  const LICENSE_BUY = "+license/buy go";
+  const LICENSE_NAMES = "spends 2,500cr on a prospecting license";
 
   function dispatchMapCommand(cmd: string): void {
     if (!cmd) return;
@@ -477,16 +478,6 @@
       if (found) return found;
     }
     return orderedRouteItems[0] ?? null;
-  });
-
-  $effect(() => {
-    const curCmd = activeDrawerItem?.outboundArb?.buyCommand ?? null;
-    if (armedArbBuyCmd !== null && armedArbBuyCmd !== curCmd) {
-      armedArbBuyCmd = null;
-    }
-    if (clusterLicenseReadiness.command !== "+license/buy go") {
-      armedClusterLicenseBuy = false;
-    }
   });
 
   const activeDrawerPreflight = $derived.by(() => {
@@ -852,7 +843,8 @@
                   Outbound Trade: Buy <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → Sell {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
                 </span>
                 {#if arb.buyCommand && arb.loadableQty > 0}
-                  {@const arbArmed = armedArbBuyCmd === arb.buyCommand}
+                  {@const arbNames = `spends ${Math.floor(arb.totalCostMinor / 100)}cr`}
+                  {@const arbArmed = twice.armed(arb.buyCommand, arbNames)}
                   <button
                     type="button"
                     class="drawer-fix-btn arb"
@@ -861,12 +853,7 @@
                       ? `Confirm spending ${Math.floor(arb.totalCostMinor / 100)}cr (${arb.buyCommand})`
                       : `Click twice to buy ${arb.loadableQty}t for ${Math.floor(arb.totalCostMinor / 100)}cr`}
                     onclick={() => {
-                      if (!arbArmed) {
-                        armedArbBuyCmd = arb.buyCommand!;
-                        return;
-                      }
-                      armedArbBuyCmd = null;
-                      dispatchMapCommand(arb.buyCommand!);
+                      if (twice.press(arb.buyCommand, arbNames)) dispatchMapCommand(arb.buyCommand!);
                     }}
                   >
                     {arbArmed
@@ -1001,25 +988,21 @@
                 <button
                   type="button"
                   class="cl-lic-btn {clusterLicenseReadiness.tone}"
-                  class:armed={isPaidLicense && armedClusterLicenseBuy}
+                  class:armed={isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)}
                   disabled={clusterLicenseReadiness.disabled}
                   title={isPaidLicense
-                    ? (armedClusterLicenseBuy
+                    ? (twice.armed(LICENSE_BUY, LICENSE_NAMES)
                         ? "Confirm spending 2,500cr (+license/buy go)"
                         : "Click twice to confirm spending 2,500cr (+license/buy go)")
                     : (clusterLicenseReadiness.command ?? "License suspended by Registry")}
                   onclick={() => {
                     if (clusterLicenseReadiness.disabled || !clusterLicenseReadiness.command) return;
-                    if (isPaidLicense && !armedClusterLicenseBuy) {
-                      armedClusterLicenseBuy = true;
-                      return;
-                    }
-                    armedClusterLicenseBuy = false;
+                    if (isPaidLicense && !twice.press(LICENSE_BUY, LICENSE_NAMES)) return;
                     dispatchMapCommand(clusterLicenseReadiness.command);
                   }}
                 >
-                  {isPaidLicense && armedClusterLicenseBuy
-                    ? `Confirm ${clusterLicenseReadiness.buttonLabel}`
+                  {isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)
+                    ? `Confirm ${clusterLicenseReadiness.buttonLabel} (2,500cr)`
                     : clusterLicenseReadiness.buttonLabel}
                 </button>
               {/if}

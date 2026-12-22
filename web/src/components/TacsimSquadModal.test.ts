@@ -206,6 +206,57 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(app.tacsim.squadAndLog.invitations).toEqual([]);
   });
 
+  it("B-037: a void offer opens the desk on its own button, and nothing is asked until it ends", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, socket } = makeConnectedApp();
+      socket.deliver(
+        {
+          t: "sys",
+          d: [
+            {
+              text: "Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.",
+            },
+          ],
+        } as OutputEvent,
+        50,
+      );
+      const view = render(TacsimSquadModal, { props: { app, onCmd: (cmd: string) => app.submit(cmd), onClose: vi.fn() } });
+      await tick();
+      app.tacsim.refreshSquadAndLog("party");
+      app.submitUiQuery("+party");
+      expect(sentLineCommands(socket)).toEqual([]);
+      await fireEvent.click(screen.getByRole("button", { name: "Void Friendly Fire" }));
+      expect(sentLineCommands(socket)[0]).toBe("+field/void");
+      // A refresh that the offer held back does not count as sent, so this one is not too soon.
+      app.tacsim.refreshSquadAndLog("party");
+      expect(sentLineCommands(socket)).toContain("+party");
+      view.unmount();
+
+      // The offer ends by itself, and the desks ask again.
+      app.tacsim.fieldAndRigs = { ...app.tacsim.fieldAndRigs, friendlyFireVoidPending: false };
+      socket.deliver(
+        {
+          t: "sys",
+          d: [
+            {
+              text: "Party C was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.",
+            },
+          ],
+        } as OutputEvent,
+        51,
+      );
+      expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(true);
+      vi.advanceTimersByTime(25_000);
+      expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(false);
+      socket.sent.length = 0;
+      app.submitUiQuery("+party");
+      expect(sentLineCommands(socket)).toEqual(["+party"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("B-161/B-162/B-165/B-183/B-185/B-190/B-191/B-206 & T-18: covers Field/Rigs, Quarters, Relay, Travel, Command, Notes, Offers fence & Avatars", async () => {
     const { app, socket } = makeConnectedApp();
     const onCmd = vi.fn((cmd: string) => app.submit(cmd));
@@ -236,6 +287,13 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await fireEvent.click(fireBtn);
     await tick();
     expect(onCmd).not.toHaveBeenCalled();
+    // B-030: another bearing is another act, so it asks again.
+    await fireEvent.click(screen.getByRole("button", { name: "E" }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Open Fire$/i }));
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(screen.getByText(/^Press again to send/).textContent).toContain("+field/fire e");
+    await fireEvent.click(screen.getByRole("button", { name: "N" }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Open Fire$/i }));
     const confirmFireBtn = screen.getByRole("button", { name: /^Confirm Fire\?$/i });
     await fireEvent.click(confirmFireBtn);
     await tick();

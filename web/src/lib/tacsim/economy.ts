@@ -5769,10 +5769,16 @@ export interface ParsedSortieDraft {
   organizerId: number;
   inspectCommand: string;
   activeCommand: string;
-  discardCommand: string;
-  activateMiningCommand: string;
-  activateCombatCommand: string;
-  activateRecoveryCommand: string;
+  /**
+   * These act on the player's own drafts, by number, so an invitation to another organizer's draft
+   * has none (B-035).
+   */
+  own: {
+    discardCommand: string;
+    activateMiningCommand: string;
+    activateCombatCommand: string;
+    activateRecoveryCommand: string;
+  } | null;
 }
 
 export interface ParsedSortieSlot {
@@ -5868,7 +5874,9 @@ export function foldSortieBoardLines(
   if (isResetHeader) {
     // Preserve draft summary rows while refreshing the active/preflight/operation snapshot.
     const keptDrafts = current.filter((line) =>
-      line.split(/\r?\n/).some((s) => SORTIE_DRAFT_RE.test(s.trim())),
+      line
+        .split(/\r?\n/)
+        .some((s) => SORTIE_DRAFT_RE.test(s.trim()) || SORTIE_DISCARD_HINT_RE.test(s.trim())),
     );
     return [...keptDrafts, trimmed];
   }
@@ -5876,10 +5884,12 @@ export function foldSortieBoardLines(
   const relevant = sublines.some(
     (l) =>
       SORTIE_DRAFT_RE.test(l) ||
+      SORTIE_DISCARD_HINT_RE.test(l) ||
       SORTIE_WP_NAMED_RE.test(l) ||
       SORTIE_WP_NONE_RE.test(l) ||
       SORTIE_ACTIVE_SLOT_RE.test(l) ||
       SORTIE_SEAT_CMD_RE.test(l) ||
+      SORTIE_DEACTIVATE_HINT_RE.test(l) ||
       SORTIE_PREFLIGHT_SLOT_RE.test(l) ||
       SORTIE_OP_SLOT_RE.test(l) ||
       SORTIE_OP_SLOT_NONE_RE.test(l) ||
@@ -5927,7 +5937,14 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
     endOperationCommand: null,
   };
 
-  const draftMap = new Map<number, ParsedSortieDraft>();
+  const draftMap = new Map<string, ParsedSortieDraft>();
+  let lastDraft: ParsedSortieDraft | null = null;
+  // The server prints the discard line of a draft to its organizer alone.
+  let ownOrganizerId: number | null = null;
+  // Whose detachment is shown. A slot holder may read another organizer's roster, whose first line
+  // names no organizer; the release line goes to the organizer alone. An operation names its organizer.
+  let rosterOwn = false;
+  let opOrganizerId: number | null = null;
   const slotMap = new Map<number, ParsedSortieSlot>();
   let currentSlotNum: number | null = null;
 
@@ -5972,17 +5989,23 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
         const draftId = Number.parseInt(dm[1], 10) || 0;
         const revision = Number.parseInt(dm[2], 10) || 0;
         const organizerId = Number.parseInt(dm[3], 10) || 0;
-        draftMap.set(draftId, {
+        lastDraft = {
           draftId,
           revision,
           organizerId,
           inspectCommand: `+sortie/plan ${organizerId}:${draftId}`,
-          activeCommand: `+sortie/active ${draftId}`,
-          discardCommand: `+sortie/discard ${draftId}:${revision}`,
-          activateMiningCommand: `+sortie/activate ${draftId}:${revision}=mining`,
-          activateCombatCommand: `+sortie/activate ${draftId}:${revision}=combat`,
-          activateRecoveryCommand: `+sortie/activate ${draftId}:${revision}=recovery`,
-        });
+          activeCommand: `+sortie/active ${organizerId}:${draftId}`,
+          own: null,
+        };
+        draftMap.set(`${organizerId}:${draftId}`, lastDraft);
+        continue;
+      }
+
+      const discard = SORTIE_DISCARD_HINT_RE.exec(line);
+      if (discard) {
+        if (lastDraft && discard[1] === `${lastDraft.draftId}:${lastDraft.revision}`) {
+          ownOrganizerId = lastDraft.organizerId;
+        }
         continue;
       }
 
@@ -6006,7 +6029,15 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
         board.activationRev = Number.parseInt(ah[3], 10) || null;
         board.sourceDraftRev = Number.parseInt(ah[4], 10) || null;
         board.dutyLabel = ah[5].trim();
+        rosterOwn = false;
+        opOrganizerId = null;
         currentSlotNum = null;
+        continue;
+      }
+
+      const release = SORTIE_DEACTIVATE_HINT_RE.exec(line);
+      if (release) {
+        rosterOwn = release[1] === `+sortie/deactivate ${board.activeDraftId}:${board.activationRev}`;
         continue;
       }
 
@@ -6018,17 +6049,21 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
         board.activationRev = Number.parseInt(ph[2], 10) || null;
         board.sourceDraftRev = Number.parseInt(ph[3], 10) || null;
         board.dutyLabel = ph[4].trim();
+        // The server runs the preflight of the player's own roster only.
+        rosterOwn = true;
+        opOrganizerId = null;
         currentSlotNum = null;
         continue;
       }
 
       const oh = SORTIE_OP_HEAD_RE.exec(line);
-      if (oh && oh[1] && oh[3] && oh[4] && oh[5]) {
+      if (oh && oh[1] && oh[2] && oh[3] && oh[4] && oh[5]) {
         board.hasData = true;
         board.activeState = oh[1].toLowerCase() === "open" ? "open_op" : "ended_op";
         board.activeDraftId = Number.parseInt(oh[3], 10) || null;
         board.activationRev = Number.parseInt(oh[4], 10) || null;
         board.sourceDraftRev = Number.parseInt(oh[5], 10) || null;
+        opOrganizerId = Number.parseInt(oh[2], 10) || null;
         currentSlotNum = null;
         continue;
       }
@@ -6165,20 +6200,41 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
   }
 
   board.drafts = [...draftMap.values()].sort((a, b) => a.draftId - b.draftId);
+  for (const draft of board.drafts) {
+    if (draft.organizerId !== ownOrganizerId) continue;
+    const ref = `${draft.draftId}:${draft.revision}`;
+    draft.own = {
+      discardCommand: `+sortie/discard ${ref}`,
+      activateMiningCommand: `+sortie/activate ${ref}=mining`,
+      activateCombatCommand: `+sortie/activate ${ref}=combat`,
+      activateRecoveryCommand: `+sortie/activate ${ref}=recovery`,
+    };
+  }
   if (board.activeDraftId !== null && board.activationRev !== null) {
-    const fence = `${board.activeDraftId}:${board.activationRev}`;
-    board.preflightCommand = `+sortie/preflight ${fence}`;
-    board.launchAllCommand = `+sortie/launch ${fence}=all`;
-    board.operationCommand = `+sortie/operation ${fence}`;
-    board.deactivateCommand = `+sortie/deactivate ${fence}`;
-    board.endOperationCommand = `+sortie/end ${fence}`;
+    // The server reads a reference with no organizer as the player's own.
+    const ownRef = `${board.activeDraftId}:${board.activationRev}`;
+    const isOp = opOrganizerId !== null;
+    const fence = isOp ? `${opOrganizerId}:${ownRef}` : ownRef;
+    const own = isOp ? ownOrganizerId === null || ownOrganizerId === opOrganizerId : rosterOwn;
+    if (own) {
+      board.preflightCommand = `+sortie/preflight ${ownRef}`;
+      board.launchAllCommand = `+sortie/launch ${fence}=all`;
+      board.deactivateCommand = `+sortie/deactivate ${ownRef}`;
+      board.endOperationCommand = `+sortie/end ${fence}`;
+    }
+    // A closed roster has no release line; reading its operation changes nothing.
+    if (own || isOp || board.activeState === "closed") {
+      board.operationCommand = `+sortie/operation ${fence}`;
+    }
     for (const s of slotMap.values()) {
-      if (s.controllerKind === "npc" && !s.seatCommand) {
+      if (!own) s.seatCommand = null;
+      else if (s.controllerKind === "npc" && !s.seatCommand) {
         s.seatCommand = `+sortie/seat ${fence}=${s.slot}`;
       }
-      s.launchCommand = `+sortie/launch ${fence}=${s.slot}`;
-      s.recoverCommand = `+sortie/recover ${fence}=${s.slot}`;
-      s.cancelLaunchCommand = `+sortie/cancel-launch ${fence}=${s.slot}`;
+      s.launchCommand = own ? `+sortie/launch ${fence}=${s.slot}` : null;
+      s.cancelLaunchCommand = own ? `+sortie/cancel-launch ${fence}=${s.slot}` : null;
+      // A slot's operator may recover it too.
+      s.recoverCommand = own || isOp ? `+sortie/recover ${fence}=${s.slot}` : null;
     }
   }
   board.slots = [...slotMap.values()].sort((a, b) => a.slot - b.slot);
@@ -6727,6 +6783,9 @@ export function parseMiningClaimsLines(lines: readonly string[]): ParsedClaimsPo
 
 const AUTHORITATIVE_BATCH_CMD_RE =
   /^(?:\+market\/(?:buy|sell|accept|withdraw)|\+(?:works|yard)\/(?:deliver|collect)|\+claim\/renew|@inv\/move)\b/i;
+const SAILING_ORDER_CMD_RE = /^\+ship\/order\s+(?:buy|sell|depart|await|stop)\b/i;
+/** `ORDER_FILED` in `crates/tacsim/src/port/orders.rs`: the server's answer to one filed order. */
+const SAILING_ORDER_FILED_RE = /^Order \d+ filed: /;
 const BATCH_QUEUED_RE = /^queued\.?$/i;
 const BATCH_DONE_RE = /^done\.?$/i;
 const BATCH_REFUSAL_RE =
@@ -6825,6 +6884,9 @@ export class SequentialBatchDispatcher {
       // Pre-Queued synchronous handler info line: keep waiting for `"Queued."` -> `"Done."`.
       return "ignored";
     }
+
+    // Any other line can arrive first, and the next order must wait for this one's answer.
+    if (SAILING_ORDER_CMD_RE.test(this.#currentCmd) && !SAILING_ORDER_FILED_RE.test(trimmed)) return "ignored";
 
     return this.#finishCurrentAndAdvance();
   }
@@ -11387,6 +11449,8 @@ export interface ParsedSortiePlanningAndStationDesk {
   workPointText: string | null;
   editableDraftRev: string | null;
   consentFences: ParsedSortieConsentFences;
+  /** The draft the consent commands answer for: the one the server showed last. */
+  consentDraft: { id: string; revision: string; organizerId: string } | null;
   activeRoster: ParsedSortieActiveRoster | null;
   billets: ParsedStationBilletRow[];
   billetsEmpty: boolean;
@@ -11469,11 +11533,12 @@ export function parseSortiePlanningAndStationLines(
   let invitationsEmpty = false;
   let workPointText: string | null = null;
   let editableDraftRev: string | null = null;
-  const consentFences: ParsedSortieConsentFences = {
+  let consentFences: ParsedSortieConsentFences = {
     acceptCommand: null,
     readyCommand: null,
     declineCommand: null,
   };
+  let consentDraft: ParsedSortiePlanningAndStationDesk["consentDraft"] = null;
   let activeRoster: ParsedSortieActiveRoster | null = null;
   const billetMap = new Map<string, ParsedStationBilletRow>();
   let billetsEmpty = false;
@@ -11516,6 +11581,12 @@ export function parseSortiePlanningAndStationLines(
     if (mDraft) {
       plansEmpty = false;
       invitationsEmpty = false;
+      // The lines after a draft's own row are that draft's: its work point, the organizer's hints
+      // and the player's consent. What an earlier draft left behind would act on the wrong one.
+      workPointText = null;
+      editableDraftRev = null;
+      consentFences = { acceptCommand: null, readyCommand: null, declineCommand: null };
+      consentDraft = null;
       const key = `${mDraft[3]}:${mDraft[1]}`;
       draftMap.set(key, {
         id: mDraft[1]!,
@@ -11542,6 +11613,8 @@ export function parseSortiePlanningAndStationLines(
     const mFence = s.match(SORTIE_FENCE_CMD_RE);
     if (mFence) {
       const verb = mFence[1]!.toLowerCase();
+      const [organizerId, id, revision] = mFence[2]!.split(":");
+      consentDraft = { id: id!, revision: revision!, organizerId: organizerId! };
       if (verb === "accept") consentFences.acceptCommand = `+sortie/accept ${mFence[2]}`;
       else if (verb === "ready") consentFences.readyCommand = `+sortie/ready ${mFence[2]}`;
       else if (verb === "decline") consentFences.declineCommand = `+sortie/decline ${mFence[2]}`;
@@ -11670,6 +11743,7 @@ export function parseSortiePlanningAndStationLines(
     workPointText,
     editableDraftRev,
     consentFences,
+    consentDraft,
     activeRoster,
     billets,
     billetsEmpty,
