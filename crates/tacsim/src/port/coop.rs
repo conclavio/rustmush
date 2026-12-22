@@ -686,21 +686,27 @@ pub fn helm_of(w: &World, pilot: ObjId) -> Option<Helm> {
             standing: Standing::Charter(charter.contract),
         });
     }
-    let owner = PrincipalId::Object(pilot);
-    let programme = programme_port(w).and_then(|port| {
-        programme_rows(w, &port)
-            .map(|row| ObjId(row.hull))
-            .filter(|hull| titled_to(w, *hull, &owner))
-            .min()
-    });
     // Doc 39 cut IN.9 (§4.13): then a commissioned hull titled to the pilot or to an
     // organization they act for, lowest id first — after every programme row.
-    programme
+    programme_titles(w, pilot)
+        .into_iter()
+        .min()
         .or_else(|| crate::port::owned::helm_hulls(w, pilot).into_iter().min())
         .map(|hull| Helm {
             hull,
             standing: Standing::Title,
         })
+}
+
+/// Every programme hull titled to `pilot`.
+pub(crate) fn programme_titles(w: &World, pilot: ObjId) -> Vec<ObjId> {
+    let owner = PrincipalId::Object(pilot);
+    programme_port(w).map_or_else(Vec::new, |port| {
+        programme_rows(w, &port)
+            .map(|row| ObjId(row.hull))
+            .filter(|hull| titled_to(w, *hull, &owner))
+            .collect()
+    })
 }
 
 /// **Every hull whose hold `actor` may trade from** (doc 48 cut EX.1b; Q-48-49, doc 48b G-6):
@@ -715,14 +721,7 @@ pub fn trade_hulls(w: &World, actor: ObjId) -> Vec<ObjId> {
     // Doc 48 unit EX.10: a hauling house's helm trades the hold of the hull it sails.
     hulls.extend(crate::port::hauler::hauler_hull(w, actor));
     hulls.extend(live_charter(w, actor).map(|charter| charter.hull));
-    let owner = PrincipalId::Object(actor);
-    if let Some(port) = programme_port(w) {
-        hulls.extend(
-            programme_rows(w, &port)
-                .map(|row| ObjId(row.hull))
-                .filter(|hull| titled_to(w, *hull, &owner)),
-        );
-    }
+    hulls.extend(programme_titles(w, actor));
     hulls.extend(crate::port::owned::helm_hulls(w, actor));
     hulls.sort_unstable();
     hulls.dedup();

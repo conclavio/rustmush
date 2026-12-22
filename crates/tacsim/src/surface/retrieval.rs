@@ -1383,7 +1383,7 @@ pub const DEBT_NAMESPACE_PREFIXES: &[&str] = &[
 
 /// The live one-term debts `who` owes that `+debts` reads: this layer's, the berth and locker
 /// arrears, and the release fees.
-fn owed(w: &World, who: &PrincipalId) -> Vec<mush_economy::Obligation> {
+pub(crate) fn owed(w: &World, who: &PrincipalId) -> Vec<mush_economy::Obligation> {
     mush_economy::debts_of_with(w, who, &[], DEBT_SANCTION_PREFIXES)
         .into_iter()
         .filter(|o| match &o.cause {

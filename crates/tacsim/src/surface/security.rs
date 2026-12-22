@@ -467,17 +467,20 @@ pub fn holds_at(w: &World, carrier: ObjId, entry: &CanonicalId) -> bool {
 /// `Some` while a fine of the port's holder stands past its grace against her answerer.
 #[must_use]
 pub(crate) fn quarantine_line(
-    ctx: &Ctx<'_>,
+    w: &World,
     carrier: ObjId,
     entry: &CanonicalId,
     (name, port): (&str, &str),
 ) -> Option<String> {
-    let total = quarantine_total(ctx.w, carrier, entry);
+    let total = quarantine_total(w, carrier, entry);
     (total > 0).then(|| {
         QUARANTINED
             .replace("{name}", name)
             .replace("{port}", port)
-            .replace("{amount}", &crate::port::coop::money_minor(ctx, total))
+            .replace(
+                "{amount}",
+                &crate::port::board::money(w, mush_economy::Amount::from_minor(total)),
+            )
     })
 }
 

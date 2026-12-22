@@ -1650,7 +1650,10 @@ pub(crate) fn standing_for_hull(w: &World, actor: ObjId, hull: ObjId) -> Resolve
             charter_contract: None,
         };
     }
-    if crate::port::coop::trade_hulls(w, actor).contains(&hull) {
+    // The helm's hull too: an organization's pilot may fly her and not trade her hold.
+    if crate::port::coop::trade_hulls(w, actor).contains(&hull)
+        || helm_of(w, actor).is_some_and(|helm| helm.hull == hull)
+    {
         return ResolvedActorHull {
             hull,
             standing_word: "title",
@@ -1701,21 +1704,9 @@ pub(crate) fn resolve_actor_hull(
     {
         return Some(standing_for_hull(w, actor, hull));
     }
-    if let Some(charter) = helm_of(w, actor) {
-        let (standing_word, charter_contract) = match charter.standing {
-            Standing::Fleet => ("fleet", None),
-            Standing::Title => ("title", None),
-            Standing::Charter(contract) => ("charter", Some(contract)),
-        };
-        return Some(ResolvedActorHull {
-            hull: charter.hull,
-            standing_word,
-            charter_contract,
-        });
-    }
-    trade
-        .first()
-        .copied()
+    helm_of(w, actor)
+        .map(|helm| helm.hull)
+        .or_else(|| trade.first().copied())
         .map(|hull| standing_for_hull(w, actor, hull))
 }
 
@@ -1733,18 +1724,38 @@ pub(crate) fn is_crew_of(w: &World, actor: ObjId, hull: ObjId) -> bool {
     if crate::field::crew::held(w, actor).is_some() {
         return false;
     }
-    if helm_of(w, actor).is_some_and(|h| h.hull == hull)
+    operates(w, actor, hull)
+        || w.module_state::<SpatialState>()
+            .and_then(|st| st.assignments.get(&hull))
+            .is_some_and(|a| a.seats.values().any(|seat| seat.actor == actor))
+}
+
+/// **Whether `actor` operates `hull`**: by charter, assignment, title or trade. It stays so while
+/// they are held captive, as `+ship` shows them.
+pub(crate) fn operates(w: &World, actor: ObjId, hull: ObjId) -> bool {
+    helm_of(w, actor).is_some_and(|h| h.hull == hull)
         || crate::port::coop::live_charter(w, actor).is_some_and(|c| c.hull == hull)
         || crate::relay_mobile::assigned_hull(w, actor) == Some(hull)
         || crate::port::pools::ferry_hull(w, actor) == Some(hull)
         || crate::port::hauler::hauler_hull(w, actor) == Some(hull)
         || crate::port::coop::trade_hulls(w, actor).contains(&hull)
-    {
-        return true;
+}
+
+/// Of a ship `+ship` does not act on: `{name}` is the one it does.
+pub(crate) const COMMANDS_OTHER: &str = "Your +ship commands go to the {name}.";
+
+/// **Why `actor`'s `+ship/order` and `+ship/undock` do not reach `hull`**: the gate both pass
+/// first, then the one ship that `helm_of` names. `None` when they do.
+pub(crate) fn command_refusal(w: &World, actor: ObjId, hull: ObjId) -> Option<String> {
+    use crate::field::crew::{Gate, refusal};
+    if let Some(line) = refusal(w, actor, Gate::Operate) {
+        return Some(line);
     }
-    w.module_state::<SpatialState>()
-        .and_then(|st| st.assignments.get(&hull))
-        .is_some_and(|a| a.seats.values().any(|seat| seat.actor == actor))
+    match helm_of(w, actor) {
+        Some(helm) if helm.hull == hull => None,
+        Some(helm) => Some(COMMANDS_OTHER.replace("{name}", &name_of(w, helm.hull))),
+        None => Some(no_charter(w, actor).to_string()),
+    }
 }
 
 /// All live (non-`GOING`, and non-`DARK` unless `looker` is staff or owns the hull) hulls

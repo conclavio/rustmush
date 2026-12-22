@@ -30,15 +30,15 @@ use serde_json::{Value, json};
 use crate::client_sync::decode_closed_params;
 use crate::field::crew::{self, CrewCondition, CrewLocation, CrewRecord, Hold};
 use crate::port::apply::{credit_scale, minor_of};
-use crate::port::berth::{arrears_of, berth_namespace};
+use crate::port::berth::{berth_debtor, berth_debts};
 use crate::port::board::money;
-use crate::port::coop::{name_of, titled_to, trade_hulls};
+use crate::port::coop::{helm_of, name_of, titled_to, trade_hulls};
 use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, What};
 use crate::port::owned;
 use crate::port::passenger::store::{self as passenger_store, Booking, Phase as PassengerPhase};
 use crate::port::ship::{
-    Berth, HullView, berth_of, damage_line, hull_view, may_view_stowage, resolve_actor_hull,
-    standing_for_hull, status_line,
+    Berth, HullView, berth_of, command_refusal, damage_line, hull_view, may_view_stowage, operates,
+    resolve_actor_hull, standing_for_hull, status_line,
 };
 use crate::port::voyage::{self, VoyageState};
 use crate::port::when::{NotBefore, hhmm_minutes};
@@ -442,7 +442,9 @@ fn build_passenger_json(w: &World, now_ic: i64, b: &Booking) -> Value {
 fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
     // The crew book names a port by its market's word.
     let at_port = |port: &str, fields: Value| merged(fields, port_of_venue_word(w, Some(port)));
-    let location_json = match &rec.location {
+    // Where `+sortie/condition` puts them: a running field's carrier goes before the record.
+    let place = crew::crew_location(w, rec.character).unwrap_or_else(|| rec.location.clone());
+    let location_json = match &place {
         CrewLocation::Unit { unit } => json!({
             "kind": "unit",
             "unit_id": unit.to_string(),
@@ -471,6 +473,7 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
             "carrier_id": carrier.to_string(),
             "captor_id": captor.to_string(),
             "since_ic": since_ic,
+            "extract_from_ic": crew::captive_bound_ic(w, *since_ic),
         }),
         CrewLocation::Processing {
             port,
@@ -529,12 +532,14 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
         at_port(&ex.port, extraction)
     });
 
+    let extract_blocked = crew::extraction_open(w, rec.character).err();
     json!({
         "condition": condition_label(rec.condition),
         "at_ic": rec.at_ic,
         "in_custody": rec.in_custody(),
         "awaiting_pickup": rec.awaiting_pickup(),
-        "extractable_unit_id": rec.extractable().map(|u| u.to_string()),
+        "can_extract": extract_blocked.is_none(),
+        "extract_blocked_text": extract_blocked,
         "location": location_json,
         "hold": hold_json,
         "treatment": treatment_json,
@@ -542,18 +547,30 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
     })
 }
 
-/// The hulls the reader sails, the active one first, then their own (chartered, assigned or titled to
-/// them), then those they hold title to for an organization. Each group goes by number.
+/// Whether `actor` may see `hull`. A captive sees the ships that are theirs, as `+ship` has it, and
+/// not one they had a station on (B-504).
+fn may_see(w: &World, actor: ObjId, hull: ObjId) -> bool {
+    operates(w, actor, hull) || may_view_stowage(w, actor, hull)
+}
+
+/// The hulls the reader sails, the active one first, then the one their commands go to, then their
+/// own (chartered, assigned or titled to them), then those they hold title to for an organization.
+/// Each group goes by number.
 fn hulls_of(w: &World, actor: ObjId, active: Option<ObjId>) -> Vec<ObjId> {
     let owner = PrincipalId::Object(actor);
+    let commanded = helm_of(w, actor).map(|helm| helm.hull);
+    let first: Vec<ObjId> = active
+        .into_iter()
+        .chain(commanded.filter(|hull| Some(*hull) != active))
+        .collect();
     let mut others = trade_hulls(w, actor);
-    others.retain(|hull| Some(*hull) != active);
+    others.retain(|hull| !first.contains(hull));
     others.sort_by_cached_key(|hull| {
         let own = titled_to(w, *hull, &owner)
             || standing_for_hull(w, actor, *hull).standing_word != "title";
         !own
     });
-    active.into_iter().chain(others).collect()
+    first.into_iter().chain(others).collect()
 }
 
 /// The hulls the reader may see, in the order of [`hulls_of`]: the one asked for alone when they
@@ -568,14 +585,70 @@ fn hulls_in_view(
         Some(hull) => vec![hull],
         None => hulls_of(w, actor, active),
     };
-    hulls.retain(|hull| may_view_stowage(w, actor, *hull));
+    hulls.retain(|hull| may_see(w, actor, *hull));
     hulls
         .into_iter()
         .filter_map(|hull| Some((hull, hull_view(w, hull)?)))
         .collect()
 }
 
+/// What is owed for `hull`'s berths at every port, or null when the debts are not the reader's: they
+/// are the debtor, or act for the organization that is.
+fn build_berth_arrears_json(w: &World, actor: ObjId, hull: ObjId) -> Option<Value> {
+    let debtor = berth_debtor(w, hull).filter(|who| match who {
+        PrincipalId::Object(id) => *id == actor,
+        PrincipalId::Organization(_) => mush_economy::acts_for(w, actor, who),
+        PrincipalId::System(_) => false,
+    })?;
+    let debts = berth_debts(w, &debtor, hull);
+    let sum = |minor: i64, fields: &str| {
+        json!({
+            format!("{fields}_minor"): minor,
+            format!("{fields}_text"): money(w, Amount::from_minor(minor)),
+        })
+    };
+    let total = debts
+        .values()
+        .fold(0_i64, |sum, minor| sum.saturating_add(*minor));
+    let ports: Vec<Value> = debts
+        .iter()
+        .map(|(port, minor)| {
+            let entry = CanonicalId::new(port.as_str()).ok();
+            merged(sum(*minor, "amount"), port_of_entry(w, entry.as_ref()))
+        })
+        .collect();
+    Some(merged(sum(total, "total"), json!({ "ports": ports })))
+}
+
+/// Whether `+ship/order` and `+ship/undock` take `hull` from the reader now, and the line that
+/// refuses when they do not (B-505).
+fn build_commands_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    hull: ObjId,
+) -> Value {
+    let refused = command_refusal(w, actor, hull);
+    let order_blocked = refused.clone().or_else(|| {
+        let refusal = orders::filing_open(w, actor, hull).err()?;
+        Some(refusal.to_string())
+    });
+    let undock_blocked = refused.or_else(|| {
+        let book = || ctx.map_or(Err(String::new()), passenger_store::list_in);
+        let refusal = voyage::clearance_open(w, actor, hull, book).err()?;
+        Some(refusal.line)
+    });
+    json!({
+        "can_order": order_blocked.is_none(),
+        "order_blocked_text": order_blocked,
+        "can_undock": undock_blocked.is_none(),
+        "undock_blocked_text": undock_blocked,
+        "may_trade_hold": trade_hulls(w, actor).contains(&hull),
+    })
+}
+
 fn build_hull_json(
+    ctx: Option<&HookReadContext<'_>>,
     w: &World,
     store: &TacsimStore,
     actor: ObjId,
@@ -583,13 +656,9 @@ fn build_hull_json(
     (hull, view): (ObjId, HullView<'_>),
     include_completed_orders: bool,
 ) -> Value {
-    let (docked_port, berth_arrears_minor) = match berth_of(w, hull) {
-        Berth::Docked { map, .. } => {
-            let ns = berth_namespace(map.entry.as_str(), hull);
-            let arrears = arrears_of(w, &PrincipalId::Object(actor), &ns);
-            (Some(&map.entry), arrears)
-        }
-        Berth::UnderWay | Berth::Elsewhere => (None, 0),
+    let docked_port = match berth_of(w, hull) {
+        Berth::Docked { map, .. } => Some(&map.entry),
+        Berth::UnderWay | Berth::Elsewhere => None,
     };
     let row = json!({
         "hull_id": hull.to_string(),
@@ -599,14 +668,15 @@ fn build_hull_json(
         "class": view.class_word(),
         "standing": standing_for_hull(w, actor, hull).standing_word,
         "is_active": active == Some(hull),
+        "is_commanded": helm_of(w, actor).is_some_and(|helm| helm.hull == hull),
         "docked": docked_port.is_some(),
-        "berth_arrears_minor": berth_arrears_minor,
-        "berth_arrears_text": money(w, Amount::from_minor(berth_arrears_minor)),
+        "berth_arrears": build_berth_arrears_json(w, actor, hull),
         "status_line": status_line(w, &view),
         "damage_summary": damage_line(w, hull),
         "voyage": build_voyage_json(w, store, actor, hull),
         "orders_plan": build_orders_plan_json(w, store, actor, hull, include_completed_orders),
     });
+    let row = merged(row, build_commands_json(ctx, w, actor, hull));
     merged(row, port_of_entry(w, docked_port))
 }
 
@@ -662,20 +732,26 @@ fn build_port_fleet_frame(
     );
     let now_ic = w.world_ic_now().at;
     let actor_room = w.get(actor).and_then(|o| o.location);
-    let active = resolve_actor_hull(w, actor, actor_room, frame.venue.as_ref()).map(|r| r.hull);
+    let commanded = helm_of(w, actor).map(|helm| helm.hull);
+    // Aboard a ship they may not see, a captor's or a friend's, the reader's own is the active one.
+    let active = resolve_actor_hull(w, actor, actor_room, frame.venue.as_ref())
+        .map(|resolved| resolved.hull)
+        .filter(|hull| may_see(w, actor, *hull))
+        .or(commanded);
     frame.put("active_hull_id", json!(active.map(|h| h.to_string())));
+    frame.put("commanded_hull_id", json!(commanded.map(|h| h.to_string())));
 
     frame.section("hulls", || {
         let seen = hulls_in_view(w, actor, active, params.hull_id);
         let completed = params.include_completed_orders.unwrap_or(false);
         let list = capped(seen, MAX_FLEET_HULLS, |hull| {
-            build_hull_json(w, store, actor, active, hull, completed)
+            build_hull_json(ctx, w, store, actor, active, hull, completed)
         });
-        // Whoever may take a yard-built ship out is told when her register row does not read, since
-        // she would be in their list. A captive is told nothing of a ship, as in the rows.
-        let unreadable = crew::held(w, actor).is_none()
-            && owned::dark_hulls_of(w, actor)
-                .any(|hull| params.hull_id.is_none_or(|asked| asked == hull));
+        // Whoever would have a yard-built ship in their list is told when her register row does not
+        // read.
+        let unreadable = owned::dark_hulls_of(w, actor)
+            .into_iter()
+            .any(|hull| params.hull_id.is_none_or(|asked| asked == hull));
         marked(list, unreadable)
     });
     frame.section("passengers", || {
@@ -802,9 +878,7 @@ mod tests {
             },
             ..rec.clone()
         };
-        if let Some(book) = tw.world_mut().module_state_mut::<CrewBook>() {
-            book.insert_for_test(rec);
-        }
+        crew::hold_for_tests(tw.world_mut(), rec);
 
         let w = &tw.engine().world;
         let alice_frame = build_port_fleet_frame(None, w, alice, &PortFleetParams::default());
@@ -824,12 +898,14 @@ mod tests {
         check_eq!(treatment["venue"], json!("ceres"));
         check!(treatment["port_name"].is_string(), "{treatment}");
         check_eq!(name_faults(&alice_frame), Vec::<String>::new());
-        let stranded = build_crew_status_json(w, 600, &stranded);
-        check!(stranded["location"]["port_name"].is_string(), "{stranded}");
 
         // Bob must never see Alice's crew/medical record.
         let bob_frame = build_port_fleet_frame(None, w, bob, &PortFleetParams::default());
         check_eq!(bob_frame["crew_status"], Value::Null);
+
+        crew::hold_for_tests(tw.world_mut(), stranded.clone());
+        let stranded = build_crew_status_json(tw.world(), 600, &stranded);
+        check!(stranded["location"]["port_name"].is_string(), "{stranded}");
         Ok(())
     }
 
@@ -1017,26 +1093,221 @@ mod tests {
         }
         let frame = test_rig::pull(&mut tw, bob, PORT_FLEET_FEED, ask(own)).ok_or("answers")?;
         check_eq!(frame["hulls"], no_hulls);
-        // Nor does her owner, once taken: a captive is shown no ship.
-        if let Some(book) = tw.world_mut().module_state_mut::<CrewBook>() {
-            book.insert_for_test(CrewRecord {
-                format: CREW_FORMAT,
-                character: staff,
-                location: CrewLocation::Captured {
-                    carrier: aboard,
-                    captor: bob,
-                    since_ic: 0,
-                },
-                condition: CrewCondition::Fit,
-                at_ic: 0,
-                organizer: None,
-                extraction: None,
-                treatment: None,
-                resolve_permille: None,
-            });
-        }
+        // Her owner still is, once taken: the ship is theirs (B-504).
+        let taken = CrewLocation::Captured {
+            carrier: aboard,
+            captor: bob,
+            since_ic: 0,
+        };
+        crew::hold_for_tests(tw.world_mut(), crew_record(staff, taken));
         let frame = test_rig::pull(&mut tw, staff, PORT_FLEET_FEED, ask(own)).ok_or("answers")?;
-        check_eq!(frame["hulls"], no_hulls);
+        check_eq!(frame["hulls"]["record_unreadable"], json!(true));
+        Ok(())
+    }
+
+    fn crew_record(character: ObjId, location: CrewLocation) -> CrewRecord {
+        CrewRecord {
+            format: CREW_FORMAT,
+            character,
+            location,
+            condition: CrewCondition::Fit,
+            at_ic: 0,
+            organizer: None,
+            extraction: None,
+            treatment: None,
+            resolve_permille: None,
+        }
+    }
+
+    /// What `line` answers `who`.
+    fn said(tw: &mut mush_testkit::TestWorld, who: ObjId, line: &str) -> String {
+        tw.run(who, line)
+            .iter()
+            .map(|(_, event)| format!("{event:?}\n"))
+            .collect()
+    }
+
+    /// Put `debtor` in arrears for `hull`'s berth at `port`, as the port's tick does.
+    fn owe_berth(
+        tw: &mut mush_testkit::TestWorld,
+        debtor: &PrincipalId,
+        port: &str,
+        hull: ObjId,
+        minor: i64,
+    ) -> TestResult {
+        use mush_economy::{Account, AccountId, AccountStatus, InstrumentId};
+        let mut out = mush_core::Outbox::new();
+        let engine = tw.engine_mut();
+        let mut ctx = mush_core::Ctx {
+            w: &mut engine.world,
+            actor: mush_core::GOD,
+            switches: Default::default(),
+            args: Default::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(crate::NS.into()),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        let (debit, credit) = match debtor {
+            PrincipalId::Object(id) => (u64::from(id.0), 9_000),
+            _ => (8_000, 9_000),
+        };
+        for (id, owner) in [
+            (debit, debtor.clone()),
+            (credit, PrincipalId::Object(mush_core::GOD)),
+        ] {
+            let account = Account {
+                id: AccountId(id),
+                owner,
+                instrument: InstrumentId::new(crate::economy::CREDIT).ok_or("the credit")?,
+                scope: None,
+                name: SmolStr::new("purse"),
+                status: AccountStatus::Active,
+                posted_balance: Amount::ZERO,
+                held_amount: Amount::ZERO,
+                last_hold_seq: 0,
+                credit: mush_economy::CreditPolicy::forbid(),
+                last_journal_seq: 0,
+                revision: 1,
+                approval: None,
+            };
+            check!(mush_economy::open_account(&mut ctx, account));
+        }
+        let _ = mush_economy::create_debt(
+            &mut ctx,
+            AccountId(debit),
+            AccountId(credit),
+            Amount::from_minor(minor),
+            &crate::port::berth::berth_namespace(port, hull),
+        )
+        .map_err(|e| format!("the debt: {e}"))?;
+        Ok(())
+    }
+
+    /// Give `hull` a cabin with `who` in it, at a station of hers.
+    fn seat_aboard(tw: &mut mush_testkit::TestWorld, hull: ObjId, who: ObjId) -> TestResult {
+        use mush_sim::data::{HostAssignments, SpatialState, StationAssignment};
+        let w = tw.world_mut();
+        let cabin = w.create(ObjKind::Room, "Cabin", ObjId(1), None)?;
+        let yard = &mut w.module_state_mut::<TacsimStore>().ok_or("the store")?.yard;
+        if let Some(owned::Held::Present(row)) = yard.owned.get_mut(&hull)
+            && let owned::OwnedBody::Ship(row) = &mut row.body
+        {
+            row.rooms.insert(CanonicalId::new("cabin")?, cabin.0);
+        }
+        w.move_to(who, cabin)?;
+        let station = mush_sim::StationId::new("mate").ok_or("a station id")?;
+        let seat = StationAssignment {
+            actor: who,
+            assigned_at: 0,
+            granted: None,
+        };
+        let seats = [(station, seat)].into();
+        let state = w.module_state_mut::<SpatialState>().ok_or("the space")?;
+        state
+            .assignments
+            .insert(hull, HostAssignments { host: hull, seats });
+        Ok(())
+    }
+
+    /// **B-504, B-509**: a captive keeps the ships that are theirs and sees nothing of the captor's.
+    /// Each `can_*` is false with the line that its command answers, and extraction opens at the
+    /// moment the frame names.
+    #[test]
+    fn a_captive_keeps_their_own_ships_and_is_told_when_they_may_leave() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let (alice, bob) = (tw.spawn_player("Alice"), tw.spawn_player("Bob"));
+        let own = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;
+        let captors = yard_ship(&mut tw, 2, "Grey Tern", PrincipalId::Object(bob))?;
+        seat_aboard(&mut tw, captors, alice)?;
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .orders
+            .insert(own, Orders::fresh(own, alice, 1));
+        // At her station she sees both, and her commands go to her own.
+        let mut pull = |args| test_rig::pull(&mut tw, alice, PORT_FLEET_FEED, args);
+        let free = pull(json!({})).ok_or("answers")?;
+        let ids = |frame: &Value| -> Result<Vec<Value>, String> {
+            let list = rows(&frame["hulls"])?;
+            Ok(list.iter().map(|row| row["hull_id"].clone()).collect())
+        };
+        let (own_id, captors_id) = (json!(own.to_string()), json!(captors.to_string()));
+        check_eq!(ids(&free)?, [captors_id.clone(), own_id.clone()]);
+        check_eq!(free["active_hull_id"], captors_id);
+        check_eq!(free["commanded_hull_id"], own_id);
+
+        let bound = i64::from(crate::field::config(tw.world()).captive_bound_s);
+        let now = tw.world().world_ic_now().at;
+        let taken = |since_ic| CrewLocation::Captured {
+            carrier: captors,
+            captor: bob,
+            since_ic,
+        };
+        crew::hold_for_tests(tw.world_mut(), crew_record(alice, taken(now)));
+        let mut pull = |args| test_rig::pull(&mut tw, alice, PORT_FLEET_FEED, args);
+        let held = pull(json!({})).ok_or("answers")?;
+        check_eq!(ids(&held)?, [own_id.clone()]);
+        check_eq!(held["active_hull_id"], own_id);
+        let ask = json!({ "hull_id": captors_id });
+        check_eq!(ids(&pull(ask).ok_or("answers")?)?, Vec::<Value>::new());
+        let row = &held["hulls"]["rows"][0];
+        check_eq!(row["orders_plan"]["author_id"], json!(alice.to_string()));
+        let status = &held["crew_status"];
+        check_eq!(status["location"]["extract_from_ic"], json!(now + bound));
+        for (gate, text, line) in [
+            (
+                &row["can_order"],
+                &row["order_blocked_text"],
+                "+ship/order stop",
+            ),
+            (
+                &row["can_undock"],
+                &row["undock_blocked_text"],
+                "+ship/undock stickney",
+            ),
+            (
+                &status["can_extract"],
+                &status["extract_blocked_text"],
+                "+sortie/extract",
+            ),
+        ] {
+            check_eq!((line, gate), (line, &json!(false)));
+            let text = text.as_str().ok_or("a reason")?;
+            let answer = said(&mut tw, alice, line);
+            check!(answer.contains(text), "{line}: {answer}, not {text}");
+        }
+        check!(said(&mut tw, alice, "+ship").contains("Salt Moth"));
+
+        // Past the bound it opens, and once asked for it is on its way.
+        crew::hold_for_tests(tw.world_mut(), crew_record(alice, taken(now - bound)));
+        let extract = |tw: &mut mush_testkit::TestWorld| -> Result<Value, &'static str> {
+            let frame = test_rig::pull(tw, alice, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+            let status = &frame["crew_status"];
+            Ok(json!([
+                status["can_extract"],
+                status["extract_blocked_text"]
+            ]))
+        };
+        check_eq!(extract(&mut tw)?, json!([true, null]));
+        check!(said(&mut tw, alice, "+sortie/extract").contains("Extraction requested"));
+        let coming = extract(&mut tw)?;
+        check_eq!(coming[0], json!(false));
+        let text = coming[1].as_str().ok_or("a reason")?;
+        check!(text.contains("already on its way"), "{text}");
+        check!(said(&mut tw, alice, "+sortie/extract").contains(text));
+
+        // A passenger set free aboard a ship that is not theirs may ask, and nobody at a port.
+        let released = CrewLocation::Carrier { hull: captors };
+        crew::hold_for_tests(tw.world_mut(), crew_record(alice, released));
+        tw.world_mut().move_to(alice, captors)?;
+        check_eq!(extract(&mut tw)?, json!([true, null]));
+        let ashore = CrewLocation::Port {
+            port: SmolStr::new("ceres"),
+        };
+        crew::hold_for_tests(tw.world_mut(), crew_record(alice, ashore));
+        check_eq!(extract(&mut tw)?, json!([false, crew::NOT_STRANDED]));
         Ok(())
     }
 
@@ -1058,8 +1329,57 @@ mod tests {
         for (who, capability) in [(pilot, "unit.deploy"), (clerk, "relay.speak")] {
             let _ = tw.run(staff, &format!("@org/grant {who}={} {capability}", house.0));
         }
-        let hull = yard_ship(&mut tw, 1, "Dray 1", PrincipalId::Organization(house))?;
+        let friends = yard_ship(&mut tw, 1, "Grey Tern", PrincipalId::Object(staff))?;
+        let hull = yard_ship(&mut tw, 2, "Dray 1", PrincipalId::Organization(house))?;
         check!(!owned::titled_for(tw.world(), hull, pilot));
+
+        // B-510: at a station of a friend's ship they still have the House's, and it is theirs to fly
+        // and not to trade from. An officer trades from it.
+        let officer = tw.spawn_player("Officer");
+        let _ = tw.run(
+            staff,
+            &format!("@org/grant {officer}={} economy.account.post", house.0),
+        );
+        check!(owned::titled_for(tw.world(), hull, officer));
+        let home = tw.world().get(pilot).and_then(|o| o.location);
+        seat_aboard(&mut tw, friends, pilot)?;
+        for (who, want) in [
+            (
+                pilot,
+                json!([
+                    [friends.to_string(), "crew", false, false],
+                    [hull.to_string(), "title", true, false],
+                ]),
+            ),
+            (officer, json!([[hull.to_string(), "title", true, true]])),
+        ] {
+            let frame =
+                test_rig::pull(&mut tw, who, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+            let sent: Vec<Value> = rows(&frame["hulls"])?
+                .iter()
+                .map(|row| {
+                    json!([
+                        row["hull_id"],
+                        row["standing"],
+                        row["is_commanded"],
+                        row["may_trade_hold"]
+                    ])
+                })
+                .collect();
+            check_eq!((who, json!(sent)), (who, want));
+        }
+        // As a visitor the friend's ship is not theirs to see.
+        let _ = tw
+            .world_mut()
+            .module_state_mut::<mush_sim::data::SpatialState>()
+            .ok_or("the space")?
+            .assignments
+            .remove(&friends);
+        let frame = test_rig::pull(&mut tw, pilot, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+        check_eq!(frame["active_hull_id"], json!(hull.to_string()));
+        check_eq!(frame["hulls"]["total"], json!(1));
+        tw.world_mut().move_to(pilot, home.ok_or("a room")?)?;
+
         for (dark, pilots) in [
             (false, json!([1, 1, false])),
             (true, json!([0, null, true])),
@@ -1079,6 +1399,85 @@ mod tests {
                 let sent = json!([rows(list)?.len(), list["total"], list["record_unreadable"]]);
                 check_eq!((who, dark, sent), (who, dark, seen));
             }
+        }
+
+        // With a ship of their own their commands would not go to the House's, so she would not be in
+        // their list and it is whole. An officer would trade from her.
+        for who in [pilot, officer] {
+            yard_ship(&mut tw, 2 + who.0, "Own", PrincipalId::Object(who))?;
+        }
+        for (who, unreadable) in [(pilot, false), (officer, true)] {
+            let frame =
+                test_rig::pull(&mut tw, who, PORT_FLEET_FEED, json!({})).ok_or("answers")?;
+            let list = &frame["hulls"];
+            check_eq!(rows(list)?.len(), 1);
+            check_eq!((who, &list["record_unreadable"]), (who, &json!(unreadable)));
+        }
+        Ok(())
+    }
+
+    /// **B-506**: what is owed for a ship's berths is her debtor's, at every port, wherever she lies.
+    /// Whoever acts for an organization reads its debts; a pilot of its ship, her crew and staff do
+    /// not.
+    #[test]
+    fn berth_arrears_are_the_debtors_at_every_port() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let staff = ObjId(1);
+        let _ = tw.run(staff, "@org/create Harbor House");
+        let house = tw
+            .world()
+            .module_state::<mush_org::OrgStore>()
+            .and_then(|store| store.state().orgs().find(|org| org.name == "Harbor House"))
+            .map(|org| org.id)
+            .ok_or("the house")?;
+        let (alice, mate) = (tw.spawn_player("Alice"), tw.spawn_player("Mate"));
+        let (officer, pilot) = (tw.spawn_player("Officer"), tw.spawn_player("Pilot"));
+        for (who, capability) in [(officer, "economy.account.post"), (pilot, "unit.deploy")] {
+            let _ = tw.run(staff, &format!("@org/grant {who}={} {capability}", house.0));
+        }
+        let own = PrincipalId::Object(alice);
+        let hull = yard_ship(&mut tw, 1, "Salt Moth", own.clone())?;
+        let other = yard_ship(&mut tw, 2, "Brine Lark", own.clone())?;
+        let houses = yard_ship(&mut tw, 3, "Dray 1", PrincipalId::Organization(house))?;
+        seat_aboard(&mut tw, hull, mate)?;
+        let org = PrincipalId::Organization(house);
+        owe_berth(&mut tw, &own, "ceres_port", hull, 1_500)?;
+        owe_berth(&mut tw, &own, "stickney_port", hull, 500)?;
+        owe_berth(&mut tw, &own, "ceres_port", other, 70_000)?;
+        owe_berth(&mut tw, &org, "ceres_port", houses, 2_500)?;
+
+        let owed = |tw: &mut mush_testkit::TestWorld, who, hull: ObjId| -> Result<Value, String> {
+            let ask = json!({ "hull_id": hull.to_string() });
+            let frame = test_rig::pull(tw, who, PORT_FLEET_FEED, ask).ok_or("answers")?;
+            let list = rows(&frame["hulls"])?;
+            Ok(list.first().ok_or("her row")?["berth_arrears"].clone())
+        };
+        let sent = owed(&mut tw, alice, hull)?;
+        check_eq!(sent["total_minor"], json!(2_000));
+        let by_port: Vec<Value> = sent["ports"]
+            .as_array()
+            .ok_or("the ports")?
+            .iter()
+            .map(|row| json!([row["port"], row["venue"], row["amount_minor"]]))
+            .collect();
+        check_eq!(
+            by_port,
+            [
+                json!(["ceres_port", "ceres", 1_500]),
+                json!(["stickney_port", "stickney", 500])
+            ]
+        );
+        check_eq!(name_faults(&sent), Vec::<String>::new());
+        // The same debts as the command lists.
+        let listed = said(&mut tw, alice, "+debts");
+        for row in sent["ports"].as_array().into_iter().flatten() {
+            let text = row["amount_text"].as_str().ok_or("a text")?;
+            check!(listed.contains(text), "{listed}: {text}");
+        }
+        check_eq!(owed(&mut tw, officer, houses)?["total_minor"], json!(2_500));
+        for (who, hull) in [(mate, hull), (staff, hull), (pilot, houses)] {
+            check_eq!((who, owed(&mut tw, who, hull)?), (who, Value::Null));
         }
         Ok(())
     }
@@ -1174,6 +1573,13 @@ mod tests {
             .ok_or("the store")?
             .orders
             .insert(hull, plan);
+        owe_berth(
+            &mut tw,
+            &PrincipalId::Object(alice),
+            "ceres_port",
+            hull,
+            1_500,
+        )?;
         let ceres = SmolStr::new_static("ceres");
         let record = CrewRecord {
             format: CREW_FORMAT,
@@ -1252,6 +1658,7 @@ mod tests {
             "port_fleet_held.json",
             &frame,
             &[
+                "/hulls/rows/0/berth_arrears/ports",
                 "/hulls/rows/0/orders_plan/hold",
                 "/hulls/rows/0/orders_plan/recent_log/rows",
                 "/crew_status/location",
