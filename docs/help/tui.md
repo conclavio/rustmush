@@ -139,8 +139,8 @@ confirm with Enter. The exceptions:
   move goods to and from a locker, enroll you in the co-op, order a refit, leave the
   ship, file, pause or resume a sailing plan, and start a simulator drill or match.
   Buying is one key too: the client accepts the quote for you if the price has not
-  gone up. Only undocking, clearing a sailing plan and a buy from the arbitrage list
-  ask for the key a second time;
+  gone up. Only undocking, clearing a sailing plan, a buy from the arbitrage list and
+  a lot `sold whole` that is not the quantity you set ask for the key a second time;
 - the station picture (Ctrl-G on the scene screen): walking moves you from room to
   room, `e` uses what is in front of you (it can take the helm or leave the ship),
   and `f` does the quest action shown at the bottom;

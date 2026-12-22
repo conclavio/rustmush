@@ -5719,7 +5719,11 @@ fn quarry_marks(frame: &Value) -> HashMap<(usize, usize), (char, Style)> {
             .filter(|c| c.is_ascii_alphabetic());
         if let Some(c) = ch {
             let grade = super::trade_desk::classify_sounding_yield_grade(line);
-            letter_grades.insert(c.to_ascii_uppercase(), grade);
+            // A block shows the best of its readings.
+            letter_grades
+                .entry(c.to_ascii_uppercase())
+                .and_modify(|best| *best = grade.min(*best))
+                .or_insert(grade);
         }
     }
     for letter in block
@@ -10477,5 +10481,20 @@ mod tests {
             "{}",
             briefs[0]
         );
+    }
+
+    /// B-369: a block takes the color of its best reading, not of its farthest.
+    #[test]
+    fn a_quarry_block_shows_its_best_reading() {
+        let color = |lines: [&str; 2]| {
+            let readings = lines.map(|l| serde_json::json!({ "line": l }));
+            let frame = serde_json::json!({
+                "site": { "marks": { "letters": [[4, 2, "A"]] }, "readings": readings }
+            });
+            quarry_marks(&frame)[&(4, 2)].1.fg
+        };
+        let (fair, lean) = ("A12 fair metals 100 m N", "A40 lean metals 900 m N");
+        assert_eq!(color([fair, lean]), Some(Color::Yellow));
+        assert_eq!(color([lean, fair]), Some(Color::Yellow));
     }
 }

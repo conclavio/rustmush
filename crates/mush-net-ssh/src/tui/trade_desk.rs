@@ -94,23 +94,12 @@ pub fn is_ore_good(good: &str, stowage: &str) -> bool {
 }
 
 /// True when `good` is eligible for `+ship/order` standing trade orders (B-64).
-/// Server `port/orders.rs:1256-1263` refuses `Part` and `Kit` categories.
+/// Server `port/orders.rs` (`orderable`) refuses the `part` and `kit` classes, which the feed does
+/// not carry: their ids say it.
 #[must_use]
 pub fn is_standing_orderable_good(good: &str) -> bool {
     let norm = normalize_good_code(good);
-    if norm.is_empty() {
-        return false;
-    }
-    let non_orderable = matches!(
-        norm.as_str(),
-        "core" | "kit" | "part" | "chassis" | "frame" | "weapon" | "sensor" | "hull" | "module"
-    ) || norm.ends_with("_kit")
-        || norm.ends_with("_part")
-        || norm.ends_with("_core")
-        || norm.ends_with("_module")
-        || norm.starts_with("kit_")
-        || norm.starts_with("part_");
-    !non_orderable
+    !norm.is_empty() && !norm.starts_with("tacsim.part.") && !norm.starts_with("tacsim.hull_kit.")
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StowageItemDetail {
@@ -980,8 +969,7 @@ pub fn parse_price_history_lines(lines: &[String], utf8: bool) -> Option<PriceHi
 
     let mut asks = Vec::new();
     let mut bids = Vec::new();
-    let mut latest_ask = String::new();
-    let mut latest_bid = String::new();
+    let mut latest: Option<[String; 2]> = None;
 
     for raw in lines.iter().skip(start_idx) {
         let line = raw.trim();
@@ -993,40 +981,24 @@ pub fn parse_price_history_lines(lines: &[String], utf8: bool) -> Option<PriceHi
         }
         // Typical server line: `  IC-W14: ask 182.50, bid 164.00` or `2026-W14  ask 182.50cr  bid 164.00cr`
         let lower = line.to_ascii_lowercase();
-        let has_ask_kw = lower.contains("ask ");
-        let has_bid_kw = lower.contains("bid ");
-        if !has_ask_kw && !has_bid_kw {
+        if !lower.contains("ask ") && !lower.contains("bid ") {
             if has_heading {
                 break;
             }
             continue;
         }
-        let mut found_row = false;
-        if let Some(a_idx) = lower.find("ask ") {
-            let after = line[a_idx + 4..].trim_start_matches([':', ' ']);
-            if let Some(tok) = after.split_whitespace().next()
-                && let Some(minor) = parse_cr_token_minor(tok)
-            {
-                if latest_ask.is_empty() {
-                    latest_ask = format_minor_credits(minor);
-                }
-                asks.push(minor);
-                found_row = true;
-            }
+        let price = |side: &str| {
+            let after = line[lower.find(side)? + side.len()..].trim_start_matches([':', ' ']);
+            parse_cr_token_minor(after.split_whitespace().next()?)
+        };
+        let row = [price("ask "), price("bid ")];
+        // The newest row alone is the latest: an older price is not today's.
+        if latest.is_none() && (has_heading || row != [None, None]) {
+            latest = Some(row.map(|p| p.map_or_else(|| "none".to_string(), format_minor_credits)));
         }
-        if let Some(b_idx) = lower.find("bid ") {
-            let after = line[b_idx + 4..].trim_start_matches([':', ' ']);
-            if let Some(tok) = after.split_whitespace().next()
-                && let Some(minor) = parse_cr_token_minor(tok)
-            {
-                if latest_bid.is_empty() {
-                    latest_bid = format_minor_credits(minor);
-                }
-                bids.push(minor);
-                found_row = true;
-            }
-        }
-        if found_row && good_label.is_empty() {
+        asks.extend(row[0]);
+        bids.extend(row[1]);
+        if row != [None, None] && good_label.is_empty() {
             good_label = "Market Trend".to_string();
         }
     }
@@ -1038,6 +1010,7 @@ pub fn parse_price_history_lines(lines: &[String], utf8: bool) -> Option<PriceHi
     // Server prints newest-first; reverse so sparklines flow left-to-right chronologically.
     asks.reverse();
     bids.reverse();
+    let [latest_ask, latest_bid] = latest.unwrap_or_default();
     Some(PriceHistorySummary {
         good_label,
         ask_sparkline: render_sparkline(&asks, utf8),
@@ -1188,8 +1161,8 @@ pub fn parse_sailing_orders(lines: &[String]) -> Vec<SailingOrderEntry> {
     out
 }
 
-/// Yield grade classification for Quarry sounding pins (Waves D, M, LV).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Yield grade classification for Quarry sounding pins (Waves D, M, LV), the best first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SoundingYieldGrade {
     Rich,
     Moderate,
@@ -1288,15 +1261,14 @@ pub fn evaluate_quarry_pipeline(
         mark(4, "Recover & Sell")
     );
 
-    // Find the first Rich/Moderate sounding letter to offer a nearest pocket drive hint.
+    // The readings come nearest first: offer the nearest Rich one, else the nearest Moderate one.
     let mut nearest_pocket_hint = None;
     for r in readings {
         let text = r.get("line").and_then(Value::as_str).unwrap_or("");
         let grade = classify_sounding_yield_grade(text);
-        if matches!(
-            grade,
-            SoundingYieldGrade::Rich | SoundingYieldGrade::Moderate
-        ) {
+        if grade == SoundingYieldGrade::Rich
+            || grade == SoundingYieldGrade::Moderate && nearest_pocket_hint.is_none()
+        {
             let tag = r
                 .get("letter")
                 .and_then(Value::as_str)
@@ -1507,15 +1479,22 @@ mod tests {
         assert!(is_ore_good("unknown_rock", "stow.ore"));
 
         // B-64: Part/Kit goods are excluded from standing-order arbitrage
-        assert!(!is_standing_orderable_good("core"));
-        assert!(!is_standing_orderable_good("repair_kit"));
-        assert!(!is_standing_orderable_good("hull_part"));
-        assert!(is_standing_orderable_good("metals"));
+        // (B-368: by the ids the server ships, not by made-up ones)
+        let table: Value =
+            serde_json::from_str(include_str!("../../../tacsim/content/market/goods.json"))
+                .expect("the goods table");
+        let goods = table["goods"].as_array().expect("goods");
+        assert!(goods.iter().any(|g| g["class"] == "kit"));
+        for good in goods {
+            let id = good["id"].as_str().expect("id");
+            let sold_as_itself = good["class"] == "part" || good["class"] == "kit";
+            assert_eq!(is_standing_orderable_good(id), !sold_as_itself, "{id}");
+        }
 
         // B-80: estimate_hold_payout_at_port and best_ore_payout_port cap by bid_qty
         let bulletins = MarketBulletinState::decode(&json!({
             "by_good": {
-                "core": [
+                "tacsim.part.core.line": [
                     { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres", "best_ask_minor": 1000, "ask_qty": 5, "is_current_port": true },
                     { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney", "best_bid_minor": 9000, "bid_qty": 5, "is_current_port": false }
                 ],
@@ -1527,7 +1506,7 @@ mod tests {
         .expect("bulletins");
         assert!(
             compute_arbitrage_opportunities(&bulletins, Some("ceres"), 100_000, 5).is_empty(),
-            "non-orderable core must not appear in arbitrage standing-order opportunities"
+            "a part must not appear in arbitrage standing-order opportunities"
         );
         let hold = vec![StowageItemDetail {
             good: "metal_ore".into(),
@@ -1614,5 +1593,38 @@ mod tests {
         );
         assert_eq!(indexes(&lines), [3, 4], "a fresh listing replaces the old");
         assert!(parse_sailing_orders(&lines).iter().all(|o| o.paused));
+    }
+
+    /// B-372: the latest prices are the newest row's, and `none` where it has none.
+    #[test]
+    fn the_latest_price_is_the_newest_rows_own() {
+        let lines = [
+            "House prices of metal concentrate here, by IC week, newest first (3):",
+            "  this IC week: ask 240.00, bid none",
+            "  2026-W14: ask 210.00, bid 195.00",
+            "  2026-W13: ask 190.00, bid 180.00",
+        ]
+        .map(str::to_string);
+        let h = parse_price_history_lines(&lines, false).expect("the history");
+        assert_eq!(
+            (h.latest_ask.as_str(), h.latest_bid.as_str()),
+            ("240cr", "none")
+        );
+        assert_eq!(h.sample_count, 3);
+    }
+
+    /// B-369: with only fair readings the hint names the nearest, which comes first.
+    #[test]
+    fn the_best_pocket_is_the_nearest_of_its_grade() {
+        let hint = |lines: &[&str]| {
+            let readings: Vec<Value> = lines.iter().map(|l| json!({ "line": l })).collect();
+            evaluate_quarry_pipeline(&json!({ "site": { "readings": readings } }), None)
+                .and_then(|p| p.nearest_pocket_hint)
+                .expect("a hint")
+        };
+        let fair = ["A12 fair metals 100 m N", "B40 fair metals 900 m N"];
+        assert!(hint(&fair).starts_with("Best Pocket [A12] (Moderate)"));
+        let rich = [fair[0], fair[1], "C7 rich metals 1200 m E"];
+        assert!(hint(&rich).starts_with("Best Pocket [C7] (Rich)"));
     }
 }
