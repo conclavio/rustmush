@@ -8,6 +8,7 @@ using TacSim.Core;
 using TacSim.Net;
 using TacSim.Space;
 using TacSim.UI;
+using TacSim.World;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -707,6 +708,151 @@ namespace TacSim.Tests
 
             hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
             AssertGuidance(hud, false, "NO GUIDANCE IN BUBBLE");
+        }
+
+        [Test]
+        public void B312_TheReplayPillNamesTheWinnerThatLeadsTheRow()
+        {
+            var hud = BuildHud(null, null);
+            // Rows as match_/record.rs writes them.
+            Assert.IsTrue(hud.Overlays.IngestSimHistoryOutput(
+                "  #12  blue won (red eliminated)  4 m 32 s  2 v 2  2026-09-24 14:02 UTC  (you flew RA)\n" +
+                "  #11  red won (blue conceded)  1 m 2 s  2 v 2  2026-09-24 13:02 UTC\n" +
+                "  #10  draw (both sides eliminated)  3 m 0 s  2 v 2  2026-09-24 12:02 UTC\n"));
+            var pills = hud.GetComponentsInChildren<Text>(true).Select(t => t.text).Where(t => t.StartsWith("REPLAY #"));
+            CollectionAssert.AreEqual(new[] { "REPLAY #12 (BLUE)", "REPLAY #11 (RED)", "REPLAY #10 (MATCH)" }, pills.ToArray());
+        }
+
+        [Test]
+        public void B315_AnImmobilizedHullOffersNoHeadingOrFlankButton()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            var hud = BuildHud(arena, null);
+            var sent = new List<string>();
+            arena.OnLiveCockpitVerbRequested += sent.Add;
+            void Frame(bool immobile)
+            {
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(LockFrame("B1", "hostile")
+                    .Replace(@"""heat"": 0", @"""immobile"": " + (immobile ? "true" : "false") + @", ""heat"": 0")));
+                hud.Overlays.RefreshArenaHud();
+            }
+            foreach (string field in new[] { "_mobHdgNBtn", "_mobHdgEBtn", "_mobHdgSBtn", "_mobHdgWBtn", "_mobFlkLBtn", "_mobFlkRBtn", "_mobBreakBtn", "_mobAngleBtn", "_targetFaceBtn" })
+            {
+                Frame(immobile: false);
+                Assert.IsTrue(OverlayButton(hud.Overlays, field).interactable, field);
+                Frame(immobile: true);
+                Assert.IsFalse(OverlayButton(hud.Overlays, field).interactable, field);
+                sent.Clear();
+                OverlayButton(hud.Overlays, field).onClick.Invoke();
+                CollectionAssert.IsEmpty(sent, field);
+            }
+        }
+
+        [Test]
+        public void B327_ATwelveOnTwelveRosterScrollsInsideItsPanel()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            var hud = BuildHud(arena, null);
+            hud.ReplayHud.BindArena(arena);
+            string roster = string.Join(",", Enumerable.Range(0, 24).Select(i =>
+                @"{ ""callsign"": """ + (i < 12 ? "R" : "B") + (i % 12 + 1) + @""", ""team"": """ + (i < 12 ? "red" : "blue") + @""" }"));
+            string poses = string.Join(",", Enumerable.Range(0, 24).Select(i => $"[{10 + i}, 10, 90]"));
+            arena.HandleReplayPanelFrame(JsonNode.Parse(@"{ ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                ""match"": 510, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64, ""end_ms"": 5000,
+                ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                ""roster"": [" + roster + @"], ""keyframes"": [[0, [" + poses + @"]]], ""shots"": [], ""destroyed"": [] }"));
+            var scroll = (ScrollRect)typeof(TacSimReplayControlsHud)
+                .GetField("_rosterScroll", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hud.ReplayHud);
+            // The headless stubs lay nothing out: there, give the list its size on the card, 64 percent of 466 px less the header.
+            if (scroll.viewport.rect.height <= 0f) scroll.viewport.sizeDelta = new Vector2(0f, 262f);
+            float seen = scroll.viewport.rect.height;
+            hud.ReplayHud.RefreshView();
+            Assert.AreEqual(24, hud.ReplayHud.VisibleRosterRowCount);
+            Assert.IsNotNull(scroll.viewport.GetComponent<RectMask2D>());
+            Assert.Greater(scroll.content.sizeDelta.y, seen);
+
+            // The last unit is followed: its row comes into view. A redraw leaves the list where the player scrolls it.
+            arena.SelectReplayFocusUnit(23);
+            hud.ReplayHud.RefreshView();
+            Assert.AreEqual(scroll.content.sizeDelta.y - seen, scroll.content.anchoredPosition.y, 0.1f);
+            scroll.content.anchoredPosition = new Vector2(0f, 40f);
+            hud.ReplayHud.RefreshView();
+            Assert.AreEqual(40f, scroll.content.anchoredPosition.y, 0.1f);
+            arena.SelectReplayFocusUnit(0);
+            hud.ReplayHud.RefreshView();
+            Assert.AreEqual(0f, scroll.content.anchoredPosition.y, 0.1f);
+        }
+
+        [TestCase(KeyCode.Space, "fire")]
+        [TestCase(KeyCode.G, "fire all")]
+        public void B328_AFireKeyCountsTheReloadDownAndSaysHowLong(KeyCode key, string order)
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            var sent = new List<string>();
+            var said = new List<string>();
+            arena.OnLiveCockpitVerbRequested += sent.Add;
+            arena.OnFireHeldBack += said.Add;
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(LockFrame("B1", "hostile").Replace(@"""ready"": true", @"""ready"": false, ""ready_in_ms"": 200")));
+
+            arena.State.WeaponsReadAtMs -= 100;
+            Assert.IsFalse(arena.HandleArenaCombatHotkey(key));
+            CollectionAssert.IsEmpty(sent);
+            CollectionAssert.AreEqual(new[] { "Reloading: ready in 0.1 s. Nothing was fired." }, said);
+
+            arena.State.WeaponsReadAtMs -= 150;
+            Assert.IsTrue(arena.HandleArenaCombatHotkey(key));
+            CollectionAssert.AreEqual(new[] { order }, sent);
+            Assert.AreEqual(1, said.Count);
+        }
+
+        /// <summary>The arena as a pilot has it: the ground, then the frame that a real server wrote.</summary>
+        private OocArenaController LiveArena()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            arena.BuildArenaTerrain(TacSimAssetCatalog.LoadOrDefault(), TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame()));
+            return arena;
+        }
+
+        [Test]
+        public void B467_AReplayStartsWithNoneOfTheLiveContacts()
+        {
+            var arena = LiveArena();
+            var rigs = new List<Transform>();
+            foreach (var contact in arena.State.Contacts)
+            {
+                Assert.IsTrue(arena.TryGetContactRig(contact.Designator, out var rig), contact.Designator);
+                rigs.Add(rig.Root.transform);
+            }
+            Assert.Greater(rigs.Count, 1);
+            CollectionAssert.IsSubsetOf(rigs, _root.GetComponentsInChildren<Transform>(true));
+            arena.ExitArena();
+            foreach (var contact in arena.State.Contacts)
+                Assert.IsFalse(arena.TryGetContactRig(contact.Designator, out _), contact.Designator);
+            CollectionAssert.IsEmpty(_root.GetComponentsInChildren<Transform>(true).Intersect(rigs), "The vehicles must be gone from the scene");
+        }
+
+        [Test]
+        public void B468_AMatchWithNoObjectiveHasNoCaptureZone()
+        {
+            var arena = LiveArena();
+            Assert.AreEqual("skirmish", arena.State.Mode);
+            Assert.IsFalse(_root.GetComponentsInChildren<Transform>(true).Any(t => t.name == "HoldCaptureZone"));
+            Assert.IsFalse(arena.IsDynamicObjectiveRingVisible);
+            Assert.IsFalse(arena.TryGetActiveObjectiveWorldPos(out _, out _));
+            Assert.IsFalse(arena.TryGetActiveObjectiveBearingDeg(out _, out _, out _));
+
+            var sent = new List<string>();
+            arena.OnLiveCockpitVerbRequested += sent.Add;
+            var spots = arena.TerrainGrid.KeySpots;
+            arena.ExecuteCockpitAction("order all advance");
+            var last = spots[spots.Count - 1];
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame().Replace(@"""objective"": null",
+                $@"""objective"": {{ ""cell"": [{last.CellX}, {last.CellY}], ""letter"": ""{last.Letter}"", ""radius_cells"": 6 }}")));
+            arena.ExecuteCockpitAction("order all advance");
+            CollectionAssert.AreEqual(new[] { "order all advance " + spots[0].Letter, "order all advance " + last.Letter }, sent);
+            Assert.IsTrue(arena.TryGetActiveObjectiveWorldPos(out _, out string letter));
+            Assert.AreEqual(last.Letter, letter);
         }
     }
 }

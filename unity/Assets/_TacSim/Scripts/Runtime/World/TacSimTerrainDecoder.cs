@@ -113,8 +113,6 @@ namespace TacSim.World
 
         public ArenaZoneRect RedEntryZone;
         public ArenaZoneRect BlueEntryZone;
-        public string HoldSpotLetter = "B";
-        public int HoldRadiusCells = 6;
         public List<ArenaKeySpotDef> KeySpots = new List<ArenaKeySpotDef>();
         public List<ArenaSpawnPoseDef> Spawns = new List<ArenaSpawnPoseDef>();
 
@@ -646,28 +644,6 @@ namespace TacSim.World
                     grid.BlueEntryZone = ParseZoneRect(ezNode["blue"]);
                 }
 
-                string holdSpotTarget = null;
-                var modesNode = aDef["modes"];
-                if (modesNode.IsArray)
-                {
-                    var mArr = modesNode.AsArray();
-                    for (int i = 0; i < mArr.Count; i++)
-                    {
-                        var m = mArr[i];
-                        if (m.IsObject && string.Equals(m.Str("mode", string.Empty), "hold", StringComparison.OrdinalIgnoreCase))
-                        {
-                            holdSpotTarget = m.Str("spot", "B");
-                            grid.HoldRadiusCells = m.Int("radius_cells", 6);
-                            break;
-                        }
-                    }
-                }
-                else if (modesNode.IsObject && modesNode["hold"].IsObject)
-                {
-                    holdSpotTarget = modesNode["hold"].Str("spot", "B");
-                    grid.HoldRadiusCells = modesNode["hold"].Int("radius_cells", 6);
-                }
-
                 var ksArr = aDef["key_spots"].AsArray();
                 if (ksArr != null)
                 {
@@ -701,12 +677,6 @@ namespace TacSim.World
                             CellX = cx,
                             CellY = cy
                         });
-                        if (!string.IsNullOrEmpty(holdSpotTarget) &&
-                            (string.Equals(holdSpotTarget, name, StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(holdSpotTarget, letter, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            grid.HoldSpotLetter = letter;
-                        }
                     }
                 }
 

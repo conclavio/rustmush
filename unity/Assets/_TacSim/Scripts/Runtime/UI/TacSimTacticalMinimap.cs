@@ -1901,17 +1901,7 @@ namespace TacSim.UI
                         var sp = grid.KeySpots[i];
                         Vector2 spUv = CellToUv(sp.CellX + 0.5f, sp.CellY + 0.5f);
                         if (spUv.x < 0f || spUv.x > 1f || spUv.y < 0f || spUv.y > 1f) continue;
-                        bool isHold = string.Equals(sp.Letter, grid.HoldSpotLetter, StringComparison.OrdinalIgnoreCase);
-                        Color32 spCol = isHold ? holdRingCol : new Color32(92, 224, 248, 255);
-                        Vector2 spPx = UvToPx(spUv);
-                        DrawFilledCircle(spPx, 2.5f, spCol);
-                        if (isHold && (isSpectator || st == null || !st.HasDynamicObjective))
-                        {
-                            float holdRadPx = Mathf.Clamp((grid.HoldRadiusCells * span / _arenaSpanCellsX) * MapTexSize, 6f, MapTexSize * 0.4f);
-                            DrawCircleOutline(spPx, holdRadPx, holdRingCol);
-                            LastArenaMinimapHasObjective = true;
-                            LastArenaMinimapHoldOwner = holdOwner;
-                        }
+                        DrawFilledCircle(UvToPx(spUv), 2.5f, new Color32(92, 224, 248, 255));
                     }
                 }
             }

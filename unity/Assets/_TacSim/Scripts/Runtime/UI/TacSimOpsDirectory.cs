@@ -715,9 +715,7 @@ namespace TacSim.UI
                 var spots = _arena.TerrainGrid.KeySpots;
                 if (spots != null)
                 {
-                    string activeHold = _arena.State != null && _arena.State.HasDynamicObjective && !string.IsNullOrEmpty(_arena.State.ObjectiveLetter)
-                        ? _arena.State.ObjectiveLetter
-                        : (_arena.TerrainGrid.HoldSpotLetter ?? string.Empty);
+                    string activeHold = _arena.State != null && _arena.State.HasDynamicObjective ? _arena.State.ObjectiveLetter : string.Empty;
                     Vector3 ownLocal = _arena.PlayerVehicleTransform != null
                         ? _arena.PlayerVehicleTransform.position - OocArenaController.ArenaStageOrigin
                         : (_arena.State != null ? _arena.ArenaWorldMetersToLocalPos(_arena.State.Xm, _arena.State.Zm) : Vector3.zero);
