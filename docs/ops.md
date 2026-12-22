@@ -3688,7 +3688,7 @@ on. The code is `crates/mush-net-web/src/content_pr.rs`.
 
 | `[web]` key | Environment | Meaning |
 |---|---|---|
-| `content_studio_repo_dir` | `RUSTMUSH_CONTENT_REPO_DIR` | a git checkout of this repository |
+| `content_studio_repo_dir` | `RUSTMUSH_CONTENT_REPO_DIR` | a git checkout of this repository, with its **full history** |
 | `content_studio_pr_token` | `RUSTMUSH_CONTENT_PR_TOKEN` | a random secret of at least 32 bytes; never put it in a file that is committed |
 | `content_studio_pr_base_branch` | none | the branch to start from, `main` by default |
 | `content_studio_pr_push` | none | `false` by default: the commit stays in the checkout. `true` pushes the branch and runs `gh pr create`, so the process needs `gh` and its own GitHub credentials |
@@ -3704,6 +3704,11 @@ checkout directly; preflight and `/pr` first fetch the base branch from `origin`
 | `GET /api/content-studio/repo-status` | says whether the service is on, the base branch, and the open studio branches |
 | `POST /api/content-studio/preflight` | compares the files with the base branch |
 | `POST /api/content-studio/pr` | commits, and pushes if pushing is on; `dry_run` returns the diff only |
+
+**A stale file is refused.** Each file says which text the author started from. When the base branch has
+moved on since, or has deleted the file, `/pr` answers 409, commits nothing, and sends the base branch's
+text so that the author can go on from it. A shallow clone cannot show whether a missing file was deleted,
+so there the request is refused too; `git fetch --unshallow` mends the checkout.
 
 **Before you turn it on, know this:**
 - **The token is shared, and it is the only check.** The service does not look at who is logged in.

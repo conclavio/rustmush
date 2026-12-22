@@ -1,6 +1,7 @@
 <script lang="ts">
   // Cut CS.1 — NPC Studio (Station Cast, Crew, Passengers, and Lore Pools)
   // (doc 34 §3, D-34-3, D-34-4, D-34-8, D-34-9).
+  import { onDestroy } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
@@ -411,9 +412,25 @@
     }
   }
 
+  let closed = false;
+  onDestroy(() => (closed = true));
+
+  /** The pack open here, or null once this tab is closed. */
+  function openPackId(): string | null {
+    if (closed) return null;
+    const doc = documentJson as { manifest?: { id?: unknown } } | null;
+    return typeof doc?.manifest?.id === "string" ? doc.manifest.id : "";
+  }
+
+  function npcOf(entryId: string | undefined): NpcEditorModel | undefined {
+    return closed ? undefined : npcs.find((n) => n.entryId === entryId);
+  }
+
   async function runAssist(scope: string, createNew = false): Promise<void> {
     if (!rpc) return;
     assistingScope = scope;
+    const askedPackId = openPackId();
+    const askedEntryId = createNew ? undefined : activeNpc?.entryId;
     const res = await rpc.request({
       op: "assist",
       family: "npc",
@@ -427,10 +444,16 @@
       return;
     }
     if (res.status === "assisted") {
+      // The author may have opened another pack or NPC since, and the draft is not about that one.
+      const target = npcOf(askedEntryId);
+      if (openPackId() !== askedPackId || (askedEntryId !== undefined && !target)) {
+        onError(`The ${scope} draft came after ${askedEntryId ?? "its pack"} was closed, so it was dropped. Ask again.`);
+        return;
+      }
       onStatus(
         `Assisted ${scope} (${res.model}, prompt ${res.prompt_hash.slice(0, 8)}…)`,
       );
-      if (createNew || !activeNpc) {
+      if (!target) {
         const patchObj = res.patch as Record<string, unknown>;
         const slug =
           typeof patchObj.slug === "string"
@@ -464,7 +487,8 @@
         };
         commitNpc(applyAssistPatchToNpc(base, "full", res.patch));
       } else {
-        commitNpc(applyAssistPatchToNpc(activeNpc, scope, res.patch));
+        // The author may be on another NPC of this pack by now, and stays there.
+        onChange(applyNpcModelToDoc(documentJson!, applyAssistPatchToNpc(target, scope, res.patch)));
       }
     }
   }

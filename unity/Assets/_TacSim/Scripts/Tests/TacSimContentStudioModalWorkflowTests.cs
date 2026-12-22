@@ -168,7 +168,7 @@ namespace TacSim.Tests
 
                     // Mark checked with digest -> status pill becomes "checked"
                     var staged = modal.Workspace.Get(modal.SelectedDocumentId);
-                    modal.Workspace.MarkChecked(staged.Id, staged.RepoPath, staged.CurrentDoc, "abcdef1234567890", null, null);
+                    modal.Workspace.MarkChecked(staged.Id, staged.RepoPath, staged.CurrentDoc, "abcdef1234567890", null, null, modal.Workspace.RevisionOf(staged.Id));
                     Assert.AreEqual("checked", modal.ActiveCheckStatusKind);
                     Assert.AreEqual("Server Checked (abcdef12)", modal.ActiveCheckStatusLabel);
                     Assert.AreEqual(0, modal.UncheckedStagedCount);
@@ -350,7 +350,7 @@ namespace TacSim.Tests
                                 Pack = cascadePack,
                                 Baseline = cascadeBase,
                             }
-                        });
+                        }, modal.Workspace.RevisionOf("neighborhood.ceres_freeport"));
 
                     // ReviewCascadeInWorkspace focuses cascade pack, sets status filter to cascade, and switches to Workspace tab
                     Assert.IsTrue(modal.ReviewCascadeInWorkspace());
