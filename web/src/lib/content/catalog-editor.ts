@@ -872,7 +872,8 @@ export function defaultSpaceMountMagazine(mountId: string): number {
   return 40;
 }
 
-function sanitizeSpaceFitMount(
+/** Bring one slot within `SpaceFitDef::check_against` (`crates/tacsim/src/definitions/space_mount.rs`). */
+export function sanitizeSpaceFitMount(
   mountObj: Record<string, unknown>,
   otherIds: ReadonlySet<string>,
 ): Record<string, unknown> {

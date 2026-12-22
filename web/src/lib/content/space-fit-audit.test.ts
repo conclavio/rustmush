@@ -70,7 +70,7 @@ describe("space-fit-audit", () => {
     expect(clean.readinessScore).toBe(100);
   });
 
-  it("flags invalid laser mode, empty kinetic magazines, non-positive RCS rates, and heals in one click", () => {
+  it("flags invalid laser mode, empty kinetic magazines and non-positive RCS rates, and mends only what the loader refuses", () => {
     const broken: JsonValue = {
       manifest: { id: "tacsim.pack.space_fits", version: 1, kind: "rules_definition", requires: [] },
       entries: {
@@ -112,11 +112,64 @@ describe("space-fit-audit", () => {
     expect(before.spinalGuns).toBe(1);
 
     const { doc: healed, fixedCount } = repairSpaceFit(broken, "tacsim.space_fit.corvette");
-    expect(fixedCount).toBeGreaterThanOrEqual(7);
+    expect(fixedCount).toBe(5);
     const defAfter = (healed as { entries: Record<string, { def: JsonValue }> }).entries["tacsim.space_fit.corvette"]!.def;
     const after = analyzeSpaceFit(defAfter);
-    expect(after.findings).toEqual([]);
-    expect(after.readinessScore).toBe(100);
+    expect(after.findings.filter((f) => f.severity === "error")).toEqual([]);
+    // Empty magazines and no decoys are legal, so they stay as the author wrote them.
+    const mended = defAfter as { decoys: number; mounts: Array<{ magazine?: number }> };
+    expect(mended.decoys).toBe(0);
+    expect(mended.mounts.map((m) => m.magazine)).toEqual([undefined, 0, 0, 0]);
+  });
+
+  it("refuses the laser slots the loader refuses, on the shipped corvette", () => {
+    const shipped = JSON.parse(
+      readFileSync(path.resolve(__dirname, "../../../../crates/tacsim/content/space/fits.json"), "utf-8"),
+    ) as { entries: Record<string, { def: { mounts: Array<Record<string, JsonValue>> } }> };
+    const id = "tacsim.space_fit.corvette";
+    const edited = (change: (slot: Record<string, JsonValue>) => void): JsonValue => {
+      const doc = JSON.parse(JSON.stringify(shipped)) as typeof shipped;
+      for (const slot of doc.entries[id]!.def.mounts) {
+        if (String(slot.mount).includes("laser")) change(slot);
+      }
+      return doc as unknown as JsonValue;
+    };
+    const defOf = (doc: JsonValue): JsonValue =>
+      (doc as unknown as { entries: Record<string, { def: JsonValue }> }).entries[id]!.def;
+    const codes = (doc: JsonValue): string[] => [
+      ...new Set(analyzeSpaceFit(defOf(doc)).findings.map((f) => f.code)),
+    ];
+    expect(codes(edited(() => {}))).toEqual([]);
+
+    const noModes = edited((s) => {
+      delete s.modes;
+      delete s.mode;
+      s.magazine = 5;
+    });
+    expect(codes(noModes)).toEqual(["INVALID_LASER_MODE", "LASER_HAS_MAGAZINE"]);
+    expect(analyzeSpaceFit(defOf(noModes)).readinessScore).toBeLessThan(100);
+    expect(codes(edited((s) => void delete s.mode))).toEqual(["INVALID_LASER_MODE"]);
+    expect(codes(edited((s) => void (s.modes = [])))).toEqual(["INVALID_LASER_MODE"]);
+    expect(codes(edited((s) => void (s.magazine = 5)))).toEqual(["LASER_HAS_MAGAZINE"]);
+
+    const fixed = defOf(repairSpaceFit(noModes, id).doc);
+    expect(analyzeSpaceFit(fixed).findings.filter((f) => f.severity === "error")).toEqual([]);
+    for (const slot of (fixed as { mounts: Array<Record<string, JsonValue>> }).mounts) {
+      if (String(slot.mount).includes("laser")) expect(slot).not.toHaveProperty("magazine");
+    }
+
+    // The healer that swaps an unknown mount for a laser takes the old magazine off.
+    const swapped = healSpaceFitPack(
+      edited((s) => {
+        s.mount = "tacsim.space_mount.laser_mk9";
+        s.magazine = 5;
+      }),
+    );
+    expect(swapped.changed).toBe(true);
+    for (const slot of (defOf(swapped.doc) as { mounts: Array<Record<string, JsonValue>> }).mounts) {
+      if (String(slot.mount).includes("laser")) expect(slot).not.toHaveProperty("magazine");
+    }
+    expect(codes(swapped.doc)).toEqual([]);
   });
 
   it("skips single-mode lasers when flipping dual-mode posture and repairs non-positive RCS rates in balanceSpaceFitRcsDamping", () => {
@@ -196,7 +249,7 @@ describe("space-fit-audit", () => {
     expect(healSpaceFitPack(shippedDoc, shippedUnits).changed).toBe(false);
   });
 
-  it("synthesizes fits from an empty space_fits pack, respects custom knownMountIds, and heals idempotently", () => {
+  it("adds no fit to an empty space_fits pack, respects custom knownMountIds, and heals idempotently", () => {
     const emptyPack: JsonValue = {
       manifest: { id: "tacsim.pack.space_fits", version: 1, kind: "rules_definition", requires: [] },
       entries: {},
@@ -211,15 +264,9 @@ describe("space-fit-audit", () => {
     expect(before.readinessScore).toBe(0);
     expect(before.grade).toBe("F");
     expect(before.uncoveredShipUnitIds).toEqual(["tacsim.unit.cruiser_mk2", "tacsim.unit.dray"]);
-    expect(before.autoFixableCount).toBe(2);
-
+    // An unfitted hull is shown. A stock fit is the shipped pack's own entry.
     const heal = healSpaceFitPack(emptyPack, fleet);
-    expect(heal.changed).toBe(true);
-    expect(heal.synthesizedFits).toBe(2);
-    expect(heal.pinnedManifestRequires).toBe(1);
-    expect(heal.scoreAfter).toBe(100);
-    expect(heal.gradeAfter).toBe("A");
-    expect(healSpaceFitPack(heal.doc, fleet).changed).toBe(false);
+    expect((heal.doc as { entries: object }).entries).toEqual({});
 
     // Custom mount ID accepted when supplied in knownMountIds
     const customDoc: JsonValue = {

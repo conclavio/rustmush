@@ -34,7 +34,7 @@ const SPACE_FIT_DOC: JsonValue = {
 };
 
 describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
-  it("flags unbalanced RCS damping, balances to 50%, upgrades hauler screen, and heals fleet pack in one click", async () => {
+  it("flags unbalanced RCS damping, balances to 50%, upgrades hauler screen, and pins the mounts pack in one click", async () => {
     const onChange = vi.fn();
     const { getByRole, getByTestId, getByText } = render(CatalogStudio, {
       props: {
@@ -58,9 +58,12 @@ describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
     expect(onChange).toHaveBeenCalledTimes(3);
     const healedDoc = onChange.mock.calls[2]![0] as JsonValue;
     const after = analyzeSpaceFitPackReadiness(healedDoc);
-    expect(after.readinessScore).toBe(100);
-    expect(after.grade).toBe("A");
-    expect(after.readyForRelease).toBe(true);
+    expect(after.totalErrors).toBe(0);
+    expect(after.missingSpaceMountsRequire).toBe(false);
+    // The unbalanced damping is legal, so the healer leaves it to the button above.
+    const rcsOf = (doc: JsonValue): unknown =>
+      (doc as { entries: Record<string, { def: { rcs: unknown } }> }).entries["tacsim.space_fit.dray"]!.def.rcs;
+    expect(rcsOf(healedDoc)).toEqual(rcsOf(SPACE_FIT_DOC));
   });
 
   it("renders Space Ordnance Matrix bar across active space_fit + staged space_mount pack and copies Markdown (PR 270)", async () => {
