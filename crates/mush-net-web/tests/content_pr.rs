@@ -25,13 +25,21 @@ const TEST_TOKEN_7: &str = "stale-base-token-44-padding-for-32-bytes!!";
 const DRAY_ON_MAIN: &str = "{\n  \"label\": \"Dray\"\n}\n";
 
 fn make_signed_pack_json(id: &str, version: u32) -> String {
+    make_signed_pack_with_pins(id, version, &[])
+}
+
+fn make_signed_pack_with_pins(id: &str, version: u32, pins: &[(&str, u32)]) -> String {
+    let requires: Vec<Value> = pins
+        .iter()
+        .map(|(id, version)| json!({ "id": id, "version": version }))
+        .collect();
     let mut doc = json!({
         "manifest": {
             "id": id,
             "version": version,
             "kind": "rules_definition",
             "digest": "0".repeat(64),
-            "requires": []
+            "requires": requires
         },
         "entries": {}
     });
@@ -1140,6 +1148,115 @@ async fn content_pr_refuses_to_bring_back_a_file_deleted_on_the_base() {
     let body: Value = resp.json().await.expect("shallow json");
     let error = body["error"].as_str().expect("error text");
     assert!(error.contains("full history"), "{error}");
+}
+
+/// A pack loads only with the exact versions that it pins, and only the base branch and the submission
+/// say which versions those are. The server's build may be older than the base branch, and a trial in
+/// the running world is in no file.
+#[tokio::test]
+async fn content_pr_refuses_a_pin_on_a_version_that_is_in_no_file() {
+    let repo = TempGitRepo::create();
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_7.to_owned());
+    cfg.content_studio_pr_base_branch = "main".to_owned();
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+    let lane = repo.dir.join("crates/tacsim/content/lane");
+    std::fs::create_dir_all(&lane).expect("mkdir lane");
+    for (file, version) in [("up.json", 3), ("up-v2.json", 2)] {
+        std::fs::write(lane.join(file), make_signed_pack_json("lane.up", version)).expect("write");
+    }
+    run_git(&repo.dir, &["add", "."]);
+    run_git(
+        &repo.dir,
+        &["commit", "-m", "raise the lane, and keep its old text"],
+    );
+
+    let dep =
+        |version: u32, pins: &[(&str, u32)]| make_signed_pack_with_pins("cast.dep", version, pins);
+    let station = make_signed_pack_json("station.new", 1);
+    for (case, files, fault) in [
+        (
+            "the base branch's version",
+            json!([{ "path": "cast/dep.json", "content": dep(1, &[("lane.up", 3)]) }]),
+            None,
+        ),
+        (
+            "a version that is only kept beside the new one",
+            json!([{ "path": "cast/dep.json", "content": dep(1, &[("lane.up", 2)]) }]),
+            Some("lane.up@2, but the base branch has version 3"),
+        ),
+        (
+            "a version of the running world alone",
+            json!([{ "path": "cast/dep.json", "content": dep(1, &[("lane.up", 4)]) }]),
+            Some("lane.up@4, but the base branch has version 3"),
+        ),
+        (
+            "a pack of the running world alone",
+            json!([{ "path": "cast/dep.json", "content": dep(1, &[("station.new", 1)]) }]),
+            Some("station.new@1, but the base branch has no such pack"),
+        ),
+        (
+            "the same pack in the submission",
+            json!([
+                { "path": "cast/dep.json", "content": dep(1, &[("lane.up", 3), ("station.new", 1)]) },
+                { "path": "atlas/new.json", "content": station },
+            ]),
+            None,
+        ),
+        (
+            "another version in the submission",
+            json!([
+                { "path": "cast/dep.json", "content": dep(1, &[("station.new", 2)]) },
+                { "path": "atlas/new.json", "content": station },
+            ]),
+            Some("station.new@2, but this pull request has version 1"),
+        ),
+        (
+            "an old text that the submission keeps",
+            json!([
+                { "path": "cast/dep.json", "content": dep(2, &[("lane.up", 3)]) },
+                { "path": "cast/dep-v1.json", "content": dep(1, &[("lane.up", 2)]) },
+            ]),
+            None,
+        ),
+    ] {
+        let send = |route: &str| {
+            client
+                .post(format!("http://{addr}/api/content-studio/{route}"))
+                .bearer_auth(TEST_TOKEN_7)
+                .json(&json!({ "title": "pins", "dry_run": true, "files": files }))
+                .send()
+        };
+        let resp = send("preflight").await.expect("preflight");
+        assert_eq!(resp.status(), StatusCode::OK, "{case}");
+        let preflight: Value = resp.json().await.expect("preflight json");
+        let resp = send("pr").await.expect("pr");
+        let status = resp.status();
+        let submitted: Value = resp.json().await.expect("pr json");
+        assert_eq!(preflight["has_conflicts"], json!(false), "{case}");
+        match fault {
+            None => {
+                assert_eq!(preflight["ok"], json!(true), "{case}: {preflight}");
+                assert_eq!(status, StatusCode::OK, "{case}: {submitted}");
+            }
+            Some(fault) => {
+                assert_eq!(preflight["has_errors"], json!(true), "{case}");
+                assert_eq!(preflight["files"][0]["status"], json!("invalid"), "{case}");
+                let detail = preflight["files"][0]["detail"].as_str().expect("detail");
+                assert!(detail.contains(fault), "{case}: {detail}");
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{case}");
+                let error = submitted["error"].as_str().expect("error text");
+                assert!(
+                    error.contains("cast/dep.json") && error.contains(fault),
+                    "{case}: {error}"
+                );
+            }
+        }
+    }
 }
 
 /// A browser reads `10.0` as the number 10, so its baseline hash is over `10`. The same document and

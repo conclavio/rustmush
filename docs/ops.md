@@ -3710,6 +3710,10 @@ moved on since, or has deleted the file, `/pr` answers 409, commits nothing, and
 text so that the author can go on from it. A shallow clone cannot show whether a missing file was deleted,
 so there the request is refused too; `git fetch --unshallow` mends the checkout.
 
+**A pin on a version that is in no file is refused.** A pack loads only with the exact versions that it
+pins. So each pin of a submitted pack must name the version of a pack in the same request, or else the
+version on the base branch. `/pr` answers 400, and preflight marks the file `invalid`.
+
 **Before you turn it on, know this:**
 - **The token is shared, and it is the only check.** The service does not look at who is logged in.
   Anyone with the token can commit, and every commit has the same author, "RustMUSH Content Studio". So

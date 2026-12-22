@@ -22,7 +22,7 @@
 //! - **Isolated worktree with guaranteed cleanup**: every request runs inside a
 //!   dedicated temporary `git worktree` removed unconditionally on exit.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -700,6 +700,23 @@ pub(crate) async fn submit_content_pr(
     .await
     {
         return refusal.into_response();
+    }
+    let submitted = validated_files
+        .iter()
+        .map(|(path, content)| (path.as_str(), content.as_str()));
+    match pins_in_no_file(&repo_dir, &base_sha, submitted).await {
+        Ok(faults) if faults.is_empty() => {}
+        Ok(faults) => {
+            let lines: Vec<String> = faults
+                .iter()
+                .map(|(path, detail)| format!("`{path}`: {detail}"))
+                .collect();
+            return err_json(
+                StatusCode::BAD_REQUEST,
+                &format!("Refused: {}", lines.join(" ")),
+            );
+        }
+        Err(err) => return err_json(StatusCode::BAD_REQUEST, &err),
     }
 
     // Provision a unique sequence + cryptographic random suffix for isolated worktree & branch collision safety (B-146).
@@ -1490,6 +1507,126 @@ async fn compare_file_with_base(
     )
 }
 
+/// What a pack's manifest says of its version, and of the version of each pack that it requires.
+struct PackPins {
+    id: String,
+    version: u64,
+    pins: Vec<(String, u64)>,
+}
+
+fn pack_pins(doc: &serde_json::Value) -> Option<PackPins> {
+    let named = |value: &serde_json::Value| {
+        let id = value.get("id")?.as_str()?.to_owned();
+        Some((id, value.get("version")?.as_u64()?))
+    };
+    let manifest = doc.get("manifest")?;
+    let (id, version) = named(manifest)?;
+    let requires = manifest.get("requires").and_then(|pins| pins.as_array());
+    let pins = requires.into_iter().flatten().filter_map(named).collect();
+    Some(PackPins { id, version, pins })
+}
+
+/// The version of each content pack at `rev`. An older version that is kept beside it does not count.
+async fn pack_versions_at(repo_dir: &Path, rev: &str) -> Result<BTreeMap<String, u64>, String> {
+    let listed = run_git(
+        repo_dir,
+        &["ls-tree", "-r", "--name-only", rev, "--", "crates"],
+    )
+    .await?;
+    let blobs: Vec<String> = listed
+        .lines()
+        .filter(|path| path.contains("/content/") && path.ends_with(".json"))
+        .map(|path| format!("{rev}:{path}"))
+        .collect();
+    let mut versions = BTreeMap::new();
+    // One `git show` prints many files, one after the other. Windows limits the length of a command.
+    for blobs in blobs.chunks(100) {
+        let mut args = vec!["show"];
+        args.extend(blobs.iter().map(String::as_str));
+        let texts = run_git(repo_dir, &args).await?;
+        for doc in serde_json::Deserializer::from_str(&texts).into_iter::<serde_json::Value>() {
+            let doc = doc.map_err(|err| format!("a content file there is not JSON: {err}"))?;
+            if let Some(pack) = pack_pins(&doc) {
+                let held = versions.entry(pack.id).or_insert(pack.version);
+                *held = pack.version.max(*held);
+            }
+        }
+    }
+    Ok(versions)
+}
+
+/// For each submitted path, the pins that name a version which would be in no file. A pack loads only
+/// with the exact versions that it pins. A client cannot judge this: it knows the versions that the
+/// server was built with or holds as a trial, and the base branch may have others.
+async fn pins_in_no_file(
+    repo_dir: &Path,
+    base_sha: &str,
+    files: impl Iterator<Item = (&str, &str)>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut submitted: BTreeMap<String, (&str, PackPins)> = BTreeMap::new();
+    for (path, content) in files {
+        let doc = serde_json::from_str(content).ok();
+        let Some(pack) = doc.as_ref().and_then(pack_pins) else {
+            continue;
+        };
+        // An older version that is kept beside the new one keeps its old pins.
+        if submitted
+            .get(&pack.id)
+            .is_none_or(|(_, newest)| pack.version > newest.version)
+        {
+            submitted.insert(pack.id.clone(), (path, pack));
+        }
+    }
+    let in_submission = |(id, version): &(String, u64)| {
+        submitted
+            .get(id)
+            .is_some_and(|(_, pack)| pack.version == *version)
+    };
+    if submitted
+        .values()
+        .all(|(_, pack)| pack.pins.iter().all(in_submission))
+    {
+        return Ok(BTreeMap::new());
+    }
+    let base = pack_versions_at(repo_dir, base_sha)
+        .await
+        .map_err(|err| format!("Cannot compare the pins with the base branch: {err}."))?;
+    let mut faults = BTreeMap::new();
+    for (path, pack) in submitted.values() {
+        if base
+            .get(&pack.id)
+            .is_some_and(|newest| *newest > pack.version)
+        {
+            continue;
+        }
+        let wrong: Vec<String> = pack
+            .pins
+            .iter()
+            .filter_map(|(pin, wanted)| {
+                let (held, place) = match submitted.get(pin) {
+                    Some((_, pack)) => (Some(&pack.version), "this pull request"),
+                    None => (base.get(pin), "the base branch"),
+                };
+                match held {
+                    Some(held) if held == wanted => None,
+                    Some(held) => Some(format!("{pin}@{wanted}, but {place} has version {held}")),
+                    None => Some(format!("{pin}@{wanted}, but {place} has no such pack")),
+                }
+            })
+            .collect();
+        if !wrong.is_empty() {
+            faults.insert(
+                (*path).to_owned(),
+                format!(
+                    "Pins {}. Pin the version that is there, or add the pinned pack to this pull request.",
+                    wrong.join("; ")
+                ),
+            );
+        }
+    }
+    Ok(faults)
+}
+
 /// `POST /api/content-studio/preflight` — read-only drift, conflict, and branch
 /// monitor check comparing staged files against `base_branch` without creating
 /// a worktree or mutating git state.
@@ -1554,6 +1691,23 @@ pub(crate) async fn preflight_content_pr(
         has_conflicts |= conflict;
         has_errors |= invalid;
         reports.push(rep);
+    }
+    let submitted = reports
+        .iter()
+        .zip(&req.files)
+        .map(|(report, file)| (report.path.as_str(), file.content.as_str()));
+    let faults = match pins_in_no_file(&repo_dir, &base_sha, submitted).await {
+        Ok(faults) => faults,
+        Err(err) => return err_json(StatusCode::BAD_REQUEST, &err),
+    };
+    for report in &mut reports {
+        if let Some(detail) = faults.get(&report.path)
+            && !matches!(report.status.as_str(), "invalid" | "upstream_drift")
+        {
+            has_errors = true;
+            report.status = "invalid".to_owned();
+            report.detail.clone_from(detail);
+        }
     }
 
     let studio_branches = list_studio_branch_summaries(&repo_dir, &base_sha).await;
