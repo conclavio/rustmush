@@ -53,12 +53,14 @@ namespace TacSim.Tests
             string bulletins = "",
             string balance = @"""balance_minor"": 2500000, ""balance_text"": ""25000.00cr"",",
             bool lockerOpen = true,
-            long arrears = 0L) => Apply($@"{{
+            long arrears = 0L,
+            string docked = @"""docked"": true, ""port"": ""ceres_port""",
+            int cargoKg = 0) => Apply($@"{{
                 ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""Ceres Freeport"", {balance}
                 ""listings"": [{listings}],
-                ""ship"": {{ ""hull_id"": ""#91"", ""docked"": true, ""port"": ""ceres"", ""stowage"": {{
+                ""ship"": {{ ""hull_id"": ""#91"", {docked}, ""stowage"": {{
                     ""vault_id"": 41, ""charter_locked"": false,
-                    ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000,
+                    ""cargo_kg"": {cargoKg}, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000,
                     ""items"": [{hold}], ""supplies"": [] }} }},
                 ""locker"": {{ ""open"": {(lockerOpen ? "true" : "false")}, ""venue"": ""ceres"", ""vault_id"": {(lockerOpen ? "77" : "null")},
                     ""mass_kg"": 0, ""mass_limit_kg"": 20000, ""volume_l"": 0, ""volume_limit_l"": 40000,
@@ -70,8 +72,10 @@ namespace TacSim.Tests
             $@"{{ ""good"": ""{good}"", ""label"": ""{good}"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""qty"": {qty}, ""movable_qty"": {movable},
                 ""unit_mass_kg"": 1000, ""unit_volume_l"": 400, ""total_mass_kg"": {qty * 1000}, ""total_volume_l"": {qty * 400}, {cost} }}";
 
-        private static string Listing(int id, string side, string good, int qty, long price) =>
-            $@"{{ ""id"": {id}, ""side"": ""{side}"", ""good"": ""{good}"", ""good_label"": ""{good}"", ""available_qty"": {qty}, ""unit_price_minor"": {price}, ""funded"": true }}";
+        /// <summary>A row as the server writes it: a filled bid stays on the board, unfunded.</summary>
+        private static string Listing(int id, string side, string good, int qty, long price, bool personal = false) =>
+            $@"{{ ""id"": {id}, ""side"": ""{side}"", ""good"": ""{good}"", ""good_label"": ""{good}"", ""available_qty"": {qty}, ""unit_price_minor"": {price},
+                ""is_personal"": {(personal ? "true" : "false")}, ""funded"": {(qty > 0 ? "true" : "false")} }}";
 
         private static string BidAt(string port, long price, int qty) =>
             $@"{{ ""venue"": ""{port}"", ""port_id"": ""{port}"", ""port_name"": ""{port}"", ""best_bid_minor"": {price}, ""best_bid_qty"": {qty}, ""bid_qty"": 900, ""is_current_port"": false }}";
@@ -145,30 +149,182 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SalesAndDeliveriesTakeFromTheHold()
+        public void TheCreditsBuyDownTheAsksNotAtTheCheapestPrice()
         {
-            string bid = Listing(134, "bid", "metals", 9, 20000);
-            var onlyLocker = TacSimEconomyParsers.BuildCargoLiquidationPlan(Trade(locker: Lot("metals", 5, 5), listings: bid)).Rows[0];
-            Assert.AreEqual(string.Empty, onlyLocker.SellLocalCommand);
-            Assert.AreEqual("+market/sell 134=5 from=77", onlyLocker.SellLockerCommand);
+            var trade = Trade(
+                listings: Listing(1, "ask", "structural_alloys", 7000, 45000) + "," + Listing(2, "ask", "structural_alloys", 1, 100),
+                balance: @"""balance_minor"": 1000000, ""balance_text"": ""10000.00cr"",");
+            Assert.IsTrue(trade.TryEvaluateSailingOrderLegPreview(true, "structural_alloys", "count", 50, 0, "stickney", out var leg));
+            Assert.AreEqual((23, 23, true), (leg.AffordableQty, leg.RecommendedClampQty, leg.ShortCredits));
+            Assert.IsTrue(trade.TryEvaluateHistoryLiveBookContext("structural_alloys", null, null, out var book));
+            Assert.AreEqual((7001, 23), (book.LiveAskQty, book.AffordableBuyUnits));
+        }
 
-            var both = Trade(hold: Lot("metals", 2, 2), locker: Lot("metals", 5, 5), listings: bid);
-            var row = TacSimEconomyParsers.BuildCargoLiquidationPlan(both).Rows[0];
+        [Test]
+        public void OneHighBidForAUnitNeverHidesThePortThatTakesTheRest()
+        {
+            string alloys = $@"""structural_alloys"": [{BidAt("titan", 77000, 1)}, {BidAt("ceres", 52000, 400)}, {BidAt("stickney", 51000, 400)}]";
+            var trade = Trade(hold: Lot("structural_alloys", 50, 50), bulletins: alloys);
+            Assert.AreEqual(50 * 52000L, trade.ComputeCargoPortfolioSummary().EstimatedBestMarketValueMinor);
+            Assert.IsTrue(trade.TryEvaluateWorksRecipeMargin("structural_alloys", out var works));
+            Assert.AreEqual((works.OutputQty * 52000L, "ceres"), (works.OutputValueMinor, works.BestSellPortName));
+
+            // The same for a spread, a hauler's lane and the ore of a cluster.
+            string bids = $"{BidAt("titan", 77000, 1)}, {BidAt("stickney", 51000, 400)}";
+            const string ask = @"{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""ceres"", ""best_ask_minor"": 20000, ""best_ask_qty"": 90, ""is_current_port"": true }";
+            var lanes = Trade(bulletins: $@"""structural_alloys"": [{ask}, {bids}], ""metal_ore"": [{bids}]");
+            var spread = lanes.ComputeBulletinSpreadMatrix().Single();
+            Assert.AreEqual(("stickney", 90 * 31000L), (spread.SellPortId, spread.EstLoadProfitMinor));
+            var lane = TacSimEconomyParsers.BuildNpcHaulerCompetitionAdvisor(lanes).Rows.Single();
+            Assert.AreEqual(("stickney", lane.LotTonnes * 31000L), (lane.DestPortId, lane.LotProfitMinor));
+            Assert.IsTrue(TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(lanes).Rows.Where(r => r.BestOreSlug == "metal_ore").All(r => r.FullHoldGrossMinor > 77000L));
+
+            // Stickney pays 60 cr for 20 t of carbon ore, and Ligeia Terminal 55 cr for 120 t.
+            var real = Apply(ServerFrame());
+            Assert.IsTrue(real.TryResolveWashFamilyOreMarket("carbon", out var carbon));
+            Assert.AreEqual(("Ligeia Terminal", 100 * 5500L), (carbon.BestPortLabel, carbon.EstFullHoldMinor));
+        }
+
+        [Test]
+        public void ARefinedBatchIsWorthWhatItsBuyerTakes()
+        {
+            var trade = Trade(bulletins: $@"""metals"": [{BidAt("stickney", 90000, 1)}], ""metal_ore"": [{BidAt("ceres", 7000, 60)}]");
+            Assert.IsTrue(trade.TryEvaluateCargoRefiningOpportunity("metal_ore", 100, out var opp));
+            Assert.AreEqual((60 * 7000L, 90000L), (opp.RawSaleMinor, opp.RefinedSaleMinor));
+            Assert.Less(opp.ValueAddMinor, 0L);
+        }
+
+        private const string Plant = "tacsim.part.plant.light_mk1";
+        private const string UnderWay = @"""docked"": false, ""port"": null";
+        private const string AtStickney = @"""docked"": true, ""port"": ""stickney_port""";
+
+        private static CargoLiquidationRow Liquidation(TacSimTradeAndShipState trade) =>
+            TacSimEconomyParsers.BuildCargoLiquidationPlan(trade).Rows[0];
+
+        private static HistoryPriceSignalPlan Signal(TacSimTradeAndShipState trade)
+        {
+            var history = new ParsedPriceHistorySummary { GoodLabel = "metals", BidAverageMajor = 100.0 };
+            for (int i = 0; i < 2; i++) history.RowsNewestFirst.Add(new ParsedPriceHistoryRow { BidMajor = 1.0 });
+            return TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(history, trade);
+        }
+
+        [Test]
+        public void APortHouseBuysFromTheDockedHoldAndAPlayerFromTheLockerToo()
+        {
+            string house = Listing(134, "bid", "metals", 9, 20000);
+            var stored = Trade(locker: Lot("metals", 5, 5), listings: house);
+            var row = Liquidation(stored);
+            Assert.AreEqual((string.Empty, string.Empty), (row.SellLocalCommand, row.SellLockerCommand));
+            Assert.AreEqual((5, "@inv/move 77/metals:5=41"), (row.LoadLockerQty, row.LoadLockerCommand));
+            Assert.AreEqual((string.Empty, "@inv/move 77/metals:5=41"), (Signal(stored).SellLockerCommand, Signal(stored).LoadLockerCommand));
+            StringAssert.Contains("load 5 unit(s) from the locker into the hold, then sell them", Signal(stored).AdvisoryNote);
+
+            var player = Trade(hold: Lot("metals", 2, 2), locker: Lot("metals", 5, 5), listings: Listing(134, "bid", "metals", 9, 20000, personal: true));
+            row = Liquidation(player);
             Assert.AreEqual("+market/sell 134=2", row.SellLocalCommand);
-            Assert.AreEqual("+market/sell 134=5 from=77", row.SellLockerCommand);
+            Assert.AreEqual(("+market/sell 134=5 from=77", string.Empty), (row.SellLockerCommand, row.LoadLockerCommand));
+            Assert.AreEqual("+market/sell 134=5 from=77", Signal(player).SellLockerCommand);
 
-            var order = new ParsedIndustryOrderCard
+            foreach (string away in new[] { UnderWay, AtStickney })
             {
-                OrderId = "12",
-                Phase = IndustryOrderPhase.NeedsBill,
-                Shortfalls = new List<IndustryOrderShortfall>
+                row = Liquidation(Trade(hold: Lot("metals", 5, 5), locker: Lot("metals", 5, 5), listings: house, docked: away));
+                Assert.AreEqual((string.Empty, string.Empty), (row.SellLocalCommand, row.LoadLockerCommand));
+            }
+        }
+
+        [Test]
+        public void ASaleTakesLooseGoodsAndOnePart()
+        {
+            var sealedLot = Trade(hold: Lot("metals", 7, 5), listings: Listing(134, "bid", "metals", 9, 20000));
+            Assert.AreEqual("+market/sell 134=5", Liquidation(sealedLot).SellLocalCommand);
+            Assert.AreEqual("+market/sell 134=5", Signal(sealedLot).SellPeakCommand);
+            var offer = sealedLot.ComputeSellableCargoOffers()[0];
+            Assert.AreEqual((5, 7, false), (offer.SellQuantity, offer.HeldQuantity, offer.SellAll));
+            var hud = Hud(sealedLot, new List<string>());
+            hud.SetListingMaxQuantityForTests(134);
+            Assert.AreEqual(5, hud.GetListingEffectiveQuantityForTests(134));
+
+            var parts = Trade(hold: Lot(Plant, 4, 0), listings: Listing(14, "bid", Plant, 4, 300000));
+            Assert.AreEqual("+market/sell 14=1", Liquidation(parts).SellLocalCommand);
+            offer = parts.ComputeSellableCargoOffers()[0];
+            Assert.AreEqual((1, false), (offer.SellQuantity, offer.SellAll));
+        }
+
+        [Test]
+        public void TheLockerCardLoadsForAPortHouseAndSellsToAPlayer()
+        {
+            foreach (bool personal in new[] { false, true })
+            {
+                var sent = new List<string>();
+                var panels = Hud(Trade(locker: Lot("metals", 5, 5), listings: Listing(134, "bid", "metals", 9, 20000, personal)), sent).EconomyPanels;
+                panels.SetProfitAdvisorOpen(true);
+                sent.Clear();
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cargo_sell_locker", "metals"));
+                CollectionAssert.AreEqual(personal ? new string[0] : new[] { "@inv/move 77/metals:5=41" }, sent, "only a sale asks again");
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cargo_sell_locker", "metals"));
+                Assert.AreEqual(personal ? "+market/sell 134=5 from=77" : "@inv/move 77/metals:5=41", sent[sent.Count - 1]);
+                Object.DestroyImmediate(_root);
+            }
+        }
+
+        [Test]
+        public void APartSellsOneAtATimeWhateverButtonIsPressed()
+        {
+            _root = new GameObject("PartSaleRoot");
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var sent = new List<string>();
+            coord.OnCommandDispatched += sent.Add;
+            var sell = typeof(TacSimGameCoordinator).GetMethod(
+                "HandleMarketSellRequested",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var bid = new MarketListingRow { ListingId = 14UL, GoodCode = Plant, IsWantedBid = true };
+            sell.Invoke(coord, new object[] { bid, 3, true });
+            sell.Invoke(coord, new object[] { bid, 3, false });
+            CollectionAssert.AreEqual(new[] { "+market/sell 14=1", "+market/sell 14=1" }, sent.Where(c => c.StartsWith("+market/sell")));
+        }
+
+        private static IndustryQueueTrackerPlan Track(TacSimTradeAndShipState trade, string good = "metals", int qty = 5) =>
+            TacSimEconomyParsers.BuildIndustryQueueTracker(new[]
+            {
+                new ParsedIndustryOrderCard
                 {
-                    new IndustryOrderShortfall { GoodSlug = "metals", RequiredQty = 5 }
+                    OrderId = "12",
+                    Phase = IndustryOrderPhase.NeedsBill,
+                    BuyCommand = "+works/buy 12",
+                    Shortfalls = new List<IndustryOrderShortfall> { new IndustryOrderShortfall { GoodSlug = good, RequiredQty = qty } }
                 }
-            };
-            var tracked = TacSimEconomyParsers.BuildIndustryQueueTracker(new[] { order }, both).Orders[0];
-            Assert.AreEqual("+works/deliver 12=metals 2", tracked.DeliverCommand);
-            Assert.AreEqual("@inv/move 77/metals:3=41", tracked.LoadFromLockerCommand);
+            }, trade);
+
+        [Test]
+        public void ADeliveryTakesFromTheDockedHoldElseFromTheLocker()
+        {
+            Assert.AreEqual("@inv/move 77/metals:5=41", Track(Trade(locker: Lot("metals", 5, 5))).PriorityActionCommand);
+            var both = Track(Trade(hold: Lot("metals", 2, 2), locker: Lot("metals", 5, 5))).Orders[0];
+            Assert.AreEqual(("+works/deliver 12=metals 2", "@inv/move 77/metals:3=41"), (both.DeliverCommand, both.LoadFromLockerCommand));
+
+            foreach (string away in new[] { UnderWay, AtStickney })
+            {
+                var plan = Track(Trade(hold: Lot("metals", 3, 3), locker: Lot("metals", 5, 5), docked: away));
+                Assert.AreEqual("+works/deliver 12=metals 5", plan.PriorityActionCommand);
+                Assert.AreEqual(string.Empty, plan.Orders[0].LoadFromLockerCommand);
+            }
+
+            var some = Trade(hold: Lot("metals", 7, 3) + "," + Lot(Plant, 2, 0));
+            Assert.AreEqual("+works/deliver 12=metals 3", Track(some).Orders[0].DeliverCommand);
+            Assert.AreEqual($"+works/deliver 12={Plant} 2", Track(some, Plant, 2).Orders[0].DeliverCommand);
+
+            var full = Trade(locker: Lot("metals", 5, 5), cargoKg: 100000);
+            Assert.IsTrue(string.IsNullOrEmpty(Track(full).PriorityActionCommand), "the goods are in the locker, so buying is no advice");
+            Assert.AreEqual("+works/buy 12", Track(full, "volatiles").PriorityActionCommand);
+        }
+
+        [Test]
+        public void AHaulShipsTheLockersLooseGoods()
+        {
+            var trade = Trade(hold: Lot("metals", 9, 9), locker: Lot("metals", 10, 5));
+            Assert.IsTrue(trade.TryEvaluateHaulPostReadiness(10, "metals", "luna", 100, out var haul));
+            Assert.AreEqual((5, false, "@inv/move 41/metals:5=77"), (haul.LockerQty, haul.IsReady, haul.QuickFixCommand));
         }
 
         [Test]
@@ -218,6 +374,11 @@ namespace TacSim.Tests
                 Trade(listings: Listing(1, "bid", "tacsim.part.weapon.mg_coax", wanted, 150000)));
             var four = Plan(4).Rows.Single(r => r.RecipeId == "mount_mg");
             Assert.AreEqual((10, 4, 600000L), (four.OutputQty, four.SellableQty, four.BatchBuybackMinor));
+            var none = Plan(0).Rows.Single(r => r.RecipeId == "mount_mg");
+            Assert.AreEqual((150000L, 0, 0L), (none.BuybackUnitMinor, none.SellableQty, none.BatchBuybackMinor), "a filled bid buys nothing");
+            Assert.AreNotEqual("mount_mg", Plan(0).BestProfitPerWuRecipeId);
+            var unread = TacSimEconomyParsers.BuildGroundWeaponMountCraftAdvisor(Trade()).Rows.Single(r => r.RecipeId == "mount_mg");
+            Assert.AreEqual((4, 600000L), (unread.SellableQty, unread.BatchBuybackMinor));
             var one = Plan(1).Rows.Single(r => r.RecipeId == "mount_mg");
             Assert.AreEqual((1, 150000L), (one.SellableQty, one.BatchBuybackMinor));
             Assert.AreNotEqual("mount_mg", Plan(1).BestProfitPerWuRecipeId);
@@ -278,6 +439,24 @@ namespace TacSim.Tests
                          Regex.IsMatch(b.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text ?? string.Empty, @"^(STASH|<- LOAD|SEALED)( \d+)?( ->)?$")).ToList())
                 if (button.interactable) button.onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "@inv/move 41/metals:2=77", "@inv/move 77/volatiles:3=41" }, sent);
+        }
+
+        [Test]
+        public void TheLockerSellsDirectlyIntoAPlayersBidAlone()
+        {
+            foreach (bool personal in new[] { false, true })
+            {
+                _root = new GameObject("LockerSaleRoot");
+                var modal = _root.AddComponent<TacSimInventoryModal>();
+                var sent = new List<string>();
+                modal.BuildModal(_root.transform, null);
+                modal.BindTradeState(Trade(locker: Lot("metals", 5, 4), listings: Listing(134, "bid", "metals", 9, 20000, personal)));
+                modal.OnTransferCommandRequested += sent.Add;
+                modal.SetLockerViewOpen(true);
+                Assert.AreEqual(personal, modal.TriggerLockerDirectSellForTests("metals"));
+                CollectionAssert.AreEqual(personal ? new[] { "+market/sell 134=all from=77" } : new string[0], sent);
+                Object.DestroyImmediate(_root);
+            }
         }
 
         [Test]

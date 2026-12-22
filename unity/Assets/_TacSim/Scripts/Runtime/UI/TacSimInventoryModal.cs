@@ -1199,12 +1199,14 @@ namespace TacSim.UI
                     var row = CreatePanel(_lockerVaultListRoot, $"LockerTransfer_{lot.GoodId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.16f, 0.19f, 0.94f));
                     row.AddComponent<LayoutElement>().preferredHeight = 32f;
                     var localBid = FindLocalFundedBidForLockerGood(lot.GoodId, lot.Label);
-                    bool canDirectSell = !IsTurnaroundBlocked && _trade.PortLockerOpen && _trade.PortLockerVaultId > 0UL && localBid != null;
+                    // A port house buys only from a docked hold: only a player's own bid takes goods from the locker.
+                    bool canDirectSell = !IsTurnaroundBlocked && _trade.PortLockerOpen && _trade.PortLockerVaultId > 0UL &&
+                        localBid != null && localBid.IsPersonal && lot.SellableQuantity > 0;
                     var lbl = CreateText(row.transform, rowText, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(canDirectSell ? -224f : -118f, 0f));
                     if (canDirectSell)
                     {
-                        string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(localBid.ListingId, lot.Quantity, sellAll: true, fromVaultId: _trade.PortLockerVaultId);
+                        string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(localBid.ListingId, lot.SellableQuantity, sellAll: !TacSimTradeAndShipState.IsPartGood(lot.GoodId), fromVaultId: _trade.PortLockerVaultId);
                         var sellBtn = CreateButton(row.transform, "SELL LOCKER", new Color(0.56f, 0.34f, 0.14f), () =>
                         {
                             OnTransferCommandRequested?.Invoke(sellCmd);
@@ -1571,7 +1573,7 @@ namespace TacSim.UI
                         csb.AppendFormat("Ref Value: <color=#AABBCC>~{0}/{1}</color>\n", FormatCredits(lot.ReferenceMinor), MushProtocol.EscapeUnityRichText(unitWord));
                 }
 
-                if (_trade.TryGetBestBulletinBid(lot.GoodId, out var bestBid) && bestBid.BestBidMinor.HasValue)
+                if (_trade.TryGetBestBulletinBid(lot.GoodId, out var bestBid, qty: lot.Quantity) && bestBid.BestBidMinor.HasValue)
                 {
                     int wanted = Math.Min(lot.Quantity, bestBid.BidQuantity);
                     long estRev = bestBid.BestBidMinor.Value * wanted;
@@ -1819,7 +1821,7 @@ namespace TacSim.UI
 
         private string FormatCompactBestSpread(HoldCargoLot lot)
         {
-            if (_trade == null || !_trade.TryGetBestBulletinBid(lot.GoodId, out var bestBid) || !bestBid.BestBidMinor.HasValue)
+            if (_trade == null || !_trade.TryGetBestBulletinBid(lot.GoodId, out var bestBid, qty: lot.Quantity) || !bestBid.BestBidMinor.HasValue)
                 return string.Empty;
             if (lot.UnitCostMinor.HasValue)
             {

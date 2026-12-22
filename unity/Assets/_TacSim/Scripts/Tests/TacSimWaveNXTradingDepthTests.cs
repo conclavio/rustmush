@@ -44,7 +44,7 @@ namespace TacSim.Tests
                         ""provisions_days"": 30,
                         ""provisions_max_days"": 120,
                         ""cargo"": [
-                            { ""good"": ""metals"", ""label"": ""Refined Metals"", ""qty"": 12, ""unit"": ""t"", ""mass_kg"": 12000 }
+                            { ""good"": ""metals"", ""label"": ""Refined Metals"", ""qty"": 12, ""movable_qty"": 12, ""unit"": ""t"", ""mass_kg"": 12000 }
                         ]
                     }
                 },
@@ -61,7 +61,7 @@ namespace TacSim.Tests
                     ""arrears_minor"": 0,
                     ""arrears_text"": ""0.00cr"",
                     ""items"": [
-                        { ""good"": ""metals"", ""label"": ""Refined Metals"", ""qty"": 8, ""unit"": ""t"", ""mass_kg"": 8000 }
+                        { ""good"": ""metals"", ""label"": ""Refined Metals"", ""qty"": 8, ""movable_qty"": 8, ""unit"": ""t"", ""mass_kg"": 8000 }
                     ]
                 },
                 ""listings"": [
@@ -76,6 +76,7 @@ namespace TacSim.Tests
                         ""unit"": ""t"",
                         ""unit_price_minor"": 24000,
                         ""price_text"": ""240.00cr"",
+                        ""is_personal"": true,
                         ""funded"": true
                     }
                 ]

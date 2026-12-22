@@ -8747,13 +8747,15 @@ namespace TacSim.UI
                 }
                 return Mathf.Max(1, maxUnits);
             }
-            int held = Mathf.Max(
-                _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
-                _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
-            if (held > 0)
-                return Mathf.Max(1, Mathf.Min(held, Mathf.Max(1, row.Quantity)));
-            return Mathf.Max(1, row.Quantity);
+            return Mathf.Max(1, Mathf.Min(SellableFromHold(row), row.Quantity));
         }
+
+        /// <summary>What one sale into a bid can take from the hold: never a sealed lot, and one part at a time.</summary>
+        private int SellableFromHold(MarketListingRow bid) =>
+            TacSimTradeAndShipState.UnitsOf(
+                _boundTradeState.HoldStock,
+                !string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName,
+                lot => lot.SellableQuantity);
 
         private PooledListingCard GetOrCreatePooledListingCard(int index)
         {
@@ -8940,7 +8942,7 @@ namespace TacSim.UI
                 string bidSuffix;
                 if (matchingBid != null)
                 {
-                    int previewQty = Mathf.Min(lot.Quantity, matchingBid.Quantity);
+                    int previewQty = Mathf.Max(1, Mathf.Min(lot.SellableQuantity, matchingBid.Quantity));
                     string pnlPart = string.Empty;
                     if (_boundTradeState.TryComputeBidProfitPreview(matchingBid, previewQty, out long grossMinor, out long netMinor, out string src, out bool hasBasis) && hasBasis)
                     {
@@ -8953,7 +8955,7 @@ namespace TacSim.UI
                     }
                     bidSuffix = $" · <color=#FFCC66>Bid {matchingBid.UnitPriceMinor / 100.0:0}cr</color>{pnlPart}";
                 }
-                else if (!lot.IsSupply && _boundTradeState.TryGetBestBulletinBid(lot.GoodId, out var bestRemote, excludeCurrentPort: true) &&
+                else if (!lot.IsSupply && _boundTradeState.TryGetBestBulletinBid(lot.GoodId, out var bestRemote, excludeCurrentPort: true, qty: lot.Quantity) &&
                          bestRemote.BestBidMinor.HasValue && bestRemote.BestBidMinor.Value > 0)
                 {
                     long remoteBidMinor = bestRemote.BestBidMinor.Value;
@@ -8976,13 +8978,13 @@ namespace TacSim.UI
                 if (sumSb.Length > 0) sumSb.Append(", ");
                 sumSb.Append(lot.GoodId).Append('=').Append(lot.Quantity);
 
-                if (matchingBid != null && !lot.IsSupply)
+                if (matchingBid != null && !lot.IsSupply && lot.SellableQuantity > 0)
                 {
                     SetRect(slot.InfoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(48f, 2f), new Vector2(-104f, -2f));
                     slot.SellOneButton.gameObject.SetActive(true);
                     slot.SellAllButton.gameObject.SetActive(true);
                     var capturedBid = matchingBid;
-                    int sellAllQty = Mathf.Min(lot.Quantity, matchingBid.Quantity);
+                    int sellAllQty = Mathf.Min(lot.SellableQuantity, matchingBid.Quantity);
                     bool sellAllExact = sellAllQty >= lot.Quantity;
                     long sellAllGrossMinor = matchingBid.UnitPriceMinor * sellAllQty;
                     slot.SellOneLabel.text = $"SELL 1 (+{matchingBid.UnitPriceMinor / 100.0:0}cr)";
@@ -9253,12 +9255,7 @@ namespace TacSim.UI
                             var cand = _boundTradeState.Listings[bIdx];
                             if (!IsRefitClearBid(cand, refitReadiness) || !cand.IsFunded || cand.Quantity <= 0)
                                 continue;
-                            bool isProvBid = (cand.GoodCode ?? string.Empty).IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                             (cand.ItemName ?? string.Empty).IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0;
-                            int heldLeftover = isProvBid
-                                ? _boundTradeState.StoresCrewDays
-                                : Math.Max(_boundTradeState.GetHoldCommodityQuantity(cand.GoodCode), _boundTradeState.GetHoldCommodityQuantity(cand.ItemName));
-                            int sellQty = Mathf.Min(heldLeftover, cand.Quantity);
+                            int sellQty = Mathf.Min(SellableFromHold(cand), cand.Quantity);
                             if (sellQty <= 0) continue;
                             _exchangeRefitClearRow = cand;
                             _exchangeRefitClearQty = sellQty;
@@ -9518,7 +9515,7 @@ namespace TacSim.UI
                         : $" → {MushProtocol.EscapeUnityRichText(sellOffer.Bid.VendorName)}";
                     string capPart = sellOffer.SellAll
                         ? string.Empty
-                        : $" · bid cap {sellOffer.SellQuantity}/{sellOffer.HeldQuantity} {sellOffer.Unit}";
+                        : $" · {sellOffer.SellQuantity} of {sellOffer.HeldQuantity} {sellOffer.Unit} aboard";
                     string grossTxt = $"{sellOffer.GrossMinor / 100.0:0.00}cr";
 
                     var plainSb = new StringBuilder(160);
@@ -10070,7 +10067,8 @@ namespace TacSim.UI
                     ? (useMaxMode ? Mathf.Min(row.Quantity, freeUnits) : Mathf.Min(row.Quantity, desiredQty))
                     : 0;
                 bool sellAll = row.IsWantedBid && useMaxMode;
-                int sellQty = row.IsWantedBid ? Mathf.Max(1, desiredQty) : 0;
+                int maxSellQty = row.IsWantedBid ? ComputeMaxStepperQuantity(row) : 0;
+                int sellQty = row.IsWantedBid ? Mathf.Clamp(desiredQty, 1, maxSellQty) : 0;
 
                 string questPrefix = isRefitClear
                     ? "<color=#FFDD44><b>[REFIT CLEAR]</b></color> "
@@ -10126,7 +10124,7 @@ namespace TacSim.UI
                 }
                 else if (ownedQty > 0)
                 {
-                    int previewSellQty = sellAll ? Mathf.Min(ownedQty, Math.Max(1, row.Quantity)) : sellQty;
+                    int previewSellQty = sellAll ? maxSellQty : sellQty;
                     if (_boundTradeState.TryComputeBidProfitPreview(row, previewSellQty, out long grossMinor, out long netProfitMinor, out string costSrc, out bool hasBasis))
                     {
                         if (!hasBasis)
@@ -10182,8 +10180,7 @@ namespace TacSim.UI
                     {
                         if (sellAll && ownedQty > 0)
                         {
-                            int allQty = Mathf.Min(ownedQty, Math.Max(1, row.Quantity));
-                            revSuffix = $"\n(+{(unitMinor * (long)allQty / 100.0):0}cr)";
+                            revSuffix = $"\n(+{(unitMinor * (long)maxSellQty / 100.0):0}cr)";
                         }
                         else if (!sellAll)
                         {

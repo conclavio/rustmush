@@ -45,7 +45,7 @@ namespace TacSim.Tests
                         ""cargo_l"": 25500,
                         ""cargo_limit_l"": 120000,
                         ""items"": [
-                            { ""good"": ""instrument_boards"", ""label"": ""Instrument Boards"", ""qty"": 10 }
+                            { ""good"": ""instrument_boards"", ""label"": ""Instrument Boards"", ""qty"": 10, ""movable_qty"": 10 }
                         ]
                     }
                 },

@@ -4956,7 +4956,9 @@ namespace TacSim.Core
         {
             if (row == null) return;
             if (Audio != null) Audio.PlayMarketChime();
-            string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(row.ListingId, quantity, sellAll);
+            // Parts sell one at a time: the server refuses a count of them, and `=all` of two or more.
+            bool part = TacSimTradeAndShipState.IsPartGood(row.GoodCode);
+            string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(row.ListingId, part ? 1 : quantity, sellAll && !part);
             ExecutePlayerCommand(sellCmd);
             if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
             {

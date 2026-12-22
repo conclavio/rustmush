@@ -11717,19 +11717,12 @@ namespace TacSim.UI
             }
         }
 
-        /// <summary>What the docked hold carries: the only stock that a sale or a delivery takes on its own.</summary>
-        private static Dictionary<string, int> CollectHoldQuantities(TacSimTradeAndShipState trade)
+        /// <summary>What the player owns, sealed lots included, in the hold and in the locker.</summary>
+        private static Dictionary<string, int> CollectStowedQuantities(TacSimTradeAndShipState trade)
         {
             var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             AddQuantities(map, trade?.CargoLots);
             AddQuantities(map, trade?.SupplyLots);
-            return map;
-        }
-
-        /// <summary>What the player has at this port, in the hold and in the locker.</summary>
-        private static Dictionary<string, int> CollectStowedQuantities(TacSimTradeAndShipState trade)
-        {
-            var map = CollectHoldQuantities(trade);
             if (trade != null && trade.PortLockerOpen) AddQuantities(map, trade.PortLockerItems);
             return map;
         }
@@ -11745,13 +11738,13 @@ namespace TacSim.UI
                 : int.MaxValue;
 
         /// <summary>
-        /// The `@inv/move` of up to <paramref name="wantQty"/> of a good from the locker to the hold, or
-        /// empty when none of it can move.
+        /// The `@inv/move` of up to <paramref name="wantQty"/> of a good from the locker to the hold docked
+        /// here, or empty when none of it can move.
         /// </summary>
         private static string LockerToHoldCommand(TacSimTradeAndShipState trade, string goodSlug, int wantQty, out int qty)
         {
             qty = 0;
-            if (trade == null || !trade.PortLockerOpen || trade.PortLockerItems == null) return string.Empty;
+            if (trade == null || !trade.IsShipDockedHere || !trade.PortLockerOpen) return string.Empty;
             string target = NormalizeGoodSlug(goodSlug);
             for (int i = 0; i < trade.PortLockerItems.Count; i++)
             {
@@ -11765,6 +11758,46 @@ namespace TacSim.UI
                 return TacSimTradeAndShipState.FormatVaultMoveCommand(trade.PortLockerVaultId, trade.ShipHoldVaultId, lot.GoodId, qty);
             }
             return string.Empty;
+        }
+
+        private struct LocalSale
+        {
+            /// <summary>From the hold docked here.</summary>
+            public int SellQty;
+            public string SellCommand;
+            /// <summary>From the locker by name, into what the hold leaves of a player's own bid.</summary>
+            public int LockerSellQty;
+            public string SellLockerCommand;
+            /// <summary>To the hold, for a port house's bid: it takes no goods from a locker.</summary>
+            public int LoadQty;
+            public string LoadCommand;
+        }
+
+        /// <summary>
+        /// What the player can sell of a good into <paramref name="bid"/> now, and where the server takes it from.
+        /// </summary>
+        private static LocalSale PlanLocalSale(TacSimTradeAndShipState trade, string goodSlug, MarketListingRow bid)
+        {
+            var sale = new LocalSale { SellCommand = string.Empty, SellLockerCommand = string.Empty, LoadCommand = string.Empty };
+            if (trade == null || bid == null || bid.ListingId == 0UL) return sale;
+            int Sellable(IEnumerable<HoldCargoLot> lots) =>
+                TacSimTradeAndShipState.UnitsOf(lots, goodSlug, lot => lot.SellableQuantity);
+            int wanted = Math.Max(0, bid.Quantity);
+            if (trade.IsShipDockedHere) sale.SellQty = Math.Min(Sellable(trade.HoldStock), wanted);
+            if (sale.SellQty > 0)
+                sale.SellCommand = TacSimTradeAndShipState.FormatOneClickSellCommand(bid.ListingId, sale.SellQty, sellAll: false);
+            int left = wanted - sale.SellQty;
+            if (!bid.IsPersonal)
+            {
+                sale.LoadCommand = LockerToHoldCommand(trade, goodSlug, left, out sale.LoadQty);
+            }
+            else if (trade.PortLockerVaultId > 0UL)
+            {
+                sale.LockerSellQty = Math.Min(Sellable(trade.LockerStock), left);
+                if (sale.LockerSellQty > 0)
+                    sale.SellLockerCommand = TacSimTradeAndShipState.FormatOneClickSellCommand(bid.ListingId, sale.LockerSellQty, sellAll: false, fromVaultId: trade.PortLockerVaultId);
+            }
+            return sale;
         }
 
         /// <summary>The funded bids for a good at this port, best price first.</summary>
@@ -11840,7 +11873,11 @@ namespace TacSim.UI
         /// <summary>A port's bid for each kind of part takes this many, then one more an IC day.</summary>
         private const int PartBuybackCap = 4;
 
-        /// <summary>What this port pays for a batch of parts now: into its live bids, or at the list bid.</summary>
+        /// <summary>
+        /// What this port pays for a batch of parts now, into the bids that it can still pay. A bid that is
+        /// filled or unfunded stays on the board and buys nothing. The list bid stands in only for a part
+        /// with no bid on the board that has been read.
+        /// </summary>
         private static long PortPartSaleMinor(
             TacSimTradeAndShipState trade,
             string partId,
@@ -11849,9 +11886,18 @@ namespace TacSim.UI
             out long unitMinor,
             out int sellableQty)
         {
+            long postedMinor = 0L;
+            if (trade?.Listings != null)
+            {
+                foreach (var row in trade.Listings)
+                {
+                    if (row != null && row.IsWantedBid && NormalizeGoodSlug(row.GoodCode) == NormalizeGoodSlug(partId))
+                        postedMinor = Math.Max(postedMinor, row.UnitPriceMinor);
+                }
+            }
             var levels = LocalBidLevels(trade, partId);
-            if (levels.Count == 0) levels.Add(new PricedUnits(listBidMinor, PartBuybackCap));
-            unitMinor = levels[0].UnitMinor;
+            if (postedMinor == 0L) levels.Add(new PricedUnits(listBidMinor, PartBuybackCap));
+            unitMinor = levels.Count > 0 ? levels[0].UnitMinor : postedMinor;
             return PricedUnits.PriceFromBook(levels, outputQty, out sellableQty);
         }
 
@@ -13726,8 +13772,7 @@ namespace TacSim.UI
                 ulong? localListingId = (bestLocalBid != null && bestLocalBid.ListingId > 0UL) ? (ulong?)bestLocalBid.ListingId : null;
                 long? localBidUnit = bestLocalBid != null ? (long?)bestLocalBid.UnitPriceMinor : null;
                 int localBidQty = bestLocalBid != null ? Math.Max(0, bestLocalBid.Quantity) : 0;
-                int localSellQty = Math.Min(holdQty, localBidQty);
-                int lockerSellQty = Math.Min(lockerQty, localBidQty - localSellQty);
+                var sale = PlanLocalSale(trade, slug, bestLocalBid);
                 long localVal = PricedUnits.PriceFromBook(LocalBidLevels(trade, slug), totalQty, out int localSold);
 
                 string remotePortId = string.Empty;
@@ -13741,11 +13786,11 @@ namespace TacSim.UI
                     {
                         var q = bQuotes[bi];
                         if (q == null || q.IsCurrentPort || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
-                        int sold = Math.Min(totalQty, q.BidQuantity);
-                        if (!remoteVal.HasValue || q.BestBidMinor.Value * sold > remoteVal.Value)
+                        long worth = new PricedUnits(q.BestBidMinor.Value, q.BidQuantity).Worth(totalQty);
+                        if (worth > (remoteVal ?? 0L))
                         {
-                            remoteVal = q.BestBidMinor.Value * sold;
-                            remoteUnsold = totalQty - sold;
+                            remoteVal = worth;
+                            remoteUnsold = totalQty - Math.Min(totalQty, q.BidQuantity);
                             remoteBidUnit = q.BestBidMinor.Value;
                             remotePortId = NormalizeCorridorHubId(!string.IsNullOrEmpty(q.PortId) ? q.PortId : (!string.IsNullOrEmpty(q.Venue) ? q.Venue : q.PortName));
                             remotePortName = !string.IsNullOrEmpty(q.PortName) ? q.PortName : (!string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue);
@@ -13789,12 +13834,6 @@ namespace TacSim.UI
                             ? "Sell Local"
                             : "No Local Bid";
 
-                string sellCmd = localListingId.HasValue && localSellQty > 0
-                    ? TacSimTradeAndShipState.FormatOneClickSellCommand(localListingId.Value, localSellQty, sellAll: false)
-                    : string.Empty;
-                string sellLockerCmd = localListingId.HasValue && lockerSellQty > 0 && trade.PortLockerVaultId > 0UL
-                    ? TacSimTradeAndShipState.FormatOneClickSellCommand(localListingId.Value, lockerSellQty, sellAll: false, fromVaultId: trade.PortLockerVaultId)
-                    : string.Empty;
                 string plotCmd = (!string.IsNullOrEmpty(remotePortId) && CorridorVenueWordSet.Contains(remotePortId)) ? $"+ship/plan {remotePortId}" : string.Empty;
                 string refCmd = (!string.IsNullOrEmpty(refRecipe) && refBatches > 0) ? $"+works/quote {refRecipe} {refBatches}" : string.Empty;
 
@@ -13811,7 +13850,7 @@ namespace TacSim.UI
                     LocalBidListingId = localListingId,
                     LocalBidUnitMinor = localBidUnit,
                     LocalBidQty = localBidQty,
-                    LocalSellQty = localSellQty,
+                    LocalSellQty = sale.SellQty,
                     LocalValueMinor = localVal,
                     LocalUnsoldQty = totalQty - localSold,
                     RemoteBestPortId = remotePortId,
@@ -13829,9 +13868,11 @@ namespace TacSim.UI
                     BestAction = bestAct,
                     BestActionLabel = bestLabel,
                     BestValueMinor = bestVal,
-                    SellLocalCommand = sellCmd,
-                    LockerSellQty = lockerSellQty,
-                    SellLockerCommand = sellLockerCmd,
+                    SellLocalCommand = sale.SellCommand,
+                    LockerSellQty = sale.LockerSellQty,
+                    SellLockerCommand = sale.SellLockerCommand,
+                    LoadLockerQty = sale.LoadQty,
+                    LoadLockerCommand = sale.LoadCommand,
                     PlotHaulCommand = plotCmd,
                     RefineQuoteCommand = refCmd
                 });
@@ -13976,7 +14017,6 @@ namespace TacSim.UI
             TacSimTradeAndShipState trade)
         {
             var stowed = CollectStowedQuantities(trade);
-            var held = CollectHoldQuantities(trade);
             long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
 
             var plan = new IndustryQueueTrackerPlan
@@ -13987,6 +14027,7 @@ namespace TacSim.UI
             };
 
             var neededByGood = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            ParsedIndustryOrderCard firstBuy = null;
 
             if (orders != null)
             {
@@ -14003,6 +14044,7 @@ namespace TacSim.UI
                     int deliverableLines = 0;
                     string firstDeliverCmd = string.Empty;
                     string loadCmd = string.Empty;
+                    bool goodsCoverBill = ord.Shortfalls != null && ord.Shortfalls.Count > 0;
                     string prefix = ord.IsYard ? "+yard" : "+works";
 
                     if (ord.Phase == IndustryOrderPhase.NeedsBill && ord.Shortfalls != null)
@@ -14014,7 +14056,11 @@ namespace TacSim.UI
                             if (string.IsNullOrEmpty(slug) || sf.RequiredQty <= 0) continue;
                             neededByGood.TryGetValue(slug, out int prev);
                             neededByGood[slug] = prev + sf.RequiredQty;
-                            held.TryGetValue(slug, out int have);
+                            int have = trade != null ? TacSimTradeAndShipState.UnitsOf(trade.DeskStock, slug, lot => lot.DeliverableQuantity) : 0;
+                            int loadable = trade != null && trade.IsShipDockedHere
+                                ? TacSimTradeAndShipState.UnitsOf(trade.LockerStock, slug, lot => lot.MovableQuantity)
+                                : 0;
+                            if (have + loadable < sf.RequiredQty) goodsCoverBill = false;
                             if (have < sf.RequiredQty && loadCmd.Length == 0)
                                 loadCmd = LockerToHoldCommand(trade, slug, sf.RequiredQty - have, out _);
                             if (have > 0)
@@ -14028,6 +14074,9 @@ namespace TacSim.UI
 
                     bool canDeliver = deliverableLines > 0;
                     if (canDeliver) plan.DeliverableOrderCount++;
+                    // Buying is never the advice for an order whose goods the player already has.
+                    if (firstBuy == null && !goodsCoverBill && ord.Phase == IndustryOrderPhase.NeedsBill && !string.IsNullOrEmpty(ord.BuyCommand))
+                        firstBuy = ord;
                     string delivCmd = deliverableLines >= 2 ? $"{prefix}/deliver {ord.OrderId}=all" : firstDeliverCmd;
 
                     plan.Orders.Add(new IndustryQueueOrderSummary
@@ -14037,7 +14086,7 @@ namespace TacSim.UI
                         Recipe = ord.Recipe,
                         Quantity = ord.Quantity,
                         Phase = ord.Phase,
-                        CanDeliverFromHold = canDeliver,
+                        CanDeliverHeld = canDeliver,
                         DeliverCommand = delivCmd,
                         LoadFromLockerCommand = loadCmd,
                         BuyCommand = ord.BuyCommand,
@@ -14047,9 +14096,8 @@ namespace TacSim.UI
             }
 
             IndustryQueueOrderSummary firstReady = plan.Orders.Find(o => o.Phase == IndustryOrderPhase.Ready && !string.IsNullOrEmpty(o.CollectCommand));
-            IndustryQueueOrderSummary firstDeliver = plan.Orders.Find(o => o.CanDeliverFromHold && !string.IsNullOrEmpty(o.DeliverCommand));
+            IndustryQueueOrderSummary firstDeliver = plan.Orders.Find(o => o.CanDeliverHeld && !string.IsNullOrEmpty(o.DeliverCommand));
             IndustryQueueOrderSummary firstLoad = plan.Orders.Find(o => !string.IsNullOrEmpty(o.LoadFromLockerCommand));
-            IndustryQueueOrderSummary firstBuy = plan.Orders.Find(o => o.Phase == IndustryOrderPhase.NeedsBill && !string.IsNullOrEmpty(o.BuyCommand));
             if (firstReady != null)
             {
                 plan.PriorityActionLabel = $"Collect #{firstReady.OrderId} ({firstReady.Recipe})";
@@ -15419,14 +15467,12 @@ namespace TacSim.UI
             string goodId = NormalizeGoodSlug(goodLabel);
             var stowed = CollectStowedQuantities(trade);
             stowed.TryGetValue(goodId, out int stowedQty);
-            CollectHoldQuantities(trade).TryGetValue(goodId, out int heldQty);
 
             long? liveAskMinor = null;
             ulong? liveAskListingId = null;
             int liveAskQty = 0;
             long? liveBidMinor = null;
-            ulong? liveBidListingId = null;
-            int liveBidQty = 0;
+            MarketListingRow liveBid = null;
             if (trade?.Listings != null)
             {
                 for (int i = 0; i < trade.Listings.Count; i++)
@@ -15448,8 +15494,7 @@ namespace TacSim.UI
                         if (!liveBidMinor.HasValue || row.UnitPriceMinor > liveBidMinor.Value)
                         {
                             liveBidMinor = row.UnitPriceMinor;
-                            liveBidListingId = row.ListingId > 0UL ? (ulong?)row.ListingId : null;
-                            liveBidQty = row.Quantity;
+                            liveBid = row;
                         }
                     }
                 }
@@ -15509,8 +15554,7 @@ namespace TacSim.UI
             int recBuyQty = liveAskListingId.HasValue
                 ? Math.Min(10, Math.Min(liveAskQty, Math.Min(freeMassT, AffordableUnits(KnownCreditsMinor(trade), liveAskMinor.Value))))
                 : 0;
-            int recSellQty = liveBidListingId.HasValue ? Math.Min(heldQty, liveBidQty) : 0;
-            int lockerSellQty = liveBidListingId.HasValue ? Math.Min(stowedQty - heldQty, liveBidQty - recSellQty) : 0;
+            var sale = PlanLocalSale(trade, goodId, liveBid);
 
             bool isBuyDip = askVsAvgPct.HasValue && askVsAvgPct.Value <= -10;
             bool isSellPeak = bidVsAvgPct.HasValue && bidVsAvgPct.Value >= 10;
@@ -15522,10 +15566,12 @@ namespace TacSim.UI
             {
                 verdict = "sell_peak";
                 verdictLabel = $"Sell Peak (+{bidVsAvgPct.Value}%)";
-                note = recSellQty > 0
-                    ? $"Live bid sits +{bidVsAvgPct.Value}% above {history.RowsNewestFirst.Count}w avg — strong window to offload {recSellQty} unit(s) from the hold."
-                    : lockerSellQty > 0
-                    ? $"Live bid sits +{bidVsAvgPct.Value}% above {history.RowsNewestFirst.Count}w avg — sell {lockerSellQty} unit(s) from the locker."
+                note = sale.SellQty > 0
+                    ? $"Live bid sits +{bidVsAvgPct.Value}% above {history.RowsNewestFirst.Count}w avg — strong window to offload {sale.SellQty} unit(s) from the hold."
+                    : sale.LockerSellQty > 0
+                    ? $"Live bid sits +{bidVsAvgPct.Value}% above {history.RowsNewestFirst.Count}w avg — sell {sale.LockerSellQty} unit(s) from the locker."
+                    : sale.LoadCommand.Length > 0
+                    ? $"Live bid sits +{bidVsAvgPct.Value}% above {history.RowsNewestFirst.Count}w avg — load {sale.LoadQty} unit(s) from the locker into the hold, then sell them."
                     : $"Live bid sits +{bidVsAvgPct.Value}% above {history.RowsNewestFirst.Count}w avg — bring stock here to lock in elevated bids.";
             }
             else if (isBuyDip)
@@ -15554,14 +15600,12 @@ namespace TacSim.UI
             plan.AdvisoryNote = note;
             plan.RecommendedBuyQty = recBuyQty;
             plan.BuyDipQuoteCommand = (liveAskListingId.HasValue && recBuyQty > 0) ? $"+market/quote {liveAskListingId.Value}={recBuyQty}" : string.Empty;
-            plan.RecommendedSellQty = recSellQty;
-            plan.SellPeakCommand = recSellQty > 0
-                ? TacSimTradeAndShipState.FormatOneClickSellCommand(liveBidListingId.Value, recSellQty, sellAll: false)
-                : string.Empty;
-            plan.LockerSellQty = lockerSellQty;
-            plan.SellLockerCommand = lockerSellQty > 0 && trade.PortLockerVaultId > 0UL
-                ? TacSimTradeAndShipState.FormatOneClickSellCommand(liveBidListingId.Value, lockerSellQty, sellAll: false, fromVaultId: trade.PortLockerVaultId)
-                : string.Empty;
+            plan.RecommendedSellQty = sale.SellQty;
+            plan.SellPeakCommand = sale.SellCommand;
+            plan.LockerSellQty = sale.LockerSellQty;
+            plan.SellLockerCommand = sale.SellLockerCommand;
+            plan.LoadLockerQty = sale.LoadQty;
+            plan.LoadLockerCommand = sale.LoadCommand;
             plan.DepthCommand = $"+market/depth tacsim:{goodId}";
             plan.RefreshHistoryCommand = $"+market/history tacsim:{goodId}";
             return plan;
@@ -18198,47 +18242,36 @@ namespace TacSim.UI
             return WavePLGoodRefMinor.TryGetValue(slug, out long refVal) ? refVal : 10000L;
         }
 
-        private static (long BidMinor, int BidQty, string PortName, bool IsLive) ResolveGoodBestBidMinorWithRef(TacSimTradeAndShipState trade, string slug)
+        /// <summary>
+        /// The one bid that pays the most for <paramref name="qty"/> units, here or at another port, else the
+        /// catalog's price.
+        /// </summary>
+        private static (long BidMinor, int BidQty, string PortName, bool IsLive) ResolveGoodBestBidMinorWithRef(TacSimTradeAndShipState trade, string slug, int qty)
         {
-            long? best = null;
-            int bidQty = int.MaxValue;
-            string portName = !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue.Trim() : "Local";
-            bool isLive = false;
-            if (trade?.Listings != null)
-            {
-                for (int i = 0; i < trade.Listings.Count; i++)
-                {
-                    var l = trade.Listings[i];
-                    if (!l.IsWantedBid || !l.IsFunded || l.UnitPriceMinor <= 0L) continue;
-                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
-                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
-                    if (s == slug && (!best.HasValue || l.UnitPriceMinor > best.Value))
-                    {
-                        best = l.UnitPriceMinor;
-                        bidQty = l.Quantity;
-                        isLive = true;
-                    }
-                }
-            }
-            var bq = trade != null ? trade.GetBulletinQuotesForGood(slug) : null;
-            if (bq != null)
-            {
-                for (int i = 0; i < bq.Count; i++)
-                {
-                    if (bq[i].BestBidMinor.HasValue && bq[i].BestBidMinor.Value > 0L)
-                    {
-                        if (!best.HasValue || bq[i].BestBidMinor.Value > best.Value)
-                        {
-                            best = bq[i].BestBidMinor.Value;
-                            bidQty = bq[i].BidQuantity;
-                            portName = !string.IsNullOrWhiteSpace(bq[i].PortName) ? bq[i].PortName.Trim() : (!string.IsNullOrWhiteSpace(bq[i].PortId) ? bq[i].PortId.Trim() : portName);
-                            isLive = true;
-                        }
-                    }
-                }
-            }
             long fallback = WavePLGoodRefMinor.TryGetValue(slug, out long refVal) ? refVal : 10000L;
-            return (best ?? fallback, bidQty, isLive ? portName : "Reference", isLive);
+            (long BidMinor, int BidQty, string PortName, bool IsLive) best = (fallback, int.MaxValue, "Reference", false);
+            long bestWorth = 0L;
+            void Consider(PricedUnits bid, string port)
+            {
+                long worth = bid.Worth(qty);
+                if (worth <= bestWorth) return;
+                bestWorth = worth;
+                best = (bid.UnitMinor, bid.Quantity, port, true);
+            }
+            string here = !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue.Trim() : "Local";
+            foreach (var level in LocalBidLevels(trade, slug)) Consider(level, here);
+            var quotes = trade?.GetBulletinQuotesForGood(slug);
+            if (quotes != null)
+            {
+                foreach (var q in quotes)
+                {
+                    if (!q.BestBidMinor.HasValue) continue;
+                    Consider(
+                        new PricedUnits(q.BestBidMinor.Value, q.BidQuantity),
+                        !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : here));
+                }
+            }
+            return best;
         }
 
         public static HullSelfSmeltPlan BuildHullSelfSmeltAdvisor(TacSimTradeAndShipState trade)
@@ -18370,7 +18403,7 @@ namespace TacSim.UI
                     craftable = Math.Min(craftable, have / Math.Max(1, ing.Qty));
                 }
                 if (craftable == int.MaxValue) craftable = 0;
-                var outBid = ResolveGoodBestBidMinorWithRef(trade, sp.OutGood);
+                var outBid = ResolveGoodBestBidMinorWithRef(trade, sp.OutGood, sp.OutQty);
                 long outVal = outBid.BidMinor * Math.Min(sp.OutQty, outBid.BidQty);
                 long netMargin = outVal - inCost;
                 long perWu = TacSimTradeAndShipState.RoundHalfUp((double)netMargin / Math.Max(1, sp.Wu));
@@ -18731,7 +18764,7 @@ namespace TacSim.UI
             for (int oi = 0; oi < RigEnduranceOres.Length; oi++)
             {
                 var ore = RigEnduranceOres[oi];
-                var bidInfo = ResolveGoodBestBidMinorWithRef(trade, ore.Slug);
+                var bidInfo = ResolveGoodBestBidMinorWithRef(trade, ore.Slug, ore.HopperCapT);
                 for (int ri = 0; ri < RigRichnessYields.Length; ri++)
                 {
                     var r = RigRichnessYields[ri];
@@ -18801,7 +18834,7 @@ namespace TacSim.UI
             long alloysAsk = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
             long rawBoards = ResolveGoodAskMinorWithRef(trade, "instrument_boards");
             long boardsAsk = rawBoards == 10000L ? 90000L : rawBoards;
-            var blankBid = ResolveGoodBestBidMinorWithRef(trade, "relay_blank");
+            var blankBid = ResolveGoodBestBidMinorWithRef(trade, "relay_blank", 1);
             long blankMarket = blankBid.IsLive ? blankBid.BidMinor : 200000L;
 
             long blankIn = 2L * alloysAsk + boardsAsk;
@@ -19716,7 +19749,7 @@ namespace TacSim.UI
                 long refinePremPerOre = 0L;
                 if (!string.IsNullOrEmpty(spec.WorksRecipeId) && spec.WorksOrePerBatch > 0)
                 {
-                    var outBid = ResolveGoodBestBidMinorWithRef(trade, spec.WorksOutputGood);
+                    var outBid = ResolveGoodBestBidMinorWithRef(trade, spec.WorksOutputGood, spec.WorksOutPerBatch);
                     worksRefinedPerOre = (outBid.BidMinor * Math.Min(spec.WorksOutPerBatch, outBid.BidQty)) / spec.WorksOrePerBatch;
                     refinePremPerOre = worksRefinedPerOre - liveUnit;
                 }
@@ -20091,7 +20124,7 @@ namespace TacSim.UI
             for (int i = 0; i < WavePROrbitalClusters.Length; i++)
             {
                 var spec = WavePROrbitalClusters[i];
-                var oreBid = ResolveGoodBestBidMinorWithRef(trade, spec.BestOreSlug);
+                var oreBid = ResolveGoodBestBidMinorWithRef(trade, spec.BestOreSlug, OrbitalDrayPHoldTonnes);
                 long bidMinor = oreBid.BidMinor;
                 long fullHoldGross = Math.Min(OrbitalDrayPHoldTonnes, oreBid.BidQty) * bidMinor;
                 long crPerIcHr = (fullHoldGross * 60L) / Math.Max(1, laserMins);
@@ -20400,6 +20433,7 @@ namespace TacSim.UI
                 (string PortId, string PortName, long UnitMinor, int Qty) bestAsk = default;
                 (string PortId, string PortName, long UnitMinor, int Qty) bestBid = default;
                 long bestSpread = 0L;
+                int lotTonnes = 0;
 
                 for (int i = 0; i < asks.Count; i++)
                 {
@@ -20407,9 +20441,11 @@ namespace TacSim.UI
                     {
                         if (string.Equals(asks[i].PortId, bids[j].PortId, StringComparison.OrdinalIgnoreCase)) continue;
                         long sp = bids[j].UnitMinor - asks[i].UnitMinor;
-                        if (sp > bestSpread)
+                        int lot = Math.Min(VestaHaulerLotTonnes, Math.Min(asks[i].Qty, bids[j].Qty));
+                        if (sp * lot > bestSpread * lotTonnes)
                         {
                             bestSpread = sp;
+                            lotTonnes = lot;
                             bestAsk = asks[i];
                             bestBid = bids[j];
                             found = true;
@@ -20419,7 +20455,6 @@ namespace TacSim.UI
                 if (!found || bestSpread <= 0L) continue;
 
                 int marginPermille = (int)((bestSpread * 1000L) / bestAsk.UnitMinor);
-                int lotTonnes = Math.Min(VestaHaulerLotTonnes, Math.Min(bestAsk.Qty, bestBid.Qty));
                 long lotProfit = bestSpread * lotTonnes;
                 bool isVesta = VestaHaulerGoods.Contains(slug);
 
@@ -38102,9 +38137,12 @@ namespace TacSim.UI
         public string BestActionLabel = "No Local Bid";
         public long BestValueMinor;
         public string SellLocalCommand = string.Empty;
-        /// <summary>What SellLockerCommand sells: from the locker, into what the hold leaves of the best bid.</summary>
+        /// <summary>What SellLockerCommand sells: from the locker, into a player's own bid.</summary>
         public int LockerSellQty;
         public string SellLockerCommand = string.Empty;
+        /// <summary>What LoadLockerCommand moves to the hold, to sell it from there into a port house's bid.</summary>
+        public int LoadLockerQty;
+        public string LoadLockerCommand = string.Empty;
         public string PlotHaulCommand = string.Empty;
         public string RefineQuoteCommand = string.Empty;
     }
@@ -38162,9 +38200,10 @@ namespace TacSim.UI
         public string Recipe = string.Empty;
         public int Quantity = 1;
         public IndustryOrderPhase Phase = IndustryOrderPhase.Queued;
-        public bool CanDeliverFromHold;
+        /// <summary>Whether the stock that a delivery takes from has some of the bill (`DeskStock`).</summary>
+        public bool CanDeliverHeld;
         public string DeliverCommand = string.Empty;
-        /// <summary>Bill goods in the locker: a delivery takes them only once they are in the hold.</summary>
+        /// <summary>With a ship docked here, bill goods in the locker can be delivered only once they are in its hold.</summary>
         public string LoadFromLockerCommand = string.Empty;
         public string BuyCommand = string.Empty;
         public string CollectCommand = string.Empty;
@@ -38471,9 +38510,12 @@ namespace TacSim.UI
         public string BuyDipQuoteCommand = string.Empty;
         public int RecommendedSellQty;
         public string SellPeakCommand = string.Empty;
-        /// <summary>The locker's part of the same bid. A sale takes from the hold unless it names the locker.</summary>
+        /// <summary>The locker's part of the same bid, when it is a player's own.</summary>
         public int LockerSellQty;
         public string SellLockerCommand = string.Empty;
+        /// <summary>The locker's part of a port house's bid, which buys from the hold only.</summary>
+        public int LoadLockerQty;
+        public string LoadLockerCommand = string.Empty;
         public string DepthCommand = string.Empty;
         public string RefreshHistoryCommand = string.Empty;
         public List<HistoryQuickScanGood> QuickScanGoods { get; } = new List<HistoryQuickScanGood>();

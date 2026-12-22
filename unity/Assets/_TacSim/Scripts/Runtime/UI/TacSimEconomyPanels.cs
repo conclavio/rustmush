@@ -17822,7 +17822,7 @@ namespace TacSim.UI
 
                 var audit = TacSimEconomyParsers.AuditIndustryOrder(
                     ord,
-                    slug => tradeForDeliver != null ? tradeForDeliver.GetHoldCommodityQuantity(slug) : 0,
+                    slug => tradeForDeliver != null ? TacSimTradeAndShipState.UnitsOf(tradeForDeliver.DeskStock, slug, lot => lot.DeliverableQuantity) : 0,
                     (slug, reqQty) =>
                     {
                         if (tradeForDeliver == null) return (0L, 0L, 0L);
@@ -19049,13 +19049,16 @@ namespace TacSim.UI
                     var lc = CreateCardRow(_industryOrderCardsRoot, $"CargoLiqCard_{cg}", (cr.BestAction == "refine_first" || cr.BestAction == "haul_remote") ? new Color(0.08f, 0.25f, 0.22f, 0.95f) : new Color(0.12f, 0.18f, 0.26f, 0.95f), 38f);
                     var ll = CreateText(lc.transform, $"[{cr.BestActionLabel}] {cr.Label} ({srcTxt}) · Best {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.BestValueMinor)} (Local {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.LocalValueMinor)}{Unsold(cr.LocalUnsoldQty)}){remTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     bool sellsLocker = !string.IsNullOrEmpty(cr.SellLockerCommand);
-                    SetRect(ll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(sellsLocker ? -396f : -296f, -2f));
-                    if (sellsLocker)
+                    bool loadsLocker = !string.IsNullOrEmpty(cr.LoadLockerCommand);
+                    SetRect(ll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(sellsLocker || loadsLocker ? -396f : -296f, -2f));
+                    if (sellsLocker || loadsLocker)
                     {
-                        string lkCmd = cr.SellLockerCommand;
-                        var lkBtn = CreateConfirmButton(lc.transform, $"LOCKER x{cr.LockerSellQty}", "CONFIRM", new Color(0.42f, 0.28f, 0.16f),
-                            () => NotifyIndustryConfirm(lkCmd),
-                            () => lkCmd);
+                        string lkCmd = sellsLocker ? cr.SellLockerCommand : cr.LoadLockerCommand;
+                        var lkBtn = sellsLocker
+                            ? CreateConfirmButton(lc.transform, $"LOCKER x{cr.LockerSellQty}", "CONFIRM", new Color(0.42f, 0.28f, 0.16f),
+                                () => NotifyIndustryConfirm(lkCmd),
+                                () => lkCmd)
+                            : CreateButton(lc.transform, $"LOAD x{cr.LoadLockerQty}", new Color(0.14f, 0.48f, 0.58f), () => _emitCommand?.Invoke(lkCmd));
                         SetRect(lkBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-390f, 4f), new Vector2(-296f, -4f));
                         _cargoSellLockerBtns[cg] = lkBtn;
                     }
@@ -19422,13 +19425,16 @@ namespace TacSim.UI
                 var hsc = CreateCardRow(_industryOrderCardsRoot, "HistoryPriceSignalCard", (hsp.Verdict == "buy_dip" || hsp.Verdict == "sell_peak") ? new Color(0.08f, 0.28f, 0.22f, 0.96f) : new Color(0.12f, 0.20f, 0.28f, 0.96f), 40f);
                 var hsl = CreateText(hsc.transform, $"[HISTORY SIGNAL: {hsp.VerdictLabel}] {hsp.GoodLabel} · {hsp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 bool peakSellsLocker = !string.IsNullOrEmpty(hsp.SellLockerCommand);
-                SetRect(hsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(peakSellsLocker ? -436f : -340f, -2f));
-                if (peakSellsLocker)
+                bool peakLoadsLocker = !string.IsNullOrEmpty(hsp.LoadLockerCommand);
+                SetRect(hsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(peakSellsLocker || peakLoadsLocker ? -436f : -340f, -2f));
+                if (peakSellsLocker || peakLoadsLocker)
                 {
-                    string hLockCmd = hsp.SellLockerCommand;
-                    var hLockBtn = CreateConfirmButton(hsc.transform, $"LOCKER x{hsp.LockerSellQty}", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
-                        () => NotifyIndustryConfirm(hLockCmd),
-                        () => hLockCmd);
+                    string hLockCmd = peakSellsLocker ? hsp.SellLockerCommand : hsp.LoadLockerCommand;
+                    var hLockBtn = peakSellsLocker
+                        ? CreateConfirmButton(hsc.transform, $"LOCKER x{hsp.LockerSellQty}", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
+                            () => NotifyIndustryConfirm(hLockCmd),
+                            () => hLockCmd)
+                        : CreateButton(hsc.transform, $"LOAD x{hsp.LoadLockerQty}", new Color(0.14f, 0.48f, 0.58f), () => _emitCommand?.Invoke(hLockCmd));
                     SetRect(hLockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-430f, 4f), new Vector2(-340f, -4f));
                 }
                 if (!string.IsNullOrEmpty(hsp.RefreshHistoryCommand))

@@ -23724,7 +23724,7 @@ namespace TacSim.Tests
                             ""cargo_l"": 6000, ""cargo_limit_l"": 120000,
                             ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 0, ""stores_limit_days"": 120,
-                            ""items"": [{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                            ""items"": [{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 5, ""movable_qty"": 5 }]
                         }
                     }
                 }"));
@@ -24107,8 +24107,8 @@ namespace TacSim.Tests
                             ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 10, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""qty"": 30 },
-                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 10 }
+                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""qty"": 30, ""movable_qty"": 30 },
+                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 10, ""movable_qty"": 10 }
                             ]
                         }
                     }
@@ -24353,7 +24353,7 @@ namespace TacSim.Tests
                             ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 2, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 5 }
+                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 5, ""movable_qty"": 5 }
                             ]
                         }
                     }

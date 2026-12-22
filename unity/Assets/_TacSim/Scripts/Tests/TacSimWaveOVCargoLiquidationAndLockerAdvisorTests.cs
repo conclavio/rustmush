@@ -35,8 +35,8 @@ namespace TacSim.Tests
                         ""cargo_kg"": 30000,
                         ""cargo_limit_kg"": 100000,
                         ""items"": [
-                            {{ ""good"": ""metal_ore"", ""label"": ""Metal Ore"", ""qty"": 20, ""unit"": ""t"", ""mass_kg"": 20000 }},
-                            {{ ""good"": ""volatiles"", ""label"": ""Water Ice"", ""qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }}
+                            {{ ""good"": ""metal_ore"", ""label"": ""Metal Ore"", ""qty"": 20, ""movable_qty"": 20, ""unit"": ""t"", ""mass_kg"": 20000 }},
+                            {{ ""good"": ""volatiles"", ""label"": ""Water Ice"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }}
                         ]
                     }}
                 }},
@@ -52,7 +52,7 @@ namespace TacSim.Tests
                     ""arrears_minor"": {arrearsMinor},
                     ""arrears_text"": ""{arrearsMinor / 100.0:0.00}cr"",
                     ""items"": [
-                        {{ ""good"": ""metals"", ""label"": ""Refined Metals"", ""qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }}
+                        {{ ""good"": ""metals"", ""label"": ""Refined Metals"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }}
                     ]
                 }},
                 ""market_bulletins"": {{

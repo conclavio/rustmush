@@ -693,10 +693,10 @@ namespace TacSim.Tests
                             ""tank_kg"": 15000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 20, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""industrial_parts"", ""label"": ""yard fittings, crated"", ""category"": ""industrial_parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""total_cost_minor"": 80000, ""total_cost_text"": ""800.00cr"", ""cost_source"": ""purchased"" }
+                                { ""good"": ""industrial_parts"", ""label"": ""yard fittings, crated"", ""category"": ""industrial_parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""movable_qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""total_cost_minor"": 80000, ""total_cost_text"": ""800.00cr"", ""cost_source"": ""purchased"" }
                             ],
                             ""supplies"": [
-                                { ""good"": ""propellant"", ""label"": ""reaction mass"", ""category"": ""propellant"", ""unit"": ""t"", ""stowage"": ""stow.propellant"", ""qty"": 15, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1000, ""total_mass_kg"": 15000, ""total_volume_l"": 15000, ""avg_cost_minor"": 4000, ""avg_cost_text"": ""40.00cr"", ""total_cost_minor"": 60000, ""total_cost_text"": ""600.00cr"", ""cost_source"": ""purchased"" }
+                                { ""good"": ""propellant"", ""label"": ""reaction mass"", ""category"": ""propellant"", ""unit"": ""t"", ""stowage"": ""stow.propellant"", ""qty"": 15, ""movable_qty"": 15, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1000, ""total_mass_kg"": 15000, ""total_volume_l"": 15000, ""avg_cost_minor"": 4000, ""avg_cost_text"": ""40.00cr"", ""total_cost_minor"": 60000, ""total_cost_text"": ""600.00cr"", ""cost_source"": ""purchased"" }
                             ]
                         }
                     }
@@ -1960,9 +1960,9 @@ namespace TacSim.Tests
                             ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 15, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""industrial_parts"", ""label"": ""Industrial Parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 45000, ""avg_cost_text"": ""450.00cr"", ""cost_source"": ""purchased"" },
-                                { ""good"": ""carbon_ore"", ""label"": ""Carbon Ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""qty"": 4, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1200, ""total_mass_kg"": 4000, ""total_volume_l"": 4800, ""avg_cost_minor"": 0, ""avg_cost_text"": ""0.00cr"", ""cost_source"": ""mined"" },
-                                { ""good"": ""structural_alloys"", ""label"": ""Structural Alloys"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 3, ""unit_mass_kg"": 1000, ""unit_volume_l"": 300, ""total_mass_kg"": 3000, ""total_volume_l"": 900, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""cost_source"": ""purchased"" }
+                                { ""good"": ""industrial_parts"", ""label"": ""Industrial Parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""movable_qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 45000, ""avg_cost_text"": ""450.00cr"", ""cost_source"": ""purchased"" },
+                                { ""good"": ""carbon_ore"", ""label"": ""Carbon Ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""qty"": 4, ""movable_qty"": 4, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1200, ""total_mass_kg"": 4000, ""total_volume_l"": 4800, ""avg_cost_minor"": 0, ""avg_cost_text"": ""0.00cr"", ""cost_source"": ""mined"" },
+                                { ""good"": ""structural_alloys"", ""label"": ""Structural Alloys"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 3, ""movable_qty"": 3, ""unit_mass_kg"": 1000, ""unit_volume_l"": 300, ""total_mass_kg"": 3000, ""total_volume_l"": 900, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""cost_source"": ""purchased"" }
                             ]
                         }
                     }
@@ -3728,8 +3728,8 @@ namespace TacSim.Tests
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 30, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""cost_source"": ""mined"" },
-                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""cost_source"": ""purchased"", ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000 }
+                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""movable_qty"": 10, ""cost_source"": ""mined"" },
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""movable_qty"": 20, ""cost_source"": ""purchased"", ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000 }
                             ]
                         }
                     }
@@ -5298,13 +5298,13 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 400000, ""credits_text"": ""4,000.00cr"",
                     ""ship"": {
-                        ""hull_id"": ""#1001"", ""hull_name"": ""Ore Refiner"", ""docked"": true,
+                        ""hull_id"": ""#1001"", ""hull_name"": ""Ore Refiner"", ""docked"": true, ""port"": ""ceres_port"",
                         ""stowage"": {
                             ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 30, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 30, ""unit"": ""t"", ""mass_kg"": 30000 }
+                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 30, ""movable_qty"": 30, ""unit"": ""t"", ""mass_kg"": 30000 }
                             ]
                         }
                     }
@@ -5798,7 +5798,7 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
                     ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202, ""items"": [
-                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 20, ""unit"": ""t"", ""reference_minor"": 12000 }
+                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 20, ""movable_qty"": 20, ""unit"": ""t"", ""reference_minor"": 12000 }
                     ]}
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -5849,7 +5849,7 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 10000,
                     ""locker"": {
                         ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""movable_qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
                     }
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -5869,7 +5869,7 @@ namespace TacSim.Tests
                     },
                     ""locker"": {
                         ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
-                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""movable_qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
                     }
                 }"));
                 hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
@@ -6466,8 +6466,8 @@ namespace TacSim.Tests
                             ""cargo_kg"": 25000, ""cargo_limit_kg"": 100000,
                             ""cargo_l"": 20000, ""cargo_limit_l"": 120000,
                             ""items"": [
-                                { ""good"": ""tacsim:metals"", ""label"": ""Refined Metals"", ""qty"": 15, ""unit"": ""t"" },
-                                { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""unit"": ""t"" }
+                                { ""good"": ""tacsim:metals"", ""label"": ""Refined Metals"", ""qty"": 15, ""movable_qty"": 15, ""unit"": ""t"" },
+                                { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""movable_qty"": 10, ""unit"": ""t"" }
                             ]
                         }
                     }
