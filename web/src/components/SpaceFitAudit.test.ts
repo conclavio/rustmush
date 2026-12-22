@@ -3,6 +3,8 @@ import { fireEvent, render } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { JsonValue } from "$lib/proto";
 import { analyzeSpaceFitPackReadiness } from "$lib/content/space-fit-audit";
+import { emptyCatalog, type UnitCatalogEntry } from "$lib/content/store";
+import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
 import CatalogStudio from "./CatalogStudio.svelte";
 
 const SPACE_FIT_DOC: JsonValue = {
@@ -34,7 +36,43 @@ const SPACE_FIT_DOC: JsonValue = {
 };
 
 describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
-  it("flags unbalanced RCS damping, balances to 50%, upgrades hauler screen, and heals fleet pack in one click", async () => {
+  it("takes a mount and a hull from other staged packs, and offers no heal", async () => {
+    const doc = JSON.parse(
+      JSON.stringify(SPACE_FIT_DOC)
+        .replace("tacsim.space_mount.turret_laser", "tacsim.space_mount.heavy_beam")
+        .replace(/"unit":"[^"]*"/, '"unit":"tacsim.unit.gunboat"')
+        .replace('"requires":[]', '"requires":[{"id":"tacsim.pack.space_mounts","version":1}]'),
+    ) as JsonValue;
+    const staged = (id: string, entries: JsonValue): StagedWorkspaceFile => ({
+      id, repoPath: `${id}.json`, baselineDoc: null, currentDoc: { manifest: { id, version: 1 }, entries },
+      checked: true, digest: null, refusals: [], cascade: false, latchedVersion: null, preserveHistorical: false,
+    });
+    const laser = { modes: { offence: { cycle_ms: 5000 }, defence: { cycle_ms: 4000 } } };
+    const onChange = vi.fn();
+    const props = {
+      documentJson: doc,
+      catalog: { ...emptyCatalog(), units: [{ unit_id: "tacsim.unit.dray", is_ship: true } as UnitCatalogEntry] },
+      stagedFiles: [
+        staged("tacsim.pack.heavy_beam", {
+          "tacsim.space_mount.heavy_beam": { kind: "space_mount", def: { label: "Heavy beam", family: { laser } } },
+        }),
+        staged("tacsim.pack.gunboat", { "tacsim.unit.gunboat": { kind: "unit", def: { label: "Gunboat" } } }),
+      ],
+      onChange,
+    };
+    const { queryByTestId, queryByRole, getByDisplayValue, rerender } = render(CatalogStudio, { props });
+    expect(queryByTestId("space-fit-heal-pack-btn")).toBeNull();
+    expect(queryByRole("button", { name: "Heal Space Fit" })).toBeNull();
+
+    // An edit of the slot keeps it a laser's.
+    await fireEvent.change(getByDisplayValue("laser_1"), { target: { value: "beam_1" } });
+    expect(JSON.stringify(onChange.mock.calls[0]![0])).toBe(JSON.stringify(doc).replace("laser_1", "beam_1"));
+
+    await rerender({ ...props, stagedFiles: [] });
+    expect(queryByTestId("space-fit-heal-pack-btn")).toBeTruthy();
+  });
+
+  it("flags unbalanced RCS damping, balances to 50%, upgrades hauler screen, and pins the mounts pack in one click", async () => {
     const onChange = vi.fn();
     const { getByRole, getByTestId, getByText } = render(CatalogStudio, {
       props: {
@@ -58,9 +96,12 @@ describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
     expect(onChange).toHaveBeenCalledTimes(3);
     const healedDoc = onChange.mock.calls[2]![0] as JsonValue;
     const after = analyzeSpaceFitPackReadiness(healedDoc);
-    expect(after.readinessScore).toBe(100);
-    expect(after.grade).toBe("A");
-    expect(after.readyForRelease).toBe(true);
+    expect(after.totalErrors).toBe(0);
+    expect(after.missingSpaceMountsRequire).toBe(false);
+    // The unbalanced damping is legal, so the healer leaves it to the button above.
+    const rcsOf = (doc: JsonValue): unknown =>
+      (doc as { entries: Record<string, { def: { rcs: unknown } }> }).entries["tacsim.space_fit.dray"]!.def.rcs;
+    expect(rcsOf(healedDoc)).toEqual(rcsOf(SPACE_FIT_DOC));
   });
 
   it("renders Space Ordnance Matrix bar across active space_fit + staged space_mount pack and copies Markdown (PR 270)", async () => {

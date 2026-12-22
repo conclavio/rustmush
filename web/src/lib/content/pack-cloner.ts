@@ -550,7 +550,7 @@ export function verifyClonedPack(
   originalRepoPath: string,
   cloneResult: WizardResult,
   catalog: CatalogData | null = null,
-  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath">> = [],
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">> = [],
 ): CloneVerificationReport {
   const targetId = cloneResult.primary.id;
   const targetRepoPath = normalizeContentRepoPath(cloneResult.primary.repoPath);
@@ -622,6 +622,7 @@ export function verifyClonedPack(
       },
     ],
     catalog,
+    stagedFiles.map((f) => f.currentDoc),
   );
   const row = rollup.rows[0];
   const domain: WorkspaceQualityDomain = row?.domain ?? "unsupported";
@@ -748,7 +749,7 @@ export function cloneAndHealDocumentWithNewSlug(
   rawNewSlug: string,
   rawNewLabel?: string,
   catalog: CatalogData | null = null,
-  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath">> = [],
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">> = [],
 ): VerifiedCloneResult {
   const baseClone = cloneDocumentWithNewSlug(
     sourceDoc,
@@ -836,6 +837,7 @@ export function cloneAndHealDocumentWithNewSlug(
       },
     ],
     catalog,
+    stagedFiles.map((f) => f.currentDoc),
   );
   const domainHealActions = healRes.totalActions;
   const finalDoc: JsonValue =
@@ -954,11 +956,9 @@ export function cloneVariantFamilyBatch(
   originalRepoPath: string,
   specs: ReadonlyArray<VariantCloneSpec>,
   catalog: CatalogData | null = null,
-  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath">> = [],
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">> = [],
 ): VariantFamilyBatchResult {
-  const cumulativeStaged: Array<Pick<StagedWorkspaceFile, "id" | "repoPath">> = [
-    ...stagedFiles.map((f) => ({ id: f.id, repoPath: f.repoPath })),
-  ];
+  const cumulativeStaged = [...stagedFiles];
   const seenBatchTargetIds = new Set<string>();
   const variants: VariantFamilyCloneItem[] = [];
   const readyFiles: WizardGeneratedFile[] = [];
@@ -995,7 +995,11 @@ export function cloneVariantFamilyBatch(
     }
 
     seenBatchTargetIds.add(after.targetId);
-    cumulativeStaged.push({ id: after.targetId, repoPath: after.targetRepoPath });
+    cumulativeStaged.push({
+      id: after.targetId,
+      repoPath: after.targetRepoPath,
+      currentDoc: verified.result.primary.doc,
+    });
 
     totalFixesApplied += verified.totalFixes;
     scoreSum += after.integrityScore;

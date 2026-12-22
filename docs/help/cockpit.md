@@ -338,8 +338,22 @@ weapon, because a weapon's chance is its own.
 
 Locking one of **your own** side puts `(FRIENDLY)` after the name, on the lock,
 on `WEAPONSTATUS` and on every hit: `Locked on RB (FRIENDLY), 62% to hit.`
-Nothing is refused. The word is the whole of the warning, and what you do next
-is yours.
+The arena refuses nothing: a `FIRE` you type goes out. The word is the whole of
+the warning, and what you do next is yours. The pictures are more careful with
+the keys and buttons that fire at once (`g` for a volley, or one mount alone).
+In the TUI's picture, the first press on a friendly or a neutral only tells you
+what it is: `BA is neutral. Press a fire key again to fire on it.` Another press
+within ten seconds fires; holding the key down does not. Some terminals do not
+report a held key. There the line asks you to let go and wait a second first,
+and another fire key answers at once (`g` and `G` count as one key). A new lock
+asks again. On the web and in the 3D client, the first press on a neutral answers
+`N1 is neutral. Nothing was fired: press again to fire on them.`, and the next
+press fires; on a friendly it says why nothing was fired. Their command palettes
+ask in the same way. On a wreck none of them fires. The standing orders are not held back: `f`
+(`FIRE FREE`) and `F` (fire by itself) still go out whatever you have locked.
+The rule that these clients arm fires only at a hostile lock, because it cannot
+ask you first. A rule you type without `target = best_hostile` fires at any lock
+you have identified, a neutral or a friendly too.
 
 `FIRE` shoots the lock with your machine's main gun — the cannon on a tank that
 carries one, the autocannon on the scout car; `WEAPONSTATUS` lists what you
@@ -802,13 +816,32 @@ While the picture is showing (the bottom line names the keys):
                  the center with its heading, your contacts in their team's
                  colors, your lock ringed, the named spots lettered, your
                  weapons' ranges and your sight as faint rings and your look
-                 as a wedge; `v` again for the view from the seat
+                 as a wedge; `v` again for a slanted view from above and
+                 behind, and once more for the view from the seat
   f              weapons free or weapons hold (`FIRE FREE` / `FIRE HOLD`);
                  the line over the picture says which
-  g              a volley (`FIRE ALL`)
+  g              a volley (`FIRE ALL`); when a full volley would overheat you,
+                 a `FIRE` for each mount your heat has room for instead
+  G              a full volley, whatever the heat (`FIRE ALL`)
+  ! @ # $        fire the first, second, third or fourth mount alone
+                 (Shift and the digit, on a US keyboard). On a friendly or
+                 a neutral lock, g, G and these ask for a second press
+  F              fire by itself or stop: `FIRE ALL WHEN odds >= 60` with
+                 `target = best_hostile`, and off again (it sends
+                 `FIRE FREE` first if fire is held)
   t, T           lock the next or previous contact: hostiles first, then
                  unidentified, then your own side, nearest first in each;
                  with nothing locked, the first
+  Tab, Shift-Tab the same, through live hostiles only
+  l              lock by itself or stop: `LOCK nearest WHEN nolock`, and off
+  n              scan your lock (`SCAN`)
+  m              EMCON on or off
+  z, P           start your machine up (`STARTUP`)
+  K              break away: turn about and go to full speed
+  A, S           a set of orders for an ambush, or for an assault
+  y, N           answer your detachment leader's order: wilco, or negative
+  b              the glass overlay on the picture, on or off
+  +, -           zoom in or out
   F1–F6          practice detachment: an order for the corresponding slot;
                  otherwise F1 opens `ORDER ALL `, F2–F6 `ORDER 2 ` to `ORDER 6 `.
                  Enter sends it, Esc drops it

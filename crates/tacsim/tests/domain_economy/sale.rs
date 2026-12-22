@@ -1675,7 +1675,13 @@ fn ic10_undock_waits_for_the_hand_over() {
     let gallery = station_room(&rig.tw, "stickney_port", "room.p01_berth_gallery");
     teleport(&mut rig.tw, pilot, gallery);
     let _ = run(&mut rig.tw, pilot, "+ship/board");
-    let out = run(&mut rig.tw, pilot, "+ship/undock ceres");
+    let events = rig.tw.run(pilot, "+ship/undock ceres");
+    let out = said(&rig.tw, &events, pilot);
+    assert_eq!(
+        mush_testkit::offered(&events),
+        [format!("+market/accept {}", q.id)],
+        "the refusal marks the command that puts it right"
+    );
     assert!(
         out.contains(
             &GOODS_LEAVING

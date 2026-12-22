@@ -492,8 +492,10 @@ On the TUI and on the web, `SIM REPLAY` opens the replay on screen 0 as well,
 the cockpit's screen, which you have while it is open even out of a tank: the
 ground with both sides on it, what happened by then, and every tank where it
 stood. The TUI steps from keyframe to keyframe (`,` and `.`) and draws only
-what the arena recorded. The web has a scrubber and plays at the arena's own
-speed, and between two keyframes it draws each tank on the straight line
+what the arena recorded. The web has a scrubber and plays at half the arena's
+speed, at its own speed, or at two or four times it. There `[` and `]` jump to
+the last or next hit, and `W` and `w` to the last or next wreck. Between two
+keyframes it draws each tank on the straight line
 between them — and says so under the map: `Between keyframes 19 and 20: drawn,
 not recorded.` On both, `u` moves the focus to the next tank and `x` closes.
 

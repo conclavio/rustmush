@@ -224,6 +224,8 @@ What the doc's close-out missed (the audit's additions):
   that no verb accepts; `DockingClientSession` and `encodeDockingTape` have no callers, so no client submits a
   docking tape; the space view pushes feeds only after a player command, never on the tick; `+tac/decoy` is
   referenced but not a switch.
+  *(Note, 2026-12-21: three of these are fixed. The clients dock with a tape, the tick pushes the space
+  feeds, and `+tac/decoy` is a switch.)*
 - **D-35-17 not carried out**: cluster rocks and Rhai doctrines are Rust constants; `outer_catalog()` is
   `include_str!` + `unwrap_or_default()`, not in `RulesPack`. Bug #17 (Tk decode default, no record of the
   path) open.

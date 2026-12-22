@@ -67,6 +67,15 @@ fn to_actor(ctx: &mut Ctx<'_>, text: impl Into<String>) {
     ctx.out.sys_to_actor(actor, "scene", text.into());
 }
 
+/// One scene event as a line that opens with the game's own `before`. The rest
+/// is marked as player text whatever its kind: an emit is all the player's
+/// words, and nothing in a transcript is for a client to read a state from.
+fn event_to_actor(ctx: &mut Ctx<'_>, before: &str, event: &str) {
+    let actor = ctx.actor;
+    ctx.out
+        .player_text_to_actor(actor, "scene", before, event, "");
+}
+
 /// The actor's current room, or a user error.
 fn actor_room(ctx: &Ctx<'_>) -> Result<ObjId, CmdError> {
     ctx.w
@@ -1423,15 +1432,15 @@ impl StoreReadCompletion for ScenesArchiveRead {
                 to_actor(ctx, "  (nothing you witnessed)");
             }
             for l in lines {
-                to_actor(ctx, format!("  {l}"));
+                event_to_actor(ctx, "  ", &l);
             }
         } else {
             let privileged = actor == s.facilitator || staff;
-            let lines: Vec<String> = events
+            let lines: Vec<(u64, String)> = events
                 .iter()
                 .filter_map(|(seq, ev)| {
                     render_event(ctx.w, &s, actor, staff, privileged, ev)
-                        .map(|rendered| format!("  {:>3}. {rendered}", seq))
+                        .map(|rendered| (*seq, rendered))
                 })
                 .collect();
             to_actor(
@@ -1445,8 +1454,8 @@ impl StoreReadCompletion for ScenesArchiveRead {
                     lines.len()
                 ),
             );
-            for l in lines {
-                to_actor(ctx, l);
+            for (seq, l) in lines {
+                event_to_actor(ctx, &format!("  {seq:>3}. "), &l);
             }
         }
     }
@@ -1603,13 +1612,13 @@ fn timestop_log(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let viewer = ctx.actor;
     let entries = state_ref(ctx).events.open_entries(&log_id).to_vec();
     let archived = total.saturating_sub(entries.len() as u64);
-    let lines: Vec<String> = entries
+    let lines: Vec<(u64, String)> = entries
         .iter()
         .filter_map(|e| {
             serde_json::from_value::<SceneEvent>(e.value.clone())
                 .ok()
                 .and_then(|ev| render_event(ctx.w, &s, viewer, staff, privileged, &ev))
-                .map(|rendered| format!("  {:>3}. {rendered}", e.seq))
+                .map(|rendered| (e.seq, rendered))
         })
         .collect();
     let header = if archived > 0 {
@@ -1626,8 +1635,8 @@ fn timestop_log(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         format!("Scene #{} — {} event(s):", s.id, lines.len())
     };
     to_actor(ctx, header);
-    for line in lines {
-        to_actor(ctx, line);
+    for (seq, line) in lines {
+        event_to_actor(ctx, &format!("  {seq:>3}. "), &line);
     }
     Ok(())
 }
@@ -1749,7 +1758,7 @@ fn scene_recap(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         to_actor(ctx, "  (nothing you witnessed)");
     }
     for l in lines {
-        to_actor(ctx, format!("  {l}"));
+        event_to_actor(ctx, "  ", &l);
     }
     Ok(())
 }

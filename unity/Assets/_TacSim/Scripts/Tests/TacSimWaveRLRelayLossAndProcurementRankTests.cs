@@ -49,7 +49,7 @@ namespace TacSim.Tests
             Assert.AreEqual(3, relay.Rules.Count);
             Assert.AreEqual("+relaypair", relay.CheckRelayPairCommand);
             Assert.AreEqual("+relayfleet", relay.CheckRelayFleetCommand);
-            Assert.AreEqual("+relaypair/stock", relay.CheckRelayStockCommand);
+            Assert.AreEqual("+relaypair", relay.CheckRelayStockCommand);
         }
 
         [Test]
@@ -103,7 +103,7 @@ namespace TacSim.Tests
                     {
                         "+relaypair",
                         "+relayfleet",
-                        "+relaypair/stock",
+                        "+relaypair",
                         "+minds",
                         "+core",
                         "+market"

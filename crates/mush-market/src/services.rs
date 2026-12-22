@@ -141,15 +141,21 @@ pub(crate) fn jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Ok(());
     }
     let shown = services.len().min(MAX_SERVICES_SHOWN);
-    let mut out = vec![JOBS_HEAD.replace("{n}", &shown.to_string())];
+    let head = JOBS_HEAD.replace("{n}", &shown.to_string());
+    ctx.out.sys_to_actor(actor, "market", head);
     for s in services.iter().take(MAX_SERVICES_SHOWN) {
-        out.extend(service_lines(ctx.w, s));
+        let [job, take] = service_lines(ctx.w, s);
+        ctx.out.sys_to_actor(actor, "market", job);
+        // A player hires by page, which is a talk and not an offer to press.
+        let offer: &[&str] = if s.take.starts_with('+') {
+            &[s.take.as_str()]
+        } else {
+            &[]
+        };
+        ctx.out.offer_to_actor(actor, "market", &take, offer);
     }
     if services.len() > MAX_SERVICES_SHOWN {
-        out.push(JOBS_MORE.to_string());
-    }
-    for line in out {
-        ctx.out.sys_to_actor(actor, "market", line);
+        ctx.out.sys_to_actor(actor, "market", JOBS_MORE.to_string());
     }
     Ok(())
 }

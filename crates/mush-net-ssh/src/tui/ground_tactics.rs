@@ -190,6 +190,18 @@ pub enum NonThreatReason {
     Neutral,
 }
 
+impl NonThreatReason {
+    /// What the lock is, after `<name> is `.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Wreck => "a wreck",
+            Self::Friendly => "friendly",
+            Self::Neutral => "neutral",
+        }
+    }
+}
+
 #[must_use]
 pub fn locked_non_threat_reason(frame: &Value) -> Option<NonThreatReason> {
     let c = locked_contact(frame)?;
@@ -207,6 +219,15 @@ pub fn locked_non_threat_reason(frame: &Value) -> Option<NonThreatReason> {
 #[must_use]
 pub fn is_ground_fire_blocked_at_lock(frame: &Value) -> bool {
     is_ground_weapons_blocked(frame) || locked_non_threat_reason(frame).is_some()
+}
+
+/// Whether a volley has nothing to do at the current lock: own state, or a wreck. A friendly
+/// or a neutral may be fired on (Q-CF-9), so a volley is still planned; the fire keys ask for
+/// a second press first (Q-53-14).
+#[must_use]
+pub fn is_ground_volley_blocked(frame: &Value) -> bool {
+    is_ground_weapons_blocked(frame)
+        || locked_non_threat_reason(frame) == Some(NonThreatReason::Wreck)
 }
 
 /// Live hostile contacts sorted nearest-first by `range_m`.
@@ -447,7 +468,7 @@ pub fn evaluate_thermal_telemetry(frame: &Value) -> Option<ThermalTelemetry> {
     let pct = ((current * 100) + max / 2) / max;
     let headroom = (max - current).max(0);
 
-    let ready_volley_heat = if is_ground_fire_blocked_at_lock(frame) {
+    let ready_volley_heat = if is_ground_volley_blocked(frame) {
         0
     } else {
         frame
@@ -507,7 +528,7 @@ pub struct GroundVolleyPlan {
 
 #[must_use]
 pub fn evaluate_ground_volley_plan(frame: &Value) -> Option<GroundVolleyPlan> {
-    if is_ground_fire_blocked_at_lock(frame) {
+    if is_ground_volley_blocked(frame) {
         return None;
     }
     let weapons = frame.get("weapons").and_then(Value::as_array)?;
@@ -1253,6 +1274,16 @@ pub struct SimHistoryReplayEntry {
     pub badge: &'static str,
 }
 
+/// Whether `line` opens a fresh `SIM HISTORY` answer: the header over its rows, or the
+/// sentence that there are none (`tacsim::match_::record::history_lines`).
+#[must_use]
+pub fn is_sim_history_header(line: &str) -> bool {
+    let line = line.trim();
+    line == "The center's last match:"
+        || (line.starts_with("The center's last ") && line.ends_with(" matches, newest first:"))
+        || line == "The center has no finished match on record."
+}
+
 /// Parse `SIM HISTORY` lines (`#42  red wins [hold]  3m12s  4 v 4`) into replay entries.
 #[must_use]
 pub fn parse_sim_history_lines(text: &str) -> Vec<SimHistoryReplayEntry> {
@@ -1284,12 +1315,13 @@ pub fn parse_sim_history_lines(text: &str) -> Vec<SimHistoryReplayEntry> {
         }
         let badge = if low.contains("[hold]") {
             "Hold"
-        } else if low.contains("red") {
-            "Red"
-        } else if low.contains("blue") {
-            "Blue"
         } else {
-            "Match"
+            // The winner leads the row; the reason in brackets names the other side too.
+            match parts.next().map(str::to_ascii_lowercase).as_deref() {
+                Some("red") => "Red",
+                Some("blue") => "Blue",
+                _ => "Match",
+            }
         };
         out.push(SimHistoryReplayEntry { match_id, badge });
     }
@@ -1338,7 +1370,11 @@ mod tests {
             Some(NonThreatReason::Friendly)
         );
         assert!(is_ground_fire_blocked_at_lock(&frame));
-        assert!(evaluate_ground_volley_plan(&frame).is_none());
+        // Q-53-14: a volley is planned all the same; the keys ask again before they send it.
+        assert_eq!(
+            evaluate_ground_volley_plan(&frame).map(|p| p.commands),
+            Some(vec!["FIRE ALL".to_string()])
+        );
         let dossier = evaluate_locked_dossier(&frame).unwrap();
         assert_eq!(dossier.hit_percent, None);
         assert!(dossier.best_weapon_id.is_none());
@@ -1395,6 +1431,8 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].match_id, 42);
         assert_eq!(rows[0].badge, "Hold");
+        let blue = parse_sim_history_lines("  #12  blue won (red eliminated)  4 m 32 s  2 v 2");
+        assert_eq!(blue[0].badge, "Blue");
 
         let frame = json!({
             "ship_sim": {

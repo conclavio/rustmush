@@ -60,7 +60,7 @@ namespace TacSim.Tests
             Assert.IsTrue(fnd.DismountedFleetPairRetainsOriginalCradles);
             Assert.AreEqual(3, fnd.Rules.Count);
             Assert.AreEqual("+relaypair", fnd.CheckRelayPairCommand);
-            Assert.AreEqual("+relaypair/stock", fnd.CheckRelayStockCommand);
+            Assert.AreEqual("+relaypair", fnd.CheckRelayStockCommand);
             Assert.AreEqual("+relayfleet", fnd.CheckRelayFleetCommand);
         }
 
@@ -100,7 +100,7 @@ namespace TacSim.Tests
                         "+credit",
                         "+market",
                         "+relaypair",
-                        "+relaypair/stock",
+                        "+relaypair",
                         "+relayfleet",
                     },
                     emitted);

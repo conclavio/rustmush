@@ -195,7 +195,7 @@ async fn connect_when_admitted(term: &mut Term) {
 /// up — the same client, still connected, gets in.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_gateway_started_before_its_server_serves_the_gap_then_heals() {
-    let unit = unit().at(ServerUnit::reserve_endpoint());
+    let unit = unit().at_reserved_port();
     let (ssh_addr, web_addr) = start_gateway(&unit, None).await;
     assert_eq!(
         unit.boots(),

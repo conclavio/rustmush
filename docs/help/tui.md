@@ -86,6 +86,14 @@ Nav mode (the box is closed):
                The status line prints each exit with its key (`n·north`).
   <letter>     The screen's own commands, printed on the legend line at the
                bottom (`l look`, `r refresh`, `s send`, …).
+  Shift+1–8    The action bar: what you can do where you stand. A slot opens
+               a window or the box with a line ready.
+  Ctrl-B       The Squad desk.
+  Ctrl-F       Your avatar's look.
+  Ctrl-Y       Put the first offer shown above the box, such as a quest you
+               can accept, in the box. Nothing is sent until you press
+               Enter. Up brings back a line you had typed there. The offer
+               stays until you send it; Alt-Shift-X clears the offers.
 
 Input mode (the box is open):
 
@@ -108,16 +116,37 @@ From either mode:
                focused list (wrapping); Ctrl-O swaps between the IC and OOC
                lists. Elsewhere both do nothing.
   Ctrl-G       On the chart screen, draw the sky as a picture, on a replay
-               the match, and on the damage screen your tank's armor as a
-               page, on a terminal that can show one; again to close. It does
-               nothing on the cockpit screen, which is a picture on its own
-               (below).
+               the match, on the damage screen your tank's armor as a page,
+               and on the scene screen the station around you, or the view
+               from the canopy when you have the helm, on a terminal that can
+               show one; again to close. It does nothing on the cockpit
+               screen, which is a picture on its own (below).
+  Ctrl-T       On the scene screen, open or close the drawer for the port
+               service where you stand: the market, a locker, a sailing plan.
+  F10          The mind workshop.
+  F11          Your quests.
+  F12          The World Affairs desk: factions, territory and scenes.
   Ctrl-]       Detach to line mode.
 
 A single key in nav mode never sends anything that changes the world: it
 looks, switches, scrolls, or opens the box with a line ready for you to
-confirm with Enter. The exceptions are walking an exit on the scene screen,
-and the cockpit screen's picture below, whose keys are a pilot's controls.
+confirm with Enter. The exceptions:
+
+- walking an exit on the scene screen;
+- Ctrl-Y, which takes an offer;
+- the slot of the action bar that leaves the helm;
+- the port drawer (Ctrl-T). Its keys act as soon as you press them: they buy, sell,
+  move goods to and from a locker, enroll you in the co-op, order a refit, leave the
+  ship, file, pause or resume a sailing plan, and start a simulator drill or match.
+  Buying is one key too: the client accepts the quote for you if the price has not
+  gone up. Only undocking, clearing a sailing plan and a buy from the arbitrage list
+  ask for the key a second time;
+- the station picture (Ctrl-G on the scene screen): walking moves you from room to
+  room, `e` uses what is in front of you (it can take the helm or leave the ship),
+  and `f` does the quest action shown at the bottom;
+- the windows that F10 to F12, Ctrl-B and Ctrl-F open, which print their own keys;
+- the cockpit screen's picture below and the ship's pictures (`help space`),
+  whose keys are a pilot's controls.
 
 **The cockpit screen as a picture.** In a tank's seat, on a terminal that can
 show pictures, screen `0` is a first-person picture of the arena with your
@@ -137,9 +166,15 @@ Ctrl-K opens the command palette above the input box: every
 command you may use, your channel aliases and the room's exits, filtered as
 you type after the slash. Enter (or Tab) puts the highlighted entry in the
 box — a game command's usage line, ready to edit — and Esc closes the
-palette keeping your text. A few commands are the TUI's own and keep their
+palette keeping your text. An entry that stands for several orders, such as
+Silent Running, puts all of them in the box with ` ; ` between them, and Enter
+there sends each one. On Enter, the entries that open a desk or a window act
+at once instead; Tab never opens them. A few commands are the TUI's own and keep their
 slash: `/clear` hides what is on screen, `/help` opens the key help,
-`/history` loads older scene history, `/notui` detaches.
+`/history` loads older scene history, `/notui` detaches, `/quests` opens your
+quests and `/minds` the mind workshop. One more is not in the palette:
+`/mouse` (or `/mouse on`, `/mouse off`) lets you click and scroll with the
+mouse. While it is on, your terminal's own way of selecting text may need Shift.
 
 ## Scene history
 
@@ -264,10 +299,18 @@ reads the scene back, and is not taken as the line you were composing.
              moment after it is fired (yellow a hit, gray dashed a miss),
              the wrecks in gray, the tank in focus ringed, and under it a
              timeline of the whole match with every shot and wreck marked
-             on it. Space plays it at the arena's own speed (`f` faster:
-             four times, sixteen times), `,` and `.` step a keyframe, `[`
-             and `]` move ten seconds, `u` and `x` work as above, Esc goes
-             back to the panes. Between keyframes the picture moves each
+             on it. Space plays it at the arena's own speed (`f` or `>`
+             faster: four times, sixteen times; `<` slower), `,` and `.`
+             step a keyframe, Left and Right move five seconds and `[` and
+             `]` ten, Home or `0` goes to the start, End to the end, and `r`
+             starts it again. `n` and `N` jump to the next or last hit or
+             wreck, `w` and `W` to wrecks only. `u` and `x` work as above,
+             and Tab moves the focus too; `g` puts it on the tank with the
+             best score, three for a wreck and one for a hit; a wreck counts
+             for the one tank that made it, and neither counts against your
+             own side. `v` changes the view, `+` and `-` zoom on the tank in
+             focus, `C` copies a report of the match,
+             and Esc or `q` goes back to the panes. Between keyframes the picture moves each
              tank in a straight line and says under the timeline that it
              drew them; the panes under it stay on the keyframe before.
              Staff who `@arena/watch` a running match see it live on the

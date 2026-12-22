@@ -61,6 +61,7 @@
   } from "$lib/content/release-dossier";
   import {
     auditWorkspaceCrossPackRefs,
+    crossPackFindingKey,
     syncWorkspaceCrossPackRefs,
   } from "$lib/content/staged-catalog-overlay";
   import {
@@ -89,11 +90,13 @@
     onCheckAll,
     onSelectFile,
     onRevertFile,
+    refusePrune,
     onRevertAll,
     onToggleHistorical,
     onApplyBatchEdits,
     onExportSnapshot,
     onImportSnapshot,
+    onAdoptBase,
     preflightFn = runContentPrPreflight,
     submitPrFn = submitContentPr,
     onStatus,
@@ -108,14 +111,18 @@
     onCheckAll: () => Promise<void>;
     onSelectFile: (packId: string) => void;
     onRevertFile: (packId: string) => void;
+    /** Whether one of these packs holds typed text that a prune would lose. It tells the author so. */
+    refusePrune?: (packIds: readonly string[]) => boolean;
     onRevertAll?: () => void;
     onToggleHistorical: (packId: string, preserve: boolean) => void;
     onApplyBatchEdits?: (
       updates: Array<{ id: string; nextDoc: JsonValue }>,
       summary: string,
-    ) => void;
+    ) => boolean | void;
     onExportSnapshot?: () => void;
     onImportSnapshot?: (rawJson?: string) => void;
+    /** Compare the staged files with what the base branch holds now. Returns what to tell the author. */
+    onAdoptBase?: (drifted: PreflightFileReport[]) => string;
     preflightFn?: (
       token: string,
       payload: PreflightContentPrRequest,
@@ -140,6 +147,13 @@
   const qualityDeltaById = $derived(new Map(qualityDelta.rows.map((r) => [r.id, r])));
   const prQualityMarkdown = $derived(buildPrQualitySectionMarkdown(qualityRollup, qualityDelta));
   const crossPackAudit = $derived(auditWorkspaceCrossPackRefs(stagedFiles, catalog));
+  /** What the author chose for the broken references that no known rename explains. */
+  let crossPackChoices = $state<Record<string, string>>({});
+  const crossPackSyncCount = $derived(
+    crossPackAudit.autoSyncableCount +
+      crossPackAudit.findings.filter((f) => f.candidates.includes(crossPackChoices[crossPackFindingKey(f)] ?? ""))
+        .length,
+  );
   const executiveCatalogMatrix = $derived(auditWorkspaceCatalogExecutiveMatrix(stagedFiles, catalog));
   const executiveMatrixDelta = $derived(auditWorkspaceExecutiveMatrixDelta(stagedFiles, catalog));
   let executiveDossierCopyNote = $state<string>("");
@@ -174,15 +188,16 @@
 
   function applyCrossPackRefSync(): void {
     if (!onApplyBatchEdits || stagedFiles.length === 0) return;
-    const res = syncWorkspaceCrossPackRefs(stagedFiles, catalog);
+    const res = syncWorkspaceCrossPackRefs(stagedFiles, catalog, crossPackChoices);
     if (!res.synced) {
       localNotice = res.summary;
       return;
     }
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
       res.summary,
-    );
+    ) === false) return;
+    crossPackChoices = {};
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
@@ -194,10 +209,10 @@
       localNotice = res.summary;
       return;
     }
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       res.healedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       res.summary,
-    );
+    ) === false) return;
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
@@ -211,14 +226,15 @@
       codeBoundIds,
       preflightResult,
     );
+    if (refusePrune?.(res.prunedIds)) return;
     for (const id of res.prunedIds) {
       onRevertFile(id);
     }
     if (res.updatedDocs.length > 0) {
-      onApplyBatchEdits(
+      if (onApplyBatchEdits(
         res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
         res.summary,
-      );
+      ) === false) return;
     }
     for (const id of res.snapshotsEnabledIds) {
       onToggleHistorical(id, true);
@@ -264,40 +280,40 @@
 
   function applyBatchBundle(): void {
     if (!bundlePreview || bundlePreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       bundlePreview.affectedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       bundlePreview.summary,
-    );
+    ) === false) return;
     localNotice = `Applied balance bundle: ${bundlePreview.summary}`;
   }
 
   function applyBatchBundleWithHeal(): void {
     if (!bundlePreview || bundlePreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
     const res = applyBatchWithRegressionHeal(stagedFiles, bundlePreview.affectedFiles, catalog);
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       res.finalUpdates.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       res.summary,
-    );
+    ) === false) return;
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
 
   function applyBatchPreview(): void {
     if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       batchPreview.affectedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       batchPreview.summary,
-    );
+    ) === false) return;
     localNotice = `Applied batch macro: ${batchPreview.summary}`;
   }
 
   function applyBatchPreviewWithHeal(): void {
     if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
     const res = applyBatchWithRegressionHeal(stagedFiles, batchPreview.affectedFiles, catalog);
-    onApplyBatchEdits(
+    if (onApplyBatchEdits(
       res.finalUpdates.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       res.summary,
-    );
+    ) === false) return;
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
@@ -359,6 +375,8 @@
   let repoStatus = $state<RepoStatusResponse | null>(null);
   let preflightResult = $state<PreflightContentPrResponse | null>(null);
   let prResponse = $state<SubmitContentPrResponse | null>(null);
+  // The files that the last answer refused because the base branch has moved on from their baseline.
+  let driftedFiles = $state<PreflightFileReport[]>([]);
   let busy = $state<boolean>(false);
   let confirmPrArmed = $state<boolean>(false);
   let localNotice = $state<string>("");
@@ -380,6 +398,7 @@
     if (key !== lastPreflightKey) {
       lastPreflightKey = key;
       preflightResult = null;
+      driftedFiles = [];
       confirmPrArmed = false;
     }
   });
@@ -495,7 +514,7 @@
 
   function pruneUnchangedFiles(): void {
     const ids = [...readinessReport.unchangedFileIds];
-    if (ids.length === 0) return;
+    if (ids.length === 0 || refusePrune?.(ids)) return;
     for (const id of ids) {
       onRevertFile(id);
     }
@@ -508,14 +527,15 @@
       localNotice = res.summary;
       return;
     }
+    if (refusePrune?.(res.prunedIds)) return;
     for (const id of res.prunedIds) {
       onRevertFile(id);
     }
     if (res.updatedDocs.length > 0 && onApplyBatchEdits) {
-      onApplyBatchEdits(
+      if (onApplyBatchEdits(
         res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
         res.summary,
-      );
+      ) === false) return;
     }
     for (const id of res.snapshotsEnabledIds) {
       onToggleHistorical(id, true);
@@ -525,6 +545,7 @@
   }
 
   function autoFixReadyIssues(): void {
+    if (refusePrune?.(readinessReport.unchangedFileIds)) return;
     const parts: string[] = [];
     if (releaseImpact.latchedMissingSnapshotIds.length > 0) {
       for (const id of releaseImpact.latchedMissingSnapshotIds) {
@@ -541,10 +562,10 @@
     if (onApplyBatchEdits) {
       const synced = syncStagedRequiresVersions(stagedFiles, catalogPacks);
       if (synced.syncedPins > 0 && synced.updates.length > 0) {
-        onApplyBatchEdits(
+        if (onApplyBatchEdits(
           synced.updates.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
           synced.summary,
-        );
+        ) === false) return;
         parts.push(`synced ${synced.syncedPins} requires pin(s)`);
       }
     }
@@ -640,6 +661,7 @@
       return;
     }
     preflightResult = res.data;
+    driftedFiles = res.data.files.filter((f) => f.status === "upstream_drift");
     if (res.data.has_conflicts) {
       localError = `Upstream drift detected against ${res.data.base_branch} @ ${res.data.base_sha}. Reload or reconcile drifted files before opening PR.`;
     } else if (res.data.has_errors) {
@@ -648,6 +670,15 @@
       localNotice = `Preflight clean against ${res.data.base_branch} @ ${res.data.base_sha} (${res.data.studio_branches.length} open studio branch(es)).`;
     }
     onStatus?.(localNotice || localError);
+  }
+
+  function adoptBase(): void {
+    if (!onAdoptBase) return;
+    localNotice = onAdoptBase(driftedFiles);
+    localError = "";
+    driftedFiles = [];
+    preflightResult = null;
+    confirmPrArmed = false;
   }
 
   function buildPayloadFiles(): Array<{ path: string; content: string }> {
@@ -693,17 +724,20 @@
     busy = true;
     localError = "";
     localNotice = "";
+    driftedFiles = [];
+    const runKey = workspacePreflightKey;
     const res = await submitPrFn(prToken, {
       branch_slug: branchSlug,
       title: prTitle,
       body: prBody,
       base_branch: baseBranch,
       dry_run: dryRun,
-      files: buildPayloadFiles(),
+      files: await buildPreflightPrFilesAsync(stagedFiles),
     });
     busy = false;
     if (!res.ok) {
       localError = res.error;
+      if (runKey === workspacePreflightKey) driftedFiles = res.files ?? [];
       onError?.(res.error);
       return;
     }
@@ -889,14 +923,14 @@
           >
             Refs {crossPackAudit.grade} ({crossPackAudit.clean ? `${crossPackAudit.totalLinksChecked} ok` : `${crossPackAudit.brokenLinksCount} broken`})
           </button>
-          {#if crossPackAudit.autoSyncableCount > 0 && onApplyBatchEdits}
+          {#if crossPackSyncCount > 0 && onApplyBatchEdits}
             <button
               type="button"
               class="primary-btn"
               data-testid="workspace-cross-pack-sync-btn"
               onclick={applyCrossPackRefSync}
             >
-              Sync Cross-Pack Refs ({crossPackAudit.autoSyncableCount})
+              Sync Cross-Pack Refs ({crossPackSyncCount})
             </button>
           {/if}
         {/if}
@@ -941,6 +975,13 @@
 
   {#if localError}
     <div class="ws-banner err" role="alert">{localError}</div>
+  {/if}
+  {#if driftedFiles.length > 0 && onAdoptBase}
+    <div class="ws-banner">
+      The base branch has another text of {driftedFiles.length} file(s) than the one you started from. This also happens
+      after your own pull request is merged.
+      <button type="button" onclick={adoptBase}>Compare With Base Branch</button>
+    </div>
   {/if}
   {#if localNotice}
     <div class="ws-banner ok">{localNotice}</div>
@@ -1209,14 +1250,14 @@
         <strong>
           Cross-Pack Reference Consistency: Grade {crossPackAudit.grade} ({crossPackAudit.consistencyScore}% · {crossPackAudit.totalLinksChecked} link(s) checked · {crossPackAudit.brokenLinksCount} broken{#if crossPackAudit.causedByStagedEditCount > 0} · {crossPackAudit.causedByStagedEditCount} from staged edits{/if})
         </strong>
-        {#if crossPackAudit.autoSyncableCount > 0 && onApplyBatchEdits}
+        {#if crossPackSyncCount > 0 && onApplyBatchEdits}
           <button
             type="button"
             class="primary-btn"
             data-testid="workspace-drawer-cross-pack-sync-btn"
             onclick={applyCrossPackRefSync}
           >
-            Sync Cross-Pack Refs ({crossPackAudit.autoSyncableCount})
+            Sync Cross-Pack Refs ({crossPackSyncCount})
           </button>
         {/if}
       </div>
@@ -1236,6 +1277,17 @@
               <span>{f.message}</span>
               {#if f.suggestedTarget}
                 <span>-&gt; {f.suggestedTarget}</span>
+              {:else if f.candidates.length > 0 && onApplyBatchEdits}
+                <select
+                  aria-label={`Choose a target for ${f.sourceEntryId}`}
+                  value={crossPackChoices[crossPackFindingKey(f)] ?? ""}
+                  onchange={(e) => (crossPackChoices[crossPackFindingKey(f)] = e.currentTarget.value)}
+                >
+                  <option value="">Choose a target…</option>
+                  {#each f.candidates as c (c)}
+                    <option value={c}>{c}</option>
+                  {/each}
+                </select>
               {/if}
             </div>
           {/each}

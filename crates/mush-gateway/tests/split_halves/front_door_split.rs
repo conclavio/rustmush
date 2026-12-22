@@ -30,7 +30,7 @@ use tokio::sync::oneshot;
 use mush_config::config::Config;
 use mush_gateway::GatewayOptions;
 
-use super::harness::{AcceptAll, ServerUnit, Term, WORLD_NOT_UP, when_admitted};
+use super::harness::{AcceptAll, LOGIN_NOT_ADMITTED, ServerUnit, Term, when_admitted};
 
 const PASSWORD: &str = "front-door-1";
 
@@ -131,9 +131,11 @@ async fn register(addr: SocketAddr, name: &str) -> (russh::client::Handle<Accept
     .await;
     // `create` logs the new character in itself. Only if the world came up
     // between the two halves of that one command does the rig type the login.
-    let at = term
-        .expect_one_of_after(mark, &[&connected, WORLD_NOT_UP[0]])
-        .await;
+    // Only a login's own refusals count: `mark` is before the first `create`, so
+    // the refusal of one that was typed again is still in this window.
+    let mut said: Vec<&str> = vec![&connected];
+    said.extend(LOGIN_NOT_ADMITTED);
+    let at = term.expect_one_of_after(mark, &said).await;
     if at != 0 {
         when_admitted(
             &mut term,

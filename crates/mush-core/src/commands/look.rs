@@ -131,8 +131,9 @@ fn look_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 });
             match detail {
                 Some(text) => {
+                    // A player can write a detail on their own room or object.
                     ctx.out
-                        .to_actor(ctx.actor, OutputEvent::Sys(RichText::plain(text)));
+                        .player_text_to_actor(ctx.actor, "system", "", &text, "");
                     Ok(())
                 }
                 None => Err(MatchErr::NoMatch.into()),
@@ -167,7 +168,8 @@ fn look_at(
         OutputEvent::Sys(
             RichText::new()
                 .span(name_span(w, target))
-                .text(format!(" -- {desc}")),
+                .text(" -- ")
+                .tagged(mush_proto::PLAYER_TEXT_TAG, desc),
         ),
     );
     // Visible contents of things (a shop shelf); actors' carry only shows

@@ -1,0 +1,303 @@
+// Stubs for the `UnityEngine.UI` assembly (the uGUI package): the UI and EventSystems namespaces.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+
+namespace UnityEngine
+{
+    namespace EventSystems
+    {
+        public class UIBehaviour : MonoBehaviour { }
+        public class EventSystem : UIBehaviour
+        {
+            public static EventSystem current { get; set; }
+            public bool sendNavigationEvents { get; set; } = true;
+            public GameObject currentSelectedGameObject { get; set; }
+            public bool IsPointerOverGameObject() => false;
+            public void SetSelectedGameObject(GameObject selected) => currentSelectedGameObject = selected;
+        }
+        public class BaseInputModule : UIBehaviour { }
+        public class StandaloneInputModule : BaseInputModule { }
+        public class PointerEventData
+        {
+            public Vector2 position { get; set; }
+            public Vector2 delta { get; set; }
+            public Vector2 scrollDelta { get; set; }
+            public Camera pressEventCamera { get; set; }
+        }
+        public interface IPointerClickHandler { void OnPointerClick(PointerEventData eventData); }
+        public interface IPointerDownHandler { void OnPointerDown(PointerEventData eventData); }
+        public interface IPointerUpHandler { void OnPointerUp(PointerEventData eventData); }
+        public interface IDragHandler { void OnDrag(PointerEventData eventData); }
+        public interface IScrollHandler { void OnScroll(PointerEventData eventData); }
+    }
+
+    namespace UI
+    {
+        public sealed class UnityEvent
+        {
+            private Action _listeners;
+            public void AddListener(Action call) => _listeners += call;
+            public void RemoveAllListeners() => _listeners = null;
+            public void Invoke() => _listeners?.Invoke();
+        }
+
+        public sealed class UnityEvent<T>
+        {
+            private Action<T> _listeners;
+            public void AddListener(Action<T> call) => _listeners += call;
+            public void RemoveAllListeners() => _listeners = null;
+            public void Invoke(T arg) => _listeners?.Invoke(arg);
+        }
+
+        public class Graphic : EventSystems.UIBehaviour
+        {
+            public Color color { get; set; } = Color.white;
+            public bool raycastTarget { get; set; } = true;
+            public RectTransform rectTransform => transform as RectTransform ?? gameObject?.AddComponent<RectTransform>();
+        }
+
+        public class MaskableGraphic : Graphic { }
+
+        public class Image : MaskableGraphic
+        {
+            public enum Type { Simple, Sliced, Tiled, Filled }
+            public enum FillMethod { Horizontal, Vertical, Radial90, Radial180, Radial360 }
+            public Sprite sprite { get; set; }
+            public Type type { get; set; }
+            public FillMethod fillMethod { get; set; }
+            public float fillAmount { get; set; } = 1f;
+            public float pixelsPerUnitMultiplier { get; set; } = 1f;
+        }
+
+        public class RawImage : MaskableGraphic { public Texture texture { get; set; } }
+
+        public class Text : MaskableGraphic
+        {
+            public virtual string text { get; set; } = string.Empty;
+            public Font font { get; set; }
+            public int fontSize { get; set; } = 14;
+            public FontStyle fontStyle { get; set; }
+            public TextAnchor alignment { get; set; }
+            public bool supportRichText { get; set; } = true;
+            public HorizontalWrapMode horizontalOverflow { get; set; }
+            public VerticalWrapMode verticalOverflow { get; set; }
+            public bool resizeTextForBestFit { get; set; }
+            public int resizeTextMinSize { get; set; } = 10;
+            public int resizeTextMaxSize { get; set; } = 40;
+            public float lineSpacing { get; set; } = 1f;
+        }
+
+        public struct ColorBlock
+        {
+            public Color normalColor { get; set; }
+            public Color highlightedColor { get; set; }
+            public Color pressedColor { get; set; }
+            public Color selectedColor { get; set; }
+            public Color disabledColor { get; set; }
+            public float colorMultiplier { get; set; }
+            public float fadeDuration { get; set; }
+            public static ColorBlock defaultColorBlock => new ColorBlock
+            {
+                normalColor = Color.white,
+                highlightedColor = Color.white,
+                pressedColor = Color.gray,
+                selectedColor = Color.white,
+                disabledColor = Color.gray,
+                colorMultiplier = 1f,
+                fadeDuration = 0.1f
+            };
+        }
+
+        public class Selectable : EventSystems.UIBehaviour
+        {
+            public bool interactable { get; set; } = true;
+            public Graphic targetGraphic { get; set; }
+            public Image image { get; set; }
+            public ColorBlock colors { get; set; } = ColorBlock.defaultColorBlock;
+            public virtual void Select() { }
+        }
+
+        public class Button : Selectable
+        {
+            public UnityEvent onClick { get; } = new UnityEvent();
+        }
+
+        public class InputField : Selectable
+        {
+            public enum ContentType { Standard, Autocorrected, IntegerNumber, DecimalNumber, Alphanumeric, Name, EmailAddress, Password, Pin, Custom }
+            public enum LineType { SingleLine, MultiLineSubmit, MultiLineNewline }
+            private string _text = string.Empty;
+            private bool _isFocused;
+            public string text
+            {
+                get => _text;
+                set => SetText(value, sendCallback: true);
+            }
+            public Text textComponent { get; set; }
+            public Graphic placeholder { get; set; }
+            public ContentType contentType { get; set; }
+            public LineType lineType { get; set; }
+            public int characterLimit { get; set; }
+            public Color caretColor { get; set; }
+            public Color selectionColor { get; set; }
+            public bool customCaretColor { get; set; }
+            public int caretPosition { get; set; }
+            public int selectionAnchorPosition { get; set; }
+            public int selectionFocusPosition { get; set; }
+            public bool isFocused => _isFocused;
+            public UnityEvent<string> onValueChanged { get; } = new UnityEvent<string>();
+            public UnityEvent<string> onEndEdit { get; } = new UnityEvent<string>();
+            public UnityEvent<string> onSubmit { get; } = new UnityEvent<string>();
+            public void SetTextWithoutNotify(string input) => SetText(input, sendCallback: false);
+            public void ActivateInputField() => _isFocused = true;
+            public void DeactivateInputField() => _isFocused = false;
+            public void MoveTextEnd(bool shift)
+            {
+                int len = _text.Length;
+                caretPosition = len;
+                selectionFocusPosition = len;
+                if (!shift) selectionAnchorPosition = len;
+            }
+            public override void Select() => _isFocused = true;
+
+            private void SetText(string value, bool sendCallback)
+            {
+                // Real Unity uGUI InputField normalizes null to empty, strips embedded NULs,
+                // and invokes onValueChanged whenever the normalized text changes.
+                string normalized = (value ?? string.Empty).Replace("\0", string.Empty);
+                if (_text == normalized)
+                    return;
+                _text = normalized;
+                if (sendCallback)
+                    onValueChanged.Invoke(_text);
+            }
+        }
+
+        public class Scrollbar : Selectable
+        {
+            public enum Direction { LeftToRight, RightToLeft, BottomToTop, TopToBottom }
+            public RectTransform handleRect { get; set; }
+            public Direction direction { get; set; }
+            public float value { get; set; }
+            public float size { get; set; } = 0.2f;
+            public int numberOfSteps { get; set; }
+        }
+
+        public class Slider : Selectable
+        {
+            public enum Direction { LeftToRight, RightToLeft, BottomToTop, TopToBottom }
+            public RectTransform fillRect { get; set; }
+            public RectTransform handleRect { get; set; }
+            public Direction direction { get; set; }
+            public float minValue { get; set; }
+            public float maxValue { get; set; } = 1f;
+            public bool wholeNumbers { get; set; }
+            private float _value;
+            public float value
+            {
+                get => _value;
+                set
+                {
+                    float next = wholeNumbers ? Mathf.Round(Mathf.Clamp(value, minValue, maxValue)) : Mathf.Clamp(value, minValue, maxValue);
+                    if (Mathf.Abs(_value - next) > 0.0001f)
+                    {
+                        _value = next;
+                        onValueChanged.Invoke(_value);
+                    }
+                }
+            }
+            public UnityEvent<float> onValueChanged { get; set; } = new UnityEvent<float>();
+        }
+
+        public class ScrollRect : EventSystems.UIBehaviour
+        {
+            public enum MovementType { Unrestricted, Elastic, Clamped }
+            public enum ScrollbarVisibility { Permanent, AutoHide, AutoHideAndExpandViewport }
+            public RectTransform content { get; set; }
+            public RectTransform viewport { get; set; }
+            public bool horizontal { get; set; }
+            public bool vertical { get; set; } = true;
+            public MovementType movementType { get; set; }
+            public float scrollSensitivity { get; set; } = 1f;
+            public Vector2 normalizedPosition { get; set; }
+            public float verticalNormalizedPosition { get; set; }
+            public Scrollbar verticalScrollbar { get; set; }
+            public ScrollbarVisibility verticalScrollbarVisibility { get; set; }
+            public float verticalScrollbarSpacing { get; set; }
+        }
+
+        public class Mask : EventSystems.UIBehaviour { public bool showMaskGraphic { get; set; } }
+        public class RectMask2D : EventSystems.UIBehaviour { }
+
+        public class CanvasScaler : EventSystems.UIBehaviour
+        {
+            public enum ScaleMode { ConstantPixelSize, ScaleWithScreenSize, ConstantPhysicalSize }
+            public enum ScreenMatchMode { MatchWidthOrHeight, Expand, Shrink }
+            public ScaleMode uiScaleMode { get; set; }
+            public Vector2 referenceResolution { get; set; }
+            public ScreenMatchMode screenMatchMode { get; set; }
+            public float matchWidthOrHeight { get; set; }
+        }
+
+        public class GraphicRaycaster : EventSystems.UIBehaviour { }
+
+        public struct RectOffset
+        {
+            public int left, right, top, bottom;
+            public RectOffset(int l, int r, int t, int b) { left = l; right = r; top = t; bottom = b; }
+        }
+
+        public abstract class LayoutGroup : EventSystems.UIBehaviour
+        {
+            public RectOffset padding { get; set; }
+            public TextAnchor childAlignment { get; set; }
+        }
+
+        public abstract class HorizontalOrVerticalLayoutGroup : LayoutGroup
+        {
+            public float spacing { get; set; }
+            public bool childForceExpandWidth { get; set; }
+            public bool childForceExpandHeight { get; set; }
+            public bool childControlWidth { get; set; }
+            public bool childControlHeight { get; set; }
+        }
+
+        public class VerticalLayoutGroup : HorizontalOrVerticalLayoutGroup { }
+        public class HorizontalLayoutGroup : HorizontalOrVerticalLayoutGroup { }
+        public class GridLayoutGroup : LayoutGroup
+        {
+            public Vector2 cellSize { get; set; }
+            public Vector2 spacing { get; set; }
+        }
+
+        public class ContentSizeFitter : EventSystems.UIBehaviour
+        {
+            public enum FitMode { Unconstrained, MinSize, PreferredSize }
+            public FitMode horizontalFit { get; set; }
+            public FitMode verticalFit { get; set; }
+        }
+
+        public class LayoutElement : EventSystems.UIBehaviour
+        {
+            public float minWidth { get; set; }
+            public float minHeight { get; set; }
+            public float preferredWidth { get; set; }
+            public float preferredHeight { get; set; }
+            public float flexibleWidth { get; set; }
+            public float flexibleHeight { get; set; }
+        }
+
+        public static class LayoutRebuilder
+        {
+            public static void ForceRebuildLayoutImmediate(RectTransform layoutRoot) { }
+        }
+
+        public class Outline : EventSystems.UIBehaviour
+        {
+            public Color effectColor { get; set; }
+            public Vector2 effectDistance { get; set; }
+        }
+        public class Shadow : Outline { }
+    }
+}

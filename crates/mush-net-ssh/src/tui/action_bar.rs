@@ -857,7 +857,11 @@ impl ContextActionBar {
                 {
                     slot(
                         3,
-                        "Next Lock",
+                        if input.lock_badge.is_some() {
+                            "Next Lock"
+                        } else {
+                            "Lock"
+                        },
                         ActionSlotTone::Quest,
                         ActionSlotCommand::Prefill(format!("lock {next_des}")),
                     )
@@ -867,7 +871,8 @@ impl ContextActionBar {
                         3,
                         "Lock",
                         ActionSlotTone::Quest,
-                        ActionSlotCommand::Prefill("lock nearest".to_string()),
+                        // `LOCK nearest` is a rule's word; an order names its contact.
+                        ActionSlotCommand::Prefill("lock ".to_string()),
                     )
                     .with_badge(input.lock_badge, false)
                 },
@@ -1387,6 +1392,16 @@ mod tests {
 
         let lock_slot = bar.slot(3).expect("slot 3");
         assert_eq!(lock_slot.label, "Next Lock");
+        // B-451: with nothing locked and nothing to lock the slot asks for a name; the server
+        // refuses `LOCK nearest` as an order.
+        let bare = ContextActionBar::build(&ActionBarInput {
+            context: Some(ActionBarContext::GroundCombat),
+            ..Default::default()
+        })
+        .expect("ground combat bar");
+        let lock = bare.slot(3).expect("slot 3");
+        assert_eq!(lock.label, "Lock");
+        assert_eq!(lock.command, ActionSlotCommand::Prefill("lock ".into()));
         assert_eq!(lock_slot.badge.as_deref(), Some("1/3 · 84%"));
         assert_eq!(
             lock_slot.command,

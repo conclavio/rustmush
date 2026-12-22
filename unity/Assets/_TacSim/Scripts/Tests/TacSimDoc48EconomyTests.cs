@@ -15,6 +15,9 @@ namespace TacSim.Tests
 {
     public sealed class TacSimDoc48EconomyTests
     {
+        [TearDown]
+        public void TurnTradeLoopsOff() => TacSimFeatureSwitches.SetTradeLoopsForTests(false);
+
         private static Transform FindPath(Transform root, string slashPath)
         {
             var cur = root;
@@ -83,7 +86,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("·", hud.EconomyPanels.LatestHistory.BidSparkline);
 
                 // Room speech must NOT pollute trade/economy tab echo buffers (`U-M14`).
-                hud.AppendModalResponseLine("<b>Margit</b> says, \"Try the metals bid today.\"");
+                hud.AppendModalResponseLine("<b>Margit</b> says, \"Try the metals bid today.\"", playerText: true);
                 var histOut = typeof(TacSimEconomyPanels).GetField("_historyOutputText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.EconomyPanels) as Text;
                 StringAssert.DoesNotContain("Margit", histOut.text);
 
@@ -1497,6 +1500,7 @@ namespace TacSim.Tests
         [Test]
         public void WaveI_StandingOrderLegBuilder_AndMultiLegArbitrageLoop()
         {
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var rootGo = new UnityEngine.GameObject("WaveIOrderBuilderTest");
             try
             {
@@ -2377,10 +2381,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(chart.IsSelectedSiteRoundTripShort);
                 StringAssert.Contains("Est. Unladen RT Short (10/16t — +6t+ to return)", chart.DossierTextSnapshot);
 
-                // Selecting Kerwan (4t 1-way burn, 8t unladen est <= 10t fuel) shows honest 1-Way OK (laden return higher)
+                // Selecting Kerwan (4t 1-way burn, 8t unladen est <= 10t fuel) shows the estimate and clears neither way
                 chart.SelectSite("kerwan", "C");
                 Assert.IsFalse(chart.IsSelectedSiteRoundTripShort);
-                StringAssert.Contains("1-Way OK (Est. ~8t+ RT; laden return higher)", chart.DossierTextSnapshot);
+                StringAssert.Contains("Est. ~8t+ RT; laden return higher", chart.DossierTextSnapshot);
+                StringAssert.DoesNotContain("Way OK", chart.DossierTextSnapshot);
 
                 // 3. Site filters: ALL (3), OPEN (2: ahuna + kerwan), RICH (1: ahuna)
                 Assert.AreEqual(3, chart.VisibleSiteRowCountForTests);
@@ -2604,7 +2609,7 @@ namespace TacSim.Tests
 
                 // Seed 10t Metals purchased @ 200cr -> Stickney bid 300cr (+1000cr net)
                 // Fuel ask @ 10cr/t (50t = 500cr), Stores ask @ 20cr/d (5d = 100cr) -> Burn 600cr -> Net Trip +400cr!
-                // Tank has 60t vs 50t one-way (100t round-trip) -> One-Way Only (+40t at destination)
+                // Tank has 60t vs 50t one-way (100t round-trip) -> Round trip short (+40t at destination)
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 100000, ""balance_text"": ""1000.00cr"",
                     ""listings"": [
@@ -2651,17 +2656,20 @@ namespace TacSim.Tests
                 trade.SelectedDestinationPort = "stickney";
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: true);
 
-                // 1. Round-trip reserve check shows One-Way Only (+40t at destination), Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
-                StringAssert.Contains("One-Way Only (60/100t — refuel +40t at destination)", hud.SailingOutputSnapshot);
+                // 1. Round-trip reserve check shows Round trip short (+40t at destination), Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
+                StringAssert.Contains("Round trip short (60/100t — refuel +40t at destination)", hud.SailingOutputSnapshot);
                 StringAssert.Contains("+1000cr net", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Burn ~600cr (50t fuel + 5d stores)", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Net Trip +400cr", hud.SailingOutputSnapshot);
 
-                // 2. Fueling to 100t flips to Round-Trip Fuel OK (100/100t), and empty hold surfaces EMPTY HOLD TIP for Metal Concentrate
+                // 2. Fueling to 100t clears nothing, and empty hold surfaces EMPTY HOLD TIP for Metal Concentrate
                 trade.CargoLots.Clear();
                 trade.ApplyStowageAmbient(new TacSimStowageAmbient { CargoKg = 0, CargoLimitKg = 100000, CargoL = 0, CargoLimitL = 120000, TankKg = 100000, TankLimitKg = 120000, StoresDays = 20, StoresLimitDays = 120 });
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("Round-Trip Fuel OK (100/100t)", hud.SailingOutputSnapshot);
+                StringAssert.Contains("[RUN +SHIP/PLAN]", hud.SailingOutputSnapshot);
+                StringAssert.Contains("Empty hull: FUEL 100/50t", hud.SailingOutputSnapshot);
+                StringAssert.DoesNotContain("[OK]", hud.SailingOutputSnapshot);
+                StringAssert.DoesNotContain("ROUND-TRIP", hud.SailingOutputSnapshot);
                 StringAssert.Contains("EMPTY HOLD TIP:", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Metal Concentrate @ 200cr", hud.SailingOutputSnapshot);
                 StringAssert.Contains("+100cr/t, est. +500cr for 5t", hud.SailingOutputSnapshot);
@@ -3368,6 +3376,7 @@ namespace TacSim.Tests
         [Test]
         public void WaveML_FiledSailingPlanPnlForecastAndLiveBulletinLoopQueuer()
         {
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var rootGo = new GameObject("WaveMLSailingPlanPnlTestRoot");
             try
             {
@@ -3740,6 +3749,8 @@ namespace TacSim.Tests
         public void WaveMP_MultiPortBulletinTwoLegRoundTripTradeLoopFinderAndQueuer()
         {
             var rootGo = new GameObject("WaveMPRoundTripLoopTestRoot");
+            // Trade loops ship switched off (53a B-002); this keeps the finder working for unit CL.7.
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             try
             {
                 var hud = rootGo.AddComponent<TacSimHudController>();
@@ -3815,6 +3826,7 @@ namespace TacSim.Tests
             }
             finally
             {
+                TacSimFeatureSwitches.SetTradeLoopsForTests(false);
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
@@ -4320,6 +4332,7 @@ namespace TacSim.Tests
         [Test]
         public void WaveMV_SailingDestinationMarketBriefAndGuardedBackhaulQueuer()
         {
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var rootGo = new GameObject("WaveMVRoot");
             try
             {
@@ -6567,7 +6580,7 @@ namespace TacSim.Tests
             // B-18: Real fine in grace line containing `(about 12 real hours)`
             var debts = TacSimEconomyParsers.ParseDebtLines(new[]
             {
-                "  fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14)"
+                "  Martian Republic: smuggling, proven by the Registry, 05-14 08:00 IC; fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14)."
             }, out bool settledEmpty);
             Assert.IsFalse(settledEmpty);
             Assert.AreEqual(1, debts.Count);
@@ -6672,6 +6685,7 @@ namespace TacSim.Tests
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.part.weapon.cannon_105", 2, 10000, "stickney", 20000).Count);
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.hull_kit.dray", 1, 100000, "stickney", 200000).Count);
             var rootGo = new GameObject("ReviewB64Root");
+            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             try
             {
                 var hud = rootGo.AddComponent<TacSimHudController>();
@@ -6706,6 +6720,7 @@ namespace TacSim.Tests
             }
             finally
             {
+                TacSimFeatureSwitches.SetTradeLoopsForTests(false);
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
 
@@ -6748,11 +6763,11 @@ namespace TacSim.Tests
             var jobCards = TacSimEconomyParsers.ParseJobBoardLines(new[]
             {
                 "Haul: carry 500 voyage provisions to Voltaire Anchorage (duty 5%). Pays 1,200.00cr, bond 400.00cr.",
-                "  3d left; posted by Station. Take it: +haul/take 11 go",
+                "  3d left; posted by Station. Take it: +haul/accept 11",
                 "Haul: carry 10 yard fittings, crated to Aitken Highport [OP]. Pays 3,000.00cr, bond 900.00cr.",
-                "  5d left; posted by Guild. Take it: +haul/take 12 go",
+                "  5d left; posted by Guild. Take it: +haul/accept 12",
                 "Haul: carry 15 metal concentrate to Ligeia Terminal. Pays 4,500.00cr.",
-                "  8d left; posted by Factor. Take it: +haul/take 13 go"
+                "  8d left; posted by Factor. Take it: +haul/accept 13"
             });
             Assert.AreEqual(3, jobCards.Count);
             var rankedJobs = TacSimEconomyParsers.EvaluateAndRankJobCards(

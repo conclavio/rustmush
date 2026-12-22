@@ -9,9 +9,12 @@ import {
   addStationRoom,
   addStationStorefrontItem,
   extractStationBlueprint,
+  findStationSpot,
+  roomBudgetProblem,
   snapToGrid,
   updateStationRoomRect,
 } from "./station-layout-editor";
+import { rectRing, ringInside, stationHullRings } from "./station-atlas-rules";
 
 export type StationWingKind =
   | "market_wing"
@@ -44,11 +47,12 @@ export interface WingStampResult {
   createdRoomIds: string[];
   createdExitCount: number;
   createdManifoldId: string | null;
+  /** Why nothing was stamped. */
+  error?: string;
 }
 
 /**
- * Rearrange every room on `deckIndex` into clean, non-overlapping rows snapped
- * to `gridSize` (sorted by exit connectivity so central hubs sit first).
+ * The room id behind a pack prefix.
  */
 function stripPackRoomRef(raw: string, packId: string): string {
   if (!raw) return "";
@@ -58,13 +62,18 @@ function stripPackRoomRef(raw: string, packId: string): string {
   return idx >= 0 ? raw.slice(idx + 1) : raw;
 }
 
+/**
+ * Rearrange every room on `deckIndex` into clean, non-overlapping rows snapped to `gridSize`,
+ * inside the hull (sorted by exit connectivity so central hubs sit first). When the rooms do not
+ * fit, nothing moves and `error` says so.
+ */
 export function autoArrangeStationDeck(
   doc: JsonValue,
   deckIndex: number,
   gapM = 0,
   gridSize = 5,
   maxRowWidthM = 110,
-): { doc: JsonValue; movedCount: number } {
+): { doc: JsonValue; movedCount: number; error?: string } {
   const bp = extractStationBlueprint(doc);
   if (!bp) return { doc, movedCount: 0 };
 
@@ -86,22 +95,41 @@ export function autoArrangeStationDeck(
     return a.name.localeCompare(b.name);
   });
 
+  // The hull the rooms must stay in; a pack with no footprints at all packs from the origin.
+  const hull = stationHullRings(doc, bp.primarySiteId, deckRooms[0]!.structureId);
+  const lo = (axis: 0 | 1): number =>
+    Math.max(...hull.map((r) => Math.min(...r.map((p) => p[axis] / 100))));
+  const grid = Math.max(1, gridSize);
+  const snapUp = (v: number): number => Math.ceil(v / grid - 1e-9) * grid;
+  const startX = hull.length > 0 ? snapUp(lo(0)) : 0;
+  const startY = hull.length > 0 ? snapUp(lo(1)) : 0;
+  const endX = Math.min(
+    startX + maxRowWidthM,
+    ...hull.map((r) => Math.max(...r.map((p) => p[0] / 100))),
+  );
+
   let nextDoc = doc;
-  let cursorX = 0;
-  let cursorY = 0;
+  let cursorX = startX;
+  let cursorY = startY;
   let rowHeight = 0;
   let movedCount = 0;
 
   for (const rm of ordered) {
-    const w = Math.max(10, Math.round(rm.rect[2] - rm.rect[0]));
-    const h = Math.max(10, Math.round(rm.rect[3] - rm.rect[1]));
-    if (cursorX > 0 && cursorX + w > maxRowWidthM) {
-      cursorX = 0;
-      cursorY = snapToGrid(cursorY + rowHeight + gapM, Math.max(1, gridSize));
+    // In a hull a room keeps its size, so what stands in it moves with it. One with no area gets some.
+    const side = (m: number): number => (m <= 0 || hull.length === 0 ? Math.max(10, Math.round(m)) : m);
+    const w = side(rm.rect[2] - rm.rect[0]);
+    const h = side(rm.rect[3] - rm.rect[1]);
+    if (cursorX > startX && cursorX + w > endX) {
+      cursorX = startX;
+      cursorY = snapUp(cursorY + rowHeight + gapM);
       rowHeight = 0;
     }
-    const x0 = snapToGrid(cursorX, Math.max(1, gridSize));
-    const y0 = snapToGrid(cursorY, Math.max(1, gridSize));
+    const x0 = snapUp(cursorX);
+    const y0 = snapUp(cursorY);
+    const block = rectRing(x0, y0, x0 + w, y0 + h);
+    if (!block || !hull.every((outer) => ringInside(outer, block))) {
+      return { doc, movedCount: 0, error: `The rooms of Deck ${deckIndex} do not fit inside the hull in rows. Nothing moved.` };
+    }
     const nextRect: Rect2D = [x0, y0, x0 + w, y0 + h];
     if (
       nextRect[0] !== rm.rect[0] ||
@@ -133,8 +161,9 @@ interface WingRoomSpec {
 }
 
 /**
- * Stamp a pre-wired, overlap-free architectural wing onto `deckIndex` (anchored
- * cleanly to the right of existing rooms) and connect it to `anchorRoomId` if given.
+ * Stamp a pre-wired, overlap-free architectural wing onto free ground of `deckIndex` inside the
+ * hull (to the right of the existing rooms when it is free) and connect it to `anchorRoomId` if
+ * given. With no free place, or no rooms left in the budget, nothing is stamped and `error` says why.
  */
 export function stampStationWingTemplate(
   doc: JsonValue,
@@ -147,13 +176,31 @@ export function stampStationWingTemplate(
     return { doc, createdRoomIds: [], createdExitCount: 0, createdManifoldId: null };
   }
 
-  const deckRooms = bp.rooms.filter((r) => r.floorIndex === deckIndex);
   const hasExistingDock = bp.rooms.some((r) => r.markers.includes("port.dock"));
-  const originX =
-    deckRooms.length > 0
-      ? snapToGrid(Math.max(...deckRooms.map((r) => r.rect[2])) + 10, 5)
-      : 0;
-  const originY = deckRooms.length > 0 ? snapToGrid(Math.min(...deckRooms.map((r) => r.rect[1])), 5) : 0;
+  const refused = (error: string): WingStampResult => ({
+    doc,
+    createdRoomIds: [],
+    createdExitCount: 0,
+    createdManifoldId: null,
+    error,
+  });
+  // Every wing has three rooms.
+  const overBudget = roomBudgetProblem(bp, 3);
+  if (overBudget) return refused(overBudget);
+  const placeOn = (on: JsonValue, floorIndex: number, w: number, h: number): [number, number] | null => {
+    const onBp = extractStationBlueprint(on)!;
+    const rects = onBp.rooms.filter((r) => r.floorIndex === floorIndex).map((r) => r.rect);
+    const near: [number, number] =
+      rects.length > 0
+        ? [
+            snapToGrid(Math.max(...rects.map((r) => r[2])) + 10, 5),
+            snapToGrid(Math.min(...rects.map((r) => r[1])), 5),
+          ]
+        : [0, 0];
+    return findStationSpot(on, onBp, { structureId: onBp.primaryStructureId, floorIndex }, { w, h }, near);
+  };
+  const noPlace = (floorIndex: number, w: number, h: number): WingStampResult =>
+    refused(`Deck ${floorIndex} has no free ${w} by ${h} m inside the hull for this wing.`);
 
   if (kind === "vertical_core") {
     let curDoc = doc;
@@ -171,16 +218,12 @@ export function stampStationWingTemplate(
         .sort((a, b) => a.index - b.index)[0];
       upperDeckIndex = addedDeck ? addedDeck.index : deckIndex + 1;
     }
-    const postDeckBp = extractStationBlueprint(curDoc);
-    const upperRooms = (postDeckBp?.rooms ?? []).filter((r) => r.floorIndex === upperDeckIndex);
-    const upperOriginX =
-      upperRooms.length > 0
-        ? snapToGrid(Math.max(...upperRooms.map((r) => r.rect[2])) + 10, 5)
-        : originX;
-    const upperOriginY =
-      upperRooms.length > 0
-        ? snapToGrid(Math.min(...upperRooms.map((r) => r.rect[1])), 5)
-        : originY;
+    const lower = placeOn(curDoc, deckIndex, 20, 15);
+    if (!lower) return noPlace(deckIndex, 20, 15);
+    const upper = placeOn(curDoc, upperDeckIndex, 45, 15);
+    if (!upper) return noPlace(upperDeckIndex, 45, 15);
+    const [originX, originY] = lower;
+    const [upperOriginX, upperOriginY] = upper;
 
     const r0 = addStationRoom(curDoc, {
       name: "Lower Lift Lobby",
@@ -228,7 +271,7 @@ export function stampStationWingTemplate(
       to: r1.roomId,
       forwardName: "up",
       reverseName: "down",
-      mode: "lift",
+      mode: "ladder",
     }).doc;
     createdExitCount++;
     curDoc = addStationExit(curDoc, {
@@ -594,6 +637,12 @@ export function stampStationWingTemplate(
     manifoldRoomIdx = 1;
     manifoldName = "Exchange Cargo Manifold";
   }
+
+  const wingW = Math.max(...specs.map((s) => s.dx + s.w));
+  const wingH = Math.max(...specs.map((s) => s.dy + s.h));
+  const origin = placeOn(doc, deckIndex, wingW, wingH);
+  if (!origin) return noPlace(deckIndex, wingW, wingH);
+  const [originX, originY] = origin;
 
   let curDoc = doc;
   const createdRoomIds: string[] = [];
@@ -1151,6 +1200,11 @@ export function auditStationFloorplanGeometry(
   };
 }
 
+/** Rooms that stand outside their hull. */
+function strayRooms(doc: JsonValue): number {
+  return (extractStationBlueprint(doc)?.atlas?.issues ?? []).filter((i) => i.code === "outside_hull").length;
+}
+
 /**
  * 1-click strictly idempotent multi-deck station spatial repair: fixes degenerate
  * or off-grid room bounds, auto-packs overlapping decks without disturbing clean
@@ -1203,7 +1257,9 @@ export function autoPackAndRepairStationGeometry(
       let h = Math.max(minDim, snapToGrid(Math.max(rawH, minDim), opts.gridSnapM));
       if (w < opts.minRoomDimM) w += opts.gridSnapM;
       if (h < opts.minRoomDimM) h += opts.gridSnapM;
-      curDoc = updateStationRoomRect(curDoc, rm.id, [x0, y0, x0 + w, y0 + h], rm.floorIndex);
+      const candDoc = updateStationRoomRect(curDoc, rm.id, [x0, y0, x0 + w, y0 + h], rm.floorIndex);
+      if (strayRooms(candDoc) > strayRooms(curDoc)) continue;
+      curDoc = candDoc;
       repairedRooms++;
       actions.push(`Normalized room '${rm.id}' on Deck ${rm.floorIndex} to ${w}x${h} m on ${opts.gridSnapM} m grid.`);
     }
@@ -1262,12 +1318,12 @@ export function autoPackAndRepairStationGeometry(
           to: targetRm.id,
           forwardName: goingUp ? "up" : "down",
           reverseName: goingUp ? "down" : "up",
-          mode: "lift",
+          mode: "ladder",
         }).doc;
         connectedSet.add(isoDeck);
         addedLiftExits++;
         actions.push(
-          `Connected isolated Deck ${isoDeck} via lift between '${anchorRm.id}' (D${anchorDeck}) and '${targetRm.id}' (D${isoDeck}).`,
+          `Connected isolated Deck ${isoDeck} via ladder between '${anchorRm.id}' (D${anchorDeck}) and '${targetRm.id}' (D${isoDeck}).`,
         );
       }
     }
@@ -1307,7 +1363,11 @@ export function autoPackAndRepairStationGeometry(
     if (!singleOverlaps) {
       const candDoc = updateStationRoomRect(curDoc, mover.id, singleRect, mover.floorIndex);
       const candRep = auditStationFloorplanGeometry(candDoc, opts);
-      if (candRep.misalignedShaftCount < repCur.misalignedShaftCount && candRep.overlapPairCount <= repCur.overlapPairCount) {
+      if (
+        candRep.misalignedShaftCount < repCur.misalignedShaftCount &&
+        candRep.overlapPairCount <= repCur.overlapPairCount &&
+        strayRooms(candDoc) <= strayRooms(curDoc)
+      ) {
         curDoc = candDoc;
         alignedShafts++;
         appliedShift = true;
@@ -1331,7 +1391,11 @@ export function autoPackAndRepairStationGeometry(
           );
         }
         const candRep = auditStationFloorplanGeometry(candDoc, opts);
-        if (candRep.misalignedShaftCount < repCur.misalignedShaftCount && candRep.overlapPairCount <= repCur.overlapPairCount) {
+        if (
+          candRep.misalignedShaftCount < repCur.misalignedShaftCount &&
+          candRep.overlapPairCount <= repCur.overlapPairCount &&
+          strayRooms(candDoc) <= strayRooms(curDoc)
+        ) {
           curDoc = candDoc;
           shiftedDecks.add(mover.floorIndex);
           alignedShafts++;

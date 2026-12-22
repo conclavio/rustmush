@@ -1169,9 +1169,7 @@ export function evaluateGroundCombatAlerts(
         id: "stale_lock",
         severity: "warn",
         label: "Stale Target Plot",
-        detail: `${lockedContact.designator} (${ageS}s old)`,
-        actionLabel: "Rescan Target",
-        actionCommands: [`SCAN ${lockedContact.designator}`],
+        detail: `${lockedContact.designator} (${ageS}s old): close the range for a fresh look`,
       });
     }
   }
@@ -1320,7 +1318,8 @@ export function evaluateObjectiveTelemetry(
     distCells > 0.01
       ? ((Math.round((Math.atan2(dx, dy) * 180) / Math.PI) % 360) + 360) % 360
       : Math.round(((frame.heading_deg % 360) + 360) % 360);
-  const onObjective = distCells <= obj.radius_cells;
+  // The server counts the square, not the circle (`HoldObjective::square_contains`, B-122).
+  const onObjective = Math.max(Math.abs(dx), Math.abs(dy)) <= obj.radius_cells;
   const label = obj.letter ? `Obj ${obj.letter}` : "Objective";
   const driveCommand = obj.letter ? `DRIVE ${obj.letter}` : `DRIVE ${obj.cell[0]},${obj.cell[1]}`;
   const summary = onObjective
@@ -1794,9 +1793,10 @@ export interface UnscannedContactAdvisory {
 }
 
 /**
- * Picks the highest-priority contact needing a sensor `SCAN <desig>`, prioritizing
+ * Picks the highest-priority contact to close with for a look, prioritizing
  * unclassified contacts (`relation === "unknown"` or unknown class) first, then the
- * nearest live hostile without a held damage scan (`condition === null`).
+ * nearest live hostile without a held damage scan (`condition === null`). It is advice and not a
+ * `SCAN`, which prints the reading already held and takes no new look (B-121).
  */
 export function evaluateUnscannedContactAdvisory(
   contacts: readonly CockpitContact[],
@@ -1829,8 +1829,8 @@ export function evaluateUnscannedContactAdvisory(
     rangeM: pick.range_m,
     unclassified,
     label: unclassified
-      ? `Scan Unid: ${pick.designator} (${pick.range_m}m)`
-      : `Scan: ${pick.designator} (${pick.range_m}m)`,
+      ? `Unid ${pick.designator} (${pick.range_m}m): close to identify`
+      : `No reading on ${pick.designator} (${pick.range_m}m): close for a look`,
   };
 }
 

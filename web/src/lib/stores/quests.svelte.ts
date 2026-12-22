@@ -488,7 +488,17 @@ export interface QuestSailingPreflightReadiness {
   cargoQty: number;
   cargoTarget: number;
   cargoOk: boolean;
-  ready: boolean;
+  /** Nothing is known to be missing. It never says the supplies cover the passage. */
+  stocked: boolean;
+}
+
+/**
+ * The badge on every departure check. It can only find a lack, never clear a departure: no figure
+ * the client holds is the burn at this ship's load (the sky chart plans an empty hull), so a stocked
+ * ship is sent to `+ship/plan`, which prints it (53a B-027).
+ */
+export function preflightTag(stocked: boolean): "[RUN +SHIP/PLAN]" | "[CHECK BEFORE UNDOCK]" {
+  return stocked ? "[RUN +SHIP/PLAN]" : "[CHECK BEFORE UNDOCK]";
 }
 
 export function evaluateSailingPreflightReadiness(
@@ -542,7 +552,7 @@ export function evaluateSailingPreflightReadiness(
     cargoQty,
     cargoTarget,
     cargoOk,
-    ready: propellantOk && provisionsOk && cargoOk,
+    stocked: propellantOk && provisionsOk && cargoOk,
   };
 }
 

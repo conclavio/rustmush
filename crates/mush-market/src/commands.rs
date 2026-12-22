@@ -762,7 +762,9 @@ fn quote(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     line
                 },
             );
-            info(ctx, msg);
+            let actor = ctx.actor;
+            let take = format!("+market/accept #{id}");
+            ctx.out.offer_to_actor(actor, "market", &msg, &[take]);
             Ok(())
         }
         Err(e) => Err(crate::buy::refuse_with_way(ctx, &e, Some(listing))),
@@ -1097,9 +1099,13 @@ fn sell(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     // Doc 18 cut IC14 row 2 (lead ruling L2): the remedy, a second
                     // line on the typed verb only, so the policy's sale line and
                     // the executor's log lines do not change.
-                    info(
-                        ctx,
-                        crate::trade::SELL_REMEDY.replace("{quote}", &sale.quote.0.to_string()),
+                    let quote = sale.quote.0.to_string();
+                    let actor = ctx.actor;
+                    ctx.out.offer_to_actor(
+                        actor,
+                        "market",
+                        &crate::trade::SELL_REMEDY.replace("{quote}", &quote),
+                        &[format!("+market/accept {quote}")],
                     );
                     Ok(())
                 }

@@ -243,12 +243,18 @@ namespace TacSim.UI
         {
             public string EntryId;
             public string Name;
+            public string Tier;
+            public bool Owned;
             public string RoomId;
             public bool IsOrphan;
             public bool CodeBound;
             public bool Moved;
         }
 
+        /// <summary>
+        /// Plan the moves of a station's NPCs. Only NPCs of the station's own cast pack move, and never
+        /// into or out of a restricted room.
+        /// </summary>
         public static StudioOccupancyRebalancePlan PlanOccupancyRebalance(
             StationBlueprint blueprint,
             ContentStudioCatalog catalog)
@@ -274,7 +280,12 @@ namespace TacSim.UI
             if (blueprint == null || blueprint.Rooms.Count == 0) return plan;
 
             var roomIds = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < blueprint.Rooms.Count; i++) roomIds.Add(blueprint.Rooms[i].Id);
+            var restricted = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+            {
+                roomIds.Add(blueprint.Rooms[i].Id);
+                if (blueprint.Rooms[i].Access == "restricted") restricted.Add(blueprint.Rooms[i].Id);
+            }
             string prefix = !string.IsNullOrEmpty(blueprint.PackId) ? blueprint.PackId + "." : string.Empty;
             string NormalizeRoom(string raw)
             {
@@ -315,6 +326,7 @@ namespace TacSim.UI
                 deckNpcCounts[r.DeckIndex] = (deckNpcCounts.TryGetValue(r.DeckIndex, out int nc) ? nc : 0) + r.NpcCount;
             }
 
+            string castPackId = TacSimStationLayoutModel.CastPackIdForStation(blueprint.PackId);
             var simNpcs = new List<SimOccNpc>();
             if (catalog != null)
             {
@@ -327,6 +339,8 @@ namespace TacSim.UI
                     {
                         EntryId = n.EntryId,
                         Name = string.IsNullOrEmpty(n.Name) ? n.EntryId : n.Name,
+                        Tier = n.Tier,
+                        Owned = string.Equals(n.PackId, castPackId, StringComparison.Ordinal),
                         RoomId = norm,
                         IsOrphan = !roomIds.Contains(norm),
                         CodeBound = n.CodeBound,
@@ -361,18 +375,22 @@ namespace TacSim.UI
                 {
                     NpcEntryId = npc.EntryId,
                     NpcName = npc.Name,
+                    NpcTier = npc.Tier,
                     FromRoomId = fromRoomId,
                     ToRoomId = toRoomId,
                     Reason = reason,
                 });
             }
 
+            bool MayMove(SimOccNpc n) => !n.Moved && !n.CodeBound && n.Owned;
+
             SimOccNpc PickMovableInRoom(string roomId)
             {
+                if (restricted.Contains(roomId)) return null;
                 for (int i = 0; i < simNpcs.Count; i++)
                 {
                     var n = simNpcs[i];
-                    if (!n.Moved && !n.CodeBound && !n.IsOrphan && string.Equals(n.RoomId, roomId, StringComparison.Ordinal))
+                    if (MayMove(n) && !n.IsOrphan && string.Equals(n.RoomId, roomId, StringComparison.Ordinal))
                         return n;
                 }
                 return null;
@@ -384,7 +402,7 @@ namespace TacSim.UI
                 for (int i = 0; i < simRoomList.Count; i++)
                 {
                     var r = simRoomList[i];
-                    if (!string.Equals(r.RoomId, srcRoomId, StringComparison.Ordinal) && !IsCrowdedState(r.NpcCount + 1, r.AreaM2))
+                    if (!string.Equals(r.RoomId, srcRoomId, StringComparison.Ordinal) && !restricted.Contains(r.RoomId) && !IsCrowdedState(r.NpcCount + 1, r.AreaM2))
                         cands.Add(r);
                 }
                 if (cands.Count == 0) return null;
@@ -411,7 +429,7 @@ namespace TacSim.UI
             for (int i = 0; i < simRoomList.Count; i++)
             {
                 var r = simRoomList[i];
-                if (r.StorefrontCount > 0 && r.NpcCount == 0 && !IsCrowdedState(1, r.AreaM2))
+                if (r.StorefrontCount > 0 && r.NpcCount == 0 && !restricted.Contains(r.RoomId) && !IsCrowdedState(1, r.AreaM2))
                     unstaffed.Add(r);
             }
             unstaffed.Sort((a, b) =>
@@ -429,7 +447,7 @@ namespace TacSim.UI
                 SimOccNpc orphan = null;
                 for (int i = 0; i < simNpcs.Count; i++)
                 {
-                    if (!simNpcs[i].Moved && !simNpcs[i].CodeBound && simNpcs[i].IsOrphan) { orphan = simNpcs[i]; break; }
+                    if (MayMove(simNpcs[i]) && simNpcs[i].IsOrphan) { orphan = simNpcs[i]; break; }
                 }
                 if (orphan != null)
                 {
@@ -470,7 +488,7 @@ namespace TacSim.UI
             for (int i = 0; i < simNpcs.Count; i++)
             {
                 var n = simNpcs[i];
-                if (n.Moved || n.CodeBound || !n.IsOrphan) continue;
+                if (!MayMove(n) || !n.IsOrphan) continue;
                 var dst = PickBestReceiver(null, null);
                 if (dst != null) ExecuteMove(n, dst.RoomId, "rescue_orphan");
             }
@@ -506,7 +524,7 @@ namespace TacSim.UI
                 for (int i = 0; i < simRoomList.Count; i++)
                 {
                     var r = simRoomList[i];
-                    if (r.DeckIndex == deck.Index && !IsCrowdedState(r.NpcCount + 1, r.AreaM2)) targets.Add(r);
+                    if (r.DeckIndex == deck.Index && !restricted.Contains(r.RoomId) && !IsCrowdedState(r.NpcCount + 1, r.AreaM2)) targets.Add(r);
                 }
                 targets.Sort((a, b) => b.AreaM2 != a.AreaM2 ? b.AreaM2.CompareTo(a.AreaM2) : string.CompareOrdinal(a.RoomId, b.RoomId));
                 if (targets.Count == 0) continue;
@@ -587,6 +605,7 @@ namespace TacSim.UI
     {
         public string NpcEntryId = string.Empty;
         public string NpcName = string.Empty;
+        public string NpcTier = string.Empty;
         public string FromRoomId = string.Empty;
         public string ToRoomId = string.Empty;
         public string Reason = string.Empty;

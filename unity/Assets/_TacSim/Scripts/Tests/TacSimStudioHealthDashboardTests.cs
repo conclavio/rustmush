@@ -24,7 +24,7 @@ namespace TacSim.Tests
 
             var ws = new ContentWorkspaceChangeSet();
             ws.StageEdit("tacsim.crew.ceres", "crew/ceres.json", JsonNode.Parse("{}"), JsonNode.Parse("{}"));
-            ws.MarkChecked("tacsim.crew.ceres", "crew/ceres.json", null, string.Empty, new[] { "Missing required persona prompt" });
+            ws.MarkChecked("tacsim.crew.ceres", "crew/ceres.json", null, string.Empty, new[] { "Missing required persona prompt" }, null, ws.RevisionOf("tacsim.crew.ceres"));
 
             var dash = TacSimStudioHealthDashboardModel.Build(catalog, ws);
             Assert.That(dash.Pillars.Count, Is.EqualTo(6));

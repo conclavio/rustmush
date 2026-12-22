@@ -81,6 +81,27 @@ describe("pr-readiness", () => {
     expect(md).toContain("Automated Readiness Checklist");
   });
 
+  it("B-047: blocks on a pin that misses the version of a pack staged beside it", () => {
+    const dep = (pin: number): StagedWorkspaceFile =>
+      makeStaged({
+        id: "tacsim.cast.dep",
+        repoPath: "cast/dep.json",
+        baselineDoc: { manifest: { id: "tacsim.cast.dep", version: 1, requires: [{ id: "tacsim.lane.up", version: 1 }] } },
+        currentDoc: { manifest: { id: "tacsim.cast.dep", version: 2, requires: [{ id: "tacsim.lane.up", version: pin }] } },
+      });
+    const up = makeStaged({
+      id: "tacsim.lane.up",
+      repoPath: "lane/up.json",
+      baselineDoc: { manifest: { id: "tacsim.lane.up", version: 1, requires: [] } },
+      currentDoc: { manifest: { id: "tacsim.lane.up", version: 2, requires: [] } },
+    });
+    const gate = (files: StagedWorkspaceFile[]) =>
+      evaluatePrReadiness(files, [], [], null).gates.find((g) => g.id === "dag")!;
+    expect(gate([up, dep(1)]).status).toBe("block");
+    expect(gate([up, dep(1)]).detail).toContain("tacsim.cast.dep pins tacsim.lane.up@1, staged is 2");
+    expect(gate([up, dep(2)]).status).toBe("pass");
+  });
+
   it("enforces the 1 MiB per-file payload size budget gate while accepting 300 KiB corridor packs", () => {
     const cleanPreflight = {
       ok: true,

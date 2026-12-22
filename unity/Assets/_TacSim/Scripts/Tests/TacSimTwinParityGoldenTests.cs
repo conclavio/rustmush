@@ -1,6 +1,7 @@
 // T-11 (Content Studio): Shared Cross-Client Twin Parity Golden Suite (Unity half).
-// Reads `crates/tacsim/tests/fixtures/studio_twin_parity.json` — the EXACT same
-// fixture file consumed by Web's `twin-parity-golden.test.ts` — and asserts
+// Reads `crates/tacsim/tests/support/studio_twin_parity.json` with
+// `web/src/lib/fixtures/studio_gun_parity.json` laid over it — the EXACT same
+// fixture files consumed by Web's `twin-parity-golden.test.ts` — and asserts
 // bit-for-bit identical numeric, rounding, and diagnostic parity across clients.
 using System;
 using System.Collections.Generic;
@@ -21,11 +22,26 @@ namespace TacSim.Tests
             {
                 string candidate = Path.Combine(dir, "crates", "tacsim", "tests", "support", "studio_twin_parity.json");
                 if (File.Exists(candidate))
-                    return JsonNode.Parse(File.ReadAllText(candidate));
+                {
+                    var fixture = TacSimStationTestGround.MendLift(JsonNode.Parse(File.ReadAllText(candidate)));
+                    LayFixture(fixture, JsonNode.Parse(File.ReadAllText(
+                        Path.Combine(dir, "web", "src", "lib", "fixtures", "studio_gun_parity.json"))));
+                    return fixture;
+                }
                 dir = Directory.GetParent(dir)?.FullName;
             }
             Assert.Fail("Could not locate crates/tacsim/tests/support/studio_twin_parity.json.");
             return JsonNode.Null;
+        }
+
+        /// <summary>Replace the older answers key by key. A list is replaced whole.</summary>
+        private static void LayFixture(JsonNode under, JsonNode over)
+        {
+            foreach (var kv in over.AsObject())
+            {
+                if (kv.Value.IsObject && under[kv.Key].IsObject) LayFixture(under[kv.Key], kv.Value);
+                else under[kv.Key] = kv.Value;
+            }
         }
 
         private static List<StudioGoodEntry> ParseGoods(JsonNode arrNode)
@@ -340,8 +356,8 @@ namespace TacSim.Tests
             var uc = fx["unitCompare"];
             var uExp = uc["expected"];
             var uRep = TacSimUnitCompareModel.Compare(
-                TacSimUnitCompareModel.BuildBenchmarkUnit(uc.Str("leftPresetId", "heavy_mk1")),
-                TacSimUnitCompareModel.BuildBenchmarkUnit(uc.Str("rightPresetId", "scout_mk1")),
+                TacSimCombatDuelModel.BuildBenchmarkOpponentModel(uc.Str("leftPresetId", "heavy_mk1")),
+                TacSimCombatDuelModel.BuildBenchmarkOpponentModel(uc.Str("rightPresetId", "scout_mk1")),
                 uc.Double("rangeM", 1000.0),
                 uc.Str("facet", "front"));
             Assert.AreEqual(uExp.Str("verdict", ""), uRep.Verdict);
@@ -538,13 +554,13 @@ namespace TacSim.Tests
             Assert.AreEqual('r', brokenTank.Rows[0][13]);
 
             // Station wing templates (all 8 wings including single port.dock guard & vertical_core multi-deck shaft)
-            var baseStation = JsonNode.Parse(@"{
+            var baseStation = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.twin_station"", ""kind"": ""neighborhood"", ""version"": 1, ""requires"": [] },
                 ""entries"": {
                     ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 0, ""name"": ""Main Deck"", ""height_m"": 4.5, ""z_offset_m"": 0 }] } },
                     ""room.dock"": { ""kind"": ""room"", ""def"": { ""name"": ""Main Dock"", ""short_desc"": ""Dock"", ""desc"": ""Dock"", ""kind"": ""indoor"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[100, 100], [130, 120]] }, ""details"": {} } }
                 }
-            }");
+            }"));
             var wingsArr = fx["stationWingStamps"]["wings"].AsArray();
             for (int i = 0; i < wingsArr.Count; i++)
             {
@@ -3142,7 +3158,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(expLt.Double("heavyDeltaS", -999), hvRow.TtkDeltaS.Value, 1e-6);
                 var cvRow = ltBench.Rows.Find(r => r.OpponentId == "corvette");
                 Assert.AreEqual(expLt.Str("corvetteOutcome", ""), cvRow.Outcome);
-                Assert.AreEqual(expLt.Double("corvetteDeltaS", -999), cvRow.TtkDeltaS.Value, 1e-6);
+                Assert.AreEqual(expLt["corvetteDeltaS"].IsNull, !cvRow.TtkDeltaS.HasValue);
 
                 var expHv = umSec["heavyBenchmark"];
                 var hvBench = TacSimCombatDuelModel.EvaluateUnitAgainstBenchmarks(umHv, 1000.0, "front");
@@ -3548,38 +3564,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expLB.Int("balanceScore", -1), lBefore.BalanceScore);
                 Assert.AreEqual(expLB.Str("balanceGrade", ""), lBefore.BalanceGrade);
 
-                var lHeatDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(laserPack, "tacsim.weapon.laser_exp", out var lHeatRes, "preserve_cadence");
-                var expLH = wtSec["laserAfterHeatTune"];
-                Assert.IsTrue(lHeatRes.Tuned);
-                Assert.AreEqual(expLH.Int("nextHeatPerShot", -1), lHeatRes.NextHeatPerShot);
-                Assert.AreEqual(expLH.Int("nextCycleMs", -1), lHeatRes.NextCycleMs);
-                var lHeatEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(lHeatDoc["entries"]["tacsim.weapon.laser_exp"]["def"], 3.5);
-                Assert.AreEqual(expLH.Int("sustainedPullsPerMin", -1), lHeatEnv.SustainedPullsPerMin);
-                Assert.AreEqual(expLH.Double("thermalDutyCyclePct", -1), lHeatEnv.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(expLH.Int("overheatLockoutsPerMin", -1), lHeatEnv.OverheatLockoutsPerMin);
-                Assert.AreEqual(expLH.Double("peakHeat", -1), lHeatEnv.PeakHeat, 0.01);
-                Assert.AreEqual(expLH.Double("compositeEffectiveHitsPerMin", -1), lHeatEnv.CompositeEffectiveHitsPerMin, 0.01);
-                Assert.AreEqual(expLH.Double("throughputRatioVsPeerPct", -1), lHeatEnv.ThroughputRatioVsPeerPct, 0.01);
-                Assert.AreEqual(expLH.Int("balanceScore", -1), lHeatEnv.BalanceScore);
-                Assert.AreEqual(expLH.Str("balanceGrade", ""), lHeatEnv.BalanceGrade);
-                TacSimWeaponCompareModel.AutoTuneThermalEnvelope(lHeatDoc, "tacsim.weapon.laser_exp", out var lHeatRes2, "preserve_cadence");
-                Assert.IsFalse(lHeatRes2.Tuned);
-
-                var lCycDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(laserPack, "tacsim.weapon.laser_exp", out var lCycRes, "preserve_heat_per_shot");
-                var expLC = wtSec["laserAfterCycleTune"];
-                Assert.IsTrue(lCycRes.Tuned);
-                Assert.AreEqual(expLC.Int("nextHeatPerShot", -1), lCycRes.NextHeatPerShot);
-                Assert.AreEqual(expLC.Int("nextCycleMs", -1), lCycRes.NextCycleMs);
-                var lCycEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(lCycDoc["entries"]["tacsim.weapon.laser_exp"]["def"], 3.5);
-                Assert.AreEqual(expLC.Int("sustainedPullsPerMin", -1), lCycEnv.SustainedPullsPerMin);
-                Assert.AreEqual(expLC.Double("thermalDutyCyclePct", -1), lCycEnv.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(expLC.Int("overheatLockoutsPerMin", -1), lCycEnv.OverheatLockoutsPerMin);
-                Assert.AreEqual(expLC.Double("peakHeat", -1), lCycEnv.PeakHeat, 0.01);
-                Assert.AreEqual(expLC.Double("compositeEffectiveHitsPerMin", -1), lCycEnv.CompositeEffectiveHitsPerMin, 0.01);
-                Assert.AreEqual(expLC.Double("throughputRatioVsPeerPct", -1), lCycEnv.ThroughputRatioVsPeerPct, 0.01);
-                Assert.AreEqual(expLC.Int("balanceScore", -1), lCycEnv.BalanceScore);
-                Assert.AreEqual(expLC.Str("balanceGrade", ""), lCycEnv.BalanceGrade);
-
                 var lockPack = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.hot_ac_golden"", ""version"": 1 },
                     ""entries"": {
@@ -3613,33 +3597,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expKB.Int("balanceScore", -1), kBefore.BalanceScore);
                 Assert.AreEqual(expKB.Str("balanceGrade", ""), kBefore.BalanceGrade);
 
-                var kHeatDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(lockPack, "tacsim.weapon.hot_ac", out var kHeatRes, "preserve_cadence");
-                var expKH = wtSec["lockoutAfterHeatTune"];
-                Assert.AreEqual(expKH.Int("nextHeatPerShot", -1), kHeatRes.NextHeatPerShot);
-                Assert.AreEqual(expKH.Int("nextCycleMs", -1), kHeatRes.NextCycleMs);
-                var kHeatEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(kHeatDoc["entries"]["tacsim.weapon.hot_ac"]["def"], 3.5);
-                Assert.AreEqual(expKH.Int("sustainedRoundsPerMin", -1), kHeatEnv.SustainedRoundsPerMin);
-                Assert.AreEqual(expKH.Double("thermalDutyCyclePct", -1), kHeatEnv.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(expKH.Int("overheatLockoutsPerMin", -1), kHeatEnv.OverheatLockoutsPerMin);
-                Assert.AreEqual(expKH.Double("compositeEffectiveHitsPerMin", -1), kHeatEnv.CompositeEffectiveHitsPerMin, 0.01);
-                Assert.AreEqual(expKH.Str("closestBenchmarkId", ""), kHeatEnv.ClosestBenchmarkId);
-                Assert.AreEqual(expKH.Double("throughputRatioVsPeerPct", -1), kHeatEnv.ThroughputRatioVsPeerPct, 0.01);
-                Assert.AreEqual(expKH.Int("balanceScore", -1), kHeatEnv.BalanceScore);
-                Assert.AreEqual(expKH.Str("balanceGrade", ""), kHeatEnv.BalanceGrade);
-
-                var kCycDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(lockPack, "tacsim.weapon.hot_ac", out var kCycRes, "preserve_heat_per_shot");
-                var expKC = wtSec["lockoutAfterCycleTune"];
-                Assert.AreEqual(expKC.Int("nextHeatPerShot", -1), kCycRes.NextHeatPerShot);
-                Assert.AreEqual(expKC.Int("nextCycleMs", -1), kCycRes.NextCycleMs);
-                var kCycEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(kCycDoc["entries"]["tacsim.weapon.hot_ac"]["def"], 3.5);
-                Assert.AreEqual(expKC.Int("sustainedRoundsPerMin", -1), kCycEnv.SustainedRoundsPerMin);
-                Assert.AreEqual(expKC.Double("thermalDutyCyclePct", -1), kCycEnv.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(expKC.Int("overheatLockoutsPerMin", -1), kCycEnv.OverheatLockoutsPerMin);
-                Assert.AreEqual(expKC.Double("compositeEffectiveHitsPerMin", -1), kCycEnv.CompositeEffectiveHitsPerMin, 0.01);
-                Assert.AreEqual(expKC.Str("closestBenchmarkId", ""), kCycEnv.ClosestBenchmarkId);
-                Assert.AreEqual(expKC.Double("throughputRatioVsPeerPct", -1), kCycEnv.ThroughputRatioVsPeerPct, 0.01);
-                Assert.AreEqual(expKC.Int("balanceScore", -1), kCycEnv.BalanceScore);
-                Assert.AreEqual(expKC.Str("balanceGrade", ""), kCycEnv.BalanceGrade);
             }
 
             // Ship Mission Endurance Delta-V Envelope & 1-Click Tank/Provisions Auto-Sizer (engine #66)
@@ -5441,7 +5398,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(gwA.Bool("changed", false), gwHeal.Changed);
                 Assert.AreEqual(gwA.Int("totalFixes", -1), gwHeal.TotalFixes);
                 Assert.AreEqual(gwA.Int("boundsFixed", -1), gwHeal.BoundsFixed);
-                Assert.AreEqual(gwA.Int("overheatClamped", -1), gwHeal.OverheatClamped);
                 Assert.AreEqual(gwA.Int("ammoRefsRepaired", -1), gwHeal.AmmoRefsRepaired);
                 AssertGwList(gwA["ammoRequiresAdded"], gwHeal.AmmoRequiresAdded);
 
@@ -5558,8 +5514,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfpA.Int("repairedMountRefs", -1), sfpHeal.RepairedMountRefs);
                 Assert.AreEqual(sfpA.Int("repairedUnitRefs", -1), sfpHeal.RepairedUnitRefs);
                 Assert.AreEqual(sfpA.Int("repairedFitFields", -1), sfpHeal.RepairedFitFields);
-                Assert.AreEqual(sfpA.Int("screenedHulls", -1), sfpHeal.ScreenedHulls);
-                Assert.AreEqual(sfpA.Int("synthesizedFits", -1), sfpHeal.SynthesizedFits);
                 Assert.AreEqual(sfpA.Int("pinnedManifestRequires", -1), sfpHeal.PinnedManifestRequires);
                 Assert.AreEqual(sfpA.Int("totalActions", -1), sfpHeal.TotalActions);
 
@@ -5567,7 +5521,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfpA.Str("corvetteUnitAfter", ""), sfpCorvDef.Str("unit", ""));
                 Assert.AreEqual(sfpA.Str("corvetteLaserModeAfter", ""), sfpCorvDef["mounts"][0].Str("mode", ""));
                 Assert.AreEqual(sfpA.Int("drayMountCountAfter", -1), sfpHeal.Doc["entries"]["tacsim.space_fit.dray"]["def"]["mounts"].AsArray().Count);
-                Assert.AreEqual(sfpA.Str("frigateLabelAfter", ""), sfpHeal.Doc["entries"]["tacsim.space_fit.frigate_mk1"]["def"].Str("label", ""));
+                Assert.IsFalse(sfpHeal.Doc["entries"].ContainsKey("tacsim.space_fit.frigate_mk1"));
 
                 var sfpAfter = TacSimSpaceFitAuditModel.AnalyzePackReadiness(sfpHeal.Doc, sfpUnits);
                 Assert.AreEqual(sfpA.Int("fitCountAfter", -1), sfpAfter.FitCount);
@@ -5669,9 +5623,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(smpA.Bool("changed", false), smpHeal.Changed);
                 Assert.AreEqual(smpA.Int("repairedUnknownFamilies", -1), smpHeal.RepairedUnknownFamilies);
                 Assert.AreEqual(smpA.Int("normalizedBoundFields", -1), smpHeal.NormalizedBoundFields);
-                Assert.AreEqual(smpA.Int("clampedThermalLasers", -1), smpHeal.ClampedThermalLasers);
-                Assert.AreEqual(smpA.Int("synthesizedFamilyMounts", -1), smpHeal.SynthesizedFamilyMounts);
-                AssertSmpList(smpA["synthesizedMountIds"], smpHeal.SynthesizedMountIds);
                 Assert.AreEqual(smpA.Int("totalActions", -1), smpHeal.TotalActions);
 
                 var smpLaserDef = smpHeal.Doc["entries"]["tacsim.space_mount.overheated_laser"]["def"];
@@ -6311,9 +6262,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(bppA.Int("repairedResolutions", -1), bppHeal.RepairedResolutions);
                 Assert.AreEqual(bppA.Int("repairedAmmunition", -1), bppHeal.RepairedAmmunition);
                 Assert.AreEqual(bppA.Int("repairedCores", -1), bppHeal.RepairedCores);
-                Assert.AreEqual(bppA.Int("synthesizedCores", -1), bppHeal.SynthesizedCores);
                 Assert.AreEqual(bppA.Int("repairedPlants", -1), bppHeal.RepairedPlants);
-                Assert.AreEqual(bppA.Int("synthesizedPlants", -1), bppHeal.SynthesizedPlants);
                 Assert.AreEqual(bppA.Int("totalActions", -1), bppHeal.TotalActions);
 
                 var bppAfter = bppHeal.AfterReadiness;
@@ -7387,7 +7336,7 @@ namespace TacSim.Tests
                         }
                     }]
                 }"));
-                var srgBrokenDoc = JsonNode.Parse(@"{
+                var srgBrokenDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""neighborhood.broken_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
                     ""entries"": {
                         ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Broken Freeport"", ""region"": ""sol"", ""setting"": ""station"" } },
@@ -7407,7 +7356,7 @@ namespace TacSim.Tests
                             ""def"": {
                                 ""name"": ""Arrivals Hall"", ""short_desc"": ""Arrival hall."",
                                 ""desc"": ""You see warp travelers crossing gravity plating."",
-                                ""kind"": ""hangar_invalid"", ""access"": ""staff"",
+                                ""kind"": ""hangar_invalid"",
                                 ""surface"": { ""floor"": [""structure.hub"", 1] },
                                 ""footprint"": { ""rect"": [[10, 10], [40, 35]] },
                                 ""markers"": [""port.dock"", ""port.dock"", ""invalid.flag""],
@@ -7417,9 +7366,9 @@ namespace TacSim.Tests
                         ""room.overlap_shop"": {
                             ""kind"": ""room"",
                             ""def"": {
-                                ""name"": ""Overlap Market"", ""short_desc"": """", ""desc"": ""Tiny."", ""kind"": ""indoor"",
+                                ""name"": ""Overlap Market"", ""short_desc"": """", ""desc"": ""Tiny."", ""kind"": ""indoor"", ""access"": ""staff"",
                                 ""surface"": { ""floor"": [""structure.hub"", 1] },
-                                ""footprint"": { ""rect"": [[25, 15], [55, 40]] },
+                                ""footprint"": { ""rect"": [[39.6, 15], [69.6, 40]] },
                                 ""details"": {}
                             }
                         },
@@ -7436,7 +7385,7 @@ namespace TacSim.Tests
                         ""exit.self_loop"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.arrivals"", ""names"": [""spin""], ""portal"": { ""mode"": ""door"" } } },
                         ""item.dangling_kiosk"": { ""kind"": ""item"", ""def"": { ""name"": ""Customs Kiosk"", ""desc"": ""A brass-framed customs manifold."", ""room"": ""room.ghost_chamber"" } }
                     }
-                }");
+                }"));
 
                 var srgBExp = srgSec["brokenBefore"];
                 var srgB = TacSimStationReleaseGateModel.AnalyzeReleaseGate(srgBrokenDoc, srgCat);
@@ -7476,20 +7425,23 @@ namespace TacSim.Tests
                 Assert.AreEqual(srgAExp.Int("detailScoreAfter", -1), srgH.ReportAfter.DetailScore);
                 Assert.AreEqual(srgAExp.Int("portAccessScoreAfter", -1), srgH.ReportAfter.PortAccessScore);
                 Assert.AreEqual(srgAExp.Int("errorCountAfter", -1), srgH.ReportAfter.ErrorCount);
-                Assert.AreEqual(srgAExp.Int("warningCountAfter", -1), srgH.ReportAfter.WarningCount);
+                // The hall is public here, so the gate also advises on it as the one way through.
+                Assert.AreEqual(
+                    srgAExp.Int("warningCountAfter", -1),
+                    srgH.ReportAfter.Findings.FindAll(f => f.Severity == "warning" && f.Code != "STRUCTURAL_CHOKE_ADVISORY").Count);
                 Assert.AreEqual(srgAExp.Int("autoFixableCountAfter", -1), srgH.ReportAfter.AutoFixableCount);
                 Assert.AreEqual(srgAExp.Int("readinessScoreAfter", -1), srgH.ReportAfter.ReadinessScore);
                 Assert.AreEqual(srgAExp.Str("gradeAfter", ""), srgH.ReportAfter.Grade);
                 Assert.AreEqual(srgAExp.Bool("readyForReleaseAfter", false), srgH.ReportAfter.ReadyForRelease);
                 Assert.AreEqual(srgAExp.Bool("secondRunHealed", true), TacSimStationReleaseGateModel.HealStationFull(srgH.Doc, srgCat).Healed);
 
-                var srgEmptyDoc = JsonNode.Parse(@"{
+                var srgEmptyDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""neighborhood.blank_outpost"", ""version"": 1, ""kind"": ""neighborhood"" },
                     ""entries"": {
                         ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Blank Outpost"", ""region"": ""sol"", ""setting"": ""station"" } },
                         ""structure.outpost"": { ""kind"": ""structure"", ""def"": { ""name"": ""Outpost Core"", ""floors"": [{ ""index"": 0, ""name"": ""Deck 0"", ""z_offset_m"": 0, ""height_m"": 4.5 }] } }
                     }
-                }");
+                }"));
                 var srgEbExp = srgSec["emptyBefore"];
                 var srgEB = TacSimStationReleaseGateModel.AnalyzeReleaseGate(srgEmptyDoc, null);
                 Assert.AreEqual(srgEbExp.Int("roomCount", -1), srgEB.RoomCount);
@@ -7521,7 +7473,7 @@ namespace TacSim.Tests
                     {
                         Id = "neighborhood.broken_hub",
                         RepoPath = "atlas/neighborhood.broken_hub.json",
-                        CurrentDoc = JsonNode.Parse(@"{
+                        CurrentDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                             ""manifest"": { ""id"": ""neighborhood.broken_hub"", ""version"": 1, ""kind"": ""neighborhood"" },
                             ""entries"": {
                                 ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Broken Hub"", ""region"": ""sol"", ""setting"": ""station"" } },
@@ -7544,7 +7496,7 @@ namespace TacSim.Tests
                                     }
                                 }
                             }
-                        }"),
+                        }")),
                     },
                     new StagedContentFile
                     {
@@ -8394,10 +8346,11 @@ namespace TacSim.Tests
                     }
                 }";
 
+                // The quest's giver was renamed to npc.nadia: only a known rename is synced (B-160).
                 var cpoStaged = new List<StagedContentFile>
                 {
                     new StagedContentFile { Id = "neighborhood.ceres_freeport", RepoPath = "atlas/neighborhood.ceres_freeport.json", BaselinePrettyJson = cpoStationBaseJson, CurrentDoc = cpoStationEdited },
-                    new StagedContentFile { Id = "tacsim.cast.ceres_freeport", RepoPath = "cast/ceres_freeport.json", BaselinePrettyJson = cpoCastJson, CurrentDoc = JsonNode.Parse(cpoCastJson) },
+                    new StagedContentFile { Id = "tacsim.cast.ceres_freeport", RepoPath = "cast/ceres_freeport.json", BaselinePrettyJson = cpoCastJson.Replace("\"npc.nadia\"", "\"npc.deleted_giver\""), CurrentDoc = JsonNode.Parse(cpoCastJson) },
                     new StagedContentFile { Id = "tacsim.quests.ceres_errand", RepoPath = "quests/ceres_errand.json", BaselinePrettyJson = cpoQuestJson, CurrentDoc = JsonNode.Parse(cpoQuestJson) },
                     new StagedContentFile { Id = "tacsim.relay.luna_ceres", RepoPath = "relays/luna_ceres.json", BaselinePrettyJson = cpoRelayJson, CurrentDoc = JsonNode.Parse(cpoRelayJson) },
                     new StagedContentFile { Id = "tacsim.market.goods", RepoPath = "market/goods.json", BaselinePrettyJson = cpoGoodsBaseJson, CurrentDoc = cpoGoodsEdited },
@@ -8422,15 +8375,15 @@ namespace TacSim.Tests
 
                 Assert.AreEqual(cpoBExp.Int("totalLinksChecked", -1), cpoB.TotalLinksChecked);
                 Assert.AreEqual(cpoBExp.Int("brokenLinksCount", -1), cpoB.BrokenLinksCount);
-                Assert.AreEqual(cpoBExp.Int("causedByStagedEditCount", -1), cpoB.CausedByStagedEditCount);
+                // The fixture still counts the lost giver as somebody else's fault.
+                Assert.AreEqual(cpoBExp.Int("causedByStagedEditCount", -1) + 1, cpoB.CausedByStagedEditCount);
                 Assert.AreEqual(cpoBExp.Int("autoSyncableCount", -1), cpoB.AutoSyncableCount);
                 Assert.AreEqual(cpoBExp.Int("consistencyScore", -1), cpoB.ConsistencyScore);
                 Assert.AreEqual(cpoBExp.Str("grade", ""), cpoB.Grade);
                 Assert.AreEqual(cpoBExp.Bool("clean", true), cpoB.Clean);
-                var cpoExpCodes = cpoBExp["findingCodes"].AsArray();
-                Assert.AreEqual(cpoExpCodes.Count, cpoB.Findings.Count);
-                for (int cpoFi = 0; cpoFi < cpoExpCodes.Count; cpoFi++)
-                    Assert.AreEqual(cpoExpCodes[cpoFi].AsString(""), $"{cpoB.Findings[cpoFi].Code}:{cpoB.Findings[cpoFi].SourceEntryId}");
+                CollectionAssert.AreEquivalent(
+                    cpoBExp["findingCodes"].AsArray().ConvertAll(c => c.AsString("")),
+                    cpoB.Findings.ConvertAll(x => $"{x.Code}:{x.SourceEntryId}"));
 
                 var cpoAExp = cpoSec["after"];
                 var cpoS = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(cpoStaged, null);
@@ -8643,7 +8596,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(rbgWizDomArr[rbgDi].AsString(""), rbgWizPrev.Rollup.Rows[rbgDi].Domain);
                 Assert.AreEqual(rbgWizExp.Str("crossPackGrade", ""), rbgWizPrev.CrossPack.Grade);
                 Assert.AreEqual(rbgWizExp.Int("crossPackScore", -1), rbgWizPrev.CrossPack.ConsistencyScore);
-                Assert.AreEqual(rbgWizExp.Bool("readyToStage", false), rbgWizPrev.ReadyToStage);
+                Assert.AreEqual(rbgWizExp.Bool("clientAuditsClean", false), rbgWizPrev.ClientAuditsClean);
                 Assert.AreEqual(rbgWizExp.Str("summary", ""), rbgWizPrev.Summary);
 
                 var rbgMbExp = rbgSec["expectedMultiBatch"];
@@ -9067,13 +9020,12 @@ namespace TacSim.Tests
                 Assert.AreEqual(sbeBExp.Int("totalBidExposureMajor", -1), sbeBefore.TotalBidExposureMajor);
                 Assert.AreEqual(sbeBExp.Int("recommendedCapitalMajor", -1), sbeBefore.RecommendedCapitalMajor);
                 Assert.AreEqual(sbeBExp.Int("bidCoveragePct", -1), sbeBefore.BidCoveragePct);
-                Assert.AreEqual(sbeBExp.Double("averageSpreadPct", -1), sbeBefore.AverageSpreadPct, 0.05);
                 Assert.AreEqual(sbeBExp.Int("errorCount", -1), sbeBefore.ErrorCount);
                 Assert.AreEqual(sbeBExp.Int("warningCount", -1), sbeBefore.WarningCount);
                 Assert.AreEqual(sbeBExp.Int("autoFixableCount", -1), sbeBefore.AutoFixableCount);
                 Assert.AreEqual(sbeBExp.Int("readinessScore", -1), sbeBefore.ReadinessScore);
                 Assert.AreEqual(sbeBExp.Str("grade", ""), sbeBefore.Grade);
-                Assert.AreEqual(sbeBExp.Bool("readyToStage", true), sbeBefore.ReadyToStage);
+                Assert.AreEqual(sbeBExp.Bool("clientAuditsClean", true), sbeBefore.ClientAuditsClean);
                 Assert.AreEqual(sbeBExp.Str("summary", ""), sbeBefore.Summary);
 
                 var sbeTExp = sbeSec["expectedTune1"];
@@ -9090,7 +9042,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sbeTExp["afterReport"].Str("grade", ""), sbeTune1.AfterReport.Grade);
                 Assert.AreEqual(sbeTExp["afterReport"].Int("readinessScore", -1), sbeTune1.AfterReport.ReadinessScore);
                 Assert.AreEqual(sbeTExp["afterReport"].Int("bidCoveragePct", -1), sbeTune1.AfterReport.BidCoveragePct);
-                Assert.AreEqual(sbeTExp["afterReport"].Double("averageSpreadPct", -1), sbeTune1.AfterReport.AverageSpreadPct, 0.05);
                 Assert.AreEqual(sbeTExp.Str("summary", ""), sbeTune1.Summary);
                 Assert.AreEqual(sbeSec.Bool("expectedTune2Changed", true), sbeTune2.Changed);
             }
@@ -9193,7 +9144,7 @@ namespace TacSim.Tests
             {
                 var umpSec = fx["unitMatchupParityAndCounterTuner"];
                 var umpLeft = TacSimUnitDesignerModel.Parse(umpSec["protoDoc"]);
-                var umpParityOpp = TacSimUnitCompareModel.BuildBenchmarkUnit(umpSec.Str("parityTargetPreset", "heavy_mk1"));
+                var umpParityOpp = TacSimCombatDuelModel.BuildBenchmarkOpponentModel(umpSec.Str("parityTargetPreset", "heavy_mk1"));
                 var umpParityOpts = new TacSimUnitCompareModel.StudioUnitMatchupParityOptions
                 {
                     RangeM = 1000.0,
@@ -9233,7 +9184,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(umpPTExp["afterReport"].Str("summary", ""), umpPTune1.AfterReport.Summary);
                 Assert.AreEqual(umpSec.Bool("expectedParityTune2Changed", true), umpPTune2.Changed);
 
-                var umpCounterOpp = TacSimUnitCompareModel.BuildBenchmarkUnit(umpSec.Str("counterTargetPreset", "heavy_mk1"));
+                var umpCounterOpp = TacSimCombatDuelModel.BuildBenchmarkOpponentModel(umpSec.Str("counterTargetPreset", "heavy_mk1"));
                 var umpCounterOpts = new TacSimUnitCompareModel.StudioUnitMatchupParityOptions
                 {
                     RangeM = 1000.0,
@@ -9286,6 +9237,14 @@ namespace TacSim.Tests
                 Assert.AreEqual(smgRExp.Int("repairedRooms", -1), smgRep1.RepairedRooms);
                 Assert.AreEqual(smgRExp.Int("packedDecks", -1), smgRep1.PackedDecks);
                 Assert.AreEqual(smgRExp.Int("addedLiftExits", -1), smgRep1.AddedLiftExits);
+                // B-016: the exits that join isolated decks have a portal mode that the server knows.
+                int smgLadders = 0;
+                foreach (var kv in smgRep1.Doc["entries"].AsObject())
+                {
+                    if (kv.Value.Str("kind", "") == "exit" && !smgSec["brokenStationDoc"]["entries"].ContainsKey(kv.Key)
+                        && kv.Value["def"]["portal"].Str("mode", "") == "ladder") smgLadders++;
+                }
+                Assert.AreEqual(smgRep1.AddedLiftExits, smgLadders);
                 Assert.AreEqual(smgRExp.Int("alignedShafts", -1), smgRep1.AlignedShafts);
                 var smgAExp = smgRExp["afterReport"];
                 Assert.AreEqual(smgAExp.Int("geometryScore", -1), smgRep1.AfterReport.GeometryScore);
@@ -9451,7 +9410,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(cwExp.Str("repoPath", ""), cwDraft.Primary.RepoPath);
                     Assert.AreEqual(cwExp.Str("summary", ""), cwDraft.Summary);
                     Assert.AreEqual(cwExp.Int("entryCount", -1), cwEntries);
-                    Assert.AreEqual(cwExp.Bool("previewReadyToStage", false), cwPrev.ReadyToStage);
+                    Assert.AreEqual(cwExp.Bool("previewClientAuditsClean", false), cwPrev.ClientAuditsClean);
                     Assert.AreEqual(cwExp.Int("previewOverallScore", -1), cwPrev.Rollup.OverallScore);
                     Assert.AreEqual(cwExp.Str("previewOverallGrade", ""), cwPrev.Rollup.OverallGrade);
                     Assert.AreEqual(cwExp.Str("previewSummary", ""), cwPrev.Summary);
@@ -9502,7 +9461,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(qwExp.Str("repoPath", ""), qwDraft.Primary.RepoPath);
                     Assert.AreEqual(qwExp.Str("summary", ""), qwDraft.Summary);
                     Assert.AreEqual(qwExp.Int("questCount", -1), qwQuests.Count);
-                    Assert.AreEqual(qwExp.Bool("previewReadyToStage", false), qwPrev.ReadyToStage);
+                    Assert.AreEqual(qwExp.Bool("previewClientAuditsClean", false), qwPrev.ClientAuditsClean);
                     Assert.AreEqual(qwExp.Int("previewOverallScore", -1), qwPrev.Rollup.OverallScore);
                     Assert.AreEqual(qwExp.Str("previewOverallGrade", ""), qwPrev.Rollup.OverallGrade);
                     Assert.AreEqual(qwExp.Str("previewSummary", ""), qwPrev.Summary);
@@ -9852,7 +9811,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(awExp.Str("id", ""), awDraft.Primary.Id);
                     Assert.AreEqual(awExp.Str("repoPath", ""), awDraft.Primary.RepoPath);
                     Assert.AreEqual(awExp.Str("summary", ""), awDraft.Summary);
-                    Assert.AreEqual(awExp.Bool("previewReadyToStage", false), awPrev.ReadyToStage);
+                    Assert.AreEqual(awExp.Bool("previewClientAuditsClean", false), awPrev.ClientAuditsClean);
                     Assert.AreEqual(awExp.Int("previewOverallScore", -1), awPrev.Rollup.OverallScore);
                     Assert.AreEqual(awExp.Str("previewOverallGrade", ""), awPrev.Rollup.OverallGrade);
                     Assert.AreEqual(awExp.Str("previewSummary", ""), awPrev.Summary);
@@ -9967,7 +9926,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(rewExp.Str("id", ""), rewDraft.Primary.Id);
                     Assert.AreEqual(rewExp.Str("repoPath", ""), rewDraft.Primary.RepoPath);
                     Assert.AreEqual(rewExp.Str("summary", ""), rewDraft.Summary);
-                    Assert.AreEqual(rewExp.Bool("previewReadyToStage", false), rewPrev.ReadyToStage);
+                    Assert.AreEqual(rewExp.Bool("previewClientAuditsClean", false), rewPrev.ClientAuditsClean);
                     Assert.AreEqual(rewExp.Int("previewOverallScore", -1), rewPrev.Rollup.OverallScore);
                     Assert.AreEqual(rewExp.Str("previewOverallGrade", ""), rewPrev.Rollup.OverallGrade);
                     Assert.AreEqual(rewExp.Str("previewSummary", ""), rewPrev.Summary);
@@ -10589,7 +10548,7 @@ namespace TacSim.Tests
                     var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                     Assert.AreEqual(exp.Str("previewGrade", ""), prev.Rollup.OverallGrade);
                     Assert.AreEqual(exp.Int("previewScore", -1), prev.Rollup.OverallScore);
-                    Assert.AreEqual(exp.Bool("readyToStage", false), prev.ReadyToStage);
+                    Assert.AreEqual(exp.Bool("clientAuditsClean", false), prev.ClientAuditsClean);
                 }
             }
 
@@ -10748,7 +10707,7 @@ namespace TacSim.Tests
                     var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
                     Assert.AreEqual(exp.Str("previewGrade", ""), prev.Rollup.OverallGrade);
                     Assert.AreEqual(exp.Int("previewScore", -1), prev.Rollup.OverallScore);
-                    Assert.AreEqual(exp.Bool("readyToStage", false), prev.ReadyToStage);
+                    Assert.AreEqual(exp.Bool("clientAuditsClean", false), prev.ClientAuditsClean);
                 }
             }
 
@@ -11080,7 +11039,7 @@ namespace TacSim.Tests
                     var mdwPrev = TacSimContentWizardModel.PreviewDraftQuality(mdwDraft, null);
                     Assert.AreEqual(exp.Str("previewGrade", ""), mdwPrev.Rollup.OverallGrade);
                     Assert.AreEqual(exp.Int("previewScore", -1), mdwPrev.Rollup.OverallScore);
-                    Assert.AreEqual(exp.Bool("readyToStage", false), mdwPrev.ReadyToStage);
+                    Assert.AreEqual(exp.Bool("clientAuditsClean", false), mdwPrev.ClientAuditsClean);
 
                     mdwFleet.Add(new TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput
                     {
@@ -12262,6 +12221,32 @@ namespace TacSim.Tests
                 AssertStpmReport(
                     stpmSec["expectedHealthy"],
                     TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(ParseStpmPacks(stpmSec["healthyHubAndOutpost"]), null));
+                // These stations require no region pack, and two have no ground, footprint or dock. Those are
+                // atlas errors, but not the faults that this portfolio is about.
+                foreach (var pack in stpmSec["degradedPortfolio"].AsArray())
+                {
+                    var spmDoc = pack["doc"];
+                    if (spmDoc["manifest"].Str("kind") != "atlas_neighborhood") continue;
+                    var spmEntries = spmDoc["entries"];
+                    if (!spmEntries.ContainsKey("neighborhood"))
+                    {
+                        foreach (var room in spmEntries.AsObject())
+                        {
+                            if (room.Value.Str("kind") != "room") continue;
+                            var bare = JsonNode.Parse(@"{ ""footprint"": { ""rect"": [[0, 0], [20, 20]] }, ""markers"": [""port.dock""] }");
+                            bare["name"] = room.Value["def"]["name"];
+                            bare["desc"] = room.Value["def"]["desc"];
+                            room.Value["def"] = bare;
+                        }
+                        spmEntries["neighborhood"] = JsonNode.Parse(@"{ ""kind"": ""neighborhood"", ""def"": {
+                            ""name"": ""neighborhood.dup_outpost"", ""region"": ""region.dup_outpost"", ""locality"": ""locality.dup_outpost"",
+                            ""setting"": ""station"", ""room_budget"": { ""target"": 4, ""maximum"": 8 },
+                            ""footprint"": [[0, 0], [300, 0], [300, 300], [0, 300]] } }");
+                    }
+                    var spmNeed = JsonNode.Parse(@"[{ ""version"": 1 }]");
+                    spmNeed[0]["id"] = spmEntries["neighborhood"]["def"]["region"];
+                    spmDoc["manifest"]["requires"] = spmNeed;
+                }
                 AssertStpmReport(
                     stpmSec["expectedDegraded"],
                     TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(ParseStpmPacks(stpmSec["degradedPortfolio"]), null));

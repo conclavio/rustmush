@@ -1314,9 +1314,9 @@ namespace TacSim.UI
                             holdHex,
                             MushProtocol.EscapeUnityRichText(holdSummary));
                     }
-                    if (_questJournal.TryGetQuestPreflightReadinessSummary(tracked, out string pfSummary, out bool pfReady))
+                    if (_questJournal.TryGetQuestPreflightReadinessSummary(tracked, out string pfSummary, out _))
                     {
-                        string pfHex = pfReady ? "#66FFAA" : "#FFBB55";
+                        string pfHex = TacSimQuestJournal.PreflightColorHex(pfSummary);
                         sb.AppendFormat("• <color={0}><b>{1}</b></color>\n",
                             pfHex,
                             MushProtocol.EscapeUnityRichText(pfSummary));
@@ -1359,9 +1359,9 @@ namespace TacSim.UI
                         sb.AppendFormat("• <color=#77DDFF>Sail:</color> <b>+ship/plan {0}</b> ({1})\n",
                             MushProtocol.EscapeUnityRichText(sailDest.PortId),
                             MushProtocol.EscapeUnityRichText(sailDest.PortLabel));
-                        if (_questJournal.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                        if (_questJournal.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out _))
                         {
-                            string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                            string pfCol = TacSimQuestJournal.PreflightColorHex(pfSum);
                             sb.AppendFormat("• <color={0}><b>{1}</b></color>\n", pfCol, MushProtocol.EscapeUnityRichText(pfSum));
                         }
                     }
@@ -1481,7 +1481,7 @@ namespace TacSim.UI
                         }
                         else
                         {
-                            sb.AppendFormat("• <color=#66EEAA><b>Ready → {0}:</b></color> Fuel {1}/{2}t · Stores {3}/{4}d{5}{6}\n",
+                            sb.AppendFormat($"• <color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}><b>{TacSimQuestJournal.PreflightTag(true)} → {{0}}:</b></color> Empty hull: Fuel {{1}}/{{2}}t · Stores {{3}}/{{4}}d{{5}}{{6}}\n",
                                 MushProtocol.EscapeUnityRichText(destLabel),
                                 _trade.TankTonnes,
                                 needFuelT,

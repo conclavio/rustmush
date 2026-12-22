@@ -3677,6 +3677,50 @@ A web **bind/serve failure is non-fatal**: the gateway logs it and keeps serving
 SSH (and keeping the boundary), so a bad `[web]` config never takes the whole
 front door down.
 
+### Content pull requests
+
+The Content Studio, in the web and the Unity client, can hand its edited files to the server, which
+commits them to a branch of a checkout. **It is off by default**, and nothing under `deploy/` turns it
+on. The code is `crates/mush-net-web/src/content_pr.rs`.
+
+**To turn it on**, give the process that serves the web a checkout and a token. Without both, the two
+`POST` routes answer 503 and the status route says the service is off.
+
+| `[web]` key | Environment | Meaning |
+|---|---|---|
+| `content_studio_repo_dir` | `RUSTMUSH_CONTENT_REPO_DIR` | a git checkout of this repository, with its **full history** |
+| `content_studio_pr_token` | `RUSTMUSH_CONTENT_PR_TOKEN` | a random secret of at least 32 bytes; never put it in a file that is committed |
+| `content_studio_pr_base_branch` | none | the branch to start from, `main` by default |
+| `content_studio_pr_push` | none | `false` by default: the commit stays in the checkout. `true` pushes the branch and runs `gh pr create`, so the process needs `gh` and its own GitHub credentials |
+
+**What it accepts.** A request can hold 32 files of up to 1 MiB each, 4 MiB in all. A file must be
+`.json` or `.rhai`, and be under `crates/tacsim/content/` or `crates/mush-pixel/looks/`. A signed pack must
+verify. A `/pr` request works in a temporary worktree, so the checkout's own files are not touched, and
+unless it is a `dry_run` it commits to a new `content-studio/<name>` branch. Preflight and status read the
+checkout directly; preflight and `/pr` first fetch the base branch from `origin`, if there is one.
+
+| Route | What it does |
+|---|---|
+| `GET /api/content-studio/repo-status` | says whether the service is on, the base branch, and the open studio branches |
+| `POST /api/content-studio/preflight` | compares the files with the base branch |
+| `POST /api/content-studio/pr` | commits, and pushes if pushing is on; `dry_run` returns the diff only |
+
+**A stale file is refused.** Each file says which text the author started from. When the base branch has
+moved on since, or has deleted the file, `/pr` answers 409, commits nothing, and sends the base branch's
+text so that the author can go on from it. A shallow clone cannot show whether a missing file was deleted,
+so there the request is refused too; `git fetch --unshallow` mends the checkout.
+
+**Before you turn it on, know this:**
+- **The token is shared, and it is the only check.** The service does not look at who is logged in.
+  Anyone with the token can commit, and every commit has the same author, "RustMUSH Content Studio". So
+  a commit does not say who made it.
+- **It does not work in the deployed layout as it is.** The gateway's service unit makes the filesystem
+  read-only, and git must write to the checkout. The unit needs a writable path for it first.
+- **Pushing has never been tried against a real remote.** The review of 2026-12-21 also found faults in
+  it by reading
+  ([doc 53a](design/53a-review-findings-2026-12-21.md)). Leave `content_studio_pr_push` off, and push the
+  branch by hand.
+
 ### Accepted losses across a restart
 
 A hot restart reloads the world from Redis, so **world objects and durable

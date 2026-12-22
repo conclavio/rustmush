@@ -14,8 +14,20 @@ namespace TacSim.UI
         public long CycleMs = 10000L;
         public long BurstRounds = 1L;
         public long MuzzleSpeedCms = 140000L;
-        public long HeatPerShot = 14L;
+        /// <summary>A direct-fire preset makes no heat: the loader refuses a unit that mounts a gun with
+        /// heat and has no heat_max, and most units have none.</summary>
+        public long HeatPerShot;
+        /// <summary>Taken when the gun's own ammunition is of the other delivery.</summary>
+        public string Ammunition = string.Empty;
         public (int MaxRangeM, int DispersionMrad)[] Bands = Array.Empty<(int, int)>();
+    }
+
+    /// <summary>A shipped gun, read from its pack.</summary>
+    public sealed class StudioWeaponBenchmark
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public JsonNode Def;
     }
 
     public sealed class StudioWeaponCurveSample
@@ -57,68 +69,55 @@ namespace TacSim.UI
             new StudioWeaponRolePreset
             {
                 Id = "tank_cannon", Label = "Main Tank Cannon", Delivery = "direct",
-                CycleMs = 10000, BurstRounds = 1, MuzzleSpeedCms = 140000, HeatPerShot = 14,
+                CycleMs = 10000, BurstRounds = 1, MuzzleSpeedCms = 140000, Ammunition = "tacsim.ammunition.he_105",
                 Bands = new[] { (400, 2), (1400, 5), (2200, 9) },
             },
             new StudioWeaponRolePreset
             {
                 Id = "autocannon", Label = "Rapid Autocannon", Delivery = "direct",
-                CycleMs = 5000, BurstRounds = 4, MuzzleSpeedCms = 110000, HeatPerShot = 8,
+                CycleMs = 5000, BurstRounds = 4, MuzzleSpeedCms = 110000, Ammunition = "tacsim.ammunition.ap_30",
                 Bands = new[] { (500, 4), (1200, 8), (1800, 14) },
             },
             new StudioWeaponRolePreset
             {
                 Id = "beam_laser", Label = "Tactical Pulse Laser", Delivery = "beam",
-                CycleMs = 5000, BurstRounds = 1, MuzzleSpeedCms = 0, HeatPerShot = 22,
+                CycleMs = 5000, BurstRounds = 1, MuzzleSpeedCms = 0, HeatPerShot = 22, Ammunition = "tacsim.ammunition.laser_charge",
                 Bands = new[] { (600, 1), (1500, 3), (2500, 6) },
             },
             new StudioWeaponRolePreset
             {
                 Id = "sniper_rail", Label = "Long-Range Railgun", Delivery = "direct",
-                CycleMs = 15000, BurstRounds = 1, MuzzleSpeedCms = 240000, HeatPerShot = 28,
+                CycleMs = 15000, BurstRounds = 1, MuzzleSpeedCms = 240000, Ammunition = "tacsim.ammunition.he_105",
                 Bands = new[] { (1000, 1), (2200, 2), (3200, 4) },
             },
             new StudioWeaponRolePreset
             {
                 Id = "coax_mg", Label = "Coaxial MG", Delivery = "direct",
-                CycleMs = 5000, BurstRounds = 6, MuzzleSpeedCms = 85000, HeatPerShot = 3,
+                CycleMs = 5000, BurstRounds = 6, MuzzleSpeedCms = 85000, Ammunition = "tacsim.ammunition.ball_762",
                 Bands = new[] { (300, 6), (800, 12) },
             },
         };
 
-        public static readonly StudioWeaponRolePreset[] ShippedBenchmarks =
+        /// <summary>The shipped guns, read from their packs, in order of id.</summary>
+        public static readonly IReadOnlyList<StudioWeaponBenchmark> ShippedBenchmarks = ReadShippedBenchmarks();
+
+        private static List<StudioWeaponBenchmark> ReadShippedBenchmarks()
         {
-            new StudioWeaponRolePreset
-            {
-                Id = "tacsim.weapon.cannon_105", Label = "105 mm Cannon (Doc 49)", Delivery = "direct",
-                CycleMs = 10000, BurstRounds = 1, MuzzleSpeedCms = 140000, HeatPerShot = 14,
-                Bands = new[] { (1000, 2), (2000, 6) },
-            },
-            new StudioWeaponRolePreset
-            {
-                Id = "tacsim.weapon.autocannon_30", Label = "30 mm Autocannon (Doc 49)", Delivery = "direct",
-                CycleMs = 5000, BurstRounds = 3, MuzzleSpeedCms = 110000, HeatPerShot = 6,
-                Bands = new[] { (800, 5), (1500, 10) },
-            },
-            new StudioWeaponRolePreset
-            {
-                Id = "tacsim.weapon.laser_mk1", Label = "Pulse Laser Mk1 (Doc 49)", Delivery = "beam",
-                CycleMs = 5000, BurstRounds = 1, MuzzleSpeedCms = 0, HeatPerShot = 20,
-                Bands = new[] { (1200, 2), (2400, 4) },
-            },
-            new StudioWeaponRolePreset
-            {
-                Id = "tacsim.weapon.mg_coax", Label = "Coaxial MG (Doc 49)", Delivery = "direct",
-                CycleMs = 5000, BurstRounds = 6, MuzzleSpeedCms = 85000, HeatPerShot = 2,
-                Bands = new[] { (400, 8), (800, 16) },
-            },
-            new StudioWeaponRolePreset
-            {
-                Id = "tacsim.weapon.missile_lr", Label = "Long-Range Missile (Doc 49)", Delivery = "direct",
-                CycleMs = 30000, BurstRounds = 1, MuzzleSpeedCms = 60000, HeatPerShot = 0,
-                Bands = new[] { (600, 12), (3000, 2) },
-            },
-        };
+            var res = new List<StudioWeaponBenchmark>();
+            foreach (var kv in TacSimGunCatalogModel.Shipped.Guns)
+                res.Add(new StudioWeaponBenchmark { Id = kv.Key, Label = kv.Value.Def.Str("label", kv.Key), Def = kv.Value.Def });
+            res.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            return res;
+        }
+
+        // Whether a gun's ammunition is a beam charge. Of ammunition that no known pack declares, the gun's
+        // own delivery tells.
+        private static bool TakesBeamCharge(JsonNode def, GunCatalog guns)
+        {
+            return guns.Ammunition.TryGetValue(def.Str("ammunition", string.Empty).Trim(), out var ammo)
+                ? ammo.Def.Str("penetration_class", string.Empty) == "beam"
+                : def.Str("delivery", string.Empty) == "beam";
+        }
 
         private static JsonNode BuildBandsNode((int MaxRangeM, int DispersionMrad)[] bands)
         {
@@ -133,20 +132,7 @@ namespace TacSim.UI
             return arr;
         }
 
-        private static JsonNode PresetToDef(StudioWeaponRolePreset preset)
-        {
-            var def = JsonNode.NewObject();
-            def["label"] = JsonNode.FromString(preset.Label);
-            def["delivery"] = JsonNode.FromString(preset.Delivery);
-            def["cycle_ms"] = JsonNode.FromLong(preset.CycleMs);
-            def["burst_rounds"] = JsonNode.FromLong(preset.BurstRounds);
-            def["muzzle_speed_cms"] = JsonNode.FromLong(preset.MuzzleSpeedCms);
-            def["heat_per_shot"] = JsonNode.FromLong(preset.HeatPerShot);
-            def["bands"] = BuildBandsNode(preset.Bands);
-            return def;
-        }
-
-        public static JsonNode ApplyWeaponRolePreset(JsonNode doc, string entryId, string presetId)
+        public static JsonNode ApplyWeaponRolePreset(JsonNode doc, string entryId, string presetId, GunCatalog guns = null)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(entryId) || string.IsNullOrWhiteSpace(presetId))
                 return doc;
@@ -167,6 +153,9 @@ namespace TacSim.UI
                 return doc;
 
             var nextDef = entry["def"].Clone();
+            if (nextDef.Str("ammunition", string.Empty).Length == 0 ||
+                TakesBeamCharge(nextDef, guns ?? TacSimGunCatalogModel.Shipped) != (preset.Delivery == "beam"))
+                nextDef["ammunition"] = JsonNode.FromString(preset.Ammunition);
             nextDef["delivery"] = JsonNode.FromString(preset.Delivery);
             nextDef["cycle_ms"] = JsonNode.FromLong(preset.CycleMs);
             nextDef["burst_rounds"] = JsonNode.FromLong(preset.BurstRounds);
@@ -214,8 +203,8 @@ namespace TacSim.UI
             }
             if (rightDef == null)
             {
-                StudioWeaponRolePreset bench = ShippedBenchmarks[0];
-                for (int i = 0; i < ShippedBenchmarks.Length; i++)
+                StudioWeaponBenchmark bench = ShippedBenchmarks[0];
+                for (int i = 0; i < ShippedBenchmarks.Count; i++)
                 {
                     if (string.Equals(ShippedBenchmarks[i].Id, compareTargetId, StringComparison.Ordinal))
                     {
@@ -223,7 +212,7 @@ namespace TacSim.UI
                         break;
                     }
                 }
-                rightDef = PresetToDef(bench);
+                rightDef = bench.Def;
                 rightLabel = bench.Label;
             }
 
@@ -276,8 +265,6 @@ namespace TacSim.UI
             return report;
         }
 
-        public const int ThermalCeilingHeat = 60;
-        public const int ThermalDissipationPerMin = 120;
         public static readonly int[] CanonicalRangesM = { 250, 500, 1000, 1500, 2000 };
 
         public sealed class StudioWeaponRangeThroughputSample
@@ -307,6 +294,10 @@ namespace TacSim.UI
             public int BurstRounds;
             public int HeatPerShot;
             public int HeatPerPull;
+            /// <summary>The ceiling and cooling of the unit the heat is judged against, and that unit's id.</summary>
+            public double HeatCeiling;
+            public double HeatDissipationPerS;
+            public string HeatBudgetUnitId = string.Empty;
             public int MaxRangeM;
             public int TheoreticalPullsPerMin;
             public int TheoreticalRoundsPerMin;
@@ -326,22 +317,10 @@ namespace TacSim.UI
             public double ThroughputRatioVsPeerPct = 100.0;
             public int BalanceScore = 100;
             public string BalanceGrade = "A";
-            public bool NeedsThermalTuning;
         }
 
-        public sealed class StudioWeaponThermalTuneResult
-        {
-            public bool Tuned;
-            public string Mode = "preserve_cadence";
-            public int PreviousHeatPerShot;
-            public int NextHeatPerShot;
-            public int PreviousCycleMs;
-            public int NextCycleMs;
-            public double DutyCycleBeforePct = 100.0;
-            public double DutyCycleAfterPct = 100.0;
-        }
-
-        private static StudioWeaponThermalEnvelopeReport SimulateCoreThermalEnvelope(JsonNode def, double targetWidthM)
+        private static StudioWeaponThermalEnvelopeReport SimulateCoreThermalEnvelope(
+            JsonNode def, double targetWidthM, string gunId, GunCatalog guns)
         {
             var rep = new StudioWeaponThermalEnvelopeReport();
             string rawDelivery = def != null && def.IsObject ? def.Str("delivery", "direct").Trim() : "direct";
@@ -352,12 +331,19 @@ namespace TacSim.UI
             rep.BurstRounds = rawBurst > 0L ? (int)rawBurst : 1;
             long rawHeat = def != null && def.IsObject ? def.Long("heat_per_shot", 0L) : 0L;
             rep.HeatPerShot = rawHeat >= 0L ? (int)rawHeat : 0;
-            rep.HeatPerPull = rep.HeatPerShot * rep.BurstRounds;
+            // One trigger pull adds heat_per_shot once, whatever the burst: arena/heat.rs.
+            rep.HeatPerPull = rep.HeatPerShot;
+            var budget = TacSimGunCatalogModel.HeatBudget(gunId, guns);
+            rep.HeatCeiling = budget.HeatMax;
+            rep.HeatDissipationPerS = budget.DissipationPerS;
+            rep.HeatBudgetUnitId = budget.UnitId;
+            // Heat in thousandths, so a rate per second is a rate per millisecond.
+            double coolingPerMs = budget.DissipationPerS;
 
             long simCycleMs = Math.Max(500L, rep.CycleMs);
             const long windowMs = 60000L;
-            const long ceilingM = ThermalCeilingHeat * 1000L;
-            long heatPerPullM = rep.HeatPerPull * 1000L;
+            double ceilingM = budget.HeatMax * 1000.0;
+            double heatPerPullM = rep.HeatPerPull * 1000.0;
 
             rep.TheoreticalPullsPerMin = (int)((windowMs - 1L) / simCycleMs) + 1;
             rep.TheoreticalRoundsPerMin = rep.TheoreticalPullsPerMin * rep.BurstRounds;
@@ -365,11 +351,11 @@ namespace TacSim.UI
 
             int pulls = 0;
             int lockouts = 0;
-            long peakHeatM = 0L;
+            double peakHeatM = 0.0;
             if (!rep.SinglePullLockout)
             {
-                long tMs = 0L;
-                long heatM = 0L;
+                double tMs = 0.0;
+                double heatM = 0.0;
                 while (tMs < windowMs)
                 {
                     if (heatM + heatPerPullM <= ceilingM)
@@ -378,15 +364,16 @@ namespace TacSim.UI
                         heatM += heatPerPullM;
                         if (heatM > peakHeatM) peakHeatM = heatM;
                         tMs += simCycleMs;
-                        heatM = Math.Max(0L, heatM - simCycleMs * 2L);
+                        heatM = Math.Max(0.0, heatM - simCycleMs * coolingPerMs);
                     }
                     else
                     {
                         lockouts++;
-                        long excessM = heatM + heatPerPullM - ceilingM;
-                        long waitMs = (excessM + 1L) / 2L;
+                        if (coolingPerMs <= 0.0) break;
+                        double excessM = heatM + heatPerPullM - ceilingM;
+                        double waitMs = Math.Ceiling(excessM / coolingPerMs);
                         tMs += waitMs;
-                        heatM = Math.Max(0L, heatM - waitMs * 2L);
+                        heatM = Math.Max(0.0, heatM - waitMs * coolingPerMs);
                     }
                 }
             }
@@ -434,13 +421,22 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static StudioWeaponThermalEnvelopeReport AnalyzeThermalEnvelope(JsonNode def, double targetWidthM = 3.5)
+        /// <summary>
+        /// Simulate a cold gun's first 60 seconds and compare it with the shipped guns. <paramref name="gunId"/>
+        /// finds the units that mount the gun, for their heat ceiling and cooling. A gun that locks out now and
+        /// then is not at fault: the shipped laser is meant to.
+        /// </summary>
+        public static StudioWeaponThermalEnvelopeReport AnalyzeThermalEnvelope(
+            JsonNode def,
+            double targetWidthM = 3.5,
+            string gunId = "",
+            GunCatalog guns = null)
         {
-            var rep = SimulateCoreThermalEnvelope(def, targetWidthM);
-            for (int i = 0; i < ShippedBenchmarks.Length; i++)
+            var rep = SimulateCoreThermalEnvelope(def, targetWidthM, gunId, guns);
+            for (int i = 0; i < ShippedBenchmarks.Count; i++)
             {
                 var bench = ShippedBenchmarks[i];
-                var bSim = SimulateCoreThermalEnvelope(PresetToDef(bench), targetWidthM);
+                var bSim = SimulateCoreThermalEnvelope(bench.Def, targetWidthM, bench.Id, TacSimGunCatalogModel.Shipped);
                 double deliveryPenalty = string.Equals(bSim.Delivery, rep.Delivery, StringComparison.Ordinal) ? 0.0 : 1.0;
                 double rangeDiff = Math.Abs(rep.MaxRangeM - bSim.MaxRangeM) / 1000.0;
                 double burstDiff = Math.Abs(rep.BurstRounds - bSim.BurstRounds) / 4.0;
@@ -474,8 +470,6 @@ namespace TacSim.UI
             int penalty = 0;
             if (rep.SinglePullLockout)
                 penalty += 50;
-            else if (rep.ThermalDutyCyclePct < 100.0)
-                penalty += Math.Min(35, (int)Math.Round((100.0 - rep.ThermalDutyCyclePct) * 0.5, MidpointRounding.AwayFromZero));
             if (rep.CycleMs < 5000) penalty += 25;
             if (rep.MaxRangeM <= 0) penalty += 30;
             if (rep.ThroughputRatioVsPeerPct > 160.0 || rep.ThroughputRatioVsPeerPct < 50.0)
@@ -483,81 +477,7 @@ namespace TacSim.UI
 
             rep.BalanceScore = Math.Max(0, Math.Min(100, 100 - penalty));
             rep.BalanceGrade = rep.BalanceScore >= 90 ? "A" : rep.BalanceScore >= 75 ? "B" : rep.BalanceScore >= 60 ? "C" : rep.BalanceScore >= 40 ? "D" : "F";
-            rep.NeedsThermalTuning = rep.SinglePullLockout || rep.ThermalDutyCyclePct < 100.0 || rep.CycleMs < 5000;
             return rep;
-        }
-
-        public static JsonNode AutoTuneThermalEnvelope(
-            JsonNode doc,
-            string entryId,
-            out StudioWeaponThermalTuneResult result,
-            string mode = "preserve_cadence")
-        {
-            string normMode = string.Equals(mode, "preserve_heat_per_shot", StringComparison.Ordinal)
-                ? "preserve_heat_per_shot"
-                : "preserve_cadence";
-            result = new StudioWeaponThermalTuneResult { Mode = normMode };
-            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(entryId)) return doc;
-            var entries = doc["entries"];
-            if (!entries.IsObject || !entries.ContainsKey(entryId)) return doc;
-            var existing = entries[entryId];
-            if (!existing.IsObject || existing.Str("kind", string.Empty) != "weapon" || !existing["def"].IsObject)
-                return doc;
-
-            var prevDef = existing["def"];
-            var before = AnalyzeThermalEnvelope(prevDef);
-            int prevCycleMs = before.CycleMs;
-            int prevHeat = before.HeatPerShot;
-            int burst = Math.Max(1, before.BurstRounds);
-
-            int nextCycleMs = prevCycleMs < 5000 ? 5000 : prevCycleMs;
-            int nextHeat = prevHeat;
-
-            if (nextHeat * burst > ThermalCeilingHeat || (long)nextHeat * burst * 500L > nextCycleMs)
-            {
-                if (normMode == "preserve_cadence")
-                {
-                    int maxPullHeat = Math.Min(ThermalCeilingHeat, nextCycleMs / 500);
-                    int candidateHeat = maxPullHeat / burst;
-                    if (candidateHeat >= 1)
-                    {
-                        nextHeat = candidateHeat;
-                    }
-                    else
-                    {
-                        nextHeat = 1;
-                        nextCycleMs = Math.Max(5000, burst * 500);
-                    }
-                }
-                else
-                {
-                    if (nextHeat * burst > ThermalCeilingHeat)
-                        nextHeat = Math.Max(1, ThermalCeilingHeat / burst);
-                    long minNeededMs = (long)nextHeat * burst * 500L;
-                    long quantizedMs = ((minNeededMs + 499L) / 500L) * 500L;
-                    nextCycleMs = (int)Math.Max(nextCycleMs, Math.Max(5000L, quantizedMs));
-                }
-            }
-
-            result.PreviousHeatPerShot = prevHeat;
-            result.NextHeatPerShot = nextHeat;
-            result.PreviousCycleMs = prevCycleMs;
-            result.NextCycleMs = nextCycleMs;
-            result.DutyCycleBeforePct = before.ThermalDutyCyclePct;
-            result.DutyCycleAfterPct = before.ThermalDutyCyclePct;
-
-            bool rawCycleEqual = prevDef.ContainsKey("cycle_ms") && prevDef.Long("cycle_ms", -1L) == nextCycleMs;
-            bool rawHeatEqual = prevDef.ContainsKey("heat_per_shot") && prevDef.Long("heat_per_shot", -1L) == nextHeat;
-            if (rawCycleEqual && rawHeatEqual) return doc;
-
-            var nextDef = prevDef.Clone();
-            nextDef["cycle_ms"] = JsonNode.FromLong(nextCycleMs);
-            nextDef["heat_per_shot"] = JsonNode.FromLong(nextHeat);
-            var updatedDoc = TacSimContentStudioModel.UpdateRulesPackEntryDef(doc, entryId, nextDef);
-            var after = AnalyzeThermalEnvelope(nextDef);
-            result.Tuned = true;
-            result.DutyCycleAfterPct = after.ThermalDutyCyclePct;
-            return updatedDoc;
         }
     }
 }

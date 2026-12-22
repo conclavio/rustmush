@@ -2,6 +2,65 @@
 
 *Draft 0.2, 2026-10-30 — owner questions `Q-34-1..4` all ruled (`D-34-1..4`); review pass against `f659d907` folded (`D-34-5..9`); cuts `CS.0a`–`CS.4`. As built: CS.0a–CS.5e (PRs #223–#239: CS.5a LLM assist, 5b structured corridor builders, 5c split-boundary and restart tests, 5d station room details, 5e hot reload).*
 
+> **Note, 2026-12-21: what has changed since this draft.** The text below is the draft as it was
+> ruled. Where it differs from the list here, the list is what the code does.
+>
+> - **There are two workbenches.** The web client's (`web/src/components/ContentStudio.svelte`) and
+>   the Unity client's (`TacSimContentStudioModal.cs`, Shift+F8) use the same service. See
+>   [the Unity client's page](../interface/07-unity-client.md#content-studio).
+> - **The web workbench has eight pills (D-34-1):** Stations & Storefronts, NPCs & Cast, Quests,
+>   Ships & Units, Looks & Dolls, Components & Goods, Corridor & Relays, and Workspace & PR.
+> - **The split between studios in the §1 table no longer holds.** The older studios still edit their
+>   own files. The Content Studio now edits these as well: arenas, unit files and looks, mind scripts
+>   with their envelopes and manifests, and the industry packs. Both clients also have a station layout
+>   editor for the neighborhood and region files, so spatial layout is no longer only for Room Drafts
+>   and hand edits.
+> - **Two ways to add new work (D-34-5).** The forms still add to an existing pack. The wizards make a
+>   new one, except the storefront wizard, which adds to the packs of a port that exists.
+>   - Ten of the twelve wizards are offered. What each writes is pinned in
+>     `crates/tacsim/tests/support/studio_wizards/`, and a Rust test runs the service's own Check on it.
+>     For nine of them it runs Publish as well.
+>   - The files of the mind wizard go out by pull request only. Its manifest pins the envelope's file with
+>     the last newline, and the server keeps a published envelope without it. So once the envelope is
+>     published, Check and Publish refuse the manifest. This is a fault of the server (cut CS.8).
+>   - A new station is published in an order: its region, the station, its cast. Check refuses a pack
+>     until the packs it requires are published. The wizard says so.
+>   - The corridor and raider wizards are hidden on both clients. The game reads one lane file and one
+>     raider file, so a new file of either kind would never be played. Edit the shipped file instead.
+>   - A wizard's preview grade is the client's advice. Only the server's Check says that a pack is good.
+>   - An arena stands on the Proving Ground, the only ground that every world has.
+> - **The service has five operations (D-34-7):** `Catalog`, `Read`, `Check`, `Publish` and `Assist`.
+> - **Publish never raises a version (D-34-2).** It applies the version the document states, so the
+>   author raises it. The `tacsim:studio_seed:` and `tacsim:studio_rules:` rows were not built.
+>   - A campaign pack is applied to the live world and stays there.
+>   - A rules pack replaces the running catalog's copy at once and is lost at the next restart. It
+>     does not wait for a restart.
+>   - `market/goods.json` takes effect at once and lasts until the next restart.
+>   - The other tables go on a shelf in memory that the game does not read.
+> - **There is a third exit.** With the content pull request service switched on
+>   ([ops.md](../ops.md#content-pull-requests)), the workspace is committed to a branch of a
+>   checkout and can be pushed as a pull request.
+> - **The cascade re-signs every pack that depends on the signed one (§3.4),** at any depth. The studio
+>   merges the new pins into the author's staged files.
+> - **The relay service, the proving conduct and the proving scenarios are in the studio now** (the
+>   last row of the §1 table). They can be edited, checked and published, but publishing them
+>   changes nothing in play. The studio lists 143 documents.
+> - **Regenerate exists for some fields only (§3.1).** They are persona, background, speech, goals,
+>   knows and fallback for an NPC, and introduction and completion for a quest. No field has a lock.
+>   The only lock is the one on the ID of an entry that the world already holds.
+> - **A quest has twelve kinds of objective, not eight (§3.2).** The four new ones are
+>   `market_purchase`, `market_sale`, `ship_refit` and `surface_mine`.
+> - **`CrewDuty` has a fourth duty, `technician` (D-34-4).** The web form still offers three.
+> - **The digest pins moved (D-34-6).** They are in `crates/tacsim/tests/domain_arena/content.rs`
+>   (`DIGESTS`), `domain_economy/stations.rs` and `domain_economy/sites.rs`.
+> - **The counts have grown.**
+>   - Cast: 6 files with 54 NPCs and 11 lore pools.
+>   - Quests: 6 packs. `guided_onboarding` is the new one.
+>   - Atlas: 15 region files and 17 neighborhood files.
+>   - Lane pack: version 55, with 13 ports, 14 locations, 26 routes and 16 bodies. `isidis_port`
+>     and `urvara_port` are the new ports.
+>   - Goods: `market/goods.json` is version 10, with 53 goods.
+
 ## 1. Goal & Scope
 
 Provide a staff-only web workbench under `web/src/components/WorldgenPanel.svelte` (`Builder tools`) to visually browse, author, LLM-draft, tweak, validate, **publish live to a running dev world**, and **download canonically signed JSON assets** for the content families in `crates/tacsim/content/`.

@@ -1180,13 +1180,17 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
         }
     }
 
-    /// The server answered the readiness probe with "not bound": the boundary
-    /// is live, so this is a refusal, not a gap or a shutdown (which [`gone`]
-    /// still names when the boundary went away under the probe).
+    /// Why the readiness probe did not answer "bound". The boundary is live, so
+    /// this is not a gap or a shutdown (which [`gone`] still names when the
+    /// boundary went away under the probe). A server that put the question off
+    /// behind a commit for too long answers `Busy`: it refused nothing, and the
+    /// same login works a moment later, so the player is told that and is not
+    /// sent to staff.
     ///
     /// [`gone`]: GameBridge::gone
-    fn not_admitted(&self) -> ConnectErr {
+    fn not_admitted(&self, answer: Option<&ServiceResp>) -> ConnectErr {
         match self.gone() {
+            ConnectErr::WorldGone if matches!(answer, Some(ServiceResp::Busy)) => ConnectErr::Busy,
             ConnectErr::WorldGone => ConnectErr::NotAdmitted,
             other => other,
         }
@@ -1304,18 +1308,17 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
         // the preceding lifecycle message was admitted (hard boot/recovery
         // modes may refuse connection hooks) or that its actor existed. Require
         // the exact engine-side association before publishing SessionInfo.
-        if !matches!(
-            self.link
-                .request(ServiceReq::ConnectionReady {
-                    conn: conn_id.0,
-                    actor,
-                })
-                .await,
-            Some(ServiceResp::ConnectionReady(true))
-        ) {
+        let ready = self
+            .link
+            .request(ServiceReq::ConnectionReady {
+                conn: conn_id.0,
+                actor,
+            })
+            .await;
+        if !matches!(ready, Some(ServiceResp::ConnectionReady(true))) {
             self.compensate_announced_attach(conn_id, actor, from_linkdead)
                 .await;
-            return Err(rollback_error(self.not_admitted()));
+            return Err(rollback_error(self.not_admitted(ready.as_ref())));
         }
 
         send_event_to_conn(
@@ -1408,17 +1411,16 @@ impl<A: AuthBackend + 'static> GameBridge<A> {
         // ordered path behind it, and its exact answer is still required: a
         // world mode that takes no connection takes no bare one, and a
         // connection id another gateway holds is refused by the server.
-        if !matches!(
-            self.link
-                .request(ServiceReq::ConnectionReady {
-                    conn: conn.0,
-                    actor,
-                })
-                .await,
-            Some(ServiceResp::ConnectionReady(true))
-        ) {
+        let ready = self
+            .link
+            .request(ServiceReq::ConnectionReady {
+                conn: conn.0,
+                actor,
+            })
+            .await;
+        if !matches!(ready, Some(ServiceResp::ConnectionReady(true))) {
             self.leave_bare(conn, actor).await;
-            return Err(self.not_admitted());
+            return Err(self.not_admitted(ready.as_ref()));
         }
         tracing::info!(conn = conn.0, %actor, "bare connection bound");
         Ok(())

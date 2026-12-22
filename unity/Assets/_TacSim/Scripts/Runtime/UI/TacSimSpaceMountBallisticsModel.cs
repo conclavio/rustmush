@@ -168,8 +168,8 @@ namespace TacSim.UI
                     AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Laser range fields must lie in 1..{MaxRangeM} m.");
                 if (rawHeat < 0.0 || rawHeat > MaxHeatPermille)
                     AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Laser heat_per_shot_permille ({rawHeat:0}) must lie in 0..{MaxHeatPermille}.");
-                if (defM > maxM)
-                    AddFinding(rep, "error", "DEFENSE_EXCEEDS_MAX_RANGE", $"Defense range ({defM / 1000.0:0} km) exceeds max range ({maxM / 1000.0:0} km).");
+                if (defM > maxM) // SpaceMountDef::check bounds each reach on its own.
+                    AddFinding(rep, "warn", "DEFENSE_EXCEEDS_MAX_RANGE", $"Defense range ({defM / 1000.0:0} km) exceeds max range ({maxM / 1000.0:0} km).");
                 if (!hasOff && !hasDef)
                     AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", "Laser must declare at least one mode (offence or defence).");
                 if ((hasOff && (rawOffCycle < FiredCycleFloorMs || rawOffCycle > MaxCycleMs)) ||
@@ -281,6 +281,10 @@ namespace TacSim.UI
             return node != null && (node.Kind == JsonKind.Int || node.Kind == JsonKind.Float);
         }
 
+        /// <summary>
+        /// Bring one mount within the loader's bounds, and change nothing else (Q-53-21):
+        /// SpaceMountDef::check in crates/tacsim/src/definitions/space_mount.rs.
+        /// </summary>
         public static JsonNode NormalizeBounds(JsonNode doc, string entryId, out int fixedCount)
         {
             fixedCount = 0;
@@ -300,7 +304,7 @@ namespace TacSim.UI
                 else if (t.Double("reload_ms", 8000.0) > MaxCycleMs) { t["reload_ms"] = JsonNode.FromLong(MaxCycleMs); fixedCount++; }
                 if ((t.ContainsKey("accel_mps2") && !IsNumeric(t["accel_mps2"])) || t.Double("accel_mps2", 250.0) < 1.0) { t["accel_mps2"] = JsonNode.FromLong(1L); fixedCount++; }
                 else if (t.Double("accel_mps2", 250.0) > MaxTorpedoAccelMps2) { t["accel_mps2"] = JsonNode.FromLong(MaxTorpedoAccelMps2); fixedCount++; }
-                if ((t.ContainsKey("dv_mps") && !IsNumeric(t["dv_mps"])) || t.Double("dv_mps", 12000.0) < 4000.0) { t["dv_mps"] = JsonNode.FromLong(4000L); fixedCount++; }
+                if ((t.ContainsKey("dv_mps") && !IsNumeric(t["dv_mps"])) || t.Double("dv_mps", 12000.0) < 1.0) { t["dv_mps"] = JsonNode.FromLong(1L); fixedCount++; }
                 else if (t.Double("dv_mps", 12000.0) > MaxTorpedoDvMps) { t["dv_mps"] = JsonNode.FromLong(MaxTorpedoDvMps); fixedCount++; }
                 if ((t.ContainsKey("warhead_damage") && !IsNumeric(t["warhead_damage"])) || t.Int("warhead_damage", 180) <= 0) { t["warhead_damage"] = JsonNode.FromLong(180L); fixedCount++; }
                 else if (t.Int("warhead_damage", 180) > MaxDamage) { t["warhead_damage"] = JsonNode.FromLong(MaxDamage); fixedCount++; }
@@ -312,7 +316,6 @@ namespace TacSim.UI
                 else if (l.Double("base_damage", 30.0) > MaxDamage) { l["base_damage"] = JsonNode.FromLong(MaxDamage); fixedCount++; }
                 if ((l.ContainsKey("max_range_m") && !IsNumeric(l["max_range_m"])) || l.Double("max_range_m", 150000.0) < 1.0) { l["max_range_m"] = JsonNode.FromLong(1000L); fixedCount++; }
                 else if (l.Double("max_range_m", 150000.0) > MaxRangeM) { l["max_range_m"] = JsonNode.FromLong(MaxRangeM); fixedCount++; }
-                long maxM = Math.Min(MaxRangeM, Math.Max(1000L, (long)Math.Round(l.Double("max_range_m", 150000.0), MidpointRounding.AwayFromZero)));
                 if ((l.ContainsKey("falloff_half_m") && !IsNumeric(l["falloff_half_m"])) || l.Double("falloff_half_m", 25000.0) < MinLaserFalloffM) { l["falloff_half_m"] = JsonNode.FromLong(MinLaserFalloffM); fixedCount++; }
                 else if (l.Double("falloff_half_m", 25000.0) > MaxRangeM) { l["falloff_half_m"] = JsonNode.FromLong(MaxRangeM); fixedCount++; }
                 if (l.ContainsKey("defence_range_m") && !IsNumeric(l["defence_range_m"]))
@@ -328,9 +331,9 @@ namespace TacSim.UI
                         l["defence_range_m"] = JsonNode.FromLong(1L);
                         fixedCount++;
                     }
-                    else if (defM > maxM)
+                    else if (defM > MaxRangeM)
                     {
-                        l["defence_range_m"] = JsonNode.FromLong(maxM);
+                        l["defence_range_m"] = JsonNode.FromLong(MaxRangeM);
                         fixedCount++;
                     }
                 }
@@ -379,7 +382,7 @@ namespace TacSim.UI
                 var s = family["spinal"];
                 if ((s.ContainsKey("cycle_ms") && !IsNumeric(s["cycle_ms"])) || s.Double("cycle_ms", 6000.0) < FiredCycleFloorMs) { s["cycle_ms"] = JsonNode.FromLong(FiredCycleFloorMs); fixedCount++; }
                 else if (s.Double("cycle_ms", 6000.0) > MaxCycleMs) { s["cycle_ms"] = JsonNode.FromLong(MaxCycleMs); fixedCount++; }
-                if ((s.ContainsKey("muzzle_mps") && !IsNumeric(s["muzzle_mps"])) || s.Double("muzzle_mps", 20000.0) < 5000.0) { s["muzzle_mps"] = JsonNode.FromLong(5000L); fixedCount++; }
+                if ((s.ContainsKey("muzzle_mps") && !IsNumeric(s["muzzle_mps"])) || s.Double("muzzle_mps", 20000.0) < MinSpinalMuzzleMps) { s["muzzle_mps"] = JsonNode.FromLong(MinSpinalMuzzleMps); fixedCount++; }
                 else if (s.Double("muzzle_mps", 20000.0) > MaxSpinalMuzzleMps) { s["muzzle_mps"] = JsonNode.FromLong(MaxSpinalMuzzleMps); fixedCount++; }
                 if ((s.ContainsKey("max_range_m") && !IsNumeric(s["max_range_m"])) || s.Double("max_range_m", 250000.0) < 1.0) { s["max_range_m"] = JsonNode.FromLong(1000L); fixedCount++; }
                 else if (s.Double("max_range_m", 250000.0) > MaxRangeM) { s["max_range_m"] = JsonNode.FromLong(MaxRangeM); fixedCount++; }
@@ -492,18 +495,8 @@ namespace TacSim.UI
         }
 
         // =========================================================================
-        // Space Mount Ordnance Pack Readiness Scorecard & 4-Stage Pack Healer (PR 202)
+        // Space Mount Ordnance Pack Readiness Scorecard & Pack Healer (PR 202)
         // =========================================================================
-
-        public const int LaserExtremeHeatRateLimit = 2400;
-
-        public static readonly string[] CanonicalSpaceMountFamilies =
-        {
-            "tubes",
-            "laser",
-            "spinal",
-            "point_defence",
-        };
 
         public sealed class StudioSpaceMountPackReadinessReport
         {
@@ -534,9 +527,6 @@ namespace TacSim.UI
             public bool Changed;
             public int RepairedUnknownFamilies;
             public int NormalizedBoundFields;
-            public int ClampedThermalLasers;
-            public int SynthesizedFamilyMounts;
-            public readonly List<string> SynthesizedMountIds = new List<string>();
             public int TotalActions;
             public int ScoreBefore;
             public int ScoreAfter;
@@ -570,15 +560,6 @@ namespace TacSim.UI
                 hay.IndexOf("coil", StringComparison.Ordinal) >= 0)
                 return "spinal_gun";
             return "rotary_pd";
-        }
-
-        private static void CanonicalEntryAndPresetForFamily(string fam, out string baseId, out string presetId)
-        {
-            if (fam == "tubes") { baseId = "tacsim.space_mount.twin_tubes"; presetId = "twin_tubes"; return; }
-            if (fam == "laser") { baseId = "tacsim.space_mount.turret_laser"; presetId = "turret_laser"; return; }
-            if (fam == "spinal") { baseId = "tacsim.space_mount.spinal_gun"; presetId = "spinal_gun"; return; }
-            baseId = "tacsim.space_mount.rotary_pd";
-            presetId = "rotary_pd";
         }
 
         private static JsonNode BuildPresetDef(string presetId)
@@ -636,11 +617,11 @@ namespace TacSim.UI
                     rep.OverheatingLaserIds.Add(id);
             }
 
+            // Shown, not scored: one pack cannot see the families that other packs hold.
             if (rep.TubesCount == 0) rep.MissingFamilies.Add("tubes");
             if (rep.LaserCount == 0) rep.MissingFamilies.Add("laser");
             if (rep.SpinalCount == 0) rep.MissingFamilies.Add("spinal");
             if (rep.PointDefenceCount == 0) rep.MissingFamilies.Add("point_defence");
-            rep.TotalWarnings += rep.MissingFamilies.Count;
 
             rep.MountCount = mountIds.Count;
             rep.IsSpaceMountPack = rep.MountCount > 0 || manifestId.IndexOf("space_mount", StringComparison.Ordinal) >= 0;
@@ -654,26 +635,29 @@ namespace TacSim.UI
                 : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 15 - rep.TotalWarnings * 6));
             rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = rep.MountCount > 0 && rep.TotalErrors == 0 && rep.TotalWarnings == 0 && rep.ReadinessScore >= 90;
-            rep.AutoFixableCount = rep.IsSpaceMountPack ? (rep.TotalErrors + rep.TotalWarnings) : 0;
+            rep.AutoFixableCount = rep.TotalErrors;
 
             if (rep.MountCount == 0)
-                rep.NextPriorityAction = "Synthesize the 4 canonical Doc 49 space mount families (tubes, laser, spinal, point_defence).";
+                rep.NextPriorityAction = "Add a space_mount entry.";
             else if (rep.UnknownFamilyMountIds.Count > 0)
                 rep.NextPriorityAction = $"Repair {rep.UnknownFamilyMountIds.Count} space mount(s) with unrecognized family blocks.";
             else if (rep.TotalErrors > 0)
                 rep.NextPriorityAction = $"Normalize {rep.TotalErrors} Doc 49 space mount loader-bound violation(s).";
             else if (rep.OverheatingLaserIds.Count > 0)
-                rep.NextPriorityAction = $"Clamp thermal load on {rep.OverheatingLaserIds.Count} overheating laser mount(s) to <= 2,400 permille/min.";
-            else if (rep.MissingFamilies.Count > 0)
-                rep.NextPriorityAction = $"Synthesize {rep.MissingFamilies.Count} missing ordnance family(s): {string.Join(", ", rep.MissingFamilies)}.";
+                rep.NextPriorityAction = $"Review thermal load on {rep.OverheatingLaserIds.Count} laser mount(s) over 2,400 permille/min.";
             else if (rep.TotalWarnings > 0)
-                rep.NextPriorityAction = $"Resolve {rep.TotalWarnings} remaining space mount warning(s) (torpedo delta-v or spinal velocity).";
+                rep.NextPriorityAction = $"Resolve {rep.TotalWarnings} remaining space mount warning(s) (torpedo delta-v, spinal velocity or defense reach).";
             else
-                rep.NextPriorityAction = $"All {rep.MountCount} space mount(s) across 4 families pass Doc 49 ballistics, thermal, and loader checks.";
+                rep.NextPriorityAction = $"All {rep.MountCount} space mount(s) pass Doc 49 ballistics, thermal, and loader checks.";
 
             return rep;
         }
 
+        /// <summary>
+        /// Mend what the loader refuses in a pack of space mounts, and nothing else (Q-53-21): mounts with no
+        /// recognized family block take the stock numbers their name suggests, and every mount is brought
+        /// within the loader's bounds.
+        /// </summary>
         public static StudioSpaceMountPackHealResult HealPack(JsonNode doc)
         {
             var before = AnalyzePackReadiness(doc);
@@ -705,9 +689,6 @@ namespace TacSim.UI
 
             int repairedUnknownFamilies = 0;
             int normalizedBoundFields = 0;
-            int clampedThermalLasers = 0;
-            int synthesizedFamilyMounts = 0;
-            var synthesizedMountIds = new List<string>();
 
             // Stage 1: Repair unrecognized/missing family blocks
             for (int i = 0; i < existingMountIds.Count; i++)
@@ -735,75 +716,20 @@ namespace TacSim.UI
                 normalizedBoundFields += fixedCount;
             }
 
-            // Stage 3: Clamp laser heat_per_shot_permille when EXTREME_HEAT_RATE (> 2,400/min)
-            for (int i = 0; i < existingMountIds.Count; i++)
-            {
-                string id = existingMountIds[i];
-                var def = workingDoc["entries"][id]["def"];
-                var rep = Analyze(def);
-                if (rep.FamilyKind != "laser" || rep.HeatPerMinPermille <= LaserExtremeHeatRateLimit) continue;
-                var l = def["family"]["laser"];
-                var modes = l["modes"];
-                bool hasOff = modes.IsObject && modes["offence"].IsObject;
-                bool hasDef = modes.IsObject && modes["defence"].IsObject;
-                double offCycle = Math.Max(100.0, hasOff ? modes["offence"].Double("cycle_ms", 5000.0) : 5000.0);
-                double defCycle = Math.Max(100.0, hasDef ? modes["defence"].Double("cycle_ms", 4000.0) : 4000.0);
-                double fastest = hasOff && hasDef ? Math.Min(offCycle, defCycle) : (hasDef ? defCycle : offCycle);
-                long maxSafeHeat = Math.Max(0L, Math.Min((long)MaxHeatPermille, (long)Math.Floor((LaserExtremeHeatRateLimit * fastest) / 60000.0)));
-                l["heat_per_shot_permille"] = JsonNode.FromLong(maxSafeHeat);
-                clampedThermalLasers++;
-            }
-
-            // Stage 4: Synthesize missing canonical ordnance families
-            var entriesAfterBounds = workingDoc["entries"].AsObject();
-            var presentFamilies = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var kv in entriesAfterBounds)
-            {
-                if (kv.Value == null || !kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "space_mount") continue;
-                string fam = Analyze(kv.Value["def"]).FamilyKind;
-                if (fam != "unknown") presentFamilies.Add(fam);
-            }
-            if (before.IsSpaceMountPack)
-            {
-                for (int i = 0; i < CanonicalSpaceMountFamilies.Length; i++)
-                {
-                    string fam = CanonicalSpaceMountFamilies[i];
-                    if (presentFamilies.Contains(fam)) continue;
-                    CanonicalEntryAndPresetForFamily(fam, out string baseId, out string presetId);
-                    string newId = baseId;
-                    int suffix = 2;
-                    while (entriesAfterBounds.ContainsKey(newId))
-                    {
-                        newId = $"{baseId}_{suffix}";
-                        suffix++;
-                    }
-                    var newEntry = JsonNode.NewObject();
-                    newEntry["kind"] = JsonNode.FromString("space_mount");
-                    newEntry["def"] = BuildPresetDef(presetId);
-                    workingDoc["entries"][newId] = newEntry;
-                    presentFamilies.Add(fam);
-                    synthesizedMountIds.Add(newId);
-                    synthesizedFamilyMounts++;
-                }
-            }
-            synthesizedMountIds.Sort(StringComparer.Ordinal);
-
-            int totalActions = repairedUnknownFamilies + normalizedBoundFields + clampedThermalLasers + synthesizedFamilyMounts;
+            int totalActions = repairedUnknownFamilies + normalizedBoundFields;
             bool changed = totalActions > 0;
             var outDoc = changed ? workingDoc : doc;
             var after = AnalyzePackReadiness(outDoc);
             string summary = changed
-                ? $"Healed space mount ordnance pack ({totalActions} action(s): {repairedUnknownFamilies} family repair(s), {normalizedBoundFields} bound fix(es), {clampedThermalLasers} laser thermal clamp(s), {synthesizedFamilyMounts} synthesized family mount(s); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
+                ? $"Healed space mount ordnance pack ({totalActions} action(s): {repairedUnknownFamilies} family repair(s), {normalizedBoundFields} bound fix(es); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
                 : $"Space mount ordnance pack already clean ({after.ReadinessScore}% Grade {after.Grade}).";
 
-            var res = new StudioSpaceMountPackHealResult
+            return new StudioSpaceMountPackHealResult
             {
                 Doc = outDoc,
                 Changed = changed,
                 RepairedUnknownFamilies = repairedUnknownFamilies,
                 NormalizedBoundFields = normalizedBoundFields,
-                ClampedThermalLasers = clampedThermalLasers,
-                SynthesizedFamilyMounts = synthesizedFamilyMounts,
                 TotalActions = totalActions,
                 ScoreBefore = before.ReadinessScore,
                 ScoreAfter = after.ReadinessScore,
@@ -811,8 +737,6 @@ namespace TacSim.UI
                 GradeAfter = after.Grade,
                 Summary = summary,
             };
-            res.SynthesizedMountIds.AddRange(synthesizedMountIds);
-            return res;
         }
     }
 }

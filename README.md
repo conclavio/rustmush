@@ -5,7 +5,7 @@
 Build places, play characters, crew vehicles, and take part in a world of trade,
 mining, organizations, and tactical combat. rustmush combines the social and
 worldbuilding tools of a traditional MUSH with an authoritative simulation and
-shared views over SSH and the web.
+shared views over SSH, the web, and a 3D client.
 
 [Design overview](docs/design.md) · [Crate map](crates/README.md) ·
 [Documentation](docs/README.md) · [Bot laboratory](docs/bot.md)
@@ -17,8 +17,8 @@ shared views over SSH and the web.
 | **A shared text world** | Accounts and characters, rooms and exits, building tools, locks, channels, mail, staff jobs, scenes, factions, and canon history. |
 | **TacSim** | Pilot sheets, a playable tank simulator with human and AI teams, cockpit controls, sensors and weapons, plus persistent in-world combat fields and recovery. |
 | **A working world** | Ports and passages, trade runs, surface mining, cargo and inventory, organizations, contracts, ownership, production, and repair systems. |
-| **Several ways to play** | SSH line mode and full-screen TUI, a Svelte web client, shared pixel rendering, and optional Discord integration. |
-| **Authoring tools** | Neighborhood geography, maps, content packs, a web Content Studio, unit design tools, and sandboxed Rhai scripting. |
+| **Several ways to play** | SSH line mode and full-screen TUI, a Svelte web client, a [Unity 3D client](docs/interface/07-unity-client.md), shared pixel rendering, and optional Discord integration. |
+| **Authoring tools** | Neighborhood geography, maps, content packs, a Content Studio in the web and Unity clients, unit design tools, and sandboxed Rhai scripting. |
 | **AI and experiments** | Budgeted LLM services, reviewed worldbuilding drafts, NPC agents, programmable unit minds, and an independent SSH bot laboratory for playtesting. |
 | **Persistent operation** | Redis storage, durable action journals and recovery, health and metrics endpoints, and separate world/gateway processes with generation-based deployment support. |
 
@@ -46,7 +46,8 @@ local setup. Split deployments run [`mush-gateway`](crates/mush-gateway/) and
 the world process restarts. The [crate map](crates/README.md) shows these
 relationships and explains every workspace crate by responsibility.
 
-The browser application lives in [`web/`](web/).
+The browser application lives in [`web/`](web/) and the 3D client in
+[`unity/`](unity/Assets/_TacSim/README.md).
 [`mush-bot`](docs/bot.md) is a separate player client with its own model and
 decision loop; it interacts with the game through SSH.
 

@@ -428,14 +428,14 @@ describe("ShipUnitStudio component", () => {
 
     const benchBox = getByTestId("unit-benchmark-matrix");
     expect(benchBox.textContent).toContain("6-Hull Benchmark Matchup Matrix");
-    expect(benchBox.textContent).toContain("Heavy Tank Mk1");
-    expect(benchBox.textContent).toContain("Biped Walker Mk1");
-    expect(benchBox.textContent).toContain("Dray Bulk Hauler");
+    expect(benchBox.textContent).toContain("Mk1 heavy tank");
+    expect(benchBox.textContent).toContain("Mk1 biped");
+    expect(benchBox.textContent).toContain("Dray-class bulk hauler");
 
     const cpBox = getByTestId("unit-counter-pick-matrix");
     expect(cpBox.textContent).toContain("Multi-Range Counter-Pick Matrix");
     await fireEvent.click(getByTestId("counter-pick-band-corvette"));
-    expect(cpBox.textContent).toContain("Customs Corvette @ 500m");
+    expect(cpBox.textContent).toContain("Corvette-class customs patrol cutter @");
   });
 
   it("audits fleet class tier budget and normalizes overtuned draft to class median in one click", async () => {

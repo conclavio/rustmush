@@ -4,6 +4,7 @@
   // Giver NPC picker with MAX_QUESTS_PER_NPC = 8 & "quest" interface check,
   // 1-8 checkpoint builder with live room & atlas:detail:<kw> dropdowns,
   // all 8 SourceObjective forms, and Quest LLM Assist.
+  import { onDestroy } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
@@ -277,9 +278,14 @@
     onStatus(`Removed quest ${activeQuest.entryId}.`);
   }
 
+  let closed = false;
+  onDestroy(() => (closed = true));
+
   async function runQuestAssist(scope: string): Promise<void> {
     if (!rpc || !activeQuest) return;
     assistingScope = scope;
+    const askedPackId = packId;
+    const askedEntryId = activeQuest.entryId;
     const res = await rpc.request({
       op: "assist",
       family: "quest",
@@ -293,10 +299,20 @@
       return;
     }
     if (res.status === "assisted") {
+      // The author may have opened another pack or quest since, and the draft is not about that one.
+      const target =
+        !closed && packId === askedPackId
+          ? quests.find((q) => q.entryId === askedEntryId)
+          : undefined;
+      if (!target || !documentJson) {
+        onError(`The ${scope} draft came after ${askedEntryId} was closed, so it was dropped. Ask again.`);
+        return;
+      }
       onStatus(
         `Assisted ${scope} (${res.model}, prompt ${res.prompt_hash.slice(0, 8)}…)`,
       );
-      commitQuest(applyAssistPatchToQuest(activeQuest, scope, res.patch));
+      // The author may be on another quest of this pack by now, and stays there.
+      onChange(applyQuestModelToDoc(documentJson, applyAssistPatchToQuest(target, scope, res.patch)));
     }
   }
 </script>

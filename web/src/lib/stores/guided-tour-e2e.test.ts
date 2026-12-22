@@ -280,7 +280,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         extractActiveDestinationPort(store.active, store.trackedKey),
         extractActiveTradeNeed(store.active, store.trackedKey),
         loadedMetalsHold,
-      )?.ready,
+      )?.stocked,
     ).toBe(true);
     completed.push({ key: GUIDED_TOUR_KEYS[2]!, title: defs[2]!.title });
     store.applyFrame({ schema: 1, active: [], available: [], completed });
@@ -418,7 +418,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
       },
     );
-    expect(s7DryStores?.ready).toBe(false);
+    expect(s7DryStores?.stocked).toBe(false);
     expect(s7DryStores?.provisionsOk).toBe(false);
     // Aboard ship docked at Ceres with 2t carbon_ore & 0d provisions -> routes to airlock to step ashore & restock
     expect(
@@ -438,7 +438,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
       },
     );
-    expect(s7Ready?.ready).toBe(true);
+    expect(s7Ready?.stocked).toBe(true);
     expect(
       resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, {
         propellantKg: 12_000,

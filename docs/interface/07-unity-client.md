@@ -1,0 +1,180 @@
+# 07 — The Unity client
+
+**Written 2026-12-21, from the code at `b0340b3b4`.** The Unity client is the 3D client. It shows the
+same game as the web client and the TUI, with stations the player walks through, a bridge, and a
+cockpit. It has no rules of its own and no offline mode: the server decides everything, and the client
+draws what the server sends.
+
+This page says what the client is and how to work on it. What a player types is in
+[the help](../help/), and the keys are in the client's own F1 window. The survey behind the figures here
+is [doc 53, §3.11 and §3.12](../design/53-clients-and-studio-retrospective.md#311-the-unity-studio-and-the-web-to-unity-mirror).
+
+| | |
+|---|---|
+| Source | `unity/Assets/_TacSim/`; the scripts are under `Scripts/Runtime`, `Scripts/Editor` and `Scripts/Tests` |
+| Engine | Unity `6000.6.7f1`, Universal Render Pipeline |
+| Set-up notes | [`unity/Assets/_TacSim/README.md`](../../unity/Assets/_TacSim/README.md) |
+| CI | the `unity` job in `.github/workflows/ci.yml` |
+
+## How it connects
+
+The client is an ordinary player connection. It uses the web server's doors, and it needs no port or
+protocol of its own.
+
+1. **Log in.** `MushAuthClient` posts to `/api/auth/login` or `/api/auth/register` and gets a token and
+   the list of characters. A release build refuses to log in over plain HTTP unless the server is on
+   the same machine.
+2. **Open the socket.** `MushWsClient` opens `/ws?char=<key>` with the subprotocol
+   `rustmush.v1.<token>`, and sends its capabilities.
+3. **Fetch the content.** `TacSimContentSync` asks the `tacsim.content` feed for the packs it lacks,
+   checks each by its SHA-256, and caches them. The feed sends only what a player may see. A
+   standalone build carries a set of fallback packs for a first run.
+4. **Play.** The panels read the server's feeds. The buttons send the same commands a player types.
+
+**When the line drops**, the client reconnects with `resume=<last sequence>` and the server sends what
+was missed. It waits 0.5, 1, 2, 5 and then 15 seconds between tries. Close code 4401 ends the session,
+and 4429 makes it wait a minute.
+
+**The server address** comes from `--server <url>` on the command line, or from the login screen.
+
+## Windows and desks
+
+`TacSimHudController.cs` owns the HUD, the command line and most of the keys. Each window is one class
+in `Scripts/Runtime/UI`.
+
+| Key | Window | Class |
+|---|---|---|
+| Ctrl+K | command palette | `TacSimCommandPalette` |
+| C | pilot, ship and unit sheet | `TacSimCharacterSheet` |
+| I | cargo and inventory | `TacSimInventoryModal` |
+| M | solar chart and sailing plan | `TacSimSolarSystemMap` |
+| G | ground survey chart | `TacSimGroundChartModal` |
+| N | directory of rooms, people and operations | `TacSimOpsDirectory` |
+| J | quests, passages, surveys and claims | `TacSimQuestJournal` |
+| O | who is on, mail, channels, squad | `TacSimSocialAndMailModal` |
+| L | scenes, contacts, factions, territory | `TacSimSceneAndIntelModal` |
+| F1 | keys, and four command macros for F5 to F8 | `TacSimKeybindHelp` |
+| F9, F11 | hide the HUD; full screen | `TacSimDisplayOptions` |
+| F10 | mind market, holdings, workshop and live trace | `TacSimMindTerminal` |
+| F12 | report a bug, with a screenshot | `TacSimBugReportModal` |
+| Shift+F8 | Content Studio, for staff | `TacSimContentStudioModal` |
+
+The trade terminal (`TacSimEconomyPanels`) opens from a desk in the station or from the palette. Its
+tabs are the exchange, price history, jobs, industry and the sailing plan.
+
+**Some letter keys are taken while you are at the controls**, so their windows do not open on them:
+- at the helm in space, G, O and J;
+- in the arena, G, M, N and L;
+- while docking by hand, all eight letters in the table.
+
+A window that is already open still closes on its key, except G while docking.
+
+**The stages.** The scene follows where the character is.
+
+| Stage | Class |
+|---|---|
+| A station or a ship's interior, on foot | `StationWorldController`, `ShipInteriorController` |
+| The bridge: flight, mining and space combat | `SpaceFlightController` |
+| Docking by hand, at 60 steps a second | `DockingKinematics60Hz` |
+| A rover on the surface | `SurfaceMiningController` |
+| The simulator's cockpit, and its replays | `OocArenaController`, `TacSimReplayControlsHud` |
+
+**How the desks get their data.** Some panels read a feed. The others send a command, such as
+`+party` or `+factions`, and read the text of the reply (the `*Parser.cs` files). So a change to the
+wording of a reply can empty a desk, in this client and in the web client. Change both parsers with the
+wording.
+
+**Docking is a second copy.** The TUI and the web use the Rust docking code. Unity runs its own C# copy
+and sends the keys it pressed. The server replays them with the Rust code, so a difference between the
+two shows up as a refused docking.
+
+## Content Studio
+
+Staff edit game content here or in [the web client](../design/34-content-studio.md). Both stay: the
+owner ruled that the Unity client keeps a full studio beside the web one (Q-53-26).
+
+- **Open it** with Shift+F8 or from the palette. The server checks for staff on every request, so the
+  window alone gives nobody any rights.
+- **It has eight tabs:** stations, NPCs, quests, units, looks, components, the corridor and the
+  workspace.
+- **It uses the web's service.** Catalog, read, check, publish and assist are the same
+  `content_studio` operations. The server signs every pack.
+- **To get the files out**, submit the workspace to the
+  [content pull request service](../ops.md#content-pull-requests). With no token, the window copies the
+  whole bundle to the clipboard instead. There is no download button.
+
+**What it lacks today.** The code for these exists in the `*Model.cs` files, but no control in the window
+reaches it:
+- Heal All, the full repair tools for one kind of pack, and the release reports;
+- the pack cloner and the global search;
+- the quest, cast, arena, region and mind wizards (the corridor and encounter wizards are off on both
+  clients, because the server refuses what they make);
+- the check against the repository before a pull request.
+
+`New Wizard` asks nothing. It makes a draft with fixed values for the open tab: a unit, a look, a
+component, a storefront on the corridor tab, or a station. On the NPC, quest and workspace tabs it also
+makes a station. Long lists stop at 48 rows.
+
+Most `*Model.cs` files are hand-written copies of a module in `web/src/lib/content`, named in the file's
+header. A change to one needs the same change in the other.
+
+## Building it
+
+**In the editor:**
+1. Open `unity/` in Unity Hub.
+2. Optional: `TacSim -> 1. Import Vertical Slice Assets` reads the commercial models from the folder in
+   `TACSIM_3D_ASSETS`. These models are never committed. Without them the client draws plain shapes.
+3. `TacSim -> 2. Build Vertical Slice Scene` makes the scene. The scene is not in git.
+4. Press Play and log in to a server.
+
+**A player to hand out:** `scripts/release-unity-client.ps1` runs the tests, builds, and zips the result
+with a manifest. The targets are Windows, Linux and macOS, and Windows is the default. The menu's
+`TacSim -> 3. Build Standalone Player` builds the Windows one only. Both stop if the commercial models
+are missing; `-AllowGraybox` lets the script build without them. The build needs the Unity editor, so it
+is made on a developer's machine and never in CI.
+
+**Where players get it.** The server lists the archives in `[web].client_downloads_dir` at
+`GET /api/client-downloads`. The web login page links to them, and the client uses the same list to
+offer an update.
+
+## Tests
+
+```sh
+dotnet test unity/CI~/TacSim.CI.csproj --configuration Release
+```
+
+This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts as three
+assemblies, as Unity does. Each one sees only what its own `.asmdef` names. The engine is a set of
+hand-written stand-ins under `unity/CI~/Stubs`. Then it runs 1,917 tests.
+
+What ties the client to the server:
+- **Recorded frames.** Rust tests write some of the server's frames to fixture files, and fail when the
+  shape changes. The client's tests read the same files.
+- **Commands.** `client_verbs.rs` in `mush-contract-tests` checks that each command written in the
+  runtime scripts is one the server has. It checks the verb and its switches, not the arguments.
+
+What ties it to the web client: `crates/tacsim/tests/support/studio_twin_parity.json` and
+`web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. Both tests lay
+`web/src/lib/fixtures/studio_gun_parity.json` over the first file: its answers for the gun tools
+replace the older ones. No Rust code reads them, so both clients can be wrong together.
+
+The studio's gun tools read their figures from a copy of the shipped gun, ammunition, space mount and
+unit packs, in `TacSimShippedGunPacks.cs`. After a change to those packs, run
+`node scripts/unity-gun-packs.mjs`. `TacSimGunCatalogTests` fails until then. Over that copy the studio
+lays the server's gun, ammunition and mount packs, which it reads after each catalog, and then the staged
+packs. While one of the server's packs is unread, no reference is called dangling, and the healers leave
+all of them alone. If a read fails, the banner says so, and Refresh reads the packs again.
+
+## What is not checked
+
+No automatic check covers any of these. Look at them by hand in the editor before you rely on them.
+
+- **The screen.** Nothing draws a frame, so layout, materials, cameras and the studio's 3D preview are
+  unproven.
+- **Keys and the mouse** in a running client.
+- **The editor's own compile.** The stand-in build skips every block under `UNITY_5_3_OR_NEWER`,
+  `UNITY_EDITOR` or `DEVELOPMENT_BUILD`, so only the editor finds an error in one.
+- **A standalone build**, and its speed.
+- **The studio's output.** Rust loads sample files written by the web studio, and none written by this
+  one.
+- **Play against a live server.** No test connects this client to one.

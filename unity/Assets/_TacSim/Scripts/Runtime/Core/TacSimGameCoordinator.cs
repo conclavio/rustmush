@@ -450,6 +450,11 @@ namespace TacSim.Core
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(verb);
             };
+            ArenaStage.OnFireHeldBack += line =>
+            {
+                Hud?.AppendLogLine(MushProtocol.EscapeUnityRichText(line));
+                Hud?.FloatingCallouts?.ShowCallout(line, new Color(1f, 0.78f, 0.32f, 1f), 2.4f);
+            };
             ArenaStage.OnWeaponShotFired += isLaser =>
             {
                 if (Audio != null)
@@ -1151,6 +1156,7 @@ namespace TacSim.Core
                     Hud.AppendLogLine($"<color=#88CCFF>[NET]</color> {MushProtocol.EscapeUnityRichText(MushAuthClient.RedactSensitiveTokens(status))}");
             };
             _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
+            _ws.OnLineSent += line => Hud?.ChatOfferSent(line);
             _ws.OnCommandRejected += reason =>
             {
                 // Review B-150: Transport/command rejection aborts any in-flight batch queue.
@@ -1592,8 +1598,8 @@ namespace TacSim.Core
                     bool hasNpcRestock = activeForNpc != null &&
                                          !activeForNpc.CanFinishNow &&
                                          !activeForNpc.ReadyToFinish &&
-                                         Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out _, out bool npcPfOk) &&
-                                         !npcPfOk &&
+                                         Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out _, out bool npcPfStocked) &&
+                                         !npcPfStocked &&
                                          Hud.QuestJournal.TryGetOriginPortRestockNeed(activeForNpc, out npcRestockNeed);
                     if (hasNpcRestock)
                     {
@@ -1910,7 +1916,7 @@ namespace TacSim.Core
         public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
         public void TriggerSpaceCombatHotkeyForTests(string actionKey, bool shiftHeld = false) => HandleSpaceCombatHotkey(actionKey, shiftHeld);
         public void DispatchCommandForTests(string cmd) => ExecutePlayerCommand(cmd);
-        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine);
+        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null, PlayerText playerText = PlayerText.None) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers, playerText);
         public void SimulateServerNarrativeForTests(MushNarrativeEvent nar) => HandleServerNarrative(nar);
         public void SimulateServerRoomViewForTests(MushRoomView rv) => HandleServerRoomView(rv);
 
@@ -2938,7 +2944,7 @@ namespace TacSim.Core
                                     staleInfo = $" · STALE {lockedCt.AgeMs / 1000}s";
                             }
                             bool canActOnTarget = !st.IsWreck && !targetWrecked;
-                            bool canShowFireActions = canActOnTarget && !targetFriendly && !targetNeutral && !arenaUnarmed;
+                            bool canShowFireActions = canActOnTarget && !targetFriendly && !arenaUnarmed;
                             int totalArenaWeapons = st.Weapons != null ? st.Weapons.Count : 0;
                             int readyArenaWeapons = 0;
                             int bestLoadedHitPct = -1;
@@ -2959,7 +2965,7 @@ namespace TacSim.Core
                                 }
                             }
                             int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
-                            bool canFireTarget = !targetFriendly && !targetNeutral && !arenaPowerNotOnline && !arenaUnarmed && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
+                            bool canFireTarget = !targetFriendly && !arenaPowerNotOnline && !arenaUnarmed && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
                             string targetCrest = targetWrecked ? "WRECK" : (targetFriendly ? "ALLY" : (targetNeutral ? "NEUT" : "LOCK"));
                             Color targetCrestCol = targetWrecked
                                 ? new Color(0.36f, 0.34f, 0.38f, 0.96f)
@@ -3004,11 +3010,11 @@ namespace TacSim.Core
                                 targetBarTxt,
                                 targetBarCol,
                                 canShowFireActions ? "FIRE" : null,
-                                canShowFireActions ? (Action)(() => HandleArenaCockpitVerb("fire")) : null,
+                                canShowFireActions ? (Action)(() => { if (ArenaStage.MayFireAtLock()) HandleArenaCockpitVerb("fire"); }) : null,
                                 canActOnTarget ? "SCAN" : null,
                                 canActOnTarget ? (Action)(() => HandleArenaCockpitVerb(validScanDes ? $"scan {safeDes}" : "scan")) : null,
                                 canShowFireActions ? "VOLLEY" : null,
-                                canShowFireActions ? (Action)(() => HandleArenaCockpitVerb("fire all")) : null,
+                                canShowFireActions ? (Action)(() => { if (ArenaStage.MayFireAtLock()) HandleArenaCockpitVerb("fire all"); }) : null,
                                 action1Interactable: canFireTarget,
                                 action2Interactable: true,
                                 action3Interactable: canFireTarget);
@@ -3955,11 +3961,11 @@ namespace TacSim.Core
                         if (!activeForNpc.CanFinishNow &&
                             !activeForNpc.ReadyToFinish &&
                             !Hud.QuestJournal.IsQuestAtDestinationPort(activeForNpc) &&
-                            Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out string pfSum, out bool pfOk))
+                            Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out string pfSum, out bool pfStocked))
                         {
-                            string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                            string pfCol = TacSimQuestJournal.PreflightColorHex(pfSum);
                             qsb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>\n");
-                            if (!pfOk && Hud.QuestJournal.TryGetOriginPortRestockNeed(activeForNpc, out var restockNeed))
+                            if (!pfStocked && Hud.QuestJournal.TryGetOriginPortRestockNeed(activeForNpc, out var restockNeed))
                             {
                                 addedQuestActionTopic = true;
                                 topics.Add(($"[!] Open Exchange (Restock {restockNeed.CommoditySlug})", () =>
@@ -5836,6 +5842,8 @@ namespace TacSim.Core
                         bool nowDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
                         if (nowDocked && TradeState != null)
                             TradeState.ReconcileAuthoritativeDocked(rv.TacSim.Port, rv.TacSim.SettledPad);
+                        if (nowDocked)
+                            Hud?.Overlays?.ObserveSpaceShipDocked();
                         bool nowUnderWay = !nowDocked || (TradeState != null && TradeState.HasActiveVoyage);
                         _hullIsDocked = nowDocked;
                         _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark}) — {(rv.TacSim.Docked ? "DOCKED" : (rv.TacSim.SettledPad ? "SETTLED PAD" : "UNDER WAY"))}";
@@ -6376,6 +6384,11 @@ namespace TacSim.Core
                                      _lastRoomView.NpcIds.Contains(nar.Actor.Id);
                 if (isDirectSpeech && isVerifiedNpc)
                     Hud.ObserveChatOfferLine(nar.Text, nar.Actor.Name, signedOnly: true);
+                // B-116: the server tells the whole hull of a contact and of the picket's hail as narration
+                // that names no actor.
+                if (nar.Kind == "emit" && nar.Actor == null &&
+                    TacSimSpaceCombatTactics.TryParsePicketEvent(nar.Text, out var picketEv))
+                    DispatchSpaceCombatEventFeedback(picketEv);
             }
 
             bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(nar.Text, out string cleanPlain);
@@ -6389,7 +6402,7 @@ namespace TacSim.Core
 
             Hud.AppendLogLine(formatted);
             if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(formatted);
+                Hud.AppendModalResponseLine(formatted, playerText: true);
 
             if (nar.Actor != null)
             {
@@ -6465,13 +6478,18 @@ namespace TacSim.Core
             Hud?.InventoryModal?.BatchQueue.ObserveServerLine(plainLine, isError);
         }
 
-        internal void HandleServerSystemLine(string plainLine, string richMarkup)
+        internal void HandleServerSystemLine(
+            string plainLine,
+            string richMarkup,
+            IReadOnlyList<string> serverOffers = null,
+            PlayerText playerText = PlayerText.None)
         {
             string trimmedLine = (plainLine ?? string.Empty).Trim();
+            bool serverLine = playerText == PlayerText.None;
 
             // Review B-01: Fence `@mail/read` headers & body (`MAIL: Message ...` .. `----` .. `----`)
             // so arbitrary player-mailed prose can never mutate panel state or synthesize offer chips.
-            if (RxMailHeaderStart.IsMatch(trimmedLine))
+            if (serverLine && RxMailHeaderStart.IsMatch(trimmedLine))
             {
                 _mailReadState = MailReadFenceState.Header;
                 _inRecapStream = false;
@@ -6479,7 +6497,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(mailDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp, playerText: true);
                 Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
@@ -6502,20 +6520,21 @@ namespace TacSim.Core
             }
             else if (_mailReadState == MailReadFenceState.Body)
             {
-                if (trimmedLine == "----")
+                // The body can hold its own "----"; only the server's closes it.
+                if (serverLine && trimmedLine == "----")
                     _mailReadState = MailReadFenceState.Idle;
                 string bodyDisp = !string.IsNullOrEmpty(richMarkup)
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(bodyDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp, playerText: true);
                 Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
 
             // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines) so
             // replayed player emits go ONLY to `SceneIntelModal` when pending and never to any other panel.
-            if (RxRecapHeader.IsMatch(trimmedLine))
+            if (serverLine && RxRecapHeader.IsMatch(trimmedLine))
             {
                 _inRecapStream = true;
                 bool recapAllowed = TryGetPendingParser("sceneNpcIntel", out bool recapSilent);
@@ -6525,7 +6544,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 if (!suppressRecap) Hud.AppendLogLine(recapDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp, playerText: true);
                 return;
             }
             if (_inRecapStream)
@@ -6539,10 +6558,23 @@ namespace TacSim.Core
                         ? $"<color=#BBD8EE>{richMarkup}</color>"
                         : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                     if (!suppressRecap) Hud.AppendLogLine(recapDisp);
-                    if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp);
+                    if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp, playerText: true);
                     return;
                 }
                 _inRecapStream = false;
+            }
+
+            // Another person's words are shown and nothing is read from them.
+            if (playerText == PlayerText.Whole)
+            {
+                string theirDisp = !string.IsNullOrEmpty(richMarkup)
+                    ? $"<color=#BBD8EE>{richMarkup}</color>"
+                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
+                Hud.AppendLogLine(theirDisp);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(theirDisp, playerText: true);
+                if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
+                else StationWorld?.AppendBoardLine(plainLine);
+                return;
             }
 
             bool allowSquad = TryGetPendingParser("squadAndLog", out bool silentSquad);
@@ -6563,11 +6595,16 @@ namespace TacSim.Core
 
             // Review B-162: Always admit unsolicited server `+field` / friendly-fire void pushes
             // even outside a pending query window, and never suppress them from Comms.
-            bool isUnsolicitedFieldPush = TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(trimmedLine);
+            bool isUnsolicitedFieldPush = serverLine && TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(trimmedLine);
+
+            // A line the server opens and a person's words close still fills the panels that list such words
+            // (notes, tickets, recaps, intel, ship orders); their rows are told by those opening words.
+            if (!serverLine)
+                allowQuarters = allowRfm = allowWorld = allowFieldRigs = allowBuild = allowSimHist = allowQuests = false;
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
-            bool consumedByPlayerAuthored = false;
+            bool consumedByPlayerAuthored = !serverLine;
             if (Hud.SocialModal != null)
             {
                 Hud.SocialModal.IngestSystemLineScoped(
@@ -6607,10 +6644,9 @@ namespace TacSim.Core
             }
 
             // Review B-165: Player-authored Sys lines consumed by `+jobs`/`+job`, `+notes`, `+party`,
-            // or `+intel` must never feed chat-offer scraping, batch queues, or space/trade regexes.
+            // or `+intel` must never feed batch queues, or space/trade regexes.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
             {
-                Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false);
                 // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
                 // from authoritative server sys/error lines (never from local echoes or UI refreshes).
                 bool isErrorMarkup = !string.IsNullOrEmpty(richMarkup) &&
@@ -6656,6 +6692,14 @@ namespace TacSim.Core
                 consumedBySilentQuery = true;
             }
 
+            // A listing puts its commands on its own cards. Rows of them would push the offer the player was
+            // just made out of the chip bar.
+            if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
+            {
+                bool listed = consumedBySilentQuery || TacSimEconomyParsers.IsJobListingLine(plainLine);
+                Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false, serverOffers: listed ? null : serverOffers);
+            }
+
             bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(plainLine, out string cleanPlain);
             string display = wasSanitized
                 ? $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(cleanPlain)}</color>"
@@ -6670,7 +6714,11 @@ namespace TacSim.Core
             if (!suppressCommsSpam)
                 Hud.AppendLogLine(display);
             if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(display);
+                Hud.AppendModalResponseLine(
+                    display,
+                    playerText: consumedByPlayerAuthored,
+                    serverOffers: serverOffers,
+                    tabLine: serverLine ? null : TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(plainLine));
 
             // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
@@ -6701,6 +6749,9 @@ namespace TacSim.Core
 
                 // Review B-164: Scope bridge seat updates to the active local character name.
                 Hud?.Overlays?.ObserveSpaceSysLine(plainLine, _ws?.ActiveCharacter?.Name);
+                // The line may have begun or ended free flight, and no feed says so.
+                if (SpaceStage != null)
+                    Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                 if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
                 {
                     DispatchSpaceCombatEventFeedback(spaceEv);
@@ -6972,14 +7023,14 @@ namespace TacSim.Core
                     break;
                 case "space.holotank":
                 {
-                    int prevTorps = SpaceStage.LiveTorpedoCount;
+                    int prevTorps = SpaceStage.IncomingTorpedoCount;
                     ShipInterior.PopulateHoloBlips(data);
                     SpaceStage.ApplyHolotankFeed(data);
-                    if (SpaceStage.LiveTorpedoCount > prevTorps)
+                    if (SpaceStage.IncomingTorpedoCount > prevTorps)
                     {
                         Audio?.PlayRedAlertKlaxon();
                         Hud?.FloatingCallouts?.ShowCallout(
-                            $"INCOMING TORPEDO ({SpaceStage.LiveTorpedoCount})",
+                            $"INCOMING TORPEDO ({SpaceStage.IncomingTorpedoCount})",
                             new Color(1f, 0.30f, 0.22f, 1f),
                             2.2f);
                     }

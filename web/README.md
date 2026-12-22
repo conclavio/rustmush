@@ -34,9 +34,14 @@ npm run test:watch # vitest watch mode
 
 ## Tests
 
-`vitest` runs with `environment: "node"` — no jsdom, no setup file. Pure
-libs and rune stores are tested directly; the two layers above them have
-their own conventions:
+`vitest` runs with `environment: "node"` and no setup file. A file that needs
+a DOM opts in with `// @vitest-environment jsdom` on its first line. Pure libs
+and rune stores are tested directly; the layers above them have their own
+conventions:
+
+**The components** are mounted with `@testing-library/svelte` in the jsdom
+files. `svelteTesting()` in `vite.config.ts` picks Svelte's browser build and
+cleans up after each test. jsdom does no layout and no drawing.
 
 **The transport** (`ws.test.ts`) injects a `MockWebSocket` through
 `WsClientOptions.webSocketFactory` and drives framing, resume, ping/pong,
@@ -430,10 +435,9 @@ they sit, so a phone drops the empty panes before anything real;
 `unitPaneOrder` puts them last so the wide layout reads the real panes
 first. That order is a pure function, which is how it is tested. The
 coalescer, its bounded retry and both reset seams are driven end to end
-through the `GameApp` harness (`game.test.ts` — see Tests above); only the
-`.svelte` render assertions are still source probes, because there is no
-component-render harness on this client (vitest runs
-`environment: "node"`, no jsdom).
+through the `GameApp` harness (`game.test.ts` — see Tests above). The
+`.svelte` render assertions for these panes are still source probes. New ones
+can mount the component instead (see Tests above).
 
 **The web can never name a subject.** `Query::PanelSubscribe` carries only
 a feed, so the browser always gets the server's default subject (its own
