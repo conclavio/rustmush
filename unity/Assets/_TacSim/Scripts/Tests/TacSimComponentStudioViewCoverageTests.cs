@@ -511,7 +511,7 @@ namespace TacSim.Tests
                 mindDoc["kind"] = JsonNode.FromString("mind_script");
                 mindDoc["repo_path"] = JsonNode.FromString("minds/hygiene.rhai");
                 mindDoc["source"] = JsonNode.FromString(
-                    "fn helper_live(v) { return best_hostile(v); }\n" +
+                    "fn helper_live(v) { return contact(v, 1); }\n" +
                     "fn dead_legacy(v) { return range_to(v, 0); }\n" +
                     "fn dead_chain(v) { return dead_legacy(v); }\n" +
                     "fn think(v, c) { let f = helper_live(v); if f != () { lock(f.id); } hold(); }");

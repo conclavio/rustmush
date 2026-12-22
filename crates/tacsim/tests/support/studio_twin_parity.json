@@ -1495,27 +1495,27 @@
       },
       {
         "kind": "flanker",
-        "ops": 474,
+        "ops": 1177,
         "recommendedClass": "I",
-        "apis": 10,
-        "memKeys": 1,
-        "cardParams": 2
+        "apis": 12,
+        "memKeys": 0,
+        "cardParams": 6
       },
       {
         "kind": "heavy_anchor",
-        "ops": 438,
+        "ops": 997,
         "recommendedClass": "I",
-        "apis": 10,
-        "memKeys": 1,
-        "cardParams": 2
+        "apis": 11,
+        "memKeys": 0,
+        "cardParams": 5
       },
       {
         "kind": "brawler_kiter",
-        "ops": 523,
+        "ops": 1254,
         "recommendedClass": "I",
-        "apis": 11,
-        "memKeys": 1,
-        "cardParams": 2
+        "apis": 14,
+        "memKeys": 0,
+        "cardParams": 5
       }
     ],
     "postures": {
@@ -17649,8 +17649,8 @@
           "summary": "Generated skirmish_picket mind doctrine triad Iron Picket (Class I, 1500 ops, 2 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
           "declaredClass": "I",
           "opsCeiling": 1500,
-          "sourceBytes": 611,
-          "sourceSha256": "8b886b48044833b160692ef892d8d18dacec8d4fa11da8046447e5059d251c27",
+          "sourceBytes": 861,
+          "sourceSha256": "21bdaa238e38702de406694b76dff3bc5761ec508a8847072f4e67cbdc085ab3",
           "envelopeSha256": "fd13409b99e1b267a7572b877c0a5f18517ed7949fb0a8362d66d71768c3d41d",
           "manifestReadinessScore": 100,
           "manifestGrade": "A",
@@ -17679,9 +17679,9 @@
           "summary": "Generated armored_vanguard mind doctrine triad Cobalt Vanguard (Class II, 3000 ops, 3 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
           "declaredClass": "II",
           "opsCeiling": 3000,
-          "sourceBytes": 654,
-          "sourceSha256": "9cd15dd1f44a43952f175b810ca227080d85cef4b3b53ab7a8e4b3ea4691c8bd",
-          "envelopeSha256": "bca8baf1d8f1ac734bf9bda42a328a6770045c017cc9a614b000764484e7c848",
+          "sourceBytes": 947,
+          "sourceSha256": "566dc209916117bf0239d4883e5be4ea01fa1be6a2ca0b8beeaba61b6ecfb493",
+          "envelopeSha256": "b5e11122b788e4689699b2cf76d8b3412b10c20151daa71e465376498ec41a5d",
           "manifestReadinessScore": 100,
           "manifestGrade": "A",
           "manifestErrors": 0,
@@ -17709,9 +17709,9 @@
           "summary": "Generated command_overwatch mind doctrine triad Aegis Overwatch (Class III, 4500 ops, 4 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
           "declaredClass": "III",
           "opsCeiling": 4500,
-          "sourceBytes": 884,
-          "sourceSha256": "2d1c00fb3ed59358e66767695cf0325f8c0959d702d8b82e58e5674c68b5a610",
-          "envelopeSha256": "1c07e4879bae2b311dea73ace885a1fceecc941e16534ff145df2fa7bc762504",
+          "sourceBytes": 1080,
+          "sourceSha256": "2a817a78dadd9f2a31aa9a1cda0b87a50a211efa6bf5775fe031732caaf85729",
+          "envelopeSha256": "06ba14467e26c093c0ace536fb44de9e8136086d38a60b2975300e3e4a736cd0",
           "manifestReadinessScore": 100,
           "manifestGrade": "A",
           "manifestErrors": 0,

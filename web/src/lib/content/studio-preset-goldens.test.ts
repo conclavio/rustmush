@@ -10,6 +10,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { upsertCorridorTradeLeg } from "./corridor-voyage-sim";
+import { buildMindStarterTemplate, type MindStarterKind } from "./mind-script-editor";
 import {
   OUTER_BODY_PRESETS,
   addOuterBody,
@@ -54,15 +55,7 @@ function shipped(repoPath: string): JsonValue {
   return JSON.parse(readFileSync(path.join(CONTENT_DIR, repoPath), "utf8")) as JsonValue;
 }
 
-function pin(tool: string, id: string, repoPath: string, cases: Array<[name: string, doc: JsonValue]>): void {
-  const base = shipped(repoPath);
-  const golden = {
-    tool,
-    cases: cases.map(([name, doc]) => ({
-      name,
-      files: [{ id, repo_path: repoPath, adds: changes(base, doc) }],
-    })),
-  };
+function hold(tool: string, golden: unknown): void {
   const full = path.join(GOLDEN_DIR, `${tool}.json`);
   const text = `${JSON.stringify(golden, null, 2)}\n`;
   if (UPDATE) {
@@ -73,6 +66,17 @@ function pin(tool: string, id: string, repoPath: string, cases: Array<[name: str
     text,
     `${tool}.json has drifted; re-run with UPDATE_STUDIO_FIXTURES=1 and run the Rust test`,
   ).toBe(readFileSync(full, "utf8").replace(/\r\n/g, "\n"));
+}
+
+function pin(tool: string, id: string, repoPath: string, cases: Array<[name: string, doc: JsonValue]>): void {
+  const base = shipped(repoPath);
+  hold(tool, {
+    tool,
+    cases: cases.map(([name, doc]) => ({
+      name,
+      files: [{ id, repo_path: repoPath, adds: changes(base, doc) }],
+    })),
+  });
 }
 
 describe("the golden files of the studio's tools, which the server's Check reads", () => {
@@ -91,6 +95,12 @@ describe("the golden files of the studio's tools, which the server's Check reads
       ],
       ["lines_that_are_there", leg({ goodId: "metals", askCr: 180.55, bidCr: 243 })],
     ]);
+  });
+
+  // The Rust module `studio_scripts` in the `domain_arena` test group flies a hull with each one.
+  it("starter_minds", () => {
+    const kinds: MindStarterKind[] = ["picket", "miner", "escort", "flanker", "heavy_anchor", "brawler_kiter"];
+    hold("starter_minds", { minds: kinds.map((kind) => ({ kind, source: buildMindStarterTemplate(kind) })) });
   });
 
   it("outer_bodies", () => {

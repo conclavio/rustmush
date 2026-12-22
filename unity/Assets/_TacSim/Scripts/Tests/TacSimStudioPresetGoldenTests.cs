@@ -45,6 +45,13 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void StarterMinds()
+        {
+            foreach (var mind in TacSimContentWizardGoldenTests.Read("tests", "support", "studio_presets", "starter_minds.json")["minds"].AsArray())
+                Assert.AreEqual(mind.Str("source"), TacSimMindScriptModel.BuildStarterTemplate(mind.Str("kind")), mind.Str("kind"));
+        }
+
+        [Test]
         public void OuterBodies() => Holds("outer_bodies", (name, sky) =>
         {
             string[] step = name.Split(' ');

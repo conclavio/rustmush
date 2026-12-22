@@ -937,7 +937,7 @@ namespace TacSim.Tests
                 var analysis = TacSimMindScriptModel.Analyze(committed.Str("source", ""));
                 Assert.AreEqual(0, analysis.Warnings.Count);
                 Assert.AreEqual("I", analysis.RecommendedClass);
-                Assert.AreEqual(474, analysis.EstimatedOps);
+                Assert.AreEqual(1177, analysis.EstimatedOps);
 
                 committed = null;
                 var envDoc = JsonNode.Parse(@"{

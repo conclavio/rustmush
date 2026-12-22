@@ -57,7 +57,11 @@ pub(super) fn world() -> (TestWorld, ObjId) {
 }
 
 /// Send one studio request on the staff member's own connection.
-pub(super) fn ask(tw: &mut TestWorld, staff: ObjId, request: ContentStudioRequest) -> ContentStudioResponse {
+pub(super) fn ask(
+    tw: &mut TestWorld,
+    staff: ObjId,
+    request: ContentStudioRequest,
+) -> ContentStudioResponse {
     const CONN: u64 = 9_001;
     let mut out = Outbox::new();
     let mut fx = Effects::new();

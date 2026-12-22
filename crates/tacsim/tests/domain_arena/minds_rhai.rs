@@ -109,9 +109,9 @@ const SEED: u64 = 2_350;
 /// The substep this rig cuts.
 const SUBSTEP: i64 = 250;
 /// The armed mind.
-const RED: ObjId = ObjId(4);
+pub(super) const RED: ObjId = ObjId(4);
 /// The unarmed mind.
-const RED2: ObjId = ObjId(6);
+pub(super) const RED2: ObjId = ObjId(6);
 /// The pilot both reds can see.
 const BLUE: ObjId = ObjId(9);
 
@@ -410,7 +410,7 @@ fn presenting(unit: CustodyUnit) -> CustodyUnit {
 /// **The (j) field** (`tests/minds.rs`' `the_j_field`): the armed red at
 /// (6, 8), the unarmed red at (6, 10), both flown by `controller` with a
 /// ten-cell sight, and the seated blue at (9, 8) presenting a silhouette.
-fn the_j_field(controller: Controller) -> Arena {
+pub(super) fn the_j_field(controller: Controller) -> Arena {
     let seeing = |mut unit: CustodyUnit| {
         unit.sensor = Some(SensorProfile {
             max_range_cells: 10,
@@ -553,8 +553,8 @@ fn run(arena: &mut Arena, drive: Drive, until_ms: i64) -> Run {
 /// **A rig driven one substep a pulse**: the arena, the wall it was last
 /// stepped at, every ledger byte its pulses handed out, the substep hashes of
 /// every pulse and the counters.
-struct Rig {
-    arena: Arena,
+pub(super) struct Rig {
+    pub(super) arena: Arena,
     wall: Option<i64>,
     bytes: Vec<u8>,
     hashes: Vec<Vec<u64>>,
@@ -562,7 +562,7 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(arena: Arena) -> Rig {
+    pub(super) fn new(arena: Arena) -> Rig {
         Rig {
             arena,
             wall: None,
@@ -587,7 +587,7 @@ impl Rig {
     }
 
     /// Pulse until arena time reaches `t_ms`.
-    fn to(&mut self, t_ms: i64) {
+    pub(super) fn to(&mut self, t_ms: i64) {
         while self.arena.now_ms < t_ms {
             let _ = self.pulse();
         }
@@ -604,7 +604,7 @@ impl Rig {
 // ---------------------------------------------------------------------------
 
 /// The seal's digest of a source.
-fn digest(source: &str) -> Digest {
+pub(super) fn digest(source: &str) -> Digest {
     Digest(Sha256::digest(source.as_bytes()).into())
 }
 
@@ -620,8 +620,8 @@ fn rhai(arena: &Arena, source: &str) -> Arc<RhaiRunner> {
 
 /// One think the recorder saw: the whole job and the answer.
 #[derive(Clone, Debug)]
-struct Kept {
-    unit: ObjId,
+pub(super) struct Kept {
+    pub(super) unit: ObjId,
     think_seq: u64,
     t_ms: i64,
     lands_ms: i64,
@@ -629,18 +629,18 @@ struct Kept {
     dropped: bool,
     /// 17b cut M3.1: the row the think was held to.
     profile: tacsim::arena::core::CoreProfile,
-    view: Arc<MindView>,
+    pub(super) view: Arc<MindView>,
     memory: Vec<u8>,
     map: Arc<ArenaDefinition>,
     card: tacsim::arena::runtime_card::RuntimeCard,
     program: tacsim::arena::profile_rules::BoundProgram,
     profile_token: tacsim::arena::profile_runtime::ProfileToken,
-    result: ThinkResult,
+    pub(super) result: ThinkResult,
 }
 
 impl Kept {
     /// The job this think was handed, rebuilt.
-    fn job(&self) -> ThinkJob<'_> {
+    pub(super) fn job(&self) -> ThinkJob<'_> {
         ThinkJob {
             unit: self.unit,
             think_seq: self.think_seq,
@@ -671,20 +671,20 @@ type Traces = Vec<(ObjId, u64, i64, Vec<String>)>;
 /// **A [`MindRunner`] that answers through `inner` and keeps every job and
 /// answer** — an input recorder, as `tests/twin.rs`' `Recording` is.
 #[derive(Debug)]
-struct Recorded {
+pub(super) struct Recorded {
     inner: Arc<dyn MindRunner>,
     kept: Mutex<Vec<Kept>>,
 }
 
 impl Recorded {
-    fn on(inner: Arc<dyn MindRunner>) -> Arc<Recorded> {
+    pub(super) fn on(inner: Arc<dyn MindRunner>) -> Arc<Recorded> {
         Arc::new(Recorded {
             inner,
             kept: Mutex::new(Vec::new()),
         })
     }
 
-    fn kept(&self) -> Vec<Kept> {
+    pub(super) fn kept(&self) -> Vec<Kept> {
         self.kept
             .lock()
             .map(|kept| kept.clone())

@@ -277,7 +277,7 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
 
   it("audits Mind Script call-graph & memory hygiene and prunes unreachable helpers in one click", async () => {
     const dirtySrc = [
-      "fn helper_live(v) { return best_hostile(v); }",
+      "fn helper_live(v) { return contact(v, 1); }",
       "fn dead_legacy(v) { return range_to(v, 0); }",
       "fn dead_chain(v) { return dead_legacy(v); }",
       "fn think(v, c) { let f = helper_live(v); if f != () { lock(f.id); } hold(); }",
