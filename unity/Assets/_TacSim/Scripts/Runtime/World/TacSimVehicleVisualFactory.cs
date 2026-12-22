@@ -395,6 +395,10 @@ namespace TacSim.World
             {
                 SetHealthBarFraction(0.62f, visible: true);
             }
+            else if (CurrentHealthWord == "unknown")
+            {
+                SetHealthBarFraction(1.0f, visible: false);
+            }
             else
             {
                 SetHealthBarFraction(1.0f, visible: true);

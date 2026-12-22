@@ -8703,13 +8703,14 @@ namespace TacSim.UI
             hHlg.spacing = 5f; hHlg.childControlWidth = true; hHlg.childControlHeight = true; hHlg.childForceExpandWidth = true;
 
             CreateStancePill(helmRow.transform, "Ground Combat", new Color(0.68f, 0.18f, 0.20f, 0.96f), new Color(1f, 0.94f, 0.94f));
-            _arenaStartupBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 1, "STARTUP", new Color(0.16f, 0.42f, 0.34f), () => OnArenaCockpitVerbRequested?.Invoke("startup"));
+            // These four show no number: keys 1 to 4 are the throttle here (OocArenaController.IsThrottleKey).
+            _arenaStartupBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 0, "STARTUP", new Color(0.16f, 0.42f, 0.34f), () => OnArenaCockpitVerbRequested?.Invoke("startup"));
             _arenaStartupBg = _arenaStartupBtn.GetComponent<Image>();
             _arenaStartupLabel = _arenaStartupBtn.GetComponentInChildren<Text>();
-            _arenaAllStopBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 2, "ALL STOP [X]", new Color(0.36f, 0.26f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("speed 0"));
+            _arenaAllStopBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 0, "ALL STOP [X]", new Color(0.36f, 0.26f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("speed 0"));
             _arenaAllStopBg = _arenaAllStopBtn.GetComponent<Image>();
-            _arenaScanBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 3, "SCAN", new Color(0.14f, 0.38f, 0.48f), () => OnArenaCockpitVerbRequested?.Invoke("scan"));
-            _emconBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 4, "EMCON: ON", new Color(0.22f, 0.28f, 0.44f), () =>
+            _arenaScanBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 0, "SCAN", new Color(0.14f, 0.38f, 0.48f), () => OnArenaCockpitVerbRequested?.Invoke("scan"));
+            _emconBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 0, "EMCON: ON", new Color(0.22f, 0.28f, 0.44f), () =>
             {
                 bool silent = _arena != null && _arena.State.EmconSilent;
                 OnArenaCockpitVerbRequested?.Invoke(silent ? "emcon on" : "emcon off");

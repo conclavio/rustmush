@@ -8292,7 +8292,7 @@ namespace TacSim.Tests
                     ""heat"": { ""heat"": 990, ""max"": 1000, ""overheated"": true },
                     ""rules"": [
                         { ""slot"": 1, ""action"": ""lock"" },
-                        { ""slot"": 3, ""action"": ""fire"", ""weapon"": ""main_gun"", ""percent"": 60 }
+                        { ""slot"": 3, ""rule"": { ""action"": ""fire"", ""condition"": { ""weapon"": ""main_gun"", ""min_permille"": 600 } } }
                     ],
                     ""order"": {
                         ""squad"": ""red"", ""objective"": ""advance"", ""to"": [140, 110],
@@ -30875,7 +30875,7 @@ namespace TacSim.Tests
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""rules"": [ { ""slot"": 1, ""action"": ""fire"", ""weapon"": ""ALL"", ""percent"": 80 } ]
+                    ""rules"": [ { ""slot"": 1, ""rule"": { ""action"": ""fire"", ""condition"": { ""weapon"": ""cannon"", ""min_permille"": 800 } } } ]
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsTrue(hud.Overlays.IsAutoFireOddsArmedHighlight);
@@ -35161,7 +35161,7 @@ namespace TacSim.Tests
                         { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 20 }
                     ],
                     ""rules"": [
-                        { ""slot"": 1, ""action"": ""fire"", ""weapon"": ""ALL"", ""min_percent"": 60 }
+                        { ""slot"": 1, ""rule"": { ""action"": ""fire"", ""condition"": { ""weapon"": ""cannon"", ""min_permille"": 600 } } }
                     ],
                     ""contacts"": [
                         { ""designator"": ""B2"", ""cell"": [28, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": false, ""range_m"": 240, ""bearing_deg"": 90 }
@@ -45090,7 +45090,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 778, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""mode"": ""skirmish"", ""power"": ""starting"", ""wreck"": false, ""armed"": true,
-                    ""rules"": [{ ""slot"": 2, ""action"": ""fire"", ""weapon"": ""ALL"", ""percent"": 60 }],
+                    ""rules"": [{ ""slot"": 2, ""rule"": { ""action"": ""fire"", ""condition"": { ""weapon"": ""cannon"", ""min_permille"": 600 } } }],
                     ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }]
                 }"));
                 Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true), "Armed fire rule must stay disarmable via Shift+F while reactor starts");

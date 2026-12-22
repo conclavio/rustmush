@@ -57,7 +57,7 @@ namespace TacSim.Arena
         public string Band = string.Empty; // "close" | "medium" | "far"
         public bool Moving;
         public int AgeMs;
-        public string HealthWord;   // "intact", "scarred", "crippled", "wreck"
+        public string HealthWord;   // "intact", "damaged", "crippled", "wreck", or "unknown" before a reading
         public bool IsWreck;
         public int HitOddsPct;
         public int ConditionTable = -1;
@@ -1079,6 +1079,12 @@ namespace TacSim.Arena
             }
             return true;
         }
+
+        /// <summary>
+        /// Keys 1 to 4 set the throttle while a unit is driven in the arena. The action bar must leave them
+        /// alone there, so that one press sends one command.
+        /// </summary>
+        public static bool IsThrottleKey(KeyCode key) => key >= KeyCode.Alpha1 && key <= KeyCode.Alpha4;
 
         public bool HandleArenaCombatHotkey(KeyCode key, bool shiftHeld = false)
         {
@@ -2580,13 +2586,15 @@ namespace TacSim.Arena
                         action = "hold";
                     if (slot > 0 && !string.IsNullOrEmpty(action))
                     {
+                        // Only a fire rule has terms, and the server nests them.
+                        var cond = ruleObj["condition"];
                         State.Rules.Add(new ArenaStandingRule
                         {
                             Slot = slot,
                             Action = action,
-                            Weapon = ruleObj["weapon"].IsNull ? string.Empty : ruleObj.Str("weapon", string.Empty),
-                            Target = ruleObj["target"].IsNull ? string.Empty : ruleObj.Str("target", string.Empty),
-                            MinPercent = ruleObj.Int("percent", 0)
+                            Weapon = cond.Str("weapon", string.Empty),
+                            Target = cond["target"].Str("target", string.Empty),
+                            MinPercent = cond.Int("min_permille", 0) / 10
                         });
                     }
                 }
@@ -2877,7 +2885,8 @@ namespace TacSim.Arena
                         Designator = desig,
                         ClassLabel = c.Str("class", "tank"),
                         UnitType = c.Str("unit_type", c.Str("class", "line_tank")),
-                        Party = c.Str("party", c.Bool("friendly", false) ? State.Party : (State.Party == "R" ? "B" : "R")),
+                        // The server sends null for both until the scope has classified and read the contact.
+                        Party = c.Str("party", c.Bool("friendly", false) ? State.Party : "?"),
                         Relation = c.Str("relation", c.Bool("friendly", false) ? "friendly" : "hostile"),
                         Friendly = c.Bool("friendly", false),
                         CellX = cellArr[0].AsInt(128),
@@ -2889,7 +2898,7 @@ namespace TacSim.Arena
                         Band = c.Str("band", string.Empty),
                         Moving = c.Bool("moving", false),
                         AgeMs = Mathf.Max(0, c.ContainsKey("age_ms") ? c.Int("age_ms", 0) : c.Int("age_s", 0) * 1000),
-                        HealthWord = c.Str("health", "intact"),
+                        HealthWord = c.Str("health", c.Bool("reads_dead", false) ? "wreck" : "unknown"),
                         IsWreck = c.Bool("reads_dead", false) || c.Str("health") == "wreck",
                         HitOddsPct = ParseContactHitOddsPct(c["odds"])
                     };
@@ -3308,15 +3317,16 @@ namespace TacSim.Arena
                             Armor = armCur,
                             ArmorMax = armMax
                         });
-                        int pct = Mathf.RoundToInt(armCur * 100f / armMax);
-                        if (fid == "front") State.ArmorFrontPct = pct;
-                        else if (fid == "left") State.ArmorLeftPct = pct;
-                        else if (fid == "right") State.ArmorRightPct = pct;
-                        else if (fid == "rear") State.ArmorRearPct = pct;
                     }
                 }
                 State.Sections.Add(secState);
             }
+
+            var pctByFacet = TacSimGroundCombatTactics.ArmorPctByFacet(State.Sections, out _, out _);
+            if (pctByFacet.TryGetValue("front", out int front)) State.ArmorFrontPct = front;
+            if (pctByFacet.TryGetValue("left", out int left)) State.ArmorLeftPct = left;
+            if (pctByFacet.TryGetValue("right", out int right)) State.ArmorRightPct = right;
+            if (pctByFacet.TryGetValue("rear", out int rear)) State.ArmorRearPct = rear;
         }
 
         public static int ParseContactHitOddsPct(JsonNode oddsNode)
@@ -3435,7 +3445,14 @@ namespace TacSim.Arena
 
             string safeDesig = MushProtocol.EscapeUnityRichText(cs.Designator);
             string safeClass = MushProtocol.EscapeUnityRichText(cs.ClassLabel);
-            if (!_contactRigs.TryGetValue(cs.Designator, out var rig) || rig?.Root == null)
+            // The paint is chosen when the unit is built, so a contact that changes side is built again.
+            if (_contactRigs.TryGetValue(cs.Designator, out var rig) && rig?.Root != null && rig.TeamPartyCode != cs.Party)
+            {
+                if (Application.isPlaying) Destroy(rig.Root);
+                else DestroyImmediate(rig.Root);
+                rig = null;
+            }
+            if (rig?.Root == null)
             {
                 rig = TacSimVehicleVisualFactory.SpawnArenaCombatUnit(Catalog, _unitsRoot, cs.UnitType, safeDesig, cs.Party, worldPos, cs.FacingDeg);
                 rig.Root.name = $"ArenaContact_{cs.Designator}";

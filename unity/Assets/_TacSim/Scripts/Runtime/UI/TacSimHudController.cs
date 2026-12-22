@@ -1584,7 +1584,7 @@ namespace TacSim.UI
             RefreshQuestTopBadgeAndRoomBanner();
         }
 
-        private static void EnsureEventSystem()
+        private static EventSystem EnsureEventSystem()
         {
             var es = FindAnyObjectByType<EventSystem>();
             if (es == null)
@@ -1596,6 +1596,11 @@ namespace TacSim.UI
             {
                 es.gameObject.AddComponent<StandaloneInputModule>();
             }
+            // A clicked button stays selected, and Unity presses the selected button again on Space or Enter
+            // and moves the selection on W, A, S and D. Those keys fire and drive here. Text fields read their
+            // own keys and do not need this.
+            es.sendNavigationEvents = false;
+            return es;
         }
 
         private void BuildActiveGameplayHud(Transform root)
@@ -6210,6 +6215,8 @@ namespace TacSim.UI
         public bool TriggerContextActionSlot(int slotIndex)
         {
             if (slotIndex < 0) return false;
+            if (Overlays != null && Overlays.IsArenaLiveCombatActive && TacSim.Arena.OocArenaController.IsThrottleKey(KeyCode.Alpha1 + slotIndex))
+                return false;
             string stance = ActiveActionBarContext;
             bool fired = false;
             if (Overlays != null && Overlays.IsSurfaceActionBarActive)
