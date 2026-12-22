@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
+import TacsimPortModals from "./TacsimPortModals.svelte";
 import TacsimWorldModal from "./TacsimWorldModal.svelte";
 import { GameApp } from "$lib/game.svelte";
 import type { OutputEvent } from "$lib/proto";
@@ -210,6 +211,35 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(screen.getByText(/Press again to send: pays 500\.00cr/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Pay #44 (500.00cr)" }));
     expect(onCmd.mock.calls).toEqual([["+debts/pay #44"]]);
+  });
+
+  it.each(["squad", "world", "avatar"] as const)("B-131: the %s desk shows what the server refused", async (kind) => {
+    const { app, socket } = makeConnectedApp();
+    app.tacsim.openModal(kind);
+    render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    socket.deliver({ t: "sys", d: [{ text: "Only the party's leader may do that." }] } as OutputEvent, 90);
+    await tick();
+    expect(screen.getByLabelText("terminal output").textContent).toContain("Only the party's leader may do that.");
+  });
+
+  it("B-129: Accept on an operation haul shows the preview first and takes the job on the second press", async () => {
+    const { app, socket } = makeConnectedApp();
+    const onCmd = vi.fn();
+    let seq = 50;
+    render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
+    await fireEvent.click(screen.getByRole("button", { name: /Territory & Operation/i }));
+    for (const text of [
+      "The Isidis operation (operation 4): Stickney water contract",
+      "Work for it:",
+      "  Haul 81 for the Freeport: carry 40 t of propellant from Ceres Freeport to Isidis Concession; pays 600.00cr. Take it at Ceres Freeport: +haul/accept 81",
+    ])
+      socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(onCmd.mock.calls).toEqual([["+haul/accept 81"]]);
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Accept" }));
+    expect(onCmd.mock.calls).toEqual([["+haul/accept 81"], ["+haul/accept 81 go"]]);
+    expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
   });
 
   it("B-165/B-182/B-185/B-187/B-206 & T-18: covers Operation bids, B-187 fine clause, +jobs/+intel offer fence, Scene 2-click confirm, and remaining tabs", async () => {

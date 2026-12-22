@@ -364,7 +364,8 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
       } as OutputEvent,
       1,
     );
-    ws.deliver(
+    const quests = (here: boolean, seq: number) =>
+      ws.deliver(
       {
         t: "panel",
         d: {
@@ -378,7 +379,7 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
               {
                 npc_id: "#31",
                 npc_name: "Rosalind Qureshi-Mbeki",
-                marker: "turn_in",
+                marker: here ? "turn_in" : "in_progress",
                 symbol: "?",
                 quest_key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
                 quest_title: "Scan, Sound, and Mine a Landing Site",
@@ -392,7 +393,7 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
                 turn_in_name: "Rosalind Qureshi-Mbeki",
                 next_room_entry: "room.c07_exchange",
                 ready_to_finish: true,
-                can_finish_now: true,
+                can_finish_now: here,
                 finish_cmd: "+quest/finish #31=tok6",
                 checkpoints: [
                   { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
@@ -406,8 +407,9 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
           },
         },
       } as OutputEvent,
-      2,
+      seq,
     );
+    quests(false, 2);
     await tick();
 
     const blockedBtn = screen.getByRole("button", { name: /^quests\s*\(!\)$/ });
@@ -443,6 +445,7 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
       } as OutputEvent,
       3,
     );
+    quests(true, 4);
     await tick();
 
     const readyBtn = screen.getByRole("button", { name: /^quests\s*\(\?\)$/ });

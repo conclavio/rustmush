@@ -717,8 +717,7 @@ namespace TacSim.Core
                         _activeAvatarProfile.SwitchArchetype(preset);
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                    _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
-                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Switched 3D avatar rig to <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>.");
+                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>. SAVE & SYNC LOOK keeps it.");
                 };
                 Hud.CharacterSheet.OnAvatarProfilePreviewed += profile =>
                 {
@@ -734,6 +733,7 @@ namespace TacSim.Core
                     _activeAvatarProfile = profile.Clone();
                     _activeAvatarPreset = _activeAvatarProfile.Archetype;
                     _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
+                    _ownAvatarSent = true;
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
                     string wire = _activeAvatarProfile.ToWireSpec();
@@ -746,6 +746,7 @@ namespace TacSim.Core
                 {
                     _activeAvatarProfile = TacSimAvatarProfile.CreateDefault(_activeAvatarPreset);
                     TacSimAvatarProfile.ClearLocal(ActiveAvatarCharacterKey);
+                    _ownAvatarSent = true;
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
                     if (_ws != null && _ws.IsConnected)
@@ -1117,7 +1118,7 @@ namespace TacSim.Core
                 _ws.SendCommandsQuery();
                 _ws.SendNarrativeBacklogQuery(null, 30);
                 if (_ws.HasAdvertisedPanel("mail") || _ws.HasAdvertisedPanel("mail.list"))
-                    _ws.SendMailListQuery();
+                    _ws.SendMailListQuery(Hud?.SocialModal?.ActiveMailFolder);
                 if (_ws.HasAdvertisedPanel("comsys") || _ws.HasAdvertisedPanel("comsys.state"))
                     _ws.SendPanelSubscribe("comsys");
                 if (_ws.HasAdvertisedPanel("tacsim.quests"))
@@ -1172,14 +1173,37 @@ namespace TacSim.Core
                 : _pendingAvatarCharacterKey;
         private string _pendingAvatarCharacterKey = string.Empty;
 
-        private void ResetSelfAvatarToDefault(string characterId, bool clearLocalPrefs, bool markSynced)
+        /// <summary>One save of the picked look for each session, when the server holds none.</summary>
+        private bool _ownAvatarSent;
+
+        /// <summary>Takes the server's look for this character, or the default after a reset (null).</summary>
+        private void AdoptOwnAvatar(TacSimAvatarProfile look, string characterId)
         {
-            _activeAvatarProfile = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperFemale);
-            _activeAvatarPreset = _activeAvatarProfile.Archetype;
-            if (clearLocalPrefs)
+            string storedWire = look != null ? look.ToWireSpec() : string.Empty;
+            if (look != null)
+                look.SaveLocal(characterId);
+            else
                 TacSimAvatarProfile.ClearLocal(characterId);
-            Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-            Hud?.CharacterSheet?.SetAvatarProfile(_activeAvatarProfile, markSynced: markSynced);
+            look ??= TacSimAvatarProfile.CreateDefault();
+            if (Hud?.CharacterSheet != null && !Hud.CharacterSheet.AdoptServerAvatar(look, storedWire)) return;
+            _activeAvatarProfile = look;
+            _activeAvatarPreset = look.Archetype;
+            Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, look);
+        }
+
+        /// <summary>
+        /// The server holds no look for this character: the one picked at login or saved here stays, and goes to
+        /// the server once.
+        /// </summary>
+        private void SendOwnAvatarOnce()
+        {
+            string wire = (Hud?.CharacterSheet?.CommittedAvatarProfile ?? _activeAvatarProfile).ToWireSpec();
+            if (_ownAvatarSent || wire == TacSimAvatarProfile.CreateDefault().ToWireSpec()) return;
+            if (Hud?.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
+            _ownAvatarSent = true;
+            string line = $"+avatar/set {wire}";
+            OnCommandDispatched?.Invoke(line);
+            if (_ws != null && _ws.IsConnected) _ws.SendLine(line);
         }
 
         private static bool IsLikelySilentTradeModalReplyLine(string trimmed)
@@ -2210,8 +2234,8 @@ namespace TacSim.Core
                 Hud.QuestJournal.TryGetMinimapObjective(out string roomEntry, out bool isTurnIn, out bool hasOffer))
             {
                 string minimapRoom = roomEntry;
-                bool recoverRigFirst = Hud.QuestJournal.HasActiveStep6RigRecovery(out _);
-                bool minimapTurnIn = isTurnIn && !recoverRigFirst;
+                bool recoverRigFirst = !isTurnIn && Hud.QuestJournal.HasActiveStep6RigRecovery(out _);
+                bool minimapTurnIn = isTurnIn;
                 if (!_isAboardShip && StationWorld != null)
                 {
                     bool needsOrigin = Hud.QuestJournal.NeedsOriginPortProcurement(TradeState);
@@ -3446,6 +3470,7 @@ namespace TacSim.Core
 
                 Hud.SetLoginStatus($"Attaching WebSocket to <b>{safeChar}</b>...");
                 _pendingAvatarCharacterKey = chosen.Key ?? string.Empty;
+                _ownAvatarSent = false;
                 _activeAvatarPreset = avatar;
                 _activeAvatarProfile = TacSimAvatarProfile.LoadLocalOrDefault(avatar, chosen.Key);
                 if (_activeAvatarProfile.Archetype != avatar)
@@ -3803,7 +3828,7 @@ namespace TacSim.Core
                             bayQuestBanner = FormatVehicleBayQuestBannerMarkup(bayMining, holdOre, retPortId, retPortLabel, stepNo) + "\n\n";
                             if (bayMining.MineDone)
                             {
-                                bool oreStowed = holdOre > 0;
+                                bool oreStowed = holdOre > 0 || !bayMining.RecoverRig;
                                 if (oreStowed)
                                 {
                                     if (trackedBay != null && trackedBay.CanFinishNow && !string.IsNullOrEmpty(trackedBay.FinishCmd))
@@ -3830,7 +3855,8 @@ namespace TacSim.Core
                                             ExecutePlayerCommand("+ship/leave");
                                         }));
                                     }
-                                    bayActions.Add(("Recover Rig (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
+                                    if (bayMining.RecoverRig)
+                                        bayActions.Add(("Recover Rig (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
                                 }
                                 else
                                 {
@@ -4322,7 +4348,7 @@ namespace TacSim.Core
                    TradeState != null &&
                    !string.IsNullOrEmpty(TradeState.ShipHullId) &&
                    Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var mining) &&
-                   mining.MineDone &&
+                   mining.RecoverRig &&
                    TradeState.GetHoldCommodityQuantity(mining.TargetOreSlug) == 0;
         }
 
@@ -4382,7 +4408,7 @@ namespace TacSim.Core
             string soundMark = mining.SoundDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
             string mineMark = mining.MineDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
             string stepTag = guidedStep > 0 ? $" [Step {guidedStep}/7]" : string.Empty;
-            bool needsRigRecovery = mining.MineDone && holdOreQty == 0;
+            bool needsRigRecovery = mining.RecoverRig && holdOreQty == 0;
             bool oreHoldReady = mining.MineDone && holdOreQty > 0;
             string headerTag;
             if (oreHoldReady)
@@ -6774,23 +6800,15 @@ namespace TacSim.Core
             if (!string.IsNullOrEmpty(selfId))
                 _pendingAvatarCharacterKey = selfId;
 
-            // Review B-166: Keyframe `self_avatar` may be `null` for default avatars or after `+avatar/reset`.
+            // `null` in a keyframe says only that no look is stored. A reset arrives in `updates`.
             if (data.ContainsKey("self_avatar"))
             {
                 var selfNode = data["self_avatar"];
                 string selfSpec = (selfNode != null && !selfNode.IsNull) ? selfNode.AsString(string.Empty) : string.Empty;
                 if (!string.IsNullOrEmpty(selfSpec) && TacSimAvatarProfile.TryParse(selfSpec, out var parsedSelf))
-                {
-                    _activeAvatarProfile = parsedSelf;
-                    _activeAvatarPreset = parsedSelf.Archetype;
-                    _activeAvatarProfile.SaveLocal(selfId);
-                    Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, parsedSelf);
-                    Hud?.CharacterSheet?.SetAvatarProfile(parsedSelf, markSynced: true);
-                }
+                    AdoptOwnAvatar(parsedSelf, selfId);
                 else
-                {
-                    ResetSelfAvatarToDefault(selfId, clearLocalPrefs: true, markSynced: true);
-                }
+                    SendOwnAvatarOnce();
             }
 
             var avatarsMap = data["avatars"]?.AsObject();
@@ -6806,14 +6824,7 @@ namespace TacSim.Core
                         TacSimAvatarProfile.TryParse(spec, out parsed);
                     if (!string.IsNullOrEmpty(selfId) && string.Equals(kv.Key, selfId, StringComparison.Ordinal))
                     {
-                        if (parsed != null)
-                        {
-                            _activeAvatarProfile = parsed;
-                            _activeAvatarPreset = parsed.Archetype;
-                            _activeAvatarProfile.SaveLocal(selfId);
-                            Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, parsed);
-                            Hud?.CharacterSheet?.SetAvatarProfile(parsed, markSynced: true);
-                        }
+                        if (parsed != null) AdoptOwnAvatar(parsed, selfId);
                         continue;
                     }
                     if (parsed != null)
@@ -6839,18 +6850,7 @@ namespace TacSim.Core
                         TacSimAvatarProfile.TryParse(spec, out parsed);
                     if (!string.IsNullOrEmpty(selfId) && string.Equals(kv.Key, selfId, StringComparison.Ordinal))
                     {
-                        if (parsed != null)
-                        {
-                            _activeAvatarProfile = parsed;
-                            _activeAvatarPreset = parsed.Archetype;
-                            _activeAvatarProfile.SaveLocal(selfId);
-                            Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, parsed);
-                            Hud?.CharacterSheet?.SetAvatarProfile(parsed, markSynced: true);
-                        }
-                        else
-                        {
-                            ResetSelfAvatarToDefault(selfId, clearLocalPrefs: true, markSynced: true);
-                        }
+                        AdoptOwnAvatar(parsed, selfId);
                         continue;
                     }
                     StationWorld?.ApplyRemoteAvatar(kv.Key, parsed);
@@ -7032,6 +7032,7 @@ namespace TacSim.Core
                     HandleDockingPanelFrame(data);
                     break;
                 case "tv.status":
+                    Hud?.QuestJournal?.ObserveRigStatus(data);
                     if (SurfaceStage != null)
                     {
                         SurfaceStage.ApplyTvStatusFrame(data);

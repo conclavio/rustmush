@@ -9,6 +9,7 @@ import {
   createDefaultAvatar,
   encodeAvatarSpec,
   parseAvatarSpec,
+  saveLocalAvatar,
   switchAvatarArchetype,
   type AvatarArchetype,
 } from "./avatar";
@@ -120,6 +121,40 @@ describe("Wave N: Server-Synced 3D Character Customizer", () => {
 
     store.resetSelfAvatar();
     expect(sent[1]).toBe("+avatar/reset");
+  });
+
+  it("keeps the look saved here when the server holds none, sends it once, and leaves an edit alone (B-126)", () => {
+    const sent: string[] = [];
+    const store = new TacsimPortStore({
+      hasPanel: () => true,
+      subscribePanel: () => true,
+      sendCommand: (line) => sent.push(line),
+      selfCharacterId: () => "#31",
+    });
+    const none = { schema_version: 1, self_id: "#31", self_avatar: null, avatars: {} };
+    store.observeAvatarPanel(none);
+    expect(sent).toEqual([]); // the default look needs no command
+
+    const astra = createDefaultAvatar("astra");
+    saveLocalAvatar(astra, "#32");
+    const keyframe = { ...none, self_id: "#32" };
+    store.observeAvatarPanel(keyframe);
+    store.observeAvatarPanel(keyframe);
+    expect(store.selfAvatar.archetype).toBe("astra");
+    expect(sent).toEqual([`+avatar/set ${encodeAvatarSpec(astra)}`]);
+
+    // A room view brings a keyframe while the player edits.
+    store.previewSelfAvatar(createDefaultAvatar("celeste"));
+    store.observeAvatarPanel({ ...keyframe, self_avatar: encodeAvatarSpec(astra) });
+    expect(store.selfAvatar.archetype).toBe("celeste");
+    store.discardAvatarEdits();
+    expect(store.selfAvatar.archetype).toBe("astra");
+
+    // Only the server's own reset clears it.
+    store.observeAvatarPanel({ schema_version: 1, self_id: "#32", updates: { "#32": null } });
+    expect(store.selfAvatar.archetype).toBe("trooper_f");
+    store.observeAvatarPanel(keyframe);
+    expect(sent).toHaveLength(1);
   });
 
   it("renders TacsimAvatarModal with Astra/Celeste options and syncs edits via +avatar/set", async () => {

@@ -311,7 +311,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
     s3Loaded.unmount();
 
-    // 3. Step 6 post-mine with 0t carbon_ore in ship hold (even when can_finish_now=true) -> [RECOVER RIG FIRST] + crimson Recover Rig (+tv/1 recover go), suppresses premature [?] Ready to turn in here
+    // 3. Step 6 post-mine with 0t carbon_ore in ship hold -> [RECOVER RIG FIRST] + crimson Recover Rig (+tv/1 recover go), suppresses premature [?] Ready to turn in here
     focusComposer.mockClear();
     ownStowage.cargoKg = 0;
     ownStowage.cargoLines = [];
@@ -325,7 +325,7 @@ describe("SheetPanel guided corridor tour summary", () => {
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and return carbon_ore to Rosalind at Ceres Exchange",
           ready_to_finish: true,
-          can_finish_now: true,
+          can_finish_now: false,
           finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
             { id: "buy_license", title: "Buy prospecting license", checked: true, live_ready: true },
@@ -361,6 +361,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     focusComposer.mockClear();
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
+    quests.active[0]!.canFinishNow = true;
     const s6Ready = render(SheetPanel, { props: { app } });
     const holdReady = screen.getByLabelText("sheet quest hold readiness");
     expect(holdReady.textContent).toContain("[ORE HOLD READY]");

@@ -506,9 +506,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   }
   else if (
     head === "+core" ||
-    head.startsWith("+core/") ||
-    head === "+enduser" ||
-    head.startsWith("+enduser/")
+    head.startsWith("+core/")
   )
     out.push("coreDesk");
   else if (head === "+credit" || head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
@@ -531,7 +529,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     if (head === "+stations") out.push("sortiePlanning");
   }
   else if (head === "+record" || head.startsWith("+record/") || head === "+jobs" || head === "+job" || head.startsWith("+job/") || head === "+request") out.push("complianceAndTickets");
-  else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "accountStanding");
+  else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
   // Review B-161: Include `+intercept`/`+intercept/*`, `+orders/*` (`+orders/ack`), `+crewcall`/`+crewcall/*`.
   else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+orders" || head.startsWith("+orders/") || head === "+order" || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
   else if (head === "+scene" || head.startsWith("+scene/") || head === "+recap" || head.startsWith("+recap/") || head === "+intel" || head.startsWith("+intel/") || head === "+npc" || head.startsWith("+npc/") || head === "+timestop" || head.startsWith("+timestop/")) out.push("sceneAndNpcIntel");
@@ -789,6 +787,10 @@ export class TacsimPortStore {
   #mailReadState: "idle" | "header" | "body" = "idle";
   #inRecapStream = false;
   #avatarCharacterKey: string | null = null;
+  /** The look last saved here or on the server. `selfAvatar` may show an edit on top of it. */
+  #savedAvatar: AvatarProfile = loadLocalAvatar();
+  #avatarEdited = false;
+  #avatarSent = false;
 
   constructor(hooks: TacsimTransportHooks) {
     this.#hooks = hooks;
@@ -998,11 +1000,7 @@ export class TacsimPortStore {
     this.#mailReadState = "idle";
     this.#inRecapStream = false;
     // Review B-38: Never leak prior character's avatar or synced wire into the next session/character.
-    this.avatarSyncedWire = null;
-    this.remoteAvatars = {};
-    const charId = this.#hooks.selfCharacterId();
-    this.#avatarCharacterKey = charId;
-    this.selfAvatar = loadLocalAvatar(charId);
+    this.#scopeAvatars(this.#hooks.selfCharacterId());
     this.#resetPackCaches();
   }
 
@@ -1013,10 +1011,17 @@ export class TacsimPortStore {
   syncCharacterAvatarScope(): void {
     const charId = this.#hooks.selfCharacterId();
     if (charId === this.#avatarCharacterKey) return;
+    this.#scopeAvatars(charId);
+  }
+
+  #scopeAvatars(charId: string | null): void {
     this.#avatarCharacterKey = charId;
     this.avatarSyncedWire = null;
     this.remoteAvatars = {};
-    this.selfAvatar = loadLocalAvatar(charId);
+    this.#savedAvatar = loadLocalAvatar(charId);
+    this.selfAvatar = this.#savedAvatar;
+    this.#avatarEdited = false;
+    this.#avatarSent = false;
   }
 
   /**
@@ -2927,26 +2932,42 @@ export class TacsimPortStore {
   }
 
   previewSelfAvatar(profile: AvatarProfile): void {
-    const clean = clampAvatarProfile(profile);
-    this.selfAvatar = clean;
-    saveLocalAvatar(clean, this.#hooks.selfCharacterId());
+    this.selfAvatar = clampAvatarProfile(profile);
+    this.#avatarEdited = true;
+  }
+
+  /** The customizer closed: an edit that was not saved goes. */
+  discardAvatarEdits(): void {
+    this.selfAvatar = this.#savedAvatar;
+    this.#avatarEdited = false;
   }
 
   saveSelfAvatar(profile: AvatarProfile): void {
     const clean = clampAvatarProfile(profile);
     const wire = encodeAvatarSpec(clean);
-    this.selfAvatar = clean;
+    this.#savedAvatar = clean;
+    this.discardAvatarEdits();
+    this.#avatarSent = true;
     this.avatarSyncedWire = wire;
     saveLocalAvatar(clean, this.#hooks.selfCharacterId());
     this.#hooks.sendCommand(`+avatar/set ${wire}`);
   }
 
   resetSelfAvatar(): void {
-    const def = createDefaultAvatar("trooper_f");
-    this.selfAvatar = def;
+    this.#savedAvatar = createDefaultAvatar("trooper_f");
+    this.discardAvatarEdits();
     this.avatarSyncedWire = null;
     clearLocalAvatar(this.#hooks.selfCharacterId());
     this.#hooks.sendCommand("+avatar/reset");
+  }
+
+  /** The server holds no look for this character: the one saved here stays, and goes to the server once. */
+  #sendSavedAvatar(): void {
+    const wire = encodeAvatarSpec(this.#savedAvatar);
+    if (this.#avatarSent || this.fieldAndRigs.friendlyFireVoidPending) return;
+    if (wire === encodeAvatarSpec(createDefaultAvatar("trooper_f"))) return;
+    this.#avatarSent = true;
+    this.#hooks.sendCommand(`+avatar/set ${wire}`);
   }
 
   observeAvatarPanel(raw: unknown): void {
@@ -2956,22 +2977,22 @@ export class TacsimPortStore {
       typeof obj["self_id"] === "string" && obj["self_id"].trim()
         ? obj["self_id"].trim()
         : this.#hooks.selfCharacterId();
-    if (selfId) {
-      this.#avatarCharacterKey = selfId;
-    }
+    if (selfId && selfId !== this.#avatarCharacterKey) this.#scopeAvatars(selfId);
+    const adoptOwn = (look: AvatarProfile | null): void => {
+      this.#savedAvatar = look ?? createDefaultAvatar("trooper_f");
+      this.avatarSyncedWire = look ? encodeAvatarSpec(look) : null;
+      if (look) saveLocalAvatar(look, selfId);
+      else clearLocalAvatar(selfId);
+      if (!this.#avatarEdited) this.selfAvatar = this.#savedAvatar;
+    };
 
     if (typeof obj["self_avatar"] === "string") {
       const parsed = parseAvatarSpec(obj["self_avatar"]);
-      if (parsed) {
-        this.selfAvatar = parsed;
-        this.avatarSyncedWire = encodeAvatarSpec(parsed);
-        saveLocalAvatar(parsed, selfId);
-      }
+      if (parsed) adoptOwn(parsed);
     } else if ("self_avatar" in obj && obj["self_avatar"] === null) {
-      // Review B-166: Server sends `"self_avatar": null` for default/reset avatars (`avatar.rs:441`).
-      this.selfAvatar = createDefaultAvatar("trooper_f");
+      // `null` says only that no look is stored; a reset arrives in `updates` (`avatar.rs`).
       this.avatarSyncedWire = null;
-      clearLocalAvatar(selfId);
+      this.#sendSavedAvatar();
     }
 
     const avatarsObj = asObj(obj["avatars"]);
@@ -2982,9 +3003,7 @@ export class TacsimPortStore {
         const parsed = parseAvatarSpec(val);
         if (!parsed) continue;
         if (selfId && id === selfId) {
-          this.selfAvatar = parsed;
-          this.avatarSyncedWire = encodeAvatarSpec(parsed);
-          saveLocalAvatar(parsed, selfId);
+          adoptOwn(parsed);
         } else {
           nextRemotes[id] = parsed;
         }
@@ -2999,16 +3018,8 @@ export class TacsimPortStore {
       for (const [id, val] of Object.entries(updatesObj)) {
         const parsed = typeof val === "string" ? parseAvatarSpec(val) : null;
         if (selfId && id === selfId) {
-          if (parsed) {
-            this.selfAvatar = parsed;
-            this.avatarSyncedWire = encodeAvatarSpec(parsed);
-            saveLocalAvatar(parsed, selfId);
-          } else {
-            // Review B-166: Server `+avatar/reset` broadcasts `updates[self] = null`.
-            this.selfAvatar = createDefaultAvatar("trooper_f");
-            this.avatarSyncedWire = null;
-            clearLocalAvatar(selfId);
-          }
+          // Review B-166: Server `+avatar/reset` broadcasts `updates[self] = null`.
+          adoptOwn(parsed);
           continue;
         }
         if (parsed) {

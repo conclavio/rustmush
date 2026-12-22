@@ -1003,7 +1003,7 @@ namespace TacSim.UI
                 string restockBtnLabel = string.Empty;
                 if (qMine.MineDone)
                 {
-                    if (hasStowage && oreQty < 1)
+                    if (qMine.RecoverRig && hasStowage && oreQty < 1)
                     {
                         _questNeedsRigRecovery = true;
                         leadTag = "<color=#FF7766><b>[RECOVER RIG FIRST]</b></color>";

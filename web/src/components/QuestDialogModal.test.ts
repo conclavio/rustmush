@@ -1097,7 +1097,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and report back",
           ready_to_finish: true,
-          can_finish_now: true,
+          can_finish_now: false,
           finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
             { id: "scan_landing_site", title: "Scan", instructions: "+tv/1 scan go", checked: true, live_ready: true },
@@ -1129,7 +1129,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
         focusComposer,
       }) as unknown as GameApp;
 
-    // 1. Dialog with can_finish_now=true & 0t ore -> crimson ! crest, Recover Rig First pill, crimson Recover Rig CTA (NO Complete Quest)
+    // 1. Dialog with the giver elsewhere & 0t ore -> crimson ! crest, Recover Rig First pill, crimson Recover Rig CTA (NO Complete Quest)
     quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
     const dlgBlocked = render(QuestDialogModal, { app: makeApp([]), onCmd });
     expect(dlgBlocked.container.querySelector(".qbadge")?.getAttribute("data-marker")).toBe("recover");
@@ -1156,7 +1156,8 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(screen.getByRole("button", { name: /^Recover Rig$/ }).classList.contains("recover")).toBe(true);
     logBlocked.unmount();
 
-    // 3. Once 1t carbon_ore is stowed -> Dialog Complete Quest & gold ? resume
+    // 3. Once 1t carbon_ore is stowed and the player stands with the giver -> Dialog Complete Quest & gold ? resume
+    quests.active[0]!.canFinishNow = true;
     quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
     const dlgReady = render(QuestDialogModal, {
       app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]),

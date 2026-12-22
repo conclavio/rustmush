@@ -702,7 +702,9 @@
     }
     return total;
   });
-  const questRecoverRigFirst = $derived(step6OreHeldQty !== null && step6OreHeldQty < 1);
+  const questRecoverRigFirst = $derived(
+    Boolean(questMining?.recoverRig) && step6OreHeldQty !== null && step6OreHeldQty < 1,
+  );
   const questOreHoldReady = $derived(step6OreHeldQty !== null && step6OreHeldQty >= 1);
   const effectiveRoomMarkers = $derived.by(() => {
     const raw = app.quests?.roomMarkers ?? [];

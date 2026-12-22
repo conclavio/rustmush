@@ -109,6 +109,8 @@ describe("Review T-26: Web Game Client panel coverage (NotificationTray, WhoRail
     expect(screen.getByText(/Berth 4 clearance/)).toBeTruthy();
     expect(screen.getByText("quota 3/50")).toBeTruthy();
 
+    // B-457: the server may still have another folder selected.
+    expect(mailSwitchFolder.mock.calls).toEqual([["inbox"]]);
     await fireEvent.change(screen.getByLabelText("mail folder"), { target: { value: "sent" } });
     expect(mailSwitchFolder).toHaveBeenCalledWith("sent");
 

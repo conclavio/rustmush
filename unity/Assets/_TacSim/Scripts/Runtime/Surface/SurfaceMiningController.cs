@@ -1096,7 +1096,7 @@ namespace TacSim.Surface
                 {
                     RigOnGround = true;
                     IsRigHeld = true;
-                    StatusSummaryLine = $"Rig {AddressedRigSlot} HELD (stranded/fault — recover or inspect +tv/status).";
+                    StatusSummaryLine = $"Rig {AddressedRigSlot} HELD (stranded/fault — recover or inspect +tv/{AddressedRigSlot}).";
                 }
                 else if (state == "out" || state == "parked")
                 {

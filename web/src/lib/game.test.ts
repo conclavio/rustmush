@@ -3751,7 +3751,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and report back",
           ready_to_finish: true,
-          can_finish_now: true,
+          can_finish_now: false,
           turn_in_here: true,
           finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
@@ -3778,6 +3778,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(activeRow?.questTone).toBe("recover");
 
     // 2. Rig recovered (1t carbon_ore stowed) -> emerald +quest/finish #31=tok6 resumes
+    app.quests.active[0]!.canFinishNow = true;
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     app.paletteQuery("/quest");
@@ -3786,6 +3787,15 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(finRow?.label).toContain("[?] Complete: Scan, Sound, and Mine a Landing Site [Step 6/7]");
     expect(finRow?.questTone).toBe("ready");
     expect(app.paletteEntries.some((e) => e.insert === "+tv/1 recover go")).toBe(false);
+  });
+
+  it("tells the quests when the server puts rig 1 in the bay (B-456)", () => {
+    const { app, ws } = boot(["tacsim.quests"]);
+    ws.deliver(panel(10, "tacsim.quests", "keyframe", { schema: 1, active: [{ key: "q", title: "Mine" }] }));
+    ws.deliver(panel(11, "tv.status", "keyframe", { rig: { slot: 2, state: "bay" } }));
+    expect(app.quests.active[0]?.rigInBay).toBe(false);
+    ws.deliver(panel(12, "tv.status", "keyframe", { rig: { slot: 1, state: "bay" } }));
+    expect(app.quests.active[0]?.rigInBay).toBe(true);
   });
 
   it("defers Step 6 ready milestone until 1t carbon_ore is stowed and guards Exchange Hall arrival toast", () => {
@@ -3850,7 +3860,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
             next_room_name: "Exchange Hall",
             next_step: "Recover rig and report back",
             ready_to_finish: true,
-            can_finish_now: true,
+            can_finish_now: false,
             checkpoints: [
               { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
               { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },

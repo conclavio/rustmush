@@ -82,7 +82,7 @@ namespace TacSim.Tests
             var bay = TacSimEconomyParsers.ParseBayLines(new[]
             {
                 "Phoenix (#77) stands in a workshop.",
-                "Condition: sound."
+                "Condition: operational."
             });
 
             var blocked = TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(BuildWavePTTradeFixture(800000L, withCargo: true), bay, coop);

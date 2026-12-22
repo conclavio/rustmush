@@ -4,6 +4,8 @@
   // scrollback, classic-style) and refreshes the list; compose is the
   // one-shot `@mail/quick` modal — the full multi-line compose remains a
   // terminal flow.
+  import { onMount } from "svelte";
+
   import type { GameApp } from "$lib/game.svelte";
   import { fmtClock } from "$lib/render";
 
@@ -12,6 +14,9 @@
   let { app }: { app: GameApp } = $props();
 
   let composing = $state(false);
+
+  // The server counts `@mail <n>` in its own current folder, which it keeps from the last session.
+  onMount(() => app.mailSwitchFolder(app.mail.folder));
 </script>
 
 <div class="mail">

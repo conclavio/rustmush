@@ -599,6 +599,24 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>The look the player last saved, or the server's. The draft may hold an edit on top of it.</summary>
+        public TacSimAvatarProfile CommittedAvatarProfile => _committedAvatar;
+        public bool IsEditingAvatar => IsOpen && _draftAvatar.ToWireSpec() != _committedAvatar.ToWireSpec();
+
+        /// <summary>False when the player is in the middle of an edit: the draft stays until Save or close.</summary>
+        public bool AdoptServerAvatar(TacSimAvatarProfile look, string storedWire)
+        {
+            _syncedAvatarWire = storedWire;
+            if (IsEditingAvatar)
+            {
+                _committedAvatar = look.Clone();
+                RefreshAvatarCustomizerControls();
+                return false;
+            }
+            SetAvatarProfile(look, markSynced: false);
+            return true;
+        }
+
         public void SetAvatarProfile(TacSimAvatarProfile profile, bool markSynced)
         {
             _draftAvatar = profile != null ? profile.Clone() : TacSimAvatarProfile.CreateDefault(_selectedAvatar);
@@ -924,7 +942,7 @@ namespace TacSim.UI
             CreateButton(_standardGroundActionsRow.transform, "ROVER STATUS (+tv)", new Color(0.44f, 0.34f, 0.14f), () =>
             {
                 int slot = _surface != null ? Mathf.Max(1, _surface.AddressedRigSlot) : 1;
-                OnCommandRequested?.Invoke($"+tv/{slot} status");
+                OnCommandRequested?.Invoke($"+tv/{slot}");
             });
             CreateButton(_standardGroundActionsRow.transform, "ROVER SCAN", new Color(0.16f, 0.44f, 0.52f), () => OnCommandRequested?.Invoke("surface:scan"));
             CreateButton(_standardGroundActionsRow.transform, "ARENA STATUS", new Color(0.46f, 0.20f, 0.24f), () => OnCommandRequested?.Invoke("status"));

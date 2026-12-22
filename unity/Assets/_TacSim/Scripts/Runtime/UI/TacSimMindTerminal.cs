@@ -117,23 +117,6 @@ namespace TacSim.UI
 
         public static TacSimMindTerminal ActiveInstance { get; private set; }
 
-        /// <summary>Every live terminal, so the HUD can ask whether any of them holds keyboard focus.</summary>
-        private static readonly List<TacSimMindTerminal> LiveTerminals = new List<TacSimMindTerminal>();
-
-        /// <summary>True when an input field of any live mind terminal is focused (gates the avatar's walk keys).</summary>
-        public static bool IsAnyInputFocused
-        {
-            get
-            {
-                for (int i = 0; i < LiveTerminals.Count; i++)
-                {
-                    var t = LiveTerminals[i];
-                    if (t != null && t.HasFocusedInput) return true;
-                }
-                return false;
-            }
-        }
-
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void EnsureRuntimeInstance()
         {
@@ -148,14 +131,6 @@ namespace TacSim.UI
         }
 
         public bool IsTerminalOpen => _windowRoot != null && _windowRoot.activeSelf;
-
-        /// <summary>True when one of this terminal's own input fields is focused.</summary>
-        public bool HasFocusedInput =>
-            (_sealLicenseInput != null && _sealLicenseInput.isFocused) ||
-            (_newMindNameInput != null && _newMindNameInput.isFocused) ||
-            (_rhaiSourceInput != null && _rhaiSourceInput.isFocused) ||
-            (_saveNotesInput != null && _saveNotesInput.isFocused) ||
-            (_traceUnitInput != null && _traceUnitInput.isFocused);
 
         public MindTerminalTab ActiveTab { get; private set; } = MindTerminalTab.Market;
 
@@ -327,15 +302,12 @@ namespace TacSim.UI
         {
             ActiveInstance = this;
             MushWsClient.OnInstanceCreated += HandleClientInstanceCreated;
-            if (!LiveTerminals.Contains(this))
-                LiveTerminals.Add(this);
         }
 
         private void OnDestroy()
         {
             if (ActiveInstance == this)
                 ActiveInstance = null;
-            LiveTerminals.Remove(this);
             MushWsClient.OnInstanceCreated -= HandleClientInstanceCreated;
             UnbindClient();
         }
@@ -1931,7 +1903,7 @@ namespace TacSim.UI
             editorCsf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             editorCsf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            _rhaiSourceInput = editorBox.AddComponent<InputField>();
+            _rhaiSourceInput = TacSimTextFields.AddTo(editorBox);
             _rhaiSourceInput.lineType = InputField.LineType.MultiLineNewline;
             _rhaiSourceInput.interactable = false;
 
@@ -2584,7 +2556,7 @@ namespace TacSim.UI
             le.preferredWidth = 96f;
             le.flexibleWidth = 0.45f;
 
-            var input = go.AddComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             var ph = CreateTxt(go.transform, placeholder, 12, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.5f, 0.62f, 0.72f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f));
             var val = CreateTxt(go.transform, defaultVal, 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);

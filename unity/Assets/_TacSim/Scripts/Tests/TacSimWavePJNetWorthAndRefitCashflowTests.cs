@@ -37,7 +37,7 @@ namespace TacSim.Tests
         private static readonly string[] MultiJobBayLines =
         {
             "Phoenix (#77) stands in a workshop.",
-            "Condition: damaged.",
+            "Condition: operational.",
             "hull  damaged  60/100",
             "rebuild hull  400.00cr  2h00",
             "mend drive  300.00cr  1h30",
