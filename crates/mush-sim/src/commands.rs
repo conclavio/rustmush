@@ -32,7 +32,10 @@ use mush_core::{
 };
 use smol_str::SmolStr;
 
-pub(crate) fn is_admin(w: &mush_core::World, who: ObjId) -> bool {
+/// Whether `who` is simulation staff: the `SIM_ADMIN` power or Royalty+. Public so
+/// that a panel feed asks the test `@relay` asks and keeps no second copy.
+#[must_use]
+pub fn is_admin(w: &mush_core::World, who: ObjId) -> bool {
     perm::has_power(w, who, Powers::SIM_ADMIN) || perm::has_role(w, who, Role::Royalty)
 }
 

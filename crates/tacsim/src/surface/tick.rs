@@ -2589,6 +2589,20 @@ fn plan_note_line(
     }
 }
 
+/// **A rig's first projection, from its plan alone**: the rig as the plan's author would see it
+/// before any act of theirs is projected. `None` for a rig with no plan. The `port.operations`
+/// feed reads it too, for a lessee whose rig's stored record is still the last lessee's.
+pub(crate) fn projection_of_plan(w: &World, record: &RigRecord) -> Option<TvRec> {
+    let plan = record.plan.as_ref()?;
+    let mut rec = TvRec::new(record.tv, plan.slot);
+    rec.operator = Some(plan.author);
+    rec.hull = Some(plan.hull);
+    rec.state = state_for(w, record, Some(plan.hull), None);
+    rec.pose = pose_of(w, record.tv);
+    rec.plan = plan_view_of(w, record);
+    Some(rec)
+}
+
 /// **A plan's tell** (doc 20 cut SM.11; the brief's 3.8): the projection's plan view and its told
 /// pair moved to the record's, then each note the projection had not told — in order — said to a
 /// connected author, or queued under the notice budget for an offline one, **only once the
@@ -2608,12 +2622,9 @@ fn tell_plan(ctx: &mut Ctx<'_>, record: &RigRecord) {
         let Some(plan) = record.plan.as_ref() else {
             return;
         };
-        let mut rec = TvRec::new(record.tv, plan.slot);
-        rec.operator = Some(plan.author);
-        rec.hull = Some(plan.hull);
-        rec.state = state_for(w, record, Some(plan.hull), None);
-        rec.pose = pose_of(w, record.tv);
-        rec.plan = plan_view_of(w, record);
+        let Some(mut rec) = projection_of_plan(w, record) else {
+            return;
+        };
         rec.plan_told = Some(PlanTold {
             no: plan.no,
             seq: plan.seq,

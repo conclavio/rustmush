@@ -1398,6 +1398,38 @@ pub fn with_ctx<T>(tw: &mut TestWorld, f: impl FnOnce(&mut mush_core::Ctx<'_>) -
     f(&mut ctx)
 }
 
+/// **Pull panel feed `name` as `actor`'s client does**: one query through the engine, so the feed
+/// reads the live typed records that a frame built by hand has not got.
+pub fn pull_feed(
+    tw: &mut TestWorld,
+    actor: mush_core::ObjId,
+    name: &'static str,
+    args: serde_json::Value,
+) -> serde_json::Value {
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    tw.engine_mut().step(
+        mush_core::Inbound::Query {
+            conn: 1,
+            actor,
+            id: 1,
+            name: SmolStr::new_static(name),
+            args,
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events()
+        .iter()
+        .find_map(|(_, event)| match event {
+            mush_proto::OutputEvent::Reply { event, .. } => match event.as_ref() {
+                mush_proto::OutputEvent::Panel { data, .. } => Some(data.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{name} answers with a panel: {:?}", out.events()))
+}
+
 /// **Staff place `tv` `Direct` on `domain` at site cell `(x, y)`'s centre, facing south, and hand
 /// back the placement's persisted writes** (doc 20 cut SM.11; the lead's pre-commit round, item 5,
 /// the judge's T15): [`with_ctx`] drops its outbox, so a staff placement's recovery-ledger append
