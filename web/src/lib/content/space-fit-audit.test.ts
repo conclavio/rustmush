@@ -15,7 +15,7 @@ import {
   repairSpaceFit,
   type SpaceFitUnitRef,
 } from "./space-fit-audit";
-import { layGunCatalog } from "./shipped-guns";
+import { SHIPPED_GUNS, layGunCatalog } from "./shipped-guns";
 
 function mountPackOf(mountId: string, family: JsonValue): JsonValue {
   return {
@@ -381,5 +381,25 @@ describe("space-fit-audit", () => {
     expect(empty.suiteScore).toBe(0);
     expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_SPACE_ORDNANCE_SUITE"]);
+  });
+
+  it("links every slot of the shipped fits when only the fits are staged", () => {
+    const doc = JSON.parse(
+      readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content/space/fits.json"), "utf8"),
+    ) as { entries: Record<string, { def: { mounts?: Array<Record<string, unknown>> } }> };
+    const audit = (unread: boolean) =>
+      auditCatalogSpaceOrdnanceSuite([{ packId: "space/fits.json", doc: doc as unknown as JsonValue }], {
+        ...SHIPPED_GUNS,
+        unread,
+      });
+    const report = audit(false);
+    expect([report.resolvedSlotCount, report.totalSlotCount]).toEqual([34, 34]);
+    expect(report.findings).toEqual([]);
+    expect(report.fits.every((f) => f.combinedSustainedDpm > 0)).toBe(true);
+
+    const slot = Object.values(doc.entries).find((e) => (e.def.mounts?.length ?? 0) > 0)!.def.mounts![0]!;
+    slot.mount = "tacsim.space_mount.nowhere";
+    expect(audit(false).findings.map((f) => f.code)).toContain("UNKNOWN_MOUNT_REFERENCE");
+    expect(audit(true).findings.map((f) => f.code)).not.toContain("UNKNOWN_MOUNT_REFERENCE");
   });
 });
