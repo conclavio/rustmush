@@ -1186,7 +1186,7 @@ namespace TacSim.UI
                 catalog.GunPacks.AddRange(docs);
                 catalog.GunPacksUnread = failed;
                 catalog.GunPacksFailed = failed;
-                if (UsesGunPacks(ActiveTab)) RefreshAllViews();
+                if (UsesGunPacks(ActiveTab)) RefreshAllViews(keepTypedText: true);
             }
 
             int at = catalog.Packs.FindIndex(from, p =>

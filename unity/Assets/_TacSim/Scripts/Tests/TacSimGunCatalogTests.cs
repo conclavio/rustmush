@@ -433,8 +433,50 @@ namespace TacSim.Tests
             Assert.IsFalse(TacSimWorkspaceQualityRollupModel.HealStagedPacks(own, unread).Healed);
             Assert.AreEqual(2, TacSimWorkspaceQualityRollupModel.HealStagedPacks(own, ServerUnits()).HealedFiles.Count);
 
-            static StagedContentFile Staged(string id, string path, JsonNode doc) =>
-                new StagedContentFile { Id = id, RepoPath = path, CurrentDoc = doc, BaselinePrettyJson = doc.ToPrettyJson() };
+        }
+
+        private static StagedContentFile Staged(string id, string path, JsonNode doc) =>
+            new StagedContentFile { Id = id, RepoPath = path, CurrentDoc = doc, BaselinePrettyJson = doc.ToPrettyJson() };
+
+        [Test]
+        public void CloneAndBatch_KeepTheReferencesThatLeadToOtherStagedPacks()
+        {
+            var fit = GunboatFitPack();
+            var files = new List<StagedContentFile>
+            {
+                Staged("fit", "space/gunboat_fit.json", fit),
+                Staged("gun", "weapons/cannon_120.json", NewGunPack()),
+                Staged("mount", "space/heavy_beam.json", HeavyBeamPack()),
+                Staged("shell", "ammunition/he_120.json", NewShellPack()),
+                Staged("unit", "units/gunboat.json", GunboatPack()),
+            };
+
+            var clone = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+                fit, "tacsim.pack.gunboat_fit", "space/gunboat_fit.json", "patrol_fit", "", ServerUnits(), files);
+            var family = TacSimPackClonerModel.CloneVariantFamilyBatch(
+                fit, "tacsim.pack.gunboat_fit", "space/gunboat_fit.json",
+                TacSimPackClonerModel.ParseVariantFamilySpecs("patrol_fit, raider_fit"), ServerUnits(), files);
+            Assert.AreEqual((0, 0), (clone.BeforeVerification.QualityErrorCount, clone.DomainHealActions));
+            Assert.AreEqual(2, family.ReadyCount);
+            var variants = family.CombinedWizardResult;
+            foreach (var made in new[] { clone.Result.Primary, variants.Primary }.Concat(variants.Companions))
+            {
+                var def = made.Doc["entries"].AsObject().Single().Value["def"];
+                Assert.AreEqual("tacsim.unit.gunboat", def.Str("unit"));
+                Assert.AreEqual(DefOf(fit, GunboatFitId)["mounts"].ToJson(), def["mounts"].ToJson());
+            }
+
+            // The gun lacks the pin of its ammunition's pack: the heal adds it and changes no shell.
+            var affected = TacSimBatchRebalanceModel.PreviewBatchMacro(
+                files, new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleWeaponCycleHeat, DeltaPct = 10 }).AffectedFiles;
+            Assert.AreEqual("gun", affected.Single().Id);
+            var guard = TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(files, affected, ServerUnits()).Rows.Single();
+            var row = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, ServerUnits()).Rows.Single(r => r.Id == "gun");
+            Assert.AreEqual((row.ErrorCount, row.ReadinessScore), (guard.ErrorsBefore, guard.ScoreBefore));
+            var wanted = affected[0].NextDoc.Clone();
+            wanted["manifest"]["requires"] = NewGunPack("tacsim.pack.he_120")["manifest"]["requires"];
+            var healed = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(files, affected, ServerUnits());
+            Assert.AreEqual(wanted.ToJson(), healed.FinalUpdates.Single().NextDoc.ToJson());
         }
 
         [Test]
@@ -584,6 +626,38 @@ namespace TacSim.Tests
             static string Sweep(TacSimCombatDuelModel.StudioDuelRangeSweepReport r) => string.Join(" ", r.Rows.Select(x => x.TotalEffectiveDps));
             static string Bench(TacSimCombatDuelModel.StudioUnitBenchmarkMatrixReport r) => string.Join(" ", r.Rows.Select(x => x.AttackerTtkS));
             static string Parity(TacSimUnitCompareModel.StudioUnitMatchupParityReport r) => r.LeftTtkS + " " + r.RightTtkS;
+        }
+
+        [Test]
+        public void GunPackReads_KeepTheTextThatTheAuthorTyped()
+        {
+            WithStudio((modal, ws) =>
+            {
+                var server = new Dictionary<string, JsonNode>
+                {
+                    [TankPack] = Server(TankPack, "units/line_tank.json", Read("units/line_tank.json")),
+                    [CannonPack] = Server(CannonPack, "weapons/cannon_105.json", Cannon(30000)),
+                };
+                modal.SelectTab(ContentStudioTab.Units);
+                modal.RequestCatalog();
+                Answer(ws, server);
+                modal.SetRawJsonVisible(true);
+                var raw = typeof(TacSimContentStudioModal)
+                    .GetField("_rawJsonInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .GetValue(modal) as UnityEngine.UI.InputField;
+                raw.text = "typed, not applied";
+
+                modal.RequestCatalog();
+                Answer(ws, server);
+                Assert.IsFalse(modal.Catalog.GunPacksUnread);
+                Assert.AreEqual("typed, not applied", raw.text);
+
+                server.Remove(CannonPack);
+                modal.RequestCatalog();
+                Answer(ws, server);
+                Assert.IsTrue(modal.Catalog.GunPacksUnread);
+                Assert.AreEqual("typed, not applied", raw.text);
+            });
         }
 
         [Test]

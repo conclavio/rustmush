@@ -920,9 +920,22 @@ namespace TacSim.UI
             return sb.ToString();
         }
 
+        private static GunCatalog GunsFor(
+            ContentStudioCatalog catalog, IEnumerable<JsonNode> otherStagedDocs, List<StagedContentFile> files)
+        {
+            var docs = new List<JsonNode>(otherStagedDocs ?? Array.Empty<JsonNode>());
+            for (int i = 0; i < files.Count; i++) docs.Add(files[i].CurrentDoc);
+            return TacSimGunCatalogModel.ForStudio(catalog, docs);
+        }
+
+        /// <summary>
+        /// Score the staged files. <paramref name="otherStagedDocs"/> are the staged packs beside them:
+        /// a reference may lead to them, but they get no score.
+        /// </summary>
         public static StudioWorkspaceQualityRollupReport AnalyzeRollup(
             IReadOnlyList<StagedContentFile> stagedFiles,
-            ContentStudioCatalog catalog = null)
+            ContentStudioCatalog catalog = null,
+            IReadOnlyList<JsonNode> otherStagedDocs = null)
         {
             var rep = new StudioWorkspaceQualityRollupReport();
             if (stagedFiles == null || stagedFiles.Count == 0)
@@ -933,7 +946,7 @@ namespace TacSim.UI
 
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
-            var guns = TacSimGunCatalogModel.ForStudio(catalog, sorted.ConvertAll(f => f.CurrentDoc));
+            var guns = GunsFor(catalog, otherStagedDocs, sorted);
 
             int sumScore = 0;
             int lowestScore = 100;
@@ -984,11 +997,16 @@ namespace TacSim.UI
             return rep;
         }
 
+        /// <summary>
+        /// Heal the staged files. <paramref name="otherStagedDocs"/> are the staged packs beside them:
+        /// a reference may lead to them, but they are not healed.
+        /// </summary>
         public static StudioWorkspaceBatchHealResult HealStagedPacks(
             IReadOnlyList<StagedContentFile> stagedFiles,
-            ContentStudioCatalog catalog = null)
+            ContentStudioCatalog catalog = null,
+            IReadOnlyList<JsonNode> otherStagedDocs = null)
         {
-            var reportBefore = AnalyzeRollup(stagedFiles, catalog);
+            var reportBefore = AnalyzeRollup(stagedFiles, catalog, otherStagedDocs);
             var beforeRowById = new Dictionary<string, StudioWorkspaceFileQualityRow>(StringComparer.Ordinal);
             for (int i = 0; i < reportBefore.Rows.Count; i++)
                 beforeRowById[reportBefore.Rows[i].Id] = reportBefore.Rows[i];
@@ -1011,7 +1029,7 @@ namespace TacSim.UI
 
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
-            var guns = TacSimGunCatalogModel.ForStudio(catalog, sorted.ConvertAll(f => f.CurrentDoc));
+            var guns = GunsFor(catalog, otherStagedDocs, sorted);
             var nextFiles = new List<StagedContentFile>(sorted.Count);
 
             for (int i = 0; i < sorted.Count; i++)
@@ -1061,7 +1079,7 @@ namespace TacSim.UI
 
             result.Healed = result.HealedFiles.Count > 0;
             result.HealedFilesCount = result.HealedFiles.Count;
-            result.ReportAfter = result.Healed ? AnalyzeRollup(nextFiles, catalog) : reportBefore;
+            result.ReportAfter = result.Healed ? AnalyzeRollup(nextFiles, catalog, otherStagedDocs) : reportBefore;
             result.ScoreAfter = result.ReportAfter.OverallScore;
             result.GradeAfter = result.ReportAfter.OverallGrade;
             result.Summary = result.Healed
