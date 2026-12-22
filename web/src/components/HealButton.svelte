@@ -10,12 +10,14 @@
     heal,
     onAccept,
     children,
+    ...rest
   }: {
     doc: JsonValue;
     /** The repaired document. The same content as `doc` means there is nothing to repair. */
     heal: () => JsonValue;
     onAccept: (nextDoc: JsonValue) => void;
     children: Snippet;
+    "data-testid"?: string;
   } = $props();
 
   let proposal = $state.raw<{ before: JsonValue; after: JsonValue } | null>(null);
@@ -26,7 +28,7 @@
   );
 </script>
 
-<button type="button" class="heal-btn" onclick={() => (proposal = { before: doc, after: heal() })}>
+<button type="button" class="heal-btn" {...rest} onclick={() => (proposal = { before: doc, after: heal() })}>
   {@render children()}
 </button>
 {#if shown && empty}

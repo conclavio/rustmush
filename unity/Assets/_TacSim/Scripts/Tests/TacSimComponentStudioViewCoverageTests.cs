@@ -245,9 +245,8 @@ namespace TacSim.Tests
                 view.TriggerMutateRaiderUnits(0, true, "tacsim.unit.scout_mk1", "Skiff-2");
                 view.Refresh(lastDoc, string.Empty, catalog);
                 Assert.IsTrue(view.TriggerRemoveRaiderParty(1));
-                view.TriggerRepairRaiders();
 
-                // 7. Proving Scenarios + duplicate/mutate/remove/repair
+                // 7. Proving Scenarios + mutate a side
                 var scenDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""chassis"": { ""tank"": ""tacsim.unit.line_tank"" },
@@ -261,15 +260,9 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(scenDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastScenariosReport);
-                string dupScen = view.TriggerDuplicateProvingScenario(0);
-                Assert.IsFalse(string.IsNullOrEmpty(dupScen));
-                view.Refresh(lastDoc, string.Empty, catalog);
                 view.TriggerMutateScenarioSpawn(0, "red", true, 12, 14);
-                view.Refresh(lastDoc, string.Empty, catalog);
-                Assert.IsTrue(view.TriggerRemoveProvingScenario(1));
-                view.TriggerRepairProvingScenarios();
 
-                // 8. Picket cast + align
+                // 8. Picket cast
                 var picketDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""corvette"": { ""name"": ""Cutlass"", ""unit"": ""tacsim.unit.corvette"", ""x_km"": 0, ""y_km"": 0 },
@@ -277,7 +270,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(picketDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastPicketReport);
-                view.TriggerAlignPicketIntercept();
 
                 // 9. Relay service + governments + repair
                 var relaySvc = JsonNode.Parse(@"{
@@ -292,9 +284,9 @@ namespace TacSim.Tests
                 view.Refresh(lastDoc, string.Empty, catalog);
                 view.TriggerRemoveRelayGovernment(1);
                 view.Refresh(lastDoc, string.Empty, catalog);
-                Assert.Greater(view.TriggerRepairRelayServiceSla(), 0);
+                Assert.Greater(view.TriggerHealRelayConductSuite().TotalActions, 0);
 
-                // 10. Proving conduct + cases + repair
+                // 10. Proving conduct + repair
                 var conductDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""cases"": [""live_fire""],
@@ -303,14 +295,9 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(conductDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastProvingConductReport);
-                view.TriggerAddConductCase("evasion");
-                view.Refresh(lastDoc, string.Empty, catalog);
-                view.TriggerToggleConductRoleCase("escort_cases", "evasion");
-                view.Refresh(lastDoc, string.Empty, catalog);
-                view.TriggerRemoveConductCase("evasion");
-                view.TriggerRepairProvingConduct();
+                Assert.IsTrue(view.TriggerHealRelayConductSuite().Changed);
 
-                // 11. Mind Envelope + presets + clamp, and Doctrine Manifest + repair
+                // 11. Mind Envelope and Doctrine Manifest
                 var envDoc = JsonNode.Parse(@"{
                     ""schema"": { ""sections"": [{ ""id"": ""c"", ""label"": ""Conduct"", ""station"": ""helm"", ""fields"": [{ ""id"": ""leash"", ""label"": ""Leash"", ""widget"": { ""kind"": ""slider"", ""min"": 50, ""max"": 400, ""step"": 50, ""default"": 150, ""scale"": 1, ""unit"": ""m"" } }] }] },
                     ""profiles"": { ""Escort"": { ""leash"": 999 }, ""Transit"": { ""leash"": 150 } },
@@ -318,14 +305,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(envDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastMindEnvelopeReport);
-                Assert.Greater(view.TriggerClampAndSyncEnvelope(), 0);
-                view.Refresh(lastDoc, string.Empty, catalog);
-                view.TriggerAddEnvelopePreset("Picket");
-                view.Refresh(lastDoc, string.Empty, catalog);
-                string dupPre = view.TriggerDuplicateEnvelopePreset("Escort");
-                Assert.IsFalse(string.IsNullOrEmpty(dupPre));
-                view.Refresh(lastDoc, string.Empty, catalog);
-                Assert.IsTrue(view.TriggerRemoveEnvelopePreset(dupPre));
 
                 var manDoc = JsonNode.Parse(@"{
                     ""name"": ""Bad Doctrine"",
@@ -337,7 +316,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(manDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastDoctrineManifestReport);
-                Assert.Greater(view.TriggerRepairDoctrineManifest(), 0);
 
                 // 12. Arena pack + key spots + waypoints + hold modes + spawns + heal
                 var arenaDoc = JsonNode.Parse(@"{
@@ -432,7 +410,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentView_RaiderCampaignEscalationCurveAndAutoTuner_MatchWebParity()
+        public void ComponentView_RaiderCampaignEscalationCurve_MatchesWebParity()
         {
             var host = new GameObject("CompViewRaiderCurveHost");
             try
@@ -485,13 +463,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("D", view.LastRaiderCampaignCurve.CurveGrade);
                 Assert.AreEqual(1, view.LastRaiderCampaignCurve.InvertedGateCount);
 
-                Assert.AreEqual(3, view.TriggerAutoTuneRaiderEscalation());
-                Assert.IsNotNull(lastDoc);
-                view.Refresh(lastDoc, "raider_heavy", catalog);
-                Assert.AreEqual(100, view.LastRaiderCampaignCurve.CampaignCurveScore);
-                Assert.AreEqual("A", view.LastRaiderCampaignCurve.CurveGrade);
-                Assert.AreEqual(0, view.LastRaiderCampaignCurve.Findings.Count);
-                Assert.AreEqual(0, view.TriggerAutoTuneRaiderEscalation());
             }
             finally
             {
@@ -511,7 +482,7 @@ namespace TacSim.Tests
                 mindDoc["kind"] = JsonNode.FromString("mind_script");
                 mindDoc["repo_path"] = JsonNode.FromString("minds/hygiene.rhai");
                 mindDoc["source"] = JsonNode.FromString(
-                    "fn helper_live(v) { return best_hostile(v); }\n" +
+                    "fn helper_live(v) { return contact(v, 1); }\n" +
                     "fn dead_legacy(v) { return range_to(v, 0); }\n" +
                     "fn dead_chain(v) { return dead_legacy(v); }\n" +
                     "fn think(v, c) { let f = helper_live(v); if f != () { lock(f.id); } hold(); }");

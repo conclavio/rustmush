@@ -1,0 +1,73 @@
+{
+  "tool": "proving_scenarios",
+  "cases": [
+    {
+      "name": "mode",
+      "files": [
+        {
+          "id": "proving/scenarios.json",
+          "repo_path": "proving/scenarios.json",
+          "adds": [
+            {
+              "at": "/scenarios/1/mode",
+              "value": "hold"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "healed_side",
+      "files": [
+        {
+          "id": "proving/scenarios.json",
+          "repo_path": "proving/scenarios.json",
+          "adds": [
+            {
+              "at": "/scenarios/1/red/-",
+              "value": [
+                104,
+                97
+              ]
+            },
+            {
+              "at": "/scenarios/1/red/-",
+              "value": [
+                105,
+                97
+              ]
+            },
+            {
+              "at": "/scenarios/1/red/-",
+              "value": [
+                105,
+                98
+              ]
+            },
+            {
+              "at": "/scenarios/1/red/-",
+              "value": [
+                105,
+                99
+              ]
+            },
+            {
+              "at": "/scenarios/1/red/-",
+              "value": [
+                105,
+                100
+              ]
+            },
+            {
+              "at": "/scenarios/1/red/-",
+              "value": [
+                105,
+                101
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

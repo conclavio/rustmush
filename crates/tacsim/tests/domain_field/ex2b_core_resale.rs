@@ -141,6 +141,14 @@ fn ex2b_a_stored_core_is_resold_to_the_player_its_seller_names() {
     assert_eq!(place_of(&world, core), Some(pilot));
     let listed = run(&mut world.rig.tw, buyer, "+core/offers");
     assert!(listed.contains(&format!("Core #{}", core.0)), "{listed}");
+    // CL.0: the buyer's row offers the command that states the terms; the seller's offers none.
+    for (who, offers) in [
+        (buyer, vec![format!("+core/accept #{}", core.0)]),
+        (pilot, Vec::new()),
+    ] {
+        let events = world.rig.tw.run(who, "+core/offers");
+        assert_eq!(mush_testkit::offered(&events), offers);
+    }
 
     // 2. A third party: the verb answers there is no offer for them, and the action itself,
     // typed straight to the provider, is refused. Nothing paid or moved.
@@ -179,6 +187,15 @@ fn ex2b_a_stored_core_is_resold_to_the_player_its_seller_names() {
     assert!(quote.contains(&format!("core #{}", core.0)), "{quote}");
     assert!(quote.contains(head(r::RESALE_HOW)), "{quote}");
     let line = format!("+core/accept #{}=go", core.0);
+    let events = world
+        .rig
+        .tw
+        .run(buyer, &format!("+core/accept #{}", core.0));
+    assert_eq!(
+        mush_testkit::offered(&events),
+        Vec::<String>::new(),
+        "the terms answer the marked command; marking them would make a button that repeats it"
+    );
     let (out, landed) = says(&mut world, buyer, &line);
     assert!(out.contains(head(r::RESALE_ACCEPTING)), "{out}");
     let receipt = landed_one(&line, &landed);

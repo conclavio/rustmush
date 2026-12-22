@@ -9,8 +9,12 @@ import {
   bodyPositionAuAtDay,
   computeFlipBurnTransit,
   findOptimalTransitWindow,
+  healOuterBodiesPack,
   indexBodiesById,
-  repairOuterBodiesMetadata,
+  OUTER_BODY_PRESETS,
+  addOuterBody,
+  duplicateOuterBody,
+  stampOuterBodyPreset,
   updateOuterBodyMetadata,
 } from "./outer-bodies-studio";
 
@@ -69,6 +73,19 @@ function makeOuterBodiesDoc(): JsonValue {
       },
     },
   };
+}
+
+const SHIPPED = JSON.parse(
+  readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content/sky/outer_bodies.json"), "utf8"),
+) as JsonValue;
+
+/** The pack above with a summary that says what each table says. */
+function makeSoundOuterBodiesDoc(): JsonValue {
+  return healOuterBodiesPack(makeOuterBodiesDoc()).doc;
+}
+
+function defOf(doc: JsonValue, id: string): Record<string, JsonValue> {
+  return (doc as { entries: Record<string, { def: Record<string, JsonValue> }> }).entries[id]!.def;
 }
 
 describe("outer-bodies-studio", () => {
@@ -188,12 +205,7 @@ describe("outer-bodies-studio", () => {
     expect(nepHop.synodicPeriodDays).toBeNull();
   });
 
-  it("audits canonical Rust outer_bodies schema rules and repairs broken clusters, epochs, and periods in one click", () => {
-    const cleanAudit = auditOuterBodiesPack(makeOuterBodiesDoc());
-    expect(cleanAudit.errorCount).toBe(0);
-    expect(cleanAudit.warningCount).toBe(0);
-    expect(cleanAudit.healthScore).toBe(100);
-
+  it("finds what the server refuses in a broken pack, and the heal changes only that", () => {
     const brokenDoc: JsonValue = {
       manifest: { id: "tacsim.sky.outer_bodies", version: 1, kind: "rules_definition" },
       entries: {
@@ -233,32 +245,92 @@ describe("outer-bodies-studio", () => {
       },
     };
 
-    const badAudit = auditOuterBodiesPack(brokenDoc);
-    expect(badAudit.findings.some((f) => f.code === "NON_POSITIVE_PERIOD")).toBe(true);
-    expect(badAudit.findings.some((f) => f.code === "NON_MONOTONIC_ELEMENTS")).toBe(true);
-    expect(badAudit.findings.some((f) => f.code === "UNKNOWN_PARENT")).toBe(true);
-    expect(badAudit.findings.some((f) => f.code === "INVALID_CLUSTER_ZONE")).toBe(true);
-    expect(badAudit.findings.some((f) => f.code === "UNKNOWN_ORE_FAMILY")).toBe(true);
+    const codes = auditOuterBodiesPack(brokenDoc).findings.map((f) => f.code);
+    for (const code of [
+      "NON_POSITIVE_PERIOD",
+      "NON_MONOTONIC_ELEMENTS",
+      "MISSING_EPOCH_IC",
+      "UNKNOWN_PARENT",
+      "INVALID_CLUSTER_ZONE",
+      "UNKNOWN_ORE_FAMILY",
+    ]) {
+      expect(codes).toContain(code);
+    }
 
-    const repaired = repairOuterBodiesMetadata(brokenDoc);
-    expect(repaired.fixedCount).toBeGreaterThanOrEqual(7);
-    expect(repaired.repairedPeriods).toBe(1);
-    expect(repaired.normalizedZones).toBe(1);
-    expect(repaired.seededOres).toBe(1);
-    expect(repaired.seededSpectrals).toBe(1);
-    expect(repaired.strippedUnknownTags).toBe(2);
-    expect(repaired.fixedEpochs).toBeGreaterThanOrEqual(2);
+    const healed = healOuterBodiesPack(brokenDoc);
+    expect(auditOuterBodiesPack(healed.doc).errorCount).toBe(0);
+    const cluster = defOf(healed.doc, "bad_cluster");
+    expect(cluster.elements).toHaveLength(2);
+    expect(cluster.epoch_ic).toBe(73794240000);
+    expect(cluster.period_days).toBe(3600);
+    expect(defOf(healed.doc, "orphan_moon").parent).toBe("jupiter");
+    // The loader takes any zone, ore family or spectral class, so the heal leaves the author's words.
+    expect(cluster.zone).toBe("outer_rim");
+    expect(cluster.ore_families).toEqual(["unobtainium"]);
+    expect(cluster.spectral_classes).toEqual(["x_type"]);
+    expect(healOuterBodiesPack(healed.doc).totalChanges).toBe(0);
+  });
 
-    const postAudit = auditOuterBodiesPack(repaired.doc);
-    // Only the unrepairable UNKNOWN_PARENT ('planet_x') remains
-    expect(postAudit.findings.map((f) => f.code)).toEqual(["UNKNOWN_PARENT"]);
-    const rep = analyzeOuterBodiesPack(repaired.doc);
-    const fixedCluster = rep.bodies.find((b) => b.id === "bad_cluster")!;
-    expect(fixedCluster.periodDays).toBeCloseTo(365.256 * Math.pow(4.0, 1.5), 1);
-    expect(fixedCluster.zone).toBe("frontier");
-    expect(fixedCluster.oreFamilies).toEqual(["ice_ore", "metal_ore"]);
-    expect(fixedCluster.spectralClasses).toEqual(["c_type", "s_type"]);
-    expect(fixedCluster.elementCount).toBe(2);
+  it("names a parent that the server does not know", () => {
+    // The server knows only Jupiter and Saturn outside the pack.
+    const added = addOuterBody(SHIPPED, { id: "deimos", outerKind: "moon", parent: "mars" });
+    expect(auditOuterBodiesPack(added.doc).findings.map((f) => f.code)).toEqual(["UNKNOWN_PARENT"]);
+  });
+
+  it("holds a body's summary to its elements table, as the server does", () => {
+    expect(auditOuterBodiesPack(SHIPPED).findings).toEqual([]);
+    for (const [field, value] of [
+      ["orbit_au", 2.9],
+      ["phase_deg_at_epoch", 296.377],
+      ["period_days", 1720],
+    ] as const) {
+      const doc = structuredClone(SHIPPED);
+      const shipped = defOf(doc, "ceres_halo")[field] as number;
+      defOf(doc, "ceres_halo")[field] = value;
+      expect(auditOuterBodiesPack(doc).findings.map((f) => f.code), field).toEqual(["ELEMENTS_DISAGREE"]);
+      expect(analyzeOuterBodiesReadiness(doc).readyForRelease).toBe(false);
+      const healed = healOuterBodiesPack(doc);
+      expect(healed.totalChanges).toBe(1);
+      expect(Math.abs((defOf(healed.doc, "ceres_halo")[field] as number) - shipped)).toBeLessThan(shipped * 0.005);
+    }
+  });
+
+  it("keeps the summary and the table in step when a body is added, stamped, duplicated or edited", () => {
+    const errors = (doc: JsonValue) => auditOuterBodiesPack(doc).findings.filter((f) => f.severity === "error");
+    for (const outerKind of ["planet", "moon", "asteroid_cluster"]) {
+      expect(errors(addOuterBody(SHIPPED, { outerKind }).doc), outerKind).toEqual([]);
+    }
+    for (const p of OUTER_BODY_PRESETS) {
+      const stamped = stampOuterBodyPreset(SHIPPED, p.id);
+      expect(errors(stamped.doc), p.id).toEqual([]);
+      const edited = updateOuterBodyMetadata(stamped.doc, stamped.bodyId, {
+        orbitAu: 4.25,
+        periodDays: 3100,
+        phaseDegAtEpoch: 200,
+      });
+      expect(errors(edited), p.id).toEqual([]);
+      expect(defOf(edited, stamped.bodyId).elements).toEqual([
+        [74152540800, 4.25, 0, 0, 0, 0, 200, 0.116129032],
+      ]);
+    }
+    for (const id of Object.keys((SHIPPED as { entries: object }).entries)) {
+      const copy = duplicateOuterBody(SHIPPED, id);
+      expect(errors(copy.doc), id).toEqual([]);
+      expect(defOf(copy.doc, copy.bodyId).elements).toHaveLength(1);
+    }
+  });
+
+  it("leaves the orbit of a body with many rows to its table", () => {
+    const edited = updateOuterBodyMetadata(SHIPPED, "ceres_halo", {
+      orbitAu: 4,
+      periodDays: 10,
+      phaseDegAtEpoch: 1,
+      recalcKeplerPeriod: true,
+      radiusKm: 510,
+    });
+    const expected = structuredClone(SHIPPED);
+    defOf(expected, "ceres_halo").radius_km = 510;
+    expect(edited).toEqual(expected);
   });
 
   it("updates asteroid cluster zone and ore_families without disturbing ephemeris elements", () => {
@@ -275,60 +347,9 @@ describe("outer-bodies-studio", () => {
     expect(rep.frontierClusterCount).toBe(1);
   });
 
-  it("resolves in-document parent orbit_au when classifying repaired asteroid cluster zones", () => {
-    const customParentDoc: JsonValue = {
-      manifest: { id: "tacsim.sky.outer_bodies", version: 1, kind: "rules_definition" },
-      entries: {
-        planet_nine: {
-          kind: "body",
-          def: {
-            outer_kind: "planet",
-            orbit_au: 6.5,
-            period_days: 6050,
-            phase_deg_at_epoch: 0,
-            epoch_ic: 73794240000,
-            radius_km: 18000,
-            surface_mg: 900,
-            elements: [[73794240000, 6.5, 0.02, 1.0, 0, 0, 0, 0.05]],
-          },
-        },
-        nine_ring: {
-          kind: "body",
-          def: {
-            outer_kind: "asteroid_cluster",
-            parent: "planet_nine",
-            orbit_au: 0.02,
-            period_days: 5.0,
-            phase_deg_at_epoch: 0,
-            epoch_ic: 73794240000,
-            radius_km: 400,
-            surface_mg: 1,
-            elements: [[73794240000, 0.02, 0.01, 0.5, 0, 0, 0, 72.0]],
-          },
-        },
-      },
-    };
-    const repaired = repairOuterBodiesMetadata(customParentDoc);
-    const rep = analyzeOuterBodiesPack(repaired.doc);
-    const ring = rep.bodies.find((b) => b.id === "nine_ring")!;
-    expect(ring.zone).toBe("frontier");
-    expect(auditOuterBodiesPack(repaired.doc).healthScore).toBe(100);
-  });
-
-  it("scores the shipped outer_bodies.json 100% and finds the fault of an empty pack", () => {
-    const shippedPath = path.resolve(
-      process.cwd(),
-      "..",
-      "crates",
-      "tacsim",
-      "content",
-      "sky",
-      "outer_bodies.json",
-    );
-    const shippedDoc = JSON.parse(readFileSync(shippedPath, "utf8")) as JsonValue;
-    const shippedReady = analyzeOuterBodiesReadiness(shippedDoc);
+  it("has nothing to say about the shipped pack, and never adds a body to a pack", () => {
+    const shippedReady = analyzeOuterBodiesReadiness(SHIPPED);
     expect(shippedReady.readinessScore).toBe(100);
-    expect(shippedReady.readinessGrade).toBe("A");
     expect(shippedReady.readyForRelease).toBe(true);
     expect(shippedReady.autoFixableCount).toBe(0);
     expect(shippedReady.coveredOreFamilies).toEqual([
@@ -338,13 +359,24 @@ describe("outer-bodies-studio", () => {
       "strategic_ore",
     ]);
     expect(shippedReady.coveredSpectralClasses).toEqual(["c_type", "s_type", "m_type"]);
+    const healed = healOuterBodiesPack(SHIPPED);
+    expect(healed.totalChanges).toBe(0);
+    expect(healed.doc).toEqual(SHIPPED);
+
+    // A pack that lacks ore families, zones and kinds gets advice and no change.
+    const sound = makeSoundOuterBodiesDoc();
+    const advice = analyzeOuterBodiesReadiness(sound);
+    expect(advice.totalWarningCount).toBeGreaterThan(0);
+    expect(advice.autoFixableCount).toBe(0);
+    expect(healOuterBodiesPack(sound).doc).toEqual(sound);
 
     const emptyDoc: JsonValue = {
       manifest: { id: "tacsim.sky.outer_bodies", version: 1, kind: "rules_definition" },
       entries: {},
     };
-    const emptyBefore = analyzeOuterBodiesReadiness(emptyDoc);
-    expect(emptyBefore.totalErrorCount).toBe(1);
-    expect(emptyBefore.findings.some((f) => f.code === "EMPTY_OUTER_BODIES_PACK")).toBe(true);
+    expect(analyzeOuterBodiesReadiness(emptyDoc).findings.map((f) => f.code)).toEqual([
+      "EMPTY_OUTER_BODIES_PACK",
+    ]);
+    expect(healOuterBodiesPack(emptyDoc).doc).toEqual(emptyDoc);
   });
 });

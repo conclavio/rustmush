@@ -155,9 +155,9 @@ What ties the client to the server:
 
 What ties it to the web client: `crates/tacsim/tests/support/studio_twin_parity.json` and
 `web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. Both tests lay
-`studio_gun_parity.json` and then `studio_healer_parity.json`, from the same folder, over the first
-file: their answers for the gun tools, the audits and the healers replace the older ones. No Rust code
-reads them, so both clients can be wrong together.
+`studio_gun_parity.json`, `studio_unit_parity.json` and then `studio_healer_parity.json`, from the same
+folder, over the first file: their answers for the gun tools, the unit and hull tools, the audits and the
+healers replace the older ones. No Rust code reads them, so both clients can be wrong together.
 
 The studio's gun tools read their figures from a copy of the shipped gun, ammunition, space mount and
 unit packs, in `TacSimShippedGunPacks.cs`. After a change to those packs, run

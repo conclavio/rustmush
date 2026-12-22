@@ -43,6 +43,15 @@ fn line(ctx: &mut Ctx<'_>, text: impl Into<String>) {
     ctx.out
         .sys_to_actor(ctx.actor, "tacsim.detachment", text.into());
 }
+/// A line whose `command` a client may show as a button.
+fn offer_line(ctx: &mut Ctx<'_>, lead: &str, command: &str) {
+    ctx.out.offer_to_actor(
+        ctx.actor,
+        "tacsim.detachment",
+        &format!("{lead}{command}"),
+        &[command],
+    );
+}
 pub(crate) fn describe(terms: &HireTerms) -> String {
     let scope = match terms.mission_scope {
         NpcMissionScope::SubordinateOperator => "unit operator",
@@ -131,7 +140,7 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     super::wages::offer_clause(ctx.w, &offer.terms)
                 ),
             );
-            line(ctx, format!("Accept: +sortie/hire #{}", offer.npc.0));
+            offer_line(ctx, "Accept: ", &format!("+sortie/hire #{}", offer.npc.0));
         }
         let wages = super::wages::offers_footer(ctx.w);
         line(ctx, wages);
@@ -172,7 +181,7 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "Contract recorded. Physical presence is checked separately at preparation and launch.",
         );
         if contract.employer == ctx.actor {
-            line(ctx, format!("Board: +sortie/board #{}", npc.0));
+            offer_line(ctx, "Board: ", &format!("+sortie/board #{}", npc.0));
             line(
                 ctx,
                 format!("Leave a returned unit: +sortie/unseat #{}", npc.0),

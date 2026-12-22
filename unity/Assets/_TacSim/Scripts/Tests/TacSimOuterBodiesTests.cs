@@ -158,17 +158,11 @@ namespace TacSim.Tests
             Assert.Greater(audit.ErrorCount, 0);
             Assert.Greater(audit.WarningCount, 0);
 
-            var repaired = TacSimOuterBodiesModel.RepairMetadata(doc, out var repSummary);
-            Assert.GreaterOrEqual(repSummary.FixedCount, 7);
-            Assert.AreEqual(1, repSummary.RepairedPeriods);
-            Assert.AreEqual(1, repSummary.NormalizedZones);
-            Assert.AreEqual(1, repSummary.SeededOres);
-            Assert.AreEqual(1, repSummary.SeededSpectrals);
-
-            var postAudit = TacSimOuterBodiesModel.AuditOuterBodies(repaired);
-            Assert.AreEqual(0, postAudit.ErrorCount);
-            Assert.AreEqual(0, postAudit.WarningCount);
-            Assert.AreEqual(100, postAudit.HealthScore);
+            var repaired = TacSimOuterBodiesModel.HealOuterBodiesPack(doc, out _);
+            Assert.AreEqual(0, TacSimOuterBodiesModel.AuditOuterBodies(repaired).ErrorCount);
+            // The loader takes any zone, ore family or spectral class, so the heal leaves the author's words.
+            Assert.AreEqual("outer_rim", repaired["entries"]["bad_cluster"]["def"].Str("zone", ""));
+            Assert.AreEqual("unobtainium", repaired["entries"]["bad_cluster"]["def"]["ore_families"][0].AsString(""));
 
             var patched = TacSimOuterBodiesModel.UpdateOuterBodyMetadata(repaired, "bad_cluster", "core", new[] { "strategic_ore" }, new[] { "m_type" });
             var patchedReport = TacSimOuterBodiesModel.Analyze(patched);
@@ -177,7 +171,7 @@ namespace TacSim.Tests
             Assert.AreEqual(1, patchedCluster.SpectralClasses.Count);
             Assert.AreEqual("m_type", patchedCluster.SpectralClasses[0]);
 
-            // Resolves in-document custom parent orbit_au during zone repair & exposes ParentXAu/ParentYAu
+            // Resolves an in-document custom parent & exposes ParentXAu/ParentYAu
             var customDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"", ""version"": 1, ""kind"": ""rules_definition"" },
                 ""entries"": {
@@ -191,18 +185,17 @@ namespace TacSim.Tests
                     }
                 }
             }");
-            var customRepaired = TacSimOuterBodiesModel.RepairMetadata(customDoc, out _);
+            var customRepaired = TacSimOuterBodiesModel.HealOuterBodiesPack(customDoc, out _);
             var customReport = TacSimOuterBodiesModel.Analyze(customRepaired);
             var customById = TacSimOuterBodiesModel.IndexBodiesById(customReport.Bodies);
-            Assert.AreEqual("frontier", customById["nine_ring"].Zone);
             var ringPos = TacSimOuterBodiesModel.BodyPositionAuAtDay(customById["nine_ring"], 0.0, customById);
             Assert.IsTrue(ringPos.ParentXAu.HasValue && ringPos.ParentYAu.HasValue);
-            Assert.AreEqual(6.5, ringPos.ParentXAu.Value, 0.01);
+            Assert.AreEqual(6.37, ringPos.ParentXAu.Value, 0.01);
 
             // Add, duplicate, update orbital parameters, and enforce parent-dependency & minimum-body guards on remove
             var addedDoc = TacSimOuterBodiesModel.AddOuterBody(customRepaired, out string newClusterId, "trojan_l4", "asteroid_cluster", "", 5.2);
             Assert.AreEqual("trojan_l4", newClusterId);
-            Assert.AreEqual(100, TacSimOuterBodiesModel.AuditOuterBodies(addedDoc).HealthScore);
+            Assert.AreEqual(0, TacSimOuterBodiesModel.AuditOuterBodies(addedDoc).ErrorCount);
 
             var dupDoc = TacSimOuterBodiesModel.DuplicateOuterBody(addedDoc, newClusterId, out string dupId);
             Assert.AreEqual("trojan_l4_copy", dupId);
@@ -220,6 +213,69 @@ namespace TacSim.Tests
             var prunedDoc = TacSimOuterBodiesModel.RemoveOuterBody(updatedDoc, dupId, out string removeErr);
             Assert.IsTrue(string.IsNullOrEmpty(removeErr));
             Assert.IsFalse(prunedDoc["entries"].ContainsKey(dupId));
+        }
+
+        private static JsonNode Shipped() =>
+            TacSimContentWizardGoldenTests.Read("content", "sky", "outer_bodies.json");
+
+        [Test]
+        public void ASummaryIsHeldToItsElementsTableAndTheHealTakesTheTablesNumbers()
+        {
+            var shipped = Shipped();
+            Assert.AreEqual(0, TacSimOuterBodiesModel.AuditOuterBodies(shipped).Findings.Count);
+            var same = TacSimOuterBodiesModel.HealOuterBodiesPack(shipped, out var none);
+            Assert.AreEqual(0, none.TotalChanges);
+            Assert.AreEqual(shipped.ToJson(), same.ToJson());
+
+            foreach (var (field, value) in new[] { ("orbit_au", 2.9), ("phase_deg_at_epoch", 296.377), ("period_days", 1720.0) })
+            {
+                var doc = Shipped();
+                var def = doc["entries"]["ceres_halo"]["def"];
+                double before = def.Double(field, 0.0);
+                def[field] = JsonNode.FromDouble(value);
+                var audit = TacSimOuterBodiesModel.AuditOuterBodies(doc);
+                Assert.AreEqual(1, audit.Findings.Count, field);
+                Assert.AreEqual("ELEMENTS_DISAGREE", audit.Findings[0].Code);
+                var healed = TacSimOuterBodiesModel.HealOuterBodiesPack(doc, out var result);
+                Assert.AreEqual(1, result.TotalChanges, field);
+                Assert.AreEqual(before, healed["entries"]["ceres_halo"]["def"].Double(field, 0.0), before * 0.005, field);
+            }
+        }
+
+        [Test]
+        public void AddStampDuplicateAndEditKeepTheSummaryAndTheTableInStep()
+        {
+            var shipped = Shipped();
+            foreach (var preset in new[] { "main_belt_metallic", "trojan_ice_cluster", "jovian_ice_moon", "kuiper_dwarf_world" })
+            {
+                var stamped = TacSimOuterBodiesModel.StampOuterBodyPreset(shipped, preset, out string id);
+                Assert.AreEqual(0, TacSimOuterBodiesModel.AuditOuterBodies(stamped).ErrorCount, preset);
+                var edited = TacSimOuterBodiesModel.UpdateOuterBodyMetadata(stamped, id, orbitAu: 4.25, periodDays: 3100.0, phaseDegAtEpoch: 200.0);
+                Assert.AreEqual(0, TacSimOuterBodiesModel.AuditOuterBodies(edited).ErrorCount, preset);
+            }
+            foreach (var id in shipped["entries"].AsObject().Keys)
+            {
+                var copy = TacSimOuterBodiesModel.DuplicateOuterBody(shipped, id, out string copyId);
+                Assert.AreEqual(0, TacSimOuterBodiesModel.AuditOuterBodies(copy).ErrorCount, id);
+                Assert.AreEqual(1, copy["entries"][copyId]["def"]["elements"].AsArray().Count);
+            }
+            // A body with many rows is where its table says.
+            var same = TacSimOuterBodiesModel.UpdateOuterBodyMetadata(shipped, "ceres_halo", orbitAu: 4.0, periodDays: 10.0, phaseDegAtEpoch: 1.0);
+            Assert.AreEqual(shipped.ToJson(), same.ToJson());
+        }
+
+        [Test]
+        public void TheHealNeverAddsABodyOrAnOreFamily()
+        {
+            var empty = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"" }, ""entries"": {} }");
+            Assert.AreEqual(1, TacSimOuterBodiesModel.AnalyzeOuterBodiesReadiness(empty).TotalErrorCount);
+            Assert.AreEqual(empty.ToJson(), TacSimOuterBodiesModel.HealOuterBodiesPack(empty, out _).ToJson());
+
+            var partial = TacSimOuterBodiesModel.HealOuterBodiesPack(JsonNode.Parse(OuterBodiesJson), out var healed);
+            Assert.Greater(healed.AfterReadiness.TotalWarningCount, 0);
+            Assert.AreEqual(0, healed.AfterReadiness.AutoFixableCount);
+            TacSimOuterBodiesModel.HealOuterBodiesPack(partial, out var second);
+            Assert.AreEqual(0, second.TotalChanges);
         }
 
         [Test]

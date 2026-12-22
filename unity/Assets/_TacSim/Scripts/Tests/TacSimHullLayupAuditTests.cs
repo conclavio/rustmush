@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.UI;
 
 namespace TacSim.Tests
@@ -71,12 +72,11 @@ namespace TacSim.Tests
             Assert.AreEqual(0, report.WarningCount);
             Assert.AreEqual(100, report.HealthScore);
 
-            TacSimHullLayupAuditModel.Repair(doc, SampleUnits(), out int fixedCount);
-            Assert.AreEqual(0, fixedCount);
+            Assert.IsFalse(TacSimHullLayupAuditModel.HealFleetPack(doc, SampleUnits(), SampleGoods()).Changed);
         }
 
         [Test]
-        public void BrokenHullPackIsFlaggedAndRepairedTo100Health()
+        public void BrokenHullPackIsFlagged_AndItsLegalFiguresStayAsAuthored()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
@@ -112,21 +112,18 @@ namespace TacSim.Tests
             var before = TacSimHullLayupAuditModel.Audit(doc, SampleUnits(), SampleGoods());
             Assert.GreaterOrEqual(before.ErrorCount, 5);
 
-            var repaired = TacSimHullLayupAuditModel.Repair(doc, SampleUnits(), out int fixedCount);
-            Assert.GreaterOrEqual(fixedCount, 7);
-
-            var after = TacSimHullLayupAuditModel.Audit(repaired, SampleUnits(), SampleGoods());
-            Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(0, after.WarningCount);
-            Assert.AreEqual(100, after.HealthScore);
+            // Every one of these figures loads, so the heal leaves them to the author.
+            var healed = TacSimHullLayupAuditModel.HealFleetPack(doc, SampleUnits(), SampleGoods());
+            Assert.IsFalse(healed.Changed);
+            Assert.AreSame(doc, healed.Doc);
         }
 
         [Test]
-        public void LegacyArmourBipedResolvesWalkerAndDuplicateInputsRepairCleanly()
+        public void DuplicateInputIsReported_AndARecipeOfNoWorkIsMended()
         {
             var units = new List<StudioUnitCatalogEntry>
             {
-                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", UnitClass = "armour", DryMassT = 0.0 },
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", UnitClass = "walker", DryMassT = 0.0 },
             };
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
@@ -155,16 +152,16 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "DUPLICATE_INPUT_COMMODITY"));
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_WORK_UNITS"));
 
-            var repaired = TacSimHullLayupAuditModel.Repair(doc, units, out int fixedCount);
-            Assert.AreEqual(2, fixedCount);
-            var after = TacSimHullLayupAuditModel.Audit(repaired, units, SampleGoods());
+            var healed = TacSimHullLayupAuditModel.HealFleetPack(doc, units, SampleGoods());
+            Assert.AreEqual(1, healed.TotalFixes);
+            var after = TacSimHullLayupAuditModel.Audit(healed.Doc, units, SampleGoods());
             Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(0, after.WarningCount);
+            Assert.AreEqual("DUPLICATE_INPUT_COMMODITY", string.Join(",", after.Findings.ConvertAll(f => f.Code)));
             Assert.AreEqual(48, after.Rows[0].WorkUnits);
         }
 
         [Test]
-        public void ExtraOutputsAndNonPositiveExtraInputsAreFlaggedAndRepaired()
+        public void RefusedInputLinesAreMended_AndAnExtraOutputIsLeft()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
@@ -195,11 +192,10 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "KIT_OUTPUT_ID_MISMATCH"));
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_INPUT_UNITS"));
 
-            var repaired = TacSimHullLayupAuditModel.Repair(doc, SampleUnits(), out int fixedCount);
-            Assert.AreEqual(2, fixedCount);
-            var after = TacSimHullLayupAuditModel.Audit(repaired, SampleUnits(), SampleGoods());
-            Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(0, after.WarningCount);
+            var healed = TacSimHullLayupAuditModel.HealFleetPack(doc, SampleUnits(), SampleGoods());
+            Assert.AreEqual(2, healed.TotalFixes);
+            var after = TacSimHullLayupAuditModel.Audit(healed.Doc, SampleUnits(), SampleGoods());
+            Assert.AreEqual("KIT_OUTPUT_ID_MISMATCH", string.Join(",", after.Findings.ConvertAll(f => f.Code)));
         }
 
         [Test]
@@ -229,15 +225,15 @@ namespace TacSim.Tests
             Assert.AreEqual(0, before.Rows[0].WorkUnits);
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_WORK_UNITS"));
 
-            var repaired = TacSimHullLayupAuditModel.Repair(doc, null, out int fixedCount);
-            Assert.AreEqual(1, fixedCount);
-            var after = TacSimHullLayupAuditModel.Audit(repaired, null, SampleGoods());
+            var healed = TacSimHullLayupAuditModel.HealFleetPack(doc, null, SampleGoods());
+            Assert.AreEqual(1, healed.TotalFixes);
+            var after = TacSimHullLayupAuditModel.Audit(healed.Doc, null, SampleGoods());
             Assert.AreEqual(0, after.ErrorCount);
             Assert.AreEqual(48, after.Rows[0].WorkUnits);
         }
 
         [Test]
-        public void ComponentStudioView_HullLayupFleetReadinessAndHealer_WorksEndToEnd()
+        public void ComponentStudioView_HullHeal_NeitherDeletesAnOrphanNorWritesARecipe()
         {
             var rootGo = new UnityEngine.GameObject("HullFleetViewTestRoot");
             try
@@ -296,22 +292,162 @@ namespace TacSim.Tests
 
                 var res = view.TriggerHealHullLayupFleetPack();
                 Assert.IsNotNull(res);
-                Assert.IsTrue(res.Changed);
-                Assert.AreEqual(1, res.PrunedOrphanIds.Count);
-                Assert.AreEqual(1, res.SynthesizedEntryIds.Count);
-                Assert.IsNotNull(committed);
-                StringAssert.Contains("Grade A", statusMsg);
-
-                view.Refresh(committed, "dray", catalog);
-                Assert.AreEqual(100, view.LastHullLayupReadiness.ReadinessScore);
-                Assert.AreEqual(100, view.LastHullLayupReadiness.FleetCoveragePct);
-                Assert.IsTrue(view.LastHullLayupReadiness.ReadyForRelease);
-                Assert.IsFalse(view.TriggerHealHullLayupFleetPack().Changed);
+                Assert.IsFalse(res.Changed);
+                Assert.IsNull(committed);
+                Assert.IsNull(statusMsg);
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
+        }
+
+        private static JsonNode SkiffHulls(int work) => JsonNode.Parse(@"{
+            ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
+            ""entries"": { ""skiff"": { ""kind"": ""recipe"", ""def"": {
+                ""label"": ""Skiff hull"", ""output_lots"": ""each"",
+                ""inputs"": [
+                    { ""commodity"": ""structural_alloys"", ""units"": 163 },
+                    { ""commodity"": ""industrial_parts"", ""units"": 55 }
+                ],
+                ""outputs"": [{ ""commodity"": ""tacsim.hull_kit.skiff"", ""units"": 1 }],
+                ""requires"": [""tacsim.yard""], ""work_units"": " + work + @"
+            } } }
+        }");
+
+        private const string SkiffUnit = @"{
+            ""manifest"": { ""id"": ""tacsim.pack.skiff"", ""version"": 1 },
+            ""entries"": { ""tacsim.unit.skiff"": { ""kind"": ""unit"", ""def"": {
+                ""label"": ""Skiff"", ""class"": ""hauler"",
+                ""sections"": [{ ""id"": ""hull"", ""facets"": [{ ""id"": ""front"", ""armor"": 5 }], ""internals"": 9 }],
+                ""logistics"": { ""dry_mass_t"": 240, ""berths"": 1 }
+            } } }
+        }";
+
+        private static ContentStudioCatalog StationOnServer()
+        {
+            var catalog = new ContentStudioCatalog();
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.space_station", UnitClass = "station", IsShip = true });
+            return catalog;
+        }
+
+        [Test]
+        public void WorkspaceRollup_FindsTheUnitOfAHullRecipeAmongTheStagedPacks()
+        {
+            StagedContentFile Hulls(int work) => new StagedContentFile { Id = "hulls", RepoPath = "industry/hulls-v2.json", CurrentDoc = SkiffHulls(work) };
+            var unit = new StagedContentFile { Id = "skiff", RepoPath = "units/skiff.json", CurrentDoc = JsonNode.Parse(SkiffUnit) };
+            var catalog = StationOnServer();
+            StudioWorkspaceFileQualityRow Row(StagedContentFile[] files, ContentStudioCatalog cat, params StagedContentFile[] beside) =>
+                TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, cat, beside).Rows.Find(r => r.Id == "hulls");
+
+            StringAssert.Contains("neither on the server nor staged: skiff", Row(new[] { Hulls(288) }, catalog).NextAction);
+            foreach (var row in new[] { Row(new[] { Hulls(288), unit }, catalog), Row(new[] { Hulls(288) }, catalog, unit) })
+            {
+                Assert.AreEqual(0, row.ErrorCount);
+                Assert.AreEqual(0, row.WarningCount);
+                Assert.AreEqual("No fault found in the hull recipes", row.NextAction);
+            }
+            // Before the server's list is here, nobody can say that a hull has no unit.
+            var cutter = new StagedContentFile { Id = "cutter", RepoPath = "units/cutter.json", CurrentDoc = JsonNode.Parse(SkiffUnit.Replace("skiff", "cutter")) };
+            StringAssert.Contains("nor staged: skiff", Row(new[] { Hulls(288), cutter }, catalog).NextAction);
+            StringAssert.DoesNotContain("nor staged", Row(new[] { Hulls(288), cutter }, null).NextAction);
+            var delta = TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(new[] { Hulls(288), unit }, catalog).Rows.Find(r => r.Id == "hulls");
+            Assert.AreEqual(0, delta.CurrentErrors + delta.CurrentWarnings);
+
+            // The mend of a recipe of no work reads the staged unit's dry mass.
+            var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(new[] { Hulls(0), unit }, catalog).HealedFiles.Find(f => f.Id == "hulls");
+            Assert.AreEqual(288, healed.NextDoc["entries"]["skiff"]["def"].Int("work_units", 0));
+        }
+
+        [Test]
+        public void HullUnits_KeepTheServersFiguresOfAUnitThatIsNotStaged()
+        {
+            var catalog = StationOnServer();
+            var skiff = new StudioUnitCatalogEntry { UnitId = "tacsim.unit.skiff", UnitClass = "hauler", IsShip = true, DryMassT = 240 };
+            catalog.Units.Add(skiff);
+            StagedContentFile[] Hulls(int work) => new[] { new StagedContentFile { Id = "hulls", RepoPath = "industry/hulls-v2.json", CurrentDoc = SkiffHulls(work) } };
+
+            var units = TacSimStagedCatalogOverlayModel.HullUnits(Hulls(0), catalog);
+            var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(Hulls(0), catalog).HealedFiles.Find(f => f.Id == "hulls");
+            Assert.AreEqual(288, healed.NextDoc["entries"]["skiff"]["def"].Int("work_units", 0));
+
+            Assert.AreEqual(1, TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Hulls(48), catalog).Rows[0].ErrorCount);
+            Assert.AreEqual(0, TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Hulls(288), catalog).Rows[0].ErrorCount);
+            var drift = TacSimHullLayupAuditModel.Audit(SkiffHulls(48), units, SampleGoods()).Findings;
+            Assert.IsTrue(drift.Exists(f => f.Code == "WORK_UNITS_DRY_MASS_DRIFT"));
+            CollectionAssert.AreEqual(catalog.Units, units);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void StudioModal_ComponentView_ReadsTheMassOfAStagedUnitAndOfAServerUnit(bool staged)
+        {
+            string serverSkiff = staged ? string.Empty
+                : @", { ""pack_id"": ""tacsim.pack.skiff"", ""unit_id"": ""tacsim.unit.skiff"", ""class"": ""hauler"", ""is_ship"": true, ""dry_mass_t"": 240 }";
+            var go = new UnityEngine.GameObject("HullStagedUnitModal");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                using (var ws = new MushWsClient())
+                {
+                    modal.BindClient(ws);
+                    modal.SetStudioOpen(true);
+                    Reply(ws, 1, @"{ ""status"": ""catalog"", ""catalog"": {
+                        ""units"": [{ ""pack_id"": ""tacsim.pack.space_station"", ""unit_id"": ""tacsim.unit.space_station"", ""class"": ""station"", ""is_ship"": true }" + serverSkiff + @"],
+                        ""packs"": [{ ""id"": ""tacsim.industry.hulls"", ""repo_path"": ""industry/hulls-v2.json"", ""family"": ""component"", ""kind"": ""rules_definition"", ""version"": 3, ""entry_count"": 1 }]
+                    } }");
+                    if (staged) modal.Workspace.StageEdit("tacsim.pack.skiff", "units/skiff.json", null, JsonNode.Parse(SkiffUnit));
+                    modal.SelectTab(ContentStudioTab.Components);
+                    Reply(ws, 2, @"{ ""status"": ""document"", ""id"": ""tacsim.industry.hulls"", ""repo_path"": ""industry/hulls-v2.json"",
+                        ""latched_version"": 3, ""retired"": false, ""content"": " + SkiffHulls(0).ToJson() + " }");
+
+                    var view = modal.ComponentStudioView;
+                    Assert.AreEqual(1, view.LastHullLayupReadiness.Audit.HullCount);
+                    Assert.IsEmpty(view.LastHullLayupReadiness.OrphanHullEntryIds);
+                    view.SetShipyardSlipways(3, 1);
+                    Assert.IsEmpty(view.LastHullLayupReadiness.OrphanHullEntryIds);
+                    Assert.IsTrue(view.TriggerHealHullLayupFleetPack().Changed);
+                    Assert.AreEqual(288, modal.ActiveDocument["entries"]["skiff"]["def"].Int("work_units", 0));
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        /// <summary>Answer the request that the modal sent last.</summary>
+        private static void Reply(MushWsClient ws, int seq, string result)
+        {
+            ulong id = 0;
+            while (ws.TryDequeueOutbound(out string wire)) id = JsonNode.Parse(wire)["d"].ULong("id");
+            ws.InjectSyntheticEnvelope(new MushEnvelope
+            {
+                Seq = (ulong)seq,
+                EventType = "invoke_result",
+                Data = JsonNode.Parse($@"{{ ""id"": {id}, ""result"": {{ ""service"": ""content_studio"", ""result"": {result} }} }}"),
+            });
+            ws.PumpMainThread();
+        }
+
+        [Test]
+        public void YardRecipeThatMakesNoHullKit_IsNotAHull()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.yard_parts"", ""version"": 1 },
+                ""entries"": { ""deck_plate"": { ""kind"": ""recipe"", ""def"": {
+                    ""label"": ""Deck plate"", ""output_lots"": ""pooled"",
+                    ""inputs"": [{ ""commodity"": ""structural_alloys"", ""units"": 2 }],
+                    ""outputs"": [{ ""commodity"": ""deck_plate"", ""units"": 4 }],
+                    ""requires"": [""tacsim.yard""], ""work_units"": 12
+                } } }
+            }");
+            var report = TacSimHullLayupAuditModel.Audit(doc, SampleUnits(), SampleGoods());
+            Assert.IsFalse(report.IsHullPack);
+            Assert.AreEqual(0, report.HullCount);
+            Assert.AreEqual(0, report.Findings.Count);
+            Assert.IsFalse(TacSimHullLayupAuditModel.HealFleetPack(doc, SampleUnits(), SampleGoods()).Changed);
         }
     }
 }

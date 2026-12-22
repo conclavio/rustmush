@@ -1,6 +1,6 @@
 // Pure DOM-free Outer Bodies Orbital Ephemeris Analyzer, Parent-Relative Moon/Ring
 // Orrery Layout, Brachistochrone Flip-Burn & Tsiolkovsky Propellant Calculator,
-// Optimal Launch Window Finder, Canonical Schema Audit, and 1-Click Metadata Repair.
+// Optimal Launch Window Finder, the server's orbit rules, and a heal for what they refuse.
 import type { JsonValue } from "../proto";
 
 export const KNOWN_ORE_FAMILIES = [
@@ -138,18 +138,6 @@ export interface OuterBodiesAuditReport {
   warningCount: number;
   healthScore: number;
   findings: OuterBodyAuditFinding[];
-}
-
-export interface OuterBodiesRepairResult {
-  doc: JsonValue;
-  fixedCount: number;
-  normalizedZones: number;
-  seededOres: number;
-  seededSpectrals: number;
-  strippedUnknownTags: number;
-  repairedPeriods: number;
-  repairedSurfaceBounds: number;
-  fixedEpochs: number;
 }
 
 type JsonObject = { [key: string]: JsonValue };
@@ -514,6 +502,131 @@ export function findOptimalTransitWindow(
   };
 }
 
+/** The parents that a body may name without a body of that name in the pack (`pack.rs`). */
+export const PARENTS_OUTSIDE_THE_PACK: readonly string[] = ["jupiter", "saturn"];
+
+const AU_KM = 149_597_871;
+const MONTH_LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const SLOWEST_MOTION_NDEG_DAY = 985_626;
+
+/** The Julian Day of an instant's label on the 365-day game calendar (`kepler.rs::julian_day`). */
+function julianDay(ic: number): number {
+  const totalDays = Math.floor(ic / 86_400);
+  const y = Math.floor(totalDays / 365);
+  let d = totalDays - y * 365;
+  let m = 0;
+  while (d >= MONTH_LENGTHS[m]!) d -= MONTH_LENGTHS[m++]!;
+  const a = m < 2 ? 1 : 0;
+  const yy = y + 4800 - a;
+  const mm = m + 12 * a - 2;
+  const jdn =
+    d + 1 + Math.floor((153 * mm + 2) / 5) + 365 * yy +
+    Math.floor(yy / 4) - Math.floor(yy / 100) + Math.floor(yy / 400) - 32_045;
+  return jdn - 0.5 + (ic - totalDays * 86_400) / 86_400;
+}
+
+/** One row's two-body position in AU (`kepler.rs::propagate`). */
+function propagateRow(row: number[], jd: number): [number, number, number] {
+  const rad = Math.PI / 180;
+  const [epoch, a, e, i, node, peri, ma, n] = row as [number, number, number, number, number, number, number, number];
+  const m = normalizeAngleDeg(ma + n * (jd - julianDay(epoch))) * rad;
+  let bigE = e < 0.8 ? m : Math.PI;
+  for (let step = 0; step < 16; step++) {
+    bigE -= (bigE - e * Math.sin(bigE) - m) / (1 - e * Math.cos(bigE));
+  }
+  const xp = a * (Math.cos(bigE) - e);
+  const yp = a * Math.sqrt(1 - e * e) * Math.sin(bigE);
+  const [cw, sw] = [Math.cos(peri * rad), Math.sin(peri * rad)];
+  const [co, so] = [Math.cos(node * rad), Math.sin(node * rad)];
+  const [ci, si] = [Math.cos(i * rad), Math.sin(i * rad)];
+  return [
+    (co * cw - so * sw * ci) * xp + (-co * sw - so * cw * ci) * yp,
+    (so * cw + co * sw * ci) * xp + (-so * sw + co * cw * ci) * yp,
+    sw * si * xp + cw * si * yp,
+  ];
+}
+
+/** What an elements table says about the orbit at `epochIc`. The rows are valid and ascend. */
+function orbitFromElements(
+  rows: number[][],
+  epochIc: number,
+): { orbitAu: number; phaseDeg: number; periodDays: number } {
+  const jd = julianDay(epochIc);
+  const at = rows.filter((row) => julianDay(row[0]!) <= jd).length - 1;
+  const lower = rows[Math.max(at, 0)]!;
+  const upper = rows[at + 1];
+  let [x, y, z] = propagateRow(lower, jd);
+  if (at >= 0 && upper) {
+    const from = julianDay(lower[0]!);
+    const u = (jd - from) / (julianDay(upper[0]!) - from);
+    const p = propagateRow(upper, jd);
+    [x, y, z] = [(1 - u) * x + u * p[0], (1 - u) * y + u * p[1], (1 - u) * z + u * p[2]];
+  }
+  const nearest = rows.reduce((best, row) =>
+    Math.abs(row[0]! - epochIc) < Math.abs(best[0]! - epochIc) ? row : best,
+  );
+  return {
+    orbitAu: Math.hypot(x, y, z),
+    phaseDeg: normalizeAngleDeg((Math.atan2(y, x) * 180) / Math.PI),
+    periodDays: 360 / nearest[7]!,
+  };
+}
+
+/** Whether the server takes a row: `ElementRow::from_authored`. */
+function isElementRow(raw: JsonValue): boolean {
+  const row = asArray(raw);
+  if (row.length !== 8 || !row.every((v) => typeof v === "number" && Number.isFinite(v))) return false;
+  const [epoch, a, e, i, , , , n] = row as number[];
+  return (
+    Number.isInteger(epoch) && Math.abs(epoch!) <= 1e12 &&
+    Math.round(a! * 1e9) >= 1 && a! <= 1000 &&
+    e! >= 0 && e! <= 0.99 &&
+    i! >= 0 && i! <= 180 &&
+    Math.round(n! * 1e9) >= SLOWEST_MOTION_NDEG_DAY
+  );
+}
+
+/** The table's orbit, or null when the table is empty or the server refuses one of its rows. */
+function tableOrbit(def: JsonObject): ReturnType<typeof orbitFromElements> | null {
+  const rows = asArray(def.elements);
+  if (typeof def.epoch_ic !== "number" || rows.length === 0 || rows.length > 512) return null;
+  if (!rows.every(isElementRow)) return null;
+  const table = rows as number[][];
+  if (table.some((row, i) => i > 0 && row[0]! <= table[i - 1]![0]!)) return null;
+  return orbitFromElements(table, def.epoch_ic);
+}
+
+/** The summary fields that the server refuses, because the table says something else (`with_elements`). */
+function orbitDisagreements(
+  def: JsonObject,
+): { field: "orbit_au" | "phase_deg_at_epoch" | "period_days"; table: number }[] {
+  const table = tableOrbit(def);
+  if (!table) return [];
+  const orbitAu = asNumber(def.orbit_au, 0);
+  const periodDays = asNumber(def.period_days, 0);
+  const out: ReturnType<typeof orbitDisagreements> = [];
+  if (Math.abs(table.orbitAu - orbitAu) * AU_KM > Math.max(orbitAu * AU_KM * 0.005, 150)) {
+    out.push({ field: "orbit_au", table: Number(table.orbitAu.toFixed(6)) });
+  }
+  const gap = normalizeAngleDeg(table.phaseDeg - asNumber(def.phase_deg_at_epoch, 0));
+  if (Math.min(gap, 360 - gap) > 0.5) {
+    out.push({ field: "phase_deg_at_epoch", table: Number(table.phaseDeg.toFixed(3)) });
+  }
+  if (Math.abs(table.periodDays - periodDays) > periodDays * 0.01) {
+    out.push({ field: "period_days", table: Number(table.periodDays.toFixed(3)) });
+  }
+  return out;
+}
+
+/** Makes the elements table one circular orbit that says what the summary says. */
+function setCircularOrbit(def: JsonObject): void {
+  if (typeof def.epoch_ic !== "number") def.epoch_ic = DEFAULT_EPOCH_IC;
+  const motion = Number((360 / asNumber(def.period_days, 0)).toFixed(9));
+  def.elements = [
+    [def.epoch_ic, asNumber(def.orbit_au, 0), 0, 0, 0, 0, asNumber(def.phase_deg_at_epoch, 0), motion],
+  ];
+}
+
 export function auditOuterBodiesPack(doc: JsonValue): OuterBodiesAuditReport {
   const root = asObject(doc);
   const entries = asObject(root?.entries);
@@ -579,7 +692,7 @@ export function auditOuterBodiesPack(doc: JsonValue): OuterBodiesAuditReport {
     }
     if (parent) {
       const inDoc = Object.prototype.hasOwnProperty.call(entryParents, parent);
-      if (!inDoc && !PARENT_ORBIT_SPECS[parent]) {
+      if (parent === id || (!inDoc && !PARENTS_OUTSIDE_THE_PACK.includes(parent))) {
         findings.push({
           code: "UNKNOWN_PARENT",
           severity: "error",
@@ -631,7 +744,7 @@ export function auditOuterBodiesPack(doc: JsonValue): OuterBodiesAuditReport {
       if (typeof def.epoch_ic !== "number" || !Number.isFinite(def.epoch_ic)) {
         findings.push({
           code: "MISSING_EPOCH_IC",
-          severity: "warning",
+          severity: "error",
           bodyId: id,
           message: `Body '${id}' carries ${elements.length} element row(s) without epoch_ic.`,
         });
@@ -650,6 +763,23 @@ export function auditOuterBodiesPack(doc: JsonValue): OuterBodiesAuditReport {
           break;
         }
         prevEpoch = ep;
+      }
+      const badRow = elements.findIndex((row) => !isElementRow(row));
+      if (badRow >= 0) {
+        findings.push({
+          code: "INVALID_ELEMENT_ROW",
+          severity: "error",
+          bodyId: id,
+          message: `Body '${id}' has an element at row ${badRow} that is not eight numbers in range.`,
+        });
+      }
+      for (const d of orbitDisagreements(def)) {
+        findings.push({
+          code: "ELEMENTS_DISAGREE",
+          severity: "error",
+          bodyId: id,
+          message: `Body '${id}' has ${d.field} ${asNumber(def[d.field], 0)}, but its elements table gives ${d.table}.`,
+        });
       }
     }
 
@@ -715,182 +845,6 @@ export function auditOuterBodiesPack(doc: JsonValue): OuterBodiesAuditReport {
     healthScore,
     findings,
   };
-}
-
-export function repairOuterBodiesMetadata(doc: JsonValue): OuterBodiesRepairResult {
-  const next = cloneJson(doc);
-  const root = asObject(next);
-  const entries = asObject(root?.entries);
-  const res: OuterBodiesRepairResult = {
-    doc: next,
-    fixedCount: 0,
-    normalizedZones: 0,
-    seededOres: 0,
-    seededSpectrals: 0,
-    strippedUnknownTags: 0,
-    repairedPeriods: 0,
-    repairedSurfaceBounds: 0,
-    fixedEpochs: 0,
-  };
-  if (!entries) return res;
-
-  const knownKinds = new Set<string>(KNOWN_OUTER_KINDS);
-  const knownZones = new Set<string>(KNOWN_CLUSTER_ZONES);
-  const knownOres = new Set<string>(KNOWN_ORE_FAMILIES);
-  const knownSpectrals = new Set<string>(KNOWN_SPECTRAL_CLASSES);
-
-  const docParentAu: Record<string, number> = {};
-  for (const [id, raw] of Object.entries(entries)) {
-    const entry = asObject(raw);
-    if (!entry || asString(entry.kind) !== "body") continue;
-    const def = asObject(entry.def);
-    if (!def) continue;
-    if (!asString(def.parent)) {
-      const oa = Math.max(0, asNumber(def.orbit_au, 0));
-      if (oa > 0) docParentAu[id] = oa;
-    }
-  }
-
-  for (const [, raw] of Object.entries(entries)) {
-    const entry = asObject(raw);
-    if (!entry || asString(entry.kind) !== "body") continue;
-    const def = asObject(entry.def);
-    if (!def) continue;
-
-    const parent = asString(def.parent) || null;
-    let outerKind = asString(def.outer_kind);
-    if (!knownKinds.has(outerKind)) {
-      outerKind = parent ? "moon" : "planet";
-      def.outer_kind = outerKind;
-      res.fixedCount++;
-    }
-
-    const orbitAu = asNumber(def.orbit_au, 0);
-    const periodDays = asNumber(def.period_days, 0);
-    if (!parent && orbitAu > 0 && (periodDays <= 0 || periodDays > 1_000_000_000)) {
-      def.period_days = Number((365.256 * Math.pow(orbitAu, 1.5)).toFixed(3));
-      res.repairedPeriods++;
-      res.fixedCount++;
-    }
-
-    const radiusKm = asNumber(def.radius_km, 0);
-    if (radiusKm < 1 || radiusKm > MAX_OUTER_RADIUS_KM) {
-      def.radius_km =
-        radiusKm > MAX_OUTER_RADIUS_KM
-          ? MAX_OUTER_RADIUS_KM
-          : outerKind === "asteroid_cluster"
-            ? 500
-            : outerKind === "moon"
-              ? 1500
-              : 20000;
-      res.repairedSurfaceBounds++;
-      res.fixedCount++;
-    }
-
-    const surfaceMg = asNumber(def.surface_mg, 0);
-    if (surfaceMg < 1 || surfaceMg > MAX_SURFACE_MG) {
-      def.surface_mg =
-        surfaceMg > MAX_SURFACE_MG
-          ? MAX_SURFACE_MG
-          : outerKind === "asteroid_cluster"
-            ? 1
-            : outerKind === "moon"
-              ? 100
-              : 900;
-      res.repairedSurfaceBounds++;
-      res.fixedCount++;
-    }
-
-    // Sort/deduplicate non-monotonic element rows and seed missing epoch_ic.
-    const elements = asArray(def.elements);
-    if (elements.length > 0) {
-      let needsSort = false;
-      let prevEpoch = -Infinity;
-      for (const row of elements) {
-        const ep = asNumber(asArray(row)[0], NaN);
-        if (!Number.isFinite(ep) || ep <= prevEpoch) {
-          needsSort = true;
-          break;
-        }
-        prevEpoch = ep;
-      }
-      if (needsSort) {
-        const validRows = elements
-          .filter((r) => Number.isFinite(asNumber(asArray(r)[0], NaN)))
-          .sort((a, b) => asNumber(asArray(a)[0], 0) - asNumber(asArray(b)[0], 0));
-        const deduped: JsonValue[] = [];
-        let lastEp = -Infinity;
-        for (const r of validRows) {
-          const ep = asNumber(asArray(r)[0], 0);
-          if (ep > lastEp) {
-            deduped.push(r);
-            lastEp = ep;
-          }
-        }
-        def.elements = deduped;
-        res.fixedEpochs++;
-        res.fixedCount++;
-      }
-      const repairedEls = asArray(def.elements);
-      if (
-        repairedEls.length > 0 &&
-        (typeof def.epoch_ic !== "number" || !Number.isFinite(def.epoch_ic))
-      ) {
-        def.epoch_ic = Math.trunc(asNumber(asArray(repairedEls[0])[0], 0));
-        res.fixedEpochs++;
-        res.fixedCount++;
-      }
-    }
-
-    // Sanitize ore_families and spectral_classes
-    if (Array.isArray(def.ore_families)) {
-      const rawOres = def.ore_families.map((v) => asString(v));
-      const cleanOres = [...new Set(rawOres.filter((o) => knownOres.has(o)))];
-      if (cleanOres.length !== rawOres.length) {
-        def.ore_families = cleanOres;
-        res.strippedUnknownTags += rawOres.length - cleanOres.length;
-        res.fixedCount++;
-      }
-    }
-    if (Array.isArray(def.spectral_classes)) {
-      const rawSpecs = def.spectral_classes.map((v) => asString(v));
-      const cleanSpecs = [...new Set(rawSpecs.filter((s) => knownSpectrals.has(s)))];
-      if (cleanSpecs.length !== rawSpecs.length) {
-        def.spectral_classes = cleanSpecs;
-        res.strippedUnknownTags += rawSpecs.length - cleanSpecs.length;
-        res.fixedCount++;
-      }
-    }
-
-    if (outerKind === "asteroid_cluster") {
-      const parentAu = parent ? (docParentAu[parent] ?? PARENT_ORBIT_AU[parent] ?? 0) : 0;
-      const helioAu = parent ? parentAu + Math.max(0, orbitAu) : Math.max(0, orbitAu);
-      const zone = asString(def.zone);
-      if (!knownZones.has(zone)) {
-        def.zone = helioAu < 3.0 ? "core" : "frontier";
-        res.normalizedZones++;
-        res.fixedCount++;
-      }
-      const curOres = asArray(def.ore_families)
-        .map((v) => asString(v))
-        .filter((o) => knownOres.has(o));
-      if (curOres.length === 0) {
-        def.ore_families = ["ice_ore", "metal_ore"];
-        res.seededOres++;
-        res.fixedCount++;
-      }
-      const curSpecs = asArray(def.spectral_classes)
-        .map((v) => asString(v))
-        .filter((s) => knownSpectrals.has(s));
-      if (curSpecs.length === 0) {
-        def.spectral_classes = ["c_type", "s_type"];
-        res.seededSpectrals++;
-        res.fixedCount++;
-      }
-    }
-  }
-
-  return res;
 }
 
 const DEFAULT_EPOCH_IC = 74_152_540_800;
@@ -994,7 +948,6 @@ export function addOuterBody(
   const fallbackStem =
     outerKind === "planet" ? "outer_planet" : outerKind === "moon" ? "outer_moon" : "belt_cluster";
   const bodyId = nextUniqueOuterBodyId(next, opts.id || fallbackStem);
-  const dailyMotion = periodDays > 0 ? Number((360 / periodDays).toFixed(4)) : 0.1;
 
   const def: JsonObject = {
     outer_kind: outerKind,
@@ -1004,8 +957,8 @@ export function addOuterBody(
     epoch_ic: DEFAULT_EPOCH_IC,
     radius_km: radiusKm,
     surface_mg: surfaceMg,
-    elements: [[DEFAULT_EPOCH_IC, orbitAu, 0.03, 1.5, 0, 0, Number(phaseDeg.toFixed(3)), dailyMotion]],
   };
+  setCircularOrbit(def);
   if (parent) {
     def.parent = parent;
   }
@@ -1021,6 +974,7 @@ export function addOuterBody(
   return { doc: next, bodyId };
 }
 
+/** Copies a body 15 degrees on. The copy gets one circular orbit, because the table is the first body's own. */
 export function duplicateOuterBody(
   doc: JsonValue,
   sourceId: string,
@@ -1038,6 +992,7 @@ export function duplicateOuterBody(
   if (def) {
     const curPhase = asNumber(def.phase_deg_at_epoch, 0);
     def.phase_deg_at_epoch = Number(normalizeAngleDeg(curPhase + 15).toFixed(3));
+    setCircularOrbit(def);
   }
   entries[newId] = cloned;
   return { doc: next, bodyId: newId };
@@ -1124,26 +1079,27 @@ export function updateOuterBodyMetadata(
     if (trimmed && trimmed !== bodyId) def.parent = trimmed;
     else delete def.parent;
   }
-  if (patch.orbitAu !== undefined && Number.isFinite(patch.orbitAu) && patch.orbitAu > 0) {
-    const cleanAu = Number(patch.orbitAu.toFixed(5));
-    def.orbit_au = cleanAu;
-    const els = asArray(def.elements);
-    if (els.length === 1) {
-      const row = asArray(els[0]);
-      if (row.length >= 2) row[1] = cleanAu;
+  // The orbit of a body with many rows is what its table says, so these fields only follow it.
+  if (asArray(def.elements).length <= 1) {
+    const before = [def.orbit_au, def.period_days, def.phase_deg_at_epoch];
+    if (patch.orbitAu !== undefined && Number.isFinite(patch.orbitAu) && patch.orbitAu > 0) {
+      def.orbit_au = Number(patch.orbitAu.toFixed(5));
     }
-  }
-  if (patch.recalcKeplerPeriod && !asString(def.parent)) {
-    const oa = asNumber(def.orbit_au, 0);
-    if (oa > 0) {
-      def.period_days = Number((365.256 * Math.pow(oa, 1.5)).toFixed(3));
+    if (patch.recalcKeplerPeriod && !asString(def.parent)) {
+      const oa = asNumber(def.orbit_au, 0);
+      if (oa > 0) {
+        def.period_days = Number((365.256 * Math.pow(oa, 1.5)).toFixed(3));
+      }
     }
-  }
-  if (patch.periodDays !== undefined && Number.isFinite(patch.periodDays) && patch.periodDays > 0) {
-    def.period_days = Number(patch.periodDays.toFixed(3));
-  }
-  if (patch.phaseDegAtEpoch !== undefined && Number.isFinite(patch.phaseDegAtEpoch)) {
-    def.phase_deg_at_epoch = Number(normalizeAngleDeg(patch.phaseDegAtEpoch).toFixed(3));
+    if (patch.periodDays !== undefined && Number.isFinite(patch.periodDays) && patch.periodDays > 0) {
+      def.period_days = Number(patch.periodDays.toFixed(3));
+    }
+    if (patch.phaseDegAtEpoch !== undefined && Number.isFinite(patch.phaseDegAtEpoch)) {
+      def.phase_deg_at_epoch = Number(normalizeAngleDeg(patch.phaseDegAtEpoch).toFixed(3));
+    }
+    if (before.some((v, i) => v !== [def.orbit_au, def.period_days, def.phase_deg_at_epoch][i])) {
+      setCircularOrbit(def);
+    }
   }
   if (patch.radiusKm !== undefined && Number.isFinite(patch.radiusKm)) {
     def.radius_km = Math.max(1, Math.min(MAX_OUTER_RADIUS_KM, Math.round(patch.radiusKm)));
@@ -1203,7 +1159,7 @@ export const OUTER_BODY_PRESETS: readonly OuterBodyPresetInfo[] = [
   },
 ];
 
-/** Stamp a canonical, 100%-audit-healthy outer body archetype into `sky/outer_bodies.json`. */
+/** Stamp an outer body archetype into `sky/outer_bodies.json`. */
 export function stampOuterBodyPreset(
   doc: JsonValue,
   presetId: OuterBodyPresetId,
@@ -1693,6 +1649,21 @@ export interface OuterBodiesReadinessReport {
   findings: OuterBodyAuditFinding[];
 }
 
+export interface OuterBodiesHealResult {
+  doc: JsonValue;
+  repairedParents: number;
+  repairedOrbitsAndPeriods: number;
+  repairedElements: number;
+  repairedMetadata: number;
+  totalChanges: number;
+  beforeReadiness: OuterBodiesReadinessReport;
+  afterReadiness: OuterBodiesReadinessReport;
+}
+
+function round3AwayOuter(v: number): number {
+  return v >= 0 ? Math.floor(v * 1000 + 0.5) / 1000 : -Math.floor(-v * 1000 + 0.5) / 1000;
+}
+
 function outerBodiesGrade(score: number): OuterBodiesReadinessGrade {
   if (score >= 90) return "A";
   if (score >= 75) return "B";
@@ -1701,10 +1672,13 @@ function outerBodiesGrade(score: number): OuterBodiesReadinessGrade {
   return "F";
 }
 
+function compareOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /**
- * Evaluate overall Outer Bodies & Asteroid Cluster release readiness:
- * combines canonical Rust ephemeris schema audit, belt ore & spectral class coverage,
- * zone/kind balance, and 100 mg economy Dray reachability & mining-circuit telemetry.
+ * Advice on an outer bodies pack: what the server's loader refuses, belt ore and spectral class
+ * coverage, and what a Dray can reach. Only the server says that a pack is ready.
  */
 export function analyzeOuterBodiesReadiness(doc: JsonValue): OuterBodiesReadinessReport {
   const report = analyzeOuterBodiesPack(doc);
@@ -1813,7 +1787,7 @@ export function analyzeOuterBodiesReadiness(doc: JsonValue): OuterBodiesReadines
 
   const totalErrorCount = findings.filter((f) => f.severity === "error").length;
   const totalWarningCount = findings.filter((f) => f.severity === "warning").length;
-  const autoFixableCount = totalErrorCount + totalWarningCount;
+  const autoFixableCount = audit.findings.filter((f) => HEALED_CODES.includes(f.code)).length;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
   const readinessGrade = outerBodiesGrade(readinessScore);
   const readyForRelease = totalErrorCount === 0 && readinessScore >= 85;
@@ -1868,3 +1842,118 @@ export function analyzeOuterBodiesReadiness(doc: JsonValue): OuterBodiesReadines
   };
 }
 
+/** The findings that the heal mends. A row out of range has no value to put in its place. */
+const HEALED_CODES = [
+  "INVALID_OUTER_KIND",
+  "NON_POSITIVE_ORBIT",
+  "NON_POSITIVE_PERIOD",
+  "UNKNOWN_PARENT",
+  "NESTED_MOON_PARENT",
+  "RADIUS_OUT_OF_BOUNDS",
+  "GRAVITY_OUT_OF_BOUNDS",
+  "EMPTY_ELEMENTS_TABLE",
+  "MISSING_EPOCH_IC",
+  "NON_MONOTONIC_ELEMENTS",
+  "ELEMENTS_DISAGREE",
+];
+
+/**
+ * Changes only what the server's loader refuses (Q-53-21). A summary that disagrees with its
+ * elements table takes the table's numbers, and an empty table becomes one circular orbit.
+ */
+export function healOuterBodiesPack(doc: JsonValue): OuterBodiesHealResult {
+  const beforeReadiness = analyzeOuterBodiesReadiness(doc);
+  const next = cloneJson(doc);
+  const entries = asObject(asObject(next)?.entries) ?? {};
+  let repairedParents = 0;
+  let repairedOrbitsAndPeriods = 0;
+  let repairedElements = 0;
+  let repairedMetadata = 0;
+
+  const knownKinds = new Set<string>(KNOWN_OUTER_KINDS);
+  const defs = new Map<string, JsonObject>();
+  for (const id of Object.keys(entries).sort(compareOrdinal)) {
+    const entry = asObject(entries[id]);
+    const def = asObject(entry?.def);
+    if (def && asString(entry?.kind) === "body") defs.set(id, def);
+  }
+  const isPrimary = (id: string) =>
+    defs.has(id) ? !asString(defs.get(id)!.parent) : PARENTS_OUTSIDE_THE_PACK.includes(id);
+
+  for (const [id, def] of defs) {
+    if (!knownKinds.has(asString(def.outer_kind))) {
+      def.outer_kind = asString(def.parent) ? "moon" : "planet";
+      repairedMetadata++;
+    }
+
+    const parent = asString(def.parent);
+    if (parent && (parent === id || !isPrimary(parent))) {
+      const top = asString(defs.get(parent)?.parent);
+      if (top && top !== id && isPrimary(top)) def.parent = top;
+      else if (def.outer_kind === "moon") def.parent = "jupiter";
+      else delete def.parent;
+      repairedParents++;
+    }
+  }
+
+  for (const def of defs.values()) {
+    const kind = asString(def.outer_kind);
+    const radiusKm = asNumber(def.radius_km, 0);
+    if (radiusKm < 1 || radiusKm > MAX_OUTER_RADIUS_KM) {
+      def.radius_km =
+        radiusKm >= 1 ? MAX_OUTER_RADIUS_KM : kind === "asteroid_cluster" ? 500 : kind === "moon" ? 1500 : 20000;
+      repairedMetadata++;
+    }
+    const surfaceMg = asNumber(def.surface_mg, 0);
+    if (surfaceMg < 1 || surfaceMg > MAX_SURFACE_MG) {
+      def.surface_mg =
+        surfaceMg >= 1 ? MAX_SURFACE_MG : kind === "asteroid_cluster" ? 1 : kind === "moon" ? 100 : 900;
+      repairedMetadata++;
+    }
+
+    const rows = asArray(def.elements).filter((row) => typeof asArray(row)[0] === "number") as number[][];
+    const ascending = [...rows]
+      .sort((a, b) => a[0]! - b[0]!)
+      .filter((row, i, all) => i === 0 || row[0] !== all[i - 1]![0]);
+    if (JSON.stringify(ascending) !== JSON.stringify(asArray(def.elements))) {
+      def.elements = ascending;
+      repairedElements++;
+    }
+    if (typeof def.epoch_ic !== "number") {
+      def.epoch_ic = ascending[0]?.[0] ?? DEFAULT_EPOCH_IC;
+      repairedElements++;
+    }
+
+    for (const d of orbitDisagreements(def)) {
+      def[d.field] = d.table;
+      repairedOrbitsAndPeriods++;
+    }
+    const orbitAu = asNumber(def.orbit_au, 0);
+    if (orbitAu <= 0 || orbitAu > 100_000) {
+      def.orbit_au = orbitAu > 0 ? 40 : kind === "moon" ? 0.008 : kind === "planet" ? 14 : 3.2;
+      repairedOrbitsAndPeriods++;
+    }
+    const periodDays = asNumber(def.period_days, 0);
+    if (periodDays <= 0 || periodDays > 1_000_000_000) {
+      def.period_days = asString(def.parent)
+        ? 7.2
+        : round3AwayOuter(365.256 * Math.pow(asNumber(def.orbit_au, 0), 1.5));
+      repairedOrbitsAndPeriods++;
+    }
+    if (ascending.length === 0) {
+      setCircularOrbit(def);
+      repairedElements++;
+    }
+  }
+
+  return {
+    doc: next,
+    repairedParents,
+    repairedOrbitsAndPeriods,
+    repairedElements,
+    repairedMetadata,
+    totalChanges: repairedParents + repairedOrbitsAndPeriods + repairedElements + repairedMetadata,
+    beforeReadiness,
+    afterReadiness: analyzeOuterBodiesReadiness(next),
+  };
+}

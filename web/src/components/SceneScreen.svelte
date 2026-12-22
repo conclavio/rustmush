@@ -34,10 +34,7 @@
           type="button"
           class="chat-offer-btn"
           class:secondary={offer.isSecondary}
-          onclick={() => {
-            app.tacsim.consumeChatOffer(offer.key);
-            onCmd(offer.command);
-          }}
+          onclick={() => app.fillComposer(offer.command)}
         >
           {offer.label}
         </button>

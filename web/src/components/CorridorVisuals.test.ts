@@ -192,7 +192,7 @@ describe("CorridorStudio.svelte visuals", () => {
     expect(visibleCards[0]!.textContent).toContain("ceres_stickney");
   });
 
-  it("adjusts voyage fuel/fill sensitivity live and applies balanced trade legs from Arbitrage tab", async () => {
+  it("applies a quick trade leg from the Arbitrage tab", async () => {
     const onChange = vi.fn();
     const catalog = emptyCatalog();
     catalog.goods = [
@@ -266,13 +266,6 @@ describe("CorridorStudio.svelte visuals", () => {
     });
 
     await fireEvent.click(screen.getByRole("button", { name: /Trade Arbitrage/i }));
-    expect(screen.getByTestId("voyage-sensitivity-controls")).toBeTruthy();
-    expect(screen.getByTestId("voyage-profitable-chip").textContent).toContain("1/1 profitable");
-
-    const fillSlider = screen.getByLabelText("Hold fill percentage") as HTMLInputElement;
-    await fireEvent.input(fillSlider, { target: { value: "20" } });
-    expect(screen.getByTestId("voyage-profitable-chip").textContent).toContain("0/1 profitable");
-
     const goodSelect = screen.getByLabelText("Trade leg commodity") as HTMLSelectElement;
     await fireEvent.change(goodSelect, { target: { value: "water" } });
     await fireEvent.click(screen.getByRole("button", { name: "Apply Trade Leg" }));

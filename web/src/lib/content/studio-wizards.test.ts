@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildNewArenaDraft,
@@ -203,6 +205,12 @@ describe("studio-wizards", () => {
         if (archetype === "scout_recon") {
           expect(parsed!.unitClass).toBe("armour");
           expect(parsed!.mobilityKind).toBe("wheeled");
+          // The thermal sight carries the channel that the shipped thermal tank's sight carries.
+          const sight = (doc: unknown) =>
+            (Object.values((doc as { entries: Record<string, { def: { components: Array<{ role: { sensor?: string } }> } }> }).entries)[0]!
+              .def.components.find((c) => c.role.sensor === "tacsim.sensor.thermal_mk1")!.role);
+          const shipped = resolve(__dirname, "../../../../crates/tacsim/content/units/line_tank_thermal.json");
+          expect(sight(draft.primary.doc)).toEqual(sight(JSON.parse(readFileSync(shipped, "utf8"))));
         }
         if (archetype === "assault_biped") expect(parsed!.mobilityKind).toBe("legged");
         if (archetype === "line_tank") {

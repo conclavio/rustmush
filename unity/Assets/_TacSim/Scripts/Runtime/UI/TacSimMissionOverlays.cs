@@ -978,7 +978,7 @@ namespace TacSim.UI
                 }
             }
             else if (low.StartsWith("decoupled from corridor leg", StringComparison.Ordinal) ||
-                     low.Contains("already decoupled in free flight"))
+                     low.StartsWith("ship is already decoupled in free flight", StringComparison.Ordinal))
             {
                 _spaceDecoupled = true;
                 _spaceAutopilotDest = string.Empty;
@@ -997,7 +997,7 @@ namespace TacSim.UI
                     changed = true;
                 }
             }
-            else if (low.Contains("tow line locked to disabled derelict"))
+            else if (low.StartsWith("[salvage] tow line locked to disabled derelict", StringComparison.Ordinal))
             {
                 int hashIdx = trimmed.IndexOf('#');
                 if (hashIdx >= 0)
@@ -1012,7 +1012,8 @@ namespace TacSim.UI
                     }
                 }
             }
-            else if (low.Contains("tow line and collar clamp released") || low.Contains("no active tow line"))
+            else if (low.StartsWith("[salvage] tow line and collar clamp released", StringComparison.Ordinal) ||
+                     low.StartsWith("no active tow line or collar clamp", StringComparison.Ordinal))
             {
                 if (!string.IsNullOrEmpty(_spaceTowTarget))
                 {
@@ -1021,7 +1022,7 @@ namespace TacSim.UI
                     changed = true;
                 }
             }
-            else if (low.Contains("vacate your bridge station"))
+            else if (low.StartsWith("you vacate your bridge station", StringComparison.Ordinal))
             {
                 if (!string.IsNullOrEmpty(_spaceBridgeSeat))
                 {
@@ -1054,8 +1055,8 @@ namespace TacSim.UI
                     }
                 }
             }
-            else if (low.Contains("docked at ") || low.Contains("docks at ") || low.Contains("settled on the pad") ||
-                     low.Contains("hard dock and magnetic collar seal confirmed at "))
+            else if (TacSimTradeAndShipState.IsHullAtPortLine(trimmed) ||
+                     trimmed.StartsWith("[DOCKING] Hard dock and magnetic collar seal confirmed at ", System.StringComparison.Ordinal))
             {
                 ObserveSpaceShipDocked();
             }
@@ -4368,7 +4369,7 @@ namespace TacSim.UI
                     bool orePfBlocked = hasLiveStowage &&
                         _questJournal != null &&
                         _questJournal.TryGetSailingPreflightReadiness(_tradeState, out orePf) &&
-                        !orePf.Ready;
+                        !orePf.Stocked;
                     string padWarn = orePfBlocked && isSurfacePad
                         ? $" · [CHECK HOLD] — Surface pad (no market); restock at {hint.PortLabel}"
                         : string.Empty;
@@ -4392,8 +4393,8 @@ namespace TacSim.UI
                         _questJournal.TryGetSailingPreflightReadiness(_tradeState, out pf);
                     if (hasPf)
                     {
-                        pfTag = pf.Ready ? " · [PRE-FLIGHT OK]" : " · [CHECK HOLD]";
-                        pfWarn = !pf.Ready;
+                        pfTag = pf.Stocked ? $" · {TacSimQuestJournal.PreflightTag(true)}" : " · [CHECK HOLD]";
+                        pfWarn = !pf.Stocked;
                     }
                     QuestTradeNeed originRestock = default;
                     bool hasOriginRestock = pfWarn &&
@@ -6895,13 +6896,11 @@ namespace TacSim.UI
                     {
                         int tankT = Mathf.Max(0, _tradeState.TankTonnes);
                         int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
-                        bool pfOk = tankT > 0 && storesD > 0;
-                        string pfCol = pfOk ? "#55EE99" : "#FFD166";
-                        string pfTag = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
+                        string pfTag = TacSimQuestJournal.PreflightTag(tankT > 0 && storesD > 0);
                         string payoutNote = _tradeState.TryEstimateDestinationCargoPayout(retPortId, out var qOrePayout)
                             ? $" | Cargo ~{qOrePayout.EstimatedGrossMinor / 100}cr"
                             : string.Empty;
-                        sb.AppendLine($"<color={pfCol}><b>{pfTag}</b></color> Fuel {tankT}t | Stores {storesD}d{payoutNote}");
+                        sb.AppendLine($"<color=#FFD166><b>{pfTag}</b></color> Fuel {tankT}t | Stores {storesD}d{payoutNote}");
                     }
                 }
             }
@@ -6913,10 +6912,8 @@ namespace TacSim.UI
                 int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
                 int holdT = Mathf.Max(0, _tradeState.HoldMassTonnes);
                 int holdMaxT = Mathf.Max(0, _tradeState.HoldMassLimitTonnes);
-                bool pfOk = tankT > 0 && storesD > 0;
-                string pfCol = pfOk ? "#55EE99" : "#FFD166";
-                string pfTag = pfOk ? "Pad Return Ready" : "Check Return Supplies";
-                sb.AppendLine($"<color={pfCol}><b>[{pfTag}]</b></color> Fuel {tankT}/{tankMaxT}t | Stores {storesD}d | Hold {holdT}/{holdMaxT}t");
+                string pfTag = tankT > 0 && storesD > 0 ? TacSimQuestJournal.PreflightTag(true) : "[Check Return Supplies]";
+                sb.AppendLine($"<color=#FFD166><b>{pfTag}</b></color> Fuel {tankT}/{tankMaxT}t | Stores {storesD}d | Hold {holdT}/{holdMaxT}t");
 
                 bool hasPayout = _tradeState.TryEstimateBestDestinationCargoPayout(out string bestPortId, out var bestPay);
                 string retPortId = hasPayout ? bestPortId : "ceres";

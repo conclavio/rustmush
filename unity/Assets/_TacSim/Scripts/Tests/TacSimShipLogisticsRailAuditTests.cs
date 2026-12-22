@@ -43,7 +43,7 @@ namespace TacSim.Tests
             Assert.AreEqual(180680L, rep.PayloadFloorKg);
             Assert.AreEqual(320L, rep.PayloadHeadroomKg);
             Assert.AreEqual(3, rep.ClearedBodyCount);
-            Assert.AreEqual(120.0, rep.ProvisionsCrewDays ?? 0.0, 0.01);
+            Assert.AreEqual(60.0, rep.ProvisionsCrewDays ?? 0.0, 0.01);
             Assert.AreEqual(4, rep.Crossings.Count);
             Assert.AreEqual(0, rep.ErrorCount);
             Assert.AreEqual(0, rep.WarningCount);
@@ -129,7 +129,7 @@ namespace TacSim.Tests
             }");
 
             var rep = TacSimShipLogisticsRailAuditModel.Analyze(doc);
-            Assert.AreEqual(60.0, rep.ProvisionsCrewDays ?? 0.0, 0.01);
+            Assert.AreEqual(30.0, rep.ProvisionsCrewDays ?? 0.0, 0.01);
             Assert.AreEqual(4, rep.Crossings.Count);
             Assert.IsTrue(rep.Crossings[0].WithinTank);
             Assert.AreEqual(0, rep.ErrorCount);
@@ -202,14 +202,14 @@ namespace TacSim.Tests
                 var view = new TacSimUnitDesignerView(go.transform, null, (next, _) => committed = next);
                 view.Refresh(doc, null);
                 Assert.IsNotNull(view.LastMissionEnvelope);
-                Assert.AreEqual(55, view.LastMissionEnvelope.EnduranceScore);
+                Assert.AreEqual(46, view.LastMissionEnvelope.EnduranceScore);
                 Assert.AreEqual("D", view.LastMissionEnvelope.EnduranceGrade);
-                Assert.That(view.TelemetryText, Does.Contain("Mission Envelope (inner_corridor): Grade D (55%)"));
+                Assert.That(view.TelemetryText, Does.Contain("Mission Envelope (inner_corridor): Grade D (46%)"));
 
                 var res = view.TriggerAutoSizeForMission();
                 Assert.IsTrue(res.Resized);
                 Assert.AreEqual(55.0, res.NextPropellantT, 0.01);
-                Assert.AreEqual(100, res.NextProvisionsKg);
+                Assert.AreEqual(200, res.NextProvisionsKg);
                 Assert.AreEqual(156000L, res.NextPayloadCeilingKg);
                 Assert.IsNotNull(committed);
 
@@ -223,6 +223,13 @@ namespace TacSim.Tests
                 var deepRes = view.TriggerAutoSizeForMission();
                 Assert.IsTrue(deepRes.Resized);
                 Assert.AreEqual(117.0, deepRes.NextPropellantT, 0.01);
+
+                view.Refresh(committed, null);
+                Assert.IsTrue(view.LastMultiLegMissionPlan.Feasible);
+                Assert.That(view.TelemetryText, Does.Contain("Inner Belt Milk Run"));
+                view.SetConvoyMissionConfig("mars_corridor_express", 100, true);
+                Assert.AreEqual("mars_corridor_express", view.LastMultiLegMissionPlan.RouteId);
+                Assert.AreEqual(4, view.LastMultiLegMissionPlan.Legs.Count);
             }
             finally
             {
@@ -231,7 +238,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void UnitDesignerView_UnifiedFlightReadinessAndFiveStageHealer_WorksEndToEnd()
+        public void UnitDesignerView_FlightHeal_MendsOnlyWhatTheLoaderRefuses()
         {
             var broken = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.driveless_view"", ""version"": 1 },
@@ -265,35 +272,61 @@ namespace TacSim.Tests
                 view.Refresh(broken, null);
                 Assert.IsNotNull(view.LastFlightReadiness);
                 Assert.IsTrue(view.LastFlightReadiness.DryMassInvalid);
-                Assert.IsTrue(view.LastFlightReadiness.MissingDriveLaw);
+                Assert.IsFalse(view.LastFlightReadiness.MissingDriveLaw);
                 Assert.AreEqual("F", view.LastFlightReadiness.Grade);
                 Assert.That(view.TelemetryText, Does.Contain("Flight Readiness (inner_corridor): Grade F"));
 
                 var heal = view.TriggerHealShipFlightLogistics();
                 Assert.IsTrue(heal.Changed);
                 Assert.AreEqual(1, heal.RepairedDryMass);
-                Assert.AreEqual(1, heal.SynthesizedDriveLaw);
-                Assert.IsTrue(heal.MissionResized);
-                Assert.AreEqual(100, heal.ScoreAfter);
-                Assert.AreEqual("A", heal.GradeAfter);
                 Assert.IsNotNull(committed);
 
+                // A ship with no drive is legal, so the heal adds none.
                 view.Refresh(committed, null);
-                Assert.IsTrue(view.LastFlightReadiness.ReadyForFlight);
-                Assert.AreEqual(100, view.LastFlightReadiness.ReadinessScore);
+                Assert.IsFalse(view.LastFlightReadiness.DryMassInvalid);
+                Assert.AreEqual(0, view.LastFlightReadiness.TotalErrors);
+                Assert.IsFalse(committed["entries"]["tacsim.unit.driveless_view"]["def"]["logistics"]["drive"].IsObject);
                 Assert.IsFalse(view.TriggerHealShipFlightLogistics().Changed);
-                Assert.IsNotNull(view.LastMultiLegMissionPlan);
-                Assert.IsTrue(view.LastMultiLegMissionPlan.Feasible);
-                Assert.That(view.TelemetryText, Does.Contain("Inner Belt Milk Run"));
-
-                view.SetConvoyMissionConfig("mars_corridor_express", 100, true);
-                Assert.AreEqual("mars_corridor_express", view.LastMultiLegMissionPlan.RouteId);
-                Assert.AreEqual(4, view.LastMultiLegMissionPlan.Legs.Count);
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(go);
             }
+        }
+
+        [Test]
+        public void DriveWithNoLawIsAFinding_AndACoastDriveIsAcceptedAsItIs()
+        {
+            JsonNode WithLaw(string law) => JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.coaster"", ""version"": 1 },
+                ""entries"": { ""tacsim.unit.coaster"": { ""kind"": ""unit"", ""def"": { ""label"": ""Coaster"", ""class"": ""hauler"",
+                    ""logistics"": { ""dry_mass_t"": 200, ""berths"": 2, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 50000,
+                        ""stowage"": {}, ""drive"": { ""class"": ""coast_hauler"", ""law"": " + law + @" } } } } }
+            }");
+            var lawless = WithLaw("{}");
+            Assert.IsTrue(TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(lawless).MissingDriveLaw);
+            Assert.AreSame(lawless, TacSimShipLogisticsRailAuditModel.HealFlightLogistics(lawless).Doc);
+            var coast = WithLaw(@"{ ""coast"": { ""transit_days"": 40 } }");
+            var report = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(coast);
+            Assert.IsFalse(report.MissingDriveLaw);
+            Assert.AreEqual(0, report.TotalErrors);
+            Assert.AreSame(coast, TacSimShipLogisticsRailAuditModel.HealFlightLogistics(coast).Doc);
+        }
+
+        [Test]
+        public void BerthsAreClampedTo16_AndTheInteriorsBerthSlotKeepsStep()
+        {
+            var ship = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.liner"", ""version"": 1 },
+                ""entries"": { ""tacsim.unit.liner"": { ""kind"": ""unit"", ""def"": { ""label"": ""Liner"", ""class"": ""hauler"",
+                    ""logistics"": { ""dry_mass_t"": 200, ""berths"": 40, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 50000, ""stowage"": {} },
+                    ""interior"": { ""berths_slot"": { ""room"": ""bunks"", ""maximum_items"": 2 }, ""rooms"": [], ""exits"": [] } } } }
+            }");
+            Assert.IsTrue(TacSimShipLogisticsRailAuditModel.Analyze(ship).Findings.Exists(f => f.Code == "INVALID_BERTH_COUNT"));
+            var def = TacSimShipLogisticsRailAuditModel.Repair(ship, out _)["entries"]["tacsim.unit.liner"]["def"];
+            Assert.AreEqual(16, def["logistics"].Int("berths", 0));
+            Assert.AreEqual(16, def["interior"]["berths_slot"].Int("maximum_items", 0));
+            Assert.AreEqual("bunks", def["interior"]["berths_slot"].Str("room", string.Empty));
         }
     }
 }

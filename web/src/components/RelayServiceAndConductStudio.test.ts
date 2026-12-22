@@ -95,9 +95,10 @@ describe("CatalogStudio RelayService & ProvingConduct views", () => {
     expect(updated.retail.priority_minor).toBe(800);
   });
 
-  it("renders safe-conduct role matrix and toggles role case assignment", async () => {
+  // B-199: the server fixes the cases, so the matrix is there to read.
+  it("shows the safe-conduct role matrix read only, with the shipped convoy as its one preset", async () => {
     const onChange = vi.fn();
-    const { getByRole, getByText } = render(CatalogStudio, {
+    const { getByRole, getByText, getByTestId, queryByRole } = render(CatalogStudio, {
       props: {
         documentJson: CONDUCT_DOC,
         catalog: emptyCatalog(),
@@ -105,34 +106,12 @@ describe("CatalogStudio RelayService & ProvingConduct views", () => {
       },
     });
     expect(getByText(/Safe-Conduct Role Coverage Matrix/i)).toBeTruthy();
-    await fireEvent.click(
-      getByRole("button", { name: /Toggle Escort case blocked_route/i }),
-    );
-    expect(onChange).toHaveBeenCalledTimes(1);
-  });
+    expect(getByRole("row", { name: "blocked_route Off Assigned" })).toBeTruthy();
+    expect(queryByRole("button", { name: /case/i })).toBeNull();
+    expect(getByTestId("proving-conduct-presets").querySelectorAll("button")).toHaveLength(1);
+    expect(getByTestId("proving-conduct-audit").textContent).toContain("PINNED_CONDUCT_FIELD");
 
-  it("applies safe-conduct convoy doctrine presets", async () => {
-    const onChange = vi.fn();
-    const { getByRole } = render(CatalogStudio, {
-      props: {
-        documentJson: CONDUCT_DOC,
-        catalog: emptyCatalog(),
-        onChange,
-      },
-    });
-    await fireEvent.click(getByRole("button", { name: "Contested Run" }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = onChange.mock.calls[0]![0] as {
-      maximum_ms: number;
-      seeds: number[];
-      escort_cases: string[];
-      transit_cases: string[];
-      cargo: { commodity: string };
-    };
-    expect(updated.maximum_ms).toBe(240000);
-    expect(updated.seeds).toHaveLength(7);
-    expect(updated.escort_cases).toHaveLength(8);
-    expect(updated.transit_cases).toHaveLength(8);
-    expect(updated.cargo.commodity).toBe("industrial_parts");
+    await fireEvent.click(getByRole("button", { name: "Std Convoy" }));
+    expect(onChange.mock.calls[0]![0]).toMatchObject({ seeds: [2350, 2351, 2352, 2353, 2354], maximum_ms: 120000 });
   });
 });

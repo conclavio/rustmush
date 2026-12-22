@@ -1082,6 +1082,29 @@ fn e7c7_o1_revision_3_after_2_supersedes_and_the_recipient_obeys_the_newest_rece
     assert!(seen.contains("Standing order: revision 2"), "{seen}");
     assert!(seen.contains("advance"), "{seen}");
     assert_eq!(active_order(&store, fx.bob).map(Envelope::id), Some(second));
+    // CL.0: each order's text is marked as its writer's words, in the listing, in the standing
+    // order, and in the traffic view of either party and of staff.
+    for (who, line, words) in [
+        (
+            fx.bob,
+            "+orders".to_owned(),
+            vec!["hold", "advance", "advance"],
+        ),
+        (fx.ann, "+orders".to_owned(), vec!["hold", "advance"]),
+        (
+            fx.bob,
+            format!("@prop/envelopes #{}", fx.bob.0),
+            vec!["hold", "advance"],
+        ),
+        (
+            GOD,
+            format!("@prop/envelopes #{}", fx.bob.0),
+            vec!["hold", "advance"],
+        ),
+    ] {
+        let events = tw.run(who, &line);
+        assert_eq!(mush_testkit::player_text(&events), words, "{line}");
+    }
 }
 
 /// Revision 2 arriving **after** revision 3 is `Superseded` and **never becomes

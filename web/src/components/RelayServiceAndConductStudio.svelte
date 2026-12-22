@@ -5,23 +5,18 @@
   import type { JsonValue } from "../lib/proto";
   import type { CatalogData } from "../lib/content/store";
   import {
-    PROVING_CONDUCT_PRESETS,
     RELAY_SERVICE_PRESETS,
-    addProvingConductCase,
     addRelayGovernment,
     analyzeProvingConduct,
     analyzeRelayConductSuiteReadiness,
     analyzeRelayService,
-    applyProvingConductPreset,
     applyRelayServicePreset,
+    applyStandardConvoy,
     auditProvingConduct,
     auditRelayServiceSla,
     estimateRelayDailyThroughput,
-    removeProvingConductCase,
+    healRelayConductSuite,
     removeRelayGovernment,
-    repairProvingConduct,
-    repairRelayServiceSla,
-    toggleConductRoleCase,
     updateRelayServiceField,
   } from "../lib/content/relay-conduct-studio";
   import HealButton from "./HealButton.svelte";
@@ -44,7 +39,6 @@
   let newGovPort = $state("");
   let newGovName = $state("Freeport Authority");
   let newGovInstitution = $state("relay_desk");
-  let newConductCase = $state("");
 
   const relayReport = $derived(
     shape === "relay_service" ? analyzeRelayService(documentJson, sampleBytes) : null,
@@ -103,9 +97,19 @@
     <div class="rc-audit" class:warn={!suiteReadiness.readyForRelease} data-testid="relay-conduct-readiness-bar">
       <div class="rc-audit-head">
         <span>
-          Relay Service Readiness: <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
+          Relay Service advice score: <strong>{suiteReadiness.readinessScore}%</strong>
           · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn · Baseline Load: {suiteReadiness.baselineUtilizationPct}%
         </span>
+        {#if suiteReadiness.autoFixableCount > 0}
+          <HealButton
+            data-testid="relay-conduct-heal-btn"
+            doc={documentJson}
+            heal={() => healRelayConductSuite(documentJson, shape, catalog).doc}
+            onAccept={onChange}
+          >
+            Heal Relay Service ({suiteReadiness.autoFixableCount})
+          </HealButton>
+        {/if}
       </div>
     </div>
 
@@ -116,15 +120,6 @@
             SLA &amp; Concession Health: <strong>{relayAudit.slaScore}%</strong>
             ({relayAudit.errorCount} errors, {relayAudit.warningCount} warnings · Burst cap: {relayAudit.burstBytesCap} B)
           </span>
-          {#if relayAudit.findings.length > 0}
-            <HealButton
-              doc={documentJson}
-              heal={() => repairRelayServiceSla(documentJson).doc}
-              onAccept={onChange}
-            >
-              Normalize Relay SLA &amp; Tariffs
-            </HealButton>
-          {/if}
         </div>
         {#if relayAudit.findings.length > 0}
           <ul class="audit-list">
@@ -408,25 +403,28 @@
     </div>
 
     <div class="rc-summary" data-testid="proving-conduct-presets">
-      <span class="muted">Convoy Doctrine Presets:</span>
-      {#each PROVING_CONDUCT_PRESETS as preset (preset.id)}
-        <button
-          type="button"
-          class="fix-btn"
-          title={preset.summary}
-          onclick={() => onChange(applyProvingConductPreset(documentJson, preset.id))}
-        >
-          {preset.shortLabel}
-        </button>
-      {/each}
+      <button type="button" class="fix-btn" onclick={() => onChange(applyStandardConvoy(documentJson))}>
+        Std Convoy
+      </button>
+      <span class="muted">The server fixes the name, run length, seeds, roles and cases.</span>
     </div>
 
     <div class="rc-audit" class:warn={!suiteReadiness.readyForRelease} data-testid="relay-conduct-readiness-bar">
       <div class="rc-audit-head">
         <span>
-          Proving Conduct Readiness: <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
+          Proving Conduct advice score: <strong>{suiteReadiness.readinessScore}%</strong>
           · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn · Escort {suiteReadiness.escortCaseCount} / Transit {suiteReadiness.transitCaseCount}
         </span>
+        {#if suiteReadiness.autoFixableCount > 0}
+          <HealButton
+            data-testid="relay-conduct-heal-btn"
+            doc={documentJson}
+            heal={() => healRelayConductSuite(documentJson, shape, catalog).doc}
+            onAccept={onChange}
+          >
+            Heal Proving Conduct ({suiteReadiness.autoFixableCount})
+          </HealButton>
+        {/if}
       </div>
     </div>
 
@@ -437,15 +435,6 @@
             Cross-Pack Conduct Health: <strong>{conductAudit.conductScore}%</strong>
             ({conductAudit.errorCount} errors, {conductAudit.warningCount} warnings{#if conductAudit.cargoLotMassKg > 0} · Lot: {conductAudit.cargoLotMassKg}/{conductAudit.cargoLimitMassKg} kg, {conductAudit.cargoLotVolL}/{conductAudit.cargoLimitVolL} L{/if})
           </span>
-          {#if conductAudit.findings.length > 0}
-            <HealButton
-              doc={documentJson}
-              heal={() => repairProvingConduct(documentJson, catalog).doc}
-              onAccept={onChange}
-            >
-              Repair Conduct Matrix &amp; Cargo Bounds
-            </HealButton>
-          {/if}
         </div>
         {#if conductAudit.findings.length > 0}
           <ul class="audit-list">
@@ -466,79 +455,21 @@
     {/if}
 
     <div class="rc-card">
-      <div class="rc-audit-head">
-        <strong>Safe-Conduct Role Coverage Matrix (Escort {conductReport.escortCount} · Transit {conductReport.transitCount})</strong>
-        <div class="inline-add-row">
-          <input
-            type="text"
-            aria-label="New proving conduct case"
-            placeholder="new_case_name"
-            bind:value={newConductCase}
-          />
-          <button
-            type="button"
-            class="fix-btn"
-            disabled={!newConductCase.trim()}
-            onclick={() => {
-              const next = addProvingConductCase(documentJson, newConductCase);
-              if (next !== documentJson) {
-                newConductCase = "";
-                onChange(next);
-              }
-            }}
-          >
-            + Add Case
-          </button>
-        </div>
-      </div>
+      <strong>Safe-Conduct Role Coverage Matrix (Escort {conductReport.escortCount} · Transit {conductReport.transitCount})</strong>
       <table class="case-table">
         <thead>
           <tr>
             <th>Proving Case</th>
             <th>Escort Role</th>
             <th>Transit Role</th>
-            <th>Action</th>
           </tr>
         </thead>
         <tbody>
           {#each conductReport.rows as row (row.name)}
             <tr class:uncov={row.uncovered}>
               <td><code>{row.name}</code></td>
-              <td>
-                <button
-                  type="button"
-                  class="role-btn"
-                  class:on={row.inEscort}
-                  aria-label="Toggle Escort case {row.name}"
-                  onclick={() =>
-                    onChange(toggleConductRoleCase(documentJson, "escort_cases", row.name))}
-                >
-                  {row.inEscort ? "Assigned" : "Off"}
-                </button>
-              </td>
-              <td>
-                <button
-                  type="button"
-                  class="role-btn"
-                  class:on={row.inTransit}
-                  aria-label="Toggle Transit case {row.name}"
-                  onclick={() =>
-                    onChange(toggleConductRoleCase(documentJson, "transit_cases", row.name))}
-                >
-                  {row.inTransit ? "Assigned" : "Off"}
-                </button>
-              </td>
-              <td>
-                <button
-                  type="button"
-                  class="del-btn"
-                  aria-label="Remove conduct case {row.name}"
-                  disabled={conductReport.rows.length <= 1}
-                  onclick={() => onChange(removeProvingConductCase(documentJson, row.name))}
-                >
-                  ×
-                </button>
-              </td>
+              <td>{row.inEscort ? "Assigned" : "Off"}</td>
+              <td>{row.inTransit ? "Assigned" : "Off"}</td>
             </tr>
           {/each}
         </tbody>
@@ -651,10 +582,6 @@
     font-size: 11px;
     cursor: pointer;
   }
-  .del-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
   .gov-list {
     display: flex;
     flex-direction: column;
@@ -678,20 +605,6 @@
   }
   .case-table tr.uncov td {
     background: rgba(127, 29, 29, 0.22);
-  }
-  .role-btn {
-    background: rgba(30, 41, 59, 0.82);
-    border: 1px solid rgba(148, 163, 184, 0.3);
-    color: #94a3b8;
-    border-radius: 4px;
-    padding: 2px 8px;
-    font-size: 11px;
-    cursor: pointer;
-  }
-  .role-btn.on {
-    background: rgba(16, 185, 129, 0.22);
-    border-color: #34d399;
-    color: #a7f3d0;
   }
   .muted {
     color: #94a3b8;

@@ -216,6 +216,18 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void MindScriptModel_FlagsAHostCallWithTheWrongNumberOfArguments()
+        {
+            var res = TacSimMindScriptModel.Analyze(
+                "fn think(v, c) {\n    let foe = best_hostile(v);\n    fall_back_to_waypoint();\n    goto([1, 2]);\n" +
+                "    trace(\"a, b\");\n    lock(clamp(1, (2 + 3), 4));\n}");
+            CollectionAssert.AreEqual(
+                new[] { "best_hostile with 1 argument(s), it takes 9", "fall_back_to_waypoint with 0 argument(s), it takes 4" },
+                res.UnknownCalls);
+            Assert.AreEqual(1, res.Warnings.Count);
+        }
+
+        [Test]
         public void MindScriptModelAndView_AnalyzesRhaiOpsAndFitsCoreClasses()
         {
             string src = TacSimMindScriptModel.BuildStarterTemplate("escort");

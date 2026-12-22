@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -67,182 +68,213 @@ namespace TacSim.Tests
             Object.DestroyImmediate(host);
         }
 
-        [Test]
-        public void EncounterCrossPackAuditorsAndOneClickRepairs_HealRaidersScenariosAndPicketIntercept()
+        internal static JsonNode Shipped(params string[] under)
         {
-            var catalog = ContentStudioCatalog.Empty();
-            catalog.Ports.Add(new StudioPortEntry { Id = "ahuna_port" });
-            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.dray" });
-            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank" });
-            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.heavy_mk1" });
-            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.corvette" });
-            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.raider_heavy" });
+            var path = new List<string> { "content" };
+            path.AddRange(under);
+            return TacSimContentWizardGoldenTests.Read(path.ToArray());
+        }
 
+        /// <summary><paramref name="doc"/> with a value put at a path of keys ("a.0.b").</summary>
+        internal static JsonNode Put(JsonNode doc, string at, string json)
+        {
+            var next = doc.Clone();
+            var node = next;
+            string[] keys = at.Split('.');
+            for (int i = 0; i < keys.Length - 1; i++)
+                node = int.TryParse(keys[i], out int index) ? node[index] : node[keys[i]];
+            string last = keys[keys.Length - 1];
+            if (int.TryParse(last, out int row)) node.AsArray()[row] = JsonNode.Parse(json);
+            else node[last] = JsonNode.Parse(json);
+            return next;
+        }
+
+        internal static string Shown(GameObject host) =>
+            string.Join("\n", System.Array.ConvertAll(host.GetComponentsInChildren<UnityEngine.UI.Text>(false), t => t.text));
+
+        private static string Codes(StudioEncounterAuditReport rep) =>
+            string.Join(" ", rep.Findings.ConvertAll(f => f.Code));
+
+        [Test]
+        public void EncounterHealButton_ShowsOnlyWhenThereIsAFaultAndNamesTheChanges()
+        {
             JsonNode committed = null;
-            var host = new GameObject("HostEncAudit");
+            var host = new GameObject("HostEncHeal");
             var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+            view.SetVisible(true);
+            int Buttons() => host.GetComponentsInChildren<UnityEngine.UI.Button>(false).Length;
+            view.Refresh(Shipped("proving", "scenarios.json"), string.Empty, ContentStudioCatalog.Empty());
+            int none = Buttons();
+            var cases = new[]
+            {
+                (doc: Shipped("field", "raiders.json"), at: "raiders.1.carrier.heading_mdeg", bad: "-90000", stamps: 3),
+                (doc: Shipped("proving", "scenarios.json"), at: "format", bad: "2", stamps: 0),
+                (doc: Shipped("space", "picket_cast.json"), at: "drone.doctrine_sha256", bad: "\"F4DC7CDE619E84175685B66D228A19C2C66001D114B6D94F70E8D026627EDA04\"", stamps: 3),
+            };
+            foreach (var one in cases)
+            {
+                view.Refresh(one.doc, string.Empty, ContentStudioCatalog.Empty());
+                Assert.That(Shown(host), Does.Not.Contain("Grade").And.Not.Contain("Heal would change"));
+                Assert.AreEqual(none + one.stamps, Buttons(), one.at);
 
-            var brokenRaiders = JsonNode.Parse(@"{
-                ""schema"": 5,
-                ""raiders"": [{
-                    ""id"": ""tacsim.raider.test"",
-                    ""label"": ""Broken"",
-                    ""resolve_permille"": 1500,
-                    ""site"": ""ahuna_port"",
-                    ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""cell"": [10, 10], ""ramp"": [30, 10] },
-                    ""units"": [{ ""unit"": ""tacsim.unit.line_tank"", ""name"": ""One"", ""heading_mdeg"": -90000 }],
-                    ""director"": { ""cooldown_ic_s"": 0, ""threat"": 5 }
-                }]
-            }");
-            view.Refresh(brokenRaiders, string.Empty, catalog);
-            Assert.GreaterOrEqual(view.LastEncounterAudit.ErrorCount, 2);
-            Assert.GreaterOrEqual(view.TriggerRepairRaiders(), 4);
-            view.Refresh(committed, string.Empty, catalog);
-            Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
+                view.Refresh(Put(one.doc, one.at, one.bad), string.Empty, ContentStudioCatalog.Empty());
+                Assert.AreEqual(none + one.stamps + 1, Buttons(), one.at);
+                string shown = Shown(host);
+                string field = one.at.Substring(one.at.LastIndexOf('.') + 1);
+                Assert.That(shown.Substring(shown.IndexOf("Heal would change: ")), Does.Contain(field));
+                view.TriggerAction(1);
+                TacSimContentWizardGoldenTests.AssertSame(one.doc, committed, one.at);
+            }
+            Object.DestroyImmediate(host);
+        }
 
-            var brokenScenarios = JsonNode.Parse(@"{
-                ""format"": 1,
-                ""ground"": ""tacsim.arena.proving_ground"",
-                ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" },
-                ""scenarios"": [{ ""name"": ""duel"", ""mode"": ""skirmish"", ""red"": [[100, 97], [100, 97], [300, 98]], ""blue"": [[150, 97]] }]
-            }");
-            committed = null;
-            view.Refresh(brokenScenarios, string.Empty, catalog);
-            Assert.GreaterOrEqual(view.LastEncounterAudit.ErrorCount, 2);
-            Assert.GreaterOrEqual(view.TriggerRepairProvingScenarios(), 3);
-            view.Refresh(committed, string.Empty, catalog);
-            Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
+        // B-198: the server takes any schedule, so what is advice here is never rewritten.
+        [Test]
+        public void RaiderHeal_ChangesOnlyWhatTheServerRefuses()
+        {
+            var raiders = Shipped("field", "raiders.json");
+            var cases = new[]
+            {
+                (at: "schema", bad: "4", code: "INVALID_RAIDER_SCHEMA", healed: "5"),
+                (at: "raiders.1.id", bad: "\"tacsim.raider.ahuna_skulks\"", code: "DUPLICATE_RAIDER_ID", healed: "\"tacsim.raider.ahuna_skulks_2\""),
+                (at: "raiders.1.organization", bad: "\"Skulk Syndicate\"", code: "DUPLICATE_RAIDER_ORGANIZATION", healed: "\"Skulk Syndicate 2\""),
+                (at: "raiders.0.carrier.ramp", bad: "[40, -2]", code: "RAMP_OUT_OF_REACH", healed: "[31, -2]"),
+                (at: "raiders.0.carrier.heading_mdeg", bad: "-90000", code: "INVALID_HEADING", healed: "270000"),
+                (at: "raiders.0.units.1.heading_mdeg", bad: "360000", code: "INVALID_HEADING", healed: "0"),
+                (at: "raiders.0.resolve_permille", bad: "1500", code: "INVALID_RESOLVE", healed: "1000"),
+                (at: "raiders.0.units.0.resolve_permille", bad: "-5", code: "INVALID_RESOLVE", healed: "0"),
+                (at: "raiders.0.director.threat", bad: "0", code: "INVALID_THREAT", healed: "1"),
+                (at: "raiders.0.director.cooldown_ic_s", bad: "-1", code: "INVALID_COOLDOWN", healed: "0"),
+                (at: "raiders.0.director.ore_kg", bad: "-1", code: "INVALID_DIRECTOR_THRESHOLD", healed: "0"),
+            };
+            foreach (var one in cases)
+            {
+                var broken = Put(raiders, one.at, one.bad);
+                Assert.AreEqual(one.code, Codes(TacSimEncounterStudioModel.AuditRaiders(broken)), one.at);
+                var res = TacSimEncounterStudioModel.HealEncounterSuite(broken, "raiders_table");
+                Assert.AreEqual(1, res.TotalActions, one.at);
+                Assert.AreEqual(1, res.BeforeReadiness.AutoFixableCount, one.at);
+                TacSimContentWizardGoldenTests.AssertSame(Put(raiders, one.at, one.healed), res.Doc, one.at);
+            }
 
-            var divergingPicket = JsonNode.Parse(@"{
-                ""corvette"": { ""commander"": ""C"", ""hull_name"": ""Corvette"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""picket"", ""doctrine_sha256"": ""00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e"", ""pos_m"": [-6000, 0, 0], ""vel_mmps"": [10000, 0, 0] },
-                ""raider"": { ""commander"": ""R"", ""hull_name"": ""Raider"", ""unit"": ""tacsim.unit.raider_heavy"", ""doctrine"": ""raider"", ""doctrine_sha256"": ""47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4"", ""pos_m"": [120000, 0, 0], ""vel_mmps"": [25000, 0, 0] },
-                ""drone"": { ""doctrine"": ""drone"", ""doctrine_sha256"": ""f4dc7cde619e84175685b66d228a19c2c66001d114b6d94f70e8d026627eda04"" }
-            }");
-            committed = null;
-            view.Refresh(divergingPicket, string.Empty, catalog);
-            Assert.GreaterOrEqual(view.LastEncounterAudit.WarningCount, 1);
-            Assert.AreEqual(1, view.TriggerAlignPicketIntercept());
-            view.Refresh(committed, string.Empty, catalog);
-            Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
+            var kept = new[]
+            {
+                (at: "raiders.0.director.threat", value: "9", found: "THREAT_EXCEEDS_HULLS"),
+                (at: "raiders.0.director.cooldown_ic_s", value: "0", found: ""),
+                (at: "raiders.0.units", value: "[]", found: "INVALID_UNIT_COUNT THREAT_EXCEEDS_HULLS"),
+                (at: "raiders.0.leader", value: "\" \"", found: "MISSING_RAIDER_NAME"),
+                (at: "raiders.0.organization", value: "\"" + new string('o', 41) + "\"", found: "LONG_RAIDER_ORGANIZATION"),
+            };
+            foreach (var one in kept)
+            {
+                var doc = Put(raiders, one.at, one.value);
+                Assert.AreEqual(one.found, Codes(TacSimEncounterStudioModel.AuditRaiders(doc)), one.at);
+                Assert.AreSame(doc, TacSimEncounterStudioModel.HealEncounterSuite(doc, "raiders_table").Doc, one.at);
+            }
 
+            // A raider that only staff run has no director, and gets none.
+            var staffRun = raiders.Clone();
+            staffRun["raiders"][0].RemoveKey("director");
+            Assert.AreEqual(string.Empty, Codes(TacSimEncounterStudioModel.AuditRaiders(staffRun)));
+            Assert.AreSame(staffRun, TacSimEncounterStudioModel.HealEncounterSuite(staffRun, "raiders_table").Doc);
+        }
+
+        [Test]
+        public void RaiderCurve_ComparesRaidersOnlyWithinOneSite()
+        {
+            string Found(JsonNode doc) =>
+                string.Join(" ", TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(doc).Findings.ConvertAll(f => f.Code));
+            // The Reavers are at another site, so the stronger Skulks do not stand above or below them.
+            var apart = Put(Shipped("field", "raiders.json"), "raiders.0.director.presence_flights", "1");
+            var third = apart["raiders"][0]["units"][0].Clone();
+            third["unit"] = JsonNode.FromString("tacsim.unit.heavy_mk1");
+            third["name"] = JsonNode.FromString("Skulk Three");
+            apart["raiders"][0]["units"].Add(third);
+            Assert.AreEqual(string.Empty, Found(apart));
+            Assert.AreEqual("INVERTED_THREAT_GATE", Found(Put(apart, "raiders.1.site", "\"ahuna_port\"")));
+        }
+
+        [Test]
+        public void AddedAndDuplicatedRaiders_HaveAnOrganizationOfTheirOwn()
+        {
+            string Orgs(JsonNode doc) => string.Join("|", TacSimEncounterStudioModel.AnalyzeRaiders(doc).Parties.ConvertAll(p => p.Organization));
+            var raiders = Shipped("field", "raiders.json");
+            var twice = TacSimEncounterStudioModel.DuplicateRaiderParty(
+                TacSimEncounterStudioModel.DuplicateRaiderParty(raiders, 0, out _, out _), 0, out _, out _);
+            Assert.AreEqual("Skulk Syndicate|Skulk Syndicate 3|Skulk Syndicate 2|Reach Reavers", Orgs(twice));
+
+            string accents = new string('\u00c9', 20);
+            var longName = Put(raiders, "raiders.0.organization", $"\"{accents}\"");
+            Assert.That(Orgs(TacSimEncounterStudioModel.DuplicateRaiderParty(longName, 0, out _, out _)), Does.StartWith($"{accents}|{accents.Substring(1)} 2|"));
+        }
+
+        // B-197: the runtime takes exactly duel, muster and hold.
+        [Test]
+        public void ProvingScenarios_AreTheThreeOfTheServerAndNoCellMoves()
+        {
+            var scenarios = Shipped("proving", "scenarios.json");
+            foreach (string name in new[] { "melee", "duel", "" })
+            {
+                var other = Put(scenarios, "scenarios.1.name", $"\"{name}\"");
+                Assert.AreEqual("INVALID_SCENARIO_SET", Codes(TacSimEncounterStudioModel.AuditProvingScenarios(other)));
+                Assert.AreSame(other, TacSimEncounterStudioModel.HealEncounterSuite(other, "proving_scenarios").Doc);
+            }
+            var four = scenarios.Clone();
+            four["scenarios"].Add(four["scenarios"][0].Clone());
+            Assert.AreEqual("INVALID_SCENARIO_SET", Codes(TacSimEncounterStudioModel.AuditProvingScenarios(four)));
+            var none = Put(scenarios, "scenarios", "[]");
+            Assert.AreEqual("INVALID_SCENARIO_SET", Codes(TacSimEncounterStudioModel.AuditProvingScenarios(none)));
+            Assert.AreSame(none, TacSimEncounterStudioModel.HealEncounterSuite(none, "proving_scenarios").Doc);
+
+            var broken = Put(Put(Put(Put(scenarios, "format", "2"), "ground", "\"\""), "chassis", "{\"I\": \"tacsim.unit.line_tank\"}"), "scenarios.0.mode", "\"bogus\"");
+            Assert.AreEqual(
+                "INVALID_SCENARIOS_FORMAT MISSING_GROUND_ARENA MISSING_CHASSIS_TIER MISSING_CHASSIS_TIER INVALID_SCENARIO_MODE",
+                Codes(TacSimEncounterStudioModel.AuditProvingScenarios(broken)));
+            TacSimContentWizardGoldenTests.AssertSame(scenarios, TacSimEncounterStudioModel.HealEncounterSuite(broken, "proving_scenarios").Doc, "healed fields");
+
+            var shortSide = Put(scenarios, "scenarios.1.red", "[[100,97],[101,97]]");
+            var healed = TacSimEncounterStudioModel.HealEncounterSuite(shortSide, "proving_scenarios");
+            Assert.AreEqual(1, healed.TotalActions);
+            TacSimContentWizardGoldenTests.AssertSame(
+                Put(scenarios, "scenarios.1.red", "[[100,97],[101,97],[101,98],[101,99],[101,100],[101,101]]"), healed.Doc, "healed side");
+            var stacked = Put(scenarios, "scenarios.0.blue.0", "[104,97]");
+            Assert.AreEqual("DUPLICATE_SPAWN_CELL", Codes(TacSimEncounterStudioModel.AuditProvingScenarios(stacked)));
+            Assert.AreSame(stacked, TacSimEncounterStudioModel.HealEncounterSuite(stacked, "proving_scenarios").Doc);
+        }
+
+        // B-196: a pin is checked against the text, and says so when there is no text.
+        [Test]
+        public void PicketPins_AreCheckedAgainstTheTextAndNoCourseIsRewritten()
+        {
+            var cast = Shipped("space", "picket_cast.json");
+            string States(JsonNode doc, IReadOnlyDictionary<string, string> texts) =>
+                string.Join(" ", TacSimEncounterStudioModel.AnalyzePicketCast(doc, texts).Actors.ConvertAll(a => a.DigestState));
+            var sources = new Dictionary<string, string> { ["belt_raider"] = "fn think(v, c) { hold(); }\n" };
+            Assert.AreEqual("unchecked unchecked unchecked", States(cast, null));
+            Assert.AreEqual("unchecked stale unchecked", States(cast, sources));
+            Assert.AreEqual("STALE_DOCTRINE_SHA256", Codes(TacSimEncounterStudioModel.AuditPicketCast(cast, null, sources)));
+            var healed = TacSimEncounterStudioModel.HealEncounterSuite(cast, "picket_cast", null, sources);
+            Assert.AreEqual(1, healed.TotalActions);
+            Assert.AreEqual("unchecked match unchecked", States(healed.Doc, sources));
+
+            var capitals = Put(cast, "corvette.doctrine_sha256", $"\"{cast["corvette"].Str("doctrine_sha256").ToUpperInvariant()}\"");
+            Assert.AreEqual("INVALID_DOCTRINE_SHA256", Codes(TacSimEncounterStudioModel.AuditPicketCast(capitals)));
+            TacSimContentWizardGoldenTests.AssertSame(cast, TacSimEncounterStudioModel.HealEncounterSuite(capitals, "picket_cast").Doc, "capitals");
+            var away = Put(cast, "interdictor.vel_mmps", "[90000, 0, 0]");
+            Assert.AreEqual("DIVERGING_INTERCEPT_VECTOR", Codes(TacSimEncounterStudioModel.AuditPicketCast(away)));
+            Assert.AreSame(away, TacSimEncounterStudioModel.HealEncounterSuite(away, "picket_cast").Doc);
+
+            var host = new GameObject("HostPicketPins");
+            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => { });
+            view.SetVisible(true);
+            view.Refresh(cast, string.Empty, ContentStudioCatalog.Empty());
+            Assert.That(Shown(host), Does.Contain("digest not checked").And.Not.Contain("digests passed"));
             Object.DestroyImmediate(host);
         }
 
         [Test]
-        public void EncounterRepairs_SolveMovingTargetInterceptCrossTeamCollisionsAndSchema5Raiders()
+        public void RaiderDefaults_MatchTheWebStudio()
         {
-            const string ValidSha = "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e";
-            var movingCross = JsonNode.Parse($@"{{
-                ""corvette"": {{ ""commander"": ""C"", ""hull_name"": ""Corvette"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""picket"", ""doctrine_sha256"": ""{ValidSha.ToUpperInvariant()}"", ""pos_m"": [0, 0, 0], ""vel_mmps"": [0, 30000, 0] }},
-                ""raider"": {{ ""commander"": ""R"", ""hull_name"": ""Raider"", ""unit"": ""tacsim.unit.raider_heavy"", ""doctrine"": ""raider"", ""doctrine_sha256"": ""{ValidSha}"", ""pos_m"": [100000, 0, 0], ""vel_mmps"": [15000, 0, 0] }},
-                ""interdictor"": {{ ""commander"": ""I"", ""hull_name"": ""Interdictor"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""patrol"", ""doctrine_sha256"": ""{ValidSha}"", ""pos_m"": [18000, 0, 0], ""vel_mmps"": [-20000, 0, 0] }},
-                ""drone"": {{ ""doctrine"": ""drone"", ""doctrine_sha256"": ""{ValidSha.ToUpperInvariant()}"" }}
-            }}");
-            var aligned = TacSimEncounterStudioModel.AlignPicketInterceptVector(movingCross, out int pFixes);
-            Assert.AreEqual(3, pFixes);
-            var picketAfter = TacSimEncounterStudioModel.AnalyzePicketCast(aligned);
-            Assert.AreEqual(0.0, picketAfter.ClosestApproachKm, 0.01);
-            Assert.IsTrue(picketAfter.HasInterdictorIntercept);
-            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditPicketCast(aligned).EncounterScore);
-
-            var collidingScenarios = JsonNode.Parse(@"{
-                ""format"": 1,
-                ""ground"": ""tacsim.arena.proving_ground"",
-                ""scenarios"": [
-                    { ""name"": ""overlap"", ""mode"": ""skirmish"", ""red"": [[100, 97]], ""blue"": [[100, 97]] },
-                    { ""name"": ""centerline"", ""mode"": ""skirmish"", ""red"": [[128, 97]], ""blue"": [] }
-                ]
-            }");
-            Assert.AreEqual(3, TacSimEncounterStudioModel.AuditProvingScenarios(collidingScenarios).ErrorCount);
-            var fixedSc = TacSimEncounterStudioModel.RepairProvingScenarios(collidingScenarios, out int scFixes);
-            Assert.GreaterOrEqual(scFixes, 2);
-            var fixedScReport = TacSimEncounterStudioModel.AnalyzeProvingScenarios(fixedSc);
-            Assert.AreEqual(6, fixedScReport.Scenarios[0].RedCount);
-            Assert.AreEqual(6, fixedScReport.Scenarios[0].BlueCount);
-            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditProvingScenarios(fixedSc).EncounterScore);
-
-            // B-127: detect and resync stale doctrine_sha256 in picket cast
-            var doctrineSrc = new System.Collections.Generic.Dictionary<string, string>
-            {
-                ["picket"] = "fn think(v, c) { hold(); }\n",
-            };
-            var stalePicket = TacSimEncounterStudioModel.AuditPicketCast(aligned, null, doctrineSrc);
-            Assert.IsTrue(stalePicket.Findings.Exists(f => f.Code == "STALE_DOCTRINE_SHA256" && f.Subject == "corvette"));
-            var resyncedPicket = TacSimEncounterStudioModel.AlignPicketInterceptVector(aligned, out int dFixes, doctrineSrc);
-            Assert.GreaterOrEqual(dFixes, 1);
-            Assert.AreEqual(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(doctrineSrc["picket"]), resyncedPicket["corvette"].Str("doctrine_sha256"));
-            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditPicketCast(resyncedPicket, null, doctrineSrc).EncounterScore);
-
-            var badRaiders = JsonNode.Parse(@"{
-                ""schema"": 4,
-                ""raiders"": [
-                    {
-                        ""id"": ""dup_id"", ""label"": ""One"", ""resolve_permille"": 500, ""site"": ""ahuna_port"",
-                        ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""cell"": [10, 10], ""ramp"": [12, 10], ""heading_mdeg"": -45000 },
-                        ""units"": [{ ""unit"": ""tacsim.unit.line_tank"", ""name"": ""U1"", ""resolve_permille"": 1400 }],
-                        ""director"": { ""presence_flights"": 0, ""ore_kg"": -50, ""cooldown_ic_s"": 43200, ""threat"": 1 }
-                    },
-                    {
-                        ""id"": ""dup_id"", ""label"": ""Two"", ""resolve_permille"": 500, ""site"": ""urvara_port"",
-                        ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""cell"": [20, 10], ""ramp"": [22, 10], ""heading_mdeg"": 0 },
-                        ""units"": [{ ""unit"": ""tacsim.unit.line_tank"", ""name"": ""U2"" }],
-                        ""director"": { ""presence_flights"": 2, ""ore_kg"": 500, ""cooldown_ic_s"": 43200, ""threat"": 1 }
-                    }
-                ]
-            }");
-            var rAudit = TacSimEncounterStudioModel.AuditRaiders(badRaiders);
-            Assert.IsTrue(rAudit.Findings.Exists(f => f.Code == "INVALID_RAIDER_SCHEMA"));
-            Assert.IsTrue(rAudit.Findings.Exists(f => f.Code == "DUPLICATE_RAIDER_ID"));
-            Assert.IsTrue(rAudit.Findings.Exists(f => f.Code == "INVALID_RESOLVE"));
-            Assert.IsTrue(rAudit.Findings.Exists(f => f.Code == "INVALID_DIRECTOR_THRESHOLD"));
-
-            var rFixed = TacSimEncounterStudioModel.RepairRaiders(badRaiders, out int rFixes);
-            Assert.GreaterOrEqual(rFixes, 6);
-            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditRaiders(rFixed).EncounterScore);
-
-            var rAdded = TacSimEncounterStudioModel.MutateRaiderUnits(rFixed, 0, true, "tacsim.unit.scout_mk1", "U3");
-            Assert.AreEqual(2, TacSimEncounterStudioModel.AnalyzeRaiders(rAdded).Parties[0].UnitCount);
-        }
-
-        [Test]
-        public void ProvingScenarioSchemaAndInterdictorOnlyPicketCast_AuditAndRepairWithParity()
-        {
-            var brokenSc = JsonNode.Parse(@"{
-                ""format"": 2,
-                ""ground"": """",
-                ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": """" },
-                ""scenarios"": [
-                    { ""name"": """", ""mode"": ""bogus"", ""red"": [[100, 97]], ""blue"": [[150, 97]] },
-                    { ""name"": ""duel"", ""mode"": ""skirmish"", ""red"": [[100, 97]], ""blue"": [[150, 97]] },
-                    { ""name"": ""duel"", ""mode"": ""hold"", ""red"": [], ""blue"": [] }
-                ]
-            }");
-            var scAudit = TacSimEncounterStudioModel.AuditProvingScenarios(brokenSc);
-            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "INVALID_SCENARIOS_FORMAT"));
-            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "MISSING_GROUND_ARENA"));
-            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "MISSING_CHASSIS_TIER"));
-            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "EMPTY_SCENARIO_NAME"));
-            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "DUPLICATE_SCENARIO_NAME"));
-            Assert.IsTrue(scAudit.Findings.Exists(f => f.Code == "INVALID_SCENARIO_MODE"));
-
-            var scFixed = TacSimEncounterStudioModel.RepairProvingScenarios(brokenSc, out int scFixes);
-            Assert.GreaterOrEqual(scFixes, 7);
-            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditProvingScenarios(scFixed).EncounterScore);
-
-            const string ValidSha = "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e";
-            var interdictorOnly = JsonNode.Parse($@"{{
-                ""corvette"": {{ ""commander"": ""C"", ""hull_name"": ""Corvette"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""picket"", ""doctrine_sha256"": ""{ValidSha}"", ""pos_m"": [0, 0, 0], ""vel_mmps"": [0, 0, 0] }},
-                ""interdictor"": {{ ""commander"": ""I"", ""hull_name"": ""Interdictor"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""patrol"", ""doctrine_sha256"": ""{ValidSha}"", ""pos_m"": [18000, 0, 0], ""vel_mmps"": [20000, 0, 0] }},
-                ""drone"": {{ ""doctrine"": ""drone"", ""doctrine_sha256"": ""{ValidSha}"" }}
-            }}");
-            var pAudit = TacSimEncounterStudioModel.AuditPicketCast(interdictorOnly);
-            Assert.IsTrue(pAudit.Findings.Exists(f => f.Code == "DIVERGING_INTERCEPT_VECTOR" && f.Subject == "interdictor"));
-            Assert.IsFalse(pAudit.Findings.Exists(f => f.Subject == "raider"));
-
-            var aligned = TacSimEncounterStudioModel.AlignPicketInterceptVector(interdictorOnly, out int pFixes);
-            Assert.AreEqual(1, pFixes);
-            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditPicketCast(aligned).EncounterScore);
-
             // Missing carrier cell/ramp defaults match Web ([20,0] / [22,0]) and resolve_permille out-of-range warns in AnalyzeRaiders
             var defaultCellRaider = JsonNode.Parse(@"{
                 ""schema"": 5,
@@ -304,8 +336,6 @@ namespace TacSim.Tests
                 ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" },
                 ""scenarios"": [{ ""name"": ""duel"", ""mode"": ""skirmish"", ""red"": [[100, 97], [102, 99]], ""blue"": [[150, 97]] }]
             }");
-            Assert.AreSame(scDoc, TacSimEncounterStudioModel.RemoveProvingScenario(scDoc, 0, out bool remSingleSc, out _));
-            Assert.IsFalse(remSingleSc);
             Assert.AreSame(scDoc, TacSimEncounterStudioModel.MutateScenarioSpawn(scDoc, 0, "blue", false, removeIndex: 0));
 
             view.Refresh(scDoc, string.Empty, ContentStudioCatalog.Empty());
@@ -314,19 +344,30 @@ namespace TacSim.Tests
 
             var editedCell = TacSimEncounterStudioModel.UpdateScenarioSpawnCell(committed, 0, "red", 0, 108, 95);
             Assert.AreEqual(108, editedCell["scenarios"][0]["red"][0][0].AsInt());
-            var renamed = TacSimEncounterStudioModel.UpdateProvingScenarioMeta(editedCell, 0, "ridge_duel", "hold");
-            Assert.AreEqual("hold", renamed["scenarios"][0].Str("mode"));
-
-            view.Refresh(renamed, string.Empty, ContentStudioCatalog.Empty());
-            string newScName = view.TriggerDuplicateProvingScenario(0);
-            Assert.AreEqual("ridge_duel_copy", newScName);
-            Assert.AreEqual(2, committed["scenarios"].Count);
-
-            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-            Assert.IsTrue(view.TriggerRemoveProvingScenario(1));
-            Assert.AreEqual(1, committed["scenarios"].Count);
+            var held = TacSimEncounterStudioModel.UpdateProvingScenarioMode(editedCell, 0, "hold");
+            Assert.AreEqual("hold", held["scenarios"][0].Str("mode"));
+            Assert.AreSame(held, TacSimEncounterStudioModel.UpdateProvingScenarioMode(held, 0, "melee"));
 
             Object.DestroyImmediate(host);
+        }
+
+        [Test]
+        public void AuditEncounterCatalogMatrix_ReportsEmptyAndDetectsShapes()
+        {
+            var empty = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(
+                new[]
+                {
+                    new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput
+                    {
+                        PackId = "other.json",
+                        Doc = JsonNode.Parse(@"{""hello"":1}"),
+                    },
+                });
+            Assert.AreEqual(0, empty.TotalPacks);
+            Assert.AreEqual(0, empty.PortfolioScore);
+            Assert.AreEqual("F", empty.Grade);
+            Assert.AreEqual(1, empty.ErrorCount);
+            Assert.AreEqual("EMPTY_ENCOUNTER_PORTFOLIO", empty.Findings[0].Code);
         }
 
         [Test]
@@ -360,25 +401,6 @@ namespace TacSim.Tests
             Assert.AreEqual(0, view.LastEncounterPortfolioMatrix.ReadyPackCount);
 
             Object.DestroyImmediate(host);
-        }
-
-        [Test]
-        public void AuditEncounterCatalogMatrix_ReportsEmptyAndDetectsShapes()
-        {
-            var empty = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(
-                new[]
-                {
-                    new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput
-                    {
-                        PackId = "other.json",
-                        Doc = JsonNode.Parse(@"{""hello"":1}"),
-                    },
-                });
-            Assert.AreEqual(0, empty.TotalPacks);
-            Assert.AreEqual(0, empty.PortfolioScore);
-            Assert.AreEqual("F", empty.Grade);
-            Assert.AreEqual(1, empty.ErrorCount);
-            Assert.AreEqual("EMPTY_ENCOUNTER_PORTFOLIO", empty.Findings[0].Code);
         }
     }
 }

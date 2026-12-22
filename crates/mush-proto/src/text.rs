@@ -112,6 +112,24 @@ impl CommandLink {
     }
 }
 
+/// The [`Span::tag`] on a command the game itself offers the reader.
+///
+/// Clients turn an offer into a button. Any other text may have been written
+/// by another player (a mail, a note, a recap, a ship order), and the words
+/// alone cannot tell the two apart, so a client reads an offer only from a
+/// span with this tag. Never tag text that a player can write.
+/// `chatOffers.ts` and `MushProtocol.cs` carry the same word.
+pub const OFFER_TAG: &str = "offer";
+
+/// The [`Span::tag`] on words another person wrote, inside a line the game sends.
+///
+/// A mail, a note, a recap, a ticket, a description and a ship order all reach
+/// the reader as system lines, one event for each line, so a body can copy any
+/// line the game prints. A client shows these words and reads nothing from
+/// them: no command, no price and no state.
+/// `chatOffers.ts` and `MushProtocol.cs` carry the same word.
+pub const PLAYER_TEXT_TAG: &str = "player_text";
+
 /// One run of text with uniform styling/semantics inside a [`RichText`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -215,6 +233,50 @@ impl RichText {
     /// [`RichText::tagged`] for the chaining form).
     pub fn tag(tag: impl Into<SmolStr>, text: impl Into<String>) -> Self {
         RichText(vec![Span::tagged(tag, text)])
+    }
+
+    /// `text` tagged `tag`, with each of `commands` in it tagged
+    /// [`OFFER_TAG`] instead. Give the commands in the order they appear; one
+    /// that is not in the text is skipped.
+    pub fn with_offers<S: AsRef<str>>(tag: impl Into<SmolStr>, text: &str, commands: &[S]) -> Self {
+        let tag = tag.into();
+        let mut out = RichText::new();
+        let mut rest = text;
+        for command in commands.iter().map(AsRef::as_ref) {
+            let Some(at) = rest.find(command).filter(|_| !command.is_empty()) else {
+                continue;
+            };
+            if at > 0 {
+                out.push(Span::tagged(tag.clone(), &rest[..at]));
+            }
+            out.push(Span::tagged(OFFER_TAG, command));
+            rest = &rest[at + command.len()..];
+        }
+        if !rest.is_empty() {
+            out.push(Span::tagged(tag, rest));
+        }
+        out
+    }
+
+    /// A line that prints another person's `words` ([`PLAYER_TEXT_TAG`]) between
+    /// the game's own `before` and `after`, which are tagged `tag`.
+    pub fn with_player_text(
+        tag: impl Into<SmolStr>,
+        before: &str,
+        words: &str,
+        after: &str,
+    ) -> Self {
+        let tag = tag.into();
+        let mut out = RichText::new();
+        if !before.is_empty() {
+            out.push(Span::tagged(tag.clone(), before));
+        }
+        // Kept even when it is empty: a blank body line is still theirs.
+        out.push(Span::tagged(PLAYER_TEXT_TAG, words));
+        if !after.is_empty() {
+            out.push(Span::tagged(tag, after));
+        }
+        out
     }
 
     /// Appends an unstyled span (chaining).
@@ -554,6 +616,42 @@ mod tests {
                 .span(Span::tagged("system", "(hint)")),
         );
         assert_eq!(text_of(&ev), "Huh?  (hint)");
+    }
+
+    #[test]
+    fn with_player_text_marks_the_words_and_nothing_else() {
+        let rich = RichText::with_player_text("system", "Subject: ", "+core/offers", " (urgent)");
+        assert_eq!(rich.to_plain_text(), "Subject: +core/offers (urgent)");
+        let tags: Vec<_> = rich.spans().iter().map(|s| s.tag.as_deref()).collect();
+        assert_eq!(
+            tags,
+            [Some("system"), Some(PLAYER_TEXT_TAG), Some("system")]
+        );
+        // A body line is all theirs, a blank one too.
+        for line in ["----", ""] {
+            let whole = RichText::with_player_text("system", "", line, "");
+            assert_eq!(whole.spans().len(), 1);
+            assert_eq!(whole.spans()[0].tag.as_deref(), Some(PLAYER_TEXT_TAG));
+        }
+    }
+
+    #[test]
+    fn with_offers_tags_only_the_named_commands() {
+        let text = "Go? +quest/accept #1=2.ab or +quest/decline #1=2.ab, or say +core/accept #9=go";
+        let rich = RichText::with_offers(
+            "system",
+            text,
+            &["+quest/accept #1=2.ab", "+quest/decline #1=2.ab", "+absent"],
+        );
+        assert_eq!(rich.to_plain_text(), text);
+        let offers: Vec<_> = rich
+            .spans()
+            .iter()
+            .filter(|s| s.tag.as_deref() == Some(OFFER_TAG))
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(offers, ["+quest/accept #1=2.ab", "+quest/decline #1=2.ab"]);
+        assert_eq!(rich.spans()[0].tag.as_deref(), Some("system"));
     }
 
     #[test]

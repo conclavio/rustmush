@@ -8,17 +8,17 @@ import type { JsonValue } from "../proto";
 import { healArenaGraphAndSpawns } from "./arena-route-audit";
 import { analyzeBallisticsPowerPackReadiness, healBallisticsPowerPack } from "./ballistics-power-studio";
 import { syncAllPackCommands } from "./cast-pack-audit";
-import { repairProvingScenarios, repairRaidersEncounter } from "./encounter-studio";
+import { detectEncounterSuiteKind, doctrineSourcesOf, healEncounterSuite } from "./encounter-studio";
 import { normalizeGoodsPriceTiers, repairInvalidGoodMeasures } from "./goods-catalog-audit";
 import { healGroundWeaponPack } from "./ground-weapon-audit";
 import { repairGovernedHardware } from "./hardware-relay-studio";
 import { healHullLayupFleetPack } from "./hull-layup-audit";
 import { autoCenterLookFrames, syncLookSizeToModel } from "./look-silhouette-audit";
-import { clampAndSyncEnvelopePresets, repairDoctrineManifest } from "./mind-envelope-studio";
+import { healMindSuite, type MindSuiteKind } from "./mind-envelope-studio";
 import { extractNpcModels } from "./npc-editor";
-import { repairOuterBodiesMetadata } from "./outer-bodies-studio";
+import { healOuterBodiesPack } from "./outer-bodies-studio";
 import { healQuestPackIntegrity } from "./quest-integrity-audit";
-import { repairProvingConduct, repairRelayServiceSla } from "./relay-conduct-studio";
+import { healRelayConductSuite, type RelayConductSuiteKind } from "./relay-conduct-studio";
 import { syncRelayStationCoverage } from "./relay-coverage-audit";
 import { normalizeResourceCodes, normalizeToolSortieParams } from "./resource-tool-audit";
 import { computeSemanticDiff } from "./semantic-diff";
@@ -62,6 +62,15 @@ function readContent(dir: string): ContentFile[] {
 
 const SHIPPED = readContent(path.join(CRATES, "tacsim/content"));
 const LOOKS = readContent(path.join(CRATES, "mush-pixel/looks"));
+const MINDS = path.join(CRATES, "tacsim/content/minds");
+const SCRIPTS: ContentFile[] = (readdirSync(MINDS, { recursive: true }) as string[])
+  .filter((name) => name.endsWith(".rhai"))
+  .map((name) => {
+    const repoPath = `minds/${name.replaceAll("\\", "/")}`;
+    const doc = { kind: "mind_script", repo_path: repoPath, source: readFileSync(path.join(MINDS, name), "utf8") };
+    return { id: repoPath, repoPath, baselineDoc: doc, currentDoc: doc };
+  });
+const DOCTRINES = doctrineSourcesOf(SCRIPTS.map((f) => f.currentDoc));
 /** What the server's catalog holds when it runs the shipped content. */
 const LIVE: CatalogData = buildEffectiveWorkspaceCatalog(SHIPPED, emptyCatalog()).catalog;
 
@@ -72,8 +81,8 @@ function shipped(repoPath: string): ContentFile {
 
 type Repair = (doc: JsonValue, file: ContentFile) => JsonValue;
 
-function inDomain(file: ContentFile, ...domains: string[]): boolean {
-  return domains.includes(detectWorkspacePackDomain(file.currentDoc, file.repoPath));
+function domainOf(file: ContentFile): string {
+  return SCRIPTS.includes(file) ? "mind_script" : detectWorkspacePackDomain(file.currentDoc, file.repoPath);
 }
 function entryIds(doc: JsonValue, kind: string): string[] {
   const entries = (doc as { entries?: Record<string, { kind?: string }> }).entries ?? {};
@@ -82,7 +91,6 @@ function entryIds(doc: JsonValue, kind: string): string[] {
 
 /**
  * Each healer that a button of the studio calls on one pack, with the packs that its panel opens.
- * "Auto-Tune Director Curve" and "Align Raider Intercept Vector" are tools of the author, not healers.
  */
 const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
   healQuestPackIntegrity: { domains: ["quest"], run: (doc, f) => healQuestPackIntegrity(doc, LIVE, f.id).doc },
@@ -106,12 +114,16 @@ const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
     domains: ["hull_layup"],
     run: (doc) => healHullLayupFleetPack(doc, LIVE.units, LIVE.goods).doc,
   },
-  repairOuterBodiesMetadata: { domains: ["outer_bodies"], run: (doc) => repairOuterBodiesMetadata(doc).doc },
+  healOuterBodiesPack: { domains: ["outer_bodies"], run: (doc) => healOuterBodiesPack(doc).doc },
   healArenaGraphAndSpawns: { domains: ["arena"], run: (doc) => healArenaGraphAndSpawns(doc).doc },
-  repairRaidersEncounter: { domains: ["raiders_table"], run: (doc) => repairRaidersEncounter(doc).doc },
-  repairProvingScenarios: { domains: ["proving_scenarios"], run: (doc) => repairProvingScenarios(doc).doc },
-  clampAndSyncEnvelopePresets: { domains: ["mind_envelope"], run: (doc) => clampAndSyncEnvelopePresets(doc).updated },
-  repairDoctrineManifest: { domains: ["mind_manifest"], run: (doc) => repairDoctrineManifest(doc).updated },
+  healEncounterSuite: {
+    domains: ["raiders_table", "proving_scenarios", "picket_cast"],
+    run: (doc) => healEncounterSuite(doc, detectEncounterSuiteKind(doc), LIVE, DOCTRINES).doc,
+  },
+  healMindSuite: {
+    domains: ["mind_envelope", "mind_manifest", "mind_script"],
+    run: (doc, f) => healMindSuite(doc, domainOf(f) as MindSuiteKind).doc,
+  },
   repairInvalidGoodMeasures: { domains: ["goods"], run: (doc) => repairInvalidGoodMeasures(doc).updated },
   normalizeGoodsPriceTiers: { domains: ["goods"], run: (doc) => normalizeGoodsPriceTiers(doc).doc },
   repairGovernedHardware: {
@@ -126,8 +138,10 @@ const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
   repairCabTemplateConflicts: { domains: ["cab_templates"], run: (doc) => repairCabTemplateConflicts(doc).doc },
   normalizeResourceCodes: { domains: ["resource_table"], run: (doc) => normalizeResourceCodes(doc).doc },
   normalizeToolSortieParams: { domains: ["mining_tool"], run: (doc) => normalizeToolSortieParams(doc).doc },
-  repairRelayServiceSla: { domains: ["relay_service"], run: (doc) => repairRelayServiceSla(doc).doc },
-  repairProvingConduct: { domains: ["proving_conduct"], run: (doc) => repairProvingConduct(doc, LIVE).doc },
+  healRelayConductSuite: {
+    domains: ["relay_service", "proving_conduct"],
+    run: (doc, f) => healRelayConductSuite(doc, domainOf(f) as RelayConductSuiteKind, LIVE).doc,
+  },
   syncRelayStationCoverage: {
     domains: ["relay_network"],
     run: (doc) => {
@@ -152,31 +166,19 @@ const STATIONS_IN_HOUSE_STYLE = [
   "atlas/neighborhood.mercury_relay.json",
   "atlas/neighborhood.phobos_exchange.json",
 ];
-const SHIPS_WITHOUT_LOGISTICS_FIGURES = [
-  "units/tv_escort.json",
-  "units/tv_prospector.json",
-  "units/tv_tender.json",
-  "units/tv_wrecker.json",
-  "units/tycho_crawler.json",
-];
 /**
- * The healers that still change shipped files. The station healer writes prose; the others belong to
- * the unit and ship tools. Take a healer out of this list when it is mended or withdrawn.
+ * The healer that still changes shipped files: it writes prose. Take it out of this list when it is
+ * mended or withdrawn.
  */
-const STILL_CHANGED: Record<string, string[]> = {
-  healStationDetails: STATIONS_IN_HOUSE_STYLE,
-  healUnitReleaseGateFull: ["units/conduct_carrier.json", ...SHIPS_WITHOUT_LOGISTICS_FIGURES],
-  healUnitVulnerabilityIntegrity: ["units/conduct_carrier.json"],
-  healShipFlightLogistics: SHIPS_WITHOUT_LOGISTICS_FIGURES,
-};
+const STILL_CHANGED: Record<string, string[]> = { healStationDetails: STATIONS_IN_HOUSE_STYLE };
 
 describe("the healers of the Content Studio (Q-53-21)", () => {
   it("find nothing to change in any shipped file, pressed one by one or as Heal All", () => {
-    const files = [...SHIPPED, ...LOOKS];
+    const files = [...SHIPPED, ...LOOKS, ...SCRIPTS];
     expect(files.length).toBeGreaterThan(130);
     const changed: Record<string, string[]> = {};
     for (const [name, healer] of Object.entries(HEALERS)) {
-      const own = files.filter((f) => inDomain(f, ...healer.domains));
+      const own = files.filter((f) => healer.domains.includes(domainOf(f)));
       expect(own.length, name).toBeGreaterThan(0);
       const hit = own.filter((f) => !isDeepStrictEqual(healer.run(f.currentDoc, f), f.currentDoc));
       if (hit.length > 0) changed[name] = hit.map((f) => f.repoPath);

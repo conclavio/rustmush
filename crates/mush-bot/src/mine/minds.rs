@@ -1059,6 +1059,8 @@ pub mod core_resale {
     pub const RESALE_NO_OFFERS: &str = "No core offers stand to or from you.";
     /// `tacsim::hardware::sale::resale::RESALE_OFFER_ROW`'s tail.
     pub const RESALE_OFFER_ROW: &str = " days left to accept it.";
+    /// `tacsim::hardware::sale::resale::RESALE_OFFER_TERMS`'s head.
+    pub const RESALE_OFFER_TERMS: &str = "For its terms, type: ";
     /// `tacsim::hardware::sale::resale::RESALE_BUSY`.
     pub const RESALE_BUSY: &str = "You are already doing something; try again in a moment.";
 }
@@ -1585,6 +1587,7 @@ mod tests {
             RESALE_SOLD,
             RESALE_NO_OFFERS,
             RESALE_OFFER_ROW,
+            RESALE_OFFER_TERMS,
             RESALE_BUSY,
         )
     }

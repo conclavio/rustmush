@@ -218,16 +218,21 @@ namespace TacSim.UI
         /// and those of sensors, units and hulls change legal values, so they stay out.
         /// </summary>
         private static readonly HashSet<string> HealAllDomains =
-            new HashSet<string>(StringComparer.Ordinal) { "quest", "ballistics_power" };
+            new HashSet<string>(StringComparer.Ordinal)
+            {
+                "quest", "ballistics_power", "raiders_table", "proving_scenarios", "picket_cast",
+                "relay_service", "proving_conduct", "hull_layup",
+            };
 
         private static StudioWorkspaceFileQualityRow EvaluateSingleFile(
             string id,
             string repoPath,
             JsonNode doc,
             ContentStudioCatalog catalog,
-            GunCatalog guns)
+            GunCatalog guns,
+            IReadOnlyDictionary<string, string> doctrineSources)
         {
-            var row = AuditSingleFile(id, repoPath, doc, catalog, guns);
+            var row = AuditSingleFile(id, repoPath, doc, catalog, guns, doctrineSources);
             if (!HealAllDomains.Contains(row.Domain)) row.AutoFixableCount = 0;
             return row;
         }
@@ -237,7 +242,8 @@ namespace TacSim.UI
             string repoPath,
             JsonNode doc,
             ContentStudioCatalog catalog,
-            GunCatalog guns)
+            GunCatalog guns,
+            IReadOnlyDictionary<string, string> doctrineSources)
         {
             string domain = DetectPackDomain(doc, repoPath);
             IReadOnlyList<StudioGoodEntry> goods = catalog != null ? catalog.Goods : null;
@@ -376,7 +382,10 @@ namespace TacSim.UI
                 case "proving_scenarios":
                 case "picket_cast":
                 {
-                    var r = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(doc, domain, catalog);
+                    var r = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(doc, domain, catalog, doctrineSources);
+                    var cast = domain == "picket_cast" ? TacSimEncounterStudioModel.AnalyzePicketCast(doc, doctrineSources) : null;
+                    bool pinUnchecked = cast != null
+                        && (cast.DroneDigestState == "unchecked" || cast.Actors.Exists(a => a.DigestState == "unchecked"));
                     return new StudioWorkspaceFileQualityRow
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
@@ -386,7 +395,8 @@ namespace TacSim.UI
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
                         AutoFixableCount = r.AutoFixableCount,
-                        NextAction = r.Findings.Count > 0 ? r.Findings[0].Message : "Encounter suite readiness passed",
+                        NextAction = r.Findings.Count > 0 ? r.Findings[0].Message
+                            : pinUnchecked ? "Doctrine digest not checked: its script is not staged" : "Encounter suite readiness passed",
                     };
                 }
                 case "mind_envelope":
@@ -720,6 +730,7 @@ namespace TacSim.UI
             JsonNode doc,
             string domain,
             ContentStudioCatalog catalog,
+            IReadOnlyDictionary<string, string> doctrineSources,
             out bool healed,
             out int actionsCount)
         {
@@ -733,6 +744,30 @@ namespace TacSim.UI
                     actionsCount = r.TotalFixes;
                     healed = r.Healed && actionsCount > 0;
                     return next;
+                }
+                case "raiders_table":
+                case "proving_scenarios":
+                case "picket_cast":
+                {
+                    var r = TacSimEncounterStudioModel.HealEncounterSuite(doc, domain, catalog, doctrineSources);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed;
+                    return r.Doc;
+                }
+                case "relay_service":
+                case "proving_conduct":
+                {
+                    var r = TacSimRelayConductModel.HealSuite(doc, domain, catalog);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed;
+                    return r.Doc;
+                }
+                case "hull_layup":
+                {
+                    var r = TacSimHullLayupAuditModel.HealFleetPack(doc, catalog != null ? catalog.Units : null, catalog != null ? catalog.Goods : null);
+                    actionsCount = r.TotalFixes;
+                    healed = r.Changed;
+                    return r.Doc;
                 }
                 case "ballistics_power":
                 {
@@ -807,13 +842,14 @@ namespace TacSim.UI
             var known = KnownFiles(besideFiles, sorted);
             var effective = StagedCatalog(known, catalog);
             var guns = TacSimGunCatalogModel.ForStudio(catalog, known.ConvertAll(f => f.CurrentDoc));
+            var doctrineSources = TacSimEncounterStudioModel.DoctrineSourcesOf(known.ConvertAll(f => f.CurrentDoc));
             int sumScore = 0;
             int lowestScore = 100;
 
             for (int i = 0; i < sorted.Count; i++)
             {
                 var f = sorted[i];
-                var row = EvaluateSingleFile(f.Id ?? string.Empty, f.RepoPath ?? string.Empty, f.CurrentDoc, effective, guns);
+                var row = EvaluateSingleFile(f.Id ?? string.Empty, f.RepoPath ?? string.Empty, f.CurrentDoc, effective, guns, doctrineSources);
                 rep.Rows.Add(row);
                 if (!row.Supported)
                 {
@@ -892,6 +928,7 @@ namespace TacSim.UI
             var known = KnownFiles(besideFiles, sorted);
             var effective = StagedCatalog(known, catalog);
             var guns = TacSimGunCatalogModel.ForStudio(catalog, known.ConvertAll(f => f.CurrentDoc));
+            var doctrineSources = TacSimEncounterStudioModel.DoctrineSourcesOf(known.ConvertAll(f => f.CurrentDoc));
             var nextFiles = new List<StagedContentFile>(sorted.Count);
 
             for (int i = 0; i < sorted.Count; i++)
@@ -907,10 +944,10 @@ namespace TacSim.UI
                     continue;
                 }
 
-                var nextDoc = HealSingleFile(id, f.CurrentDoc, beforeRow.Domain, effective, out bool healed, out int actionsCount);
+                var nextDoc = HealSingleFile(id, f.CurrentDoc, beforeRow.Domain, effective, doctrineSources, out bool healed, out int actionsCount);
                 if (healed && actionsCount > 0)
                 {
-                    var afterRow = EvaluateSingleFile(id, f.RepoPath ?? string.Empty, nextDoc, effective, guns);
+                    var afterRow = EvaluateSingleFile(id, f.RepoPath ?? string.Empty, nextDoc, effective, guns, doctrineSources);
                     result.HealedFiles.Add(new StudioWorkspaceBatchHealFileSummary
                     {
                         Id = id,
@@ -1089,14 +1126,17 @@ namespace TacSim.UI
             rep.TotalFiles = stagedFiles.Count;
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
+            var baseDocs = sorted.ConvertAll(f => TryParseBaselineDoc(f.BaselinePrettyJson));
+            var currentSources = TacSimEncounterStudioModel.DoctrineSourcesOf(sorted.ConvertAll(f => f.CurrentDoc));
+            var baselineSources = TacSimEncounterStudioModel.DoctrineSourcesOf(baseDocs);
             var guns = TacSimGunCatalogModel.ForStudio(catalog, sorted.ConvertAll(f => f.CurrentDoc));
-            var baselineGuns = TacSimGunCatalogModel.ForStudio(catalog, sorted.ConvertAll(f => TryParseBaselineDoc(f.BaselinePrettyJson)));
+            var baselineGuns = TacSimGunCatalogModel.ForStudio(catalog, baseDocs);
 
             var effective = StagedCatalog(sorted, catalog);
             var baselineFiles = new List<StagedContentFile>(sorted.Count);
             for (int i = 0; i < sorted.Count; i++)
             {
-                var before = TryParseBaselineDoc(sorted[i].BaselinePrettyJson);
+                var before = baseDocs[i];
                 if (before == null) continue;
                 baselineFiles.Add(new StagedContentFile
                 {
@@ -1113,8 +1153,8 @@ namespace TacSim.UI
                 var f = sorted[i];
                 string id = f.Id ?? string.Empty;
                 string repoPath = f.RepoPath ?? string.Empty;
-                var cur = EvaluateSingleFile(id, repoPath, f.CurrentDoc, effective, guns);
-                var baseDoc = TryParseBaselineDoc(f.BaselinePrettyJson);
+                var cur = EvaluateSingleFile(id, repoPath, f.CurrentDoc, effective, guns, currentSources);
+                var baseDoc = baseDocs[i];
 
                 if (!cur.Supported)
                 {
@@ -1146,7 +1186,7 @@ namespace TacSim.UI
                 }
 
                 rep.ComparedFiles++;
-                var baseRow = EvaluateSingleFile(id, repoPath, baseDoc, baselineCatalog, baselineGuns);
+                var baseRow = EvaluateSingleFile(id, repoPath, baseDoc, baselineCatalog, baselineGuns, baselineSources);
                 int scoreDelta = cur.ReadinessScore - baseRow.ReadinessScore;
                 int errorDelta = cur.ErrorCount - baseRow.ErrorCount;
                 int warningDelta = cur.WarningCount - baseRow.WarningCount;
@@ -1544,6 +1584,7 @@ namespace TacSim.UI
 
             var effectiveCatalog = StagedCatalog(validFiles, catalog);
             var guns = TacSimGunCatalogModel.ForStudio(catalog, validFiles.ConvertAll(f => f.CurrentDoc));
+            var doctrineSources = TacSimEncounterStudioModel.DoctrineSourcesOf(validFiles.ConvertAll(f => f.CurrentDoc));
             var effectiveGoods = CollectEffectiveGoodsForMatrix(validFiles, catalog);
             var effectiveUnitsById = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
             if (catalog != null && catalog.Units != null)
@@ -1865,7 +1906,7 @@ namespace TacSim.UI
                 var inputs = new List<TacSimEncounterStudioModel.StudioEncounterCatalogPackInput>(validFiles.Count);
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
-                var rep = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(inputs, effectiveCatalog);
+                var rep = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(inputs, effectiveCatalog, doctrineSources);
                 addDomain("encounters_proving", "Encounters & Proving Suite", rep.TotalPacks, rep.PortfolioScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("encounters_proving", "Encounters & Proving Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
@@ -1929,7 +1970,7 @@ namespace TacSim.UI
                 var target = validFiles.Find(f => f.Id == b.TargetId);
                 bool autoHeal = IsExecutiveFindingAutoHealable(b.Code) &&
                     target != null &&
-                    EvaluateSingleFile(target.Id, target.RepoPath ?? string.Empty, target.CurrentDoc, effectiveCatalog, guns).AutoFixableCount > 0;
+                    EvaluateSingleFile(target.Id, target.RepoPath ?? string.Empty, target.CurrentDoc, effectiveCatalog, guns, doctrineSources).AutoFixableCount > 0;
                 if (autoHeal) autoHealableCount++;
                 else manualCount++;
                 remediationPlan.Add(new StudioExecutiveRemediationAction

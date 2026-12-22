@@ -275,28 +275,6 @@ export function analyzeProvingConduct(doc: JsonValue): ProvingConductReport {
   };
 }
 
-export function toggleConductRoleCase(
-  doc: JsonValue,
-  roleKey: "escort_cases" | "transit_cases",
-  caseName: string,
-): JsonValue {
-  const next = cloneJson(doc);
-  const root = asObject(next);
-  if (!root) return next;
-
-  const list = asArray(root[roleKey])
-    .map((v) => asString(v))
-    .filter((v) => v.length > 0);
-  const idx = list.indexOf(caseName);
-  if (idx >= 0) {
-    list.splice(idx, 1);
-  } else {
-    list.push(caseName);
-  }
-  root[roleKey] = list;
-  return next;
-}
-
 export type RelayServiceAuditCode =
   | "INVALID_UNIT_OR_BURST"
   | "WINDOW_OVERFLOW"
@@ -372,7 +350,7 @@ export function auditRelayServiceSla(
 
   if (stdDelayS < 0 || defMinS <= stdDelayS) {
     findings.push({
-      severity: "warning",
+      severity: Math.min(stdDelayS, defMinS) < 0 ? "error" : "warning",
       code: "INVERTED_DEFERRED_DELAY",
       message: `standard_delay_s (${stdDelayS}s) must be non-negative and below deferred_min_s (${defMinS}s).`,
     });
@@ -457,10 +435,11 @@ export function auditRelayServiceSla(
   };
 }
 
+/** Repair the policy and tariff fields that the server refuses. What it takes stays as it is. */
 export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
   const next = cloneJson(doc);
   const root = asObject(next);
-  if (!root) return { doc: next, fixedCount: 0 };
+  if (!root) return { doc, fixedCount: 0 };
   let fixedCount = 0;
 
   const policy = asObject(root.policy) ?? {};
@@ -507,7 +486,7 @@ export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCo
     fixedCount++;
   }
   const defMinS = Math.round(asNumber(policy.deferred_min_s, 7200));
-  if (defMinS <= stdDelayS) {
+  if (defMinS < 0) {
     policy.deferred_min_s = stdDelayS + 3600;
     fixedCount++;
   }
@@ -549,22 +528,6 @@ export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCo
     fixedCount++;
   }
 
-  if (Array.isArray(billing.governments)) {
-    const seen = new Set<string>();
-    const deduped: JsonValue[] = [];
-    for (const rawGov of billing.governments) {
-      const gov = asObject(rawGov);
-      const portId = gov ? asString(gov.port).trim() : "";
-      if (portId && seen.has(portId)) {
-        fixedCount++;
-        continue;
-      }
-      if (portId) seen.add(portId);
-      deduped.push(rawGov);
-    }
-    billing.governments = deduped;
-  }
-
   return { doc: fixedCount > 0 ? next : doc, fixedCount };
 }
 
@@ -577,10 +540,7 @@ export type ProvingConductAuditCode =
   | "INCOMPATIBLE_CARGO_STOWAGE"
   | "CARGO_EXCEEDS_MASS_LIMIT"
   | "CARGO_EXCEEDS_VOLUME_LIMIT"
-  | "INVALID_MAXIMUM_MS"
-  | "EMPTY_OR_DUP_SEEDS"
-  | "ORPHAN_ROLE_CASE"
-  | "UNCOVERED_CASE";
+  | "PINNED_CONDUCT_FIELD";
 
 export interface ProvingConductAuditFinding {
   severity: "error" | "warning";
@@ -598,6 +558,38 @@ export interface ProvingConductAuditReport {
   warningCount: number;
   conductScore: number;
   findings: ProvingConductAuditFinding[];
+}
+
+const CONDUCT_CASES = [
+  "convoy",
+  "escort_threat",
+  "missing_charge",
+  "foreign_charge",
+  "hold_fire",
+  "threat_stop_resume",
+  "blocked_route",
+  "withdraw",
+];
+
+/** The fields that the server takes with these values only (`minds/registry/conduct/manifest.rs`). */
+const PINNED_CONDUCT_FIELDS: JsonObject = {
+  format: 1,
+  name: "safe_conduct.ground.v1",
+  maximum_ms: 120000,
+  seeds: [2350, 2351, 2352, 2353, 2354],
+  roles: ["Escort", "Transit"],
+  cases: CONDUCT_CASES,
+  escort_cases: CONDUCT_CASES.filter((c) => c !== "threat_stop_resume" && c !== "blocked_route"),
+  transit_cases: CONDUCT_CASES.filter((c) => c !== "escort_threat" && c !== "foreign_charge"),
+};
+
+/** The server's limit on the lots of a conduct cargo (`minds/registry/conduct/cargo.rs`). */
+const MAX_CONDUCT_CARGO_QTY = 1000;
+
+function changedPinnedFields(root: JsonObject): Array<[key: string, value: JsonValue]> {
+  return Object.entries(PINNED_CONDUCT_FIELDS).filter(
+    ([key, value]) => JSON.stringify(root[key]) !== JSON.stringify(value),
+  );
 }
 
 export function auditProvingConduct(
@@ -632,11 +624,11 @@ export function auditProvingConduct(
   const commodity = asString(cargo.commodity).trim();
   const rawQty = Math.round(asNumber(cargo.quantity, 0));
   const qty = Math.max(0, rawQty);
-  if (asObject(root.cargo) && rawQty <= 0) {
+  if (asObject(root.cargo) && (rawQty <= 0 || rawQty > MAX_CONDUCT_CARGO_QTY)) {
     findings.push({
       severity: "error",
       code: "INVALID_CARGO_QTY",
-      message: `Cargo quantity (${rawQty}) must be a positive integer.`,
+      message: `Cargo quantity (${rawQty}) must lie within 1..=${MAX_CONDUCT_CARGO_QTY}.`,
     });
   }
   if (asObject(root.cargo) && typeof cargo.grade === "number") {
@@ -695,75 +687,12 @@ export function auditProvingConduct(
     }
   }
 
-  const maxMs = Math.round(asNumber(root.maximum_ms, 0));
-  if (maxMs < 10000) {
+  for (const [key, value] of changedPinnedFields(root)) {
     findings.push({
       severity: "error",
-      code: "INVALID_MAXIMUM_MS",
-      message: `maximum_ms (${maxMs} ms) must be at least 10,000 ms for convoy transit.`,
+      code: "PINNED_CONDUCT_FIELD",
+      message: `The server takes ${key} only as ${JSON.stringify(value)}.`,
     });
-  }
-
-  const rawSeedVals = asArray(root.seeds);
-  const seeds = rawSeedVals
-    .map((v) => Math.round(asNumber(v, -1)))
-    .filter((v) => v >= 0);
-  if (
-    seeds.length === 0 ||
-    seeds.length !== rawSeedVals.length ||
-    new Set(seeds).size !== seeds.length
-  ) {
-    findings.push({
-      severity: "warning",
-      code: "EMPTY_OR_DUP_SEEDS",
-      message:
-        seeds.length === 0
-          ? "At least one deterministic proving seed is required."
-          : seeds.length !== rawSeedVals.length
-            ? "Deterministic seeds must be non-negative integers."
-            : "Duplicate deterministic seeds found in seeds list.",
-    });
-  }
-
-  const cases = asArray(root.cases)
-    .map((v) => asString(v).trim())
-    .filter((v) => v.length > 0);
-  const caseSet = new Set(cases);
-  const escortCases = asArray(root.escort_cases)
-    .map((v) => asString(v).trim())
-    .filter((v) => v.length > 0);
-  const transitCases = asArray(root.transit_cases)
-    .map((v) => asString(v).trim())
-    .filter((v) => v.length > 0);
-
-  for (const c of escortCases) {
-    if (!caseSet.has(c)) {
-      findings.push({
-        severity: "error",
-        code: "ORPHAN_ROLE_CASE",
-        message: `escort_cases references unknown case "${c}".`,
-      });
-    }
-  }
-  for (const c of transitCases) {
-    if (!caseSet.has(c)) {
-      findings.push({
-        severity: "error",
-        code: "ORPHAN_ROLE_CASE",
-        message: `transit_cases references unknown case "${c}".`,
-      });
-    }
-  }
-  const escortSet = new Set(escortCases);
-  const transitSet = new Set(transitCases);
-  for (const c of cases) {
-    if (!escortSet.has(c) && !transitSet.has(c)) {
-      findings.push({
-        severity: "warning",
-        code: "UNCOVERED_CASE",
-        message: `Proving case "${c}" is assigned to neither Escort nor Transit.`,
-      });
-    }
   }
 
   const errorCount = findings.filter((f) => f.severity === "error").length;
@@ -782,106 +711,34 @@ export function auditProvingConduct(
   };
 }
 
-export function repairProvingConduct(
-  doc: JsonValue,
-  catalog: CatalogData | null = null,
-): { doc: JsonValue; fixedCount: number } {
+/**
+ * Repair the conduct fields that the server refuses. The units, the core, the ground, and which
+ * commodity rides under which limits are the author's.
+ */
+export function repairProvingConduct(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
   const next = cloneJson(doc);
   const root = asObject(next);
-  if (!root) return { doc: next, fixedCount: 0 };
+  if (!root) return { doc, fixedCount: 0 };
   let fixedCount = 0;
-
-  // 1. Timeout floor
-  if (Math.round(asNumber(root.maximum_ms, 0)) < 10000) {
-    root.maximum_ms = 60000;
+  for (const [key, value] of changedPinnedFields(root)) {
+    root[key] = cloneJson(value);
     fixedCount++;
   }
-
-  // 2. Seeds non-empty, non-negative, & unique
-  const rawSeedArr = asArray(root.seeds);
-  const rawSeeds = rawSeedArr
-    .map((v) => Math.round(asNumber(v, -1)))
-    .filter((v) => v >= 0);
-  const uniqueSeeds = Array.from(new Set(rawSeeds));
-  if (uniqueSeeds.length === 0) {
-    root.seeds = [2350];
-    fixedCount++;
-  } else if (uniqueSeeds.length !== rawSeedArr.length) {
-    root.seeds = uniqueSeeds;
-    fixedCount++;
-  }
-
-  // 3. Prune orphan role cases & cover uncovered cases
-  const cases = asArray(root.cases)
-    .map((v) => asString(v).trim())
-    .filter((v) => v.length > 0);
-  const caseSet = new Set(cases);
-  const rawEscort = asArray(root.escort_cases).map((v) => asString(v).trim());
-  const rawTransit = asArray(root.transit_cases).map((v) => asString(v).trim());
-  const cleanEscort = Array.from(new Set(rawEscort.filter((c) => caseSet.has(c))));
-  const cleanTransit = Array.from(new Set(rawTransit.filter((c) => caseSet.has(c))));
-  if (cleanEscort.length !== rawEscort.length) {
-    fixedCount += Math.abs(rawEscort.length - cleanEscort.length);
-  }
-  if (cleanTransit.length !== rawTransit.length) {
-    fixedCount += Math.abs(rawTransit.length - cleanTransit.length);
-  }
-  const eSet = new Set(cleanEscort);
-  const tSet = new Set(cleanTransit);
-  for (const c of cases) {
-    if (!eSet.has(c) && !tSet.has(c)) {
-      cleanTransit.push(c);
-      tSet.add(c);
-      fixedCount++;
-    }
-  }
-  root.escort_cases = cleanEscort;
-  root.transit_cases = cleanTransit;
-
-  // 4. Cargo quantity, grade, stowage compatibility & mass/volume limits against goods catalog
   const cargo = asObject(root.cargo);
   if (cargo) {
-    if (Math.round(asNumber(cargo.quantity, 0)) <= 0) {
-      cargo.quantity = 1;
+    const qty = Math.round(asNumber(cargo.quantity, 0));
+    if (qty <= 0 || qty > MAX_CONDUCT_CARGO_QTY) {
+      cargo.quantity = qty <= 0 ? 1 : MAX_CONDUCT_CARGO_QTY;
       fixedCount++;
     }
     if (typeof cargo.grade === "number") {
       const clamped = Math.max(0, Math.min(100, Math.round(cargo.grade || 0)));
-      if (!Number.isFinite(cargo.grade) || clamped !== cargo.grade) {
+      if (clamped !== cargo.grade) {
         cargo.grade = clamped;
         fixedCount++;
       }
     }
   }
-  const goods = catalog?.goods ?? [];
-  if (cargo && goods.length > 0) {
-    const commodity = asString(cargo.commodity).trim();
-    const matched = goods.find((g) => g.id === commodity);
-    if (matched) {
-      const accepts = asArray(cargo.accepts)
-        .map((v) => asString(v).trim())
-        .filter((v) => v.length > 0);
-      if (matched.stowage && !accepts.includes(matched.stowage)) {
-        accepts.push(matched.stowage);
-        cargo.accepts = accepts;
-        fixedCount++;
-      }
-      const qty = Math.max(0, Math.round(asNumber(cargo.quantity, 0)));
-      const reqMass = qty * Number(matched.measures?.["si.mass_kg"] ?? 0);
-      const reqVol = qty * Number(matched.measures?.["si.volume_l"] ?? 0);
-      const limits = asObject(cargo.limits) ?? {};
-      cargo.limits = limits;
-      if (reqMass > 0 && asNumber(limits["si.mass_kg"], 0) < reqMass) {
-        limits["si.mass_kg"] = Math.ceil(reqMass);
-        fixedCount++;
-      }
-      if (reqVol > 0 && asNumber(limits["si.volume_l"], 0) < reqVol) {
-        limits["si.volume_l"] = Math.ceil(reqVol);
-        fixedCount++;
-      }
-    }
-  }
-
   return { doc: fixedCount > 0 ? next : doc, fixedCount };
 }
 
@@ -927,44 +784,6 @@ export function removeRelayGovernment(doc: JsonValue, index: number): JsonValue 
   const govs = asArray(billing.governments);
   govs.splice(index, 1);
   billing.governments = govs;
-  return next;
-}
-
-/** Add a unique proving conduct case to `cases[]` and assign it to `transit_cases[]`. */
-export function addProvingConductCase(doc: JsonValue, caseName: string): JsonValue {
-  const clean = caseName.trim();
-  if (!clean) return doc;
-  const probe = asObject(doc);
-  if (!probe) return doc;
-  const existing = asArray(probe.cases).map((v) => asString(v).trim());
-  if (existing.includes(clean)) return doc;
-
-  const next = cloneJson(doc);
-  const root = asObject(next)!;
-  const cases = asArray(root.cases);
-  cases.push(clean);
-  root.cases = cases;
-  const transit = asArray(root.transit_cases);
-  if (!transit.some((v) => asString(v).trim() === clean)) {
-    transit.push(clean);
-  }
-  root.transit_cases = transit;
-  return next;
-}
-
-/** Remove a proving conduct case from `cases[]`, `escort_cases[]`, and `transit_cases[]` (keeps >= 1 case). */
-export function removeProvingConductCase(doc: JsonValue, caseName: string): JsonValue {
-  const clean = caseName.trim();
-  const probe = asObject(doc);
-  if (!probe || !clean) return doc;
-  const rawCases = asArray(probe.cases).map((v) => asString(v).trim());
-  if (rawCases.length <= 1 || !rawCases.includes(clean)) return doc;
-
-  const next = cloneJson(doc);
-  const root = asObject(next)!;
-  root.cases = asArray(root.cases).filter((v) => asString(v).trim() !== clean);
-  root.escort_cases = asArray(root.escort_cases).filter((v) => asString(v).trim() !== clean);
-  root.transit_cases = asArray(root.transit_cases).filter((v) => asString(v).trim() !== clean);
   return next;
 }
 
@@ -1149,134 +968,29 @@ export function estimateRelayDailyThroughput(
   };
 }
 
-export type ProvingConductPresetId =
-  | "standard_convoy"
-  | "heavy_escort"
-  | "contested_corridor";
-
-export interface ProvingConductPreset {
-  id: ProvingConductPresetId;
-  shortLabel: string;
-  summary: string;
-  escort: string;
-  carrier: string;
-  core: string;
-  commodity: string;
-  quantity: number;
-  grade: number;
-  limitMassKg: number;
-  limitVolL: number;
-  seeds: number[];
-  maximumMs: number;
-  cases: string[];
-  escortCases: string[];
-  transitCases: string[];
-}
-
-const CANONICAL_CONDUCT_CASES = [
-  "convoy",
-  "escort_threat",
-  "missing_charge",
-  "foreign_charge",
-  "hold_fire",
-  "threat_stop_resume",
-  "blocked_route",
-  "withdraw",
-];
-
-export const PROVING_CONDUCT_PRESETS: readonly ProvingConductPreset[] = [
-  {
-    id: "standard_convoy",
-    shortLabel: "Std Convoy",
-    summary: "Shipped line-tank + carrier 1t metals convoy across 5 deterministic seeds.",
-    escort: "tacsim.unit.line_tank",
-    carrier: "tacsim.unit.conduct_carrier",
-    core: "tacsim.core.line",
-    commodity: "metals",
-    quantity: 1,
-    grade: 50,
-    limitMassKg: 2000,
-    limitVolL: 4000,
-    seeds: [2350, 2351, 2352, 2353, 2354],
-    maximumMs: 120000,
-    cases: CANONICAL_CONDUCT_CASES,
-    escortCases: ["convoy", "escort_threat", "missing_charge", "foreign_charge", "hold_fire", "withdraw"],
-    transitCases: ["convoy", "missing_charge", "hold_fire", "threat_stop_resume", "blocked_route", "withdraw"],
-  },
-  {
-    id: "heavy_escort",
-    shortLabel: "Heavy Escort",
-    summary: "Heavy tank escort hauling 2t structural alloys (grade 75) with extended 180s cap.",
-    escort: "tacsim.unit.heavy_mk1",
-    carrier: "tacsim.unit.conduct_carrier",
-    core: "tacsim.core.command",
-    commodity: "structural_alloys",
-    quantity: 2,
-    grade: 75,
-    limitMassKg: 3000,
-    limitVolL: 4000,
-    seeds: [2350, 2351, 2352, 2353, 2354],
-    maximumMs: 180000,
-    cases: CANONICAL_CONDUCT_CASES,
-    escortCases: ["convoy", "escort_threat", "missing_charge", "foreign_charge", "hold_fire", "blocked_route", "withdraw"],
-    transitCases: ["convoy", "missing_charge", "hold_fire", "threat_stop_resume", "blocked_route", "withdraw"],
-  },
-  {
-    id: "contested_corridor",
-    shortLabel: "Contested Run",
-    summary: "Full dual-role stress test across all 8 cases and 7 seeds (240s cap, crated parts).",
-    escort: "tacsim.unit.line_tank",
-    carrier: "tacsim.unit.conduct_carrier",
-    core: "tacsim.core.line",
-    commodity: "industrial_parts",
-    quantity: 1,
-    grade: 60,
-    limitMassKg: 2000,
-    limitVolL: 4000,
-    seeds: [2350, 2351, 2352, 2353, 2354, 2355, 2356],
-    maximumMs: 240000,
-    cases: CANONICAL_CONDUCT_CASES,
-    escortCases: CANONICAL_CONDUCT_CASES,
-    transitCases: CANONICAL_CONDUCT_CASES,
-  },
-];
-
-/** Apply a canonical zero-warning safe-conduct proving preset while preserving document metadata. */
-export function applyProvingConductPreset(
-  doc: JsonValue,
-  presetId: ProvingConductPresetId | string,
-): JsonValue {
-  const preset = PROVING_CONDUCT_PRESETS.find((p) => p.id === presetId);
-  if (!preset) return doc;
+/** Put back the shipped convoy: its units, core and cargo, and every field that the server fixes. */
+export function applyStandardConvoy(doc: JsonValue): JsonValue {
   const next = cloneJson(doc);
   const root = asObject(next);
   if (!root) return doc;
-
-  root.escort = preset.escort;
-  root.carrier = preset.carrier;
-  root.core = preset.core;
-  root.maximum_ms = preset.maximumMs;
-  root.seeds = [...preset.seeds];
-  root.cases = [...preset.cases];
-  root.escort_cases = [...preset.escortCases];
-  root.transit_cases = [...preset.transitCases];
-  root.cargo = {
-    compartment: "cargo",
-    accepts: ["stow.bulk"],
-    limits: {
-      "si.mass_kg": preset.limitMassKg,
-      "si.volume_l": preset.limitVolL,
+  Object.assign(root, cloneJson(PINNED_CONDUCT_FIELDS), {
+    escort: "tacsim.unit.line_tank",
+    carrier: "tacsim.unit.conduct_carrier",
+    core: "tacsim.core.line",
+    cargo: {
+      compartment: "cargo",
+      accepts: ["stow.bulk"],
+      limits: { "si.mass_kg": 2000, "si.volume_l": 4000 },
+      commodity: "metals",
+      quantity: 1,
+      grade: 50,
     },
-    commodity: preset.commodity,
-    quantity: preset.quantity,
-    grade: preset.grade,
-  };
+  });
   return next;
 }
 
 // =========================================================================
-// Unified Relay Service & Proving Conduct Readiness Scorecard
-// (PR 215, Engine #97)
+// Relay Service & Proving Conduct advice score, and the healer (PR 215, Engine #97)
 // =========================================================================
 
 export type RelayConductSuiteKind = "relay_service" | "proving_conduct";
@@ -1288,15 +1002,12 @@ export type RelayConductReadinessFindingCode =
   | "MISSING_SCANDAL_COPY"
   | "RELAY_QUEUE_CONGESTED"
   | ProvingConductAuditCode
-  | "EMPTY_CONDUCT_CASES"
-  | "MISSING_ROLE_ASSIGNMENT"
   | "MISSING_CONDUCT_METADATA";
 
 export interface RelayConductReadinessFinding {
   severity: "error" | "warning";
   code: RelayConductReadinessFindingCode;
   message: string;
-  autoFixable: boolean;
 }
 
 export interface RelayConductSuiteReadinessReport {
@@ -1319,9 +1030,25 @@ export interface RelayConductSuiteReadinessReport {
   nextPriorityAction: string;
 }
 
+export interface RelayConductSuiteHealResult {
+  suiteKind: RelayConductSuiteKind;
+  doc: JsonValue;
+  changed: boolean;
+  totalActions: number;
+  beforeReadiness: RelayConductSuiteReadinessReport;
+  afterReadiness: RelayConductSuiteReadinessReport;
+}
+
 const DEFAULT_RELAY_BASELINE_MSGS = 50;
 const DEFAULT_RELAY_BASELINE_BYTES = 1024;
 const DEFAULT_RELAY_BASELINE_PRI_PCT = 25;
+
+function nextAction(findingCount: number, autoFixableCount: number): string {
+  if (findingCount === 0) return "No fault found. The server's Check decides.";
+  return autoFixableCount > 0
+    ? `The heal can repair ${autoFixableCount} field(s) that the server refuses.`
+    : `Review ${findingCount} finding(s).`;
+}
 
 function gradeFromRelayConductScore(score: number): RelayConductReadinessGrade {
   if (score >= 90) return "A";
@@ -1332,7 +1059,7 @@ function gradeFromRelayConductScore(score: number): RelayConductReadinessGrade {
 }
 
 /**
- * Unified release readiness scorecard for both `relay_service` (`relays/service-v1.json`)
+ * Advice score for both `relay_service` (`relays/service-v1.json`)
  * and `proving_conduct` (`proving/conduct.json`) suites.
  */
 export function analyzeRelayConductSuiteReadiness(
@@ -1353,30 +1080,21 @@ export function analyzeRelayConductSuiteReadiness(
       DEFAULT_RELAY_BASELINE_PRI_PCT,
     );
 
-    for (const f of relayAudit.findings) {
-      findings.push({
-        severity: f.severity,
-        code: f.code,
-        message: f.message,
-        autoFixable: true,
-      });
-    }
+    findings.push(...relayAudit.findings);
 
     if (relayRep.governments.length === 0) {
       findings.push({
-        severity: "warning",
+        severity: "error",
         code: "MISSING_GOV_CONCESSIONS",
         message: "Relay billing declares zero port government concessions.",
-        autoFixable: true,
       });
     }
 
     if (!relayRep.scandalTitle.trim() || !relayRep.scandalSummary.trim()) {
       findings.push({
-        severity: "warning",
+        severity: "error",
         code: "MISSING_SCANDAL_COPY",
         message: "Relay board scandal_title or scandal_summary copy is blank.",
-        autoFixable: true,
       });
     }
 
@@ -1385,25 +1103,15 @@ export function analyzeRelayConductSuiteReadiness(
         severity: "warning",
         code: "RELAY_QUEUE_CONGESTED",
         message: `Baseline corridor load (${relayThroughput.totalDailyUnits} u/d) exceeds daily window capacity (${relayThroughput.windowCapacityUnits} u/d, ${relayThroughput.utilizationPct}% util).`,
-        autoFixable: true,
       });
     }
 
-    let totalErrors = 0;
-    let totalWarnings = 0;
-    let autoFixableCount = 0;
-    for (const f of findings) {
-      if (f.severity === "error") totalErrors += 1;
-      else totalWarnings += 1;
-      if (f.autoFixable) autoFixableCount += 1;
-    }
+    const totalErrors = findings.filter((f) => f.severity === "error").length;
+    const totalWarnings = findings.length - totalErrors;
+    const autoFixableCount = repairRelayServiceSla(doc).fixedCount;
     const readinessScore = Math.max(0, 100 - totalErrors * 15 - totalWarnings * 6);
     const grade = gradeFromRelayConductScore(readinessScore);
     const readyForRelease = totalErrors === 0 && readinessScore >= 80;
-    const nextPriorityAction =
-      totalErrors === 0 && totalWarnings === 0
-        ? "Relay service SLA, tariffs, concessions, and daily capacity are release-ready."
-        : `Look at ${findings.length} SLA, tariff, concession, and capacity finding(s).`;
 
     return {
       suiteKind,
@@ -1422,74 +1130,30 @@ export function analyzeRelayConductSuiteReadiness(
       grade,
       readyForRelease,
       findings,
-      nextPriorityAction,
+      nextPriorityAction: nextAction(findings.length, autoFixableCount),
     };
   }
 
   // Proving Conduct mode
   const conductRep = analyzeProvingConduct(doc);
   const conductAudit = auditProvingConduct(doc, catalog);
-  const hasUnitsCatalog = (catalog?.units.length ?? 0) > 0;
-  const hasGoodsCatalog = (catalog?.goods.length ?? 0) > 0;
-
-  for (const f of conductAudit.findings) {
-    let autoFixable = true;
-    if (f.code === "UNKNOWN_ESCORT_UNIT" || f.code === "UNKNOWN_CARRIER_UNIT") {
-      autoFixable = hasUnitsCatalog;
-    } else if (f.code === "UNKNOWN_CARGO_COMMODITY") {
-      autoFixable = hasGoodsCatalog;
-    }
-    findings.push({
-      severity: f.severity,
-      code: f.code,
-      message: f.message,
-      autoFixable,
-    });
-  }
-
-  if (conductRep.rows.length === 0) {
-    findings.push({
-      severity: "error",
-      code: "EMPTY_CONDUCT_CASES",
-      message: "Proving conduct declares zero test cases; seed canonical convoy matrix.",
-      autoFixable: true,
-    });
-  } else if (conductRep.escortCount === 0 || conductRep.transitCount === 0) {
-    findings.push({
-      severity: "warning",
-      code: "MISSING_ROLE_ASSIGNMENT",
-      message: `Both Escort (${conductRep.escortCount}) and Transit (${conductRep.transitCount}) roles must cover at least one proving case.`,
-      autoFixable: true,
-    });
-  }
-
-  const rawName = asString(root.name).trim();
+  findings.push(...conductAudit.findings);
   const rawCore = asString(root.core).trim();
   const rawGround = asString(root.ground).trim();
-  if (!rawName || !rawCore || !rawGround) {
+  if (!rawCore || !rawGround) {
     findings.push({
-      severity: "warning",
+      severity: "error",
       code: "MISSING_CONDUCT_METADATA",
-      message: "Proving conduct requires non-empty name, core, and ground identifiers.",
-      autoFixable: true,
+      message: "Proving conduct requires non-empty core and ground identifiers.",
     });
   }
 
-  let totalErrors = 0;
-  let totalWarnings = 0;
-  let autoFixableCount = 0;
-  for (const f of findings) {
-    if (f.severity === "error") totalErrors += 1;
-    else totalWarnings += 1;
-    if (f.autoFixable) autoFixableCount += 1;
-  }
+  const totalErrors = findings.filter((f) => f.severity === "error").length;
+  const totalWarnings = findings.length - totalErrors;
+  const autoFixableCount = repairProvingConduct(doc).fixedCount;
   const readinessScore = Math.max(0, 100 - totalErrors * 15 - totalWarnings * 6);
   const grade = gradeFromRelayConductScore(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 80;
-  const nextPriorityAction =
-    totalErrors === 0 && totalWarnings === 0
-      ? "Safe-conduct convoy matrix, cargo stowage, seeds, and units are release-ready."
-      : `Look at ${findings.length} proving conduct finding(s).`;
 
   return {
     suiteKind,
@@ -1508,7 +1172,24 @@ export function analyzeRelayConductSuiteReadiness(
     grade,
     readyForRelease,
     findings,
-    nextPriorityAction,
+    nextPriorityAction: nextAction(findings.length, autoFixableCount),
   };
 }
 
+/** Heal either file: only what the server refuses. A file that it takes comes back as it is. */
+export function healRelayConductSuite(
+  doc: JsonValue,
+  suiteKind: RelayConductSuiteKind,
+  catalog: CatalogData | null = null,
+): RelayConductSuiteHealResult {
+  const repair = suiteKind === "relay_service" ? repairRelayServiceSla : repairProvingConduct;
+  const { doc: healed, fixedCount } = repair(doc);
+  return {
+    suiteKind,
+    doc: healed,
+    changed: fixedCount > 0,
+    totalActions: fixedCount,
+    beforeReadiness: analyzeRelayConductSuiteReadiness(doc, suiteKind, catalog),
+    afterReadiness: analyzeRelayConductSuiteReadiness(healed, suiteKind, catalog),
+  };
+}

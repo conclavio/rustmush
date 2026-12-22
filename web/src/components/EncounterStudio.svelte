@@ -7,15 +7,12 @@
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     PICKET_ENGAGEMENT_PRESETS,
-    PROVING_FORMATION_PRESETS,
     RAIDER_WAVE_PRESETS,
     RAMP_REACH_CELLS,
     type EncounterCatalogPackInput,
-    type ProvingFormationPresetId,
+    type PicketDigestState,
     type RaiderWavePresetId,
-    addProvingScenarioFromPreset,
     addRaiderWaveFromPreset,
-    alignPicketInterceptVector,
     analyzeEncounterSuiteReadiness,
     analyzePicketCast,
     analyzeProvingScenarios,
@@ -26,21 +23,18 @@
     auditPicketCast,
     auditProvingScenarios,
     auditRaidersEncounter,
-    autoTuneRaiderEscalation,
     detectEncounterSuiteKind,
-    duplicateProvingScenario,
+    doctrineSourcesOf,
     duplicateRaiderParty,
     evaluateRaiderPartyBudget,
+    healEncounterSuite,
     type EncounterSuiteKind,
     mutateRaiderUnits,
     mutateScenarioSpawn,
-    removeProvingScenario,
     removeRaiderParty,
-    repairProvingScenarios,
-    repairRaidersEncounter,
     simulatePicketEngagement,
     updatePicketActor,
-    updateProvingScenarioMeta,
+    updateProvingScenarioMode,
     updateRaiderParty,
     updateScenarioSpawnCell,
   } from "$lib/content/encounter-studio";
@@ -63,11 +57,20 @@
   let selectedPartyIdx = $state<number>(0);
   let selectedScenarioIdx = $state<number>(0);
   let selectedWavePreset = $state<RaiderWavePresetId>("armored_picket");
-  let selectedFormationPreset = $state<ProvingFormationPresetId>("echelon_flank");
   let picketSimTarget = $state<"raider" | "interdictor">("raider");
   let newUnitId = $state<string>("tacsim.unit.line_tank");
   let newUnitName = $state<string>("Raider Three");
   let portfolioCopyNote = $state<string>("");
+
+  const DIGEST_LABELS: Record<PicketDigestState, string> = {
+    match: "Digest matches",
+    stale: "Digest out of date",
+    unchecked: "Digest not checked",
+    malformed: "Not a digest",
+  };
+
+  /** Doctrine texts that this workspace holds; a pin on any other doctrine cannot be checked here. */
+  const doctrineSources = $derived(doctrineSourcesOf(stagedFiles.map((f) => f.currentDoc)));
 
   const raidersReport = $derived(shape === "raiders_table" ? analyzeRaidersDoc(documentJson) : null);
   const activeParty = $derived(
@@ -87,7 +90,9 @@
     scenariosReport?.scenarios[selectedScenarioIdx] ?? scenariosReport?.scenarios[0] ?? null,
   );
 
-  const picketReport = $derived(shape === "picket_cast" ? analyzePicketCast(documentJson) : null);
+  const picketReport = $derived(
+    shape === "picket_cast" ? analyzePicketCast(documentJson, doctrineSources) : null,
+  );
   const raidersAudit = $derived(
     shape === "raiders_table" ? auditRaidersEncounter(documentJson, catalog) : null,
   );
@@ -95,7 +100,7 @@
     shape === "proving_scenarios" ? auditProvingScenarios(documentJson, catalog) : null,
   );
   const picketAudit = $derived(
-    shape === "picket_cast" ? auditPicketCast(documentJson, catalog) : null,
+    shape === "picket_cast" ? auditPicketCast(documentJson, catalog, doctrineSources) : null,
   );
   const picketSim = $derived(
     shape === "picket_cast" ? simulatePicketEngagement(documentJson, picketSimTarget) : null,
@@ -107,7 +112,7 @@
   );
   const suiteReadiness = $derived(
     suiteKind !== "unknown"
-      ? analyzeEncounterSuiteReadiness(documentJson, suiteKind, catalog)
+      ? analyzeEncounterSuiteReadiness(documentJson, suiteKind, catalog, doctrineSources)
       : null,
   );
   const portfolioMatrix = $derived.by(() => {
@@ -134,7 +139,7 @@
         suiteKind: sfKind,
       });
     }
-    return auditEncounterCatalogMatrix(packs, catalog);
+    return auditEncounterCatalogMatrix(packs, catalog, doctrineSources);
   });
 
   async function copyPortfolioMarkdown(): Promise<void> {
@@ -160,8 +165,8 @@
     >
       <div class="card-head">
         <span>
-          Encounter Suite Readiness:
-          <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
+          Advice score:
+          <strong>{suiteReadiness.readinessScore}%</strong>
           · {suiteReadiness.itemCount} items · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn
           {#if suiteKind === "raiders_table"}
             · Curve {suiteReadiness.campaignCurveScore}%
@@ -171,6 +176,16 @@
             · {suiteReadiness.picketEngagementVerdict}
           {/if}
         </span>
+        {#if suiteReadiness.autoFixableCount > 0}
+          <HealButton
+            data-testid="encounter-suite-heal-btn"
+            doc={documentJson}
+            heal={() => healEncounterSuite(documentJson, suiteKind, catalog, doctrineSources).doc}
+            onAccept={onChange}
+          >
+            Heal Encounter Suite ({suiteReadiness.autoFixableCount})
+          </HealButton>
+        {/if}
       </div>
     </div>
   {/if}
@@ -183,7 +198,7 @@
       <div class="card-head">
         <span>
           Encounter Portfolio:
-          <strong>Grade {portfolioMatrix.grade} ({portfolioMatrix.portfolioScore}%)</strong>
+          <strong>advice score {portfolioMatrix.portfolioScore}%</strong>
           · {portfolioMatrix.totalPacks} pack(s) · {portfolioMatrix.coveredKinds.length}/3 pillars · {portfolioMatrix.distinctUnitHulls.length} hull(s) · {portfolioMatrix.errorCount}e/{portfolioMatrix.warningCount}w
         </span>
         <button
@@ -283,22 +298,15 @@
       >
         <div class="card-head">
           <span>
-            Campaign Escalation Curve: <strong>{raiderCampaignCurve.campaignCurveScore}% (Grade {raiderCampaignCurve.curveGrade})</strong> ·
+            Campaign Escalation Curve: <strong>{raiderCampaignCurve.campaignCurveScore}%</strong> ·
             {raiderCampaignCurve.waveCount} waves ({raiderCampaignCurve.minBudgetScore}–{raiderCampaignCurve.maxBudgetScore}) ·
             Max Step {raiderCampaignCurve.maxStepRatio}x
           </span>
-          <HealButton
-            doc={documentJson}
-            heal={() => autoTuneRaiderEscalation(documentJson, catalog).doc}
-            onAccept={onChange}
-          >
-            Auto-Tune Director Curve
-          </HealButton>
         </div>
         <div class="pill-row">
           {#each raiderCampaignCurve.orderedWaves as w, wIdx (w.id)}
             <span class="meta-badge" title={`${w.presenceFlights} flights / ${w.oreKg} kg / ${w.cooldownIcS}s cd`}>
-              #{wIdx + 1} {w.label}: {w.threatBudgetScore}{#if wIdx > 0} ({w.stepRatio}x){/if}
+              #{wIdx + 1} {w.label} @ {w.site}: {w.threatBudgetScore}{#if raiderCampaignCurve.orderedWaves[wIdx - 1]?.site === w.site} ({w.stepRatio}x){/if}
             </span>
           {/each}
         </div>
@@ -319,15 +327,6 @@
             Raider Cross-Pack Health: <strong>{raidersAudit.encounterScore}%</strong>
             ({raidersAudit.errorCount} errors, {raidersAudit.warningCount} warnings)
           </span>
-          {#if raidersAudit.findings.length > 0}
-            <HealButton
-              doc={documentJson}
-              heal={() => repairRaidersEncounter(documentJson).doc}
-              onAccept={onChange}
-            >
-              Normalize Raider Party Bounds
-            </HealButton>
-          {/if}
         </div>
         {#if raidersAudit.findings.length > 0}
           <ul class="audit-list">
@@ -622,52 +621,6 @@
             {sc.name} ({sc.red.length}v{sc.blue.length})
           </button>
         {/each}
-        {#if activeScenario}
-          <button
-            type="button"
-            onclick={() => {
-              const res = duplicateProvingScenario(documentJson, activeScenario.index);
-              if (res.scenarioIndex >= 0) {
-                selectedScenarioIdx = res.scenarioIndex;
-                onChange(res.doc);
-              }
-            }}
-          >
-            Duplicate Scenario
-          </button>
-          <button
-            type="button"
-            class="danger-btn"
-            disabled={scenariosReport.scenarios.length <= 1}
-            onclick={() => {
-              const res = removeProvingScenario(documentJson, activeScenario.index);
-              if (res.removed) {
-                selectedScenarioIdx = res.nextIndex;
-                onChange(res.doc);
-              }
-            }}
-          >
-            Remove Scenario
-          </button>
-        {/if}
-        <select aria-label="Proving formation preset" bind:value={selectedFormationPreset}>
-          {#each PROVING_FORMATION_PRESETS as preset (preset.id)}
-            <option value={preset.id}>{preset.label}</option>
-          {/each}
-        </select>
-        <button
-          type="button"
-          class="fix-btn"
-          onclick={() => {
-            const res = addProvingScenarioFromPreset(documentJson, selectedFormationPreset);
-            if (res.scenarioIndex >= 0) {
-              selectedScenarioIdx = res.scenarioIndex;
-              onChange(res.doc);
-            }
-          }}
-        >
-          Add Formation Preset
-        </button>
       </div>
     </div>
 
@@ -678,15 +631,6 @@
             Scenario Cross-Pack Health: <strong>{scenariosAudit.encounterScore}%</strong>
             ({scenariosAudit.errorCount} errors, {scenariosAudit.warningCount} warnings)
           </span>
-          {#if scenariosAudit.findings.length > 0}
-            <HealButton
-              doc={documentJson}
-              heal={() => repairProvingScenarios(documentJson).doc}
-              onAccept={onChange}
-            >
-              Mirror &amp; Clamp Scenario Spawns
-            </HealButton>
-          {/if}
         </div>
         {#if scenariosAudit.findings.length > 0}
           <ul class="audit-list">
@@ -752,29 +696,17 @@
         </svg>
         <div class="field-grid">
           <label class="field">
-            <span>Scenario Name</span>
-            <input
-              type="text"
-              aria-label="Scenario Name"
-              value={activeScenario.name}
-              oninput={(e) =>
-                onChange(
-                  updateProvingScenarioMeta(documentJson, activeScenario.index, {
-                    name: (e.currentTarget as HTMLInputElement).value,
-                  }),
-                )}
-            />
-          </label>
-          <label class="field">
             <span>Scenario Mode</span>
             <select
               aria-label="Scenario Mode"
               value={activeScenario.mode}
               onchange={(e) =>
                 onChange(
-                  updateProvingScenarioMeta(documentJson, activeScenario.index, {
-                    mode: (e.currentTarget as HTMLSelectElement).value === "hold" ? "hold" : "skirmish",
-                  }),
+                  updateProvingScenarioMode(
+                    documentJson,
+                    activeScenario.index,
+                    (e.currentTarget as HTMLSelectElement).value === "hold" ? "hold" : "skirmish",
+                  ),
                 )}
             >
               <option value="skirmish">skirmish</option>
@@ -959,15 +891,6 @@
             Picket Intercept &amp; Hash Health: <strong>{picketAudit.encounterScore}%</strong>
             ({picketAudit.errorCount} errors, {picketAudit.warningCount} warnings)
           </span>
-          {#if picketAudit.findings.some((f) => f.code === "DIVERGING_INTERCEPT_VECTOR" || f.code === "WIDE_MISS_CPA" || f.code === "INVALID_DOCTRINE_SHA256")}
-            <HealButton
-              doc={documentJson}
-              heal={() => alignPicketInterceptVector(documentJson).doc}
-              onAccept={onChange}
-            >
-              Align Raider Intercept Vector
-            </HealButton>
-          {/if}
         </div>
         {#if picketAudit.findings.length > 0}
           <ul class="audit-list">
@@ -1019,8 +942,15 @@
         <div class="form-card">
           <div class="card-head">
             <strong>{a.key} — {a.hullName}</strong>
-            <span class="meta-badge" class:err={!a.digestValid}>
-              {a.digestValid ? "SHA-256 Valid" : "Invalid Digest"}
+            <span
+              class="meta-badge"
+              class:err={a.digestState === "stale" || a.digestState === "malformed"}
+              title={a.digestState === "unchecked"
+                ? `This workspace does not hold minds/${a.doctrine}.rhai. The server's Check compares the two, and names the right digest when they differ.`
+                : a.doctrineSha256}
+              data-testid="picket-digest-{a.key}"
+            >
+              {DIGEST_LABELS[a.digestState]}
             </span>
           </div>
           <div class="field-grid">
@@ -1044,8 +974,25 @@
                 value={a.doctrine}
                 oninput={(e) =>
                   onChange(
+                    updatePicketActor(
+                      documentJson,
+                      a.key,
+                      { doctrine: (e.currentTarget as HTMLInputElement).value },
+                      doctrineSources,
+                    ),
+                  )}
+              />
+            </label>
+            <label class="field">
+              <span>Doctrine SHA-256</span>
+              <input
+                type="text"
+                aria-label="Doctrine SHA-256 of {a.key}"
+                value={a.doctrineSha256}
+                oninput={(e) =>
+                  onChange(
                     updatePicketActor(documentJson, a.key, {
-                      doctrine: (e.currentTarget as HTMLInputElement).value,
+                      doctrine_sha256: (e.currentTarget as HTMLInputElement).value.trim(),
                     }),
                   )}
               />

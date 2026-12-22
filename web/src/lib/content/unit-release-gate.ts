@@ -4,7 +4,7 @@
 // ship interior deck resilience, and ship flight logistics/mission envelope readiness into
 // one adaptive release gate and strictly idempotent 4-stage healer.
 import type { JsonValue } from "../proto";
-import { extractUnitShipModel } from "./unit-ship-editor";
+import { extractUnitShipModel, validateUnitShipModel } from "./unit-ship-editor";
 import {
   analyzeUnitLoadoutReadiness,
   healUnitHardpointLoadout,
@@ -38,6 +38,7 @@ export type UnitReleaseGatePillar =
 
 export type UnitReleaseGateFindingCode =
   | "MISSING_UNIT_DEFINITION"
+  | "SCHEMA_ERROR"
   | "LOADOUT_ERROR"
   | "LOADOUT_WARNING"
   | "SURVIVABILITY_ERROR"
@@ -108,34 +109,52 @@ function gradeForScore(score: number): UnitReleaseGateGrade {
   return "F";
 }
 
+/** The pillar that already reports a unit validator's error. The gate reports the rest itself. */
+const PILLAR_OF_ISSUE: Readonly<Record<string, UnitReleaseGatePillar>> = {
+  duplicate_component_id: "loadout",
+  dangling_component_section: "loadout",
+  missing_heat_sink: "loadout",
+  broken_struck_through: "survivability",
+  duplicate_facet_band: "survivability",
+  bad_hit_weights: "survivability",
+  dangling_weight_section: "survivability",
+  invalid_logistics: "flight",
+  invalid_interior_store: "interior",
+  invalid_interior_space: "interior",
+  invalid_interior_exit: "interior",
+  dangling_interior_exit: "interior",
+};
+
 function resolveNextPriorityAction(
   findings: readonly UnitReleaseGateFinding[],
 ): string {
   if (findings.length === 0) {
-    return "Unit design passes release gate — ready for PR";
+    return "No fault found here. The server's Check decides whether the unit can go live";
   }
   const has = (code: UnitReleaseGateFindingCode): boolean =>
     findings.some((f) => f.code === code);
   if (has("MISSING_UNIT_DEFINITION")) {
     return "Add a valid unit entry definition before publishing";
   }
+  const schema = findings.find((f) => f.code === "SCHEMA_ERROR");
+  if (schema) return schema.message;
   if (has("LOADOUT_ERROR")) {
-    return "Repair hardpoint component IDs, section refs, and thermal sink errors";
+    return "Repair hardpoint component IDs, section refs, power fields, and thermal sink errors";
   }
   if (has("SURVIVABILITY_ERROR")) {
     return "Repair broken armor/consequence refs and silhouette band integrity";
   }
   if (has("FLIGHT_LOGISTICS_ERROR")) {
-    return "Repair ship dry mass, drive law, landing thrust, or payload rail errors";
+    return "Repair ship dry mass, berths, drive law, or payload rail errors";
   }
   if (has("INTERIOR_ERROR")) {
     return "Repair ship interior compartment connectivity, berths sync, or payload ceiling";
   }
   if (has("LOADOUT_WARNING")) {
-    return "Tune thermal dissipation, primary sight, power plant, and manifest requires";
+    return "Check thermal dissipation, primary sight, power plant, and manifest requires";
   }
   if (has("SURVIVABILITY_WARNING")) {
-    return "Add missing silhouette bands, kill condition, and normalize hit weights";
+    return "Check the silhouette bands, kill condition, hit weights, and flank armor";
   }
   if (has("FLIGHT_LOGISTICS_WARNING")) {
     return "Size ship fuel and provisions for target corridor mission envelope";
@@ -217,7 +236,7 @@ export function analyzeUnitReleaseGate(
       pillar: "loadout",
       code: "LOADOUT_WARNING",
       count: loadout.audit.warningCount,
-      autoFixable: loadout.needsHealing,
+      autoFixable: false,
       message: `${loadout.audit.warningCount} hardpoint/requires loadout warning(s).`,
     });
   }
@@ -251,7 +270,7 @@ export function analyzeUnitReleaseGate(
       pillar: "survivability",
       code: "SURVIVABILITY_WARNING",
       count: warnCount,
-      autoFixable: survHealWarnCount > 0,
+      autoFixable: false,
       message: `${warnCount} survivability/silhouette warning(s) across ${survivability.presentStandardBandCount}/5 standard bands.`,
     });
   }
@@ -303,10 +322,27 @@ export function analyzeUnitReleaseGate(
         pillar: "flight",
         code: "FLIGHT_LOGISTICS_WARNING",
         count: flight.totalWarnings,
-        autoFixable: flight.autoFixableCount > 0,
+        autoFixable: false,
         message: `${flight.totalWarnings} flight endurance/envelope warning(s) for ${flight.targetId}.`,
       });
     }
+  }
+
+  // 5. What the unit validator refuses and no pillar above reports
+  const schemaErrors = validateUnitShipModel(model).filter(
+    (issue) =>
+      issue.severity === "error" &&
+      !findings.some((f) => f.severity === "error" && f.pillar === PILLAR_OF_ISSUE[issue.code]),
+  );
+  if (schemaErrors.length > 0) {
+    findings.unshift({
+      severity: "error",
+      pillar: "schema",
+      code: "SCHEMA_ERROR",
+      count: schemaErrors.length,
+      autoFixable: false,
+      message: `${schemaErrors.length} fault(s) that the server refuses. First: ${schemaErrors[0]!.message}`,
+    });
   }
 
   const loadoutScore = loadout.loadoutReadinessScore;
@@ -375,11 +411,11 @@ export function analyzeUnitReleaseGate(
 }
 
 /**
- * 1-click deterministic, strictly idempotent 4-stage full unit/ship healer:
- * Stage 1: Hardpoint & thermal loadout optimizer (`healUnitHardpointLoadout`)
- * Stage 2: Armor, consequence & silhouette integrity healer (`healUnitVulnerabilityIntegrity`)
- * Stage 3: Ship flight logistics & mission envelope healer (`healShipFlightLogistics`)
- * Stage 4: Ship interior resilience, berths sync & payload ceiling healer (`healShipInteriorFull`)
+ * Mend what the loader refuses in a unit, and nothing else (Q-53-21):
+ * Stage 1: the rack (`healUnitHardpointLoadout`)
+ * Stage 2: the hit tables and consequences (`healUnitVulnerabilityIntegrity`)
+ * Stage 3: the logistics figures (`healShipFlightLogistics`)
+ * Stage 4: the interior, its berths slot and the payload ceiling (`healShipInteriorFull`)
  */
 export function healUnitReleaseGateFull(
   doc: JsonValue,
@@ -464,7 +500,7 @@ export function healUnitReleaseGateFull(
       gradeAfter: reportBefore.grade,
       reportBefore,
       reportAfter,
-      summary: `Unit "${reportBefore.unitLabel}" already passes all automated release-gate checks (Grade ${reportBefore.grade} ${reportBefore.readinessScore}%).`,
+      summary: `Nothing in unit "${reportBefore.unitLabel}" can be mended here (advice score ${reportBefore.readinessScore}%).`,
     };
   }
 
@@ -488,7 +524,7 @@ export function healUnitReleaseGateFull(
     gradeAfter: reportAfter.grade,
     reportBefore,
     reportAfter,
-    summary: `Healed unit "${reportAfter.unitLabel}" (${totalActions} action(s): ${parts.join(", ")}) — Grade ${reportBefore.grade} (${reportBefore.readinessScore}%) -> Grade ${reportAfter.grade} (${reportAfter.readinessScore}%).`,
+    summary: `Healed unit "${reportAfter.unitLabel}" (${totalActions} action(s): ${parts.join(", ")}) — advice score ${reportBefore.readinessScore}% -> ${reportAfter.readinessScore}%.`,
   };
 }
 

@@ -50,236 +50,99 @@ const ENVELOPE_DOC: JsonValue = {
 };
 
 describe("CatalogStudio MindEnvelopeStudio integration", () => {
-  it("renders preset comparison, flags out-of-range slider, and clamps in one click", async () => {
+  it("shows a house mind's controls and presets, with nothing to edit", async () => {
     const onChange = vi.fn();
-    const { getByRole, getByText } = render(CatalogStudio, {
-      props: {
-        documentJson: ENVELOPE_DOC,
-        catalog: null,
-        onChange,
-      },
+    const { container, getByRole, getByText, getByTestId, queryByTestId } = render(CatalogStudio, {
+      props: { documentJson: ENVELOPE_DOC, catalog: null, onChange },
     });
 
     expect(getByText(/Preset Comparison Matrix/i)).toBeTruthy();
     expect(getByText(/PRESET_OUT_OF_RANGE/i)).toBeTruthy();
+    expect(getByTestId("house-mind-note").textContent).toContain("edit the three files together");
+    expect(queryByTestId("mind-suite-heal-btn")).toBeNull();
+    const studio = container.querySelector(".env-studio")!;
+    expect(studio.querySelectorAll("input, select, textarea")).toHaveLength(0);
 
-    await fireEvent.click(getByRole("button", { name: /Clamp & Sync Presets/i }));
-    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const patched = onChange.mock.calls[0]?.[0] as Record<
-      string,
-      Record<string, Record<string, unknown>>
-    >;
-    expect(patched.profiles?.Escort?.leash_m).toBe(400);
-  });
-
-  it("renders house doctrine manifest warnings and normalizes in one click", async () => {
-    const onChange = vi.fn();
-    const manifestDoc: JsonValue = {
-      name: "Overbudget Drill",
-      content_id: "territorial_force.overbudget",
-      declared_class: "I",
-      ops_ceiling: 4500,
-      source_sha256: "A".repeat(64),
-      functions: ["march"],
-    };
-    const { getByRole, getByText } = render(CatalogStudio, {
-      props: {
-        documentJson: manifestDoc,
-        catalog: null,
-        onChange,
-      },
-    });
-
-    expect(getByText(/missing entrypoint 'think'/i)).toBeTruthy();
-    await fireEvent.click(getByRole("button", { name: /Normalize Doctrine/i }));
-    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const patched = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(patched.ops_ceiling).toBe(1500);
-    expect(patched.functions).toEqual(["march", "think"]);
-    expect(patched.source_sha256).toBe("a".repeat(64));
-  });
-
-  it("duplicates and removes mind envelope presets while protecting the last remaining preset", async () => {
-    const onChange = vi.fn();
-    const { getByRole, rerender } = render(CatalogStudio, {
-      props: {
-        documentJson: ENVELOPE_DOC,
-        catalog: null,
-        onChange,
-      },
-    });
-
-    await fireEvent.click(getByRole("button", { name: "Duplicate Preset" }));
-    const withCopy = onChange.mock.calls[0]![0] as {
-      profiles: Record<string, { role: string; leash_m: number }>;
-    };
-    expect(withCopy.profiles["Escort_copy"]).toEqual({ role: "escort", leash_m: 999 });
-
-    await rerender({
-      documentJson: withCopy as unknown as JsonValue,
-      catalog: null,
-      onChange,
-    });
-    await fireEvent.click(getByRole("button", { name: "Remove Preset" }));
-    const afterRemove = onChange.mock.calls[1]![0] as {
-      profiles: Record<string, unknown>;
-    };
-    expect(Object.keys(afterRemove.profiles)).toEqual(["Escort", "Transit"]);
-
-    // Single-preset document disables Remove Preset
-    const singlePresetDoc: JsonValue = {
-      ...(ENVELOPE_DOC as Record<string, JsonValue>),
-      profiles: { Escort: { role: "escort", leash_m: 150 } },
-    };
-    await rerender({ documentJson: singlePresetDoc, catalog: null, onChange });
-    expect((getByRole("button", { name: "Remove Preset" }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("adds presets, edits slider/choice preset values, edits schema widget bounds, and edits doctrine manifest fields", async () => {
-    const onChange = vi.fn();
-    const { getByRole, getByLabelText, getByPlaceholderText, rerender } = render(CatalogStudio, {
-      props: {
-        documentJson: ENVELOPE_DOC,
-        catalog: null,
-        onChange,
-      },
-    });
-
-    // Switch active preset pill to Transit
     await fireEvent.click(getByRole("button", { name: "Transit" }));
-    // Change choice dropdown inside Transit preset
-    await fireEvent.change(getByLabelText("Role choice"), { target: { value: "escort" } });
-    const afterChoice = onChange.mock.calls.at(-1)?.[0] as { profiles: Record<string, { role: string }> };
-    expect(afterChoice.profiles.Transit?.role).toBe("escort");
-
-    // Change slider inside Transit preset
-    await fireEvent.input(getByLabelText("Charge leash slider"), { target: { value: "250" } });
-    const afterSlider = onChange.mock.calls.at(-1)?.[0] as { profiles: Record<string, { leash_m: number }> };
-    expect(afterSlider.profiles.Transit?.leash_m).toBe(250);
-
-    // Add a new preset via "+ Add Preset"
-    await fireEvent.input(getByPlaceholderText("New preset name..."), { target: { value: "Picket" } });
-    await fireEvent.click(getByRole("button", { name: "+ Add Preset" }));
-    const afterAdd = onChange.mock.calls.at(-1)?.[0] as { profiles: Record<string, unknown> };
-    expect(afterAdd.profiles.Picket).toBeTruthy();
-
-    // Toggle "Edit Widget Bounds" and edit Max bound
-    await fireEvent.click(getByRole("button", { name: "Edit Widget Bounds" }));
-    const maxInput = getByLabelText("Max") as HTMLInputElement;
-    await fireEvent.input(maxInput, { target: { value: "500" } });
-    const afterBound = onChange.mock.calls.at(-1)?.[0] as {
-      schema: { sections: Array<{ fields: Array<{ widget: { max: number } }> }> };
-    };
-    expect(afterBound.schema.sections[0]?.fields[1]?.widget.max).toBe(500);
-
-    // Rerender as a Doctrine Manifest and edit Name, Declared Core Class, and Ops Ceiling
-    const manifestDoc: JsonValue = {
-      name: "Escort Doctrine",
-      role: "escort",
-      content_id: "territorial_force.escort",
-      declared_class: "I",
-      ops_ceiling: 1500,
-      source_sha256: "a".repeat(64),
-      functions: ["think"],
-    };
-    await rerender({ documentJson: manifestDoc, catalog: null, onChange });
-    await fireEvent.input(getByLabelText("Doctrine Name"), { target: { value: "Heavy Escort Doctrine" } });
-    expect((onChange.mock.calls.at(-1)?.[0] as Record<string, unknown>).name).toBe("Heavy Escort Doctrine");
-
-    await fireEvent.change(getByLabelText("Declared Core Class"), { target: { value: "II" } });
-    const afterClass = onChange.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-    expect(afterClass.declared_class).toBe("II");
-    expect(afterClass.ops_ceiling).toBe(3000);
-
-    await fireEvent.input(getByLabelText("Ops Ceiling"), { target: { value: "2250" } });
-    expect((onChange.mock.calls.at(-1)?.[0] as Record<string, unknown>).ops_ceiling).toBe(2250);
+    expect(getByText("Charge leash", { selector: ".ctrl-label" }).nextElementSibling?.textContent).toContain("150");
+    expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("generates step-snapped Aggressive/Balanced/Defensive posture presets and stamps new combat mind templates", async () => {
-    let envDoc: JsonValue = {
-      declared_class: "II",
-      mind_abi: "tacsim.mind.v2",
-      schema: {
-        sections: [
-          {
-            id: "combat",
-            label: "Combat",
-            station: "weapons",
-            fields: [
-              { id: "stand_off_m", label: "Stand-Off", widget: { kind: "slider", min: 200, max: 1000, step: 100, default: 600, unit: "m" } },
-              { id: "doctrine_mode", label: "Mode", widget: { kind: "choice", choices: ["hold", "screen", "assault"], default: "screen" } },
-              { id: "emcon_auto", label: "EMCON", widget: { kind: "toggle", default: true } },
-            ],
-          },
-        ],
-      },
-      presets: {},
-    };
-    const { getByRole, rerender } = render(CatalogStudio, {
+  it("shows a house manifest's warnings and digests, with nothing to edit", () => {
+    const { container, getByText, getByTestId, queryByText } = render(CatalogStudio, {
       props: {
-        documentJson: envDoc,
-        catalog: null,
-        onChange: (next: JsonValue) => {
-          envDoc = next;
+        documentJson: {
+          name: "Overbudget Drill",
+          content_id: "territorial_force.overbudget",
+          declared_class: "I",
+          ops_ceiling: 4500,
+          source_sha256: "a".repeat(64),
+          functions: ["march"],
         },
+        catalog: null,
+        onChange: vi.fn(),
       },
     });
+    expect(getByText(/missing entrypoint 'think'/i)).toBeTruthy();
+    expect(getByText("a".repeat(64))).toBeTruthy();
+    expect(getByTestId("house-mind-note")).toBeTruthy();
+    expect(queryByText(/Core Class Presets/i)).toBeNull();
+    expect(container.querySelector(".env-studio")!.querySelectorAll("input, select, textarea")).toHaveLength(0);
+  });
 
-    await fireEvent.click(getByRole("button", { name: "+ Aggressive" }));
-    const aggPresets = (envDoc as { presets: Record<string, Record<string, unknown>> }).presets;
-    expect(aggPresets.aggressive).toEqual({
-      stand_off_m: 800,
-      doctrine_mode: "assault",
-      emcon_auto: true,
+  it("edits a stock manifest without leaving the server's six fields", async () => {
+    let doc: JsonValue = {
+      name: "Standard",
+      role: "line",
+      api: 3,
+      stock: 3,
+      rated_class: "I",
+      ops_ceiling: 1500,
+    };
+    const fields = Object.keys(doc);
+    const onChange = (next: JsonValue) => {
+      doc = next;
+    };
+    const { getByLabelText, queryByText, rerender } = render(CatalogStudio, {
+      props: { documentJson: doc, catalog: null, onChange },
     });
+    expect(queryByText(/Core Class Presets/i)).toBeNull();
 
-    // Switch to MindScript and stamp Flanker Template
+    await fireEvent.input(getByLabelText("Doctrine Name"), { target: { value: "Heavy Line" } });
+    await rerender({ documentJson: doc, catalog: null, onChange });
+    await fireEvent.input(getByLabelText("Role"), { target: { value: "escort" } });
+    await rerender({ documentJson: doc, catalog: null, onChange });
+    await fireEvent.change(getByLabelText("Declared Core Class"), { target: { value: "II" } });
+    expect(doc).toMatchObject({ rated_class: "II", ops_ceiling: 3000 });
+    await rerender({ documentJson: doc, catalog: null, onChange });
+    await fireEvent.input(getByLabelText("Ops Ceiling"), { target: { value: "2250" } });
+    expect(doc).toEqual({ name: "Heavy Line", role: "escort", api: 3, stock: 3, rated_class: "II", ops_ceiling: 2250 });
+    expect(Object.keys(doc as object)).toEqual(fields);
+  });
+
+  it("stamps a mind template on a stock script and keeps a house script read only", async () => {
     let mindDoc: JsonValue = { kind: "mind_script", repo_path: "minds/flanker.rhai", source: "fn think(v, c) { hold(); }" };
-    await rerender({
-      documentJson: mindDoc,
-      catalog: null,
-      onChange: (next: JsonValue) => {
-        mindDoc = next;
-      },
+    const onChange = (next: JsonValue) => {
+      mindDoc = next;
+    };
+    const { getByLabelText, getByRole, queryByRole, rerender } = render(CatalogStudio, {
+      props: { documentJson: mindDoc, catalog: null, onChange },
     });
     await fireEvent.click(getByRole("button", { name: "Flanker Template" }));
     expect((mindDoc as { source: string }).source).toContain("flanker_engage");
-  });
 
-  it("applies Class I / II / III core-tier doctrine manifest presets", async () => {
-    const onChange = vi.fn();
-    const manifestDoc: JsonValue = {
-      name: "Picket Doctrine",
-      mind_abi: "v1",
-      declared_class: "I",
-      ops_ceiling: 1500,
-    };
-    const { getByRole } = render(CatalogStudio, {
-      props: {
-        documentJson: manifestDoc,
-        catalog: null,
-        onChange,
-      },
+    await rerender({
+      documentJson: { kind: "mind_script", repo_path: "minds/house/safe_conduct.rhai", source: "fn dead() { }\n" },
+      catalog: null,
+      onChange,
     });
-    await fireEvent.click(getByRole("button", { name: "Class III (4500 ops)" }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = onChange.mock.calls[0]![0] as {
-      declared_class: string;
-      ops_ceiling: number;
-      functions: string[];
-      profiles: unknown[];
-    };
-    expect(updated.declared_class).toBe("III");
-    expect(updated.ops_ceiling).toBe(4500);
-    expect(updated.functions).toHaveLength(6);
-    expect(updated.profiles).toHaveLength(4);
+    expect((getByLabelText("Rhai tactical mind script editor") as HTMLTextAreaElement).readOnly).toBe(true);
+    expect(queryByRole("button", { name: /Template|Heal|Prune/ })).toBeNull();
   });
 
   it("audits Mind Script call-graph & memory hygiene and prunes unreachable helpers in one click", async () => {
     const dirtySrc = [
-      "fn helper_live(v) { return best_hostile(v); }",
+      "fn helper_live(v) { return contact(v, 1); }",
       "fn dead_legacy(v) { return range_to(v, 0); }",
       "fn dead_chain(v) { return dead_legacy(v); }",
       "fn think(v, c) { let f = helper_live(v); if f != () { lock(f.id); } hold(); }",
@@ -309,42 +172,33 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     });
 
     const boxAfter = getByTestId("mind-callgraph-audit");
-    expect(boxAfter.textContent).toContain("100% (Grade A)");
+    expect(boxAfter.textContent).toContain("100%");
     expect(boxAfter.textContent).toContain("Reachable 2/2 fns");
     expect((mindDoc as { source: string }).source).not.toContain("dead_legacy");
   });
 
-  it("renders the Mind Suite Readiness bar and offers no suite heal", async () => {
-    let envDoc: JsonValue = {
-      declared_class: "IV",
-      schema: {
-        sections: [
-          {
-            id: "helm",
-            label: "Helm",
-            station: "helm",
-            fields: [
-              { id: "band_m", label: "Band", widget: { kind: "slider", min: 400, max: 100, step: 0, default: 999 } },
-            ],
-          },
-        ],
-      },
-      presets: {},
-    };
-    const { getByTestId, queryByTestId } = render(CatalogStudio, {
-      props: {
-        documentJson: envDoc,
-        catalog: null,
-        onChange: (next: JsonValue) => {
-          envDoc = next;
-        },
-      },
+  it("shows a script heal as a list of changes and applies it only when accepted", async () => {
+    let doc: JsonValue = { kind: "mind_script", repo_path: "minds/a.rhai", source: "fn aim(v) { hold(); }\n" };
+    const onChange = vi.fn((next: JsonValue) => {
+      doc = next;
     });
+    const { getByTestId, queryByTestId, rerender } = render(CatalogStudio, {
+      props: { documentJson: doc, catalog: null, onChange },
+    });
+    expect(getByTestId("mind-suite-readiness-bar").textContent).toMatch(/Advice score: \d+%/);
+    expect(getByTestId("mind-suite-readiness-bar").textContent).not.toContain("Grade");
 
-    const barBefore = getByTestId("mind-suite-readiness-bar");
-    expect(barBefore.textContent).toContain("Mind Suite Readiness:");
-    expect(barBefore.textContent).not.toContain("Grade A (100%)");
+    await fireEvent.click(getByTestId("mind-suite-heal-btn"));
+    expect(getByTestId("heal-preview").textContent).toContain("source");
+    await fireEvent.click(getByTestId("heal-cancel-btn"));
+    expect(queryByTestId("heal-preview")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
 
+    await fireEvent.click(getByTestId("mind-suite-heal-btn"));
+    await fireEvent.click(getByTestId("heal-accept-btn"));
+    expect((doc as { source: string }).source).toContain("fn think(v, c)");
+    expect((doc as { source: string }).source).toContain("fn aim(v)");
+    await rerender({ documentJson: doc, catalog: null, onChange });
     expect(queryByTestId("mind-suite-heal-btn")).toBeNull();
   });
 
@@ -388,7 +242,7 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
       },
     });
     const matrixBar = getByTestId("mind-fleet-matrix-bar");
-    expect(matrixBar.textContent).toContain("Mind Fleet Grade");
+    expect(matrixBar.textContent).toContain("Mind fleet advice score");
     expect(matrixBar.textContent).toContain("2 doctrine(s)");
     expect(matrixBar.textContent).toContain("2/2 ABI OK");
     expect(matrixBar.textContent).toContain("2/3 classes");

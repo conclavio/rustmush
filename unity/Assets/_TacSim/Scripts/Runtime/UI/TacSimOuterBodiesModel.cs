@@ -130,18 +130,6 @@ namespace TacSim.UI
         public readonly List<StudioOuterBodyAuditFinding> Findings = new List<StudioOuterBodyAuditFinding>();
     }
 
-    public sealed class StudioOuterBodiesRepairReport
-    {
-        public int FixedCount;
-        public int NormalizedZones;
-        public int SeededOres;
-        public int SeededSpectrals;
-        public int StrippedUnknownTags;
-        public int RepairedPeriods;
-        public int RepairedSurfaceBounds;
-        public int FixedEpochs;
-    }
-
     public sealed class StudioOuterTransferMatrixRow
     {
         public string ToId = string.Empty;
@@ -215,6 +203,13 @@ namespace TacSim.UI
                 ["uranus"] = new StudioParentOrbitSpec(19.201, 30705.915, 16.584),
                 ["neptune"] = new StudioParentOrbitSpec(30.047, 60418.865, 351.512),
             };
+
+        /// <summary>The parents that a body may name without a body of that name in the pack (pack.rs).</summary>
+        private static readonly string[] ParentsOutsideThePack = { "jupiter", "saturn" };
+
+        private const double AuKm = 149597871.0;
+        private const double SlowestMotionNdegDay = 985626.0;
+        private static readonly int[] MonthLengths = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
 
         private static bool IsNumericNode(JsonNode n)
         {
@@ -577,6 +572,129 @@ namespace TacSim.UI
             };
         }
 
+        private static long FloorDiv(long a, long b) => a >= 0 ? a / b : -((-a + b - 1) / b);
+
+        /// <summary>The Julian Day of an instant's label on the 365-day game calendar (kepler.rs julian_day).</summary>
+        private static double JulianDay(long ic)
+        {
+            long totalDays = FloorDiv(ic, 86400L);
+            long y = FloorDiv(totalDays, 365L);
+            long d = totalDays - y * 365L;
+            int m = 0;
+            while (d >= MonthLengths[m]) d -= MonthLengths[m++];
+            long a = m < 2 ? 1 : 0;
+            long yy = y + 4800L - a;
+            long mm = m + 12L * a - 2L;
+            long jdn = d + 1L + (153L * mm + 2L) / 5L + 365L * yy
+                + FloorDiv(yy, 4L) - FloorDiv(yy, 100L) + FloorDiv(yy, 400L) - 32045L;
+            return jdn - 0.5 + (ic - totalDays * 86400L) / 86400.0;
+        }
+
+        /// <summary>One row's two-body position in AU (kepler.rs propagate).</summary>
+        private static double[] PropagateRow(double[] row, double jd)
+        {
+            const double rad = Math.PI / 180.0;
+            double a = row[1], e = row[2], i = row[3] * rad, node = row[4] * rad, peri = row[5] * rad;
+            double m = NormalizeAngleDeg(row[6] + row[7] * (jd - JulianDay((long)row[0]))) * rad;
+            double bigE = e < 0.8 ? m : Math.PI;
+            for (int step = 0; step < 16; step++)
+                bigE -= (bigE - e * Math.Sin(bigE) - m) / (1.0 - e * Math.Cos(bigE));
+            double xp = a * (Math.Cos(bigE) - e);
+            double yp = a * Math.Sqrt(1.0 - e * e) * Math.Sin(bigE);
+            double cw = Math.Cos(peri), sw = Math.Sin(peri);
+            double co = Math.Cos(node), so = Math.Sin(node);
+            double ci = Math.Cos(i), si = Math.Sin(i);
+            return new[]
+            {
+                (co * cw - so * sw * ci) * xp + (-co * sw - so * cw * ci) * yp,
+                (so * cw + co * sw * ci) * xp + (-so * sw + co * cw * ci) * yp,
+                sw * si * xp + cw * si * yp,
+            };
+        }
+
+        /// <summary>The row as numbers, or null when the server refuses it (ElementRow::from_authored).</summary>
+        private static double[] ReadElementRow(JsonNode raw)
+        {
+            var arr = raw.AsArray();
+            if (arr == null || arr.Count != 8) return null;
+            var row = new double[8];
+            for (int i = 0; i < 8; i++)
+            {
+                if (!IsNumericNode(arr[i])) return null;
+                row[i] = arr[i].AsDouble(double.NaN);
+                if (double.IsNaN(row[i]) || double.IsInfinity(row[i])) return null;
+            }
+            bool ok = row[0] == Math.Floor(row[0]) && Math.Abs(row[0]) <= 1e12
+                && Math.Round(row[1] * 1e9) >= 1.0 && row[1] <= 1000.0
+                && row[2] >= 0.0 && row[2] <= 0.99
+                && row[3] >= 0.0 && row[3] <= 180.0
+                && Math.Round(row[7] * 1e9) >= SlowestMotionNdegDay;
+            return ok ? row : null;
+        }
+
+        /// <summary>
+        /// The summary fields that the server refuses, because the elements table says something else
+        /// (pack.rs with_elements), each with the table's number. Empty when the table is not readable.
+        /// </summary>
+        private static List<KeyValuePair<string, double>> OrbitDisagreements(JsonNode def)
+        {
+            var found = new List<KeyValuePair<string, double>>();
+            var elements = def["elements"].AsArray();
+            if (!IsNumericNode(def["epoch_ic"]) || elements == null || elements.Count == 0 || elements.Count > 512) return found;
+            var rows = new List<double[]>();
+            for (int i = 0; i < elements.Count; i++)
+            {
+                var row = ReadElementRow(elements[i]);
+                if (row == null || (i > 0 && row[0] <= rows[i - 1][0])) return found;
+                rows.Add(row);
+            }
+
+            long epoch = (long)def["epoch_ic"].AsDouble(0.0);
+            double jd = JulianDay(epoch);
+            int at = rows.FindLastIndex(row => JulianDay((long)row[0]) <= jd);
+            var lower = rows[Math.Max(at, 0)];
+            var p = PropagateRow(lower, jd);
+            if (at >= 0 && at + 1 < rows.Count)
+            {
+                double from = JulianDay((long)lower[0]);
+                double u = (jd - from) / (JulianDay((long)rows[at + 1][0]) - from);
+                var q = PropagateRow(rows[at + 1], jd);
+                for (int k = 0; k < 3; k++) p[k] = (1.0 - u) * p[k] + u * q[k];
+            }
+            var nearest = rows[0];
+            foreach (var row in rows)
+                if (Math.Abs(row[0] - epoch) < Math.Abs(nearest[0] - epoch)) nearest = row;
+
+            double tableAu = Math.Sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+            double tablePhase = NormalizeAngleDeg(Math.Atan2(p[1], p[0]) * 180.0 / Math.PI);
+            double tablePeriod = 360.0 / nearest[7];
+            double orbitAu = def.Double("orbit_au", 0.0);
+            double periodDays = def.Double("period_days", 0.0);
+            if (Math.Abs(tableAu - orbitAu) * AuKm > Math.Max(orbitAu * AuKm * 0.005, 150.0))
+                found.Add(new KeyValuePair<string, double>("orbit_au", Math.Round(tableAu, 6, MidpointRounding.AwayFromZero)));
+            double gap = NormalizeAngleDeg(tablePhase - def.Double("phase_deg_at_epoch", 0.0));
+            if (Math.Min(gap, 360.0 - gap) > 0.5)
+                found.Add(new KeyValuePair<string, double>("phase_deg_at_epoch", Round3Away(tablePhase)));
+            if (Math.Abs(tablePeriod - periodDays) > periodDays * 0.01)
+                found.Add(new KeyValuePair<string, double>("period_days", Round3Away(tablePeriod)));
+            return found;
+        }
+
+        /// <summary>Makes the elements table one circular orbit that says what the summary says.</summary>
+        private static void SetCircularOrbit(JsonNode def)
+        {
+            if (!IsNumericNode(def["epoch_ic"])) def["epoch_ic"] = JsonNode.FromLong(DefaultEpochIc);
+            var row = JsonNode.NewArray();
+            row.Add(def["epoch_ic"].Clone());
+            row.Add(def["orbit_au"].Clone());
+            for (int i = 0; i < 4; i++) row.Add(JsonNode.FromLong(0));
+            row.Add(IsNumericNode(def["phase_deg_at_epoch"]) ? def["phase_deg_at_epoch"].Clone() : JsonNode.FromLong(0));
+            row.Add(JsonNode.FromDouble(Math.Round(360.0 / def.Double("period_days", 0.0), 9, MidpointRounding.AwayFromZero)));
+            var elements = JsonNode.NewArray();
+            elements.Add(row);
+            def["elements"] = elements;
+        }
+
         public static StudioOuterBodiesAuditReport AuditOuterBodies(JsonNode doc)
         {
             var report = new StudioOuterBodiesAuditReport();
@@ -631,7 +749,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(parent))
                 {
                     bool inDoc = entryParents.TryGetValue(parent, out string parentOfParent);
-                    if (!inDoc && !ParentOrbitSpecs.ContainsKey(parent))
+                    if (parent == id || (!inDoc && Array.IndexOf(ParentsOutsideThePack, parent) < 0))
                     {
                         AddFinding(report, "UNKNOWN_PARENT", "error", id,
                             $"Body '{id}' references unknown parent body '{parent}'.");
@@ -668,7 +786,7 @@ namespace TacSim.UI
                 {
                     if (!IsNumericNode(def["epoch_ic"]))
                     {
-                        AddFinding(report, "MISSING_EPOCH_IC", "warning", id,
+                        AddFinding(report, "MISSING_EPOCH_IC", "error", id,
                             $"Body '{id}' carries {elements.Count} element row(s) without epoch_ic.");
                     }
                     double prevEpoch = double.NegativeInfinity;
@@ -683,6 +801,19 @@ namespace TacSim.UI
                             break;
                         }
                         prevEpoch = ep;
+                    }
+                    int badRow = -1;
+                    for (int i = 0; i < elements.Count && badRow < 0; i++)
+                        if (ReadElementRow(elements[i]) == null) badRow = i;
+                    if (badRow >= 0)
+                    {
+                        AddFinding(report, "INVALID_ELEMENT_ROW", "error", id,
+                            $"Body '{id}' has an element at row {badRow} that is not eight numbers in range.");
+                    }
+                    foreach (var d in OrbitDisagreements(def))
+                    {
+                        AddFinding(report, "ELEMENTS_DISAGREE", "error", id,
+                            $"Body '{id}' has {d.Key} {def.Double(d.Key, 0.0)}, but its elements table gives {d.Value}.");
                     }
                 }
 
@@ -734,211 +865,6 @@ namespace TacSim.UI
 
             report.HealthScore = Math.Max(0, 100 - report.ErrorCount * 20 - report.WarningCount * 7);
             return report;
-        }
-
-        public static JsonNode RepairMetadata(JsonNode doc, out StudioOuterBodiesRepairReport report)
-        {
-            report = new StudioOuterBodiesRepairReport();
-            if (doc == null || !doc.IsObject) return doc;
-            var next = JsonNode.Parse(doc.ToJson());
-            var entries = next["entries"].AsObject();
-            if (entries == null) return doc;
-
-            var docParentAu = new Dictionary<string, double>(StringComparer.Ordinal);
-            foreach (var kv in entries)
-            {
-                if (!kv.Value.IsObject || !string.Equals(kv.Value.Str("kind", string.Empty), "body", StringComparison.Ordinal))
-                    continue;
-                var pDef = kv.Value["def"];
-                if (!pDef.IsObject) continue;
-                if (string.IsNullOrEmpty(pDef.Str("parent", string.Empty)))
-                {
-                    double oa = Math.Max(0.0, pDef.Double("orbit_au", 0.0));
-                    if (oa > 0.0) docParentAu[kv.Key] = oa;
-                }
-            }
-
-            foreach (var kv in entries)
-            {
-                if (!kv.Value.IsObject || !string.Equals(kv.Value.Str("kind", string.Empty), "body", StringComparison.Ordinal))
-                    continue;
-                var def = kv.Value["def"];
-                if (!def.IsObject) continue;
-                var defObj = def.AsObject();
-
-                string parent = def.Str("parent", string.Empty);
-                string outerKind = def.Str("outer_kind", string.Empty);
-                if (!KnownOuterKinds.Contains(outerKind))
-                {
-                    outerKind = string.IsNullOrEmpty(parent) ? "planet" : "moon";
-                    defObj["outer_kind"] = JsonNode.FromString(outerKind);
-                    report.FixedCount++;
-                }
-
-                double orbitAu = def.Double("orbit_au", 0.0);
-                double periodDays = def.Double("period_days", 0.0);
-                if (string.IsNullOrEmpty(parent) && orbitAu > 0.0 && (periodDays <= 0.0 || periodDays > 1000000000.0))
-                {
-                    defObj["period_days"] = JsonNode.FromDouble(Math.Round(365.256 * Math.Pow(orbitAu, 1.5), 3, MidpointRounding.AwayFromZero));
-                    report.RepairedPeriods++;
-                    report.FixedCount++;
-                }
-
-                double radiusKm = def.Double("radius_km", 0.0);
-                if (radiusKm < 1.0 || radiusKm > MaxOuterRadiusKm)
-                {
-                    long fixedR = radiusKm > MaxOuterRadiusKm
-                        ? (long)MaxOuterRadiusKm
-                        : outerKind == "asteroid_cluster" ? 500L : outerKind == "moon" ? 1500L : 20000L;
-                    defObj["radius_km"] = JsonNode.FromLong(fixedR);
-                    report.RepairedSurfaceBounds++;
-                    report.FixedCount++;
-                }
-
-                double surfaceMg = def.Double("surface_mg", 0.0);
-                if (surfaceMg < 1.0 || surfaceMg > MaxSurfaceMg)
-                {
-                    long fixedG = surfaceMg > MaxSurfaceMg
-                        ? (long)MaxSurfaceMg
-                        : outerKind == "asteroid_cluster" ? 1L : outerKind == "moon" ? 100L : 900L;
-                    defObj["surface_mg"] = JsonNode.FromLong(fixedG);
-                    report.RepairedSurfaceBounds++;
-                    report.FixedCount++;
-                }
-
-                var els = def["elements"].AsArray();
-                if (els != null && els.Count > 0)
-                {
-                    bool needsSort = false;
-                    double prevEp = double.NegativeInfinity;
-                    for (int i = 0; i < els.Count; i++)
-                    {
-                        var row = els[i].AsArray();
-                        double ep = (row != null && row.Count > 0 && IsNumericNode(row[0])) ? row[0].AsDouble(double.NaN) : double.NaN;
-                        if (double.IsNaN(ep) || ep <= prevEp)
-                        {
-                            needsSort = true;
-                            break;
-                        }
-                        prevEp = ep;
-                    }
-                    if (needsSort)
-                    {
-                        var validRows = new List<(double Ep, JsonNode Row)>();
-                        for (int i = 0; i < els.Count; i++)
-                        {
-                            var row = els[i].AsArray();
-                            if (row != null && row.Count > 0 && IsNumericNode(row[0]))
-                                validRows.Add((row[0].AsDouble(0.0), els[i]));
-                        }
-                        validRows.Sort((a, b) => a.Ep.CompareTo(b.Ep));
-                        var cleanArr = JsonNode.NewArray();
-                        double lastEp = double.NegativeInfinity;
-                        for (int i = 0; i < validRows.Count; i++)
-                        {
-                            if (validRows[i].Ep > lastEp)
-                            {
-                                cleanArr.AsArray().Add(validRows[i].Row);
-                                lastEp = validRows[i].Ep;
-                            }
-                        }
-                        defObj["elements"] = cleanArr;
-                        els = cleanArr.AsArray();
-                        report.FixedEpochs++;
-                        report.FixedCount++;
-                    }
-                    if (els.Count > 0 && !IsNumericNode(def["epoch_ic"]))
-                    {
-                        var firstRow = els[0].AsArray();
-                        if (firstRow != null && firstRow.Count > 0 && IsNumericNode(firstRow[0]))
-                        {
-                            defObj["epoch_ic"] = JsonNode.FromLong((long)Math.Truncate(firstRow[0].AsDouble(0.0)));
-                            report.FixedEpochs++;
-                            report.FixedCount++;
-                        }
-                    }
-                }
-
-                if (def["ore_families"].IsArray)
-                {
-                    var raw = def["ore_families"].AsArray();
-                    var seen = new HashSet<string>(StringComparer.Ordinal);
-                    var clean = JsonNode.NewArray();
-                    for (int i = 0; i < raw.Count; i++)
-                    {
-                        string o = raw[i].AsString(string.Empty);
-                        if (KnownOreFamilies.Contains(o) && seen.Add(o))
-                            clean.AsArray().Add(JsonNode.FromString(o));
-                    }
-                    if (clean.AsArray().Count != raw.Count)
-                    {
-                        report.StrippedUnknownTags += raw.Count - clean.AsArray().Count;
-                        defObj["ore_families"] = clean;
-                        report.FixedCount++;
-                    }
-                }
-
-                if (def["spectral_classes"].IsArray)
-                {
-                    var raw = def["spectral_classes"].AsArray();
-                    var seen = new HashSet<string>(StringComparer.Ordinal);
-                    var clean = JsonNode.NewArray();
-                    for (int i = 0; i < raw.Count; i++)
-                    {
-                        string s = raw[i].AsString(string.Empty);
-                        if (KnownSpectralClasses.Contains(s) && seen.Add(s))
-                            clean.AsArray().Add(JsonNode.FromString(s));
-                    }
-                    if (clean.AsArray().Count != raw.Count)
-                    {
-                        report.StrippedUnknownTags += raw.Count - clean.AsArray().Count;
-                        defObj["spectral_classes"] = clean;
-                        report.FixedCount++;
-                    }
-                }
-
-                if (string.Equals(outerKind, "asteroid_cluster", StringComparison.Ordinal))
-                {
-                    double parentAu = 0.0;
-                    if (!string.IsNullOrEmpty(parent))
-                    {
-                        if (docParentAu.TryGetValue(parent, out double dAu)) parentAu = dAu;
-                        else if (ParentOrbitSpecs.TryGetValue(parent, out var pSpec)) parentAu = pSpec.Au;
-                    }
-                    double helioAu = !string.IsNullOrEmpty(parent) ? parentAu + Math.Max(0.0, orbitAu) : Math.Max(0.0, orbitAu);
-                    string zone = def.Str("zone", string.Empty);
-                    if (!KnownClusterZones.Contains(zone))
-                    {
-                        defObj["zone"] = JsonNode.FromString(helioAu < 3.0 ? "core" : "frontier");
-                        report.NormalizedZones++;
-                        report.FixedCount++;
-                    }
-
-                    var curOres = def["ore_families"].AsArray();
-                    if (curOres == null || curOres.Count == 0)
-                    {
-                        var seeded = JsonNode.NewArray();
-                        seeded.AsArray().Add(JsonNode.FromString("ice_ore"));
-                        seeded.AsArray().Add(JsonNode.FromString("metal_ore"));
-                        defObj["ore_families"] = seeded;
-                        report.SeededOres++;
-                        report.FixedCount++;
-                    }
-
-                    var curSpecs = def["spectral_classes"].AsArray();
-                    if (curSpecs == null || curSpecs.Count == 0)
-                    {
-                        var seeded = JsonNode.NewArray();
-                        seeded.AsArray().Add(JsonNode.FromString("c_type"));
-                        seeded.AsArray().Add(JsonNode.FromString("s_type"));
-                        defObj["spectral_classes"] = seeded;
-                        report.SeededSpectrals++;
-                        report.FixedCount++;
-                    }
-                }
-            }
-
-            return report.FixedCount > 0 ? next : doc;
         }
 
         private const long DefaultEpochIc = 74152540800L;
@@ -999,19 +925,6 @@ namespace TacSim.UI
             string fallbackStem = kind == "planet" ? "outer_planet" : (kind == "moon" ? "outer_moon" : "belt_cluster");
             createdBodyId = NextUniqueOuterBodyId(next, string.IsNullOrWhiteSpace(preferredId) ? fallbackStem : preferredId);
 
-            double dailyMotion = pd > 0.0 ? Math.Round(360.0 / pd, 4, MidpointRounding.AwayFromZero) : 0.1;
-            var elRow = JsonNode.NewArray();
-            elRow.Add(JsonNode.FromLong(DefaultEpochIc));
-            elRow.Add(JsonNode.FromDouble(oa));
-            elRow.Add(JsonNode.FromDouble(0.03));
-            elRow.Add(JsonNode.FromDouble(1.5));
-            elRow.Add(JsonNode.FromLong(0));
-            elRow.Add(JsonNode.FromLong(0));
-            elRow.Add(JsonNode.FromDouble(phase));
-            elRow.Add(JsonNode.FromDouble(dailyMotion));
-            var elements = JsonNode.NewArray();
-            elements.Add(elRow);
-
             var def = JsonNode.NewObject();
             def["outer_kind"] = JsonNode.FromString(kind);
             def["orbit_au"] = JsonNode.FromDouble(oa);
@@ -1020,7 +933,7 @@ namespace TacSim.UI
             def["epoch_ic"] = JsonNode.FromLong(DefaultEpochIc);
             def["radius_km"] = JsonNode.FromLong(rad);
             def["surface_mg"] = JsonNode.FromLong(grav);
-            def["elements"] = elements;
+            SetCircularOrbit(def);
 
             if (!string.IsNullOrEmpty(resolvedParent))
                 def["parent"] = JsonNode.FromString(resolvedParent);
@@ -1047,6 +960,7 @@ namespace TacSim.UI
             return next;
         }
 
+        /// <summary>Copies a body 15 degrees on. The copy gets one circular orbit, because the table is the first body's own.</summary>
         public static JsonNode DuplicateOuterBody(JsonNode doc, string sourceId, out string createdBodyId)
         {
             createdBodyId = string.Empty;
@@ -1064,6 +978,7 @@ namespace TacSim.UI
                 double curPhase = cloned["def"].Double("phase_deg_at_epoch", 0.0);
                 double nextPhase = Math.Round((((curPhase + 15.0) % 360.0) + 360.0) % 360.0, 3, MidpointRounding.AwayFromZero);
                 cloned["def"]["phase_deg_at_epoch"] = JsonNode.FromDouble(nextPhase);
+                SetCircularOrbit(cloned["def"]);
             }
             entries[createdBodyId] = cloned;
             return next;
@@ -1160,26 +1075,28 @@ namespace TacSim.UI
                 else
                     defNode.RemoveKey("parent");
             }
-            if (orbitAu.HasValue && orbitAu.Value > 0.0 && !double.IsNaN(orbitAu.Value) && !double.IsInfinity(orbitAu.Value))
+            // The orbit of a body with many rows is what its table says, so these fields only follow it.
+            var rows = defNode["elements"].AsArray();
+            if (rows == null || rows.Count <= 1)
             {
-                double cleanAu = Math.Round(orbitAu.Value, 5, MidpointRounding.AwayFromZero);
-                def["orbit_au"] = JsonNode.FromDouble(cleanAu);
-                var els = defNode["elements"].AsArray();
-                if (els != null && els.Count == 1 && els[0].IsArray && els[0].AsArray().Count >= 2)
-                    els[0].AsArray()[1] = JsonNode.FromDouble(cleanAu);
-            }
-            if (recalcKeplerPeriod && string.IsNullOrEmpty(defNode.Str("parent", string.Empty)))
-            {
-                double oa = defNode.Double("orbit_au", 0.0);
-                if (oa > 0.0)
-                    def["period_days"] = JsonNode.FromDouble(Math.Round(365.256 * Math.Pow(oa, 1.5), 3, MidpointRounding.AwayFromZero));
-            }
-            if (periodDays.HasValue && periodDays.Value > 0.0 && !double.IsNaN(periodDays.Value) && !double.IsInfinity(periodDays.Value))
-                def["period_days"] = JsonNode.FromDouble(Math.Round(periodDays.Value, 3, MidpointRounding.AwayFromZero));
-            if (phaseDegAtEpoch.HasValue && !double.IsNaN(phaseDegAtEpoch.Value) && !double.IsInfinity(phaseDegAtEpoch.Value))
-            {
-                double p = Math.Round(((phaseDegAtEpoch.Value % 360.0) + 360.0) % 360.0, 3, MidpointRounding.AwayFromZero);
-                def["phase_deg_at_epoch"] = JsonNode.FromDouble(p);
+                string before = defNode["orbit_au"].ToJson() + "|" + defNode["period_days"].ToJson() + "|" + defNode["phase_deg_at_epoch"].ToJson();
+                if (orbitAu.HasValue && orbitAu.Value > 0.0 && !double.IsNaN(orbitAu.Value) && !double.IsInfinity(orbitAu.Value))
+                    def["orbit_au"] = JsonNode.FromDouble(Math.Round(orbitAu.Value, 5, MidpointRounding.AwayFromZero));
+                if (recalcKeplerPeriod && string.IsNullOrEmpty(defNode.Str("parent", string.Empty)))
+                {
+                    double oa = defNode.Double("orbit_au", 0.0);
+                    if (oa > 0.0)
+                        def["period_days"] = JsonNode.FromDouble(Math.Round(365.256 * Math.Pow(oa, 1.5), 3, MidpointRounding.AwayFromZero));
+                }
+                if (periodDays.HasValue && periodDays.Value > 0.0 && !double.IsNaN(periodDays.Value) && !double.IsInfinity(periodDays.Value))
+                    def["period_days"] = JsonNode.FromDouble(Math.Round(periodDays.Value, 3, MidpointRounding.AwayFromZero));
+                if (phaseDegAtEpoch.HasValue && !double.IsNaN(phaseDegAtEpoch.Value) && !double.IsInfinity(phaseDegAtEpoch.Value))
+                {
+                    double p = Math.Round(((phaseDegAtEpoch.Value % 360.0) + 360.0) % 360.0, 3, MidpointRounding.AwayFromZero);
+                    def["phase_deg_at_epoch"] = JsonNode.FromDouble(p);
+                }
+                if (before != defNode["orbit_au"].ToJson() + "|" + defNode["period_days"].ToJson() + "|" + defNode["phase_deg_at_epoch"].ToJson())
+                    SetCircularOrbit(defNode);
             }
             if (radiusKm.HasValue && !double.IsNaN(radiusKm.Value) && !double.IsInfinity(radiusKm.Value))
                 def["radius_km"] = JsonNode.FromLong((long)Math.Max(1.0, Math.Min(MaxOuterRadiusKm, Math.Round(radiusKm.Value, MidpointRounding.AwayFromZero))));
@@ -1546,6 +1463,7 @@ namespace TacSim.UI
         private static readonly string[] CanonicalOreOrder = { "ice_ore", "carbon_ore", "metal_ore", "strategic_ore" };
         private static readonly string[] CanonicalSpectralOrder = { "c_type", "s_type", "m_type" };
 
+        private static double Round3Away(double v) => Math.Round(v, 3, MidpointRounding.AwayFromZero);
 
         private static string ComputeReadinessGrade(int score)
         {
@@ -1556,6 +1474,10 @@ namespace TacSim.UI
             return "F";
         }
 
+        /// <summary>
+        /// Advice on an outer bodies pack: what the server's loader refuses, belt ore and spectral class
+        /// coverage, and what a Dray can reach. Only the server says that a pack is ready.
+        /// </summary>
         public static StudioOuterBodiesReadinessReport AnalyzeOuterBodiesReadiness(JsonNode doc)
         {
             var report = Analyze(doc);
@@ -1716,7 +1638,7 @@ namespace TacSim.UI
             res.CoverageGapCount = coverageGapCount;
             res.TotalErrorCount = totalErr;
             res.TotalWarningCount = totalWarn;
-            res.AutoFixableCount = totalErr + totalWarn;
+            res.AutoFixableCount = audit.Findings.FindAll(f => Array.IndexOf(HealedCodes, f.Code) >= 0).Count;
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
             res.ReadinessGrade = ComputeReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = totalErr == 0 && res.ReadinessScore >= 85;
@@ -1761,6 +1683,123 @@ namespace TacSim.UI
 
             return res;
         }
+
+        /// <summary>The findings that the heal mends. A row out of range has no value to put in its place.</summary>
+        private static readonly string[] HealedCodes =
+        {
+            "INVALID_OUTER_KIND", "NON_POSITIVE_ORBIT", "NON_POSITIVE_PERIOD", "UNKNOWN_PARENT",
+            "NESTED_MOON_PARENT", "RADIUS_OUT_OF_BOUNDS", "GRAVITY_OUT_OF_BOUNDS", "EMPTY_ELEMENTS_TABLE",
+            "MISSING_EPOCH_IC", "NON_MONOTONIC_ELEMENTS", "ELEMENTS_DISAGREE",
+        };
+
+        /// <summary>
+        /// Changes only what the server's loader refuses (Q-53-21). A summary that disagrees with its
+        /// elements table takes the table's numbers, and an empty table becomes one circular orbit.
+        /// </summary>
+        public static JsonNode HealOuterBodiesPack(JsonNode doc, out StudioOuterBodiesHealResult result)
+        {
+            result = new StudioOuterBodiesHealResult { BeforeReadiness = AnalyzeOuterBodiesReadiness(doc) };
+            var next = doc != null ? doc.Clone() : JsonNode.NewObject();
+            var defs = new SortedDictionary<string, JsonNode>(StringComparer.Ordinal);
+            var entries = next["entries"].AsObject();
+            if (entries != null)
+            {
+                foreach (var kv in entries)
+                    if (kv.Value.Str("kind", string.Empty) == "body" && kv.Value["def"].IsObject) defs[kv.Key] = kv.Value["def"];
+            }
+            bool IsPrimary(string id) => defs.TryGetValue(id, out var primary)
+                ? string.IsNullOrEmpty(primary.Str("parent", string.Empty))
+                : Array.IndexOf(ParentsOutsideThePack, id) >= 0;
+
+            foreach (var kv in defs)
+            {
+                var def = kv.Value;
+                string parent = def.Str("parent", string.Empty);
+                if (!KnownOuterKinds.Contains(def.Str("outer_kind", string.Empty)))
+                {
+                    def["outer_kind"] = JsonNode.FromString(parent.Length > 0 ? "moon" : "planet");
+                    result.RepairedMetadata++;
+                }
+                if (parent.Length > 0 && (parent == kv.Key || !IsPrimary(parent)))
+                {
+                    string top = defs.TryGetValue(parent, out var middle) ? middle.Str("parent", string.Empty) : string.Empty;
+                    if (top.Length > 0 && top != kv.Key && IsPrimary(top)) def["parent"] = JsonNode.FromString(top);
+                    else if (def.Str("outer_kind", string.Empty) == "moon") def["parent"] = JsonNode.FromString("jupiter");
+                    else def.RemoveKey("parent");
+                    result.RepairedParents++;
+                }
+            }
+
+            foreach (var def in defs.Values)
+            {
+                string kind = def.Str("outer_kind", string.Empty);
+                double radiusKm = def.Double("radius_km", 0.0);
+                if (radiusKm < 1.0 || radiusKm > MaxOuterRadiusKm)
+                {
+                    def["radius_km"] = JsonNode.FromLong(
+                        radiusKm >= 1.0 ? (long)MaxOuterRadiusKm : kind == "asteroid_cluster" ? 500 : kind == "moon" ? 1500 : 20000);
+                    result.RepairedMetadata++;
+                }
+                double surfaceMg = def.Double("surface_mg", 0.0);
+                if (surfaceMg < 1.0 || surfaceMg > MaxSurfaceMg)
+                {
+                    def["surface_mg"] = JsonNode.FromLong(
+                        surfaceMg >= 1.0 ? (long)MaxSurfaceMg : kind == "asteroid_cluster" ? 1 : kind == "moon" ? 100 : 900);
+                    result.RepairedMetadata++;
+                }
+
+                var ascending = new SortedDictionary<double, JsonNode>();
+                var elements = def["elements"].AsArray();
+                for (int i = 0; elements != null && i < elements.Count; i++)
+                {
+                    var row = elements[i].AsArray();
+                    if (row == null || row.Count == 0 || !IsNumericNode(row[0])) continue;
+                    double epoch = row[0].AsDouble(0.0);
+                    if (!ascending.ContainsKey(epoch)) ascending[epoch] = elements[i];
+                }
+                var sorted = JsonNode.NewArray();
+                foreach (var row in ascending.Values) sorted.Add(row.Clone());
+                if (elements == null || sorted.ToJson() != def["elements"].ToJson())
+                {
+                    def["elements"] = sorted;
+                    if (elements != null) result.RepairedElements++;
+                }
+                if (!IsNumericNode(def["epoch_ic"]))
+                {
+                    def["epoch_ic"] = ascending.Count > 0 ? sorted[0][0].Clone() : JsonNode.FromLong(DefaultEpochIc);
+                    result.RepairedElements++;
+                }
+
+                foreach (var d in OrbitDisagreements(def))
+                {
+                    def[d.Key] = JsonNode.FromDouble(d.Value);
+                    result.RepairedOrbitsAndPeriods++;
+                }
+                double orbitAu = def.Double("orbit_au", 0.0);
+                if (orbitAu <= 0.0 || orbitAu > 100000.0)
+                {
+                    def["orbit_au"] = JsonNode.FromDouble(orbitAu > 0.0 ? 40.0 : kind == "moon" ? 0.008 : kind == "planet" ? 14.0 : 3.2);
+                    result.RepairedOrbitsAndPeriods++;
+                }
+                double periodDays = def.Double("period_days", 0.0);
+                if (periodDays <= 0.0 || periodDays > 1000000000.0)
+                {
+                    def["period_days"] = JsonNode.FromDouble(def.Str("parent", string.Empty).Length > 0
+                        ? 7.2
+                        : Round3Away(365.256 * Math.Pow(def.Double("orbit_au", 0.0), 1.5)));
+                    result.RepairedOrbitsAndPeriods++;
+                }
+                if (ascending.Count == 0)
+                {
+                    SetCircularOrbit(def);
+                    result.RepairedElements++;
+                }
+            }
+
+            result.TotalChanges = result.RepairedParents + result.RepairedOrbitsAndPeriods + result.RepairedElements + result.RepairedMetadata;
+            result.AfterReadiness = AnalyzeOuterBodiesReadiness(next);
+            return next;
+        }
     }
 
     public sealed class StudioOuterBodiesReadinessReport
@@ -1790,6 +1829,17 @@ namespace TacSim.UI
         public string ReadinessGrade = "A";
         public bool ReadyForRelease = true;
         public readonly List<StudioOuterBodyAuditFinding> Findings = new List<StudioOuterBodyAuditFinding>();
+    }
+
+    public sealed class StudioOuterBodiesHealResult
+    {
+        public int RepairedParents;
+        public int RepairedOrbitsAndPeriods;
+        public int RepairedElements;
+        public int RepairedMetadata;
+        public int TotalChanges;
+        public StudioOuterBodiesReadinessReport BeforeReadiness;
+        public StudioOuterBodiesReadinessReport AfterReadiness;
     }
 
     public sealed class StudioOuterExpeditionLeg

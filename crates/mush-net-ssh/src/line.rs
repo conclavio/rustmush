@@ -554,6 +554,12 @@ impl LineBuffer {
         self.history.len()
     }
 
+    /// The in-progress line set aside while the history is being browsed.
+    #[must_use]
+    pub(crate) fn set_aside(&self) -> Option<String> {
+        self.hist_pos.is_some().then(|| self.saved.collect_string())
+    }
+
     /// Insert `c` at the cursor. Refused (`false`) for a control character
     /// or forbidden BiDi/line-separator control — the terminal/BiDi injection
     /// vector — or when the line is at [`MAX_LINE_CHARS`] or

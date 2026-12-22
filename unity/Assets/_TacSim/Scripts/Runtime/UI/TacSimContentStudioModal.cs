@@ -4295,7 +4295,9 @@ namespace TacSim.UI
                 {
                     if (_componentStudioView != null)
                     {
-                        _componentStudioView.Refresh(ActiveDocument, SelectedEntryId, Catalog, GunsForViews());
+                        _componentStudioView.Refresh(
+                            ActiveDocument, SelectedEntryId, Catalog, GunsForViews(),
+                            TacSimStagedCatalogOverlayModel.HullUnits(Workspace.GetAllFiles(), Catalog));
                         return;
                     }
                     var shape = TacSimContentStudioModel.DetectComponentDocShape(ActiveDocument);

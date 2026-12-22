@@ -413,7 +413,8 @@ namespace TacSim.UI
         private readonly List<string> _roomAllActorNames = new List<string>();
         private readonly HashSet<string> _thinkingNpcNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // 1-Click Chat Offer Bar (passage quotes, crew hiring, quest offers, survey/core/market confirms)
+        // Chat Offer Bar (passage quotes, crew hiring, quest offers, survey/core/market confirms). A chip only
+        // fills the input line; the player sends it (Q-53-6).
         private const int MaxChatOfferChips = 2;
         private struct ChatOfferChip
         {
@@ -468,11 +469,16 @@ namespace TacSim.UI
             @"\+quest/decline\s+#(\d+)=(\d+)\.([0-9a-fA-F]{12,64})\b",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex OfferSurveyAcceptRegex = new Regex(
-            @"\+survey/accept\s+([A-Za-z0-9_#-]+)\s+go\b",
+            @"^\+survey/accept\s+([A-Za-z0-9_#-]+)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         private static readonly Regex OfferCoreAcceptRegex = new Regex(
-            @"\+core/accept\s+#(\d+)=go\b",
+            @"^\+core/accept\s+#(\d+)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        // The total on the server's own quote line, `Quote #42: 5 × 10.00 cr = 50.00 cr — good until ...`, or on
+        // its price refusal, `Price moved: quote #42 priced at 50.00 cr (above your ...`.
+        private static readonly Regex OfferQuoteTotalRegex = new Regex(
+            @"^\s*(?:Quote #\d+: .+? = (?<total>.+?) — good until |Price moved: quote #\d+ priced at (?<total>.+?) \(above your )",
+            RegexOptions.Compiled);
         private static readonly Regex OfferMarketAcceptRegex = new Regex(
             @"\+market/accept\s+#?(\d+)\b",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -1885,7 +1891,7 @@ namespace TacSim.UI
             }
             _roomNpcAddressRow.SetActive(false);
 
-            // 1-Click Chat Offer Bar (auto-hidden when no actionable offer is present)
+            // Chat Offer Bar (auto-hidden when no actionable offer is present)
             _chatOfferRow = CreatePanel(commsPanel.transform, "ChatOfferActionBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 82f), new Vector2(-10f, 106f), new Color(0.04f, 0.16f, 0.15f, 0.95f));
             _chatOfferRowRect = _chatOfferRow.GetComponent<RectTransform>();
             var offerHlg = _chatOfferRow.AddComponent<HorizontalLayoutGroup>();
@@ -2430,7 +2436,7 @@ namespace TacSim.UI
                         string cargoNote = hasCargoPayout
                             ? $" · <color=#FFEE88>Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr</color>"
                             : (isEmptyCorridorHold ? " · <color=#BBD4E6>Hold empty</color>" : string.Empty);
-                        _helmPrimarySummaryText.text = $"<color=#66EEAA>READY → {destShort}</color>  ·  FUEL {trade.TankTonnes}/{needFuelT}t · STORES {trade.StoresCrewDays}/{needStoresD}d{transitNote}{cargoNote}";
+                        _helmPrimarySummaryText.text = $"<color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}>{TacSimQuestJournal.PreflightTag(true)} → {destShort}</color>  ·  Empty hull: FUEL {trade.TankTonnes}/{needFuelT}t · STORES {trade.StoresCrewDays}/{needStoresD}d{transitNote}{cargoNote}";
                     }
                     else
                     {
@@ -2460,7 +2466,7 @@ namespace TacSim.UI
                                 ? new Color(0.18f, 0.34f, 0.44f)
                                 : (IsHelmPreflightLowFuelWarning
                                     ? new Color(0.58f, 0.34f, 0.08f)
-                                    : new Color(0.14f, 0.56f, 0.34f)));
+                                    : new Color(0.20f, 0.40f, 0.58f)));
                     }
                 }
                 if (_helmDepartPrimaryLbl != null)
@@ -3862,7 +3868,15 @@ namespace TacSim.UI
 
         public int ActiveChatOfferCount => _activeChatOffers.Count;
 
-        public void ObserveChatOfferLine(string plainLine, string speakerName = null, bool signedOnly = false)
+        /// <summary>
+        /// Folds one event into the offer chips. An NPC's speech (`signedOnly`) gives a chip only for a signed
+        /// offer; a system line gives one only for the commands in `serverOffers`.
+        /// </summary>
+        public void ObserveChatOfferLine(
+            string plainLine,
+            string speakerName = null,
+            bool signedOnly = false,
+            IReadOnlyList<string> serverOffers = null)
         {
             if (string.IsNullOrWhiteSpace(plainLine)) return;
 
@@ -3882,6 +3896,46 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(actorName))
                         _knownOfferActorNames[actorId] = actorName;
                 }
+
+                // Keep/re-surface pending passage/crew board button if sent before contract activation
+                if (!signedOnly && _hasPendingBoardOffer)
+                {
+                    if (line.IndexOf("must be booked and its fare reserved before boarding", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        UpsertChatOffer(_pendingBoardOffer);
+                        changed = true;
+                        continue;
+                    }
+                    if (line.IndexOf("contract #", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        line.IndexOf("is active", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        var readyChip = _pendingBoardOffer;
+                        if (readyChip.Label.IndexOf("(Ready)", StringComparison.OrdinalIgnoreCase) < 0)
+                            readyChip.Label += " (Ready)";
+                        _pendingBoardOffer = readyChip;
+                        UpsertChatOffer(readyChip);
+                        changed = true;
+                        continue;
+                    }
+                    if (line.IndexOf("comes aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("steps aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("welcome aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("boards the ", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("is aboard", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        _activeChatOffers.RemoveAll(o => string.Equals(o.Key, _pendingBoardOffer.Key, StringComparison.OrdinalIgnoreCase));
+                        _hasPendingBoardOffer = false;
+                        _pendingBoardOffer = default;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+
+            IReadOnlyList<string> readable = signedOnly ? subLines : (serverOffers ?? Array.Empty<string>());
+            for (int i = 0; i < readable.Count; i++)
+            {
+                string line = readable[i].Trim();
 
                 // 1. Passage quote with exact signed token: +passage/accept #801=30000.1796226491.<hash>
                 Match passTok = OfferPassageTokenRegex.Match(line);
@@ -3958,40 +4012,6 @@ namespace TacSim.UI
                     _hasPendingBoardOffer = true;
                     changed = true;
                     continue;
-                }
-
-                // 3b. Keep/re-surface pending passage/crew board button if clicked before contract activation
-                if (!signedOnly && _hasPendingBoardOffer)
-                {
-                    if (line.IndexOf("must be booked and its fare reserved before boarding", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        UpsertChatOffer(_pendingBoardOffer);
-                        changed = true;
-                        continue;
-                    }
-                    if (line.IndexOf("contract #", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                        line.IndexOf("is active", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        var readyChip = _pendingBoardOffer;
-                        if (readyChip.Label.IndexOf("(Ready)", StringComparison.OrdinalIgnoreCase) < 0)
-                            readyChip.Label += " (Ready)";
-                        _pendingBoardOffer = readyChip;
-                        UpsertChatOffer(readyChip);
-                        changed = true;
-                        continue;
-                    }
-                    if (line.IndexOf("comes aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        line.IndexOf("steps aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        line.IndexOf("welcome aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        line.IndexOf("boards the ", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        line.IndexOf("is aboard", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        _activeChatOffers.RemoveAll(o => string.Equals(o.Key, _pendingBoardOffer.Key, StringComparison.OrdinalIgnoreCase));
-                        _hasPendingBoardOffer = false;
-                        _pendingBoardOffer = default;
-                        changed = true;
-                        continue;
-                    }
                 }
 
                 // 4. Crew hire from +sortie/crew: +sortie/hire #802[=<64-hex>]
@@ -4076,7 +4096,7 @@ namespace TacSim.UI
                     continue;
                 }
 
-                // 7. Survey / Core / Market explicit accept commands (B-29: server sys lines only, never narrative speech)
+                // 7. Survey / Core / Market explicit accept commands (B-29: the server's own marked offers only, never speech)
                 if (signedOnly) continue;
                 Match surveyAcc = OfferSurveyAcceptRegex.Match(line);
                 if (surveyAcc.Success)
@@ -4086,8 +4106,9 @@ namespace TacSim.UI
                     {
                         Key = $"survey:{sid}",
                         TargetNpcId = sid,
-                        Label = $"Accept Survey {sid}",
-                        Command = $"+survey/accept {sid} go",
+                        // The server states the terms and files nothing until the player adds `go`.
+                        Label = $"Review Survey {sid}",
+                        Command = $"+survey/accept {sid}",
                         IsSecondary = false,
                         HasSignedToken = false
                     });
@@ -4103,8 +4124,9 @@ namespace TacSim.UI
                     {
                         Key = $"core:{cid}",
                         TargetNpcId = cid,
-                        Label = $"Buy Core {cid}",
-                        Command = $"+core/accept {cid}=go",
+                        // The server states the price and takes nothing until the player adds `=go`.
+                        Label = $"Review Core {cid}",
+                        Command = $"+core/accept {cid}",
                         IsSecondary = false,
                         HasSignedToken = false
                     });
@@ -4116,11 +4138,12 @@ namespace TacSim.UI
                 if (mktAcc.Success)
                 {
                     string qid = mktAcc.Groups[1].Value;
+                    Match total = OfferQuoteTotalRegex.Match(plainLine);
                     UpsertChatOffer(new ChatOfferChip
                     {
                         Key = $"market:{qid}",
                         TargetNpcId = qid,
-                        Label = $"Accept Quote #{qid}",
+                        Label = total.Success ? $"Accept Quote #{qid} ({total.Groups["total"].Value})" : $"Accept Quote #{qid}",
                         Command = $"+market/accept {qid}",
                         IsSecondary = false,
                         HasSignedToken = false
@@ -4153,6 +4176,10 @@ namespace TacSim.UI
                 : ResolveUnambiguousNpcAddressName(full, new[] { full });
         }
 
+        /// <summary>
+        /// Adds or replaces a chip. On a full bar the oldest one goes, but a review chip never pushes out an offer
+        /// the server signed: that one runs out, and the player cannot ask for it again.
+        /// </summary>
         private void UpsertChatOffer(ChatOfferChip chip)
         {
             int idx = _activeChatOffers.FindIndex(o => string.Equals(o.Key, chip.Key, StringComparison.OrdinalIgnoreCase));
@@ -4163,15 +4190,38 @@ namespace TacSim.UI
             else
             {
                 if (_activeChatOffers.Count >= MaxChatOfferChips)
-                    _activeChatOffers.RemoveAt(0);
+                {
+                    bool review = chip.Key.StartsWith("survey:", StringComparison.Ordinal) || chip.Key.StartsWith("core:", StringComparison.Ordinal);
+                    int goes = review ? _activeChatOffers.FindIndex(o => !o.HasSignedToken) : 0;
+                    if (goes < 0) return;
+                    _activeChatOffers.RemoveAt(goes);
+                }
                 _activeChatOffers.Add(chip);
             }
         }
 
+        /// <summary>
+        /// Puts the chip's command in the input line and sends nothing. The line that was there goes to the
+        /// history, so Up brings it back.
+        /// </summary>
         private void HandleChatOfferClicked(int slotIdx)
         {
-            if (slotIdx < 0 || slotIdx >= _activeChatOffers.Count) return;
-            var chosen = _activeChatOffers[slotIdx];
+            if (slotIdx < 0 || slotIdx >= _activeChatOffers.Count || _chatInput == null) return;
+            string command = _activeChatOffers[slotIdx].Command;
+            string typed = _chatInput.text.Trim();
+            if (!string.Equals(typed, command, StringComparison.Ordinal))
+                RecordCommandHistory(typed);
+            // The cinematic view hides the input line, but not the offers in an open talk window.
+            if (_isCinematicHudActive) DisplayOptions?.ToggleCinematicHudMode();
+            PrefillChatInput(command);
+        }
+
+        /// <summary>A chip leaves the bar when its own command is sent.</summary>
+        public void ChatOfferSent(string line)
+        {
+            int sentIdx = _activeChatOffers.FindIndex(o => string.Equals(o.Command, line?.Trim(), StringComparison.Ordinal));
+            if (sentIdx < 0) return;
+            var chosen = _activeChatOffers[sentIdx];
             if (!string.IsNullOrEmpty(chosen.Command) &&
                 (chosen.Command.StartsWith("+passage/board", StringComparison.OrdinalIgnoreCase) ||
                  chosen.Command.StartsWith("+sortie/board", StringComparison.OrdinalIgnoreCase)))
@@ -4187,10 +4237,9 @@ namespace TacSim.UI
             }
             else
             {
-                _activeChatOffers.RemoveAt(slotIdx);
+                _activeChatOffers.RemoveAt(sentIdx);
             }
             RefreshChatOfferBarVisuals();
-            OnCommandSubmitted?.Invoke(chosen.Command);
         }
 
         private void HandleModalOfferClicked(int modalSlotIdx)
@@ -5961,7 +6010,7 @@ namespace TacSim.UI
                 string cargoPart = hasCargo
                     ? $" · Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr"
                     : (isEmptyCorridorHold ? " · Hold empty" : string.Empty);
-                summary = $"Ready to Board → {destLabel}: Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d{etaPart}{cargoPart}";
+                summary = $"{TacSimQuestJournal.PreflightTag(true)} → {destLabel}: Empty hull: Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d{etaPart}{cargoPart}";
             }
         }
 
@@ -6515,8 +6564,6 @@ namespace TacSim.UI
                             AddQuickBtn("[!] Board Ship (Recover)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Recover);
                         else if (berthLowSuppliesNow)
                             AddQuickBtn(berthLowFuelNow ? "Board Ship (Low Fuel)" : "Board Ship (Low Stores)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Warn);
-                        else if (berthReadyNow)
-                            AddQuickBtn("Board Ship (Ready)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Ready);
                         else
                             AddQuickBtn("Board Ship", () => OnCommandSubmitted?.Invoke("+ship/board"));
                     }
@@ -7816,7 +7863,7 @@ namespace TacSim.UI
             SailingPreflightSummarySnapshot = hasPreflight ? preflight.FormatInlineSummary() : string.Empty;
 
             bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
-            bool preflightBlocked = !arrivedAtDest && !needsRigRecovery && hasPreflight && !preflight.Ready;
+            bool preflightBlocked = !arrivedAtDest && !needsRigRecovery && hasPreflight && !preflight.Stocked;
             bool missingMinedOreOnly = preflightBlocked &&
                 !preflight.CargoOk &&
                 !preflight.CargoNeedsBuy &&
@@ -8183,7 +8230,7 @@ namespace TacSim.UI
 
         private bool TriggerExchangeProfitLoadQueueLoop(bool includeConsumableFill)
         {
-            if (!_hasExchangeProfitLoadPlan || _boundTradeState == null || _exchangeProfitLoadPlan.Ask == null)
+            if (!TacSimFeatureSwitches.TradeLoops || !_hasExchangeProfitLoadPlan || _boundTradeState == null || _exchangeProfitLoadPlan.Ask == null)
                 return false;
             string destId = !string.IsNullOrEmpty(_exchangeProfitLoadPlan.DestinationPortId)
                 ? _exchangeProfitLoadPlan.DestinationPortId
@@ -9558,6 +9605,8 @@ namespace TacSim.UI
             }
             if (_exchangeProfitLoadBanner != null)
                 _exchangeProfitLoadBanner.SetActive(_hasExchangeProfitLoadPlan);
+            if (_exchangeProfitLoopBtn != null)
+                _exchangeProfitLoopBtn.gameObject.SetActive(TacSimFeatureSwitches.TradeLoops);
 
             if (_listingsViewportRect != null)
             {
@@ -9639,8 +9688,10 @@ namespace TacSim.UI
                 _hasBulletinRoundTrip = false;
                 _boundBulletinRoundTrip = default;
                 BulletinRoundTripSummarySnapshot = string.Empty;
-                var rtLoops = _boundTradeState.ComputeBestRoundTripBulletinLoops(_exchangeSpreadsFromHereOnly);
-                bool showRtBanner = rtLoops.Count > 0;
+                var rtLoops = TacSimFeatureSwitches.TradeLoops
+                    ? _boundTradeState.ComputeBestRoundTripBulletinLoops(_exchangeSpreadsFromHereOnly)
+                    : null;
+                bool showRtBanner = rtLoops != null && rtLoops.Count > 0;
                 if (showRtBanner && _bulletinRoundTripBanner != null)
                 {
                     var lp = rtLoops[0];
@@ -9721,7 +9772,7 @@ namespace TacSim.UI
                         FirstBulletinSpreadSummarySnapshot = $"{sp.GoodLabel} | Buy {sp.BuyPortName} @ {sp.BuyAskMinor / 100}cr -> Sell {sp.SellPortName} @ {sp.SellBidMinor / 100}cr | +{sp.UnitSpreadMinor / 100}cr/t (+{sp.RoiPercent:0}%) | Hold {sp.HoldLoadQty}t -> +{sp.EstLoadProfitMinor / 100}cr | Net {(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100}cr/d";
 
                     var capturedSp = sp;
-                    bool showLoadPlan = sp.IsBuyAtCurrentPort && sp.HoldLoadQty > 0;
+                    bool showLoadPlan = TacSimFeatureSwitches.TradeLoops && sp.IsBuyAtCurrentPort && sp.HoldLoadQty > 0;
                     if (slot.LoadPlanButton != null)
                     {
                         slot.LoadPlanButton.gameObject.SetActive(showLoadPlan);
@@ -10381,13 +10432,15 @@ namespace TacSim.UI
                 sailingLowFuel = !fuelOk;
                 sailingLowStores = !storesOk;
                 string fuelTag = fuelOk
-                    ? $"<color=#66EEAA>FUEL {_boundTradeState.TankTonnes}/{sailingNeedFuel}t [OK]</color>"
+                    ? $"FUEL {_boundTradeState.TankTonnes}/{sailingNeedFuel}t"
                     : $"<color=#FFAA44>FUEL {_boundTradeState.TankTonnes}/{sailingNeedFuel}t [LOW +{sailingNeedFuel - _boundTradeState.TankTonnes}t]</color>";
                 string storesTag = storesOk
-                    ? $"<color=#66EEAA>STORES {_boundTradeState.StoresCrewDays}/{sailingNeedStores}d [OK]</color>"
+                    ? $"STORES {_boundTradeState.StoresCrewDays}/{sailingNeedStores}d"
                     : $"<color=#FFAA44>STORES {_boundTradeState.StoresCrewDays}/{sailingNeedStores}d [LOW +{sailingNeedStores - _boundTradeState.StoresCrewDays}d]</color>";
-                sb.AppendFormat("<color=#FFEE88><b>LIVE ROUTE PREVIEW:</b></color> {0} ({1:0.0}d IC)  ·  {2}  ·  {3}\n",
+                sb.AppendFormat("<color=#FFEE88><b>LIVE ROUTE PREVIEW:</b></color> {0} ({1:0.0}d IC)  ·  Empty hull: {2}  ·  {3}\n",
                     MushProtocol.EscapeUnityRichText(realEta), icDays, fuelTag, storesTag);
+                if (fuelOk && storesOk)
+                    sb.AppendLine($"<color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}><b>{TacSimQuestJournal.PreflightTag(true)}</b></color>");
             }
 
             // Wave 180: Guard Clear & Undock when route fuel/stores are short & surface 1-click inline top-up / step-ashore button
@@ -10475,18 +10528,10 @@ namespace TacSim.UI
 
             // Wave MB: Round-trip fuel reserve check, fuel/stores burn-adjusted trip margin, and empty-hold outbound trade tip
             var tripEcon = _boundTradeState.EvaluateSailingTripEconomics(destCode, sailingNeedFuel, sailingNeedStores);
-            if (sailingNeedFuel > 0 && !sailingLowFuel)
+            if (sailingNeedFuel > 0 && !sailingLowFuel && !tripEcon.RoundTripFuelReady)
             {
-                if (tripEcon.RoundTripFuelReady)
-                {
-                    sb.AppendFormat("<color=#66EEAA><b>ROUND-TRIP RESERVE:</b></color> Round-Trip Fuel OK ({0}/{1}t)\n",
-                        _boundTradeState.TankTonnes, tripEcon.RoundTripFuelTonnes);
-                }
-                else
-                {
-                    sb.AppendFormat("<color=#FFCC66><b>ROUND-TRIP RESERVE:</b></color> One-Way Only ({0}/{1}t — refuel +{2}t at destination)\n",
-                        _boundTradeState.TankTonnes, tripEcon.RoundTripFuelTonnes, tripEcon.RoundTripFuelDeficit);
-                }
+                sb.AppendFormat("<color=#FFCC66><b>ROUND-TRIP RESERVE:</b></color> Round trip short ({0}/{1}t — refuel +{2}t at destination)\n",
+                    _boundTradeState.TankTonnes, tripEcon.RoundTripFuelTonnes, tripEcon.RoundTripFuelDeficit);
             }
 
             if (tripEcon.HasCargoPayout)
@@ -10552,7 +10597,8 @@ namespace TacSim.UI
             if (_boundTradeState.TryEvaluateDestinationBackhaulBrief(destCode, out var destBrief))
             {
                 _cachedDestBackhaul = destBrief;
-                _hasDestBackhaul = destBrief.HasBackhaul;
+                // The bids stand on their own; the run back has no route behind it.
+                _hasDestBackhaul = TacSimFeatureSwitches.TradeLoops && destBrief.HasBackhaul;
                 var bhSb = new System.Text.StringBuilder(192);
                 if (!string.IsNullOrEmpty(destBrief.TopBidsSummary))
                 {
@@ -10561,7 +10607,7 @@ namespace TacSim.UI
                         MushProtocol.EscapeUnityRichText(destBrief.TopBidsSummary));
                     bhSb.Append($"TOP BIDS ({destBrief.DestPortName}): {destBrief.TopBidsSummary}");
                 }
-                if (destBrief.HasBackhaul)
+                if (_hasDestBackhaul)
                 {
                     sb.AppendFormat("<color=#77FFBB><b>BACKHAUL FROM {0}:</b></color> {1}\n",
                         MushProtocol.EscapeUnityRichText(destBrief.DestPortName.ToUpperInvariant()),
@@ -10716,7 +10762,9 @@ namespace TacSim.UI
             _hasTopSailingLoop = false;
             if (_sailingTopLoopBtn != null)
             {
-                var spreads = _boundTradeState.ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true);
+                var spreads = TacSimFeatureSwitches.TradeLoops
+                    ? _boundTradeState.ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true)
+                    : new List<TacSimTradeAndShipState.BulletinCommoditySpreadRow>();
                 for (int i = 0; i < spreads.Count; i++)
                 {
                     if (spreads[i].HoldLoadQty > 0 && spreads[i].EstLoadProfitMinor > 0)
@@ -11300,20 +11348,23 @@ namespace TacSim.UI
                 _modalScrollRect.verticalNormalizedPosition = 0f;
         }
 
-        private static bool IsRoomSpeechLine(string line)
-        {
-            if (string.IsNullOrEmpty(line)) return false;
-            if (line.StartsWith("<color=#BBD8EE>", StringComparison.Ordinal) ||
-                line.StartsWith("<color=#66CCFF>> ", StringComparison.Ordinal))
-                return false;
-            return line.IndexOf(" says, \"", StringComparison.Ordinal) >= 0;
-        }
-
-        public void AppendModalResponseLine(string richLine, bool resetPreviousResponses = false)
+        /// <summary>
+        /// Adds a line to the open modal's reply log. `playerText` marks words another player may have written
+        /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
+        /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
+        /// marked as its own offers in this line. `tabLine` is what the tab logs keep in place of `richLine`: the
+        /// server's own words from a line that also quotes a player.
+        /// </summary>
+        public void AppendModalResponseLine(
+            string richLine,
+            bool resetPreviousResponses = false,
+            bool playerText = false,
+            IReadOnlyList<string> serverOffers = null,
+            string tabLine = null)
         {
             if (_tradePanel != null && _tradePanel.activeSelf)
             {
-                if (!IsRoomSpeechLine(richLine))
+                if (!playerText || tabLine != null)
                 {
                     var tabLines = _tabEchoLines[ActiveTradeTab];
                     if (resetPreviousResponses)
@@ -11322,12 +11373,14 @@ namespace TacSim.UI
                         if (ActiveTradeTab == TradeTerminalTab.History)
                             EconomyPanels?.HistoryReply.Clear();
                     }
-                    if (!string.IsNullOrWhiteSpace(richLine))
+                    string kept = tabLine ?? richLine;
+                    if (!string.IsNullOrWhiteSpace(kept))
                     {
-                        foreach (string sub in richLine.Split('\n'))
+                        foreach (string sub in kept.Split('\n'))
                         {
                             if (string.IsNullOrWhiteSpace(sub)) continue;
                             string clean = sub.TrimEnd('\r');
+                            if (TacSimEconomyParsers.IsUnofferedJobLine(clean, serverOffers)) continue;
                             tabLines.Add(clean);
                             // A history reply runs past a small shared log; it keeps its own copy.
                             EconomyPanels?.HistoryReply.Ingest(clean);

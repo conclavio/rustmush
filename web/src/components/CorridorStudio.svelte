@@ -1,6 +1,7 @@
 <script lang="ts">
   // Cut CS.4 & CS.5b — Corridor (`lane/ceres_phobos.json`) & Relays (`relays/luna_ceres.json`,
   // `relays/manufacture-v1.json`) Studio (doc 34 §5.2, D-34-6).
+  import { SUITE_SCOPE_NOTE } from "$lib/content/shipped-guns";
   import type { JsonValue } from "$lib/proto";
   import type { CatalogData } from "$lib/content/store";
   import {
@@ -227,7 +228,7 @@
     if (!catalogRelayHardwareEcosystem) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogRelayHardwareEcosystem.markdownReport);
+        await navigator.clipboard.writeText(`${catalogRelayHardwareEcosystem.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         relayEcoCopyNote = "Copied Ecosystem Matrix (.md)";
         return;
       } catch {
@@ -1731,7 +1732,7 @@
                   Relay &amp; Hardware Ecosystem: Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)
                 </strong>
                 <span class="hint">
-                  {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s) · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo
+                  {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s) · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}
                 </span>
                 <button
                   type="button"
