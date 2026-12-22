@@ -180,14 +180,17 @@ namespace TacSim.Tests
             modal.CreateNewStationFromWizard("vesta_outpost", "Vesta Outpost", "orbital_hub", 2);
             Assert.AreEqual(ContentStudioTab.Stations, modal.ActiveTab);
             Assert.AreEqual("neighborhood.vesta_outpost", modal.SelectedDocumentId);
-            Assert.AreEqual(2, modal.Workspace.Count);
+            Assert.AreEqual(3, modal.Workspace.Count);
+            Assert.IsNotNull(modal.Workspace.Get("region.vesta_outpost"));
+            Assert.AreEqual("region.vesta_outpost", modal.ActiveDocument["entries"]["neighborhood"]["def"].Str("region"));
+            Assert.That(modal.StatusMessage, Does.Contain("region.vesta_outpost, neighborhood.vesta_outpost, tacsim.cast.vesta_outpost"));
 
             modal.CreateNewUnitFromWizard("clipper_mk1", "Clipper", "corvette");
             Assert.AreEqual(ContentStudioTab.Units, modal.ActiveTab);
             Assert.AreEqual("tacsim.pack.clipper_mk1", modal.SelectedDocumentId);
-            Assert.AreEqual(3, modal.Workspace.Count);
+            Assert.AreEqual(4, modal.Workspace.Count);
 
-            modal.CreateNewStationFromWizard("ceres_annex", "Ceres Annex", "relay_platform", 1, includeRegionPack: true);
+            modal.CreateNewStationFromWizard("ceres_annex", "Ceres Annex", "relay_platform", 1, includeRegionPack: false);
             Assert.AreEqual(6, modal.Workspace.Count);
 
             modal.CreateNewLookFromWizard("vanguard_tank", "Vanguard Tank");

@@ -190,6 +190,18 @@ describe("the wizards' golden files, which the server's Check reads", () => {
           ],
         }),
       },
+      {
+        // What Unity's `New Wizard` button sends on the corridor tab.
+        name: "unity_new_wizard",
+        files: patch({
+          ...spec,
+          roomId: "room.c01_berth_gallery",
+          vendorSlug: "custom_factor_4",
+          orgName: "Custom Factor 4",
+          clerkName: "Factor Clerk 4",
+          goods: [{ good: "structural_alloys", askPriceMajor: 720, stockQty: 240 }],
+        }),
+      },
     ]);
   });
 

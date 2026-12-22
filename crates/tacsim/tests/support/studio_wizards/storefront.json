@@ -246,6 +246,122 @@
           ]
         }
       ]
+    },
+    {
+      "name": "unity_new_wizard",
+      "files": [
+        {
+          "id": "neighborhood.ceres_freeport",
+          "repo_path": "atlas/neighborhood.ceres_freeport.json",
+          "adds": [
+            {
+              "at": "/entries/item.custom_factor_4_manifold",
+              "value": {
+                "kind": "item",
+                "def": {
+                  "name": "Custom Factor 4 Counter",
+                  "room": "room.c15_maintenance",
+                  "desc": "A brass-bound factor counter and transfer manifold operated by Custom Factor 4."
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "tacsim.cast.ceres_freeport",
+          "repo_path": "cast/ceres_freeport.json",
+          "adds": [
+            {
+              "at": "/entries/npc.custom_factor_4_clerk",
+              "value": {
+                "kind": "npc",
+                "def": {
+                  "name": "Factor Clerk 4",
+                  "tier": "minor",
+                  "room_pack": "neighborhood.ceres_freeport",
+                  "room": "room.c01_berth_gallery",
+                  "tags": [
+                    "trade",
+                    "org_custom_factor_4"
+                  ],
+                  "profile": {
+                    "persona": "Factor Clerk 4 is the bonded signatory for Custom Factor 4, keeping transfer chits, warehouse seals, and spot quotes squared to the half-ton.",
+                    "background": "Worked corridor brokerage counters before taking the signatory stamp for Custom Factor 4 at ceres_freeport.",
+                    "speech_style": "Crisp, ledger-minded, and attentive to cargo manifests.",
+                    "goals": [
+                      "Maintain stocked inventory at Custom Factor 4's counter.",
+                      "Verify bills of lading and issue timely settlement chits."
+                    ],
+                    "knows": [
+                      "Current Custom Factor 4 spot asks and warehouse intake quotas.",
+                      "Station berth schedules and transfer manifold procedures."
+                    ],
+                    "does_not_know": [
+                      "Confidential fleet patrol orders."
+                    ],
+                    "fallback": [
+                      "Show your manifest at the manifold and I will quote a firm rate."
+                    ],
+                    "interfaces": [
+                      "help",
+                      "coop"
+                    ],
+                    "command_refs": [
+                      "+market",
+                      "+coop",
+                      "look"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "tacsim.lane.ceres_phobos",
+          "repo_path": "lane/ceres_phobos.json",
+          "adds": [
+            {
+              "at": "/entries/ceres_port/def/orgs/-",
+              "value": {
+                "id": "custom_factor_4",
+                "name": "Custom Factor 4",
+                "capital_major": 60000,
+                "faction": "company",
+                "roles": [
+                  "acceptor"
+                ]
+              }
+            },
+            {
+              "at": "/entries/ceres_port/def/vendors/-",
+              "value": {
+                "org": "custom_factor_4",
+                "storefront": "neighborhood.ceres_freeport.item.custom_factor_4_manifold",
+                "agent": "ceres_port.clerk",
+                "signatory": "neighborhood.ceres_freeport.npc.custom_factor_4_clerk",
+                "stock": [
+                  {
+                    "good": "structural_alloys",
+                    "qty": 240,
+                    "grade": 50,
+                    "issue": 1
+                  }
+                ],
+                "asks": [
+                  {
+                    "good": "structural_alloys",
+                    "price_major": 720,
+                    "boards": [
+                      "exchange"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

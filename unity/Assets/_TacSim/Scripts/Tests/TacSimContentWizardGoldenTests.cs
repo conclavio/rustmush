@@ -7,6 +7,8 @@ using System.IO;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -137,9 +139,61 @@ namespace TacSim.Tests
         public void Component() => Holds("component", (name, i) =>
             TacSimContentWizardModel.BuildNewComponentDraft("rail_75", "75 mm railgun", name));
 
+        /// <summary>
+        /// Press the modal's `New Wizard` button on the corridor tab. The catalog lists the ports in the
+        /// server's order, a mining site first.
+        /// </summary>
+        private static WizardResult PressNewWizardOnTheCorridorTab()
+        {
+            var go = new GameObject("NewWizardButton");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                var station = Read("content", "atlas", "neighborhood.ceres_freeport.json");
+                var lane = Read("content", "lane", "ceres_phobos.json");
+                modal.Workspace.StageEdit("neighborhood.ceres_freeport", "atlas/neighborhood.ceres_freeport.json", station, station);
+                modal.Workspace.StageEdit("tacsim.cast.ceres_freeport", "cast/ceres_freeport.json", null, Read("content", "cast", "ceres_freeport.json"));
+                modal.Workspace.StageEdit("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", lane, lane);
+                foreach (string id in new[] { "ahuna_port", "ceres_port" })
+                {
+                    var def = lane["entries"][id]["def"];
+                    var port = new StudioPortEntry { Id = id, Location = def.Str("location"), Area = def.Str("area") };
+                    if (def.ContainsKey("rooms"))
+                        foreach (var room in def["rooms"].AsObject()) port.Rooms[room.Key] = room.Value.AsString(string.Empty);
+                    modal.Catalog.Ports.Add(port);
+                }
+                var freeport = new StudioStationEntry { PackId = "neighborhood.ceres_freeport" };
+                freeport.Rooms.Add(new StudioRoomEntry { Id = "room.c01_berth_gallery" });
+                modal.Catalog.Stations.Add(freeport);
+                modal.SelectTab(ContentStudioTab.Corridor);
+
+                foreach (var button in go.GetComponentsInChildren<Button>(true))
+                {
+                    var label = button.GetComponentInChildren<Text>(true);
+                    if (label != null && label.text == "New Wizard") button.onClick.Invoke();
+                }
+
+                WizardGeneratedFile Staged(string id)
+                {
+                    var file = modal.Workspace.Get(id);
+                    return new WizardGeneratedFile { Id = id, RepoPath = file.RepoPath, Doc = file.CurrentDoc };
+                }
+                var result = new WizardResult { Primary = Staged("neighborhood.ceres_freeport") };
+                result.Companions.Add(Staged("tacsim.cast.ceres_freeport"));
+                result.Companions.Add(Staged("tacsim.lane.ceres_phobos"));
+                return result;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
         [Test]
         public void Storefront() => Holds("storefront", (name, i) =>
         {
+            if (name == "unity_new_wizard") return PressNewWizardOnTheCorridorTab();
             bool sells = name == "sells";
             var goods = sells
                 ? new[] { new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 720, StockQty = 240 } }
