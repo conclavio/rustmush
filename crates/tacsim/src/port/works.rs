@@ -1778,11 +1778,13 @@ type MovedBundle = (Vec<Goods>, LotLines);
 /// The lots of an endpoint: each with its good and its units.
 pub(crate) type LotLines = Vec<(LotId, CanonicalId, u64)>;
 
-/// Collect all held bill shortfalls for `c` from `from` into one atomic move bundle.
+/// Collect all held bill shortfalls for `c` from `from` into one atomic move bundle. `lots` reads
+/// the lots standing there, and is asked only for a bill that is short of parts.
 fn collect_all_held_deliveries(
     ctx: &impl Reads,
     c: &WorksContract,
     from: EndpointRef,
+    lots: impl Fn(EndpointRef) -> Result<LotLines, String>,
 ) -> Result<(MovedBundle, Vec<(CanonicalId, u64)>), String> {
     let mut moved_goods: Vec<Goods> = Vec::new();
     let mut moved_lots: Vec<(LotId, CanonicalId, u64)> = Vec::new();
@@ -1805,7 +1807,7 @@ fn collect_all_held_deliveries(
             }
             let take_cap = usize::try_from(need).unwrap_or(usize::MAX).min(room_lots);
             if source_lots.is_none() {
-                source_lots = Some(escrow_lots(ctx, from).map_err(|_| HOLD_DARK)?);
+                source_lots = Some(lots(from).map_err(|_| HOLD_DARK)?);
             }
             let lots: Vec<_> = source_lots
                 .iter()
@@ -1877,7 +1879,8 @@ fn delivery_source(
 }
 
 /// **Whether `/deliver <order>=all` would move anything into `c` now** (B-485), for a feed. The
-/// command goes through the same two steps.
+/// command goes through the same two steps. `lots` is the feed's own reading of a source's lots
+/// ([`escrow_lots`]), because one frame asks this of many orders and each reading may walk them all.
 ///
 /// # Errors
 ///
@@ -1887,9 +1890,10 @@ pub(crate) fn check_deliver(
     actor: ObjId,
     desk: &Desk,
     c: &WorksContract,
+    lots: impl Fn(EndpointRef) -> Result<LotLines, String>,
 ) -> Result<(), String> {
     let from = delivery_source(ctx, actor, desk, c)?.ok_or_else(|| carries_none(c))?;
-    collect_all_held_deliveries(ctx, c, from).map(drop)
+    collect_all_held_deliveries(ctx, c, from, lots).map(drop)
 }
 
 /// Parse and validate one or more comma-separated `<good> <qty>` items into one atomic move bundle.
@@ -1994,7 +1998,7 @@ fn deliver(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
         None => EndpointRef(stores(ctx, &desk.1)?),
     };
     let (moved, summary) = if right.trim().eq_ignore_ascii_case("all") {
-        collect_all_held_deliveries(ctx, &c, from)?
+        collect_all_held_deliveries(ctx, &c, from, |at| escrow_lots(ctx, at))?
     } else {
         collect_explicit_deliveries(ctx, &c, from, right)?
     };

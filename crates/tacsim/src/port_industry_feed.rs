@@ -10,13 +10,16 @@
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
 //! it until they explicitly query `port.industry`.
 
+use std::cell::RefCell;
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
 use mush_core::{CanonicalId, Flags, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::Amount;
 use mush_industry::{WorkOrder, WorkOrderState};
+use mush_inventory::record::EndpointRef;
 use mush_org::PrincipalId;
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
@@ -30,8 +33,9 @@ use crate::port::ship::{
     Berth, berth_of, hull_view, may_view_stowage, resolve_actor_hull, standing_for_hull,
 };
 use crate::port::works::{
-    self, Close, DAY_SECS, DarkContract, Desk, EscrowLots, Front, MAX_OPEN_CONTRACTS_PER_ACTOR,
-    ORDER_DARK, STORAGE_GRACE_SECS, WorksContract, YARD_HEAVY_CAPABILITY,
+    self, Close, DAY_SECS, DarkContract, Desk, EscrowLots, Front, LotLines,
+    MAX_OPEN_CONTRACTS_PER_ACTOR, ORDER_DARK, STORAGE_GRACE_SECS, WorksContract,
+    YARD_HEAVY_CAPABILITY,
 };
 use crate::port_feed_wire::{
     FeedFrame, NO_CAP, Reader, Sections, Share, capped, disabled_frame, enabled_store, marked,
@@ -380,14 +384,35 @@ impl Desks {
     }
 }
 
-/// One order's row. `lots` are the lots in the escrows of the orders that wait to be collected.
+/// The lots that a frame has read. One reading may walk every lot in the game, so none is made twice.
+#[derive(Default)]
+struct FrameLots {
+    /// Those in the escrows of the orders that wait to be collected.
+    escrows: EscrowLots,
+    /// Those where goods are delivered from: a hold, or a facility's stores.
+    sources: RefCell<BTreeMap<EndpointRef, Result<LotLines, String>>>,
+}
+
+impl FrameLots {
+    /// The lots at `source`, by `read` when nobody has asked for them yet.
+    fn at(
+        &self,
+        source: EndpointRef,
+        read: impl FnOnce() -> Result<LotLines, String>,
+    ) -> Result<LotLines, String> {
+        let mut sources = self.sources.borrow_mut();
+        sources.entry(source).or_insert_with(read).clone()
+    }
+}
+
+/// One order's row.
 fn build_order_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     store: &TacsimStore,
     actor: ObjId,
     desks: &Desks,
-    lots: &EscrowLots,
+    lots: &FrameLots,
     c: &WorksContract,
 ) -> Value {
     let facility = works::facility_record(w, c.facility);
@@ -421,7 +446,7 @@ fn build_order_json(
     let stands = phase_of(c, work_order, covered);
     let phase = stands.as_ref().map(|(phase, ..)| *phase);
     // `+works/collect` takes the escrow's lots too, and refuses while they do not read.
-    let output = lots.get(&c.escrow());
+    let output = lots.escrows.get(&c.escrow());
     let record_unreadable = work_order.is_err()
         || (materials == Materials::InEscrow && covered.is_none())
         || (to_collect(c, work_order) && output.is_none());
@@ -450,7 +475,11 @@ fn build_order_json(
         }
     };
     let nothing = Vec::new();
-    let deliver_blocked = refused(&|hook, desk| works::check_deliver(hook, actor, desk, c));
+    let deliver_blocked = refused(&|hook, desk| {
+        works::check_deliver(hook, actor, desk, c, |from| {
+            lots.at(from, || works::escrow_lots(hook, from))
+        })
+    });
     let collect_blocked = refused(&|hook, desk| {
         works::check_collect(hook, actor, desk, c, output.unwrap_or(&nothing))
     });
@@ -943,9 +972,12 @@ fn build_port_industry_frame(
             let bound = bound_order_in(ctx, c);
             to_collect(c, bound.as_ref().map(Option::as_ref).or(Err(())))
         });
-        let lots = ctx.map_or_else(EscrowLots::new, |hook| {
-            works::lots_of(hook, waiting.map(|c| c.escrow()))
-        });
+        let lots = FrameLots {
+            escrows: ctx.map_or_else(EscrowLots::new, |hook| {
+                works::lots_of(hook, waiting.map(|c| c.escrow()))
+            }),
+            ..FrameLots::default()
+        };
         let list = capped(seen, MAX_ORDERS, |c| {
             build_order_json(ctx, w, store, actor, &desks, &lots, c)
         });
@@ -1566,6 +1598,24 @@ mod tests {
         check!(materials_of(&c, Err(())) == Materials::AllDelivered);
         c.closed = Some(Close::Collected);
         check!(materials_of(&c, Ok(None)) == Materials::Unknown);
+    /// **A frame's cost** (B-485): each order that is short of parts asks what the same hold carries,
+    /// and one reading, good or bad, answers them all.
+    #[test]
+    fn the_lots_of_a_hold_are_read_once_for_every_order() {
+        let lots = FrameLots::default();
+        let read = std::cell::Cell::new(0);
+        for (vault, found) in [(1, Ok(Vec::new())), (2, Err("dark".to_owned()))] {
+            for _ in 0..3 {
+                let told = lots.at(EndpointRef(mush_economy::VaultId(vault)), || {
+                    read.set(read.get() + 1);
+                    found.clone()
+                });
+                assert_eq!(told, found);
+            }
+        }
+        assert_eq!(read.get(), 2);
+    }
+
         Ok(())
     }
 
