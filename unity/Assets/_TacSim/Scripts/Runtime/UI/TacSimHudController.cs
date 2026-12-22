@@ -6784,7 +6784,7 @@ namespace TacSim.UI
             if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
             if (_helmRunPicketBtn != null)
             {
-                _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv;
+                _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv && (sp == null || sp.PicketOrdersOpen);
             }
             if (_helmTransitSimBtn != null) _helmTransitSimBtn.interactable = !isWrecked && !isDocking;
 

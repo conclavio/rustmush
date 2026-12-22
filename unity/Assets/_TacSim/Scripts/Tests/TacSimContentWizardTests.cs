@@ -440,7 +440,7 @@ namespace TacSim.Tests
                 var draft = TacSimContentWizardModel.BuildNewRegionBiomeDraft("zone_" + arch, "Zone " + arch, arch);
                 Assert.AreEqual("region.zone_" + arch, draft.Primary.Id);
                 Assert.AreEqual("atlas/region.zone_" + arch + ".json", draft.Primary.RepoPath);
-                Assert.AreEqual(ContentStudioTab.Stations, draft.Primary.Tab);
+                Assert.AreEqual(ContentStudioTab.Corridor, draft.Primary.Tab);
 
                 var ready = TacSimRegionBiomeAuditModel.AnalyzeReadiness(draft.Primary.Doc);
                 Assert.IsTrue(ready.ReadyForRelease);

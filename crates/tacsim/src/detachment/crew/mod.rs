@@ -19,7 +19,7 @@ pub use runtime::{
     captured_outcome_descriptor, outcome_descriptor, register, register_captured,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Staff-authored standing offer, representing the NPC's consent to these terms.
 pub const OFFER_ATTR: &str = "crew:offer";
@@ -110,6 +110,60 @@ fn present(world: &World, actor: ObjId, kind: ObjKind) -> Option<ObjId> {
     })?;
     Some(room)
 }
+
+/// **The offer `npc` stands behind in `room`**, or `None` while they are not for hire: they must
+/// be present there, at a hangar port, on staff's own terms, owed no exit, and under no contract
+/// (`contracted`, asked last). The one check `+sortie/crew` and the `#` mark over a person share.
+fn standing_offer(
+    world: &World,
+    room: ObjId,
+    npc: ObjId,
+    contracted: impl FnOnce(ObjId) -> Result<bool, String>,
+) -> Result<Option<HireOffer>, String> {
+    if present(world, npc, ObjKind::Npc) != Some(room) {
+        return Ok(None);
+    }
+    let Some(value) = world
+        .get(npc)
+        .and_then(|npc| npc.attrs.get(OFFER_ATTR))
+        .filter(|attr| attr.owner == GOD)
+        .and_then(mush_core::Attr::as_json)
+        .filter(|value| mush_core::canonical_json_bytes_with_limit(value, 2048).is_ok())
+    else {
+        return Ok(None);
+    };
+    let Ok(terms) = serde_json::from_value::<HireTerms>(value.clone()) else {
+        return Ok(None);
+    };
+    let Ok(terms_hash) = terms.digest() else {
+        return Ok(None);
+    };
+    let at_port = crate::port::market::ports(world)
+        .iter()
+        .any(|(_, port, _)| {
+            port.venue == terms.port
+                && crate::port::ship::is_hangar_port(port)
+                && world
+                    .module_state::<mush_atlas::AtlasState>()
+                    .is_some_and(|atlas| {
+                        atlas
+                            .records
+                            .roomgeo
+                            .get(&room)
+                            .is_some_and(|geo| geo.key.pack == port.area)
+                    })
+        });
+    if !at_port || crate::field::npc_exit_of(world, npc).is_some() || contracted(npc)? {
+        return Ok(None);
+    }
+    Ok(Some(HireOffer {
+        npc,
+        room,
+        terms,
+        terms_hash,
+    }))
+}
+
 /// Inspect only the current port room, never all NPCs or an embarkation log.
 fn offers(
     world: &World,
@@ -127,53 +181,12 @@ fn offers(
     if contents.len() > MAX_ROOM_CONTENTS {
         return Err("Crew hiring room is too busy.".into());
     }
-    let ports = crate::port::market::ports(world);
     let mut result = Vec::new();
     for npc in contents {
-        if present(world, *npc, ObjKind::Npc) != Some(room) {
-            continue;
-        }
-        let Some(attr) = world.get(*npc).and_then(|npc| npc.attrs.get(OFFER_ATTR)) else {
+        let Some(offer) = standing_offer(world, room, *npc, &mut contracted)? else {
             continue;
         };
-        if attr.owner != GOD {
-            continue;
-        }
-        let Some(value) = attr.as_json() else {
-            continue;
-        };
-        if mush_core::canonical_json_bytes_with_limit(value, 2048).is_err() {
-            continue;
-        }
-        let Ok(terms) = serde_json::from_value::<HireTerms>(value.clone()) else {
-            continue;
-        };
-        let Ok(terms_hash) = terms.digest() else {
-            continue;
-        };
-        if !ports.iter().any(|(_, port, _)| {
-            port.venue == terms.port
-                && crate::port::ship::is_hangar_port(port)
-                && world
-                    .module_state::<mush_atlas::AtlasState>()
-                    .is_some_and(|atlas| {
-                        atlas
-                            .records
-                            .roomgeo
-                            .get(&room)
-                            .is_some_and(|geo| geo.key.pack == port.area)
-                    })
-        }) || crate::field::npc_exit_of(world, *npc).is_some()
-            || contracted(*npc)?
-        {
-            continue;
-        }
-        result.push(HireOffer {
-            npc: *npc,
-            room,
-            terms,
-            terms_hash,
-        });
+        result.push(offer);
         if result.len() > MAX_OFFERS {
             return Err("Crew hiring pool is too large.".into());
         }
@@ -182,50 +195,30 @@ fn offers(
     Ok(result)
 }
 
-/// Concise summary when `npc` stands in `room` with an active port crew-hiring standing offer
-/// (`#` overhead marker).
-#[must_use]
-pub(crate) fn available_hire_summary(world: &World, room: ObjId, npc: ObjId) -> Option<String> {
-    if world
-        .module_state::<crate::TacsimStore>()
-        .is_none_or(|s| !s.enabled())
-    {
-        return None;
-    }
-    if present(world, npc, ObjKind::Npc) != Some(room) {
-        return None;
-    }
-    let attr = world.get(npc)?.attrs.get(OFFER_ATTR)?;
-    if attr.owner != GOD {
-        return None;
-    }
-    let value = attr.as_json()?;
-    if mush_core::canonical_json_bytes_with_limit(value, 2048).is_err() {
-        return None;
-    }
-    let terms = serde_json::from_value::<HireTerms>(value.clone()).ok()?;
-    terms.digest().ok()?;
-    if crate::field::npc_exit_of(world, npc).is_some() {
-        return None;
-    }
-    let ports = crate::port::market::ports(world);
-    let in_port_room = ports.iter().any(|(_, port, _)| {
-        port.venue == terms.port
-            && crate::port::ship::is_hangar_port(port)
-            && world
-                .module_state::<mush_atlas::AtlasState>()
-                .is_some_and(|atlas| {
-                    atlas
-                        .records
-                        .roomgeo
-                        .get(&room)
-                        .is_some_and(|geo| geo.key.pack == port.area)
-                })
-    });
-    if !in_port_room {
-        return None;
-    }
-    Some(format!("Available for crew ({})", describe_terms(&terms)))
+/// **Who is for hire where `viewer` stands**, each with the line their `#` mark carries.
+/// `contract` reads an NPC's crew contract; an NPC whose contract cannot be read has no mark.
+pub(crate) fn for_hire<'c>(
+    world: &World,
+    viewer: ObjId,
+    contract: impl Fn(&CrewHandles, ObjId) -> Result<Option<&'c CrewContract>, String>,
+) -> BTreeMap<ObjId, String> {
+    let Some(handles) = world.module_state::<CrewHandles>() else {
+        return BTreeMap::new();
+    };
+    offers(world, viewer, |npc| {
+        Ok(contract(handles, npc).map_or(true, |held| {
+            runtime::check_contract(npc, held).unwrap_or(true)
+        }))
+    })
+    .unwrap_or_default()
+    .into_iter()
+    .map(|offer| {
+        (
+            offer.npc,
+            format!("Available for crew ({})", describe_terms(&offer.terms)),
+        )
+    })
+    .collect()
 }
 
 #[cfg(test)]

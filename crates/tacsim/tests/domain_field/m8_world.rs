@@ -1013,6 +1013,13 @@ fn m8g_the_combined_world_boots_active() {
     ));
     let out = run(&mut world.rig.tw, GOD, "@mind/launch");
     assert!(out.contains("Named launch"), "{out}");
+    // Review 53a B-041 (Q-53-10): the launch's gate gives the ports' remote view too.
+    let list = run(
+        &mut world.rig.tw,
+        world.pilot,
+        "+market/list market=stickney",
+    );
+    assert!(list.contains("from the daily bulletin"), "{list}");
     // Doc 44 MW.0: the production composition composes the IC mind claims once it is Active;
     // no rig asks for them. (The world's own `Initialize` boot asserted it composes none.)
     assert!(
