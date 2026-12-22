@@ -118,6 +118,8 @@ describe("StudioWizardModal.svelte", () => {
   it("stages companion Region Biome pack when Region checkbox is checked and updates live pre-stage quality preview", async () => {
     const onGenerate = vi.fn();
     render(StudioWizardModal, { onGenerate, onClose: vi.fn() });
+    // One deck: the wizard joins two with the `lift` mode, which the atlas refuses (53a, B-016).
+    await fireEvent.input(screen.getByLabelText(/Decks/), { target: { value: "1" } });
 
     const preview = screen.getByTestId("wizard-quality-preview");
     expect(preview.textContent).toContain("Grade A");

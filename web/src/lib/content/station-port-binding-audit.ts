@@ -3,7 +3,12 @@
 // resolves to a real, reachable room (and that the berth gallery carries `port.dock`).
 import type { JsonValue } from "../proto";
 import type { CatalogData, PortCatalogEntry } from "./store";
-import { extractStationBlueprint, type StationBlueprint } from "./station-layout-editor";
+import {
+  extractStationBlueprint,
+  findStationSpot,
+  roomBudgetProblem,
+  type StationBlueprint,
+} from "./station-layout-editor";
 
 export type PortBindingFindingCode =
   | "MISSING_BERTH_GALLERY_ROOM"
@@ -284,8 +289,6 @@ export function repairStationPortBindings(
   let fixedCount = 0;
   const defaultDeck = blueprint.decks[1]?.index ?? blueprint.decks[0]?.index ?? 1;
   const freightDeck = blueprint.decks.some((d) => d.index === 0) ? 0 : defaultDeck;
-  let nextX = Math.max(200, Math.round(blueprint.bounds.maxX) + 15);
-  const baseY = Math.round(blueprint.bounds.minY);
   let anchorRoomId =
     report.roles.find((r) => r.role === "arrivals" && r.exists)?.roomId ??
     blueprint.rooms[0]?.id ??
@@ -295,6 +298,17 @@ export function repairStationPortBindings(
     if (entries![roomId]) return;
     const isStaff = role === "spine";
     const deck = role === "dockmaster" || role === "spine" ? freightDeck : defaultDeck;
+    // Beside the room it opens from, inside the hull. With no free place the finding stays open.
+    const cur = extractStationBlueprint(cloned as JsonValue)!;
+    const beside = cur.rooms.find((r) => r.id === anchorRoomId)?.rect;
+    const spot = findStationSpot(
+      cloned as JsonValue,
+      cur,
+      { structureId: blueprint!.primaryStructureId, floorIndex: deck },
+      { w: 25, h: 20 },
+      beside ? [beside[2], beside[1]] : [0, 0],
+    );
+    if (!spot || roomBudgetProblem(cur, 1)) return;
     const label = isGallery ? "Visiting Berth Gallery" : `${titleCaseRole(role)} Hall`;
     const def: Record<string, unknown> = {
       name: label,
@@ -305,8 +319,8 @@ export function repairStationPortBindings(
       surface: { floor: [blueprint!.primaryStructureId || "structure.hub", deck] },
       footprint: {
         rect: [
-          [nextX, baseY],
-          [nextX + 25, baseY + 20],
+          spot,
+          [spot[0] + 25, spot[1] + 20],
         ],
       },
       details: {
@@ -314,9 +328,8 @@ export function repairStationPortBindings(
       },
     };
     if (isGallery) def.markers = ["port.dock"];
-    if (isStaff) def.access = "staff";
+    if (isStaff) def.access = "restricted";
     entries![roomId] = { kind: "room", def };
-    nextX += 30;
     fixedCount++;
 
     if (!anchorRoomId) {
