@@ -4405,7 +4405,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const app = makeApp(quests, "trade");
     app.tacsim.bayReportLines = [
       "Salt Moth (#99) stands in a workshop.\n" +
-        "  Condition: damaged.\n" +
+        "  Condition: operational.\n" +
         "    hull_front                   damaged       40/100\n" +
         "      autocannon_30mm            nominal 120/200 rounds\n" +
         "  all                                 120.00cr  4h00\n" +
@@ -7958,7 +7958,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     app.tacsim.bayReportLines = [
       "At your risk: the claim on her is open, and a failed claim repays nothing.",
       "Salt Moth (#99) stands in a workshop.",
-      "Condition: damaged.",
+      "Condition: operational.",
       "  hull           damaged   42/100",
       "      laser_mount  broken",
       "      torpedo_bay  nominal   2/6 rounds",
@@ -8036,8 +8036,15 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     r.unmount();
 
-    // Clear bay damage -> Co-op Drydock unlocks Refit to Standard Dray (while Prospector stays disabled)
-    app.tacsim.bayReportLines = [];
+    // A sound hull with stores aboard -> the drydock unlocks Refit to Standard Dray (B-033, B-034)
+    app.tacsim.trade.stowage!.provisionsCrewDays = 30;
+    app.tacsim.trade.stowage!.cargoLines = [];
+    app.tacsim.bayReportLines = [
+      "Salt Moth (#10) stands in a workshop.",
+      "  Condition: operational.",
+      "    hull                         intact       100/100",
+      "  Nothing needs doing.",
+    ];
     const r2 = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
     const coopDrydock2 = screen.getByLabelText("coop drydock refit");

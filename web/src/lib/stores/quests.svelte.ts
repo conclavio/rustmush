@@ -112,7 +112,6 @@ export interface QuestStowageReadiness {
 
 export interface QuestRefitHoldReadiness {
   cargoEmpty: boolean;
-  provisionsEmpty: boolean;
   cargoKg: number;
   provisionsCrewDays: number;
   propellantTonnes: number;
@@ -135,11 +134,9 @@ export function evaluateRefitHoldReadiness(
   const hasCargoLines = (stowage.cargoLines ?? []).some((l) => l.qty > 0);
   const cargoEmpty = cargoKg === 0 && !hasCargoLines;
   const provisionsCrewDays = Math.max(0, Math.floor(stowage.provisionsCrewDays));
-  const provisionsEmpty = provisionsCrewDays === 0;
   const propellantTonnes = Math.floor(Math.max(0, stowage.propellantKg) / 1000);
   return {
     cargoEmpty,
-    provisionsEmpty,
     cargoKg,
     provisionsCrewDays,
     propellantTonnes,

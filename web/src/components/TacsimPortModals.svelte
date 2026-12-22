@@ -1572,8 +1572,7 @@
       hullUnit: app.tacsim.trade.hullUnit,
       hullDocked: Boolean(app.tacsim.trade.hullDocked || app.tacsim.ambient?.docked),
       voyageUnderWay: Boolean(app.tacsim.trade.voyage?.status === "under_way"),
-      cargoKg: app.tacsim.trade.stowage?.cargoKg ?? 0,
-      provisionsCrewDays: app.tacsim.trade.stowage?.provisionsCrewDays ?? 0,
+      hold: evaluateRefitHoldReadiness(app.tacsim.trade.stowage),
       bayReport: parsedBayReport.hasReport ? parsedBayReport : null,
     }),
   );
@@ -27864,8 +27863,8 @@
                     {#if parsedBayReport.conditionState}
                       <span
                         class="bay-cond-pill"
-                        class:nominal={parsedBayReport.conditionState === "nominal" || parsedBayReport.conditionState === "intact"}
-                        class:warn={parsedBayReport.conditionState !== "nominal" && parsedBayReport.conditionState !== "intact"}
+                        class:nominal={!parsedBayReport.hasDamage}
+                        class:warn={parsedBayReport.hasDamage}
                       >
                         {parsedBayReport.conditionState}
                       </span>
@@ -28292,7 +28291,7 @@
                       ? "+coop/refit prospector (86 t hold + 2-rig vehicle bay)"
                       : coopDrydockReadiness.currentVariant === "prospector"
                         ? "Ship is already configured as a Dray-P Prospector"
-                        : "Clear cargo, provisions, and bay damage at Co-op desk first"}
+                        : "Clear cargo and bay damage at Co-op desk first"}
                     onclick={() => {
                       if (!coopDrydockReadiness.canRefitProspector) return;
                       sendTwice(buildCoopRefitCommand("prospector"));
@@ -28308,7 +28307,7 @@
                       ? "+coop/refit standard (100 t / 120 m³ bulk hold, sealed bay)"
                       : coopDrydockReadiness.currentVariant === "standard"
                         ? "Ship is already configured as a Standard Dray"
-                        : "Clear cargo, provisions, bay rigs, and damage at Co-op desk first"}
+                        : "Clear cargo, bay rigs, and damage at Co-op desk first"}
                     onclick={() => {
                       if (!coopDrydockReadiness.canRefitStandard) return;
                       sendTwice(buildCoopRefitCommand("standard"));

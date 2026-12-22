@@ -540,7 +540,6 @@ describe("QuestsStore", () => {
       }),
     ).toEqual({
       cargoEmpty: false,
-      provisionsEmpty: false,
       cargoKg: 2000,
       provisionsCrewDays: 5,
       propellantTonnes: 12,
@@ -557,7 +556,6 @@ describe("QuestsStore", () => {
       }),
     ).toEqual({
       cargoEmpty: true,
-      provisionsEmpty: true,
       cargoKg: 0,
       provisionsCrewDays: 0,
       propellantTonnes: 15,
