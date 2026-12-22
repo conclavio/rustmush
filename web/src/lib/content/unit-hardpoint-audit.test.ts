@@ -7,6 +7,7 @@ import {
   healUnitHardpointLoadout,
   syncUnitManifestRequires,
 } from "./unit-hardpoint-audit";
+import { powerRole } from "./unit-ship-editor";
 
 const LASER_TANK_WITHOUT_SINK: JsonValue = {
   manifest: {
@@ -26,7 +27,7 @@ const LASER_TANK_WITHOUT_SINK: JsonValue = {
           { id: "main", section: "turret", role: { kind: "weapon", weapon: "tacsim.weapon.cannon_105" } },
           { id: "beam", section: "turret", role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" } },
           { id: "sight", section: "turret", role: { kind: "sensor", sensor: "tacsim.sensor.visual_mk1" } },
-          { id: "power", section: "hull", role: { kind: "power", plant: "tacsim.plant.vehicle_mk1" } },
+          { id: "power", section: "hull", role: powerRole("tacsim.plant.vehicle_mk1") as { [key: string]: JsonValue } },
         ],
       },
     },
@@ -117,7 +118,7 @@ describe("unit-hardpoint-audit", () => {
     expect(autoTuneUnitThermalSink(nonUnit).updated).toBe(nonUnit);
   });
 
-  it("heals duplicate ids, orphan sections, empty refs, essentials, 100% thermal sink, and manifest requires idempotently", () => {
+  it("heals duplicate ids, orphan sections, empty refs, the heat pair, and missing pins idempotently", () => {
     const brokenShip: JsonValue = {
       manifest: {
         id: "tacsim.pack.hauler_rig",
@@ -152,19 +153,69 @@ describe("unit-hardpoint-audit", () => {
     expect(res.idsFixed).toBe(1);
     expect(res.sectionsRebound).toBe(1);
     expect(res.emptyRefsFixed).toBe(1);
-    // Ships skip ground primary sight and only add missing power plant.
-    expect(res.essentialsAdded).toBe(1);
     expect(res.thermalSinkTuned).toBe(true);
-    expect(res.requiresRemoved).toBe(1);
+
+    // No plant, no sight and an unused pin are all legal, so the heal leaves them.
+    const def = (res.doc as { entries: Record<string, { def: { components: Array<Record<string, unknown>> } }> })
+      .entries["tacsim.unit.hauler_rig"]!.def;
+    expect(def.components).toHaveLength(3);
+    const pins = (res.doc as { manifest: { requires: Array<{ id: string }> } }).manifest.requires.map((r) => r.id);
+    expect(pins[0]).toBe("tacsim.pack.missile_lr");
+    expect(pins).toContain("tacsim.pack.laser_mk1");
 
     const after = analyzeUnitLoadoutReadiness(res.doc);
     expect(after.needsHealing).toBe(false);
-    expect(after.loadoutReadinessScore).toBe(100);
-    expect(after.loadoutReadinessGrade).toBe("A");
-    expect(after.audit.sustainableDutyPct).toBe(100);
+    expect(after.audit.errorCount).toBe(0);
 
     const second = healUnitHardpointLoadout(res.doc);
     expect(second.healed).toBe(false);
     expect(second.doc).toBe(res.doc);
+  });
+
+  const rig = (def: Record<string, unknown>): JsonValue =>
+    ({
+      manifest: { id: "tacsim.pack.rig", version: 1, requires: [{ id: "tacsim.pack.plants", version: 1 }] },
+      entries: {
+        "tacsim.unit.rig": {
+          kind: "unit",
+          def: { label: "Rig", sections: [{ id: "hull", internals: 9, facets: [] }], ...def },
+        },
+      },
+    }) as unknown as JsonValue;
+
+  it("never lowers an authored heat sink, and adds none where nothing makes heat", () => {
+    const gun = { id: "gun", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" } };
+    const big = rig({ class: "hauler", heat_max: 1000, heat_dissipation_per_s: 30, components: [gun] });
+    expect(autoTuneUnitThermalSink(big).updated).toBe(big);
+    const cold = rig({ class: "armour", components: [] });
+    expect(autoTuneUnitThermalSink(cold).updated).toBe(cold);
+  });
+
+  it("gives a power role its whole set of fields, with the plant of the unit's class", () => {
+    const bare = (unitClass: string, plant: string) =>
+      rig({ class: unitClass, components: [{ id: "power", section: "hull", role: { kind: "power", plant } }] });
+    for (const [unitClass, want] of [
+      ["hauler", "tacsim.plant.hauler_mk1"],
+      ["walker", "tacsim.plant.walker_mk1"],
+      ["drone", "tacsim.plant.light_mk1"],
+      ["armour", "tacsim.plant.vehicle_mk1"],
+    ] as const) {
+      const doc = bare(unitClass, "");
+      expect(analyzeUnitHardpoints(doc).findings.map((f) => f.code)).toContain("INCOMPLETE_POWER_ROLE");
+      const healed = healUnitHardpointLoadout(doc).doc as {
+        entries: Record<string, { def: { components: Array<{ role: unknown }> } }>;
+      };
+      expect(healed.entries["tacsim.unit.rig"]!.def.components[0]!.role).toEqual({
+        kind: "power",
+        capability: "tacsim.power",
+        states: ["off", "starting", "online"],
+        initial: "off",
+        plant: want,
+      });
+    }
+    // A named plant stays, and only its missing fields are filled.
+    const named = healUnitHardpointLoadout(bare("hauler", "tacsim.plant.capital_mk1")).doc;
+    expect(JSON.stringify(named)).toContain("tacsim.plant.capital_mk1");
+    expect(analyzeUnitHardpoints(named).errorCount).toBe(0);
   });
 });

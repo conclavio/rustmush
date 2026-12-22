@@ -2,6 +2,7 @@
 // physics calculator, validation engine, and immutable pack mutations
 // (Content Studio PR 5).
 import type { JsonValue } from "../proto";
+import type { UnitCatalogEntry } from "./store";
 
 export const KNOWN_WEAPONS = [
   "tacsim.weapon.cannon_105",
@@ -200,6 +201,31 @@ function findPrimaryUnitEntry(
   return null;
 }
 
+/**
+ * The class the server reads: the authored one, else walker if the unit's first mobility mode is
+ * legged, else armour (`UnitSpec::class_of` and `MobilityDef::modes` in
+ * crates/tacsim/src/definitions/unit.rs).
+ */
+export function unitClassOf(def: Record<string, unknown>): string {
+  const authored = asStr(def.class).trim();
+  if (authored) return authored;
+  const mobility = asObj(def.mobility);
+  const first = ["tracked", "wheeled", "legged"].find((mode) => asObj(mobility?.[mode]));
+  return first === "legged" ? "walker" : "armour";
+}
+
+/**
+ * False for a hull whose rack a ground preset would strip: a ship, a station, or a hull with a relay
+ * socket.
+ */
+export function takesGroundLoadout(model: UnitShipModel): boolean {
+  return (
+    !model.isShip &&
+    model.unitClass !== "station" &&
+    !model.components.some((c) => c.roleKind === "relay")
+  );
+}
+
 export function extractUnitShipModel(doc: JsonValue | null): UnitShipModel | null {
   const root = asObj(doc);
   if (!root) return null;
@@ -209,7 +235,7 @@ export function extractUnitShipModel(doc: JsonValue | null): UnitShipModel | nul
   const packId = asStr(asObj(root.manifest)?.id, "tacsim.pack.custom");
   const { unitId, def } = found;
   const label = asStr(def.label, unitId);
-  const unitClass = asStr(def.class, "armour");
+  const unitClass = unitClassOf(def);
 
   const sections: UnitSectionModel[] = [];
   let totalArmor = 0;
@@ -433,6 +459,37 @@ export function extractUnitShipModel(doc: JsonValue | null): UnitShipModel | nul
 }
 
 /**
+ * The catalog row the server would send for a unit that is not published yet (`summarize_unit_entry` in
+ * crates/tacsim/src/content_studio.rs).
+ */
+export function unitCatalogRow(
+  packId: string,
+  repoPath: string,
+  unitId: string,
+  def: JsonValue,
+): UnitCatalogEntry | null {
+  const model = extractUnitShipModel({
+    manifest: { id: packId },
+    entries: { [unitId]: { kind: "unit", def } },
+  });
+  if (!model) return null;
+  return {
+    pack_id: packId,
+    repo_path: repoPath,
+    unit_id: unitId,
+    label: model.label,
+    class: model.unitClass,
+    is_ship: model.isShip,
+    total_armor: model.totalArmor,
+    total_internals: model.totalInternals,
+    section_count: model.sections.length,
+    weapon_count: model.components.filter((c) => c.roleKind === "weapon").length,
+    interior_room_count: model.interiorRooms.length,
+    dry_mass_t: model.dryMassT,
+  };
+}
+
+/**
  * Compute Tsiolkovsky delta-v, wet/dry ratio, and Ceres-Phobos flip-burn transit
  * estimate (~2.5 AU = 3.74e11 m chord) for any ship chassis.
  */
@@ -507,6 +564,22 @@ export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationI
         severity: "error",
         code: "missing_struck_through",
         message: `Section "${sec.id}" has no facets and must declare struck_through.`,
+      });
+    }
+    for (const facet of sec.facets) {
+      if (facet.armor < 1) {
+        issues.push({
+          severity: "error",
+          code: "invalid_facet_armor",
+          message: `Section "${sec.id}" facet "${facet.id}" has ${facet.armor} armor; the loader needs at least 1.`,
+        });
+      }
+    }
+    if (sec.internals < 1) {
+      issues.push({
+        severity: "error",
+        code: "invalid_internals",
+        message: `Section "${sec.id}" has ${sec.internals} internals; the loader needs at least 1.`,
       });
     }
   }
@@ -847,7 +920,7 @@ export function updateSectionArmor(
     for (const rawF of facets) {
       const f = asObj(rawF);
       if (asStr(f?.id) === facetId) {
-        f!.armor = Math.max(0, Math.round(armor));
+        f!.armor = Math.max(1, Math.round(armor));
         return next as JsonValue;
       }
     }
@@ -875,6 +948,23 @@ export function updateSectionInternals(
 }
 
 export type UnitComponentRoleKind = "weapon" | "sensor" | "ecm" | "eccm" | "core" | "power";
+
+/**
+ * The thermal channel that every shipped unit with a thermal sight carries. Without this block the
+ * server reads no thermal signature (`ComponentRole::Sensor` in crates/tacsim/src/definitions/unit.rs).
+ */
+const SHIPPED_THERMAL_SIGNATURE = { powered_permille: 650, cold_permille: 120 } as const;
+
+/** A power role with every field the loader needs (`ComponentRole::Power` has no defaults). */
+export function powerRole(plant: string): Record<string, unknown> {
+  return {
+    kind: "power",
+    plant,
+    capability: "tacsim.power",
+    states: ["off", "starting", "online"],
+    initial: "off",
+  };
+}
 
 export function addUnitComponent(
   doc: JsonValue,
@@ -906,6 +996,7 @@ export function addUnitComponent(
     role = { kind: "weapon", weapon: params.refId, coaxial: params.coaxial === true };
   } else if (effectiveRole === "sensor") {
     role = { kind: "sensor", sensor: params.refId };
+    if (params.refId === "tacsim.sensor.thermal_mk1") role.thermal = { ...SHIPPED_THERMAL_SIGNATURE };
   } else if (effectiveRole === "ecm") {
     role = { kind: "ecm", sensor: params.refId };
   } else if (effectiveRole === "eccm") {
@@ -913,13 +1004,7 @@ export function addUnitComponent(
   } else if (effectiveRole === "core") {
     role = { kind: "core", core: params.refId };
   } else {
-    role = {
-      kind: "power",
-      plant: params.refId,
-      capability: "tacsim.power",
-      states: ["off", "starting", "online"],
-      initial: "off",
-    };
+    role = powerRole(params.refId);
   }
 
   let compId = params.id.trim() || `${effectiveRole}_${comps.length + 1}`;
@@ -986,6 +1071,18 @@ export function updateUnitMobility(
   return next as JsonValue;
 }
 
+/** The most berths a hull may have (`LogisticsDef::check` in crates/tacsim/src/definitions/logistics.rs). */
+export const MAX_BERTHS = 16;
+
+/** Set a hull's berths, and the interior's berths slot, which `InteriorDef::check` wants equal. */
+export function setUnitBerths(def: Record<string, unknown>, berths: number): void {
+  const logistics = asObj(def.logistics);
+  if (!logistics) return;
+  logistics.berths = Math.min(MAX_BERTHS, Math.max(1, Math.round(berths)));
+  const slot = asObj(asObj(def.interior)?.berths_slot);
+  if (slot) slot.maximum_items = logistics.berths;
+}
+
 export function updateShipLogistics(
   doc: JsonValue,
   patch: {
@@ -1007,7 +1104,7 @@ export function updateShipLogistics(
     logObj.dry_mass_t = Math.max(1, Math.round(patch.dryMassT));
   }
   if (patch.berths !== undefined && Number.isFinite(patch.berths)) {
-    logObj.berths = Math.max(1, Math.round(patch.berths));
+    setUnitBerths(found.def, patch.berths);
   }
   if (patch.payloadCeilingKg !== undefined && Number.isFinite(patch.payloadCeilingKg)) {
     logObj.payload_ceiling_kg = Math.max(0, Math.round(patch.payloadCeilingKg));
@@ -1019,8 +1116,8 @@ export function updateShipLogistics(
     (patch.landingAccelMg !== undefined && Number.isFinite(patch.landingAccelMg))
   ) {
     const existingDrive = asObj(logObj.drive);
-    if (!existingDrive) {
-      // Do not attach a partial drive to stowage-only ground vehicles unless drive already exists
+    if (!existingDrive || asObj(asObj(existingDrive.law)?.coast)) {
+      // These are a flip drive's figures: a stowage-only ground vehicle has no drive, and a drive has one law
       return next as JsonValue;
     }
     const law = (asObj(existingDrive.law) ?? {}) as Record<string, unknown>;
@@ -1192,7 +1289,7 @@ export function scaleUnitArmor(doc: JsonValue, factor: number): JsonValue {
       const f = asObj(rawFacet);
       if (!f) continue;
       const cur = Math.max(0, asNum(f.armor, 0));
-      const scaled = Math.max(0, Math.round(cur * factor));
+      const scaled = Math.max(1, Math.round(cur * factor));
       if (scaled !== cur) {
         f.armor = scaled;
         changed = true;
@@ -1223,7 +1320,7 @@ export function mirrorSymmetricArmor(doc: JsonValue): JsonValue {
     if (leftF && rightF) {
       const la = Math.max(0, asNum(leftF.armor, 0));
       const ra = Math.max(0, asNum(rightF.armor, 0));
-      const mean = Math.round((la + ra) / 2);
+      const mean = Math.max(1, Math.round((la + ra) / 2));
       if (la !== mean || ra !== mean) {
         leftF.armor = mean;
         rightF.armor = mean;
@@ -1262,7 +1359,7 @@ export function mirrorSymmetricArmor(doc: JsonValue): JsonValue {
         if (!rf) continue;
         const la = Math.max(0, asNum(lf.armor, 0));
         const ra = Math.max(0, asNum(rf.armor, 0));
-        const mean = Math.round((la + ra) / 2);
+        const mean = Math.max(1, Math.round((la + ra) / 2));
         if (la !== mean || ra !== mean) {
           lf.armor = mean;
           rf.armor = mean;
@@ -1290,16 +1387,16 @@ export interface UnitLoadoutPreset {
   components: UnitLoadoutPresetComponent[];
 }
 
+/** Each preset carries one sight: the server reads only a unit's first sensor component. */
 export const UNIT_LOADOUT_PRESETS: ReadonlyArray<UnitLoadoutPreset> = [
   {
     id: "line_brawler",
     label: "Line Brawler (105mm + Coax)",
-    summary: "Balanced main cannon, coaxial MG, dual optics, line core & vehicle plant.",
+    summary: "Balanced main cannon, coaxial MG, visual sight, line core & vehicle plant.",
     components: [
       { id: "main_gun", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.cannon_105" },
       { id: "coax_mg", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.mg_coax", coaxial: true },
       { id: "optics_vis", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.visual_mk1" },
-      { id: "optics_ir", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.thermal_mk1" },
       { id: "core_main", sectionPreference: "hull", roleKind: "core", refId: "tacsim.core.line" },
       { id: "plant_main", sectionPreference: "hull", roleKind: "power", refId: "tacsim.plant.vehicle_mk1" },
     ],
@@ -1324,7 +1421,6 @@ export const UNIT_LOADOUT_PRESETS: ReadonlyArray<UnitLoadoutPreset> = [
     components: [
       { id: "ac_main", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.autocannon_30" },
       { id: "optics_vis", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.visual_mk1" },
-      { id: "optics_ir", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.thermal_mk1" },
       { id: "ecm_jammer", sectionPreference: "hull", roleKind: "ecm", refId: "tacsim.sensor.ecm_mk1" },
       { id: "eccm_filter", sectionPreference: "hull", roleKind: "eccm", refId: "tacsim.sensor.eccm_mk1" },
       { id: "core_cmd", sectionPreference: "hull", roleKind: "core", refId: "tacsim.core.command" },
@@ -1363,7 +1459,7 @@ export function applyUnitLoadoutPreset(doc: JsonValue, presetId: string): JsonVa
   const preset = UNIT_LOADOUT_PRESETS.find((p) => p.id === presetId);
   if (!preset) return doc;
   const model = extractUnitShipModel(doc);
-  if (!model || model.sections.length === 0) return doc;
+  if (!model || model.sections.length === 0 || !takesGroundLoadout(model)) return doc;
 
   const hullSec =
     model.sections.find((s) => s.id === "hull" || s.id === "torso" || s.id === "chassis")?.id ??
@@ -1464,7 +1560,8 @@ export function applyArmorDistributionProfile(
       weights.push(w);
       weightSum += w;
     }
-    if (total <= 0 || weightSum <= 0) continue;
+    // The loader refuses a facet below 1, so a budget too small for that is left as it is.
+    if (total < facets.length || weightSum <= 0) continue;
 
     const alloc = new Array<number>(facets.length).fill(0);
     const rems: Array<{ idx: number; rem: number }> = [];
@@ -1499,6 +1596,13 @@ export function applyArmorDistributionProfile(
         alloc[leftIdx] = alloc[leftIdx]! - 1;
         alloc[sinkIdx] = alloc[sinkIdx]! + 1;
       }
+    }
+
+    // Give each empty facet 1 from the thickest one.
+    for (let i = 0; i < alloc.length; i++) {
+      if (alloc[i]! >= 1) continue;
+      alloc[alloc.indexOf(Math.max(...alloc))]! -= 1;
+      alloc[i] = 1;
     }
 
     for (let i = 0; i < facets.length; i++) {

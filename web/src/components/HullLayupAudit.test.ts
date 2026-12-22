@@ -4,9 +4,10 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import CatalogStudio from "./CatalogStudio.svelte";
 import type { JsonValue } from "$lib/proto";
 import { emptyCatalog } from "$lib/content/store";
+import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
 
 describe("CatalogStudio Shipyard Hull Layup Parity", () => {
-  it("renders hull layup diagnostics and repairs drifted work_units/yard tier in one click", async () => {
+  it("renders hull layup diagnostics and offers no mend for figures that load", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.industry.hulls", version: 3 },
       entries: {
@@ -52,14 +53,8 @@ describe("CatalogStudio Shipyard Hull Layup Parity", () => {
     expect(box.textContent).toContain("WORK_UNITS_DRY_MASS_DRIFT");
     expect(box.textContent).toContain("HULL_OUTPUT_NOT_EACH");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Sync Hull Layup BOM" }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
-    const entries = updated.entries as Record<string, Record<string, unknown>>;
-    const drayDef = entries.dray?.def as Record<string, unknown>;
-    expect(drayDef.output_lots).toBe("each");
-    expect(drayDef.work_units).toBe(288);
-    expect(drayDef.requires).toEqual(["tacsim.yard"]);
+    // All of it loads, so there is nothing to mend.
+    expect(screen.queryByRole("button", { name: /Sync Hull|Mend/ })).toBeNull();
   });
 
   it("schedules shipyard slipway makespan across standard/heavy berths and stamps hull layup presets", async () => {
@@ -107,7 +102,7 @@ describe("CatalogStudio Shipyard Hull Layup Parity", () => {
     expect(updated.entries.line_tank).toBeTruthy();
   });
 
-  it("renders shipyard fleet readiness bar and heals missing/orphan hulls in one click", async () => {
+  it("reports missing and orphan hulls and changes neither", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.industry.hulls", version: 3 },
       entries: {
@@ -155,10 +150,61 @@ describe("CatalogStudio Shipyard Hull Layup Parity", () => {
     expect(bar.textContent).toContain("1 uncovered unit(s)");
     expect(bar.textContent).toContain("1 orphan hull(s)");
 
+    expect(screen.queryByTestId("hull-heal-fleet-btn")).toBeNull();
+  });
+
+  it("counts a staged unit, and mends only a recipe of no work", async () => {
+    const recipe = (id: string, work: number) => ({
+      kind: "recipe",
+      def: {
+        label: id,
+        output_lots: "each",
+        inputs: [
+          { commodity: "structural_alloys", units: 21 },
+          { commodity: "industrial_parts", units: 7 },
+        ],
+        outputs: [{ commodity: `tacsim.hull_kit.${id}`, units: 1 }],
+        requires: ["tacsim.yard"],
+        work_units: work,
+      },
+    });
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: { skiff: recipe("skiff", 0), ghost: recipe("ghost", 48) },
+    };
+    const unitDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.skiff", version: 1 },
+      entries: {
+        "tacsim.unit.skiff": {
+          kind: "unit",
+          def: {
+            label: "Skiff",
+            sections: [{ id: "hull", facets: [{ id: "front", armor: 5 }], internals: 9 }],
+            logistics: { dry_mass_t: 30, berths: 1 },
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    render(CatalogStudio, {
+      props: {
+        documentJson: doc,
+        catalog: emptyCatalog(),
+        stagedFiles: [
+          {
+            id: "tacsim.pack.skiff",
+            repoPath: "units/skiff.json",
+            baselineDoc: null,
+            currentDoc: unitDoc,
+          } as unknown as StagedWorkspaceFile,
+        ],
+        onChange,
+      },
+    });
+    expect(screen.getByTestId("hull-layup-readiness-bar").textContent).toContain("1 orphan hull(s)");
     await fireEvent.click(screen.getByTestId("hull-heal-fleet-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = onChange.mock.calls[0]?.[0] as { entries: Record<string, unknown> };
-    expect(updated.entries.ghost_hull).toBeUndefined();
-    expect(updated.entries.heavy_mk2).toBeTruthy();
+    const updated = onChange.mock.calls[0]?.[0] as { entries: Record<string, { def: Record<string, unknown> }> };
+    expect(updated.entries.ghost).toEqual(recipe("ghost", 48));
+    expect(updated.entries.skiff).toEqual(recipe("skiff", 48));
   });
 });
