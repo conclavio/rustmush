@@ -22311,11 +22311,11 @@ export function buildPolityCustomsDutyAdvisor(
   if (restrictedStatus === "blocked" || restrictedStatus === "verify_papers") {
     status = "restricted_risk";
     statusLabel = restrictedLabel;
-    advisoryNote = `${strategicOreQty}t strategic_ore on board/locker requires Freeport prospecting license + live strategic-rock claim for public Ceres trade (private sales emit 24h reportable +law receipts). Kirkwood transit exposure ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)}; Isidis Republic import exposure ${formatMinorCreditsCompact(isidisImportDutyMinor)}.`;
+    advisoryNote = `${strategicOreQty}t strategic_ore on board/locker requires Freeport prospecting license + live strategic-rock claim for public Ceres trade (private sales emit 24h reportable +law receipts). Only under Republic hold: Kirkwood transit duty ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)}, Isidis import duty ${formatMinorCreditsCompact(isidisImportDutyMinor)}.`;
   } else if (kirkwoodTransitDutyMinor > 0 || isidisImportDutyMinor > 0) {
     status = "duty_exposure";
-    statusLabel = `Kirkwood ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)} · Isidis ${formatMinorCreditsCompact(isidisImportDutyMinor)}`;
-    advisoryNote = `Under Republic control: Kirkwood picket levies ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)} (2% of ${formatMinorCreditsCompact(holdDutiableCatalogMinor)} non-store cargo, 50cr floor; new Co-op charters 30%), and Isidis levies ${formatMinorCreditsCompact(isidisImportDutyMinor)} (5% on ${isidisDutiableUnits}u Belt exports at sale; waived under Freeport hold).`;
+    statusLabel = `If the Republic Holds: Kirkwood ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)} · Isidis ${formatMinorCreditsCompact(isidisImportDutyMinor)}`;
+    advisoryNote = `Only under Republic hold (+territory): Kirkwood picket levies ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)} (2% of ${formatMinorCreditsCompact(holdDutiableCatalogMinor)} non-store cargo, 50cr floor; new Co-op charters 30%), and Isidis levies ${formatMinorCreditsCompact(isidisImportDutyMinor)} (5% on ${isidisDutiableUnits}u Belt exports at sale; waived under Freeport hold).`;
   }
 
   return {
@@ -27165,30 +27165,14 @@ export function buildCoreDrillAndMastEnergyPlanner(
 
 // ── Wave QC: Space Interdiction Encounter & Kirkwood Route Threat Advisor + Shipyard Light vs Heavy Hull Commission & Lead-Time Scheduler ──
 
-const WAVE_QC_REFERENCE_VALUE_MINOR: Record<string, number> = {
-  strategic_ore: 60_000,
-  metal_ore: 9_000,
-  ice_ore: 4_000,
-  carbon_ore: 4_500,
-  metals: 24_000,
-  volatiles: 16_000,
-  carbon_feedstock: 36_000,
-  structural_alloys: 40_000,
-  industrial_parts: 40_000,
-  instrument_boards: 90_000,
-  propellant: 6_000,
-  provisions: 1_000,
-};
-
 const WAVE_QC_DIRECT_ROUTE_SECS = 952_534; // ceres_stickney_direct: 11.0d IC
 const WAVE_QC_KIRKWOOD_LEG1_SECS = 61_776; // hazard=4, interdiction=3
 const WAVE_QC_KIRKWOOD_LEG2_SECS = 942_997;
 const WAVE_QC_KIRKWOOD_TOTAL_SECS = WAVE_QC_KIRKWOOD_LEG1_SECS + WAVE_QC_KIRKWOOD_LEG2_SECS; // 1,004,773s (11.6d IC)
 const WAVE_QC_KIRKWOOD_HAZARD = 4;
 const WAVE_QC_KIRKWOOD_INTERDICTION = 3;
-const WAVE_QC_KIRKWOOD_DUTY_PERMILLE = 20; // 2.0% transit duty
-const WAVE_QC_KIRKWOOD_DUTY_FLOOR_MINOR = 5_000; // 50cr floor
-const WAVE_QC_KIRKWOOD_COOP_SHARE_PERMILLE = 300; // 30% co-op share
+/** The duty hangs on who holds the approach, and no feed says that (53a B-108). */
+const WAVE_QC_KIRKWOOD_DUTY_NOTE = "+ship/plan names any transit duty before you file (help law).";
 
 export interface SpaceEncounterActorRow {
   id: "raider" | "corvette" | "interdictor";
@@ -27214,11 +27198,7 @@ export interface SpaceInterdictionThreatPlan {
   directTimeSavedHoursTenths: number; // e.g. 145 = 14.5h
   kirkwoodHazard: number;
   kirkwoodInterdiction: number;
-  kirkwoodDutyPermille: number;
-  kirkwoodDutyFloorMinor: number;
-  kirkwoodCoopSharePermille: number;
   stowedCargoValueMinor: number;
-  estimatedKirkwoodDutyMinor: number;
   haulerLaserCount: number;
   haulerRotaryPdCount: number;
   haulerDefenseRule: string;
@@ -27247,13 +27227,10 @@ export function buildSpaceInterdictionThreatAdvisor(
   for (const line of cargoLines) {
     if (line.qty <= 0) continue;
     const slug = line.good.replace(/^tacsim:/i, "").trim().toLowerCase();
-    const unitVal = priceLookup.get(slug) ?? WAVE_QC_REFERENCE_VALUE_MINOR[slug] ?? 20_000;
+    const unitVal = priceLookup.get(slug) ?? WAVE_PP_CATALOG_REF_MINOR[slug] ?? 20_000;
     stowedCargoValueMinor += unitVal * line.qty;
   }
 
-  const rawDuty = Math.round((stowedCargoValueMinor * WAVE_QC_KIRKWOOD_DUTY_PERMILLE) / 1_000);
-  const estimatedKirkwoodDutyMinor =
-    stowedCargoValueMinor > 0 ? Math.max(WAVE_QC_KIRKWOOD_DUTY_FLOOR_MINOR, rawDuty) : WAVE_QC_KIRKWOOD_DUTY_FLOOR_MINOR;
   const directTimeSavedHoursTenths = Math.round(
     ((WAVE_QC_KIRKWOOD_TOTAL_SECS - WAVE_QC_DIRECT_ROUTE_SECS) * 10) / 3_600,
   );
@@ -27315,16 +27292,16 @@ export function buildSpaceInterdictionThreatAdvisor(
 
   let status: SpaceInterdictionThreatPlan["status"] = "corridor_advisory";
   let statusLabel = `Direct Saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h · 0 Hazard`;
-  let advisoryNote = `Ceres<->Stickney Direct (11.0d, hazard 0) beats Via-Kirkwood (11.6d, hazard 4 / interdiction 3, 2% / 50cr floor duty = ${formatMinorCreditsCompact(estimatedKirkwoodDutyMinor)}). ${haulerDefenseRule}`;
+  let advisoryNote = `Ceres<->Stickney Direct (11.0d, hazard 0) beats Via-Kirkwood (11.6d, hazard 4 / interdiction 3). ${WAVE_QC_KIRKWOOD_DUTY_NOTE} ${haulerDefenseRule}`;
 
   if (localPortId === "kirkwood" || stowedCargoValueMinor >= 1_000_000) {
     status = "kirkwood_exposure";
-    statusLabel = `High Exposure · Duty ${formatMinorCreditsCompact(estimatedKirkwoodDutyMinor)}`;
-    advisoryNote = `Cargo at risk: ${formatMinorCreditsCompact(stowedCargoValueMinor)} (Kirkwood 2% duty = ${formatMinorCreditsCompact(estimatedKirkwoodDutyMinor)}). Belt Raider Kaelen Vane (120 km, 12 km/s spinal 145 dmg, twin 180-dmg torps) & Interdictor (18 km) patrol Kirkwood approach — fly Direct to save ${(directTimeSavedHoursTenths / 10).toFixed(1)}h and avoid interdiction. ${haulerDefenseRule}`;
+    statusLabel = "High Exposure · Skip Kirkwood";
+    advisoryNote = `Cargo at risk: ${formatMinorCreditsCompact(stowedCargoValueMinor)}. ${WAVE_QC_KIRKWOOD_DUTY_NOTE} Belt Raider Kaelen Vane (120 km, 12 km/s spinal 145 dmg, twin 180-dmg torps) & Interdictor (18 km) patrol Kirkwood approach — fly Direct to save ${(directTimeSavedHoursTenths / 10).toFixed(1)}h and avoid interdiction. ${haulerDefenseRule}`;
   } else if (localPortId === "ceres" || localPortId === "stickney") {
     status = "direct_recommended";
     statusLabel = `Direct Saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h · Skip Kirkwood`;
-    advisoryNote = `From ${localPortId === "ceres" ? "Ceres" : "Stickney"}, Direct corridor (11.0d) saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h, avoids Kirkwood hazard 4 / interdiction 3, and saves ${formatMinorCreditsCompact(estimatedKirkwoodDutyMinor)} transit duty. ${haulerDefenseRule}`;
+    advisoryNote = `From ${localPortId === "ceres" ? "Ceres" : "Stickney"}, Direct corridor (11.0d) saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h and avoids Kirkwood hazard 4 / interdiction 3. ${WAVE_QC_KIRKWOOD_DUTY_NOTE} ${haulerDefenseRule}`;
   }
 
   return {
@@ -27334,11 +27311,7 @@ export function buildSpaceInterdictionThreatAdvisor(
     directTimeSavedHoursTenths,
     kirkwoodHazard: WAVE_QC_KIRKWOOD_HAZARD,
     kirkwoodInterdiction: WAVE_QC_KIRKWOOD_INTERDICTION,
-    kirkwoodDutyPermille: WAVE_QC_KIRKWOOD_DUTY_PERMILLE,
-    kirkwoodDutyFloorMinor: WAVE_QC_KIRKWOOD_DUTY_FLOOR_MINOR,
-    kirkwoodCoopSharePermille: WAVE_QC_KIRKWOOD_COOP_SHARE_PERMILLE,
     stowedCargoValueMinor,
-    estimatedKirkwoodDutyMinor,
     haulerLaserCount: 2,
     haulerRotaryPdCount: 2,
     haulerDefenseRule,
@@ -27789,7 +27762,7 @@ const WAVE_QE_CORRIDOR_MATRIX: readonly InterplanetaryCorridorDef[] = [
     baseSeconds: 1_004_773,
     hazard: 4,
     interdiction: 3,
-    note: "11.6d IC (+14.5h slower than Direct); passes Kirkwood Depot (hazard 4, interdiction 3, 2% duty).",
+    note: "11.6d IC (+14.5h slower than Direct); passes Kirkwood Depot (hazard 4, interdiction 3). +ship/plan names any duty.",
   },
   {
     routeId: "ceres_aitken",

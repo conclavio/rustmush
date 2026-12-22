@@ -19257,13 +19257,13 @@ namespace TacSim.UI
             {
                 plan.Status = "restricted_risk";
                 plan.StatusLabel = rLabel;
-                plan.AdvisoryNote = $"{strategicQty}t strategic_ore on board/locker requires Freeport prospecting license + live strategic-rock claim for public Ceres trade (private sales emit 24h reportable +law receipts). Kirkwood transit exposure {FormatMinorCreditsCompact(kirkwoodDuty)}; Isidis Republic import exposure {FormatMinorCreditsCompact(isidisImportDuty)}.";
+                plan.AdvisoryNote = $"{strategicQty}t strategic_ore on board/locker requires Freeport prospecting license + live strategic-rock claim for public Ceres trade (private sales emit 24h reportable +law receipts). Only under Republic hold: Kirkwood transit duty {FormatMinorCreditsCompact(kirkwoodDuty)}, Isidis import duty {FormatMinorCreditsCompact(isidisImportDuty)}.";
             }
             else if (kirkwoodDuty > 0L || isidisImportDuty > 0L)
             {
                 plan.Status = "duty_exposure";
-                plan.StatusLabel = $"Kirkwood {FormatMinorCreditsCompact(kirkwoodDuty)} · Isidis {FormatMinorCreditsCompact(isidisImportDuty)}";
-                plan.AdvisoryNote = $"Under Republic control: Kirkwood picket levies {FormatMinorCreditsCompact(kirkwoodDuty)} (2% of {FormatMinorCreditsCompact(holdDutiableCatalog)} non-store cargo, 50cr floor; new Co-op charters 30%), and Isidis levies {FormatMinorCreditsCompact(isidisImportDuty)} (5% on {isidisDutiableUnits}u Belt exports at sale; waived under Freeport hold).";
+                plan.StatusLabel = $"If the Republic Holds: Kirkwood {FormatMinorCreditsCompact(kirkwoodDuty)} · Isidis {FormatMinorCreditsCompact(isidisImportDuty)}";
+                plan.AdvisoryNote = $"Only under Republic hold (+territory): Kirkwood picket levies {FormatMinorCreditsCompact(kirkwoodDuty)} (2% of {FormatMinorCreditsCompact(holdDutiableCatalog)} non-store cargo, 50cr floor; new Co-op charters 30%), and Isidis levies {FormatMinorCreditsCompact(isidisImportDuty)} (5% on {isidisDutiableUnits}u Belt exports at sale; waived under Freeport hold).";
             }
             else
             {
@@ -22972,29 +22972,12 @@ namespace TacSim.UI
 
         // ── Wave QC: Space Interdiction Encounter & Kirkwood Route Threat Advisor + Shipyard Light vs Heavy Hull Commission & Lead-Time Scheduler ──
 
-        private static readonly Dictionary<string, long> WaveQCReferenceValueMinor = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["strategic_ore"] = 60000L,
-            ["metal_ore"] = 9000L,
-            ["ice_ore"] = 4000L,
-            ["carbon_ore"] = 4500L,
-            ["metals"] = 24000L,
-            ["volatiles"] = 16000L,
-            ["carbon_feedstock"] = 36000L,
-            ["structural_alloys"] = 40000L,
-            ["industrial_parts"] = 40000L,
-            ["instrument_boards"] = 90000L,
-            ["propellant"] = 6000L,
-            ["provisions"] = 1000L
-        };
-
         private const int WaveQCDirectRouteSecs = 952534;
         private const int WaveQCKirkwoodTotalSecs = 61776 + 942997;
         private const int WaveQCKirkwoodHazard = 4;
         private const int WaveQCKirkwoodInterdiction = 3;
-        private const int WaveQCKirkwoodDutyPermille = 20;
-        private const long WaveQCKirkwoodDutyFloorMinor = 5000L;
-        private const int WaveQCKirkwoodCoopSharePermille = 300;
+        /// <summary>The duty hangs on who holds the approach, and no feed says that (53a B-108).</summary>
+        private const string WaveQCKirkwoodDutyNote = "+ship/plan names any transit duty before you file (help law).";
 
         public static SpaceInterdictionThreatPlan BuildSpaceInterdictionThreatAdvisor(TacSimTradeAndShipState trade)
         {
@@ -23022,14 +23005,12 @@ namespace TacSim.UI
                     long unitVal = 20000L;
                     if (!priceLookup.TryGetValue(slug, out unitVal))
                     {
-                        if (!WaveQCReferenceValueMinor.TryGetValue(slug, out unitVal)) unitVal = 20000L;
+                        if (!WavePPCatalogRefMinor.TryGetValue(slug, out unitVal)) unitVal = 20000L;
                     }
                     stowedVal += unitVal * lot.Quantity;
                 }
             }
 
-            long rawDuty = (long)Math.Round(stowedVal * WaveQCKirkwoodDutyPermille / 1000.0);
-            long estDuty = stowedVal > 0L ? Math.Max(WaveQCKirkwoodDutyFloorMinor, rawDuty) : WaveQCKirkwoodDutyFloorMinor;
             int savedTenths = (int)Math.Round((WaveQCKirkwoodTotalSecs - WaveQCDirectRouteSecs) * 10.0 / 3600.0);
             string savedStr = (savedTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
 
@@ -23044,11 +23025,7 @@ namespace TacSim.UI
                 DirectTimeSavedHoursTenths = savedTenths,
                 KirkwoodHazard = WaveQCKirkwoodHazard,
                 KirkwoodInterdiction = WaveQCKirkwoodInterdiction,
-                KirkwoodDutyPermille = WaveQCKirkwoodDutyPermille,
-                KirkwoodDutyFloorMinor = WaveQCKirkwoodDutyFloorMinor,
-                KirkwoodCoopSharePermille = WaveQCKirkwoodCoopSharePermille,
                 StowedCargoValueMinor = stowedVal,
-                EstimatedKirkwoodDutyMinor = estDuty,
                 HaulerLaserCount = 2,
                 HaulerRotaryPdCount = 2,
                 HaulerDefenseRule = haulerRule,
@@ -23112,20 +23089,20 @@ namespace TacSim.UI
             if (localPortId == "kirkwood" || stowedVal >= 1000000L)
             {
                 plan.Status = "kirkwood_exposure";
-                plan.StatusLabel = $"High Exposure · Duty {FormatMinorCreditsCompact(estDuty)}";
-                plan.AdvisoryNote = $"Cargo at risk: {FormatMinorCreditsCompact(stowedVal)} (Kirkwood 2% duty = {FormatMinorCreditsCompact(estDuty)}). Belt Raider Kaelen Vane (120 km, 12 km/s spinal 145 dmg, twin 180-dmg torps) & Interdictor (18 km) patrol Kirkwood approach — fly Direct to save {savedStr}h and avoid interdiction. {haulerRule}";
+                plan.StatusLabel = "High Exposure · Skip Kirkwood";
+                plan.AdvisoryNote = $"Cargo at risk: {FormatMinorCreditsCompact(stowedVal)}. {WaveQCKirkwoodDutyNote} Belt Raider Kaelen Vane (120 km, 12 km/s spinal 145 dmg, twin 180-dmg torps) & Interdictor (18 km) patrol Kirkwood approach — fly Direct to save {savedStr}h and avoid interdiction. {haulerRule}";
             }
             else if (localPortId == "ceres" || localPortId == "stickney")
             {
                 plan.Status = "direct_recommended";
                 plan.StatusLabel = $"Direct Saves {savedStr}h · Skip Kirkwood";
-                plan.AdvisoryNote = $"From {(localPortId == "ceres" ? "Ceres" : "Stickney")}, Direct corridor (11.0d) saves {savedStr}h, avoids Kirkwood hazard 4 / interdiction 3, and saves {FormatMinorCreditsCompact(estDuty)} transit duty. {haulerRule}";
+                plan.AdvisoryNote = $"From {(localPortId == "ceres" ? "Ceres" : "Stickney")}, Direct corridor (11.0d) saves {savedStr}h and avoids Kirkwood hazard 4 / interdiction 3. {WaveQCKirkwoodDutyNote} {haulerRule}";
             }
             else
             {
                 plan.Status = "corridor_advisory";
                 plan.StatusLabel = $"Direct Saves {savedStr}h · 0 Hazard";
-                plan.AdvisoryNote = $"Ceres<->Stickney Direct (11.0d, hazard 0) beats Via-Kirkwood (11.6d, hazard 4 / interdiction 3, 2% / 50cr floor duty = {FormatMinorCreditsCompact(estDuty)}). {haulerRule}";
+                plan.AdvisoryNote = $"Ceres<->Stickney Direct (11.0d, hazard 0) beats Via-Kirkwood (11.6d, hazard 4 / interdiction 3). {WaveQCKirkwoodDutyNote} {haulerRule}";
             }
 
             return plan;
@@ -23391,7 +23368,7 @@ namespace TacSim.UI
         private static readonly (string RouteId, string Label, string FromPort, string ToPort, int BaseSeconds, int Hazard, int Interdiction, string Note)[] WaveQECorridors =
         {
             ("ceres_stickney_direct", "Ceres <-> Stickney (Direct)", "ceres", "stickney", 952534, 0, 0, "Clean core freight corridor (11.0d IC, zero Kirkwood duty or interdiction)."),
-            ("ceres_stickney", "Ceres <-> Stickney (Via Kirkwood)", "ceres", "stickney", 1004773, 4, 3, "11.6d IC (+14.5h slower than Direct); passes Kirkwood Depot (hazard 4, interdiction 3, 2% duty)."),
+            ("ceres_stickney", "Ceres <-> Stickney (Via Kirkwood)", "ceres", "stickney", 1004773, 4, 3, "11.6d IC (+14.5h slower than Direct); passes Kirkwood Depot (hazard 4, interdiction 3). +ship/plan names any duty."),
             ("ceres_aitken", "Ceres -> Luna (Aitken)", "ceres", "luna", 1609856, 0, 0, "18.6d IC to Luna foundry (boards, relay fabrication & deep process mill bids)."),
             ("aitken_voltaire", "Luna (Aitken) -> Deimos (Voltaire)", "luna", "deimos", 728633, 0, 0, "8.4d IC inner link to Deimos anchorage (2m orbital hop to Stickney)."),
             ("voltaire_stickney", "Deimos (Voltaire) -> Stickney", "deimos", "stickney", 131, 0, 0, "2-minute Martian moon local orbital hop."),
@@ -27898,11 +27875,7 @@ namespace TacSim.UI
         public int DirectTimeSavedHoursTenths;
         public int KirkwoodHazard;
         public int KirkwoodInterdiction;
-        public int KirkwoodDutyPermille;
-        public long KirkwoodDutyFloorMinor;
-        public int KirkwoodCoopSharePermille;
         public long StowedCargoValueMinor;
-        public long EstimatedKirkwoodDutyMinor;
         public int HaulerLaserCount = 2;
         public int HaulerRotaryPdCount = 2;
         public string HaulerDefenseRule = string.Empty;

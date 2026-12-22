@@ -4960,6 +4960,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     ]);
     expect(cleared.restrictedStatus).toBe("papers_ready");
     expect(cleared.status).toBe("duty_exposure");
+    expect(cleared.statusLabel).toMatch(/^If the Republic Holds: Kirkwood /);
+    expect(blocked.advisoryNote).toContain("Only under Republic hold: Kirkwood transit duty ");
 
     // Small hold hits 50.00cr (5,000 minor) Kirkwood floor
     const smallHold = buildPolityCustomsDutyAdvisor({ stowage: { cargoLines: [{ good: "metals", qty: 1 }] } });
@@ -5685,6 +5687,27 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drill.checkGroundChartCommand).toBe("+chart/ground");
   });
 
+  it("quotes no Kirkwood duty on the interdiction card, since no feed says who holds the approach (B-108)", () => {
+    const holds = [
+      [],
+      [{ good: "propellant", qty: 20 }, { good: "provisions", qty: 30 }],
+      [{ good: "carbon_feedstock", qty: 80 }],
+    ];
+    for (const venueId of ["ceres", "stickney", "kirkwood", "luna"]) {
+      for (const cargoLines of holds) {
+        const { statusLabel, advisoryNote } = buildSpaceInterdictionThreatAdvisor({ venueId, stowage: { cargoLines } });
+        const said = `${statusLabel} ${advisoryNote}`;
+        expect(said).toContain("+ship/plan names any transit duty before you file (help law).");
+        expect(said.replace("any transit duty", "")).not.toMatch(/duty|2%|50cr/i);
+      }
+    }
+    // The cargo at risk is valued at the catalog price: 80 t at 250 cr.
+    const laden = buildSpaceInterdictionThreatAdvisor({ venueId: "ceres", stowage: { cargoLines: holds[2]! } });
+    expect(laden.stowedCargoValueMinor).toBe(2_000_000);
+    const viaKirkwood = buildInterplanetaryCorridorMatrixPlanner(null).rows.find((r) => r.routeId === "ceres_stickney");
+    expect(viaKirkwood!.note).not.toContain("2%");
+  });
+
   it("Wave QC: evaluates space interdiction threats & Kirkwood route exposure and schedules light vs heavy shipyard hull commissions", () => {
     // 1. Space Interdiction Threat & Kirkwood Route Advisor
     const highRisk = buildSpaceInterdictionThreatAdvisor({
@@ -5697,7 +5720,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     });
     expect(highRisk.status).toBe("kirkwood_exposure");
     expect(highRisk.stowedCargoValueMinor).toBe(1_080_000);
-    expect(highRisk.estimatedKirkwoodDutyMinor).toBe(21_600); // 2% of 1,080,000
     expect(highRisk.directTimeSavedHoursTenths).toBe(145); // 14.5h saved
     expect(highRisk.encounterCast).toHaveLength(3);
     expect(highRisk.encounterCast[0]!.commander).toBe("Kaelen Vane");
@@ -5710,7 +5732,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const fromStickney = buildSpaceInterdictionThreatAdvisor({ venueId: "stickney" });
     expect(fromStickney.status).toBe("direct_recommended");
-    expect(fromStickney.estimatedKirkwoodDutyMinor).toBe(5_000); // 50cr floor
     expect(fromStickney.planDirectCommand).toBe("+ship/plan ceres");
 
     // 2. Shipyard Light vs Heavy Hull Commission Scheduler
