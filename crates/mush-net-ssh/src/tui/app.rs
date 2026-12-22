@@ -231,6 +231,8 @@ pub struct TuiManifest {
 /// Maximum total outbound operations (`submit + invokes + responds + queries`)
 /// accepted from a single TUI input burst (EXT-P1-5 / SSH-M3).
 pub const MAX_TUI_BURST_OPS: usize = 16;
+/// What stands between the orders of one palette entry in the input line.
+const ORDER_JOINT: &str = " ; ";
 
 /// Maximum cumulative UTF-8 bytes of submitted command lines accepted from a
 /// single TUI input burst (EXT-P1-5). Matches [`crate::editor::MAX_FEED_OUT_BYTES`]
@@ -723,6 +725,9 @@ pub struct TuiApp {
     /// The chat line was opened by `F1` … `F6` (G.12b): Esc drops the order
     /// rather than keeping it as a draft.
     order_prefill: bool,
+    /// The orders of the palette entry last filled in, when it holds several: the line shows
+    /// them joined with ` ; `, and Enter sends each as its own (B-138).
+    order_sequence: Vec<String>,
     /// A key showed or hid screen 0's picture (G.12b): `feed_input`'s burst
     /// repaints.
     pixel_moved: bool,
@@ -1146,6 +1151,7 @@ impl TuiApp {
             pixel: PixelView::new(),
             cockpit_text: false,
             order_prefill: false,
+            order_sequence: Vec::new(),
             pixel_moved: false,
             sounds: super::sound::Sounds::new(),
             port_walk: PortWalkState::new(),
@@ -4618,6 +4624,17 @@ impl TuiApp {
         r.extend_invokes(self.workshop.take_invokes());
     }
 
+    /// The palette's docking orders: the docking picture's own key while it flies the bow, else
+    /// the order by name, which a terminal without pictures can send too (B-139).
+    fn docking_order(&mut self, key: char, order: &str, r: &mut InputResult) {
+        if self.pixel.is_active() && self.pixel.kind() == PictureKind::Docking {
+            let _ = self.pixel.key(Key::Char(key), Instant::now());
+            r.extend_submits(self.pixel.take_orders());
+        } else {
+            r.push_submit(format!("+helm/dock {order}"));
+        }
+    }
+
     fn open_quests(&mut self, r: &mut InputResult) {
         self.palette = None;
         self.help = false;
@@ -4911,10 +4928,14 @@ impl TuiApp {
                     (_, Some(p)) => format!("{p}%"),
                     (_, None) => "Locked".to_string(),
                 });
-            let next_lock_des = cockpit
-                .filter(|_| lock_idx.is_some_and(|(_, total)| total > 1))
-                .and_then(|frame| super::action_bar::cycle_hostile_designator(frame, 1))
-                .map(|(des, _, _)| des);
+            // With no hostile locked, the nearest; with one locked, the next of several.
+            let next_lock_des = cockpit.and_then(|frame| match lock_idx {
+                None => super::ground_tactics::pick_next_hostile_designator(frame, None, 1),
+                Some((_, 0..=1)) => None,
+                Some(_) => {
+                    super::action_bar::cycle_hostile_designator(frame, 1).map(|(des, _, _)| des)
+                }
+            });
             let hot = cockpit
                 .and_then(|v| v.pointer("/heat/overheated"))
                 .and_then(Value::as_bool)
@@ -5724,6 +5745,19 @@ impl TuiApp {
                 RespondChoice::Text(line)
             };
             r.push_respond((id, epoch, choice));
+            return;
+        }
+        // The palette's several orders, edited or not, go one by one. A line that holds none
+        // of them (a pose with ` ; ` in it) is the player's own and goes whole.
+        let parts: Vec<&str> = line.split(ORDER_JOINT).map(str::trim).collect();
+        if parts.len() > 1
+            && parts
+                .iter()
+                .any(|p| self.order_sequence.iter().any(|o| o == p))
+        {
+            for part in parts.into_iter().filter(|p| !p.is_empty()) {
+                self.submit_line_with_budget(part.to_string(), r, budget);
+            }
             return;
         }
         self.scroll_off = 0;
@@ -7161,7 +7195,7 @@ impl TuiApp {
                     });
                 }
                 if let Some(plan) = gt::evaluate_ground_volley_plan(gf) {
-                    let lbl = if plan.trimmed_for_heat {
+                    let mut lbl = if plan.trimmed_for_heat {
                         format!(
                             "[Ground] Safe Volley ({}/{})",
                             plan.included, plan.total_ready
@@ -7169,7 +7203,11 @@ impl TuiApp {
                     } else {
                         format!("[Ground] Fire Volley All ({})", plan.total_ready)
                     };
-                    let detail = plan.commands.join(" ; ");
+                    // The entry only fills the line in; Enter on it is the second press.
+                    if let Some(reason) = gt::locked_non_threat_reason(gf) {
+                        lbl.push_str(&format!(" - lock is {}", reason.words()));
+                    }
+                    let detail = plan.commands.join(ORDER_JOINT);
                     let cmds = plan.commands;
                     consider("fire volley all safe", &|| PaletteEntry {
                         insert: cmds.first().cloned().unwrap_or_default(),
@@ -7633,7 +7671,8 @@ impl TuiApp {
     }
 
     /// Replace the `/query` with the highlighted entry (a client-local
-    /// command keeps its slash) and close the palette. `true` when the line
+    /// command keeps its slash) and close the palette. An entry that promises
+    /// several orders fills in all of them (B-138). `true` when the line
     /// changed or a local action was executed.
     ///
     /// B-106: `Tab` (`allow_local_exec == false`) only fills the composer line
@@ -7650,7 +7689,11 @@ impl TuiApp {
         if let Some(action) = e.quest_action {
             match action {
                 PaletteQuestAction::SubmitCommands(cmds) => {
-                    let fill = if !e.insert.trim().is_empty() {
+                    let fill = if cmds.len() > 1 {
+                        let all = cmds.join(ORDER_JOINT);
+                        self.order_sequence = cmds;
+                        all
+                    } else if !e.insert.trim().is_empty() {
                         e.insert
                     } else {
                         cmds.into_iter().next().unwrap_or_default()
@@ -7736,12 +7779,10 @@ impl TuiApp {
                             }
                         }
                         PaletteLocalAction::DockingBrake => {
-                            let _ = self.pixel.key(Key::Char('f'), Instant::now());
-                            r.extend_submits(self.pixel.take_orders());
+                            self.docking_order('f', "DOCK CLOSURE REVERSE", r);
                         }
                         PaletteLocalAction::DockingToggleDampeners => {
-                            let _ = self.pixel.key(Key::Char('x'), Instant::now());
-                            r.extend_submits(self.pixel.take_orders());
+                            self.docking_order('x', "DOCK DAMPENERS TOGGLE", r);
                         }
                         PaletteLocalAction::SwitchScreen(id) => {
                             self.switch_screen(id, r);
@@ -17350,6 +17391,90 @@ mod tests {
         assert!(app.quests_overlay.open);
         assert_eq!(app.quests_overlay.tab, QuestTab::Active);
         assert_eq!(app.quests_overlay.selected, 0);
+    }
+
+    fn panel(feed: &str, data: Value) -> OutputEvent {
+        OutputEvent::Panel {
+            feed: feed.into(),
+            kind: PanelFrameKind::Keyframe,
+            data,
+        }
+    }
+
+    /// B-138: an entry that promises several orders shows them all in the line, and one Enter
+    /// sends each as its own. A pose that holds the same joint goes whole.
+    #[test]
+    fn b138_a_palette_entry_of_several_orders_sends_them_all() {
+        let mut app = app();
+        app.apply_event(&panel(
+            mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+            serde_json::json!({ "hull_pct": 100, "emcon": "STD", "contacts": [] }),
+        ));
+        let picked = app.feed_input(b"\x0bsilent running\r");
+        assert!(picked.submit.is_empty(), "the line asks first");
+        assert_eq!(app.line.text(), "+helm/emcon ghost ; +helm/thrust 0");
+        let sent = app.feed_input(b"\r");
+        assert_eq!(sent.submit, ["+helm/emcon ghost", "+helm/thrust 0"]);
+        // B-137: the palette's next posture follows the order just sent, not the feed's word.
+        app.feed_input(b"\x0bcycle emcon\r");
+        assert_eq!(app.line.text(), "+helm/emcon passive");
+        app.feed_input(b"\x15");
+
+        // An edited line still goes order by order.
+        app.feed_input(b"\x0bsilent running\r");
+        let edited = app.feed_input(b"\x7f50\r");
+        assert_eq!(edited.submit, ["+helm/emcon ghost", "+helm/thrust 50"]);
+
+        let pose = app.feed_input(b":nods ; waits\r");
+        assert_eq!(
+            pose.submit.last().map(String::as_str),
+            Some(":nods ; waits")
+        );
+    }
+
+    /// B-139: the palette's docking brake and dampeners work on a terminal without pictures.
+    #[test]
+    fn b139_the_docking_palette_needs_no_picture() {
+        let mut app = app();
+        app.apply_event(&panel(
+            mush_pixel::docking::SPACE_DOCKING_FEED,
+            serde_json::json!({
+                "session_id": "dock-1", "port_name": "Ceres Freeport",
+                "dz_mm": 15_000, "vx_mmps": 0, "vy_mmps": 0, "vz_mmps": 200
+            }),
+        ));
+        assert!(!app.pixel.is_active() && app.pixel.docking_active());
+        let brake = app.feed_input(b"\x0bclosure brake\r");
+        assert_eq!(brake.submit, ["+helm/dock DOCK CLOSURE REVERSE"]);
+        let damp = app.feed_input(b"\x0bdocking dampeners\r");
+        assert_eq!(damp.submit, ["+helm/dock DOCK DAMPENERS TOGGLE"]);
+    }
+
+    /// B-451: with nothing locked the bar's slot names the nearest hostile.
+    #[test]
+    fn b451_the_lock_slot_names_the_nearest_hostile() {
+        let prefill = |lock: Option<&str>| {
+            let mut app = arena_app();
+            app.apply_event(&panel(
+                COCKPIT_FEED,
+                serde_json::json!({
+                    "match": 7, "unit": 1, "seated": true, "lock_designator": lock,
+                    "contacts": [
+                        { "designator": "FAR", "relation": "hostile", "range_m": 900 },
+                        { "designator": "NEAR", "relation": "hostile", "range_m": 200 },
+                        { "designator": "PAL", "relation": "friend", "friendly": true, "range_m": 50 }
+                    ]
+                }),
+            ));
+            app.feed_input(b"0");
+            let mut r = InputResult::default();
+            assert!(app.trigger_context_action_slot(3, &mut r));
+            assert!(r.submit.is_empty());
+            app.line.text()
+        };
+        assert_eq!(prefill(None), "lock NEAR");
+        assert_eq!(prefill(Some("NEAR")), "lock FAR");
+        assert_eq!(prefill(Some("PAL")), "lock NEAR");
     }
 
     #[test]
