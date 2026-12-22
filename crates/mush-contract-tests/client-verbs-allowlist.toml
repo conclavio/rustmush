@@ -5,7 +5,7 @@
 [[allow]]
 head = "+roll"
 switch = "last"
-reason = "KNOWN DEAD END (found by TS.7): both clients' dice screens bind a key to `+roll/last`, and `+roll` declares no switches, so dispatch answers `Unknown switch \"/last\" for +roll.` Owed: give `+roll` a `/last` switch or drop the key, then remove this row."
+reason = "KNOWN DEAD END (found by TS.7): the web's dice screen binds a key to `+roll/last`, and `+roll` declares no switches, so dispatch answers `Unknown switch \"/last\" for +roll.` The terminal dropped its key (B-478). Owed: drop the web's, take the verb off both clients' allowlists, then remove this row."
 
 [[allow]]
 head = "+act"
