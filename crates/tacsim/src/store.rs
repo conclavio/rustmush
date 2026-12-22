@@ -367,10 +367,14 @@ pub struct TacsimStore {
     /// at `on_world_loaded`. RAM only, never persisted; `None` only on a build
     /// fault, and every gauge then reads dark.
     pub(crate) goods: Option<std::sync::Arc<crate::definitions::GoodsTable>>,
-    /// **Doc 34 cut CS.5e** — standalone tables (`market/goods.json`,
-    /// `resources.json`, `tools/*.json`) hot-reloaded in Content Studio during
-    /// a running session. RAM only, keyed by `repo_path`.
+    /// **Doc 34 cut CS.5e** — standalone tables published in Content Studio. The game reads only
+    /// `market/goods.json` again (into [`Self::goods`]); the rest wait here for the next build. RAM
+    /// only, keyed by `repo_path`.
     pub(crate) studio_tables: BTreeMap<String, serde_json::Value>,
+    /// The rules packs published in Content Studio, which wait for the next build (Q-53-22). The
+    /// definition registry is frozen at boot, so the running game never reads these; they are here
+    /// so that the studio judges a later edit together with the earlier ones. RAM only.
+    pub(crate) studio_rules: BTreeMap<CanonicalId, LoadedPack>,
     /// **Doc 18 cut IC9** (§4.4's lifecycle "departing", lead ruling L4) —
     /// `tacsim:voyage:{hull}`: each programme hull's filed sailing plan
     /// ([`crate::port::voyage::Voyage`]): the pending passage `+ship/undock`
@@ -1936,13 +1940,16 @@ impl TacsimStore {
         Ok(())
     }
 
-    /// Build the merged pack set for a Content Studio `rules_definition` hot-reload (`P2-TSW-44`):
-    /// starts from compiled-in `fielded_sources()`, overlays the newest active operator/studio
-    /// pack per pack ID from `self.loaded`, and replaces/inserts `incoming` by pack ID.
+    /// The whole pack set that `incoming` is judged in (`P2-TSW-44`): the compiled-in
+    /// `fielded_sources()`, then the newest loaded pack of each id, then `incoming` by id. A rules
+    /// pack takes effect at the next build, so it is judged with the other rules packs that wait
+    /// for it; a world pack takes effect now, so it is not.
     fn studio_merged_packs(
         &self,
         incoming: &LoadedPack,
     ) -> Result<Vec<LoadedPack>, crate::definitions::DefinitionError> {
+        let waiting = (incoming.pack.manifest().kind() == mush_content::PackKind::RulesDefinition)
+            .then_some(&self.studio_rules);
         let mut by_id: BTreeMap<CanonicalId, LoadedPack> = BTreeMap::new();
         for src in crate::definitions::content::fielded_sources() {
             let pack = crate::pack::load_pack(&src.bytes).map_err(|error| {
@@ -1958,7 +1965,8 @@ impl TacsimStore {
         }
         // `self.loaded` is keyed by `(CanonicalId, u32)` so iterating in order leaves the
         // highest loaded version per pack ID in `by_id`.
-        for ((id, _), loaded) in &self.loaded {
+        let loaded = self.loaded.iter().map(|((id, _), loaded)| (id, loaded));
+        for (id, loaded) in loaded.chain(waiting.into_iter().flatten()) {
             if id.as_str() == crate::hardware::PACK || id.as_str() == crate::sky::OUTER_BODIES_PACK
             {
                 continue;
@@ -1969,9 +1977,8 @@ impl TacsimStore {
         Ok(by_id.into_values().collect())
     }
 
-    /// Dry-run a Content Studio `rules_definition` catalog merge without mutating `self`
-    /// (`P2-TSW-44`).
-    pub(crate) fn check_studio_rules_pack(
+    /// Dry-run the catalog build that `incoming` belongs to, without mutating `self` (`P2-TSW-44`).
+    pub(crate) fn check_studio_pack(
         &self,
         incoming: &LoadedPack,
     ) -> Result<(), crate::definitions::DefinitionError> {
@@ -1981,23 +1988,24 @@ impl TacsimStore {
         Ok(())
     }
 
-    /// Atomically hot-reload a Content Studio `rules_definition` pack, preserving all active
-    /// operator/studio packs and cored-hull definitions (`P2-TSW-44`). Fails closed without
-    /// mutating `self` if `Catalog::build` or goods stowage/budget binding fails.
-    pub(crate) fn stage_studio_rules_pack(
+    /// Put an applied world pack in the running store. When it holds a catalog kind (an arena), the
+    /// definitions that matches and the arena reset read are built again with it. Fails closed
+    /// without mutating `self`.
+    pub(crate) fn install_studio_pack(
         &mut self,
         incoming: LoadedPack,
     ) -> Result<(), crate::definitions::DefinitionError> {
-        let merged = self.studio_merged_packs(&incoming)?;
-        let fielded = crate::definitions::Catalog::build(&merged, crate::NS)?;
-        let (fielded, fitted) = Self::bind_catalogs_from_fielded(fielded, self.goods.as_deref())?;
-        let key = (
-            incoming.pack.manifest().id().clone(),
-            incoming.pack.manifest().version(),
-        );
-        self.definitions = fielded;
-        self.fitted_definitions = fitted;
-        self.loaded.insert(key, incoming);
+        if incoming.pack.holds_catalog_kinds() {
+            let merged = self.studio_merged_packs(&incoming)?;
+            let fielded = crate::definitions::Catalog::build(&merged, crate::NS)?;
+            let (fielded, fitted) =
+                Self::bind_catalogs_from_fielded(fielded, self.goods.as_deref())?;
+            self.definitions = fielded;
+            self.fitted_definitions = fitted;
+        }
+        let manifest = incoming.pack.manifest();
+        self.loaded
+            .insert((manifest.id().clone(), manifest.version()), incoming);
         self.reindex();
         Ok(())
     }

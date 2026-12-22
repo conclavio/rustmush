@@ -18,21 +18,33 @@
 > - **Two ways to add new work (D-34-5).** The forms still add to an existing pack. The wizards make a
 >   new one, except the storefront wizard, which adds to the packs of a port that exists.
 > - **The service has five operations (D-34-7):** `Catalog`, `Read`, `Check`, `Publish` and `Assist`.
-> - **Publish never raises a version (D-34-2).** It applies the version the document states, so the
->   author raises it. The `tacsim:studio_seed:` and `tacsim:studio_rules:` rows were not built.
->   - A campaign pack is applied to the live world and stays there.
->   - A rules pack replaces the running catalog's copy at once and is lost at the next restart. It
->     does not wait for a restart.
->   - `market/goods.json` takes effect at once and lasts until the next restart.
->   - The other tables go on a shelf in memory that the game does not read.
+> - **Publish is a trial on a running world (D-34-2, amended by Q-53-22).** The repository is the only
+>   lasting copy, and the `tacsim:studio_seed:` and `tacsim:studio_rules:` rows were not built. The
+>   summary starts with one of four outcomes:
+>   - **Applied to the world.** A world pack (a station, a region, a cast, a crew, passengers, quests,
+>     the lane, the relay star, an arena) is applied to the running world and stays there. When the
+>     document is changed but still has the version that the world holds, Publish raises the version
+>     by one.
+>   - **Live until restart.** `market/goods.json` takes effect at once and is lost at the next
+>     restart. Hold and locker limits still follow the build.
+>   - **Stored for the next build.** A rules pack or any other table is kept in memory, where only the
+>     studio reads it. The running game keeps the definitions that it booted with. Commit the file.
+>   - **Refused.** The game cannot load the document, and nothing was published.
+> - **Check refuses what Publish cannot apply (Q-53-20).** It runs the same loaders and the station
+>   checks of `@atlas/pack` before anything is written. A fault that the
+>   world's own copy already has does not count against the new text. It also raises a pin that is older than the
+>   version the world holds. A `terms.port`, `origin` or `destination` is a port's venue word
+>   (`ceres`), never its entry id (`ceres_port`).
+> - **To change a house mind's envelope and its manifest,** publish the envelope first. Check then
+>   compares the manifest's digest with the text that a pull request writes for the stored envelope.
 > - **There is a third exit.** With the content pull request service switched on
 >   ([ops.md](../ops.md#content-pull-requests)), the workspace is committed to a branch of a
 >   checkout and can be pushed as a pull request.
 > - **The cascade re-signs every pack that depends on the signed one (§3.4),** at any depth. The studio
 >   merges the new pins into the author's staged files.
 > - **The relay service, the proving conduct and the proving scenarios are in the studio now** (the
->   last row of the §1 table). They can be edited, checked and published, but publishing them
->   changes nothing in play. The studio lists 143 documents.
+>   last row of the §1 table). They can be edited, checked and published, but publishing them only
+>   stores them for the next build. The studio lists 143 documents.
 > - **Regenerate exists for some fields only (§3.1).** They are persona, background, speech, goals,
 >   knows and fallback for an NPC, and introduction and completion for a quest. No field has a lock.
 >   The only lock is the one on the ID of an entry that the world already holds.
@@ -77,6 +89,11 @@ Every file in `crates/tacsim/content/` (20 directories and 2 root files) is part
 `WorldgenPanel.svelte` (`Builder tools`) adds a `Content Studio` tab alongside `Terrain & Arena Studio`, `Unit Designer`, and `Room Drafts (@gen)`. Inside `Content Studio`, secondary pills switch between **`NPCs & Cast`**, **`Quests`**, **`Components & Goods`**, and **`Corridor & Relays`**.
 
 ### `D-34-2` (Ruling on `Q-34-2`): Live Dev-World Publish + Repo Export
+
+> **Amended 2026-12-21 by Q-53-22** ([doc 53](53-clients-and-studio-retrospective.md)). Nothing is
+> stored for the next boot. Publish names one of four outcomes; the note at the top of this page has
+> them. Items 1 and 2 below are the draft as it was ruled.
+
 Every studio slice supports both **Publish to Running World** (for immediate testing on the dev instance) and **Download for Repo**:
 1. **Live Dev-World Publish for `campaign_seed` packs (`cast`, `crew`, `passengers`, `quests`, `relays`, `lane`)**:
    - `@atlas/pack apply` and `@tacsim/seed` only read packs that were pre-loaded into `AtlasState::shelf` or `TacsimStore` at server boot.
@@ -122,7 +139,7 @@ All shipped content files are compiled into the binary via `include_str!` in `cr
 with a typed `op` enum inside `ContentStudioRequest`:
 - `Catalog`: Returns the live reference index (`ports`, `rooms` with authored + live `details`, `npcs` with `code_bound` flags, `lore_pools`, `goods`, `interfaces`, `command_refs`, and pack latch states).
 - `Check { pack_kind, content, live_check }`: Runs `pack_digest` over `RulesPack::canonical_value` (or standalone table validators), infers `manifest.requires`, and runs applier `.check()` against the live world when `live_check: true`.
-- `Publish { content, relocate_npcs }`: Applies a `campaign_seed` pack live via `mush_content::module::apply_pack` (or registers a `rules_definition` row for next boot).
+- `Publish { content, relocate_npcs }`: Applies a `campaign_seed` pack live via `mush_content::module::apply_pack`, or keeps a `rules_definition` pack for the next build (Q-53-22).
 - `Assist(ContentAssistRequest)`: Runs a structured LLM co-authoring pass.
 
 ### `D-34-8`: `LlmFeature::ContentAssist` & `BUILDER_LLM` Gate
