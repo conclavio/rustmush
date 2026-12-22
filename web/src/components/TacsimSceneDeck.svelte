@@ -580,6 +580,7 @@
     tacticalExpanded ||
       app.tacsim.spaceFire.mounts.length > 0 ||
       app.tacsim.spaceFire.lock !== null ||
+      (app.tacsim.spaceFire.damagedSubsystems?.length ?? 0) > 0 ||
       app.tacsim.spaceFire.picket?.hailed === true,
   );
   const liveVoyageEtaText = $derived.by(() => {

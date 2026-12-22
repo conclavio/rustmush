@@ -4042,7 +4042,8 @@ namespace TacSim.Space
                     PdcModeLabel = "AUTO";
                 else if (pdcRaw == "MAN" || pdcRaw == "MANUAL")
                     PdcModeLabel = "MAN";
-                bool vitalsCrit = IsHullWrecked || HullIntegrityPct < 30 || HeatPermille >= 950 || _damagedSubsystems.Exists(slug => SubsystemPatchRemainingMs(slug) != 0);
+                // Not DamagedSubsystems: an old fault outside a fight is no new alarm.
+                bool vitalsCrit = IsHullWrecked || HullIntegrityPct < 30 || HeatPermille >= 950 || _activeSubsystemCrits.Count > 0;
                 if (vitalsCrit && !_wasSpaceVitalsCritical)
                     OnSpaceCriticalAlarm?.Invoke("vitals_critical");
                 _wasSpaceVitalsCritical = vitalsCrit;

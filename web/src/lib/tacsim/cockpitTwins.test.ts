@@ -202,10 +202,6 @@ describe("B-215 and B-220: the engineering strip", () => {
     app.tacsim.observeSpaceCockpit(frame({ bubble_active: false, crits: ["drive"], damaged_subsystems: ["drive", "sensor"], patches: [] }));
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
-    if (!button("emergency coolant blowdown")) {
-      await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
-      await tick();
-    }
     expect(button("emergency coolant blowdown")!.disabled).toBe(true);
     expect(button("emergency coolant blowdown")!.title).toBe("Works only in a combat bubble");
     expect(button("deploy ecm decoy canister")!.disabled).toBe(true);

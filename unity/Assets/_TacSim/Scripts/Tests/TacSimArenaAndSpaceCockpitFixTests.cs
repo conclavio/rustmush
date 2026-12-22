@@ -465,6 +465,25 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B220_AnOldFaultOutsideAFightSoundsNoAlarm()
+        {
+            var space = SpaceFight();
+            var alarms = new List<string>();
+            space.OnSpaceCriticalAlarm += alarms.Add;
+            void Frame(int hullPct, string rest) => space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": " + hullPct + ", " + rest + " }"));
+            const string docked = @"""bubble_active"": false, ""crits"": [], ""damaged_subsystems"": [""sensor""], ""patches"": []";
+            Frame(90, docked);
+            CollectionAssert.IsEmpty(alarms, "on boarding a ship with an old fault");
+            Frame(90, @"""bubble_active"": true, ""crits"": [""sensor""], ""damaged_subsystems"": [""sensor""], ""patches"": []");
+            Assert.AreEqual(1, alarms.Count, "a fault in a fight");
+            Frame(90, @"""bubble_active"": true, ""crits"": [], ""damaged_subsystems"": [""sensor""], ""patches"": [{ ""subsystem"": ""sensor"", ""remaining_ms"": 0 }]");
+            Frame(90, docked);
+            Assert.AreEqual(1, alarms.Count, "as the fight ends");
+            Frame(20, docked);
+            Assert.AreEqual(2, alarms.Count, "the old fault does not hide a failing hull");
+        }
+
+        [Test]
         public void B137_TheEmconKeyCyclesFromThePostureOfTheFeed()
         {
             var space = SpaceFight();
