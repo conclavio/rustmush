@@ -1966,7 +1966,6 @@ namespace TacSim.UI
             int maxBytesPerWave = 512 * 1024,
             string baseBranch = "main",
             bool splitByDomain = true,
-            string contentPrefix = "crates/tacsim/content",
             string remoteName = "origin",
             bool draftPr = false)
         {
@@ -1976,7 +1975,6 @@ namespace TacSim.UI
                 maxBytesPerWave,
                 baseBranch,
                 splitByDomain,
-                contentPrefix,
                 remoteName,
                 draftPr);
             StatusMessage = LastPrWaveStackExport.Summary;
