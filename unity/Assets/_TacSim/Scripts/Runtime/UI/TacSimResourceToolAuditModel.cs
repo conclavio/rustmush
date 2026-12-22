@@ -1024,22 +1024,6 @@ namespace TacSim.UI
             return "F";
         }
 
-        private static string SanitizeSlug(string raw)
-        {
-            if (string.IsNullOrEmpty(raw)) return "resource";
-            var sb = new StringBuilder(raw.Length);
-            bool prevUnderscore = false;
-            for (int i = 0; i < raw.Length; i++)
-            {
-                char ch = char.ToLowerInvariant(raw[i]);
-                bool ok = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_';
-                if (ok) { sb.Append(ch); prevUnderscore = ch == '_'; }
-                else if (!prevUnderscore) { sb.Append('_'); prevUnderscore = true; }
-            }
-            string s = sb.ToString().Trim('_');
-            return string.IsNullOrEmpty(s) ? "resource" : s;
-        }
-
         private static bool IsScaleValid(JsonNode row)
         {
             if (row == null || !row.IsObject || !row.ContainsKey("scale") || row["scale"].IsNull) return true;

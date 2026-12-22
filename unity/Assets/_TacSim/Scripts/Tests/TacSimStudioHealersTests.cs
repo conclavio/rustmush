@@ -170,6 +170,26 @@ namespace TacSim.Tests
                 ("relays/service-v1.json", d => d["billing"]["governments"] = JsonNode.NewArray()),
                 ("sensors/thermal_mk1.json", d => d["entries"]["tacsim.sensor.thermal_mk1"]["def"]["max_attenuation"] = JsonNode.FromLong(0)),
                 ("plants/plants.json", d => d["entries"]["tacsim.plant.light_mk1"]["def"]["mass_kg"] = JsonNode.FromLong(900)),
+                ("plants/plants.json", d => d["entries"]["tacsim.plant.light_mk1"]["def"]["states"] = JsonNode.Parse(@"[""off"", ""online""]")),
+                ("cores/cores.json", d => d["entries"]["tacsim.core.line"]["def"]["governed"] = JsonNode.FromBool(false)),
+                ("ammunition/ap_30.json", d => d["entries"]["tacsim.ammunition.ap_30"]["def"]["penetration_class"] = JsonNode.FromString("frangible")),
+                ("resolution.json", d =>
+                {
+                    var def = d["entries"]["tacsim.resolution.stock"]["def"];
+                    def["p_min"] = JsonNode.FromLong(500);
+                    def["p_max"] = JsonNode.FromLong(500);
+                }),
+                // The heals of guns, fits and mounts put stock content here, so Heal All leaves these kinds out.
+                ("weapons/cannon_105.json", d => d["entries"]["tacsim.weapon.cannon_105"]["def"]["ammunition"] = JsonNode.FromString("tacsim.ammunition.he_501")),
+                ("space/fits.json", d => d["entries"]["tacsim.space_fit.dray"]["def"]["mounts"][0]["mount"] = JsonNode.FromString("tacsim.space_mount.turret_lazer")),
+                ("space/mounts.json", d =>
+                {
+                    var def = d["entries"]["tacsim.space_mount.turret_laser"]["def"];
+                    var laser = def["family"]["laser"].Clone();
+                    laser["base_damage"] = JsonNode.FromLong(41);
+                    def["family"] = JsonNode.NewObject();
+                    def["family"]["lazer"] = laser;
+                }),
                 // No such section. The escort also has no drive, which is legal.
                 ("units/tv_escort.json", d => d["entries"]["tacsim.unit.tv_escort"]["def"]["components"][0]["section"] = JsonNode.FromString("nose")),
             };
@@ -209,12 +229,15 @@ namespace TacSim.Tests
         {
             var live = Live(ReadContent("tacsim", "content"));
             var blank = JsonNode.FromString(string.Empty);
-            // A quest is the one kind of pack that Heal All mends today.
             var breaks = new List<(string repoPath, Func<JsonNode, JsonNode> holder, string key, JsonNode bad)>
             {
                 // The givers of these two are in the quest's own pack, so npc_pack is not written.
                 ("quests/guided_onboarding.json", d => d["entries"]["quest.guide_01_coop_enroll"]["def"]["checkpoints"][0], "id", blank),
                 ("passengers/stickney.json", d => d["entries"]["quest.leila_second_reading"]["def"]["checkpoints"][0], "id", blank),
+                ("ammunition/ap_30.json", d => d["entries"]["tacsim.ammunition.ap_30"]["def"], "damage", JsonNode.FromLong(0)),
+                ("cores/cores.json", d => d["entries"]["tacsim.core.line"]["def"], "class", JsonNode.FromString("IV")),
+                ("plants/plants.json", d => d["entries"]["tacsim.plant.light_mk1"]["def"], "mass_kg", JsonNode.FromLong(0)),
+                ("resolution.json", d => d["entries"]["tacsim.resolution.stock"]["def"], "p_max", JsonNode.FromLong(1200)),
             };
             foreach (var (repoPath, holder, key, bad) in breaks)
             {

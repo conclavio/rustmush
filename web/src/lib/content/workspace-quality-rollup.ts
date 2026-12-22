@@ -112,6 +112,7 @@ import {
 import {
   analyzeBallisticsPowerPackReadiness,
   auditCatalogBallisticsPowerSuite,
+  healBallisticsPowerPack,
   isBallisticsPowerPackDoc,
 } from "./ballistics-power-studio";
 import {
@@ -458,10 +459,14 @@ function stagedCatalog(
 
 /**
  * The domains that Heal All mends: those whose healer changes only what the loader refuses, or a pin
- * that is out of date. The healers of guns, fits, mounts, sensors, rounds, cores, plants, units and
- * hulls also change legal values or add stock content, so they stay out until they keep to that rule.
+ * that is out of date. `ballistics_power` holds the resolution tables, rounds, cores and plants.
+ * The healers of guns, fits and mounts put a stock name or stock figures in place of an unknown one,
+ * and those of sensors, units and hulls change legal values, so they stay out.
  */
-const HEAL_ALL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQualityDomain>(["quest"]);
+const HEAL_ALL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQualityDomain>([
+  "quest",
+  "ballistics_power",
+]);
 
 function evaluateSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
@@ -1031,6 +1036,10 @@ function healSingleWorkspaceFile(
     case "quest": {
       const r = healQuestPackIntegrity(file.currentDoc, catalog, file.id);
       return { doc: r.doc, healed: r.healed && r.totalFixes > 0, actionsCount: r.totalFixes };
+    }
+    case "ballistics_power": {
+      const r = healBallisticsPowerPack(file.currentDoc);
+      return { doc: r.doc, healed: r.changed, actionsCount: r.totalActions };
     }
     default:
       return { doc: file.currentDoc, healed: false, actionsCount: 0 };

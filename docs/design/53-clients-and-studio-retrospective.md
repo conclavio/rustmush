@@ -895,13 +895,15 @@ new routes are ones the loader refuses.
 Since this survey, the healers of the corridor, storefront, charter, cast, industry, supply chain, region
 and outer bodies packs were withdrawn on both clients. So were the full heals of the goods, hardware, encounter, mind,
 look, arena, relay, tariff, cab, resource and tool packs, and the button that wrote cast dialogue. Heal All now
-mends quests only, because the other healers that are left also change legal values or add stock content. It
-changes only what the loader refuses, or a pin that is out of date. The web shows each change, asks, and can
-undo it. A web test runs every healer that a button calls over every shipped file
-(`web/src/lib/content/healers.test.ts`). Heal All finds no change. Six single heals still change shipped files,
-and the test names each file: `healStationReleaseGateFull` and `healStationDetails` (four stations),
-`healUnitReleaseGateFull` (six units), `healShipFlightLogistics` (five of them), `healUnitVulnerabilityIntegrity`
-(one unit) and `healSpaceFitPack` (`space/fits.json`). Their mend belongs to the gun, ship and station tools.
+mends quests, and packs of resolution tables, rounds, cores and plants. It changes only what the loader refuses,
+or a pin that is out of date. The web shows each change and asks, and one Undo takes them all back. The healers of
+guns, ship fits and space mounts no longer change a shipped file, but they put a stock name or stock figures in
+place of an unknown one, so Heal All leaves them out. Those of sensors, units and hulls also change legal values.
+A web test runs every healer that a button calls over every shipped file
+(`web/src/lib/content/healers.test.ts`). Heal All finds no change. Four single heals still change shipped files,
+and the test names each file: `healStationDetails` (four stations), `healUnitReleaseGateFull` (six units),
+`healShipFlightLogistics` (five of them) and `healUnitVulnerabilityIntegrity` (one unit). Their mend belongs to
+the ship and station tools.
 The audits of these packs show no letter.
 
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust

@@ -366,9 +366,6 @@ namespace TacSim.UI
         }
 
         public const long HubCapitalFloorCr = 100000L;
-        public const long DefaultPropellantAskCr = 45L;
-        public const long DefaultProvisionsAskCr = 12L;
-        public const long DefaultEssentialStockQty = 500L;
 
         public sealed class StudioCorridorOneWayLeg
         {

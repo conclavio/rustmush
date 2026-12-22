@@ -213,10 +213,12 @@ namespace TacSim.UI
 
         /// <summary>
         /// The domains that Heal All mends: those whose healer changes only what the loader refuses, or a pin
-        /// that is out of date. The healers of guns, fits, mounts, sensors, rounds, cores, plants, units and
-        /// hulls also change legal values or add stock content, so they stay out until they keep to that rule.
+        /// that is out of date. "ballistics_power" holds the resolution tables, rounds, cores and plants.
+        /// The healers of guns, fits and mounts put a stock name or stock figures in place of an unknown one,
+        /// and those of sensors, units and hulls change legal values, so they stay out.
         /// </summary>
-        private static readonly HashSet<string> HealAllDomains = new HashSet<string>(StringComparer.Ordinal) { "quest" };
+        private static readonly HashSet<string> HealAllDomains =
+            new HashSet<string>(StringComparer.Ordinal) { "quest", "ballistics_power" };
 
         private static StudioWorkspaceFileQualityRow EvaluateSingleFile(
             string id,
@@ -731,6 +733,13 @@ namespace TacSim.UI
                     actionsCount = r.TotalFixes;
                     healed = r.Healed && actionsCount > 0;
                     return next;
+                }
+                case "ballistics_power":
+                {
+                    var r = TacSimBallisticsPowerModel.HealPack(doc);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed;
+                    return r.Doc;
                 }
                 default:
                     return doc;

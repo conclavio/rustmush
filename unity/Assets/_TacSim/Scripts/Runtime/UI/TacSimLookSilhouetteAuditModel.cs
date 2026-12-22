@@ -460,20 +460,6 @@ namespace TacSim.UI
             return "F";
         }
 
-        private static string OppositeHorizontalFacing(string facing)
-        {
-            switch (facing)
-            {
-                case "right": return "left";
-                case "left": return "right";
-                case "front_right": return "front_left";
-                case "front_left": return "front_right";
-                case "rear_right": return "rear_left";
-                case "rear_left": return "rear_right";
-                default: return null;
-            }
-        }
-
         public static StudioLookVisualReadinessReport AnalyzeVisualReadiness(JsonNode doc, IReadOnlyList<StudioModelCatalogEntry> models = null)
         {
             var audit = Audit(doc, models);

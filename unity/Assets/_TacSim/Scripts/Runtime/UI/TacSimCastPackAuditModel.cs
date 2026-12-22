@@ -307,9 +307,6 @@ namespace TacSim.UI
         private static long DefaultTokensForTier(string tier) =>
             tier == "major" ? 1600L : tier == "extra" ? 400L : 800L;
 
-        private static int TierRank(string tier) =>
-            tier == "major" ? 0 : tier == "minor" ? 1 : 2;
-
         public static StudioCastTokenAndLoreBudgetReport AnalyzeTokenAndLoreBudget(
             JsonNode doc,
             ContentStudioCatalog catalog,
