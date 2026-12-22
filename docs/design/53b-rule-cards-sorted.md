@@ -1,8 +1,9 @@
-# 53b. The rule cards, sorted — the first half of unit CL.5
+# 53b. The rule cards, sorted and deleted — unit CL.5
 
 **Read at:** `036fbf34b` (2026-12-22). **Unit:** CL.5 of [53](53-clients-and-studio-retrospective.md),
 "Rules text goes home". This page is the sorting list that the unit's test asks for. The second half
-deletes the cards and gives each panel a help link. It has not been started.
+deleted the cards and gave each trade tab a help link. It was done on 2026-12-22, and §6 has its counts.
+Sections 1 to 5 describe the cards as they were before that.
 
 ## 1. What the cards were
 
@@ -96,9 +97,9 @@ is charged", while the lapse gives their bond to the poster. `POST_PREVIEW` says
 takes any job nobody accepts, while it takes only those bound for Ceres.
 
 **For the second half.** Fifteen more builders read only the port or the hull class, so most of their
-text is fixed too. Doc 53 counts them as planners and they are not in these tables. Raids run only
-where a server turns the raid director on, and Houses buy only where a server names a policy; the pages
-say so.
+text is fixed too. Doc 53 counts them as planners and they are not in these tables. §6 says which two
+went. Raids run only where a server turns the raid director on, and Houses buy only where a server
+names a policy; the pages say so.
 
 ## 5. The cards
 
@@ -646,3 +647,54 @@ say so.
 | `buildCampaignOperationsTickRulesAdvisor` | internals |  |  |
 | `buildCampaignDefenderNoticeRulesAdvisor` | internals |  |  |
 | `buildCampaignBoundaryFactRulesAdvisor` | internals |  |  |
+
+## 6. The second half: the cards are gone
+
+**Done 2026-12-22, on `64b9b80c8`.** The 510 cards of §5 and two more were deleted on both clients, with
+their rows, buttons, types and tests.
+
+| | Before | After |
+| --- | ---: | ---: |
+| `web/src/lib/tacsim/economy.ts`, lines | 64,476 | 29,769 |
+| `web/src/lib/tacsim/economy.test.ts`, lines | 14,742 | 6,146 |
+| `TacSimEconomyParsers.cs`, lines | 54,498 | 28,562 |
+| `TacSimEconomyPanels.cs`, lines | 28,971 | 13,298 |
+| Unity test files | 424 | 174 |
+| The web's main script | 6,653.51 kB | 5,407.27 kB |
+| The same, compressed | 1,958.90 kB | 1,534.16 kB |
+
+251 wave test files held only card text and are gone, and one new test file was added. Ten more keep the
+part that tests a planner. `rulesCards.ts` and `RulesReference.svelte`, which only held the cards, went too.
+
+**The fifteen builders that read only the port or the hull class.** Each was called for every port, or
+for every hull class, and what it shows was compared. Two showed the same words each time, and were
+deleted:
+
+| Card | Page that owns the rule |
+| --- | --- |
+| `buildBerthLockerAndImportDutyAdvisor` | [`exchange`](../help/exchange.md), and [`law`](../help/law.md) for the import duty |
+| `buildSpacecraftHullComparisonMatrix` | [`ships`](../help/ships.md), "Settling at a site" |
+
+Thirteen show other words, or at least another label, at another port or for another hull, and stay:
+`buildSurfaceRaiderThreatAdvisor`, `buildOuterSystemArbitragePlanner`, `buildFivePortPriceAtlas`,
+`buildSlackLineCrewDirectory`, `buildPortOrgLiquidityAtlas`, `buildSixPortCastDirectory`,
+`buildWorkshopLaborTariffSchedule`, `buildRelayTrunkCoverageAtlas`, `buildDrayPBayPairingPlanner`,
+`buildSpaceCombatMountAndScreenPlanner`, `buildOuterSystemBodiesAtlas`,
+`buildShipInteriorAndStowageAtlas` and `buildSpaceRcsAndMagazineAtlas`. Their figures are still typed
+into both clients by hand. Unit CL.6 is the place to end that.
+
+**The help links.** Each trade tab has one, and it sends `help <page>`: `trade` for the exchange book,
+`exchange` for the price history and for the jobs, `works` for the works and the yard, and `orders` for
+the sailing plan. A test on each client reads that the page exists. On the web, a test fails if any
+function in `economy.ts` takes arguments and uses none of them. The trade window shows the whole page in a
+panel of its own, on the web under the header and in Unity over the open tab. The page stays out of the
+tab's lines, so the tab keeps its cards and its picks.
+
+**B-108.** Two planners that stay also gave the Kirkwood duty. The interdiction card named an amount with no
+regard to who holds the approach, and 50 cr for an empty hold. It names none now, on both clients, and
+points to `+ship/plan` and [`law`](../help/law.md). It values the cargo at risk at the catalog price where
+the board has none. `buildPolityCustomsDutyAdvisor` keeps its two amounts, and says that they apply only
+while the Republic holds the place. No feed tells a client who holds it.
+
+**B-107.** Unity's Industry tab now compares the data that it draws with what it drew last, and leaves
+its cards alone when a line changes none of it.
