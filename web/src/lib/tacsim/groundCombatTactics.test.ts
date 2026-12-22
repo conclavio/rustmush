@@ -428,6 +428,14 @@ describe("groundCombatTactics", () => {
     );
     expect(objOn?.onObjective).toBe(true);
     expect(objOn?.summary).toBe("Obj A: On Point");
+    // B-122: the server counts the square's corners, and nothing past its sides
+    const at = (x: number, y: number): boolean | undefined =>
+      evaluateObjectiveTelemetry(
+        makeFrame({ cell: [x, y], objective: { cell: [30, 30], letter: "K", radius_cells: 5 } }),
+        1000,
+      )?.onObjective;
+    expect(at(25, 25)).toBe(true);
+    expect(at(24, 30)).toBe(false);
 
     const tally = summarizeSensorForces([
       { ...base, designator: "R2", friendly: true, relation: "friend", reads_dead: false },

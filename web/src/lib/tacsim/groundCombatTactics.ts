@@ -1320,7 +1320,8 @@ export function evaluateObjectiveTelemetry(
     distCells > 0.01
       ? ((Math.round((Math.atan2(dx, dy) * 180) / Math.PI) % 360) + 360) % 360
       : Math.round(((frame.heading_deg % 360) + 360) % 360);
-  const onObjective = distCells <= obj.radius_cells;
+  // The server counts the square, not the circle (`HoldObjective::square_contains`, B-122).
+  const onObjective = Math.max(Math.abs(dx), Math.abs(dy)) <= obj.radius_cells;
   const label = obj.letter ? `Obj ${obj.letter}` : "Objective";
   const driveCommand = obj.letter ? `DRIVE ${obj.letter}` : `DRIVE ${obj.cell[0]},${obj.cell[1]}`;
   const summary = onObjective
