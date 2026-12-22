@@ -354,7 +354,8 @@ namespace TacSim.Tests
                     Hear(line);
                     Assert.AreEqual(banner == "up" || (banner != "down" && before), coord.Hud.Overlays.IsSpacePicketAlertVisible, line);
                 }
-                Assert.AreEqual(banner != "none", TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(line, out _), line);
+                Assert.AreEqual(banner != "none", TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(line, out var ev), line);
+                if (line.StartsWith("[SPACE] Drive")) Assert.AreEqual("CONTACT", ev.Tag);
             }
         }
 
@@ -370,6 +371,28 @@ namespace TacSim.Tests
             coord.SimulateServerSystemLineForTests(hail);
             Assert.IsTrue(coord.Hud.Overlays.IsSpacePicketAlertVisible);
             Assert.AreEqual("ALL (1)", coord.Hud.Overlays.GetSpaceLogFilterLabelForTests(0));
+        }
+
+        [Test]
+        public void B116_TheBannersOwnButtonsLeaveItUpUntilTheServerAnswers()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var overlays = coord.Hud.Overlays;
+            var sent = new List<string>();
+            overlays.OnCommandRequested += sent.Add;
+            void Click(string field) => ((Button)typeof(TacSimMissionOverlays)
+                .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(overlays)).onClick.Invoke();
+            coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Text = "[RADIO +0.020s light-lag (6000 m)] Republic Customs Corvette: \"Heave-to under 10 m/s" });
+            Click("_spacePicketSubmitBtn");
+            coord.SimulateServerSystemLineForTests("You hold no bridge station on this ship.");
+            Assert.IsTrue(overlays.IsSpacePicketAlertVisible, "A refused submit clears nothing");
+            Click("_spacePicketRunBtn");
+            Click("_spacePicketRunBtn");
+            Assert.IsTrue(overlays.IsSpacePicketAlertVisible, "The ship has run only when the server says so");
+            coord.SimulateServerSystemLineForTests("[PICKET] You refuse inspection. Republic Customs Corvette `customs_1` is logging the run.");
+            Assert.IsFalse(overlays.IsSpacePicketAlertVisible);
+            CollectionAssert.AreEqual(new[] { "+helm/submit", "+helm/run" }, sent);
         }
 
         /// <summary>A driven unit with two ready guns that holds the contact locked.</summary>

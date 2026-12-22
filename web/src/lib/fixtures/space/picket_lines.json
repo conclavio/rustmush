@@ -22,6 +22,7 @@
   { "banner": "keep", "line": "[PICKET] Republic Customs assessed the hull at Kirkwood in her pilot's absence and cleared her." },
   { "banner": "keep", "line": "14:05 UTC [PICKET] Republic Customs recorded an unpaid contraband fine against carrier_1 (4000 kg unlicensed `strategic_ore`); see +record and +debts." },
   { "banner": "down", "line": "[SPACE] Interdiction contact cleared; local bubble closed and transit burn resumed." },
+  { "banner": "down", "line": "[SPACE] Drive offline; hull adrift as an open-epoch derelict with 48 hours of life support." },
   { "banner": "none", "line": "Cannot engage autopilot while in an active interdiction bubble." },
   { "banner": "none", "line": "[RADIO +0.020s light-lag (6000 m)] Kestrel: \"Republic Customs Corvette: heave to for the customs picket.\"" },
   { "banner": "none", "line": "[SPACE] Backup mind: heaving to." }

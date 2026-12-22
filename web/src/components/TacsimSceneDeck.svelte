@@ -86,7 +86,6 @@
     formatNearestCanopyBodyBadge,
     formatSpaceAttitudeBadge,
     formatSpaceMiningTelemetryBadge,
-    getActivePicketAlert,
     isSpaceDockingActive,
     isSpaceHullDisabled,
     nextSpaceEmconPosture,
@@ -1916,7 +1915,7 @@
       copiedSpaceLogTimer = null;
     }, 1800);
   }
-  const activePicketAlert = $derived(getActivePicketAlert(app.tacsim.spaceCombatEvents));
+  const activePicketAlert = $derived(app.tacsim.spacePicketAlert);
   let lastTriggeredSpacePulseSeq = 0;
   let lastSpaceCombatAudioSeq = 0;
   let lastLiveTorpedoCount = 0;

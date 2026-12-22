@@ -678,6 +678,8 @@ export class TacsimPortStore {
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
   /** Review B-52: Cumulative space combat engagement tally covering the full battle beyond the 24-event ring. */
   spaceCombatTally = $state<SpaceCombatTally | null>(null);
+  /** B-116: the last word of the customs picket that holds the ship, or null. A long fight does not push it out. */
+  spacePicketAlert = $state<SpaceCombatEvent | null>(null);
   /** Wave ES: Live helm guidance mode and decoupled free-flight indicator tracked from space Sys confirmations. */
   spaceGuidanceMode = $state<string | null>(null);
   spaceDecoupled = $state(false);
@@ -924,6 +926,7 @@ export class TacsimPortStore {
     this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
     this.#lastOrbitalClusterId = null;
     this.spaceCombatEvents = [];
+    this.spacePicketAlert = null;
     this.spaceCombatTally = null;
     this.spaceGuidanceMode = null;
     this.spaceDecoupled = false;
@@ -1164,6 +1167,7 @@ export class TacsimPortStore {
   #pushSpaceCombatEvent(ev: SpaceCombatEvent): void {
     // Review B-52: Accumulate full cumulative engagement tally before slicing the 24-item display ring.
     this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, ev);
+    if (ev.picketActive !== undefined) this.spacePicketAlert = ev.picketActive ? ev : null;
     // Who submits or runs hears the picket's line twice: in the room and as their own reply.
     const last = this.spaceCombatEvents.at(-1);
     const repeat =

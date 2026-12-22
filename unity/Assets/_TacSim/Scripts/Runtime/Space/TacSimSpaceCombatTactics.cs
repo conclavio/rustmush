@@ -373,6 +373,7 @@ namespace TacSim.Space
         // Lines after which no picket holds the ship. A contact may be a raider, so it raises nothing.
         private static readonly Regex RxPicketDown = new Regex(
             @"^\[SPACE\] Interdiction contact (?:detected|cleared)|" +
+            @"^\[SPACE\] Drive offline; hull adrift|" +
             @"^\[PICKET\] .*(?:customs clearance granted|granted customs clearance)|" +
             @"^\[PICKET\] You (?:refuse inspection|burn past)|" +
             @"^No customs picket is hailing this ship|" +
@@ -381,6 +382,7 @@ namespace TacSim.Space
         // Other words of customs: worth a row in the log, and the banner stays as it is.
         private static readonly Regex RxPicketOther = new Regex(
             @"^(?:\d\d:\d\d UTC )?\[PICKET\] |^Republic Customs is still recording ");
+        private static readonly Regex RxContactLine = new Regex(@"^\[SPACE\] (?:Interdiction|Drive offline)");
         private static readonly Regex RxLineTag = new Regex(@"^\[[^\]]*\] ");
         private static readonly Regex RxCorvetteId = new Regex(@"Corvette `([^`]+)`");
 
@@ -400,7 +402,7 @@ namespace TacSim.Space
             {
                 Kind = "picket",
                 ToneHex = up ? "#FFCC55" : "#88CCEE",
-                Tag = line.StartsWith("[SPACE] Interdiction", StringComparison.Ordinal) ? "CONTACT" : "PICKET",
+                Tag = RxContactLine.IsMatch(line) ? "CONTACT" : "PICKET",
                 Summary = Truncate(RxLineTag.Replace(line, string.Empty).Replace("`", string.Empty), 56),
                 TargetId = RxCorvetteId.Match(line).Groups[1].Value,
                 PicketActive = up || down ? up : (bool?)null

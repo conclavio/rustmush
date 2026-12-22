@@ -4895,12 +4895,7 @@ namespace TacSim.UI
             _spacePicketStopBtn = pktStopBtn;
             SetRect(pktStopBtn.GetComponent<RectTransform>(), new Vector2(0.50f, 0f), new Vector2(0.66f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
             if (pktStopBtn.GetComponentInChildren<Text>() != null) pktStopBtn.GetComponentInChildren<Text>().fontSize = 8;
-            var pktSubBtn = CreateBtn(_spacePicketAlertBar.transform, "SUBMIT", new Color(0.16f, 0.46f, 0.36f), () =>
-            {
-                _spacePicketAlertActive = false;
-                _spacePicketAlertBar.SetActive(false);
-                OnCommandRequested?.Invoke("+helm/submit");
-            });
+            var pktSubBtn = CreateBtn(_spacePicketAlertBar.transform, "SUBMIT", new Color(0.16f, 0.46f, 0.36f), () => OnCommandRequested?.Invoke("+helm/submit"));
             _spacePicketSubmitBtn = pktSubBtn;
             SetRect(pktSubBtn.GetComponent<RectTransform>(), new Vector2(0.66f, 0f), new Vector2(0.83f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
             if (pktSubBtn.GetComponentInChildren<Text>() != null) pktSubBtn.GetComponentInChildren<Text>().fontSize = 8;
@@ -4908,8 +4903,6 @@ namespace TacSim.UI
             {
                 if (!ConsumeOrArmSpaceConfirm("space_picket_run", _spacePicketRunBtn, "RUN", "CONFIRM"))
                     return;
-                _spacePicketAlertActive = false;
-                _spacePicketAlertBar.SetActive(false);
                 OnCommandRequested?.Invoke("+helm/run");
             });
             _spacePicketRunBtn = pktRunBtn;

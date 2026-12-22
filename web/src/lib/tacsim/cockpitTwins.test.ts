@@ -13,7 +13,6 @@ import TacsimSceneDeck from "../../components/TacsimSceneDeck.svelte";
 import { GameApp } from "../game.svelte";
 import type { RoomView } from "../proto";
 import type { WebSocketLike } from "../ws";
-import { getActivePicketAlert } from "./space-fire";
 
 function readTable<T>(name: string): T[] {
   return JSON.parse(readFileSync(resolve(__dirname, "../fixtures/space", name), "utf-8")) as T[];
@@ -129,10 +128,11 @@ describe("B-116: the customs banner", () => {
           say(app, before);
           const logged = app.tacsim.spaceCombatEvents.length;
           say(app, row.line);
-          const up = getActivePicketAlert(app.tacsim.spaceCombatEvents) !== null;
+          const up = app.tacsim.spacePicketAlert !== null;
           const expected = row.banner === "up" || (row.banner !== "down" && before === hail);
           expect(up, `${way}: ${row.line}`).toBe(expected);
           if (row.banner === "none") expect(app.tacsim.spaceCombatEvents.length).toBe(logged);
+          if (row.line.startsWith("[SPACE] Drive")) expect(app.tacsim.spaceCombatEvents.at(-1)?.tag).toBe("Contact");
         }
       }
     }
@@ -161,6 +161,16 @@ describe("B-116: the customs banner", () => {
     expect(banner()).toBeNull();
     expect(app.tacsim.spaceCombatEvents.length).toBe(3);
     deck.unmount();
+  });
+
+  it("stays up through a fight longer than the event list", () => {
+    const app = helmApp();
+    app.tacsim.observeNarrative({ kind: "emit", actor: null, text: hail });
+    for (let shot = 0; shot < 25; shot += 1) {
+      app.tacsim.observeSys("Laser battery fired on `raider`.");
+    }
+    expect(app.tacsim.spaceCombatEvents.some((ev) => ev.kind === "picket")).toBe(false);
+    expect(app.tacsim.spacePicketAlert).not.toBeNull();
   });
 
   it("is not raised by what a player says", () => {

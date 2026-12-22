@@ -11055,17 +11055,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         ],
       },
     });
-    app.tacsim.spaceCombatEvents = [
-      {
-        seq: 1,
-        kind: "picket",
-        tone: "warn",
-        tag: "Picket",
-        summary: "Customs picket orders heave to",
-        targetId: null,
-        picketActive: true,
-      },
-    ];
+    app.tacsim.spacePicketAlert = {
+      seq: 1,
+      kind: "picket",
+      tone: "warn",
+      tag: "Picket",
+      summary: "Customs picket orders heave to",
+      targetId: null,
+      picketActive: true,
+    };
     app.picture.observeSpaceHolotank({
       range_km: 100,
       contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
@@ -13895,16 +13893,16 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       torpedoes: [{ id: "torp_jr", hostile: true, x_km: 8, y_km: 0, z_km: 0, tti_s: 14 }],
     };
     app.tacsim.spaceTowTarget = "hulk_jr";
+    app.tacsim.spacePicketAlert = {
+      seq: 1,
+      kind: "picket",
+      tone: "warn",
+      tag: "Picket",
+      summary: "Customs picket orders heave to",
+      targetId: null,
+      picketActive: true,
+    };
     app.tacsim.spaceCombatEvents = [
-      {
-        seq: 1,
-        kind: "picket",
-        tone: "warn",
-        tag: "Picket",
-        summary: "Customs picket orders heave to",
-        targetId: null,
-        picketActive: true,
-      },
       {
         seq: 2,
         kind: "beam",

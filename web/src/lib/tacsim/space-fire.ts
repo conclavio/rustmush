@@ -2454,6 +2454,7 @@ const PICKET_UP_LINES = [
 /** Lines after which no picket holds the ship. A contact may be a raider, so it raises nothing. */
 const PICKET_DOWN_LINES = [
   /^\[SPACE\] Interdiction contact (?:detected|cleared)/,
+  /^\[SPACE\] Drive offline; hull adrift/,
   /^\[PICKET\] .*(?:customs clearance granted|granted customs clearance)/,
   /^\[PICKET\] You (?:refuse inspection|burn past)/,
   /^No customs picket is hailing this ship/,
@@ -2479,7 +2480,7 @@ export function parsePicketEvent(rawLine: string, seq: number): SpaceCombatEvent
     seq,
     kind: "picket",
     tone: up ? "warn" : "info",
-    tag: line.startsWith("[SPACE] Interdiction") ? "Contact" : "Picket",
+    tag: /^\[SPACE\] (?:Interdiction|Drive offline)/.test(line) ? "Contact" : "Picket",
     summary: truncateEventText(line.replace(/^\[[^\]]*\] /, "")),
     targetId: /Corvette `([^`]+)`/.exec(line)?.[1] ?? null,
     ...(up || down ? { picketActive: up } : {}),
@@ -2571,19 +2572,6 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       summary: truncateEventText(line),
       targetId: null,
     };
-  }
-  return null;
-}
-
-/** The latest word on the customs picket, or null when no picket holds the ship. */
-export function getActivePicketAlert(
-  events: readonly SpaceCombatEvent[],
-): SpaceCombatEvent | null {
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const ev = events[i];
-    if (ev?.kind === "picket" && ev.picketActive !== undefined) {
-      return ev.picketActive ? ev : null;
-    }
   }
   return null;
 }
