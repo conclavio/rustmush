@@ -474,15 +474,7 @@ pub fn org_flyer(w: &World, hull: ObjId) -> Option<ObjId> {
     if let Some(pending) = &voyage.pending {
         return Some(pending.pilot);
     }
-    let docked = matches!(
-        crate::port::ship::berth_of(w, hull),
-        crate::port::ship::Berth::Docked { .. }
-    );
-    voyage
-        .departed
-        .as_ref()
-        .filter(|_| !docked)
-        .map(|departed| departed.pilot)
+    crate::port::voyage::departed_now(w, voyage).map(|departed| departed.pilot)
 }
 
 /// **The commissioned ships `pilot` may helm** (§4.13), lowest id first: those they
