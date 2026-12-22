@@ -1715,7 +1715,7 @@ export class TacsimPortStore {
         },
       };
       this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
-    } else if (/berth clamps release/i.test(trimmed)) {
+    } else if (/berth clamps release|the pad drops away/i.test(trimmed)) {
       const dest = this.trade.voyage?.destination || this.selectedDestination || "Corridor";
       this.trade = {
         ...this.trade,
