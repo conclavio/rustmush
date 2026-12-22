@@ -253,6 +253,10 @@ pub const ZOOM_25D_DEFAULT_PERMILLE: u16 = 500;
 /// How long the first press of a fire key on a friendly or neutral lock waits for the second.
 const FIRE_CONFIRM_WINDOW: Duration = Duration::from_secs(10);
 
+/// Where the terminal does not report held letters, fire keys closer together than this are one
+/// key held down. It is longer than the usual wait before a key starts to repeat.
+const FIRE_HELD_GAP: Duration = Duration::from_millis(800);
+
 /// How many cameras the cockpit has: the zoom table's first slots.
 const CAMERAS: usize = 3;
 
@@ -599,7 +603,8 @@ pub struct PixelView {
     rock_chosen: Option<String>,
     /// The posture last ordered, by a key or a typed line (B-137).
     emcon_ordered: Option<&'static str>,
-    /// When a fire key first asked about the friendly or neutral lock (Q-53-14).
+    /// When a fire key asked about the friendly or neutral lock (Q-53-14), or was last held
+    /// down since.
     fire_asked_at: Option<Instant>,
     /// Lines for the scrollback, until the app takes them.
     notices: Vec<String>,
@@ -914,12 +919,15 @@ impl PixelView {
                 .push(format!("{name} is {}. Nothing was fired.", reason.words()));
             return false;
         }
-        // A key held down is still its first press.
-        let asked = self
+        let since = self
             .fire_asked_at
-            .is_some_and(|at| now.saturating_duration_since(at) <= FIRE_CONFIRM_WINDOW);
-        if asked {
-            if held_down {
+            .map(|at| now.saturating_duration_since(at))
+            .filter(|since| *since <= FIRE_CONFIRM_WINDOW);
+        if let Some(since) = since {
+            // A key held down is still its first press. A terminal that does not report held
+            // letters sends the same key again and again.
+            if held_down || (!self.letters_held() && since < FIRE_HELD_GAP) {
+                self.fire_asked_at = Some(now);
                 return false;
             }
             self.fire_asked_at = None;
@@ -5297,6 +5305,37 @@ mod tests {
         }
     }
 
+    /// B-115: a terminal that does not report held letters repeats the key itself. However long
+    /// it is held, that is one press; one that does report them takes a quick second press.
+    #[test]
+    fn b115_a_held_fire_key_never_fires_on_a_neutral() {
+        let neutral = |c: &mut Value| {
+            c["lock_designator"] = "BA".into();
+            for c in c["contacts"].as_array_mut().expect("contacts") {
+                c["relation"] = "neutral".into();
+                c["friendly"] = false.into();
+            }
+        };
+        let (mut v, _, mut now) = flying(neutral);
+        v.key(Key::Char('g'), now);
+        now += Duration::from_millis(660);
+        for _ in 0..400 {
+            v.key(Key::Char('g'), now);
+            now += Duration::from_millis(30);
+        }
+        assert!(v.take_orders().is_empty());
+        assert_eq!(v.take_notices().len(), 1);
+        v.key(Key::Char('g'), now + FIRE_HELD_GAP);
+        assert!(!v.take_orders().is_empty());
+
+        let (mut v, _, now) = flying(neutral);
+        v.keyboard_pushed = true;
+        v.letters_held = true;
+        v.key(Key::Char('G'), now);
+        v.key(Key::Char('G'), now);
+        assert_eq!(v.take_orders(), ["FIRE ALL"]);
+    }
+
     /// B-115 (Q-53-14): on a friendly or a neutral the first press names the relation and the
     /// second fires; a wreck is never fired on, and says so.
     #[test]
@@ -5321,15 +5360,17 @@ mod tests {
         v.observe(&cockpit, t0);
         v.key(Key::CharRepeat('G'), t0);
         assert!(v.take_orders().is_empty() && v.take_notices().is_empty());
-        v.key(Key::Char('G'), t0);
+        let again = t0 + FIRE_HELD_GAP;
+        v.key(Key::Char('G'), again);
         assert_eq!(v.take_orders(), ["FIRE ALL"]);
         assert!(v.take_notices().is_empty());
         // The volley and the single mounts ask too, and an old question lapses.
-        v.key(Key::Char('g'), t0);
+        v.key(Key::Char('g'), again);
         assert_eq!(v.take_notices(), [ask]);
-        let late = t0 + FIRE_CONFIRM_WINDOW + Duration::from_secs(1);
+        let late = again + FIRE_CONFIRM_WINDOW + Duration::from_secs(1);
         v.key(Key::Char('!'), late);
         assert_eq!(v.take_notices(), [ask]);
+        let late = late + FIRE_HELD_GAP;
         v.key(Key::Char('!'), late);
         assert_eq!(v.take_orders(), ["FIRE cannon"]);
         // Another relation under the same name starts over.

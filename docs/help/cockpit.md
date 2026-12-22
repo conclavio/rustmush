@@ -342,11 +342,12 @@ The arena refuses nothing: a `FIRE` you type goes out. The word is the whole of
 the warning, and what you do next is yours. The pictures are more careful with
 the keys and buttons that fire at once (`g` for a volley, or one mount alone).
 In the TUI's picture, the first press on a friendly or a neutral only tells you
-what it is: `BA is neutral. Press a fire key again to fire on it.` A second press
-within ten seconds fires, and a new lock asks again. On a wreck they fire nothing
-and say so. On the web and in the 3D client they do nothing while your lock is a
-friendly, a neutral or a wreck. The standing orders are not held back: `f`
-(`FIRE FREE`) and `F` (fire by itself) still go out whatever you have locked.
+what it is: `BA is neutral. Press a fire key again to fire on it.` Let go for
+a second, and another press within ten seconds fires; holding the key down does
+not. A new lock asks again. On a wreck they fire nothing and say so. On the web
+and in the 3D client they do nothing while your lock is a friendly, a neutral or
+a wreck. The standing orders are not held back: `f` (`FIRE FREE`) and `F`
+(fire by itself) still go out whatever you have locked.
 
 `FIRE` shoots the lock with your machine's main gun — the cannon on a tank that
 carries one, the autocannon on the scout car; `WEAPONSTATUS` lists what you
