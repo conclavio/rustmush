@@ -524,20 +524,28 @@ impl<'a> Document<'a> {
             }
         }
 
+        // Whether `by` may be credited for what it did to `victim`: another unit, on the
+        // other team. A friendly-fire hit or wreck is credited to nobody.
+        let creditable = |by: usize, victim: usize| {
+            by != victim
+                && matches!((roster.get(by), roster.get(victim)), (Some(a), Some(b)) if a.blue != b.blue)
+        };
+        let mut total_shots = 0usize;
         let mut total_hits = 0usize;
-        for (t, shooter, target, outcome) in &shots {
-            if outcome.eq_ignore_ascii_case("hit") {
+        for (_, shooter, target, outcome) in &shots {
+            // A shot still in the air at the end has no outcome to count.
+            if outcome.eq_ignore_ascii_case("flying") || roster.get(*shooter).is_none() {
+                continue;
+            }
+            total_shots += 1;
+            if outcome.eq_ignore_ascii_case("hit") && creditable(*shooter, *target) {
                 total_hits += 1;
-                if let Some(h) = unit_hits.get_mut(*shooter) {
-                    *h += 1;
-                }
-                if destroyed
-                    .iter()
-                    .any(|(dt, u)| *u == *target && (*dt - *t).abs() <= 1_000)
-                    && let Some(k) = unit_kills.get_mut(*shooter)
-                {
-                    *k += 1;
-                }
+                unit_hits[*shooter] += 1;
+            }
+        }
+        for (victim, by) in self.wreck_credits(&shots) {
+            if let Some(by) = by.filter(|by| creditable(*by, victim)) {
+                unit_kills[by] += 1;
             }
         }
         let red_alive = red_total.saturating_sub(red_dead);
@@ -549,11 +557,9 @@ impl<'a> Document<'a> {
         } else {
             "Tied".to_string()
         };
-        let accuracy_pct = if shots.is_empty() {
-            0
-        } else {
-            (total_hits * 100 + shots.len() / 2) / shots.len()
-        };
+        let accuracy_pct = (total_hits * 100 + total_shots / 2)
+            .checked_div(total_shots)
+            .unwrap_or(0);
         let top_gun = roster
             .iter()
             .enumerate()
@@ -570,13 +576,45 @@ impl<'a> Document<'a> {
             red_alive,
             blue_total,
             blue_alive,
-            total_shots: shots.len(),
+            total_shots,
             total_hits,
             accuracy_pct,
             wrecks_count: destroyed.len(),
             team_lead,
             top_gun,
         }
+    }
+
+    /// Each wreck's victim and the one unit that destroyed it, in tape order. The document
+    /// names the killer (`[t_ms, victim, killer | null]`), and `null` stays nobody's. A row
+    /// from before it did goes to the last hostile hit on the victim, unless shots were cut
+    /// from the tape and that hit may be missing.
+    fn wreck_credits(&self, shots: &[(i64, usize, usize, &str)]) -> Vec<(usize, Option<usize>)> {
+        let roster = self.roster();
+        let shots_cut = self.cuts().contains(&"shots");
+        self.list("destroyed")
+            .iter()
+            .filter_map(|row| {
+                let t = row.get(0)?.as_i64()?;
+                let victim = usize::try_from(row.get(1)?.as_u64()?).ok()?;
+                let by = match row.get(2) {
+                    Some(named) => named.as_u64().and_then(|by| usize::try_from(by).ok()),
+                    None if shots_cut => None,
+                    None => shots
+                        .iter()
+                        .filter(|(at, shooter, target, outcome)| {
+                            *at <= t
+                                && *target == victim
+                                && outcome.eq_ignore_ascii_case("hit")
+                                && roster.get(*shooter).map(|u| u.blue)
+                                    != roster.get(victim).map(|u| u.blue)
+                        })
+                        .max_by_key(|(at, ..)| *at)
+                        .map(|(_, shooter, ..)| *shooter),
+                };
+                Some((victim, by))
+            })
+            .collect()
     }
 
     /// Find the next (`dir >= 0`) or previous (`dir < 0`) combat highlight timestamp
@@ -1670,6 +1708,53 @@ mod tests {
             }))
             .is_none()
         );
+    }
+
+    /// B-144: one wreck credits one unit, and the document says which. The rows are the web
+    /// client's own vectors (`web/src/lib/replay.test.ts`).
+    #[test]
+    fn b144_a_wreck_credits_the_killer_the_document_names() {
+        let raw = serde_json::json!({
+            "schema": { "id": "arena.replay", "version": 1, "shape": "replay" },
+            "match": 202, "end_ms": 40_000,
+            "roster": [
+                { "callsign": "RA", "team": "red" }, { "callsign": "RB", "team": "red" },
+                { "callsign": "BA", "team": "blue" }, { "callsign": "BB", "team": "blue" }
+            ],
+            "keyframes": [],
+            "shots": [
+                [10_000, 0, 2, "hit"], [12_000, 1, 2, "hit"],
+                [15_000, 0, 1, "hit"], [16_000, 2, 0, "flying"]
+            ],
+            "destroyed": [[13_000, 2, 0], [20_000, 3, null], [21_000, 1, 0]],
+            "cut": []
+        });
+        let sc = Document::of(&raw).expect("replay document").scorecard();
+        assert_eq!(sc.top_gun, Some((0, "RA".to_string(), 1, 1)));
+        assert_eq!((sc.total_shots, sc.total_hits), (3, 2));
+        assert_eq!(sc.wrecks_count, 3);
+
+        // A row that names nobody goes to the last hostile hit, and to one unit only.
+        let old = |cut: Value| {
+            serde_json::json!({
+                "schema": { "id": "arena.replay", "version": 1, "shape": "replay" },
+                "match": 203, "end_ms": 50_000,
+                "roster": [
+                    { "callsign": "RA", "team": "red" }, { "callsign": "RB", "team": "red" },
+                    { "callsign": "BA", "team": "blue" }
+                ],
+                "keyframes": [],
+                "shots": [[5_000, 1, 2, "hit"], [5_500, 0, 2, "hit"], [5_800, 1, 2, "miss"]],
+                "destroyed": [[6_000, 2]],
+                "cut": cut
+            })
+        };
+        let kills = |raw: &Value| {
+            let doc = Document::of(raw).expect("replay document");
+            doc.wreck_credits(&doc.shots())
+        };
+        assert_eq!(kills(&old(serde_json::json!([]))), [(2, Some(0))]);
+        assert_eq!(kills(&old(serde_json::json!(["shots"]))), [(2, None)]);
     }
 
     #[test]
