@@ -67,9 +67,12 @@ import {
 } from "./resource-tool-audit";
 import {
   analyzeEncounterSuiteReadiness,
+  analyzePicketCast,
   auditEncounterCatalogMatrix,
   detectEncounterSuiteKind,
+  doctrineSourcesOf,
   healEncounterSuite,
+  type DoctrineSources,
 } from "./encounter-studio";
 import {
   analyzeMindSuiteReadiness,
@@ -454,6 +457,7 @@ export function detectWorkspacePackDomain(
 function evaluateSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
   catalog: CatalogData | null,
+  doctrineSources: DoctrineSources,
 ): WorkspaceFileQualityRow {
   const domain = detectWorkspacePackDomain(file.currentDoc, file.repoPath);
   const goods = catalog?.goods ?? [];
@@ -599,7 +603,11 @@ function evaluateSingleWorkspaceFile(
     case "raiders_table":
     case "proving_scenarios":
     case "picket_cast": {
-      const r = analyzeEncounterSuiteReadiness(file.currentDoc, domain, catalog);
+      const r = analyzeEncounterSuiteReadiness(file.currentDoc, domain, catalog, doctrineSources);
+      const cast = domain === "picket_cast" ? analyzePicketCast(file.currentDoc, doctrineSources) : null;
+      const pinUnchecked =
+        cast !== null &&
+        [...cast.actors.map((a) => a.digestState), cast.droneDigestState].includes("unchecked");
       return {
         id: file.id,
         repoPath: file.repoPath,
@@ -614,7 +622,9 @@ function evaluateSingleWorkspaceFile(
         nextAction:
           r.findings.length > 0
             ? r.findings[0]!.message
-            : "Encounter suite readiness passed",
+            : pinUnchecked
+              ? "Doctrine digest not checked: its script is not staged"
+              : "Encounter suite readiness passed",
       };
     }
     case "mind_envelope":
@@ -1003,6 +1013,7 @@ function healSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
   domain: WorkspaceQualityDomain,
   catalog: CatalogData | null,
+  doctrineSources: DoctrineSources,
 ): { doc: JsonValue; healed: boolean; actionsCount: number } {
   const goods = catalog?.goods ?? [];
   const units = catalog?.units ?? [];
@@ -1044,7 +1055,7 @@ function healSingleWorkspaceFile(
     case "raiders_table":
     case "proving_scenarios":
     case "picket_cast": {
-      const r = healEncounterSuite(file.currentDoc, domain, catalog);
+      const r = healEncounterSuite(file.currentDoc, domain, catalog, doctrineSources);
       return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
     }
     case "mind_envelope":
@@ -1180,8 +1191,9 @@ export function analyzeWorkspaceQualityRollup(
   catalog: CatalogData | null = null,
 ): WorkspaceQualityRollupReport {
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
+  const doctrineSources = doctrineSourcesOf(sortedInputs.map((f) => f.currentDoc));
   const rows: WorkspaceFileQualityRow[] = sortedInputs.map((f) =>
-    evaluateSingleWorkspaceFile(f, catalog),
+    evaluateSingleWorkspaceFile(f, catalog, doctrineSources),
   );
 
   let auditedFiles = 0;
@@ -1280,6 +1292,7 @@ export function healWorkspaceStagedPacks(
   const beforeRowById = new Map(reportBefore.rows.map((r) => [r.id, r]));
 
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
+  const doctrineSources = doctrineSourcesOf(sortedInputs.map((f) => f.currentDoc));
   const nextInputs: WorkspaceQualityFileInput[] = [];
   const healedFiles: WorkspaceBatchHealFileSummary[] = [];
   let totalActions = 0;
@@ -1291,14 +1304,14 @@ export function healWorkspaceStagedPacks(
       continue;
     }
 
-    const res = healSingleWorkspaceFile(f, beforeRow.domain, catalog);
+    const res = healSingleWorkspaceFile(f, beforeRow.domain, catalog, doctrineSources);
     if (res.healed && res.actionsCount > 0) {
       const nextFile: WorkspaceQualityFileInput = {
         id: f.id,
         repoPath: f.repoPath,
         currentDoc: res.doc,
       };
-      const afterRow = evaluateSingleWorkspaceFile(nextFile, catalog);
+      const afterRow = evaluateSingleWorkspaceFile(nextFile, catalog, doctrineSources);
       healedFiles.push({
         id: f.id,
         repoPath: f.repoPath,
@@ -1504,6 +1517,8 @@ export function analyzeWorkspaceQualityDelta(
 ): WorkspaceQualityDeltaReport {
   const sorted = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
   const rows: WorkspaceFileQualityDeltaRow[] = [];
+  const currentSources = doctrineSourcesOf(sorted.map((f) => f.currentDoc));
+  const baselineSources = doctrineSourcesOf(sorted.map((f) => f.baselineDoc));
 
   let comparedFiles = 0;
   let newFiles = 0;
@@ -1519,6 +1534,7 @@ export function analyzeWorkspaceQualityDelta(
     const cur = evaluateSingleWorkspaceFile(
       { id: f.id, repoPath: f.repoPath, currentDoc: f.currentDoc },
       catalog,
+      currentSources,
     );
     if (!cur.supported) {
       rows.push({
@@ -1575,6 +1591,7 @@ export function analyzeWorkspaceQualityDelta(
     const base = evaluateSingleWorkspaceFile(
       { id: f.id, repoPath: f.repoPath, currentDoc: f.baselineDoc },
       catalog,
+      baselineSources,
     );
     const scoreDelta = cur.readinessScore - base.readinessScore;
     const errorDelta = cur.errorCount - base.errorCount;
@@ -2377,7 +2394,11 @@ function evaluateExecutiveMatrixInternal(
 
   // 14. Encounters & Proving Suite
   if (validFiles.some((f) => detectEncounterSuiteKind(f.currentDoc) !== "unknown")) {
-    const rep = auditEncounterCatalogMatrix(packInputs, catalog);
+    const rep = auditEncounterCatalogMatrix(
+      packInputs,
+      catalog,
+      doctrineSourcesOf(validFiles.map((f) => f.currentDoc)),
+    );
     pushDomain(
       "encounters_proving",
       "Encounters & Proving Suite",

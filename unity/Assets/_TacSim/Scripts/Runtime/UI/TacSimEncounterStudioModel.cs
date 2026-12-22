@@ -894,6 +894,23 @@ namespace TacSim.UI
             return string.Equals(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src), sha256, StringComparison.Ordinal) ? "match" : "stale";
         }
 
+        /// <summary>The doctrine texts among a workspace's documents, by doctrine name.</summary>
+        public static Dictionary<string, string> DoctrineSourcesOf(IEnumerable<JsonNode> docs)
+        {
+            var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var doc in docs)
+            {
+                if (doc == null || !doc.IsObject || doc.Str("kind", string.Empty) != "mind_script") continue;
+                string path = doc.Str("repo_path", string.Empty);
+                string source = doc.Str("source", null);
+                const string dir = "minds/", ext = ".rhai";
+                if (source != null && path.Length > dir.Length + ext.Length
+                    && path.StartsWith(dir, StringComparison.Ordinal) && path.EndsWith(ext, StringComparison.Ordinal))
+                    sources[path.Substring(dir.Length, path.Length - dir.Length - ext.Length)] = source;
+            }
+            return sources;
+        }
+
         private static void AddFinding(StudioEncounterAuditReport rep, bool isError, string code, string subject, string msg)
         {
             rep.Findings.Add(new StudioEncounterAuditFinding { IsError = isError, Code = code, Subject = subject, Message = msg });
@@ -1947,7 +1964,8 @@ namespace TacSim.UI
 
         public static StudioEncounterCatalogMatrixReport AuditEncounterCatalogMatrix(
             IReadOnlyList<StudioEncounterCatalogPackInput> inputs,
-            ContentStudioCatalog catalog = null)
+            ContentStudioCatalog catalog = null,
+            IReadOnlyDictionary<string, string> doctrineSources = null)
         {
             var rep = new StudioEncounterCatalogMatrixReport();
             var allSites = new HashSet<string>(StringComparer.Ordinal);
@@ -1974,7 +1992,7 @@ namespace TacSim.UI
 
                     string trimmedPackId = (input.PackId ?? string.Empty).Trim();
                     string packId = !string.IsNullOrEmpty(trimmedPackId) ? trimmedPackId : $"{rawKind}_{i + 1}";
-                    var readiness = AnalyzeEncounterSuiteReadiness(input.Doc, rawKind, catalog);
+                    var readiness = AnalyzeEncounterSuiteReadiness(input.Doc, rawKind, catalog, doctrineSources);
                     var packHulls = new HashSet<string>(StringComparer.Ordinal);
 
                     int itemCount = readiness.ItemCount;

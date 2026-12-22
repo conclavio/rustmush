@@ -428,5 +428,52 @@ namespace TacSim.Tests
             StringAssert.Contains("## Cross-Domain Executive Matrix Regression Gate", md);
             StringAssert.Contains("Surface Mining & Field-Ops Suite", md);
         }
+
+        // B-196: the rollup checks a picket's pin against the doctrine that the workspace holds.
+        [Test]
+        public void Rollup_ReportsAndHealsAPicketPinThatAStagedDoctrineLeftBehind()
+        {
+            JsonNode cast = TacSimEncounterStudioTests.Shipped("space", "picket_cast.json");
+            string source = TacSimContentWizardGoldenTests.ReadText("content", "minds", "belt_raider.rhai");
+            JsonNode Script(string text)
+            {
+                var doc = JsonNode.NewObject();
+                doc["kind"] = JsonNode.FromString("mind_script");
+                doc["repo_path"] = JsonNode.FromString("minds/belt_raider.rhai");
+                doc["source"] = JsonNode.FromString(text);
+                return doc;
+            }
+            var castFile = new StagedContentFile
+            {
+                Id = "cast", RepoPath = "space/picket_cast.json", BaselinePrettyJson = cast.ToPrettyJson(), CurrentDoc = cast,
+            };
+            var staged = new List<StagedContentFile>
+            {
+                castFile,
+                new StagedContentFile
+                {
+                    Id = "mind", RepoPath = "minds/belt_raider.rhai",
+                    BaselinePrettyJson = Script(source).ToPrettyJson(), CurrentDoc = Script(source + "\n// later\n"),
+                },
+            };
+
+            var alone = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(new[] { castFile }).Rows[0];
+            Assert.AreEqual(0, alone.ErrorCount);
+            Assert.AreEqual("Doctrine digest not checked: its script is not staged", alone.NextAction);
+
+            var row = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(staged).Rows.Find(r => r.Id == "cast");
+            Assert.AreEqual(1, row.ErrorCount);
+            Assert.AreEqual(1, row.AutoFixableCount);
+            Assert.IsFalse(row.ReadyForRelease);
+            CollectionAssert.AreEqual(new[] { "cast" }, TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(staged).RegressedFileIds);
+            var matrixRow = TacSimWorkspaceQualityRollupModel.AuditWorkspaceExecutiveMatrixDelta(staged).Rows
+                .Find(r => r.DomainId == "encounters_proving");
+            Assert.AreEqual("regressed", matrixRow.Trend);
+
+            var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(staged);
+            Assert.AreEqual(1, healed.HealedFilesCount);
+            Assert.AreEqual(1, healed.TotalActions);
+            Assert.AreEqual(0, healed.ReportAfter.TotalErrors);
+        }
     }
 }
