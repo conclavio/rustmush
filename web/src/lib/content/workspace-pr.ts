@@ -887,6 +887,23 @@ function manifestId(manifest: Record<string, unknown>, fallback: string): string
   return typeof manifest.id === "string" && manifest.id ? manifest.id : fallback;
 }
 
+/**
+ * The text of a pack without what a check writes into it: the digest, the version and the versions it
+ * pins. Two texts that differ only there hold the same work of the author.
+ */
+export function textApartFromSigning(doc: JsonValue): string {
+  const copy = cloneJson(doc);
+  const manifest = manifestOf(copy);
+  if (manifest) {
+    delete manifest.digest;
+    delete manifest.version;
+    for (const req of Array.isArray(manifest.requires) ? manifest.requires : []) {
+      if (req && typeof req === "object") delete (req as Record<string, unknown>).version;
+    }
+  }
+  return stableStringify(copy);
+}
+
 function sameApartFromDigest(a: JsonValue, b: JsonValue): boolean {
   const plain = (doc: JsonValue): string => {
     const copy = cloneJson(doc);

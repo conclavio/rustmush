@@ -377,7 +377,7 @@ export function buildTabDocumentPickerList(
 
 /** Bounded undo/redo stack for studio document edits. */
 export class DocumentHistory<T> {
-  #undo: string[] = [];
+  #undo: Array<{ text: string; batch: boolean }> = [];
   #redo: string[] = [];
   readonly #limit: number;
 
@@ -385,10 +385,12 @@ export class DocumentHistory<T> {
     this.#limit = limit;
   }
 
-  record(snapshot: T): void {
-    const encoded = JSON.stringify(snapshot);
-    if (this.#undo[this.#undo.length - 1] === encoded) return;
-    this.#undo.push(encoded);
+  /** `batch` marks the step of an edit that changed other packs too. */
+  record(snapshot: T, batch = false): void {
+    const text = JSON.stringify(snapshot);
+    const last = this.#undo[this.#undo.length - 1];
+    if (!batch && last?.batch === false && last.text === text) return;
+    this.#undo.push({ text, batch });
     if (this.#undo.length > this.#limit) {
       this.#undo.shift();
     }
@@ -399,19 +401,24 @@ export class DocumentHistory<T> {
     const prev = this.#undo.pop();
     if (prev === undefined) return null;
     this.#redo.push(JSON.stringify(current));
-    return JSON.parse(prev) as T;
+    return JSON.parse(prev.text) as T;
   }
 
   redo(current: T): T | null {
     const next = this.#redo.pop();
     if (next === undefined) return null;
-    this.#undo.push(JSON.stringify(current));
+    this.#undo.push({ text: JSON.stringify(current), batch: false });
     return JSON.parse(next) as T;
   }
 
   /** An undone batch edit cannot be redone for one document alone. */
   dropRedo(): void {
     this.#redo = [];
+  }
+
+  /** Whether the step that Undo takes back next is that of a batch edit. */
+  get atBatch(): boolean {
+    return this.#undo[this.#undo.length - 1]?.batch ?? false;
   }
 
   get canUndo(): boolean {
