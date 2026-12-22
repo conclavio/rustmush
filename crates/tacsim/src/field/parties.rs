@@ -467,6 +467,38 @@ pub(crate) fn current_leader(reads: &impl OperationReads, party: &FieldParty) ->
     }
 }
 
+/// **Whether `who` holds a slot of an operation now**, read as [`roster_leader`] reads it: its
+/// command roster once reconciled, its planned slots before.
+fn roster_names(record: &crate::detachment::sortie::OperationRecord, who: ObjId) -> bool {
+    match record.command.as_deref() {
+        Some(saved) => mush_tactics::detachment::roster::DetachmentRoster::restore(saved)
+            .is_ok_and(|roster| {
+                roster
+                    .members()
+                    .iter()
+                    .any(|member| member.controller.character() == Some(who))
+            }),
+        None => record
+            .roster
+            .plan
+            .slots
+            .iter()
+            .any(|slot| slot.controller.character() == Some(who)),
+    }
+}
+
+/// **Whether `who` holds a slot of `party`'s operation now** ([`roster_names`]). A party of one has
+/// no roster, and an operation that will not read names nobody.
+#[must_use]
+pub(crate) fn on_roster(reads: &impl OperationReads, party: &FieldParty, who: ObjId) -> bool {
+    match party.key {
+        PartyKey::Operation { operation } => reads
+            .operation(&operation)
+            .is_some_and(|record| roster_names(record, who)),
+        PartyKey::Unit { .. } | PartyKey::Fixture { .. } => false,
+    }
+}
+
 /// **The party `actor` leads in `live` now** ([`current_leader`] over the record's parties).
 #[must_use]
 pub(crate) fn led_now(
@@ -1472,6 +1504,8 @@ mod tests {
 
         // Pre-reconciliation (`command: None`): falls back to slot-0's planned controller.
         assert_eq!(roster_leader(&record), Some(slot0_pilot));
+        assert!(roster_names(&record, slot0_pilot) && roster_names(&record, slot1_pilot));
+        assert!(!roster_names(&record, organizer), "no slot of theirs");
 
         let mut roster = DetachmentRoster::new(
             DetachmentId(1),
@@ -1556,5 +1590,24 @@ mod tests {
             None,
             "reconciled leaderless operation must never reinstate deposed slot-0 controller"
         );
+        assert!(roster_names(&record, slot0_pilot), "deposed, still a slot");
+
+        // A slot the command roster no longer has is nobody's, whatever the plan said.
+        let one = DetachmentRoster::new(
+            DetachmentId(1),
+            2,
+            vec![Member {
+                slot: slot2,
+                unit: unit1,
+                controller: RosterController::Player {
+                    character: slot1_pilot,
+                },
+            }],
+            None,
+            LeadershipPolicy::default(),
+        )
+        .expect("roster of one");
+        record.command = Some(Box::new(one.checkpoint()));
+        assert!(roster_names(&record, slot1_pilot) && !roster_names(&record, slot0_pilot));
     }
 }
