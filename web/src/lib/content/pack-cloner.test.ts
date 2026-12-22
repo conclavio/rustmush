@@ -285,6 +285,31 @@ describe("pack-cloner", () => {
     expect(Object.values(doc.entries)).toEqual(Object.values(recipes.entries));
   });
 
+  it("makes the quests of a cloned chain follow each other, not the source pack", () => {
+    const chain = shipped("quests/guided_onboarding.json");
+    const rel = "quests/guided_onboarding.json";
+    const id = chain.manifest.id as string;
+    const linksOf = (doc: unknown) =>
+      strings(doc).filter(([field, value]) => field === "quest" && value.includes("/")).map(([, value]) => value);
+    expect(linksOf(chain)).toHaveLength(6);
+    const batch = cloneVariantFamilyBatch(chain, id, rel, parseVariantFamilySpecs("east, west")).combinedWizardResult!;
+    const clones = [
+      cloneWithFreshEntryIds(chain, id, rel, "outpost").result.primary,
+      batch.primary,
+      ...(batch.companions ?? []),
+    ];
+    expect(clones).toHaveLength(3);
+    for (const clone of clones) {
+      const entries = Object.keys((clone.doc as typeof chain).entries);
+      expect(linksOf(clone.doc)).toHaveLength(6);
+      for (const link of linksOf(clone.doc)) {
+        const [pack, entry] = link.split("/");
+        expect(pack).toBe(clone.id);
+        expect(entries).toContain(entry);
+      }
+    }
+  });
+
   it("gives each room of a cloned station a fresh id and leaves its prose alone", () => {
     const ceresDoc = shipped("atlas/neighborhood.ceres_freeport.json");
     const verified = cloneWithFreshEntryIds(

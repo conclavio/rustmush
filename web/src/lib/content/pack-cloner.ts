@@ -758,7 +758,10 @@ export function cloneWithFreshEntryIds(
 
   const result: WizardResult = {
     ...draft,
-    primary: { ...draft.primary, doc: renameEntries(cloned, renames) as JsonValue },
+    primary: {
+      ...draft.primary,
+      doc: renameEntries(cloned, renames, originalId, draft.primary.id) as JsonValue,
+    },
   };
   const verification = verify(result);
   result.summary = `Cloned ${normalizeContentRepoPath(originalRepoPath)} -> ${draft.primary.repoPath} (${renames.size} entry id(s) renamed).`;
