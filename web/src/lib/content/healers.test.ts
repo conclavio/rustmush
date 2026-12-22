@@ -251,6 +251,21 @@ const LEFT_ALONE_BY_A_BUTTON: Array<[string, (doc: any) => void]> = [
     for (const row of front(d).sections) row.weight = 0;
   }],
   ["units/line_tank.json", (d) => {
+    front(d).sections = front(d).sections.map((row: any) => ({ section: row.section, wieght: row.weight }));
+  }],
+  ["units/line_tank.json", (d) => {
+    for (const row of front(d).sections) row.weight = 0;
+    delete front(d).sections[0].weight;
+  }],
+  ["units/line_tank.json", (d) => {
+    front(d).sectoins = front(d).sections;
+    delete front(d).sections;
+  }],
+  ["units/line_tank.json", (d) => {
+    const [row] = front(d).sections;
+    d.entries["tacsim.unit.line_tank"].def.facets.push({ band: "front", sections: [{ section: row.section, wieght: 5 }] });
+  }],
+  ["units/line_tank.json", (d) => {
     const engine = d.entries["tacsim.unit.line_tank"].def.sections.find((s: any) => s.struck_through);
     engine.struck_through.facet = "raer";
   }],
@@ -276,6 +291,14 @@ const LEFT_ALONE_BY_A_BUTTON: Array<[string, (doc: any) => void]> = [
   }],
   ["hardware/governed_hardware.json", (d) => { d.entries["tacsim.hardware.catalogue"].def.core_minor[0] = 2_000; }],
   ["hardware/governed_hardware.json", (d) => { d.entries["tacsim.hardware.catalogue"].def.die_chain[0][0].good = ""; }],
+  ["hardware/governed_hardware.json", (d) => {
+    const [line] = d.entries["tacsim.hardware.catalogue"].def.die_chain[2];
+    line.unit = line.units;
+    delete line.units;
+  }],
+  ["hardware/governed_hardware.json", (d) => {
+    delete d.entries["tacsim.hardware.catalogue"].def.die_chain[2][0].units;
+  }],
   ["hardware/governed_hardware.json", (d) => {
     d.entries[entryIds(d, "hardware_recipe")[0]!].def.work_units = [4, 2, 1];
   }],
@@ -420,6 +443,13 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
     }
     const paths = Object.entries(changed).map(([name, hits]) => [name, hits.map((hit) => hit.split(" ")[0]!)]);
     expect(Object.fromEntries(paths), JSON.stringify(changed, null, 1)).toEqual(NAMES_STILL_REPLACED);
+  });
+
+  it("the hardware repair does not take the order of a line's keys for a fault", () => {
+    const file = shipped("hardware/governed_hardware.json") as any;
+    const chain = file.currentDoc.entries["tacsim.hardware.catalogue"].def.die_chain;
+    chain[2] = chain[2].map(({ good, units }: any) => ({ units, good }));
+    expect(repairGovernedHardware(file.currentDoc, "tacsim.hardware.catalogue").fixedCount).toBe(0);
   });
 
   it("the pin sync leaves an unknown pack and the order of the pins as written", () => {

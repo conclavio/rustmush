@@ -478,7 +478,7 @@ export function repairGovernedHardware(
   }
 
   // 2. Merge duplicates, clamp units 1..1000 and sort ascending. A class with a line that only the author can
-  // mend (no good named, the die's own good, over four goods) stays as written.
+  // mend (no good named, the die's own good, over four goods, an unknown key, no units) stays as written.
   const rawChain = Array.isArray(def.die_chain) ? def.die_chain : [];
   const nextChain = [0, 1, 2].map((i): unknown[] => {
     const rawLines = Array.isArray(rawChain[i]) ? (rawChain[i] as unknown[]) : [];
@@ -486,12 +486,18 @@ export function repairGovernedHardware(
     for (const item of rawLines) {
       const good = isRecord(item) ? String(item.good ?? "").trim() : "";
       if (!isRecord(item) || !good || good === FORBIDDEN_DIE_CHAIN_GOOD) return rawLines;
+      if (!("units" in item) || Object.keys(item).some((key) => key !== "good" && key !== "units")) return rawLines;
       const units = Number(item.units ?? 1);
       const bounded = Number.isFinite(units) ? Math.max(1, Math.min(MAX_DIE_CHAIN_UNITS, Math.round(units))) : 1;
       byGood.set(good, Math.min(MAX_DIE_CHAIN_UNITS, (byGood.get(good) ?? 0) + bounded));
     }
     if (byGood.size > MAX_DIE_CHAIN_LINES) return rawLines;
-    return [...byGood].sort(([a], [b]) => compareOrdinal(a, b)).map(([good, units]) => ({ good, units }));
+    const mended = [...byGood].sort(([a], [b]) => compareOrdinal(a, b)).map(([good, units]) => ({ good, units }));
+    // The order of the keys in a line is no fault.
+    const sound =
+      mended.length === rawLines.length &&
+      (rawLines as Record<string, unknown>[]).every((l, j) => l.good === mended[j]!.good && l.units === mended[j]!.units);
+    return sound ? rawLines : mended;
   });
   if (JSON.stringify(nextChain) !== JSON.stringify(def.die_chain)) {
     def.die_chain = nextChain;

@@ -479,7 +479,8 @@ namespace TacSim.UI
             }
 
             // Merge a good named twice, clamp units 1..1000 and sort ascending. A class with a line that only the
-            // author can mend (no good named, the die's own good, over four goods) stays as written.
+            // author can mend (no good named, the die's own good, over four goods, an unknown key, no units) stays
+            // as written.
             var rawChain = def["die_chain"].AsArray();
             var nextChain = JsonNode.NewArray();
             for (int i = 0; i < 3; i++)
@@ -490,7 +491,9 @@ namespace TacSim.UI
                 for (int j = 0; j < lines.Count; j++)
                 {
                     string good = lines[j].Str("good", string.Empty).Trim();
-                    byHand |= good.Length == 0 || good == ForbiddenDieChainGood;
+                    byHand |= good.Length == 0 || good == ForbiddenDieChainGood || !lines[j].ContainsKey("units");
+                    if (lines[j].IsObject)
+                        foreach (string key in lines[j].AsObject().Keys) byHand |= key != "good" && key != "units";
                     int units = Math.Max(1, Math.Min(MaxDieChainUnits, lines[j].Int("units", 1)));
                     sums.TryGetValue(good, out int sum);
                     sums[good] = Math.Min(MaxDieChainUnits, sum + units);
@@ -508,7 +511,12 @@ namespace TacSim.UI
                     line["units"] = JsonNode.FromLong(kv.Value);
                     mended.Add(line);
                 }
-                nextChain.Add(mended);
+                // The order of the keys in a line is no fault.
+                bool sound = mended.Count == lines.Count;
+                for (int j = 0; sound && j < lines.Count; j++)
+                    sound = mended[j].Str("good") == lines[j].Str("good")
+                        && mended[j]["units"].ToJson() == lines[j]["units"].ToJson();
+                nextChain.Add(sound ? lines.Clone() : mended);
             }
             if (nextChain.ToJson() != def["die_chain"].ToJson())
             {

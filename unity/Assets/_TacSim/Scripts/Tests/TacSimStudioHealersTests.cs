@@ -252,7 +252,17 @@ namespace TacSim.Tests
             JsonNode S(string text) => JsonNode.FromString(text);
             JsonNode N(long value) => JsonNode.FromLong(value);
 
-            JsonNode Vulnerability(JsonNode d) => TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(d, out _);
+            void Rename(JsonNode node, string from, string to)
+            {
+                node[to] = node[from].Clone();
+                node.RemoveKey(from);
+            }
+
+            JsonNode Vulnerability(JsonNode d)
+            {
+                Assert.IsFalse(TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(d).NeedsHealing, "The button shows.");
+                return TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(d, out _);
+            }
             JsonNode Loadout(JsonNode d) => TacSimUnitHardpointAuditModel.HealLoadout(d, out _);
             JsonNode Interior(JsonNode d) => TacSimShipInteriorAuditModel.HealInteriorFull(d, out _);
             JsonNode Graph(JsonNode d) => TacSimArenaRouteAuditModel.HealGraphAndSpawns(d, out _);
@@ -268,6 +278,27 @@ namespace TacSim.Tests
                 {
                     Front(d)[0]["section"] = S("huull");
                     for (int i = 0; i < Front(d).Count; i++) Front(d)[i]["weight"] = N(0);
+                }),
+                ("units/line_tank.json", Vulnerability, d =>
+                {
+                    for (int i = 0; i < Front(d).Count; i++) Rename(Front(d)[i], "weight", "wieght");
+                }),
+                ("units/line_tank.json", Vulnerability, d =>
+                {
+                    for (int i = 0; i < Front(d).Count; i++) Front(d)[i]["weight"] = N(0);
+                    Front(d)[0].RemoveKey("weight");
+                }),
+                ("units/line_tank.json", Vulnerability, d =>
+                {
+                    var facets = Unit(d)["facets"];
+                    for (int i = 0; i < facets.Count; i++)
+                        if (facets[i].Str("band") == "front") Rename(facets[i], "sections", "sectoins");
+                }),
+                ("units/line_tank.json", Vulnerability, d =>
+                {
+                    var again = JsonNode.Parse(@"{ ""band"": ""front"", ""sections"": [{ ""wieght"": 5 }] }");
+                    again["sections"][0]["section"] = Front(d)[0]["section"].Clone();
+                    Unit(d)["facets"].Add(again);
                 }),
                 ("units/biped_mk1.json", Vulnerability, d => Consequence(d, "disable_motion_when_all_of")["sections"].AsArray()[0] = S("left_lge")),
                 ("units/biped_mk1.json", Vulnerability, d => Consequence(d, "remove_weapons")["section"] = S("toros")),
@@ -288,6 +319,19 @@ namespace TacSim.Tests
                 ("hardware/governed_hardware.json", Hardware, d => Catalogue(d)["core_minor"].AsArray()[0] = N(2000)),
                 ("hardware/governed_hardware.json", Hardware, d => Catalogue(d)["monthly_dies"] = JsonNode.Parse("[4, 16, 64]")),
                 ("hardware/governed_hardware.json", Hardware, d => Catalogue(d)["die_chain"][0][0]["good"] = S(string.Empty)),
+                ("hardware/governed_hardware.json", Hardware, d => Rename(Catalogue(d)["die_chain"][2][0], "units", "unit")),
+                ("hardware/governed_hardware.json", Hardware, d => Catalogue(d)["die_chain"][2][0].RemoveKey("units")),
+                ("hardware/governed_hardware.json", Hardware, d =>
+                {
+                    foreach (var line in Catalogue(d)["die_chain"][2].AsArray())
+                    {
+                        var good = line["good"];
+                        var units = line["units"];
+                        line.AsObject().Clear();
+                        line["units"] = units;
+                        line["good"] = good;
+                    }
+                }),
                 ("tools/battery_mk1.json", Tool, d => d["role"]["battery"]["reserve_permille"] = N(300)),
                 ("tools/battery_mk1.json", Tool, d => d["role"]["battery"]["bay_recharge_cu_per_ic_hour"] = N(10000)),
                 ("resources.json", Codes, d => d["resources"][0]["code"] = S("ALLOYS")),
