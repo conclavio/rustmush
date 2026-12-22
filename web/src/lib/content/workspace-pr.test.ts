@@ -433,6 +433,39 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(here.mergeSaved(last, "{ not a snapshot")).toBeNull();
   });
 
+  it("B-046: takes neither the text nor the half-typed raw text of a pack that this window changed", () => {
+    const base = new ContentWorkspace();
+    base.stageEdit("a", "cast/a.json", null, { n: 0 });
+    const last = base.exportSnapshotJson();
+    const [edited, typed] = [new ContentWorkspace(), new ContentWorkspace()];
+    for (const ws of [edited, typed]) ws.importSnapshotJson(last);
+    edited.stageEdit("a", "cast/a.json", null, { n: 1 });
+    typed.setRawDraft("a", "{ half");
+
+    // The half-typed text would undo the edit once it parses, so each window keeps its own.
+    const intoEdited = edited.mergeSaved(last, typed.exportSnapshotJson())!;
+    expect(edited.rawDraftOf("a")).toBeUndefined();
+    expect(intoEdited.aside.rawDraftOf("a")).toBe("{ half");
+    const intoTyped = typed.mergeSaved(last, edited.exportSnapshotJson())!;
+    expect(typed.get("a")!.currentDoc).toEqual({ n: 0 });
+    expect(intoTyped.aside.get("a")!.currentDoc).toEqual({ n: 1 });
+  });
+
+  it("B-044: compares a staged file with what the base branch holds now, and keeps the author's text", () => {
+    const ws = new ContentWorkspace();
+    ws.stageEdit("a", "units/a.json", { n: 0 }, { n: 2 });
+    ws.stageEdit("mind", "minds/m.rhai", { kind: "mind_script", source: "old" }, { kind: "mind_script", source: "new" });
+    expect(ws.rebase("crates/tacsim/content/units/a.json", '{"n": 1}')).toBe("a");
+    expect(ws.get("a")).toMatchObject({ baselineDoc: { n: 1 }, currentDoc: { n: 2 } });
+    expect(ws.rebase(fullRepoPath("minds/m.rhai"), "merged")).toBe("mind");
+    expect(ws.get("mind")).toMatchObject({ baselineDoc: { source: "merged" }, currentDoc: { source: "new" } });
+    // The base branch has no such file any more, so the author's is a new one.
+    expect(ws.rebase("crates/tacsim/content/units/a.json", null)).toBe("a");
+    expect(ws.get("a")!.baselineDoc).toBeNull();
+    expect(ws.rebase("crates/tacsim/content/units/a-v1.json", "{}")).toBeNull();
+    expect(ws.rebase("crates/tacsim/content/units/a.json", "{ broken")).toBeNull();
+  });
+
   it("B-048: drops a check's answer when the pack was edited after the check was sent", () => {
     const ws = new ContentWorkspace();
     ws.stageEdit("a", "units/a.json", { n: 0 }, { n: 1 });

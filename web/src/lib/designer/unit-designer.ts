@@ -6,7 +6,8 @@
 // (`tacsim::design`, the `unit_design` invoke) and the look by the picture
 // module (`mush_pixel::design`); nothing here decides whether a design holds.
 import { newPackRegistrationSnippet } from "../content/store";
-import type { SubmitContentPrRequest } from "../content/workspace-pr";
+import type { JsonValue } from "../proto";
+import { computeSha256Hex, formatBaselineForHash, type SubmitContentPrRequest } from "../content/workspace-pr";
 
 /** Any JSON value. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -561,7 +562,7 @@ export function buildDesignPrSummary(d: Draft, pack: Json): DesignPrSummary {
 }
 
 /** Build the `/api/content-studio/pr` request payload for a checked unit design. */
-export function buildDesignPrRequest(
+export async function buildDesignPrRequest(
   d: Draft,
   pack: Json,
   opts: {
@@ -570,10 +571,10 @@ export function buildDesignPrRequest(
     body?: string;
     baseBranch?: string;
     dryRun: boolean;
-    /** What the base branch is expected to hold for each path, from {@link loadSubmissions}. */
-    baseline?: Submission;
+    /** The texts sent before, from {@link loadSubmissions}: any of them may be the merged one. */
+    submissions?: readonly Submission[];
   },
-): SubmitContentPrRequest {
+): Promise<SubmitContentPrRequest> {
   const summary = buildDesignPrSummary(d, pack);
   return {
     branch_slug: opts.branchSlug?.trim() || summary.defaultBranchSlug,
@@ -581,9 +582,17 @@ export function buildDesignPrRequest(
     body: opts.body?.trim() || summary.defaultBody,
     base_branch: opts.baseBranch?.trim() || "main",
     dry_run: opts.dryRun,
-    files: summary.files.map((f) => {
-      const baseline = opts.baseline?.[f.path];
-      return baseline === undefined ? f : { ...f, baseline_content: baseline };
-    }),
+    files: await Promise.all(
+      summary.files.map(async (f) => {
+        const texts = (opts.submissions ?? []).flatMap((s) => (typeof s[f.path] === "string" ? [s[f.path]!] : []));
+        if (texts.length === 0) return f;
+        const hashes = await Promise.all(
+          texts.map((text) => computeSha256Hex(formatBaselineForHash(f.path, JSON.parse(text) as JsonValue))),
+        );
+        const accepted = [...new Set(hashes.filter((h): h is string => h !== null))];
+        // Without a hash function there is room for one text, and the newest is the likeliest.
+        return accepted.length > 0 ? { ...f, accepted_sha256: accepted } : { ...f, baseline_content: texts[0]! };
+      }),
+    ),
   };
 }

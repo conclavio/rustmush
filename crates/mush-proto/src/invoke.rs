@@ -976,6 +976,14 @@ pub const MAX_CONTENT_STUDIO_BYTES: usize = 240 * 1024;
 /// Maximum bytes in an LLM co-authoring brief or direction.
 pub const MAX_CONTENT_STUDIO_BRIEF_BYTES: usize = 4 * 1024;
 
+/// In front of the id of a [`ContentStudioRequest::Read`]: read what the
+/// repository holds of a document whose live text differs from it. The answer
+/// is `not_found` when the two do not differ. This is part of the id, not a
+/// field or a variant, because both ends refuse what they do not know there:
+/// an old gateway closes the player's socket on an unknown request, and drops
+/// its whole link to the server on an unknown field.
+pub const REPOSITORY_ID_PREFIX: &str = "repository/";
+
 /// **The staff content studio's requests** (doc 34 cut CS.0a, D-34-7:
 /// catalog indexing, server-authoritative pack/table check and canonical
 /// digest signing, live dev-world apply, and `BUILDER_LLM`-gated structured
@@ -993,6 +1001,8 @@ pub enum ContentStudioRequest {
     Read {
         /// Pack id (e.g. `tacsim.crew.ceres`) or standalone table key
         /// (`market/goods.json`, `resources.json`, `tools/drill_core_mk1.json`).
+        /// With [`REPOSITORY_ID_PREFIX`] in front it reads the repository's
+        /// text instead, when a live publish makes that differ.
         id: String,
     },
     /// Validate a content pack (or standalone table), infer/reconcile its
@@ -1130,11 +1140,6 @@ pub enum ContentStudioResponse {
         retired: bool,
         /// The parsed JSON document.
         content: serde_json::Value,
-        /// The repository's text of the document, when `content` is a live publish that differs from
-        /// it. A pull request is compared with this one: `content` was never merged.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        shipped: Option<serde_json::Value>,
     },
     /// Result of checking and signing a pack or standalone table.
     Checked {

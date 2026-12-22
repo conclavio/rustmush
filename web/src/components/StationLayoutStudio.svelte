@@ -2,9 +2,9 @@
   // Interactive 2D Multi-Deck Station Layout, NPC & Storefront Visualizer (Content Studio PR 3).
   import { untrack } from "svelte";
   import type { JsonValue } from "$lib/proto";
-  import type { ContentStudioRpc } from "$lib/content/rpc";
+  import { type ContentStudioRpc, readForEdit } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
-  import { repoBaselineOf, type StagedWorkspaceFile } from "$lib/content/workspace-pr";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     type Rect2D,
     type StationBlueprint,
@@ -134,6 +134,7 @@
     onChange,
     onCompanionChange,
     companionRevisionOf,
+    companionRefusal,
     onCompanionPublished,
     onStatus,
     onError,
@@ -151,12 +152,15 @@
     ) => void;
     /** The workspace's edit count of a pack. Both this and the next are needed to publish one. */
     companionRevisionOf?: (packId: string) => number;
+    /** Why a pack may not be changed or published from here now, or an empty text. */
+    companionRefusal?: (packId: string) => string;
     /** Hand over what was published. False when the pack was edited since `sentRevision`. */
     onCompanionPublished?: (
       packId: string,
       repoPath: string,
       pack: JsonValue,
       digest: string | null,
+      cascade: JsonValue[],
       sentRevision: number,
     ) => boolean;
     onStatus?: (msg: string) => void;
@@ -451,7 +455,7 @@
       putCompanion(slot, { state: "failed", error: "Not connected to the server." });
       return;
     }
-    const res = await rpc.request({ op: "read", id });
+    const res = await readForEdit(rpc, id);
     if (load !== companionLoads[slot]) return;
     const meanwhile = stagedNow();
     if (meanwhile) {
@@ -461,7 +465,7 @@
         repoPath: res.repo_path || repoPath,
         state: "ready",
         doc: res.content,
-        baselineDoc: repoBaselineOf(res),
+        baselineDoc: res.baselineDoc,
         latchedVersion: res.latched_version,
       });
     } else if (res.status === "error" && res.code === "not_found") {
@@ -476,13 +480,24 @@
     void loadCompanion(slot, companions[slot].id, companions[slot].repoPath);
   }
 
-  /** Keep an edit of a companion pack here and hand it to the workspace with its baseline. */
-  function commitCompanion(slot: CompanionSlot, nextDoc: JsonValue): void {
+  function companionIsRefused(slot: CompanionSlot): boolean {
+    const refusal = companionRefusal?.(companions[slot].id) ?? "";
+    if (refusal) onError?.(refusal);
+    return refusal !== "";
+  }
+
+  /**
+   * Keep an edit of a companion pack here and hand it to the workspace with its baseline. False when
+   * the pack may not be changed now.
+   */
+  function commitCompanion(slot: CompanionSlot, nextDoc: JsonValue): boolean {
+    if (companionIsRefused(slot)) return false;
     // A read still on its way must not put the server's text over this edit.
     companionLoads[slot] += 1;
     putCompanion(slot, { doc: nextDoc, dirty: true, state: "ready", error: "" });
     const { id, repoPath, baselineDoc, latchedVersion } = companions[slot];
     onCompanionChange?.(id, repoPath, nextDoc, { baselineDoc, latchedVersion });
+    return true;
   }
 
   function resolveLanePackMeta(): { id: string; repoPath: string } {
@@ -863,7 +878,7 @@
           : undefined
         : ["+market"],
     });
-    commitCompanion("cast", res.doc);
+    if (!commitCompanion("cast", res.doc)) return;
     const cId = cast.id;
     onStatus?.(`Updated ${res.entryId} in ${cId} (ready to Check & Publish).`);
     editingNpcId = null;
@@ -875,7 +890,7 @@
     if (!blueprint || !castDoc || !targetRoomId) return;
     const nextCast = reassignStationNpcRoom(castDoc, entryId, targetRoomId);
     if (nextCast === castDoc) return;
-    commitCompanion("cast", nextCast);
+    if (!commitCompanion("cast", nextCast)) return;
     const cId = cast.id;
     onStatus?.(`Relocated ${entryId} to ${targetRoomId} in ${cId}.`);
   }
@@ -884,7 +899,7 @@
     if (!blueprint || !castDoc || occupancyRebalance.moves.length === 0) return;
     const res = applyOccupancyRebalanceToCastDoc(castDoc, occupancyRebalance);
     if (res.appliedCount === 0) return;
-    commitCompanion("cast", res.doc);
+    if (!commitCompanion("cast", res.doc)) return;
     const cId = cast.id;
     onStatus?.(
       `Rebalanced ${res.appliedCount} NPC(s) in ${cId} (${occupancyRebalance.beforeLivelinessScore}% -> ${occupancyRebalance.afterLivelinessScore}%).`,
@@ -895,7 +910,7 @@
     if (!blueprint || !castDoc) return;
     const nextCast = removeStationNpcInCastDoc(castDoc, entryId);
     if (nextCast === castDoc) return;
-    commitCompanion("cast", nextCast);
+    if (!commitCompanion("cast", nextCast)) return;
     if (editingNpcId === entryId) {
       editingNpcId = null;
       newNpcName = "";
@@ -907,7 +922,7 @@
 
   async function publishCompanionPack(slot: CompanionSlot): Promise<void> {
     const { id: packId, repoPath, doc } = companions[slot];
-    if (!rpc || !doc || !companionRevisionOf || !onCompanionPublished) return;
+    if (!rpc || !doc || !companionRevisionOf || !onCompanionPublished || companionIsRefused(slot)) return;
     // The author may leave this tab and edit the pack in another while the replies are on their way.
     // This component is gone then, so the workspace is asked, not the copy held here.
     const [server, revisionOf, handOver] = [rpc, companionRevisionOf, onCompanionPublished];
@@ -940,7 +955,7 @@
         return;
       }
       const published = pubRes.pack ?? signed;
-      if (!handOver(packId, repoPath, published, checkRes.digest, sentRevision)) {
+      if (!handOver(packId, repoPath, published, checkRes.digest, checkRes.cascade, sentRevision)) {
         onStatus?.(`${pubRes.summary} Your later edits are kept and are not published yet.`);
         return;
       }
@@ -985,7 +1000,7 @@
         bids,
       },
     );
-    commitCompanion("lane", nextLane);
+    if (!commitCompanion("lane", nextLane)) return;
     onStatus?.(`Staged vendor "${orgId}" in ${lane.repoPath}.`);
   }
 
@@ -1001,7 +1016,7 @@
       asks: nextAsks,
       bids: vendor.bids,
     });
-    commitCompanion("lane", nextLane);
+    if (!commitCompanion("lane", nextLane)) return;
   }
 
   function updateVendorStockQty(vendor: StationVendorOverlay, stockIdx: number, nextQty: number): void {
@@ -1016,7 +1031,7 @@
       asks: vendor.asks,
       bids: vendor.bids,
     });
-    commitCompanion("lane", nextLane);
+    if (!commitCompanion("lane", nextLane)) return;
   }
 
   function updateVendorBidPrice(vendor: StationVendorOverlay, bidIdx: number, nextPrice: number): void {
@@ -1031,7 +1046,7 @@
       asks: vendor.asks,
       bids: nextBids,
     });
-    commitCompanion("lane", nextLane);
+    if (!commitCompanion("lane", nextLane)) return;
   }
 
   function addVendorAskQuote(vendor: StationVendorOverlay): void {
@@ -1052,7 +1067,7 @@
       asks: nextAsks,
       bids: vendor.bids,
     });
-    commitCompanion("lane", nextLane);
+    if (!commitCompanion("lane", nextLane)) return;
     onStatus?.(`Added ask quote for ${goodId} (${price} cr) on ${vendor.org}.`);
   }
 
@@ -1063,7 +1078,7 @@
       storefront: nextRef,
     });
     if (nextLane === laneDoc) return;
-    commitCompanion("lane", nextLane);
+    if (!commitCompanion("lane", nextLane)) return;
     onStatus?.(`Reassigned storefront ${vendor.org} -> ${nextRef}.`);
   }
 
@@ -1074,7 +1089,7 @@
       signatory: nextSig,
     });
     if (nextLane === laneDoc) return;
-    commitCompanion("lane", nextLane);
+    if (!commitCompanion("lane", nextLane)) return;
     onStatus?.(`Updated signatory for ${vendor.org} -> ${nextSig || "(none)"}.`);
   }
 
@@ -1082,7 +1097,7 @@
     if (!overlays?.portId || !laneDoc) return;
     const nextLane = removeStationStorefrontInLaneDoc(laneDoc, overlays.portId, vendor.index);
     if (nextLane === laneDoc) return;
-    commitCompanion("lane", nextLane);
+    if (!commitCompanion("lane", nextLane)) return;
     if (selectedVendorIdx === vendor.index) selectedVendorIdx = null;
     onStatus?.(`Removed vendor ${vendor.org} from ${overlays.portId}.`);
   }

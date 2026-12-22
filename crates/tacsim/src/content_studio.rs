@@ -24,7 +24,9 @@ use std::sync::Arc;
 
 use mush_core::module::{InvokeHandler, ModError, Registrar};
 use mush_core::{AttrFlags, CanonicalId, ConnId, Ctx, Flags, GOD, ObjKind, Powers, perm};
-use mush_proto::{ContentStudioRequest, ContentStudioResponse, InvokeRequest, InvokeResult};
+use mush_proto::{
+    ContentStudioRequest, ContentStudioResponse, InvokeRequest, InvokeResult, REPOSITORY_ID_PREFIX,
+};
 use serde_json::{Value, json};
 
 use crate::definitions::Catalog;
@@ -2410,9 +2412,40 @@ fn shipped_unless_same(id: &str, live: &Value) -> Option<Value> {
         .filter(|shipped| shipped != live)
 }
 
+/// The repository's text of a document whose live text differs from it, which is what a pull request
+/// is compared with: a live publish was never merged. It has a reply of its own because the two texts
+/// of a large pack do not fit in one.
+fn read_repository_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
+    match read_document(ctx, id) {
+        InvokeResult::ContentStudio(ContentStudioResponse::Document {
+            id,
+            repo_path,
+            latched_version,
+            retired,
+            content,
+        }) => match shipped_unless_same(&id, &content) {
+            Some(shipped) => InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                id,
+                repo_path,
+                latched_version,
+                retired,
+                content: shipped,
+            }),
+            None => error(
+                "not_found",
+                format!("The repository holds no other text of `{id}`."),
+            ),
+        },
+        refused => refused,
+    }
+}
+
 fn read_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
     if let Err(detail) = check_studio_id(id) {
         return error("invalid", detail);
+    }
+    if let Some(id) = id.strip_prefix(REPOSITORY_ID_PREFIX) {
+        return read_repository_document(ctx, id);
     }
     let content_state = ctx.w.module_state::<mush_content::ContentState>();
     let atlas_state = ctx.w.module_state::<mush_atlas::AtlasState>();
@@ -2430,7 +2463,6 @@ fn read_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
             repo_path: infer_repo_path(id),
             latched_version: latch.map(mush_content::Applied::version),
             retired: latch.is_some_and(mush_content::Applied::is_retired),
-            shipped: shipped_unless_same(id, &content),
             content,
         });
     }
@@ -2449,7 +2481,6 @@ fn read_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
             repo_path,
             latched_version: None,
             retired: false,
-            shipped: shipped_unless_same(id, &content),
             content,
         });
     }
@@ -2473,7 +2504,6 @@ fn read_document(ctx: &Ctx<'_>, id: &str) -> InvokeResult {
             repo_path: spec.repo_path.to_string(),
             latched_version: latch.map(mush_content::Applied::version),
             retired: latch.is_some_and(mush_content::Applied::is_retired),
-            shipped: None,
             content,
         });
     }
@@ -5175,40 +5205,61 @@ mod tests {
         })
     }
 
-    /// 53a, B-044: a live publish is not in the repository, so the read hands out the repository's
-    /// text beside it for a pull request to be compared with.
+    /// 53a, B-044: a live publish is not in the repository, so a pull request needs the repository's
+    /// text to be compared with. Two texts of the lane pack do not fit in one reply, and an older
+    /// gateway refuses a reply with a field that it does not know.
     #[test]
-    fn a_read_of_a_live_publish_carries_the_repository_text_beside_it()
+    fn the_repository_text_of_a_live_publish_has_a_reply_of_its_own()
     -> Result<(), Box<dyn std::error::Error>> {
         with_staff_studio_ctx(|ctx| {
-            let id = "market/goods.json";
-            let InvokeResult::ContentStudio(ContentStudioResponse::Document {
-                content: repository,
-                shipped,
-                ..
-            }) = read_document(ctx, id)
-            else {
-                return Err("expected goods Document".into());
+            let read = |ctx: &mut Ctx<'_>, id: &str| {
+                dispatch(
+                    ctx,
+                    &InvokeRequest::ContentStudio(ContentStudioRequest::Read { id: id.to_owned() }),
+                )
+                .bounded()
             };
-            check_eq!(shipped, None);
-            let mut edited = repository.clone();
-            edited["goods"][0]["reference_major"] = json!(1951);
-            let InvokeResult::ContentStudio(ContentStudioResponse::Published { refusals, .. }) =
-                publish_document(ctx, id, edited.clone(), &[])
-            else {
-                return Err("expected Published".into());
+            let content_of = |answer: &InvokeResult| -> Result<Value, String> {
+                let wire = serde_json::to_value(answer).map_err(|e| e.to_string())?;
+                let result = wire.get("result").ok_or("result")?;
+                let keys: BTreeSet<&str> = result
+                    .as_object()
+                    .ok_or("object")?
+                    .keys()
+                    .map(String::as_str)
+                    .collect();
+                let known = "content id latched_version repo_path retired status";
+                if keys != known.split(' ').collect() {
+                    return Err(format!("an older gateway cannot read {result:.400}"));
+                }
+                Ok(result.get("content").ok_or("content")?.clone())
             };
-            check!(refusals.is_empty(), "goods publish refusals: {refusals:?}");
-            let InvokeResult::ContentStudio(ContentStudioResponse::Document {
-                content,
-                shipped,
-                ..
-            }) = read_document(ctx, id)
-            else {
-                return Err("expected goods Document".into());
+            let code_of = |answer: InvokeResult| match answer {
+                InvokeResult::ContentStudio(ContentStudioResponse::Error { code, .. }) => code,
+                _ => "answered".to_owned(),
             };
-            check_eq!(content, edited);
-            check_eq!(shipped, Some(repository));
+            for id in ["market/goods.json", LANE_PACK] {
+                let repository = content_of(&read(ctx, id))?;
+                let repository_id = format!("{REPOSITORY_ID_PREFIX}{id}");
+                check_eq!(code_of(read(ctx, &repository_id)), "not_found", "{id}");
+
+                let mut edited = repository.clone();
+                if id == LANE_PACK {
+                    let version = edited["manifest"]["version"].as_u64().ok_or("version")?;
+                    edited["manifest"]["version"] = json!(version + 1);
+                    // Kept as a live text by hand: the applier needs a world with the whole corridor in it.
+                    ctx.state_mut::<TacsimStore>()
+                        .ok_or("the store")?
+                        .studio_tables
+                        .insert(id.to_owned(), edited.clone());
+                } else {
+                    edited["goods"][0]["reference_major"] = json!(1951);
+                    publish_document(ctx, id, edited.clone(), &[]);
+                }
+                check_eq!(content_of(&read(ctx, id))?, edited, "{id}");
+                check_eq!(content_of(&read(ctx, &repository_id))?, repository, "{id}");
+            }
+            check_eq!(code_of(read(ctx, "repository/no.such.pack")), "not_found");
 
             // A pack goes through the shelf, which must not make an untouched one look changed.
             for spec in shipped_docs() {

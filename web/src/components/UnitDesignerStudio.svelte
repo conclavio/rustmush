@@ -42,7 +42,6 @@
     weaponComponents,
     weapons,
     type Json,
-    type Submission,
   } from "$lib/designer/unit-designer";
   import { UnitDesignRpc } from "$lib/designer/rpc";
   import {
@@ -203,8 +202,14 @@
     if (!draft || !rpc) return;
     checking = true;
     checkError = "";
-    const answer = await rpc.request({ op: "check", id: draft.id, version: draft.version, rules: draft.rules });
+    const sent = draft;
+    const answer = await rpc.request({ op: "check", id: sent.id, version: sent.version, rules: sent.rules });
     checking = false;
+    if (draft !== sent) {
+      // The answer is about older rules: with it, the export and the pull request would lose the edit.
+      checkError = "The design changed while it was checked. Check it again.";
+      return;
+    }
     if (answer.status !== "checked") {
       checkError = answer.status === "error" ? answer.message : "The server answered a check with a publish.";
       checkedPack = null;
@@ -275,24 +280,15 @@
     prError = "";
     prStatus = "";
     const [design, pack] = [draft, checkedPack];
-    const requestOver = (baseline?: Submission) =>
-      buildDesignPrRequest(design, pack, {
-        branchSlug: prBranchSlug,
-        title: prTitle,
-        body: prBody,
-        baseBranch: prBaseBranch,
-        dryRun,
-        baseline,
-      });
-    // Any earlier submission may be the merged one, so each is offered until the server takes it.
-    const [newest, ...older] = loadSubmissions(storage, buildDesignPrSummary(design, pack).rulesPath);
-    let payload = requestOver(newest);
-    let res = await submitPrFn(prToken, payload);
-    for (const baseline of older) {
-      if (res.ok || !res.conflict) break;
-      payload = requestOver(baseline);
-      res = await submitPrFn(prToken, payload);
-    }
+    const payload = await buildDesignPrRequest(design, pack, {
+      branchSlug: prBranchSlug,
+      title: prTitle,
+      body: prBody,
+      baseBranch: prBaseBranch,
+      dryRun,
+      submissions: loadSubmissions(storage, buildDesignPrSummary(design, pack).rulesPath),
+    });
+    const res = await submitPrFn(prToken, payload);
     prBusy = false;
     if (!res.ok) {
       prError = res.conflict

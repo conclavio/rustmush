@@ -1053,14 +1053,23 @@ describe("StationLayoutStudio companion packs", () => {
   };
 
   /** A server whose replies are sent by hand, in any order. */
-  function heldRpc() {
+  function heldRpc(repository: Record<string, JsonValue> = {}) {
     const held: Array<{ op: string; id: string; reply: (r: Reply) => void }> = [];
     return {
       held,
-      request: vi.fn(
-        (req: { op: string; id: string }) =>
-          new Promise<Reply>((reply) => held.push({ op: req.op, id: req.id, reply })),
-      ),
+      request: vi.fn((req: { op: string; id: string }) => {
+        // `repository/<id>` asks for the text that a pull request is compared with.
+        const [, asked] = req.id.split(/^repository\//);
+        if (asked !== undefined) {
+          const text = repository[asked];
+          return Promise.resolve<Reply>(
+            text === undefined
+              ? { status: "error", code: "not_found", message: "The repository holds no other text." }
+              : documentReply(asked, text, ""),
+          );
+        }
+        return new Promise<Reply>((reply) => held.push({ op: req.op, id: req.id, reply }));
+      }),
       async answer(id: string, r: Reply): Promise<void> {
         const at = held.findIndex((h) => h.id === id);
         expect(at, `a request for ${id}`).toBeGreaterThanOrEqual(0);
@@ -1196,17 +1205,17 @@ describe("StationLayoutStudio companion packs", () => {
   });
 
   it("B-044: compares an edit of a live publish with the repository's text", async () => {
-    const rpc = heldRpc();
+    const shipped = castDocOf(FREEPORT_CAST, "Kessler Shipped");
+    const rpc = heldRpc({ [FREEPORT_CAST]: shipped });
     const onCompanionChange = vi.fn();
     const view = render(StationLayoutStudio, {
       props: { documentJson: makeStationDoc(), catalog: null, rpc: rpc as never, onChange: vi.fn(), onCompanionChange },
     });
     await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
-    const shipped = castDocOf(FREEPORT_CAST, "Kessler Shipped");
-    await rpc.answer(FREEPORT_CAST, {
-      ...documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler Live"), "cast/ceres_freeport.json"),
-      shipped,
-    });
+    await rpc.answer(
+      FREEPORT_CAST,
+      documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler Live"), "cast/ceres_freeport.json"),
+    );
     await addNpc(view, "Mira Chen");
     expect(JSON.stringify(onCompanionChange.mock.calls[0]![2])).toContain("Kessler Live");
     expect(onCompanionChange.mock.calls[0]![3]).toMatchObject({ baselineDoc: shipped });
@@ -1248,8 +1257,9 @@ describe("StationLayoutStudio companion packs", () => {
         onChange: vi.fn(),
         onCompanionChange,
         companionRevisionOf: () => revision,
-        onCompanionPublished: (_id: string, _path: string, _pack: JsonValue, _digest: string | null, sent: number) =>
-          sent === revision,
+        onCompanionPublished: (
+          _id: string, _path: string, _pack: JsonValue, _digest: string | null, _cascade: JsonValue[], sent: number,
+        ) => sent === revision,
         onStatus,
       },
     });

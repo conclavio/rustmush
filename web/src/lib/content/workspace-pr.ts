@@ -140,6 +140,8 @@ export interface PreflightPrFile {
   path: string;
   baseline_content?: string;
   baseline_sha256?: string;
+  /** Hashes of other texts that the base branch may hold. */
+  accepted_sha256?: string[];
   content: string;
 }
 
@@ -153,6 +155,8 @@ export interface PreflightFileReport {
   status: PreflightFileStatus;
   upstream_exists: boolean;
   detail: string;
+  /** What the base branch holds of a drifted file. */
+  base_content?: string;
 }
 
 export interface StudioBranchSummary {
@@ -251,14 +255,6 @@ export function formatStagedFileContent(repoPath: string, doc: JsonValue): strin
     }
   }
   return formatCanonicalJson(doc);
-}
-
-/**
- * What a document's edits start from, as a pull request compares it. After a live publish the server
- * reads out the published text, which the repository does not have, and sends the repository's beside it.
- */
-export function repoBaselineOf(doc: { content: JsonValue; shipped?: JsonValue }): JsonValue {
-  return cloneJson(doc.shipped ?? doc.content);
 }
 
 /**
@@ -643,6 +639,40 @@ export class ContentWorkspace {
     }
   }
 
+  /**
+   * Compare the staged file at `path` with `baseText` from now on, which is what the base branch
+   * holds, or null when it has no such file. The author's text stays as it is. A pull request that
+   * was merged, or another author's, has moved the base branch on from the text the edit started
+   * from, and the server can read out only the text that it was built with. Returns the pack's id, or
+   * null when no staged file has that path.
+   */
+  rebase(path: string, baseText: string | null): string | null {
+    const entry = this.list().find((f) => fullRepoPath(f.repoPath) === fullRepoPath(path));
+    if (!entry) return null;
+    if (baseText === null) entry.baselineDoc = null;
+    else if (path.toLowerCase().endsWith(".rhai")) {
+      entry.baselineDoc = { kind: "mind_script", repo_path: entry.repoPath, source: baseText };
+    } else {
+      try {
+        entry.baselineDoc = JSON.parse(baseText) as JsonValue;
+      } catch {
+        return null;
+      }
+    }
+    return entry.id;
+  }
+
+  /**
+   * Take the server's answer to a publish, under the same rule as {@link markChecked}. It gives no
+   * signature: a publish names no cascade, so a pack that was not checked must still be.
+   */
+  markPublished(id: string, publishedDoc: JsonValue, sentRevision: number): boolean {
+    if (sentRevision !== this.revisionOf(id)) return false;
+    const entry = this.#files.get(id);
+    if (entry) entry.currentDoc = cloneJson(publishedDoc);
+    return true;
+  }
+
   setPreserveHistorical(id: string, preserve: boolean): void {
     const entry = this.#files.get(id);
     if (entry) entry.preserveHistorical = preserve;
@@ -792,7 +822,9 @@ export class ContentWorkspace {
    * Take in what another window saved over this one's autosave. `lastJson` is the text that this window
    * last wrote or read, so it shows who changed what: a pack that only the other window changed is
    * taken over, and one that only this window changed stays. A pack that both changed stays as it is
-   * here, and the other text goes into `aside`. Returns null when `theirsJson` cannot be read.
+   * here, and the other text goes into `aside`. The staged text and the half-typed raw text of a pack
+   * count as one: either would undo the other once it is applied. Returns null when `theirsJson`
+   * cannot be read.
    */
   mergeSaved(
     lastJson: string | null,
@@ -804,6 +836,16 @@ export class ContentWorkspace {
     if (!theirs.importSnapshotJson(theirsJson).ok) return null;
     const aside = new ContentWorkspace();
     const taken = new Set<string>();
+    const fileText = (file: StagedWorkspaceFile): string => stableStringify(file as unknown as JsonValue);
+    const packText = (ws: ContentWorkspace, id: string): string => {
+      const file = ws.#files.get(id);
+      return JSON.stringify([file ? fileText(file) : null, ws.#rawDrafts.get(id) ?? null]);
+    };
+    const changedHere = new Set(
+      [...this.#files.keys(), ...this.#rawDrafts.keys(), ...last.#files.keys(), ...last.#rawDrafts.keys()].filter(
+        (id) => packText(this, id) !== packText(last, id),
+      ),
+    );
     const mergeMap = <T>(pick: (ws: ContentWorkspace) => Map<string, T>, textOf: (v: T) => string): void => {
       const text = (ws: ContentWorkspace, id: string): string | null => {
         const value = pick(ws).get(id);
@@ -813,7 +855,7 @@ export class ContentWorkspace {
         const [mine, other, before] = [text(this, id), text(theirs, id), text(last, id)];
         if (other === before || other === mine) continue;
         const value = pick(theirs).get(id);
-        if (mine !== before) {
+        if (changedHere.has(id)) {
           if (value !== undefined) pick(aside).set(id, value);
           continue;
         }
@@ -823,7 +865,7 @@ export class ContentWorkspace {
         taken.add(id);
       }
     };
-    mergeMap((ws) => ws.#files, (file) => stableStringify(file as unknown as JsonValue));
+    mergeMap((ws) => ws.#files, fileText);
     mergeMap((ws) => ws.#rawDrafts, (draft) => draft);
     return { taken: [...taken], aside };
   }
@@ -1075,7 +1117,8 @@ export async function submitContentPr(
   payload: SubmitContentPrRequest,
   fetchFn: typeof fetch = fetch,
 ): Promise<
-  { ok: true; data: SubmitContentPrResponse } | { ok: false; error: string; conflict?: boolean }
+  | { ok: true; data: SubmitContentPrResponse }
+  | { ok: false; error: string; conflict?: boolean; files?: PreflightFileReport[] }
 > {
   try {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -1091,6 +1134,7 @@ export async function submitContentPr(
         ok: false,
         error: typeof body.error === "string" ? body.error : `Request failed (${res.status})`,
         conflict: res.status === 409,
+        files: Array.isArray(body.files) ? (body.files as PreflightFileReport[]) : [],
       };
     }
     return { ok: true, data: body as unknown as SubmitContentPrResponse };

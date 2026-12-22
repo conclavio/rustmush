@@ -33,7 +33,7 @@
     onApplyWorkspaceFixes?: (
       updates: Array<{ id: string; nextDoc: JsonValue }>,
       summary: string,
-    ) => void;
+    ) => boolean | void;
     onLaunchWizard?: (domain: StudioWizardCoverageDomain) => void;
   } = $props();
 
@@ -52,19 +52,17 @@
 
   function runOneClickCommandCenterFix(): void {
     const res = executeLiveStudioOneClickFix(catalog, stagedFiles);
-    if (res.applied && onApplyWorkspaceFixes) {
-      onApplyWorkspaceFixes(res.updatedDocs, res.summary);
-    }
+    if (res.applied && onApplyWorkspaceFixes?.(res.updatedDocs, res.summary) === false) return;
     copyNotice = res.summary;
   }
 
   function runReconcileStagedDrift(): void {
     const res = reconcileStagedDriftVersions(report, stagedFiles);
     if (res.reconciledCount > 0 && onApplyWorkspaceFixes) {
-      onApplyWorkspaceFixes(
+      if (onApplyWorkspaceFixes(
         res.updates.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
         `Reconciled ${res.reconciledCount} drifted staged pack(s) (${res.afterPlan.summary}).`,
-      );
+      ) === false) return;
       copyNotice = `Reconciled ${res.reconciledCount} staged drift collision(s) -> ${res.afterPlan.summary}`;
     } else {
       copyNotice = res.afterPlan.summary;

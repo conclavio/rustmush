@@ -7,7 +7,7 @@
   import { onMount } from "svelte";
   import type { GameApp } from "$lib/game.svelte";
   import type { JsonValue } from "$lib/proto";
-  import { ContentStudioRpc } from "$lib/content/rpc";
+  import { ContentStudioRpc, readForEdit } from "$lib/content/rpc";
   import CatalogStudio from "./CatalogStudio.svelte";
   import CorridorStudio from "./CorridorStudio.svelte";
   import NpcStudio from "./NpcStudio.svelte";
@@ -37,7 +37,7 @@
     formatStagedFileContent,
     fullRepoPath,
     historicalVersionOf,
-    repoBaselineOf,
+    type PreflightFileReport,
     type StagedWorkspaceFile,
   } from "$lib/content/workspace-pr";
   import { buildPackDependencyDag } from "$lib/content/pack-dependency-dag";
@@ -299,7 +299,8 @@
   function applyBatchWorkspaceEdits(
     updates: Array<{ id: string; nextDoc: JsonValue }>,
     summary: string,
-  ): void {
+  ): boolean {
+    if (refuseOverRawDraft(updates.map((u) => u.id))) return false;
     for (const u of updates) {
       const existing = workspace.get(u.id);
       if (!existing) continue;
@@ -312,11 +313,12 @@
       );
       if (u.id === selectedPackId) {
         documentJson = JSON.parse(JSON.stringify(u.nextDoc)) as JsonValue;
-        if (!rawSyntaxError) rawEditorText = `${JSON.stringify(u.nextDoc, null, 2)}\n`;
+        rawEditorText = `${JSON.stringify(u.nextDoc, null, 2)}\n`;
       }
     }
     syncWorkspaceSnapshot();
     statusMessage = `Batch rebalance staged: ${summary}`;
+    return true;
   }
 
   function submitCloneActive(): void {
@@ -427,11 +429,11 @@
     // was published live and never merged is not in the catalog.
     const absent = { currentDoc: null, baselineDoc: null, latchedVersion: null };
     if (!rpc) return { ...absent, failure: "not connected to the server" };
-    const res = await rpc.request({ op: "read", id: packId });
+    const res = await readForEdit(rpc, packId);
     if (res.status === "document") {
       return {
         currentDoc: res.content,
-        baselineDoc: repoBaselineOf(res),
+        baselineDoc: res.baselineDoc,
         latchedVersion: res.latched_version,
       };
     }
@@ -507,6 +509,8 @@
         return false;
       }
     }
+
+    if (refuseOverRawDraft(allItems.map((item) => item.id))) return false;
 
     const stageOne = (item: WizardResult["primary"]): {
       baselineDoc: JsonValue | null;
@@ -654,6 +658,7 @@
       const staged = workspace.get(selectedPackId);
       const now = staged?.currentDoc ?? baselineJson;
       if (now !== null) documentJson = JSON.parse(JSON.stringify(now)) as JsonValue;
+      if (staged) baselineJson = staged.baselineDoc;
       computedDigest = staged?.digest ?? null;
       refusals = [...(staged?.refusals ?? [])];
       rawEditorText = workspace.rawDraftOf(selectedPackId) ?? JSON.stringify(documentJson, null, 2);
@@ -732,7 +737,7 @@
     errorMessage = "";
     statusMessage = "";
     refusals = [];
-    const res = await rpc.request({ op: "read", id });
+    const res = await readForEdit(rpc, id);
     if (reqSeq !== loadRequestSeq) return;
     if (workspace.get(id)) {
       // Staged from another tab while the read was on its way: the server's text is older.
@@ -749,9 +754,9 @@
       repoPath = res.repo_path;
       latchedVersion = res.latched_version;
       retired = res.retired;
-      baselineJson = repoBaselineOf(res);
+      baselineJson = res.baselineDoc;
       documentJson = res.content;
-      if (res.shipped !== undefined) {
+      if (res.liveOnly) {
         statusMessage =
           "This is the text published to the running world. It was never merged, so a pull request compares it with the repository's text.";
       }
@@ -789,7 +794,11 @@
       autosaveError = "";
       // A window whose storage event has not come yet still must not write over the other's work.
       const stored = globalThis.localStorage?.getItem(WORKSPACE_AUTOSAVE_KEY) ?? null;
-      if (stored !== null && stored !== lastAutosave) mergeOtherWindow(stored);
+      if (stored !== null && stored !== lastAutosave) {
+        mergeOtherWindow(stored);
+        // Merged also when the write below fails: a second merge would keep a second copy.
+        lastAutosave = stored;
+      }
       const next = workspace.isEmpty ? null : workspace.exportSnapshotJson();
       if (next !== null) {
         globalThis.localStorage?.setItem(WORKSPACE_AUTOSAVE_KEY, next);
@@ -800,6 +809,41 @@
     } catch (err) {
       reportAutosaveFailure(err);
     }
+  }
+
+  /** Why an edit from outside the raw editor may not change a pack now, or an empty text. */
+  function rawDraftRefusal(packId: string): string {
+    // The half-typed text knows nothing of the edit, and would undo it once it parses.
+    return workspace.rawDraftOf(packId) === undefined
+      ? ""
+      : `${packId} holds raw JSON that does not parse yet, so nothing else may change it. Open it and correct the text, or press Undo to drop it.`;
+  }
+
+  function refuseOverRawDraft(packIds: readonly string[]): boolean {
+    const refusal = packIds.map(rawDraftRefusal).find((r) => r !== "");
+    if (refusal !== undefined) errorMessage = refusal;
+    return refusal !== undefined;
+  }
+
+  function adoptBaseTexts(drifted: PreflightFileReport[]): string {
+    const missed: string[] = [];
+    const adopted: string[] = [];
+    for (const file of drifted) {
+      const id = workspace.rebase(file.path, file.base_content ?? null);
+      (id === null ? missed : adopted).push(file.path);
+      if (id !== null && id === selectedPackId) baselineJson = workspace.get(id)?.baselineDoc ?? null;
+    }
+    syncWorkspaceSnapshot();
+    const parts: string[] = [];
+    if (adopted.length > 0) {
+      parts.push(
+        `Now compared with the base branch: ${adopted.join(", ")}. Your text is unchanged. The diff shows as removed what the base branch has and your text has not, so put back what should stay, then submit again.`,
+      );
+    }
+    if (missed.length > 0) {
+      parts.push(`Not a staged document: ${missed.join(", ")}. If it is a kept -vN copy, switch that off.`);
+    }
+    return parts.join(" ");
   }
 
   function stageCompanionEdit(
@@ -818,9 +862,10 @@
     path: string,
     pack: JsonValue,
     digest: string | null,
+    cascade: JsonValue[],
     sentRevision: number,
   ): boolean {
-    if (!workspace.markChecked(packId, path, pack, digest, [], [], sentRevision)) return false;
+    if (!workspace.markChecked(packId, path, pack, digest, [], cascade, sentRevision)) return false;
     syncWorkspaceSnapshot();
     if (selectedPackId === packId) showActiveStagedCopy();
     return true;
@@ -1085,6 +1130,7 @@
     const removed = workspace.revert(packId);
     syncWorkspaceSnapshot();
     if (removed && packId === selectedPackId && removed.baselineDoc) {
+      baselineJson = removed.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(removed.baselineDoc)) as JsonValue;
       rawEditorText = JSON.stringify(documentJson, null, 2);
       statusMessage = `Reverted ${removed.repoPath}.`;
@@ -1096,6 +1142,7 @@
     workspace.clear();
     syncWorkspaceSnapshot();
     if (active?.baselineDoc) {
+      baselineJson = active.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(active.baselineDoc)) as JsonValue;
       rawEditorText = JSON.stringify(documentJson, null, 2);
     }
@@ -1108,8 +1155,6 @@
     if (!rpc || !documentJson || refuseUnparsedRawText()) return;
     const targetId = selectedPackId;
     const sentRevision = workspace.revisionOf(targetId);
-    const targetPath = repoPath;
-    const targetDigest = computedDigest;
     publishing = true;
     errorMessage = "";
     statusMessage = "";
@@ -1130,15 +1175,7 @@
     if (res.status === "published") {
       let applied = workspace.revisionOf(targetId) === sentRevision;
       if (applied && res.pack !== null && targetId) {
-        applied = workspace.markChecked(
-          targetId,
-          targetPath,
-          res.pack,
-          targetDigest,
-          res.refusals,
-          [],
-          sentRevision,
-        );
+        applied = workspace.markPublished(targetId, res.pack, sentRevision);
         syncWorkspaceSnapshot();
       }
       // B-72: apply active editor state only if the user has not switched to another pack.
@@ -1641,6 +1678,7 @@
           onChange={applyStructuredEdit}
           onCompanionChange={stageCompanionEdit}
           companionRevisionOf={(id) => workspace.revisionOf(id)}
+          companionRefusal={rawDraftRefusal}
           onCompanionPublished={applyCompanionPublish}
           onStatus={(msg) => (statusMessage = msg)}
           onError={(msg) => (errorMessage = msg)}
@@ -1675,6 +1713,7 @@
             syncWorkspaceSnapshot();
           }}
           onApplyBatchEdits={applyBatchWorkspaceEdits}
+          onAdoptBase={adoptBaseTexts}
           onExportSnapshot={exportWorkspaceSnapshot}
           onImportSnapshot={(raw) => restoreWorkspaceSnapshot(raw)}
           onStatus={(msg) => (statusMessage = msg)}

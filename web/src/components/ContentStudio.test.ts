@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { computeSha256Hex, formatBaselineForHash } from "$lib/content/workspace-pr";
 import ContentStudio from "./ContentStudio.svelte";
 import type { ContentStudioRequest, ContentStudioResponse, JsonValue } from "$lib/proto";
 import type { GameApp } from "$lib/game.svelte";
@@ -27,7 +28,10 @@ class FakeStudioClient {
   invoke(payload: { service: string; request: ContentStudioRequest }): number {
     const id = this.nextId++;
     this.invokes.push({ id, request: payload.request });
-    const auto = this.autoRespond?.(payload.request) ?? null;
+    let auto = this.autoRespond?.(payload.request) ?? null;
+    if (!auto && payload.request.op === "read" && payload.request.id.startsWith("repository/")) {
+      auto = { status: "error", code: "not_found", message: "The repository holds no other text." };
+    }
     if (auto) {
       queueMicrotask(() => this.reply(id, auto));
     }
@@ -607,14 +611,149 @@ describe("ContentStudio.svelte", () => {
     const reads = answerReads(SAMPLE_DOCS);
     const live = JSON.parse(crewNamed("Live")) as JsonValue;
     client.autoRespond = (req) => {
+      if (req.op === "read" && req.id === "repository/tacsim.crew.ceres") return reads({ ...req, id: "tacsim.crew.ceres" });
       const res = reads(req);
-      return req.op === "read" && res?.status === "document" ? { ...res, content: live, shipped: CREW_DOC } : res;
+      return res?.status === "document" ? { ...res, content: live } : res;
     };
     await openRawCrew(client);
     expect(JSON.parse(rawEditor().value)).toEqual(live);
     expect(screen.getByText(/It was never merged/)).toBeTruthy();
     await fireEvent.input(rawEditor(), { target: { value: crewNamed("Edited") } });
     expect(stagedInStorage()[0]).toMatchObject({ baselineDoc: CREW_DOC });
+  });
+
+  it("B-044: after a merge, takes the base branch's text and sends the next edit against it", async () => {
+    const path = "crates/tacsim/content/crew/ceres.json";
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Third") } });
+
+    // The author's "Second" was merged, but the server still reads out the text that it was built with.
+    const merged = JSON.parse(crewNamed("Second")) as JsonValue;
+    const sent: Array<{ files: Array<{ baseline_sha256?: string; content: string }> }> = [];
+    const expected = await computeSha256Hex(formatBaselineForHash(path, merged));
+    const fetchFn = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const payload = JSON.parse(String(init!.body)) as (typeof sent)[number];
+      sent.push(payload);
+      const stale = payload.files[0]!.baseline_sha256 !== expected;
+      const body = stale
+        ? { error: "The base branch has changed.", files: [{ path, status: "upstream_drift", base_content: crewNamed("Second") }] }
+        : { ok: true, dry_run: true, branch: "b", base_branch: "main", files_changed: [path], diff: "+x" };
+      return new Response(JSON.stringify(body), { status: stale ? 409 : 200 });
+    });
+    try {
+      await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+      const preview = screen.getByRole("button", { name: /Preview Server Diff/ });
+      await fireEvent.click(preview);
+      await fireEvent.click(await screen.findByRole("button", { name: "Compare With Base Branch" }));
+      expect(screen.getByText(/Your text is unchanged/)).toBeTruthy();
+      expect(stagedInStorage()[0]).toMatchObject({ baselineDoc: merged, currentDoc: JSON.parse(crewNamed("Third")) });
+      await fireEvent.click(preview);
+      await waitFor(() => expect(screen.getAllByText(/Dry-run diff generated/).length).toBeGreaterThan(0));
+      expect(sent).toHaveLength(2);
+      expect(sent[1]!.files[0]!.content).toContain("Third");
+
+      // Later edits start from the base branch's text too, also once this one is reverted.
+      await fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+      await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
+      expect(rawEditor().value).toContain("Second");
+      await fireEvent.input(rawEditor(), { target: { value: crewNamed("Fourth") } });
+      expect(stagedInStorage()[0]).toMatchObject({ baselineDoc: merged });
+    } finally {
+      fetchFn.mockRestore();
+    }
+  });
+
+  it("B-048: no other tool changes a pack while its raw JSON is half typed", async () => {
+    const client = new FakeStudioClient();
+    client.autoRespond = STATION_READS;
+    await openRawCrew(client);
+    await openStation();
+    await addNpc("Okafor");
+    await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
+    await openDocument(CAST, "cast/ceres_freeport.json");
+    const typed = JSON.stringify(CAST_DOC).replace("Kessler", "Typed");
+    await fireEvent.input(rawEditor(), { target: { value: typed } });
+    await fireEvent.input(rawEditor(), { target: { value: typed.slice(0, -1) } });
+    const before = stagedInStorage();
+
+    await fireEvent.click(screen.getByRole("tab", { name: /Stations/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^NPCs \(/ })).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: /^NPCs \(/ }));
+    await waitFor(() => expect(screen.getByText("Typed")).toBeTruthy());
+    await addNpc("Mira Chen");
+    expect(screen.getByRole("alert").textContent).toContain("raw JSON that does not parse yet");
+    expect(screen.queryByText("Mira Chen")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Publish Cast Pack" }));
+    expect(client.invokes.some((i) => i.request.op === "check")).toBe(false);
+
+    await fireEvent.click(screen.getByRole("button", { name: "New Content Wizard" }));
+    await fireEvent.click(screen.getByRole("button", { name: /Storefront Bundle/ }));
+    await fireEvent.input(screen.getByLabelText("Station Slug"), { target: { value: "ceres_freeport" } });
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("raw JSON that does not parse yet"));
+    expect(stagedInStorage()).toEqual(before);
+  });
+
+  it("B-047: a publish from the map brings its cascade, and one without a check does not sign", async () => {
+    const client = new FakeStudioClient();
+    client.autoRespond = STATION_READS;
+    await openRawCrew(client);
+    await openStation();
+    await addNpc("Mira Chen");
+    const sent = stagedInStorage().find((f) => f.id === CAST)!.currentDoc;
+    const dependent = { manifest: { id: "tacsim.dep", version: 3, requires: [{ id: CAST, version: 7 }] }, entries: {} };
+    const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
+    await fireEvent.click(screen.getByRole("button", { name: "Publish Cast Pack" }));
+    client.reply(lastInvoke(client, "check").id, {
+      status: "checked", id: CAST, repo_path: "cast/ceres_freeport.json", refusals: [], pack: sent, digest: "1".repeat(64),
+      cascade: [{ id: "tacsim.dep", repo_path: "cast/dep.json", version: 3, digest: "2".repeat(64), pack: dependent, baseline: dependent }],
+    });
+    await settle();
+    client.reply(lastInvoke(client, "publish").id, {
+      status: "published", id: CAST, version: 7, refusals: [], summary: "Published.", pack: sent,
+    });
+    await settle();
+    expect(stagedInStorage().map((f) => [f.id, f.checked]).sort()).toEqual([[CAST, true], ["tacsim.dep", true]]);
+
+    // From the editor no check is sent first, so the answer cannot name the packs that must be raised.
+    await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
+    await openDocument("tacsim.crew.ceres", "crew/ceres.json");
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Live") } });
+    await fireEvent.click(screen.getByRole("button", { name: "Publish to Running World" }));
+    client.reply(lastInvoke(client, "publish").id, {
+      status: "published", id: "tacsim.crew.ceres", version: 2, refusals: [], summary: "Out.", pack: JSON.parse(crewNamed("Live")),
+    });
+    await waitFor(() => expect(screen.getByText("Out.")).toBeTruthy());
+    expect(stagedInStorage().find((f) => f.id === "tacsim.crew.ceres")).toMatchObject({ checked: false });
+  });
+
+  it("B-046: keeps one copy of the other window's text when the browser cannot save", async () => {
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Mine") } });
+    const theirs = globalThis.localStorage.getItem(AUTOSAVE_KEY)!.replaceAll("Mine", "Theirs");
+    globalThis.localStorage.setItem(AUTOSAVE_KEY, theirs);
+    const save = Storage.prototype.setItem;
+    const clock = vi.spyOn(Date, "now");
+    // Nearly full: the small copy fits and the workspace does not.
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, text) {
+      if (key === AUTOSAVE_KEY) throw new Error("The quota has been exceeded.");
+      save.call(this, key, text);
+    });
+    try {
+      for (const [at, name] of ["Mine 2", "Mine 3", "Mine 4"].entries()) {
+        clock.mockReturnValue(1_000 + at);
+        await fireEvent.input(rawEditor(), { target: { value: crewNamed(name) } });
+      }
+    } finally {
+      full.mockRestore();
+      clock.mockRestore();
+    }
+    expect(Object.keys(globalThis.localStorage).filter((k) => k.includes(".other_window."))).toHaveLength(1);
+    expect(rawEditor().value).toContain("Mine 4");
   });
 
   it("B-050: the storefront wizard keeps a cast that was published live, and stops when a read fails", async () => {

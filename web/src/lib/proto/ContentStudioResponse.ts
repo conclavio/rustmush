@@ -29,12 +29,7 @@ retired: boolean,
 /**
  * The parsed JSON document.
  */
-content: JsonValue,
-/**
- * The repository's text of the document, when `content` is a live publish that differs from
- * it. A pull request is compared with this one: `content` was never merged.
- */
-shipped?: JsonValue, } | { "status": "checked",
+content: JsonValue, } | { "status": "checked",
 /**
  * Pack id or standalone table key.
  */

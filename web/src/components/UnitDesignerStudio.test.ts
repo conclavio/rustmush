@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { describe, expect, it } from "vitest";
-import type { SubmitContentPrRequest } from "$lib/content/workspace-pr";
+import { computeSha256Hex, type SubmitContentPrRequest } from "$lib/content/workspace-pr";
 import type { GameApp } from "$lib/game.svelte";
 import UnitDesignerStudio from "./UnitDesignerStudio.svelte";
 
@@ -193,8 +193,14 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
     // A server that holds the submitted files to its base branch, as /api/content-studio/pr does.
     const base = new Map<string, string>();
     let pullRequest: Array<{ path: string; content: string }> = [];
+    let requests = 0;
     const submitPrFn = async (_token: string, payload: SubmitContentPrRequest) => {
-      const stale = payload.files.find((f) => base.has(f.path) && base.get(f.path) !== f.baseline_content);
+      requests += 1;
+      const hashes = new Map<string, string | null>();
+      for (const [path, text] of base) hashes.set(path, await computeSha256Hex(sortedJson(text)));
+      const stale = payload.files.find(
+        (f) => base.has(f.path) && !f.accepted_sha256?.includes(hashes.get(f.path) ?? ""),
+      );
       if (stale) return { ok: false as const, error: `Refused: ${stale.path} changed.`, conflict: true };
       if (!payload.dry_run) pullRequest = payload.files;
       return {
@@ -214,9 +220,14 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
     };
     const submit = async (note: string): Promise<void> => {
       pack.entries.note = note;
-      await fireEvent.click(screen.getByRole("button", { name: "Check on server" }));
+      // By text: a search by role is slow in this large view.
+      await fireEvent.click(screen.getByText("Check on server"));
       await settle();
-      await fireEvent.click(screen.getByRole("button", { name: "Create Branch & Open PR" }));
+      const before = requests;
+      await fireEvent.click(screen.getByText("Create Branch & Open PR"));
+      // The hashes are made off the main thread, so the request comes some time after the click.
+      await waitFor(() => expect(requests).toBeGreaterThan(before));
+      await waitFor(() => expect(screen.queryByText("Create Branch & Open PR")).toBeTruthy());
       await settle();
     };
     render(UnitDesignerStudio, { props: { app, submitPrFn } });
@@ -230,6 +241,8 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
     await submit("third");
     expect(pullRequest[0]!.content).toContain("third");
     expect(screen.queryByText(/Refused/)).toBeNull();
+    // The route takes five requests at once and then one each half minute, so each submission is one.
+    expect(requests).toBe(3);
 
     merge();
     base.set(pullRequest[0]!.path, "edited in the Content Studio");
@@ -237,4 +250,44 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
     expect(pullRequest[0]!.content).toContain("third");
     expect(screen.getByText(/Refused.*revise this design in the Content Studio/)).toBeTruthy();
   });
+
+  it("53a B-048: does not take a slow check for the check of a design edited meanwhile", async () => {
+    localStorage.clear();
+    const pack = { manifest: { id: "tacsim.pack.new_design" }, entries: {} };
+    const { app, sent } = fakeApp({ status: "checked", refusals: [], pack });
+    render(UnitDesignerStudio, { props: { app } });
+    const settle = async (): Promise<void> => {
+      await new Promise((r) => setTimeout(r, 0));
+      await tick();
+    };
+    const exportButton = (): HTMLElement => screen.getByRole("button", { name: "Export" });
+    screen.getByRole("button", { name: "Check on server" }).click();
+    // Edited before the reply, which comes in a later microtask.
+    const label = screen.getByLabelText("Unit id") as HTMLInputElement;
+    label.value = "renamed_design";
+    label.dispatchEvent(new Event("change", { bubbles: true }));
+    label.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(exportButton().hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(/changed while it was checked/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Check on server" }));
+    await settle();
+    expect(exportButton().hasAttribute("disabled")).toBe(false);
+  });
 });
+
+/** JSON as the server hashes it; a text that is none stays as it is. */
+function sortedJson(text: string): string {
+  const write = (v: unknown): string => {
+    if (Array.isArray(v)) return `[${v.map(write).join(",")}]`;
+    if (v === null || typeof v !== "object") return JSON.stringify(v);
+    const entries = Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1));
+    return `{${entries.map(([k, x]) => `${JSON.stringify(k)}:${write(x)}`).join(",")}}`;
+  };
+  try {
+    return write(JSON.parse(text));
+  } catch {
+    return text;
+  }
+}
