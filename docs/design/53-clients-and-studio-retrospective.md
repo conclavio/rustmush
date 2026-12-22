@@ -894,15 +894,18 @@ new routes are ones the loader refuses.
 
 Since this survey, the healers of the corridor, storefront, charter, cast, industry, supply chain and region
 packs were withdrawn on both clients. So were the full heals of the goods, hardware, look, arena, relay network,
-tariff, cab, resource and tool packs, and the button that wrote cast dialogue. The healers of units, hulls,
+tariff, cab, resource and tool packs, the release graph's heal, and the buttons that wrote cast dialogue, evened
+hit weights and raised heat figures. The healers of units, hulls,
 sensors, encounters, mind scripts, the relay service, the proving conduct and outer bodies were rewritten, and
-now change only what the loader refuses, or a pin that is out of date. Heal All mends quests, resolution tables,
+now change only what the loader refuses, or a pin that is out of date. So do the single repairs of arenas,
+hardware, tools and resource codes. A name that the loader does not know stays as written. Heal All mends quests, resolution tables,
 rounds, cores, plants, sensors, hull recipes, encounters, the relay service, the proving conduct and outer
 bodies. The web shows each change and asks, and one Undo takes them all back. The healers of guns, ship fits and
 space mounts put a stock name or stock figures in place of an unknown one, and that of units moves a part whose
 section it does not know. So Heal All leaves these four out.
 A web test runs every healer that a button calls over every shipped file
-(`web/src/lib/content/healers.test.ts`). Heal All finds no change. One single heal still changes shipped files:
+(`web/src/lib/content/healers.test.ts`), and over a list of legal but unusual values and misspelled names. Heal
+All finds no change. One single heal still changes shipped files:
 `healStationDetails` writes prose in four stations. Its mend belongs to the station tools.
 Some of the audits show no letter. Those of units, hulls, sensors, guns, fits, mounts, goods and hardware still do.
 
