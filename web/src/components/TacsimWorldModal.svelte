@@ -2,7 +2,9 @@
   // Wave O + Wave R: Visual World Affairs Desk — Factions & Reputation, Progress Clocks,
   // Territory Control & Isidis Operation, Corridor Chronicle, and Compliance / Support Tickets.
 
+  import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import {
     buildEndUserApplyCommand,
     buildNewRequestCommand,
@@ -71,7 +73,6 @@
   let reqBody = $state("");
   let replyBody = $state("");
   let intelFilter = $state("");
-  let armedClearIntel = $state(false);
   let npcTarget = $state("");
   let npcLoreTopic = $state("");
   let buildKind = $state("shop");
@@ -79,18 +80,19 @@
   let buildProse = $state("");
   let buildFeedbackDraft = $state("");
   let buildAnswerDrafts = $state<Record<number, string>>({});
-  let armedWithdrawId = $state("");
-  let armedPayFineId = $state("");
-  // Review B-206: 2-click safety confirmation for destructive `+timestop/leave` and `+timestop/end`.
-  let armedSceneAction = $state<"" | "leave" | "end">("");
+  const twice = secondPress(() => app);
+  const CLEAR_INTEL_NAMES = "clears your personal intel for good";
+  const WITHDRAW_NAMES = "withdraws the proposal";
+  const PAY_FINE_NAMES = "pays the fine in full";
+  const SCENE_ENDS: Partial<Record<TimestopAction, string>> = {
+    leave: "leaves the paused scene",
+    end: "ends the scene for everyone in it",
+  };
 
   const BUILD_KIND_PRESETS = ["shop", "park", "house", "cantina", "workshop", "office"] as const;
 
   function refreshCurrentTab(): void {
-    armedClearIntel = false;
-    armedWithdrawId = "";
-    armedPayFineId = "";
-    armedSceneAction = "";
+    twice.disarm();
     if (activeTab === "compliance") {
       app.tacsim.refreshComplianceAndTickets(true);
     } else if (activeTab === "scene") {
@@ -106,10 +108,7 @@
 
   function selectTab(tab: WorldTab): void {
     activeTab = tab;
-    armedClearIntel = false;
-    armedWithdrawId = "";
-    armedPayFineId = "";
-    armedSceneAction = "";
+    twice.disarm();
     if (tab === "compliance") {
       app.tacsim.refreshComplianceAndTickets(false);
     } else if (tab === "scene") {
@@ -149,38 +148,22 @@
   }
 
   function handleWithdrawProposal(proposalId: string): void {
-    if (armedWithdrawId !== proposalId) {
-      armedWithdrawId = proposalId;
-      return;
-    }
-    armedWithdrawId = "";
     const cmd = buildProposalWithdrawCommand(proposalId);
-    if (cmd) {
+    if (cmd && twice.press(cmd, WITHDRAW_NAMES)) {
       onCmd(cmd);
       setTimeout(() => app.tacsim.refreshWorldgenBuilder(), 350);
     }
   }
 
   function runTimestop(action: TimestopAction): void {
-    if (action === "leave" || action === "end") {
-      if (armedSceneAction !== action) {
-        armedSceneAction = action;
-        return;
-      }
-      armedSceneAction = "";
-    } else {
-      armedSceneAction = "";
-    }
+    const ends = SCENE_ENDS[action];
+    if (ends && !twice.press(buildTimestopCommand(action), ends)) return;
     onCmd(buildTimestopCommand(action));
     setTimeout(() => app.tacsim.refreshSceneAndRecap(), 300);
   }
 
   function handleClearIntel(): void {
-    if (!armedClearIntel) {
-      armedClearIntel = true;
-      return;
-    }
-    armedClearIntel = false;
+    if (!twice.press(buildIntelClearCommand(), CLEAR_INTEL_NAMES)) return;
     onCmd(buildIntelClearCommand());
     setTimeout(() => app.tacsim.refreshIntelLog(intelFilter), 300);
   }
@@ -196,14 +179,8 @@
   }
 
   function payFine(fineId: string): void {
-    // Review B-28: Paid fine settlements require a 2-click confirm before dispatching.
-    if (armedPayFineId !== fineId) {
-      armedPayFineId = fineId;
-      return;
-    }
-    armedPayFineId = "";
     const cmd = buildPayFineCommand(fineId);
-    if (cmd) onCmd(cmd);
+    if (cmd && twice.press(cmd, PAY_FINE_NAMES)) onCmd(cmd);
   }
 
   function applyEndUser(confirm: boolean): void {
@@ -411,6 +388,7 @@
     </button>
   </nav>
 
+  <SecondPressLine {twice} />
   <div class="wm-body">
     {#if activeTab === "factions"}
       <div class="wm-split">
@@ -730,10 +708,10 @@
                         {#each res.unpaidFineIds as fid (fid)}
                           <button
                             type="button"
-                            class={armedPayFineId === fid ? "wm-btn-danger" : "wm-btn-accent"}
+                            class={twice.armed(buildPayFineCommand(fid), PAY_FINE_NAMES) ? "wm-btn-danger" : "wm-btn-accent"}
                             onclick={() => payFine(fid)}
                           >
-                            {armedPayFineId === fid ? `Confirm Pay #${fid}` : `Pay Fine #${fid}`}
+                            {twice.armed(buildPayFineCommand(fid), PAY_FINE_NAMES) ? `Confirm Pay #${fid}` : `Pay Fine #${fid}`}
                           </button>
                         {/each}
                       </div>
@@ -1025,10 +1003,10 @@
                   Rewind
                 </button>
                 <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("leave")}>
-                  {armedSceneAction === "leave" ? "Confirm Leave?" : "Leave"}
+                  {twice.armed(buildTimestopCommand("leave"), SCENE_ENDS.leave) ? "Confirm Leave?" : "Leave"}
                 </button>
                 <button type="button" class="wm-btn-close" onclick={() => runTimestop("end")}>
-                  {armedSceneAction === "end" ? "Confirm End Scene?" : "End Scene"}
+                  {twice.armed(buildTimestopCommand("end"), SCENE_ENDS.end) ? "Confirm End Scene?" : "End Scene"}
                 </button>
               </div>
             </div>
@@ -1100,7 +1078,7 @@
               class="wm-btn-close"
               onclick={handleClearIntel}
             >
-              {armedClearIntel ? "Confirm Clear Personal" : "Clear Personal"}
+              {twice.armed(buildIntelClearCommand(), CLEAR_INTEL_NAMES) ? "Confirm Clear Personal" : "Clear Personal"}
             </button>
           </div>
 
@@ -1408,7 +1386,7 @@
                 class="wm-btn-close"
                 onclick={() => handleWithdrawProposal(sel.id)}
               >
-                {armedWithdrawId === sel.id ? "Confirm Withdraw" : "Withdraw"}
+                {twice.armed(buildProposalWithdrawCommand(sel.id), WITHDRAW_NAMES) ? "Confirm Withdraw" : "Withdraw"}
               </button>
             </div>
 

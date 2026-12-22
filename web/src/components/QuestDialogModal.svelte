@@ -1,7 +1,9 @@
 <script lang="ts">
   // WoW-style NPC Quest Dialog & Full Quest Log Modal (Active / Available Here / Completed).
   // Every button dispatches a server-signed `+quest/...` command via `onCmd`.
+  import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import {
     GUIDED_TOUR_KEYS,
     buildGuidedTourRoadmap,
@@ -33,8 +35,9 @@
 
   let { app, onCmd }: { app: GameApp; onCmd: (cmd: string) => void } = $props();
 
-  let confirmAbandonKey = $state<string | null>(null);
-  let confirmDeclineKey = $state<string | null>(null);
+  const twice = secondPress(() => app);
+  const abandonNames = (title: string): string => `abandons "${title}"`;
+  const declineNames = (title: string): string => `declines "${title}" for good`;
 
   const q = $derived(app.quests);
   const tour = $derived(q.guidedTourProgress);
@@ -133,8 +136,7 @@
   }
 
   function prefillAndClose(cmd: string): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     q.closeModals();
     app.focusComposer?.(cmd);
   }
@@ -203,20 +205,17 @@
   );
 
   function selectDialogQuest(key: string): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     q.dialogQuestKey = key;
   }
 
   function switchLogTab(tab: "active" | "available" | "completed"): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     q.logTab = tab;
   }
 
   function runAndReset(cmd: string, closeDialog = false, preserveChain = false): void {
-    confirmAbandonKey = null;
-    confirmDeclineKey = null;
+    twice.disarm();
     onCmd(cmd);
     if (closeDialog) {
       q.closeModals(preserveChain);
@@ -235,8 +234,7 @@
   function handleBackdropKey(ev: KeyboardEvent): void {
     if (ev.key === "Escape") {
       ev.stopPropagation();
-      confirmAbandonKey = null;
-      confirmDeclineKey = null;
+      twice.disarm();
       q.closeModals();
     }
   }
@@ -367,6 +365,7 @@
           {/if}
         </div>
 
+        <SecondPressLine {twice} />
         <footer class="qactions">
           <button
             type="button"
@@ -377,23 +376,15 @@
           </button>
           <button type="button" class="btn" onclick={() => q.closeModals()}>Not Now</button>
           {#if !selectedOffer.allowRestart}
-            {#if confirmDeclineKey === selectedOffer.key}
-              <button
-                type="button"
-                class="btn danger"
-                onclick={() => runAndReset(selectedOffer.declineCmd, true)}
-              >
-                Confirm Permanent Decline
-              </button>
-            {:else}
-              <button
-                type="button"
-                class="btn ghost-danger"
-                onclick={() => (confirmDeclineKey = selectedOffer.key)}
-              >
-                Decline Permanently
-              </button>
-            {/if}
+            <button
+              type="button"
+              class="btn {twice.armed(selectedOffer.declineCmd, declineNames(selectedOffer.title)) ? "danger" : "ghost-danger"}"
+              onclick={() => {
+                if (twice.press(selectedOffer.declineCmd, declineNames(selectedOffer.title))) runAndReset(selectedOffer.declineCmd, true);
+              }}
+            >
+              {twice.armed(selectedOffer.declineCmd, declineNames(selectedOffer.title)) ? "Confirm Permanent Decline" : "Decline Permanently"}
+            </button>
           {/if}
         </footer>
       {:else if selectedActive}
@@ -582,6 +573,7 @@
           {/if}
         </div>
 
+        <SecondPressLine {twice} />
         <footer class="qactions">
           {#if selectedActive.canFinishNow && !activeRecoverRig}
             <button
@@ -629,23 +621,15 @@
           >
             {q.trackedQuest?.key === selectedActive.key ? "Tracked" : "Track Quest"}
           </button>
-          {#if confirmAbandonKey === selectedActive.key}
-            <button
-              type="button"
-              class="btn danger"
-              onclick={() => runAndReset(selectedActive.abandonCmd, true)}
-            >
-              Confirm Abandon
-            </button>
-          {:else}
-            <button
-              type="button"
-              class="btn ghost-danger"
-              onclick={() => (confirmAbandonKey = selectedActive.key)}
-            >
-              Abandon Quest
-            </button>
-          {/if}
+          <button
+            type="button"
+            class="btn {twice.armed(selectedActive.abandonCmd, abandonNames(selectedActive.title)) ? "danger" : "ghost-danger"}"
+            onclick={() => {
+              if (twice.press(selectedActive.abandonCmd, abandonNames(selectedActive.title))) runAndReset(selectedActive.abandonCmd, true);
+            }}
+          >
+            {twice.armed(selectedActive.abandonCmd, abandonNames(selectedActive.title)) ? "Confirm Abandon" : "Abandon Quest"}
+          </button>
         </footer>
       {:else}
         <div class="qbody">
@@ -657,6 +641,7 @@
             {/if}
           </p>
         </div>
+        <SecondPressLine {twice} />
         <footer class="qactions">
           <button type="button" class="btn" onclick={() => q.openLog()}>Open Quest Log</button>
           <button type="button" class="btn" onclick={() => q.closeModals()}>Close</button>
@@ -775,6 +760,7 @@
         </button>
       </div>
 
+      <SecondPressLine {twice} />
       <div class="qbody">
         {#if q.logTab === "active"}
           {#if q.active.length === 0}
@@ -1057,11 +1043,15 @@
                   <button type="button" class="btn sm" onclick={() => q.track(item.key)}>
                     {q.trackedQuest?.key === item.key ? "Tracked" : "Track"}
                   </button>
-                  {#if confirmAbandonKey === item.key}
-                    <button type="button" class="btn sm danger" onclick={() => runAndReset(item.abandonCmd, false)}>Confirm Abandon</button>
-                  {:else}
-                    <button type="button" class="btn sm ghost-danger" onclick={() => (confirmAbandonKey = item.key)}>Abandon</button>
-                  {/if}
+                  <button
+                    type="button"
+                    class="btn sm {twice.armed(item.abandonCmd, abandonNames(item.title)) ? "danger" : "ghost-danger"}"
+                    onclick={() => {
+                      if (twice.press(item.abandonCmd, abandonNames(item.title))) runAndReset(item.abandonCmd, false);
+                    }}
+                  >
+                    {twice.armed(item.abandonCmd, abandonNames(item.title)) ? "Confirm Abandon" : "Abandon"}
+                  </button>
                 </div>
               </article>
             {/each}
@@ -1091,23 +1081,15 @@
                   <button type="button" class="btn sm primary" onclick={() => runAndReset(offer.acceptCmd, false)}>Accept</button>
                   <button type="button" class="btn sm" onclick={() => q.openQuestDialog(offer.key)}>Read Full Offer</button>
                   {#if !offer.allowRestart && offer.declineCmd}
-                    {#if confirmDeclineKey === offer.key}
-                      <button
-                        type="button"
-                        class="btn sm danger"
-                        onclick={() => runAndReset(offer.declineCmd, false)}
-                      >
-                        Confirm Permanent Decline
-                      </button>
-                    {:else}
-                      <button
-                        type="button"
-                        class="btn sm ghost-danger"
-                        onclick={() => (confirmDeclineKey = offer.key)}
-                      >
-                        Decline Permanently
-                      </button>
-                    {/if}
+                    <button
+                      type="button"
+                      class="btn sm {twice.armed(offer.declineCmd, declineNames(offer.title)) ? "danger" : "ghost-danger"}"
+                      onclick={() => {
+                        if (twice.press(offer.declineCmd, declineNames(offer.title))) runAndReset(offer.declineCmd, false);
+                      }}
+                    >
+                      {twice.armed(offer.declineCmd, declineNames(offer.title)) ? "Confirm Permanent Decline" : "Decline Permanently"}
+                    </button>
                   {/if}
                 </div>
               </article>

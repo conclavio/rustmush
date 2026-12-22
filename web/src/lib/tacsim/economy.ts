@@ -6727,6 +6727,9 @@ export function parseMiningClaimsLines(lines: readonly string[]): ParsedClaimsPo
 
 const AUTHORITATIVE_BATCH_CMD_RE =
   /^(?:\+market\/(?:buy|sell|accept|withdraw)|\+(?:works|yard)\/(?:deliver|collect)|\+claim\/renew|@inv\/move)\b/i;
+const SAILING_ORDER_CMD_RE = /^\+ship\/order\s+(?:buy|sell|depart|await|stop)\b/i;
+/** `ORDER_FILED` in `crates/tacsim/src/port/orders.rs`: the server's answer to one filed order. */
+const SAILING_ORDER_FILED_RE = /^Order \d+ filed: /;
 const BATCH_QUEUED_RE = /^queued\.?$/i;
 const BATCH_DONE_RE = /^done\.?$/i;
 const BATCH_REFUSAL_RE =
@@ -6825,6 +6828,9 @@ export class SequentialBatchDispatcher {
       // Pre-Queued synchronous handler info line: keep waiting for `"Queued."` -> `"Done."`.
       return "ignored";
     }
+
+    // Any other line can arrive first, and the next order must wait for this one's answer.
+    if (SAILING_ORDER_CMD_RE.test(this.#currentCmd) && !SAILING_ORDER_FILED_RE.test(trimmed)) return "ignored";
 
     return this.#finishCurrentAndAdvance();
   }
@@ -11387,6 +11393,8 @@ export interface ParsedSortiePlanningAndStationDesk {
   workPointText: string | null;
   editableDraftRev: string | null;
   consentFences: ParsedSortieConsentFences;
+  /** The draft the consent commands answer for: the one the server showed last. */
+  consentDraft: { id: string; revision: string; organizerId: string } | null;
   activeRoster: ParsedSortieActiveRoster | null;
   billets: ParsedStationBilletRow[];
   billetsEmpty: boolean;
@@ -11469,11 +11477,12 @@ export function parseSortiePlanningAndStationLines(
   let invitationsEmpty = false;
   let workPointText: string | null = null;
   let editableDraftRev: string | null = null;
-  const consentFences: ParsedSortieConsentFences = {
+  let consentFences: ParsedSortieConsentFences = {
     acceptCommand: null,
     readyCommand: null,
     declineCommand: null,
   };
+  let consentDraft: ParsedSortiePlanningAndStationDesk["consentDraft"] = null;
   let activeRoster: ParsedSortieActiveRoster | null = null;
   const billetMap = new Map<string, ParsedStationBilletRow>();
   let billetsEmpty = false;
@@ -11516,6 +11525,12 @@ export function parseSortiePlanningAndStationLines(
     if (mDraft) {
       plansEmpty = false;
       invitationsEmpty = false;
+      // The lines after a draft's own row are that draft's: its work point, the organizer's hints
+      // and the player's consent. What an earlier draft left behind would act on the wrong one.
+      workPointText = null;
+      editableDraftRev = null;
+      consentFences = { acceptCommand: null, readyCommand: null, declineCommand: null };
+      consentDraft = null;
       const key = `${mDraft[3]}:${mDraft[1]}`;
       draftMap.set(key, {
         id: mDraft[1]!,
@@ -11542,6 +11557,8 @@ export function parseSortiePlanningAndStationLines(
     const mFence = s.match(SORTIE_FENCE_CMD_RE);
     if (mFence) {
       const verb = mFence[1]!.toLowerCase();
+      const [organizerId, id, revision] = mFence[2]!.split(":");
+      consentDraft = { id: id!, revision: revision!, organizerId: organizerId! };
       if (verb === "accept") consentFences.acceptCommand = `+sortie/accept ${mFence[2]}`;
       else if (verb === "ready") consentFences.readyCommand = `+sortie/ready ${mFence[2]}`;
       else if (verb === "decline") consentFences.declineCommand = `+sortie/decline ${mFence[2]}`;
@@ -11670,6 +11687,7 @@ export function parseSortiePlanningAndStationLines(
     workPointText,
     editableDraftRev,
     consentFences,
+    consentDraft,
     activeRoster,
     billets,
     billetsEmpty,

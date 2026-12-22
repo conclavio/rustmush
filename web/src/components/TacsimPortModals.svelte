@@ -8,6 +8,8 @@
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
+  import SecondPressLine from "./SecondPressLine.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
@@ -988,7 +990,7 @@
 
   let {
     app,
-    onCmd,
+    onCmd: sendCmd,
     onSilentCmd,
   }: {
     app: GameApp;
@@ -997,7 +999,30 @@
   } = $props();
 
   function runQuery(cmd: string): void {
-    (onSilentCmd ?? onCmd)(cmd);
+    twice.disarm();
+    (onSilentCmd ?? sendCmd)(cmd);
+  }
+
+  // Q-53-7: every act here that spends or ends something asks again through this one.
+  const twice = secondPress(() => app);
+  /** Sends a line. Whatever else waited for its second press is dropped. */
+  function onCmd(cmd: string): void {
+    twice.disarm();
+    sendCmd(cmd);
+  }
+  /** Sends on the second press. The first sends `termsCmd`, if any, so the server states the price. */
+  function sendTwice(cmd: string | null, names = "", termsCmd?: string): void {
+    if (twice.press(cmd, names)) onCmd(cmd!);
+    else if (cmd && termsCmd) sendCmd(termsCmd);
+  }
+  /** A plain act takes one press. */
+  function sendNow(cmd: string | null): void {
+    if (cmd) onCmd(cmd);
+  }
+  /** An advisor's top action: `asks` is false when it is a plain act. */
+  function sendPriority(cmd: string | null, asks: boolean): void {
+    if (asks) sendTwice(cmd);
+    else sendNow(cmd);
   }
 
   type TradeSubView = "book" | "history" | "jobs" | "industry";
@@ -1027,7 +1052,6 @@
   let treasuryAmountCrDraft = $state<number>(100);
   let treasuryAssetOrReasonDraft = $state<string>("");
   let treasuryContractCondDraft = $state<number>(1);
-  let armedTreasuryActionKey = $state<string | null>(null);
   // Wave OF: Fleet Asset Custody, Vaults & Hull Unit-Grants state
   let custodyObjIdDraft = $state<string>("");
   let custodyPrincipalDraft = $state<string>("");
@@ -1040,7 +1064,6 @@
   let grantCapDraft = $state<UnitGrantCapability>("operate_crew");
   let grantDelegableDraft = $state<boolean>(false);
   let grantReturnOnlyDraft = $state<boolean>(false);
-  let armedCustodyActionKey = $state<string | null>(null);
   // Wave OG: Facility Terms & Custom Work-Order (`@facility/*`, `@wo/*`) state
   let facilityWoOpen = $state<boolean>(false);
   let facTermsIdDraft = $state<string>("");
@@ -1056,7 +1079,6 @@
   let woDestVaultDraft = $state<string>("");
   let woBeneficiaryDraft = $state<string>("");
   let woRestampPolicyDraft = $state<string>("");
-  let armedFacWoActionKey = $state<string | null>(null);
   // Wave OH: Ore Deposits, Surveys, Claim Trading & Collateral Pledging, Extraction & License state
   let extractionDeskOpen = $state<boolean>(false);
   let depPlaceDraft = $state<string>("");
@@ -1071,7 +1093,6 @@
   let indClaimTermDraft = $state<number>(86400);
   let indClaimTransDraft = $state<IndustryClaimTransferability>("transferable");
   let indClaimEnforceDraft = $state<IndustryClaimEnforceAction>("contest");
-  let armedExtractActionKey = $state<string | null>(null);
   // Wave OI: Wreck Stranded-Lot Salvage, Endpoint Pool/Reservations & Ship-Mind Berth Sealing
   let wreckLedgerOpen = $state<boolean>(false);
   let wreckIdDraft = $state<string>("");
@@ -1081,20 +1102,17 @@
   let invLedgerEpDraft = $state<string>("");
   let shipMindLicDraft = $state<string>("");
   let shipMindOrgDraft = $state<string>("");
-  let armedWreckMindActionKey = $state<string | null>(null);
   // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab & Permissions, and Ship Captives
   let autonomyCaptivesOpen = $state<boolean>(false);
   let autonomyRigSlotDraft = $state<number>(1);
   let autonomyLaunchMindDraft = $state<string>("");
   let autonomyLaunchOrgDraft = $state<string>("");
-  let armedAutonomyActionKey = $state<string | null>(null);
   // Wave OK: Corridor Hazard Atlas, Vendor Custody Asset Sale, and World Time / Rules Pack Inspector
   let corridorAtlasOpen = $state<boolean>(false);
   let corridorRouteDraft = $state<string>("ceres_stickney");
   let custodySellObjDraft = $state<string>("");
   let custodySellVendorDraft = $state<string>("");
   let rulesPackRefDraft = $state<string>("");
-  let armedCorridorActionKey = $state<string | null>(null);
   // Wave OL: Mind License Marketplace, Renewals, Peer Resale, Charter Trading & Counter Publishing
   let mindMarketOpen = $state<boolean>(false);
   let mindMarketOrgDraft = $state<string>("");
@@ -1107,7 +1125,6 @@
   let mindPubRoyaltyDraft = $state<string>("0");
   let mindPubTransferable = $state<boolean>(true);
   let mindForkDraftName = $state<string>("");
-  let armedMindMarketKey = $state<string | null>(null);
   // Wave OM: Sortie Planning, Consent Fences, Workpoints, Operations & Station Control
   let sortiePlanningOpen = $state<boolean>(false);
   let sortieDraftRevDraft = $state<string>("");
@@ -1117,7 +1134,6 @@
   let sortiePresetNameDraft = $state<string>("");
   let sortieOpRefDraft = $state<string>("");
   let sortieOpSlotDraft = $state<number>(1);
-  let armedSortiePlanKey = $state<string | null>(null);
   // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
   let journeyWorkshopOpen = $state<boolean>(false);
   let journeyCarrierDraft = $state<string>("");
@@ -1138,14 +1154,12 @@
   let mindProveScenarioDraft = $state<MindProvingScenario>("MUSTER");
   let mindProveSizeDraft = $state<number>(1);
   let mindProveSeedDraft = $state<string>("");
-  let armedJourneyMindKey = $state<string | null>(null);
   // Wave OO: Loss Recovery Loaner Program (@recovery/*) & Sensor Contacts / Traffic (+contacts, @prop/envelopes)
   let recoveryContactsOpen = $state<boolean>(false);
   let recoveryTierDraft = $state<string>("");
   let contactInspectDraft = $state<string>("");
   let contactReportRecipientDraft = $state<string>("");
   let propEnvelopeSubjectDraft = $state<string>("me");
-  let armedRecoveryContactKey = $state<string | null>(null);
   // Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
   let campaignOpsOpen = $state<boolean>(false);
   let forceKindDraft = $state<string>("lance");
@@ -1159,46 +1173,15 @@
   let opTermValueDraft = $state<string>("public");
   let opJoinTargetDraft = $state<string>("");
   let opWithdrawUnitDraft = $state<string>("");
-  let armedCampaignOpKey = $state<string | null>(null);
   // Wave OQ: Live Refining Margins, Corridor Hazard Trade Advisor & Bay Triage Presets
   let profitAdvisorOpen = $state<boolean>(false);
-  let armedRefiningOrderKey = $state<string | null>(null);
   // Wave OR: Multi-Stage Ore Haul Pipeline & Shipyard/Refit BOM Procurement Readiness Calculator
   let bomRecipeIdDraft = $state<string>("tv_prospector");
   let bomBatchesDraft = $state<string>("1");
-  let armedBomOrderKey = $state<string | null>(null);
-  // Wave OS: Round-Trip Net Profit Circuits & Co-op Charter Buyout Forecaster
-  let armedBuyoutForecast = $state<boolean>(false);
-  // Wave OT: Bay Refit Parts Sourcing & Strip-vs-Repair Advisor
-  let armedStripAdvisorKey = $state<string | null>(null);
-  // Wave OV: Cargo Liquidation & Port Locker Rent Break-Even Advisor
-  let armedCargoSellKey = $state<string | null>(null);
-  // Wave OW: Active Industry Order Queue Aggregator & Market-Maker Spread Advisor
-  let armedQueuePriorityConfirm = $state<boolean>(false);
   // Wave OX: Voyage Pre-Flight Supply Readiness Checklist & Debt Solvency Paydown Planner
   let preflightDestDraft = $state<string>("stickney");
-  let armedPayDebtId = $state<string | null>(null);
-  // Wave OZ: Facility Capacity Router & Salvage Restored Hull Deal Advisor
-  let armedFacilityWoPriority = $state<boolean>(false);
-  let armedRestoredHullBuyRef = $state<string | null>(null);
-  let armedHistorySellPeak = $state<boolean>(false);
-  let armedCoreTierBuyClass = $state<string | null>(null);
-  let armedCoreTradeInConfirm = $state<boolean>(false);
-  let armedEndUserApplyConfirm = $state<boolean>(false);
-  let armedRigLoanAcceptConfirm = $state<boolean>(false);
-  let armedFleetUnsealConfirm = $state<boolean>(false);
-  let armedFleetReturnLoanerConfirm = $state<boolean>(false);
-  let armedPersonalWithdrawId = $state<string | null>(null);
-  let armedMindPriorityConfirm = $state<boolean>(false);
-  let armedTreasuryPriorityConfirm = $state<boolean>(false);
-  let armedHullVariantRefitTarget = $state<string | null>(null);
-  let armedJourneyCommitConfirm = $state<boolean>(false);
-  let armedClaimRenewCommitKey = $state<string | null>(null);
-  let armedLoopAutopilotQueueConfirm = $state<boolean>(false);
-  let armedRefitCashflowBatchConfirm = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
-  let armedManualDebtPayId = $state<string | null>(null);
   let postListingOpen = $state<boolean>(false);
   let postTargetDraft = $state<string>("");
   let postPricingGoodRef = $state<string>("");
@@ -1223,13 +1206,7 @@
   let crystallizeGoodDraft = $state<string>("metals");
   let crystallizeQtyDraft = $state<number>(5);
   let crystallizeGradeDraft = $state<number>(0);
-  let armedDissolveLotId = $state<string | null>(null);
   let exchangeSellSource = $state<"hold" | "locker">("hold");
-  let armedWithdrawListingId = $state<string | null>(null);
-  let armedWithdrawAllStale = $state<boolean>(false);
-  let armedRoundTripKey = $state<string | null>(null);
-  let armedBackhaulKey = $state<string | null>(null);
-  let armedEmptyHoldArbCmd = $state<string | null>(null);
   let legActionDraft = $state<SailingOrderLegAction>("buy");
   let legGoodDraft = $state<string>("metals");
   let legQtyModeDraft = $state<SailingOrderQtyMode>("count");
@@ -1241,21 +1218,15 @@
   let legDepartAtDraft = $state<string>("");
   let legDepartUntilDraft = $state<string>("");
   let legDepartThrottleDraft = $state<number>(1000);
-  let confirmClearPlanArmed = $state<boolean>(false);
-  let armedIndustryCancelKey = $state<string | null>(null);
   let worksCategoryFilter = $state<"all" | "refining" | "munitions" | "parts" | "modules" | "ready">("all");
   let yardCategoryFilter = $state<"all" | "light_yard" | "heavy_yard">("all");
   let worksBatchQtyDraft = $state<number>(1);
   let industryOrgDraft = $state<string>("");
-  let armedYardFundRecipeId = $state<string | null>(null);
   // Wave NW: Bay Workbench multi-hull target, selective jobs, part fitting & permanent Co-op drydock
   let bayTargetOverrideDraft = $state<string>("");
   let selectedBayWorkTokens = $state<string[]>([]);
   let bayFitSlotDraft = $state<string>("");
   let bayFitPartDraft = $state<string>("");
-  let armedBayStripComp = $state<string | null>(null);
-  let armedBayScrapHull = $state<string | null>(null);
-  let armedCoopDrydockVariant = $state<"prospector" | "standard" | null>(null);
   let sailViaKirkwood = $state<boolean>(false);
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
@@ -1275,7 +1246,6 @@
   let exchangeShowSpreads = $state(false);
   let exchangeSpreadsFromHere = $state(false);
   let exchangeSpreadSort = $state<"spread" | "net_per_day">("spread");
-  let armedSpreadPlanKey = $state<string | null>(null);
   let invCategory = $state<InventoryCategory>("all");
   let invSellHereOnly = $state(false);
   let invSearchQuery = $state<string>("");
@@ -1284,7 +1254,6 @@
   let lockerTransferQty = $state<number | "all">(1);
   let lockerSearchQuery = $state("");
   let selectedInvGood = $state<string | null>(null);
-  let armedCoreAction = $state<string>("");
   // Wave NZ: Governed Core Shop fit target & private resale offer composer drafts.
   let coreFitTargetDraft = $state<string>("");
   let coreOfferTargetDraft = $state<string>("");
@@ -1292,7 +1261,6 @@
   let coreOfferPriceCreditsDraft = $state<string>("");
   // Wave OA: Salvage Claims Desk, Legal Recovery & Restored Hull Dealership state.
   let salvageDeskOpen = $state<boolean>(false);
-  let armedSalvageAction = $state<string>("");
   let salvageContestGround = $state<SalvageContestGround>("");
   let salvageReportWhoDraft = $state<string>("");
   let salvageRetrieveHullDraft = $state<string>("");
@@ -1302,27 +1270,30 @@
   let salvageAuthWhoDraft = $state<string>("");
   let salvageAuthUntilDraft = $state<string>("");
   let salvageRegistrySiteDraft = $state<string>("");
-
-  function confirmSalvageAction(key: string, cmd: string): void {
-    if (!cmd) return;
-    if (armedSalvageAction !== key) {
-      armedSalvageAction = key;
-      return;
-    }
-    armedSalvageAction = "";
-    onCmd(cmd);
-  }
-
-  /** The first click arms, and sends `termsCmd` when there is one so the server states the price. */
-  function confirmCoreAction(key: string, cmd: string, termsCmd?: string): void {
-    if (armedCoreAction !== key) {
-      armedCoreAction = key;
-      if (termsCmd) onCmd(termsCmd);
-      return;
-    }
-    armedCoreAction = "";
-    onCmd(cmd);
-  }
+  /** A box's whole number, or null when it holds none. */
+  const wholeOrNull = (draft: string): number | null => {
+    const n = Number.parseInt(draft, 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const salvageRetrieveCmd = $derived(
+    formatSalvageRetrieveCommand(
+      salvageRetrieveHullDraft,
+      salvageRetrievePortDraft,
+      wholeOrNull(salvageRetrieveFeeDraft),
+      true,
+    ),
+  );
+  const salvageAuthorizeCmd = $derived(
+    formatSalvageAuthorizeCommand(
+      salvageAuthTargetDraft,
+      salvageAuthWhoDraft,
+      wholeOrNull(salvageAuthUntilDraft),
+      true,
+    ),
+  );
+  const salvageRefuseCmd = $derived(
+    formatSalvageRefuseConsentCommand(salvageAuthTargetDraft, salvageAuthWhoDraft, true),
+  );
 
   function copySimReceipt(receipt: string): void {
     if (!receipt) return;
@@ -1478,6 +1449,10 @@
   );
   const parsedIndustryBoard = $derived(parseIndustryOrderLines(app.tacsim.industryOrderLines ?? []));
   const parsedDebtLedger = $derived(parseDebtLines(app.tacsim.debtLines ?? []));
+  function debtNames(id: string): string {
+    const debt = parsedDebtLedger.debts.find((row) => row.id === id.trim());
+    return debt ? `pays ${debt.amountText}` : "pays the whole debt";
+  }
   const parsedCoopStatement = $derived(parseCoopStatementLines(app.tacsim.coopStatementLines ?? []));
   const parsedActiveRoster = $derived(parseActiveRosterLines(app.tacsim.activeRosterLines ?? []));
   const parsedActiveContracts = $derived(parseActiveContractsLines(app.tacsim.activeContractLines ?? []));
@@ -1514,31 +1489,22 @@
       return;
     }
     const disp = app.tacsim.batchDispatcher ?? localBatchDispatcher;
-    disp.enqueue(clean, onCmd, onComplete);
+    disp.enqueue(clean, sendCmd, onComplete, () => onComplete?.());
   }
-  function handleWithdrawSingleListing(listingId: string, withdrawCmd: string): void {
-    if (armedWithdrawListingId !== listingId) {
-      armedWithdrawListingId = listingId;
-      return;
-    }
-    armedWithdrawListingId = null;
+  const FORFEITS_ORDER = "ends the order and forfeits its booking fee and finished work";
+  const FORFEITS_LISTING_FEE = "ends the listing and forfeits its fee";
+  function handleWithdrawSingleListing(withdrawCmd: string): void {
+    if (!twice.press(withdrawCmd, FORFEITS_LISTING_FEE)) return;
     onCmd(withdrawCmd);
     runQuery("+market/mine");
   }
+  const withdrawAllStaleCmds = $derived(stalePersonalListings.map((item) => item.withdrawCommand));
   function handleWithdrawAllStaleListings(): void {
     if (stalePersonalListings.length < 2) return;
-    if (!armedWithdrawAllStale) {
-      armedWithdrawAllStale = true;
-      return;
-    }
-    armedWithdrawAllStale = false;
+    if (!twice.press(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)) return;
     // Review B-86: Pace multi-command withdrawals one per server receipt (server holds 1 pending action per actor).
-    dispatchPacedBatch(
-      stalePersonalListings.map((item) => item.withdrawCommand),
-      () => runQuery("+market/mine"),
-    );
+    dispatchPacedBatch(withdrawAllStaleCmds, () => runQuery("+market/mine"));
   }
-  let acceptAllQuotesArmed = $state(false);
   const openQuotesAudit = $derived.by(() => {
     const openQuotes = parsedPersonalMarket.quotes.filter((q) => q.isOpen);
     let totalMinor = 0;
@@ -1552,7 +1518,6 @@
     const allAffordable = availCreditsMinor === null || totalMinor <= availCreditsMinor;
     const shortMinor =
       availCreditsMinor !== null && totalMinor > availCreditsMinor ? totalMinor - availCreditsMinor : 0;
-    const signature = `${openQuotes.map((q) => `${q.quoteId}:${q.totalMinor}`).join(",")}|${availCreditsMinor ?? "u"}`;
     return {
       openQuotes,
       count: openQuotes.length,
@@ -1560,27 +1525,17 @@
       availCreditsMinor,
       allAffordable,
       shortMinor,
-      signature,
     };
   });
-  let lastArmedQuotesSig = $state<string | null>(null);
-  $effect(() => {
-    if (acceptAllQuotesArmed && lastArmedQuotesSig !== openQuotesAudit.signature) {
-      acceptAllQuotesArmed = false;
-      lastArmedQuotesSig = null;
-    }
-  });
+  const acceptAllQuotesCmds = $derived(openQuotesAudit.openQuotes.map((q) => q.acceptCommand));
+  const acceptAllQuotesNames = $derived(
+    `${openQuotesAudit.count} quotes for ${formatMinorCredits(openQuotesAudit.totalMinor)}`,
+  );
   function handleAcceptAllOpenQuotes(): void {
     if (openQuotesAudit.count < 2 || !openQuotesAudit.allAffordable) return;
-    if (!acceptAllQuotesArmed) {
-      acceptAllQuotesArmed = true;
-      lastArmedQuotesSig = openQuotesAudit.signature;
-      return;
-    }
-    acceptAllQuotesArmed = false;
-    lastArmedQuotesSig = null;
+    if (!twice.press(acceptAllQuotesCmds, acceptAllQuotesNames)) return;
     dispatchPacedBatch(
-      openQuotesAudit.openQuotes.map((q) => q.acceptCommand),
+      acceptAllQuotesCmds,
       () => {
         runQuery("+market/orders");
         app.tacsim.requestPortTrade();
@@ -1676,15 +1631,6 @@
       /^\s*#?\d+\s*$/.test(treasuryAssetOrReasonDraft) ? null : treasuryAssetOrReasonDraft,
     ),
   );
-  function triggerArmedTreasuryAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedTreasuryActionKey !== key) {
-      armedTreasuryActionKey = key;
-      return;
-    }
-    armedTreasuryActionKey = null;
-    onCmd(cmd);
-  }
   const parsedFleetCustody = $derived(parseFleetCustodyLines(app.tacsim.fleetCustodyLines ?? []));
   const custodyTransferPreviewCmd = $derived(
     formatAssetTransferCommand(custodyObjIdDraft, custodyPrincipalDraft),
@@ -1713,15 +1659,6 @@
       returnOnly: grantReturnOnlyDraft,
     }),
   );
-  function triggerArmedCustodyAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedCustodyActionKey !== key) {
-      armedCustodyActionKey = key;
-      return;
-    }
-    armedCustodyActionKey = null;
-    onCmd(cmd);
-  }
   const parsedFacilityWorkOrders = $derived(
     parseFacilityWorkOrderLines(app.tacsim.facilityWorkOrderLines ?? []),
   );
@@ -1747,15 +1684,6 @@
       beneficiary: woBeneficiaryDraft,
     }),
   );
-  function triggerArmedFacWoAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedFacWoActionKey !== key) {
-      armedFacWoActionKey = key;
-      return;
-    }
-    armedFacWoActionKey = null;
-    onCmd(cmd);
-  }
   const parsedExtractionDesk = $derived(
     parseExtractionDeskLines(app.tacsim.extractionDeskLines ?? []),
   );
@@ -1782,15 +1710,6 @@
   const indClaimEnforcePreviewCmd = $derived(
     formatIndustryClaimEnforceCommand(indClaimIdDraft, indClaimEnforceDraft, indClaimContractDraft),
   );
-  function triggerArmedExtractAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedExtractActionKey !== key) {
-      armedExtractActionKey = key;
-      return;
-    }
-    armedExtractActionKey = null;
-    onCmd(cmd);
-  }
   const parsedWreckAndLedger = $derived(
     parseWreckAndLedgerLines(app.tacsim.wreckAndLedgerLines ?? []),
   );
@@ -1815,15 +1734,6 @@
   const shipMindSealPreviewCmd = $derived(
     formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, true),
   );
-  function triggerArmedWreckMindAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedWreckMindActionKey !== key) {
-      armedWreckMindActionKey = key;
-      return;
-    }
-    armedWreckMindActionKey = null;
-    onCmd(cmd);
-  }
   const parsedAutonomyDesk = $derived(
     parseAutonomyAndCaptivesLines(app.tacsim.autonomyAndCaptivesLines ?? []),
   );
@@ -1833,30 +1743,12 @@
   const autonomyLaunchCommitCmd = $derived(
     formatTvLaunchMindCommand(autonomyRigSlotDraft, autonomyLaunchMindDraft, autonomyLaunchOrgDraft, true),
   );
-  function triggerArmedAutonomyAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedAutonomyActionKey !== key) {
-      armedAutonomyActionKey = key;
-      return;
-    }
-    armedAutonomyActionKey = null;
-    onCmd(cmd);
-  }
   const parsedCorridorAtlas = $derived(
     parseCorridorAtlasAndClockLines(app.tacsim.corridorAtlasLines ?? []),
   );
   const vendorCustodySellPreviewCmd = $derived(
     formatVendorCustodySellCommand(custodySellObjDraft, custodySellVendorDraft),
   );
-  function triggerArmedCorridorAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedCorridorActionKey !== key) {
-      armedCorridorActionKey = key;
-      return;
-    }
-    armedCorridorActionKey = null;
-    onCmd(cmd);
-  }
   const parsedMindMarket = $derived(parseMindMarketLines(app.tacsim.mindMarketLines ?? []));
   const mindTradeOfferPreviewCmd = $derived(
     mindTradeKindDraft === "resale"
@@ -1876,15 +1768,6 @@
       mindPubTransferable,
     ),
   );
-  function triggerArmedMindMarketAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedMindMarketKey !== key) {
-      armedMindMarketKey = key;
-      return;
-    }
-    armedMindMarketKey = null;
-    onCmd(cmd);
-  }
   const parsedSortiePlanning = $derived(
     parseSortiePlanningAndStationLines(app.tacsim.sortiePlanningLines ?? []),
   );
@@ -1897,15 +1780,6 @@
         ? `${parsedSortiePlanning.activeRoster.draftId}:${parsedSortiePlanning.activeRoster.activationRev}`
         : ""),
   );
-  function triggerArmedSortiePlanAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedSortiePlanKey !== key) {
-      armedSortiePlanKey = key;
-      return;
-    }
-    armedSortiePlanKey = null;
-    onCmd(cmd);
-  }
   const parsedJourneyWorkshop = $derived(
     parseJourneyAndMindWorkshopLines(app.tacsim.journeyWorkshopLines ?? []),
   );
@@ -1930,15 +1804,6 @@
         ? parsedJourneyWorkshop.draftInfo.revision
         : "1"),
   );
-  function triggerArmedJourneyMindAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedJourneyMindKey !== key) {
-      armedJourneyMindKey = key;
-      return;
-    }
-    armedJourneyMindKey = null;
-    onCmd(cmd);
-  }
   const parsedRecoveryContacts = $derived(
     parseRecoveryAndContactsLines(app.tacsim.recoveryAndContactsLines ?? []),
   );
@@ -1948,15 +1813,6 @@
   const effectiveContactId = $derived(
     contactInspectDraft.trim() || parsedRecoveryContacts.contacts[0]?.id || "",
   );
-  function triggerArmedRecoveryContactAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedRecoveryContactKey !== key) {
-      armedRecoveryContactKey = key;
-      return;
-    }
-    armedRecoveryContactKey = null;
-    onCmd(cmd);
-  }
   const parsedCampaignOps = $derived(
     parseCampaignForcesAndOpsLines(app.tacsim.campaignForcesOpsLines ?? []),
   );
@@ -1972,15 +1828,6 @@
       parsedCampaignOps.operations[0]?.id ||
       "",
   );
-  function triggerArmedCampaignOpAction(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedCampaignOpKey !== key) {
-      armedCampaignOpKey = key;
-      return;
-    }
-    armedCampaignOpKey = null;
-    onCmd(cmd);
-  }
   const liveRefiningMargins = $derived(analyzeRefiningMargins(app.tacsim.trade));
   const liveCorridorTradeOpps = $derived(rankCorridorTradeOpportunities(app.tacsim.trade, 6));
   const liveBayTriagePlan = $derived(
@@ -1991,14 +1838,6 @@
       app.tacsim.trade.hullId || "ship",
     ),
   );
-  function triggerArmedRefiningOrder(key: string, cmd: string): void {
-    if (armedRefiningOrderKey !== key) {
-      armedRefiningOrderKey = key;
-      return;
-    }
-    armedRefiningOrderKey = null;
-    onCmd(cmd);
-  }
   const liveOreHaulPipelines = $derived(buildOreHaulPipelinePlan(app.tacsim.trade));
   const liveTopProcurementPlans = $derived(rankProcurementReadyRecipes(app.tacsim.trade, "all", 5));
   const liveBomProcurementPlan = $derived(
@@ -2008,14 +1847,6 @@
       Math.max(1, Math.min(99, Number.parseInt(bomBatchesDraft, 10) || 1)),
     ),
   );
-  function triggerArmedBomOrder(key: string, cmd: string): void {
-    if (armedBomOrderKey !== key) {
-      armedBomOrderKey = key;
-      return;
-    }
-    armedBomOrderKey = null;
-    onCmd(cmd);
-  }
   const liveRoundTripCircuits = $derived(
     featureSwitches.tradeLoops
       ? buildRoundTripCircuitPlan(
@@ -2029,15 +1860,6 @@
   const liveCoopBuyoutForecast = $derived(
     buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade, liveRoundTripCircuits),
   );
-  function triggerArmedBuyoutForecast(cmd: string | null): void {
-    if (!cmd) return;
-    if (!armedBuyoutForecast) {
-      armedBuyoutForecast = true;
-      return;
-    }
-    armedBuyoutForecast = false;
-    onCmd(cmd);
-  }
   const liveBayRefitParts = $derived(
     buildBayRefitPartsPlan(
       app.tacsim.trade,
@@ -2053,15 +1875,6 @@
       app.tacsim.trade.hullId || "ship",
     ),
   );
-  function triggerArmedStripAdvisor(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedStripAdvisorKey !== key) {
-      armedStripAdvisorKey = key;
-      return;
-    }
-    armedStripAdvisorKey = null;
-    onCmd(cmd);
-  }
   const parsedMiningClaims = $derived(
     parseMiningClaimsLines(app.tacsim.miningClaimLines ?? []),
   );
@@ -2079,30 +1892,12 @@
   const liveLockerEconomics = $derived(
     buildLockerEconomicsAdvisor(app.tacsim.trade, liveCargoLiquidation),
   );
-  function triggerArmedCargoSell(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedCargoSellKey !== key) {
-      armedCargoSellKey = key;
-      return;
-    }
-    armedCargoSellKey = null;
-    onCmd(cmd);
-  }
   const liveIndustryQueueTracker = $derived(
     buildIndustryQueueTracker(parsedIndustryBoard.orders, app.tacsim.trade),
   );
   const liveMarketMakerSpreads = $derived(
     buildMarketMakerSpreadAdvisor(app.tacsim.trade, 6),
   );
-  function triggerQueuePriorityAction(cmd: string | null, requiresConfirm: boolean): void {
-    if (!cmd) return;
-    if (requiresConfirm && !armedQueuePriorityConfirm) {
-      armedQueuePriorityConfirm = true;
-      return;
-    }
-    armedQueuePriorityConfirm = false;
-    onCmd(cmd);
-  }
   const liveVoyagePreflight = $derived(
     buildVoyagePreflightChecklist(
       app.tacsim.trade,
@@ -2146,48 +1941,12 @@
   const liveHistoryPriceSignal = $derived(
     buildHistoryPriceSignalAdvisor(parsedHistory, app.tacsim.trade),
   );
-  function triggerArmedHistorySellPeak(cmd: string | null): void {
-    if (!cmd) return;
-    if (!armedHistorySellPeak) {
-      armedHistorySellPeak = true;
-      return;
-    }
-    armedHistorySellPeak = false;
-    onCmd(cmd);
-  }
   const liveCrewPayrollBurn = $derived(
     buildCrewPayrollBurnAdvisor(parsedActiveRoster, app.tacsim.trade, liveRoundTripCircuits),
   );
   const liveCoreUpgradePlanner = $derived(
     buildCoreUpgradePlanner(parsedCoreDesk, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
   );
-  function triggerArmedCoreTierBuy(cls: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedCoreTierBuyClass !== cls) {
-      armedCoreTierBuyClass = cls;
-      return;
-    }
-    armedCoreTierBuyClass = null;
-    onCmd(cmd);
-  }
-  function triggerArmedCoreTradeIn(cmd: string | null): void {
-    if (!cmd) return;
-    if (!armedCoreTradeInConfirm) {
-      armedCoreTradeInConfirm = true;
-      return;
-    }
-    armedCoreTradeInConfirm = false;
-    onCmd(cmd);
-  }
-  function triggerArmedEndUserApply(cmd: string | null, requiresConfirm: boolean): void {
-    if (!cmd) return;
-    if (requiresConfirm && !armedEndUserApplyConfirm) {
-      armedEndUserApplyConfirm = true;
-      return;
-    }
-    armedEndUserApplyConfirm = false;
-    onCmd(cmd);
-  }
   const liveMiningRigCycles = $derived(
     buildMiningRigCyclePlanner(app.tacsim.trade, parsedExtractionDesk, parsedAutonomyDesk),
   );
@@ -2200,78 +1959,24 @@
       app.tacsim.trade.hullId || "ship",
     ),
   );
-  function triggerArmedRigLoanAccept(cmd: string | null): void {
-    if (!cmd) return;
-    if (!armedRigLoanAcceptConfirm) {
-      armedRigLoanAcceptConfirm = true;
-      return;
-    }
-    armedRigLoanAcceptConfirm = false;
-    onCmd(cmd);
-  }
-  function triggerArmedFleetUnseal(cmd: string | null): void {
-    if (!cmd) return;
-    if (!armedFleetUnsealConfirm) {
-      armedFleetUnsealConfirm = true;
-      return;
-    }
-    armedFleetUnsealConfirm = false;
-    onCmd(cmd);
-  }
-  function triggerArmedFleetReturnLoaner(cmd: string | null): void {
-    if (!cmd) return;
-    if (!armedFleetReturnLoanerConfirm) {
-      armedFleetReturnLoanerConfirm = true;
-      return;
-    }
-    armedFleetReturnLoanerConfirm = false;
-    onCmd(cmd);
-  }
   const livePersonalOrderBook = $derived(
     buildPersonalOrderBookAdvisor(parsedPersonalMarket, app.tacsim.trade),
   );
   const liveFieldRepairBale = $derived(
     buildFieldRepairBalePlanner(parsedBayReport, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
   );
-  function triggerArmedPersonalWithdraw(listingId: string, cmd: string): void {
-    if (!cmd) return;
-    if (armedPersonalWithdrawId !== listingId) {
-      armedPersonalWithdrawId = listingId;
-      return;
-    }
-    armedPersonalWithdrawId = null;
-    onCmd(cmd);
-  }
   const liveMindLicenseAdvisor = $derived(
     buildMindLicenseEconomicsAdvisor(parsedMindMarket, app.tacsim.trade, parsedWreckAndLedger),
   );
   const liveContractPortfolioAdvisor = $derived(
     buildActiveContractPortfolioAdvisor(parsedActiveContracts, parsedCorridorAtlas),
   );
-  function triggerArmedMindPriority(cmd: string | null, requiresConfirm: boolean): void {
-    if (!cmd) return;
-    if (requiresConfirm && !armedMindPriorityConfirm) {
-      armedMindPriorityConfirm = true;
-      return;
-    }
-    armedMindPriorityConfirm = false;
-    onCmd(cmd);
-  }
   const liveTreasuryLiquidity = $derived(
     buildTreasuryLiquidityAdvisor(parsedTreasuryDesk),
   );
   const liveWreckRecovery = $derived(
     buildWreckRecoveryLogisticsAdvisor(parsedWreckAndLedger, parsedFleetCustody, app.tacsim.trade),
   );
-  function triggerArmedTreasuryPriority(cmd: string | null, requiresConfirm: boolean): void {
-    if (!cmd) return;
-    if (requiresConfirm && !armedTreasuryPriorityConfirm) {
-      armedTreasuryPriorityConfirm = true;
-      return;
-    }
-    armedTreasuryPriorityConfirm = false;
-    onCmd(cmd);
-  }
   const liveHullVariantRefit = $derived(
     buildHullVariantRefitAdvisor(
       coopDrydockReadiness,
@@ -2289,51 +1994,6 @@
   const liveSupplyChainBottleneck = $derived(
     buildSupplyChainBottleneckAdvisor(app.tacsim.trade, parsedIndustryBoard, parsedBayReport),
   );
-  function triggerArmedHullVariantRefit(variant: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedHullVariantRefitTarget !== variant) {
-      armedHullVariantRefitTarget = variant;
-      return;
-    }
-    armedHullVariantRefitTarget = null;
-    onCmd(cmd);
-  }
-  function triggerArmedJourneyCommit(cmd: string | null): void {
-    if (!cmd) return;
-    if (!armedJourneyCommitConfirm) {
-      armedJourneyCommitConfirm = true;
-      return;
-    }
-    armedJourneyCommitConfirm = false;
-    onCmd(cmd);
-  }
-  function triggerArmedFacilityWoPriority(cmd: string | null, requiresConfirm: boolean): void {
-    if (!cmd) return;
-    if (requiresConfirm && !armedFacilityWoPriority) {
-      armedFacilityWoPriority = true;
-      return;
-    }
-    armedFacilityWoPriority = false;
-    onCmd(cmd);
-  }
-  function triggerArmedRestoredHullBuy(hullRef: string, cmd: string): void {
-    if (!cmd) return;
-    if (armedRestoredHullBuyRef !== hullRef) {
-      armedRestoredHullBuyRef = hullRef;
-      return;
-    }
-    armedRestoredHullBuyRef = null;
-    onCmd(cmd);
-  }
-  function triggerArmedPayDebt(debtId: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedPayDebtId !== debtId) {
-      armedPayDebtId = debtId;
-      return;
-    }
-    armedPayDebtId = null;
-    onCmd(cmd);
-  }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
   const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
@@ -2518,7 +2178,6 @@
   function openVaultLotsInspector(vaultId: number | null | undefined): void {
     lotInspectorOpen = true;
     selectedMergeLotIds = [];
-    armedDissolveLotId = null;
     const cmd = formatInvLotsCommand(vaultId);
     if (cmd) runQuery(cmd);
   }
@@ -2935,31 +2594,22 @@
   const holdLiquidation = $derived.by(() =>
     evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st),
   );
-  let sellAllHoldArmed = $state(false);
-  $effect(() => {
-    // Disarm bulk liquidation confirmation whenever offer count or active modal changes
-    void sellableCargoOffers.length;
-    void app.tacsim.activeModal;
-    sellAllHoldArmed = false;
-  });
+  const sellAllHoldCmds = $derived(
+    (holdLiquidation?.offers ?? []).map((offer) =>
+      formatOneClickSellCommand(offer.bid.listingId, offer.sellQty, offer.sellAll),
+    ),
+  );
+  const sellAllHoldNames = $derived(
+    holdLiquidation
+      ? `sells ${holdLiquidation.totalLotCount} lots for ${formatMinorCredits(holdLiquidation.totalGrossMinor)}`
+      : "",
+  );
   function handleSellAllHoldClick(): void {
-    if (!holdLiquidation || holdLiquidation.totalLotCount < 2 || portAshoreBlocked) {
-      sellAllHoldArmed = false;
-      return;
-    }
-    if (!sellAllHoldArmed) {
-      sellAllHoldArmed = true;
-      return;
-    }
-    sellAllHoldArmed = false;
+    if (!holdLiquidation || holdLiquidation.totalLotCount < 2 || portAshoreBlocked) return;
+    if (!twice.press(sellAllHoldCmds, sellAllHoldNames)) return;
     // Review B-154: Pace multi-lot Sell All commands via the commit-paced batch queue
     // so back-to-back authoritative `+market/sell` submissions never hit engine.rs:5342.
-    dispatchPacedBatch(
-      holdLiquidation.offers.map((offer) =>
-        formatOneClickSellCommand(offer.bid.listingId, offer.sellQty, offer.sellAll),
-      ),
-      () => app.tacsim.requestPortTrade?.(),
-    );
+    dispatchPacedBatch(sellAllHoldCmds, () => app.tacsim.requestPortTrade?.());
   }
   const sellableBidIds = $derived(new Set(sellableCargoOffers.map((o) => o.bid.listingId)));
 
@@ -3043,18 +2693,8 @@
       ? (computeBestRoundTripBulletinLoops(allBulletinSpreads, exchangeSpreadsFromHere)[0] ?? null)
       : null,
   );
-  const topRoundTripLoopKey = $derived(
-    topRoundTripLoop
-      ? `${topRoundTripLoop.portAId}:${topRoundTripLoop.portBId}:${topRoundTripLoop.outGoodSlug}:${topRoundTripLoop.backGoodSlug}:${topRoundTripLoop.outQty}:${topRoundTripLoop.backQty}`
-      : null,
-  );
-  function queueTopRoundTripLoop(): void {
-    if (!topRoundTripLoop || portSailBlocked || !topRoundTripLoop.startsAtCurrentPort) return;
-    if (armedRoundTripKey !== topRoundTripLoopKey) {
-      armedRoundTripKey = topRoundTripLoopKey;
-      return;
-    }
-    armedRoundTripKey = null;
+  const topRoundTripLoopCmds = $derived.by(() => {
+    if (!topRoundTripLoop) return [];
     const outCmds = buildArbitrageLoopCommands({
       goodSlug: topRoundTripLoop.outGoodSlug,
       quantity: topRoundTripLoop.outQty,
@@ -3071,13 +2711,23 @@
       remoteUnitBidMinor: topRoundTripLoop.backSellBidMinor,
       includeConsumableFill: false,
     });
-    if (outCmds.length === 0 || backCmds.length === 0) return;
-    const combined = [...outCmds, ...backCmds];
-    // Review B-171: Do not file a truncated partial round-trip when fewer than needed slots remain.
-    if (parsedSailingPlan.remainingSlots < combined.length) return;
-    for (const c of combined) onCmd(c);
-    onCmd("+ship/orders");
+    return outCmds.length === 0 || backCmds.length === 0 ? [] : [...outCmds, ...backCmds];
+  });
+  /**
+   * Files a run of sailing orders one at a time, each after the server has filed the one before,
+   * and drops the rest on a refusal: a plan with its buys refused and its departures filed sails
+   * empty (B-032). The orders panel is asked again either way, so it shows what was filed.
+   */
+  function fileSailingRun(cmds: readonly string[]): void {
+    // Review B-171: never file part of a run because too few slots are left.
+    if (cmds.length === 0 || parsedSailingPlan.remainingSlots < cmds.length) return;
+    dispatchPacedBatch(cmds, () => runQuery("+ship/orders"));
+  }
+  function queueTopRoundTripLoop(): void {
+    if (!topRoundTripLoop || portSailBlocked || !topRoundTripLoop.startsAtCurrentPort) return;
+    if (!twice.press(topRoundTripLoopCmds)) return;
     app.tacsim.activeModal = "sailing";
+    fileSailingRun(topRoundTripLoopCmds);
   }
   const bayHullTarget = $derived(
     app.tacsim.activeHullRef ||
@@ -3157,23 +2807,9 @@
       true,
     ),
   );
-  function triggerArmedClaimRenewCommit(key: string, cmd: string | null): void {
-    if (!cmd) return;
-    if (armedClaimRenewCommitKey !== key) {
-      armedClaimRenewCommitKey = key;
-      return;
-    }
-    armedClaimRenewCommitKey = null;
-    onCmd(cmd);
-  }
-  function triggerArmedLoopAutopilotQueue(): void {
+  function queueLoopAutopilot(): void {
     if (!liveLoopAutopilotSequence.canQueueAll || liveLoopAutopilotSequence.commands.length === 0) return;
-    if (!armedLoopAutopilotQueueConfirm) {
-      armedLoopAutopilotQueueConfirm = true;
-      return;
-    }
-    armedLoopAutopilotQueueConfirm = false;
-    dispatchPacedBatch(liveLoopAutopilotSequence.commands, () => runQuery("+ship/orders"));
+    if (twice.press(liveLoopAutopilotSequence.commands)) fileSailingRun(liveLoopAutopilotSequence.commands);
   }
   const liveNetWorthAllocation = $derived(
     buildNetWorthAllocationAdvisor(
@@ -4908,63 +4544,19 @@
   const liveFactionControlWriteRules = $derived(
     buildFactionControlWriteRulesAdvisor(app.tacsim.trade),
   );
-  function triggerArmedRefitCashflowBatch(): void {
-    const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
-    if (!cmd) return;
-    if (!armedRefitCashflowBatchConfirm) {
-      armedRefitCashflowBatchConfirm = true;
-      return;
-    }
-    armedRefitCashflowBatchConfirm = false;
-    onCmd(cmd);
-  }
   $effect(() => {
-    // Review B-181: Disarm 2-click Clear Plan whenever modal leaves Sailing or plan mutates/refreshes.
-    void parsedSailingPlan.revision;
-    void parsedSailingPlan.orders.length;
-    void parsedSailingPlan.planState;
-    confirmClearPlanArmed = false;
+    // Another part of the desk is on screen: what waited for a second press there is dropped.
+    void tradeSubView;
+    twice.disarm();
   });
-  $effect(() => {
-    // Review B-180: Disarm 2-click Industry Cancel on tab/modal switch, facility switch, or board refresh.
-    void parsedIndustryBoard.facilityKind;
-    void parsedIndustryBoard.slotsSummary;
-    void parsedIndustryBoard.orders.length;
-    if (modal !== "trade" || tradeSubView !== "industry") {
-      armedIndustryCancelKey = null;
-      return;
-    }
-    armedIndustryCancelKey = null;
-  });
-  $effect(() => {
-    if (modal !== "trade") {
-      armedWithdrawListingId = null;
-      armedWithdrawAllStale = false;
-      armedRoundTripKey = null;
-      armedManualDebtPayId = null;
-    }
-    if (tradeSubView !== "history" || armedManualDebtPayId !== debtIdDraft.trim()) {
-      armedManualDebtPayId = null;
-    }
-    if (stalePersonalListings.length < 2) {
-      armedWithdrawAllStale = false;
-    }
-    if (armedRoundTripKey !== null && armedRoundTripKey !== topRoundTripLoopKey) {
-      armedRoundTripKey = null;
-    }
-    const curArbCmd = selectedRouteEmptyHoldArb?.buyCommand ?? null;
-    if (armedEmptyHoldArbCmd !== null && (modal !== "sailing" || armedEmptyHoldArbCmd !== curArbCmd)) {
-      armedEmptyHoldArbCmd = null;
-    }
-    const bh = selectedDestBackhaul?.bestBackhaul ?? null;
-    const curBhKey =
-      selectedDestBackhaul && bh
-        ? `${selectedDestBackhaul.destPortId}:${bh.goodSlug}:${bh.sellPortId}:${bh.loadableQty}`
-        : null;
-    if (armedBackhaulKey !== null && (modal !== "sailing" || armedBackhaulKey !== curBhKey)) {
-      armedBackhaulKey = null;
-    }
-  });
+  const coopBuyoutNames = $derived(
+    `pays ${parsedCoopStatement?.buyoutText ?? "the buyout price"} and takes the hull's title`,
+  );
+  const COOP_RELEASE_NAMES =
+    "ends the charter and gives up the ship, with the fuel and stores aboard; the stake stays yours";
+  const clearPlanNames = $derived(
+    `strikes the whole sailing plan (${parsedSailingPlan.orders.length} orders, ${parsedSailingPlan.planState}, revision ${parsedSailingPlan.revision})`,
+  );
   const sailingPlanPnl = $derived(
     evaluateSailingPlanPnl(
       parsedSailingPlan.orders,
@@ -5877,7 +5469,7 @@
                   <button
                     type="button"
                     class="sell-all-lots-btn"
-                    class:armed={sellAllHoldArmed}
+                    class:armed={twice.armed(sellAllHoldCmds, sellAllHoldNames)}
                     disabled={portAshoreBlocked}
                     title={portHullWrecked
                       ? "Hull wrecked — cargo liquidation unavailable"
@@ -5885,7 +5477,7 @@
                         ? "6-DOF docking active — abort dock first"
                         : portUnderWay
                           ? "Ship under way — dock to sell cargo"
-                          : sellAllHoldArmed
+                          : twice.armed(sellAllHoldCmds, sellAllHoldNames)
                             ? "Click again to liquidate all matching cargo lots here"
                             : "Arm bulk liquidation of all locally matched cargo lots"}
                     onclick={handleSellAllHoldClick}
@@ -5896,7 +5488,7 @@
                       Docking Active
                     {:else if portUnderWay}
                       Under Way
-                    {:else if sellAllHoldArmed}
+                    {:else if twice.armed(sellAllHoldCmds, sellAllHoldNames)}
                       Confirm Sell All ({holdLiquidation.totalLotCount})
                     {:else}
                       Sell All {holdLiquidation.totalLotCount} Lots (+{Math.round(holdLiquidation.totalGrossMinor / 100)}cr)
@@ -5986,12 +5578,10 @@
                           destPortId: profitableCorridorLoad.destPortId,
                           remoteUnitBidMinor: profitableCorridorLoad.remoteUnitBidMinor,
                         });
-                        // Review B-171: Guard against partial queueing when too few sailing slots remain.
                         if (cmds.length === 0 || parsedSailingPlan.remainingSlots < cmds.length) return;
-                        for (const cmd of cmds) onCmd(cmd);
                         app.tacsim.selectedDestination = profitableCorridorLoad.destPortId;
                         app.tacsim.activeModal = "sailing";
-                        runQuery("+ship/orders");
+                        fileSailingRun(cmds);
                       }}
                     >
                       Queue Full Run
@@ -6110,10 +5700,10 @@
                     <button
                       type="button"
                       class="sellbtn sm"
-                      class:armed={armedWithdrawAllStale}
+                      class:armed={twice.armed(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)}
                       onclick={handleWithdrawAllStaleListings}
                     >
-                      {armedWithdrawAllStale
+                      {twice.armed(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)
                         ? `Confirm Withdraw All (${stalePersonalListings.length})`
                         : `Withdraw All Undercut (${stalePersonalListings.length})`}
                     </button>
@@ -6656,22 +6246,17 @@
                             <button
                               type="button"
                               class="sellbtn sm"
-                              class:armed={armedDissolveLotId === lot.lotId}
+                              class:armed={twice.armed(formatInvDissolveCommand(lot.lotId))}
                               onclick={() => {
-                                if (armedDissolveLotId !== lot.lotId) {
-                                  armedDissolveLotId = lot.lotId;
-                                  return;
-                                }
-                                armedDissolveLotId = null;
                                 const cmd = formatInvDissolveCommand(lot.lotId);
-                                if (cmd) {
+                                if (cmd && twice.press(cmd)) {
                                   onCmd(cmd);
                                   const refreshCmd = formatInvLotsCommand(lot.vaultId ?? parsedInventoryLots.vaultId);
                                   if (refreshCmd) runQuery(refreshCmd);
                                 }
                               }}
                             >
-                              {armedDissolveLotId === lot.lotId ? "Confirm Dissolve" : "Dissolve"}
+                              {twice.armed(formatInvDissolveCommand(lot.lotId)) ? "Confirm Dissolve" : "Dissolve"}
                             </button>
                           </div>
                         </div>
@@ -6764,13 +6349,13 @@
                     <button
                       type="button"
                       class="buybtn sm"
-                      class:armed={acceptAllQuotesArmed}
+                      class:armed={twice.armed(acceptAllQuotesCmds, acceptAllQuotesNames)}
                       disabled={!openQuotesAudit.allAffordable}
                       onclick={handleAcceptAllOpenQuotes}
                     >
                       {#if !openQuotesAudit.allAffordable}
                         Insufficient Credits
-                      {:else if acceptAllQuotesArmed}
+                      {:else if twice.armed(acceptAllQuotesCmds, acceptAllQuotesNames)}
                         Confirm Accept All ({openQuotesAudit.count})
                       {:else}
                         Accept All Open ({openQuotesAudit.count} · {formatMinorCredits(openQuotesAudit.totalMinor)})
@@ -6830,11 +6415,11 @@
                         <button
                           type="button"
                           class="sellbtn sm"
-                          class:armed={armedWithdrawListingId === item.listingId}
+                          class:armed={twice.armed(item.withdrawCommand, FORFEITS_LISTING_FEE)}
                           title="Withdrawing cancels the listing and forfeits the listing fee — click twice to confirm"
-                          onclick={() => handleWithdrawSingleListing(item.listingId, item.withdrawCommand)}
+                          onclick={() => handleWithdrawSingleListing(item.withdrawCommand)}
                         >
-                          {armedWithdrawListingId === item.listingId ? "Confirm Withdraw" : "Withdraw"}
+                          {twice.armed(item.withdrawCommand, FORFEITS_LISTING_FEE) ? "Confirm Withdraw" : "Withdraw"}
                         </button>
                       </div>
                     </div>
@@ -6953,7 +6538,7 @@
                 <button
                   type="button"
                   class="rtl-queue-btn"
-                  class:armed={armedRoundTripKey === topRoundTripLoopKey && topRoundTripLoop.startsAtCurrentPort}
+                  class:armed={twice.armed(topRoundTripLoopCmds) && topRoundTripLoop.startsAtCurrentPort}
                   disabled={portSailBlocked || !topRoundTripLoop.startsAtCurrentPort}
                   title={portHullWrecked
                     ? "Hull wrecked — drive offline"
@@ -6970,7 +6555,7 @@
                     Docking Active
                   {:else if !topRoundTripLoop.startsAtCurrentPort}
                     Starts at {topRoundTripLoop.portAName}
-                  {:else if armedRoundTripKey === topRoundTripLoopKey}
+                  {:else if twice.armed(topRoundTripLoopCmds)}
                     Confirm Round-Trip (+{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr)
                   {:else}
                     Queue Round-Trip (+{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr)
@@ -7066,7 +6651,6 @@
                       </div>
                       <div class="act-row">
                         {#if sp.isBuyAtCurrentPort}
-                          {@const spKey = `${sp.goodSlug}:${sp.buyPortId}:${sp.sellPortId}:${sp.holdLoadQty}`}
                           <button
                             type="button"
                             class="buybtn sm"
@@ -7079,33 +6663,26 @@
                             Filter Buy
                           </button>
                           {#if sp.holdLoadQty > 0 && featureSwitches.tradeLoops}
+                            {@const spCmds = buildArbitrageLoopCommands({
+                              goodSlug: sp.goodSlug,
+                              quantity: sp.holdLoadQty,
+                              askUnitPriceMinor: sp.buyAskMinor,
+                              destPortId: sp.sellPortId,
+                              remoteUnitBidMinor: sp.sellBidMinor,
+                              includeConsumableFill: false,
+                            })}
                             <button
                               type="button"
                               class="ghost sm"
-                              class:armed={armedSpreadPlanKey === spKey}
+                              class:armed={twice.armed(spCmds)}
                               disabled={portSailBlocked}
                               title={portSailBlocked ? "Hull wrecked or docking active" : `Queue buy ${sp.holdLoadQty} ${sp.goodSlug}, depart ${sp.sellPortId}, sell all (click twice to confirm)`}
                               onclick={() => {
                                 if (portSailBlocked) return;
-                                if (armedSpreadPlanKey !== spKey) {
-                                  armedSpreadPlanKey = spKey;
-                                  return;
-                                }
-                                armedSpreadPlanKey = null;
-                                const cmds = buildArbitrageLoopCommands({
-                                  goodSlug: sp.goodSlug,
-                                  quantity: sp.holdLoadQty,
-                                  askUnitPriceMinor: sp.buyAskMinor,
-                                  destPortId: sp.sellPortId,
-                                  remoteUnitBidMinor: sp.sellBidMinor,
-                                  includeConsumableFill: false,
-                                });
-                                if (cmds.length > 0) {
-                                  dispatchPacedBatch(cmds, () => runQuery("+ship/orders"));
-                                }
+                                if (twice.press(spCmds)) fileSailingRun(spCmds);
                               }}
                             >
-                              {armedSpreadPlanKey === spKey ? "Confirm Load Plan" : "Load Plan"}
+                              {twice.armed(spCmds) ? "Confirm Load Plan" : "Load Plan"}
                             </button>
                           {/if}
                         {:else}
@@ -7815,20 +7392,15 @@
                 <button
                   type="button"
                   class="sellbtn sm"
-                  class:armed={armedManualDebtPayId !== null && armedManualDebtPayId === debtIdDraft.trim()}
+                  class:armed={twice.armed(`+debts/pay ${debtIdDraft.trim()}`, debtNames(debtIdDraft))}
                   disabled={!/^\d+$/.test(debtIdDraft.trim())}
                   onclick={() => {
                     const id = debtIdDraft.trim();
                     if (!/^\d+$/.test(id)) return;
-                    if (armedManualDebtPayId !== id) {
-                      armedManualDebtPayId = id;
-                      return;
-                    }
-                    armedManualDebtPayId = null;
-                    onCmd(`+debts/pay ${id}`);
+                    sendTwice(`+debts/pay ${id}`, debtNames(id));
                   }}
                 >
-                  {armedManualDebtPayId !== null && armedManualDebtPayId === debtIdDraft.trim()
+                  {twice.armed(`+debts/pay ${debtIdDraft.trim()}`, debtNames(debtIdDraft))
                     ? `Confirm Pay #${debtIdDraft.trim()}`
                     : "Pay Debt"}
                 </button>
@@ -8440,9 +8012,9 @@
                           <button
                             type="button"
                             class="buybtn sm"
-                            onclick={() => confirmSalvageAction(`buy:${hull.hullId}`, formatSalvageBuyCommand(hull.hullRef, true))}
+                            onclick={() => sendTwice(formatSalvageBuyCommand(hull.hullRef, true), `pays ${hull.priceText}`)}
                           >
-                            {armedSalvageAction === `buy:${hull.hullId}`
+                            {twice.armed(formatSalvageBuyCommand(hull.hullRef, true), `pays ${hull.priceText}`)
                               ? `Confirm Buy ${hull.hullRef}`
                               : "Buy Restored Hull"}
                           </button>
@@ -8522,9 +8094,9 @@
                             <button
                               type="button"
                               class="buybtn sm"
-                              onclick={() => confirmSalvageAction(`claim:${claim.hullId}`, claimGoCmd)}
+                              onclick={() => sendTwice(claimGoCmd)}
                             >
-                              {armedSalvageAction === `claim:${claim.hullId}`
+                              {twice.armed(claimGoCmd)
                                 ? "Confirm File Claim"
                                 : "File Claim"}
                             </button>
@@ -8540,9 +8112,9 @@
                             <button
                               type="button"
                               class="sellbtn sm"
-                              onclick={() => confirmSalvageAction(`contest:${claim.hullId}:${salvageContestGround}`, contestGoCmd)}
+                              onclick={() => sendTwice(contestGoCmd)}
                             >
-                              {armedSalvageAction === `contest:${claim.hullId}:${salvageContestGround}`
+                              {twice.armed(contestGoCmd)
                                 ? "Confirm Contest"
                                 : "Contest Claim"}
                             </button>
@@ -8553,9 +8125,9 @@
                               class="ghost sm"
                               disabled={!reportGoCmd}
                               title={reportGoCmd || "Enter a recipient character name above to hand off recovery evidence"}
-                              onclick={() => confirmSalvageAction(`report:${claim.hullId}:${salvageReportWhoDraft}`, reportGoCmd)}
+                              onclick={() => sendTwice(reportGoCmd)}
                             >
-                              {armedSalvageAction === `report:${claim.hullId}:${salvageReportWhoDraft}` && reportGoCmd
+                              {twice.armed(reportGoCmd) && reportGoCmd
                                 ? "Confirm Hand Off"
                                 : "Hand Off Evidence"}
                             </button>
@@ -8615,18 +8187,9 @@
                       type="button"
                       class="buybtn sm"
                       disabled={!salvageRetrieveHullDraft.trim()}
-                      onclick={() => {
-                        const feeVal = Number.parseInt(salvageRetrieveFeeDraft, 10);
-                        const cmd = formatSalvageRetrieveCommand(
-                          salvageRetrieveHullDraft,
-                          salvageRetrievePortDraft,
-                          Number.isFinite(feeVal) && feeVal > 0 ? feeVal : null,
-                          true,
-                        );
-                        confirmSalvageAction(`retrieve:${cmd}`, cmd);
-                      }}
+                      onclick={() => sendTwice(salvageRetrieveCmd)}
                     >
-                      {armedSalvageAction.startsWith("retrieve:") && salvageRetrieveHullDraft.trim()
+                      {twice.armed(salvageRetrieveCmd)
                         ? "Confirm Post Retrieval"
                         : "Post Retrieval"}
                     </button>
@@ -8663,18 +8226,9 @@
                       type="button"
                       class="buybtn sm"
                       disabled={!salvageAuthTargetDraft.trim() || !salvageAuthWhoDraft.trim()}
-                      onclick={() => {
-                        const untilVal = Number.parseInt(salvageAuthUntilDraft, 10);
-                        const cmd = formatSalvageAuthorizeCommand(
-                          salvageAuthTargetDraft,
-                          salvageAuthWhoDraft,
-                          Number.isFinite(untilVal) && untilVal > 0 ? untilVal : null,
-                          true,
-                        );
-                        confirmSalvageAction(`auth:${cmd}`, cmd);
-                      }}
+                      onclick={() => sendTwice(salvageAuthorizeCmd)}
                     >
-                      {armedSalvageAction.startsWith("auth:") ? "Confirm Authorize" : "Authorize"}
+                      {twice.armed(salvageAuthorizeCmd) ? "Confirm Authorize" : "Authorize"}
                     </button>
                     <button
                       type="button"
@@ -8682,25 +8236,18 @@
                       disabled={!salvageAuthTargetDraft.includes("/")}
                       onclick={() => {
                         const cmd = formatSalvageAskConsentCommand(salvageAuthTargetDraft, true);
-                        confirmSalvageAction(`ask:${cmd}`, cmd);
+                        if (cmd) onCmd(cmd);
                       }}
                     >
-                      {armedSalvageAction.startsWith("ask:") ? "Confirm Ask" : "Ask Block Consent"}
+                      Ask Block Consent
                     </button>
                     <button
                       type="button"
                       class="sellbtn sm"
                       disabled={!salvageAuthTargetDraft.includes("/") || !salvageAuthWhoDraft.trim()}
-                      onclick={() => {
-                        const cmd = formatSalvageRefuseConsentCommand(
-                          salvageAuthTargetDraft,
-                          salvageAuthWhoDraft,
-                          true,
-                        );
-                        confirmSalvageAction(`refuse:${cmd}`, cmd);
-                      }}
+                      onclick={() => sendTwice(salvageRefuseCmd)}
                     >
-                      {armedSalvageAction.startsWith("refuse:") ? "Confirm Refuse" : "Refuse Block"}
+                      {twice.armed(salvageRefuseCmd) ? "Confirm Refuse" : "Refuse Block"}
                     </button>
                   </div>
                   <div class="act-row">
@@ -9389,18 +8936,12 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => {
-                  armedIndustryCancelKey = null;
-                  runQuery("+works");
-                }}
+                onclick={() => runQuery("+works")}
               >Works Status</button>
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => {
-                  armedIndustryCancelKey = null;
-                  runQuery("+yard");
-                }}
+                onclick={() => runQuery("+yard")}
               >Shipyard Status</button>
               <input
                 type="text"
@@ -9414,8 +8955,6 @@
                 class="ghost sm"
                 onclick={() => {
                   selectedBayWorkTokens = [];
-                  armedBayStripComp = null;
-                  armedBayScrapHull = null;
                   runQuery(`+bay ${effectiveBayInspectTarget}`);
                 }}
               >
@@ -9647,20 +9186,20 @@
                   <button
                     type="button"
                     class="buybtn sm"
-                    class:armed={armedWreckMindActionKey === "mind_seal"}
+                    class:armed={twice.armed(shipMindSealPreviewCmd)}
                     disabled={shipMindSealPreviewCmd === null}
                     title={shipMindSealPreviewCmd ?? "Enter filed mind license # to seal aboard berthed hull"}
-                    onclick={() => triggerArmedWreckMindAction("mind_seal", shipMindSealPreviewCmd)}
+                    onclick={() => sendTwice(shipMindSealPreviewCmd)}
                   >
-                    {armedWreckMindActionKey === "mind_seal" ? "Confirm Seal Mind" : "Seal Mind"}
+                    {twice.armed(shipMindSealPreviewCmd) ? "Confirm Seal Mind" : "Seal Mind"}
                   </button>
                   <button
                     type="button"
                     class="sellbtn sm"
-                    class:armed={armedWreckMindActionKey === "mind_unseal"}
-                    onclick={() => triggerArmedWreckMindAction("mind_unseal", formatShipMindUnsealCommand(true))}
+                    class:armed={twice.armed(formatShipMindUnsealCommand(true))}
+                    onclick={() => sendTwice(formatShipMindUnsealCommand(true))}
                   >
-                    {armedWreckMindActionKey === "mind_unseal" ? "Confirm Unseal" : "Unseal Mind"}
+                    {twice.armed(formatShipMindUnsealCommand(true)) ? "Confirm Unseal" : "Unseal Mind"}
                   </button>
                 </div>
 
@@ -9672,12 +9211,12 @@
                   <button
                     type="button"
                     class="buybtn sm"
-                    class:armed={armedWreckMindActionKey === "wreck_recover"}
+                    class:armed={twice.armed(wreckRecoverPreviewCmd)}
                     disabled={wreckRecoverPreviewCmd === null}
                     title={wreckRecoverPreviewCmd ?? "Enter Wreck #, Wreck Endpoint #, Lot ID, and Destination Vault #"}
-                    onclick={() => triggerArmedWreckMindAction("wreck_recover", wreckRecoverPreviewCmd)}
+                    onclick={() => sendTwice(wreckRecoverPreviewCmd)}
                   >
-                    {armedWreckMindActionKey === "wreck_recover" ? "Confirm Recover Lot" : "Recover Stranded Lot"}
+                    {twice.armed(wreckRecoverPreviewCmd) ? "Confirm Recover Lot" : "Recover Stranded Lot"}
                   </button>
                 </div>
 
@@ -9907,9 +9446,9 @@
                     type="button"
                     class="buybtn sm"
                     disabled={!autonomyLaunchCommitCmd}
-                    onclick={() => triggerArmedAutonomyAction(`launch:${autonomyRigSlotDraft}`, autonomyLaunchCommitCmd)}
+                    onclick={() => sendTwice(autonomyLaunchCommitCmd)}
                   >
-                    {armedAutonomyActionKey === `launch:${autonomyRigSlotDraft}`
+                    {twice.armed(autonomyLaunchCommitCmd)
                       ? `Confirm Launch Rig ${autonomyRigSlotDraft}`
                       : `Launch Rig ${autonomyRigSlotDraft} w/ Mind`}
                   </button>
@@ -9942,12 +9481,9 @@
                       type="button"
                       class="buybtn sm"
                       onclick={() =>
-                        triggerArmedAutonomyAction(
-                          `perms:${parsedAutonomyDesk.pendingLoanOffer!.slot}`,
-                          parsedAutonomyDesk.pendingLoanOffer!.acceptCommand,
-                        )}
+                        sendTwice(parsedAutonomyDesk.pendingLoanOffer!.acceptCommand)}
                     >
-                      {armedAutonomyActionKey === `perms:${parsedAutonomyDesk.pendingLoanOffer.slot}`
+                      {twice.armed(parsedAutonomyDesk.pendingLoanOffer.acceptCommand)
                         ? `Confirm Rig ${parsedAutonomyDesk.pendingLoanOffer.slot} Loans`
                         : `Accept Rig ${parsedAutonomyDesk.pendingLoanOffer.slot} Loans`}
                     </button>
@@ -9979,12 +9515,9 @@
                           type="button"
                           class="sellbtn sm"
                           onclick={() =>
-                            triggerArmedAutonomyAction(
-                              `release:${cap.id}`,
-                              formatShipReleaseCaptiveCommand(cap.id),
-                            )}
+                            sendTwice(formatShipReleaseCaptiveCommand(cap.id))}
                         >
-                          {armedAutonomyActionKey === `release:${cap.id}`
+                          {twice.armed(formatShipReleaseCaptiveCommand(cap.id))
                             ? `Confirm Release ${cap.name}`
                             : "Release"}
                         </button>
@@ -10116,9 +9649,9 @@
                     type="button"
                     class="sellbtn sm"
                     disabled={!vendorCustodySellPreviewCmd}
-                    onclick={() => triggerArmedCorridorAction("custody_sell", vendorCustodySellPreviewCmd)}
+                    onclick={() => sendTwice(vendorCustodySellPreviewCmd)}
                   >
-                    {armedCorridorActionKey === "custody_sell"
+                    {twice.armed(vendorCustodySellPreviewCmd)
                       ? "Confirm Offer Custody"
                       : "Offer Custody Sale"}
                   </button>
@@ -10138,12 +9671,9 @@
                       type="button"
                       class="buybtn sm"
                       onclick={() =>
-                        triggerArmedCorridorAction(
-                          `accept_custody:${parsedCorridorAtlas.vendorCustodyOffer!.contractId}`,
-                          parsedCorridorAtlas.vendorCustodyOffer!.acceptCommand,
-                        )}
+                        sendTwice(parsedCorridorAtlas.vendorCustodyOffer!.acceptCommand)}
                     >
-                      {armedCorridorActionKey === `accept_custody:${parsedCorridorAtlas.vendorCustodyOffer.contractId}`
+                      {twice.armed(parsedCorridorAtlas.vendorCustodyOffer.acceptCommand)
                         ? `Confirm Accept #${parsedCorridorAtlas.vendorCustodyOffer.contractId}`
                         : `Accept #${parsedCorridorAtlas.vendorCustodyOffer.contractId}`}
                     </button>
@@ -10337,12 +9867,9 @@
                         type="button"
                         class="buybtn sm"
                         onclick={() =>
-                          triggerArmedMindMarketAction(
-                            `pay:${parsedMindMarket.detail!.code}`,
-                            formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "pay", mindMarketOrgDraft),
-                          )}
+                          sendTwice(formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "pay", mindMarketOrgDraft))}
                       >
-                        {armedMindMarketKey === `pay:${parsedMindMarket.detail.code}`
+                        {twice.armed(formatMindsBuyStepCommand(parsedMindMarket.detail.code, "pay", mindMarketOrgDraft))
                           ? "Confirm Pay Escrow"
                           : "Pay Quote"}
                       </button>
@@ -10350,12 +9877,9 @@
                         type="button"
                         class="buybtn sm"
                         onclick={() =>
-                          triggerArmedMindMarketAction(
-                            `complete:${parsedMindMarket.detail!.code}`,
-                            formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "complete", mindMarketOrgDraft),
-                          )}
+                          sendTwice(formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "complete", mindMarketOrgDraft))}
                       >
-                        {armedMindMarketKey === `complete:${parsedMindMarket.detail.code}`
+                        {twice.armed(formatMindsBuyStepCommand(parsedMindMarket.detail.code, "complete", mindMarketOrgDraft))
                           ? "Confirm Take License"
                           : "Complete"}
                       </button>
@@ -10363,12 +9887,9 @@
                         type="button"
                         class="sellbtn sm"
                         onclick={() =>
-                          triggerArmedMindMarketAction(
-                            `refund:${parsedMindMarket.detail!.code}`,
-                            formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "refund", mindMarketOrgDraft),
-                          )}
+                          sendTwice(formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "refund", mindMarketOrgDraft))}
                       >
-                        {armedMindMarketKey === `refund:${parsedMindMarket.detail.code}`
+                        {twice.armed(formatMindsBuyStepCommand(parsedMindMarket.detail.code, "refund", mindMarketOrgDraft))
                           ? "Confirm Refund"
                           : "Refund"}
                       </button>
@@ -10384,16 +9905,16 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          onclick={() => triggerArmedMindMarketAction(`wait_done:${wp.code}`, wp.completeCommand)}
+                          onclick={() => sendTwice(wp.completeCommand)}
                         >
-                          {armedMindMarketKey === `wait_done:${wp.code}` ? "Confirm Complete" : "Complete"}
+                          {twice.armed(wp.completeCommand) ? "Confirm Complete" : "Complete"}
                         </button>
                         <button
                           type="button"
                           class="sellbtn sm"
-                          onclick={() => triggerArmedMindMarketAction(`wait_ref:${wp.code}`, wp.refundCommand)}
+                          onclick={() => sendTwice(wp.refundCommand)}
                         >
-                          {armedMindMarketKey === `wait_ref:${wp.code}` ? "Confirm Refund" : "Refund"}
+                          {twice.armed(wp.refundCommand) ? "Confirm Refund" : "Refund"}
                         </button>
                       </div>
                     {/each}
@@ -10460,6 +9981,7 @@
                 {/if}
 
                 {#if parsedMindMarket.renewalOffer}
+                  {@const renewNames = `pays ${parsedMindMarket.renewalOffer.priceText}`}
                   <div class="bay-alert" aria-label="mind license renewal offer">
                     <span>
                       <strong>Renewal Offer (License #{parsedMindMarket.renewalOffer.licenseId}):</strong>
@@ -10469,12 +9991,9 @@
                       type="button"
                       class="buybtn sm"
                       onclick={() =>
-                        triggerArmedMindMarketAction(
-                          `renew_pay:${parsedMindMarket.renewalOffer!.licenseId}`,
-                          formatMindsRenewCommand(parsedMindMarket.renewalOffer!.licenseId, "pay", mindMarketOrgDraft),
-                        )}
+                        sendTwice(formatMindsRenewCommand(parsedMindMarket.renewalOffer!.licenseId, "pay", mindMarketOrgDraft), renewNames)}
                     >
-                      {armedMindMarketKey === `renew_pay:${parsedMindMarket.renewalOffer.licenseId}`
+                      {twice.armed(formatMindsRenewCommand(parsedMindMarket.renewalOffer.licenseId, "pay", mindMarketOrgDraft), renewNames)
                         ? "Confirm Pay Renewal"
                         : "Pay Renewal"}
                     </button>
@@ -10482,12 +10001,9 @@
                       type="button"
                       class="sellbtn sm"
                       onclick={() =>
-                        triggerArmedMindMarketAction(
-                          `renew_dec:${parsedMindMarket.renewalOffer!.licenseId}`,
-                          formatMindsRenewCommand(parsedMindMarket.renewalOffer!.licenseId, "decline", mindMarketOrgDraft),
-                        )}
+                        sendTwice(formatMindsRenewCommand(parsedMindMarket.renewalOffer!.licenseId, "decline", mindMarketOrgDraft))}
                     >
-                      {armedMindMarketKey === `renew_dec:${parsedMindMarket.renewalOffer.licenseId}`
+                      {twice.armed(formatMindsRenewCommand(parsedMindMarket.renewalOffer.licenseId, "decline", mindMarketOrgDraft))
                         ? "Confirm Decline"
                         : "Decline"}
                     </button>
@@ -10507,12 +10023,9 @@
                             type="button"
                             class="buybtn sm"
                             onclick={() =>
-                              triggerArmedMindMarketAction(
-                                `trade_acc:${offer.kind}:${offer.subjectId}`,
-                                offer.acceptCommand,
-                              )}
+                              sendTwice(offer.acceptCommand, `pays ${offer.priceText}`)}
                           >
-                            {armedMindMarketKey === `trade_acc:${offer.kind}:${offer.subjectId}`
+                            {twice.armed(offer.acceptCommand, `pays ${offer.priceText}`)
                               ? "Confirm Accept"
                               : "Accept Offer"}
                           </button>
@@ -10539,9 +10052,9 @@
                     type="button"
                     class="buybtn sm"
                     disabled={!mindTradeOfferPreviewCmd}
-                    onclick={() => triggerArmedMindMarketAction("trade_offer", mindTradeOfferPreviewCmd)}
+                    onclick={() => sendTwice(mindTradeOfferPreviewCmd)}
                   >
-                    {armedMindMarketKey === "trade_offer" ? "Confirm Offer" : "Offer Trade"}
+                    {twice.armed(mindTradeOfferPreviewCmd) ? "Confirm Offer" : "Offer Trade"}
                   </button>
                   <button
                     type="button"
@@ -10579,9 +10092,9 @@
                     type="button"
                     class="buybtn sm"
                     disabled={!mindPublishPreviewCmd}
-                    onclick={() => triggerArmedMindMarketAction("publish_mind", mindPublishPreviewCmd)}
+                    onclick={() => sendTwice(mindPublishPreviewCmd)}
                   >
-                    {armedMindMarketKey === "publish_mind" ? "Confirm Publish" : "Publish at Counter"}
+                    {twice.armed(mindPublishPreviewCmd) ? "Confirm Publish" : "Publish at Counter"}
                   </button>
                   <input type="text" class="mini-input" placeholder="Fork draft name" bind:value={mindForkDraftName} />
                   <button
@@ -10634,15 +10147,14 @@
                         type="button"
                         class="sellbtn sm"
                         onclick={() =>
-                          triggerArmedSortiePlanAction(
-                            `st_rel:${parsedSortiePlanning.drivingUnitId}:${parsedSortiePlanning.drivingStation}`,
+                          sendTwice(
                             formatStationReleaseCommand(
                               parsedSortiePlanning.drivingUnitId!,
                               parsedSortiePlanning.drivingStation!,
                             ),
                           )}
                       >
-                        {armedSortiePlanKey === `st_rel:${parsedSortiePlanning.drivingUnitId}:${parsedSortiePlanning.drivingStation}`
+                        {twice.armed(formatStationReleaseCommand( parsedSortiePlanning.drivingUnitId, parsedSortiePlanning.drivingStation, ))
                           ? "Confirm Release Lease"
                           : "Release Lease"}
                       </button>
@@ -10681,9 +10193,9 @@
                             type="button"
                             class="sellbtn sm"
                             onclick={() =>
-                              triggerArmedSortiePlanAction(`bil_rel:${b.unitId}:${b.station}`, b.releaseCommand)}
+                              sendTwice(b.releaseCommand)}
                           >
-                            {armedSortiePlanKey === `bil_rel:${b.unitId}:${b.station}` ? "Confirm Release" : "Release"}
+                            {twice.armed(b.releaseCommand) ? "Confirm Release" : "Release"}
                           </button>
                         {/if}
                       </div>
@@ -10702,9 +10214,9 @@
                         <button
                           type="button"
                           class="sellbtn sm"
-                          onclick={() => triggerArmedSortiePlanAction(`drop_preset:${p.id}`, p.dropCommand)}
+                          onclick={() => sendTwice(p.dropCommand)}
                         >
-                          {armedSortiePlanKey === `drop_preset:${p.id}` ? "Confirm Drop" : "Drop"}
+                          {twice.armed(p.dropCommand) ? "Confirm Drop" : "Drop"}
                         </button>
                       </div>
                     {/each}
@@ -10720,7 +10232,9 @@
                           type="button"
                           class="ghost sm"
                           onclick={() => {
-                            sortieDraftRevDraft = `${d.id}:${d.revision}`;
+                            // The desk's commands act on the player's own drafts, by number. The
+                            // reply names the draft again only when it is one of theirs.
+                            sortieDraftRevDraft = "";
                             runQuery(d.planCommand);
                           }}
                         >
@@ -10736,7 +10250,11 @@
 
                 {#if parsedSortiePlanning.consentFences.acceptCommand || parsedSortiePlanning.consentFences.readyCommand}
                   <div class="bay-alert" aria-label="signed sortie consent actions">
-                    <strong>Assignment Consent:</strong>
+                    <strong>
+                      Assignment Consent{parsedSortiePlanning.consentDraft
+                        ? ` for draft #${parsedSortiePlanning.consentDraft.id} of organizer #${parsedSortiePlanning.consentDraft.organizerId}, revision ${parsedSortiePlanning.consentDraft.revision}`
+                        : ""}:
+                    </strong>
                     {#if parsedSortiePlanning.consentFences.acceptCommand}
                       <button
                         type="button"
@@ -10760,12 +10278,9 @@
                         type="button"
                         class="sellbtn sm"
                         onclick={() =>
-                          triggerArmedSortiePlanAction(
-                            "decline_fence",
-                            parsedSortiePlanning.consentFences.declineCommand,
-                          )}
+                          sendTwice(parsedSortiePlanning.consentFences.declineCommand)}
                       >
-                        {armedSortiePlanKey === "decline_fence" ? "Confirm Decline" : "Decline"}
+                        {twice.armed(parsedSortiePlanning.consentFences.declineCommand) ? "Confirm Decline" : "Decline"}
                       </button>
                     {/if}
                   </div>
@@ -10833,12 +10348,9 @@
                     class="buybtn sm"
                     disabled={!formatSortieActivateCommand(effectiveSortieDraftRev, sortieDutyDraft)}
                     onclick={() =>
-                      triggerArmedSortiePlanAction(
-                        `activate:${effectiveSortieDraftRev}:${sortieDutyDraft}`,
-                        formatSortieActivateCommand(effectiveSortieDraftRev, sortieDutyDraft),
-                      )}
+                      sendTwice(formatSortieActivateCommand(effectiveSortieDraftRev, sortieDutyDraft))}
                   >
-                    {armedSortiePlanKey === `activate:${effectiveSortieDraftRev}:${sortieDutyDraft}`
+                    {twice.armed(formatSortieActivateCommand(effectiveSortieDraftRev, sortieDutyDraft))
                       ? "Confirm Activate"
                       : "Activate"}
                   </button>
@@ -10847,12 +10359,9 @@
                     class="sellbtn sm"
                     disabled={!formatSortieDiscardDraftCommand(effectiveSortieDraftRev)}
                     onclick={() =>
-                      triggerArmedSortiePlanAction(
-                        `discard:${effectiveSortieDraftRev}`,
-                        formatSortieDiscardDraftCommand(effectiveSortieDraftRev),
-                      )}
+                      sendTwice(formatSortieDiscardDraftCommand(effectiveSortieDraftRev))}
                   >
-                    {armedSortiePlanKey === `discard:${effectiveSortieDraftRev}` ? "Confirm Discard" : "Discard Draft"}
+                    {twice.armed(formatSortieDiscardDraftCommand(effectiveSortieDraftRev)) ? "Confirm Discard" : "Discard Draft"}
                   </button>
                 </div>
 
@@ -10886,12 +10395,9 @@
                           type="button"
                           class="sellbtn sm"
                           onclick={() =>
-                            triggerArmedSortiePlanAction(
-                              "deactivate_roster",
-                              parsedSortiePlanning.activeRoster!.deactivateCommand,
-                            )}
+                            sendTwice(parsedSortiePlanning.activeRoster!.deactivateCommand)}
                         >
-                          {armedSortiePlanKey === "deactivate_roster" ? "Confirm Deactivate" : "Deactivate"}
+                          {twice.armed(parsedSortiePlanning.activeRoster.deactivateCommand) ? "Confirm Deactivate" : "Deactivate"}
                         </button>
                       {/if}
                     </div>
@@ -10940,24 +10446,18 @@
                     class="buybtn sm"
                     disabled={!formatSortieSlotActionCommand(effectiveSortieOpRef, "launch", "all")}
                     onclick={() =>
-                      triggerArmedSortiePlanAction(
-                        `op_launch:${effectiveSortieOpRef}`,
-                        formatSortieSlotActionCommand(effectiveSortieOpRef, "launch", "all"),
-                      )}
+                      sendTwice(formatSortieSlotActionCommand(effectiveSortieOpRef, "launch", "all"))}
                   >
-                    {armedSortiePlanKey === `op_launch:${effectiveSortieOpRef}` ? "Confirm Launch All" : "Launch All"}
+                    {twice.armed(formatSortieSlotActionCommand(effectiveSortieOpRef, "launch", "all")) ? "Confirm Launch All" : "Launch All"}
                   </button>
                   <button
                     type="button"
                     class="buybtn sm"
                     disabled={!formatSortieSlotActionCommand(effectiveSortieOpRef, "recover", sortieOpSlotDraft)}
                     onclick={() =>
-                      triggerArmedSortiePlanAction(
-                        `op_rec:${effectiveSortieOpRef}:${sortieOpSlotDraft}`,
-                        formatSortieSlotActionCommand(effectiveSortieOpRef, "recover", sortieOpSlotDraft),
-                      )}
+                      sendTwice(formatSortieSlotActionCommand(effectiveSortieOpRef, "recover", sortieOpSlotDraft))}
                   >
-                    {armedSortiePlanKey === `op_rec:${effectiveSortieOpRef}:${sortieOpSlotDraft}`
+                    {twice.armed(formatSortieSlotActionCommand(effectiveSortieOpRef, "recover", sortieOpSlotDraft))
                       ? `Confirm Recover Slot ${sortieOpSlotDraft}`
                       : `Recover Slot ${sortieOpSlotDraft}`}
                   </button>
@@ -10966,12 +10466,9 @@
                     class="sellbtn sm"
                     disabled={!formatSortieOperationCommand(effectiveSortieOpRef, "end")}
                     onclick={() =>
-                      triggerArmedSortiePlanAction(
-                        `op_end:${effectiveSortieOpRef}`,
-                        formatSortieOperationCommand(effectiveSortieOpRef, "end"),
-                      )}
+                      sendTwice(formatSortieOperationCommand(effectiveSortieOpRef, "end"))}
                   >
-                    {armedSortiePlanKey === `op_end:${effectiveSortieOpRef}` ? "Confirm End Op" : "End Op"}
+                    {twice.armed(formatSortieOperationCommand(effectiveSortieOpRef, "end")) ? "Confirm End Op" : "End Op"}
                   </button>
                 </div>
               </section>
@@ -11052,16 +10549,9 @@
                     class="sellbtn sm"
                     disabled={!formatJourneyDepartCommand(effectiveJourneyCarrier, journeyRouteDraft, journeyLegsDraft)}
                     onclick={() =>
-                      triggerArmedJourneyMindAction(
-                        `j_depart:${effectiveJourneyCarrier}:${journeyRouteDraft}`,
-                        formatJourneyDepartCommand(
-                          effectiveJourneyCarrier,
-                          journeyRouteDraft,
-                          journeyLegsDraft,
-                        ),
-                      )}
+                      sendTwice(formatJourneyDepartCommand( effectiveJourneyCarrier, journeyRouteDraft, journeyLegsDraft, ))}
                   >
-                    {armedJourneyMindKey === `j_depart:${effectiveJourneyCarrier}:${journeyRouteDraft}`
+                    {twice.armed(formatJourneyDepartCommand( effectiveJourneyCarrier, journeyRouteDraft, journeyLegsDraft, ))
                       ? "Confirm Depart"
                       : "Depart Carrier"}
                   </button>
@@ -11107,12 +10597,9 @@
                           type="button"
                           class="buybtn sm"
                           onclick={() =>
-                            triggerArmedJourneyMindAction(
-                              `j_commit:${jd.carrier}:${jd.routeId}`,
-                              jd.commitDepartCommand,
-                            )}
+                            sendTwice(jd.commitDepartCommand)}
                         >
-                          {armedJourneyMindKey === `j_commit:${jd.carrier}:${jd.routeId}`
+                          {twice.armed(jd.commitDepartCommand)
                             ? "Confirm Planned Departure"
                             : "Commit Planned Departure"}
                         </button>
@@ -11177,12 +10664,9 @@
                       type="button"
                       class="buybtn sm"
                       onclick={() =>
-                        triggerArmedJourneyMindAction(
-                          "mind_file_resume",
-                          parsedJourneyWorkshop.pendingReserveFileCommand,
-                        )}
+                        sendTwice(parsedJourneyWorkshop.pendingReserveFileCommand)}
                     >
-                      {armedJourneyMindKey === "mind_file_resume"
+                      {twice.armed(parsedJourneyWorkshop.pendingReserveFileCommand)
                         ? "Confirm Complete Filing"
                         : `Complete Filing (${parsedJourneyWorkshop.pendingReserveFileCommand})`}
                     </button>
@@ -11275,19 +10759,16 @@
                     class="sellbtn sm"
                     disabled={!formatMindRemoveCommand(effectiveMindDraft)}
                     onclick={() =>
-                      triggerArmedJourneyMindAction(
-                        `mind_rm:${effectiveMindDraft}`,
-                        formatMindRemoveCommand(effectiveMindDraft),
-                      )}
+                      sendTwice(formatMindRemoveCommand(effectiveMindDraft))}
                   >
-                    {armedJourneyMindKey === `mind_rm:${effectiveMindDraft}` ? "Confirm Remove" : "Remove"}
+                    {twice.armed(formatMindRemoveCommand(effectiveMindDraft)) ? "Confirm Remove" : "Remove"}
                   </button>
                   <button
                     type="button"
                     class="ghost sm"
-                    onclick={() => triggerArmedJourneyMindAction("mind_prune", formatMindPruneCommand(64))}
+                    onclick={() => sendTwice(formatMindPruneCommand(64))}
                   >
-                    {armedJourneyMindKey === "mind_prune" ? "Confirm Prune (64)" : "Prune Old Revs"}
+                    {twice.armed(formatMindPruneCommand(64)) ? "Confirm Prune (64)" : "Prune Old Revs"}
                   </button>
                 </div>
 
@@ -11332,12 +10813,9 @@
                     class="buybtn sm"
                     disabled={!formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft)}
                     onclick={() =>
-                      triggerArmedJourneyMindAction(
-                        `mind_file:${effectiveMindDraft}:${effectiveMindRev}`,
-                        formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft),
-                      )}
+                      sendTwice(formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft))}
                   >
-                    {armedJourneyMindKey === `mind_file:${effectiveMindDraft}:${effectiveMindRev}`
+                    {twice.armed(formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft))
                       ? "Confirm File Revision"
                       : "File Revision"}
                   </button>
@@ -11346,24 +10824,18 @@
                     class="ghost sm"
                     disabled={!formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)}
                     onclick={() =>
-                      triggerArmedJourneyMindAction(
-                        `mind_upd:${mindFiledIdDraft}`,
-                        formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev),
-                      )}
+                      sendTwice(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev))}
                   >
-                    {armedJourneyMindKey === `mind_upd:${mindFiledIdDraft}` ? "Confirm Update Line" : "Update Filed"}
+                    {twice.armed(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)) ? "Confirm Update Line" : "Update Filed"}
                   </button>
                   <button
                     type="button"
                     class="sellbtn sm"
                     disabled={!formatMindWithdrawCommand(mindFiledIdDraft)}
                     onclick={() =>
-                      triggerArmedJourneyMindAction(
-                        `mind_wd:${mindFiledIdDraft}`,
-                        formatMindWithdrawCommand(mindFiledIdDraft),
-                      )}
+                      sendTwice(formatMindWithdrawCommand(mindFiledIdDraft))}
                   >
-                    {armedJourneyMindKey === `mind_wd:${mindFiledIdDraft}` ? "Confirm Withdraw" : "Withdraw Filed"}
+                    {twice.armed(formatMindWithdrawCommand(mindFiledIdDraft)) ? "Confirm Withdraw" : "Withdraw Filed"}
                   </button>
                 </div>
 
@@ -11385,12 +10857,9 @@
                     class="ghost sm"
                     disabled={!formatMindClaimCommand(mindClaimHullsDraft, mindClaimTextDraft)}
                     onclick={() =>
-                      triggerArmedJourneyMindAction(
-                        `mind_claim:${mindClaimHullsDraft}`,
-                        formatMindClaimCommand(mindClaimHullsDraft, mindClaimTextDraft),
-                      )}
+                      sendTwice(formatMindClaimCommand(mindClaimHullsDraft, mindClaimTextDraft))}
                   >
-                    {armedJourneyMindKey === `mind_claim:${mindClaimHullsDraft}`
+                    {twice.armed(formatMindClaimCommand(mindClaimHullsDraft, mindClaimTextDraft))
                       ? "Confirm File Quirk Claim"
                       : "File Quirk Claim"}
                   </button>
@@ -11457,19 +10926,9 @@
                       mindProveSeedDraft,
                     )}
                     onclick={() =>
-                      triggerArmedJourneyMindAction(
-                        `prove:${effectiveMindDraft}:${mindProveOpponentDraft}`,
-                        formatMindProveCommand(
-                          effectiveMindDraft,
-                          mindProveOpponentDraft,
-                          mindProveGamesDraft,
-                          mindProveScenarioDraft,
-                          mindProveSizeDraft,
-                          mindProveSeedDraft,
-                        ),
-                      )}
+                      sendTwice(formatMindProveCommand( effectiveMindDraft, mindProveOpponentDraft, mindProveGamesDraft, mindProveScenarioDraft, mindProveSizeDraft, mindProveSeedDraft, ))}
                   >
-                    {armedJourneyMindKey === `prove:${effectiveMindDraft}:${mindProveOpponentDraft}`
+                    {twice.armed(formatMindProveCommand( effectiveMindDraft, mindProveOpponentDraft, mindProveGamesDraft, mindProveScenarioDraft, mindProveSizeDraft, mindProveSeedDraft, ))
                       ? "Confirm Queue Proving"
                       : "Queue Proving Run"}
                   </button>
@@ -11496,18 +10955,18 @@
                               type="button"
                               class="sellbtn sm"
                               onclick={() =>
-                                triggerArmedJourneyMindAction(`run_cancel:${run.id}`, run.cancelCommand)}
+                                sendTwice(run.cancelCommand)}
                             >
-                              {armedJourneyMindKey === `run_cancel:${run.id}` ? "Confirm Cancel" : "Cancel"}
+                              {twice.armed(run.cancelCommand) ? "Confirm Cancel" : "Cancel"}
                             </button>
                           {/if}
                           <button
                             type="button"
                             class="ghost sm"
                             onclick={() =>
-                              triggerArmedJourneyMindAction(`run_forget:${run.id}`, run.forgetCommand)}
+                              sendTwice(run.forgetCommand)}
                           >
-                            {armedJourneyMindKey === `run_forget:${run.id}` ? "Confirm Forget" : "Forget"}
+                            {twice.armed(run.forgetCommand) ? "Confirm Forget" : "Forget"}
                           </button>
                         </div>
                       </div>
@@ -11667,9 +11126,9 @@
                       <button
                         type="button"
                         class="sellbtn sm"
-                        onclick={() => triggerArmedRecoveryContactAction("rec_return", ln.returnCommand)}
+                        onclick={() => sendTwice(ln.returnCommand)}
                       >
-                        {armedRecoveryContactKey === "rec_return" ? "Confirm Return Loaner" : "Return Loaner"}
+                        {twice.armed(ln.returnCommand) ? "Confirm Return Loaner" : "Return Loaner"}
                       </button>
                     </div>
                   </div>
@@ -11699,12 +11158,9 @@
                     type="button"
                     class="buybtn sm"
                     onclick={() =>
-                      triggerArmedRecoveryContactAction(
-                        `rec_apply:${effectiveRecoveryTier}`,
-                        formatRecoveryApplyCommand(effectiveRecoveryTier),
-                      )}
+                      sendTwice(formatRecoveryApplyCommand(effectiveRecoveryTier))}
                   >
-                    {armedRecoveryContactKey === `rec_apply:${effectiveRecoveryTier}`
+                    {twice.armed(formatRecoveryApplyCommand(effectiveRecoveryTier))
                       ? `Confirm Apply${effectiveRecoveryTier ? ` (${effectiveRecoveryTier})` : ""}`
                       : `Apply Loaner${effectiveRecoveryTier ? ` (${effectiveRecoveryTier})` : ""}`}
                   </button>
@@ -11712,9 +11168,9 @@
                     type="button"
                     class="sellbtn sm"
                     onclick={() =>
-                      triggerArmedRecoveryContactAction("rec_return_bar", formatRecoveryReturnCommand())}
+                      sendTwice(formatRecoveryReturnCommand())}
                   >
-                    {armedRecoveryContactKey === "rec_return_bar" ? "Confirm Return Loaner" : "Return Loaner"}
+                    {twice.armed(formatRecoveryReturnCommand()) ? "Confirm Return Loaner" : "Return Loaner"}
                   </button>
                 </div>
 
@@ -11750,14 +11206,9 @@
                     class="buybtn sm"
                     disabled={!formatOrderReportCommand(contactReportRecipientDraft, effectiveContactId)}
                     onclick={() =>
-                      triggerArmedRecoveryContactAction(
-                        `rep:${contactReportRecipientDraft}:${effectiveContactId}`,
-                        formatOrderReportCommand(contactReportRecipientDraft, effectiveContactId),
-                      )}
+                      sendNow(formatOrderReportCommand(contactReportRecipientDraft, effectiveContactId))}
                   >
-                    {armedRecoveryContactKey === `rep:${contactReportRecipientDraft}:${effectiveContactId}`
-                      ? "Confirm Transmit Report"
-                      : "Share Contact Report"}
+                    Share Contact Report
                   </button>
                   <input
                     type="text"
@@ -11794,12 +11245,9 @@
                               type="button"
                               class="buybtn sm"
                               onclick={() =>
-                                triggerArmedRecoveryContactAction(
-                                  `rep_row:${c.id}`,
-                                  formatOrderReportCommand(contactReportRecipientDraft, c.id),
-                                )}
+                                sendNow(formatOrderReportCommand(contactReportRecipientDraft, c.id))}
                             >
-                              {armedRecoveryContactKey === `rep_row:${c.id}` ? "Confirm Send" : "Report"}
+                              Report
                             </button>
                           {/if}
                         </div>
@@ -11872,14 +11320,9 @@
                     class="buybtn sm"
                     disabled={!formatForceCreateCommand(forceKindDraft, forceScopeDraft)}
                     onclick={() =>
-                      triggerArmedCampaignOpAction(
-                        `fm_create:${forceKindDraft}:${forceScopeDraft}`,
-                        formatForceCreateCommand(forceKindDraft, forceScopeDraft),
-                      )}
+                      sendNow(formatForceCreateCommand(forceKindDraft, forceScopeDraft))}
                   >
-                    {armedCampaignOpKey === `fm_create:${forceKindDraft}:${forceScopeDraft}`
-                      ? "Confirm Create"
-                      : "Create Formation"}
+                    Create Formation
                   </button>
                   <input type="text" class="mini-input" placeholder="Formation (fm1)" bind:value={forceIdDraft} />
                   <input type="text" class="mini-input" placeholder="Parent (fm2)" bind:value={forceParentDraft} />
@@ -11900,26 +11343,18 @@
                     class="ghost sm"
                     disabled={!formatForceAttachCommand(effectiveFormationId, forceParentDraft)}
                     onclick={() =>
-                      triggerArmedCampaignOpAction(
-                        `fm_att:${effectiveFormationId}:${forceParentDraft}`,
-                        formatForceAttachCommand(effectiveFormationId, forceParentDraft),
-                      )}
+                      sendNow(formatForceAttachCommand(effectiveFormationId, forceParentDraft))}
                   >
-                    {armedCampaignOpKey === `fm_att:${effectiveFormationId}:${forceParentDraft}`
-                      ? "Confirm Attach"
-                      : "Attach"}
+                    Attach
                   </button>
                   <button
                     type="button"
                     class="ghost sm"
                     disabled={!formatForceDetachCommand(effectiveFormationId)}
                     onclick={() =>
-                      triggerArmedCampaignOpAction(
-                        `fm_det:${effectiveFormationId}`,
-                        formatForceDetachCommand(effectiveFormationId),
-                      )}
+                      sendNow(formatForceDetachCommand(effectiveFormationId))}
                   >
-                    {armedCampaignOpKey === `fm_det:${effectiveFormationId}` ? "Confirm Detach" : "Detach"}
+                    Detach
                   </button>
                   <button
                     type="button"
@@ -11937,14 +11372,9 @@
                     class="sellbtn sm"
                     disabled={!formatForceAssignCommand(effectiveFormationId, forceUnitDraft, true)}
                     onclick={() =>
-                      triggerArmedCampaignOpAction(
-                        `fm_unassign:${effectiveFormationId}:${forceUnitDraft}`,
-                        formatForceAssignCommand(effectiveFormationId, forceUnitDraft, true),
-                      )}
+                      sendNow(formatForceAssignCommand(effectiveFormationId, forceUnitDraft, true))}
                   >
-                    {armedCampaignOpKey === `fm_unassign:${effectiveFormationId}:${forceUnitDraft}`
-                      ? "Confirm Release"
-                      : "Release Unit"}
+                    Release Unit
                   </button>
                 </div>
 
@@ -11972,9 +11402,9 @@
                             <button
                               type="button"
                               class="sellbtn sm"
-                              onclick={() => triggerArmedCampaignOpAction(`fm_det_card:${fm.id}`, fm.detachCommand)}
+                              onclick={() => sendNow(fm.detachCommand)}
                             >
-                              {armedCampaignOpKey === `fm_det_card:${fm.id}` ? "Confirm Detach" : "Detach"}
+                              Detach
                             </button>
                           {/if}
                         </div>
@@ -12007,14 +11437,9 @@
                     class="buybtn sm"
                     disabled={!formatOpDeclareCommand(opDeclareObjectiveDraft)}
                     onclick={() =>
-                      triggerArmedCampaignOpAction(
-                        `op_decl:${opDeclareObjectiveDraft}`,
-                        formatOpDeclareCommand(opDeclareObjectiveDraft),
-                      )}
+                      sendNow(formatOpDeclareCommand(opDeclareObjectiveDraft))}
                   >
-                    {armedCampaignOpKey === `op_decl:${opDeclareObjectiveDraft}`
-                      ? "Confirm Declare Op"
-                      : "Declare Op"}
+                    Declare Op
                   </button>
                   <input type="text" class="mini-input" placeholder="Op id (op1)" bind:value={opIdDraft} />
                   <button
@@ -12033,21 +11458,18 @@
                     class="buybtn sm"
                     disabled={!formatOpActivateCommand(effectiveOpId)}
                     onclick={() =>
-                      triggerArmedCampaignOpAction(`op_act:${effectiveOpId}`, formatOpActivateCommand(effectiveOpId))}
+                      sendTwice(formatOpActivateCommand(effectiveOpId))}
                   >
-                    {armedCampaignOpKey === `op_act:${effectiveOpId}` ? "Confirm Freeze & Bond" : "Activate Op"}
+                    {twice.armed(formatOpActivateCommand(effectiveOpId)) ? "Confirm Freeze & Bond" : "Activate Op"}
                   </button>
                   <button
                     type="button"
                     class="sellbtn sm"
                     disabled={!formatOpConcedeFailureCommand(effectiveOpId)}
                     onclick={() =>
-                      triggerArmedCampaignOpAction(
-                        `op_fail:${effectiveOpId}`,
-                        formatOpConcedeFailureCommand(effectiveOpId),
-                      )}
+                      sendTwice(formatOpConcedeFailureCommand(effectiveOpId))}
                   >
-                    {armedCampaignOpKey === `op_fail:${effectiveOpId}` ? "Confirm Concede" : "Concede Failure"}
+                    {twice.armed(formatOpConcedeFailureCommand(effectiveOpId)) ? "Confirm Concede" : "Concede Failure"}
                   </button>
                 </div>
 
@@ -12092,12 +11514,9 @@
                     class="sellbtn sm"
                     disabled={!formatOpWithdrawCommand(effectiveOpId, opWithdrawUnitDraft)}
                     onclick={() =>
-                      triggerArmedCampaignOpAction(
-                        `op_wd:${effectiveOpId}:${opWithdrawUnitDraft}`,
-                        formatOpWithdrawCommand(effectiveOpId, opWithdrawUnitDraft),
-                      )}
+                      sendTwice(formatOpWithdrawCommand(effectiveOpId, opWithdrawUnitDraft))}
                   >
-                    {armedCampaignOpKey === `op_wd:${effectiveOpId}:${opWithdrawUnitDraft}`
+                    {twice.armed(formatOpWithdrawCommand(effectiveOpId, opWithdrawUnitDraft))
                       ? "Confirm Withdraw"
                       : "Withdraw Unit"}
                   </button>
@@ -12133,9 +11552,9 @@
                               type="button"
                               class="buybtn sm"
                               onclick={() =>
-                                triggerArmedCampaignOpAction(`op_act_card:${op.id}`, op.activateCommand)}
+                                sendTwice(op.activateCommand)}
                             >
-                              {armedCampaignOpKey === `op_act_card:${op.id}` ? "Confirm Activate" : "Activate"}
+                              {twice.armed(op.activateCommand) ? "Confirm Activate" : "Activate"}
                             </button>
                           {/if}
                           {#if op.concedeCommand}
@@ -12143,9 +11562,9 @@
                               type="button"
                               class="sellbtn sm"
                               onclick={() =>
-                                triggerArmedCampaignOpAction(`op_fail_card:${op.id}`, op.concedeCommand)}
+                                sendTwice(op.concedeCommand)}
                             >
-                              {armedCampaignOpKey === `op_fail_card:${op.id}` ? "Confirm Concede" : "Concede"}
+                              {twice.armed(op.concedeCommand) ? "Confirm Concede" : "Concede"}
                             </button>
                           {/if}
                         </div>
@@ -12209,9 +11628,9 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          onclick={() => triggerArmedRefiningOrder(`ref_${rm.recipeId}`, rm.orderCommand)}
+                          onclick={() => sendTwice(rm.orderCommand)}
                         >
-                          {armedRefiningOrderKey === `ref_${rm.recipeId}`
+                          {twice.armed(rm.orderCommand)
                             ? `Confirm Order ×${rm.recommendedBatches}`
                             : `Order ×${rm.recommendedBatches}`}
                         </button>
@@ -12306,9 +11725,9 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          onclick={() => triggerArmedRefiningOrder(`pipe_${pipe.id}`, pipe.stage1OrderCommand)}
+                          onclick={() => sendTwice(pipe.stage1OrderCommand)}
                         >
-                          {armedRefiningOrderKey === `pipe_${pipe.id}`
+                          {twice.armed(pipe.stage1OrderCommand)
                             ? `Confirm Stage 1 ×${pipe.stage1Batches}`
                             : `Order Stage 1 ×${pipe.stage1Batches}`}
                         </button>
@@ -12415,9 +11834,9 @@
                       <button
                         type="button"
                         class="buybtn sm"
-                        onclick={() => triggerArmedBomOrder(`bom_${liveBomProcurementPlan.recipeId}_${liveBomProcurementPlan.batches}`, liveBomProcurementPlan.orderRecipeCommand)}
+                        onclick={() => sendTwice(liveBomProcurementPlan.orderRecipeCommand)}
                       >
-                        {armedBomOrderKey === `bom_${liveBomProcurementPlan.recipeId}_${liveBomProcurementPlan.batches}`
+                        {twice.armed(liveBomProcurementPlan.orderRecipeCommand)
                           ? "Confirm Build Order"
                           : "Order Build"}
                       </button>
@@ -12538,9 +11957,9 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          onclick={() => triggerArmedBuyoutForecast(liveCoopBuyoutForecast.buyoutCommand)}
+                          onclick={() => sendTwice(liveCoopBuyoutForecast.buyoutCommand, `pays ${formatMinorCredits(liveCoopBuyoutForecast.buyoutMinor)} and takes the hull's title`)}
                         >
-                          {armedBuyoutForecast ? "Confirm Buyout" : "Buy Out Charter"}
+                          {twice.armed(liveCoopBuyoutForecast.buyoutCommand, `pays ${formatMinorCredits(liveCoopBuyoutForecast.buyoutMinor)} and takes the hull's title`) ? "Confirm Buyout" : "Buy Out Charter"}
                         </button>
                       {/if}
                     {:else}
@@ -12762,10 +12181,10 @@
                           {#if cr.sellLocalCommand}
                             <button
                               type="button"
-                              class={armedCargoSellKey === cr.goodId ? "sellbtn sm" : "ghost sm"}
-                              onclick={() => triggerArmedCargoSell(cr.goodId, cr.sellLocalCommand)}
+                              class={twice.armed(cr.sellLocalCommand) ? "sellbtn sm" : "ghost sm"}
+                              onclick={() => sendTwice(cr.sellLocalCommand)}
                             >
-                              {armedCargoSellKey === cr.goodId ? `Confirm Sell ×${cr.localSellQty}` : `Sell Local ×${cr.localSellQty}`}
+                              {twice.armed(cr.sellLocalCommand) ? `Confirm Sell ×${cr.localSellQty}` : `Sell Local ×${cr.localSellQty}`}
                             </button>
                           {/if}
                           {#if cr.refineQuoteCommand}
@@ -12863,12 +12282,9 @@
                         type="button"
                         class="buybtn sm"
                         onclick={() =>
-                          triggerQueuePriorityAction(
-                            liveIndustryQueueTracker.priorityActionCommand,
-                            liveIndustryQueueTracker.priorityRequiresConfirm,
-                          )}
+                          sendPriority(liveIndustryQueueTracker.priorityActionCommand, liveIndustryQueueTracker.priorityRequiresConfirm)}
                       >
-                        {liveIndustryQueueTracker.priorityRequiresConfirm && armedQueuePriorityConfirm
+                        {liveIndustryQueueTracker.priorityRequiresConfirm && twice.armed(liveIndustryQueueTracker.priorityActionCommand)
                           ? `Confirm ${liveIndustryQueueTracker.priorityActionLabel}`
                           : liveIndustryQueueTracker.priorityActionLabel}
                       </button>
@@ -13014,10 +12430,10 @@
                     {#if liveDebtSolvency.priorityDebt}
                       <button
                         type="button"
-                        class={armedPayDebtId === liveDebtSolvency.priorityDebt.id ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => triggerArmedPayDebt(liveDebtSolvency.priorityDebt!.id, liveDebtSolvency.priorityDebt!.payCommand)}
+                        class={twice.armed(liveDebtSolvency.priorityDebt.payCommand, `pays ${liveDebtSolvency.priorityDebt!.amountText}`) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveDebtSolvency.priorityDebt!.payCommand, `pays ${liveDebtSolvency.priorityDebt!.amountText}`)}
                       >
-                        {armedPayDebtId === liveDebtSolvency.priorityDebt.id
+                        {twice.armed(liveDebtSolvency.priorityDebt.payCommand, `pays ${liveDebtSolvency.priorityDebt!.amountText}`)
                           ? `Confirm Pay #${liveDebtSolvency.priorityDebt.id}`
                           : `Pay Priority #${liveDebtSolvency.priorityDebt.id} (${liveDebtSolvency.priorityDebt.amountText})`}
                       </button>
@@ -13115,12 +12531,9 @@
                         type="button"
                         class="buybtn sm"
                         onclick={() =>
-                          triggerArmedFacilityWoPriority(
-                            liveFacilityRouter.priorityActionCommand,
-                            liveFacilityRouter.priorityRequiresConfirm,
-                          )}
+                          sendPriority(liveFacilityRouter.priorityActionCommand, liveFacilityRouter.priorityRequiresConfirm)}
                       >
-                        {liveFacilityRouter.priorityRequiresConfirm && armedFacilityWoPriority
+                        {liveFacilityRouter.priorityRequiresConfirm && twice.armed(liveFacilityRouter.priorityActionCommand)
                           ? `Confirm ${liveFacilityRouter.priorityActionLabel}`
                           : liveFacilityRouter.priorityActionLabel}
                       </button>
@@ -13198,10 +12611,10 @@
                           <button type="button" class="ghost sm" onclick={() => runQuery(hd.previewCommand)}>Preview</button>
                           <button
                             type="button"
-                            class={armedRestoredHullBuyRef === hd.hullRef ? "sellbtn sm" : "buybtn sm"}
-                            onclick={() => triggerArmedRestoredHullBuy(hd.hullRef, hd.buyCommand)}
+                            class={twice.armed(hd.buyCommand, `pays ${hd.priceText}`) ? "sellbtn sm" : "buybtn sm"}
+                            onclick={() => sendTwice(hd.buyCommand, `pays ${hd.priceText}`)}
                           >
-                            {armedRestoredHullBuyRef === hd.hullRef ? `Confirm Buy ${hd.hullRef}` : `Buy ${hd.hullRef}`}
+                            {twice.armed(hd.buyCommand, `pays ${hd.priceText}`) ? `Confirm Buy ${hd.hullRef}` : `Buy ${hd.hullRef}`}
                           </button>
                         </div>
                       {/each}
@@ -13323,10 +12736,10 @@
                     {#if liveHistoryPriceSignal.sellPeakCommand}
                       <button
                         type="button"
-                        class={armedHistorySellPeak ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => triggerArmedHistorySellPeak(liveHistoryPriceSignal.sellPeakCommand)}
+                        class={twice.armed(liveHistoryPriceSignal.sellPeakCommand) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveHistoryPriceSignal.sellPeakCommand)}
                       >
-                        {armedHistorySellPeak
+                        {twice.armed(liveHistoryPriceSignal.sellPeakCommand)
                           ? `Confirm Sell Peak x${liveHistoryPriceSignal.recommendedSellQty}`
                           : `Sell Peak x${liveHistoryPriceSignal.recommendedSellQty}`}
                       </button>
@@ -13408,14 +12821,11 @@
                     {#if liveCoreUpgradePlanner.applyEndUserCommand}
                       <button
                         type="button"
-                        class={liveCoreUpgradePlanner.applyEndUserRequiresConfirm && armedEndUserApplyConfirm ? "sellbtn sm" : "buybtn sm"}
+                        class={liveCoreUpgradePlanner.applyEndUserRequiresConfirm && twice.armed(liveCoreUpgradePlanner.applyEndUserCommand) ? "sellbtn sm" : "buybtn sm"}
                         onclick={() =>
-                          triggerArmedEndUserApply(
-                            liveCoreUpgradePlanner.applyEndUserCommand,
-                            liveCoreUpgradePlanner.applyEndUserRequiresConfirm,
-                          )}
+                          sendPriority(liveCoreUpgradePlanner.applyEndUserCommand, liveCoreUpgradePlanner.applyEndUserRequiresConfirm)}
                       >
-                        {liveCoreUpgradePlanner.applyEndUserRequiresConfirm && armedEndUserApplyConfirm
+                        {liveCoreUpgradePlanner.applyEndUserRequiresConfirm && twice.armed(liveCoreUpgradePlanner.applyEndUserCommand)
                           ? "Confirm Register Class III"
                           : liveCoreUpgradePlanner.applyEndUserRequiresConfirm
                             ? "Register Class III"
@@ -13430,10 +12840,10 @@
                     {#if liveCoreUpgradePlanner.buyBackConfirmCommand}
                       <button
                         type="button"
-                        class={armedCoreTradeInConfirm ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => triggerArmedCoreTradeIn(liveCoreUpgradePlanner.buyBackConfirmCommand)}
+                        class={twice.armed(liveCoreUpgradePlanner.buyBackConfirmCommand, `sells the core for ${formatMinorCredits(liveCoreUpgradePlanner.buyBackQuoteMinor)}`) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveCoreUpgradePlanner.buyBackConfirmCommand, `sells the core for ${formatMinorCredits(liveCoreUpgradePlanner.buyBackQuoteMinor)}`)}
                       >
-                        {armedCoreTradeInConfirm ? `Confirm Sell #${liveCoreUpgradePlanner.buyBackQuoteCoreId}` : `Trade-In #${liveCoreUpgradePlanner.buyBackQuoteCoreId}`}
+                        {twice.armed(liveCoreUpgradePlanner.buyBackConfirmCommand, `sells the core for ${formatMinorCredits(liveCoreUpgradePlanner.buyBackQuoteMinor)}`) ? `Confirm Sell #${liveCoreUpgradePlanner.buyBackQuoteCoreId}` : `Trade-In #${liveCoreUpgradePlanner.buyBackQuoteCoreId}`}
                       </button>
                     {/if}
                     {#if liveCoreUpgradePlanner.previewFitCommand}
@@ -13467,12 +12877,13 @@
                           Quote Class {tier.coreClass}
                         </button>
                         {#if tier.buyConfirmCommand}
+                          {@const tierNames = `pays ${formatMinorCredits(tier.quotedPriceMinor ?? 0)}`}
                           <button
                             type="button"
-                            class={armedCoreTierBuyClass === tier.coreClass ? "sellbtn sm" : "buybtn sm"}
-                            onclick={() => triggerArmedCoreTierBuy(tier.coreClass, tier.buyConfirmCommand)}
+                            class={twice.armed(tier.buyConfirmCommand, tierNames) ? "sellbtn sm" : "buybtn sm"}
+                            onclick={() => sendTwice(tier.buyConfirmCommand, tierNames)}
                           >
-                            {armedCoreTierBuyClass === tier.coreClass ? `Confirm Order ${tier.coreClass}` : `Order ${tier.coreClass}`}
+                            {twice.armed(tier.buyConfirmCommand, tierNames) ? `Confirm Order ${tier.coreClass}` : `Order ${tier.coreClass}`}
                           </button>
                         {/if}
                       </div>
@@ -13495,10 +12906,10 @@
                     {#if liveMiningRigCycles.pendingLoanOfferCommand}
                       <button
                         type="button"
-                        class={armedRigLoanAcceptConfirm ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => triggerArmedRigLoanAccept(liveMiningRigCycles.pendingLoanOfferCommand)}
+                        class={twice.armed(liveMiningRigCycles.pendingLoanOfferCommand) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveMiningRigCycles.pendingLoanOfferCommand)}
                       >
-                        {armedRigLoanAcceptConfirm ? "Confirm Rig Loans" : "Accept Rig Loans"}
+                        {twice.armed(liveMiningRigCycles.pendingLoanOfferCommand) ? "Confirm Rig Loans" : "Accept Rig Loans"}
                       </button>
                     {/if}
                   </div>
@@ -13584,19 +12995,19 @@
                     {#if liveFleetBayReadiness.unsealMindConfirmCommand}
                       <button
                         type="button"
-                        class={armedFleetUnsealConfirm ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => triggerArmedFleetUnseal(liveFleetBayReadiness.unsealMindConfirmCommand)}
+                        class={twice.armed(liveFleetBayReadiness.unsealMindConfirmCommand) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveFleetBayReadiness.unsealMindConfirmCommand)}
                       >
-                        {armedFleetUnsealConfirm ? "Confirm Unseal Mind" : "Unseal Mind"}
+                        {twice.armed(liveFleetBayReadiness.unsealMindConfirmCommand) ? "Confirm Unseal Mind" : "Unseal Mind"}
                       </button>
                     {/if}
                     {#if liveFleetBayReadiness.returnLoanerCommand}
                       <button
                         type="button"
-                        class={armedFleetReturnLoanerConfirm ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => triggerArmedFleetReturnLoaner(liveFleetBayReadiness.returnLoanerCommand)}
+                        class={twice.armed(liveFleetBayReadiness.returnLoanerCommand) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveFleetBayReadiness.returnLoanerCommand)}
                       >
-                        {armedFleetReturnLoanerConfirm ? "Confirm Return Loaner" : "Return Loaner"}
+                        {twice.armed(liveFleetBayReadiness.returnLoanerCommand) ? "Confirm Return Loaner" : "Return Loaner"}
                       </button>
                     {/if}
                   </div>
@@ -13645,10 +13056,10 @@
                           </button>
                           <button
                             type="button"
-                            class={armedPersonalWithdrawId === pl.listingId ? "sellbtn sm" : "ghost sm"}
-                            onclick={() => triggerArmedPersonalWithdraw(pl.listingId, pl.withdrawCommand)}
+                            class={twice.armed(pl.withdrawCommand) ? "sellbtn sm" : "ghost sm"}
+                            onclick={() => sendTwice(pl.withdrawCommand)}
                           >
-                            {armedPersonalWithdrawId === pl.listingId ? `Confirm Withdraw #${pl.listingId}` : "Withdraw"}
+                            {twice.armed(pl.withdrawCommand) ? `Confirm Withdraw #${pl.listingId}` : "Withdraw"}
                           </button>
                         </div>
                       {/each}
@@ -13737,14 +13148,11 @@
                     {#if liveMindLicenseAdvisor.priorityActionCommand && liveMindLicenseAdvisor.priorityActionLabel}
                       <button
                         type="button"
-                        class={liveMindLicenseAdvisor.priorityRequiresConfirm && armedMindPriorityConfirm ? "sellbtn sm" : "buybtn sm"}
+                        class={liveMindLicenseAdvisor.priorityRequiresConfirm && twice.armed(liveMindLicenseAdvisor.priorityActionCommand) ? "sellbtn sm" : "buybtn sm"}
                         onclick={() =>
-                          triggerArmedMindPriority(
-                            liveMindLicenseAdvisor.priorityActionCommand,
-                            liveMindLicenseAdvisor.priorityRequiresConfirm,
-                          )}
+                          sendPriority(liveMindLicenseAdvisor.priorityActionCommand, liveMindLicenseAdvisor.priorityRequiresConfirm)}
                       >
-                        {liveMindLicenseAdvisor.priorityRequiresConfirm && armedMindPriorityConfirm
+                        {liveMindLicenseAdvisor.priorityRequiresConfirm && twice.armed(liveMindLicenseAdvisor.priorityActionCommand)
                           ? `Confirm ${liveMindLicenseAdvisor.priorityActionLabel}`
                           : liveMindLicenseAdvisor.priorityActionLabel}
                       </button>
@@ -13824,14 +13232,11 @@
                     {#if liveTreasuryLiquidity.priorityActionCommand && liveTreasuryLiquidity.priorityActionLabel}
                       <button
                         type="button"
-                        class={liveTreasuryLiquidity.priorityRequiresConfirm && armedTreasuryPriorityConfirm ? "sellbtn sm" : "buybtn sm"}
+                        class={liveTreasuryLiquidity.priorityRequiresConfirm && twice.armed(liveTreasuryLiquidity.priorityActionCommand) ? "sellbtn sm" : "buybtn sm"}
                         onclick={() =>
-                          triggerArmedTreasuryPriority(
-                            liveTreasuryLiquidity.priorityActionCommand,
-                            liveTreasuryLiquidity.priorityRequiresConfirm,
-                          )}
+                          sendPriority(liveTreasuryLiquidity.priorityActionCommand, liveTreasuryLiquidity.priorityRequiresConfirm)}
                       >
-                        {liveTreasuryLiquidity.priorityRequiresConfirm && armedTreasuryPriorityConfirm
+                        {liveTreasuryLiquidity.priorityRequiresConfirm && twice.armed(liveTreasuryLiquidity.priorityActionCommand)
                           ? `Confirm ${liveTreasuryLiquidity.priorityActionLabel}`
                           : liveTreasuryLiquidity.priorityActionLabel}
                       </button>
@@ -13916,19 +13321,19 @@
                     {#if liveHullVariantRefit.refitProspectorCommand}
                       <button
                         type="button"
-                        class={armedHullVariantRefitTarget === "prospector" ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => triggerArmedHullVariantRefit("prospector", liveHullVariantRefit.refitProspectorCommand)}
+                        class={twice.armed(liveHullVariantRefit.refitProspectorCommand) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveHullVariantRefit.refitProspectorCommand)}
                       >
-                        {armedHullVariantRefitTarget === "prospector" ? "Confirm Refit Prospector" : "Refit to Prospector"}
+                        {twice.armed(liveHullVariantRefit.refitProspectorCommand) ? "Confirm Refit Prospector" : "Refit to Prospector"}
                       </button>
                     {/if}
                     {#if liveHullVariantRefit.refitStandardCommand}
                       <button
                         type="button"
-                        class={armedHullVariantRefitTarget === "standard" ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => triggerArmedHullVariantRefit("standard", liveHullVariantRefit.refitStandardCommand)}
+                        class={twice.armed(liveHullVariantRefit.refitStandardCommand) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveHullVariantRefit.refitStandardCommand)}
                       >
-                        {armedHullVariantRefitTarget === "standard" ? "Confirm Refit Standard" : "Refit to Standard"}
+                        {twice.armed(liveHullVariantRefit.refitStandardCommand) ? "Confirm Refit Standard" : "Refit to Standard"}
                       </button>
                     {/if}
                   </div>
@@ -13964,10 +13369,10 @@
                     {#if liveCarrierJourneyAdvisor.commitDepartCommand}
                       <button
                         type="button"
-                        class={armedJourneyCommitConfirm ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => triggerArmedJourneyCommit(liveCarrierJourneyAdvisor.commitDepartCommand)}
+                        class={twice.armed(liveCarrierJourneyAdvisor.commitDepartCommand) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveCarrierJourneyAdvisor.commitDepartCommand)}
                       >
-                        {armedJourneyCommitConfirm ? "Confirm Depart" : "Commit Depart"}
+                        {twice.armed(liveCarrierJourneyAdvisor.commitDepartCommand) ? "Confirm Depart" : "Commit Depart"}
                       </button>
                     {/if}
                   </div>
@@ -14102,10 +13507,10 @@
                     {#if liveClaimWorkFloorReserve.topRenewCommitCommand}
                       <button
                         type="button"
-                        class={armedClaimRenewCommitKey === "top" ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => triggerArmedClaimRenewCommit("top", liveClaimWorkFloorReserve.topRenewCommitCommand)}
+                        class={twice.armed(liveClaimWorkFloorReserve.topRenewCommitCommand) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveClaimWorkFloorReserve.topRenewCommitCommand)}
                       >
-                        {armedClaimRenewCommitKey === "top" ? "Confirm Renew" : "Renew Now"}
+                        {twice.armed(liveClaimWorkFloorReserve.topRenewCommitCommand) ? "Confirm Renew" : "Renew Now"}
                       </button>
                     {/if}
                   </div>
@@ -14143,10 +13548,10 @@
                             {#if cl.canRenew}
                               <button
                                 type="button"
-                                class={armedClaimRenewCommitKey === `${cl.site}-${cl.block}` ? "sellbtn sm" : "buybtn sm"}
-                                onclick={() => triggerArmedClaimRenewCommit(`${cl.site}-${cl.block}`, cl.renewCommitCommand)}
+                                class={twice.armed(cl.renewCommitCommand, `pays ${formatMinorCredits(cl.renewalFeeMinor)}`) ? "sellbtn sm" : "buybtn sm"}
+                                onclick={() => sendTwice(cl.renewCommitCommand, `pays ${formatMinorCredits(cl.renewalFeeMinor)}`)}
                               >
-                                {armedClaimRenewCommitKey === `${cl.site}-${cl.block}` ? "Confirm Renew" : "Renew"}
+                                {twice.armed(cl.renewCommitCommand, `pays ${formatMinorCredits(cl.renewalFeeMinor)}`) ? "Confirm Renew" : "Renew"}
                               </button>
                             {/if}
                           </div>
@@ -14171,10 +13576,10 @@
                     {#if liveLoopAutopilotSequence.canQueueAll}
                       <button
                         type="button"
-                        class={armedLoopAutopilotQueueConfirm ? "sellbtn sm" : "buybtn sm"}
-                        onclick={triggerArmedLoopAutopilotQueue}
+                        class={twice.armed(liveLoopAutopilotSequence.commands) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={queueLoopAutopilot}
                       >
-                        {armedLoopAutopilotQueueConfirm
+                        {twice.armed(liveLoopAutopilotSequence.commands)
                           ? `Confirm Queue (${liveLoopAutopilotSequence.orderCount})`
                           : `Queue Loop (${liveLoopAutopilotSequence.orderCount})`}
                       </button>
@@ -14242,10 +13647,10 @@
                     {#if liveRefitCashflowSequence.maxAffordableOrderCommand}
                       <button
                         type="button"
-                        class={armedRefitCashflowBatchConfirm ? "sellbtn sm" : "buybtn sm"}
-                        onclick={triggerArmedRefitCashflowBatch}
+                        class={twice.armed(liveRefitCashflowSequence.maxAffordableOrderCommand) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveRefitCashflowSequence.maxAffordableOrderCommand)}
                       >
-                        {armedRefitCashflowBatchConfirm
+                        {twice.armed(liveRefitCashflowSequence.maxAffordableOrderCommand)
                           ? `Confirm Order (${liveRefitCashflowSequence.affordableJobCount})`
                           : `Order Funded (${liveRefitCashflowSequence.affordableJobCount})`}
                       </button>
@@ -28195,42 +27600,42 @@
                   <button
                     type="button"
                     class="buybtn sm"
-                    class:armed={armedExtractActionKey === "claim_file"}
+                    class:armed={twice.armed(indClaimFilePreviewCmd)}
                     disabled={indClaimFilePreviewCmd === null}
                     title={indClaimFilePreviewCmd ?? "Enter Deposit/Place, Issuer, and Holder"}
-                    onclick={() => triggerArmedExtractAction("claim_file", indClaimFilePreviewCmd)}
+                    onclick={() => sendTwice(indClaimFilePreviewCmd)}
                   >
-                    {armedExtractActionKey === "claim_file" ? "Confirm File" : "File Claim"}
+                    {twice.armed(indClaimFilePreviewCmd) ? "Confirm File" : "File Claim"}
                   </button>
                   <button
                     type="button"
                     class="buybtn sm"
-                    class:armed={armedExtractActionKey === "claim_xfer"}
+                    class:armed={twice.armed(indClaimTransferPreviewCmd)}
                     disabled={indClaimTransferPreviewCmd === null}
                     title={indClaimTransferPreviewCmd ?? "Enter claim#<16hex> and recipient principal (obj:N/org:N)"}
-                    onclick={() => triggerArmedExtractAction("claim_xfer", indClaimTransferPreviewCmd)}
+                    onclick={() => sendTwice(indClaimTransferPreviewCmd)}
                   >
-                    {armedExtractActionKey === "claim_xfer" ? "Confirm Transfer" : "Transfer Claim"}
+                    {twice.armed(indClaimTransferPreviewCmd) ? "Confirm Transfer" : "Transfer Claim"}
                   </button>
                   <button
                     type="button"
                     class="sellbtn sm"
-                    class:armed={armedExtractActionKey === "claim_pledge"}
+                    class:armed={twice.armed(indClaimPledgePreviewCmd)}
                     disabled={indClaimPledgePreviewCmd === null}
                     title={indClaimPledgePreviewCmd ?? "Enter claim#<16hex> and contract #"}
-                    onclick={() => triggerArmedExtractAction("claim_pledge", indClaimPledgePreviewCmd)}
+                    onclick={() => sendTwice(indClaimPledgePreviewCmd)}
                   >
-                    {armedExtractActionKey === "claim_pledge" ? "Confirm Pledge" : "Pledge Collateral"}
+                    {twice.armed(indClaimPledgePreviewCmd) ? "Confirm Pledge" : "Pledge Collateral"}
                   </button>
                   <button
                     type="button"
                     class="sellbtn sm"
-                    class:armed={armedExtractActionKey === "claim_enforce"}
+                    class:armed={twice.armed(indClaimEnforcePreviewCmd)}
                     disabled={indClaimEnforcePreviewCmd === null}
                     title={indClaimEnforcePreviewCmd ?? "Enter claim#<16hex>"}
-                    onclick={() => triggerArmedExtractAction("claim_enforce", indClaimEnforcePreviewCmd)}
+                    onclick={() => sendTwice(indClaimEnforcePreviewCmd)}
                   >
-                    {armedExtractActionKey === "claim_enforce" ? `Confirm ${indClaimEnforceDraft}` : `Apply ${indClaimEnforceDraft}`}
+                    {twice.armed(indClaimEnforcePreviewCmd) ? `Confirm ${indClaimEnforceDraft}` : `Apply ${indClaimEnforceDraft}`}
                   </button>
                 </div>
 
@@ -28314,10 +27719,10 @@
                         <button
                           type="button"
                           class="sellbtn sm"
-                          class:armed={armedFacWoActionKey === `reclaim:${fac.id}`}
-                          onclick={() => triggerArmedFacWoAction(`reclaim:${fac.id}`, fac.reclaimCommand)}
+                          class:armed={twice.armed(fac.reclaimCommand)}
+                          onclick={() => sendTwice(fac.reclaimCommand)}
                         >
-                          {armedFacWoActionKey === `reclaim:${fac.id}` ? "Confirm Reclaim" : "Reclaim Slot"}
+                          {twice.armed(fac.reclaimCommand) ? "Confirm Reclaim" : "Reclaim Slot"}
                         </button>
                       </div>
                     {/each}
@@ -28334,12 +27739,11 @@
                   <button
                     type="button"
                     class="buybtn sm"
-                    class:armed={armedFacWoActionKey === "fac_terms"}
                     disabled={facTermsPreviewCmd === null}
                     title={facTermsPreviewCmd ?? "Enter Facility # to update owner terms"}
-                    onclick={() => triggerArmedFacWoAction("fac_terms", facTermsPreviewCmd)}
+                    onclick={() => sendNow(facTermsPreviewCmd)}
                   >
-                    {armedFacWoActionKey === "fac_terms" ? "Confirm Terms" : "Set Facility Terms"}
+                    Set Facility Terms
                   </button>
                 </div>
 
@@ -28380,10 +27784,10 @@
                           <button
                             type="button"
                             class="buybtn sm"
-                            class:armed={armedFacWoActionKey === `wosub:${wo.id}`}
-                            onclick={() => triggerArmedFacWoAction(`wosub:${wo.id}`, wo.submitCommand)}
+                            class:armed={twice.armed(wo.submitCommand)}
+                            onclick={() => sendTwice(wo.submitCommand)}
                           >
-                            {armedFacWoActionKey === `wosub:${wo.id}` ? "Confirm Submit" : "Submit"}
+                            {twice.armed(wo.submitCommand) ? "Confirm Submit" : "Submit"}
                           </button>
                         {/if}
                         {#if wo.isReadyOrCompleted}
@@ -28396,21 +27800,21 @@
                           <button
                             type="button"
                             class="ghost sm"
-                            class:armed={armedFacWoActionKey === `worest:${wo.id}`}
+                            class:armed={twice.armed(formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft))}
                             disabled={formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft) === null}
-                            onclick={() => triggerArmedFacWoAction(`worest:${wo.id}`, formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft))}
+                            onclick={() => sendTwice(formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft))}
                           >
-                            {armedFacWoActionKey === `worest:${wo.id}` ? "Confirm Restamp" : "Restamp"}
+                            {twice.armed(formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft)) ? "Confirm Restamp" : "Restamp"}
                           </button>
                         {/if}
                         {#if !wo.isTerminal}
                           <button
                             type="button"
                             class="sellbtn sm"
-                            class:armed={armedFacWoActionKey === `wocan:${wo.id}`}
-                            onclick={() => triggerArmedFacWoAction(`wocan:${wo.id}`, wo.cancelCommand)}
+                            class:armed={twice.armed(wo.cancelCommand)}
+                            onclick={() => sendTwice(wo.cancelCommand)}
                           >
-                            {armedFacWoActionKey === `wocan:${wo.id}` ? "Confirm Cancel" : "Cancel"}
+                            {twice.armed(wo.cancelCommand) ? "Confirm Cancel" : "Cancel"}
                           </button>
                         {/if}
                       </div>
@@ -28534,18 +27938,13 @@
                         {#if parsedBayReport.inWorkshop && !parsedBayReport.isScrapped && compStripCmd}
                           <button
                             type="button"
-                            class={armedBayStripComp === comp.name ? "sellbtn sm" : "ghost sm"}
-                            title={armedBayStripComp === comp.name ? `Confirm strip ${comp.name} (${compStripCmd})` : `Strip ${comp.name} to carrier hold`}
+                            class={twice.armed(compStripCmd) ? "sellbtn sm" : "ghost sm"}
+                            title={twice.armed(compStripCmd) ? `Confirm strip ${comp.name} (${compStripCmd})` : `Strip ${comp.name} to carrier hold`}
                             onclick={() => {
-                              if (armedBayStripComp !== comp.name) {
-                                armedBayStripComp = comp.name;
-                                return;
-                              }
-                              armedBayStripComp = null;
-                              onCmd(compStripCmd);
+                              sendTwice(compStripCmd);
                             }}
                           >
-                            {armedBayStripComp === comp.name ? "Confirm Strip?" : "Strip"}
+                            {twice.armed(compStripCmd) ? "Confirm Strip?" : "Strip"}
                           </button>
                         {/if}
                       </div>
@@ -28691,20 +28090,16 @@
                       </button>
                     {/if}
                     {#if bayScrapCmd && parsedBayReport.inWorkshop && parsedBayReport.hasTitleRight && !parsedBayReport.isScrapped}
+                      {@const bayScrapNames = `breaks up ${bayTarget} for good`}
                       <button
                         type="button"
-                        class={armedBayScrapHull === bayTarget ? "sellbtn sm" : "ghost sm"}
-                        title={armedBayScrapHull === bayTarget ? `Click again to permanently scrap ${bayTarget} (${bayScrapCmd})` : `Break up ${bayTarget} into alloys & parts`}
+                        class={twice.armed(bayScrapCmd, bayScrapNames) ? "sellbtn sm" : "ghost sm"}
+                        title={twice.armed(bayScrapCmd, bayScrapNames) ? `Click again to permanently scrap ${bayTarget} (${bayScrapCmd})` : `Break up ${bayTarget} into alloys & parts`}
                         onclick={() => {
-                          if (armedBayScrapHull !== bayTarget) {
-                            armedBayScrapHull = bayTarget;
-                            return;
-                          }
-                          armedBayScrapHull = null;
-                          onCmd(bayScrapCmd);
+                          sendTwice(bayScrapCmd, bayScrapNames);
                         }}
                       >
-                        {armedBayScrapHull === bayTarget ? "Confirm Scrap?" : "Scrap Hull"}
+                        {twice.armed(bayScrapCmd, bayScrapNames) ? "Confirm Scrap?" : "Scrap Hull"}
                       </button>
                     {/if}
                   </div>
@@ -28780,10 +28175,10 @@
                           {#if sp.stripCommand}
                             <button
                               type="button"
-                              class={armedStripAdvisorKey === sp.componentName ? "sellbtn sm" : "ghost sm"}
-                              onclick={() => triggerArmedStripAdvisor(sp.componentName, sp.stripCommand)}
+                              class={twice.armed(sp.stripCommand) ? "sellbtn sm" : "ghost sm"}
+                              onclick={() => sendTwice(sp.stripCommand)}
                             >
-                              {armedStripAdvisorKey === sp.componentName ? `Confirm Strip ${sp.componentName}` : `Strip ${sp.componentName}`}
+                              {twice.armed(sp.stripCommand) ? `Confirm Strip ${sp.componentName}` : `Strip ${sp.componentName}`}
                             </button>
                           {/if}
                         </div>
@@ -28871,7 +28266,7 @@
                 <div class="act-row">
                   <button
                     type="button"
-                    class={armedCoopDrydockVariant === "prospector" ? "sellbtn sm" : "buybtn sm"}
+                    class={twice.armed(buildCoopRefitCommand("prospector")) ? "sellbtn sm" : "buybtn sm"}
                     disabled={!coopDrydockReadiness.canRefitProspector}
                     title={coopDrydockReadiness.canRefitProspector
                       ? "+coop/refit prospector (86 t hold + 2-rig vehicle bay)"
@@ -28880,19 +28275,14 @@
                         : "Clear cargo, provisions, and bay damage at Co-op desk first"}
                     onclick={() => {
                       if (!coopDrydockReadiness.canRefitProspector) return;
-                      if (armedCoopDrydockVariant !== "prospector") {
-                        armedCoopDrydockVariant = "prospector";
-                        return;
-                      }
-                      armedCoopDrydockVariant = null;
-                      onCmd(buildCoopRefitCommand("prospector"));
+                      sendTwice(buildCoopRefitCommand("prospector"));
                     }}
                   >
-                    {armedCoopDrydockVariant === "prospector" ? "Confirm Dray-P Refit?" : "Refit to Prospector (Dray-P)"}
+                    {twice.armed(buildCoopRefitCommand("prospector")) ? "Confirm Dray-P Refit?" : "Refit to Prospector (Dray-P)"}
                   </button>
                   <button
                     type="button"
-                    class={armedCoopDrydockVariant === "standard" ? "sellbtn sm" : "ghost sm"}
+                    class={twice.armed(buildCoopRefitCommand("standard")) ? "sellbtn sm" : "ghost sm"}
                     disabled={!coopDrydockReadiness.canRefitStandard}
                     title={coopDrydockReadiness.canRefitStandard
                       ? "+coop/refit standard (100 t / 120 m³ bulk hold, sealed bay)"
@@ -28901,15 +28291,10 @@
                         : "Clear cargo, provisions, bay rigs, and damage at Co-op desk first"}
                     onclick={() => {
                       if (!coopDrydockReadiness.canRefitStandard) return;
-                      if (armedCoopDrydockVariant !== "standard") {
-                        armedCoopDrydockVariant = "standard";
-                        return;
-                      }
-                      armedCoopDrydockVariant = null;
-                      onCmd(buildCoopRefitCommand("standard"));
+                      sendTwice(buildCoopRefitCommand("standard"));
                     }}
                   >
-                    {armedCoopDrydockVariant === "standard" ? "Confirm Standard Refit?" : "Refit to Standard Dray"}
+                    {twice.armed(buildCoopRefitCommand("standard")) ? "Confirm Standard Refit?" : "Refit to Standard Dray"}
                   </button>
                 </div>
               </div>
@@ -28963,9 +28348,9 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          onclick={() => confirmCoreAction("enduser:apply", "+enduser/apply go")}
+                          onclick={() => sendTwice("+enduser/apply go")}
                         >
-                          {armedCoreAction === "enduser:apply"
+                          {twice.armed("+enduser/apply go")
                             ? "Confirm Register End-User"
                             : "Register End-User"}
                         </button>
@@ -28984,9 +28369,9 @@
                       <button
                         type="button"
                         class="buybtn sm"
-                        onclick={() => confirmCoreAction("enduser:apply", "+enduser/apply go")}
+                        onclick={() => sendTwice("+enduser/apply go")}
                       >
-                        {armedCoreAction === "enduser:apply"
+                        {twice.armed("+enduser/apply go")
                           ? "Confirm Register End-User"
                           : "Register Class III"}
                       </button>
@@ -29030,9 +28415,9 @@
                     <button
                       type="button"
                       class="sellbtn sm"
-                      onclick={() => confirmCoreAction(`sellquote:${sq.coreId}`, sq.confirmCommand)}
+                      onclick={() => sendTwice(sq.confirmCommand, `sells the core for ${sq.priceText}`)}
                     >
-                      {armedCoreAction === `sellquote:${sq.coreId}`
+                      {twice.armed(sq.confirmCommand, `sells the core for ${sq.priceText}`)
                         ? `Confirm Sell Core #${sq.coreId}`
                         : `Sell Core #${sq.coreId}`}
                     </button>
@@ -29064,9 +28449,9 @@
                           type="button"
                           class="buybtn sm"
                           onclick={() =>
-                            confirmCoreAction(`order:${tier.coreClass}`, `+core/buy ${tier.coreClass} go`)}
+                            sendTwice(`+core/buy ${tier.coreClass} go`, "", `+core/buy ${tier.coreClass}`)}
                         >
-                          {armedCoreAction === `order:${tier.coreClass}`
+                          {twice.armed(`+core/buy ${tier.coreClass} go`)
                             ? `Confirm Order Class ${tier.coreClass}`
                             : `Order Class ${tier.coreClass}`}
                         </button>
@@ -29110,12 +28495,9 @@
                             type="button"
                             class="buybtn sm"
                             onclick={() =>
-                              confirmCoreAction(
-                                `fit:${core.coreRef}:${effectiveCoreFitTarget}`,
-                                `+core/fit ${core.coreRef}=${effectiveCoreFitTarget} go`,
-                              )}
+                              sendTwice(`+core/fit ${core.coreRef}=${effectiveCoreFitTarget} go`)}
                           >
-                            {armedCoreAction === `fit:${core.coreRef}:${effectiveCoreFitTarget}`
+                            {twice.armed(`+core/fit ${core.coreRef}=${effectiveCoreFitTarget} go`)
                               ? "Confirm Fit to Hull"
                               : "Fit to Hull"}
                           </button>
@@ -29129,9 +28511,9 @@
                           <button
                             type="button"
                             class="sellbtn sm"
-                            onclick={() => confirmCoreAction(`sell:${core.coreRef}`, sellConfirmCmd)}
+                            onclick={() => sendTwice(sellConfirmCmd)}
                           >
-                            {armedCoreAction === `sell:${core.coreRef}`
+                            {twice.armed(sellConfirmCmd)
                               ? "Confirm Sell Core"
                               : "Sell Core"}
                           </button>
@@ -29183,10 +28565,10 @@
                       title={coreOfferDraftCommand || "Enter target #core/#hull, buyer name, and price in cr (3% venue + 1% Registry cut)"}
                       onclick={() => {
                         if (!coreOfferDraftCommand) return;
-                        confirmCoreAction(`offer:${coreOfferDraftCommand}`, coreOfferDraftCommand);
+                        sendTwice(coreOfferDraftCommand);
                       }}
                     >
-                      {armedCoreAction === `offer:${coreOfferDraftCommand}` && coreOfferDraftCommand
+                      {twice.armed(coreOfferDraftCommand) && coreOfferDraftCommand
                         ? "Confirm Post Offer"
                         : "Post Private Offer"}
                     </button>
@@ -29225,22 +28607,18 @@
                             type="button"
                             class="buybtn sm"
                             onclick={() =>
-                              confirmCoreAction(
-                                `accept:${offer.coreId}`,
-                                offer.acceptCommand,
-                                offer.inspectCommand,
-                              )}
+                              sendTwice(offer.acceptCommand, `pays ${offer.priceText}`, offer.inspectCommand)}
                           >
-                            {armedCoreAction === `accept:${offer.coreId}`
+                            {twice.armed(offer.acceptCommand, `pays ${offer.priceText}`)
                               ? "Confirm Accept Offer"
                               : "Accept Offer"}
                           </button>
                           <button
                             type="button"
                             class="sellbtn sm"
-                            onclick={() => confirmCoreAction(`withdraw:${offer.coreId}`, withdrawCmd)}
+                            onclick={() => sendTwice(withdrawCmd)}
                           >
-                            {armedCoreAction === `withdraw:${offer.coreId}`
+                            {twice.armed(withdrawCmd)
                               ? "Confirm Withdraw"
                               : "Withdraw"}
                           </button>
@@ -29469,20 +28847,15 @@
                             {:else}
                               <button
                                 type="button"
-                                class={armedIndustryCancelKey === orderKey ? "sellbtn sm" : "ghost sm"}
-                                title={armedIndustryCancelKey === orderKey
+                                class={twice.armed(ord.cancelCommand, FORFEITS_ORDER) ? "sellbtn sm" : "ghost sm"}
+                                title={twice.armed(ord.cancelCommand, FORFEITS_ORDER)
                                   ? "Click again to cancel (forfeits booking fee & elapsed work)"
                                   : "Cancel order (forfeits booking fee & elapsed work)"}
                                 onclick={() => {
-                                  if (armedIndustryCancelKey !== orderKey) {
-                                    armedIndustryCancelKey = orderKey;
-                                    return;
-                                  }
-                                  armedIndustryCancelKey = null;
-                                  onCmd(ord.cancelCommand);
+                                  sendTwice(ord.cancelCommand, FORFEITS_ORDER);
                                 }}
                               >
-                                {armedIndustryCancelKey === orderKey ? "Confirm Cancel?" : "Cancel"}
+                                {twice.armed(ord.cancelCommand, FORFEITS_ORDER) ? "Confirm Cancel?" : "Cancel"}
                               </button>
                             {/if}
                           {/if}
@@ -29640,7 +29013,6 @@
                   aria-label="industry organization beneficiary"
                   placeholder="e.g. HouseVane"
                   bind:value={industryOrgDraft}
-                  oninput={() => (armedYardFundRecipeId = null)}
                 />
                 {#if trimmedIndustryOrg}
                   <span class="works-pill batch">
@@ -29780,24 +29152,19 @@
                         {#if yFundCmd}
                           <button
                             type="button"
-                            class={armedYardFundRecipeId === y.id ? "buybtn sm" : "ghost sm"}
+                            class={twice.armed(yFundCmd) ? "buybtn sm" : "ghost sm"}
                             disabled={!isAtStickneyYard}
                             title={!isAtStickneyYard
                               ? "Org treasury hull funding (+yard/fund) is available at Stickney Yards only"
-                              : armedYardFundRecipeId === y.id
+                              : twice.armed(yFundCmd)
                                 ? `Click again to fund ${y.label} from ${trimmedIndustryOrg} treasury (${yFundCmd})`
                                 : yFundCmd}
                             onclick={() => {
                               if (!isAtStickneyYard) return;
-                              if (armedYardFundRecipeId !== y.id) {
-                                armedYardFundRecipeId = y.id;
-                                return;
-                              }
-                              armedYardFundRecipeId = null;
-                              onCmd(yFundCmd);
+                              sendTwice(yFundCmd);
                             }}
                           >
-                            {armedYardFundRecipeId === y.id ? "Confirm Org Fund?" : "Fund Org"}
+                            {twice.armed(yFundCmd) ? "Confirm Org Fund?" : "Fund Org"}
                           </button>
                         {/if}
                       </div>
@@ -30234,7 +29601,8 @@
                   <span class="trip-empty-arb" aria-label="empty hold outbound trade prompt">
                     Empty Hold: Load <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
                     {#if !app.tacsim.isAboardShip && arb.buyCommand && arb.loadableQty > 0}
-                      {@const arbArmed = armedEmptyHoldArbCmd === arb.buyCommand}
+                      {@const arbNames = `spends ${Math.floor(arb.totalCostMinor / 100)}cr`}
+                      {@const arbArmed = twice.armed(arb.buyCommand, arbNames)}
                       <button
                         type="button"
                         class="buybtn sm"
@@ -30242,14 +29610,7 @@
                         title={arbArmed
                           ? `Confirm spending ${Math.floor(arb.totalCostMinor / 100)}cr (${arb.buyCommand})`
                           : `Click twice to buy ${arb.loadableQty}t for ${Math.floor(arb.totalCostMinor / 100)}cr`}
-                        onclick={() => {
-                          if (!arbArmed) {
-                            armedEmptyHoldArbCmd = arb.buyCommand!;
-                            return;
-                          }
-                          armedEmptyHoldArbCmd = null;
-                          onCmd(arb.buyCommand!);
-                        }}
+                        onclick={() => sendTwice(arb.buyCommand, arbNames)}
                       >
                         {arbArmed
                           ? `Confirm Buy ${arb.loadableQty}t (${Math.floor(arb.totalCostMinor / 100)}cr)`
@@ -30349,8 +29710,6 @@
                 </div>
                 {#if selectedDestBackhaul.bestBackhaul}
                   {@const bh = selectedDestBackhaul.bestBackhaul}
-                  {@const bhKey = `${selectedDestBackhaul.destPortId}:${bh.goodSlug}:${bh.sellPortId}:${bh.loadableQty}`}
-                  {@const bhArmed = armedBackhaulKey === bhKey}
                   {@const planTerminalPort = resolveSailingPlanTerminalPortId(
                     parsedSailingPlan.orders,
                     currentVenueId || trade.venueId || trade.hullPort,
@@ -30358,6 +29717,18 @@
                   {@const needsPreDepart =
                     resolveCanonicalVenuePortId(selectedDestBackhaul.destPortId) !== planTerminalPort}
                   {@const bhNeedSlots = needsPreDepart ? 4 : 3}
+                  {@const bhCmds = buildArbitrageLoopCommands({
+                    goodSlug: bh.goodSlug,
+                    quantity: bh.loadableQty,
+                    askUnitPriceMinor: bh.buyAskMinor,
+                    destPortId: bh.sellPortId,
+                    remoteUnitBidMinor: bh.sellBidMinor,
+                    includeConsumableFill: false,
+                    viaKirkwood: false,
+                    preDepartPortId: needsPreDepart ? selectedDestBackhaul.destPortId : null,
+                    preDepartViaKirkwood: needsPreDepart ? effectiveSailViaKirkwood : false,
+                  })}
+                  {@const bhArmed = twice.armed(bhCmds)}
                   {@const bhInsufficientSlots = parsedSailingPlan.remainingSlots < bhNeedSlots}
                   <button
                     type="button"
@@ -30372,26 +29743,7 @@
                           : `Click twice to queue backhaul buy/depart/sell legs from ${selectedDestBackhaul.destPortName} to ${bh.sellPortName}`)}
                     onclick={() => {
                       if (sailingPlanBlock || bhInsufficientSlots) return;
-                      if (!bhArmed) {
-                        armedBackhaulKey = bhKey;
-                        return;
-                      }
-                      armedBackhaulKey = null;
-                      confirmClearPlanArmed = false;
-                      const cmds = buildArbitrageLoopCommands({
-                        goodSlug: bh.goodSlug,
-                        quantity: bh.loadableQty,
-                        askUnitPriceMinor: bh.buyAskMinor,
-                        destPortId: bh.sellPortId,
-                        remoteUnitBidMinor: bh.sellBidMinor,
-                        includeConsumableFill: false,
-                        viaKirkwood: false,
-                        preDepartPortId: needsPreDepart ? selectedDestBackhaul.destPortId : null,
-                        preDepartViaKirkwood: needsPreDepart ? effectiveSailViaKirkwood : false,
-                      });
-                      if (cmds.length === 0 || parsedSailingPlan.remainingSlots < cmds.length) return;
-                      for (const c of cmds) onCmd(c);
-                      if (cmds.length > 0) onCmd("+ship/orders");
+                      if (twice.press(bhCmds)) fileSailingRun(bhCmds);
                     }}
                   >
                     {#if bhArmed}
@@ -30485,7 +29837,6 @@
                         type="button"
                         class="buybtn sm"
                         onclick={() => {
-                          confirmClearPlanArmed = false;
                           onCmd("+ship/order resume");
                         }}
                       >
@@ -30496,7 +29847,6 @@
                         type="button"
                         class="ghost sm"
                         onclick={() => {
-                          confirmClearPlanArmed = false;
                           onCmd("+ship/order pause");
                         }}
                       >
@@ -30505,25 +29855,20 @@
                     {/if}
                     <button
                       type="button"
-                      class={confirmClearPlanArmed ? "sellbtn sm" : "ghost sm"}
+                      class={twice.armed("+ship/order clear", clearPlanNames) ? "sellbtn sm" : "ghost sm"}
                       onclick={() => {
-                        if (!confirmClearPlanArmed) {
-                          confirmClearPlanArmed = true;
-                          return;
-                        }
-                        confirmClearPlanArmed = false;
+                        if (!twice.press("+ship/order clear", clearPlanNames)) return;
                         onCmd("+ship/order clear");
                         runQuery("+ship/orders");
                       }}
                     >
-                      {confirmClearPlanArmed ? "Confirm Clear?" : "Clear Plan"}
+                      {twice.armed("+ship/order clear", clearPlanNames) ? "Confirm Clear?" : "Clear Plan"}
                     </button>
                   {/if}
                   <button
                     type="button"
                     class="ghost sm"
                     onclick={() => {
-                      confirmClearPlanArmed = false;
                       runQuery("+ship/orders");
                     }}
                   >
@@ -30580,7 +29925,6 @@
                             title={ord.moveUpCommand ?? "Cannot move earlier in queue"}
                             onclick={() => {
                               if (!ord.moveUpCommand) return;
-                              confirmClearPlanArmed = false;
                               onCmd(ord.moveUpCommand);
                               runQuery("+ship/orders");
                             }}
@@ -30595,7 +29939,6 @@
                             title={ord.moveDownCommand ?? "Already at end of queue"}
                             onclick={() => {
                               if (!ord.moveDownCommand) return;
-                              confirmClearPlanArmed = false;
                               onCmd(ord.moveDownCommand);
                               runQuery("+ship/orders");
                             }}
@@ -30606,7 +29949,6 @@
                             type="button"
                             class="ghost sm"
                             onclick={() => {
-                              confirmClearPlanArmed = false;
                               onCmd(ord.skipCommand);
                             }}
                           >
@@ -30616,7 +29958,6 @@
                             type="button"
                             class="sellbtn sm"
                             onclick={() => {
-                              confirmClearPlanArmed = false;
                               onCmd(ord.strikeCommand);
                             }}
                           >
@@ -30647,7 +29988,6 @@
                             : `Queue full buy -> depart -> sell loop for ${topSailingBulletinLoop.goodLabel}`)}
                         onclick={() => {
                           if (!sailingPlanBlock && parsedSailingPlan.remainingSlots >= 3 && topSailingBulletinLoop) {
-                            confirmClearPlanArmed = false;
                             const cmds = buildArbitrageLoopCommands({
                               goodSlug: topSailingBulletinLoop.goodSlug,
                               quantity: topSailingBulletinLoop.holdLoadQty,
@@ -30655,8 +29995,7 @@
                               destPortId: topSailingBulletinLoop.sellPortId,
                               remoteUnitBidMinor: topSailingBulletinLoop.sellBidMinor,
                             });
-                            for (const cmd of cmds) onCmd(cmd);
-                            runQuery("+ship/orders");
+                            fileSailingRun(cmds);
                           }
                         }}
                       >
@@ -30696,10 +30035,10 @@
                         : "Queue propellant + provisions fill orders"}
                       onclick={() => {
                         if (parsedSailingPlan.remainingSlots < 2) return;
-                        confirmClearPlanArmed = false;
-                        onCmd("+ship/order buy propellant fill short=partial");
-                        onCmd("+ship/order buy provisions fill short=partial");
-                        runQuery("+ship/orders");
+                        fileSailingRun([
+                          "+ship/order buy propellant fill short=partial",
+                          "+ship/order buy provisions fill short=partial",
+                        ]);
                       }}
                     >
                       + Auto-Refuel &amp; Stores
@@ -30856,7 +30195,6 @@
                         : legBuilderPreviewCmd ?? undefined}
                     onclick={() => {
                       if (parsedSailingPlan.isQueueFull || departLegBlocked || !legBuilderPreviewCmd) return;
-                      confirmClearPlanArmed = false;
                       onCmd(legBuilderPreviewCmd);
                       runQuery("+ship/orders");
                     }}
@@ -31204,24 +30542,24 @@
             <button
               type="button"
               class="buybtn sm"
-              class:armed={armedTreasuryActionKey === "pay"}
+              class:armed={twice.armed(treasuryPayPreviewCmd)}
               disabled={treasuryPayPreviewCmd === null}
               title={treasuryPayPreviewCmd ?? "Enter source acct #, destination acct #, and positive credit amount"}
-              onclick={() => triggerArmedTreasuryAction("pay", treasuryPayPreviewCmd)}
+              onclick={() => sendTwice(treasuryPayPreviewCmd)}
             >
-              {armedTreasuryActionKey === "pay"
+              {twice.armed(treasuryPayPreviewCmd)
                 ? `Confirm Pay (${creditsToMinorInt(treasuryAmountCrDraft)} minor)`
                 : "Pay (@econ/pay)"}
             </button>
             <button
               type="button"
               class="sellbtn sm"
-              class:armed={armedTreasuryActionKey === "place_hold"}
+              class:armed={twice.armed(treasuryHoldPreviewCmd)}
               disabled={treasuryHoldPreviewCmd === null}
               title={treasuryHoldPreviewCmd ?? "Enter source acct # and positive credit amount"}
-              onclick={() => triggerArmedTreasuryAction("place_hold", treasuryHoldPreviewCmd)}
+              onclick={() => sendTwice(treasuryHoldPreviewCmd)}
             >
-              {armedTreasuryActionKey === "place_hold" ? "Confirm Hold" : "Place Hold"}
+              {twice.armed(treasuryHoldPreviewCmd) ? "Confirm Hold" : "Place Hold"}
             </button>
           </div>
           {#if parsedTreasuryDesk.latestNotice}
@@ -31253,22 +30591,22 @@
                   <button
                     type="button"
                     class="buybtn sm"
-                    class:armed={armedTreasuryActionKey === `appr:${req.id}`}
+                    class:armed={twice.armed(formatEconApprovalDecisionCommand(req.id, true))}
                     disabled={!req.canDecide}
                     title={req.canDecide ? req.approveCommand : "Four-eyes rule: cannot approve own or already-signed request"}
-                    onclick={() => triggerArmedTreasuryAction(`appr:${req.id}`, formatEconApprovalDecisionCommand(req.id, true))}
+                    onclick={() => sendTwice(formatEconApprovalDecisionCommand(req.id, true))}
                   >
-                    {armedTreasuryActionKey === `appr:${req.id}` ? "Confirm Approve" : "Approve"}
+                    {twice.armed(formatEconApprovalDecisionCommand(req.id, true)) ? "Confirm Approve" : "Approve"}
                   </button>
                   <button
                     type="button"
                     class="sellbtn sm"
-                    class:armed={armedTreasuryActionKey === `deny:${req.id}`}
+                    class:armed={twice.armed(formatEconApprovalDecisionCommand(req.id, false))}
                     disabled={!req.canDecide}
                     title={req.canDecide ? req.denyCommand : "Cannot deny own or already-signed request"}
-                    onclick={() => triggerArmedTreasuryAction(`deny:${req.id}`, formatEconApprovalDecisionCommand(req.id, false))}
+                    onclick={() => sendTwice(formatEconApprovalDecisionCommand(req.id, false))}
                   >
-                    {armedTreasuryActionKey === `deny:${req.id}` ? "Confirm Deny" : "Deny"}
+                    {twice.armed(formatEconApprovalDecisionCommand(req.id, false)) ? "Confirm Deny" : "Deny"}
                   </button>
                 </div>
               {/each}
@@ -31287,20 +30625,20 @@
                     <button
                       type="button"
                       class="sellbtn sm"
-                      class:armed={armedTreasuryActionKey === `hrel:${h.id}`}
-                      onclick={() => triggerArmedTreasuryAction(`hrel:${h.id}`, h.releaseCommand)}
+                      class:armed={twice.armed(h.releaseCommand)}
+                      onclick={() => sendTwice(h.releaseCommand)}
                     >
-                      {armedTreasuryActionKey === `hrel:${h.id}` ? "Confirm Release" : "Release"}
+                      {twice.armed(h.releaseCommand) ? "Confirm Release" : "Release"}
                     </button>
                     <button
                       type="button"
                       class="buybtn sm"
-                      class:armed={armedTreasuryActionKey === `hcap:${h.id}`}
+                      class:armed={twice.armed(captureCmd)}
                       disabled={captureCmd === null}
                       title={captureCmd ?? "Set To acct # and credit amount above to capture"}
-                      onclick={() => triggerArmedTreasuryAction(`hcap:${h.id}`, captureCmd)}
+                      onclick={() => sendTwice(captureCmd)}
                     >
-                      {armedTreasuryActionKey === `hcap:${h.id}` ? "Confirm Capture" : "Capture"}
+                      {twice.armed(captureCmd) ? "Confirm Capture" : "Capture"}
                     </button>
                   {/if}
                 </div>
@@ -31319,27 +30657,27 @@
                     <button
                       type="button"
                       class="buybtn sm"
-                      class:armed={armedTreasuryActionKey === `obrein:${ob.id}`}
-                      onclick={() => triggerArmedTreasuryAction(`obrein:${ob.id}`, ob.reinstateCommand)}
+                      class:armed={twice.armed(ob.reinstateCommand)}
+                      onclick={() => sendTwice(ob.reinstateCommand)}
                     >
-                      {armedTreasuryActionKey === `obrein:${ob.id}` ? "Confirm Reinstate" : "Reinstate"}
+                      {twice.armed(ob.reinstateCommand) ? "Confirm Reinstate" : "Reinstate"}
                     </button>
                   {/if}
                   <button
                     type="button"
                     class="ghost sm"
-                    class:armed={armedTreasuryActionKey === `obadv:${ob.id}`}
-                    onclick={() => triggerArmedTreasuryAction(`obadv:${ob.id}`, ob.advanceCommand)}
+                    class:armed={twice.armed(ob.advanceCommand)}
+                    onclick={() => sendTwice(ob.advanceCommand)}
                   >
-                    {armedTreasuryActionKey === `obadv:${ob.id}` ? "Confirm Advance" : "Advance"}
+                    {twice.armed(ob.advanceCommand) ? "Confirm Advance" : "Advance"}
                   </button>
                   <button
                     type="button"
                     class="sellbtn sm"
-                    class:armed={armedTreasuryActionKey === `obcan:${ob.id}`}
-                    onclick={() => triggerArmedTreasuryAction(`obcan:${ob.id}`, ob.cancelCommand)}
+                    class:armed={twice.armed(ob.cancelCommand)}
+                    onclick={() => sendTwice(ob.cancelCommand)}
                   >
-                    {armedTreasuryActionKey === `obcan:${ob.id}` ? "Confirm Cancel" : "Cancel"}
+                    {twice.armed(ob.cancelCommand) ? "Confirm Cancel" : "Cancel"}
                   </button>
                 </div>
               {/each}
@@ -31358,10 +30696,10 @@
                     <button
                       type="button"
                       class="buybtn sm"
-                      class:armed={armedTreasuryActionKey === `cacc:${c.id}`}
-                      onclick={() => triggerArmedTreasuryAction(`cacc:${c.id}`, c.acceptCommand)}
+                      class:armed={twice.armed(c.acceptCommand)}
+                      onclick={() => sendTwice(c.acceptCommand)}
                     >
-                      {armedTreasuryActionKey === `cacc:${c.id}` ? "Confirm Accept" : "Accept"}
+                      {twice.armed(c.acceptCommand) ? "Confirm Accept" : "Accept"}
                     </button>
                   {/if}
                   {#if lowState.includes("active")}
@@ -31376,46 +30714,46 @@
                     <button
                       type="button"
                       class="buybtn sm"
-                      class:armed={armedTreasuryActionKey === `catt:${c.id}`}
-                      onclick={() => triggerArmedTreasuryAction(`catt:${c.id}`, formatContractActionCommand(c.id, "attest", treasuryContractCondDraft))}
+                      class:armed={twice.armed(formatContractActionCommand(c.id, "attest", treasuryContractCondDraft))}
+                      onclick={() => sendTwice(formatContractActionCommand(c.id, "attest", treasuryContractCondDraft))}
                     >
-                      {armedTreasuryActionKey === `catt:${c.id}` ? `Confirm Attest #${treasuryContractCondDraft}` : "Attest"}
+                      {twice.armed(formatContractActionCommand(c.id, "attest", treasuryContractCondDraft)) ? `Confirm Attest #${treasuryContractCondDraft}` : "Attest"}
                     </button>
                     <button
                       type="button"
                       class="sellbtn sm"
-                      class:armed={armedTreasuryActionKey === `cdisp:${c.id}`}
-                      onclick={() => triggerArmedTreasuryAction(`cdisp:${c.id}`, c.disputeCommand)}
+                      class:armed={twice.armed(c.disputeCommand)}
+                      onclick={() => sendTwice(c.disputeCommand)}
                     >
-                      {armedTreasuryActionKey === `cdisp:${c.id}` ? "Confirm Dispute" : "Dispute"}
+                      {twice.armed(c.disputeCommand) ? "Confirm Dispute" : "Dispute"}
                     </button>
                   {/if}
                   {#if lowState.includes("disput")}
                     <button
                       type="button"
                       class="buybtn sm"
-                      class:armed={armedTreasuryActionKey === `cset:${c.id}`}
-                      onclick={() => triggerArmedTreasuryAction(`cset:${c.id}`, c.agreeSettleCommand)}
+                      class:armed={twice.armed(c.agreeSettleCommand)}
+                      onclick={() => sendTwice(c.agreeSettleCommand)}
                     >
-                      {armedTreasuryActionKey === `cset:${c.id}` ? "Confirm Settle" : "Agree Settle"}
+                      {twice.armed(c.agreeSettleCommand) ? "Confirm Settle" : "Agree Settle"}
                     </button>
                     <button
                       type="button"
                       class="sellbtn sm"
-                      class:armed={armedTreasuryActionKey === `cref:${c.id}`}
-                      onclick={() => triggerArmedTreasuryAction(`cref:${c.id}`, c.agreeRefundCommand)}
+                      class:armed={twice.armed(c.agreeRefundCommand)}
+                      onclick={() => sendTwice(c.agreeRefundCommand)}
                     >
-                      {armedTreasuryActionKey === `cref:${c.id}` ? "Confirm Refund" : "Agree Refund"}
+                      {twice.armed(c.agreeRefundCommand) ? "Confirm Refund" : "Agree Refund"}
                     </button>
                   {/if}
                   {#if lowState.includes("draft") || lowState.includes("offered")}
                     <button
                       type="button"
                       class="sellbtn sm"
-                      class:armed={armedTreasuryActionKey === `ccan:${c.id}`}
-                      onclick={() => triggerArmedTreasuryAction(`ccan:${c.id}`, c.cancelCommand)}
+                      class:armed={twice.armed(c.cancelCommand)}
+                      onclick={() => sendTwice(c.cancelCommand)}
                     >
-                      {armedTreasuryActionKey === `ccan:${c.id}` ? "Confirm Cancel" : "Cancel"}
+                      {twice.armed(c.cancelCommand) ? "Confirm Cancel" : "Cancel"}
                     </button>
                   {/if}
                 </div>
@@ -31484,12 +30822,12 @@
             <button
               type="button"
               class="buybtn sm"
-              class:armed={armedCustodyActionKey === "asset_transfer"}
+              class:armed={twice.armed(custodyTransferPreviewCmd)}
               disabled={custodyTransferPreviewCmd === null}
               title={custodyTransferPreviewCmd ?? "Enter Obj # and recipient principal"}
-              onclick={() => triggerArmedCustodyAction("asset_transfer", custodyTransferPreviewCmd)}
+              onclick={() => sendTwice(custodyTransferPreviewCmd)}
             >
-              {armedCustodyActionKey === "asset_transfer" ? "Confirm Transfer" : "Transfer Title"}
+              {twice.armed(custodyTransferPreviewCmd) ? "Confirm Transfer" : "Transfer Title"}
             </button>
             <button
               type="button"
@@ -31512,22 +30850,22 @@
             <button
               type="button"
               class="sellbtn sm"
-              class:armed={armedCustodyActionKey === "asset_stolen"}
+              class:armed={twice.armed(custodyStolenPreviewCmd)}
               disabled={custodyStolenPreviewCmd === null}
               title={custodyStolenPreviewCmd ?? "Enter Obj # to report stolen"}
-              onclick={() => triggerArmedCustodyAction("asset_stolen", custodyStolenPreviewCmd)}
+              onclick={() => sendTwice(custodyStolenPreviewCmd)}
             >
-              {armedCustodyActionKey === "asset_stolen" ? "Confirm Stolen" : "Report Stolen"}
+              {twice.armed(custodyStolenPreviewCmd) ? "Confirm Stolen" : "Report Stolen"}
             </button>
             <button
               type="button"
               class="sellbtn sm"
-              class:armed={armedCustodyActionKey === "asset_writeoff"}
+              class:armed={twice.armed(custodyWriteoffPreviewCmd)}
               disabled={custodyWriteoffPreviewCmd === null}
               title={custodyWriteoffPreviewCmd ?? "Enter Obj # and reason for terminal write-off"}
-              onclick={() => triggerArmedCustodyAction("asset_writeoff", custodyWriteoffPreviewCmd)}
+              onclick={() => sendTwice(custodyWriteoffPreviewCmd)}
             >
-              {armedCustodyActionKey === "asset_writeoff" ? "Confirm Write-Off" : "Write Off"}
+              {twice.armed(custodyWriteoffPreviewCmd) ? "Confirm Write-Off" : "Write Off"}
             </button>
             <button
               type="button"
@@ -31551,10 +30889,10 @@
                 <button
                   type="button"
                   class="sellbtn sm"
-                  class:armed={armedCustodyActionKey === `rel:${ad.id}`}
-                  onclick={() => triggerArmedCustodyAction(`rel:${ad.id}`, formatAssetReleaseCommand(ad.id, 1))}
+                  class:armed={twice.armed(formatAssetReleaseCommand(ad.id, 1))}
+                  onclick={() => sendTwice(formatAssetReleaseCommand(ad.id, 1))}
                 >
-                  {armedCustodyActionKey === `rel:${ad.id}` ? "Confirm Release #1" : "Release Claim #1"}
+                  {twice.armed(formatAssetReleaseCommand(ad.id, 1)) ? "Confirm Release #1" : "Release Claim #1"}
                 </button>
               {/if}
             </div>
@@ -31588,10 +30926,10 @@
                     <button
                       type="button"
                       class="sellbtn sm"
-                      class:armed={armedCustodyActionKey === `vclose:${v.id}`}
-                      onclick={() => triggerArmedCustodyAction(`vclose:${v.id}`, v.closeCommand)}
+                      class:armed={twice.armed(v.closeCommand)}
+                      onclick={() => sendTwice(v.closeCommand)}
                     >
-                      {armedCustodyActionKey === `vclose:${v.id}` ? "Confirm Close" : "Close"}
+                      {twice.armed(v.closeCommand) ? "Confirm Close" : "Close"}
                     </button>
                   {/if}
                 </div>
@@ -31643,12 +30981,12 @@
             <button
               type="button"
               class="buybtn sm"
-              class:armed={armedCustodyActionKey === "grant_issue"}
+              class:armed={twice.armed(unitGrantIssuePreviewCmd)}
               disabled={unitGrantIssuePreviewCmd === null}
               title={unitGrantIssuePreviewCmd ?? "Enter Unit #, Grantee Char #, and capability"}
-              onclick={() => triggerArmedCustodyAction("grant_issue", unitGrantIssuePreviewCmd)}
+              onclick={() => sendTwice(unitGrantIssuePreviewCmd)}
             >
-              {armedCustodyActionKey === "grant_issue" ? "Confirm Issue Grant" : "Issue Grant"}
+              {twice.armed(unitGrantIssuePreviewCmd) ? "Confirm Issue Grant" : "Issue Grant"}
             </button>
           </div>
 
@@ -31666,10 +31004,10 @@
                     <button
                       type="button"
                       class="sellbtn sm"
-                      class:armed={armedCustodyActionKey === `grev:${g.id}`}
-                      onclick={() => triggerArmedCustodyAction(`grev:${g.id}`, g.revokeCommand)}
+                      class:armed={twice.armed(g.revokeCommand)}
+                      onclick={() => sendTwice(g.revokeCommand)}
                     >
-                      {armedCustodyActionKey === `grev:${g.id}` ? "Confirm Revoke" : "Revoke"}
+                      {twice.armed(g.revokeCommand) ? "Confirm Revoke" : "Revoke"}
                     </button>
                   {/if}
                 </div>
@@ -31800,9 +31138,11 @@
                   class="buybtn"
                   disabled={!parsedCoopStatement.canBuyout}
                   title={parsedCoopStatement.canBuyout ? "Pay off Co-op charter and take full title" : "Earn more available cash to reach buyout price"}
-                  onclick={() => onCmd("+coop/buyout")}
+                  onclick={() => sendTwice("+coop/buyout", coopBuyoutNames)}
                 >
-                  {parsedCoopStatement.canBuyout ? "Buy Out Hull" : `Buy Out Hull (${parsedCoopStatement.progressPct}%)`}
+                  {twice.armed("+coop/buyout", coopBuyoutNames)
+                    ? `Confirm Buyout: ${parsedCoopStatement.buyoutText ?? "price on the statement"}`
+                    : parsedCoopStatement.canBuyout ? "Buy Out Hull" : `Buy Out Hull (${parsedCoopStatement.progressPct}%)`}
                 </button>
               {/if}
               <button
@@ -31816,9 +31156,9 @@
                 <button
                   type="button"
                   class="sellbtn sm"
-                  onclick={() => onCmd("+coop/release")}
+                  onclick={() => sendTwice("+coop/release", COOP_RELEASE_NAMES)}
                 >
-                  Release Charter
+                  {twice.armed("+coop/release", COOP_RELEASE_NAMES) ? "Confirm Release: Give Up the Ship" : "Release Charter"}
                 </button>
               {/if}
             </div>
@@ -34050,6 +33390,7 @@
         <p class="prose">{app.tacsim.detailModal.body}</p>
       {/if}
 
+      <div class="second-press-dock"><SecondPressLine {twice} /></div>
       {#if app.tacsim.modalLog.length > 0}
         <div class="modal-log" aria-label="terminal output">
           {#each app.tacsim.modalLog as ln, idx (idx)}
@@ -34063,6 +33404,11 @@
 {/if}
 
 <style>
+  .second-press-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+  }
   .tac-backdrop {
     position: fixed;
     inset: 0;

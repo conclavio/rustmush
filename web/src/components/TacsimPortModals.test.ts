@@ -71,6 +71,13 @@ function makeApp(
   } as unknown as GameApp;
 }
 
+/** The server files each sailing order of a run in turn, so the client sends the next one. */
+function fileEachOrder(app: GameApp): void {
+  for (let n = 1; app.tacsim.batchDispatcher.isInFlight; n += 1) {
+    app.tacsim.batchDispatcher.observeServerLine(`Order ${n} filed: an order. The sailing plan is at revision ${n}.`);
+  }
+}
+
 afterEach(() => {
   featureSwitches.tradeLoops = false;
 });
@@ -4114,10 +4121,24 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const buyOutBtn = screen.getByRole("button", { name: "Buy Out Hull" }) as HTMLButtonElement;
     expect(buyOutBtn.disabled).toBe(false);
     await fireEvent.click(buyOutBtn);
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(screen.getByText(/^Press again to send/).textContent).toContain(
+      "pays 25,000.00cr and takes the hull's title",
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Buyout: 25,000.00cr" }));
     expect(onCmd).toHaveBeenCalledWith("+coop/buyout");
     await fireEvent.click(screen.getByRole("button", { name: "Refresh Statement" }));
     expect(onSilentCmd).toHaveBeenCalledWith("+coop/statement");
+    // B-025: the release asks again and names what is given up; a refresh between drops it.
     await fireEvent.click(screen.getByRole("button", { name: "Release Charter" }));
+    expect(onCmd).not.toHaveBeenCalledWith("+coop/release");
+    expect(screen.getByText(/^Press again to send/).textContent).toContain(
+      "gives up the ship, with the fuel and stores aboard",
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Refresh Statement" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Release Charter" }));
+    expect(onCmd).not.toHaveBeenCalledWith("+coop/release");
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Release: Give Up the Ship" }));
     expect(onCmd).toHaveBeenCalledWith("+coop/release");
     r2.unmount();
 
@@ -4335,7 +4356,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // 1. Click Queue Full Run on Daily Bulletin Arbitrage banner -> queues buy, depart, sell all & switches to Sailing Plan
     const r1 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Queue Full Run" }));
-    expect(onCmd).toHaveBeenCalledWith("+ship/order buy volatiles 20 max=95 short=hold");
+    expect(onCmd.mock.calls).toEqual([["+ship/order buy volatiles 20 max=95 short=hold"]]);
+    fileEachOrder(app);
     expect(onCmd).toHaveBeenCalledWith("+ship/order depart luna");
     expect(onCmd).toHaveBeenCalledWith("+ship/order sell volatiles all min=162 short=partial");
     expect(app.tacsim.activeModal).toBe("sailing");
@@ -4347,6 +4369,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
     const builder = screen.getByLabelText("sailing order leg builder");
     await fireEvent.click(within(builder).getByRole("button", { name: "+ Auto-Refuel & Stores" }));
+    fileEachOrder(app);
     expect(onCmd).toHaveBeenCalledWith("+ship/order buy propellant fill short=partial");
     expect(onCmd).toHaveBeenCalledWith("+ship/order buy provisions fill short=partial");
 
@@ -6141,6 +6164,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     }) as HTMLButtonElement;
     expect(loopBtn.disabled).toBe(false);
     await fireEvent.click(loopBtn);
+    fileEachOrder(app);
     const cmds = onCmd.mock.calls.map((c) => String(c[0]));
     expect(cmds.some((c) => c.startsWith("+ship/order buy metals 25"))).toBe(true);
     expect(cmds).toContain("+ship/order depart stickney");
@@ -6311,6 +6335,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).not.toHaveBeenCalled();
     const confirmRtBtn = within(rtBar).getByRole("button", { name: /Confirm Round-Trip \(\+5500cr\)/i }) as HTMLButtonElement;
     await fireEvent.click(confirmRtBtn);
+    fileEachOrder(app);
     const cmds = onCmd.mock.calls.map((c) => String(c[0]));
     expect(cmds.some((c) => c.startsWith("+ship/order buy metals 25"))).toBe(true);
     expect(cmds).toContain("+ship/order depart stickney");
@@ -6372,6 +6397,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).not.toHaveBeenCalled();
     const confirmBhBtn = within(bhBar).getByRole("button", { name: "Confirm Depart + Backhaul (+12000cr)" }) as HTMLButtonElement;
     await fireEvent.click(confirmBhBtn);
+    fileEachOrder(app);
     const cmds = onCmd.mock.calls.map((c) => String(c[0]));
     expect(cmds[0]).toBe("+ship/order depart stickney");
     expect(cmds[1]?.startsWith("+ship/order buy industrial_parts 100")).toBe(true);
@@ -7635,6 +7661,83 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(confirmBtn);
     expect(onCmd).toHaveBeenCalledWith("+debts/pay 99");
     r.unmount();
+  });
+
+  it("B-031: a payment whose destination changes after the first press asks again", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "coop");
+    render(TacsimPortModals, { props: { app, onCmd } });
+    const box = within(screen.getByRole("group", { name: "treasury transfer and escrow hold composer" }));
+    const fill = (label: string, value: string) =>
+      fireEvent.input(box.getByLabelText(label), { target: { value } });
+    await fill("treasury source account id", "1");
+    await fill("treasury destination account id", "12");
+    await fireEvent.click(box.getByRole("button", { name: /^Pay/ }));
+    expect(box.getByRole("button", { name: /^Confirm Pay/ })).toBeTruthy();
+
+    await fill("treasury destination account id", "13");
+    await fireEvent.click(box.getByRole("button", { name: /^Pay/ }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(box.getByRole("button", { name: /^Confirm Pay/ }));
+    expect(onCmd.mock.calls).toHaveLength(1);
+    expect(onCmd.mock.calls[0]![0]).toContain("13");
+  });
+
+  it("B-032: a refused order stops the plan before its departure", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "sailing");
+    render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "+ Auto-Refuel & Stores" }));
+    const orders = () => onCmd.mock.calls.map((c) => String(c[0])).filter((c) => c.startsWith("+ship/order "));
+    expect(orders()).toEqual(["+ship/order buy propellant fill short=partial"]);
+
+    // A line that is no answer to the order moves nothing.
+    app.tacsim.batchDispatcher.observeServerLine("The Lark docks at Ceres.");
+    expect(orders()).toHaveLength(1);
+    // A refusal is told by the server's own mark, whatever its words.
+    app.tacsim.batchDispatcher.observeServerLine("You may fly the Lark, not trade her hold.", true);
+    expect(orders()).toHaveLength(1);
+    expect(onCmd).toHaveBeenLastCalledWith("+ship/orders");
+  });
+
+  it("B-035 and B-036: another organizer's plan never fills the desk's draft, and consent names its draft", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "trade");
+    const own = [
+      "Draft 1, revision 1, organizer #7 — +sortie/plan 7:1",
+      "Discard: +sortie/discard 1:1",
+    ];
+    const invited = [
+      "Draft 1, revision 1, organizer #42 — +sortie/plan 42:1",
+      "+sortie/accept 42:1:1:abcdef1234",
+      "+sortie/decline 42:1:1:abcdef1234",
+    ];
+    app.tacsim.sortiePlanningLines = own;
+    const first = render(TacsimPortModals, { props: { app, onCmd } });
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+    await open();
+    const discard = () => screen.getByRole("button", { name: "Discard Draft" }) as HTMLButtonElement;
+    expect(discard().disabled).toBe(false);
+    first.unmount();
+
+    app.tacsim.sortiePlanningLines = [...own, ...invited];
+    const second = render(TacsimPortModals, { props: { app, onCmd } });
+    await open();
+    for (const inspect of screen.getAllByRole("button", { name: "Inspect Plan" })) {
+      await fireEvent.click(inspect);
+      expect(discard().disabled).toBe(true);
+    }
+    const consent = screen.getByLabelText("signed sortie consent actions");
+    expect(consent.textContent).toContain("for draft #1 of organizer #42, revision 1");
+    second.unmount();
+
+    // A plan that offers nothing takes the earlier plan's consent off the screen.
+    app.tacsim.sortiePlanningLines = [...own, ...invited, ...own];
+    render(TacsimPortModals, { props: { app, onCmd } });
+    await open();
+    expect(screen.queryByLabelText("signed sortie consent actions")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Accept Assignment" })).toBeNull();
+    expect(discard().disabled).toBe(false);
   });
 
   it("Wave NV: 28-recipe Works & 17-hull Shipyard workbench supports category filters, refining chains, BoM quote drawer, per-good buy, org commissioning, Stickney fund, and rig stow handoff", async () => {
