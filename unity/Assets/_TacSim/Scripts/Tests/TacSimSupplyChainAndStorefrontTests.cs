@@ -101,6 +101,18 @@ namespace TacSim.Tests
                 existingLaneDoc: bundle1.Companions[1].Doc);
             Assert.AreEqual(1, bundle2.Companions[1].Doc["entries"]["ceres_port"]["def"]["orgs"].AsArray().Count);
 
+            // The wizard run twice over its own packs edits its vendor and adds no second one.
+            Assert.AreEqual(bundle1.Companions[1].Doc.ToJson(), bundle2.Companions[1].Doc.ToJson());
+            WizardResult Over(WizardResult last, string vendor, int ask) => TacSimStorefrontBundleModel.BuildBundle(
+                "ceres_freeport", "ceres_port", "room.c10_slack_line", vendor, "Belt Alloys Factor", "Tamsin Sato", 75000, "company",
+                new List<StorefrontGoodSpec> { new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = ask, StockQty = 240 } },
+                last.Primary.Doc, last.Companions[0].Doc, last.Companions[1].Doc);
+            var twice = Over(Over(bundle1, "other", 300), "belt_alloys", 800).Companions[1].Doc["entries"]["ceres_port"]["def"]["vendors"];
+            Assert.AreEqual(2, twice.Count);
+            Assert.AreEqual("belt_alloys", twice[0].Str("org"));
+            Assert.AreEqual(800, twice[0]["asks"][0].Int("price_major"));
+            Assert.AreEqual("other", twice[1].Str("org"));
+
             // Rejects duplicate commodity IDs and non-positive bid intake
             var dupGoods = new List<StorefrontGoodSpec>
             {

@@ -300,7 +300,9 @@ export function buildStorefrontBundleDraft(
     asks,
   };
   if (bids.length > 0) vendorObj.bids = bids;
-  vendors.push(vendorObj);
+  // The wizard run again over its own packs edits its vendor.
+  const mine = vendors.findIndex((v) => v.org === vendorSlug && v.storefront === storefrontRef);
+  vendors.splice(mine < 0 ? vendors.length : mine, 1, vendorObj);
 
   portDef.orgs = orgs;
   portDef.vendors = vendors;
