@@ -17263,7 +17263,7 @@ namespace TacSim.UI
                         var comp = bay.Components[ci];
                         string ammoStr = comp.HasAmmo ? $" · {comp.AmmoCurrent}/{comp.AmmoMax} rds" : string.Empty;
                         var ccRow = CreateCardRow(_industryOrderCardsRoot, $"BayComp_{ci}",
-                            comp.Condition != "nominal" ? new Color(0.28f, 0.18f, 0.10f, 0.92f) : new Color(0.08f, 0.16f, 0.24f, 0.92f), 28f);
+                            !TacSimEconomyParsers.IsSoundCondition(comp.Condition) ? new Color(0.28f, 0.18f, 0.10f, 0.92f) : new Color(0.08f, 0.16f, 0.24f, 0.92f), 28f);
                         var cLbl = CreateText(ccRow.transform, $"  [COMP] {comp.Name} ({comp.Condition}){ammoStr}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                         SetRect(cLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-116f, -2f));
                         if (bay.InWorkshop && !bay.IsScrapped)

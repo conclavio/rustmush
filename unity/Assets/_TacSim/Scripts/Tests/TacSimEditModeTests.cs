@@ -10,6 +10,9 @@ namespace TacSim.Tests
 {
     public sealed class TacSimEditModeTests
     {
+        /// <summary>The `tv.status` of a rig 1 that still stands on the ground.</summary>
+        private static readonly JsonNode RigOut = JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }");
+
         [Test]
         public void Json_RoundTrips_NestedObjectsAndArrays()
         {
@@ -11806,6 +11809,7 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Step 5 Refit Dray-P active with cargo + provisions in hold -> CLEAR HOLD FIRST
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -14367,6 +14371,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                coord.Hud.QuestJournal.ObserveRigStatus(RigOut);
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -14871,6 +14876,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.DockingTelemetrySnapshot.Contains("[QUEST DOCK]"));
 
                 // 2. Active Step 3 metals delivery to Stickney Yards -> [QUEST DOCK] approach line appears
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -17680,6 +17686,7 @@ namespace TacSim.Tests
                         ""hold"": { ""unreserved_t"": 90 }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -17948,6 +17955,7 @@ namespace TacSim.Tests
                 string prefilled = null;
                 hud.QuestJournal.OnPrefillCommandRequested += c => prefilled = c;
 
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [
@@ -18272,6 +18280,7 @@ namespace TacSim.Tests
 
                 // 1. Step 3 with 0t metals at Ceres -> [CHECK HOLD]; 5t metals -> [RUN +SHIP/PLAN]
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""aboard_docked_port"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":0,""tank_kg"":10000,""stores_days"":12,""items"":[]}}}"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -18446,6 +18455,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""completed"": [
@@ -18601,6 +18611,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -18773,6 +18784,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -18874,6 +18886,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19009,6 +19022,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19084,6 +19098,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19655,6 +19670,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19755,6 +19771,7 @@ namespace TacSim.Tests
                 hud.CharacterSheet.SetOpen(true);
 
                 // 1. Step 6 post-mine with 0t carbon_ore -> coral #FF7766 [RECOVER RIG FIRST] on BOTH Pilot and Ship & Cargo tabs, no premature [RUN +SHIP/PLAN]
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -19909,6 +19926,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: false);
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -20034,6 +20052,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [{
@@ -20265,6 +20284,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20387,6 +20407,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20472,6 +20493,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20564,6 +20586,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20657,6 +20680,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20771,6 +20795,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_id"": ""#19"",

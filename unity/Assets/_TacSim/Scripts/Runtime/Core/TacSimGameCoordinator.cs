@@ -732,15 +732,18 @@ namespace TacSim.Core
                     if (profile == null) return;
                     _activeAvatarProfile = profile.Clone();
                     _activeAvatarPreset = _activeAvatarProfile.Archetype;
-                    _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
-                    _ownAvatarSent = true;
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
                     string wire = _activeAvatarProfile.ToWireSpec();
-                    if (_ws != null && _ws.IsConnected)
+                    _ownAvatarSent = _ws != null && _ws.IsConnected;
+                    if (_ownAvatarSent)
+                    {
+                        _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
                         ExecutePlayerCommand($"+avatar/set {wire}");
-                    else
-                        Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved customized look locally (connect to sync with other players).");
+                        return;
+                    }
+                    Hud.CharacterSheet.AdoptServerAvatar(_activeAvatarProfile, string.Empty);
+                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved customized look locally (connect to sync with other players).");
                 };
                 Hud.CharacterSheet.OnAvatarProfileResetRequested += () =>
                 {
@@ -1192,13 +1195,19 @@ namespace TacSim.Core
         }
 
         /// <summary>
-        /// The server holds no look for this character: the one picked at login or saved here stays, and goes to
-        /// the server once.
+        /// The server holds no look for this character. One picked at login stays, and goes to the server once. One
+        /// that the server held before was reset, perhaps on another device, and goes here as well.
         /// </summary>
-        private void SendOwnAvatarOnce()
+        private void AnswerNoStoredAvatar(string characterId)
         {
+            if (_ownAvatarSent) return;
+            if (Hud?.CharacterSheet != null && !Hud.CharacterSheet.HasUnsentAvatar)
+            {
+                AdoptOwnAvatar(null, characterId);
+                return;
+            }
             string wire = (Hud?.CharacterSheet?.CommittedAvatarProfile ?? _activeAvatarProfile).ToWireSpec();
-            if (_ownAvatarSent || wire == TacSimAvatarProfile.CreateDefault().ToWireSpec()) return;
+            if (wire == TacSimAvatarProfile.CreateDefault().ToWireSpec()) return;
             if (Hud?.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
             _ownAvatarSent = true;
             string line = $"+avatar/set {wire}";
@@ -3473,10 +3482,11 @@ namespace TacSim.Core
                 _ownAvatarSent = false;
                 _activeAvatarPreset = avatar;
                 _activeAvatarProfile = TacSimAvatarProfile.LoadLocalOrDefault(avatar, chosen.Key);
+                bool pickedNow = _activeAvatarProfile.Archetype != avatar || !TacSimAvatarProfile.HasLocal(chosen.Key);
                 if (_activeAvatarProfile.Archetype != avatar)
                     _activeAvatarProfile.SwitchArchetype(avatar);
                 Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                Hud.CharacterSheet?.SetAvatarProfile(_activeAvatarProfile, markSynced: false);
+                Hud.CharacterSheet?.AdoptServerAvatar(_activeAvatarProfile, pickedNow ? string.Empty : _activeAvatarProfile.ToWireSpec());
                 Hud.CharacterSheet?.SetPilotContext(chosen.Name, "Ceres Freeport", _currentHullBadge, ActiveStage, avatar);
                 await _ws.ConnectAsync(session, chosen.Key, resetResume: true);
                 Hud.SetConnectionBadge(_ws.State);
@@ -6827,7 +6837,6 @@ namespace TacSim.Core
             if (!string.IsNullOrEmpty(selfId))
                 _pendingAvatarCharacterKey = selfId;
 
-            // `null` in a keyframe says only that no look is stored. A reset arrives in `updates`.
             if (data.ContainsKey("self_avatar"))
             {
                 var selfNode = data["self_avatar"];
@@ -6835,7 +6844,7 @@ namespace TacSim.Core
                 if (!string.IsNullOrEmpty(selfSpec) && TacSimAvatarProfile.TryParse(selfSpec, out var parsedSelf))
                     AdoptOwnAvatar(parsedSelf, selfId);
                 else
-                    SendOwnAvatarOnce();
+                    AnswerNoStoredAvatar(selfId);
             }
 
             var avatarsMap = data["avatars"]?.AsObject();

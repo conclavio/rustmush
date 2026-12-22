@@ -591,6 +591,10 @@ namespace TacSim.Core
             return CreateDefault(fallbackPreset);
         }
 
+        /// <summary>A look is saved for this character: every one of them came from the server or went to it.</summary>
+        public static bool HasLocal(string characterId) =>
+            Application.isPlaying && PlayerPrefs.HasKey(ScopedPrefKey(PrefLastAvatarSpec, characterId));
+
         public void SaveLocal(string characterId = null)
         {
             if (!Application.isPlaying) return;
