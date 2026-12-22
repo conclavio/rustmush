@@ -1,10 +1,11 @@
-//! Wave A & PR #1347 parity: actionable 1-click chat offer extraction,
+//! Wave A & PR #1347 parity: chat offer extraction,
 //! HMAC token prose sanitization, silent background UI hydration query
 //! classification, and OSC 52 terminal clipboard encoding.
 
 use std::collections::HashMap;
 
 use base64::Engine as _;
+use mush_proto::{OFFER_TAG, RichText};
 
 use super::backend::sanitize_control_sequences as sanitize;
 
@@ -24,24 +25,41 @@ pub struct ChatOfferAction {
     pub target_npc_id: String,
     /// Short human-readable label for the offer chip.
     pub label: String,
-    /// Exact MUSH command submitted when the player activates the offer.
+    /// The MUSH command the chip puts in the input line. The player sends it (Q-53-6).
     pub command: String,
     /// Secondary (e.g. decline) styling hint.
     pub is_secondary: bool,
     /// Whether the offer carries a full server-signed HMAC token.
     pub has_signed_token: bool,
-    /// Whether activating this chip spends credits or takes an irreversible action
-    /// and therefore requires a two-step confirm arm before submitting.
-    pub requires_confirm: bool,
 }
 
-/// Source trust classification for chat offer extraction (B-60).
+/// Where an event's offers may come from (B-60, B-026).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OfferSource {
-    /// Server `OutputEvent::Sys` (filtered against mail bodies, recaps, and usage help).
-    System,
+pub enum OfferSource<'a> {
+    /// Server `OutputEvent::Sys`. A mail, a note, a recap or an order arrives this way too, one
+    /// event per line, so only the commands the server marked count ([`server_offers`]).
+    System {
+        /// The marked commands of this event.
+        offers: &'a [String],
+    },
     /// Spoken NPC line (`NarrativeKind::Say` from a non-player actor): only signed HMAC tokens allowed.
     NpcSpeech,
+}
+
+/// The commands the server itself offers in `text`: the spans it tagged [`OFFER_TAG`]. A job on a
+/// board offers none here: a list of them would push the offer the player was just made out of the
+/// chip bar.
+#[must_use]
+pub fn server_offers(text: &RichText) -> Vec<String> {
+    let line = text.to_plain_text();
+    if line.contains("; posted by ") && line.contains(". Take it: +") {
+        return Vec::new();
+    }
+    text.spans()
+        .iter()
+        .filter(|span| span.tag.as_deref() == Some(OFFER_TAG))
+        .map(|span| sanitize(&span.text))
+        .collect()
 }
 
 fn short_actor_name(full_name: Option<&str>) -> String {
@@ -55,7 +73,7 @@ fn short_actor_name(full_name: Option<&str>) -> String {
 }
 
 /// Reject mail bodies, `+recap` emits, and `+help`/`Usage:` text inside `Sys` blocks
-/// so pasted or quoted commands never manufacture one-key purchase chips (B-60).
+/// so quoted combat words never reach the space engagement log (B-145).
 #[must_use]
 pub fn looks_like_untrusted_sys_block(raw_text: &str) -> bool {
     let mut non_empty = 0usize;
@@ -85,48 +103,31 @@ pub fn looks_like_untrusted_sys_block(raw_text: &str) -> bool {
     false
 }
 
-/// Extract an optional human-readable credit price hint (e.g. `"500 cr"` or `"12.50 cr"`)
-/// from the same line as an unsigned purchase offer.
-fn extract_price_hint(line: &str) -> Option<String> {
-    let tokens: Vec<&str> = line.split_whitespace().collect();
-    for (idx, &tok) in tokens.iter().enumerate() {
-        let clean = trim_token_punct(tok);
-        let low = clean.to_ascii_lowercase();
-        if let Some(num) = low
-            .strip_suffix("cr")
-            .or_else(|| low.strip_suffix("credits"))
-        {
-            let digits_ok = !num.is_empty()
-                && num.bytes().any(|b| b.is_ascii_digit())
-                && num
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || matches!(b, b',' | b'.'));
-            if digits_ok {
-                return Some(format!("{num} cr"));
-            }
-        }
-        if matches!(low.as_str(), "cr" | "credit" | "credits") && idx > 0 {
-            let prev = trim_token_punct(tokens[idx - 1]);
-            let digits_ok = !prev.is_empty()
-                && prev.bytes().any(|b| b.is_ascii_digit())
-                && prev
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || matches!(b, b',' | b'.'));
-            if digits_ok {
-                return Some(format!("{prev} cr"));
-            }
-        }
+/// The total on the server's own quote line,
+/// `Quote #42: 5 × 10.00 cr = 50.00 cr — good until …`, or on its price
+/// refusal, `Price moved: quote #42 priced at 50.00 cr (above your …`.
+fn quote_total(line: &str) -> Option<&str> {
+    if let Some(moved) = line.strip_prefix("Price moved: quote #") {
+        let (head, _) = moved.split_once(" (above your ")?;
+        return Some(head.split_once(" priced at ")?.1);
     }
-    None
+    let (head, _) = line.strip_prefix("Quote #")?.split_once(" — good until ")?;
+    Some(head.split_once(" = ")?.1)
 }
 
+/// Adds or replaces a chip. On a full bar the oldest one goes, but a review chip never pushes out
+/// an offer the server signed: that one runs out, and the player cannot ask for it again.
 fn upsert_offer(list: &mut Vec<ChatOfferAction>, next: ChatOfferAction) {
     if let Some(slot) = list.iter_mut().find(|o| o.key == next.key) {
         *slot = next;
         return;
     }
     if list.len() >= MAX_CHAT_OFFERS {
-        list.remove(0);
+        let review = next.key.starts_with("survey:") || next.key.starts_with("core:");
+        let Some(goes) = list.iter().position(|o| !(review && o.has_signed_token)) else {
+            return;
+        };
+        list.remove(goes);
     }
     list.push(next);
 }
@@ -236,37 +237,17 @@ fn first_arg_after<'a>(line: &'a str, verb_ci: &str) -> Option<&'a str> {
     trimmed.split_whitespace().next()
 }
 
-fn two_args_after<'a>(line: &'a str, verb_ci: &str) -> Option<(&'a str, &'a str)> {
-    let pos = find_ascii_ci(line, verb_ci)?;
-    let after = &line[pos + verb_ci.len()..];
-    if !after.starts_with(char::is_whitespace) {
-        return None;
-    }
-    let mut it = after.split_whitespace();
-    let a = it.next()?;
-    let b = it.next()?;
-    Some((a, b))
+/// The one argument of `command`, which is `verb` and nothing after that argument.
+fn only_arg_of<'a>(command: &'a str, verb: &str) -> Option<&'a str> {
+    let mut words = command.split_whitespace();
+    let named = words.next()?.eq_ignore_ascii_case(verb);
+    let arg = words.next()?;
+    (named && words.next().is_none()).then_some(arg)
 }
 
-/// Fold actionable chat offer chips from one incoming trusted `Sys` or NPC `Say` block.
-/// Returns `true` if `offers` changed.
-pub fn fold_chat_offers_from_line(
-    offers: &mut Vec<ChatOfferAction>,
-    known_actor_names: &mut HashMap<String, String>,
-    raw_text: &str,
-    speaker_name: Option<&str>,
-) -> bool {
-    fold_chat_offers_from_source(
-        offers,
-        known_actor_names,
-        raw_text,
-        speaker_name,
-        OfferSource::System,
-    )
-}
-
-/// Source-aware offer extractor (B-60):
-/// - `OfferSource::System` skips mail bodies, `+recap` emits, and `Usage:`/`Help:` text.
+/// Source-aware offer extractor (B-60). Returns `true` if `offers` changed.
+/// - `OfferSource::System` reads only the commands the server marked; the rest of the line
+///   teaches actor names and the quoted total, nothing more.
 /// - `OfferSource::NpcSpeech` accepts ONLY server-signed HMAC tokens (never unsigned
 ///   `+core/accept`, `+market/accept`, or unsigned verbs).
 pub fn fold_chat_offers_from_source(
@@ -274,14 +255,12 @@ pub fn fold_chat_offers_from_source(
     known_actor_names: &mut HashMap<String, String>,
     raw_text: &str,
     speaker_name: Option<&str>,
-    source: OfferSource,
+    source: OfferSource<'_>,
 ) -> bool {
     if raw_text.trim().is_empty() {
         return false;
     }
-    if source == OfferSource::System && looks_like_untrusted_sys_block(raw_text) {
-        return false;
-    }
+    let is_system = matches!(source, OfferSource::System { .. });
     let clean_speaker = speaker_name
         .map(sanitize)
         .map(|s| s.trim().to_string())
@@ -301,14 +280,19 @@ pub fn fold_chat_offers_from_source(
         npc_id.to_string()
     };
 
-    for raw_line in raw_text.lines() {
-        let clean_line = sanitize(raw_line);
-        let line = clean_line.trim();
+    let lines: Vec<String> = raw_text.lines().map(sanitize).collect();
+    for (id, name) in lines.iter().filter_map(|l| parse_actor_header(l.trim())) {
+        known_actor_names.insert(id, name);
+    }
+    let readable = match source {
+        OfferSource::System { offers } => offers,
+        OfferSource::NpcSpeech => &lines,
+    };
+
+    for line in readable {
+        let line = line.trim();
         if line.is_empty() {
             continue;
-        }
-        if let Some((id, name)) = parse_actor_header(line) {
-            known_actor_names.insert(id, sanitize(&name));
         }
 
         // 1. +passage/accept (signed token or short form)
@@ -336,15 +320,12 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+passage/accept {npc_id}={fare}.{until}.{hash}"),
                         is_secondary: false,
                         has_signed_token: true,
-                        requires_confirm: fare_minor.is_none_or(|m| m > 0),
                     },
                 );
                 changed = true;
                 continue;
             }
-            if source == OfferSource::System
-                && let Some(id) = tok.strip_prefix('#').filter(|d| is_digits(d))
-            {
+            if is_system && let Some(id) = tok.strip_prefix('#').filter(|d| is_digits(d)) {
                 let npc_id = format!("#{id}");
                 if let Some(s) = speaker_ref {
                     known_actor_names.insert(npc_id.clone(), s.to_string());
@@ -353,19 +334,15 @@ pub fn fold_chat_offers_from_source(
                 let has_signed = offers.iter().any(|o| o.key == key && o.has_signed_token);
                 if !has_signed {
                     let who = label_actor(known_actor_names, &npc_id);
-                    let price_tail = extract_price_hint(line)
-                        .map(|p| format!("{p} · "))
-                        .unwrap_or_default();
                     upsert_offer(
                         offers,
                         ChatOfferAction {
                             key,
                             target_npc_id: npc_id.clone(),
-                            label: format!("Accept Passage ({price_tail}{who})"),
+                            label: format!("Accept Passage ({who})"),
                             command: format!("+passage/accept {npc_id}"),
                             is_secondary: false,
                             has_signed_token: false,
-                            requires_confirm: true,
                         },
                     );
                     changed = true;
@@ -375,9 +352,7 @@ pub fn fold_chat_offers_from_source(
         }
 
         // 2. +passage/board #<id> (System only)
-        if source == OfferSource::System
-            && let Some(arg) = first_arg_after(line, "+passage/board")
-        {
+        if is_system && let Some(arg) = first_arg_after(line, "+passage/board") {
             let tok = trim_token_punct(arg);
             if let Some(id) = tok.strip_prefix('#').filter(|d| is_digits(d)) {
                 let npc_id = format!("#{id}");
@@ -394,7 +369,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+passage/board {npc_id}"),
                         is_secondary: false,
                         has_signed_token: false,
-                        requires_confirm: false,
                     },
                 );
                 changed = true;
@@ -408,15 +382,12 @@ pub fn fold_chat_offers_from_source(
             if let Some(rest) = tok.strip_prefix('#') {
                 let (id, hash) = match rest.split_once('=') {
                     Some((i, h)) if is_digits(i) && is_hex_str(h, 64, 64) => (i, Some(h)),
-                    None if is_digits(rest) && source == OfferSource::System => (rest, None),
+                    None if is_digits(rest) && is_system => (rest, None),
                     _ => ("", None),
                 };
                 if !id.is_empty() {
                     let npc_id = format!("#{id}");
                     let who = label_actor(known_actor_names, &npc_id);
-                    let price_tail = extract_price_hint(line)
-                        .map(|p| format!("{p} · "))
-                        .unwrap_or_default();
                     let command = match hash {
                         Some(h) => format!("+sortie/hire {npc_id}={h}"),
                         None => format!("+sortie/hire {npc_id}"),
@@ -426,11 +397,10 @@ pub fn fold_chat_offers_from_source(
                         ChatOfferAction {
                             key: format!("crew:{npc_id}"),
                             target_npc_id: npc_id,
-                            label: format!("Hire Crew ({price_tail}{who})"),
+                            label: format!("Hire Crew ({who})"),
                             command,
                             is_secondary: false,
                             has_signed_token: hash.is_some(),
-                            requires_confirm: true,
                         },
                     );
                     changed = true;
@@ -440,9 +410,7 @@ pub fn fold_chat_offers_from_source(
         }
 
         // 4. +sortie/board #<id> (System only)
-        if source == OfferSource::System
-            && let Some(arg) = first_arg_after(line, "+sortie/board")
-        {
+        if is_system && let Some(arg) = first_arg_after(line, "+sortie/board") {
             let tok = trim_token_punct(arg);
             if let Some(id) = tok.strip_prefix('#').filter(|d| is_digits(d)) {
                 let npc_id = format!("#{id}");
@@ -456,7 +424,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+sortie/board {npc_id}"),
                         is_secondary: false,
                         has_signed_token: false,
-                        requires_confirm: false,
                     },
                 );
                 changed = true;
@@ -482,7 +449,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+quest/accept {npc_id}={epoch}.{hash}"),
                         is_secondary: false,
                         has_signed_token: true,
-                        requires_confirm: false,
                     },
                 );
                 changed = true;
@@ -508,7 +474,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+quest/decline {npc_id}={epoch}.{hash}"),
                         is_secondary: true,
                         has_signed_token: true,
-                        requires_confirm: true,
                     },
                 );
                 changed = true;
@@ -516,71 +481,57 @@ pub fn fold_chat_offers_from_source(
             }
         }
 
-        // 7. +survey/accept <id> go (System only)
-        if source == OfferSource::System
-            && let Some((sid_raw, go_raw)) = two_args_after(line, "+survey/accept")
+        // 7. +survey/accept <id> (System only). The server states the terms and files nothing.
+        // The form with `go` gives no chip: only the player's own typing commits.
+        if is_system
+            && let Some(sid) = only_arg_of(line, "+survey/accept")
+            && is_id_token(sid)
         {
-            let sid = trim_token_punct(sid_raw);
-            let go = trim_token_punct(go_raw);
-            if is_id_token(sid) && go.eq_ignore_ascii_case("go") {
-                upsert_offer(
-                    offers,
-                    ChatOfferAction {
-                        key: format!("survey:{sid}"),
-                        target_npc_id: sid.to_string(),
-                        label: format!("Accept Survey {sid}"),
-                        command: format!("+survey/accept {sid} go"),
-                        is_secondary: false,
-                        has_signed_token: false,
-                        requires_confirm: true,
-                    },
-                );
-                changed = true;
-                continue;
-            }
+            upsert_offer(
+                offers,
+                ChatOfferAction {
+                    key: format!("survey:{sid}"),
+                    target_npc_id: sid.to_string(),
+                    label: format!("Review Survey {sid}"),
+                    command: format!("+survey/accept {sid}"),
+                    is_secondary: false,
+                    has_signed_token: false,
+                },
+            );
+            changed = true;
+            continue;
         }
 
-        // 8. +core/accept #<id>=go (System only, paid -> requires confirm)
-        if source == OfferSource::System
-            && let Some(arg) = first_arg_after(line, "+core/accept")
+        // 8. +core/accept #<id> (System only). The server states the price and takes nothing.
+        // The form with `=go` gives no chip, as above.
+        if is_system
+            && let Some(id) =
+                only_arg_of(line, "+core/accept").and_then(|arg| arg.strip_prefix('#'))
+            && is_digits(id)
         {
-            let tok = trim_token_punct(arg);
-            if let Some(rest) = tok.strip_prefix('#')
-                && let Some((id, rhs)) = rest.split_once('=')
-                && is_digits(id)
-                && rhs.eq_ignore_ascii_case("go")
-            {
-                let cid = format!("#{id}");
-                let label = match extract_price_hint(line) {
-                    Some(price) => format!("Buy Core {cid} ({price})"),
-                    None => format!("Buy Core {cid}"),
-                };
-                upsert_offer(
-                    offers,
-                    ChatOfferAction {
-                        key: format!("core:{cid}"),
-                        target_npc_id: cid.clone(),
-                        label,
-                        command: format!("+core/accept {cid}=go"),
-                        is_secondary: false,
-                        has_signed_token: false,
-                        requires_confirm: true,
-                    },
-                );
-                changed = true;
-                continue;
-            }
+            let cid = format!("#{id}");
+            upsert_offer(
+                offers,
+                ChatOfferAction {
+                    key: format!("core:{cid}"),
+                    target_npc_id: cid.clone(),
+                    label: format!("Review Core {cid}"),
+                    command: format!("+core/accept {cid}"),
+                    is_secondary: false,
+                    has_signed_token: false,
+                },
+            );
+            changed = true;
+            continue;
         }
 
         // 9. +market/accept [#]<id> (System only, paid -> requires confirm)
-        if source == OfferSource::System
-            && let Some(arg) = first_arg_after(line, "+market/accept")
-        {
+        if is_system && let Some(arg) = first_arg_after(line, "+market/accept") {
             let tok = trim_token_punct(arg);
             let qid = tok.strip_prefix('#').unwrap_or(tok);
             if is_digits(qid) {
-                let label = match extract_price_hint(line) {
-                    Some(price) => format!("Accept Quote #{qid} ({price})"),
+                let label = match lines.first().and_then(|l| quote_total(l.trim())) {
+                    Some(total) => format!("Accept Quote #{qid} ({total})"),
                     None => format!("Accept Quote #{qid}"),
                 };
                 upsert_offer(
@@ -592,7 +543,6 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+market/accept {qid}"),
                         is_secondary: false,
                         has_signed_token: false,
-                        requires_confirm: true,
                     },
                 );
                 changed = true;
@@ -617,7 +567,7 @@ pub fn consume_chat_offer_key(offers: &mut Vec<ChatOfferAction>, key: &str) {
 }
 
 /// Wave A: strip raw signed HMAC offer tokens from graphical scrollback & speech bubbles
-/// AFTER [`fold_chat_offers_from_line`] has extracted the 1-click offer chips.
+/// AFTER [`fold_chat_offers_from_source`] has extracted the 1-click offer chips.
 #[must_use]
 pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
     if raw_text.is_empty() {
@@ -928,6 +878,22 @@ pub fn osc52_copy_bytes(text: &str) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    /// The web and Unity look for the same tags. If the offer word drifts, every offer is hidden
+    /// there; if the player-text word drifts, a player's words are read as the server's.
+    #[test]
+    fn the_span_tags_are_the_web_s_and_unity_s() {
+        let web = include_str!("../../../../web/src/lib/tacsim/chatOffers.ts");
+        assert!(web.contains(&format!("export const OFFER_TAG = \"{OFFER_TAG}\";")));
+        let unity =
+            include_str!("../../../../unity/Assets/_TacSim/Scripts/Runtime/Net/MushProtocol.cs");
+        assert!(unity.contains(&format!("public const string OfferTag = \"{OFFER_TAG}\";")));
+        let theirs = mush_proto::PLAYER_TEXT_TAG;
+        assert!(web.contains(&format!("export const PLAYER_TEXT_TAG = \"{theirs}\";")));
+        assert!(unity.contains(&format!(
+            "public const string PlayerTextTag = \"{theirs}\";"
+        )));
+    }
+
     #[test]
     fn extracts_and_sanitizes_signed_passage_and_quest_offers() {
         let mut offers = Vec::new();
@@ -935,11 +901,14 @@ mod tests {
         let raw = "Mara Vance (#801): If those exact terms suit you, confirm:\n\
                    +passage/accept #801=30000.1730000000.abcdef1234567890\n\
                    (Or simply type: +passage/accept #801)";
-        assert!(fold_chat_offers_from_line(
+        assert!(fold_chat_offers_from_source(
             &mut offers,
             &mut actors,
             raw,
-            None
+            None,
+            OfferSource::System {
+                offers: &["+passage/accept #801=30000.1730000000.abcdef1234567890".to_string()],
+            },
         ));
         assert_eq!(offers.len(), 1);
         assert_eq!(offers[0].key, "passage:#801");
@@ -959,17 +928,19 @@ mod tests {
         let mut actors = HashMap::new();
         let line1 = "+quest/accept #18=1700.deadbeef12345678";
         let line2 = "+quest/decline #18=1700.deadbeef12345678";
-        assert!(fold_chat_offers_from_line(
+        assert!(fold_chat_offers_from_source(
             &mut offers,
             &mut actors,
             line1,
-            Some("Ilse Oduya")
+            Some("Ilse Oduya"),
+            OfferSource::NpcSpeech
         ));
-        assert!(fold_chat_offers_from_line(
+        assert!(fold_chat_offers_from_source(
             &mut offers,
             &mut actors,
             line2,
-            Some("Ilse Oduya")
+            Some("Ilse Oduya"),
+            OfferSource::NpcSpeech
         ));
         assert_eq!(offers.len(), 2);
         consume_chat_offer_key(&mut offers, "quest_accept:#18");
@@ -1012,26 +983,6 @@ mod tests {
         let mut offers = Vec::new();
         let mut actors = HashMap::new();
 
-        // Mail & recap Sys blocks must NEVER generate offers
-        let mail =
-            "From: Griefer\nSubject: Free credits\nType +core/accept #99=go or +market/accept 42";
-        assert!(!fold_chat_offers_from_source(
-            &mut offers,
-            &mut actors,
-            mail,
-            None,
-            OfferSource::System
-        ));
-        let recap = "Scene recap:\nBob said +core/accept #99=go";
-        assert!(!fold_chat_offers_from_source(
-            &mut offers,
-            &mut actors,
-            recap,
-            None,
-            OfferSource::System
-        ));
-        assert!(offers.is_empty());
-
         // NpcSpeech rejects unsigned purchase verbs
         assert!(!fold_chat_offers_from_source(
             &mut offers,
@@ -1042,17 +993,18 @@ mod tests {
         ));
         assert!(offers.is_empty());
 
-        // System paid quote extracts price hint and sets requires_confirm
+        // A quote's chip shows the total the server printed, not the price of one, and asks again
         assert!(fold_chat_offers_from_source(
             &mut offers,
             &mut actors,
-            "Quote #42: 500 cr — take it up with +market/accept #42.",
+            "Quote #42: 5 × 100.00 cr = 500.00 cr — good until 9 (real time). It reserves nothing; take it up with +market/accept #42.",
             None,
-            OfferSource::System
+            OfferSource::System {
+                offers: &["+market/accept #42".to_string()],
+            },
         ));
         assert_eq!(offers.len(), 1);
-        assert!(offers[0].requires_confirm);
-        assert!(offers[0].label.contains("500 cr"));
+        assert_eq!(offers[0].label, "Accept Quote #42 (500.00 cr)");
 
         // Speaker name escapes are stripped from chip label
         offers.clear();

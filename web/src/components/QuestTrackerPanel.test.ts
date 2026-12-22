@@ -738,7 +738,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     const first = render(QuestTrackerPanel, { props: { app, onCmd } });
     const pfStrip = screen.getByLabelText("Tracked quest sailing preflight");
     expect(pfStrip.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pfStrip.textContent).toContain("✓ Propellant 12t");
+    expect(pfStrip.textContent).toContain("Propellant 12t");
     expect(pfStrip.textContent).toContain("✗ Provisions 0d");
     expect(pfStrip.textContent).toContain("→ Stickney Yards");
     first.unmount();
@@ -1173,7 +1173,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pillRec.classList.contains("recover")).toBe(true);
     r6RecCol.unmount();
 
-    // 3. Step 6 post-mine with 1t carbon_ore stowed -> flips to emerald .ready & turn_in marker, shows [PRE-FLIGHT OK] -> Ceres Freeport and hides [PREP]
+    // 3. Step 6 post-mine with 1t carbon_ore stowed -> flips to emerald .ready & turn_in marker, shows [RUN +SHIP/PLAN] -> Ceres Freeport and hides [PREP]
     quests.trackerCollapsed = false;
     const r6Ready = render(QuestTrackerPanel, {
       props: { app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]), onCmd: vi.fn() },
@@ -1185,7 +1185,8 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(r6Ready.container.querySelector(".qmark")?.getAttribute("data-marker")).toBe("turn_in");
     expect(r6Ready.container.textContent).toContain("speak with Rosalind Qureshi-Mbeki");
     const pf6 = screen.getByLabelText("Tracked quest sailing preflight");
-    expect(pf6.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pf6.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pf6.classList.contains("ready")).toBe(false);
     expect(pf6.textContent).toContain("→ Ceres Freeport");
     expect(screen.queryByLabelText("Tracked quest prospecting prep")).toBeNull();
     r6Ready.unmount();
@@ -1337,7 +1338,8 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
     const rOk = render(QuestTrackerPanel, { props: { app: makeApp(10, false), onCmd: vi.fn() } });
     const pfOk = screen.getByLabelText("Tracked quest sailing preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.classList.contains("ready")).toBe(false);
     expect(pfOk.textContent).not.toContain("Restock");
     rOk.unmount();
   });
@@ -1400,10 +1402,11 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfAboard.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
     rAboard.unmount();
 
-    // 3. Provisions stocked -> [PRE-FLIGHT OK] → Stickney Yards
+    // 3. Provisions stocked -> [RUN +SHIP/PLAN] → Stickney Yards
     const rOk = render(QuestTrackerPanel, { props: { app: makeApp(10, false), onCmd: vi.fn() } });
     const pfOk = screen.getByLabelText("Next guided quest sailing preflight");
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.classList.contains("ready")).toBe(false);
     expect(pfOk.textContent).not.toContain("Restock");
     rOk.unmount();
   });
@@ -1491,8 +1494,9 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
     const rOk = render(QuestTrackerPanel, { props: { app: makeTrackedApp(55_000, 10), onCmd: vi.fn() } });
     const pfOk = screen.getByLabelText("Tracked quest sailing preflight");
-    expect(pfOk.classList.contains("ready")).toBe(true);
-    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.classList.contains("ready")).toBe(false);
+    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.classList.contains("ready")).toBe(false);
     expect(pfOk.textContent).toContain("Propellant 55/50t");
     expect(pfOk.textContent).toContain("Provisions 10/5d");
     expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");

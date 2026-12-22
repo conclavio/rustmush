@@ -139,7 +139,7 @@ export function buildFleetBalanceReport(
     if (med > 0 && r.totalArmor > med * 2.2) {
       anomalies.push(`Armor ${(r.totalArmor / med).toFixed(1)}x class median`);
     }
-    if (!r.isShip && r.weaponCount === 0 && !/target|tender|prospector|wrecker|crawler/i.test(r.unitId)) {
+    if (!r.isShip && r.weaponCount === 0 && !isUnarmedByDesign(r)) {
       anomalies.push("Combat unit has 0 mounted weapons");
     }
     if (r.isShip && r.interiorRoomCount === 0 && !/relay/i.test(r.unitId)) {
@@ -663,8 +663,14 @@ const CANONICAL_FLEET_ROLES: ReadonlyArray<FleetRoleDef> = [
   },
 ];
 
-const UTILITY_GROUND_UNIT_RE = /(target|tender|prospector|wrecker|crawler)/i;
+const UTILITY_GROUND_UNIT_RE = /(target|tender|prospector|wrecker|crawler|conduct)/i;
 const RELAY_SHIP_RE = /relay/i;
+
+/** Stations, drones and the utility and proving rigs carry no guns. */
+function isUnarmedByDesign(row: { unitId: string; unitClass: string }): boolean {
+  const unitClass = row.unitClass.toLowerCase();
+  return unitClass === "station" || unitClass === "drone" || UTILITY_GROUND_UNIT_RE.test(row.unitId);
+}
 
 /**
  * Audit campaign fleet roster coverage across the 6 canonical spacecraft and ground
@@ -733,7 +739,9 @@ export function auditFleetRosterCoverage(
     const isUtilityGround = UTILITY_GROUND_UNIT_RE.test(r.unitId);
     const isRelayShip = RELAY_SHIP_RE.test(r.unitId);
 
-    if (r.dryMassT <= 0) {
+    // The mass is part of the logistics block, which only ships and vehicles must have
+    // (`UnitSpec::check` in crates/tacsim/src/definitions/unit.rs). The server sends 0 for the rest.
+    if (r.dryMassT <= 0 && (r.isShip || r.unitClass.toLowerCase() === "vehicle")) {
       findings.push({
         code: "ZERO_MASS_UNIT",
         severity: "error",
@@ -743,7 +751,7 @@ export function auditFleetRosterCoverage(
         message: `Unit '${r.unitId}' has non-positive dry mass (${r.dryMassT} t).`,
       });
     }
-    if (!r.isShip && r.weaponCount === 0 && !isUtilityGround) {
+    if (!r.isShip && r.weaponCount === 0 && !isUnarmedByDesign(r)) {
       findings.push({
         code: "UNARMED_COMBAT_UNIT",
         severity: "error",

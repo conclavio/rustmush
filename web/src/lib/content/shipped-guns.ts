@@ -59,6 +59,9 @@ function num(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
+/** What a multi-pack panel's counts cover. A reference is looked up in the whole catalog. */
+export const SUITE_SCOPE_NOTE = "Counts the open and the staged files only";
+
 /** Lay packs over a catalog. A later pack wins, so give them in the order server, then staged. */
 export function layGunCatalog(
   docs: Iterable<JsonValue | null | undefined>,

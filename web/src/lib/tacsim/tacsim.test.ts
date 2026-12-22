@@ -3642,7 +3642,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       cargoLines: [],
     };
 
-    // 1. Step 3 with 0/5t metals at Ceres -> [CHECK HOLD], then with 5/5t metals -> [PRE-FLIGHT OK]
+    // 1. Step 3 with 0/5t metals at Ceres -> [CHECK HOLD], then with 5/5t metals -> [RUN +SHIP/PLAN]
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3678,7 +3678,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     await tick();
     expect(
-      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 3\/7\] · \[PRE-FLIGHT OK\]/i }).length,
+      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 3\/7\] · \[RUN \+SHIP\/PLAN\]/i }).length,
     ).toBeGreaterThanOrEqual(2);
 
     // 2. Arrived & docked at Stickney Yards -> switches to [QUEST ARRIVED] + clicks +ship/leave
@@ -4371,10 +4371,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     chip1.click();
     expect(cmds[cmds.length - 1]).toBe("+ship/leave");
 
-    // 3. Step 3 metals + provisions + propellant ready -> chip shows [PRE-FLIGHT OK] and plans Stickney
+    // 3. Step 3 metals + provisions + propellant ready -> chip shows [RUN +SHIP/PLAN] and plans Stickney
     app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 10 };
     await tick();
-    expect(chip1.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(chip1.textContent).toContain("[RUN +SHIP/PLAN]");
     chip1.click();
     expect(cmds[cmds.length - 1]).toBe("+ship/plan stickney");
 
@@ -4468,7 +4468,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(store.trade.voyage?.etaIcDays).toBe("13.8");
     expect(store.trade.voyage?.etaUtc).toBe("17:04 UTC today");
 
-    store.observeSys("phoenix (Dray): docked at Ceres Freeport (Berth Gallery).");
+    store.observeSys("phoenix (Dray): docked Ceres Freeport, Berth Gallery.");
     expect(store.trade.voyage).toBeNull();
     store.observeSys("phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 4.2 IC days, about 21:15 UTC today.");
     expect(store.trade.voyage?.destination).toBe("Stickney Yards");
@@ -5708,7 +5708,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     // Destination card displays live sky.chart real-time ETA, burn, stores, and LOW FUEL state
-    expect(document.body.textContent).toContain("~4h 08m real · 50t · 5d · LOW FUEL");
+    expect(document.body.textContent).toContain("~4h 08m real · empty hull 50t · 5d · LOW FUEL");
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
     expect(preflight.textContent).toContain("[CHECK SUPPLIES]");
     expect(preflight.textContent).toContain("Fuel 20/50t");
@@ -6991,11 +6991,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const emptyReadyPill = screen.getByRole("status", { name: "live route fuel preflight" });
-    expect(emptyReadyPill.textContent).toContain("Ready · Fuel 55/50t · Stores 10/5d");
+    expect(emptyReadyPill.textContent).toContain(
+      "[RUN +SHIP/PLAN] Empty hull: Fuel 55/50t · Stores 10/5d",
+    );
+    expect(emptyReadyPill.classList.contains("ready")).toBe(false);
     expect(emptyReadyPill.textContent).toContain("~4h 08m real (~4.1d)");
     expect(emptyReadyPill.textContent).toContain("Hold empty");
     const readyDepartBtn = screen.getByRole("button", { name: /Depart → Stickney Yards/i });
-    expect(readyDepartBtn.getAttribute("data-tone")).toBe("ready");
+    expect(readyDepartBtn.getAttribute("data-tone")).not.toBe("ready");
 
     // 3. Loaded with 30t Metals + 10t Water Ice -> Ready pill shows Cargo ~9900cr
     app.tacsim.observePortTrade({
@@ -7471,7 +7474,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Board Anyway \(\+ship\/board\)/i }));
     expect(cmds).toContain("+ship/board");
 
-    // 2. Refueled + stocked + carrying 30t Metals & 10t Water Ice -> Ready to Board with ETA & Cargo payout
+    // 2. Refueled + stocked + carrying 30t Metals & 10t Water Ice -> [RUN +SHIP/PLAN] with ETA & Cargo payout
     cmds.length = 0;
     app.tacsim.observePortTrade({
       enabled: true,
@@ -7500,8 +7503,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const readyStrip = screen.getByRole("status", { name: "berth pre-boarding readiness" });
-    expect(readyStrip.classList.contains("ready")).toBe(true);
-    expect(readyStrip.textContent).toContain("Ready to Board");
+    expect(readyStrip.querySelector('[data-tone="ready"]')).toBeNull();
+    expect(readyStrip.classList.contains("ready")).toBe(false);
+    expect(readyStrip.textContent).toContain("[RUN +SHIP/PLAN]");
     expect(readyStrip.textContent).toContain("Fuel 55/50t");
     expect(readyStrip.textContent).toContain("Stores 10/5d");
     expect(readyStrip.textContent).toContain("~4h 08m real");
@@ -7743,7 +7747,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.closeModal();
     await tick();
 
-    // 2. Fueled to 55t -> emerald Ready → Stickney Yards (~4h 08m real) opens Sailing modal on click
+    // 2. Fueled to 55t -> [RUN +SHIP/PLAN] → Stickney Yards (~4h 08m real) opens Sailing modal on click
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "ceres",
@@ -7765,8 +7769,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     const cueReady = screen.getByLabelText("minimap corridor status cue");
-    expect(cueReady.classList.contains("ready")).toBe(true);
-    expect(cueReady.textContent).toContain("Ready → Stickney Yards (~4h 08m real)");
+    expect(cueReady.classList.contains("ready")).toBe(false);
+    expect(cueReady.textContent).toContain("[RUN +SHIP/PLAN] → Stickney Yards (~4h 08m real)");
     await fireEvent.click(cueReady);
     await tick();
     expect(app.tacsim.activeModal).toBe("sailing");
@@ -7871,7 +7875,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(cardLow.textContent).toContain("Fuel 0/80t · Stores 0d · Hold 0/100t");
     expect(cardLow.textContent).toContain("Step Ashore (+ship/leave)");
 
-    // 3. Settled on a surface pad with fueled ship + 4t Carbon Ore & 2t Metal Ore stowed -> Surface Pad Ready + payout + 1-click Return
+    // 3. Settled on a surface pad with fueled ship + 4t Carbon Ore & 2t Metal Ore stowed -> [RUN +SHIP/PLAN] + payout + 1-click Return
     app.tacsim.ambient.settledPad = true;
     app.tacsim.observePortTrade({
       enabled: true,
@@ -7897,8 +7901,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     const cardPad = screen.getByLabelText("vehicle bay ship vitals and ore status");
-    expect(cardPad.classList.contains("ready")).toBe(true);
-    expect(cardPad.textContent).toContain("Surface Pad Ready");
+    expect(cardPad.classList.contains("ready")).toBe(false);
+    expect(cardPad.textContent).toContain("[RUN +SHIP/PLAN]");
     expect(cardPad.textContent).toContain("Fuel 45/80t · Stores 12d · Hold 6/100t");
     expect(cardPad.textContent).toContain("4t Carbon Ore + 2t Metal Ore · Est. ~340cr at Ceres Freeport");
     const retBtn = screen.getByRole("button", { name: /Return → Ceres Freeport/i });
@@ -7993,6 +7997,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const sailEntry = app.paletteEntries.find((e) => e.questAction?.key === "corridor.sail.stickney");
     expect(sailEntry).toBeDefined();
     expect(sailEntry?.label).toContain("Sail → Stickney Yards (~4h 08m real)");
+    expect(sailEntry?.questTone).not.toBe("ready");
+    expect(sailEntry?.detail).toContain("Empty hull: Fuel");
     expect(sailEntry?.detail).toContain("Cargo ~9900cr (30t Metals + 10t Water Ice)");
     expect(sailEntry?.insert).toBe("+ship/plan stickney");
 
@@ -9405,6 +9411,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // Follow-up sys confirmation surfaces Invite Leila Aboard
     store.observeSys(
       "Passage agreement filed. +passage shows its status; +passage/board #801 invites them aboard once the fare is reserved.",
+      false,
+      ["+passage/board #801"],
     );
     expect(store.chatOffers).toHaveLength(1);
     expect(store.chatOffers[0]?.label).toBe("Invite Leila Aboard");
@@ -9412,9 +9420,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 2. Crew hiring (+sortie/crew -> +sortie/hire -> +sortie/board)
     store.observeSys("Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres");
-    store.observeSys("Accept: +sortie/hire #802");
+    store.observeSys("Accept: +sortie/hire #802", false, ["+sortie/hire #802"]);
     expect(store.chatOffers.some((o) => o.label === "Hire Crew (Tomas)" && o.command === "+sortie/hire #802")).toBe(true);
-    store.observeSys("Board: +sortie/board #802");
+    store.observeSys("Board: +sortie/board #802", false, ["+sortie/board #802"]);
     expect(store.chatOffers.some((o) => o.label === "Board Crew (Tomas)" && o.command === "+sortie/board #802")).toBe(true);
 
     // 3. Quest accept + decline pair clears together on consume
@@ -9437,7 +9445,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       exits: [],
       ambient: {},
     });
-    store.observeSys("To accept it, type: +survey/accept 44 go");
+    store.observeSys("  For its terms, type: +survey/accept 44", false, ["+survey/accept 44"]);
     expect(store.chatOffers).toHaveLength(1);
     store.observeRoom({
       id: "#101",
@@ -10303,7 +10311,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const decoupledBtn = screen.getByRole("button", { name: "Decoupled" });
     expect(decoupledBtn.classList.contains("active")).toBe(true);
     expect(decoupledBtn.getAttribute("aria-pressed")).toBe("true");
-    app.tacsim.observeSys("Phoenix docked at Ceres Freeport.");
+    app.tacsim.observeSys("07:55 UTC Phoenix docked at Ceres Freeport, Berth Gallery.");
     await tick();
     expect(screen.getByRole("button", { name: "Decouple" }).classList.contains("active")).toBe(false);
 
@@ -10350,7 +10358,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const apBtn = screen.getByRole("button", { name: "Autopilot: ceres" });
     expect(apBtn.classList.contains("active")).toBe(true);
     expect(apBtn.getAttribute("aria-pressed")).toBe("true");
-    app.tacsim.observeSys("Phoenix docked at Ceres Freeport.");
+    app.tacsim.observeSys("07:55 UTC Phoenix docked at Ceres Freeport, Berth Gallery.");
     await tick();
     expect(screen.getByRole("button", { name: "Autopilot" }).classList.contains("active")).toBe(false);
 

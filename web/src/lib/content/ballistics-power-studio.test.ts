@@ -17,6 +17,7 @@ import {
   isBallisticsPowerPackDoc,
   type BallisticsPowerCatalogPackInput,
 } from "./ballistics-power-studio";
+import { SHIPPED_GUNS } from "./shipped-guns";
 
 describe("ballistics-power-studio", () => {
   it("evaluates direct-fire resolution hit curves with p_min/p_max clamps and monotonicity checks", () => {
@@ -256,5 +257,37 @@ describe("ballistics-power-studio", () => {
     expect(emptyReport.suiteScore).toBe(0);
     expect(emptyReport.grade).toBe("F");
     expect(emptyReport.findings.map((f) => f.code)).toEqual(["EMPTY_SUPPORT_SUITE"]);
+  });
+
+  const content = (rel: string): BallisticsPowerCatalogPackInput => ({
+    packId: rel,
+    doc: JSON.parse(readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content", rel), "utf8")) as JsonValue,
+  });
+
+  it("finds the ammunition of a staged gun in the shipped packs", () => {
+    const report = auditCatalogBallisticsPowerSuite([
+      content("ammunition/he_105.json"),
+      content("weapons/laser_mk1.json"),
+    ]);
+    expect(report.findings.filter((f) => f.severity === "error")).toEqual([]);
+    expect(report.linkedWeaponAmmoCount).toBe(1);
+    expect(report.unusedAmmoIds).toEqual([]);
+
+    // With no ammunition pack staged, the gun is still checked.
+    const withCores = auditCatalogBallisticsPowerSuite([content("cores/cores.json"), content("weapons/laser_mk1.json")]);
+    expect(withCores.linkedWeaponAmmoCount).toBe(1);
+  });
+
+  it("calls an unknown ammunition an error only when every pack was read", () => {
+    const gun = content("weapons/laser_mk1.json");
+    const doc = JSON.parse(JSON.stringify(gun.doc)) as { entries: Record<string, { def: Record<string, unknown> }> };
+    Object.values(doc.entries)[0]!.def.ammunition = "tacsim.ammunition.nowhere";
+    const inputs = [content("cores/cores.json"), { packId: gun.packId, doc: doc as unknown as JsonValue }];
+    const codes = (unread: boolean) =>
+      auditCatalogBallisticsPowerSuite(inputs, { ...SHIPPED_GUNS, unread })
+        .findings.filter((f) => f.severity === "error")
+        .map((f) => f.code);
+    expect(codes(false)).toEqual(["UNKNOWN_WEAPON_AMMO_REF"]);
+    expect(codes(true)).toEqual([]);
   });
 });
