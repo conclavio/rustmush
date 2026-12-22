@@ -30,6 +30,8 @@
     type AvatarProfile,
   } from "$lib/tacsim/avatar";
 
+  import { onDestroy } from "svelte";
+
   let { app, onClose }: { app: GameApp; onClose: () => void } = $props();
 
   let subTab = $state<"hair" | "gear" | "colors">("hair");
@@ -62,6 +64,8 @@
     AVATAR_GEAR.Accessories,
     AVATAR_GEAR.Weathered,
   ];
+
+  onDestroy(() => app.tacsim.discardAvatarEdits());
 
   function updateDraft(next: AvatarProfile): void {
     app.tacsim.previewSelfAvatar(next);
