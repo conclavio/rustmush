@@ -15,6 +15,14 @@ import {
   repairSpaceFit,
   type SpaceFitUnitRef,
 } from "./space-fit-audit";
+import { layGunCatalog } from "./shipped-guns";
+
+function mountPackOf(mountId: string, family: JsonValue): JsonValue {
+  return {
+    manifest: { id: `pack.${mountId}`, version: 1 },
+    entries: { [mountId]: { kind: "space_mount", def: { label: "A new mount", family } } },
+  };
+}
 
 const SAMPLE_SPACE_FITS: JsonValue = {
   manifest: { id: "tacsim.pack.space_fits", version: 1, kind: "rules_definition", requires: [] },
@@ -172,6 +180,41 @@ describe("space-fit-audit", () => {
     expect(codes(swapped.doc)).toEqual([]);
   });
 
+  it("reads a slot's family and modes from its row, whatever the row is called", () => {
+    const id = "tacsim.space_fit.gunboat";
+    const fitOf = (slot: object): JsonValue => ({
+      entries: { [id]: { kind: "space_fit", def: { unit: "tacsim.unit.dray", mounts: [{ id: "m1", ...slot }] } } },
+    });
+    const errors = (doc: JsonValue, guns: ReturnType<typeof layGunCatalog>): string[] => {
+      const def = (doc as unknown as { entries: Record<string, { def: JsonValue }> }).entries[id]!.def;
+      return analyzeSpaceFit(def, guns).findings.filter((f) => f.severity === "error").map((f) => f.code);
+    };
+    const beam = "tacsim.space_mount.heavy_beam";
+    const guns = layGunCatalog([
+      mountPackOf(beam, { laser: { modes: { offence: { cycle_ms: 5000 } } } }),
+      mountPackOf("tacsim.space_mount.hail", { point_defence: { burst_rounds: 50 } }),
+      mountPackOf("tacsim.space_mount.laser_guided_tubes", { tubes: { salvo: 2 } }),
+    ]);
+    for (const slot of [
+      { mount: beam, modes: ["offence"], mode: "offence" },
+      { mount: "tacsim.space_mount.hail", magazine: 900_000 },
+      { mount: "tacsim.space_mount.laser_guided_tubes", magazine: 12 },
+      // No known pack declares this row, so nobody here can tell its family.
+      { mount: "tacsim.space_mount.not_seen_laser", magazine: 900_000 },
+    ]) {
+      const doc = fitOf(slot);
+      expect(errors(doc, guns), slot.mount).toEqual([]);
+      expect(repairSpaceFit(doc, id, guns)).toEqual({ doc, fixedCount: 0 });
+    }
+
+    // The loader refuses a mode that the row does not work in.
+    const dual = fitOf({ mount: beam, modes: ["offence", "defence"], mode: "defence" });
+    expect(errors(dual, guns)).toEqual(["INVALID_LASER_MODE"]);
+    expect(repairSpaceFit(dual, id, guns).doc).toEqual(
+      fitOf({ mount: beam, modes: ["offence"], mode: "offence" }),
+    );
+  });
+
   it("skips single-mode lasers when flipping dual-mode posture and repairs non-positive RCS rates in balanceSpaceFitRcsDamping", () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.space_fits", version: 1 },
@@ -249,7 +292,7 @@ describe("space-fit-audit", () => {
     expect(healSpaceFitPack(shippedDoc, shippedUnits).changed).toBe(false);
   });
 
-  it("adds no fit to an empty space_fits pack, respects custom knownMountIds, and heals idempotently", () => {
+  it("adds no fit to an empty space_fits pack, takes a mount row that a laid pack declares, and heals idempotently", () => {
     const emptyPack: JsonValue = {
       manifest: { id: "tacsim.pack.space_fits", version: 1, kind: "rules_definition", requires: [] },
       entries: {},
@@ -268,7 +311,7 @@ describe("space-fit-audit", () => {
     const heal = healSpaceFitPack(emptyPack, fleet);
     expect((heal.doc as { entries: object }).entries).toEqual({});
 
-    // Custom mount ID accepted when supplied in knownMountIds
+    // A mount row counts as known once its pack is laid over the shipped ones.
     const customDoc: JsonValue = {
       manifest: {
         id: "tacsim.pack.space_fits",
@@ -290,7 +333,10 @@ describe("space-fit-audit", () => {
       },
     };
     expect(analyzeSpaceFitPackReadiness(customDoc, []).unknownMountRefCount).toBe(1);
-    const withCustom = analyzeSpaceFitPackReadiness(customDoc, [], ["mod.space_mount.heavy_laser"]);
+    const mountPack = mountPackOf("mod.space_mount.heavy_laser", {
+      laser: { modes: { defence: { cycle_ms: 4000 } } },
+    });
+    const withCustom = analyzeSpaceFitPackReadiness(customDoc, [], layGunCatalog([mountPack]));
     expect(withCustom.unknownMountRefCount).toBe(0);
     expect(withCustom.readinessScore).toBe(100);
     expect(withCustom.readyForRelease).toBe(true);

@@ -4,6 +4,7 @@ import type { JsonValue } from "$lib/proto";
 import {
   SHIPPED_GUNS,
   gunHeatBudget,
+  mayMissReferences,
   unitsWithoutHeatCeiling,
   type GunCatalog,
 } from "./shipped-guns";
@@ -533,6 +534,7 @@ export function analyzeGroundWeaponPackReadiness(
   }
   weaponIds.sort(compareWeaponOrdinal);
 
+  const mayMiss = mayMissReferences(doc, guns);
   const validAmmoSet = new Set<string>([
     ...guns.ammunition.keys(),
     ...inlineAmmoIds,
@@ -567,7 +569,7 @@ export function analyzeGroundWeaponPackReadiness(
     const rep = auditGroundWeaponDef((def ?? null) as JsonValue | null, eid, guns);
     const label = String(def?.label ?? eid);
     const ammo = String(def?.ammunition ?? "").trim();
-    const ammoKnown = !ammo || validAmmoSet.has(ammo);
+    const ammoKnown = !ammo || mayMiss || validAmmoSet.has(ammo);
 
     if (rep.delivery === "beam") beamCount++;
     else directCount++;
@@ -710,6 +712,7 @@ export function healGroundWeaponPack(
   }
   weaponIds.sort(compareWeaponOrdinal);
 
+  const mayMiss = mayMissReferences(doc, guns);
   const validAmmoSet = new Set<string>([
     ...guns.ammunition.keys(),
     ...inlineAmmoIds,
@@ -735,7 +738,7 @@ export function healGroundWeaponPack(
     const delivery: "direct" | "beam" =
       String(def.delivery ?? "").trim() === "beam" ? "beam" : "direct";
     const ammo = String(def.ammunition ?? "").trim();
-    if (!ammo || !validAmmoSet.has(ammo)) {
+    if (!ammo || (!mayMiss && !validAmmoSet.has(ammo))) {
       def.ammunition = inferCanonicalAmmoId(eid, delivery);
       ammoRefsRepaired++;
     }

@@ -4,6 +4,7 @@
 // calculators, and Dray / Dray-P stowage density calculator for the
 // Content Studio Components & Industry Workbench.
 import type { JsonValue } from "../proto";
+import { SHIPPED_GUNS, spaceMountRow, type GunCatalog, type SpaceMountRow } from "./shipped-guns";
 import type { GoodCatalogEntry } from "./store";
 
 export type ComponentDocShape =
@@ -849,33 +850,23 @@ export function updateSpaceMountFamily(
   return clone as JsonValue;
 }
 
-/** True when a `space_mount` row ID refers to a laser mount (which uses `modes`/`mode`, never `magazine`). */
-export function isLaserSpaceMountId(mountId: string): boolean {
-  return mountId.toLowerCase().includes("laser");
-}
-
-/** Loader magazine cap for a `space_mount` row ID (`null` for lasers). */
-export function spaceMountMagazineCap(mountId: string): number | null {
-  if (isLaserSpaceMountId(mountId)) return null;
-  const lower = mountId.toLowerCase();
-  if (lower.includes("pd") || lower.includes("rotary") || lower.includes("point_defence")) {
-    return 1_000_000;
-  }
-  return 60_000;
+/** The most a slot of this family stows: `SpaceMountFamily::magazine_cap` in
+ * `crates/tacsim/src/definitions/space_mount.rs`. A laser keeps no magazine. */
+export function spaceMountMagazineCap(family: SpaceMountRow["family"]): number {
+  return family === "laser" ? 0 : family === "point_defence" ? 1_000_000 : 60_000;
 }
 
 /** Sensible default magazine size when switching a space fit mount to a non-laser family. */
-export function defaultSpaceMountMagazine(mountId: string): number {
-  const lower = mountId.toLowerCase();
-  if (lower.includes("pd") || lower.includes("rotary") || lower.includes("point_defence")) return 2000;
-  if (lower.includes("tube")) return 12;
-  return 40;
+function defaultSpaceMountMagazine(family: SpaceMountRow["family"]): number {
+  return family === "point_defence" ? 2000 : family === "tubes" ? 12 : 40;
 }
 
-/** Bring one slot within `SpaceFitDef::check_against` (`crates/tacsim/src/definitions/space_mount.rs`). */
+/** Bring one slot within `SpaceFitDef::check_against` (`crates/tacsim/src/definitions/space_mount.rs`).
+ * The magazine and the modes of a slot whose row no known pack declares stay as they are. */
 export function sanitizeSpaceFitMount(
   mountObj: Record<string, unknown>,
   otherIds: ReadonlySet<string>,
+  guns: GunCatalog = SHIPPED_GUNS,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...mountObj };
   const rawId = typeof out.id === "string" ? out.id.trim() : "";
@@ -887,23 +878,25 @@ export function sanitizeSpaceFitMount(
   const mountId = typeof out.mount === "string" ? out.mount.trim() : "tacsim.space_mount.rotary_pd";
   out.mount = mountId;
 
-  if (isLaserSpaceMountId(mountId)) {
+  const row = spaceMountRow(mountId, guns);
+  if (!row) return out;
+  if (row.family === "laser") {
     delete out.magazine;
     const rawModes = Array.isArray(out.modes)
-      ? out.modes.filter((m): m is string => m === "offence" || m === "defence")
+      ? out.modes.filter((m): m is string => row.laserModes.includes(m))
       : [];
     const uniqueModes = [...new Set(rawModes)];
-    const modes = uniqueModes.length > 0 ? uniqueModes : ["offence", "defence"];
+    const modes = uniqueModes.length > 0 ? uniqueModes : [...row.laserModes];
     out.modes = modes;
     const curMode = typeof out.mode === "string" ? out.mode : "";
-    out.mode = modes.includes(curMode) ? curMode : modes[0]!;
+    out.mode = modes.includes(curMode) ? curMode : modes[0];
   } else {
     delete out.modes;
     delete out.mode;
-    const cap = spaceMountMagazineCap(mountId) ?? 60_000;
+    const cap = spaceMountMagazineCap(row.family);
     const rawMag = typeof out.magazine === "number" && Number.isFinite(out.magazine)
       ? out.magazine
-      : defaultSpaceMountMagazine(mountId);
+      : defaultSpaceMountMagazine(row.family);
     out.magazine = Math.max(0, Math.min(cap, Math.round(rawMag)));
   }
   return out;
@@ -914,6 +907,7 @@ export function addSpaceFitMount(
   doc: JsonValue,
   entryId: string,
   mountSpec: { id: string; mount: string; magazine?: number; modes?: string[]; mode?: string },
+  guns: GunCatalog = SHIPPED_GUNS,
 ): JsonValue {
   if (!hasObjectEntry(doc, entryId)) return doc;
   const rawDef = asRecord(asRecord(asRecord(doc).entries)[entryId]).def;
@@ -925,7 +919,7 @@ export function addSpaceFitMount(
   const def = asRecord(entry.def);
   const mounts = Array.isArray(def.mounts) ? [...def.mounts] : [];
   const otherIds = new Set(mounts.map((m) => String(asRecord(m).id ?? "")));
-  mounts.push(sanitizeSpaceFitMount({ ...mountSpec }, otherIds));
+  mounts.push(sanitizeSpaceFitMount({ ...mountSpec }, otherIds, guns));
   entries[entryId] = { ...entry, def: { ...def, mounts } };
   clone.entries = entries;
   return clone as JsonValue;
@@ -936,6 +930,7 @@ export function updateSpaceFitMount(
   entryId: string,
   mountIndex: number,
   patch: Record<string, unknown>,
+  guns: GunCatalog = SHIPPED_GUNS,
 ): JsonValue {
   if (!hasObjectEntry(doc, entryId)) return doc;
   const rawDef = asRecord(asRecord(asRecord(doc).entries)[entryId]).def;
@@ -952,7 +947,7 @@ export function updateSpaceFitMount(
       .map((m) => String(asRecord(m).id ?? "")),
   );
   const merged = { ...asRecord(mounts[mountIndex]), ...patch };
-  mounts[mountIndex] = sanitizeSpaceFitMount(merged, otherIds);
+  mounts[mountIndex] = sanitizeSpaceFitMount(merged, otherIds, guns);
   entries[entryId] = { ...entry, def: { ...def, mounts } };
   clone.entries = entries;
   return clone as JsonValue;

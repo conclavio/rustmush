@@ -73,6 +73,27 @@ describe("weapon-compare presets and hit-curve comparison", () => {
     }
   });
 
+  it("knows a new beam charge from the pack that declares it", () => {
+    const gun = "tacsim.weapon.laser_mk2";
+    const charge = "tacsim.ammunition.pulse_mk2";
+    const laserPack = (delivery: string): JsonValue => ({
+      entries: { [gun]: { kind: "weapon", def: { label: "Laser", ammunition: charge, delivery, bands: [] } } },
+    });
+    const ammoAfter = (doc: JsonValue, preset: string, guns?: ReturnType<typeof layGunCatalog>): unknown =>
+      (applyWeaponRolePreset(doc, gun, preset, guns) as { entries: Record<string, { def: Record<string, unknown> }> })
+        .entries[gun]!.def.ammunition;
+    const guns = layGunCatalog([
+      { entries: { [charge]: { kind: "ammunition", def: { penetration_class: "beam" } } } },
+    ]);
+    expect(ammoAfter(laserPack("beam"), "beam_laser", guns)).toBe(charge);
+    expect(ammoAfter(laserPack("beam"), "tank_cannon", guns)).toBe("tacsim.ammunition.he_105");
+    // The charge tells, and not the delivery that an earlier edit left behind.
+    expect(ammoAfter(laserPack("direct"), "beam_laser", guns)).toBe(charge);
+    // Nobody here has the charge's pack, so the gun's own delivery tells.
+    expect(ammoAfter(laserPack("beam"), "beam_laser")).toBe(charge);
+    expect(ammoAfter(laserPack("beam"), "tank_cannon")).toBe("tacsim.ammunition.he_105");
+  });
+
   it("reads every benchmark from its shipped pack", () => {
     const dir = path.resolve(process.cwd(), "../crates/tacsim/content/weapons");
     const shipped = fs.readdirSync(dir).flatMap((file) =>

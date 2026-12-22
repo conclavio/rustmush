@@ -96,9 +96,10 @@
   },
   "spaceFitFleetReadinessAndPackHealer": {
     "beforeHeal": {
-      "totalErrors": 5,
+      "totalErrors": 3,
       "totalWarnings": 6,
-      "autoFixableCount": 6
+      "autoFixableCount": 4,
+      "readinessScore": 19
     },
     "afterHeal": {
       "repairedFitFields": 0,

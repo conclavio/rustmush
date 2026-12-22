@@ -8,6 +8,7 @@
   import type { GameApp } from "$lib/game.svelte";
   import type { JsonValue } from "$lib/proto";
   import { ContentStudioRpc, readForEdit } from "$lib/content/rpc";
+  import { readServerGunPacks } from "$lib/content/shipped-guns";
   import CatalogStudio from "./CatalogStudio.svelte";
   import CorridorStudio from "./CorridorStudio.svelte";
   import NpcStudio from "./NpcStudio.svelte";
@@ -691,6 +692,25 @@
     };
   });
 
+  let gunPackReads = 0;
+  let gunPacksFailed = $state(false);
+
+  function takeCatalog(raw: JsonValue): void {
+    const docs = catalog.server_packs?.docs ?? [];
+    catalog = { ...parseCatalog(raw), server_packs: { docs, unread: true } };
+    void readGunPacks();
+  }
+
+  async function readGunPacks(): Promise<void> {
+    if (!rpc) return;
+    const turn = ++gunPackReads;
+    gunPacksFailed = false;
+    const read = await readServerGunPacks(rpc, catalog.packs);
+    if (turn !== gunPackReads) return;
+    catalog = { ...catalog, server_packs: read };
+    gunPacksFailed = read.unread;
+  }
+
   async function refreshCatalogAndLoad(initialPackId?: string): Promise<void> {
     if (!rpc) return;
     loading = true;
@@ -702,7 +722,7 @@
       return;
     }
     if (res.status === "catalog") {
-      catalog = parseCatalog(res.catalog);
+      takeCatalog(res.catalog);
       const target = initialPackId ?? selectedPackId;
       if (target) {
         await loadPack(target);
@@ -1192,7 +1212,7 @@
       showActiveStagedCopy();
       const catRes = await rpc.request({ op: "catalog" });
       if (catRes.status === "catalog") {
-        catalog = parseCatalog(catRes.catalog);
+        takeCatalog(catRes.catalog);
         const updatedPack = catalog.packs.find((p) => p.id === selectedPackId);
         if (updatedPack) {
           latchedVersion = updatedPack.latched_version;
@@ -1669,6 +1689,13 @@
     </div>
 
     <div class="editor-pane">
+      {#if gunPacksFailed && (subTab === "units" || subTab === "components" || subTab === "workspace")}
+        <div class="banner" role="status" data-testid="gun-packs-unread">
+          The server's gun, ammunition and space mount packs could not all be read. A gun may be scored
+          with its shipped figures, and a reference that leads nowhere is not marked.
+          <button type="button" class="small-btn" onclick={() => void readGunPacks()}>Read them again</button>
+        </div>
+      {/if}
       {#if subTab === "stations"}
         <StationLayoutStudio
           {documentJson}

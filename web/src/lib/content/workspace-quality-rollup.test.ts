@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
+import { emptyCatalog, type CatalogData, type UnitCatalogEntry } from "./store";
 import {
   analyzeWorkspaceQualityDelta,
   analyzeWorkspaceQualityRollup,
@@ -145,6 +146,76 @@ function makeMixedBrokenWorkspace(): WorkspaceQualityFileInput[] {
   ];
 }
 
+/** A new gun and a new fit, and the new ammunition, mount and hull that they name. */
+function makeCrossReferencedWorkspace(): Array<{ id: string; repoPath: string; currentDoc: JsonValue }> {
+  type JsonObject = Record<string, JsonValue>;
+  const shipped = (file: string): { manifest: JsonObject; entries: Record<string, { def: JsonObject }> } =>
+    JSON.parse(readFileSync(resolve(__dirname, "../../../../crates/tacsim/content", file), "utf8"));
+  // A shipped entry under a new id, in a pack of its own.
+  const renamed = (
+    file: string,
+    entry: string,
+    packId: string,
+    id: string,
+    change: JsonObject = {},
+    requires: JsonValue[] = [],
+  ): JsonValue => {
+    const doc = shipped(file);
+    const was = doc.entries[entry]!;
+    return {
+      manifest: { ...doc.manifest, id: packId, requires },
+      entries: { [id]: { ...was, def: { ...was.def, ...change } } },
+    } as unknown as JsonValue;
+  };
+  const corvette = shipped("space/fits.json").entries["tacsim.space_fit.corvette"]!.def;
+  const slots = (corvette.mounts as JsonObject[]).map((m, i) =>
+    i === 0 ? { id: "beam", mount: "tacsim.space_mount.heavy_beam", modes: ["defence"], mode: "defence" } : m,
+  );
+  return [
+    {
+      id: "gun",
+      repoPath: "weapons/cannon_120.json",
+      currentDoc: renamed(
+        "weapons/cannon_105.json", "tacsim.weapon.cannon_105",
+        "tacsim.pack.cannon_120", "tacsim.weapon.cannon_120", { ammunition: "tacsim.ammunition.he_120" },
+      ),
+    },
+    {
+      id: "fit",
+      repoPath: "space/gunboat_fit.json",
+      currentDoc: renamed(
+        "space/fits.json", "tacsim.space_fit.corvette",
+        "tacsim.pack.gunboat_fit", "tacsim.space_fit.gunboat",
+        { unit: "tacsim.unit.gunboat", mounts: slots },
+        [{ id: "tacsim.pack.space_mounts", version: 1 }],
+      ),
+    },
+    {
+      id: "ammunition",
+      repoPath: "ammunition/he_120.json",
+      currentDoc: renamed(
+        "ammunition/he_105.json", "tacsim.ammunition.he_105", "tacsim.pack.he_120", "tacsim.ammunition.he_120",
+      ),
+    },
+    {
+      id: "mount",
+      repoPath: "space/heavy_beam.json",
+      currentDoc: renamed(
+        "space/mounts.json", "tacsim.space_mount.turret_laser",
+        "tacsim.pack.heavy_beam", "tacsim.space_mount.heavy_beam",
+      ),
+    },
+    {
+      id: "hull",
+      repoPath: "units/gunboat.json",
+      currentDoc: renamed(
+        "units/corvette.json", "tacsim.unit.corvette", "tacsim.pack.gunboat", "tacsim.unit.gunboat",
+        {}, [{ id: "tacsim.pack.plants", version: 1 }],
+      ),
+    },
+  ];
+}
+
 describe("workspace-quality-rollup (Engine #100)", () => {
   it("classifies all 28 supported Content Studio pack domains and unsupported scripts", () => {
     expect(detectWorkspacePackDomain({ entries: { "room.a": { kind: "room", def: {} } } }, "atlas/neighborhood.x.json")).toBe("station");
@@ -210,6 +281,68 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     const second = healWorkspaceStagedPacks(nextFiles, null);
     expect(second.healed).toBe(false);
     expect(second.totalActions).toBe(0);
+  });
+
+  it("changes no reference to an entry that another staged pack or the server holds", () => {
+    const files = makeCrossReferencedWorkspace();
+    const catalog = {
+      ...emptyCatalog(),
+      units: [{ unit_id: "tacsim.unit.dray", is_ship: true } as UnitCatalogEntry],
+    };
+    const gunAndFit = files.filter((f) => f.id === "gun" || f.id === "fit");
+    const others = files.filter((f) => f.id !== "gun" && f.id !== "fit").map((f) => f.currentDoc);
+    const onServer = { ...catalog, server_packs: { docs: others, unread: false } };
+    const cases: Array<[typeof files, CatalogData]> = [[files, catalog], [gunAndFit, onServer]];
+    for (const [staged, cat] of cases) {
+      // The gun lacks only the pin of its ammunition's pack. The rest is as the author wrote it.
+      const gun = staged[0]!.currentDoc as { manifest: Record<string, JsonValue> };
+      const pinned = {
+        ...gun,
+        manifest: { ...gun.manifest, requires: [{ id: "tacsim.pack.he_120", version: 1 }] },
+      };
+      const { healedFiles } = healWorkspaceStagedPacks(staged, cat);
+      expect(healedFiles.map((f) => [f.id, f.nextDoc])).toEqual([["gun", pinned]]);
+      const next = staged.map((f) => (f.id === "gun" ? { ...f, currentDoc: pinned } : f));
+      // A fit with a fault of its own gets that fault mended, and keeps its mount and its hull.
+      const fit = staged[1]!;
+      const faulty = JSON.parse(JSON.stringify(fit.currentDoc));
+      delete faulty.entries["tacsim.space_fit.gunboat"].def.mounts[0].mode;
+      expect(
+        healWorkspaceStagedPacks(next.map((f) => (f.id === "fit" ? { ...f, currentDoc: faulty } : f)), cat)
+          .healedFiles.map((f) => [f.id, f.nextDoc]),
+      ).toEqual([["fit", fit.currentDoc]]);
+      expect(healWorkspaceStagedPacks(next, cat).healed).toBe(false);
+      const delta = analyzeWorkspaceQualityDelta(
+        next.map((f) => ({ ...f, baselineDoc: f.currentDoc })),
+        cat,
+      );
+      for (const id of ["gun", "fit"]) {
+        expect(delta.rows.find((r) => r.id === id)).toMatchObject({ baselineErrors: 0, currentErrors: 0, currentReady: true });
+      }
+      const domains = auditWorkspaceCatalogExecutiveMatrix(next, cat).domains;
+      expect(domains.find((d) => d.domainId === "ground_weapons")).toMatchObject({ errorCount: 0 });
+    }
+
+    // While a server pack is unread, nobody can say that a reference leads nowhere.
+    const notRead = { ...catalog, server_packs: { docs: [], unread: true } };
+    expect(healWorkspaceStagedPacks(gunAndFit, notRead).healed).toBe(false);
+    expect(healWorkspaceStagedPacks(gunAndFit, catalog).healedFiles.map((f) => f.id)).toEqual(["fit", "gun"]);
+  });
+
+  it("judges the arsenal of a workspace by its staged units", () => {
+    // A new laser on a new tank that cools it well.
+    const read = (file: string) =>
+      JSON.parse(
+        readFileSync(resolve(__dirname, "../../../../crates/tacsim/content", file), "utf8")
+          .replaceAll("laser_mk1", "laser_mk9")
+          .replace('"heat_dissipation_per_s": 3', '"heat_dissipation_per_s": 1000'),
+      );
+    const gun = { id: "gun", repoPath: "weapons/laser_mk9.json", currentDoc: read("weapons/laser_mk1.json") };
+    const unit = { id: "unit", repoPath: "units/tank.json", currentDoc: read("units/line_tank_laser.json") };
+    const codes = (files: Array<typeof gun>) =>
+      auditWorkspaceCatalogExecutiveMatrix(files).topBlockers.map((b) => b.code);
+    expect(codes([gun])).toContain("NO_THERMALLY_SUSTAINABLE_WEAPON");
+    expect(codes([gun, unit])).not.toContain("NO_THERMALLY_SUSTAINABLE_WEAPON");
   });
 
   it("audits a multi-domain slice of real shipped repository packs cleanly", () => {

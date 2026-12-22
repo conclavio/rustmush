@@ -40,7 +40,7 @@
     updateUnitMobility,
     validateUnitShipModel,
   } from "$lib/content/unit-ship-editor";
-  import { gunFigures, layGunCatalog } from "$lib/content/shipped-guns";
+  import { gunFigures, studioGunCatalog } from "$lib/content/shipped-guns";
   import {
     CATALOG_DUEL_TARGET_PREFIX,
     DUEL_TARGET_PRESETS,
@@ -162,27 +162,8 @@
 
   const model = $derived<UnitShipModel | null>(extractUnitShipModel(documentJson));
 
-  // The duel and compare tabs score each gun from its own pack: shipped, then the server's, then
-  // the staged one.
-  let serverGunPacks = $state.raw<Record<string, JsonValue>>({});
-  const requestedGunPacks = new Set<string>();
-  const gunCatalog = $derived(
-    layGunCatalog([...Object.values(serverGunPacks), ...stagedFiles.map((f) => f.currentDoc)]),
-  );
-  $effect(() => {
-    if (!rpc || (activeSectionTab !== "duel" && activeSectionTab !== "compare")) return;
-    for (const pack of catalog?.packs ?? []) {
-      if (!/^(weapons|ammunition)\//.test(pack.repo_path)) continue;
-      const key = `${pack.id}@${pack.version}`;
-      if (requestedGunPacks.has(key)) continue;
-      requestedGunPacks.add(key);
-      void rpc.request({ op: "read", id: pack.id }).then((res) => {
-        if (res.status === "document" && res.content) {
-          serverGunPacks = { ...serverGunPacks, [pack.id]: res.content };
-        }
-      }).catch(() => requestedGunPacks.delete(key));
-    }
-  });
+  // The duel and compare tabs score each gun from its own pack.
+  const gunCatalog = $derived(studioGunCatalog(catalog, stagedFiles.map((f) => f.currentDoc)));
 
   function gunList(refs: readonly string[]): string {
     return (

@@ -19,7 +19,6 @@
     duplicateCabTemplate,
     duplicateGoodRow,
     duplicateRulesPackEntry,
-    isLaserSpaceMountId,
     nextUniqueMountId,
     parseSpaceMountSummary,
     removeCabTemplate,
@@ -160,7 +159,7 @@
     applyWeaponRolePreset,
     compareWeaponDefs,
   } from "$lib/content/weapon-compare";
-  import { layGunCatalog } from "$lib/content/shipped-guns";
+  import { spaceMountRow, studioGunCatalog } from "$lib/content/shipped-guns";
   import {
     analyzeMindScript,
     auditMindCallGraph,
@@ -232,9 +231,8 @@
   let spaceOrdnanceCopyNote = $state<string>("");
   let economyNetworkCopyNote = $state<string>("");
 
-  // Shipped packs, then the staged ones, then the open document.
   const gunCatalog = $derived(
-    layGunCatalog([...stagedFiles.map((f) => f.currentDoc), documentJson]),
+    studioGunCatalog(catalog, [...stagedFiles.map((f) => f.currentDoc), documentJson]),
   );
   const catalogWeaponArsenal = $derived.by(() => {
     const packs: GroundWeaponCatalogPackInput[] = [];
@@ -330,7 +328,7 @@
       }
       packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
     }
-    return packs.length > 0 ? auditCatalogSpaceOrdnanceSuite(packs) : null;
+    return packs.length > 0 ? auditCatalogSpaceOrdnanceSuite(packs, gunCatalog) : null;
   });
 
   async function copySpaceOrdnanceMarkdown(): Promise<void> {
@@ -701,7 +699,7 @@
                 class="mini-btn"
                 onclick={() => {
                   if (!documentJson) return;
-                  onChange(applyWeaponRolePreset(documentJson, activeRuleEntry.id, weaponRolePresetId));
+                  onChange(applyWeaponRolePreset(documentJson, activeRuleEntry.id, weaponRolePresetId, gunCatalog));
                 }}
               >
                 Apply Weapon Preset
@@ -2246,8 +2244,8 @@
               <div class="band-editor-list">
                 {#each mounts as m, idx (idx)}
                   {@const mountIdStr = String(m.mount ?? "")}
-                  {@const isLaserMount = isLaserSpaceMountId(mountIdStr)}
-                  {@const magCap = spaceMountMagazineCap(mountIdStr) ?? 60000}
+                  {@const mountRow = spaceMountRow(mountIdStr, gunCatalog)}
+                  {@const magCap = mountRow ? spaceMountMagazineCap(mountRow.family) : 0}
                   <div class="band-row">
                     <input
                       class="compact-text"
@@ -2258,7 +2256,7 @@
                         onChange(
                           updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
                             id: (e.currentTarget as HTMLInputElement).value,
-                          }),
+                          }, gunCatalog),
                         )}
                     />
                     <select
@@ -2269,7 +2267,7 @@
                         onChange(
                           updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
                             mount: (e.currentTarget as HTMLSelectElement).value,
-                          }),
+                          }, gunCatalog),
                         )}
                     >
                       <option value="tacsim.space_mount.turret_laser">turret_laser</option>
@@ -2279,8 +2277,8 @@
                       <option value="tacsim.space_mount.spinal_gun">spinal_gun</option>
                       <option value="tacsim.space_mount.spinal_gun_slow">spinal_gun_slow</option>
                     </select>
-                    {#if isLaserMount}
-                      {@const laserModes = Array.isArray(m.modes) ? (m.modes as string[]) : ["offence", "defence"]}
+                    {#if mountRow?.family === "laser"}
+                      {@const laserModes = Array.isArray(m.modes) ? (m.modes as string[]) : mountRow.laserModes}
                       <label class="inline-num">
                         <span>Start Mode</span>
                         <select
@@ -2296,15 +2294,18 @@
                                 updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
                                   modes: nextModes,
                                   mode: nextMode,
-                                }),
+                                }, gunCatalog),
                               );
                             }
                           }}
                         >
-                          <option value="offence">offence</option>
-                          <option value="defence">defence</option>
+                          {#each mountRow.laserModes as word (word)}
+                            <option value={word}>{word}</option>
+                          {/each}
                         </select>
                       </label>
+                    {:else if !mountRow}
+                      <span>No known pack declares this mount.</span>
                     {:else}
                       <label class="inline-num">
                         <span>Mag</span>
@@ -2316,12 +2317,12 @@
                           oninput={(e) =>
                             documentJson &&
                             commitBoundedInt((e.currentTarget as HTMLInputElement).value, 0, magCap, 0, false, (magazine) =>
-                              onChange(updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, { magazine })),
+                              onChange(updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, { magazine }, gunCatalog)),
                             )}
                           onchange={(e) =>
                             documentJson &&
                             commitBoundedInt((e.currentTarget as HTMLInputElement).value, 0, magCap, 0, true, (magazine) =>
-                              onChange(updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, { magazine })),
+                              onChange(updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, { magazine }, gunCatalog)),
                             )}
                         />
                       </label>
@@ -2344,12 +2345,14 @@
               {@const spaceFitPackReadiness = analyzeSpaceFitPackReadiness(
                 documentJson,
                 unitsCatalog,
+                gunCatalog,
               )}
-              {@const fitAudit = analyzeSpaceFit(def as JsonValue)}
+              {@const fitAudit = analyzeSpaceFit(def as JsonValue, gunCatalog)}
               {@const salvoSim = simulateSalvoInterception(
                 def as JsonValue,
                 salvoSimIncoming,
                 salvoSimUseDecoy,
+                gunCatalog,
               )}
               <div class="calc-box" aria-label="Space fit salvo screen and RCS damping audit">
                 {#if spaceFitPackReadiness.isSpaceFitPack}
@@ -2373,7 +2376,7 @@
                         data-testid="space-fit-heal-pack-btn"
                         onclick={() => {
                           if (!documentJson) return;
-                          const res = healSpaceFitPack(documentJson, unitsCatalog);
+                          const res = healSpaceFitPack(documentJson, unitsCatalog, gunCatalog);
                           if (res.changed) onChange(res.doc);
                         }}
                       >
@@ -2426,7 +2429,7 @@
                         onclick={() =>
                           documentJson &&
                           onChange(
-                            flipDualModeLaserPosture(documentJson, activeRuleEntry.id, "defence"),
+                            flipDualModeLaserPosture(documentJson, activeRuleEntry.id, "defence", gunCatalog),
                           )}
                       >
                         Flip Laser to Defense
@@ -2438,7 +2441,7 @@
                         class="mini-btn"
                         onclick={() => {
                           if (!documentJson) return;
-                          const res = repairSpaceFit(documentJson, activeRuleEntry.id);
+                          const res = repairSpaceFit(documentJson, activeRuleEntry.id, gunCatalog);
                           if (res.fixedCount > 0) {
                             onChange(res.doc);
                           }

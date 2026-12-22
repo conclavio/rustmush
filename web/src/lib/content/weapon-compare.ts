@@ -141,8 +141,11 @@ export interface WeaponComparisonReport {
   samples: WeaponCurveSample[];
 }
 
-function isBeamAmmunition(id: unknown): boolean {
-  return SHIPPED_GUNS.ammunition.get(String(id ?? "").trim())?.def.penetration_class === "beam";
+/** Whether a gun's ammunition is a beam charge. Of ammunition that no known pack declares, the gun's
+ * own delivery tells. */
+function takesBeamCharge(def: Record<string, unknown>, guns: GunCatalog): boolean {
+  const ammo = guns.ammunition.get(String(def.ammunition ?? "").trim());
+  return ammo ? ammo.def.penetration_class === "beam" : def.delivery === "beam";
 }
 
 /** Apply a Doc 49 legal role preset to a weapon entry in a rules pack . The id, the label and
@@ -151,6 +154,7 @@ export function applyWeaponRolePreset(
   doc: JsonValue,
   entryId: string,
   presetId: string,
+  guns: GunCatalog = SHIPPED_GUNS,
 ): JsonValue {
   const preset = WEAPON_ROLE_PRESETS.find((p) => p.id === presetId);
   if (!preset || !doc || typeof doc !== "object" || Array.isArray(doc)) return doc;
@@ -168,7 +172,7 @@ export function applyWeaponRolePreset(
     muzzle_speed_cms: preset.muzzleSpeedCms,
     heat_per_shot: preset.heatPerShot,
     ammunition:
-      isBeamAmmunition(prevDef.ammunition) === (preset.delivery === "beam")
+      prevDef.ammunition && takesBeamCharge(prevDef, guns) === (preset.delivery === "beam")
         ? prevDef.ammunition
         : preset.ammunition,
     bands: preset.bands.map((b) => ({

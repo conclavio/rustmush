@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import type { ContentStudioRpc } from "$lib/content/rpc";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { emptyCatalog } from "$lib/content/store";
 import type { JsonValue } from "$lib/proto";
 import ShipUnitStudio from "./ShipUnitStudio.svelte";
@@ -64,21 +63,9 @@ describe("ShipUnitStudio Combat Duel & TTK tab", () => {
     const duel = screen.getByLabelText("Combat duel and time-to-kill simulator");
     expect(duel.textContent).toContain("not simulated: no pack gives its figures");
 
-    const request = vi.fn(async ({ id }: { op: string; id: string }) => ({
-      status: "document",
-      content: id === "tacsim.pack.he_120" ? ammoPack : null,
-    }));
-    const pack = (id: string, repo_path: string) => ({
-      id, repo_path, family: "components", kind: "rules_definition", version: 1,
-      entry_count: 1, latched_version: null, retired: false,
-    });
     await rerender({
       ...props,
-      rpc: { request } as unknown as ContentStudioRpc,
-      catalog: {
-        ...emptyCatalog(),
-        packs: [pack("tacsim.pack.he_120", "ammunition/he_120.json"), pack("tacsim.pack.dray", "units/dray.json")],
-      },
+      catalog: { ...emptyCatalog(), server_packs: { docs: [ammoPack], unread: false } },
       stagedFiles: [
         {
           id: "tacsim.pack.cannon_120", repoPath: "weapons/cannon_120.json", baselineDoc: null,
@@ -87,8 +74,7 @@ describe("ShipUnitStudio Combat Duel & TTK tab", () => {
         },
       ],
     });
-    await waitFor(() => expect(duel.textContent).toContain("120 mm cannon"));
+    expect(duel.textContent).toContain("120 mm cannon");
     expect(duel.textContent).not.toContain("not simulated");
-    expect(request.mock.calls.map(([r]) => r.id)).toEqual(["tacsim.pack.he_120"]);
   });
 });
