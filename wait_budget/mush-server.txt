@@ -6,7 +6,7 @@
 #   WAIT_BUDGET_BLESS=1 cargo test -p mush-contract-tests --test ci_policy wait_budget::
 # A raise carries a written reason; the prefer-instead is `mush-storykit`.
 #
-# total: 205 raw waits, 37 wall-clock reads, 139 literal spans passed to a wait
+# total: 204 raw waits, 37 wall-clock reads, 138 literal spans passed to a wait
 #
 # Literal spans are counted from their baseline (doc 51 cut FL.9).
 # spans counted
@@ -54,9 +54,9 @@ span 4 4 tests/split_boundary/boot_parity.rs
 wait 1 1 tests/split_boundary/boot_store.rs
 clock 1 1 tests/split_boundary/boot_store.rs
 span 1 1 tests/split_boundary/boot_store.rs
-wait 2 2 tests/split_boundary/content_studio.rs
+wait 1 1 tests/split_boundary/content_studio.rs
 clock 1 1 tests/split_boundary/content_studio.rs
-span 2 2 tests/split_boundary/content_studio.rs
+span 1 1 tests/split_boundary/content_studio.rs
 wait 1 1 tests/split_boundary/dt_preparation_plans.rs
 span 1 1 tests/split_boundary/dt_preparation_plans.rs
 wait 2 2 tests/split_boundary/gateway_link_parity.rs

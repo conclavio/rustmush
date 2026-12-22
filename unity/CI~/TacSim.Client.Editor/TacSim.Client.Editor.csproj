@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The editor assembly: the build and import tools. -->
+  <PropertyGroup>
+    <Asmdef>$(UnityScripts)Editor/TacSim.Client.Editor.asmdef</Asmdef>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(UnityScripts)Editor/**/*.cs" />
+  </ItemGroup>
+  <Import Project="../Asmdef.targets" />
+</Project>

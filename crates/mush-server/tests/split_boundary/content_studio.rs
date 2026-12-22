@@ -13,7 +13,8 @@ use mush_ipc::{
     IPC_VERSION, SendTarget, ToGateway, ToServer, WireInbound, write_frame,
 };
 use mush_proto::{
-    ContentStudioRequest, ContentStudioResponse, InvokeRequest, InvokeResult, OutputEvent,
+    ContentStudioRequest, ContentStudioResponse, InvokeRequest, InvokeResult, MindResponse,
+    OutputEvent,
 };
 use mush_server::{boot, persist, quarantine::QuarantineSpool};
 use mush_store::{InMemoryStore, ObjectStore};
@@ -72,6 +73,15 @@ async fn boot_ipc_server(tag: &'static str) -> (mush_ipc::IpcEndpoint, PathBuf) 
     (endpoint, data_dir)
 }
 
+/// Ask the content studio over the split boundary, and ask again while the
+/// server answers that the world is busy.
+///
+/// The server refuses a request that has waited 250 ms behind a commit
+/// (`COMMAND_DEFER_MS`), with the code `unavailable` and one of the busy
+/// sentences, and never runs it. The first request of a story arrives while
+/// the boot's own commit is still being written, so on a loaded box that is
+/// its answer (`docs/flaky-tests.md` row 34). Any other answer that is not the
+/// content studio's fails here with its words.
 async fn invoke_over_ipc(
     frames: &mut FrameReader<mush_ipc::BoxRead>,
     writer: &mut mush_ipc::BoxWrite,
@@ -79,6 +89,37 @@ async fn invoke_over_ipc(
     id: u64,
     req: ContentStudioRequest,
 ) -> ContentStudioResponse {
+    let mut tries = 0;
+    mush_storykit::wait_for(
+        mush_storykit::STEP_UNLOADED,
+        "the content studio's answer",
+        async || {
+            // Each try is a request of its own, so it needs an id of its own.
+            let id = id * 1_000 + tries;
+            tries += 1;
+            match invoke_once(frames, writer, conn, id, req.clone()).await {
+                InvokeResult::ContentStudio(resp) => Ok(resp),
+                InvokeResult::Mind(MindResponse::Error { code, message })
+                    if code == "unavailable" && mush_storykit::is_busy(&message) =>
+                {
+                    Err(message.to_string())
+                }
+                other => panic!("the content studio was not answered: {other:?}"),
+            }
+        },
+    )
+    .await
+}
+
+/// Send one invoke and read its result, claiming the request's release on the
+/// way as a gateway does.
+async fn invoke_once(
+    frames: &mut FrameReader<mush_ipc::BoxRead>,
+    writer: &mut mush_ipc::BoxWrite,
+    conn: u64,
+    id: u64,
+    req: ContentStudioRequest,
+) -> InvokeResult {
     let gw_req = GatewayRequest::new(
         77,
         id,
@@ -94,38 +135,34 @@ async fn invoke_over_ipc(
         .await
         .expect("write Input(GatewayRequest::Invoke) frame");
 
-    tokio::time::timeout(Duration::from_secs(30), async {
-        loop {
-            let frame = frames
-                .read::<ToGateway>()
-                .await
-                .expect("ipc frame")
-                .expect("ipc link open");
-            match frame {
-                ToGateway::RequestDisposition {
-                    request,
-                    disposition: GatewayRequestDisposition::LegacyClaimed,
-                } if request == uid => {
-                    write_frame(writer, &ToServer::GatewayReleased { request: uid })
-                        .await
-                        .expect("write GatewayReleased frame");
-                }
-                ToGateway::Deliver { target, event } if target == SendTarget::Conn(conn) => {
-                    if let OutputEvent::InvokeResult {
-                        id: reply_id,
-                        result: InvokeResult::ContentStudio(resp),
-                    } = event
-                        && reply_id == id
-                    {
-                        return resp;
-                    }
-                }
-                _ => {}
+    loop {
+        let frame = frames
+            .read::<ToGateway>()
+            .await
+            .expect("ipc frame")
+            .expect("ipc link open");
+        match frame {
+            ToGateway::RequestDisposition {
+                request,
+                disposition: GatewayRequestDisposition::LegacyClaimed,
+            } if request == uid => {
+                write_frame(writer, &ToServer::GatewayReleased { request: uid })
+                    .await
+                    .expect("write GatewayReleased frame");
             }
+            ToGateway::Deliver { target, event } if target == SendTarget::Conn(conn) => {
+                if let OutputEvent::InvokeResult {
+                    id: reply_id,
+                    result,
+                } = event
+                    && reply_id == id
+                {
+                    return result;
+                }
+            }
+            _ => {}
         }
-    })
-    .await
-    .expect("timed out waiting for ContentStudio InvokeResult over IPC")
+    }
 }
 
 fn step_inbound(tw: &mut TestWorld, inbound: Inbound) -> Vec<(Audience, OutputEvent)> {
