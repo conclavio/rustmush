@@ -811,7 +811,9 @@ inclination (Pallas far from the ecliptic); bodies moving on the IC calendar, so
 duration and fuel depend on when it departs; the best route between two ports changing over months; a
 port's position moving its prices. Until P-A lands `rate = 0` stays configured and every slice figure is
 the constant sky's output at its epoch, never an invariant: no code, test or help text may treat a
-distance, a duration or a price as constant beyond a frozen commitment. The slice reaches the sky only
+distance, a duration or a price as constant beyond a frozen commitment. *(Note, 2026-12-21: P-A has
+landed, and the deployed configuration sets `rate = 1000`, which is real motion. The rule in this
+sentence still stands.)* The slice reaches the sky only
 through the seams the engine will reuse — one sky query (the distance between two bodies at two
 instants) and one passage planner over the sky at departure, the route's legs as body pairs, the drive's
 law and the departure mass — and derives durations rather than relying on authored seconds.

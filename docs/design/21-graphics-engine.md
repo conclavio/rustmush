@@ -510,9 +510,9 @@ detachment's negative), never a caps-lock spelling of the small letter.
 | `q` / `e` (`,` / `.` kept) | the look swings left / right, toggled | none — a look is not an order |
 | `c` | centre the look on the tank's nose | none |
 | space | steady: the turn and the look stop (the speed stands) | the helm's stop |
-| `v` | first person ↔ overhead (§7.4) | none |
+| `v` | first person ↔ overhead (§7.4) | none *(2026-12-21: `v` now steps through three views, the seat, the overhead map and a 2.5D view)* |
 | `f` | weapons free ↔ weapons hold: the master gate over the seat's standing `FIRE … WHEN` rules; the HUD says which | `FIRE FREE` / `FIRE HOLD` |
-| `g` | a volley: every ready weapon with rounds whose band reaches the lock | `FIRE ALL` |
+| `g` | a volley: every ready weapon with rounds whose band reaches the lock *(2026-12-21: if a full volley would pass the heat ceiling, `g` picks mounts that fit and sends one `FIRE` line for each; `G` always sends `FIRE ALL`)* | `FIRE ALL` |
 | `t` / `T` | lock the next / previous contact: hostiles first, then unidentified, nearest first within each; from no lock, the first | `LOCK <designator>` |
 | `F1` | the chat line opened with `ORDER ALL ` ready; Enter sends, Esc drops it | on Enter |
 | `F2` … `F6` | the same with `ORDER 2 ` … `ORDER 6 ` (slot 1 is the pilot's own, doc 26's detachment; in the arena rig the squads' ordinals) | on Enter |
@@ -707,7 +707,8 @@ No deploy without the owner; dev2 is the box these cuts smoke on.
 - **D-21-11** 640x480 at 20 Hz is the target and the budget is a quarter of a vCPU and 110 KB/s a
   viewer; twenty bucket-A viewers a vCPU after G.1.
 - **D-21-12** Both terminal encoders ship early because Windows needs sixel and WezTerm needs kitty.
-- **D-21-13** Toggle-turn first; the kitty keyboard protocol for hold keys; mouse later.
+- **D-21-13** Toggle-turn first; the kitty keyboard protocol for hold keys; mouse later. *(Note, 2026-12-21: the TUI has a mouse now, off until the player types
+  `/mouse`. It clicks and scrolls; it does not turn the view.)*
 - **D-21-14** The camera on a leash: a turn is a helm order, the view interpolates, the picture
   never claims what the sim has not granted.
 - **D-21-15** The heightfield producer is built when the first map carries height.

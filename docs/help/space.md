@@ -6,7 +6,7 @@ While aboard a carrier hull, bridge crew operate the vessel through three statio
 - **`+tac`** — passive and active infrared sensors, fire-control locks, the space ordnance triad, and point defense.
 - **`+mine`** — zero-G orbital cluster prospecting, Freeport Registry claims, mining lasers, and collector drones.
 
-All three commands require you to be physically aboard a carrier hull and seated at a bridge station (`command`, `helm`, `tactical`, `ew`, `engineering`, or `flight_ops`) that grants the corresponding control channel (`movement`, `sensors`, or `fire`; a captain or crew member at `command` controls all three). On the graphical terminal and web client, press `v` on the chart screen to cycle between the bridge holotank (`space.holotank`), the pilot canopy (`space.cockpit`), and the docking approach view (`space.docking`).
+All three commands require you to be physically aboard a carrier hull and seated at a bridge station (`command`, `helm`, `tactical`, `ew`, `engineering`, or `flight_ops`) that grants the corresponding control channel (`movement`, `sensors`, `fire`, `damage_control`, or `flight_ops`; a captain or crew member at `command` controls all five). On the graphical terminal and web client, press `v` on the chart screen to cycle between the bridge holotank (`space.holotank`), the pilot canopy (`space.cockpit`), and the docking approach view (`space.docking`).
 
 ---
 
@@ -34,15 +34,19 @@ Assign or claim a bridge station before issuing flight or tactical orders:
 +helm/guidance <attitude_deg|mode>
 +helm/decouple
 +helm/emcon <ghost|passive|standard|combat>
++helm/repair [<radiator|drive|pdc|sensor>]
++helm/coolant
 ```
 
 - `+helm/heading <yaw_deg>[,<pitch_deg>]` sets nose attitude in degrees (`yaw_deg` `0..360`, optional `pitch_deg` `-90..90`) and writes `StandingOrder::Heading`.
 - `+helm/roll <roll_deg>` sets bank angle in degrees (`-180..180`) to rotate fresh armor facets toward incoming fire.
 - `+helm/thrust <permille>[,<x>,<y>,<z>] [force]` sets main-drive throttle in permille (`0..1000`), with an optional 3D direction vector and `force` to override the return-reserve warning, and writes `StandingOrder::Thrust`.
 - `+helm/burn <ax>,<ay>,<az> [<s_ic>] [force]` executes a timed reaction-mass burn in m/s² (`-100..100` per axis; a burn asked above the drive's rating for the ship's mass flies at that rating, which is under 1 m/s² for a laden Dray, and a derelict on your tow line counts as mass) for `<s_ic>` IC seconds (`1..86400`, default `60`) against `stow.propellant`. Pass `force` to burn into the return reserve.
-- `+helm/guidance <attitude_deg|mode>` sets a guidance yaw (`0..359`) or flight-computer mode (`manual`, `prograde`, `retrograde`, `radial_in`, `radial_out`, `normal`, `anti_normal`, `intercept`, `match`).
+- `+helm/guidance <attitude_deg|mode>` sets a guidance yaw (`0..359`) or flight-computer mode (`manual`, `prograde`, `retrograde`, `radial_in`, `radial_out`, `normal`, `anti_normal`, `intercept`, `match`). The modes work only in free flight: use `+helm/decouple` first.
 - `+helm/decouple` decouples the ship from a corridor transit leg into 3D heliocentric free flight.
 - `+helm/emcon <ghost|passive|standard|combat>` sets emissions posture (`silent`, `nominal`, and `full` are accepted aliases) and writes `StandingOrder::Posture`.
+- `+helm/repair [<radiator|drive|pdc|sensor>]` mends a damaged system in a fight. With no name it mends the first one on the list. It needs a station with the `damage_control` channel (`engineering` or `command`), and a ship that is not disabled.
+- `+helm/coolant` vents coolant in a fight: it spends 250 kg of reaction mass and takes 450 permille off your heat. It needs the `damage_control` or the `movement` channel.
 
 ### Navigation, Customs Pickets, Docking, and Towing
 
@@ -73,7 +77,7 @@ Assign or claim a bridge station before issuing flight or tactical orders:
 
 ## Tactical Sensors and Combat (`+tac`)
 
-Tactical commands require a bridge station with the `sensors` channel (`+tac/status`, `+tac/scan`, `+tac/lock`) or the `fire` channel (`+tac/beam`, `+tac/torp`, `+tac/railgun`, `+tac/pdc`).
+Tactical commands require a bridge station with the `sensors` channel (`+tac/status`, `+tac/scan`, `+tac/lock`) or the `fire` channel (`+tac/beam`, `+tac/torp`, `+tac/railgun`, `+tac/pdc`). `+tac/decoy` takes either, and `+tac/hail` works from any station.
 
 ### Sensors and Target Locks
 
@@ -100,6 +104,7 @@ Space engagements combine three offensive mount classes with distinct flight pro
 +tac/railgun [<contact>]
 +tac/pdc <auto|manual|point|offense>
 +tac/pdc <laser>=<point|offense>
++tac/decoy
 ```
 
 - `+tac/beam [<contact>]` fires your lasers in offense at a detected hostile contact. Its effective reach is `25 km`: inside it a pulse does at least half its close-range damage, and past it less and less. A pulse still lands out to the laser's full reach (`150 km` on a turret, `100 km` on the customs corvette's heavier laser), but there it is a token, a point or two: enough to answer fire, not to hurt a hull. Lasers are for drones and soft targets; the torpedoes and the spinal gun hurt a hull. A laser in offense cycles in `5 s`, and each pulse builds hull heat.
@@ -107,6 +112,7 @@ Space engagements combine three offensive mount classes with distinct flight pro
 - `+tac/railgun [<contact>]` fires spinal or turret railguns at a detected hostile contact along a world-frame lead solution (`10–250 km` envelope; countered by lateral jinking thrust during time-of-flight).
 - `+tac/pdc <auto|manual|point|offense>` configures point-defense autocannons or dual-mode laser mounts to intercept incoming torpedoes automatically, stand in manual/point mode, or switch dual-mode mounts to offensive fire. Each laser says whether it switched: one her fit does not allow in that mode stays as it was.
 - `+tac/pdc <laser>=<point|offense>` switches one laser by its id, so one can stand in point defense while another fires.
+- `+tac/decoy` launches a decoy that draws incoming torpedoes for 15 seconds. It works only in a fight, and you carry a few: the reply says how many are left.
 - A salvo or a round the ship refuses (cycling, an empty magazine, too hot, a lock past reach) says so and why; nothing left the mount.
 
 When fire disables a hull's drive or structure, the vessel remains in place as an open-epoch derelict with its flight recorder and cargo intact for salvage and towing.
@@ -139,6 +145,34 @@ Your ship's magazines are hers to keep. The torpedoes, spinal rounds and point-d
 Rearm her docked at a port with a workshop. `+bay <ship>` quotes the rounds each magazine is short and where they come from, and `+bay/order <ship>=rearm` loads them. The torpedoes, spinal rounds and point-defense boxes come from her hold where it carries them, and what her hold lacks is bought from the workshop's stores at the goods' price. You pay the workshop's labor on top, and the work takes its time on the IC clock. Rounds load in whole units: a point-defense box holds 500 rounds, so a rotary short by fewer than 500 waits until it is short by a whole box.
 
 A patrol is resupplied. The customs corvette and the belt raider you meet on a leg sail with full magazines every time, whatever an earlier fight cost them.
+
+### Keys on the pictures
+
+On the full-screen TUI, the canopy and the holotank take these keys. Each one sends the line you could have typed. The web and 3D clients have buttons for the same orders, and their keys differ in places.
+
+```text
+Tab, Shift-Tab   lock the next or previous contact
+z, F1            fire the lasers
+x, t, F2         launch torpedoes
+m                torpedoes in a salvo: one, two or four
+c, f, F3         fire the railguns
+g                fire everything that is ready
+P                point defense: auto or manual
+r                scan
+k                the next emissions posture
+X                cut the thrust
+u                leave the corridor for free flight
+o, b             point the ship along her course, or against it
+h                match speed with the rock you have locked
+y                approach the rock or derelict you have locked
+v                the next view
+, . = -          turn and zoom the holotank
+Esc, q           close the picture
+```
+
+The fire keys do nothing while your lock is not a hostile.
+
+In the docking view the keys fly the ship: `w` `s` `a` `d` slide her, the arrows turn her nose, `q` and `e` roll her, `r` and `f` close faster or slower, `x` steadies her, and Backspace breaks off.
 
 ---
 

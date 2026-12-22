@@ -102,7 +102,8 @@ are goods this document's chain should make.
      it is not a board.
    - Every service venue is a bespoke front. Most stand on E4. Retrieval is the only job a stranger
      may join, and "retrieve my own hull" is the only job a player can post.
-   - Labour is unpriced: NPC crew hire has "no wage charge".
+   - Labour is unpriced: NPC crew hire has "no wage charge". *(Note, 2026-12-21: EX.7 added daily
+     wages, `crates/tacsim/src/detachment/crew/wages.rs`.)*
 4. **Money.**
    - There is one currency. The sources are the treasury's boot capitalisation of 24 lane orgs (about
      15.7 million cr plus 1.0 million in raises), passenger purses, and staff mints for the Houses.
@@ -283,7 +284,7 @@ touched; the composition root only names `"market"`.
 | M | House procurement | listing → House agent | within a monthly budget | as L | refund | tick |
 | N | Passage: `+passage/offer\|accept\|board` | player captain → NPC traveller | negotiated in authored bounds | E4; two fact outcomes | refunds | player + NPC |
 | O | Survey: `+survey/accept` | player → Occator | four fixed 500 cr offers (a Rust `const`) | E4 on `tacsim.survey.logged` | reward returned | player |
-| P | NPC crew hire: `+sortie/hire` | NPC (staff-written offer) → player | **none** ("These offers have no wage charge", `detachment/crew/commands.rs:106`) | a crew-contract action, no economy | unseat | player |
+| P | NPC crew hire: `+sortie/hire` | NPC (staff-written offer) → player | **none** ("These offers have no wage charge", `detachment/crew/commands.rs:106`) *(2026-12-21: a daily wage since EX.7)* | a crew-contract action, no economy | unseat | player |
 | Q | Proxy seats: `+seat/offer` | OOC proxy → operation lead | none | a consent grant, not a contract | 7-day TTL | player |
 | R | Operations: `@op/*` | attacker → | bond | E4 hold | pauses when unfunded | player |
 | S | Relay carriage: `+relay/*` | relay operator → player | content tariff | per-message hold; a recurring service obligation | grace, delinquency | player (production registration not traced) |

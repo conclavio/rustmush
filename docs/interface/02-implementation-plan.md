@@ -1422,7 +1422,9 @@ presentation-only:
   want of 8 and 9) is a later question; §9's `keys` legend hand-back is its
   eventual home.
 - **D-I-18 holds:** a row action is always a Prefill; the generic renderer
-  carries no Run allowlist. `legal.actions` and its authoritative `Ack` path
+  carries no Run allowlist. *(Note, 2026-12-21: this is still true of the
+  generic renderer. The web client's desks have their own buttons, and those
+  send at once.)* `legal.actions` and its authoritative `Ack` path
   are untouched — the equivalence is proven by adapting the actions
   presentation into a generic list and matching the label and `+act` line,
   not by rewiring the store.
@@ -2305,7 +2307,10 @@ Six standing rules:
   for the user's `Enter`. The carve-out is D-I-19's exit walk on the scene
   screen. Rationale: mode confusion is the failure mode of every modal UI,
   and this rule makes its worst case "a screen switched, or a room walked
-  out of" rather than "a missile launched".
+  out of" rather than "a missile launched". *(Note, 2026-12-21: two action
+  bars built since depart from this. The web client's (`ContextActionBar.svelte`)
+  sends a slot's command on a bare digit 1 to 8. The TUI's prefills on Shift+1
+  to 8, but its slot for leaving the helm sends `+helm/station off` at once.)*
 - **D-I-19** **Exits are nav keys on the scene screen** (owner 2026-09-05).
   A one-letter exit name or alias in the current `RoomView` binds that
   letter while the scene screen shows; the binding is rebuilt on every
@@ -2336,7 +2341,9 @@ Six standing rules:
   is whether a request may instead carry a runnable action; the default
   refuses it. Rationale: mode confusion and replay are the failure modes of an
   interactive prompt, and choice-only keeps the worst case "a stale choice
-  ignored" rather than "a held token fired twice".
+  ignored" rather than "a held token fired twice". *(Note, 2026-12-21: the
+  offer chips built since are not a `Request`. The client holds a command for
+  each chip and sends it when the player takes the chip.)*
 - **D-I-22 ★** A server-initiated request (I10) is **ephemeral / RAM-only**
   (owner 2026-09-05): a RAM `pending_requests` map on the engine, the deadline
   on the existing `Scheduler`, the resume through the `AsyncCompletion` re-entry
