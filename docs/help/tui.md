@@ -88,12 +88,14 @@ Nav mode (the box is closed):
                bottom (`l look`, `r refresh`, `s send`, …).
   Shift+1–8    The action bar: what you can do where you stand. A slot opens
                a window or the box with a line ready.
-  Ctrl-B       The Squad desk.
-  Ctrl-F       Your avatar's look.
+  Ctrl-B       The Squad desk; again to close it.
+  Ctrl-F       Your avatar's look; again to close it.
   Ctrl-Y       Put the first offer shown above the box, such as a quest you
                can accept, in the box. Nothing is sent until you press
-               Enter. Up brings back a line you had typed there. The offer
-               stays until you send it; Alt-Shift-X clears the offers.
+               Enter. Up brings back a line you had typed there. It works
+               only where the offers are shown. An offer stays until you
+               send it or it runs out; one that names no end goes after an
+               hour. Alt-Shift-X clears the offers.
 
 Input mode (the box is open):
 
@@ -125,7 +127,9 @@ From either mode:
                service where you stand: the market, a locker, a sailing plan.
   F10          The mind workshop.
   F11          Your quests.
-  F12          The World Affairs desk: factions, territory and scenes.
+  F12          The World Affairs desk: factions, territory and scenes; again
+               to close it. While this desk, the Squad desk or your avatar's
+               look is open, every key but Ctrl-] is that window's own.
   Ctrl-]       Detach to line mode.
 
 A single key in nav mode never sends anything that changes the world: it
@@ -172,9 +176,10 @@ there sends each one. On Enter, the entries that open a desk or a window act
 at once instead; Tab never opens them. A few commands are the TUI's own and keep their
 slash: `/clear` hides what is on screen, `/help` opens the key help,
 `/history` loads older scene history, `/notui` detaches, `/quests` opens your
-quests and `/minds` the mind workshop. One more is not in the palette:
-`/mouse` (or `/mouse on`, `/mouse off`) lets you click and scroll with the
-mouse. While it is on, your terminal's own way of selecting text may need Shift.
+quests and `/minds` the mind workshop. `/mouse` (or `/mouse on`, `/mouse off`)
+lets you click and scroll with the mouse; over a picture that can zoom, the
+wheel zooms it. While it is on, your terminal's own way of selecting text may
+need Shift.
 
 ## Scene history
 

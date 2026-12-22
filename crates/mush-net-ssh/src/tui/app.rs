@@ -44,9 +44,10 @@ use super::action_bar::{
 };
 use super::backend::{DISABLE_MOUSE_REPORTING, ENABLE_MOUSE_REPORTING};
 use super::chat_offers::{
-    ChatOfferAction, OfferSource, consume_chat_offer_key, fold_chat_offers_from_source,
-    is_background_ui_query, looks_like_untrusted_sys_block, osc52_copy_bytes,
-    sanitize_chat_offer_prose, server_offers, should_always_show_sys_in_scrollback,
+    CHAT_OFFER_LIFE_S, ChatOfferAction, OfferSource, consume_chat_offer_key,
+    fold_chat_offers_from_source, is_background_ui_query, looks_like_untrusted_sys_block,
+    osc52_copy_bytes, sanitize_chat_offer_prose, server_offers,
+    should_always_show_sys_in_scrollback,
 };
 use super::cockpit_text;
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
@@ -541,7 +542,7 @@ struct PaneUi {
 
 /// A client-local command (`/clear`, `/help`, `/history`, `/notui`) the
 /// palette lists.
-const LOCAL_COMMANDS: [(&str, &str); 6] = [
+const LOCAL_COMMANDS: [(&str, &str); 7] = [
     (
         "/quests",
         "quest dialog, active tracker and completed log (F11)",
@@ -550,6 +551,7 @@ const LOCAL_COMMANDS: [(&str, &str); 6] = [
     ("/clear", "empty the scrollback"),
     ("/help", "the key help"),
     ("/history", "load older scene history"),
+    ("/mouse", "click and scroll with the mouse, on or off"),
     ("/notui", "return to line mode"),
 ];
 
@@ -3141,16 +3143,19 @@ impl TuiApp {
                     self.panels.push_cockpit_reply(&plain);
                     self.port_walk.observe_sys(&safe_plain);
                     // B-145: only feed space engagement log when in space context and not mail/recap.
+                    // Off a ship the server answers `active: false`, and a live frame has no such
+                    // key. The picture keeps its kind after it closes.
                     let in_space = self
                         .panels
                         .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)
-                        .is_some()
-                        || matches!(
-                            self.pixel.kind(),
-                            PictureKind::SpaceCockpit
-                                | PictureKind::Holotank
-                                | PictureKind::Docking
-                        );
+                        .is_some_and(|f| f.get("active").and_then(Value::as_bool).unwrap_or(true))
+                        || self.pixel.is_active()
+                            && matches!(
+                                self.pixel.kind(),
+                                PictureKind::SpaceCockpit
+                                    | PictureKind::Holotank
+                                    | PictureKind::Docking
+                            );
                     if in_space && !looks_like_untrusted_sys_block(&safe_plain) {
                         self.space_log.observe_sys(&safe_plain);
                     }
@@ -3853,8 +3858,9 @@ impl TuiApp {
                 self.handle_mouse(ev, r);
                 return;
             }
+            // Only an offer the player can see: the bar is not on every screen.
             Key::Ctrl('y')
-                if !self.chat_offers.is_empty()
+                if self.last_offer_bar_hits.is_some()
                     && self.mode == Mode::Nav
                     && !self.has_modal_overlay()
                     && !self.port_walk.drawer_open() =>
@@ -3865,12 +3871,12 @@ impl TuiApp {
                 }
                 return;
             }
-            Key::Alt('X') if !self.chat_offers.is_empty() => {
+            Key::Alt('X') if !self.chat_offers.is_empty() && !self.desk_open() => {
                 // B-145: use uppercase Alt+Shift+X so lowercase Alt+x stays bound to screen keys.
                 self.dismiss_chat_offers();
                 return;
             }
-            Key::Ctrl('g') => {
+            Key::Ctrl('g') if !self.desk_open() => {
                 // `SSH-M-06`: cancel any active inline hull rename before toggling the viewport so
                 // keystrokes are not left trapped in the edit buffer after opening/closing `^G`.
                 self.port_walk.cancel_hull_edit();
@@ -4019,6 +4025,15 @@ impl TuiApp {
             }
             return;
         }
+        if key != Key::Ctrl(']')
+            && self.desk_open()
+            && self.requests.is_empty()
+            && self.answering.is_none()
+            && self.input_mode == InputMode::Normal
+        {
+            self.desk_key(key, r);
+            return;
+        }
         match key {
             Key::Ctrl(']') => {
                 r.detach = true;
@@ -4106,53 +4121,6 @@ impl TuiApp {
             self.sync_port_walk_quest_state();
             return;
         }
-        if self.avatar_modal.open
-            && self.answering.is_none()
-            && self.input_mode == InputMode::Normal
-        {
-            let out = self.avatar_modal.handle_key(key);
-            for cmd in out.commands {
-                self.submit_ui_command(cmd, r);
-            }
-            if let Some(msg) = out.close_notice {
-                self.push_local_line(&msg);
-            }
-            self.port_walk.observe_avatar_tints(
-                self.avatar_modal.self_tint_hex(),
-                self.avatar_modal.room_tints(),
-            );
-            return;
-        }
-        if self.world_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            let out = self.world_desk.handle_key(key);
-            for q in out.silent_queries {
-                self.submit_ui_command(q, r);
-            }
-            for cmd in out.commands {
-                self.submit_ui_command(cmd, r);
-            }
-            if let Some(prefill) = out.prefill_input {
-                self.mode = Mode::Input;
-                self.line.set(&prefill);
-            }
-            return;
-        }
-        if self.squad_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            let out = self.squad_desk.handle_key(key);
-            for q in out.silent_queries {
-                self.submit_ui_command(q, r);
-            }
-            for cmd in out.commands {
-                self.submit_ui_command(cmd, r);
-            }
-            if let Some(prefill) = out.prefill_input {
-                self.mode = Mode::Input;
-                self.line.set(&prefill);
-            }
-            return;
-        }
         if key == Key::F(10) && self.answering.is_none() && self.input_mode == InputMode::Normal {
             self.open_workshop(r);
             return;
@@ -4193,6 +4161,56 @@ impl TuiApp {
         match self.mode {
             Mode::Nav => self.nav_key(key, r, budget),
             Mode::Input => self.input_key(key, r, budget),
+        }
+    }
+
+    /// Whether the World Affairs desk, the Squad desk or the avatar editor is open.
+    fn desk_open(&self) -> bool {
+        self.world_desk.open || self.squad_desk.open || self.avatar_modal.open
+    }
+
+    /// A key while a desk is open: the key that opened it closes it, and every other key is the
+    /// desk's own, so none acts behind it.
+    fn desk_key(&mut self, key: Key, r: &mut InputResult) {
+        if self.avatar_modal.open {
+            if key == Key::Ctrl('f') {
+                self.avatar_modal.close_modal();
+                return;
+            }
+            let out = self.avatar_modal.handle_key(key);
+            for cmd in out.commands {
+                self.submit_ui_command(cmd, r);
+            }
+            if let Some(msg) = out.close_notice {
+                self.push_local_line(&msg);
+            }
+            self.port_walk.observe_avatar_tints(
+                self.avatar_modal.self_tint_hex(),
+                self.avatar_modal.room_tints(),
+            );
+            return;
+        }
+        let (queries, commands, prefill) = if self.world_desk.open {
+            if key == Key::F(12) {
+                self.world_desk.close();
+                return;
+            }
+            let out = self.world_desk.handle_key(key);
+            (out.silent_queries, out.commands, out.prefill_input)
+        } else {
+            if key == Key::Ctrl('b') {
+                self.squad_desk.close();
+                return;
+            }
+            let out = self.squad_desk.handle_key(key);
+            (out.silent_queries, out.commands, out.prefill_input)
+        };
+        for cmd in queries.into_iter().chain(commands) {
+            self.submit_ui_command(cmd, r);
+        }
+        if let Some(prefill) = prefill {
+            self.mode = Mode::Input;
+            self.line.set(&prefill);
         }
     }
 
@@ -4440,8 +4458,8 @@ impl TuiApp {
     }
 
     /// **The replay picture's keys that need the document** (doc 21 cut G.8,
-    /// Wave 216, Waves AB/DC/DI/CS/HR/KQ): `,`/`.` step keyframes, `[`/`]` step
-    /// combat highlights (falling back to ±10 s), `w`/`W` jump wrecks, `g`/`G`
+    /// Wave 216, Waves AB/DC/DI/CS/HR/KQ): `,`/`.` step keyframes, `[`/`]` move
+    /// ten seconds, `n`/`N` jump combat highlights, `w`/`W` jump wrecks, `g`/`G`
     /// focus Top Gun, `Tab`/`BackTab`/`u` cycle focus (in both Replay and Live
     /// Observer), `C` copies the After-Action Report via OSC 52, and `x` closes.
     fn pixel_replay_key(&mut self, key: Key, r: &mut InputResult) -> bool {
@@ -7501,7 +7519,7 @@ impl TuiApp {
                         consider("replay next combat highlight hit", &|| PaletteEntry {
                             insert: String::new(),
                             label: "[Replay] Next Combat Highlight".to_string(),
-                            detail: "]".to_string(),
+                            detail: "n".to_string(),
                             quest_action: Some(PaletteQuestAction::Local(
                                 PaletteLocalAction::ReplayNextHighlight,
                             )),
@@ -7509,7 +7527,7 @@ impl TuiApp {
                         consider("replay prev combat highlight hit", &|| PaletteEntry {
                             insert: String::new(),
                             label: "[Replay] Prev Combat Highlight".to_string(),
-                            detail: "[".to_string(),
+                            detail: "N".to_string(),
                             quest_action: Some(PaletteQuestAction::Local(
                                 PaletteLocalAction::ReplayPrevHighlight,
                             )),
@@ -8153,11 +8171,22 @@ impl TuiApp {
 
     /// Paint one frame into `frame`.
     pub fn draw(&mut self, frame: &mut Frame<'_>) {
+        // A click acts only on what this paint draws, so what the last one drew is forgotten first.
+        self.last_tab_hits = None;
+        self.last_offer_bar_hits = None;
+        self.last_action_bar_hits = None;
         let area = frame.area();
         if area.width == 0 || area.height == 0 {
             return;
         }
         let now = self.now();
+        // An old offer leaves the bar: at its own expiry, or an hour after it came.
+        self.chat_offers.retain_mut(|o| {
+            let until = *o
+                .expires_at
+                .get_or_insert(now.saturating_add(CHAT_OFFER_LIFE_S));
+            until >= now
+        });
         // Doc 21 cut G.12b: screen 0's picture where the state says.
         self.pixel_sync();
         // Doc 20 cut SM.9 (the 0z ruling 1): the quarry map places the viewer's moving rigs by
@@ -8222,8 +8251,6 @@ impl TuiApp {
             self.draw_tabs(frame, tabs_area, now);
             self.draw_status(frame, status_area);
             self.draw_legend(frame, legend_area);
-        } else {
-            self.last_tab_hits = None;
         }
         if gauge_h > 0 {
             frame.render_widget(
@@ -8868,7 +8895,6 @@ impl TuiApp {
             self.draw_chat_offer_bar(frame, offer_row);
             top_body
         } else {
-            self.last_offer_bar_hits = None;
             body_area
         };
         let body_area = if self.mode == Mode::Nav
@@ -8897,7 +8923,6 @@ impl TuiApp {
             self.last_action_bar_hits = Some((bar_row, hits));
             top_body
         } else {
-            self.last_action_bar_hits = None;
             body_area
         };
         self.draw_body(frame, body_area);
@@ -9277,7 +9302,6 @@ impl TuiApp {
         }
         frame.render_widget(Paragraph::new(Line::from(status_spans)), areas.status);
         let held = cockpit.clone().unwrap_or(Value::Null);
-        self.last_tab_hits = None;
         let panel_area = if !chatting
             && self.pixel.kind() == PictureKind::StationWalk
             && !self.chat_offers.is_empty()
@@ -9288,7 +9312,6 @@ impl TuiApp {
             self.draw_chat_offer_bar(frame, offer_row);
             top_panel
         } else {
-            self.last_offer_bar_hits = None;
             areas.panel
         };
         let panel_area = if !chatting
@@ -9316,7 +9339,6 @@ impl TuiApp {
             self.last_action_bar_hits = Some((bar_row, hits));
             top_panel
         } else {
-            self.last_action_bar_hits = None;
             panel_area
         };
         let ctx = self.render_ctx();
@@ -9505,12 +9527,11 @@ impl TuiApp {
     }
 
     /// Wave A: arm the 2.2s silent-query suppression window when `cmd` is a
-    /// read-only background UI hydration command, then push it onto `r`.
+    /// read-only background UI hydration command, then push it onto `r`. Any other command
+    /// ends the window, or its own reply would be hidden.
     pub fn submit_ui_command(&mut self, cmd: String, r: &mut InputResult) {
-        if is_background_ui_query(&cmd) {
-            self.silent_ui_query_until =
-                Some(Instant::now() + std::time::Duration::from_millis(2_200));
-        }
+        self.silent_ui_query_until = is_background_ui_query(&cmd)
+            .then(|| Instant::now() + std::time::Duration::from_millis(2_200));
         r.push_submit(cmd);
     }
 
@@ -9749,7 +9770,7 @@ impl TuiApp {
                         super::pixel::picture_area(self.caps.width, self.caps.height);
                     let in_pic =
                         ev.row + 1 >= pic_row && ev.row + 1 < pic_row.saturating_add(pic_rows);
-                    if in_pic {
+                    if in_pic && self.pixel.has_zoom() {
                         // B-145: zoom all pixel views cleanly including StationWalk.
                         let _ = self.pixel.zoom_delta(250);
                         return;
@@ -9763,7 +9784,7 @@ impl TuiApp {
                         super::pixel::picture_area(self.caps.width, self.caps.height);
                     let in_pic =
                         ev.row + 1 >= pic_row && ev.row + 1 < pic_row.saturating_add(pic_rows);
-                    if in_pic {
+                    if in_pic && self.pixel.has_zoom() {
                         // B-145: zoom all pixel views cleanly including StationWalk.
                         let _ = self.pixel.zoom_delta(-250);
                         return;
@@ -10848,6 +10869,8 @@ impl TuiApp {
                 "Alt+letter opens a lettered screen where the server publishes one (c: the sky chart, q: the quarry, m: the market)",
             ),
             Line::from("F10 or /minds: owned mind cards, ordered rules and read-only source"),
+            Line::from("F11 quests   F12 World Affairs   ^B Squad desk   ^F your avatar's look"),
+            Line::from("^Y first offer to the box   Alt+Shift+X clears offers   /mouse on or off"),
             Line::from(""),
         ];
         for b in self.keys() {
@@ -21716,6 +21739,7 @@ mod tests {
         )));
         assert_eq!(app.chat_offers().len(), 1);
         assert!(app.chat_offers()[0].has_signed_token);
+        let _ = super::super::frame_text(&mut app, 120, 34);
         let mut r2 = InputResult::default();
         app.handle_key(Key::Ctrl('y'), &mut r2);
         assert!(r2.submit.is_empty(), "a chip never sends");
@@ -22436,5 +22460,217 @@ mod tests {
             app.space_log.entries().is_empty(),
             "engagement log must stay empty outside space context"
         );
+
+        // B-367: off the ship the server answers `active: false`, and a space picture closed
+        // since is no sign of a ship either.
+        let hit = || OutputEvent::Sys(RichText::plain("Railgun direct hit on Corsair-2."));
+        let cockpit = |data: Value| OutputEvent::Panel {
+            feed: mush_pixel::space_cockpit::SPACE_COCKPIT_FEED.into(),
+            kind: PanelFrameKind::Keyframe,
+            data,
+        };
+        app.pixel.switch_kind_live(PictureKind::SpaceCockpit);
+        app.apply_event(&cockpit(serde_json::json!({ "active": false })));
+        app.apply_event(&hit());
+        assert!(
+            app.space_log.entries().is_empty(),
+            "the player left the ship"
+        );
+        app.apply_event(&cockpit(serde_json::json!({ "callsign": "Lark" })));
+        app.apply_event(&hit());
+        assert_eq!(app.space_log.entries().len(), 1, "aboard");
+    }
+
+    /// A line the server marks as an offer, as it reaches the client.
+    fn offered(command: &str) -> OutputEvent {
+        OutputEvent::Sys(RichText::tag(mush_proto::OFFER_TAG, command))
+    }
+
+    /// B-359: Ctrl+Y takes only an offer the player can see, and an old offer leaves the bar: a
+    /// signed one at its own time, any other an hour after it came.
+    #[test]
+    fn ctrl_y_takes_only_a_shown_offer_and_old_offers_go() {
+        // `app`'s clock stands at 52,200.
+        let mut app = app();
+        app.apply_event(&offered("+passage/board #801"));
+        let _ = super::super::frame_text(&mut app, 120, 34);
+        app.feed_input(b"3");
+        let _ = super::super::frame_text(&mut app, 120, 34);
+        app.feed_input(&[0x19]);
+        assert_eq!((app.mode(), app.input_text()), (Mode::Nav, String::new()));
+
+        app.feed_input(b"1");
+        app.apply_event(&offered("+quest/accept #18=52800.deadbeef12345678"));
+        assert!(
+            super::super::frame_text(&mut app, 120, 34).contains("[Ctrl+Y: Invite #801 Aboard]")
+        );
+        app.set_clock(|| 52_801);
+        assert!(!super::super::frame_text(&mut app, 120, 34).contains("Accept Quest"));
+        assert_eq!(app.chat_offers().len(), 1, "the signed offer ran out");
+        app.set_clock(|| 52_200 + CHAT_OFFER_LIFE_S);
+        let _ = super::super::frame_text(&mut app, 120, 34);
+        app.feed_input(&[0x19]);
+        assert_eq!(app.input_text(), "+passage/board #801");
+        app.set_clock(|| 52_201 + CHAT_OFFER_LIFE_S);
+        let _ = super::super::frame_text(&mut app, 120, 34);
+        assert!(app.chat_offers().is_empty(), "the other is an hour old");
+    }
+
+    /// B-360: opening a desk hides the answers to its own queries, but not the answer to what the
+    /// player then does there. The line is `tacsim::launch::end_user`'s.
+    #[test]
+    fn a_desk_command_ends_the_silence_of_its_queries() {
+        let mut app = app();
+        let r = app.feed_input(b"\x1b[24~3");
+        assert!(r.submit.contains(&"+enduser".to_string()), "{:?}", r.submit);
+        let before = app.scrollback.len();
+        app.apply_event(&OutputEvent::Sys(RichText::plain("No debts.")));
+        assert_eq!(
+            app.scrollback.len(),
+            before,
+            "a query's answer is the desk's"
+        );
+        let r = app.feed_input(b"jjj\r");
+        assert_eq!(r.submit, ["+enduser/apply"]);
+        app.apply_event(&OutputEvent::Sys(RichText::plain(
+            "The Registry registers you as a Class III end user for 500.00 cr, once. To register, type: +enduser/apply go",
+        )));
+        assert_eq!(app.scrollback.len(), before + 1, "the player's own answer");
+    }
+
+    /// B-361: while a desk is open no key acts behind it, and the key that opened it closes it.
+    #[test]
+    fn a_desk_has_every_key_and_its_own_key_closes_it() {
+        type IsOpen = fn(&TuiApp) -> bool;
+        let desks: [(&[u8], IsOpen); 3] = [
+            (b"\x1b[24~", |app| app.world_desk.open),
+            (b"\x02", |app| app.squad_desk.open),
+            (b"\x06", |app| app.avatar_modal.open),
+        ];
+        for (opener, open) in desks {
+            let mut app = app();
+            app.apply_event(&room_with_exits());
+            app.pixel.probe_sent(Instant::now());
+            app.pixel.graphics_reply(true);
+            app.apply_event(&offered("+passage/board #801"));
+            app.feed_input(opener);
+            assert!(open(&app), "{opener:?} opens");
+            // Ctrl+K, F3, Ctrl+P, Ctrl+R, Ctrl+G and Alt+Shift+X.
+            app.feed_input(b"\x0b\x1bOR\x10\x12\x07\x1bX");
+            assert!(open(&app), "{opener:?} stays open");
+            assert!(app.palette.is_none());
+            assert_eq!(app.active, ScreenId(1));
+            assert_eq!((app.sticky, app.mode()), (StickyMode::None, Mode::Nav));
+            assert_eq!(app.chat_offers().len(), 1);
+            app.feed_input(opener);
+            assert!(!open(&app), "{opener:?} closes");
+            assert!(!app.pixel.is_active(), "no picture opened behind the desk");
+            app.feed_input(opener);
+            assert!(app.feed_input(&[0x1d]).detach, "Ctrl+] still detaches");
+        }
+    }
+
+    /// B-362: over a picture without a zoom the wheel scrolls the text; over the station walk it
+    /// zooms, and at the end of the zoom it does nothing.
+    #[test]
+    fn the_wheel_zooms_a_picture_or_scrolls_the_text() {
+        const WHEEL_UP: &[u8] = b"\x1b[<64;20;5M";
+        let mut app = app();
+        app.apply_event(&room_with_exits());
+        app.pixel.probe_sent(Instant::now());
+        app.pixel.graphics_reply(true);
+        app.feed_input(b"\x07");
+        assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
+        let zoom = app.pixel.zoom_permille();
+        for _ in 0..12 {
+            app.feed_input(WHEEL_UP);
+        }
+        assert!(app.pixel.zoom_permille() > zoom);
+        assert_eq!(app.scroll_off, 0);
+
+        app.feed_input(b"\x07");
+        app.port_walk.set_seated_at_helm(true);
+        app.feed_input(b"\x07");
+        assert!(app.pixel_active());
+        assert_eq!(app.pixel_kind(), PictureKind::SpaceCockpit);
+        app.feed_input(WHEEL_UP);
+        assert_eq!(app.scroll_off, 3);
+    }
+
+    /// B-363: the palette names the keys that jump between highlights.
+    #[test]
+    fn the_replay_palette_names_its_highlight_keys() {
+        let mut app = picture_app();
+        app.feed_input(b"\x0bhighlight");
+        let palette = app.palette.as_ref().expect("the palette");
+        let detail = |label: &str| {
+            let entry = palette.entries.iter().find(|e| e.label == label);
+            entry.map(|e| e.detail.clone())
+        };
+        assert_eq!(
+            detail("[Replay] Next Combat Highlight").as_deref(),
+            Some("n")
+        );
+        assert_eq!(
+            detail("[Replay] Prev Combat Highlight").as_deref(),
+            Some("N")
+        );
+    }
+
+    /// B-365: `/mouse`, the desks and the offer keys are named where a player looks.
+    #[test]
+    fn the_help_and_the_palette_name_the_mouse_the_desks_and_the_offers() {
+        let mut app = app();
+        app.feed_input(b"\x0bmouse");
+        let palette = app.palette.as_ref().expect("the palette");
+        assert!(palette.entries.iter().any(|e| e.insert == "/mouse"));
+        // The palette closes, then the box.
+        app.feed_input(b"\x1b");
+        app.feed_input(b"\x1b");
+        let r = app.feed_input(b"?");
+        assert!(r.submit.is_empty() && app.help);
+        let help = super::super::frame_text(&mut app, 120, 34);
+        for said in [
+            "F11 quests",
+            "F12 World Affairs",
+            "^B Squad desk",
+            "^F your avatar's look",
+            "^Y first offer to the box",
+            "Alt+Shift+X clears offers",
+            "/mouse on or off",
+        ] {
+            assert!(help.contains(said), "{said}: {help}");
+        }
+    }
+
+    /// B-366: below the width floor nothing is drawn to click on, so a click does nothing.
+    #[test]
+    fn a_click_below_the_width_floor_hits_nothing() {
+        let mut app = app();
+        let OutputEvent::Room(mut room) = room_with_exits() else {
+            unreachable!()
+        };
+        let atlas = serde_json::json!({ "entry": "room.c04_concourse", "venue": "ceres" });
+        room.ambient.insert("atlas".into(), atlas);
+        app.apply_event(&OutputEvent::Room(room));
+        app.apply_event(&offered("+passage/board #801"));
+        let _ = super::super::frame_text(&mut app, 140, 34);
+        let cell = |row: &Rect, col: u16| (row.y, col);
+        let (row, tabs) = app.last_tab_hits.clone().expect("the tab strip");
+        let tab = tabs.iter().find(|(_, _, id)| *id == ScreenId(3));
+        let mut cells = vec![cell(&row, tab.expect("the mail tab").0)];
+        let (row, offers) = app.last_offer_bar_hits.clone().expect("the offer bar");
+        cells.push(cell(&row, offers[0].0));
+        let (row, slots) = app.last_action_bar_hits.clone().expect("the action bar");
+        cells.extend(slots.iter().map(|slot| cell(&row, slot.0)));
+
+        let _ = super::super::frame_text(&mut app, 100, 34);
+        for (row, col) in cells {
+            let click = format!("\x1b[<0;{};{}M", col + 1, row + 1);
+            let r = app.feed_input(click.as_bytes());
+            assert_eq!((r.submit.len(), r.queries.len()), (0, 0));
+            assert_eq!((app.active, app.mode()), (ScreenId(1), Mode::Nav));
+            assert!(!app.port_walk.drawer_open() && !app.has_modal_overlay());
+        }
     }
 }

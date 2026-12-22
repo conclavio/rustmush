@@ -12,6 +12,9 @@ use super::backend::sanitize_control_sequences as sanitize;
 /// Maximum simultaneous chat offer chips retained in the offer bar.
 pub const MAX_CHAT_OFFERS: usize = 3;
 
+/// How long a chip stays when its command names no expiry, in seconds: as long as a market quote.
+pub const CHAT_OFFER_LIFE_S: i64 = 3_600;
+
 /// Maximum UTF-8 bytes copied via OSC 52 clipboard escape (keeps escape payload
 /// well below terminal/SSH packet limits).
 const OSC52_MAX_BYTES: usize = 48 * 1024;
@@ -31,6 +34,9 @@ pub struct ChatOfferAction {
     pub is_secondary: bool,
     /// Whether the offer carries a full server-signed HMAC token.
     pub has_signed_token: bool,
+    /// When the offer ends, Unix seconds: the signed token's own time. Without one, the bar's first
+    /// paint sets it to [`CHAT_OFFER_LIFE_S`] later.
+    pub expires_at: Option<i64>,
 }
 
 /// Where an event's offers may come from (B-60, B-026).
@@ -320,6 +326,7 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+passage/accept {npc_id}={fare}.{until}.{hash}"),
                         is_secondary: false,
                         has_signed_token: true,
+                        expires_at: until.parse().ok(),
                     },
                 );
                 changed = true;
@@ -343,6 +350,7 @@ pub fn fold_chat_offers_from_source(
                             command: format!("+passage/accept {npc_id}"),
                             is_secondary: false,
                             has_signed_token: false,
+                            expires_at: None,
                         },
                     );
                     changed = true;
@@ -369,6 +377,7 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+passage/board {npc_id}"),
                         is_secondary: false,
                         has_signed_token: false,
+                        expires_at: None,
                     },
                 );
                 changed = true;
@@ -401,6 +410,7 @@ pub fn fold_chat_offers_from_source(
                             command,
                             is_secondary: false,
                             has_signed_token: hash.is_some(),
+                            expires_at: None,
                         },
                     );
                     changed = true;
@@ -424,6 +434,7 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+sortie/board {npc_id}"),
                         is_secondary: false,
                         has_signed_token: false,
+                        expires_at: None,
                     },
                 );
                 changed = true;
@@ -449,6 +460,7 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+quest/accept {npc_id}={epoch}.{hash}"),
                         is_secondary: false,
                         has_signed_token: true,
+                        expires_at: epoch.parse().ok(),
                     },
                 );
                 changed = true;
@@ -474,6 +486,7 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+quest/decline {npc_id}={epoch}.{hash}"),
                         is_secondary: true,
                         has_signed_token: true,
+                        expires_at: epoch.parse().ok(),
                     },
                 );
                 changed = true;
@@ -496,6 +509,7 @@ pub fn fold_chat_offers_from_source(
                     command: format!("+survey/accept {sid}"),
                     is_secondary: false,
                     has_signed_token: false,
+                    expires_at: None,
                 },
             );
             changed = true;
@@ -519,6 +533,7 @@ pub fn fold_chat_offers_from_source(
                     command: format!("+core/accept {cid}"),
                     is_secondary: false,
                     has_signed_token: false,
+                    expires_at: None,
                 },
             );
             changed = true;
@@ -543,6 +558,7 @@ pub fn fold_chat_offers_from_source(
                         command: format!("+market/accept {qid}"),
                         is_secondary: false,
                         has_signed_token: false,
+                        expires_at: None,
                     },
                 );
                 changed = true;
