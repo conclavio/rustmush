@@ -300,9 +300,12 @@ export function buildStorefrontBundleDraft(
     asks,
   };
   if (bids.length > 0) vendorObj.bids = bids;
-  // The wizard run again over its own packs edits its vendor, and keeps what it does not set.
+  // The wizard run again over its own packs edits its vendor, and keeps what the form cannot set.
+  // The form sets the bids: with none there, the old ones go, as an old ask or stock row does.
   const mine = vendors.findIndex((v) => v.org === vendorSlug && v.storefront === storefrontRef);
-  vendors.splice(mine < 0 ? vendors.length : mine, 1, { ...vendors[mine], ...vendorObj });
+  const vendor = { ...vendors[mine], ...vendorObj };
+  if (bids.length === 0) delete vendor.bids;
+  vendors.splice(mine < 0 ? vendors.length : mine, 1, vendor);
 
   portDef.orgs = orgs;
   portDef.vendors = vendors;
