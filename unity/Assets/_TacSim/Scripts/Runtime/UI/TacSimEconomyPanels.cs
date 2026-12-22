@@ -7486,6 +7486,12 @@ namespace TacSim.UI
 
         /// <summary>The second press of every button in these tabs that spends or ends something.</summary>
         private readonly TacSimSecondPress _twice;
+        /// <summary>
+        /// True while a first press sends its preview. The reply is added to the tab, because the card that asks
+        /// for the second press is drawn from the lines already there.
+        /// </summary>
+        public bool IsAskingForPreview { get; private set; }
+        public bool WaitsForSecondPress => _twice.Waits;
 
         public bool IsAnyInputFocused =>
             (_jobIdInput != null && _jobIdInput.isFocused) ||
@@ -7639,6 +7645,8 @@ namespace TacSim.UI
             DisarmConfirm();
             _inputDefaults.RemoveAll(entry => entry.input == null);
             foreach (var (input, text) in _inputDefaults) input.text = text;
+            _typedOnCards.Clear();
+            _orderIsAtYard.Clear();
             _escortModeIndex = 0;
             _escortFieldSiteIndex = 0;
             RefreshEscortModeLabels();
@@ -11298,7 +11306,11 @@ namespace TacSim.UI
                 if (_twice.Press(cmd, label, Show))
                     SendInTurn(cmd);
                 else if (onFirstClickPreview != null)
-                    onFirstClickPreview();
+                {
+                    IsAskingForPreview = true;
+                    try { onFirstClickPreview(); }
+                    finally { IsAskingForPreview = false; }
+                }
                 else if (!string.IsNullOrEmpty(cmd))
                     ShowConfirmText($"Press again to send: {cmd.Replace("\n", ", ")}");
             });
@@ -14341,12 +14353,9 @@ namespace TacSim.UI
                 sHlg.childControlWidth = true;
                 sHlg.childControlHeight = true;
                 sHlg.childForceExpandWidth = true;
-                string prevTgt = _salvageTargetInput != null ? _salvageTargetInput.text : string.Empty;
-                string prevWho = _salvageWhoOrPortInput != null ? _salvageWhoOrPortInput.text : string.Empty;
-                string prevFee = _salvageFeeInput != null ? _salvageFeeInput.text : string.Empty;
-                _salvageTargetInput = CreateMiniInput(sRow.transform, "#hull / site/blk", prevTgt);
-                _salvageWhoOrPortInput = CreateMiniInput(sRow.transform, "Who / Port", prevWho);
-                _salvageFeeInput = CreateMiniInput(sRow.transform, "Fee cr", prevFee);
+                _salvageTargetInput = CreateCardInput(sRow.transform, "#hull / site/blk", string.Empty);
+                _salvageWhoOrPortInput = CreateCardInput(sRow.transform, "Who / Port", string.Empty);
+                _salvageFeeInput = CreateCardInput(sRow.transform, "Fee cr", string.Empty);
                 CreateButton(sRow.transform, string.IsNullOrEmpty(_salvageContestGround) ? "Ground: Auto" : $"Ground: {_salvageContestGround}", new Color(0.24f, 0.26f, 0.42f), () =>
                 {
                     _salvageContestGround = _salvageContestGround switch
@@ -14687,6 +14696,10 @@ namespace TacSim.UI
             JobsCardsSummarySnapshot = jobSummarySb.ToString();
         }
 
+        /// <summary>Whether an order stands at the yard or at the works, by its number, as last read or sent.</summary>
+        private readonly Dictionary<string, bool> _orderIsAtYard = new Dictionary<string, bool>();
+        private static readonly Regex RxOwnBuyLine = new Regex(@"^>\s*\+(yard|works)/buy\s+(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private void RebuildIndustryOrderCards(IReadOnlyList<string> echoLines)
         {
             ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
@@ -14707,6 +14720,13 @@ namespace TacSim.UI
             var recoveryDesk = TacSimEconomyParsers.ParseRecoveryAndContactsLines(echoLines);
             var campaignDesk = TacSimEconomyParsers.ParseCampaignForcesAndOpsLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
+            foreach (var order in orders) _orderIsAtYard[order.OrderId] = order.IsYard;
+            // The command clears the list that it answers, so the line the player sent says where the order stands.
+            foreach (string line in echoLines ?? Array.Empty<string>())
+            {
+                var own = RxOwnBuyLine.Match(StripRichTags(line).Trim());
+                if (own.Success) _orderIsAtYard[own.Groups[2].Value] = own.Groups[1].Value.StartsWith("y", StringComparison.OrdinalIgnoreCase);
+            }
             LatestBayReport = bay;
             LatestCoreDesk = core;
             LatestIndustryQuote = latestQuote;
@@ -17232,8 +17252,8 @@ namespace TacSim.UI
             // Wave NV: Private Ask Listed Notice card
             if (privateAsk != null)
             {
-                bool isYardCtx = !string.IsNullOrEmpty(slotsSummary) && slotsSummary.StartsWith("Shipyard", StringComparison.OrdinalIgnoreCase);
-                string takeCmd = TacSimEconomyParsers.BuildIndustryBuyShortfallCommand(isYardCtx, privateAsk.OrderId, privateAsk.GoodSlug);
+                _orderIsAtYard.TryGetValue(privateAsk.OrderId, out bool atYard);
+                string takeCmd = TacSimEconomyParsers.BuildIndustryBuyShortfallCommand(atYard, privateAsk.OrderId, privateAsk.GoodSlug);
                 var pc = CreateCardRow(_industryOrderCardsRoot, $"PrivAsk_{privateAsk.OrderId}", new Color(0.24f, 0.20f, 0.10f, 0.95f), 40f);
                 var pl = CreateText(pc.transform,
                     $"[ASK LISTED] {privateAsk.Seller} listed {privateAsk.Quantity} {privateAsk.GoodSlug} @ {privateAsk.PriceText} for Order #{privateAsk.OrderId}",
@@ -17355,6 +17375,7 @@ namespace TacSim.UI
                         {
                             string budgetNote = sp.Affordable ? "Fits credits" : $"Short {TacSimEconomyParsers.FormatMinorCreditsCompact(sp.ShortfallMinor)}";
                             string missNote = sp.MissingStorePartsCount > 0 ? $" · {sp.MissingStorePartsCount} NO_PART" : string.Empty;
+                            if (sp.LaterStorePartsCount > 0) missNote += $" · 1 store part an order, {sp.LaterStorePartsCount} after it";
                             BayTriageBudgetSnapshot = $"Selected: {sp.JobCount} job(s) · Est. {sp.EstimatedCostText} · {sp.EstimatedTimeText} · {budgetNote}{missNote}";
                         }
                         else
@@ -17555,6 +17576,23 @@ namespace TacSim.UI
                 var c3 = CreateButton(shopCard.transform, "CLASS III", new Color(0.38f, 0.24f, 0.52f), () => _emitCommand?.Invoke("+core/buy III"));
                 SetRect(c3.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 5f), new Vector2(-8f, -5f));
 
+                if (string.IsNullOrEmpty(core.CounterStatus) && !string.IsNullOrEmpty(core.BuyPreviewClass))
+                {
+                    string orderCmd = $"+core/buy {core.BuyPreviewClass} go";
+                    string orderText = $"[QUOTE] Class {core.BuyPreviewClass} core: {core.BuyPreviewPrice}, {core.BuyPreviewHours} IC hours";
+                    var bqCard = CreateCardRow(_industryOrderCardsRoot, "CoreBuyQuote", new Color(0.10f, 0.26f, 0.30f, 0.95f), 40f);
+                    var bqLbl = CreateText(bqCard.transform, orderText, 11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(bqLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-152f, -2f));
+                    var bqBtn = CreateConfirmButton(
+                        bqCard.transform,
+                        "ORDER CORE",
+                        $"PAY {core.BuyPreviewPrice}",
+                        new Color(0.14f, 0.50f, 0.36f),
+                        onFirstClickPreview: () => NotifyIndustryConfirm($"{orderCmd} ({core.BuyPreviewPrice})"),
+                        sends: () => orderCmd);
+                    SetRect(bqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 5f), new Vector2(-8f, -5f));
+                }
+
                 // Wave NZ: Class III End-User Registry gate card (+enduser/show, +enduser/apply [go])
                 bool euReg = core.EndUserStatus != null && core.EndUserStatus.State == EndUserStandingState.Registered;
                 bool euSusp = core.EndUserStatus != null && core.EndUserStatus.State == EndUserStandingState.Suspended;
@@ -17651,12 +17689,9 @@ namespace TacSim.UI
                 offerHlg.childControlWidth = true;
                 offerHlg.childControlHeight = true;
                 offerHlg.childForceExpandWidth = true;
-                string prevTarget = _coreOfferTargetInput != null ? _coreOfferTargetInput.text : (core.CoresInHand.Count > 0 ? core.CoresInHand[0].CoreRef : hull);
-                string prevBuyer = _coreOfferBuyerInput != null ? _coreOfferBuyerInput.text : string.Empty;
-                string prevPrice = _coreOfferPriceInput != null ? _coreOfferPriceInput.text : string.Empty;
-                _coreOfferTargetInput = CreateMiniInput(offerRowCard.transform, "#core/#hull", prevTarget);
-                _coreOfferBuyerInput = CreateMiniInput(offerRowCard.transform, "Buyer", prevBuyer);
-                _coreOfferPriceInput = CreateMiniInput(offerRowCard.transform, "Price cr", prevPrice);
+                _coreOfferTargetInput = CreateCardInput(offerRowCard.transform, "#core/#hull", core.CoresInHand.Count > 0 ? core.CoresInHand[0].CoreRef : hull);
+                _coreOfferBuyerInput = CreateCardInput(offerRowCard.transform, "Buyer", string.Empty);
+                _coreOfferPriceInput = CreateCardInput(offerRowCard.transform, "Price cr", string.Empty);
                 CreateConfirmButton(
                     offerRowCard.transform,
                     "POST OFFER",
@@ -28867,6 +28902,17 @@ namespace TacSim.UI
                 return;
             }
             _emitCommand?.Invoke(cmd);
+        }
+
+        /// <summary>What the player typed into the boxes of the cards, which are drawn again with every line.</summary>
+        private readonly Dictionary<string, string> _typedOnCards = new Dictionary<string, string>();
+
+        private InputField CreateCardInput(Transform parent, string placeholder, string defaultVal)
+        {
+            var input = CreateMiniInput(parent, placeholder, defaultVal);
+            if (_typedOnCards.TryGetValue(placeholder, out string typed)) input.text = typed;
+            input.onValueChanged.AddListener(text => _typedOnCards[placeholder] = text);
+            return input;
         }
 
         private InputField CreateMiniInput(Transform parent, string placeholder, string defaultVal)
