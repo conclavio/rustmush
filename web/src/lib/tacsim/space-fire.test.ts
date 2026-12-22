@@ -54,7 +54,6 @@ import {
   formatMountStateLabel,
   formatNearestCanopyBodyBadge,
   formatSpaceAttitudeBadge,
-  getActivePicketAlert,
   isSpaceDockingActive,
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
@@ -404,14 +403,6 @@ describe("space-fire combat tactics", () => {
     expect(holoSummary.derelictCount).toBe(1);
     expect(holoSummary.contacts[0]?.isDerelict).toBe(true);
     expect(filterOrbitalContacts(holoSummary.contacts, "derelicts").map((c) => c.id)).toEqual(["hulk_1"]);
-
-    const hailEv = parseSpaceCombatEvent("Customs picket corvette hails: heave to for inspection.", 1);
-    expect(hailEv?.kind).toBe("picket");
-    expect(hailEv?.picketActive).toBe(true);
-    expect(getActivePicketAlert(hailEv ? [hailEv] : [])?.seq).toBe(1);
-    const clearEv = parseSpaceCombatEvent("Customs picket inspection complete — cleared to proceed.", 2);
-    expect(clearEv?.picketActive).toBe(false);
-    expect(getActivePicketAlert([hailEv!, clearEv!])).toBeNull();
 
     const attSnap = decodeSpaceFireFeed({
       emcon: "combat",

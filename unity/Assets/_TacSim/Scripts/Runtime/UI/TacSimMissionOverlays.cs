@@ -718,8 +718,6 @@ namespace TacSim.UI
         private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(12);
         private int _spaceTallyFired;
         private int _spaceTallySalvos;
-        private int _spaceTallyImpacts;
-        private int _spaceTallyPdc;
         private int _spaceTorpedoSalvoCount = 1;
         private static readonly int[] SpaceTorpedoSalvoPresets = { 1, 2, 4 };
 
@@ -1546,7 +1544,7 @@ namespace TacSim.UI
             return k != "beam" && k != "railgun" && k != "torpedo" && k != "impact" && k != "pdc";
         }
         public string SpaceCombatTallySnapshot => TacSimSpaceCombatTactics.FormatSpaceCombatTallyRich(
-            _spaceTallyFired, _spaceTallySalvos, _spaceTallyImpacts, _spaceTallyPdc);
+            _spaceTallyFired, _spaceTallySalvos);
         public string LastCopiedSpaceEngagementLog { get; private set; } = string.Empty;
         public bool ClickCopySpaceLogForTests() => HandleCopySpaceLogClick();
         public void ClearSpaceCombatLogForTests()
@@ -1557,14 +1555,12 @@ namespace TacSim.UI
 
         private bool HandleCopySpaceLogClick()
         {
-            if (_spaceCombatLog.Count == 0 && _spaceTallyFired == 0 && _spaceTallySalvos == 0 && _spaceTallyImpacts == 0 && _spaceTallyPdc == 0)
+            if (_spaceCombatLog.Count == 0 && _spaceTallyFired == 0 && _spaceTallySalvos == 0)
                 return false;
             string report = TacSimSpaceCombatTactics.FormatSpaceEngagementReport(
                 _space != null ? _space.BubbleTitle : string.Empty,
                 _spaceTallyFired,
                 _spaceTallySalvos,
-                _spaceTallyImpacts,
-                _spaceTallyPdc,
                 _spaceCombatLog);
             if (string.IsNullOrEmpty(report)) return false;
             LastCopiedSpaceEngagementLog = report;
@@ -1577,17 +1573,18 @@ namespace TacSim.UI
         public void AppendSpaceCombatEvent(SpaceCombatEventItem ev)
         {
             if (string.IsNullOrWhiteSpace(ev.Summary)) return;
-            _spaceCombatLog.Add(ev);
+            // Who submits or runs hears the picket's line twice: in the room and as their own reply.
+            var last = _spaceCombatLog.Count > 0 ? _spaceCombatLog[_spaceCombatLog.Count - 1] : default;
+            if (ev.Kind != "picket" || last.Kind != "picket" || last.Summary != ev.Summary || last.PicketActive != ev.PicketActive)
+                _spaceCombatLog.Add(ev);
             while (_spaceCombatLog.Count > 12)
                 _spaceCombatLog.RemoveAt(0);
             string kind = (ev.Kind ?? string.Empty).Trim().ToLowerInvariant();
             if (kind == "beam" || kind == "railgun") _spaceTallyFired++;
             else if (kind == "torpedo") _spaceTallySalvos++;
-            else if (kind == "impact") _spaceTallyImpacts++;
-            else if (kind == "pdc") _spaceTallyPdc++;
-            if (string.Equals(ev.Kind, "picket", StringComparison.OrdinalIgnoreCase))
+            if (ev.PicketActive.HasValue)
             {
-                _spacePicketAlertActive = ev.PicketActive;
+                _spacePicketAlertActive = ev.PicketActive.Value;
                 if (_spacePicketAlertText != null)
                     _spacePicketAlertText.text = $"PICKET: {MushProtocol.EscapeUnityRichText(ev.Summary)}";
                 if (_spacePicketAlertBar != null)
@@ -2671,8 +2668,6 @@ namespace TacSim.UI
             }
             _spaceTallyFired = 0;
             _spaceTallySalvos = 0;
-            _spaceTallyImpacts = 0;
-            _spaceTallyPdc = 0;
             LastCopiedSpaceEngagementLog = string.Empty;
             RefreshSpaceCombatLogDisplay();
             if (_spacePicketAlertBar != null) _spacePicketAlertBar.SetActive(false);

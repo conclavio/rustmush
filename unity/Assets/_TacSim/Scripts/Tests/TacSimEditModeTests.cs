@@ -29103,16 +29103,13 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_cd` (1 combat event(s)).", out var cdEv1));
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Launched torpedo salvo (x2) at `raider_cd`.", out var cdEv2));
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Torpedo impact registered on `raider_cd`.", out var cdEv3));
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept enabled.", out var cdEv4));
                 hud.Overlays.AppendSpaceCombatEvent(cdEv1);
                 hud.Overlays.AppendSpaceCombatEvent(cdEv2);
-                hud.Overlays.AppendSpaceCombatEvent(cdEv3);
                 hud.Overlays.AppendSpaceCombatEvent(cdEv4);
                 StringAssert.Contains("1 FIRED", hud.Overlays.SpaceCombatTallySnapshot);
                 StringAssert.Contains("1 SALVO", hud.Overlays.SpaceCombatTallySnapshot);
-                StringAssert.Contains("1 HIT", hud.Overlays.SpaceCombatTallySnapshot);
-                StringAssert.Contains("1 PDC", hud.Overlays.SpaceCombatTallySnapshot);
+                StringAssert.DoesNotContain("PDC", hud.Overlays.SpaceCombatTallySnapshot);
                 StringAssert.Contains("TALLY:", hud.Overlays.SpaceCombatLogSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -37267,29 +37264,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveIJ_SpaceEventParserSalvageExclusionPdcToggleAndLockClearFeedback()
+        public void WaveIJ_SpacePdcToggleAndLockClearFeedback()
         {
             var rootGo = new UnityEngine.GameObject("WaveIJ_Root");
             try
             {
-                // 1. Salvage tow / collar clamp lines mentioning "disabled derelict" must NOT parse as naval kill impacts
-                Assert.IsFalse(
-                    TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                        "[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).",
-                        out _),
-                    "Salvage tow line lock must not parse as a naval kill impact");
-                Assert.IsFalse(
-                    TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                        "[SALVAGE] Tow line and collar clamp released from derelict #42.",
-                        out _),
-                    "Salvage tow line release must not parse as a naval kill impact");
-                Assert.IsTrue(
-                    TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                        "Torpedo impact registered on `raider_ij` — hull disabled (derelict).",
-                        out var killEv));
-                Assert.AreEqual("impact", killEv.Kind);
-
-                // 2. Coordinator feedback: PDC config toggle plays UI click (not HitConfirmTick/POINT DEFENSE ACTIVE);
+                // Coordinator feedback: PDC config toggle plays UI click (not HitConfirmTick/POINT DEFENSE ACTIVE);
                 //    Lock cleared plays UI click (not TargetLockTone)
                 var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
@@ -37299,11 +37279,6 @@ namespace TacSim.Tests
                 coord.DispatchSpaceCombatEventFeedback(pdcOff);
                 Assert.AreEqual("ui_click", coord.Audio.LastPlayedSfxKindForTests);
                 Assert.AreEqual("PDC AUTO-INTERCEPT OFF", coord.Hud.FloatingCallouts.LastShownText);
-
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept destroyed incoming warhead.", out var pdcHit));
-                coord.DispatchSpaceCombatEventFeedback(pdcHit);
-                Assert.AreEqual("hit_confirm_tick", coord.Audio.LastPlayedSfxKindForTests);
-                Assert.AreEqual("POINT DEFENSE ACTIVE", coord.Hud.FloatingCallouts.LastShownText);
 
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Target lock cleared.", out var lkClr));
                 coord.DispatchSpaceCombatEventFeedback(lkClr);

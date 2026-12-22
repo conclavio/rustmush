@@ -10581,7 +10581,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(downModeBtn.disabled).toBe(true);
 
     // Wave FL: Customs Picket Heave To (0%) disables when throttle is already 0% and Copy Log exposes aria-pressed
-    app.tacsim.observeSys("Customs picket corvette hails: heave to for inspection.");
+    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
     app.tacsim.observeSpaceCockpit({
       seated: true,
       emcon: "standard",
@@ -13492,7 +13492,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
     });
-    app.tacsim.observeSys("Customs picket corvette hails: heave to for inspection.");
+    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -15346,7 +15346,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
     });
-    app.tacsim.observeSys("Customs picket orders you to heave to for inspection.");
+    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
@@ -15532,7 +15532,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       thrust_permille: 600,
       fire: { mounts: [{ id: "beam_lr", family: "laser", mode: "offense", state: "ready" }] },
     });
-    app.tacsim.observeSys("Customs picket orders you to heave to for inspection.");
+    app.tacsim.observeSys("[PICKET] Republic Customs could not record its ruling on this ship, so nothing is settled and she is not cleared. Heave to and run +helm/submit again.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });

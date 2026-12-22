@@ -324,6 +324,74 @@ namespace TacSim.Tests
             CollectionAssert.IsSubsetOf(new[] { "BURN +5", "BRK -5" }, Labels());
         }
 
+        /// <summary>The web client's cockpitTwins.test.ts reads the same table.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void B116_TheCustomsBannerFollowsTheLinesThatTheServerPrints(bool asNarration)
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            void Hear(string line)
+            {
+                if (asNarration) coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Text = line, RichMarkup = line });
+                else coord.SimulateServerSystemLineForTests(line);
+            }
+            var rows = JsonNode.Parse(WebFixture("space", "picket_lines.json"));
+            string hail = null, granted = null;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                string text = rows[i].Str("line", "");
+                if (hail == null && text.StartsWith("[RADIO")) hail = text;
+                if (granted == null && text.EndsWith("customs clearance granted.")) granted = text;
+            }
+            for (int i = 0; i < rows.Count; i++)
+            {
+                string line = rows[i].Str("line", ""), banner = rows[i].Str("banner", "");
+                foreach (bool before in new[] { true, false })
+                {
+                    Hear(before ? hail : granted);
+                    Assert.AreEqual(before, coord.Hud.Overlays.IsSpacePicketAlertVisible);
+                    Hear(line);
+                    Assert.AreEqual(banner == "up" || (banner != "down" && before), coord.Hud.Overlays.IsSpacePicketAlertVisible, line);
+                }
+                Assert.AreEqual(banner != "none", TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(line, out _), line);
+            }
+        }
+
+        [Test]
+        public void B116_TheBannerIsNotRaisedByWhatAPlayerSays_AndOneLineHeardTwiceIsOneRow()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            const string hail = "[RADIO +0.020s light-lag (6000 m)] Republic Customs Corvette: \"Heave-to under 10 m/s";
+            coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Actor = new MushObjRef { Id = "#9", Name = "Kestrel" }, Text = hail });
+            Assert.IsFalse(coord.Hud.Overlays.IsSpacePicketAlertVisible);
+            coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Text = hail });
+            coord.SimulateServerSystemLineForTests(hail);
+            Assert.IsTrue(coord.Hud.Overlays.IsSpacePicketAlertVisible);
+            Assert.AreEqual("ALL (1)", coord.Hud.Overlays.GetSpaceLogFilterLabelForTests(0));
+        }
+
+        [Test]
+        public void B117_TheTallyCountsOnlyWhatTheCrewFired()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            foreach (string line in new[]
+            {
+                "PDC auto-intercept disabled.",
+                "PDC auto-intercept enabled.",
+                "Braking approach ordered toward disabled derelict `hulk_7`.",
+                "Laser battery fired on `raider` (1 combat event(s)).",
+                "    point-defense rounds, boxed: 0 t"
+            })
+                coord.SimulateServerSystemLineForTests(line);
+            StringAssert.EndsWith(" 1 FIRED", coord.Hud.Overlays.SpaceCombatTallySnapshot);
+            Assert.AreEqual("LASER BATTERY FIRED", coord.Hud.FloatingCallouts.LastShownText, "The gauges page is no intercept");
+            Assert.IsTrue(coord.Hud.Overlays.ClickCopySpaceLogForTests());
+            StringAssert.StartsWith("Naval Engagement · 1 Fired | ", coord.Hud.Overlays.LastCopiedSpaceEngagementLog);
+        }
+
         private static void AssertGuidance(TacSimHudController hud, bool live, string reason)
         {
             foreach (string key in new[] { "prograde", "retro", "intercept", "match" })

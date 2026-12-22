@@ -13,6 +13,7 @@ import TacsimSceneDeck from "../../components/TacsimSceneDeck.svelte";
 import { GameApp } from "../game.svelte";
 import type { RoomView } from "../proto";
 import type { WebSocketLike } from "../ws";
+import { getActivePicketAlert } from "./space-fire";
 
 function readTable<T>(name: string): T[] {
   return JSON.parse(readFileSync(resolve(__dirname, "../fixtures/space", name), "utf-8")) as T[];
@@ -102,5 +103,71 @@ describe("B-006: the push buttons of the bridge", () => {
       expect(onCmd.mock.calls, JSON.stringify(row)).toEqual([[row.order]]);
     }
     deck.unmount();
+  });
+});
+
+interface PicketRow {
+  banner: "up" | "down" | "keep" | "none";
+  line: string;
+}
+
+describe("B-116: the customs banner", () => {
+  const rows = readTable<PicketRow>("picket_lines.json");
+  const hail = rows.find((r) => r.line.startsWith("[RADIO") && r.banner === "up")!.line;
+  const granted = rows.find((r) => r.line.endsWith("customs clearance granted."))!.line;
+
+  it("follows the lines of the table that Unity reads, as a reply and as narration", () => {
+    const hear = {
+      reply: (app: GameApp, line: string) => app.tacsim.observeSys(line),
+      narration: (app: GameApp, line: string) =>
+        app.tacsim.observeNarrative({ kind: "emit", actor: null, text: line }),
+    };
+    for (const [way, say] of Object.entries(hear)) {
+      for (const row of rows) {
+        for (const before of [hail, granted]) {
+          const app = helmApp();
+          say(app, before);
+          const logged = app.tacsim.spaceCombatEvents.length;
+          say(app, row.line);
+          const up = getActivePicketAlert(app.tacsim.spaceCombatEvents) !== null;
+          const expected = row.banner === "up" || (row.banner !== "down" && before === hail);
+          expect(up, `${way}: ${row.line}`).toBe(expected);
+          if (row.banner === "none") expect(app.tacsim.spaceCombatEvents.length).toBe(logged);
+        }
+      }
+    }
+  });
+
+  it("is on the bridge from the hail to the clearance, and one line heard twice is one row", async () => {
+    const app = helmApp();
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      delta_v_mps: 500,
+      emcon: "combat",
+      fire: { mounts: [{ id: "laser_1", family: "laser", state: "ready", mode: "offense" }] },
+    });
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    const banner = (): HTMLElement | null => screen.queryByLabelText("customs picket hail alert");
+    app.tacsim.observeNarrative({ kind: "emit", actor: null, text: rows[0]!.line });
+    await tick();
+    expect(banner()).toBeNull();
+    app.tacsim.observeNarrative({ kind: "emit", actor: null, text: hail });
+    await tick();
+    expect(banner()?.textContent).toContain('Republic Customs Corvette: "Heave-to under 10 m/s');
+    app.tacsim.observeNarrative({ kind: "emit", actor: null, text: granted });
+    app.tacsim.observeSys(granted);
+    await tick();
+    expect(banner()).toBeNull();
+    expect(app.tacsim.spaceCombatEvents.length).toBe(3);
+    deck.unmount();
+  });
+
+  it("is not raised by what a player says", () => {
+    const app = helmApp();
+    const actor = { id: "#9", name: "Kestrel" };
+    app.tacsim.observeNarrative({ kind: "spoof", actor, text: hail });
+    app.tacsim.observeNarrative({ kind: "emit", actor, text: hail });
+    expect(app.tacsim.spaceCombatEvents).toEqual([]);
   });
 });

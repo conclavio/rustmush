@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using TacSim.Net;
 using UnityEngine;
 
@@ -29,7 +30,7 @@ namespace TacSim.Space
         public string Tag;      // Short badge text
         public string Summary;  // Concise engagement line
         public string TargetId; // Optional target id extracted from backticks
-        public bool PicketActive;
+        public bool? PicketActive; // Only a line that raises or ends the customs banner sets it
     }
 
     /// <summary>
@@ -362,6 +363,51 @@ namespace TacSim.Space
             return text.Substring(0, maxLen - 1).TrimEnd() + "…";
         }
 
+        // Lines that leave the ship hailed and not cleared.
+        private static readonly Regex RxPicketUp = new Regex(
+            @"^\[RADIO [^\]]*\] Republic Customs Corvette: ""Heave-to under |" +
+            @"^\[PICKET\] Republic Customs .*(?:not cleared| is inspecting `)|" +
+            @"^Must heave-to under .* before submitting to customs inspection|" +
+            @"^Republic Customs cannot take the unlicensed ore .* you are not cleared|" +
+            @"^\[SPACE\] Backup mind: heaving to for the customs picket");
+        // Lines after which no picket holds the ship. A contact may be a raider, so it raises nothing.
+        private static readonly Regex RxPicketDown = new Regex(
+            @"^\[SPACE\] Interdiction contact (?:detected|cleared)|" +
+            @"^\[PICKET\] .*(?:customs clearance granted|granted customs clearance)|" +
+            @"^\[PICKET\] You (?:refuse inspection|burn past)|" +
+            @"^No customs picket is hailing this ship|" +
+            @"^Republic Customs picket has already cleared this ship|" +
+            @"^You already ran the Republic Customs picket");
+        // Other words of customs: worth a row in the log, and the banner stays as it is.
+        private static readonly Regex RxPicketOther = new Regex(
+            @"^(?:\d\d:\d\d UTC )?\[PICKET\] |^Republic Customs is still recording ");
+        private static readonly Regex RxLineTag = new Regex(@"^\[[^\]]*\] ");
+        private static readonly Regex RxCorvetteId = new Regex(@"Corvette `([^`]+)`");
+
+        /// <summary>
+        /// B-116: reads one line that the server prints about a customs picket or an interdiction. Each rule holds
+        /// from the start of the line, because another ship's hail may carry any words. The web's
+        /// `parsePicketEvent` holds the same rules, and both clients read `fixtures/space/picket_lines.json`.
+        /// </summary>
+        public static bool TryParsePicketEvent(string plainLine, out SpaceCombatEventItem ev)
+        {
+            ev = default;
+            string line = (plainLine ?? string.Empty).Trim();
+            bool up = RxPicketUp.IsMatch(line);
+            bool down = !up && RxPicketDown.IsMatch(line);
+            if (!up && !down && !RxPicketOther.IsMatch(line)) return false;
+            ev = new SpaceCombatEventItem
+            {
+                Kind = "picket",
+                ToneHex = up ? "#FFCC55" : "#88CCEE",
+                Tag = line.StartsWith("[SPACE] Interdiction", StringComparison.Ordinal) ? "CONTACT" : "PICKET",
+                Summary = Truncate(RxLineTag.Replace(line, string.Empty).Replace("`", string.Empty), 56),
+                TargetId = RxCorvetteId.Match(line).Groups[1].Value,
+                PicketActive = up || down ? up : (bool?)null
+            };
+            return true;
+        }
+
         public static bool TryParseSpaceCombatEvent(string plainLine, out SpaceCombatEventItem ev)
         {
             ev = default;
@@ -406,7 +452,7 @@ namespace TacSim.Space
                 };
                 return true;
             }
-            if (low.Contains("pdc auto-intercept") || low.Contains("intercepted torpedo") || low.Contains("point defense") || low.Contains("point-defense"))
+            if (low.Contains("pdc auto-intercept"))
             {
                 ev = new SpaceCombatEventItem
                 {
@@ -442,38 +488,8 @@ namespace TacSim.Space
                 };
                 return true;
             }
-            bool isSalvageTowLine = low.StartsWith("[salvage]", StringComparison.Ordinal) ||
-                                    low.Contains("tow line") ||
-                                    low.Contains("collar clamp");
-            if (!isSalvageTowLine &&
-                (low.Contains("disabled derelict") || low.Contains("hull disabled") || low.Contains("torpedo impact") || low.Contains("slug impact")))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "impact",
-                    ToneHex = "#FF5544",
-                    Tag = "HIT",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target
-                };
+            if (TryParsePicketEvent(line, out ev))
                 return true;
-            }
-            if (low.Contains("customs") || low.Contains("heave to") || low.Contains("picket") || low.Contains("interdict"))
-            {
-                bool resolved = low.Contains("cleared") || low.Contains("free to go") ||
-                                low.Contains("inspection complete") || low.Contains("stood down") ||
-                                low.Contains("ran the picket") || low.Contains("refuse inspection");
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "picket",
-                    ToneHex = resolved ? "#88CCEE" : "#FFCC55",
-                    Tag = "PICKET",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target,
-                    PicketActive = !resolved
-                };
-                return true;
-            }
             if (low.StartsWith("emcon posture set:", StringComparison.Ordinal) || low.StartsWith("helm guidance mode set:", StringComparison.Ordinal))
             {
                 ev = new SpaceCombatEventItem
@@ -1365,40 +1381,17 @@ namespace TacSim.Space
             return new SpaceTacticalAdvisoryAction { ButtonLabel = string.Empty, Command = string.Empty };
         }
 
-        public struct SpaceCombatTally
+        /// <summary>
+        /// What the crew fired. What landed and what point defense stopped are not counted, because the server
+        /// does not say (B-117): typed rows will (Q-53-16). For the same reason no line makes an "impact" event.
+        /// </summary>
+        public static string FormatSpaceCombatTallyRich(int fired, int salvos)
         {
-            public int Fired;
-            public int Salvos;
-            public int Impacts;
-            public int PdcIntercepts;
-            public string RichSummary;
-        }
-
-        public static string FormatSpaceCombatTallyRich(int fired, int salvos, int impacts, int pdcIntercepts)
-        {
-            var parts = new List<string>(4);
+            var parts = new List<string>(2);
             if (fired > 0) parts.Add($"{fired} FIRED");
             if (salvos > 0) parts.Add(salvos == 1 ? "1 SALVO" : $"{salvos} SALVOS");
-            if (impacts > 0) parts.Add(impacts == 1 ? "<color=#FFCC55><b>1 HIT</b></color>" : $"<color=#FFCC55><b>{impacts} HITS</b></color>");
-            if (pdcIntercepts > 0) parts.Add($"<color=#55EEFF>{pdcIntercepts} PDC</color>");
             if (parts.Count == 0) return string.Empty;
             return $"<color=#88CCEE><b>TALLY:</b></color> {string.Join(" · ", parts)}";
-        }
-
-        public static SpaceCombatTally SummarizeSpaceCombatEvents(IReadOnlyList<SpaceCombatEventItem> events)
-        {
-            var res = new SpaceCombatTally { RichSummary = string.Empty };
-            if (events == null || events.Count == 0) return res;
-            for (int i = 0; i < events.Count; i++)
-            {
-                string k = (events[i].Kind ?? string.Empty).Trim().ToLowerInvariant();
-                if (k == "beam" || k == "railgun") res.Fired++;
-                else if (k == "torpedo") res.Salvos++;
-                else if (k == "impact") res.Impacts++;
-                else if (k == "pdc") res.PdcIntercepts++;
-            }
-            res.RichSummary = FormatSpaceCombatTallyRich(res.Fired, res.Salvos, res.Impacts, res.PdcIntercepts);
-            return res;
         }
 
         public static bool TryBuildLockSlewCommand(
@@ -1461,15 +1454,11 @@ namespace TacSim.Space
             string bubbleTitle,
             int fired,
             int salvos,
-            int impacts,
-            int pdcIntercepts,
             IReadOnlyList<SpaceCombatEventItem> recentEvents)
         {
-            var stats = new List<string>(4);
+            var stats = new List<string>(2);
             if (fired > 0) stats.Add($"{fired} Fired");
             if (salvos > 0) stats.Add(salvos == 1 ? "1 Salvo" : $"{salvos} Salvos");
-            if (impacts > 0) stats.Add(impacts == 1 ? "1 Hit" : $"{impacts} Hits");
-            if (pdcIntercepts > 0) stats.Add($"{pdcIntercepts} PDC");
 
             string sector = !string.IsNullOrWhiteSpace(bubbleTitle) ? $" ({bubbleTitle.Trim()})" : string.Empty;
             string head = stats.Count > 0

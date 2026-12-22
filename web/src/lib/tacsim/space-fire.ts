@@ -2443,6 +2443,49 @@ function truncateEventText(text: string, maxLen = 58): string {
   return clean.length <= maxLen ? clean : `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
+/** Lines that leave the ship hailed and not cleared. */
+const PICKET_UP_LINES = [
+  /^\[RADIO [^\]]*\] Republic Customs Corvette: "Heave-to under /,
+  /^\[PICKET\] Republic Customs .*(?:not cleared| is inspecting `)/,
+  /^Must heave-to under .* before submitting to customs inspection/,
+  /^Republic Customs cannot take the unlicensed ore .* you are not cleared/,
+  /^\[SPACE\] Backup mind: heaving to for the customs picket/,
+];
+/** Lines after which no picket holds the ship. A contact may be a raider, so it raises nothing. */
+const PICKET_DOWN_LINES = [
+  /^\[SPACE\] Interdiction contact (?:detected|cleared)/,
+  /^\[PICKET\] .*(?:customs clearance granted|granted customs clearance)/,
+  /^\[PICKET\] You (?:refuse inspection|burn past)/,
+  /^No customs picket is hailing this ship/,
+  /^Republic Customs picket has already cleared this ship/,
+  /^You already ran the Republic Customs picket/,
+];
+/** Other words of customs: worth a row in the log, and the banner stays as it is. */
+const PICKET_OTHER_LINE = /^(?:\d\d:\d\d UTC )?\[PICKET\] |^Republic Customs is still recording /;
+
+/**
+ * B-116: reads one line that the server prints about a customs picket or an interdiction
+ * (`crates/tacsim/src/space`: `picket.rs`, `customs.rs`, `commands.rs`, `tick.rs`). Each rule holds
+ * from the start of the line, because another ship's hail may carry any words. No feed carries the
+ * picket's status yet. Unity's `TryParsePicketEvent` holds the same rules, and both clients read
+ * `fixtures/space/picket_lines.json` in their tests.
+ */
+export function parsePicketEvent(rawLine: string, seq: number): SpaceCombatEvent | null {
+  const line = rawLine.trim();
+  const up = PICKET_UP_LINES.some((re) => re.test(line));
+  const down = !up && PICKET_DOWN_LINES.some((re) => re.test(line));
+  if (!up && !down && !PICKET_OTHER_LINE.test(line)) return null;
+  return {
+    seq,
+    kind: "picket",
+    tone: up ? "warn" : "info",
+    tag: line.startsWith("[SPACE] Interdiction") ? "Contact" : "Picket",
+    summary: truncateEventText(line.replace(/^\[[^\]]*\] /, "")),
+    targetId: /Corvette `([^`]+)`/.exec(line)?.[1] ?? null,
+    ...(up || down ? { picketActive: up } : {}),
+  };
+}
+
 /**
  * Parses authoritative `tacsim.space` combat, weapon, PDC, lock, and bridge
  * Sys lines into structured engagement ticker events for the Bridge Flight Visor.
@@ -2487,11 +2530,7 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       targetId,
     };
   }
-  if (
-    low.includes("pdc auto-intercept") ||
-    low.includes("point defense") ||
-    low.includes("point-defense")
-  ) {
+  if (low.includes("pdc auto-intercept")) {
     return {
       seq,
       kind: "pdc",
@@ -2521,29 +2560,8 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       targetId,
     };
   }
-  if (
-    low.includes("customs") ||
-    low.includes("heave to") ||
-    low.includes("picket") ||
-    low.includes("interdict")
-  ) {
-    const resolved =
-      low.includes("cleared") ||
-      low.includes("free to go") ||
-      low.includes("inspection complete") ||
-      low.includes("stood down") ||
-      low.includes("ran the picket") ||
-      low.includes("refuse inspection");
-    return {
-      seq,
-      kind: "picket",
-      tone: resolved ? "info" : "warn",
-      tag: "Picket",
-      summary: truncateEventText(line),
-      targetId,
-      picketActive: !resolved,
-    };
-  }
+  const picket = parsePicketEvent(line, seq);
+  if (picket) return picket;
   if (low.startsWith("emcon posture set:") || low.startsWith("helm guidance mode set:")) {
     return {
       seq,
@@ -2557,13 +2575,13 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
   return null;
 }
 
-/** Returns the latest active customs/interdiction picket alert unless cleared/resolved. */
+/** The latest word on the customs picket, or null when no picket holds the ship. */
 export function getActivePicketAlert(
   events: readonly SpaceCombatEvent[],
 ): SpaceCombatEvent | null {
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const ev = events[i];
-    if (ev && ev.kind === "picket") {
+    if (ev?.kind === "picket" && ev.picketActive !== undefined) {
       return ev.picketActive ? ev : null;
     }
   }
