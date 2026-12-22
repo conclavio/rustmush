@@ -544,6 +544,7 @@ namespace TacSim.UI
         private GameObject _exchangeTabBody;
         private GameObject _sailingTabBody;
         private readonly List<Image> _tradeTabBtnImages = new List<Image>();
+        private Text _tradeHelpBtnLabel;
         private Transform _listingsContentRoot;
         private ScrollRect _listingsScrollRect;
         private Scrollbar _listingsScrollbar;
@@ -2513,6 +2514,11 @@ namespace TacSim.UI
                 var tb = CreateButton(tabStrip.transform, tabs[i].label, new Color(0.14f, 0.34f, 0.46f), () => SwitchTradeTerminalTab(capturedTab, autoQuery: true));
                 _tradeTabBtnImages.Add(tb.GetComponent<Image>());
             }
+            var helpBtn = CreateButton(tabStrip.transform, string.Empty, new Color(0.18f, 0.26f, 0.34f), () =>
+                OnCommandSubmitted?.Invoke($"help {TacSimEconomyPanels.HelpPageFor(ActiveTradeTab)}"));
+            helpBtn.name = "TradeHelpBtn";
+            _tradeHelpBtnLabel = helpBtn.GetComponentInChildren<Text>();
+            RefreshTradeHelpLabel();
 
             // ---- TAB 1: EXCHANGE & CHANDLERY ----
             _exchangeTabBody = CreatePanel(_tradePanel.transform, "ExchangeTabBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -154f), Color.clear);
@@ -7116,9 +7122,16 @@ namespace TacSim.UI
                 readyTurnInStepTag: readyTurnInStepTag);
         }
 
+        private void RefreshTradeHelpLabel()
+        {
+            if (_tradeHelpBtnLabel != null)
+                _tradeHelpBtnLabel.text = $"HELP: {TacSimEconomyPanels.HelpPageFor(ActiveTradeTab).ToUpperInvariant()}";
+        }
+
         public void SwitchTradeTerminalTab(TradeTerminalTab tab, bool autoQuery = true)
         {
             ActiveTradeTab = tab;
+            RefreshTradeHelpLabel();
             _tradeSailingTabActive = tab == TradeTerminalTab.Sailing;
             EconomyPanels?.DisarmConfirm();
             _twice.Disarm();
