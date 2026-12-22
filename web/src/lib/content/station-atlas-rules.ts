@@ -488,7 +488,7 @@ export function stationAtlasFacts(doc: JsonValue | null): StationAtlasFacts {
     for (const [id, def] of all(kind)) require(id, "room", def.room, "room");
   }
   for (const [id, def] of all("npc")) {
-    if (typeof def.room !== "string") refuse("schema_decode", `NPC ${id} stands in no room.`, id);
+    if (typeof def.room !== "string") refuse("schema_decode", `Person ${id} stands in no room.`, id);
     else if (def.room_pack == null) require(id, "npc room", def.room, "room");
   }
   // An exit into another pack needs that pack in `requires`.

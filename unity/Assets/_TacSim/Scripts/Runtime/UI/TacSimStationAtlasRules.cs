@@ -593,7 +593,7 @@ namespace TacSim.UI
                     foreach (var e in All(kind)) Require(e.Key, "room", e.Value["room"], "room");
                 foreach (var e in All("npc"))
                 {
-                    if (!Str(e.Value["room"])) Refuse("schema_decode", $"NPC {e.Key} stands in no room.", e.Key);
+                    if (!Str(e.Value["room"])) Refuse("schema_decode", $"Person {e.Key} stands in no room.", e.Key);
                     else if (e.Value["room_pack"].IsNull) Require(e.Key, "npc room", e.Value["room"], "room");
                 }
                 // An exit into another pack needs that pack in `requires`.
