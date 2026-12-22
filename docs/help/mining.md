@@ -14,9 +14,10 @@ it does exactly that. `+tv/1 scan` is a preview; `+tv/1 scan go` is the scan.
 the slot number is the rig's name: `+tv/2 scan` names rig 2. Without a number
 an act addresses the rig you named last, or your only rig.
 
-Landing is at the Registry's lettered sites this phase: Freeport Commons, Kerwan
-Floor, Ahuna Flank, Juling Shadow and Occator Rim on Ceres, and Rheasilvia
-Commons on Vesta (`help travel`).
+Landing is at the Registry's lettered sites: Freeport Commons, Kerwan Floor, Ahuna
+Flank, Juling Shadow, Occator Rim and Urvara Reach on Ceres, and Rheasilvia Commons
+on Vesta (`help travel`). At Freeport Commons every pocket has already given up two
+fifths of its ore.
 
 ## The loop
 
@@ -41,7 +42,8 @@ It needs the escort clearance: a license in force (its grace does not serve), no
 lease of yours forfeit, one armed hull at a time, and none written off in the
 last 28 IC days. You board it in the bay and fly it from its cab, which carries
 the helm, the sensors and the guns. A leased rig wrecked out of the bay is
-written off at the counter: the lease ends and Occator keeps the deposit. When a
+written off, at the counter or after 28 IC days left out: the lease ends and
+Occator keeps the deposit (`help ships`). When a
 shot is fired or a hostile is marked on a site, the whole site becomes a combat
 field; `help field` covers the fight, getting home and leaving units behind.
 
@@ -68,10 +70,10 @@ when she lifts (`help ships`).
 s). `+tv` says where each rig stands: its block and the block's tenure, its
 field, its footing, and what you have read there — or "no readings here yet".
 `+tv/map` draws the ground around the rig, 280 m a side at 10 m a cell, and
-`+tv/map site` the whole site at 80 m a cell: the terrain, the hull, your rigs,
-everyone else's, the public pits and your own readings of one kind of ore —
-the kind you have read most of, or the one you name (`+tv/map volatiles`). Every
-map carries this legend:
+`+tv/map site` the whole site at 80 m a cell (160 m at Urvara Reach): the terrain,
+the hull, your rigs, everyone else's, the public pits and your own readings of one
+kind of ore — the kind you have read most of, or the one you name
+(`+tv/map volatiles`). Every map carries this legend:
 
   @ you  H hull  o rig  , regolith  ^ rock  = ice  O crater  1–3 ore (t a cycle)  + other family  . barren  v/V pit
   # claim
@@ -86,6 +88,10 @@ map, and yours never show on theirs.
                            sealed aboard: filed:<license>, or draft:<name> on an
                            ungoverned core
   +tv[/<n>]/map [site] [family]  the site map around the rig, or the whole site
+
+If the license you name has lapsed or been revoked, the rig goes down under Standard
+Doctrine instead, and you are told. A mind whose license is changing hands is not
+sealed until the transfer settles.
 
 **The quarry screen.** In the full-screen TUI (`help tui`) Alt+q opens the
 quarry, and on the web its tab does the same: your rigs on the left, the map in
@@ -127,22 +133,25 @@ longer, and the preview names both legs.
 it. Every act that spends charge reserves it when it starts, and keeps back the
 charge to drive home to the ramp from where it will leave the rig: an act that
 would leave less than 5 % after that trip home is refused, and two acts never
-spend one margin. A recover is held only to its own drive: a rig whose charge
-covers the drive to the ramp always comes home. An unload spends nothing, and
-the bay recharges the rig while it unloads.
+spend one margin. A full battery is 100,000 cu. The bay puts back 50,000 cu an IC
+hour, and a kilometer over regolith takes 2,250 cu. A recover is held only to its
+own drive: a rig whose charge covers the drive to the ramp always comes home. An
+unload spends nothing, and the bay recharges the rig while it unloads.
 
 **7. Drive.** `+tv/1 drive C117` drives rig 1 over the ground to a pocket; the
 target can also be a field (`C-NW`, its middle), a block (`C`, its middle), a
 site cell (`140,96`) or a bearing and a distance from where the rig stands
 (`ne 300`). The preview names the distance, the time — a regolith cell is 5 IC
-s, rock twice that — the charge it costs and the charge left after the trip
-home: every drive, scan and sounding keeps back the charge to drive home to the
-ramp, and one that would leave less than 5 % after it is refused. A drive to a
-place the rig could not come back from is refused, and a way too winding to
-hold in 32 waypoints is refused too: drive to a nearer point first. From the
-bay the rig goes down the ramp first, one act 300 IC s longer. When it arrives
-you hear where, with your reading of that pocket if you have one. No license
-and no claim is needed to drive anywhere on a site.
+s, ice a third longer, rock twice that, and a slope more than flat ground — the
+charge it costs and the charge left after the trip home: every drive, scan and
+sounding keeps back the charge to drive home to the ramp, and one that would leave
+less than 5 % after it is refused. A drive to a place the rig could not come back
+from is refused, and a way too winding to hold in 32 waypoints is refused too:
+drive to a nearer point first. A rig cannot cross a slope steeper than 45 per
+cent; a crater does not stop it. From the bay the rig goes down the ramp first,
+one act 300 IC s longer. When it arrives you hear where, with your reading of that
+pocket if you have one. No license and no claim is needed to drive anywhere on a
+site.
 
   +tv/<n> drive <target> [go]  drive to a pocket, a field, a block, a cell or a
                            bearing (C117, C-NW, C, 140,96, ne 300)
@@ -264,14 +273,14 @@ four blocks around the pad.
 order you want them worked and shows what the rig would do, step by step with
 its IC hours; nothing is filed until you add `go`. A pocket is mined where it
 stands (the drive there is the plan's); a block letter sounds the block's four
-fields from each field's middle, nearest first, then mines every pocket of the
-plan's ore that reads fair or better, nearest first. The ore is the one you name
-with `family=`, or the best your first address reads; it never changes while the
-plan runs. A plan names only places you have read yourself and may mine: a
-pocket or block you have no reading of answers "You have no reading there.", a
-block under someone else's claim "That block is under claim.", and the plan
-needs your license and the rig's lease like any act. A plan names at most 16
-pockets and blocks and makes at most 64 steps.
+fields (sixteen at Urvara Reach) from each field's middle, nearest first, then
+mines every pocket of the plan's ore that reads fair or better, nearest first. The
+ore is the one you name with `family=`, or the best your first address reads; it
+never changes while the plan runs. A plan names only places you have read yourself
+and may mine: a pocket or block you have no reading of answers "You have no
+reading there.", a block under someone else's claim "That block is under claim.",
+and the plan needs your license and the rig's lease like any act. A plan names at
+most 16 pockets and blocks and makes at most 64 steps.
 
 Between steps the rig drives itself, recovers into the bay at every full hopper
 and unloads into the hold, and comes home and parks when no cycle fits the
@@ -312,14 +321,16 @@ right, an idle return, a stranded rig and any act refused; never a line a cycle
 or a reading. They wait for you as "While you were off watch:" when you
 reconnect. Connected, you hear every line as it happens.
 
-**12. Sell.** Ore sells only at Ceres, to the Exchange's and Occator's standing
-bids, and only from the hold: a rig's hopper never sells — unload it first.
+**12. Sell.** Ore sells mostly at Ceres, to the Exchange's and Occator's standing
+bids (`help trade` names the few elsewhere), and only from the hold: a rig's
+hopper never sells — unload it first. Strategic ore needs papers at Ceres (`help
+law`).
 `+market/sell <listing>` shows what a sale would take and pay and sells nothing;
 `+market/sell <listing>=all` sells what the bid takes and leaves the rest aboard.
-On a Co-op charter the Trust takes its share of an ore sale like any cargo's: a
-quarter of the margin over half the bid (`help coop`).
+On a Co-op charter the Trust takes its share of an ore sale like any cargo's
+(`help coop`).
 
-  +market/sell <listing>[=all|=<t>]  at Ceres: sell ore from the hold to a bid
+  +market/sell <listing>[=all|=<t>]  sell ore from the hold to a bid
 
 **The pits and the fog.** Every map shows the pits worked so far, the same for
 everyone: `v` where someone has mined, `V` once the pocket is worked out. A pit
@@ -327,6 +338,10 @@ says only that someone mined there — never who, nor what is left. Everything
 else on your map is your own reading, and "You have no reading there." is the
 same words for a place you have never seen, a field you have not scanned and a
 barren pocket you have not sounded.
+
+Worked-out ground comes back. When every pocket of one kind of ore in a block is
+empty, that ore returns 28 IC days later, in the same pockets and the same amounts,
+and its pits leave the map. Your old readings of it hold again.
 
 ## Survey commissions
 
@@ -388,7 +403,9 @@ the refund settles. Chart trading is still to come.
 ## What a reading says
 
 Every reading is your own: nobody else sees your chart, and you see nobody
-else's. Richness is one of four words everywhere — barren, lean, fair, rich.
+else's. Richness is one of four words everywhere — barren, lean, fair, rich. A lean
+pocket holds 3 to 6 t, a fair one 6 to 12 t and a rich one 12 to 24 t. No pocket
+holds more than 2 kinds of ore.
 
 A scan's row names a field and, for each kind of ore it holds, its richness and
 the number of ore pockets that word stands for: `C-NW fair–rich metals (5–16
@@ -398,6 +415,10 @@ southern, and each holds four fields, NW, NE, SW and SE. A sounding names each
 pocket by its block letter and its number in the block, counted from the
 block's north-west corner: `C117 fair metals`. A pocket a sounding does not name
 reads barren.
+
+Urvara Reach is twice as wide as the other sites. It has the same sixteen blocks,
+but each holds sixteen fields and 1,024 pockets. A field there is named by its corner
+of the block and then its corner of that corner: `C-NW-SE`.
 
 "You have no reading there." is all a place you have not read says — the same
 words for a site you have never seen, a field you have not scanned and a barren
