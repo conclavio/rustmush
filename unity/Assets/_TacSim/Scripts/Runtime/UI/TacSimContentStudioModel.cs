@@ -2118,7 +2118,7 @@ namespace TacSim.UI
                     : MergeEdit(stored, before != null ? RenderTermsEntry(before) : null, termsEntry);
             }
 
-            EnsureManifestRequires(next, model.RoomPack, catalog);
+            ReconcileRequires(next, doc, catalog);
             return next;
         }
 
@@ -3102,22 +3102,12 @@ namespace TacSim.UI
                 next["entries"] = JsonNode.NewObject();
             string selfPackId = next["manifest"].Str("id", string.Empty).Trim();
             var before = ExtractQuestModels(doc).Find(q => q.EntryId == quest.EntryId);
-            var after = RenderQuestEntry(quest, selfPackId);
             next["entries"][quest.EntryId] = MergeEdit(
                 ChildOrNull(next["entries"], quest.EntryId),
                 before != null ? RenderQuestEntry(before, selfPackId) : null,
-                after);
+                RenderQuestEntry(quest, selfPackId));
 
-            string prereqRef = after["def"]["prerequisite"]["completed"].Str("quest", string.Empty);
-            int slashIdx = prereqRef.IndexOf('/');
-            if (slashIdx > 0) EnsureManifestRequires(next, prereqRef.Substring(0, slashIdx), catalog);
-            for (int i = 0; i < quest.Checkpoints.Count; i++)
-            {
-                EnsureManifestRequires(next, after["def"]["checkpoints"][i]["objective"].Str("npc_pack"), catalog);
-                EnsureManifestRequires(next, quest.Checkpoints[i].RoomPack, catalog);
-            }
-            EnsureManifestRequires(next, quest.NpcPack?.Trim(), catalog);
-            EnsureManifestRequires(next, quest.TurnInNpcPack?.Trim(), catalog);
+            ReconcileRequires(next, doc, catalog);
             return next;
         }
 
@@ -3842,26 +3832,61 @@ namespace TacSim.UI
             return arr;
         }
 
-        private static void EnsureManifestRequires(JsonNode doc, string depPackId, ContentStudioCatalog catalog)
+        /// <summary>Every pack that the people and quests of <paramref name="doc"/> name.</summary>
+        private static SortedSet<string> NeededPacks(JsonNode doc)
         {
-            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(depPackId)) return;
+            var needed = new SortedSet<string>(StringComparer.Ordinal);
+            void Need(string id)
+            {
+                if (!string.IsNullOrWhiteSpace(id)) needed.Add(id.Trim());
+            }
+            if (doc == null || !doc["entries"].IsObject) return needed;
+            foreach (var entry in doc["entries"].AsObject().Values)
+            {
+                var def = entry["def"];
+                if (entry.Str("kind") == "npc") Need(def.Str("room_pack"));
+                if (entry.Str("kind") != "quest") continue;
+                Need(def.Str("npc_pack"));
+                Need(def.Str("turn_in_npc_pack"));
+                string prereq = def["prerequisite"]["completed"].Str("quest", string.Empty);
+                if (prereq.IndexOf('/') > 0) Need(prereq.Substring(0, prereq.IndexOf('/')));
+                for (int i = 0; i < def["checkpoints"].Count; i++)
+                {
+                    Need(def["checkpoints"][i].Str("room_pack"));
+                    Need(def["checkpoints"][i]["objective"].Str("npc_pack"));
+                }
+            }
+            return needed;
+        }
+
+        /// <summary>Bring the pins of <paramref name="doc"/> in step with an edit of its entries: a pack that
+        /// they name now is added, and one that only the text before the edit named goes. Every other pin
+        /// stays as the author wrote it.</summary>
+        private static void ReconcileRequires(JsonNode doc, JsonNode before, ContentStudioCatalog catalog)
+        {
             var manifest = doc["manifest"];
             if (!manifest.IsObject) return;
-            string selfId = manifest.Str("id", string.Empty);
-            if (string.Equals(selfId, depPackId, StringComparison.Ordinal)) return;
-
-            if (!manifest["requires"].IsArray)
-                manifest["requires"] = JsonNode.NewArray();
-            var reqs = manifest["requires"].AsArray();
-            for (int i = 0; i < reqs.Count; i++)
+            var needed = NeededPacks(doc);
+            var neededBefore = NeededPacks(before);
+            var pins = JsonNode.NewArray();
+            var pinned = new HashSet<string>(StringComparer.Ordinal) { manifest.Str("id", string.Empty) };
+            for (int i = 0; i < manifest["requires"].Count; i++)
             {
-                if (reqs[i].IsObject && string.Equals(reqs[i].Str("id", string.Empty), depPackId, StringComparison.Ordinal))
-                    return;
+                var pin = manifest["requires"][i];
+                string id = pin.Str("id", string.Empty);
+                if (!needed.Contains(id) && neededBefore.Contains(id)) continue;
+                pins.Add(pin);
+                pinned.Add(id);
             }
-            var dep = JsonNode.NewObject();
-            dep["id"] = JsonNode.FromString(depPackId);
-            dep["version"] = JsonNode.FromLong(RequiredPackVersion(depPackId, catalog));
-            manifest["requires"].Add(dep);
+            foreach (string id in needed)
+            {
+                if (!pinned.Add(id)) continue;
+                var pin = JsonNode.NewObject();
+                pin["id"] = JsonNode.FromString(id);
+                pin["version"] = JsonNode.FromLong(RequiredPackVersion(id, catalog));
+                pins.Add(pin);
+            }
+            manifest["requires"] = pins;
         }
     }
 }

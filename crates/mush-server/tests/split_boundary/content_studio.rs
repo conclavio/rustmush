@@ -715,6 +715,39 @@ async fn every_document_of_a_live_world_passes_check_unchanged() {
     studio.check_every_document();
 }
 
+/// The same for every person and quest that the clients' editors write back. Both clients are held to
+/// `studio_presets/people.json`: the web test `studio-preset-goldens.test.ts` writes it, and Unity's
+/// `TacSimStudioPresetGoldenTests` reads it. Each line of it replaces a value of the shipped pack.
+/// What an editor writes for an unedited pack is the shipped text, which the test above checks.
+#[tokio::test]
+async fn an_edited_or_moved_person_or_quest_passes_check_unchanged() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tacsim/tests/support/studio_presets/people.json");
+    let golden: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut studio = Studio::boot("check-people").await;
+    let mut wrong = Vec::new();
+    let mut packs = 0;
+    for case in golden["cases"].as_array().expect("the cases") {
+        for file in case["files"].as_array().expect("the files") {
+            packs += 1;
+            let id = file["id"].as_str().expect("a pack id");
+            let mut doc = studio.read(id);
+            for add in file["adds"].as_array().expect("the edits") {
+                let at = add["at"].as_str().expect("a pointer");
+                *doc.pointer_mut(at).expect("the edited field") = add["value"].clone();
+            }
+            let (refusals, signed) = studio.check(id, doc.clone());
+            if !refusals.is_empty() {
+                wrong.push(format!("{} {id}: {refusals:?}", case["name"]));
+            } else if signed.map(unsigned) != Some(unsigned(doc)) {
+                wrong.push(format!("{} {id}: Check rewrote it", case["name"]));
+            }
+        }
+    }
+    assert!(packs > 15, "only {packs} packs");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Q-53-22: a publish is a trial. After a restart only the build's text is loaded, and the world is
 /// still at the raised version. The game reads the build's text, and the studio works on.
 #[tokio::test]
