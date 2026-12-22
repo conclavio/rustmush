@@ -2007,7 +2007,8 @@ namespace TacSim.UI
                 party["id"] = JsonNode.FromString($"tacsim.raider.{slug}_{suffix}");
                 party["label"] = JsonNode.FromString(waveLabel);
                 party["leader"] = JsonNode.FromString(leader);
-                party["organization"] = JsonNode.FromString(org);
+                // The server takes an organization once in the table.
+                party["organization"] = JsonNode.FromString(raiders.Count == 0 ? org : $"{org} {raiders.Count + 1}");
                 party["resolve_permille"] = JsonNode.FromLong(resolvePermille);
                 party["site"] = JsonNode.FromString(sitePortId);
 

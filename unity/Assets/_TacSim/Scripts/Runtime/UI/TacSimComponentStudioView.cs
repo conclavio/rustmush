@@ -274,21 +274,19 @@ namespace TacSim.UI
 
             if (_shape == ComponentDocShape.RaidersTable)
             {
-                if (slot == 1) { TriggerRepairRaiders(); return; }
+                if (slot == 1) { TriggerHealEncounterSuite(); return; }
                 if (slot == 2) { TriggerAddRaiderWavePreset("scout_probe"); return; }
                 if (slot == 3) { TriggerAddRaiderWavePreset("armored_picket"); return; }
                 if (slot == 4) { TriggerAddRaiderWavePreset("heavy_siege_line"); return; }
             }
             if (_shape == ComponentDocShape.ProvingScenarios)
             {
-                if (slot == 1) { TriggerRepairProvingScenarios(); return; }
-                if (slot == 2) { TriggerAddProvingFormationPreset("line_abreast"); return; }
-                if (slot == 3) { TriggerAddProvingFormationPreset("echelon_flank"); return; }
-                if (slot == 4) { TriggerAddProvingFormationPreset("ridge_hold"); return; }
+                if (slot == 1) TriggerHealEncounterSuite();
+                return;
             }
             if (_shape == ComponentDocShape.PicketCast)
             {
-                if (slot == 1) { TriggerAlignPicketIntercept(); return; }
+                if (slot == 1) { TriggerHealEncounterSuite(); return; }
                 if (slot == 2) { TriggerApplyPicketEngagementPreset("close_patrol"); return; }
                 if (slot == 3) { TriggerApplyPicketEngagementPreset("long_intercept"); return; }
                 if (slot == 4) { TriggerApplyPicketEngagementPreset("escort_screen"); return; }
@@ -954,7 +952,7 @@ namespace TacSim.UI
                     SuiteKind = "raiders_table",
                 },
             }, _catalog);
-            _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties · Health {audit.EncounterScore}% · Curve {curve.CampaignCurveScore}% {curve.CurveGrade} · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
+            _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties · Health {audit.EncounterScore}% · Curve {curve.CampaignCurveScore}% · Advice score {suiteReady.ReadinessScore}%)";
             _telemetryText.text = (rep.Parties.Count > 0 && leadBudget != null
                 ? $"Lead Party: {rep.Parties[0].Label} ({rep.Parties[0].Organization}) @ {rep.Parties[0].Site} | Ramp: {rep.Parties[0].RampChebyshevDist}/4 | Threat Budget: {leadBudget.ThreatBudgetScore} ({leadBudget.DifficultyTier}, Armor {leadBudget.EstimatedTotalArmor}) | Curve Max Step: {curve.MaxStepRatio:0.##}x"
                 : "No frontier raider parties authored.") + $"\n{LastEncounterPortfolioMatrix.Summary}";
@@ -968,7 +966,7 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All frontier raider parties pass cross-pack, ramp, and hull checks.";
-            SetActionLabels("Normalize Raiders", "Stamp Scout", "Stamp Picket", "Stamp Siege");
+            SetActionLabels(EncounterHealLabel(suiteReady), "Stamp Scout", "Stamp Picket", "Stamp Siege");
         }
 
         private void RenderProvingScenarios(List<(string label, float pct, string value, Color color)> bars)
@@ -988,7 +986,7 @@ namespace TacSim.UI
                     SuiteKind = "proving_scenarios",
                 },
             }, _catalog);
-            _headerText.text = $"Proving Ground Scenarios ({rep.Ground}, {rep.Scenarios.Count} scenarios · Health {audit.EncounterScore}% · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
+            _headerText.text = $"Proving Ground Scenarios ({rep.Ground}, {rep.Scenarios.Count} scenarios · Health {audit.EncounterScore}% · Advice score {suiteReady.ReadinessScore}%)";
             _telemetryText.text = (rep.Scenarios.Count > 0
                 ? $"Primary Scenario: {rep.Scenarios[0].Name} ({rep.Scenarios[0].Mode}) | Red {rep.Scenarios[0].RedCount} vs Blue {rep.Scenarios[0].BlueCount} | Range {rep.Scenarios[0].EngagementDistanceM} m"
                 : "No proving scenarios authored.") + $"\n{LastEncounterPortfolioMatrix.Summary}";
@@ -1001,7 +999,33 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All proving scenarios and chassis references are balanced.";
-            SetActionLabels("Mirror Spawns", "Add Line 6v6", "Add Flank 6v6", "Add Ridge 6v6");
+            SetActionLabels(EncounterHealLabel(suiteReady), null, null, null);
+        }
+
+        /// <summary>
+        /// The heal button's label, or null when there is nothing to heal. The detail line then says what
+        /// the heal would change, before anyone presses it.
+        /// </summary>
+        private string EncounterHealLabel(TacSimEncounterStudioModel.StudioEncounterSuiteReadinessReport suite)
+        {
+            if (suite.AutoFixableCount == 0) return null;
+            var healed = TacSimEncounterStudioModel.HealEncounterSuite(_doc, suite.SuiteKind, _catalog);
+            var changes = new List<string>();
+            foreach (var change in TacSimSemanticDiffModel.Compute(_doc, healed.Doc).Changes) changes.Add(change.Summary);
+            _detailText.text += $"\nHeal would change: {string.Join("; ", changes)}";
+            return $"Heal ({suite.AutoFixableCount})";
+        }
+
+        /// <summary>What a doctrine pin's state means, in the words of the web studio.</summary>
+        private static string DigestLabel(string state)
+        {
+            switch (state)
+            {
+                case "match": return "digest matches";
+                case "stale": return "digest out of date";
+                case "malformed": return "not a digest";
+                default: return "digest not checked";
+            }
         }
 
         private void RenderPicketCast(List<(string label, float pct, string value, Color color)> bars)
@@ -1023,7 +1047,7 @@ namespace TacSim.UI
                     SuiteKind = "picket_cast",
                 },
             }, _catalog);
-            _headerText.text = $"Space Picket & Raider Cast ({rep.Actors.Count} hulls · Health {audit.EncounterScore}% · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
+            _headerText.text = $"Space Picket & Raider Cast ({rep.Actors.Count} hulls · Health {audit.EncounterScore}% · Advice score {suiteReady.ReadinessScore}%)";
             string torpStr = sim.EntersTorpedoRange ? $"{sim.TimeToTorpedoS:0.#}s" : "none";
             string laserStr = sim.EntersLaserRange ? $"{sim.TimeToLaserS:0.#}s" : "none";
             string pdStr = sim.EntersPdRange ? $"{sim.TimeToPdS:0.#}s" : "none";
@@ -1034,12 +1058,12 @@ namespace TacSim.UI
             for (int i = 0; i < rep.Actors.Count && bars.Count < MaxBars; i++)
             {
                 var a = rep.Actors[i];
-                bars.Add((a.Key, (float)Math.Min(1.0, a.SpeedMs / 40.0), $"{a.SpeedMs:0.#} m/s | {a.Doctrine} ({(a.DigestValid ? "OK" : "BAD SHA")})", a.DigestValid ? new Color(0.24f, 0.74f, 0.42f) : new Color(0.84f, 0.25f, 0.25f)));
+                bars.Add((a.Key, (float)Math.Min(1.0, a.SpeedMs / 40.0), $"{a.SpeedMs:0.#} m/s | {a.Doctrine} ({DigestLabel(a.DigestState)})", a.DigestState == "malformed" || a.DigestState == "stale" ? new Color(0.84f, 0.25f, 0.25f) : new Color(0.24f, 0.74f, 0.42f)));
             }
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
-                : "All actor/drone doctrine digests, units, and intercept vectors passed.";
-            SetActionLabels("Align Intercept", "Close Patrol", "Long Intercept", "Escort Screen");
+                : "Units and intercept vectors passed. The server's Check compares each doctrine digest with its script.";
+            SetActionLabels(EncounterHealLabel(suiteReady), "Close Patrol", "Long Intercept", "Escort Screen");
         }
 
         public void SetPicketSimTarget(string targetKey)
@@ -1056,38 +1080,6 @@ namespace TacSim.UI
             if (ReferenceEquals(next, _doc)) return false;
             _onCommitDoc?.Invoke(next, $"Applied space picket engagement preset '{presetId}'.");
             return true;
-        }
-
-        public int TriggerRepairRaiders()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RaidersTable) return 0;
-            var next = TacSimEncounterStudioModel.RepairRaiders(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} frontier raider field(s).");
-            return fixedCount;
-        }
-
-        public int TriggerAutoTuneRaiderEscalation()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RaidersTable) return 0;
-            var next = TacSimEncounterStudioModel.AutoTuneRaiderEscalation(_doc, _catalog, out int tunedCount);
-            if (tunedCount > 0) _onCommitDoc?.Invoke(next, $"Auto-tuned director escalation curve across {tunedCount} frontier raider wave(s).");
-            return tunedCount;
-        }
-
-        public int TriggerRepairProvingScenarios()
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return 0;
-            var next = TacSimEncounterStudioModel.RepairProvingScenarios(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} proving scenario spawn issue(s).");
-            return fixedCount;
-        }
-
-        public int TriggerAlignPicketIntercept()
-        {
-            if (_doc == null || _shape != ComponentDocShape.PicketCast) return 0;
-            var next = TacSimEncounterStudioModel.AlignPicketInterceptVector(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, "Aligned space picket raider intercept vector toward corvette.");
-            return fixedCount;
         }
 
         public string TriggerDuplicateRaiderParty(int partyIndex = 0)
@@ -1108,15 +1100,6 @@ namespace TacSim.UI
             return partyId;
         }
 
-        public string TriggerAddProvingFormationPreset(string presetId)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return string.Empty;
-            var next = TacSimEncounterStudioModel.AddProvingScenarioFromPreset(_doc, presetId, out _, out string scenarioName);
-            if (!string.IsNullOrEmpty(scenarioName))
-                _onCommitDoc?.Invoke(next, $"Added proving formation preset {presetId} as {scenarioName}.");
-            return scenarioName;
-        }
-
         public bool TriggerRemoveRaiderParty(int partyIndex)
         {
             if (_doc == null || _shape != ComponentDocShape.RaidersTable) return false;
@@ -1132,24 +1115,6 @@ namespace TacSim.UI
             var next = TacSimEncounterStudioModel.MutateRaiderUnits(_doc, partyIndex, add, unit, name, removeIndex);
             if (!ReferenceEquals(next, _doc))
                 _onCommitDoc?.Invoke(next, add ? $"Added hull {name} to raider party #{partyIndex + 1}." : $"Removed hull #{removeIndex + 1} from raider party #{partyIndex + 1}.");
-        }
-
-        public string TriggerDuplicateProvingScenario(int scenarioIndex = 0)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return string.Empty;
-            var next = TacSimEncounterStudioModel.DuplicateProvingScenario(_doc, scenarioIndex, out _, out string newName);
-            if (!string.IsNullOrEmpty(newName))
-                _onCommitDoc?.Invoke(next, $"Duplicated proving scenario as {newName}.");
-            return newName;
-        }
-
-        public bool TriggerRemoveProvingScenario(int scenarioIndex)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return false;
-            var next = TacSimEncounterStudioModel.RemoveProvingScenario(_doc, scenarioIndex, out bool removed, out _);
-            if (removed)
-                _onCommitDoc?.Invoke(next, $"Removed proving scenario #{scenarioIndex + 1}.");
-            return removed;
         }
 
         public void TriggerMutateScenarioSpawn(int scenarioIndex, string side, bool add, int x = 104, int y = 97, int removeIndex = -1)
@@ -2029,7 +1994,7 @@ namespace TacSim.UI
             if (suiteKind == "unknown") return null;
             var res = TacSimEncounterStudioModel.HealEncounterSuite(_doc, suiteKind, _catalog);
             if (res != null && res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} encounter suite ({res.TotalActions} action(s): Grade {res.BeforeReadiness.Grade} -> {res.AfterReadiness.Grade}).");
+                _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} ({res.TotalActions} change(s)).");
             return res;
         }
 

@@ -2163,13 +2163,14 @@ export function buildNewEncounterDraft(opts: {
   }
 
   let totalHulls = 0;
-  const raiders = waves.map((w) => {
+  const raiders = waves.map((w, i) => {
     totalHulls += w.hulls.length;
     return {
       id: `tacsim.raider.${slug}_${w.suffix}`,
       label: w.waveLabel,
       leader: w.leader,
-      organization: w.organization,
+      // The server takes an organization once in the table.
+      organization: i === 0 ? w.organization : `${w.organization} ${i + 1}`,
       resolve_permille: w.resolvePermille,
       site: sitePortId,
       carrier: {

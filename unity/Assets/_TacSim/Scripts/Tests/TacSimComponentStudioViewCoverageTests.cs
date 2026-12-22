@@ -245,9 +245,8 @@ namespace TacSim.Tests
                 view.TriggerMutateRaiderUnits(0, true, "tacsim.unit.scout_mk1", "Skiff-2");
                 view.Refresh(lastDoc, string.Empty, catalog);
                 Assert.IsTrue(view.TriggerRemoveRaiderParty(1));
-                view.TriggerRepairRaiders();
 
-                // 7. Proving Scenarios + duplicate/mutate/remove/repair
+                // 7. Proving Scenarios + mutate a side
                 var scenDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""chassis"": { ""tank"": ""tacsim.unit.line_tank"" },
@@ -261,15 +260,9 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(scenDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastScenariosReport);
-                string dupScen = view.TriggerDuplicateProvingScenario(0);
-                Assert.IsFalse(string.IsNullOrEmpty(dupScen));
-                view.Refresh(lastDoc, string.Empty, catalog);
                 view.TriggerMutateScenarioSpawn(0, "red", true, 12, 14);
-                view.Refresh(lastDoc, string.Empty, catalog);
-                Assert.IsTrue(view.TriggerRemoveProvingScenario(1));
-                view.TriggerRepairProvingScenarios();
 
-                // 8. Picket cast + align
+                // 8. Picket cast
                 var picketDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""corvette"": { ""name"": ""Cutlass"", ""unit"": ""tacsim.unit.corvette"", ""x_km"": 0, ""y_km"": 0 },
@@ -277,7 +270,6 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(picketDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastPicketReport);
-                view.TriggerAlignPicketIntercept();
 
                 // 9. Relay service + governments + repair
                 var relaySvc = JsonNode.Parse(@"{
@@ -423,7 +415,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentView_RaiderCampaignEscalationCurveAndAutoTuner_MatchWebParity()
+        public void ComponentView_RaiderCampaignEscalationCurve_MatchesWebParity()
         {
             var host = new GameObject("CompViewRaiderCurveHost");
             try
@@ -476,13 +468,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("D", view.LastRaiderCampaignCurve.CurveGrade);
                 Assert.AreEqual(1, view.LastRaiderCampaignCurve.InvertedGateCount);
 
-                Assert.AreEqual(3, view.TriggerAutoTuneRaiderEscalation());
-                Assert.IsNotNull(lastDoc);
-                view.Refresh(lastDoc, "raider_heavy", catalog);
-                Assert.AreEqual(100, view.LastRaiderCampaignCurve.CampaignCurveScore);
-                Assert.AreEqual("A", view.LastRaiderCampaignCurve.CurveGrade);
-                Assert.AreEqual(0, view.LastRaiderCampaignCurve.Findings.Count);
-                Assert.AreEqual(0, view.TriggerAutoTuneRaiderEscalation());
             }
             finally
             {

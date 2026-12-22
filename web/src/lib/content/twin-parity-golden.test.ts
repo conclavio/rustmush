@@ -75,7 +75,6 @@ import {
 } from "./corridor-network-audit";
 import { upsertCorridorTradeLeg } from "./corridor-voyage-sim";
 import {
-  addProvingScenarioFromPreset,
   addRaiderWaveFromPreset,
   analyzeEncounterSuiteReadiness,
   analyzeProvingScenarios,
@@ -86,11 +85,9 @@ import {
   auditPicketCast,
   auditProvingScenarios,
   auditRaidersEncounter,
-  autoTuneRaiderEscalation,
   evaluateRaiderPartyBudget,
   healEncounterSuite,
   simulatePicketEngagement,
-  type ProvingFormationPresetId,
   type RaiderWavePresetId,
 } from "./encounter-studio";
 import {
@@ -1219,7 +1216,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(orgs[0]!.capital_major).toBe(FIXTURE.batchRebalance.expectedOrg.coopCapital);
     expect(orgs[1]!.capital_major).toBe(FIXTURE.batchRebalance.expectedOrg.tychoCapital);
 
-    // Encounter Raider Wave Presets, Threat Budget, & 6v6 Proving Formations (engine #27)
+    // Encounter Raider Wave Presets & Threat Budget (engine #27)
     let raiderDoc: JsonValue = { schema: 5, raiders: [] };
     for (const w of FIXTURE.encounterPresetsAndBudget.raiderWaves as Array<{
       id: RaiderWavePresetId;
@@ -1245,32 +1242,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(budget.threatBudgetScore, `wave=${w.id}`).toBe(w.budget);
       expect(budget.difficultyTier, `wave=${w.id}`).toBe(w.tier);
       expect(audit.encounterScore, `wave=${w.id} audit`).toBe(100);
-    }
-
-    let provingDoc: JsonValue = {
-      format: 1,
-      ground: "tacsim.arena.proving_ground",
-      chassis: { I: "tacsim.unit.line_tank", II: "tacsim.unit.line_tank", III: "tacsim.unit.heavy_mk1" },
-      scenarios: [],
-    };
-    for (const f of FIXTURE.encounterPresetsAndBudget.provingFormations as Array<{
-      id: ProvingFormationPresetId;
-      mode: string;
-      redCount: number;
-      blueCount: number;
-      engagementDistanceM: number;
-    }>) {
-      const added = addProvingScenarioFromPreset(provingDoc, f.id);
-      provingDoc = added.doc;
-      const rep = analyzeProvingScenarios(provingDoc);
-      const sc = rep.scenarios[added.scenarioIndex]!;
-      const audit = auditProvingScenarios(provingDoc, null);
-      expect(sc.mode, `form=${f.id}`).toBe(f.mode);
-      expect(sc.red.length, `form=${f.id}`).toBe(f.redCount);
-      expect(sc.blue.length, `form=${f.id}`).toBe(f.blueCount);
-      expect(sc.symmetryDelta, `form=${f.id}`).toBe(0);
-      expect(sc.engagementDistanceM, `form=${f.id}`).toBe(f.engagementDistanceM);
-      expect(audit.encounterScore, `form=${f.id} audit`).toBe(100);
     }
 
     // Outer Bodies Archetype Presets & Transfer Reachability Matrix (engine #28)
@@ -3561,9 +3532,9 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(sbBomAfter.totalChainWorkUnits).toBe(sbSec.afterFix.totalChainWorkUnits);
     expect(sbBomAfter.endToEndCrPerHour).toBe(sbSec.afterFix.endToEndCrPerHour);
 
-    // Frontier Raider Campaign Escalation Curve & Director Pacing Tuner (engine #58)
-    const rcSec = FIXTURE.raiderCampaignEscalationAndTuner;
-    const rcDoc: JsonValue = {
+    // Frontier Raider Escalation Curve, one site at a time (engine #58; 53a B-198)
+    const rcSec = FIXTURE.raiderCampaignEscalation;
+    const rcDoc = {
       schema: 5,
       raiders: [
         {
@@ -3614,41 +3585,27 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       ],
     };
     const rcBefore = analyzeRaiderCampaignCurve(rcDoc, null);
-    expect(rcBefore.waveCount).toBe(rcSec.beforeTune.waveCount);
-    expect(rcBefore.minBudgetScore).toBe(rcSec.beforeTune.minBudgetScore);
-    expect(rcBefore.maxBudgetScore).toBe(rcSec.beforeTune.maxBudgetScore);
-    expect(rcBefore.maxStepRatio).toBe(rcSec.beforeTune.maxStepRatio);
-    expect(rcBefore.invertedGateCount).toBe(rcSec.beforeTune.invertedGateCount);
-    expect(rcBefore.spikeCount).toBe(rcSec.beforeTune.spikeCount);
-    expect(rcBefore.cooldownWarningCount).toBe(rcSec.beforeTune.cooldownWarningCount);
-    expect(rcBefore.duplicateGateCount).toBe(rcSec.beforeTune.duplicateGateCount);
-    expect(rcBefore.campaignCurveScore).toBe(rcSec.beforeTune.campaignCurveScore);
-    expect(rcBefore.curveGrade).toBe(rcSec.beforeTune.curveGrade);
-    expect(rcBefore.orderedWaves.map((w) => w.id)).toEqual(rcSec.beforeTune.orderedWaveIds);
-    expect(rcBefore.findings.map((f) => f.code)).toEqual(rcSec.beforeTune.findingCodes);
+    expect(rcBefore.waveCount).toBe(rcSec.together.waveCount);
+    expect(rcBefore.minBudgetScore).toBe(rcSec.together.minBudgetScore);
+    expect(rcBefore.maxBudgetScore).toBe(rcSec.together.maxBudgetScore);
+    expect(rcBefore.maxStepRatio).toBe(rcSec.together.maxStepRatio);
+    expect(rcBefore.invertedGateCount).toBe(rcSec.together.invertedGateCount);
+    expect(rcBefore.spikeCount).toBe(rcSec.together.spikeCount);
+    expect(rcBefore.cooldownWarningCount).toBe(rcSec.together.cooldownWarningCount);
+    expect(rcBefore.duplicateGateCount).toBe(rcSec.together.duplicateGateCount);
+    expect(rcBefore.campaignCurveScore).toBe(rcSec.together.campaignCurveScore);
+    expect(rcBefore.curveGrade).toBe(rcSec.together.curveGrade);
+    expect(rcBefore.orderedWaves.map((w) => w.id)).toEqual(rcSec.together.orderedWaveIds);
+    expect(rcBefore.findings.map((f) => f.code)).toEqual(rcSec.together.findingCodes);
 
-    const rcTuned = autoTuneRaiderEscalation(rcDoc, null);
-    expect(rcTuned.tunedPartyCount).toBe(rcSec.afterTune.tunedPartyCount);
-    expect(autoTuneRaiderEscalation(rcTuned.doc, null).tunedPartyCount).toBe(
-      rcSec.afterTune.secondTuneCount,
+    const rcApart = analyzeRaiderCampaignCurve(
+      { ...rcDoc, raiders: rcDoc.raiders.map((r) => (r.id === "raider_mid" ? { ...r, site: "urvara_port" } : r)) },
+      null,
     );
-    const rcAfter = analyzeRaiderCampaignCurve(rcTuned.doc, null);
-    expect(rcAfter.maxStepRatio).toBe(rcSec.afterTune.maxStepRatio);
-    expect(rcAfter.invertedGateCount).toBe(rcSec.afterTune.invertedGateCount);
-    expect(rcAfter.spikeCount).toBe(rcSec.afterTune.spikeCount);
-    expect(rcAfter.cooldownWarningCount).toBe(rcSec.afterTune.cooldownWarningCount);
-    expect(rcAfter.duplicateGateCount).toBe(rcSec.afterTune.duplicateGateCount);
-    expect(rcAfter.campaignCurveScore).toBe(rcSec.afterTune.campaignCurveScore);
-    expect(rcAfter.curveGrade).toBe(rcSec.afterTune.curveGrade);
-    expect(rcAfter.orderedWaves.map((w) => w.id)).toEqual(rcSec.afterTune.orderedWaveIds);
-    const gateOf = (id: string) => {
-      const w = rcAfter.orderedWaves.find((x) => x.id === id)!;
-      return [w.presenceFlights, w.oreKg, w.cooldownIcS, w.directorThreat];
-    };
-    expect(gateOf("raider_scout")).toEqual(rcSec.afterTune.scoutGate);
-    expect(gateOf("raider_mid")).toEqual(rcSec.afterTune.midGate);
-    expect(gateOf("raider_heavy")).toEqual(rcSec.afterTune.heavyGate);
-    expect(auditRaidersEncounter(rcTuned.doc, null).findings).toHaveLength(0);
+    expect(rcApart.maxStepRatio).toBe(rcSec.apart.maxStepRatio);
+    expect(rcApart.campaignCurveScore).toBe(rcSec.apart.campaignCurveScore);
+    expect(rcApart.orderedWaves.map((w) => w.id)).toEqual(rcSec.apart.orderedWaveIds);
+    expect(rcApart.findings.map((f) => f.code)).toEqual(rcSec.apart.findingCodes);
 
     // Passenger Charter Route Yield, Corridor Symmetry & Crew Duty Coverage Matrix (engine #59)
     const ccSec = FIXTURE.charterCoverageAndYield;
@@ -7425,10 +7382,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const esrRH = healEncounterSuite(esrRaidersDoc, "raiders_table", esrCat);
       expect(esrRH.changed).toBe(esrSec.raidersAfter.changed);
-      expect(esrRH.repairedSchemaFields).toBe(esrSec.raidersAfter.repairedSchemaFields);
-      expect(esrRH.tunedCampaignParties).toBe(esrSec.raidersAfter.tunedCampaignParties);
-      expect(esrRH.synthesizedItems).toBe(esrSec.raidersAfter.synthesizedItems);
-      expect(esrRH.alignedVectorsAndDigests).toBe(esrSec.raidersAfter.alignedVectorsAndDigests);
       expect(esrRH.totalActions).toBe(esrSec.raidersAfter.totalActions);
       expect(esrRH.afterReadiness.itemCount).toBe(esrSec.raidersAfter.itemCountAfter);
       expect(esrRH.afterReadiness.campaignCurveScore).toBe(esrSec.raidersAfter.campaignCurveScoreAfter);
@@ -7462,10 +7415,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const esrPH = healEncounterSuite(esrProvingDoc, "proving_scenarios", esrCat);
       expect(esrPH.changed).toBe(esrSec.provingAfter.changed);
-      expect(esrPH.repairedSchemaFields).toBe(esrSec.provingAfter.repairedSchemaFields);
-      expect(esrPH.tunedCampaignParties).toBe(esrSec.provingAfter.tunedCampaignParties);
-      expect(esrPH.synthesizedItems).toBe(esrSec.provingAfter.synthesizedItems);
-      expect(esrPH.alignedVectorsAndDigests).toBe(esrSec.provingAfter.alignedVectorsAndDigests);
       expect(esrPH.totalActions).toBe(esrSec.provingAfter.totalActions);
       expect(esrPH.afterReadiness.itemCount).toBe(esrSec.provingAfter.itemCountAfter);
       expect(esrPH.afterReadiness.coveredModes).toEqual(esrSec.provingAfter.coveredModesAfter);
@@ -7519,10 +7468,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const esrKH = healEncounterSuite(esrPicketDoc, "picket_cast", esrCat, esrDoctrineSources);
       expect(esrKH.changed).toBe(esrSec.picketAfter.changed);
-      expect(esrKH.repairedSchemaFields).toBe(esrSec.picketAfter.repairedSchemaFields);
-      expect(esrKH.tunedCampaignParties).toBe(esrSec.picketAfter.tunedCampaignParties);
-      expect(esrKH.synthesizedItems).toBe(esrSec.picketAfter.synthesizedItems);
-      expect(esrKH.alignedVectorsAndDigests).toBe(esrSec.picketAfter.alignedVectorsAndDigests);
       expect(esrKH.totalActions).toBe(esrSec.picketAfter.totalActions);
       expect(esrKH.afterReadiness.itemCount).toBe(esrSec.picketAfter.itemCountAfter);
       expect(esrKH.afterReadiness.picketEngagementVerdict).toBe(esrSec.picketAfter.picketEngagementVerdictAfter);

@@ -61,7 +61,7 @@ namespace TacSim.UI
         public string Commander = string.Empty;
         public string HullName = string.Empty;
         public string Doctrine = string.Empty;
-        public bool DigestValid;
+        public string DigestState = "malformed";
         public double SpeedMs;
         public readonly long[] PosM = new long[3];
         public readonly long[] VelMmps = new long[3];
@@ -70,7 +70,7 @@ namespace TacSim.UI
     public sealed class StudioPicketCastReport
     {
         public readonly List<StudioPicketActorSummary> Actors = new List<StudioPicketActorSummary>();
-        public bool DroneDigestValid;
+        public string DroneDigestState = "malformed";
         public bool HasIntercept;
         public double InitialRangeKm;
         public double ClosingSpeedMs;
@@ -160,6 +160,10 @@ namespace TacSim.UI
     public static class TacSimEncounterStudioModel
     {
         public const int RampReachCells = 4;
+        public const int ProvingDeploymentCells = 6;
+
+        /// <summary>The runtime takes exactly these three (`minds/bulk/scenarios.rs`).</summary>
+        public static readonly string[] ProvingScenarioNames = { "duel", "muster", "hold" };
 
         public static StudioRaidersReport AnalyzeRaiders(JsonNode doc)
         {
@@ -277,7 +281,7 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static StudioPicketCastReport AnalyzePicketCast(JsonNode doc)
+        public static StudioPicketCastReport AnalyzePicketCast(JsonNode doc, IReadOnlyDictionary<string, string> doctrineSources = null)
         {
             var rep = new StudioPicketCastReport();
             if (doc == null || !doc.IsObject) return rep;
@@ -293,8 +297,8 @@ namespace TacSim.UI
                 var a = doc[k];
                 if (!a.IsObject) continue;
                 string sha = a.Str("doctrine_sha256", string.Empty);
-                bool okHex = IsLowerHex64(sha);
-                if (!okHex) rep.Warnings.Add($"{k}: doctrine_sha256 is invalid.");
+                string digestState = PicketDigestState(a.Str("doctrine", string.Empty), sha, doctrineSources);
+                if (digestState == "malformed") rep.Warnings.Add($"{k}: doctrine_sha256 is invalid.");
 
                 var actor = new StudioPicketActorSummary
                 {
@@ -302,7 +306,7 @@ namespace TacSim.UI
                     Commander = a.Str("commander", string.Empty),
                     HullName = a.Str("hull_name", string.Empty),
                     Doctrine = a.Str("doctrine", string.Empty),
-                    DigestValid = okHex,
+                    DigestState = digestState,
                 };
                 ReadTriple(a["pos_m"], actor.PosM);
                 ReadTriple(a["vel_mmps"], actor.VelMmps);
@@ -316,9 +320,9 @@ namespace TacSim.UI
                 if (k == "interdictor") interdictor = actor;
             }
 
-            string dSha = doc["drone"].IsObject ? doc["drone"].Str("doctrine_sha256", string.Empty) : string.Empty;
-            rep.DroneDigestValid = IsLowerHex64(dSha);
-            if (!rep.DroneDigestValid) rep.Warnings.Add("drone: doctrine_sha256 is invalid.");
+            if (doc["drone"].IsObject)
+                rep.DroneDigestState = PicketDigestState(doc["drone"].Str("doctrine", string.Empty), doc["drone"].Str("doctrine_sha256", string.Empty), doctrineSources);
+            if (rep.DroneDigestState == "malformed") rep.Warnings.Add("drone: doctrine_sha256 is invalid.");
 
             if (corvette != null && raider != null)
             {
@@ -360,18 +364,6 @@ namespace TacSim.UI
             cpaKm = Math.Round(Math.Sqrt(cx * cx + cy * cy + cz * cz) / 1000.0, 2, MidpointRounding.AwayFromZero);
         }
 
-        private static bool IsAnyCaseHex64(string s)
-        {
-            if (string.IsNullOrEmpty(s) || s.Length != 64) return false;
-            for (int i = 0; i < 64; i++)
-            {
-                char c = s[i];
-                bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-                if (!ok) return false;
-            }
-            return true;
-        }
-
         private static void ReadTriple(JsonNode node, long[] dest)
         {
             var arr = node.AsArray();
@@ -405,6 +397,7 @@ namespace TacSim.UI
             if (doc.Int("schema", 0) != 5)
                 AddFinding(rep, true, "INVALID_RAIDER_SCHEMA", "schema", $"Raiders table schema must be 5 (found {doc.Int("schema", 0)}).");
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
+            var seenOrganizations = new HashSet<string>(StringComparer.Ordinal);
             var list = doc["raiders"].AsArray();
             if (list == null) { FinalizeAudit(rep); return rep; }
             for (int i = 0; i < list.Count; i++)
@@ -413,6 +406,13 @@ namespace TacSim.UI
                 if (!r.IsObject) continue;
                 string pid = r.Str("id", $"raider_{i}");
                 string label = r.Str("label", pid);
+                string organization = r.Str("organization", string.Empty);
+                if (string.IsNullOrWhiteSpace(r.Str("leader", string.Empty)) || string.IsNullOrWhiteSpace(r.Str("label", string.Empty)) || string.IsNullOrWhiteSpace(organization))
+                    AddFinding(rep, true, "MISSING_RAIDER_NAME", pid, $"Raider \"{pid}\" must name its leader, itself and its organization.");
+                if (Encoding.UTF8.GetByteCount(organization) > MaxOrganizationBytes)
+                    AddFinding(rep, true, "LONG_RAIDER_ORGANIZATION", pid, $"Raider \"{pid}\" organization is longer than {MaxOrganizationBytes} bytes.");
+                if (!string.IsNullOrWhiteSpace(organization) && !seenOrganizations.Add(organization))
+                    AddFinding(rep, true, "DUPLICATE_RAIDER_ORGANIZATION", pid, $"Raider \"{pid}\" has the organization of another raider, \"{organization}\".");
                 if (!seenIds.Add(pid))
                     AddFinding(rep, true, "DUPLICATE_RAIDER_ID", pid, $"Duplicate raider party id \"{pid}\".");
                 string site = r.Str("site", string.Empty);
@@ -433,6 +433,13 @@ namespace TacSim.UI
                 int dist = Math.Max(Math.Abs(rx - cx), Math.Abs(ry - cy));
                 if (dist < 1 || dist > RampReachCells)
                     AddFinding(rep, true, "RAMP_OUT_OF_REACH", pid, $"Raider \"{label}\" ramp distance ({dist}) outside 1..={RampReachCells}.");
+
+                bool headingsOk = !carrier.IsObject || HeadingOnTurn(carrier.Long("heading_mdeg", 0L));
+                var hulls = r["units"].AsArray();
+                for (int h = 0; hulls != null && h < hulls.Count; h++)
+                    headingsOk &= !hulls[h].IsObject || HeadingOnTurn(hulls[h].Long("heading_mdeg", 0L));
+                if (!headingsOk)
+                    AddFinding(rep, true, "INVALID_HEADING", pid, $"Raider \"{pid}\" has a heading outside 0..=359999 millidegrees.");
 
                 int resolve = r.Int("resolve_permille", 500);
                 if (resolve < 0 || resolve > 1000)
@@ -462,99 +469,117 @@ namespace TacSim.UI
                 var dir = r["director"];
                 if (dir.IsObject)
                 {
-                    int threat = dir.Int("threat", Math.Max(1, uCount));
-                    if (threat <= 0 || threat > Math.Max(1, uCount))
-                        AddFinding(rep, false, "THREAT_EXCEEDS_HULLS", pid, $"Director threat ({threat}) outside 1..={Math.Max(1, uCount)}.");
+                    int threat = dir.Int("threat", 2);
+                    if (threat < 1)
+                        AddFinding(rep, true, "INVALID_THREAT", pid, $"Raider \"{pid}\" director must send at least one hull (threat {threat}).");
+                    else if (threat > Math.Max(1, uCount))
+                        AddFinding(rep, false, "THREAT_EXCEEDS_HULLS", pid, $"Raider \"{pid}\" director threat ({threat}) is more than its {uCount} hull(s).");
                     int cd = dir.Int("cooldown_ic_s", 43200);
-                    if (cd <= 0)
-                        AddFinding(rep, false, "INVALID_COOLDOWN", pid, $"Director cooldown_ic_s ({cd}) must be positive.");
+                    if (cd < 0)
+                        AddFinding(rep, true, "INVALID_COOLDOWN", pid, $"Raider \"{pid}\" director cooldown_ic_s ({cd}) must not be negative.");
                     int pf = dir.Int("presence_flights", 3);
                     long oreKg = dir.Long("ore_kg", 1000);
-                    if (pf <= 0 || oreKg < 0)
-                        AddFinding(rep, false, "INVALID_DIRECTOR_THRESHOLD", pid, $"Director thresholds (presence_flights={pf}, ore_kg={oreKg}) out of range.");
+                    if (pf < 0 || oreKg < 0)
+                        AddFinding(rep, true, "INVALID_DIRECTOR_THRESHOLD", pid, $"Raider \"{pid}\" director thresholds (presence_flights={pf}, ore_kg={oreKg}) must not be negative.");
                 }
             }
             FinalizeAudit(rep);
             return rep;
         }
 
+        private static bool HeadingOnTurn(long mdeg) => mdeg >= 0L && mdeg < 360000L;
+
+        private static int RepairHeading(JsonNode hull)
+        {
+            long mdeg = hull.Long("heading_mdeg", 0L);
+            if (HeadingOnTurn(mdeg)) return 0;
+            hull["heading_mdeg"] = JsonNode.FromLong(((mdeg % 360000L) + 360000L) % 360000L);
+            return 1;
+        }
+
+        private static int RepairResolve(JsonNode crew)
+        {
+            if (crew["resolve_permille"].IsNull) return 0;
+            int resolve = crew.Int("resolve_permille", 500);
+            if (resolve >= 0 && resolve <= 1000) return 0;
+            crew["resolve_permille"] = JsonNode.FromLong(Math.Max(0, Math.Min(1000, resolve)));
+            return 1;
+        }
+
+        private static int RepairLeast(JsonNode director, string key, long least)
+        {
+            if (director[key].IsNull || director.Long(key, least) >= least) return 0;
+            director[key] = JsonNode.FromLong(least);
+            return 1;
+        }
+
+        /// <summary>
+        /// Repair the raider fields that the server refuses and that have one plain answer. What it takes,
+        /// and what only the author can decide (names, hulls, units, sites), stays as it is.
+        /// </summary>
         public static JsonNode RepairRaiders(JsonNode doc, out int fixedCount)
         {
             fixedCount = 0;
             if (doc == null || !doc.IsObject) return doc;
             var next = doc.Clone();
             var list = next["raiders"].AsArray();
-            if (list == null) return next;
+            if (list == null) return doc;
             int fixes = 0;
             if (next.Int("schema", 0) != 5) { next["schema"] = JsonNode.FromLong(5); fixes++; }
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
+            var seenOrganizations = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < list.Count; i++)
             {
                 var r = list[i];
                 if (!r.IsObject) continue;
-                string rawId = r.Str("id", $"raider_{i}");
+                string rawId = r.Str("id", string.Empty);
                 string baseId = string.IsNullOrWhiteSpace(rawId) ? $"raider_{i}" : rawId.Trim();
                 string uniqueId = baseId;
                 int suffix = 2;
                 while (!seenIds.Add(uniqueId)) uniqueId = $"{baseId}_{suffix++}";
                 if (!string.Equals(uniqueId, rawId, StringComparison.Ordinal)) { r["id"] = JsonNode.FromString(uniqueId); fixes++; }
 
-                if (!r["carrier"].IsObject) r["carrier"] = JsonNode.NewObject();
+                string organization = r.Str("organization", string.Empty);
+                if (!string.IsNullOrWhiteSpace(organization) && !seenOrganizations.Add(organization))
+                {
+                    organization = UniqueOrganization(list, organization);
+                    r["organization"] = JsonNode.FromString(organization);
+                    seenOrganizations.Add(organization);
+                    fixes++;
+                }
+
                 var carrier = r["carrier"];
-                var cCell = carrier["cell"].AsArray();
-                var rCell = carrier["ramp"].AsArray();
-                int cx = cCell != null && cCell.Count >= 2 ? cCell[0].AsInt(20) : 20;
-                int cy = cCell != null && cCell.Count >= 2 ? cCell[1].AsInt(0) : 0;
-                int rx = rCell != null && rCell.Count >= 2 ? rCell[0].AsInt(cx + 3) : cx + 3;
-                int ry = rCell != null && rCell.Count >= 2 ? rCell[1].AsInt(cy) : cy;
-                int dist = Math.Max(Math.Abs(rx - cx), Math.Abs(ry - cy));
-                if (dist < 1 || dist > RampReachCells)
+                if (carrier.IsObject)
                 {
-                    var nr = JsonNode.NewArray(); nr.Add(JsonNode.FromLong(cx + 3)); nr.Add(JsonNode.FromLong(cy));
-                    carrier["ramp"] = nr; fixes++;
-                }
-                long cHdg = carrier.Long("heading_mdeg", 0L);
-                if (cHdg < 0 || cHdg >= 360000L)
-                {
-                    carrier["heading_mdeg"] = JsonNode.FromLong(((cHdg % 360000L) + 360000L) % 360000L);
-                    fixes++;
-                }
-                int res = r.Int("resolve_permille", 500);
-                if (res < 0 || res > 1000)
-                {
-                    r["resolve_permille"] = JsonNode.FromLong(Math.Max(0, Math.Min(1000, res)));
-                    fixes++;
-                }
-                var units = r["units"].AsArray();
-                int hullCount = Math.Max(1, units != null ? units.Count : 0);
-                if (!r["director"].IsObject) r["director"] = JsonNode.NewObject();
-                var dir = r["director"];
-                int threat = dir.Int("threat", hullCount);
-                if (threat <= 0 || threat > hullCount) { dir["threat"] = JsonNode.FromLong(hullCount); fixes++; }
-                if (dir.Int("cooldown_ic_s", 43200) <= 0) { dir["cooldown_ic_s"] = JsonNode.FromLong(43200); fixes++; }
-                if (dir.Int("presence_flights", 3) <= 0) { dir["presence_flights"] = JsonNode.FromLong(3); fixes++; }
-                if (dir.Long("ore_kg", 1000) < 0) { dir["ore_kg"] = JsonNode.FromLong(1000); fixes++; }
-                if (units != null)
-                {
-                    for (int u = 0; u < units.Count; u++)
+                    var cCell = carrier["cell"].AsArray();
+                    var rCell = carrier["ramp"].AsArray();
+                    int cx = cCell != null && cCell.Count >= 2 ? cCell[0].AsInt(20) : 20;
+                    int cy = cCell != null && cCell.Count >= 2 ? cCell[1].AsInt(0) : 0;
+                    int rx = rCell != null && rCell.Count >= 2 ? rCell[0].AsInt(22) : 22;
+                    int ry = rCell != null && rCell.Count >= 2 ? rCell[1].AsInt(0) : 0;
+                    int dist = Math.Max(Math.Abs(rx - cx), Math.Abs(ry - cy));
+                    if (dist < 1 || dist > RampReachCells)
                     {
-                        if (!units[u].IsObject) continue;
-                        long hdg = units[u].Long("heading_mdeg", 0L);
-                        if (hdg < 0 || hdg >= 360000L)
-                        {
-                            units[u]["heading_mdeg"] = JsonNode.FromLong(((hdg % 360000L) + 360000L) % 360000L);
-                            fixes++;
-                        }
-                        if (!units[u]["resolve_permille"].IsNull)
-                        {
-                            int uRes = units[u].Int("resolve_permille", 500);
-                            if (uRes < 0 || uRes > 1000)
-                            {
-                                units[u]["resolve_permille"] = JsonNode.FromLong(Math.Max(0, Math.Min(1000, uRes)));
-                                fixes++;
-                            }
-                        }
+                        var ramp = JsonNode.NewArray();
+                        ramp.Add(JsonNode.FromLong(cx + 3));
+                        ramp.Add(JsonNode.FromLong(cy));
+                        carrier["ramp"] = ramp;
+                        fixes++;
                     }
+                    fixes += RepairHeading(carrier);
+                }
+                fixes += RepairResolve(r);
+                var units = r["units"].AsArray();
+                for (int u = 0; units != null && u < units.Count; u++)
+                {
+                    if (!units[u].IsObject) continue;
+                    fixes += RepairHeading(units[u]) + RepairResolve(units[u]);
+                }
+                var director = r["director"];
+                if (director.IsObject)
+                {
+                    fixes += RepairLeast(director, "threat", 1L) + RepairLeast(director, "cooldown_ic_s", 0L)
+                        + RepairLeast(director, "presence_flights", 0L) + RepairLeast(director, "ore_kg", 0L);
                 }
             }
             fixedCount = fixes;
@@ -622,24 +647,21 @@ namespace TacSim.UI
                 }
             }
             var arr = doc["scenarios"].AsArray();
-            if (arr == null || arr.Count == 0)
+            var names = new List<string>();
+            for (int i = 0; arr != null && i < arr.Count; i++) names.Add(arr[i].IsObject ? arr[i].Str("name", string.Empty) : string.Empty);
+            if (names.Count != ProvingScenarioNames.Length || !Array.TrueForAll(ProvingScenarioNames, names.Contains))
             {
-                AddFinding(rep, true, "NO_SCENARIOS", "scenarios", "Proving scenarios table must author at least one scenario.");
+                AddFinding(rep, true, "INVALID_SCENARIO_SET", "scenarios",
+                    $"The server takes exactly three scenarios, named {string.Join(", ", ProvingScenarioNames)} (found {(names.Count > 0 ? string.Join(", ", names) : "none")}).");
             }
-            else
+            if (arr != null)
             {
-                var seenNames = new HashSet<string>(StringComparer.Ordinal);
                 for (int i = 0; i < arr.Count; i++)
                 {
                     var sc = arr[i];
                     if (!sc.IsObject) continue;
-                    string rawName = sc.Str("name", string.Empty).Trim();
+                    string rawName = names[i].Trim();
                     string name = string.IsNullOrEmpty(rawName) ? $"scenario_{i}" : rawName;
-                    if (string.IsNullOrEmpty(rawName))
-                        AddFinding(rep, true, "EMPTY_SCENARIO_NAME", name, $"Scenario #{i} requires a non-empty name.");
-                    else if (!seenNames.Add(rawName))
-                        AddFinding(rep, true, "DUPLICATE_SCENARIO_NAME", rawName, $"Duplicate proving scenario name \"{rawName}\".");
-
                     string mode = sc.Str("mode", string.Empty).Trim();
                     if (mode != "skirmish" && mode != "hold")
                         AddFinding(rep, true, "INVALID_SCENARIO_MODE", name, $"Scenario \"{name}\" mode \"{mode}\" must be \"skirmish\" or \"hold\".");
@@ -691,13 +713,16 @@ namespace TacSim.UI
             return (x0, y0);
         }
 
+        /// <summary>
+        /// Repair the scenario fields that the server refuses: format, ground, chassis tiers, mode, and a
+        /// side that has cells but not six. It never adds, renames or removes a scenario, and never moves
+        /// a cell.
+        /// </summary>
         public static JsonNode RepairProvingScenarios(JsonNode doc, out int fixedCount)
         {
             fixedCount = 0;
             if (doc == null || !doc.IsObject) return doc;
             var next = doc.Clone();
-            var arr = next["scenarios"].AsArray();
-            if (arr == null) return next;
             int fixes = 0;
             if (next.Int("format", 0) != 1)
             {
@@ -709,118 +734,57 @@ namespace TacSim.UI
                 next["ground"] = JsonNode.FromString("tacsim.arena.proving_ground");
                 fixes++;
             }
-            if (next["chassis"].IsObject)
+            if (!next["chassis"].IsObject) next["chassis"] = JsonNode.NewObject();
+            string[] tiers = { "I", "II", "III" };
+            string[] defaults = { "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.heavy_mk1" };
+            for (int t = 0; t < tiers.Length; t++)
             {
-                string[] tiers = { "I", "II", "III" };
-                string[] defaults = { "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.heavy_mk1" };
-                for (int t = 0; t < tiers.Length; t++)
-                {
-                    if (string.IsNullOrWhiteSpace(next["chassis"].Str(tiers[t], string.Empty)))
-                    {
-                        next["chassis"][tiers[t]] = JsonNode.FromString(defaults[t]);
-                        fixes++;
-                    }
-                }
+                if (!string.IsNullOrWhiteSpace(next["chassis"].Str(tiers[t], string.Empty))) continue;
+                next["chassis"][tiers[t]] = JsonNode.FromString(defaults[t]);
+                fixes++;
             }
-            var seenNames = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < arr.Count; i++)
+
+            var arr = next["scenarios"].AsArray();
+            for (int i = 0; arr != null && i < arr.Count; i++)
             {
                 var sc = arr[i];
                 if (!sc.IsObject) continue;
-                string rawName = sc.Str("name", string.Empty);
-                string baseName = string.IsNullOrWhiteSpace(rawName) ? $"scenario_{i + 1}" : rawName.Trim();
-                string uniqueName = baseName;
-                int suffix = 2;
-                while (!seenNames.Add(uniqueName)) uniqueName = $"{baseName}_{suffix++}";
-                if (!string.Equals(uniqueName, rawName, StringComparison.Ordinal))
+                string mode = sc.Str("mode", string.Empty);
+                if (mode != "skirmish" && mode != "hold")
                 {
-                    sc["name"] = JsonNode.FromString(uniqueName);
+                    sc["mode"] = JsonNode.FromString(mode.Trim() == "hold" ? "hold" : "skirmish");
                     fixes++;
                 }
-                string rawMode = sc.Str("mode", string.Empty);
-                string mode = rawMode.Trim();
-                string normalizedMode = (mode == "skirmish" || mode == "hold") ? mode : "skirmish";
-                if (!string.Equals(rawMode, normalizedMode, StringComparison.Ordinal))
+                var occupied = new HashSet<string>(StringComparer.Ordinal);
+                string[] sides = { "red", "blue" };
+                foreach (string side in sides)
+                    foreach (var c in CellsOf(sc[side])) occupied.Add($"{c.x},{c.y}");
+                foreach (string side in sides)
                 {
-                    sc["mode"] = JsonNode.FromString(normalizedMode);
+                    var cells = CellsOf(sc[side]);
+                    if (cells.Count == 0 || cells.Count == ProvingDeploymentCells) continue;
+                    var last = cells[cells.Count - 1];
+                    for (int step = 1; cells.Count < ProvingDeploymentCells; step++)
+                        cells.Add(PickFreeCell(last.x, last.y + step, occupied));
+                    if (cells.Count > ProvingDeploymentCells)
+                        cells.RemoveRange(ProvingDeploymentCells, cells.Count - ProvingDeploymentCells);
+                    sc[side] = ToCellArray(cells);
                     fixes++;
                 }
-                var red = CleanCells(sc["red"].AsArray(), ref fixes);
-                var blue = CleanCells(sc["blue"].AsArray(), ref fixes);
-                if (red.Count == 0 && blue.Count > 0)
-                {
-                    var occupied = new HashSet<string>(StringComparer.Ordinal);
-                    for (int b = 0; b < blue.Count; b++) occupied.Add($"{blue[b].x},{blue[b].y}");
-                    for (int b = 0; b < blue.Count; b++) red.Add(PickFreeCell(256 - blue[b].x, blue[b].y, occupied));
-                    fixes++;
-                }
-                if (red.Count > 0)
-                {
-                    if (red.Count > 6)
-                    {
-                        red.RemoveRange(6, red.Count - 6);
-                        fixes++;
-                    }
-                    else if (red.Count < 6)
-                    {
-                        var occupied = new HashSet<string>(StringComparer.Ordinal);
-                        for (int r = 0; r < red.Count; r++) occupied.Add($"{red[r].x},{red[r].y}");
-                        var anchor = red[red.Count - 1];
-                        int step = 1;
-                        while (red.Count < 6)
-                        {
-                            red.Add(PickFreeCell(anchor.x, anchor.y + step, occupied));
-                            step++;
-                        }
-                        fixes++;
-                    }
-                    var occ = new HashSet<string>(StringComparer.Ordinal);
-                    for (int r = 0; r < red.Count; r++) occ.Add($"{red[r].x},{red[r].y}");
-                    if (blue.Count != 6)
-                    {
-                        blue.Clear();
-                        for (int r = 0; r < red.Count; r++)
-                            blue.Add(PickFreeCell(256 - red[r].x, red[r].y, occ));
-                        fixes++;
-                    }
-                    else
-                    {
-                        for (int b = 0; b < blue.Count; b++)
-                        {
-                            if (!occ.Add($"{blue[b].x},{blue[b].y}"))
-                            {
-                                blue[b] = PickFreeCell(256 - blue[b].x, blue[b].y, occ);
-                                fixes++;
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    blue.Clear();
-                }
-                sc["red"] = ToCellArray(red);
-                sc["blue"] = ToCellArray(blue);
             }
             fixedCount = fixes;
             return fixes > 0 ? next : doc;
         }
 
-        private static List<(int x, int y)> CleanCells(List<JsonNode> arr, ref int fixes)
+        private static List<(int x, int y)> CellsOf(JsonNode side)
         {
             var outList = new List<(int x, int y)>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var arr = side.AsArray();
             if (arr == null) return outList;
             for (int i = 0; i < arr.Count; i++)
             {
                 var p = arr[i].AsArray();
-                if (p == null || p.Count < 2) continue;
-                int rx = p[0].AsInt(0), ry = p[1].AsInt(0);
-                int cx = Math.Max(0, Math.Min(255, rx));
-                int cy = Math.Max(0, Math.Min(255, ry));
-                if (cx != rx || cy != ry) fixes++;
-                if (!seen.Add($"{cx},{cy}")) { fixes++; continue; }
-                outList.Add((cx, cy));
+                outList.Add(p == null || p.Count < 2 ? (0, 0) : (p[0].AsInt(0), p[1].AsInt(0)));
             }
             return outList;
         }
@@ -845,7 +809,7 @@ namespace TacSim.UI
         {
             var rep = new StudioEncounterAuditReport();
             if (doc == null || !doc.IsObject) return rep;
-            var picket = AnalyzePicketCast(doc);
+            var picket = AnalyzePicketCast(doc, doctrineSources);
             var knownUnits = new HashSet<string>(StringComparer.Ordinal);
             if (catalog != null)
                 for (int i = 0; i < catalog.Units.Count; i++) knownUnits.Add(catalog.Units[i].UnitId);
@@ -858,37 +822,17 @@ namespace TacSim.UI
                 string uid = a.Str("unit", string.Empty);
                 if (knownUnits.Count > 0 && !string.IsNullOrEmpty(uid) && !knownUnits.Contains(uid))
                     AddFinding(rep, true, "UNKNOWN_PICKET_UNIT", keys[i], $"Actor \"{keys[i]}\" references unknown unit \"{uid}\".");
-                string sha = a.Str("doctrine_sha256", string.Empty);
-                if (!IsLowerHex64(sha))
-                {
-                    AddFinding(rep, true, "INVALID_DOCTRINE_SHA256", keys[i], $"Actor \"{keys[i]}\" doctrine_sha256 is invalid.");
-                }
-                else if (doctrineSources != null)
-                {
-                    string docName = a.Str("doctrine", string.Empty).Trim();
-                    if (!string.IsNullOrEmpty(docName) && doctrineSources.TryGetValue(docName, out string src))
-                    {
-                        string expected = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src);
-                        if (!string.Equals(sha, expected, StringComparison.Ordinal))
-                            AddFinding(rep, true, "STALE_DOCTRINE_SHA256", keys[i], $"Actor \"{keys[i]}\" pins stale doctrine_sha256 for \"{docName}\".");
-                    }
-                }
+                string docName = a.Str("doctrine", string.Empty);
+                string state = PicketDigestState(docName, a.Str("doctrine_sha256", string.Empty), doctrineSources);
+                if (state == "malformed")
+                    AddFinding(rep, true, "INVALID_DOCTRINE_SHA256", keys[i], $"Picket actor \"{keys[i]}\" doctrine_sha256 must be 64 lowercase hex characters.");
+                else if (state == "stale")
+                    AddFinding(rep, true, "STALE_DOCTRINE_SHA256", keys[i], $"Picket actor \"{keys[i]}\" pins a digest that is not that of \"{docName}\".");
             }
-            if (!picket.DroneDigestValid)
-            {
-                AddFinding(rep, true, "INVALID_DOCTRINE_SHA256", "drone", "Drone doctrine_sha256 is invalid.");
-            }
-            else if (doctrineSources != null && doc["drone"].IsObject)
-            {
-                string droneDoc = doc["drone"].Str("doctrine", string.Empty).Trim();
-                string droneSha = doc["drone"].Str("doctrine_sha256", string.Empty);
-                if (!string.IsNullOrEmpty(droneDoc) && doctrineSources.TryGetValue(droneDoc, out string src))
-                {
-                    string expected = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src);
-                    if (!string.Equals(droneSha, expected, StringComparison.Ordinal))
-                        AddFinding(rep, true, "STALE_DOCTRINE_SHA256", "drone", $"Drone pins stale doctrine_sha256 for \"{droneDoc}\".");
-                }
-            }
+            if (picket.DroneDigestState == "malformed")
+                AddFinding(rep, true, "INVALID_DOCTRINE_SHA256", "drone", "Drone doctrine_sha256 must be 64 lowercase hex characters.");
+            else if (picket.DroneDigestState == "stale")
+                AddFinding(rep, true, "STALE_DOCTRINE_SHA256", "drone", $"Drone pins a digest that is not that of \"{doc["drone"].Str("doctrine", string.Empty)}\".");
             if (picket.HasIntercept)
             {
                 if (picket.ClosingSpeedMs <= 0.0)
@@ -907,32 +851,12 @@ namespace TacSim.UI
             return rep;
         }
 
-        private static bool AlignTargetToCorvette(JsonNode corvette, JsonNode target)
-        {
-            long[] cPos = new long[3], cVel = new long[3], tPos = new long[3], tVel = new long[3];
-            ReadTriple(corvette["pos_m"], cPos);
-            ReadTriple(corvette["vel_mmps"], cVel);
-            ReadTriple(target["pos_m"], tPos);
-            ReadTriple(target["vel_mmps"], tVel);
-            double dx = cPos[0] - tPos[0], dy = cPos[1] - tPos[1], dz = cPos[2] - tPos[2];
-            double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            if (dist < 1.0) return false;
-            double curSpd = Math.Sqrt((double)tVel[0] * tVel[0] + (double)tVel[1] * tVel[1] + (double)tVel[2] * tVel[2]);
-            double closingSpd = Math.Max(10000.0, curSpd >= 5000.0 ? curSpd : 20000.0);
-            long nvx = (long)Math.Round(cVel[0] + (dx / dist) * closingSpd, MidpointRounding.AwayFromZero);
-            long nvy = (long)Math.Round(cVel[1] + (dy / dist) * closingSpd, MidpointRounding.AwayFromZero);
-            long nvz = (long)Math.Round(cVel[2] + (dz / dist) * closingSpd, MidpointRounding.AwayFromZero);
-            if (nvx != tVel[0] || nvy != tVel[1] || nvz != tVel[2])
-            {
-                var vArr = JsonNode.NewArray();
-                vArr.Add(JsonNode.FromLong(nvx)); vArr.Add(JsonNode.FromLong(nvy)); vArr.Add(JsonNode.FromLong(nvz));
-                target["vel_mmps"] = vArr;
-                return true;
-            }
-            return false;
-        }
-
-        public static JsonNode AlignPicketInterceptVector(
+        /// <summary>
+        /// Bring the doctrine pins up to date: the digest of the text where
+        /// <paramref name="doctrineSources"/> has it, else lower case for a digest in capitals. Positions
+        /// and velocities are the author's.
+        /// </summary>
+        public static JsonNode RepairPicketDigests(
             JsonNode doc,
             out int fixedCount,
             IReadOnlyDictionary<string, string> doctrineSources = null)
@@ -940,48 +864,34 @@ namespace TacSim.UI
             fixedCount = 0;
             if (doc == null || !doc.IsObject) return doc;
             var next = doc.Clone();
-            string[] digestKeys = { "corvette", "raider", "interdictor", "drone" };
-            for (int i = 0; i < digestKeys.Length; i++)
+            string[] keys = { "corvette", "raider", "interdictor", "drone" };
+            for (int i = 0; i < keys.Length; i++)
             {
-                var node = next[digestKeys[i]];
+                var node = next[keys[i]];
                 if (!node.IsObject) continue;
-                string docName = node.Str("doctrine", string.Empty).Trim();
-                if (doctrineSources != null && !string.IsNullOrEmpty(docName) && doctrineSources.TryGetValue(docName, out string src))
-                {
-                    string expected = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src);
-                    if (!string.Equals(node.Str("doctrine_sha256", string.Empty), expected, StringComparison.Ordinal))
-                    {
-                        node["doctrine_sha256"] = JsonNode.FromString(expected);
-                        fixedCount++;
-                        continue;
-                    }
-                }
-                string sha = node.Str("doctrine_sha256", string.Empty).Trim();
-                if (IsAnyCaseHex64(sha))
-                {
-                    string lower = sha.ToLowerInvariant();
-                    if (!string.Equals(sha, lower, StringComparison.Ordinal))
-                    {
-                        node["doctrine_sha256"] = JsonNode.FromString(lower);
-                        fixedCount++;
-                    }
-                }
-            }
-            if (next["corvette"].IsObject && next["raider"].IsObject)
-            {
-                if (AlignTargetToCorvette(next["corvette"], next["raider"]))
-                    fixedCount++;
-            }
-            if (next["corvette"].IsObject && next["interdictor"].IsObject)
-            {
-                var cur = AnalyzePicketCast(next);
-                if (cur.HasInterdictorIntercept && (cur.InterdictorClosingSpeedMs <= 0.0 || cur.InterdictorClosestApproachKm > 50.0))
-                {
-                    if (AlignTargetToCorvette(next["corvette"], next["interdictor"]))
-                        fixedCount++;
-                }
+                string pinned = node.Str("doctrine_sha256", string.Empty);
+                string trimmed = pinned.Trim();
+                string right = pinned;
+                if (doctrineSources != null && doctrineSources.TryGetValue(node.Str("doctrine", string.Empty), out string src))
+                    right = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src);
+                else if (IsLowerHex64(trimmed.ToLowerInvariant()))
+                    right = trimmed.ToLowerInvariant();
+                if (string.Equals(right, pinned, StringComparison.Ordinal)) continue;
+                node["doctrine_sha256"] = JsonNode.FromString(right);
+                fixedCount++;
             }
             return fixedCount > 0 ? next : doc;
+        }
+
+        /// <summary>
+        /// What a pin says about the doctrine's text: the server compares the two at Check. "unchecked"
+        /// when the text is not here to hash.
+        /// </summary>
+        public static string PicketDigestState(string doctrine, string sha256, IReadOnlyDictionary<string, string> doctrineSources = null)
+        {
+            if (!IsLowerHex64(sha256)) return "malformed";
+            if (doctrineSources == null || !doctrineSources.TryGetValue(doctrine ?? string.Empty, out string src)) return "unchecked";
+            return string.Equals(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src), sha256, StringComparison.Ordinal) ? "match" : "stale";
         }
 
         private static void AddFinding(StudioEncounterAuditReport rep, bool isError, string code, string subject, string msg)
@@ -1014,6 +924,26 @@ namespace TacSim.UI
             return first + "_" + n;
         }
 
+        /// <summary>The server's limit on an organization's name, in UTF-8 bytes (`field/raiders.rs`).</summary>
+        private const int MaxOrganizationBytes = 40;
+
+        /// <summary>The server takes an organization once in the table: the name as asked, or with a number.</summary>
+        private static string UniqueOrganization(List<JsonNode> raiders, string desired)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < raiders.Count; i++)
+                if (raiders[i].IsObject) seen.Add(raiders[i].Str("organization", string.Empty));
+            if (!seen.Contains(desired)) return desired;
+            string stem = desired;
+            for (int n = 2; ; n++)
+            {
+                while (Encoding.UTF8.GetByteCount($"{stem} {n}") > MaxOrganizationBytes)
+                    stem = stem.Substring(0, stem.Length - (stem.Length > 1 && char.IsLowSurrogate(stem[stem.Length - 1]) ? 2 : 1));
+                string name = $"{stem.TrimEnd()} {n}";
+                if (!seen.Contains(name)) return name;
+            }
+        }
+
         public static JsonNode DuplicateRaiderParty(JsonNode doc, int partyIndex, out int newIndex, out string newId)
         {
             newIndex = -1;
@@ -1033,6 +963,9 @@ namespace TacSim.UI
             string lbl = copy.Str("label", string.Empty);
             if (!string.IsNullOrWhiteSpace(lbl))
                 copy["label"] = JsonNode.FromString(lbl.Trim() + " (Copy)");
+            string organization = copy.Str("organization", null);
+            if (organization != null)
+                copy["organization"] = JsonNode.FromString(UniqueOrganization(oldList, organization));
             var updated = JsonNode.NewArray();
             for (int i = 0; i < oldList.Count; i++)
             {
@@ -1171,67 +1104,17 @@ namespace TacSim.UI
             return clone;
         }
 
-        public static JsonNode UpdateProvingScenarioMeta(JsonNode doc, int scenarioIndex, string name = null, string mode = null)
+        /// <summary>
+        /// Set a proving scenario's mode. The server fixes the set and its names
+        /// (<see cref="ProvingScenarioNames"/>), so nothing here adds, renames or removes one.
+        /// </summary>
+        public static JsonNode UpdateProvingScenarioMode(JsonNode doc, int scenarioIndex, string mode)
         {
-            if (doc == null || !doc.IsObject) return doc;
+            if (doc == null || !doc.IsObject || (mode != "skirmish" && mode != "hold")) return doc;
             var rawList = doc["scenarios"].AsArray();
             if (rawList == null || scenarioIndex < 0 || scenarioIndex >= rawList.Count || !rawList[scenarioIndex].IsObject) return doc;
             var clone = doc.Clone();
-            var sc = clone["scenarios"][scenarioIndex];
-            if (name != null) sc["name"] = JsonNode.FromString(name);
-            if (mode == "skirmish" || mode == "hold") sc["mode"] = JsonNode.FromString(mode);
-            return clone;
-        }
-
-        public static JsonNode DuplicateProvingScenario(JsonNode doc, int scenarioIndex, out int newIndex, out string newName)
-        {
-            newIndex = -1;
-            newName = string.Empty;
-            if (doc == null || !doc.IsObject) return doc;
-            var rawList = doc["scenarios"].AsArray();
-            if (rawList == null || scenarioIndex < 0 || scenarioIndex >= rawList.Count) return doc;
-            var existingNames = new List<string>(rawList.Count);
-            for (int i = 0; i < rawList.Count; i++)
-                existingNames.Add(rawList[i].IsObject ? rawList[i].Str("name", $"scenario_{i}") : $"scenario_{i}");
-            string baseName = rawList[scenarioIndex].IsObject ? rawList[scenarioIndex].Str("name", $"scenario_{scenarioIndex}") : $"scenario_{scenarioIndex}";
-            newName = NextUniqueEncounterKey(existingNames, baseName);
-            var clone = doc.Clone();
-            var oldList = clone["scenarios"].AsArray();
-            var copy = oldList[scenarioIndex].Clone();
-            copy["name"] = JsonNode.FromString(newName);
-            var updated = JsonNode.NewArray();
-            for (int i = 0; i < oldList.Count; i++)
-            {
-                updated.Add(oldList[i]);
-                if (i == scenarioIndex) updated.Add(copy);
-            }
-            clone["scenarios"] = updated;
-            newIndex = scenarioIndex + 1;
-            return clone;
-        }
-
-        public static JsonNode RemoveProvingScenario(JsonNode doc, int scenarioIndex, out bool removed, out int nextIndex)
-        {
-            removed = false;
-            nextIndex = 0;
-            if (doc == null || !doc.IsObject) return doc;
-            var rawList = doc["scenarios"].AsArray();
-            if (rawList == null || rawList.Count <= 1 || scenarioIndex < 0 || scenarioIndex >= rawList.Count)
-            {
-                nextIndex = rawList != null ? Math.Max(0, Math.Min(scenarioIndex, rawList.Count - 1)) : 0;
-                return doc;
-            }
-            var clone = doc.Clone();
-            var oldList = clone["scenarios"].AsArray();
-            var updated = JsonNode.NewArray();
-            for (int i = 0; i < oldList.Count; i++)
-            {
-                if (i == scenarioIndex) continue;
-                updated.Add(oldList[i]);
-            }
-            clone["scenarios"] = updated;
-            removed = true;
-            nextIndex = Math.Min(scenarioIndex, updated.Count - 1);
+            clone["scenarios"][scenarioIndex]["mode"] = JsonNode.FromString(mode);
             return clone;
         }
 
@@ -1395,7 +1278,7 @@ namespace TacSim.UI
             partyNode["id"] = JsonNode.FromString(partyId);
             partyNode["label"] = JsonNode.FromString(label);
             partyNode["leader"] = JsonNode.FromString(leader);
-            partyNode["organization"] = JsonNode.FromString(org);
+            partyNode["organization"] = JsonNode.FromString(UniqueOrganization(list, org));
             partyNode["resolve_permille"] = JsonNode.FromLong(resolve);
             partyNode["site"] = JsonNode.FromString(site);
 
@@ -1429,67 +1312,6 @@ namespace TacSim.UI
 
             list.Add(partyNode);
             partyIndex = list.Count - 1;
-            return clone;
-        }
-
-        public static JsonNode AddProvingScenarioFromPreset(
-            JsonNode doc,
-            string presetId,
-            out int scenarioIndex,
-            out string scenarioName)
-        {
-            scenarioIndex = -1;
-            scenarioName = string.Empty;
-            if (doc == null || !doc.IsObject) return doc;
-            var clone = doc.Clone();
-            if (!clone["scenarios"].IsArray) clone["scenarios"] = JsonNode.NewArray();
-            if (clone.Int("format", 0) != 1) clone["format"] = JsonNode.FromLong(1);
-            if (string.IsNullOrWhiteSpace(clone.Str("ground", string.Empty)))
-                clone["ground"] = JsonNode.FromString("tacsim.arena.proving_ground");
-
-            var list = clone["scenarios"].AsArray();
-            var existingNames = new List<string>(list.Count);
-            for (int i = 0; i < list.Count; i++)
-                existingNames.Add(list[i].IsObject ? list[i].Str("name", $"scenario_{i}") : $"scenario_{i}");
-
-            string norm = string.IsNullOrWhiteSpace(presetId) ? "line_abreast" : presetId.Trim().ToLowerInvariant();
-            string mode;
-            (int x, int y)[] red;
-            (int x, int y)[] blue;
-            if (norm == "echelon_flank")
-            {
-                mode = "skirmish";
-                red = new[] { (94, 90), (96, 94), (98, 98), (100, 102), (102, 106), (104, 110) };
-                blue = new[] { (162, 110), (160, 106), (158, 102), (156, 98), (154, 94), (152, 90) };
-            }
-            else if (norm == "ridge_hold")
-            {
-                mode = "hold";
-                red = new[] { (98, 122), (100, 125), (102, 127), (102, 129), (100, 131), (98, 134) };
-                blue = new[] { (158, 122), (156, 125), (154, 127), (154, 129), (156, 131), (158, 134) };
-            }
-            else if (norm == "close_brawl")
-            {
-                mode = "skirmish";
-                red = new[] { (116, 124), (116, 128), (116, 132), (114, 125), (114, 128), (114, 131) };
-                blue = new[] { (140, 124), (140, 128), (140, 132), (142, 125), (142, 128), (142, 131) };
-            }
-            else
-            {
-                norm = "line_abreast";
-                mode = "skirmish";
-                red = new[] { (104, 96), (104, 97), (104, 98), (103, 96), (103, 97), (103, 98) };
-                blue = new[] { (152, 96), (152, 97), (152, 98), (153, 96), (153, 97), (153, 98) };
-            }
-
-            scenarioName = NextUniquePresetKey(existingNames, norm);
-            var scNode = JsonNode.NewObject();
-            scNode["name"] = JsonNode.FromString(scenarioName);
-            scNode["mode"] = JsonNode.FromString(mode);
-            scNode["red"] = ToCellArray(new List<(int x, int y)>(red));
-            scNode["blue"] = ToCellArray(new List<(int x, int y)>(blue));
-            list.Add(scNode);
-            scenarioIndex = list.Count - 1;
             return clone;
         }
 
@@ -1637,9 +1459,11 @@ namespace TacSim.UI
 
         private const int HeavyWaveMinCooldownS = 28800;
 
+        private static string SiteKey(string site) => (site ?? string.Empty).Trim().ToLowerInvariant();
+
         /// <summary>
-        /// Analyze multi-wave Frontier Raider progression in director unlock order
-        /// (`presence_flights`, `ore_kg`, `threat`), mirroring `analyzeRaiderCampaignCurve`.
+        /// Analyze Frontier Raider progression in director unlock order, one site at a time, mirroring
+        /// `analyzeRaiderCampaignCurve`. All of it is advice on design: the server takes any order.
         /// </summary>
         public static StudioRaiderCampaignCurveReport AnalyzeRaiderCampaignCurve(
             JsonNode doc,
@@ -1677,7 +1501,9 @@ namespace TacSim.UI
 
             rep.OrderedWaves.Sort((a, b) =>
             {
-                int c = a.PresenceFlights.CompareTo(b.PresenceFlights);
+                int c = string.CompareOrdinal(SiteKey(a.Site), SiteKey(b.Site));
+                if (c != 0) return c;
+                c = a.PresenceFlights.CompareTo(b.PresenceFlights);
                 if (c != 0) return c;
                 c = a.OreKg.CompareTo(b.OreKg);
                 if (c != 0) return c;
@@ -1689,7 +1515,7 @@ namespace TacSim.UI
             rep.WaveCount = rep.OrderedWaves.Count;
             rep.MinBudgetScore = rep.OrderedWaves[0].ThreatBudgetScore;
             rep.MaxBudgetScore = rep.OrderedWaves[0].ThreatBudgetScore;
-            rep.MaxStepRatio = rep.OrderedWaves.Count == 1 ? 1.0 : 0.0;
+            rep.MaxStepRatio = 1.0;
 
             var seenSiteGates = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < rep.OrderedWaves.Count; i++)
@@ -1698,8 +1524,7 @@ namespace TacSim.UI
                 if (w.ThreatBudgetScore < rep.MinBudgetScore) rep.MinBudgetScore = w.ThreatBudgetScore;
                 if (w.ThreatBudgetScore > rep.MaxBudgetScore) rep.MaxBudgetScore = w.ThreatBudgetScore;
 
-                string siteNorm = (w.Site ?? string.Empty).Trim().ToLowerInvariant();
-                string gateKey = $"{siteNorm}|{w.PresenceFlights}|{w.OreKg}";
+                string gateKey = $"{SiteKey(w.Site)}|{w.PresenceFlights}|{w.OreKg}";
                 if (seenSiteGates.TryGetValue(gateKey, out string existingWaveId))
                 {
                     rep.DuplicateGateCount++;
@@ -1728,9 +1553,9 @@ namespace TacSim.UI
                     });
                 }
 
-                if (i > 0)
+                var prev = i > 0 ? rep.OrderedWaves[i - 1] : null;
+                if (prev != null && SiteKey(prev.Site) == SiteKey(w.Site))
                 {
-                    var prev = rep.OrderedWaves[i - 1];
                     double ratio = prev.ThreatBudgetScore > 0
                         ? Math.Round((double)w.ThreatBudgetScore / prev.ThreatBudgetScore, 2, MidpointRounding.AwayFromZero)
                         : 1.0;
@@ -1775,71 +1600,8 @@ namespace TacSim.UI
             return rep;
         }
 
-        /// <summary>
-        /// 1-click director pacing auto-tuner mirroring `autoTuneRaiderEscalation`.
-        /// </summary>
-        public static JsonNode AutoTuneRaiderEscalation(
-            JsonNode doc,
-            ContentStudioCatalog catalog,
-            out int tunedPartyCount)
-        {
-            tunedPartyCount = 0;
-            if (doc == null || !doc.IsObject) return doc;
-            var origList = doc["raiders"].AsArray();
-            if (origList == null || origList.Count == 0) return doc;
-
-            var parsed = AnalyzeRaiders(doc);
-            if (parsed.Parties.Count == 0) return doc;
-
-            var ranked = new List<(int partyIndex, int budgetScore, int recThreat)>(parsed.Parties.Count);
-            for (int i = 0; i < parsed.Parties.Count; i++)
-            {
-                var b = EvaluateRaiderPartyBudget(parsed.Parties[i], catalog);
-                ranked.Add((i, b.ThreatBudgetScore, b.RecommendedDirectorThreat));
-            }
-            ranked.Sort((a, b) =>
-            {
-                int c = a.budgetScore.CompareTo(b.budgetScore);
-                return c != 0 ? c : a.partyIndex.CompareTo(b.partyIndex);
-            });
-
-            var clone = doc.Clone();
-            var list = clone["raiders"].AsArray();
-            for (int rank = 0; rank < ranked.Count; rank++)
-            {
-                var item = ranked[rank];
-                if (item.partyIndex < 0 || item.partyIndex >= list.Count) continue;
-                var rawParty = list[item.partyIndex];
-                if (!rawParty.IsObject) continue;
-
-                var dir = rawParty["director"].IsObject ? rawParty["director"] : JsonNode.NewObject();
-                int targetPresence = 2 + rank;
-                long targetOreKg = 600L + (long)rank * 600L;
-                int targetCooldownIcS = HeavyWaveMinCooldownS + rank * 7200;
-                int targetThreat = item.recThreat;
-
-                int curPresence = dir.Int("presence_flights", -1);
-                long curOreKg = dir.Long("ore_kg", -1);
-                int curCooldownIcS = dir.Int("cooldown_ic_s", -1);
-                int curThreat = dir.Int("threat", -1);
-
-                if (curPresence != targetPresence || curOreKg != targetOreKg ||
-                    curCooldownIcS != targetCooldownIcS || curThreat != targetThreat)
-                {
-                    dir["presence_flights"] = JsonNode.FromLong(targetPresence);
-                    dir["ore_kg"] = JsonNode.FromLong(targetOreKg);
-                    dir["cooldown_ic_s"] = JsonNode.FromLong(targetCooldownIcS);
-                    dir["threat"] = JsonNode.FromLong(targetThreat);
-                    rawParty["director"] = dir;
-                    tunedPartyCount++;
-                }
-            }
-
-            return tunedPartyCount > 0 ? clone : doc;
-        }
-
         // =========================================================================
-        // Unified Encounter Suite Readiness Scorecard & 1-Click 3-Mode Healer
+        // Encounter Suite Advice Score, and the healer
         // (PR 209 / Engine #91)
         // =========================================================================
 
@@ -1852,32 +1614,6 @@ namespace TacSim.UI
             if (score >= 60) return "C";
             if (score >= 40) return "D";
             return "F";
-        }
-
-        private static bool IsHex64AnyCase(string s)
-        {
-            if (string.IsNullOrEmpty(s) || s.Length != 64) return false;
-            for (int i = 0; i < 64; i++)
-            {
-                char c = s[i];
-                bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-                if (!ok) return false;
-            }
-            return true;
-        }
-
-        private static bool IsPicketDigestAutoFixable(
-            JsonNode doc,
-            string subject,
-            IReadOnlyDictionary<string, string> doctrineSources)
-        {
-            if (doc == null || !doc.IsObject) return false;
-            var node = doc[subject];
-            if (!node.IsObject) return true;
-            string docName = node.Str("doctrine", string.Empty).Trim();
-            if (doctrineSources != null && !string.IsNullOrEmpty(docName) && doctrineSources.ContainsKey(docName))
-                return true;
-            return IsHex64AnyCase(node.Str("doctrine_sha256", string.Empty).Trim());
         }
 
         public sealed class StudioEncounterSuiteReadinessReport
@@ -1903,10 +1639,6 @@ namespace TacSim.UI
         {
             public JsonNode Doc;
             public bool Changed;
-            public int RepairedSchemaFields;
-            public int TunedCampaignParties;
-            public int SynthesizedItems;
-            public int AlignedVectorsAndDigests;
             public int TotalActions;
             public StudioEncounterSuiteReadinessReport BeforeReadiness;
             public StudioEncounterSuiteReadinessReport AfterReadiness;
@@ -1921,7 +1653,6 @@ namespace TacSim.UI
             string kind = string.IsNullOrEmpty(suiteKind) ? "unknown" : suiteKind;
             var res = new StudioEncounterSuiteReadinessReport { SuiteKind = kind };
             int penalty = 0;
-            int autoFixable = 0;
 
             if (kind == "raiders_table")
             {
@@ -1938,7 +1669,6 @@ namespace TacSim.UI
                     var f = audit.Findings[i];
                     res.Findings.Add(f);
                     penalty += f.IsError ? 16 : 7;
-                    autoFixable++;
                 }
                 if (rep.Parties.Count == 0)
                 {
@@ -1950,7 +1680,6 @@ namespace TacSim.UI
                         Message = "Raiders table has no frontier raider parties authored.",
                     });
                     penalty += 40;
-                    autoFixable++;
                 }
                 for (int i = 0; i < curve.Findings.Count; i++)
                 {
@@ -1963,8 +1692,6 @@ namespace TacSim.UI
                         Message = cf.Message,
                     });
                     penalty += cf.IsError ? 18 : 8;
-                    if (!string.Equals(cf.Code, "DIFFICULTY_SPIKE", StringComparison.Ordinal))
-                        autoFixable++;
                 }
             }
             else if (kind == "proving_scenarios")
@@ -1980,7 +1707,6 @@ namespace TacSim.UI
                     var f = audit.Findings[i];
                     res.Findings.Add(f);
                     penalty += f.IsError ? 16 : 7;
-                    autoFixable++;
                 }
                 if (doc == null || !doc.IsObject || !doc["chassis"].IsObject)
                 {
@@ -1992,7 +1718,6 @@ namespace TacSim.UI
                         Message = "Proving scenarios pack is missing the I/II/III chassis table.",
                     });
                     penalty += 20;
-                    autoFixable++;
                 }
                 var modeSeen = new HashSet<string>(StringComparer.Ordinal);
                 for (int i = 0; i < rep.Scenarios.Count; i++)
@@ -2018,7 +1743,6 @@ namespace TacSim.UI
                             Message = $"Proving scenarios pack has no \"{m}\" mode scenario authored.",
                         });
                         penalty += 8;
-                        autoFixable++;
                     }
                 }
             }
@@ -2042,7 +1766,6 @@ namespace TacSim.UI
                         Message = "Picket cast is missing the required corvette defender actor.",
                     });
                     penalty += 25;
-                    autoFixable++;
                 }
                 if (doc == null || !doc.IsObject || !doc["raider"].IsObject)
                 {
@@ -2054,7 +1777,6 @@ namespace TacSim.UI
                         Message = "Picket cast is missing the required raider attacker actor.",
                     });
                     penalty += 25;
-                    autoFixable++;
                 }
                 if (doc == null || !doc.IsObject || !doc["drone"].IsObject)
                 {
@@ -2066,21 +1788,12 @@ namespace TacSim.UI
                         Message = "Picket cast is missing the drone doctrine anchor.",
                     });
                     penalty += 10;
-                    autoFixable++;
                 }
                 for (int i = 0; i < audit.Findings.Count; i++)
                 {
                     var f = audit.Findings[i];
                     res.Findings.Add(f);
                     penalty += f.IsError ? 16 : 8;
-                    if (string.Equals(f.Code, "INVALID_DOCTRINE_SHA256", StringComparison.Ordinal))
-                    {
-                        if (IsPicketDigestAutoFixable(doc, f.Subject, doctrineSources)) autoFixable++;
-                    }
-                    else
-                    {
-                        autoFixable++;
-                    }
                 }
             }
 
@@ -2094,306 +1807,41 @@ namespace TacSim.UI
 
             res.TotalErrors = errs;
             res.TotalWarnings = warns;
-            res.AutoFixableCount = autoFixable;
+            RepairEncounterSuite(doc, kind, doctrineSources, out res.AutoFixableCount);
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
             res.Grade = ComputeEncounterSuiteGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
         }
 
+        private static JsonNode RepairEncounterSuite(
+            JsonNode doc, string kind, IReadOnlyDictionary<string, string> doctrineSources, out int fixedCount)
+        {
+            if (kind == "raiders_table") return RepairRaiders(doc, out fixedCount);
+            if (kind == "proving_scenarios") return RepairProvingScenarios(doc, out fixedCount);
+            if (kind == "picket_cast") return RepairPicketDigests(doc, out fixedCount, doctrineSources);
+            fixedCount = 0;
+            return doc;
+        }
+
+        /// <summary>
+        /// Heal an encounter file: only what the server refuses, and doctrine pins that are out of date
+        /// (53a B-196 to B-198). A file that the server takes comes back as it is.
+        /// </summary>
         public static StudioEncounterSuiteHealResult HealEncounterSuite(
             JsonNode doc,
             string suiteKind,
             ContentStudioCatalog catalog = null,
             IReadOnlyDictionary<string, string> doctrineSources = null)
         {
-            string kind = string.IsNullOrEmpty(suiteKind) ? "unknown" : suiteKind;
-            var before = AnalyzeEncounterSuiteReadiness(doc, kind, catalog, doctrineSources);
-            if (before.AutoFixableCount == 0 || kind == "unknown")
-            {
-                return new StudioEncounterSuiteHealResult
-                {
-                    Doc = doc != null ? doc.Clone() : JsonNode.NewObject(),
-                    Changed = false,
-                    BeforeReadiness = before,
-                    AfterReadiness = before,
-                };
-            }
-
-            var workingDoc = (doc != null && doc.IsObject) ? doc.Clone() : JsonNode.NewObject();
-            int repairedSchemaFields = 0;
-            int tunedCampaignParties = 0;
-            int synthesizedItems = 0;
-            int alignedVectorsAndDigests = 0;
-
-            var knownPortIds = new HashSet<string>(StringComparer.Ordinal);
-            string defaultPortId = "ahuna_port";
-            if (catalog != null && catalog.Ports != null)
-            {
-                for (int i = 0; i < catalog.Ports.Count; i++)
-                {
-                    string pid = catalog.Ports[i].Id;
-                    if (!string.IsNullOrEmpty(pid))
-                    {
-                        knownPortIds.Add(pid);
-                        if (i == 0) defaultPortId = pid;
-                    }
-                }
-            }
-
-            var knownUnitIds = new HashSet<string>(StringComparer.Ordinal);
-            string firstNonShip = string.Empty;
-            string firstShip = string.Empty;
-            string firstAny = string.Empty;
-            if (catalog != null && catalog.Units != null)
-            {
-                for (int i = 0; i < catalog.Units.Count; i++)
-                {
-                    var u = catalog.Units[i];
-                    if (string.IsNullOrEmpty(u.UnitId)) continue;
-                    knownUnitIds.Add(u.UnitId);
-                    if (string.IsNullOrEmpty(firstAny)) firstAny = u.UnitId;
-                    if (u.IsShip && string.IsNullOrEmpty(firstShip)) firstShip = u.UnitId;
-                    if (!u.IsShip && string.IsNullOrEmpty(firstNonShip)) firstNonShip = u.UnitId;
-                }
-            }
-            string defaultGroundUnit = (knownUnitIds.Count == 0 || knownUnitIds.Contains("tacsim.unit.line_tank"))
-                ? "tacsim.unit.line_tank"
-                : (!string.IsNullOrEmpty(firstNonShip) ? firstNonShip : firstAny);
-            string defaultHeavyUnit = (knownUnitIds.Count == 0 || knownUnitIds.Contains("tacsim.unit.heavy_mk1"))
-                ? "tacsim.unit.heavy_mk1"
-                : defaultGroundUnit;
-            string defaultCarrierUnit = (knownUnitIds.Count == 0 || knownUnitIds.Contains("tacsim.unit.dray"))
-                ? "tacsim.unit.dray"
-                : (!string.IsNullOrEmpty(firstShip) ? firstShip : firstAny);
-            string defaultCorvetteUnit = (knownUnitIds.Count == 0 || knownUnitIds.Contains("tacsim.unit.corvette"))
-                ? "tacsim.unit.corvette"
-                : defaultCarrierUnit;
-            string defaultRaiderShipUnit = (knownUnitIds.Count == 0 || knownUnitIds.Contains("tacsim.unit.raider_heavy"))
-                ? "tacsim.unit.raider_heavy"
-                : defaultCorvetteUnit;
-
-            if (kind == "raiders_table")
-            {
-                if (!workingDoc["raiders"].IsArray) workingDoc["raiders"] = JsonNode.NewArray();
-                if (workingDoc["raiders"].AsArray().Count == 0)
-                {
-                    workingDoc = AddRaiderWaveFromPreset(workingDoc, "scout_probe", catalog, out _, out _);
-                    synthesizedItems++;
-                }
-
-                var raiders = workingDoc["raiders"].AsArray();
-                for (int i = 0; i < raiders.Count; i++)
-                {
-                    var party = raiders[i];
-                    if (!party.IsObject) continue;
-                    string site = party.Str("site", string.Empty).Trim();
-                    if (string.IsNullOrEmpty(site) || (knownPortIds.Count > 0 && !knownPortIds.Contains(site)))
-                    {
-                        party["site"] = JsonNode.FromString(defaultPortId);
-                        repairedSchemaFields++;
-                    }
-                    if (!party["carrier"].IsObject) party["carrier"] = JsonNode.NewObject();
-                    var carrier = party["carrier"];
-                    string cUnit = carrier.Str("unit", string.Empty).Trim();
-                    if (string.IsNullOrEmpty(cUnit) || (knownUnitIds.Count > 0 && !knownUnitIds.Contains(cUnit)))
-                    {
-                        carrier["unit"] = JsonNode.FromString(defaultCarrierUnit);
-                        repairedSchemaFields++;
-                    }
-                    if (!party["units"].IsArray) party["units"] = JsonNode.NewArray();
-                    var units = party["units"].AsArray();
-                    if (units.Count == 0)
-                    {
-                        var uNode = JsonNode.NewObject();
-                        uNode["unit"] = JsonNode.FromString(defaultGroundUnit);
-                        uNode["name"] = JsonNode.FromString("Raider One");
-                        uNode["heading_mdeg"] = JsonNode.FromLong(90000);
-                        units.Add(uNode);
-                        repairedSchemaFields++;
-                    }
-                    else if (units.Count > 22)
-                    {
-                        var trimmed = JsonNode.NewArray();
-                        for (int k = 0; k < 22; k++) trimmed.Add(units[k].Clone());
-                        party["units"] = trimmed;
-                        units = party["units"].AsArray();
-                        repairedSchemaFields++;
-                    }
-                    for (int ui = 0; ui < units.Count; ui++)
-                    {
-                        var u = units[ui];
-                        if (!u.IsObject) continue;
-                        string uid = u.Str("unit", string.Empty).Trim();
-                        if (string.IsNullOrEmpty(uid) || (knownUnitIds.Count > 0 && !knownUnitIds.Contains(uid)))
-                        {
-                            u["unit"] = JsonNode.FromString(defaultGroundUnit);
-                            repairedSchemaFields++;
-                        }
-                    }
-                }
-
-                workingDoc = RepairRaiders(workingDoc, out int fixedRaiders);
-                repairedSchemaFields += fixedRaiders;
-
-                var curve = AnalyzeRaiderCampaignCurve(workingDoc, catalog);
-                if (curve.InvertedGateCount > 0 || curve.CooldownWarningCount > 0 || curve.DuplicateGateCount > 0)
-                {
-                    workingDoc = AutoTuneRaiderEscalation(workingDoc, catalog, out int tuned);
-                    tunedCampaignParties += tuned;
-                }
-            }
-            else if (kind == "proving_scenarios")
-            {
-                if (!workingDoc["scenarios"].IsArray) workingDoc["scenarios"] = JsonNode.NewArray();
-                if (!workingDoc["chassis"].IsObject)
-                {
-                    var ch = JsonNode.NewObject();
-                    ch["I"] = JsonNode.FromString(defaultGroundUnit);
-                    ch["II"] = JsonNode.FromString(defaultGroundUnit);
-                    ch["III"] = JsonNode.FromString(defaultHeavyUnit);
-                    workingDoc["chassis"] = ch;
-                    repairedSchemaFields++;
-                }
-                else if (knownUnitIds.Count > 0)
-                {
-                    var ch = workingDoc["chassis"];
-                    string[] tiers = { "I", "II", "III" };
-                    for (int ti = 0; ti < tiers.Length; ti++)
-                    {
-                        string t = tiers[ti];
-                        string uid = ch.Str(t, string.Empty).Trim();
-                        if (!string.IsNullOrEmpty(uid) && !knownUnitIds.Contains(uid))
-                        {
-                            ch[t] = JsonNode.FromString(t == "III" ? defaultHeavyUnit : defaultGroundUnit);
-                            repairedSchemaFields++;
-                        }
-                    }
-                }
-
-                workingDoc = RepairProvingScenarios(workingDoc, out int fixedSc);
-                repairedSchemaFields += fixedSc;
-
-                var midRep = AnalyzeProvingScenarios(workingDoc);
-                if (midRep.Scenarios.Count == 0)
-                {
-                    workingDoc = AddProvingScenarioFromPreset(workingDoc, "line_abreast", out _, out _);
-                    workingDoc = AddProvingScenarioFromPreset(workingDoc, "ridge_hold", out _, out _);
-                    synthesizedItems += 2;
-                }
-                else
-                {
-                    bool hasSkirmish = false;
-                    bool hasHold = false;
-                    for (int i = 0; i < midRep.Scenarios.Count; i++)
-                    {
-                        if (midRep.Scenarios[i].Mode == "skirmish") hasSkirmish = true;
-                        if (midRep.Scenarios[i].Mode == "hold") hasHold = true;
-                    }
-                    if (!hasSkirmish)
-                    {
-                        workingDoc = AddProvingScenarioFromPreset(workingDoc, "line_abreast", out _, out _);
-                        synthesizedItems++;
-                    }
-                    if (!hasHold)
-                    {
-                        workingDoc = AddProvingScenarioFromPreset(workingDoc, "ridge_hold", out _, out _);
-                        synthesizedItems++;
-                    }
-                }
-            }
-            else if (kind == "picket_cast")
-            {
-                if (!workingDoc["corvette"].IsObject)
-                {
-                    workingDoc["corvette"] = JsonNode.Parse($@"{{
-                        ""commander"": ""Customs Picket Commander"",
-                        ""organization"": ""Republic Customs"",
-                        ""hull_name"": ""Republic Customs Corvette"",
-                        ""unit"": ""{defaultCorvetteUnit}"",
-                        ""overlay"": ""{defaultCorvetteUnit}"",
-                        ""doctrine"": ""kirkwood_picket"",
-                        ""doctrine_sha256"": ""00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e"",
-                        ""pos_m"": [-6000, 400, 0],
-                        ""vel_mmps"": [13800, 0, 0]
-                    }}");
-                    synthesizedItems++;
-                }
-                if (!workingDoc["raider"].IsObject)
-                {
-                    workingDoc["raider"] = JsonNode.Parse($@"{{
-                        ""commander"": ""Kaelen Vane"",
-                        ""organization"": ""Kirkwood Corsairs"",
-                        ""hull_name"": ""Belt Raider"",
-                        ""unit"": ""{defaultRaiderShipUnit}"",
-                        ""overlay"": ""{defaultRaiderShipUnit}"",
-                        ""doctrine"": ""belt_raider"",
-                        ""doctrine_sha256"": ""47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4"",
-                        ""pos_m"": [120000, 0, 0],
-                        ""vel_mmps"": [-20000, 0, 0]
-                    }}");
-                    synthesizedItems++;
-                }
-                if (!workingDoc["drone"].IsObject)
-                {
-                    workingDoc["drone"] = JsonNode.Parse(@"{
-                        ""doctrine"": ""drone_mining"",
-                        ""doctrine_sha256"": ""f4dc7cde619e84175685b66d228a19c2c66001d114b6d94f70e8d026627eda04""
-                    }");
-                    synthesizedItems++;
-                }
-
-                if (knownUnitIds.Count > 0)
-                {
-                    string[] actorKeys = { "corvette", "raider", "interdictor" };
-                    for (int ai = 0; ai < actorKeys.Length; ai++)
-                    {
-                        string aKey = actorKeys[ai];
-                        var actor = workingDoc[aKey];
-                        if (!actor.IsObject) continue;
-                        string uid = actor.Str("unit", string.Empty).Trim();
-                        if (string.IsNullOrEmpty(uid) || !knownUnitIds.Contains(uid))
-                        {
-                            actor["unit"] = JsonNode.FromString(aKey == "raider" ? defaultRaiderShipUnit : defaultCorvetteUnit);
-                            repairedSchemaFields++;
-                        }
-                    }
-                }
-
-                var midAudit = AuditPicketCast(workingDoc, catalog, doctrineSources);
-                bool needsAlign = false;
-                for (int i = 0; i < midAudit.Findings.Count; i++)
-                {
-                    string code = midAudit.Findings[i].Code;
-                    if (code == "DIVERGING_INTERCEPT_VECTOR" ||
-                        code == "WIDE_MISS_CPA" ||
-                        code == "STALE_DOCTRINE_SHA256" ||
-                        (code == "INVALID_DOCTRINE_SHA256" && IsPicketDigestAutoFixable(workingDoc, midAudit.Findings[i].Subject, doctrineSources)))
-                    {
-                        needsAlign = true;
-                        break;
-                    }
-                }
-                if (needsAlign)
-                {
-                    workingDoc = AlignPicketInterceptVector(workingDoc, out int aligned, doctrineSources);
-                    alignedVectorsAndDigests += aligned;
-                }
-            }
-
-            var after = AnalyzeEncounterSuiteReadiness(workingDoc, kind, catalog, doctrineSources);
-            int totalActions = repairedSchemaFields + tunedCampaignParties + synthesizedItems + alignedVectorsAndDigests;
+            var healed = RepairEncounterSuite(doc, suiteKind, doctrineSources, out int fixedCount);
             return new StudioEncounterSuiteHealResult
             {
-                Doc = workingDoc,
-                Changed = totalActions > 0,
-                RepairedSchemaFields = repairedSchemaFields,
-                TunedCampaignParties = tunedCampaignParties,
-                SynthesizedItems = synthesizedItems,
-                AlignedVectorsAndDigests = alignedVectorsAndDigests,
-                TotalActions = totalActions,
-                BeforeReadiness = before,
-                AfterReadiness = after,
+                Doc = healed,
+                Changed = fixedCount > 0,
+                TotalActions = fixedCount,
+                BeforeReadiness = AnalyzeEncounterSuiteReadiness(doc, suiteKind, catalog, doctrineSources),
+                AfterReadiness = AnalyzeEncounterSuiteReadiness(healed, suiteKind, catalog, doctrineSources),
             };
         }
 
@@ -2715,7 +2163,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "ENCOUNTER_PACK_NOT_READY",
                             TargetId = p.PackId,
-                            Message = $"Encounter pack '{p.PackId}' ({p.SuiteKind}) is not release-ready (Grade {p.Grade} {p.ReadinessScore}%, {p.ErrorCount}e/{p.WarningCount}w).",
+                            Message = $"Encounter pack '{p.PackId}' ({p.SuiteKind}) needs work (advice score {p.ReadinessScore}%, {p.ErrorCount}e/{p.WarningCount}w).",
                         });
                     }
                 }
@@ -2822,12 +2270,12 @@ namespace TacSim.UI
                 : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
             rep.Grade = ComputeEncounterSuiteGrade(rep.PortfolioScore);
 
-            rep.Summary = $"Encounter Portfolio Grade {rep.Grade} ({rep.PortfolioScore}%) · {rep.TotalPacks} pack(s) · {rep.ReadyPackCount}/{rep.TotalPacks} ready · {rep.CoveredKinds.Count}/3 pillars · {rep.TotalRaiderParties} raider(s) · {rep.TotalProvingScenarios} scenario(s) · {rep.TotalPicketActors} picket(s) · {rep.DistinctUnitHulls.Count} hull(s) · {rep.ErrorCount}e/{rep.WarningCount}w";
+            rep.Summary = $"Encounter portfolio advice score {rep.PortfolioScore}% · {rep.TotalPacks} pack(s) · {rep.ReadyPackCount}/{rep.TotalPacks} with no fault found · {rep.CoveredKinds.Count}/3 pillars · {rep.TotalRaiderParties} raider(s) · {rep.TotalProvingScenarios} scenario(s) · {rep.TotalPicketActors} picket(s) · {rep.DistinctUnitHulls.Count} hull(s) · {rep.ErrorCount}e/{rep.WarningCount}w";
 
             var sb = new StringBuilder();
             sb.Append("## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n");
-            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.PortfolioScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
-            sb.Append($"- **Portfolio:** {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} release-ready) · avg readiness {rep.AverageReadinessScore}%\n");
+            sb.Append($"- **Advice score:** {rep.PortfolioScore}% — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Portfolio:** {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} with no fault found) · average advice score {rep.AverageReadinessScore}%\n");
             sb.Append($"- **Pillar Coverage:** {rep.CoveredKinds.Count}/3 ({(rep.CoveredKinds.Count > 0 ? string.Join(", ", rep.CoveredKinds) : "none")})\n");
             sb.Append($"- **Force Footprint:** {rep.TotalRaiderParties} raider party(ies) · {rep.TotalProvingScenarios} proving scenario(s) · {rep.TotalPicketActors} picket actor(s) · {rep.DistinctUnitHulls.Count} distinct hull(s)\n");
             sb.Append($"- **Escalation & Modes:** difficulty tiers [{(rep.DistinctDifficultyTiers.Count > 0 ? string.Join(", ", rep.DistinctDifficultyTiers) : "none")}] · proving modes [{(rep.DistinctProvingModes.Count > 0 ? string.Join(", ", rep.DistinctProvingModes) : "none")}] · sites [{(rep.DistinctSites.Count > 0 ? string.Join(", ", rep.DistinctSites) : "none")}]\n\n");
@@ -2844,12 +2292,12 @@ namespace TacSim.UI
             if (rep.Packs.Count > 0)
             {
                 sb.Append("\n\n### Encounter Packs (Weakest First)\n\n");
-                sb.Append("| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |\n");
+                sb.Append("| Pack | Pillar | Items | Hulls | Errors | Warnings | Advice score |\n");
                 sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
                 for (int i = 0; i < rep.Packs.Count; i++)
                 {
                     var p = rep.Packs[i];
-                    sb.Append($"\n| `{p.PackId}` | {p.SuiteKind} | {p.ItemCount} | {p.DistinctHullCount} | {p.ErrorCount} | {p.WarningCount} | {p.Grade} ({p.ReadinessScore}%) |");
+                    sb.Append($"\n| `{p.PackId}` | {p.SuiteKind} | {p.ItemCount} | {p.DistinctHullCount} | {p.ErrorCount} | {p.WarningCount} | {p.ReadinessScore}% |");
                 }
             }
 

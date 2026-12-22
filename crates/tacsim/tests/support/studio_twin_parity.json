@@ -1333,36 +1333,6 @@
         "budget": 4788,
         "tier": "extreme"
       }
-    ],
-    "provingFormations": [
-      {
-        "id": "line_abreast",
-        "mode": "skirmish",
-        "redCount": 6,
-        "blueCount": 6,
-        "engagementDistanceM": 490
-      },
-      {
-        "id": "echelon_flank",
-        "mode": "skirmish",
-        "redCount": 6,
-        "blueCount": 6,
-        "engagementDistanceM": 580
-      },
-      {
-        "id": "ridge_hold",
-        "mode": "hold",
-        "redCount": 6,
-        "blueCount": 6,
-        "engagementDistanceM": 560
-      },
-      {
-        "id": "close_brawl",
-        "mode": "skirmish",
-        "redCount": 6,
-        "blueCount": 6,
-        "engagementDistanceM": 260
-      }
     ]
   },
   "outerBodiesPresetsAndMatrix": {
@@ -3095,8 +3065,8 @@
       "endToEndCrPerHour": 66.7
     }
   },
-  "raiderCampaignEscalationAndTuner": {
-    "beforeTune": {
+  "raiderCampaignEscalation": {
+    "together": {
       "waveCount": 3,
       "minBudgetScore": 806,
       "maxBudgetScore": 3024,
@@ -3119,38 +3089,17 @@
         "INVERTED_THREAT_GATE"
       ]
     },
-    "afterTune": {
-      "tunedPartyCount": 3,
-      "secondTuneCount": 0,
-      "maxStepRatio": 2.1,
-      "invertedGateCount": 0,
-      "spikeCount": 0,
-      "cooldownWarningCount": 0,
-      "duplicateGateCount": 0,
-      "campaignCurveScore": 100,
-      "curveGrade": "A",
+    "apart": {
+      "maxStepRatio": 3.75,
+      "campaignCurveScore": 80,
       "orderedWaveIds": [
         "raider_scout",
-        "raider_mid",
-        "raider_heavy"
+        "raider_heavy",
+        "raider_mid"
       ],
-      "scoutGate": [
-        2,
-        600,
-        28800,
-        2
-      ],
-      "midGate": [
-        3,
-        1200,
-        36000,
-        3
-      ],
-      "heavyGate": [
-        4,
-        1800,
-        43200,
-        4
+      "findingCodes": [
+        "COOLDOWN_STARVATION",
+        "DIFFICULTY_SPIKE"
       ]
     }
   },
@@ -4973,29 +4922,25 @@
       "itemCount": 2,
       "auditErrorCount": 6,
       "auditWarningCount": 1,
-      "campaignCurveScore": 78,
-      "totalErrors": 7,
+      "campaignCurveScore": 100,
+      "totalErrors": 6,
       "totalWarnings": 1,
-      "autoFixableCount": 8,
+      "autoFixableCount": 3,
       "readinessScore": 0,
       "grade": "F",
       "readyForRelease": false
     },
     "raidersAfter": {
       "changed": true,
-      "repairedSchemaFields": 7,
-      "tunedCampaignParties": 2,
-      "synthesizedItems": 0,
-      "alignedVectorsAndDigests": 0,
-      "totalActions": 9,
+      "totalActions": 3,
       "itemCountAfter": 2,
       "campaignCurveScoreAfter": 100,
-      "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
+      "totalErrorsAfter": 3,
+      "totalWarningsAfter": 1,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "readinessScoreAfter": 45,
+      "gradeAfter": "D",
+      "readyForReleaseAfter": false,
       "secondRunChanged": false
     },
     "provingBefore": {
@@ -5007,34 +4952,31 @@
       "missingModes": [
         "hold"
       ],
-      "auditErrorCount": 4,
+      "auditErrorCount": 5,
       "auditWarningCount": 0,
-      "totalErrors": 5,
+      "totalErrors": 6,
       "totalWarnings": 1,
-      "autoFixableCount": 6,
-      "readinessScore": 8,
+      "autoFixableCount": 7,
+      "readinessScore": 0,
       "grade": "F",
       "readyForRelease": false
     },
     "provingAfter": {
       "changed": true,
-      "repairedSchemaFields": 5,
-      "tunedCampaignParties": 0,
-      "synthesizedItems": 1,
-      "alignedVectorsAndDigests": 0,
-      "totalActions": 6,
-      "itemCountAfter": 2,
+      "totalActions": 7,
+      "itemCountAfter": 1,
       "coveredModesAfter": [
-        "skirmish",
+        "skirmish"
+      ],
+      "missingModesAfter": [
         "hold"
       ],
-      "missingModesAfter": [],
-      "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
+      "totalErrorsAfter": 2,
+      "totalWarningsAfter": 1,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "readinessScoreAfter": 60,
+      "gradeAfter": "C",
+      "readyForReleaseAfter": false,
       "secondRunChanged": false
     },
     "picketBefore": {
@@ -5045,26 +4987,22 @@
       "auditWarningCount": 1,
       "totalErrors": 3,
       "totalWarnings": 2,
-      "autoFixableCount": 5,
+      "autoFixableCount": 1,
       "readinessScore": 34,
       "grade": "F",
       "readyForRelease": false
     },
     "picketAfter": {
       "changed": true,
-      "repairedSchemaFields": 1,
-      "tunedCampaignParties": 0,
-      "synthesizedItems": 1,
-      "alignedVectorsAndDigests": 2,
-      "totalActions": 4,
+      "totalActions": 1,
       "itemCountAfter": 2,
-      "picketEngagementVerdictAfter": "point_blank_merge",
-      "totalErrorsAfter": 0,
-      "totalWarningsAfter": 0,
+      "picketEngagementVerdictAfter": "laser_brawl",
+      "totalErrorsAfter": 2,
+      "totalWarningsAfter": 2,
       "autoFixableCountAfter": 0,
-      "readinessScoreAfter": 100,
-      "gradeAfter": "A",
-      "readyForReleaseAfter": true,
+      "readinessScoreAfter": 50,
+      "gradeAfter": "D",
+      "readyForReleaseAfter": false,
       "secondRunChanged": false
     }
   },
@@ -20249,6 +20187,12 @@
               ]
             },
             {
+              "name": "muster",
+              "mode": "skirmish",
+              "red": [],
+              "blue": []
+            },
+            {
               "name": "hold",
               "mode": "hold",
               "red": [
@@ -20360,7 +20304,7 @@
       "readyPackCount": 3,
       "blockedPackCount": 0,
       "totalRaiderParties": 2,
-      "totalProvingScenarios": 2,
+      "totalProvingScenarios": 3,
       "totalPicketActors": 2,
       "kindCounts": {
         "raiders_table": 1,
@@ -20398,24 +20342,12 @@
         "drone_mining",
         "kirkwood_picket"
       ],
-      "averageReadinessScore": 97,
+      "averageReadinessScore": 100,
       "errorCount": 0,
       "warningCount": 0,
       "portfolioScore": 100,
       "grade": "A",
       "packs": [
-        {
-          "packId": "field/raiders.json",
-          "suiteKind": "raiders_table",
-          "itemCount": 2,
-          "distinctHullCount": 4,
-          "readinessScore": 92,
-          "grade": "A",
-          "readyForRelease": true,
-          "errorCount": 0,
-          "warningCount": 1,
-          "autoFixableCount": 0
-        },
         {
           "packId": "space/picket_cast.json",
           "suiteKind": "picket_cast",
@@ -20431,8 +20363,20 @@
         {
           "packId": "proving/scenarios.json",
           "suiteKind": "proving_scenarios",
-          "itemCount": 2,
+          "itemCount": 3,
           "distinctHullCount": 2,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        },
+        {
+          "packId": "field/raiders.json",
+          "suiteKind": "raiders_table",
+          "itemCount": 2,
+          "distinctHullCount": 4,
           "readinessScore": 100,
           "grade": "A",
           "readyForRelease": true,
@@ -20442,8 +20386,8 @@
         }
       ],
       "findings": [],
-      "summary": "Encounter Portfolio Grade A (100%) · 3 pack(s) · 3/3 ready · 3/3 pillars · 2 raider(s) · 2 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w",
-      "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Portfolio:** 3 pack(s) (3/3 release-ready) · avg readiness 97%\n- **Pillar Coverage:** 3/3 (raiders_table, proving_scenarios, picket_cast)\n- **Force Footprint:** 2 raider party(ies) · 2 proving scenario(s) · 2 picket actor(s) · 6 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low, high] · proving modes [hold, skirmish] · sites [ahuna_port, urvara_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 1 | Covered |\n| Proving Scenarios | `proving_scenarios` | 1 | Covered |\n| Space Picket Cast | `picket_cast` | 1 | Covered |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `field/raiders.json` | raiders_table | 2 | 4 | 0 | 1 | A (92%) |\n| `space/picket_cast.json` | picket_cast | 2 | 2 | 0 | 0 | A (100%) |\n| `proving/scenarios.json` | proving_scenarios | 2 | 2 | 0 | 0 | A (100%) |"
+      "summary": "Encounter portfolio advice score 100% · 3 pack(s) · 3/3 with no fault found · 3/3 pillars · 2 raider(s) · 3 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w",
+      "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Advice score:** 100% — 0 error(s), 0 warning(s)\n- **Portfolio:** 3 pack(s) (3/3 with no fault found) · average advice score 100%\n- **Pillar Coverage:** 3/3 (raiders_table, proving_scenarios, picket_cast)\n- **Force Footprint:** 2 raider party(ies) · 3 proving scenario(s) · 2 picket actor(s) · 6 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low, high] · proving modes [hold, skirmish] · sites [ahuna_port, urvara_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 1 | Covered |\n| Proving Scenarios | `proving_scenarios` | 1 | Covered |\n| Space Picket Cast | `picket_cast` | 1 | Covered |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Advice score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `space/picket_cast.json` | picket_cast | 2 | 2 | 0 | 0 | 100% |\n| `proving/scenarios.json` | proving_scenarios | 3 | 2 | 0 | 0 | 100% |\n| `field/raiders.json` | raiders_table | 2 | 4 | 0 | 0 | 100% |"
     },
     "degradedPortfolio": [
       {
@@ -20673,8 +20617,8 @@
     ],
     "expectedDegraded": {
       "totalPacks": 4,
-      "readyPackCount": 3,
-      "blockedPackCount": 1,
+      "readyPackCount": 1,
+      "blockedPackCount": 3,
       "totalRaiderParties": 2,
       "totalProvingScenarios": 2,
       "totalPicketActors": 0,
@@ -20704,11 +20648,11 @@
         "skirmish"
       ],
       "distinctDoctrines": [],
-      "averageReadinessScore": 88,
-      "errorCount": 2,
+      "averageReadinessScore": 80,
+      "errorCount": 4,
       "warningCount": 4,
-      "portfolioScore": 40,
-      "grade": "D",
+      "portfolioScore": 4,
+      "grade": "F",
       "packs": [
         {
           "packId": "field/raiders_a.json",
@@ -20727,24 +20671,24 @@
           "suiteKind": "proving_scenarios",
           "itemCount": 1,
           "distinctHullCount": 1,
-          "readinessScore": 92,
-          "grade": "A",
-          "readyForRelease": true,
-          "errorCount": 0,
+          "readinessScore": 76,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 1,
           "warningCount": 1,
-          "autoFixableCount": 1
+          "autoFixableCount": 0
         },
         {
           "packId": "proving/scenarios_b.json",
           "suiteKind": "proving_scenarios",
           "itemCount": 1,
           "distinctHullCount": 1,
-          "readinessScore": 92,
-          "grade": "A",
-          "readyForRelease": true,
-          "errorCount": 0,
+          "readinessScore": 76,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 1,
           "warningCount": 1,
-          "autoFixableCount": 1
+          "autoFixableCount": 0
         },
         {
           "packId": "field/raiders_b.json",
@@ -20764,7 +20708,19 @@
           "severity": "error",
           "code": "ENCOUNTER_PACK_NOT_READY",
           "targetId": "field/raiders_a.json",
-          "message": "Encounter pack 'field/raiders_a.json' (raiders_table) is not release-ready (Grade C 68%, 2e/0w)."
+          "message": "Encounter pack 'field/raiders_a.json' (raiders_table) needs work (advice score 68%, 2e/0w)."
+        },
+        {
+          "severity": "error",
+          "code": "ENCOUNTER_PACK_NOT_READY",
+          "targetId": "proving/scenarios_a.json",
+          "message": "Encounter pack 'proving/scenarios_a.json' (proving_scenarios) needs work (advice score 76%, 1e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "ENCOUNTER_PACK_NOT_READY",
+          "targetId": "proving/scenarios_b.json",
+          "message": "Encounter pack 'proving/scenarios_b.json' (proving_scenarios) needs work (advice score 76%, 1e/1w)."
         },
         {
           "severity": "error",
@@ -20797,8 +20753,8 @@
           "message": "Encounter portfolio fields only 1 distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls."
         }
       ],
-      "summary": "Encounter Portfolio Grade D (40%) · 4 pack(s) · 3/4 ready · 2/3 pillars · 2 raider(s) · 2 scenario(s) · 0 picket(s) · 1 hull(s) · 2e/4w",
-      "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Score:** Grade D (40%) — 2 error(s), 4 warning(s)\n- **Portfolio:** 4 pack(s) (3/4 release-ready) · avg readiness 88%\n- **Pillar Coverage:** 2/3 (raiders_table, proving_scenarios)\n- **Force Footprint:** 2 raider party(ies) · 2 proving scenario(s) · 0 picket actor(s) · 1 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low] · proving modes [hold, skirmish] · sites [ahuna_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 2 | Covered |\n| Proving Scenarios | `proving_scenarios` | 2 | Covered |\n| Space Picket Cast | `picket_cast` | 0 | Missing |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `field/raiders_a.json` | raiders_table | 1 | 1 | 2 | 0 | C (68%) |\n| `proving/scenarios_a.json` | proving_scenarios | 1 | 1 | 0 | 1 | A (92%) |\n| `proving/scenarios_b.json` | proving_scenarios | 1 | 1 | 0 | 1 | A (92%) |\n| `field/raiders_b.json` | raiders_table | 1 | 1 | 0 | 0 | A (100%) |\n\n### Findings\n\n- **[ERROR / ENCOUNTER_PACK_NOT_READY]** Encounter pack 'field/raiders_a.json' (raiders_table) is not release-ready (Grade C 68%, 2e/0w).\n- **[ERROR / DUPLICATE_RAIDER_PARTY_ID]** Duplicate raider party 'tacsim.raider.dup_crew' declared across packs: field/raiders_a.json, field/raiders_b.json.\n- **[WARNING / DUPLICATE_SCENARIO_NAME]** Duplicate proving scenario 'shared_duel' declared across packs: proving/scenarios_a.json, proving/scenarios_b.json.\n- **[WARNING / MISSING_ENCOUNTER_PILLAR]** Encounter portfolio has zero 'picket_cast' pack(s); author all 3 encounter pillars (raiders, proving scenarios, picket cast).\n- **[WARNING / NARROW_RAIDER_DIFFICULTY_BAND]** Raider parties cluster into only 1 difficulty tier (low); spread encounters across low, moderate, and high/extreme threats.\n- **[WARNING / NARROW_OPFOR_HULL_ROSTER]** Encounter portfolio fields only 1 distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls."
+      "summary": "Encounter portfolio advice score 4% · 4 pack(s) · 1/4 with no fault found · 2/3 pillars · 2 raider(s) · 2 scenario(s) · 0 picket(s) · 1 hull(s) · 4e/4w",
+      "markdownReport": "## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n- **Advice score:** 4% — 4 error(s), 4 warning(s)\n- **Portfolio:** 4 pack(s) (1/4 with no fault found) · average advice score 80%\n- **Pillar Coverage:** 2/3 (raiders_table, proving_scenarios)\n- **Force Footprint:** 2 raider party(ies) · 2 proving scenario(s) · 0 picket actor(s) · 1 distinct hull(s)\n- **Escalation & Modes:** difficulty tiers [low] · proving modes [hold, skirmish] · sites [ahuna_port]\n\n### Pillar Coverage\n\n| Pillar | Key | Packs | Status |\n| :--- | :---: | :---: | :---: |\n| Frontier Raiders | `raiders_table` | 2 | Covered |\n| Proving Scenarios | `proving_scenarios` | 2 | Covered |\n| Space Picket Cast | `picket_cast` | 0 | Missing |\n\n### Encounter Packs (Weakest First)\n\n| Pack | Pillar | Items | Hulls | Errors | Warnings | Advice score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `field/raiders_a.json` | raiders_table | 1 | 1 | 2 | 0 | 68% |\n| `proving/scenarios_a.json` | proving_scenarios | 1 | 1 | 1 | 1 | 76% |\n| `proving/scenarios_b.json` | proving_scenarios | 1 | 1 | 1 | 1 | 76% |\n| `field/raiders_b.json` | raiders_table | 1 | 1 | 0 | 0 | 100% |\n\n### Findings\n\n- **[ERROR / ENCOUNTER_PACK_NOT_READY]** Encounter pack 'field/raiders_a.json' (raiders_table) needs work (advice score 68%, 2e/0w).\n- **[ERROR / ENCOUNTER_PACK_NOT_READY]** Encounter pack 'proving/scenarios_a.json' (proving_scenarios) needs work (advice score 76%, 1e/1w).\n- **[ERROR / ENCOUNTER_PACK_NOT_READY]** Encounter pack 'proving/scenarios_b.json' (proving_scenarios) needs work (advice score 76%, 1e/1w).\n- **[ERROR / DUPLICATE_RAIDER_PARTY_ID]** Duplicate raider party 'tacsim.raider.dup_crew' declared across packs: field/raiders_a.json, field/raiders_b.json.\n- **[WARNING / DUPLICATE_SCENARIO_NAME]** Duplicate proving scenario 'shared_duel' declared across packs: proving/scenarios_a.json, proving/scenarios_b.json.\n- **[WARNING / MISSING_ENCOUNTER_PILLAR]** Encounter portfolio has zero 'picket_cast' pack(s); author all 3 encounter pillars (raiders, proving scenarios, picket cast).\n- **[WARNING / NARROW_RAIDER_DIFFICULTY_BAND]** Raider parties cluster into only 1 difficulty tier (low); spread encounters across low, moderate, and high/extreme threats.\n- **[WARNING / NARROW_OPFOR_HULL_ROSTER]** Encounter portfolio fields only 1 distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls."
     }
   },
   "workspacePrWavePlanner": {
@@ -36108,7 +36064,7 @@
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
-          "summary": "Encounter Portfolio Grade A (100%) · 3 pack(s) · 3/3 ready · 3/3 pillars · 2 raider(s) · 2 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w"
+          "summary": "Encounter portfolio advice score 100% · 3 pack(s) · 3/3 with no fault found · 3/3 pillars · 2 raider(s) · 3 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w"
         },
         {
           "domainId": "ground_support",
@@ -36415,7 +36371,7 @@
       "autoHealableActionCount": 2,
       "manualActionCount": 13,
       "summary": "Executive Catalog Matrix: Grade D (56% · Blocked) — 15/15 domains (8 ready, 2 warn, 5 blocked · 15e/10w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade D · 56%)\n- **Domains Evaluated:** 15/15 (8 ready, 2 warn, 5 blocked) across 69 staged pack(s)\n- **Cross-Pack Findings:** 15 error(s), 10 warning(s)\n- **Score Profile:** average 80%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Stations & Cast Portfolio | 9 | 0% | F | Blocked | 7e/0w | Station Portfolio Grade F (0%) · 4/4 stations (10 rooms, 1/1 hubs) · 2/8 cast placed · 7e/0w |\n| Economy & Supply Network | 4 | 41% | D | Blocked | 3e/1w | Economy Network Grade D (41%) · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Mind Doctrines & ABI Fleet | 3 | 46% | F | Blocked | 3e/0w | Mind fleet advice score 46% · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 85% · 3e/0w |\n| Relay & Hardware Ecosystem | 5 | 59% | D | Blocked | 1e/5w | Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | B | Blocked | 1e/0w | Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Quest Campaign & Port Coverage | 3 | 82% | B | Warn | 0e/3w | Quest Suite Grade B (82%) · 3 pack(s) · 3 quest(s) · 0/0 ports (100%) · 1/4 pillars · depth 1 · 0e/3w |\n| Charter & Corridor Portfolio | 4 | 95% | A | Warn | 0e/1w | Charter Portfolio Matrix Grade A (95%) · 4/4 packs (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Tactical Arena Playlist | 3 | 100% | A | Ready | 0e/0w | Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Encounters & Proving Suite | 3 | 100% | A | Ready | 0e/0w | Encounter Portfolio Grade A (100%) · 3 pack(s) · 3/3 ready · 3/3 pillars · 2 raider(s) · 2 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w |\n| Ground Support & Power Suite | 7 | 100% | A | Ready | 0e/0w | Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | A | Ready | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Region & Biome Atlas | 3 | 100% | A | Ready | 0e/0w | Region Atlas Grade A (100%) · 3 pack(s) · 3/3 ready · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | A | Ready | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | A | Ready | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | A | Ready | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`command_overwatch`):** Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`line_vanguard`):** Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`scout_picket`):** Doctrine 'scout_picket' has 1 readiness error(s) (score 85%).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.ilya_mendes`):** Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'.\n\n### Prioritized Remediation Plan (15 action(s): 2 auto-healable, 13 manual)\n\n- **[critical · manual] `economy_supply` (`instrument_boards`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'instrument_boards': Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_blank`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_blank': Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_pair`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_pair': Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[critical · auto-heal] `field_ops` (`resources.json`):** Run 1-click Workspace Heal on 'resources.json' (Surface Mining & Field-Ops Suite) to auto-repair RESOURCE_TABLE_NOT_READY.\n- **[critical · manual] `mind_doctrines` (`command_overwatch`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'command_overwatch': Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`line_vanguard`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'line_vanguard': Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`scout_picket`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'scout_picket': Doctrine 'scout_picket' has 1 readiness error(s) (score 85%).\n- **[critical · auto-heal] `relay_hardware` (`hardware/governed_hardware.json`):** Run 1-click Workspace Heal on 'hardware/governed_hardware.json' (Relay & Hardware Ecosystem) to auto-repair HARDWARE_PACK_NOT_READY.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID).\n- **[critical · manual] `stations_casts` (`npc.ilya_mendes`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.ilya_mendes': Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.leila_mensah_kovacs': Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[critical · manual] `stations_casts` (`npc.nadia_okafor_sato`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.nadia_okafor_sato': Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.rook_adeyemi`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.rook_adeyemi': Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.sana_okonkwo`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.sana_okonkwo': Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[medium · manual] `charter_corridor` (`technician`):** Author or stage missing Charter & Corridor Portfolio coverage for 'technician' (MISSING_CREW_DUTY_COVERAGE)."
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade D · 56%)\n- **Domains Evaluated:** 15/15 (8 ready, 2 warn, 5 blocked) across 69 staged pack(s)\n- **Cross-Pack Findings:** 15 error(s), 10 warning(s)\n- **Score Profile:** average 80%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Stations & Cast Portfolio | 9 | 0% | F | Blocked | 7e/0w | Station Portfolio Grade F (0%) · 4/4 stations (10 rooms, 1/1 hubs) · 2/8 cast placed · 7e/0w |\n| Economy & Supply Network | 4 | 41% | D | Blocked | 3e/1w | Economy Network Grade D (41%) · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Mind Doctrines & ABI Fleet | 3 | 46% | F | Blocked | 3e/0w | Mind fleet advice score 46% · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 85% · 3e/0w |\n| Relay & Hardware Ecosystem | 5 | 59% | D | Blocked | 1e/5w | Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | B | Blocked | 1e/0w | Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Quest Campaign & Port Coverage | 3 | 82% | B | Warn | 0e/3w | Quest Suite Grade B (82%) · 3 pack(s) · 3 quest(s) · 0/0 ports (100%) · 1/4 pillars · depth 1 · 0e/3w |\n| Charter & Corridor Portfolio | 4 | 95% | A | Warn | 0e/1w | Charter Portfolio Matrix Grade A (95%) · 4/4 packs (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Tactical Arena Playlist | 3 | 100% | A | Ready | 0e/0w | Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Encounters & Proving Suite | 3 | 100% | A | Ready | 0e/0w | Encounter portfolio advice score 100% · 3 pack(s) · 3/3 with no fault found · 3/3 pillars · 2 raider(s) · 3 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w |\n| Ground Support & Power Suite | 7 | 100% | A | Ready | 0e/0w | Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | A | Ready | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Region & Biome Atlas | 3 | 100% | A | Ready | 0e/0w | Region Atlas Grade A (100%) · 3 pack(s) · 3/3 ready · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | A | Ready | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | A | Ready | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | A | Ready | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`command_overwatch`):** Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`line_vanguard`):** Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`scout_picket`):** Doctrine 'scout_picket' has 1 readiness error(s) (score 85%).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.ilya_mendes`):** Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'.\n\n### Prioritized Remediation Plan (15 action(s): 2 auto-healable, 13 manual)\n\n- **[critical · manual] `economy_supply` (`instrument_boards`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'instrument_boards': Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_blank`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_blank': Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_pair`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_pair': Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[critical · auto-heal] `field_ops` (`resources.json`):** Run 1-click Workspace Heal on 'resources.json' (Surface Mining & Field-Ops Suite) to auto-repair RESOURCE_TABLE_NOT_READY.\n- **[critical · manual] `mind_doctrines` (`command_overwatch`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'command_overwatch': Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`line_vanguard`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'line_vanguard': Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`scout_picket`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'scout_picket': Doctrine 'scout_picket' has 1 readiness error(s) (score 85%).\n- **[critical · auto-heal] `relay_hardware` (`hardware/governed_hardware.json`):** Run 1-click Workspace Heal on 'hardware/governed_hardware.json' (Relay & Hardware Ecosystem) to auto-repair HARDWARE_PACK_NOT_READY.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID).\n- **[critical · manual] `stations_casts` (`npc.ilya_mendes`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.ilya_mendes': Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.leila_mensah_kovacs': Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[critical · manual] `stations_casts` (`npc.nadia_okafor_sato`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.nadia_okafor_sato': Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.rook_adeyemi`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.rook_adeyemi': Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.sana_okonkwo`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.sana_okonkwo': Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[medium · manual] `charter_corridor` (`technician`):** Author or stage missing Charter & Corridor Portfolio coverage for 'technician' (MISSING_CREW_DUTY_COVERAGE)."
     },
     "expectedCleanReady": {
       "totalSupportedDomains": 15,

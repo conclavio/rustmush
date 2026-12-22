@@ -2,6 +2,7 @@
 // `studio-preset-goldens.test.ts` writes in `crates/tacsim/tests/support/studio_presets/` and that the
 // Rust module `studio_presets` runs through the server's own Check and Publish.
 using System;
+using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -42,6 +43,48 @@ namespace TacSim.Tests
                 case "named_vendors": return Leg("metals", 210, 285, "coop", "stickney_yards");
                 default: return Leg("metals", 180.55, 243);
             }
+        });
+
+        [Test]
+        public void Raiders() => Holds("raiders", (name, table) =>
+        {
+            if (name == "healed")
+            {
+                var broken = table.Clone();
+                broken["raiders"][1]["organization"] = JsonNode.FromString("Skulk Syndicate");
+                broken["raiders"][1]["director"]["threat"] = JsonNode.FromLong(0);
+                broken["raiders"][1]["director"]["cooldown_ic_s"] = JsonNode.FromLong(-60);
+                broken["raiders"][1]["carrier"]["ramp"] = JsonNode.Parse("[60, 20]");
+                return TacSimEncounterStudioModel.HealEncounterSuite(broken, "raiders_table").Doc;
+            }
+            var doc = TacSimEncounterStudioModel.DuplicateRaiderParty(table, 1, out _, out _);
+            foreach (string preset in new[] { "scout_probe", "armored_picket", "convoy_ambush", "heavy_siege_line", "scout_probe" })
+                doc = TacSimEncounterStudioModel.AddRaiderWaveFromPreset(doc, preset, null, out _, out _);
+            return doc;
+        });
+
+        [Test]
+        public void ProvingScenarios() => Holds("proving_scenarios", (name, table) =>
+        {
+            if (name == "mode") return TacSimEncounterStudioModel.UpdateProvingScenarioMode(table, 1, "hold");
+            var two = TacSimEncounterStudioModel.MutateScenarioSpawn(table, 1, "red", true, 104, 97);
+            two = TacSimEncounterStudioModel.MutateScenarioSpawn(two, 1, "red", true, 105, 97);
+            return TacSimEncounterStudioModel.HealEncounterSuite(two, "proving_scenarios").Doc;
+        });
+
+        [Test]
+        public void PicketCast() => Holds("picket_cast", (name, cast) =>
+        {
+            if (name.StartsWith("preset "))
+                return TacSimEncounterStudioModel.ApplyPicketEngagementPreset(cast, name.Substring(7));
+            // This client has no box for a doctrine: its heal pins the digest of the text.
+            var next = cast.Clone();
+            next["raider"]["doctrine"] = JsonNode.FromString("interdictor_patrol");
+            var sources = new Dictionary<string, string>
+            {
+                ["interdictor_patrol"] = TacSimContentWizardGoldenTests.ReadText("content", "minds", "interdictor_patrol.rhai"),
+            };
+            return TacSimEncounterStudioModel.HealEncounterSuite(next, "picket_cast", null, sources).Doc;
         });
 
         [Test]

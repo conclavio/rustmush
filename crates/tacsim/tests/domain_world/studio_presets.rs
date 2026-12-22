@@ -63,6 +63,21 @@ fn a_quick_trade_leg_passes_check_and_publish() {
 }
 
 #[test]
+fn a_copied_stamped_or_healed_raider_passes_check_and_publish() {
+    assert_eq!(refusals("raiders"), Vec::<String>::new());
+}
+
+#[test]
+fn an_edited_or_healed_proving_scenario_passes_check_and_publish() {
+    assert_eq!(refusals("proving_scenarios"), Vec::<String>::new());
+}
+
+#[test]
+fn a_picket_course_or_doctrine_passes_check_and_publish() {
+    assert_eq!(refusals("picket_cast"), Vec::<String>::new());
+}
+
+#[test]
 fn an_added_stamped_copied_or_edited_outer_body_passes_check_and_publish() {
     assert_eq!(refusals("outer_bodies"), Vec::<String>::new());
 }

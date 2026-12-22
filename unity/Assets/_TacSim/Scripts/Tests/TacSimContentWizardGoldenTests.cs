@@ -29,7 +29,10 @@ namespace TacSim.Tests
         }
 
         internal static JsonNode Read(params string[] parts) =>
-            JsonNode.Parse(File.ReadAllText(Path.Combine(TacsimDir(), Path.Combine(parts))));
+            JsonNode.Parse(ReadText(parts));
+
+        internal static string ReadText(params string[] parts) =>
+            File.ReadAllText(Path.Combine(TacsimDir(), Path.Combine(parts))).Replace("\r\n", "\n");
 
         internal static void AssertSame(JsonNode expected, JsonNode actual, string at)
         {

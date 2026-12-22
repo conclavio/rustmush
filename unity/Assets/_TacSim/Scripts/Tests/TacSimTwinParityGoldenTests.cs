@@ -696,7 +696,7 @@ namespace TacSim.Tests
             Assert.AreEqual(expOrg.Long("coopCapital", -1), orgsArr[0].Long("capital_major", -1));
             Assert.AreEqual(expOrg.Long("tychoCapital", -1), orgsArr[1].Long("capital_major", -1));
 
-            // Encounter Raider Wave Presets, Threat Budget, & 6v6 Proving Formations (engine #27)
+            // Encounter Raider Wave Presets, & Threat Budget (engine #27)
             var encSec = fx["encounterPresetsAndBudget"];
             var raiderDoc = JsonNode.Parse(@"{ ""schema"": 5, ""raiders"": [] }");
             var wavesArr = encSec["raiderWaves"].AsArray();
@@ -716,24 +716,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(w.Int("budget", -1), budget.ThreatBudgetScore, $"wave={wid} budget");
                 Assert.AreEqual(w.Str("tier", ""), budget.DifficultyTier, $"wave={wid} tier");
                 Assert.AreEqual(100, audit.EncounterScore, $"wave={wid} audit");
-            }
-
-            var provingDoc = JsonNode.Parse(@"{ ""format"": 1, ""ground"": ""tacsim.arena.proving_ground"", ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" }, ""scenarios"": [] }");
-            var formsArr = encSec["provingFormations"].AsArray();
-            for (int i = 0; i < formsArr.Count; i++)
-            {
-                var f = formsArr[i];
-                string fid = f.Str("id", "");
-                provingDoc = TacSimEncounterStudioModel.AddProvingScenarioFromPreset(provingDoc, fid, out int sIdx, out _);
-                var sRep = TacSimEncounterStudioModel.AnalyzeProvingScenarios(provingDoc);
-                var sc = sRep.Scenarios[sIdx];
-                var audit = TacSimEncounterStudioModel.AuditProvingScenarios(provingDoc, null);
-                Assert.AreEqual(f.Str("mode", ""), sc.Mode, $"form={fid} mode");
-                Assert.AreEqual(f.Int("redCount", -1), sc.RedCount, $"form={fid} red");
-                Assert.AreEqual(f.Int("blueCount", -1), sc.BlueCount, $"form={fid} blue");
-                Assert.AreEqual(0, sc.SymmetryDelta, $"form={fid} sym");
-                Assert.AreEqual(f.Int("engagementDistanceM", -1), sc.EngagementDistanceM, $"form={fid} dist");
-                Assert.AreEqual(100, audit.EncounterScore, $"form={fid} audit");
             }
 
             // Outer Bodies Archetype Presets & Transfer Reachability Matrix (engine #28)
@@ -2749,7 +2731,7 @@ namespace TacSim.Tests
 
             // Frontier Raider Campaign Escalation Curve & Director Pacing Tuner (engine #58)
             {
-                var rcSec = fx["raiderCampaignEscalationAndTuner"];
+                var rcSec = fx["raiderCampaignEscalation"];
                 var rcDoc = JsonNode.Parse(@"{
                     ""schema"": 5,
                     ""raiders"": [
@@ -2788,7 +2770,7 @@ namespace TacSim.Tests
                         }
                     ]
                 }");
-                var expB = rcSec["beforeTune"];
+                var expB = rcSec["together"];
                 var rcBefore = TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(rcDoc, null);
                 Assert.AreEqual(expB.Int("waveCount", -1), rcBefore.WaveCount);
                 Assert.AreEqual(expB.Int("minBudgetScore", -1), rcBefore.MinBudgetScore);
@@ -2809,37 +2791,20 @@ namespace TacSim.Tests
                 for (int i = 0; i < expCodes.Count; i++)
                     Assert.AreEqual(expCodes[i].AsString(""), rcBefore.Findings[i].Code);
 
-                var expA = rcSec["afterTune"];
-                var rcTunedDoc = TacSimEncounterStudioModel.AutoTuneRaiderEscalation(rcDoc, null, out int tunedCount);
-                Assert.AreEqual(expA.Int("tunedPartyCount", -1), tunedCount);
-                TacSimEncounterStudioModel.AutoTuneRaiderEscalation(rcTunedDoc, null, out int secondCount);
-                Assert.AreEqual(expA.Int("secondTuneCount", -1), secondCount);
-                var rcAfter = TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(rcTunedDoc, null);
-                Assert.AreEqual(expA.Double("maxStepRatio", -1), rcAfter.MaxStepRatio, 1e-6);
-                Assert.AreEqual(expA.Int("invertedGateCount", -1), rcAfter.InvertedGateCount);
-                Assert.AreEqual(expA.Int("spikeCount", -1), rcAfter.SpikeCount);
-                Assert.AreEqual(expA.Int("cooldownWarningCount", -1), rcAfter.CooldownWarningCount);
-                Assert.AreEqual(expA.Int("duplicateGateCount", -1), rcAfter.DuplicateGateCount);
-                Assert.AreEqual(expA.Int("campaignCurveScore", -1), rcAfter.CampaignCurveScore);
-                Assert.AreEqual(expA.Str("curveGrade", ""), rcAfter.CurveGrade);
+                // The same raiders with one of them at another site: a wave stands above or below its own site's only.
+                var expA = rcSec["apart"];
+                var apart = rcDoc.Clone();
+                apart["raiders"][2]["site"] = JsonNode.FromString("urvara_port");
+                var rcApart = TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(apart, null);
+                Assert.AreEqual(expA.Double("maxStepRatio", -1), rcApart.MaxStepRatio, 1e-6);
+                Assert.AreEqual(expA.Int("campaignCurveScore", -1), rcApart.CampaignCurveScore);
                 var expOrderA = expA["orderedWaveIds"].AsArray();
                 for (int i = 0; i < expOrderA.Count; i++)
-                    Assert.AreEqual(expOrderA[i].AsString(""), rcAfter.OrderedWaves[i].Id);
-
-                void AssertGate(string id, JsonNode expGate)
-                {
-                    var arr = expGate.AsArray();
-                    var w = rcAfter.OrderedWaves.Find(x => x.Id == id);
-                    Assert.IsNotNull(w);
-                    Assert.AreEqual(arr[0].AsInt(), w.PresenceFlights);
-                    Assert.AreEqual(arr[1].AsLong(), w.OreKg);
-                    Assert.AreEqual(arr[2].AsInt(), w.CooldownIcS);
-                    Assert.AreEqual(arr[3].AsInt(), w.DirectorThreat);
-                }
-                AssertGate("raider_scout", expA["scoutGate"]);
-                AssertGate("raider_mid", expA["midGate"]);
-                AssertGate("raider_heavy", expA["heavyGate"]);
-                Assert.AreEqual(0, TacSimEncounterStudioModel.AuditRaiders(rcTunedDoc, null).Findings.Count);
+                    Assert.AreEqual(expOrderA[i].AsString(""), rcApart.OrderedWaves[i].Id);
+                var expCodesA = expA["findingCodes"].AsArray();
+                Assert.AreEqual(expCodesA.Count, rcApart.Findings.Count);
+                for (int i = 0; i < expCodesA.Count; i++)
+                    Assert.AreEqual(expCodesA[i].AsString(""), rcApart.Findings[i].Code);
             }
 
             // Passenger Charter Route Yield, Corridor Symmetry & Crew Duty Coverage Matrix (engine #59)
@@ -6218,10 +6183,6 @@ namespace TacSim.Tests
                 var esrRaExp = esrSec["raidersAfter"];
                 var esrRH = TacSimEncounterStudioModel.HealEncounterSuite(esrRaidersDoc, "raiders_table", esrCat);
                 Assert.AreEqual(esrRaExp.Bool("changed", false), esrRH.Changed);
-                Assert.AreEqual(esrRaExp.Int("repairedSchemaFields", -1), esrRH.RepairedSchemaFields);
-                Assert.AreEqual(esrRaExp.Int("tunedCampaignParties", -1), esrRH.TunedCampaignParties);
-                Assert.AreEqual(esrRaExp.Int("synthesizedItems", -1), esrRH.SynthesizedItems);
-                Assert.AreEqual(esrRaExp.Int("alignedVectorsAndDigests", -1), esrRH.AlignedVectorsAndDigests);
                 Assert.AreEqual(esrRaExp.Int("totalActions", -1), esrRH.TotalActions);
                 Assert.AreEqual(esrRaExp.Int("itemCountAfter", -1), esrRH.AfterReadiness.ItemCount);
                 Assert.AreEqual(esrRaExp.Int("campaignCurveScoreAfter", -1), esrRH.AfterReadiness.CampaignCurveScore);
@@ -6257,10 +6218,6 @@ namespace TacSim.Tests
                 var esrPaExp = esrSec["provingAfter"];
                 var esrPH = TacSimEncounterStudioModel.HealEncounterSuite(esrProvingDoc, "proving_scenarios", esrCat);
                 Assert.AreEqual(esrPaExp.Bool("changed", false), esrPH.Changed);
-                Assert.AreEqual(esrPaExp.Int("repairedSchemaFields", -1), esrPH.RepairedSchemaFields);
-                Assert.AreEqual(esrPaExp.Int("tunedCampaignParties", -1), esrPH.TunedCampaignParties);
-                Assert.AreEqual(esrPaExp.Int("synthesizedItems", -1), esrPH.SynthesizedItems);
-                Assert.AreEqual(esrPaExp.Int("alignedVectorsAndDigests", -1), esrPH.AlignedVectorsAndDigests);
                 Assert.AreEqual(esrPaExp.Int("totalActions", -1), esrPH.TotalActions);
                 Assert.AreEqual(esrPaExp.Int("itemCountAfter", -1), esrPH.AfterReadiness.ItemCount);
                 AssertEsrList(esrPaExp["coveredModesAfter"], esrPH.AfterReadiness.CoveredModes);
@@ -6319,10 +6276,6 @@ namespace TacSim.Tests
                 var esrKaExp = esrSec["picketAfter"];
                 var esrKH = TacSimEncounterStudioModel.HealEncounterSuite(esrPicketDoc, "picket_cast", esrCat, esrDoctrineSources);
                 Assert.AreEqual(esrKaExp.Bool("changed", false), esrKH.Changed);
-                Assert.AreEqual(esrKaExp.Int("repairedSchemaFields", -1), esrKH.RepairedSchemaFields);
-                Assert.AreEqual(esrKaExp.Int("tunedCampaignParties", -1), esrKH.TunedCampaignParties);
-                Assert.AreEqual(esrKaExp.Int("synthesizedItems", -1), esrKH.SynthesizedItems);
-                Assert.AreEqual(esrKaExp.Int("alignedVectorsAndDigests", -1), esrKH.AlignedVectorsAndDigests);
                 Assert.AreEqual(esrKaExp.Int("totalActions", -1), esrKH.TotalActions);
                 Assert.AreEqual(esrKaExp.Int("itemCountAfter", -1), esrKH.AfterReadiness.ItemCount);
                 Assert.AreEqual(esrKaExp.Str("picketEngagementVerdictAfter", ""), esrKH.AfterReadiness.PicketEngagementVerdict);

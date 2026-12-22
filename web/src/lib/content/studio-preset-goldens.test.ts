@@ -10,6 +10,19 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { upsertCorridorTradeLeg } from "./corridor-voyage-sim";
+import {
+  PICKET_ENGAGEMENT_PRESETS,
+  RAIDER_WAVE_PRESETS,
+  addRaiderWaveFromPreset,
+  applyPicketEngagementPreset,
+  doctrineSourcesOf,
+  duplicateRaiderParty,
+  healEncounterSuite,
+  mutateScenarioSpawn,
+  updatePicketActor,
+  updateProvingScenarioMode,
+  updateRaiderParty,
+} from "./encounter-studio";
 import { buildMindStarterTemplate, type MindStarterKind } from "./mind-script-editor";
 import {
   OUTER_BODY_PRESETS,
@@ -120,6 +133,45 @@ describe("the golden files of the studio's tools, which the server's Check reads
           recalcKeplerPeriod: true,
         }),
       ],
+    ]);
+  });
+
+  it("raiders", () => {
+    const table = shipped("field/raiders.json");
+    const skulk = { organization: "Skulk Syndicate", rampCell: [60, 20] as [number, number] };
+    const broken = updateRaiderParty(table, 1, { ...skulk, director: { threat: 0, cooldown_ic_s: -60 } });
+    const every = [...RAIDER_WAVE_PRESETS, RAIDER_WAVE_PRESETS[0]!].reduce(
+      (doc, preset) => addRaiderWaveFromPreset(doc, preset.id).doc,
+      duplicateRaiderParty(table, 1).doc,
+    );
+    pin("raiders", "field/raiders.json", "field/raiders.json", [
+      ["healed", healEncounterSuite(broken, "raiders_table").doc],
+      ["copied_and_stamped", every],
+    ]);
+  });
+
+  it("proving_scenarios", () => {
+    const table = shipped("proving/scenarios.json");
+    const two = [104, 105].reduce(
+      (doc, x) => mutateScenarioSpawn(doc, 1, "red", { type: "add", cell: [x, 97] }),
+      table,
+    );
+    pin("proving_scenarios", "proving/scenarios.json", "proving/scenarios.json", [
+      ["mode", updateProvingScenarioMode(table, 1, "hold")],
+      ["healed_side", healEncounterSuite(two, "proving_scenarios").doc],
+    ]);
+  });
+
+  it("picket_cast", () => {
+    const cast = shipped("space/picket_cast.json");
+    const source = readFileSync(path.join(CONTENT_DIR, "minds/interdictor_patrol.rhai"), "utf8").replace(/\r\n/g, "\n");
+    const sources = doctrineSourcesOf([{ kind: "mind_script", repo_path: "minds/interdictor_patrol.rhai", source }]);
+    pin("picket_cast", "space/picket_cast.json", "space/picket_cast.json", [
+      ...PICKET_ENGAGEMENT_PRESETS.map((p): [string, JsonValue] => [
+        `preset ${p.id}`,
+        applyPicketEngagementPreset(cast, p.id),
+      ]),
+      ["doctrine", updatePicketActor(cast, "raider", { doctrine: "interdictor_patrol" }, sources)],
     ]);
   });
 });

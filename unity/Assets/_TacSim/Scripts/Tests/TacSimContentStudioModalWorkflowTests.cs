@@ -803,7 +803,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_EncounterWavePresetsAndProvingFormations_ComputeThreatBudgetAndCommitCleanly()
+        public void ComponentStudioView_EncounterWavePresets_ComputeThreatBudgetAndCommitCleanly()
         {
             var host = new GameObject("EncounterPresetHost");
             try
@@ -820,20 +820,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastRaiderBudget);
                 Assert.AreEqual(4788, view.LastRaiderBudget.ThreatBudgetScore);
                 Assert.AreEqual("extreme", view.LastRaiderBudget.DifficultyTier);
-                Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
-
-                committed = null;
-                var scDoc = JsonNode.Parse(@"{ ""format"": 1, ""ground"": ""tacsim.arena.proving_ground"", ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" }, ""scenarios"": [] }");
-                view.Refresh(scDoc, "", ContentStudioCatalog.Empty());
-                string scName = view.TriggerAddProvingFormationPreset("ridge_hold");
-                Assert.AreEqual("ridge_hold", scName);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(committed, "", ContentStudioCatalog.Empty());
-                Assert.AreEqual(1, view.LastScenariosReport.Scenarios.Count);
-                Assert.AreEqual(6, view.LastScenariosReport.Scenarios[0].RedCount);
-                Assert.AreEqual(6, view.LastScenariosReport.Scenarios[0].BlueCount);
-                Assert.AreEqual(560, view.LastScenariosReport.Scenarios[0].EngagementDistanceM);
                 Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
             }
             finally
