@@ -1704,6 +1704,7 @@
           onCheckAll={checkAllStaged}
           onSelectFile={openPackInEditor}
           onRevertFile={revertStagedFile}
+          refusePrune={refuseOverRawDraft}
           onRevertAll={revertAllStagedFiles}
           onToggleHistorical={(id, preserve) => {
             workspace.setPreserveHistorical(id, preserve);
