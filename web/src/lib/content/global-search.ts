@@ -922,6 +922,8 @@ export interface WorkspaceRefactorPreview {
 }
 
 const PROTECTED_REFACTOR_VALUE_KEYS = new Set(["digest", "sha256"]);
+/** Fields whose words look like entry names and name none: `SITE_KINDS` in mush-atlas, and NPC interfaces. */
+const REFACTOR_WORD_LIST_KEYS = new Set(["site_kind", "interfaces"]);
 /** What a pack is, and which packs it needs: the file name and the loader hold the same words. */
 const PROTECTED_REFACTOR_MANIFEST_KEYS = new Set(["id", "kind", "requires"]);
 const PROTECTED_REFACTOR_STRUCTURAL_KEYS = new Set([
@@ -1010,7 +1012,7 @@ function refactorJsonValue(
     );
     if (res.count > 0) {
       counters.valueReplacements += res.count;
-      counters.changed.push([node, res.next]);
+      if (!REFACTOR_WORD_LIST_KEYS.has(parentKey)) counters.changed.push([node, res.next]);
       if (counters.samplePaths.length < MAX_REFACTOR_SAMPLE_PATHS) {
         counters.samplePaths.push(path);
       }
@@ -1075,6 +1077,8 @@ function refactorJsonValue(
 }
 
 const NAMES_AN_ENTRY = new RegExp(`^(${ATLAS_ENTRY_KINDS.join("|")})\\.\\S+$`);
+/** The entries that the catalog lists, or that a pack in it is named after. The rest are known from staged packs only. */
+const CATALOG_LISTS_ENTRY = /^(room|item|npc|region|neighborhood)\./;
 
 /**
  * Whether a text names a pack, or an entry of one, that the staged files or the catalog hold:
@@ -1091,7 +1095,10 @@ function packReferenceResolver(
     for (const id of ids) known.add(id);
     entriesOf.set(packId, known);
   };
-  for (const p of catalog.packs) add(p.id, []);
+  for (const p of catalog.packs) {
+    // A region pack names its region after itself: `tacsim.mars_canyon` holds `region.mars_canyon`.
+    add(p.id, p.kind === "region" ? [`region.${p.id.slice(p.id.indexOf(".") + 1)}`] : []);
+  }
   for (const s of catalog.stations) {
     add(s.pack_id, [...s.rooms, ...(s.items ?? [])].map((e) => e.id));
   }
@@ -1266,9 +1273,13 @@ export function previewWorkspaceFindReplace(
   const lostRefs = changed.filter(
     ([was, now]) => (NAMES_AN_ENTRY.test(was) || namedBefore(was)) && !namedAfter(now),
   );
+  // A name of a kind that the catalog does not list can be in a pack that is not staged, as the old one was.
+  const unknownRefs = lostRefs.filter(
+    ([was, now]) => !namedBefore(was) && NAMES_AN_ENTRY.test(now) && !CATALOG_LISTS_ENTRY.test(now),
+  );
   const crossPackBrokenDelta = Math.max(
     crossAfter.brokenLinksCount - crossBefore.brokenLinksCount,
-    lostRefs.length,
+    lostRefs.length - unknownRefs.length,
   );
   const codeBoundBlocked = codeBoundMatches.length > 0 && totalReplacements > 0;
 
@@ -1277,15 +1288,20 @@ export function previewWorkspaceFindReplace(
       ? "blocked"
       : rollupAfter.overallScore < rollupBefore.overallScore ||
           qualityWarningsDelta > 0 ||
+          unknownRefs.length > 0 ||
           crossAfter.consistencyScore < crossBefore.consistencyScore
         ? "caution"
         : "safe";
+  const unknownNote =
+    unknownRefs.length > 0
+      ? ` Not checked, because no staged pack holds it: ${[...new Set(unknownRefs.map(([, now]) => now))].join(", ")}.`
+      : "";
 
   const updatedDocs = affectedFiles.map((af) => ({ id: af.id, nextDoc: af.nextDoc }));
   const summary =
     totalReplacements === 0
       ? `No matches for '${findText}' across ${scannedFilesCount} staged file(s).`
-      : `Refactor '${findText}' -> '${replaceText}': ${totalReplacements} replacement(s) in ${affectedFiles.length} file(s) · Verdict ${refactorVerdictLabel(safetyVerdict)} (Quality ${rollupBefore.overallGrade} ${rollupBefore.overallScore}% -> ${rollupAfter.overallGrade} ${rollupAfter.overallScore}%, Refs ${crossBefore.consistencyScore}% -> ${crossAfter.consistencyScore}%).`;
+      : `Refactor '${findText}' -> '${replaceText}': ${totalReplacements} replacement(s) in ${affectedFiles.length} file(s) · Verdict ${refactorVerdictLabel(safetyVerdict)} (Quality ${rollupBefore.overallGrade} ${rollupBefore.overallScore}% -> ${rollupAfter.overallGrade} ${rollupAfter.overallScore}%, Refs ${crossBefore.consistencyScore}% -> ${crossAfter.consistencyScore}%).${unknownNote}`;
 
   return {
     findText,

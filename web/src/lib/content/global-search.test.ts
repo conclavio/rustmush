@@ -307,11 +307,11 @@ describe("global-search & workspace snapshots", () => {
     const run = (findText: string, replaceText: string) =>
       preview([staged], findText, replaceText).updatedDocs[0]!.nextDoc as typeof doc;
 
-    // The region pack is not staged, so the new region and locality names would be in no pack.
+    // The region pack is not staged, so the new region name would be in no pack.
     const alone = preview([staged], "occator_rim", "occator_edge");
     expect((alone.updatedDocs[0]!.nextDoc as typeof doc).manifest).toEqual(doc.manifest);
-    expect([alone.safetyVerdict, alone.crossPackBrokenDelta]).toEqual(["blocked", 2]);
-    expect(refactorBlockedReasons(alone)).toEqual(["breaks 2 reference(s) between packs"]);
+    expect([alone.safetyVerdict, alone.crossPackBrokenDelta]).toEqual(["blocked", 1]);
+    expect(refactorBlockedReasons(alone)).toEqual(["breaks 1 reference(s) between packs"]);
     // With it, both ends get the new name.
     const both = preview([staged, region], "occator_rim", "occator_edge");
     expect(both.crossPackBrokenDelta).toBe(0);
@@ -324,6 +324,25 @@ describe("global-search & workspace snapshots", () => {
     cat.stations[0]!.rooms.push({ ...cat.stations[0]!.rooms[0]!, id: "room.c02_pressure" });
     expect(preview([lane], "room.c01_berth_gallery", "room.c02_pressure", cat).safetyVerdict).toBe("safe");
     expect(preview([lane], "room.c01_berth_gallery", "room.c99_gone", cat).safetyVerdict).toBe("blocked");
+
+    // The catalog does not list localities: a new one is not checked, unless the old one is in a staged pack.
+    const moved = preview([staged], "locality.occator_rim", "locality.ahuna_flank");
+    expect([moved.safetyVerdict, moved.crossPackBrokenDelta]).toEqual(["caution", 0]);
+    expect(moved.summary).toContain("Not checked, because no staged pack holds it: locality.ahuna_flank.");
+    const lost = previewWorkspaceFindReplace([staged, region], {
+      findText: "locality.occator_rim", replaceText: "locality.gone", includeKeys: true, exactStringOnly: false,
+      matchCase: true, fileFilter: "neighborhood",
+    });
+    expect([lost.safetyVerdict, lost.crossPackBrokenDelta]).toEqual(["blocked", 1]);
+    // A region is known from its pack, whatever that pack is called.
+    const arena = file("arenas/mars_canyon.json");
+    cat.packs.push({ ...cat.packs[0]!, id: "tacsim.winter_valley", kind: "region" });
+    expect(preview([arena], "region.mars_canyon", "region.winter_valley", cat).crossPackBrokenDelta).toBe(0);
+    expect(preview([arena], "region.mars_canyon", "region.gone", cat).crossPackBrokenDelta).toBe(1);
+    // A site kind and an NPC interface are words from a list, not references.
+    const stickney = file("atlas/neighborhood.stickney_yards.json");
+    expect(preview([stickney], "site.transit", "site.bar").safetyVerdict).toBe("safe");
+    expect(preview([file("cast/ceres_freeport.json")], "npc.lore", "npc.relationship").crossPackBrokenDelta).toBe(0);
 
     const kinds = (d: typeof doc) => Object.values(d.entries).map((e) => e.kind).sort();
     expect(kinds(doc)).toContain("room");
