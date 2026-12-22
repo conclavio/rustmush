@@ -13899,7 +13899,7 @@ export function buildBayTriagePlan(
 }
 
 export interface BayBulkOrder {
-  /** Null when the stores lack the part of every job. */
+  /** Null when the stores lack the part of every job, or the quote has no job of the kinds asked for. */
   command: string | null;
   /** What waits, in words. Empty when the order takes everything. */
   leftOut: string;
@@ -13907,14 +13907,17 @@ export interface BayBulkOrder {
 
 /**
  * The order for all the work on `target`, or for the job kinds in `kinds`. The server refuses a word that
- * covers a missing part or a second store part, so when the quote shows one the order names its jobs.
+ * covers a missing part or a second store part, so when the quote shows one the order names its jobs. It also
+ * refuses an order with a word that picks no job, so the order holds only the kinds that the quote has.
  */
 export function buildBayBulkOrder(bay: ParsedBayReport, target: string, kinds?: readonly string[]): BayBulkOrder {
   const named = target.trim().toLowerCase();
   const quoted = [bay.hullRef, bay.hullName].some((word) => word?.toLowerCase() === named);
   const jobs = quoted ? bay.quotedJobs.filter((job) => !kinds || kinds.includes(job.kind)) : [];
   const { leftOut, orderCommand } = summarizeBayBucket("full_overhaul", "All Work", jobs, target, 0);
-  return { command: leftOut ? orderCommand : `+bay/order ${target}=${kinds?.join(",") ?? "all"}`, leftOut };
+  if (leftOut) return { command: orderCommand, leftOut };
+  const words = kinds ? kinds.filter((kind) => !quoted || jobs.some((job) => job.kind === kind)) : ["all"];
+  return { command: words.length > 0 ? `+bay/order ${target}=${words.join(",")}` : null, leftOut };
 }
 
 export type CorridorRiskTier = "low" | "moderate" | "high";

@@ -51,6 +51,25 @@ describe("the bay desk", () => {
     expect(button(/^All \(2 .*leaves out 1 without a part in the stores\)$/).disabled).toBe(false);
   });
 
+  // `BayQuote::select` in port/bay_work/jobs.rs refuses an order with a word that picks no job.
+  it("orders only the kinds of work that the quote has", async () => {
+    const replace = "  replace radar                          400.00cr  4h00\n    the part                             200.00cr  from the workshop's stores";
+    const rebuild = "  rebuild left_arm                       800.00cr  8h00";
+    for (const [jobs, command] of [
+      [[replace], "+bay/order #77=replace"],
+      [[rebuild], "+bay/order #77=rebuild"],
+      [[replace, rebuild], "+bay/order #77=rebuild,replace"],
+      [["  mend reactor                           650.00cr  3h30"], null],
+    ] as const) {
+      const { onCmd } = await openDesk([HEAD, ...jobs, ALL]);
+      expect(button("Rebuild & Replace").disabled, String(command)).toBe(command === null);
+      onCmd.mockClear();
+      await fireEvent.click(button("Rebuild & Replace"));
+      expect(onCmd.mock.calls).toEqual(command === null ? [] : [[command]]);
+      cleanup();
+    }
+  });
+
   it("offers no order and no preset when every part is missing", async () => {
     await openDesk([HEAD, NO_SIGHT, ALL]);
     for (const name of ["Full Repair", /^Full Service/, "Rebuild & Replace", /^Flight-Ready/, /^Combat-Ready/, /^All \(0 ·/])
