@@ -5769,10 +5769,16 @@ export interface ParsedSortieDraft {
   organizerId: number;
   inspectCommand: string;
   activeCommand: string;
-  discardCommand: string;
-  activateMiningCommand: string;
-  activateCombatCommand: string;
-  activateRecoveryCommand: string;
+  /**
+   * These act on the player's own drafts, by number, so an invitation to another organizer's draft
+   * has none (B-035).
+   */
+  own: {
+    discardCommand: string;
+    activateMiningCommand: string;
+    activateCombatCommand: string;
+    activateRecoveryCommand: string;
+  } | null;
 }
 
 export interface ParsedSortieSlot {
@@ -5868,7 +5874,9 @@ export function foldSortieBoardLines(
   if (isResetHeader) {
     // Preserve draft summary rows while refreshing the active/preflight/operation snapshot.
     const keptDrafts = current.filter((line) =>
-      line.split(/\r?\n/).some((s) => SORTIE_DRAFT_RE.test(s.trim())),
+      line
+        .split(/\r?\n/)
+        .some((s) => SORTIE_DRAFT_RE.test(s.trim()) || SORTIE_DISCARD_HINT_RE.test(s.trim())),
     );
     return [...keptDrafts, trimmed];
   }
@@ -5876,6 +5884,7 @@ export function foldSortieBoardLines(
   const relevant = sublines.some(
     (l) =>
       SORTIE_DRAFT_RE.test(l) ||
+      SORTIE_DISCARD_HINT_RE.test(l) ||
       SORTIE_WP_NAMED_RE.test(l) ||
       SORTIE_WP_NONE_RE.test(l) ||
       SORTIE_ACTIVE_SLOT_RE.test(l) ||
@@ -5927,7 +5936,10 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
     endOperationCommand: null,
   };
 
-  const draftMap = new Map<number, ParsedSortieDraft>();
+  const draftMap = new Map<string, ParsedSortieDraft>();
+  let lastDraft: ParsedSortieDraft | null = null;
+  // The server prints the discard line of a draft to its organizer alone.
+  let ownOrganizerId: number | null = null;
   const slotMap = new Map<number, ParsedSortieSlot>();
   let currentSlotNum: number | null = null;
 
@@ -5972,17 +5984,23 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
         const draftId = Number.parseInt(dm[1], 10) || 0;
         const revision = Number.parseInt(dm[2], 10) || 0;
         const organizerId = Number.parseInt(dm[3], 10) || 0;
-        draftMap.set(draftId, {
+        lastDraft = {
           draftId,
           revision,
           organizerId,
           inspectCommand: `+sortie/plan ${organizerId}:${draftId}`,
-          activeCommand: `+sortie/active ${draftId}`,
-          discardCommand: `+sortie/discard ${draftId}:${revision}`,
-          activateMiningCommand: `+sortie/activate ${draftId}:${revision}=mining`,
-          activateCombatCommand: `+sortie/activate ${draftId}:${revision}=combat`,
-          activateRecoveryCommand: `+sortie/activate ${draftId}:${revision}=recovery`,
-        });
+          activeCommand: `+sortie/active ${organizerId}:${draftId}`,
+          own: null,
+        };
+        draftMap.set(`${organizerId}:${draftId}`, lastDraft);
+        continue;
+      }
+
+      const discard = SORTIE_DISCARD_HINT_RE.exec(line);
+      if (discard) {
+        if (lastDraft && discard[1] === `${lastDraft.draftId}:${lastDraft.revision}`) {
+          ownOrganizerId = lastDraft.organizerId;
+        }
         continue;
       }
 
@@ -6165,6 +6183,16 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
   }
 
   board.drafts = [...draftMap.values()].sort((a, b) => a.draftId - b.draftId);
+  for (const draft of board.drafts) {
+    if (draft.organizerId !== ownOrganizerId) continue;
+    const ref = `${draft.draftId}:${draft.revision}`;
+    draft.own = {
+      discardCommand: `+sortie/discard ${ref}`,
+      activateMiningCommand: `+sortie/activate ${ref}=mining`,
+      activateCombatCommand: `+sortie/activate ${ref}=combat`,
+      activateRecoveryCommand: `+sortie/activate ${ref}=recovery`,
+    };
+  }
   if (board.activeDraftId !== null && board.activationRev !== null) {
     const fence = `${board.activeDraftId}:${board.activationRev}`;
     board.preflightCommand = `+sortie/preflight ${fence}`;

@@ -1003,7 +1003,10 @@
     (onSilentCmd ?? sendCmd)(cmd);
   }
 
-  // Q-53-7: every act here that spends or ends something asks again through this one.
+  // Q-53-7: an act that spends or ends something asks again through this one. Unit CL.11 gives the
+  // act list and brings in those that still go on one press: single buys and sells at the Exchange,
+  // bookings, bills and orders of the Works, the Yard and the bay, job posts and takes, the crew's
+  // discharge, canceled passages and jobs, and the rest of the quick actions.
   const twice = secondPress(() => app);
   /** Sends a line. Whatever else waited for its second press is dropped. */
   function onCmd(cmd: string): void {
@@ -1015,6 +1018,12 @@
     if (twice.press(cmd, names)) onCmd(cmd!);
     else if (cmd && termsCmd) sendCmd(termsCmd);
   }
+  const LICENSE_BUY = "+license/buy go";
+  const RIG_LEASE = "+tv/lease go";
+  const CONCEDE_NAMES = "gives the match to the other side";
+  const ABORT_NAMES = "calls the match off for everyone in it";
+  const buyLicense = (): void => sendTwice(LICENSE_BUY, "", "+license/buy");
+  const leaseRig = (): void => sendTwice(RIG_LEASE, "", "+tv/lease");
   /** A plain act takes one press. */
   function sendNow(cmd: string | null): void {
     if (cmd) onCmd(cmd);
@@ -1468,18 +1477,16 @@
     parsedPersonalMarket.listings.filter((item) => Boolean(personalListingAudits.get(item.listingId)?.isStale)),
   );
   const localBatchDispatcher = new SequentialBatchDispatcher();
+  function clearBatches(): void {
+    localBatchDispatcher.clear();
+    app.tacsim.batchDispatcher?.clear();
+  }
+  // Review B-172: a paced batch ends when the dialog closes and when this component goes. It lives
+  // through a change of dialog: a run queued at the Exchange shows the sailing desk while it files.
   $effect(() => {
-    // Review B-172: Clear pending paced batch commands whenever the modal closes
-    // (component remains mounted inside TacsimSceneDeck while activeModal === null).
-    if (app.tacsim.activeModal === null) {
-      localBatchDispatcher.clear();
-      app.tacsim.batchDispatcher?.clear();
-    }
-    return () => {
-      localBatchDispatcher.clear();
-      app.tacsim.batchDispatcher?.clear();
-    };
+    if (app.tacsim.activeModal === null) clearBatches();
   });
+  $effect(() => clearBatches);
   function dispatchPacedBatch(commands: readonly string[], onComplete?: () => void): void {
     const clean = commands.map((c) => c.trim()).filter((c) => c.length > 0);
     if (clean.length === 0) return;
@@ -1995,6 +2002,7 @@
     buildSupplyChainBottleneckAdvisor(app.tacsim.trade, parsedIndustryBoard, parsedBayReport),
   );
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
+  const sortieEndNames = $derived(`ends the detachment of draft #${parsedSortieBoard.activeDraftId}`);
   const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
   let sortieBoardOpen = $state(false);
@@ -6425,6 +6433,7 @@
                     </div>
                   {/each}
                   {#each parsedPersonalMarket.quotes as q (q.quoteId)}
+                    {@const quoteNames = `pays ${formatMinorCredits(q.totalMinor)} for ${q.summary}`}
                     {@const quoteShort =
                       q.isOpen &&
                       openQuotesAudit.availCreditsMinor !== null &&
@@ -6452,10 +6461,14 @@
                             disabled={quoteShort}
                             title={quoteShort ? "Insufficient credits for this quote" : q.acceptCommand}
                             onclick={() => {
-                              if (!quoteShort) onCmd(q.acceptCommand);
+                              if (!quoteShort) sendTwice(q.acceptCommand, quoteNames);
                             }}
                           >
-                            {quoteShort ? "Short Credits" : "Accept Quote"}
+                            {quoteShort
+                              ? "Short Credits"
+                              : twice.armed(q.acceptCommand, quoteNames)
+                                ? `Confirm Accept (${formatMinorCredits(q.totalMinor)})`
+                                : "Accept Quote"}
                           </button>
                         </div>
                       {/if}
@@ -7368,9 +7381,9 @@
                         <button
                           type="button"
                           class="sellbtn sm"
-                          onclick={() => onCmd(d.payCommand)}
+                          onclick={() => sendTwice(d.payCommand, debtNames(d.id))}
                         >
-                          Pay Now ({d.amountText})
+                          {twice.armed(d.payCommand, debtNames(d.id)) ? "Confirm Pay" : "Pay Now"} ({d.amountText})
                         </button>
                       </div>
                     {/each}
@@ -8352,18 +8365,18 @@
                       <button
                         type="button"
                         class="sellbtn sm"
-                        onclick={() => onCmd(parsedSortieBoard.deactivateCommand!)}
+                        onclick={() => sendTwice(parsedSortieBoard.deactivateCommand, sortieEndNames)}
                       >
-                        Release Roster
+                        {twice.armed(parsedSortieBoard.deactivateCommand, sortieEndNames) ? "Confirm Release" : "Release Roster"}
                       </button>
                     {/if}
                     {#if parsedSortieBoard.endOperationCommand && parsedSortieBoard.activeState === "open_op"}
                       <button
                         type="button"
                         class="sellbtn sm"
-                        onclick={() => onCmd(parsedSortieBoard.endOperationCommand!)}
+                        onclick={() => sendTwice(parsedSortieBoard.endOperationCommand, sortieEndNames)}
                       >
-                        End Operation
+                        {twice.armed(parsedSortieBoard.endOperationCommand, sortieEndNames) ? "Confirm End" : "End Operation"}
                       </button>
                     {/if}
                   </div>
@@ -8462,7 +8475,7 @@
 
                 {#if parsedSortieBoard.drafts.length > 0}
                   <div class="action-cards" aria-label="sortie plan drafts">
-                    {#each parsedSortieBoard.drafts as d (d.draftId)}
+                    {#each parsedSortieBoard.drafts as d (`${d.organizerId}:${d.draftId}`)}
                       <div class="action-card">
                         <div class="ac-main">
                           <div class="ac-top">
@@ -8478,18 +8491,24 @@
                           <button type="button" class="ghost sm" onclick={() => runQuery(d.activeCommand)}>
                             Active Roster
                           </button>
-                          <button type="button" class="buybtn sm" onclick={() => onCmd(d.activateMiningCommand)}>
-                            Activate Mining
-                          </button>
-                          <button type="button" class="buybtn sm" onclick={() => onCmd(d.activateCombatCommand)}>
-                            Activate Combat
-                          </button>
-                          <button type="button" class="ghost sm" onclick={() => onCmd(d.activateRecoveryCommand)}>
-                            Recovery
-                          </button>
-                          <button type="button" class="sellbtn sm" onclick={() => onCmd(d.discardCommand)}>
-                            Discard
-                          </button>
+                          {#if d.own}
+                            {@const own = d.own}
+                            {@const discardNames = `discards your draft #${d.draftId}, revision ${d.revision}`}
+                            <button type="button" class="buybtn sm" onclick={() => sendTwice(own.activateMiningCommand)}>
+                              {twice.armed(own.activateMiningCommand) ? "Confirm Mining" : "Activate Mining"}
+                            </button>
+                            <button type="button" class="buybtn sm" onclick={() => sendTwice(own.activateCombatCommand)}>
+                              {twice.armed(own.activateCombatCommand) ? "Confirm Combat" : "Activate Combat"}
+                            </button>
+                            <button type="button" class="ghost sm" onclick={() => sendTwice(own.activateRecoveryCommand)}>
+                              {twice.armed(own.activateRecoveryCommand) ? "Confirm Recovery" : "Recovery"}
+                            </button>
+                            <button type="button" class="sellbtn sm" onclick={() => sendTwice(own.discardCommand, discardNames)}>
+                              {twice.armed(own.discardCommand, discardNames) ? "Confirm Discard" : "Discard"}
+                            </button>
+                          {:else}
+                            <span class="muted">Inspect a draft of your own to activate or discard it.</span>
+                          {/if}
                         </div>
                       </div>
                     {/each}
@@ -29957,11 +29976,9 @@
                           <button
                             type="button"
                             class="sellbtn sm"
-                            onclick={() => {
-                              onCmd(ord.strikeCommand);
-                            }}
+                            onclick={() => sendTwice(ord.strikeCommand, `strikes "${ord.summary}"`)}
                           >
-                            Strike
+                            {twice.armed(ord.strikeCommand, `strikes "${ord.summary}"`) ? "Confirm Strike" : "Strike"}
                           </button>
                         </div>
                       {/if}
@@ -30476,11 +30493,13 @@
                   <button
                     type="button"
                     class="buybtn sm"
-                    onclick={() => onCmd("+license/buy go")}
+                    onclick={buyLicense}
                   >
-                    {parsedAccountStanding.license?.state === "active" || parsedAccountStanding.license?.state === "grace"
-                      ? "Extend License"
-                      : "Buy License"}
+                    {twice.armed(LICENSE_BUY)
+                      ? "Confirm License"
+                      : parsedAccountStanding.license?.state === "active" || parsedAccountStanding.license?.state === "grace"
+                        ? "Extend License"
+                        : "Buy License"}
                   </button>
                 {/if}
               </div>
@@ -31618,16 +31637,16 @@
             <button
               type="button"
               class="buybtn"
-              onclick={() => onCmd("+license/buy go")}
+              onclick={buyLicense}
             >
-              Buy Mining License (+license/buy go)
+              {twice.armed(LICENSE_BUY) ? "Confirm" : "Buy"} Mining License (+license/buy go)
             </button>
             <button
               type="button"
               class="buybtn"
-              onclick={() => onCmd("+tv/lease go")}
+              onclick={leaseRig}
             >
-              Lease Surface Rig (+tv/lease go)
+              {twice.armed(RIG_LEASE) ? "Confirm Lease of" : "Lease"} Surface Rig (+tv/lease go)
             </button>
             <button
               type="button"
@@ -32198,8 +32217,8 @@
           <button type="button" class="qchip" onclick={() => onCmd("sim history")}>History</button>
           <button type="button" class="qchip" onclick={() => onCmd("sim report")}>My Debrief</button>
           <button type="button" class="qchip" onclick={() => onCmd("sim leave")}>Leave Slot</button>
-          <button type="button" class="qchip" onclick={() => onCmd("sim concede")}>Concede</button>
-          <button type="button" class="qchip" onclick={() => onCmd("sim abort")}>Abort</button>
+          <button type="button" class="qchip" onclick={() => sendTwice("sim concede", CONCEDE_NAMES)}>{twice.armed("sim concede", CONCEDE_NAMES) ? "Confirm Concede" : "Concede"}</button>
+          <button type="button" class="qchip" onclick={() => sendTwice("sim abort", ABORT_NAMES)}>{twice.armed("sim abort", ABORT_NAMES) ? "Confirm Abort" : "Abort"}</button>
         </div>
         <div class="act-row" role="group" aria-label="recent match replays">
           <span class="muted">Recent Replays:</span>
@@ -32488,11 +32507,11 @@
           <button type="button" class="buybtn" onclick={() => onCmd("+tv/1 launch go")}>
             Launch Rig 1
           </button>
-          <button type="button" class="ghost" onclick={() => onCmd("+license/buy go")}>
-            Buy Mining License
+          <button type="button" class="ghost" onclick={buyLicense}>
+            {twice.armed(LICENSE_BUY) ? "Confirm" : "Buy"} Mining License
           </button>
-          <button type="button" class="ghost" onclick={() => onCmd("+tv/lease go")}>
-            Lease Surface Rig
+          <button type="button" class="ghost" onclick={leaseRig}>
+            {twice.armed(RIG_LEASE) ? "Confirm Lease of" : "Lease"} Surface Rig
           </button>
           <button type="button" class="ghost" onclick={() => onCmd("+tv/bay out")}>
             Return to Hold

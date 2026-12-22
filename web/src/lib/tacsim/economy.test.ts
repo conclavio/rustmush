@@ -1533,6 +1533,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     let lines: string[] = [];
     for (const raw of [
       "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4",
+      "Discard: +sortie/discard 4:2",
       "Work point: cell 120,84. An NPC commander advances the detachment there if the cell is on the site.",
       "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).",
       "Slot 1: unit #201 — player #12.",
@@ -1556,7 +1557,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const board = parseSortieBoardLines(lines);
     expect(board.hasData).toBe(true);
     expect(board.drafts).toHaveLength(1);
-    expect(board.drafts[0]?.activateMiningCommand).toBe("+sortie/activate 4:2=mining");
+    expect(board.drafts[0]?.own?.activateMiningCommand).toBe("+sortie/activate 4:2=mining");
     expect(board.activeDraftId).toBe(4);
     expect(board.activationRev).toBe(3);
     expect(board.reservationsOk).toBe(true);

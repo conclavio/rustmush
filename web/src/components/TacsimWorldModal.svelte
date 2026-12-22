@@ -4,6 +4,7 @@
 
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import { parseDebtLines } from "$lib/tacsim/economy";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import {
     buildEndUserApplyCommand,
@@ -83,7 +84,6 @@
   const twice = secondPress(() => app);
   const CLEAR_INTEL_NAMES = "clears your personal intel for good";
   const WITHDRAW_NAMES = "withdraws the proposal";
-  const PAY_FINE_NAMES = "pays the fine in full";
   const SCENE_ENDS: Partial<Record<TimestopAction, string>> = {
     leave: "leaves the paused scene",
     end: "ends the scene for everyone in it",
@@ -178,9 +178,21 @@
     app.tacsim.queryNpcLore(npcTarget, npcLoreTopic);
   }
 
+  /** What each fine costs. The offense's own line on the same record names it. */
+  const fineAmounts = $derived(
+    new Map(
+      parseDebtLines(comp.offenses.map((o) => `${o.polity}: ${o.detail}`)).debts.map((d) => [
+        d.id,
+        d.amountText,
+      ]),
+    ),
+  );
+
   function payFine(fineId: string): void {
     const cmd = buildPayFineCommand(fineId);
-    if (cmd && twice.press(cmd, PAY_FINE_NAMES)) onCmd(cmd);
+    const amount = fineAmounts.get(fineId);
+    if (!amount) app.tacsim.refreshComplianceAndTickets(true);
+    else if (cmd && twice.press(cmd, `pays ${amount}`)) onCmd(cmd);
   }
 
   function applyEndUser(confirm: boolean): void {
@@ -706,12 +718,16 @@
                     {#if res.unpaidFineIds.length > 0}
                       <div class="wm-fine-actions">
                         {#each res.unpaidFineIds as fid (fid)}
+                          {@const amount = fineAmounts.get(fid)}
+                          {@const armed = twice.armed(buildPayFineCommand(fid), `pays ${amount}`)}
                           <button
                             type="button"
-                            class={twice.armed(buildPayFineCommand(fid), PAY_FINE_NAMES) ? "wm-btn-danger" : "wm-btn-accent"}
+                            class={armed ? "wm-btn-danger" : "wm-btn-accent"}
                             onclick={() => payFine(fid)}
                           >
-                            {twice.armed(buildPayFineCommand(fid), PAY_FINE_NAMES) ? `Confirm Pay #${fid}` : `Pay Fine #${fid}`}
+                            {amount
+                              ? `${armed ? "Confirm Pay" : "Pay Fine"} #${fid} (${amount})`
+                              : `Read Fine #${fid}`}
                           </button>
                         {/each}
                       </div>

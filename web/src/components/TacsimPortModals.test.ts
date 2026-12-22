@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { fromStore, writable } from "svelte/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
-import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
+import { SequentialBatchDispatcher, foldSortieBoardLines } from "$lib/tacsim/economy";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
 
@@ -26,10 +27,17 @@ function makeApp(
     cargoLines: [] as Array<{ good: string; label: string; qty: number; unit: string; massKg: number }>,
   },
 ): GameApp {
+  // Reactive, as in the real store: a desk that opens another dialog runs every effect on it.
+  const modal = fromStore(writable(activeModal));
   return {
     quests,
     tacsim: {
-      activeModal,
+      get activeModal() {
+        return modal.current;
+      },
+      set activeModal(next) {
+        modal.current = next;
+      },
       coopSuggestedHull: "Starling",
       activeHullRef: "#99",
       selectedDestination: "stickney",
@@ -3840,6 +3848,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(debtsBox.textContent).toContain("DELINQUENT");
     expect(debtsBox.textContent).toContain("Ceres Port Watch");
     await fireEvent.click(screen.getByRole("button", { name: "Pay Now (350.00cr)" }));
+    expect(onCmd).not.toHaveBeenCalledWith("+debts/pay 14");
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Pay (350.00cr)" }));
     expect(onCmd).toHaveBeenCalledWith("+debts/pay 14");
 
     // 2. Jobs & Crew tab -> interactive Haul & Crew cards with 1-click Accept / Hire
@@ -4075,6 +4085,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(skipBtns[0]!);
     expect(onCmd).toHaveBeenCalledWith("+ship/order skip 1");
     await fireEvent.click(strikeBtns[1]!);
+    expect(onCmd).not.toHaveBeenCalledWith("+ship/order del 2");
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Strike" }));
     expect(onCmd).toHaveBeenCalledWith("+ship/order del 2");
     await fireEvent.click(screen.getByRole("button", { name: "Pause Plan" }));
     expect(onCmd).toHaveBeenCalledWith("+ship/order pause");
@@ -4206,6 +4218,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Withdraw" }));
     expect(onCmd).toHaveBeenCalledWith("+market/withdraw 301");
     await fireEvent.click(screen.getByRole("button", { name: "Accept Quote" }));
+    expect(onCmd).not.toHaveBeenCalledWith("+market/accept #88");
+    await fireEvent.click(screen.getByRole("button", { name: /^Confirm Accept \(.*Cr\)$/ }));
     expect(onCmd).toHaveBeenCalledWith("+market/accept #88");
 
     // Visual Post Listing drawer converts credits to minor units
@@ -4451,8 +4465,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(standing.textContent).toContain("Active · 94d left");
     await fireEvent.click(within(standing).getByRole("button", { name: "Check License" }));
     expect(onSilentCmd).toHaveBeenCalledWith("+license");
+    // The first press asks the server for its price, the second pays it.
     await fireEvent.click(within(standing).getByRole("button", { name: "Extend License" }));
-    expect(onCmd).toHaveBeenCalledWith("+license/buy go");
+    expect(onCmd.mock.calls).toEqual([["+license/buy"]]);
+    await fireEvent.click(within(standing).getByRole("button", { name: "Confirm License" }));
+    expect(onCmd.mock.calls).toEqual([["+license/buy"], ["+license/buy go"]]);
     r2.unmount();
   });
 
@@ -4463,6 +4480,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const app = makeApp(quests, "trade");
     app.tacsim.sortieBoardLines = [
       "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4\n" +
+        "Discard: +sortie/discard 4:2\n" +
         "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).\n" +
         "Accepted unit/person reservations intact: yes.\n" +
         "Carrier surface berth: Freeport Commons; Pad Ramp A.\n" +
@@ -4493,6 +4511,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(within(board).getByRole("button", { name: "Launch All" }));
     expect(onCmd).toHaveBeenCalledWith("+sortie/launch 4:3=all");
     await fireEvent.click(within(board).getByRole("button", { name: "Activate Mining" }));
+    expect(onCmd).not.toHaveBeenCalledWith("+sortie/activate 4:2=mining");
+    await fireEvent.click(within(board).getByRole("button", { name: "Confirm Mining" }));
     expect(onCmd).toHaveBeenCalledWith("+sortie/activate 4:2=mining");
     r1.unmount();
 
@@ -4538,8 +4558,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("sim mode skirmish");
     await fireEvent.click(within(lifeRow).getByRole("button", { name: "My Debrief" }));
     expect(onCmd).toHaveBeenCalledWith("sim report");
-    await fireEvent.click(within(lifeRow).getByRole("button", { name: "Concede" }));
-    expect(onCmd).toHaveBeenCalledWith("sim concede");
+    for (const [act, sends] of [["Concede", "sim concede"], ["Abort", "sim abort"]] as const) {
+      await fireEvent.click(within(lifeRow).getByRole("button", { name: act }));
+      expect(onCmd).not.toHaveBeenCalledWith(sends);
+      await fireEvent.click(within(lifeRow).getByRole("button", { name: `Confirm ${act}` }));
+      expect(onCmd).toHaveBeenCalledWith(sends);
+    }
 
     // Wave AK: Doctrine Mind profile selector for AI Fill and Own Slot
     const mindRow = screen.getByRole("group", { name: "simulator doctrine mind profile" });
@@ -7738,6 +7762,47 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByLabelText("signed sortie consent actions")).toBeNull();
     expect(screen.queryByRole("button", { name: "Accept Assignment" })).toBeNull();
     expect(discard().disabled).toBe(false);
+  });
+
+  it("B-035: the launch board acts on the player's own draft only, and asks again", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "trade");
+    // An invitation that bears the same numbers as the player's own draft.
+    const own = "Draft 1, revision 1, organizer #7 — +sortie/plan 7:1";
+    const invited = "Draft 1, revision 1, organizer #42 — +sortie/plan 42:1";
+    let lines: string[] = [];
+    for (const line of [
+      own,
+      "Discard: +sortie/discard 1:1",
+      "Prepared detachment for draft 1, activation revision 3 (source draft revision 1, duty Mining).",
+      // The list is read again, and the invitation comes last.
+      own,
+      invited,
+    ]) {
+      lines = foldSortieBoardLines(lines, line) ?? lines;
+    }
+    app.tacsim.sortieBoardLines = lines;
+    render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    onCmd.mockClear();
+    const cards = [...screen.getByLabelText("sortie plan drafts").children] as HTMLElement[];
+    expect(cards.map((c) => c.textContent!.match(/Organizer #\d+/)![0])).toEqual(["Organizer #7", "Organizer #42"]);
+    const invitation = within(cards[1]!);
+    for (const act of [/Activate/, /Recovery/, /Discard/]) {
+      expect(invitation.queryByRole("button", { name: act })).toBeNull();
+    }
+    await fireEvent.click(within(cards[0]!).getByRole("button", { name: "Discard" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(screen.getByText(/Press again to send: discards your draft #1, revision 1/)).toBeTruthy();
+    await fireEvent.click(within(cards[0]!).getByRole("button", { name: "Confirm Discard" }));
+    expect(onCmd.mock.calls).toEqual([["+sortie/discard 1:1"]]);
+
+    onCmd.mockClear();
+    const board = within(screen.getByLabelText("sortie roster and launch board"));
+    await fireEvent.click(board.getByRole("button", { name: "Release Roster" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(board.getByRole("button", { name: "Confirm Release" }));
+    expect(onCmd.mock.calls).toEqual([["+sortie/deactivate 1:3"]]);
   });
 
   it("Wave NV: 28-recipe Works & 17-hull Shipyard workbench supports category filters, refining chains, BoM quote drawer, per-good buy, org commissioning, Stickney fund, and rig stow handoff", async () => {
