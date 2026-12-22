@@ -36,6 +36,8 @@
     ContentWorkspace,
     formatStagedFileContent,
     fullRepoPath,
+    historicalVersionOf,
+    repoBaselineOf,
     type StagedWorkspaceFile,
   } from "$lib/content/workspace-pr";
   import { buildPackDependencyDag } from "$lib/content/pack-dependency-dag";
@@ -89,8 +91,8 @@
   let statusMessage = $state<string>("");
   let errorMessage = $state<string>("");
   let autosaveError = $state<string>("");
-  // A saved workspace that could not be restored: why, and the browser storage key that holds it.
-  let unreadableAutosave = $state<{ key: string; reason: string } | null>(null);
+  // Saved work that is not in the workspace: why, and the browser storage key that holds it.
+  let keptAutosave = $state<{ key: string; reason: string } | null>(null);
   let refusals = $state<string[]>([]);
   let computedDigest = $state<string | null>(null);
   let cascadePacks = $state<JsonValue[]>([]);
@@ -158,6 +160,11 @@
   });
 
   const WORKSPACE_AUTOSAVE_KEY = "rustmush.content_studio.workspace_autosave.v1";
+  // Work set aside under these keys stays, and is offered on every visit, until it is discarded.
+  const UNREADABLE_PREFIX = `${WORKSPACE_AUTOSAVE_KEY}.unreadable.`;
+  const OTHER_WINDOW_PREFIX = `${WORKSPACE_AUTOSAVE_KEY}.other_window.`;
+  // The autosave text that this window last wrote or read. Any other text there is another window's.
+  let lastAutosave: string | null = null;
   const WORKSPACE_SNAPSHOT_KEY = "rustmush.content_studio.workspace_snapshot.v1";
   let loadRequestSeq = 0;
 
@@ -228,7 +235,7 @@
     }
     if (mod && !isEditableTarget(e.target)) {
       if (key === "z" && !e.shiftKey) {
-        if (canUndo) {
+        if (canUndo || rawSyntaxError) {
           e.preventDefault();
           undoEdit();
         }
@@ -278,7 +285,8 @@
     if (restoredSelected) {
       baselineJson = restoredSelected.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(restoredSelected.currentDoc)) as JsonValue;
-      rawEditorText = JSON.stringify(restoredSelected.currentDoc, null, 2);
+      rawEditorText =
+        workspace.rawDraftOf(selectedPackId) ?? JSON.stringify(restoredSelected.currentDoc, null, 2);
       latchedVersion = restoredSelected.latchedVersion;
       liveIncrementExport = restoredSelected.preserveHistorical;
       computedDigest = restoredSelected.digest;
@@ -304,7 +312,7 @@
       );
       if (u.id === selectedPackId) {
         documentJson = JSON.parse(JSON.stringify(u.nextDoc)) as JsonValue;
-        rawEditorText = `${JSON.stringify(u.nextDoc, null, 2)}\n`;
+        if (!rawSyntaxError) rawEditorText = `${JSON.stringify(u.nextDoc, null, 2)}\n`;
       }
     }
     syncWorkspaceSnapshot();
@@ -395,6 +403,8 @@
     currentDoc: JsonValue | null;
     baselineDoc: JsonValue | null;
     latchedVersion: number | null;
+    /** Set when the pack may exist but was not read. */
+    failure?: string;
   };
 
   async function resolveExistingDocForPatch(packId: string): Promise<ExistingDoc> {
@@ -413,19 +423,20 @@
         latchedVersion,
       };
     }
-    const catPack = catalog.packs.find((p) => p.id === packId);
-    if (catPack && rpc) {
-      const res = await rpc.request({ op: "read", id: packId });
-      if (res.status === "document") {
-        const baselineCopy = JSON.parse(JSON.stringify(res.content)) as JsonValue;
-        return {
-          currentDoc: res.content,
-          baselineDoc: baselineCopy,
-          latchedVersion: res.latched_version,
-        };
-      }
+    // The catalog lists the shipped packs only, so the server is asked about every one: a pack that
+    // was published live and never merged is not in the catalog.
+    const absent = { currentDoc: null, baselineDoc: null, latchedVersion: null };
+    if (!rpc) return { ...absent, failure: "not connected to the server" };
+    const res = await rpc.request({ op: "read", id: packId });
+    if (res.status === "document") {
+      return {
+        currentDoc: res.content,
+        baselineDoc: repoBaselineOf(res),
+        latchedVersion: res.latched_version,
+      };
     }
-    return { currentDoc: null, baselineDoc: null, latchedVersion: null };
+    if (res.status === "error" && res.code === "not_found") return absent;
+    return { ...absent, failure: res.status === "error" ? res.message : "the server sent no document" };
   }
 
   async function handleStorefrontBundleSubmit(spec: StorefrontBundleSpec): Promise<void> {
@@ -448,8 +459,10 @@
       [castPackId, castRef],
       [lanePackId, laneRef],
     ] as const) {
-      if (existingCatalogIds.has(pid) && resolved.currentDoc === null) {
-        errorMessage = `Refused: live catalog pack "${pid}" could not be loaded; cannot patch storefront without its baseline document.`;
+      if (resolved.currentDoc === null && (resolved.failure || existingCatalogIds.has(pid))) {
+        errorMessage = `Refused: live catalog pack "${pid}" could not be loaded${
+          resolved.failure ? ` (${resolved.failure})` : ""
+        }; cannot patch storefront without its baseline document.`;
         return;
       }
     }
@@ -542,17 +555,21 @@
     return true;
   }
 
+  function readStorage(key: string): string | null {
+    try {
+      return globalThis.localStorage?.getItem(key) ?? null;
+    } catch {
+      return null; // no storage in this browser: the first edit reports that it cannot be saved
+    }
+  }
+
   /** B-116: take up the workspace that the last session saved, before the first document loads. */
   function restoreAutosavedWorkspace(): void {
-    let autosaved: string | null = null;
-    try {
-      autosaved = globalThis.localStorage?.getItem(WORKSPACE_AUTOSAVE_KEY) ?? null;
-    } catch {
-      // no storage in this browser: the first edit reports that it cannot be saved
-    }
+    const autosaved = readStorage(WORKSPACE_AUTOSAVE_KEY);
     if (!autosaved) return;
     const restored = workspace.importSnapshotJson(autosaved);
     if (restored.ok) {
+      lastAutosave = autosaved;
       if (restored.count > 0) {
         stagedFiles = workspace.list();
         statusMessage = `Restored ${restored.count} autosaved staged file(s) from previous session.`;
@@ -561,39 +578,106 @@
     }
     // The next edit saves over the autosave key, so the text that could not be read moves away
     // first. When it cannot be moved it stays, and `syncWorkspaceSnapshot` leaves it alone.
-    let key = `${WORKSPACE_AUTOSAVE_KEY}.unreadable.${Date.now()}`;
     try {
-      globalThis.localStorage?.setItem(key, autosaved);
+      globalThis.localStorage?.setItem(`${UNREADABLE_PREFIX}${Date.now()}`, autosaved);
       globalThis.localStorage?.removeItem(WORKSPACE_AUTOSAVE_KEY);
     } catch {
-      key = WORKSPACE_AUTOSAVE_KEY;
-    }
-    unreadableAutosave = { key, reason: restored.error };
-  }
-
-  function downloadUnreadableAutosave(): void {
-    if (!unreadableAutosave) return;
-    try {
-      const text = globalThis.localStorage?.getItem(unreadableAutosave.key);
-      if (text) downloadFile("content-studio-workspace.unreadable.json", text);
-    } catch (err) {
-      errorMessage = err instanceof Error ? err.message : "Browser storage cannot be read.";
+      keptAutosave = {
+        key: WORKSPACE_AUTOSAVE_KEY,
+        reason: `The workspace saved in this browser could not be restored: ${restored.error}`,
+      };
     }
   }
 
-  function discardUnreadableAutosave(): void {
-    if (!unreadableAutosave) return;
+  /** Offer saved work that was set aside, in this visit or an earlier one, until it is discarded. */
+  function offerKeptAutosave(): void {
+    if (keptAutosave) return;
+    let keys: string[] = [];
     try {
-      globalThis.localStorage?.removeItem(unreadableAutosave.key);
+      keys = Object.keys(globalThis.localStorage ?? {}).sort();
+    } catch {
+      return;
+    }
+    const key = keys.find((k) => k.startsWith(UNREADABLE_PREFIX) || k.startsWith(OTHER_WINDOW_PREFIX));
+    if (key === undefined) return;
+    if (key.startsWith(OTHER_WINDOW_PREFIX)) {
+      const reason =
+        "Another studio window changed the same files as this one. This window kept its own text, and the other text is saved.";
+      keptAutosave = { key, reason };
+      return;
+    }
+    const read = new ContentWorkspace().importSnapshotJson(readStorage(key) ?? "");
+    const why = read.ok ? "it was set aside earlier" : read.error;
+    keptAutosave = { key, reason: `The workspace saved in this browser could not be restored: ${why}` };
+  }
+
+  function downloadKeptAutosave(): void {
+    if (!keptAutosave) return;
+    const text = readStorage(keptAutosave.key);
+    if (text) downloadFile("content-studio-workspace.kept.json", text);
+    else errorMessage = "Browser storage cannot be read.";
+  }
+
+  function discardKeptAutosave(): void {
+    if (!keptAutosave) return;
+    try {
+      globalThis.localStorage?.removeItem(keptAutosave.key);
     } catch {
       // nothing is left to discard in a browser without storage
     }
-    unreadableAutosave = null;
+    keptAutosave = null;
     syncWorkspaceSnapshot();
+    offerKeptAutosave();
+  }
+
+  /** Take in `theirs`, which another studio window saved over what this one last wrote or read. */
+  function mergeOtherWindow(theirs: string): void {
+    const merged = workspace.mergeSaved(lastAutosave, theirs);
+    if (merged === null) {
+      globalThis.localStorage?.setItem(`${UNREADABLE_PREFIX}${Date.now()}`, theirs);
+      offerKeptAutosave();
+      return;
+    }
+    if (!merged.aside.isEmpty) {
+      globalThis.localStorage?.setItem(
+        `${OTHER_WINDOW_PREFIX}${Date.now()}`,
+        merged.aside.exportSnapshotJson(),
+      );
+      offerKeptAutosave();
+    }
+    stagedFiles = workspace.list();
+    if (merged.taken.length === 0) return;
+    if (merged.taken.includes(selectedPackId) && documentJson !== null) {
+      // Undo leads back to what this window showed.
+      history.record(documentJson);
+      syncHistoryFlags();
+      const staged = workspace.get(selectedPackId);
+      const now = staged?.currentDoc ?? baselineJson;
+      if (now !== null) documentJson = JSON.parse(JSON.stringify(now)) as JsonValue;
+      computedDigest = staged?.digest ?? null;
+      refusals = [...(staged?.refusals ?? [])];
+      rawEditorText = workspace.rawDraftOf(selectedPackId) ?? JSON.stringify(documentJson, null, 2);
+    }
+    statusMessage = `Another studio window changed ${merged.taken.join(", ")}: the new text is shown here too.`;
+  }
+
+  /** Another window wrote to the browser storage that this one saves its workspace in. */
+  function handleStorageChange(e: StorageEvent): void {
+    if (e.key !== WORKSPACE_AUTOSAVE_KEY) return;
+    const stored = readStorage(WORKSPACE_AUTOSAVE_KEY);
+    if (stored === lastAutosave) return;
+    try {
+      // The key goes when the other window's workspace is empty.
+      mergeOtherWindow(stored ?? new ContentWorkspace().exportSnapshotJson());
+      lastAutosave = stored;
+    } catch (err) {
+      reportAutosaveFailure(err);
+    }
   }
 
   onMount(() => {
     restoreAutosavedWorkspace();
+    offerKeptAutosave();
     rpc = new ContentStudioRpc(app.client);
     void refreshCatalogAndLoad("tacsim.crew.ceres");
     return () => {
@@ -633,7 +717,7 @@
       retired = catPack?.retired ?? false;
       baselineJson = staged.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(staged.currentDoc)) as JsonValue;
-      rawEditorText = JSON.stringify(staged.currentDoc, null, 2);
+      showRawTextOf(id);
       computedDigest = staged.digest;
       refusals = [...staged.refusals];
       liveIncrementExport = staged.preserveHistorical;
@@ -665,9 +749,13 @@
       repoPath = res.repo_path;
       latchedVersion = res.latched_version;
       retired = res.retired;
-      baselineJson = JSON.parse(JSON.stringify(res.content)) as JsonValue;
+      baselineJson = repoBaselineOf(res);
       documentJson = res.content;
-      rawEditorText = JSON.stringify(res.content, null, 2);
+      if (res.shipped !== undefined) {
+        statusMessage =
+          "This is the text published to the running world. It was never merged, so a pull request compares it with the repository's text.";
+      }
+      showRawTextOf(res.id);
       computedDigest = null;
       cascadePacks = [];
       liveIncrementExport = false;
@@ -676,22 +764,41 @@
     }
   }
 
+  /** Fill the raw editor for the document just loaded, with its half-typed text if there is one. */
+  function showRawTextOf(id: string): void {
+    const draft = workspace.rawDraftOf(id);
+    rawEditorText = draft ?? JSON.stringify(documentJson, null, 2);
+    if (draft === undefined) return;
+    showRawJson = true;
+    statusMessage =
+      "The raw JSON typed here earlier is back. It does not parse yet: correct it, or press Undo to drop it.";
+  }
+
+  function reportAutosaveFailure(err: unknown): void {
+    const reason = err instanceof Error ? err.message : "storage refused the write";
+    autosaveError = `This browser could not save the workspace (${reason}). A reload would lose ${workspace.size} staged file(s): save a snapshot file from Workspace & PR.`;
+  }
+
   function syncWorkspaceSnapshot(): void {
     stagedFiles = workspace.list();
-    if (unreadableAutosave?.key === WORKSPACE_AUTOSAVE_KEY) {
+    if (keptAutosave?.key === WORKSPACE_AUTOSAVE_KEY) {
       autosaveError = "";
       return;
     }
     try {
       autosaveError = "";
-      if (workspace.size > 0) {
-        globalThis.localStorage?.setItem(WORKSPACE_AUTOSAVE_KEY, workspace.exportSnapshotJson());
+      // A window whose storage event has not come yet still must not write over the other's work.
+      const stored = globalThis.localStorage?.getItem(WORKSPACE_AUTOSAVE_KEY) ?? null;
+      if (stored !== null && stored !== lastAutosave) mergeOtherWindow(stored);
+      const next = workspace.isEmpty ? null : workspace.exportSnapshotJson();
+      if (next !== null) {
+        globalThis.localStorage?.setItem(WORKSPACE_AUTOSAVE_KEY, next);
       } else {
         globalThis.localStorage?.removeItem(WORKSPACE_AUTOSAVE_KEY);
       }
+      lastAutosave = next;
     } catch (err) {
-      const reason = err instanceof Error ? err.message : "storage refused the write";
-      autosaveError = `This browser could not save the workspace (${reason}). A reload would lose ${workspace.size} staged file(s): save a snapshot file from Workspace & PR.`;
+      reportAutosaveFailure(err);
     }
   }
 
@@ -703,6 +810,20 @@
   ): void {
     workspace.stageEdit(packId, path, loaded.baselineDoc, nextDoc, loaded.latchedVersion);
     syncWorkspaceSnapshot();
+  }
+
+  /** Take the reply to a publish from the Stations tab. False when the pack was edited meanwhile. */
+  function applyCompanionPublish(
+    packId: string,
+    path: string,
+    pack: JsonValue,
+    digest: string | null,
+    sentRevision: number,
+  ): boolean {
+    if (!workspace.markChecked(packId, path, pack, digest, [], [], sentRevision)) return false;
+    syncWorkspaceSnapshot();
+    if (selectedPackId === packId) showActiveStagedCopy();
+    return true;
   }
 
   /** Show the staged copy of the open document after something other than its editor changed it. */
@@ -736,6 +857,8 @@
   }
 
   function applyStructuredEdit(nextDoc: JsonValue): void {
+    // The raw editor would lose its half-typed text to this edit, or undo the edit once it parses.
+    if (refuseUnparsedRawText()) return;
     if (documentJson !== null) {
       history.record(documentJson);
     }
@@ -759,13 +882,16 @@
       documentJson = parsed;
       errorMessage = "";
       if (selectedPackId) {
+        workspace.setRawDraft(selectedPackId, null);
         workspace.stageEdit(selectedPackId, repoPath, baselineJson, parsed, latchedVersion);
         syncWorkspaceSnapshot();
       }
       syncHistoryFlags();
     } catch (err) {
-      // A check already sent must not sign the document as if this text were in it.
-      if (selectedPackId) workspace.touch(selectedPackId);
+      if (selectedPackId) {
+        workspace.setRawDraft(selectedPackId, nextText);
+        syncWorkspaceSnapshot();
+      }
       errorMessage = err instanceof Error ? `JSON syntax: ${err.message}` : "Invalid JSON";
     }
   }
@@ -785,6 +911,14 @@
 
   function undoEdit(): void {
     if (!documentJson) return;
+    if (rawSyntaxError) {
+      // The half-typed text is the last edit, and it is in no document of the history.
+      workspace.setRawDraft(selectedPackId, null);
+      rawEditorText = JSON.stringify(documentJson, null, 2);
+      errorMessage = "";
+      syncWorkspaceSnapshot();
+      return;
+    }
     const prev = history.undo(documentJson);
     if (prev !== null) {
       documentJson = prev;
@@ -796,7 +930,7 @@
   }
 
   function redoEdit(): void {
-    if (!documentJson) return;
+    if (!documentJson || refuseUnparsedRawText()) return;
     const next = history.redo(documentJson);
     if (next !== null) {
       documentJson = next;
@@ -893,7 +1027,12 @@
     for (let pass = 0; queue.length > 0 && pass <= workspace.size + 1; pass++) {
       for (const packId of queue) {
         const latest = workspace.get(packId);
-        if (!latest || (packId === selectedPackId && rawSyntaxError)) continue;
+        if (!latest) continue;
+        if (workspace.rawDraftOf(packId) !== undefined) {
+          outcomes.set(packId, "refused");
+          errorMessage = `${packId} holds raw JSON that does not parse yet, so it was not checked. Open it and correct the text.`;
+          continue;
+        }
         const sentRevision = workspace.revisionOf(packId);
         const res = await rpc.request({
           op: "check",
@@ -1043,8 +1182,9 @@
   async function downloadForRepo(): Promise<void> {
     if (!(await checkAndSign()) || !documentJson) return;
     downloadFile(repoPath, formatStagedFileContent(repoPath, documentJson));
-    if (liveIncrementExport && baselineJson && latchedVersion !== null) {
-      const snapPath = historicalSnapshotPath(repoPath, latchedVersion);
+    const historicalVersion = historicalVersionOf(baselineJson, latchedVersion);
+    if (liveIncrementExport && baselineJson && historicalVersion !== null) {
+      const snapPath = historicalSnapshotPath(repoPath, historicalVersion);
       downloadFile(snapPath, formatStagedFileContent(snapPath, baselineJson));
       statusMessage = `Downloaded ${repoPath} and historical snapshot ${snapPath}.`;
     }
@@ -1059,7 +1199,7 @@
   }
 </script>
 
-<svelte:window onkeydown={handleWindowKeydown} />
+<svelte:window onkeydown={handleWindowKeydown} onstorage={handleStorageChange} />
 
 <div class="content-studio">
   <div class="studio-header">
@@ -1206,7 +1346,7 @@
         >
           {showCloneBar ? "Cancel Clone" : "Clone Active"}
         </button>
-        <button type="button" onclick={undoEdit} disabled={!canUndo} title="Undo">Undo</button>
+        <button type="button" onclick={undoEdit} disabled={!canUndo && !rawSyntaxError} title="Undo">Undo</button>
         <button type="button" onclick={redoEdit} disabled={!canRedo} title="Redo">Redo</button>
         <button type="button" onclick={() => void checkAndSign()} disabled={checking || loading}>
           {checking ? "Checking…" : "Check & Sign"}
@@ -1390,14 +1530,14 @@
     </div>
   {/if}
 
-  {#if unreadableAutosave}
+  {#if keptAutosave}
     <div class="banner error" role="alert">
-      The workspace saved in this browser could not be restored: {unreadableAutosave.reason}
-      Its text is kept{unreadableAutosave.key === WORKSPACE_AUTOSAVE_KEY
+      {keptAutosave.reason}
+      The saved text is kept{keptAutosave.key === WORKSPACE_AUTOSAVE_KEY
         ? ", and new edits are not saved in this browser until you discard it"
         : ""}.
-      <button type="button" class="small-btn" onclick={downloadUnreadableAutosave}>Download Saved Text</button>
-      <button type="button" class="small-btn" onclick={discardUnreadableAutosave}>Discard Saved Text</button>
+      <button type="button" class="small-btn" onclick={downloadKeptAutosave}>Download Saved Text</button>
+      <button type="button" class="small-btn" onclick={discardKeptAutosave}>Discard Saved Text</button>
     </div>
   {/if}
   {#if autosaveError}
@@ -1483,7 +1623,7 @@
           checked={liveIncrementExport}
           onchange={(e) => toggleLiveIncrementExport((e.currentTarget as HTMLInputElement).checked)}
         />
-        <span>Live-world version bump (keep historical <code>{historicalSnapshotPath(repoPath, latchedVersion ?? 1)}</code>)</span>
+        <span>Live-world version bump (keep historical <code>{historicalSnapshotPath(repoPath, historicalVersionOf(baselineJson, latchedVersion) ?? 1)}</code>)</span>
       </label>
       <details class="snippet-box">
         <summary>New pack file Rust registration snippet (D-34-5)</summary>
@@ -1500,6 +1640,8 @@
           {rpc}
           onChange={applyStructuredEdit}
           onCompanionChange={stageCompanionEdit}
+          companionRevisionOf={(id) => workspace.revisionOf(id)}
+          onCompanionPublished={applyCompanionPublish}
           onStatus={(msg) => (statusMessage = msg)}
           onError={(msg) => (errorMessage = msg)}
         />

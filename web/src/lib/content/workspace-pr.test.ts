@@ -380,6 +380,59 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(ws.get("top")!.checked).toBe(false);
   });
 
+  it("B-047: does not bring back a requirement that the author took out of a staged dependent", () => {
+    const ws = new ContentWorkspace();
+    const dep = packDoc("dep", 1, [["left", 1], ["right", 1]]);
+    ws.stageEdit("dep", "cast/dep.json", dep, packDoc("dep", 2, [["right", 1]], "left is gone"));
+    ws.stageEdit("left", "atlas/left.json", packDoc("left", 1, []), packDoc("left", 2, []));
+    const before = JSON.stringify(ws.get("dep")!.currentDoc);
+    ws.markChecked("left", "atlas/left.json", packDoc("left", 2, []), "l", [], [
+      cascadeEntry(packDoc("dep", 2, [["left", 2], ["right", 1]]), dep, "d1"),
+    ]);
+    expect(JSON.stringify(ws.get("dep")!.currentDoc)).toBe(before);
+  });
+
+  it("B-044: names a kept copy after the text in it, and raises above the live version", () => {
+    const ws = new ContentWorkspace();
+    // Version 5 is in the repository, and version 6 was published live and never merged.
+    ws.stageEdit("dep", "cast/dep.json", packDoc("dep", 5, [["left", 1]]), packDoc("dep", 6, [["left", 1]]), 6);
+    ws.setPreserveHistorical("dep", true);
+    expect(ws.buildPrFiles().map((f) => f.path)).toEqual([
+      "crates/tacsim/content/cast/dep.json",
+      "crates/tacsim/content/cast/dep-v5.json",
+    ]);
+    ws.stageEdit("left", "atlas/left.json", packDoc("left", 1, []), packDoc("left", 2, []));
+    ws.markChecked("left", "atlas/left.json", packDoc("left", 2, []), "l", [], []);
+    expect(manifestIn(ws, "dep")).toMatchObject({ version: 7, requires: [{ id: "left", version: 2 }] });
+  });
+
+  it("B-046: merges what another window saved, pack by pack", () => {
+    const start = new ContentWorkspace();
+    for (const id of ["mine", "theirs", "both", "dropped"]) start.stageEdit(id, `cast/${id}.json`, null, { n: 0 });
+    const last = start.exportSnapshotJson();
+    const [here, there] = [new ContentWorkspace(), new ContentWorkspace()];
+    here.importSnapshotJson(last);
+    there.importSnapshotJson(last);
+    here.stageEdit("mine", "cast/mine.json", null, { n: 1 });
+    here.stageEdit("both", "cast/both.json", null, { n: 1 });
+    there.stageEdit("theirs", "cast/theirs.json", null, { n: 2 });
+    there.stageEdit("both", "cast/both.json", null, { n: 2 });
+    there.stageEdit("added", "cast/added.json", null, { n: 2 });
+    there.setRawDraft("typed", "{ half");
+    there.revert("dropped");
+    const sent = here.revisionOf("theirs");
+
+    const merged = here.mergeSaved(last, there.exportSnapshotJson())!;
+    expect(merged.taken.sort()).toEqual(["added", "dropped", "theirs", "typed"]);
+    const docs = Object.fromEntries(here.list().map((f) => [f.id, (f.currentDoc as { n: number }).n]));
+    expect(docs).toEqual({ mine: 1, theirs: 2, both: 1, added: 2 });
+    expect(here.rawDraftOf("typed")).toBe("{ half");
+    expect(merged.aside.list().map((f) => [f.id, f.currentDoc])).toEqual([["both", { n: 2 }]]);
+    // A check of the old text that is still on its way must not sign the text taken over.
+    expect(here.revisionOf("theirs")).not.toBe(sent);
+    expect(here.mergeSaved(last, "{ not a snapshot")).toBeNull();
+  });
+
   it("B-048: drops a check's answer when the pack was edited after the check was sent", () => {
     const ws = new ContentWorkspace();
     ws.stageEdit("a", "units/a.json", { n: 0 }, { n: 1 });

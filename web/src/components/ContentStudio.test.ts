@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import ContentStudio from "./ContentStudio.svelte";
 import type { ContentStudioRequest, ContentStudioResponse, JsonValue } from "$lib/proto";
 import type { GameApp } from "$lib/game.svelte";
@@ -396,6 +396,11 @@ describe("ContentStudio.svelte", () => {
     expect(kept).toHaveLength(1);
     expect(globalThis.localStorage.getItem(kept[0]!)).toBe('{"files": [{"id": "half a sna');
 
+    // It is still offered after another reload.
+    cleanup();
+    await openRawCrew(client);
+    expect(screen.getByRole("alert").textContent).toContain("could not be restored");
+
     await fireEvent.click(screen.getByRole("button", { name: "Discard Saved Text" }));
     expect(globalThis.localStorage.getItem(kept[0]!)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -449,32 +454,231 @@ describe("ContentStudio.svelte", () => {
     id, repo_path, family: "station", kind: "campaign_seed", version, entry_count: 1, latched_version: version, retired: false,
   });
 
-  it("B-013 & B-054: an NPC added on the map outlives another tab and a reload, with its baseline", async () => {
-    const catalog = {
-      ...(SAMPLE_CATALOG as Record<string, JsonValue>),
-      packs: [
-        ...((SAMPLE_CATALOG as { packs: JsonValue[] }).packs),
-        { ...packRow(STATION, "atlas/neighborhood.ceres_freeport.json", 4), kind: "neighborhood" },
-        packRow(CAST, "cast/ceres_freeport.json", 7),
-      ],
-    } as JsonValue;
+  const STATION_CATALOG = {
+    ...(SAMPLE_CATALOG as Record<string, JsonValue>),
+    packs: [
+      ...((SAMPLE_CATALOG as { packs: JsonValue[] }).packs),
+      { ...packRow(STATION, "atlas/neighborhood.ceres_freeport.json", 4), kind: "neighborhood" },
+      packRow(CAST, "cast/ceres_freeport.json", 7),
+    ],
+  } as JsonValue;
+  const STATION_DOCS: Record<string, [string, JsonValue]> = {
+    ...SAMPLE_DOCS,
+    [STATION]: ["atlas/neighborhood.ceres_freeport.json", STATION_DOC],
+    [CAST]: ["cast/ceres_freeport.json", CAST_DOC],
+  };
+  const STATION_READS = answerReads(STATION_DOCS, STATION_CATALOG);
+  const openStation = async (): Promise<void> => {
+    await fireEvent.click(screen.getByRole("tab", { name: /Stations/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^NPCs \(/ })).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: /^NPCs \(/ }));
+    await waitFor(() => expect(screen.getByText("Kessler")).toBeTruthy());
+  };
+  const addNpc = async (name: string): Promise<void> => {
+    await fireEvent.input(screen.getByPlaceholderText("e.g. Mira Chen"), { target: { value: name } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add NPC to Room" }));
+  };
+  const openDocument = async (id: string, path: string): Promise<void> => {
+    await fireEvent.change(screen.getByLabelText("Document:"), { target: { value: id } });
+    await waitFor(() => expect(screen.getByRole("button", { name: `Download for Repo (${path})` })).toBeTruthy());
+  };
+
+  it("B-048: a pack published from the map keeps what was edited in another tab meanwhile", async () => {
+    // Edited before the check's reply, and between that and the reply to the publish.
+    for (const editBefore of ["check", "publish"] as const) {
+      globalThis.localStorage.clear();
+      const client = new FakeStudioClient();
+      client.autoRespond = STATION_READS;
+      await openRawCrew(client);
+      await openStation();
+      await addNpc("Mira Chen");
+      const staged = (): JsonValue => stagedInStorage().find((f) => f.id === CAST)!.currentDoc;
+      const sentDoc = staged();
+      const later = JSON.stringify(sentDoc).replace("Mira Chen", "Mira Later");
+      const editInTab = async (): Promise<void> => {
+        await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
+        await openDocument(CAST, "cast/ceres_freeport.json");
+        await fireEvent.input(rawEditor(), { target: { value: later } });
+      };
+      const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
+
+      await fireEvent.click(screen.getByRole("button", { name: "Publish Cast Pack" }));
+      if (editBefore === "check") await editInTab();
+      client.reply(lastInvoke(client, "check").id, {
+        status: "checked", id: CAST, repo_path: "cast/ceres_freeport.json", refusals: [], pack: sentDoc, digest: "1".repeat(64), cascade: [],
+      });
+      await settle();
+      const published = client.invokes.filter((i) => i.request.op === "publish");
+      expect(published, editBefore).toHaveLength(editBefore === "check" ? 0 : 1);
+      if (editBefore === "publish") {
+        await editInTab();
+        client.reply(published[0]!.id, { status: "published", id: CAST, version: 7, refusals: [], summary: "Published.", pack: sentDoc });
+        await settle();
+        expect(screen.getByText(/later edits are kept/)).toBeTruthy();
+      }
+      expect(staged(), editBefore).toEqual(JSON.parse(later));
+      expect(JSON.parse(rawEditor().value), editBefore).toEqual(JSON.parse(later));
+      cleanup();
+    }
+  });
+
+  it("B-048: half-typed raw JSON outlives another tab and a reload, and Undo drops it", async () => {
     const client = new FakeStudioClient();
-    client.autoRespond = answerReads(
-      { ...SAMPLE_DOCS, [STATION]: ["atlas/neighborhood.ceres_freeport.json", STATION_DOC], [CAST]: ["cast/ceres_freeport.json", CAST_DOC] },
-      catalog,
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("First") } });
+    const half = crewNamed("Second").slice(0, -1);
+    await fireEvent.input(rawEditor(), { target: { value: half } });
+
+    await fireEvent.click(screen.getByRole("tab", { name: /Ships & Units/ }));
+    await waitFor(() => expect(rawEditor().value).toContain("tacsim.pack.corvette"));
+    // A check of everything must not sign the pack without the text that the author typed.
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    await fireEvent.click(screen.getAllByRole("button", { name: /Check & Sign All|Check All/ })[0]!);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("does not parse yet"));
+    expect(client.invokes.some((i) => i.request.op === "check")).toBe(false);
+    await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
+    await waitFor(() => expect(rawEditor().value).toBe(half));
+
+    cleanup();
+    render(ContentStudio, { props: { app: makeFakeApp(client) } });
+    await waitFor(() => expect(rawEditor()?.value).toBe(half));
+
+    // A form edit would throw the text away, or be thrown away by it.
+    await fireEvent.click(screen.getByRole("button", { name: /\+ Crew|\+ New Crew|Add Crew/ }));
+    expect(screen.getByRole("alert").textContent).toContain("JSON syntax");
+    expect(rawEditor().value).toBe(half);
+    await fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(rawEditor().value).toBe(crewNamed("First"));
+    expect(globalThis.localStorage.getItem(AUTOSAVE_KEY)).not.toContain("raw_drafts");
+  });
+
+  it("B-046: two studio windows keep each other's edits", async () => {
+    const open = (): { view: ReturnType<typeof within>; editor: () => HTMLTextAreaElement } => {
+      const client = new FakeStudioClient();
+      client.autoRespond = answerReads(SAMPLE_DOCS);
+      const { container } = render(ContentStudio, { props: { app: makeFakeApp(client) } });
+      return {
+        view: within(container),
+        editor: () => container.querySelector("textarea.json-textarea") as HTMLTextAreaElement,
+      };
+    };
+    const show = async (w: ReturnType<typeof open>, tab: RegExp, text: string): Promise<void> => {
+      await fireEvent.click(w.view.getByRole("tab", { name: tab }));
+      await waitFor(() => expect(w.editor().value).toContain(text));
+    };
+    const windows = [open(), open()] as const;
+    const [one, two] = windows;
+    for (const w of windows) {
+      await waitFor(() => expect(w.view.getByRole("button", { name: "Download for Repo (crew/ceres.json)" })).toBeTruthy());
+      await fireEvent.click(w.view.getByRole("button", { name: "Show Raw JSON" }));
+    }
+    const unitNamed = (label: string): string => JSON.stringify(UNIT_DOC).replace('"Corvette"', JSON.stringify(label));
+    const textOf = (id: string): string => JSON.stringify(stagedInStorage().find((f) => f.id === id)?.currentDoc);
+
+    // No storage event has come yet when the second window saves its first edit.
+    await fireEvent.input(one.editor(), { target: { value: crewNamed("Window One") } });
+    await show(two, /Ships & Units/, "tacsim.pack.corvette");
+    await fireEvent.input(two.editor(), { target: { value: unitNamed("Window Two") } });
+    expect(textOf("tacsim.crew.ceres")).toContain("Window One");
+    expect(textOf("tacsim.pack.corvette")).toContain("Window Two");
+
+    // The event brings the first window up to date, also with the document it has open.
+    const announce = (): boolean => window.dispatchEvent(new StorageEvent("storage", { key: AUTOSAVE_KEY }));
+    announce();
+    await waitFor(() => expect(one.view.getByText(/Workspace & PR \(2\)/)).toBeTruthy());
+    await show(two, /NPCs & Cast/, "Window One");
+    await fireEvent.input(two.editor(), { target: { value: crewNamed("Two Again") } });
+    announce();
+    await waitFor(() => expect(one.editor().value).toContain("Two Again"));
+
+    // Both change the same pack at once: each text is kept, and the author is told.
+    await fireEvent.input(one.editor(), { target: { value: crewNamed("From One") } });
+    await fireEvent.input(two.editor(), { target: { value: crewNamed("From Two") } });
+    expect(textOf("tacsim.crew.ceres")).toContain("From Two");
+    expect(two.view.getByRole("alert").textContent).toContain("Another studio window changed the same files");
+    const kept = Object.keys(globalThis.localStorage).filter((k) => k.startsWith(`${AUTOSAVE_KEY}.other_window.`));
+    expect(kept).toHaveLength(1);
+    expect(globalThis.localStorage.getItem(kept[0]!)).toContain("From One");
+  });
+
+  it("B-044: an edit of a live publish is compared with the repository's text in a pull request", async () => {
+    const client = new FakeStudioClient();
+    const reads = answerReads(SAMPLE_DOCS);
+    const live = JSON.parse(crewNamed("Live")) as JsonValue;
+    client.autoRespond = (req) => {
+      const res = reads(req);
+      return req.op === "read" && res?.status === "document" ? { ...res, content: live, shipped: CREW_DOC } : res;
+    };
+    await openRawCrew(client);
+    expect(JSON.parse(rawEditor().value)).toEqual(live);
+    expect(screen.getByText(/It was never merged/)).toBeTruthy();
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Edited") } });
+    expect(stagedInStorage()[0]).toMatchObject({ baselineDoc: CREW_DOC });
+  });
+
+  it("B-050: the storefront wizard keeps a cast that was published live, and stops when a read fails", async () => {
+    // The catalog lists neither the station nor its cast, as after a live publish that was not merged.
+    const run = async (reads: (req: ContentStudioRequest) => ContentStudioResponse | null): Promise<void> => {
+      globalThis.localStorage.clear();
+      const client = new FakeStudioClient();
+      client.autoRespond = reads;
+      await openRawCrew(client);
+      await fireEvent.click(screen.getByRole("button", { name: "New Content Wizard" }));
+      await fireEvent.click(screen.getByRole("button", { name: /Storefront Bundle/ }));
+      await fireEvent.input(screen.getByLabelText("Station Slug"), { target: { value: "ceres_freeport" } });
+      await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    };
+    const docs = answerReads(STATION_DOCS);
+    await run(docs);
+    await waitFor(() => expect(stagedInStorage().map((f) => f.id)).toContain(CAST));
+    const cast = stagedInStorage().find((f) => f.id === CAST)!;
+    expect(cast.baselineDoc).toEqual(CAST_DOC);
+    expect(JSON.stringify(cast.currentDoc)).toContain('"Kessler"');
+    cleanup();
+
+    await run((req) =>
+      req.op === "read" && req.id === CAST ? { status: "error", code: "timeout", message: "No answer." } : docs(req),
     );
-    const openStation = async (): Promise<void> => {
-      await waitFor(() => expect(client.invokes.some((i) => i.request.op === "read")).toBe(true));
-      await waitFor(() => expect(screen.getByRole("tab", { name: /Stations/ })).toBeTruthy());
-      await fireEvent.click(screen.getByRole("tab", { name: /Stations/ }));
-      await waitFor(() => expect(screen.getByRole("button", { name: /^NPCs \(/ })).toBeTruthy());
-      await fireEvent.click(screen.getByRole("button", { name: /^NPCs \(/ }));
-      await waitFor(() => expect(screen.getByText("Kessler")).toBeTruthy());
-    };
-    const addNpc = async (name: string): Promise<void> => {
-      await fireEvent.input(screen.getByPlaceholderText("e.g. Mira Chen"), { target: { value: name } });
-      await fireEvent.click(screen.getByRole("button", { name: "Add NPC to Room" }));
-    };
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("could not be loaded (No answer.)"));
+    expect(stagedInStorage()).toEqual([]);
+  });
+
+  it("a slow assist reply does not change the pack or the NPC opened meanwhile", async () => {
+    const twoNpcs = JSON.parse(JSON.stringify(CREW_DOC)) as { entries: Record<string, { kind: string; def: Record<string, string> }> };
+    twoNpcs.entries["npc.okafor"] = { kind: "npc", def: { ...twoNpcs.entries["npc.kessler"]!.def, name: "Okafor" } };
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads({ ...SAMPLE_DOCS, "tacsim.crew.ceres": ["crew/ceres.json", twoNpcs as unknown as JsonValue] });
+    await openRawCrew(client);
+    const answer = (patch: JsonValue): void =>
+      client.reply(lastInvoke(client, "assist").id, { status: "assisted", patch, model: "m", prompt_hash: "0".repeat(16) });
+    const names = (): Record<string, string> =>
+      Object.fromEntries(
+        Object.entries((stagedInStorage().find((f) => f.id === "tacsim.crew.ceres")!.currentDoc as typeof twoNpcs).entries)
+          .map(([id, e]) => [id, e.def.name!]),
+      );
+
+    // Another NPC of the same pack: the patch goes to the one that it was asked for.
+    await fireEvent.click(screen.getByRole("button", { name: "Apply Brief to Kessler" }));
+    const cards = [...document.querySelectorAll<HTMLElement>(".npc-card")];
+    await fireEvent.click(cards.find((c) => c.textContent?.includes("Okafor"))!);
+    expect(document.querySelector(".npc-card.selected")?.textContent).toContain("Okafor");
+    answer({ npc: { name: "Kessler Drafted" } });
+    await waitFor(() => expect(names()).toEqual({ "npc.kessler": "Kessler Drafted", "npc.okafor": "Okafor" }));
+
+    // Another pack: the draft is dropped, and the author is told.
+    await fireEvent.click(screen.getByRole("button", { name: "LLM Draft New NPC" }));
+    await fireEvent.click(screen.getByRole("tab", { name: /Ships & Units/ }));
+    await waitFor(() => expect(rawEditor().value).toContain("tacsim.pack.corvette"));
+    answer({ slug: "late", npc: { name: "Late" } });
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("it was dropped"));
+    expect(stagedInStorage().map((f) => f.id)).toEqual(["tacsim.crew.ceres"]);
+    expect(rawEditor().value).toBe(JSON.stringify(UNIT_DOC, null, 2));
+  });
+
+  it("B-013 & B-054: an NPC added on the map outlives another tab and a reload, with its baseline", async () => {
+    const client = new FakeStudioClient();
+    client.autoRespond = STATION_READS;
 
     const first = render(ContentStudio, { props: { app: makeFakeApp(client) } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Download for Repo (crew/ceres.json)" })).toBeTruthy());

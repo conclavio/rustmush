@@ -4,7 +4,7 @@
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
-  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
+  import { repoBaselineOf, type StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     type Rect2D,
     type StationBlueprint,
@@ -121,6 +121,8 @@
     baselineDoc: JsonValue | null;
     latchedVersion: number | null;
     dirty: boolean;
+    /** Whether the workspace holds this pack. */
+    staged: boolean;
   }
   type CompanionSlot = "cast" | "lane";
 
@@ -131,6 +133,8 @@
     rpc = null,
     onChange,
     onCompanionChange,
+    companionRevisionOf,
+    onCompanionPublished,
     onStatus,
     onError,
   }: {
@@ -145,6 +149,16 @@
       nextDoc: JsonValue,
       loaded: { baselineDoc: JsonValue | null; latchedVersion: number | null },
     ) => void;
+    /** The workspace's edit count of a pack. Both this and the next are needed to publish one. */
+    companionRevisionOf?: (packId: string) => number;
+    /** Hand over what was published. False when the pack was edited since `sentRevision`. */
+    onCompanionPublished?: (
+      packId: string,
+      repoPath: string,
+      pack: JsonValue,
+      digest: string | null,
+      sentRevision: number,
+    ) => boolean;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
   } = $props();
@@ -174,6 +188,7 @@
     baselineDoc: null,
     latchedVersion: null,
     dirty: false,
+    staged: false,
   };
   let companions = $state.raw<Record<CompanionSlot, CompanionPack>>({
     cast: NO_COMPANION,
@@ -365,18 +380,17 @@
     const packId = blueprint?.packId ?? "";
     if (!packId) return;
     const castId = castPackIdForStation(packId);
-    const known = (catalog?.packs.length ?? 0) > 0;
-    const castPack = catalog?.packs.find((p) => p.id === castId);
+    const castPath =
+      catalog?.packs.find((p) => p.id === castId)?.repo_path ?? castRepoPathForStation(packId);
     const laneMeta = resolveLanePackMeta();
-    const key = [packId, rpc !== null, known, castPack !== undefined, laneMeta.id].join("|");
+    const key = [packId, rpc !== null, castPath, laneMeta.id].join("|");
     if (key === loadedForStation) return;
     loadedForStation = key;
     untrack(() => {
-      const castPath = castPack?.repo_path ?? castRepoPathForStation(packId);
-      void loadCompanion("cast", castId, castPath, known && castPack === undefined);
+      void loadCompanion("cast", castId, castPath);
       // The lane pack serves every station, so it stays loaded from one to the next.
       if (lane.id !== laneMeta.id || lane.state !== "ready") {
-        void loadCompanion("lane", laneMeta.id, laneMeta.repoPath, false);
+        void loadCompanion("lane", laneMeta.id, laneMeta.repoPath);
       }
     });
   });
@@ -390,6 +404,11 @@
         if (staged && JSON.stringify(staged.currentDoc) !== JSON.stringify(companions[slot].doc)) {
           companionLoads[slot] += 1;
           putCompanion(slot, stagedCompanion(staged));
+        } else if (staged) {
+          putCompanion(slot, { staged: true });
+        } else if (companions[slot].staged) {
+          // Reverted in another studio window: the next edit must not start from the dropped text.
+          void loadCompanion(slot, companions[slot].id, companions[slot].repoPath);
         }
       }
     });
@@ -409,16 +428,16 @@
       baselineDoc: staged.baselineDoc,
       latchedVersion: staged.latchedVersion,
       dirty: true,
+      staged: true,
     };
   }
 
-  /** Load a companion pack: the author's staged copy if there is one, else the server's text. */
-  async function loadCompanion(
-    slot: CompanionSlot,
-    id: string,
-    repoPath: string,
-    absent: boolean,
-  ): Promise<void> {
+  /**
+   * Load a companion pack: the author's staged copy if there is one, else the server's text. Only the
+   * server can say that there is no such pack: the catalog does not list one that was published live
+   * and never merged.
+   */
+  async function loadCompanion(slot: CompanionSlot, id: string, repoPath: string): Promise<void> {
     companionLoads[slot] += 1;
     const load = companionLoads[slot];
     const stagedNow = (): StagedWorkspaceFile | undefined => stagedFiles.find((f) => f.id === id);
@@ -427,8 +446,7 @@
       putCompanion(slot, stagedCompanion(before));
       return;
     }
-    putCompanion(slot, { ...NO_COMPANION, id, repoPath, state: absent ? "none" : "loading" });
-    if (absent) return;
+    putCompanion(slot, { ...NO_COMPANION, id, repoPath, state: "loading" });
     if (!rpc) {
       putCompanion(slot, { state: "failed", error: "Not connected to the server." });
       return;
@@ -443,7 +461,7 @@
         repoPath: res.repo_path || repoPath,
         state: "ready",
         doc: res.content,
-        baselineDoc: res.content,
+        baselineDoc: repoBaselineOf(res),
         latchedVersion: res.latched_version,
       });
     } else if (res.status === "error" && res.code === "not_found") {
@@ -455,14 +473,14 @@
   }
 
   function retryCompanion(slot: CompanionSlot): void {
-    void loadCompanion(slot, companions[slot].id, companions[slot].repoPath, false);
+    void loadCompanion(slot, companions[slot].id, companions[slot].repoPath);
   }
 
   /** Keep an edit of a companion pack here and hand it to the workspace with its baseline. */
-  function commitCompanion(slot: CompanionSlot, nextDoc: JsonValue, dirty = true): void {
+  function commitCompanion(slot: CompanionSlot, nextDoc: JsonValue): void {
     // A read still on its way must not put the server's text over this edit.
     companionLoads[slot] += 1;
-    putCompanion(slot, { doc: nextDoc, dirty, state: "ready", error: "" });
+    putCompanion(slot, { doc: nextDoc, dirty: true, state: "ready", error: "" });
     const { id, repoPath, baselineDoc, latchedVersion } = companions[slot];
     onCompanionChange?.(id, repoPath, nextDoc, { baselineDoc, latchedVersion });
   }
@@ -888,45 +906,48 @@
   }
 
   async function publishCompanionPack(slot: CompanionSlot): Promise<void> {
-    const { id: packId, doc } = companions[slot];
-    if (!rpc || !doc) return;
-    // Each edit makes a new document, so the same one still held means no edit since the click.
-    const stillSent = (): boolean => companions[slot].id === packId && companions[slot].doc === doc;
+    const { id: packId, repoPath, doc } = companions[slot];
+    if (!rpc || !doc || !companionRevisionOf || !onCompanionPublished) return;
+    // The author may leave this tab and edit the pack in another while the replies are on their way.
+    // This component is gone then, so the workspace is asked, not the copy held here.
+    const [server, revisionOf, handOver] = [rpc, companionRevisionOf, onCompanionPublished];
+    const sentRevision = revisionOf(packId);
     companionBusy = true;
-    const checkRes = await rpc.request({ op: "check", id: packId, content: doc, live_check: true });
-    if (checkRes.status === "error") {
-      companionBusy = false;
-      onError?.(checkRes.message);
-      return;
-    }
-    if (checkRes.status === "checked" && checkRes.refusals.length > 0) {
-      companionBusy = false;
-      onError?.(`${packId} check refused: ${checkRes.refusals.join("; ")}`);
-      return;
-    }
-    if (!stillSent()) {
-      companionBusy = false;
-      onError?.(`${packId} changed while it was checked, so nothing was published. Publish it again.`);
-      return;
-    }
-    const signed = checkRes.status === "checked" && checkRes.pack ? checkRes.pack : doc;
-    const pubRes = await rpc.request({ op: "publish", id: packId, content: signed, relocate_npcs: [] });
-    companionBusy = false;
-    if (pubRes.status === "error") {
-      onError?.(pubRes.message);
-      return;
-    }
-    if (pubRes.status === "published") {
+    try {
+      const checkRes = await server.request({ op: "check", id: packId, content: doc, live_check: true });
+      if (checkRes.status === "error") {
+        onError?.(checkRes.message);
+        return;
+      }
+      if (checkRes.status !== "checked") return;
+      if (checkRes.refusals.length > 0) {
+        onError?.(`${packId} check refused: ${checkRes.refusals.join("; ")}`);
+        return;
+      }
+      if (revisionOf(packId) !== sentRevision) {
+        onError?.(`${packId} changed while it was checked, so nothing was published. Publish it again.`);
+        return;
+      }
+      const signed = checkRes.pack ?? doc;
+      const pubRes = await server.request({ op: "publish", id: packId, content: signed, relocate_npcs: [] });
+      if (pubRes.status === "error") {
+        onError?.(pubRes.message);
+        return;
+      }
+      if (pubRes.status !== "published") return;
       if (pubRes.refusals.length > 0) {
         onError?.(`${packId} publish refused: ${pubRes.refusals.join("; ")}`);
         return;
       }
-      if (!stillSent()) {
+      const published = pubRes.pack ?? signed;
+      if (!handOver(packId, repoPath, published, checkRes.digest, sentRevision)) {
         onStatus?.(`${pubRes.summary} Your later edits are kept and are not published yet.`);
         return;
       }
-      commitCompanion(slot, pubRes.pack ?? signed, false);
+      if (companions[slot].id === packId) putCompanion(slot, { doc: published, dirty: false });
       onStatus?.(pubRes.summary);
+    } finally {
+      companionBusy = false;
     }
   }
 

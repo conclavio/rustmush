@@ -253,6 +253,34 @@ export function formatStagedFileContent(repoPath: string, doc: JsonValue): strin
   return formatCanonicalJson(doc);
 }
 
+/**
+ * What a document's edits start from, as a pull request compares it. After a live publish the server
+ * reads out the published text, which the repository does not have, and sends the repository's beside it.
+ */
+export function repoBaselineOf(doc: { content: JsonValue; shipped?: JsonValue }): JsonValue {
+  return cloneJson(doc.shipped ?? doc.content);
+}
+
+/**
+ * The version that names a kept `-vN` copy of `baselineDoc`, or null when no copy is to be kept. It is
+ * the copy's own version: the running world may have latched a later one that was never merged.
+ */
+export function historicalVersionOf(
+  baselineDoc: JsonValue | null,
+  latchedVersion: number | null,
+): number | null {
+  if (!baselineDoc || latchedVersion === null) return null;
+  const own = manifestOf(baselineDoc)?.version;
+  return typeof own === "number" ? own : latchedVersion;
+}
+
+function historicalPrFile(f: StagedWorkspaceFile): { path: string; content: string } | null {
+  const version = f.preserveHistorical ? historicalVersionOf(f.baselineDoc, f.latchedVersion) : null;
+  if (version === null || !f.baselineDoc) return null;
+  const snapPath = historicalSnapshotPath(f.repoPath, version);
+  return { path: fullRepoPath(snapPath), content: formatStagedFileContent(snapPath, f.baselineDoc) };
+}
+
 /** Build the exact repo file payloads (including optional historical snapshots) for `/api/content-studio/pr` or offline export. */
 export function buildStagedPrFiles(
   files: ReadonlyArray<StagedWorkspaceFile>,
@@ -263,13 +291,8 @@ export function buildStagedPrFiles(
       path: fullRepoPath(f.repoPath),
       content: formatStagedFileContent(f.repoPath, f.currentDoc),
     });
-    if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
-      const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
-      out.push({
-        path: fullRepoPath(snapPath),
-        content: formatStagedFileContent(snapPath, f.baselineDoc),
-      });
-    }
+    const historical = historicalPrFile(f);
+    if (historical) out.push(historical);
   }
   return out;
 }
@@ -287,13 +310,8 @@ export function buildPreflightPrFiles(
         : undefined,
       content: formatStagedFileContent(f.repoPath, f.currentDoc),
     });
-    if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
-      const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
-      out.push({
-        path: fullRepoPath(snapPath),
-        content: formatStagedFileContent(snapPath, f.baselineDoc),
-      });
-    }
+    const historical = historicalPrFile(f);
+    if (historical) out.push(historical);
   }
   return out;
 }
@@ -322,13 +340,8 @@ export async function buildPreflightPrFilesAsync(
       }
     }
     out.push(entry);
-    if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
-      const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
-      out.push({
-        path: fullRepoPath(snapPath),
-        content: formatStagedFileContent(snapPath, f.baselineDoc),
-      });
-    }
+    const historical = historicalPrFile(f);
+    if (historical) out.push(historical);
   }
   return out;
 }
@@ -452,14 +465,43 @@ export class ContentWorkspace {
   /** Counts the edits of each pack, and outlives its staged entry so that no count repeats. */
   #revisions = new Map<string, number>();
 
+  /** Raw JSON that does not parse yet, by pack. It is in no staged document, but it is the author's. */
+  #rawDrafts = new Map<string, string>();
+
   /** The edit count of a pack. A request notes it, and `markChecked` compares it with the reply. */
   revisionOf(id: string): number {
     return this.#revisions.get(id) ?? 0;
   }
 
-  /** Note that the author changed a pack in a way that cannot be staged (half-typed raw JSON). */
-  touch(id: string): void {
+  #touch(id: string): void {
     this.#revisions.set(id, this.revisionOf(id) + 1);
+  }
+
+  rawDraftOf(id: string): string | undefined {
+    return this.#rawDrafts.get(id);
+  }
+
+  /**
+   * Keep raw JSON that does not parse yet, or drop it with `null`. It counts as an edit and takes the
+   * signature away, so that nothing signs or sends the pack as if the text were in it.
+   */
+  setRawDraft(id: string, text: string | null): void {
+    if (text === null) {
+      this.#rawDrafts.delete(id);
+      return;
+    }
+    this.#rawDrafts.set(id, text);
+    this.#touch(id);
+    const entry = this.#files.get(id);
+    if (entry) {
+      entry.checked = false;
+      entry.digest = null;
+    }
+  }
+
+  /** Whether there is nothing in here that a reload would lose. */
+  get isEmpty(): boolean {
+    return this.#files.size === 0 && this.#rawDrafts.size === 0;
   }
 
   stageEdit(
@@ -470,7 +512,7 @@ export class ContentWorkspace {
     latchedVersion: number | null = null,
   ): void {
     const existing = this.#files.get(id);
-    this.touch(id);
+    this.#touch(id);
     this.#files.set(id, {
       id,
       repoPath,
@@ -556,7 +598,7 @@ export class ContentWorkspace {
   #rewriteDependent(id: string, nextDoc: JsonValue): boolean {
     const entry = this.#files.get(id);
     if (!entry || sameApartFromDigest(entry.currentDoc, nextDoc)) return false;
-    this.touch(id);
+    this.#touch(id);
     this.#files.set(id, { ...entry, currentDoc: nextDoc, checked: false, digest: null, refusals: [] });
     return true;
   }
@@ -589,9 +631,11 @@ export class ContentWorkspace {
           }
         }
         if (!drifted) continue;
-        const shipped = manifestOf(f.baselineDoc)?.version;
-        if (typeof shipped === "number" && typeof manifest.version === "number" && manifest.version <= shipped) {
-          manifest.version = shipped + 1;
+        // Another text may be out under the baseline's version, and under the running world's.
+        const baseline = manifestOf(f.baselineDoc)?.version;
+        const taken = Math.max(typeof baseline === "number" ? baseline : 0, f.latchedVersion ?? 0);
+        if (taken > 0 && typeof manifest.version === "number" && manifest.version <= taken) {
+          manifest.version = taken + 1;
         }
         manifest.digest = "0".repeat(64);
         if (this.#rewriteDependent(f.id, nextDoc)) changed = true;
@@ -606,13 +650,15 @@ export class ContentWorkspace {
 
   revert(id: string): StagedWorkspaceFile | null {
     const entry = this.#files.get(id) ?? null;
-    if (this.#files.delete(id)) this.touch(id);
+    const hadDraft = this.#rawDrafts.delete(id);
+    if (this.#files.delete(id) || hadDraft) this.#touch(id);
     return entry;
   }
 
   clear(): void {
-    for (const id of this.#files.keys()) this.touch(id);
+    for (const id of [...this.#files.keys(), ...this.#rawDrafts.keys()]) this.#touch(id);
     this.#files.clear();
+    this.#rawDrafts.clear();
   }
 
   get(id: string): StagedWorkspaceFile | undefined {
@@ -657,6 +703,7 @@ export class ContentWorkspace {
         kind: "rustmush_content_workspace_snapshot",
         saved_at: new Date().toISOString(),
         files: this.list(),
+        ...(this.#rawDrafts.size > 0 ? { raw_drafts: Object.fromEntries(this.#rawDrafts) } : {}),
       },
       null,
       2,
@@ -723,8 +770,14 @@ export class ContentWorkspace {
       }
       this.clear();
       for (const [k, v] of next.entries()) {
-        this.touch(k);
+        this.#touch(k);
         this.#files.set(k, v);
+      }
+      const drafts = parsed.raw_drafts;
+      if (drafts && typeof drafts === "object" && !Array.isArray(drafts)) {
+        for (const [id, text] of Object.entries(drafts)) {
+          if (typeof text === "string") this.setRawDraft(id, text);
+        }
       }
       return { ok: true, count: this.#files.size };
     } catch (err) {
@@ -733,6 +786,46 @@ export class ContentWorkspace {
         error: err instanceof Error ? err.message : "Failed to parse workspace snapshot JSON.",
       };
     }
+  }
+
+  /**
+   * Take in what another window saved over this one's autosave. `lastJson` is the text that this window
+   * last wrote or read, so it shows who changed what: a pack that only the other window changed is
+   * taken over, and one that only this window changed stays. A pack that both changed stays as it is
+   * here, and the other text goes into `aside`. Returns null when `theirsJson` cannot be read.
+   */
+  mergeSaved(
+    lastJson: string | null,
+    theirsJson: string,
+  ): { taken: string[]; aside: ContentWorkspace } | null {
+    const last = new ContentWorkspace();
+    const theirs = new ContentWorkspace();
+    if (lastJson !== null) last.importSnapshotJson(lastJson);
+    if (!theirs.importSnapshotJson(theirsJson).ok) return null;
+    const aside = new ContentWorkspace();
+    const taken = new Set<string>();
+    const mergeMap = <T>(pick: (ws: ContentWorkspace) => Map<string, T>, textOf: (v: T) => string): void => {
+      const text = (ws: ContentWorkspace, id: string): string | null => {
+        const value = pick(ws).get(id);
+        return value === undefined ? null : textOf(value);
+      };
+      for (const id of new Set([...pick(this).keys(), ...pick(theirs).keys(), ...pick(last).keys()])) {
+        const [mine, other, before] = [text(this, id), text(theirs, id), text(last, id)];
+        if (other === before || other === mine) continue;
+        const value = pick(theirs).get(id);
+        if (mine !== before) {
+          if (value !== undefined) pick(aside).set(id, value);
+          continue;
+        }
+        if (value === undefined) pick(this).delete(id);
+        else pick(this).set(id, value);
+        this.#touch(id);
+        taken.add(id);
+      }
+    };
+    mergeMap((ws) => ws.#files, (file) => stableStringify(file as unknown as JsonValue));
+    mergeMap((ws) => ws.#rawDrafts, (draft) => draft);
+    return { taken: [...taken], aside };
   }
 }
 
@@ -846,21 +939,19 @@ function mergeCascadeRequiresIntoDraft(
   }
   if (pinUpdates.size > 0) {
     const existingReqs = Array.isArray(mm.requires) ? [...mm.requires] : [];
-    const seen = new Set<string>();
+    // The server knows the shipped pins only. One that is not in the draft was taken out by the author,
+    // and a check of the draft adds back those that its entries need.
+    let pinned = false;
     const nextReqs = existingReqs.map((r) => {
       if (!r || typeof r !== "object" || Array.isArray(r)) return r;
       const ro = { ...(r as Record<string, unknown>) };
       if (typeof ro.id === "string" && pinUpdates.has(ro.id)) {
         ro.version = pinUpdates.get(ro.id)!;
-        seen.add(ro.id);
+        pinned = true;
       }
       return ro;
     });
-    for (const [reqId, reqVer] of pinUpdates.entries()) {
-      if (!seen.has(reqId)) {
-        nextReqs.push({ id: reqId, version: reqVer });
-      }
-    }
+    if (!pinned) return merged;
     mm.requires = nextReqs;
   }
   if (typeof cm.version === "number" && Number.isFinite(cm.version)) {
@@ -983,7 +1074,9 @@ export async function submitContentPr(
   bearerToken: string,
   payload: SubmitContentPrRequest,
   fetchFn: typeof fetch = fetch,
-): Promise<{ ok: true; data: SubmitContentPrResponse } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; data: SubmitContentPrResponse } | { ok: false; error: string; conflict?: boolean }
+> {
   try {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (bearerToken.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
@@ -997,6 +1090,7 @@ export async function submitContentPr(
       return {
         ok: false,
         error: typeof body.error === "string" ? body.error : `Request failed (${res.status})`,
+        conflict: res.status === 409,
       };
     }
     return { ok: true, data: body as unknown as SubmitContentPrResponse };

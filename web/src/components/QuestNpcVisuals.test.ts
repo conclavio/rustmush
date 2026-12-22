@@ -75,6 +75,52 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     expect(screen.getAllByText(/Deliver ore/i).length).toBeGreaterThanOrEqual(1);
   });
 
+  it("a slow assist reply goes to its own quest, or nowhere once another pack is open", async () => {
+    const quest = (title: string): JsonValue => ({
+      kind: "quest",
+      def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title, prerequisite: { open: {} }, checkpoints: [] },
+    });
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.quests.survey_work", version: 1, requires: [] },
+      entries: { "quest.first": quest("First"), "quest.second": quest("Second") },
+    };
+    const replies: Array<(r: unknown) => void> = [];
+    const [onChange, onError] = [vi.fn(), vi.fn()];
+    const props = {
+      packId: "tacsim.quests.survey_work",
+      latchedVersion: 1,
+      documentJson: doc,
+      catalog: emptyCatalog(),
+      rpc: { request: () => new Promise((done) => replies.push(done)) } as never,
+      onChange,
+      onStatus: vi.fn(),
+      onError,
+    };
+    const view = render(QuestStudio, props);
+    const answer = async (): Promise<void> => {
+      replies.pop()!({ status: "assisted", patch: { introduction: "Drafted." }, model: "m", prompt_hash: "0".repeat(16) });
+      await new Promise((done) => setTimeout(done, 0));
+    };
+    const ask = (): Promise<unknown> => fireEvent.click(view.getByRole("button", { name: "LLM Draft into Active Quest" }));
+
+    await ask();
+    await fireEvent.click(view.getByLabelText("Select quest Second"));
+    await answer();
+    const next = onChange.mock.calls[0]![0] as { entries: Record<string, JsonValue> };
+    expect(JSON.stringify(next.entries["quest.first"])).toContain("Drafted.");
+    expect(next.entries["quest.second"]).toEqual(quest("Second"));
+
+    await ask();
+    await view.rerender({ ...props, packId: "tacsim.quests.other" });
+    await answer();
+    await ask();
+    view.unmount();
+    await answer();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining("it was dropped"));
+  });
+
   it("renders NPC Station Roster & Lore-Pool Network SVG and UTF-8 byte budget gauges", () => {
     const catalog = emptyCatalog();
     catalog.stations = [

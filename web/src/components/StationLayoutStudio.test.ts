@@ -288,6 +288,8 @@ describe("StationLayoutStudio component", () => {
         rpc: rpc as never,
         onChange,
         onCompanionChange,
+        companionRevisionOf: () => 1,
+        onCompanionPublished: () => true,
         onStatus,
       },
     });
@@ -1162,13 +1164,52 @@ describe("StationLayoutStudio companion packs", () => {
     );
     expect(view.getByText("Kessler")).toBeTruthy();
 
-    // This station has no cast pack yet, so the first NPC starts one.
+    // This station has no cast pack yet, so the first NPC starts one, once the server has said so.
     await view.rerender({ ...props, documentJson: stationOf("neighborhood.luna_yard") });
     expect(view.queryByText("Kessler")).toBeNull();
+    await addNpc(view, "Mira Chen");
+    expect(onCompanionChange).not.toHaveBeenCalled();
+    await rpc.answer(LUNA_CAST, { status: "error", code: "not_found", message: "Unknown document." });
     await addNpc(view, "Mira Chen");
     const [id, path, doc] = onCompanionChange.mock.calls[0]!;
     expect([id, path]).toEqual([LUNA_CAST, "cast/luna_yard.json"]);
     expect(JSON.stringify(doc)).not.toContain("Kessler");
+  });
+
+  it("B-050: opens a cast that was published live, though the catalog does not list it", async () => {
+    const rpc = heldRpc();
+    const onCompanionChange = vi.fn();
+    const view = render(StationLayoutStudio, {
+      props: {
+        documentJson: stationOf("neighborhood.luna_yard"),
+        catalog: catalogOf([LANE, "lane/ceres_phobos.json"]),
+        rpc: rpc as never,
+        onChange: vi.fn(),
+        onCompanionChange,
+      },
+    });
+    await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
+    await rpc.answer(LUNA_CAST, documentReply(LUNA_CAST, castDocOf(LUNA_CAST, "Okafor"), "cast/luna_yard.json"));
+    expect(view.getByText("Okafor")).toBeTruthy();
+    await addNpc(view, "Mira Chen");
+    expect(JSON.stringify(onCompanionChange.mock.calls[0]![2])).toContain("Okafor");
+  });
+
+  it("B-044: compares an edit of a live publish with the repository's text", async () => {
+    const rpc = heldRpc();
+    const onCompanionChange = vi.fn();
+    const view = render(StationLayoutStudio, {
+      props: { documentJson: makeStationDoc(), catalog: null, rpc: rpc as never, onChange: vi.fn(), onCompanionChange },
+    });
+    await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
+    const shipped = castDocOf(FREEPORT_CAST, "Kessler Shipped");
+    await rpc.answer(FREEPORT_CAST, {
+      ...documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler Live"), "cast/ceres_freeport.json"),
+      shipped,
+    });
+    await addNpc(view, "Mira Chen");
+    expect(JSON.stringify(onCompanionChange.mock.calls[0]![2])).toContain("Kessler Live");
+    expect(onCompanionChange.mock.calls[0]![3]).toMatchObject({ baselineDoc: shipped });
   });
 
   it("B-049: drops a slow cast reply once another station is open", async () => {
@@ -1196,7 +1237,8 @@ describe("StationLayoutStudio companion packs", () => {
 
   it("B-048: keeps an NPC added while the cast pack was on its way to the world", async () => {
     const rpc = heldRpc();
-    const onCompanionChange = vi.fn();
+    let revision = 0;
+    const onCompanionChange = vi.fn(() => void (revision += 1));
     const onStatus = vi.fn();
     const view = render(StationLayoutStudio, {
       props: {
@@ -1205,6 +1247,9 @@ describe("StationLayoutStudio companion packs", () => {
         rpc: rpc as never,
         onChange: vi.fn(),
         onCompanionChange,
+        companionRevisionOf: () => revision,
+        onCompanionPublished: (_id: string, _path: string, _pack: JsonValue, _digest: string | null, sent: number) =>
+          sent === revision,
         onStatus,
       },
     });
@@ -1214,7 +1259,7 @@ describe("StationLayoutStudio companion packs", () => {
       documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler"), "cast/ceres_freeport.json"),
     );
     await addNpc(view, "Mira Chen");
-    const first = onCompanionChange.mock.calls[0]![2] as JsonValue;
+    const first = (onCompanionChange.mock.calls[0] as unknown[])[2] as JsonValue;
     await fireEvent.click(view.getByRole("button", { name: "Publish Cast Pack" }));
     await rpc.answer(FREEPORT_CAST, {
       status: "checked", id: FREEPORT_CAST, repo_path: "", refusals: [], digest: "a", pack: first, cascade: [],
