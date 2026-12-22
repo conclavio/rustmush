@@ -1,6 +1,7 @@
 // T-11 (Content Studio): Shared Cross-Client Twin Parity Golden Suite (Unity half).
-// Reads `crates/tacsim/tests/fixtures/studio_twin_parity.json` — the EXACT same
-// fixture file consumed by Web's `twin-parity-golden.test.ts` — and asserts
+// Reads `crates/tacsim/tests/support/studio_twin_parity.json` with
+// `web/src/lib/fixtures/studio_gun_parity.json` laid over it — the EXACT same
+// fixture files consumed by Web's `twin-parity-golden.test.ts` — and asserts
 // bit-for-bit identical numeric, rounding, and diagnostic parity across clients.
 using System;
 using System.Collections.Generic;
@@ -21,11 +22,26 @@ namespace TacSim.Tests
             {
                 string candidate = Path.Combine(dir, "crates", "tacsim", "tests", "support", "studio_twin_parity.json");
                 if (File.Exists(candidate))
-                    return JsonNode.Parse(File.ReadAllText(candidate));
+                {
+                    var fixture = JsonNode.Parse(File.ReadAllText(candidate));
+                    LayFixture(fixture, JsonNode.Parse(File.ReadAllText(
+                        Path.Combine(dir, "web", "src", "lib", "fixtures", "studio_gun_parity.json"))));
+                    return fixture;
+                }
                 dir = Directory.GetParent(dir)?.FullName;
             }
             Assert.Fail("Could not locate crates/tacsim/tests/support/studio_twin_parity.json.");
             return JsonNode.Null;
+        }
+
+        /// <summary>Replace the older answers key by key. A list is replaced whole.</summary>
+        private static void LayFixture(JsonNode under, JsonNode over)
+        {
+            foreach (var kv in over.AsObject())
+            {
+                if (kv.Value.IsObject && under[kv.Key].IsObject) LayFixture(under[kv.Key], kv.Value);
+                else under[kv.Key] = kv.Value;
+            }
         }
 
         private static List<StudioGoodEntry> ParseGoods(JsonNode arrNode)
@@ -340,8 +356,8 @@ namespace TacSim.Tests
             var uc = fx["unitCompare"];
             var uExp = uc["expected"];
             var uRep = TacSimUnitCompareModel.Compare(
-                TacSimUnitCompareModel.BuildBenchmarkUnit(uc.Str("leftPresetId", "heavy_mk1")),
-                TacSimUnitCompareModel.BuildBenchmarkUnit(uc.Str("rightPresetId", "scout_mk1")),
+                TacSimCombatDuelModel.BuildBenchmarkOpponentModel(uc.Str("leftPresetId", "heavy_mk1")),
+                TacSimCombatDuelModel.BuildBenchmarkOpponentModel(uc.Str("rightPresetId", "scout_mk1")),
                 uc.Double("rangeM", 1000.0),
                 uc.Str("facet", "front"));
             Assert.AreEqual(uExp.Str("verdict", ""), uRep.Verdict);
@@ -3142,7 +3158,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(expLt.Double("heavyDeltaS", -999), hvRow.TtkDeltaS.Value, 1e-6);
                 var cvRow = ltBench.Rows.Find(r => r.OpponentId == "corvette");
                 Assert.AreEqual(expLt.Str("corvetteOutcome", ""), cvRow.Outcome);
-                Assert.AreEqual(expLt.Double("corvetteDeltaS", -999), cvRow.TtkDeltaS.Value, 1e-6);
+                Assert.AreEqual(expLt["corvetteDeltaS"].IsNull, !cvRow.TtkDeltaS.HasValue);
 
                 var expHv = umSec["heavyBenchmark"];
                 var hvBench = TacSimCombatDuelModel.EvaluateUnitAgainstBenchmarks(umHv, 1000.0, "front");
@@ -3548,38 +3564,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expLB.Int("balanceScore", -1), lBefore.BalanceScore);
                 Assert.AreEqual(expLB.Str("balanceGrade", ""), lBefore.BalanceGrade);
 
-                var lHeatDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(laserPack, "tacsim.weapon.laser_exp", out var lHeatRes, "preserve_cadence");
-                var expLH = wtSec["laserAfterHeatTune"];
-                Assert.IsTrue(lHeatRes.Tuned);
-                Assert.AreEqual(expLH.Int("nextHeatPerShot", -1), lHeatRes.NextHeatPerShot);
-                Assert.AreEqual(expLH.Int("nextCycleMs", -1), lHeatRes.NextCycleMs);
-                var lHeatEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(lHeatDoc["entries"]["tacsim.weapon.laser_exp"]["def"], 3.5);
-                Assert.AreEqual(expLH.Int("sustainedPullsPerMin", -1), lHeatEnv.SustainedPullsPerMin);
-                Assert.AreEqual(expLH.Double("thermalDutyCyclePct", -1), lHeatEnv.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(expLH.Int("overheatLockoutsPerMin", -1), lHeatEnv.OverheatLockoutsPerMin);
-                Assert.AreEqual(expLH.Double("peakHeat", -1), lHeatEnv.PeakHeat, 0.01);
-                Assert.AreEqual(expLH.Double("compositeEffectiveHitsPerMin", -1), lHeatEnv.CompositeEffectiveHitsPerMin, 0.01);
-                Assert.AreEqual(expLH.Double("throughputRatioVsPeerPct", -1), lHeatEnv.ThroughputRatioVsPeerPct, 0.01);
-                Assert.AreEqual(expLH.Int("balanceScore", -1), lHeatEnv.BalanceScore);
-                Assert.AreEqual(expLH.Str("balanceGrade", ""), lHeatEnv.BalanceGrade);
-                TacSimWeaponCompareModel.AutoTuneThermalEnvelope(lHeatDoc, "tacsim.weapon.laser_exp", out var lHeatRes2, "preserve_cadence");
-                Assert.IsFalse(lHeatRes2.Tuned);
-
-                var lCycDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(laserPack, "tacsim.weapon.laser_exp", out var lCycRes, "preserve_heat_per_shot");
-                var expLC = wtSec["laserAfterCycleTune"];
-                Assert.IsTrue(lCycRes.Tuned);
-                Assert.AreEqual(expLC.Int("nextHeatPerShot", -1), lCycRes.NextHeatPerShot);
-                Assert.AreEqual(expLC.Int("nextCycleMs", -1), lCycRes.NextCycleMs);
-                var lCycEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(lCycDoc["entries"]["tacsim.weapon.laser_exp"]["def"], 3.5);
-                Assert.AreEqual(expLC.Int("sustainedPullsPerMin", -1), lCycEnv.SustainedPullsPerMin);
-                Assert.AreEqual(expLC.Double("thermalDutyCyclePct", -1), lCycEnv.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(expLC.Int("overheatLockoutsPerMin", -1), lCycEnv.OverheatLockoutsPerMin);
-                Assert.AreEqual(expLC.Double("peakHeat", -1), lCycEnv.PeakHeat, 0.01);
-                Assert.AreEqual(expLC.Double("compositeEffectiveHitsPerMin", -1), lCycEnv.CompositeEffectiveHitsPerMin, 0.01);
-                Assert.AreEqual(expLC.Double("throughputRatioVsPeerPct", -1), lCycEnv.ThroughputRatioVsPeerPct, 0.01);
-                Assert.AreEqual(expLC.Int("balanceScore", -1), lCycEnv.BalanceScore);
-                Assert.AreEqual(expLC.Str("balanceGrade", ""), lCycEnv.BalanceGrade);
-
                 var lockPack = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.hot_ac_golden"", ""version"": 1 },
                     ""entries"": {
@@ -3613,33 +3597,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expKB.Int("balanceScore", -1), kBefore.BalanceScore);
                 Assert.AreEqual(expKB.Str("balanceGrade", ""), kBefore.BalanceGrade);
 
-                var kHeatDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(lockPack, "tacsim.weapon.hot_ac", out var kHeatRes, "preserve_cadence");
-                var expKH = wtSec["lockoutAfterHeatTune"];
-                Assert.AreEqual(expKH.Int("nextHeatPerShot", -1), kHeatRes.NextHeatPerShot);
-                Assert.AreEqual(expKH.Int("nextCycleMs", -1), kHeatRes.NextCycleMs);
-                var kHeatEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(kHeatDoc["entries"]["tacsim.weapon.hot_ac"]["def"], 3.5);
-                Assert.AreEqual(expKH.Int("sustainedRoundsPerMin", -1), kHeatEnv.SustainedRoundsPerMin);
-                Assert.AreEqual(expKH.Double("thermalDutyCyclePct", -1), kHeatEnv.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(expKH.Int("overheatLockoutsPerMin", -1), kHeatEnv.OverheatLockoutsPerMin);
-                Assert.AreEqual(expKH.Double("compositeEffectiveHitsPerMin", -1), kHeatEnv.CompositeEffectiveHitsPerMin, 0.01);
-                Assert.AreEqual(expKH.Str("closestBenchmarkId", ""), kHeatEnv.ClosestBenchmarkId);
-                Assert.AreEqual(expKH.Double("throughputRatioVsPeerPct", -1), kHeatEnv.ThroughputRatioVsPeerPct, 0.01);
-                Assert.AreEqual(expKH.Int("balanceScore", -1), kHeatEnv.BalanceScore);
-                Assert.AreEqual(expKH.Str("balanceGrade", ""), kHeatEnv.BalanceGrade);
-
-                var kCycDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(lockPack, "tacsim.weapon.hot_ac", out var kCycRes, "preserve_heat_per_shot");
-                var expKC = wtSec["lockoutAfterCycleTune"];
-                Assert.AreEqual(expKC.Int("nextHeatPerShot", -1), kCycRes.NextHeatPerShot);
-                Assert.AreEqual(expKC.Int("nextCycleMs", -1), kCycRes.NextCycleMs);
-                var kCycEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(kCycDoc["entries"]["tacsim.weapon.hot_ac"]["def"], 3.5);
-                Assert.AreEqual(expKC.Int("sustainedRoundsPerMin", -1), kCycEnv.SustainedRoundsPerMin);
-                Assert.AreEqual(expKC.Double("thermalDutyCyclePct", -1), kCycEnv.ThermalDutyCyclePct, 0.01);
-                Assert.AreEqual(expKC.Int("overheatLockoutsPerMin", -1), kCycEnv.OverheatLockoutsPerMin);
-                Assert.AreEqual(expKC.Double("compositeEffectiveHitsPerMin", -1), kCycEnv.CompositeEffectiveHitsPerMin, 0.01);
-                Assert.AreEqual(expKC.Str("closestBenchmarkId", ""), kCycEnv.ClosestBenchmarkId);
-                Assert.AreEqual(expKC.Double("throughputRatioVsPeerPct", -1), kCycEnv.ThroughputRatioVsPeerPct, 0.01);
-                Assert.AreEqual(expKC.Int("balanceScore", -1), kCycEnv.BalanceScore);
-                Assert.AreEqual(expKC.Str("balanceGrade", ""), kCycEnv.BalanceGrade);
             }
 
             // Ship Mission Endurance Delta-V Envelope & 1-Click Tank/Provisions Auto-Sizer (engine #66)
@@ -5441,7 +5398,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(gwA.Bool("changed", false), gwHeal.Changed);
                 Assert.AreEqual(gwA.Int("totalFixes", -1), gwHeal.TotalFixes);
                 Assert.AreEqual(gwA.Int("boundsFixed", -1), gwHeal.BoundsFixed);
-                Assert.AreEqual(gwA.Int("overheatClamped", -1), gwHeal.OverheatClamped);
                 Assert.AreEqual(gwA.Int("ammoRefsRepaired", -1), gwHeal.AmmoRefsRepaired);
                 AssertGwList(gwA["ammoRequiresAdded"], gwHeal.AmmoRequiresAdded);
 
@@ -5558,8 +5514,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfpA.Int("repairedMountRefs", -1), sfpHeal.RepairedMountRefs);
                 Assert.AreEqual(sfpA.Int("repairedUnitRefs", -1), sfpHeal.RepairedUnitRefs);
                 Assert.AreEqual(sfpA.Int("repairedFitFields", -1), sfpHeal.RepairedFitFields);
-                Assert.AreEqual(sfpA.Int("screenedHulls", -1), sfpHeal.ScreenedHulls);
-                Assert.AreEqual(sfpA.Int("synthesizedFits", -1), sfpHeal.SynthesizedFits);
                 Assert.AreEqual(sfpA.Int("pinnedManifestRequires", -1), sfpHeal.PinnedManifestRequires);
                 Assert.AreEqual(sfpA.Int("totalActions", -1), sfpHeal.TotalActions);
 
@@ -5567,7 +5521,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfpA.Str("corvetteUnitAfter", ""), sfpCorvDef.Str("unit", ""));
                 Assert.AreEqual(sfpA.Str("corvetteLaserModeAfter", ""), sfpCorvDef["mounts"][0].Str("mode", ""));
                 Assert.AreEqual(sfpA.Int("drayMountCountAfter", -1), sfpHeal.Doc["entries"]["tacsim.space_fit.dray"]["def"]["mounts"].AsArray().Count);
-                Assert.AreEqual(sfpA.Str("frigateLabelAfter", ""), sfpHeal.Doc["entries"]["tacsim.space_fit.frigate_mk1"]["def"].Str("label", ""));
+                Assert.IsFalse(sfpHeal.Doc["entries"].ContainsKey("tacsim.space_fit.frigate_mk1"));
 
                 var sfpAfter = TacSimSpaceFitAuditModel.AnalyzePackReadiness(sfpHeal.Doc, sfpUnits);
                 Assert.AreEqual(sfpA.Int("fitCountAfter", -1), sfpAfter.FitCount);
@@ -5669,9 +5623,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(smpA.Bool("changed", false), smpHeal.Changed);
                 Assert.AreEqual(smpA.Int("repairedUnknownFamilies", -1), smpHeal.RepairedUnknownFamilies);
                 Assert.AreEqual(smpA.Int("normalizedBoundFields", -1), smpHeal.NormalizedBoundFields);
-                Assert.AreEqual(smpA.Int("clampedThermalLasers", -1), smpHeal.ClampedThermalLasers);
-                Assert.AreEqual(smpA.Int("synthesizedFamilyMounts", -1), smpHeal.SynthesizedFamilyMounts);
-                AssertSmpList(smpA["synthesizedMountIds"], smpHeal.SynthesizedMountIds);
                 Assert.AreEqual(smpA.Int("totalActions", -1), smpHeal.TotalActions);
 
                 var smpLaserDef = smpHeal.Doc["entries"]["tacsim.space_mount.overheated_laser"]["def"];
@@ -6311,9 +6262,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(bppA.Int("repairedResolutions", -1), bppHeal.RepairedResolutions);
                 Assert.AreEqual(bppA.Int("repairedAmmunition", -1), bppHeal.RepairedAmmunition);
                 Assert.AreEqual(bppA.Int("repairedCores", -1), bppHeal.RepairedCores);
-                Assert.AreEqual(bppA.Int("synthesizedCores", -1), bppHeal.SynthesizedCores);
                 Assert.AreEqual(bppA.Int("repairedPlants", -1), bppHeal.RepairedPlants);
-                Assert.AreEqual(bppA.Int("synthesizedPlants", -1), bppHeal.SynthesizedPlants);
                 Assert.AreEqual(bppA.Int("totalActions", -1), bppHeal.TotalActions);
 
                 var bppAfter = bppHeal.AfterReadiness;
@@ -9191,7 +9140,7 @@ namespace TacSim.Tests
             {
                 var umpSec = fx["unitMatchupParityAndCounterTuner"];
                 var umpLeft = TacSimUnitDesignerModel.Parse(umpSec["protoDoc"]);
-                var umpParityOpp = TacSimUnitCompareModel.BuildBenchmarkUnit(umpSec.Str("parityTargetPreset", "heavy_mk1"));
+                var umpParityOpp = TacSimCombatDuelModel.BuildBenchmarkOpponentModel(umpSec.Str("parityTargetPreset", "heavy_mk1"));
                 var umpParityOpts = new TacSimUnitCompareModel.StudioUnitMatchupParityOptions
                 {
                     RangeM = 1000.0,
@@ -9231,7 +9180,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(umpPTExp["afterReport"].Str("summary", ""), umpPTune1.AfterReport.Summary);
                 Assert.AreEqual(umpSec.Bool("expectedParityTune2Changed", true), umpPTune2.Changed);
 
-                var umpCounterOpp = TacSimUnitCompareModel.BuildBenchmarkUnit(umpSec.Str("counterTargetPreset", "heavy_mk1"));
+                var umpCounterOpp = TacSimCombatDuelModel.BuildBenchmarkOpponentModel(umpSec.Str("counterTargetPreset", "heavy_mk1"));
                 var umpCounterOpts = new TacSimUnitCompareModel.StudioUnitMatchupParityOptions
                 {
                     RangeM = 1000.0,

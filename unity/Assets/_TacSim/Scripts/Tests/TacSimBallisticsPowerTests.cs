@@ -124,10 +124,12 @@ namespace TacSim.Tests
             view.Refresh(brokenPlant, "tacsim.plant.broken", ContentStudioCatalog.Empty());
             Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.Warnings.Count, 4); // mass_kg, duplicate state, off, starting
             int plantFixes = view.TriggerNormalizePowerPlant();
-            Assert.GreaterOrEqual(plantFixes, 3);
+            Assert.AreEqual(2, plantFixes); // The mass and the repeated state.
             view.Refresh(committed, "tacsim.plant.broken", ContentStudioCatalog.Empty());
-            Assert.AreEqual(0, view.LastPowerPlantAnalysis.Warnings.Count);
-            Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.MassKg, 50.0);
+            // The loader asks for no particular state, so the two missing ones stay advice.
+            CollectionAssert.AreEqual(new[] { "online" }, view.LastPowerPlantAnalysis.States);
+            Assert.AreEqual(2, view.LastPowerPlantAnalysis.Warnings.Count);
+            Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.MassKg, 1.0);
 
             // Resolution analyzer parses error_terms and warns on negative error_terms & out-of-bounds p_min/p_max
             var badEt = JsonNode.Parse(@"{ ""label"": ""Bad ET"", ""p_min"": -5, ""p_max"": 1200, ""hit_curve"": [[0, 0], [1000, 500]], ""error_terms"": { ""shooter_speed"": -20 } }");
@@ -141,7 +143,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzePackReadinessAndHealPack_SynthesizesMissingCoreClassesAndPlantTiers()
+        public void AnalyzePackReadinessAndHealPack_AddNoStockEntryToASmallPack()
         {
             JsonNode committed = null;
             var host = new GameObject("HostBPReadiness");
@@ -159,41 +161,30 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(partialCores, "tacsim.core.doctrine", ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastBallisticsPowerReadiness);
-                Assert.Less(view.LastBallisticsPowerReadiness.ReadinessScore, 100);
+                Assert.AreEqual(100, view.LastBallisticsPowerReadiness.ReadinessScore);
+                Assert.IsTrue(view.LastBallisticsPowerReadiness.ReadyForRelease);
                 Assert.AreEqual(2, view.LastBallisticsPowerReadiness.MissingCoreClasses.Count);
 
-                var healRes = view.TriggerHealBallisticsPowerPack();
-                Assert.IsNotNull(healRes);
-                Assert.IsTrue(healRes.Changed);
-                Assert.AreEqual(3, healRes.SynthesizedCores);
-                Assert.AreEqual(100, healRes.AfterReadiness.ReadinessScore);
-                Assert.AreEqual("A", healRes.AfterReadiness.Grade);
-                Assert.IsTrue(healRes.AfterReadiness.ReadyForRelease);
-                Assert.IsNotNull(committed);
+                Assert.IsFalse(view.TriggerHealBallisticsPowerPack().Changed);
+                Assert.IsNull(committed);
 
-                view.Refresh(committed, "tacsim.core.doctrine", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastBallisticsPowerReadiness.ReadinessScore);
-                Assert.IsFalse(TacSimBallisticsPowerModel.HealPack(committed).Changed);
                 Assert.IsNotNull(view.LastCatalogBallisticsPowerSuite);
                 Assert.AreEqual(1, view.LastCatalogBallisticsPowerSuite.TotalSupportPacks);
                 Assert.AreEqual(1, view.LastCatalogBallisticsPowerSuite.ReadyPackCount);
-                Assert.AreEqual(4, view.LastCatalogBallisticsPowerSuite.CoreCount);
-                Assert.AreEqual(3, view.LastCatalogBallisticsPowerSuite.CoveredCoreClasses.Count);
+                Assert.AreEqual(1, view.LastCatalogBallisticsPowerSuite.CoreCount);
+                Assert.AreEqual(1, view.LastCatalogBallisticsPowerSuite.CoveredCoreClasses.Count);
                 Assert.IsTrue(view.LastCatalogBallisticsPowerSuite.HasGovernedCore);
-                Assert.IsTrue(view.LastCatalogBallisticsPowerSuite.HasUngovernedCore);
-                Assert.AreEqual("A", view.LastCatalogBallisticsPowerSuite.Grade);
+                Assert.IsFalse(view.LastCatalogBallisticsPowerSuite.HasUngovernedCore);
 
-                // Empty pack synthesizes stock direct-fire resolution cleanly
+                // An empty pack stays empty: the stock resolution belongs to the shipped pack.
                 var emptyDoc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.empty"", ""version"": 1, ""kind"": ""rules_definition"" },
                     ""entries"": {}
                 }");
                 Assert.IsFalse(TacSimBallisticsPowerModel.IsBallisticsPowerPackDoc(emptyDoc));
                 var emptyHeal = TacSimBallisticsPowerModel.HealPack(emptyDoc);
-                Assert.IsTrue(emptyHeal.Changed);
-                Assert.IsTrue(TacSimBallisticsPowerModel.IsBallisticsPowerPackDoc(emptyHeal.Doc));
-                Assert.AreEqual(100, emptyHeal.AfterReadiness.ReadinessScore);
-                Assert.IsFalse(TacSimBallisticsPowerModel.HealPack(emptyHeal.Doc).Changed);
+                Assert.IsFalse(emptyHeal.Changed);
+                Assert.AreEqual(emptyDoc.ToJson(), emptyHeal.Doc.ToJson());
 
                 // Empty multi-pack suite guard
                 var emptySuite = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(

@@ -8,6 +8,9 @@ import {
   analyzeComputeCore,
   analyzePowerPlant,
   analyzeResolution,
+  RESOLUTION_CURVE_PRESETS,
+  buildResolutionPresetPatch,
+  normalizeResolutionCurve,
   auditCatalogBallisticsPowerSuite,
   evaluateResolutionShot,
   healBallisticsPowerPack,
@@ -95,7 +98,7 @@ describe("ballistics-power-studio", () => {
     expect(dupPlant.warnings.some((w) => w.includes("duplicate"))).toBe(true);
   });
 
-  it("scores all 8 shipped resolution, ammunition, cores, and plants packs 100% Grade A and heals empty packs", () => {
+  it("scores all 8 shipped resolution, ammunition, cores, and plants packs 100% Grade A and adds no stock entry to a small pack", () => {
     const relPaths = [
       "resolution.json",
       "ammunition/ap_30.json",
@@ -121,12 +124,83 @@ describe("ballistics-power-studio", () => {
       manifest: { id: "tacsim.pack.empty_bp", version: 1, kind: "rules_definition" },
       entries: {},
     };
-    const emptyHeal = healBallisticsPowerPack(emptyDoc);
-    expect(emptyHeal.changed).toBe(true);
-    expect(emptyHeal.afterReadiness.readinessScore).toBe(100);
-    expect(emptyHeal.afterReadiness.grade).toBe("A");
-    expect(emptyHeal.afterReadiness.readyForRelease).toBe(true);
-    expect(healBallisticsPowerPack(emptyHeal.doc).changed).toBe(false);
+    expect(healBallisticsPowerPack(emptyDoc)).toMatchObject({ changed: false, doc: emptyDoc });
+
+    // One new core is a sound pack: coverage of the classes is for the whole catalog to judge.
+    const oneCore: JsonValue = {
+      manifest: { id: "tacsim.pack.my_core", version: 1, kind: "rules_definition" },
+      entries: { "mod.core.probe": { kind: "core", def: { label: "Probe core", class: "II" } } },
+    };
+    const one = analyzeBallisticsPowerPackReadiness(oneCore);
+    expect(one.findings).toEqual([]);
+    expect(one.missingCoreClasses).toEqual(["I", "III"]);
+    expect(one.readyForRelease).toBe(true);
+    expect(healBallisticsPowerPack(oneCore)).toMatchObject({ changed: false, doc: oneCore });
+  });
+
+  it("leaves every value the loader takes as it is", () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.pack.odd", version: 1, kind: "rules_definition" },
+      entries: {
+        "mod.resolution.odd": {
+          kind: "resolution",
+          def: {
+            label: "Odd table",
+            hit_curve: [[0, 0], [1000, 500]],
+            error_terms: {
+              shooter_speed: 10000,
+              target_lateral_speed: 9000,
+              gunnery: 0,
+              sensor_condition: 7000,
+              beam_attenuation: 2500,
+            },
+            p_min: 500,
+            p_max: 500,
+          },
+        },
+        "mod.ammunition.odd": {
+          kind: "ammunition",
+          def: { label: "Odd round", damage: 3, penetration_class: "tandem", count_per_load: 1 },
+        },
+        "mod.ammunition.weak_beam": {
+          kind: "ammunition",
+          def: { label: "Weak charge", damage: 3, penetration_class: "beam", count_per_load: 1 },
+        },
+        "mod.plant.small": {
+          kind: "plant",
+          def: { label: "Small plant", mass_kg: 20, states: ["online"] },
+        },
+      },
+    };
+    const report = analyzeBallisticsPowerPackReadiness(doc);
+    expect(report.totalErrors).toBe(0);
+    expect(report.autoFixableCount).toBe(0);
+    expect(healBallisticsPowerPack(doc)).toMatchObject({ changed: false, doc });
+  });
+
+  it("keeps beam attenuation through a preset and a normalize, and clamps weights at the loader's limit", () => {
+    const def = {
+      label: "Beam table",
+      hit_curve: [[0, 0], [1000, 500]],
+      error_terms: {
+        shooter_speed: 12000,
+        target_lateral_speed: 9000,
+        gunnery: 1000,
+        sensor_condition: 500,
+        beam_attenuation: 2500,
+      },
+      p_min: 10,
+      p_max: 950,
+    };
+    expect(analyzeResolution(def).errorTerms.beamAttenuation).toBe(2500);
+    expect(analyzeResolution({ ...def, error_terms: {} }).errorTerms.beamAttenuation).toBe(1000);
+    const fixed = normalizeResolutionCurve(def);
+    expect(fixed.fixedCount).toBe(1);
+    expect(fixed.patch.error_terms).toEqual({ ...def.error_terms, shooter_speed: 10000 });
+    for (const preset of RESOLUTION_CURVE_PRESETS) {
+      const patch = buildResolutionPresetPatch(preset.id, def.error_terms);
+      expect((patch.error_terms as Record<string, number>).beam_attenuation, preset.id).toBe(2500);
+    }
   });
 
   it("audits all 13 shipped ground support and weapon packs at Grade A 100% and guards empty suites", () => {

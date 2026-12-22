@@ -1100,6 +1100,20 @@ namespace TacSim.UI
             }
         }
 
+        // The staged documents that a batch leaves alone. Its files may name their entries.
+        private static List<JsonNode> DocsBesideBatch(
+            IReadOnlyList<StagedContentFile> stagedFiles, List<StudioBatchAffectedFile> affected)
+        {
+            var docs = new List<JsonNode>();
+            for (int i = 0; stagedFiles != null && i < stagedFiles.Count; i++)
+            {
+                var f = stagedFiles[i];
+                if (f != null && !affected.Exists(a => string.Equals(a.Id, f.Id, StringComparison.Ordinal)))
+                    docs.Add(f.CurrentDoc);
+            }
+            return docs;
+        }
+
         public static StudioBatchSafetyGuardReport EvaluateBatchSafetyGuard(
             IReadOnlyList<StagedContentFile> stagedFiles,
             IReadOnlyList<StudioBatchAffectedFile> affectedFiles,
@@ -1146,8 +1160,9 @@ namespace TacSim.UI
                 });
             }
 
-            var beforeRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(beforeSlice, catalog);
-            var afterRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(afterSlice, catalog);
+            var besideDocs = DocsBesideBatch(stagedFiles, sortedAffected);
+            var beforeRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(beforeSlice, catalog, besideDocs);
+            var afterRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(afterSlice, catalog, besideDocs);
             var beforeRowById = new Dictionary<string, StudioWorkspaceFileQualityRow>(StringComparer.Ordinal);
             var afterRowById = new Dictionary<string, StudioWorkspaceFileQualityRow>(StringComparer.Ordinal);
             for (int i = 0; i < beforeRollup.Rows.Count; i++) beforeRowById[beforeRollup.Rows[i].Id] = beforeRollup.Rows[i];
@@ -1280,7 +1295,8 @@ namespace TacSim.UI
                 });
             }
 
-            var healRes = TacSimWorkspaceQualityRollupModel.HealStagedPacks(postMacroSlice, catalog);
+            var healRes = TacSimWorkspaceQualityRollupModel.HealStagedPacks(
+                postMacroSlice, catalog, DocsBesideBatch(stagedFiles, sortedAffected));
             var healedDocById = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
             for (int i = 0; i < healRes.HealedFiles.Count; i++)
             {

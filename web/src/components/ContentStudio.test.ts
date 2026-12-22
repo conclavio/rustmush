@@ -305,6 +305,39 @@ describe("ContentStudio.svelte", () => {
     await waitFor(() => expect(screen.getByText(/Workspace & PR \(1\)/)).toBeTruthy());
   });
 
+  it("says when a gun pack could not be read, and reads it again on a press", async () => {
+    const client = new FakeStudioClient();
+    let ammoReads = 0;
+    const catalog = {
+      ...(SAMPLE_CATALOG as Record<string, JsonValue>),
+      packs: [
+        ...((SAMPLE_CATALOG as { packs: JsonValue[] }).packs),
+        {
+          id: "tacsim.pack.he_105", repo_path: "ammunition/he_105.json", family: "component",
+          kind: "rules_definition", version: 1, entry_count: 1, latched_version: null, retired: false,
+        },
+      ],
+    };
+    client.autoRespond = (req) => {
+      if (req.op === "catalog") return { status: "catalog", catalog };
+      if (req.op !== "read" || req.id.startsWith("repository/")) return null;
+      if (req.id === "tacsim.pack.he_105" && ++ammoReads === 1) {
+        return { status: "error", code: "timeout", message: "No answer." };
+      }
+      return {
+        status: "document", id: req.id, repo_path: "units/corvette.json", content: UNIT_DOC,
+        latched_version: null, retired: false,
+      };
+    };
+    render(ContentStudio, { props: { app: makeFakeApp(client) } });
+    await waitFor(() => expect(ammoReads).toBe(1));
+    await fireEvent.click(screen.getByRole("tab", { name: /Ships & Units/ }));
+    await waitFor(() => expect(screen.getByTestId("gun-packs-unread")).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: "Read them again" }));
+    await waitFor(() => expect(ammoReads).toBe(2));
+    await waitFor(() => expect(screen.queryByTestId("gun-packs-unread")).toBeNull());
+  });
+
   // --- 53a, unit CS.7: the workspace keeps the author's work ---
 
   const AUTOSAVE_KEY = "rustmush.content_studio.workspace_autosave.v1";
