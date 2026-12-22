@@ -96,6 +96,36 @@ namespace TacSim.UI
             return val;
         }
 
+        /// <summary>
+        /// What already has the slug of a new storefront, or an empty string. BuildBundle would write over
+        /// it. An org id is unique across the ports of the lane.
+        /// </summary>
+        public static string TakenBy(
+            string stationSlug,
+            string vendorSlug,
+            JsonNode stationDoc,
+            JsonNode castDoc,
+            JsonNode laneDoc)
+        {
+            string st = TacSimContentWizardModel.SanitizeSlug(stationSlug, "ceres_freeport");
+            string vs = TacSimContentWizardModel.SanitizeSlug(vendorSlug, "belt_factor");
+            string item = "item." + vs + "_manifold";
+            string clerk = "npc." + vs + "_clerk";
+            if (stationDoc != null && stationDoc["entries"][item].IsObject) return $"\"{item}\" in neighborhood.{st}";
+            if (castDoc != null && castDoc["entries"][clerk].IsObject) return $"\"{clerk}\" in tacsim.cast.{st}";
+            var entries = laneDoc != null ? laneDoc["entries"].AsObject() : null;
+            if (entries == null) return string.Empty;
+            foreach (var entry in entries)
+            {
+                var orgs = entry.Value["def"]["orgs"].AsArray();
+                var vendors = entry.Value["def"]["vendors"].AsArray();
+                if ((orgs != null && orgs.Exists(o => o.Str("id") == vs)) ||
+                    (vendors != null && vendors.Exists(v => v.Str("org") == vs)))
+                    return $"the organization \"{vs}\" at {entry.Key}";
+            }
+            return string.Empty;
+        }
+
         public static WizardResult BuildBundle(
             string stationSlug,
             string portId,
@@ -315,7 +345,16 @@ namespace TacSim.UI
             vendorObj["stock"] = stockArr;
             vendorObj["asks"] = asksArr;
             if (bidsArr.Count > 0) vendorObj["bids"] = bidsArr;
-            portDef["vendors"].Add(vendorObj);
+            // The wizard run again over its own packs edits its vendor, and keeps what the form cannot set.
+            // The goods set the bids: with none there, the old ones go, as an old ask or stock row does.
+            var vendorList = portDef["vendors"].AsArray();
+            int mine = vendorList.FindIndex(v => v.Str("org") == vs && v.Str("storefront") == storefrontRef);
+            if (mine < 0) vendorList.Add(vendorObj);
+            else
+            {
+                foreach (var kv in vendorObj.AsObject()) vendorList[mine][kv.Key] = kv.Value;
+                if (bidsArr.Count == 0) vendorList[mine].RemoveKey("bids");
+            }
 
             portEntry["def"] = portDef;
             laneDoc["entries"][pid] = portEntry;

@@ -146,7 +146,7 @@ namespace TacSim.UI
                 double med = classMedians.TryGetValue(r.UnitClass, out double m) ? m : 0.0;
                 if (med > 0.0 && r.TotalArmor > med * 2.2)
                     r.Anomalies.Add(string.Format(CultureInfo.InvariantCulture, "Armor {0:0.0}x class median", r.TotalArmor / med));
-                if (!r.IsShip && r.WeaponCount == 0 && !IsNonCombatGroundId(r.UnitId))
+                if (!r.IsShip && r.WeaponCount == 0 && !IsUnarmedByDesign(r))
                     r.Anomalies.Add("Combat unit has 0 mounted weapons");
                 if (r.IsShip && r.InteriorRoomCount == 0 && !r.UnitId.ToLowerInvariant().Contains("relay"))
                     r.Anomalies.Add("Spacecraft has no authored interior rooms");
@@ -230,10 +230,14 @@ namespace TacSim.UI
             return sb.ToString().TrimEnd();
         }
 
-        private static bool IsNonCombatGroundId(string unitId)
+        private static bool IsUtilityGroundId(string unitId) =>
+            ContainsAnyIgnoreCase(unitId, "target", "tender", "prospector", "wrecker", "crawler", "conduct");
+
+        /// <summary>Stations, drones and the utility and proving rigs carry no guns.</summary>
+        private static bool IsUnarmedByDesign(StudioFleetBalanceRow r)
         {
-            string lower = (unitId ?? string.Empty).ToLowerInvariant();
-            return lower.Contains("target") || lower.Contains("tender") || lower.Contains("prospector") || lower.Contains("wrecker") || lower.Contains("crawler");
+            string unitClass = (r.UnitClass ?? string.Empty).ToLowerInvariant();
+            return unitClass == "station" || unitClass == "drone" || IsUtilityGroundId(r.UnitId);
         }
 
         private static double Median(List<int> values)
@@ -618,10 +622,12 @@ namespace TacSim.UI
                     groundEhpSum += r.TotalEhp;
                 }
 
-                bool isUtility = ContainsAnyIgnoreCase(r.UnitId, "target", "tender", "prospector", "wrecker", "crawler");
+                bool isUtility = IsUtilityGroundId(r.UnitId);
                 bool isRelay = ContainsAnyIgnoreCase(r.UnitId, "relay");
 
-                if (r.DryMassT <= 0)
+                // The mass is part of the logistics block, which only ships and vehicles must have
+                // (UnitSpec::check in crates/tacsim/src/definitions/unit.rs). The server sends 0 for the rest.
+                if (r.DryMassT <= 0 && (r.IsShip || string.Equals(r.UnitClass, "vehicle", StringComparison.OrdinalIgnoreCase)))
                 {
                     res.Findings.Add(new StudioFleetRosterCoverageFinding
                     {
@@ -631,7 +637,7 @@ namespace TacSim.UI
                         Message = $"Unit '{r.UnitId}' has non-positive dry mass ({r.DryMassT.ToString(System.Globalization.CultureInfo.InvariantCulture)} t).",
                     });
                 }
-                if (!r.IsShip && r.WeaponCount == 0 && !isUtility)
+                if (!r.IsShip && r.WeaponCount == 0 && !IsUnarmedByDesign(r))
                 {
                     res.Findings.Add(new StudioFleetRosterCoverageFinding
                     {

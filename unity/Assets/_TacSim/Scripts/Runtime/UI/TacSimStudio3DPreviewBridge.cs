@@ -552,6 +552,7 @@ namespace TacSim.UI
         private GameObject _root;
         private Transform _stage;
         private Camera _previewCamera;
+        private RenderTexture _texture;
         private readonly List<GameObject> _spawned = new List<GameObject>();
 
         public bool IsEnabled { get; private set; }
@@ -562,6 +563,8 @@ namespace TacSim.UI
         public int SpawnedMeshCount => _spawned.Count;
         public GameObject RootObject => _root;
         public Camera PreviewCamera => _previewCamera;
+        /// <summary>What the preview camera draws to. Null until the preview is first turned on.</summary>
+        public RenderTexture Texture => _texture;
 
         public void SetEnabled(bool enabled)
         {
@@ -572,6 +575,7 @@ namespace TacSim.UI
                 ActiveMode = StudioPreview3DMode.None;
                 if (_previewCamera != null) _previewCamera.enabled = false;
                 if (_root != null) _root.SetActive(false);
+                if (_texture != null) _texture.Release();
                 return;
             }
             EnsureRoot();
@@ -742,10 +746,14 @@ namespace TacSim.UI
             ClearMeshes();
             if (_root != null)
             {
+                _previewCamera.targetTexture = null;
                 UnityEngine.Object.DestroyImmediate(_root);
                 _root = null;
                 _stage = null;
                 _previewCamera = null;
+                _texture.Release();
+                UnityEngine.Object.DestroyImmediate(_texture);
+                _texture = null;
             }
             IsEnabled = false;
             ActiveMode = StudioPreview3DMode.None;
@@ -772,7 +780,13 @@ namespace TacSim.UI
             _previewCamera.farClipPlane = 200f;
             _previewCamera.clearFlags = CameraClearFlags.SolidColor;
             _previewCamera.backgroundColor = new Color(0.03f, 0.05f, 0.09f, 1f);
-            _previewCamera.depth = 10f;
+            // Without a texture of its own the camera would draw over the live world.
+            _texture = new RenderTexture(640, 384, 24, RenderTextureFormat.ARGB32)
+            {
+                name = "ContentStudioPreview",
+                antiAliasing = 2,
+            };
+            _previewCamera.targetTexture = _texture;
             _previewCamera.enabled = IsEnabled;
         }
 

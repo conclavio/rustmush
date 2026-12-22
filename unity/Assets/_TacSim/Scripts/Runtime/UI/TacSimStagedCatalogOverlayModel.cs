@@ -292,11 +292,8 @@ namespace TacSim.UI
                 foreach (var kv in g.Measures) copy.Measures[kv.Key] = kv.Value;
                 cat.Goods.Add(copy);
             }
-            for (int i = 0; i < baseCat.Units.Count; i++)
-            {
-                var u = baseCat.Units[i];
-                cat.Units.Add(new StudioUnitCatalogEntry { PackId = u.PackId, RepoPath = u.RepoPath, UnitId = u.UnitId, Label = u.Label, UnitClass = u.UnitClass, IsShip = u.IsShip, SectionCount = u.SectionCount });
-            }
+            // The overlay puts a new row in place of a unit and never writes to one, so the rows are shared whole.
+            cat.Units.AddRange(baseCat.Units);
             for (int i = 0; i < baseCat.Npcs.Count; i++)
             {
                 var n = baseCat.Npcs[i];
@@ -316,6 +313,18 @@ namespace TacSim.UI
             for (int i = 0; i < baseCat.Models.Count; i++) cat.Models.Add(baseCat.Models[i]);
             for (int i = 0; i < baseCat.Looks.Count; i++) cat.Looks.Add(baseCat.Looks[i]);
             return cat;
+        }
+
+        /// <summary>
+        /// The units that a hull recipe may name: the server's, with the staged packs laid over them. Empty while
+        /// the server's units are not known, because then nobody can say that a hull has no unit.
+        /// </summary>
+        public static IReadOnlyList<StudioUnitCatalogEntry> HullUnits(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            ContentStudioCatalog catalog)
+        {
+            if (catalog == null || catalog.Units.Count == 0) return Array.Empty<StudioUnitCatalogEntry>();
+            return BuildEffectiveCatalog(stagedFiles, catalog).Catalog.Units;
         }
 
         public static StudioEffectiveCatalogResult BuildEffectiveCatalog(
@@ -542,18 +551,8 @@ namespace TacSim.UI
                         var raw = entriesObj[key];
                         if (raw == null || !raw.IsObject || raw.Str("kind", string.Empty) != "unit" || !raw["def"].IsObject) continue;
                         curUnitIds.Add(key);
-                        var def = raw["def"];
-                        string lbl = def.Str("label", string.Empty).Trim();
-                        var u = new StudioUnitCatalogEntry
-                        {
-                            PackId = packId,
-                            RepoPath = repoPath,
-                            UnitId = key,
-                            Label = string.IsNullOrEmpty(lbl) ? key : lbl,
-                            UnitClass = def.Str("class", "ground"),
-                            IsShip = def["logistics"].IsObject || def["interior"].IsObject,
-                            SectionCount = def["sections"].IsArray ? def["sections"].AsArray().Count : 0,
-                        };
+                        var u = TacSimUnitDesignerModel.UnitCatalogRow(packId, repoPath, key, raw["def"]);
+                        if (u == null) continue;
                         int idx = res.Catalog.Units.FindIndex(x => string.Equals(x.UnitId, key, StringComparison.Ordinal));
                         if (idx >= 0) res.Catalog.Units[idx] = u;
                         else res.Catalog.Units.Add(u);

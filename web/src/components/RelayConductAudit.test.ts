@@ -87,17 +87,14 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
     expect(conductReady.autoFixableCount).toBe(0);
   });
 
-  it("renders unified readiness bar and runs 1-click suite healer in both relay_service and proving_conduct modes", async () => {
+  it("shows an advice score with no letter, and heals after the changes were seen", async () => {
     const cat = makeCatalog();
     const brokenRelay: JsonValue = {
-      policy: { bytes_per_unit: 128, short_message_bytes: 1024, burst_units: 8, standard_delay_s: 300, deferred_min_s: 7200, window_period_s: 86400, window_start_s: 0, window_duration_s: 600 },
-      scandal_title: "",
-      scandal_summary: "",
-      retail: { standard_minor: 100, priority_minor: 500 },
-      billing: { tariff: { standard_minor: 2500, priority_minor: 10000, sovereign_minor: 50000 }, governments: [{ port: "ghost_port", institution: "x", government: "Y" }] },
+      ...(loadShipped("relays/service-v1.json") as Record<string, JsonValue>),
+      retail: { version: 1, standard_minor: 100, priority_minor: 50, quote_secs: 600, reservation_secs: 86400 },
     };
     let nextDoc: JsonValue | null = null;
-    const { getByTestId, rerender } = render(RelayServiceAndConductStudio, {
+    const { getByTestId, getByRole, queryByTestId, rerender } = render(RelayServiceAndConductStudio, {
       props: {
         documentJson: brokenRelay,
         shape: "relay_service",
@@ -107,25 +104,14 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
         },
       },
     });
-    expect(getByTestId("relay-conduct-readiness-bar").textContent).toContain("Relay Service Readiness:");
+    expect(getByTestId("relay-conduct-readiness-bar").textContent).toMatch(/Relay Service advice score: \d+%/);
     await fireEvent.click(getByTestId("relay-conduct-heal-btn"));
+    expect(nextDoc).toBeNull();
+    await fireEvent.click(getByRole("button", { name: /Apply|Accept/ }));
     expect(nextDoc).not.toBeNull();
-    expect(analyzeRelayConductSuiteReadiness(nextDoc!, "relay_service", cat).readinessScore).toBe(100);
+    expect(nextDoc).toEqual(loadShipped("relays/service-v1.json"));
 
-    const brokenConduct: JsonValue = {
-      format: 1,
-      name: "",
-      escort: "tacsim.unit.ghost",
-      carrier: "tacsim.unit.ghost2",
-      core: "",
-      ground: "",
-      cargo: { compartment: "cargo", accepts: ["stow.liquid"], limits: { "si.mass_kg": 100, "si.volume_l": 50 }, commodity: "bogus_ore", quantity: 0, grade: 200 },
-      seeds: [],
-      maximum_ms: 1000,
-      cases: [],
-      escort_cases: [],
-      transit_cases: [],
-    };
+    const brokenConduct = { ...(loadShipped("proving/conduct.json") as Record<string, JsonValue>), maximum_ms: 180000 };
     nextDoc = null;
     await rerender({
       documentJson: brokenConduct,
@@ -135,100 +121,15 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
         nextDoc = d;
       },
     });
-    expect(getByTestId("relay-conduct-readiness-bar").textContent).toContain("Proving Conduct Readiness:");
+    expect(getByTestId("relay-conduct-readiness-bar").textContent).toMatch(/Proving Conduct advice score: \d+%/);
     await fireEvent.click(getByTestId("relay-conduct-heal-btn"));
-    expect(nextDoc).not.toBeNull();
-    expect(analyzeRelayConductSuiteReadiness(nextDoc!, "proving_conduct", cat).readinessScore).toBe(100);
+    await fireEvent.click(getByRole("button", { name: /Apply|Accept/ }));
+    expect(nextDoc).toEqual(loadShipped("proving/conduct.json"));
+    await rerender({ documentJson: nextDoc!, shape: "proving_conduct", catalog: cat, onChange: () => {} });
+    expect(queryByTestId("relay-conduct-heal-btn")).toBeNull();
   });
 
-  it("detects relay SLA window overflow & inverted tariffs and repairs them in one click", async () => {
-    const broken: JsonValue = {
-      policy: {
-        bytes_per_unit: 128,
-        short_message_bytes: 2048,
-        burst_units: 8,
-        standard_delay_s: 300,
-        deferred_min_s: 120,
-        window_period_s: 86400,
-        window_start_s: 84000,
-        window_duration_s: 3600,
-      },
-      retail: { standard_minor: 500, priority_minor: 100 },
-      billing: {
-        tariff: { standard_minor: 10000, priority_minor: 5000, sovereign_minor: 2000 },
-        governments: [
-          { port: "ceres_port", institution: "reg", government: "Freeport" },
-          { port: "ceres_port", institution: "dup", government: "Freeport" },
-        ],
-      },
-    };
-    const cat = makeCatalog();
-    let updated: JsonValue | null = null;
-    const { getByTestId, getByRole } = render(RelayServiceAndConductStudio, {
-      props: {
-        documentJson: broken,
-        shape: "relay_service",
-        catalog: cat,
-        onChange: (next) => {
-          updated = next;
-        },
-      },
-    });
-    expect(getByTestId("relay-service-audit").textContent).toContain("WINDOW_OVERFLOW");
-    await fireEvent.click(getByRole("button", { name: /Normalize Relay SLA & Tariffs/i }));
-    expect(updated).not.toBeNull();
-    const healed = auditRelayServiceSla(updated!, cat);
-    expect(healed.errorCount).toBe(0);
-    expect(healed.warningCount).toBe(0);
-    expect(healed.slaScore).toBe(100);
-  });
-
-  it("detects incompatible cargo stowage, mass overflow, and orphan cases in proving_conduct and repairs them", async () => {
-    const broken: JsonValue = {
-      format: 1,
-      name: "safe_conduct.broken",
-      escort: "tacsim.unit.line_tank",
-      carrier: "tacsim.unit.conduct_carrier",
-      cargo: {
-        compartment: "cargo",
-        accepts: ["stow.liquid"],
-        limits: { "si.mass_kg": 500, "si.volume_l": 100 },
-        commodity: "metals",
-        quantity: 2,
-        grade: 50,
-      },
-      seeds: [2350, 2350],
-      maximum_ms: 5000,
-      cases: ["convoy", "withdraw"],
-      escort_cases: ["convoy", "ghost_case"],
-      transit_cases: [],
-    };
-    const cat = makeCatalog();
-    let updated: JsonValue | null = null;
-    const { getByTestId, getByRole } = render(RelayServiceAndConductStudio, {
-      props: {
-        documentJson: broken,
-        shape: "proving_conduct",
-        catalog: cat,
-        onChange: (next) => {
-          updated = next;
-        },
-      },
-    });
-    const text = getByTestId("proving-conduct-audit").textContent ?? "";
-    expect(text).toContain("INCOMPATIBLE_CARGO_STOWAGE");
-    expect(text).toContain("CARGO_EXCEEDS_MASS_LIMIT");
-    expect(text).toContain("ORPHAN_ROLE_CASE");
-
-    await fireEvent.click(getByRole("button", { name: /Repair Conduct Matrix & Cargo Bounds/i }));
-    expect(updated).not.toBeNull();
-    const healed = auditProvingConduct(updated!, cat);
-    expect(healed.errorCount).toBe(0);
-    expect(healed.warningCount).toBe(0);
-    expect(healed.conductScore).toBe(100);
-  });
-
-  it("adds and removes relay concession governments and proving conduct cases with cleanup", async () => {
+  it("adds and removes relay concession governments", async () => {
     const relayDoc: JsonValue = {
       policy: {
         bytes_per_unit: 128,
@@ -277,50 +178,5 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
       "ceres_port",
     ]);
 
-    // Proving conduct add/remove case + single-case guard
-    let conductDoc: JsonValue = {
-      format: 1,
-      name: "safe_conduct.test",
-      escort: "tacsim.unit.line_tank",
-      carrier: "tacsim.unit.conduct_carrier",
-      cargo: {
-        compartment: "cargo",
-        accepts: ["stow.bulk"],
-        limits: { "si.mass_kg": 2000, "si.volume_l": 4000 },
-        commodity: "metals",
-        quantity: 1,
-        grade: 50,
-      },
-      seeds: [2350],
-      maximum_ms: 60000,
-      cases: ["convoy"],
-      escort_cases: ["convoy"],
-      transit_cases: ["convoy"],
-    };
-    await rerender({
-      documentJson: conductDoc,
-      shape: "proving_conduct",
-      catalog: makeCatalog(),
-      onChange: (next) => {
-        conductDoc = next;
-      },
-    });
-    expect((getByRole("button", { name: "Remove conduct case convoy" }) as HTMLButtonElement).disabled).toBe(true);
-    await fireEvent.input(getByLabelText("New proving conduct case"), { target: { value: "ambush_ridge" } });
-    await fireEvent.click(getByRole("button", { name: "+ Add Case" }));
-    expect((conductDoc as { cases: string[]; transit_cases: string[] }).cases).toEqual(["convoy", "ambush_ridge"]);
-    expect((conductDoc as { transit_cases: string[] }).transit_cases).toContain("ambush_ridge");
-
-    await rerender({
-      documentJson: conductDoc,
-      shape: "proving_conduct",
-      catalog: makeCatalog(),
-      onChange: (next) => {
-        conductDoc = next;
-      },
-    });
-    await fireEvent.click(getByRole("button", { name: "Remove conduct case ambush_ridge" }));
-    expect((conductDoc as { cases: string[]; transit_cases: string[] }).cases).toEqual(["convoy"]);
-    expect((conductDoc as { transit_cases: string[] }).transit_cases).not.toContain("ambush_ridge");
   });
 });

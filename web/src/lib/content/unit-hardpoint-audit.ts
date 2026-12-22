@@ -1,6 +1,7 @@
 // Unit Hardpoint Thermal Budget, Weapon-Sensor Engagement Envelope & Manifest
 // Requires Auditor/Synchronizer (Content Studio PR 41).
 import type { JsonValue } from "../proto";
+import { powerRole, unitClassOf } from "./unit-ship-editor";
 
 export interface WeaponHardpointSpec {
   packId: string;
@@ -157,6 +158,28 @@ function expectedPackForComponent(roleKind: string, refId: string): string | nul
     return "tacsim.pack.plants";
   }
   return null;
+}
+
+/** The loader has no default for any field of a power role (`ComponentRole::Power` in definitions/unit.rs). */
+function isWholePowerRole(role: Record<string, unknown>): boolean {
+  const states = Array.isArray(role.states) ? role.states : [];
+  return (
+    typeof role.capability === "string" &&
+    role.capability.trim() !== "" &&
+    states.length > 0 &&
+    states.includes(role.initial)
+  );
+}
+
+/** The shipped plant for a unit of this class. */
+function plantForClass(unitClass: string): string {
+  const size =
+    unitClass === "hauler" || unitClass === "capital" || unitClass === "station" || unitClass === "walker"
+      ? unitClass
+      : unitClass === "drone"
+        ? "light"
+        : "vehicle";
+  return `tacsim.plant.${size}_mk1`;
 }
 
 /**
@@ -327,6 +350,13 @@ export function analyzeUnitHardpoints(
           message: `Power component '${slotId}' is missing a plant reference id.`,
         });
       }
+      if (!isWholePowerRole(role)) {
+        findings.push({
+          severity: "error",
+          code: "INCOMPLETE_POWER_ROLE",
+          message: `Power component '${slotId}' needs a capability, its states, and an initial state that is one of them.`,
+        });
+      }
     } else if (kind === "core") {
       hasCore = true;
       refId = typeof role.core === "string" ? role.core.trim() : "";
@@ -494,24 +524,22 @@ export function syncUnitManifestRequires(doc: JsonValue): {
   };
 }
 
-/** Auto-tune `heat_max` and `heat_dissipation_per_s` for mounted energy weapons. */
+/**
+ * Raise `heat_max` and `heat_dissipation_per_s` to suit the mounted energy weapons. A rack that makes
+ * no heat leaves the unit alone, and an authored figure is never lowered.
+ */
 export function autoTuneUnitThermalSink(doc: JsonValue): {
   updated: JsonValue;
   heatMax: number;
   dissipationPerS: number;
 } {
   const audit = analyzeUnitHardpoints(doc);
-  const targetMax = Math.max(60, Math.round(audit.salvoHeat * 3));
-  const targetDiss = Math.max(3, Math.ceil(audit.totalHeatPerS * 0.75));
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
-    return { updated: doc, heatMax: targetMax, dissipationPerS: targetDiss };
+  if (audit.totalHeatPerS <= 0) {
+    return { updated: doc, heatMax: audit.heatMax, dissipationPerS: audit.heatDissipationPerS };
   }
-  const existingDef = findUnitDef(doc as Record<string, unknown>);
-  if (
-    !existingDef ||
-    (existingDef.heat_max === targetMax &&
-      existingDef.heat_dissipation_per_s === targetDiss)
-  ) {
+  const targetMax = Math.max(60, Math.round(audit.salvoHeat * 3), audit.heatMax);
+  const targetDiss = Math.max(3, Math.ceil(audit.totalHeatPerS * 0.75), audit.heatDissipationPerS);
+  if (audit.heatMax === targetMax && audit.heatDissipationPerS === targetDiss) {
     return { updated: doc, heatMax: targetMax, dissipationPerS: targetDiss };
   }
   const next = cloneDoc(doc);
@@ -553,10 +581,8 @@ export interface UnitHardpointLoadoutHealResult {
   idsFixed: number;
   sectionsRebound: number;
   emptyRefsFixed: number;
-  essentialsAdded: number;
   thermalSinkTuned: boolean;
   requiresAdded: number;
-  requiresRemoved: number;
   totalFixes: number;
   scoreBefore: number;
   scoreAfter: number;
@@ -607,7 +633,7 @@ export function analyzeUnitLoadoutReadiness(
   for (const f of audit.findings) {
     if (f.code === "DUPLICATE_COMPONENT_ID") duplicateIdCount++;
     else if (f.code === "ORPHAN_COMPONENT_SECTION") orphanSectionCount++;
-    else if (f.code === "EMPTY_COMPONENT_REF") emptyRefCount++;
+    else if (f.code === "EMPTY_COMPONENT_REF" || f.code === "INCOMPLETE_POWER_ROLE") emptyRefCount++;
     else if (f.code === "MISSING_THERMAL_SINK") hasThermalError = true;
     else if (f.code === "THERMAL_LOCKOUT_RISK") hasThermalWarn = true;
     else if (f.code === "MISSING_PRIMARY_SIGHT") missingPrimarySight = true;
@@ -660,7 +686,7 @@ export function analyzeUnitLoadoutReadiness(
             ? "D"
             : "F";
 
-  const needsHealing = audit.errorCount > 0 || audit.warningCount > 0;
+  const needsHealing = audit.errorCount > 0;
 
   return {
     audit,
@@ -681,50 +707,30 @@ export function analyzeUnitLoadoutReadiness(
 }
 
 /**
- * 1-click idempotent Unit Hardpoint & Loadout Optimizer/Healer:
- * deduplicates component IDs, rebinds orphan sections, fills empty component refs,
- * installs missing primary sight & power plant, sizes thermal sink for 100% sustained fire,
- * and synchronizes manifest.requires.
+ * Mend the rack faults that the loader refuses (Q-53-21): repeated component ids, unknown sections,
+ * empty references, a power role with fields missing, and a heat gun with no heat pair. It also adds the
+ * pack pins that Check would add. It mounts nothing and tunes nothing: a unit with no sight or no plant
+ * is legal.
  */
 export function healUnitHardpointLoadout(
   doc: JsonValue,
 ): UnitHardpointLoadoutHealResult {
   const before = analyzeUnitLoadoutReadiness(doc);
-  if (!before.needsHealing || !doc || typeof doc !== "object" || Array.isArray(doc)) {
+  const next = before.needsHealing ? cloneDoc(doc) : null;
+  const def = next ? findUnitDef(next) : null;
+  if (!next || !def) {
     return {
       doc,
       healed: false,
       idsFixed: 0,
       sectionsRebound: 0,
       emptyRefsFixed: 0,
-      essentialsAdded: 0,
       thermalSinkTuned: false,
       requiresAdded: 0,
-      requiresRemoved: 0,
       totalFixes: 0,
       scoreBefore: before.loadoutReadinessScore,
       scoreAfter: before.loadoutReadinessScore,
-      summary: "Unit hardpoints, thermal sink, and manifest requires are already optimal.",
-    };
-  }
-
-  const next = cloneDoc(doc);
-  const def = findUnitDef(next);
-  if (!def) {
-    return {
-      doc,
-      healed: false,
-      idsFixed: 0,
-      sectionsRebound: 0,
-      emptyRefsFixed: 0,
-      essentialsAdded: 0,
-      thermalSinkTuned: false,
-      requiresAdded: 0,
-      requiresRemoved: 0,
-      totalFixes: 0,
-      scoreBefore: before.loadoutReadinessScore,
-      scoreAfter: before.loadoutReadinessScore,
-      summary: "No unit definition found.",
+      summary: "Nothing in this unit's rack needs mending.",
     };
   }
 
@@ -750,7 +756,6 @@ export function healUnitHardpointLoadout(
   let idsFixed = 0;
   let sectionsRebound = 0;
   let emptyRefsFixed = 0;
-  let essentialsAdded = 0;
   let thermalSinkTuned = false;
 
   // Step 1-3: Deduplicate IDs, rebind orphan sections, fill empty refs
@@ -801,8 +806,12 @@ export function healUnitHardpointLoadout(
       role.sensor = "tacsim.sensor.eccm_mk1";
       c.role = role;
       emptyRefsFixed++;
-    } else if (kind === "power" && !(typeof role.plant === "string" && role.plant.trim())) {
-      role.plant = "tacsim.plant.vehicle_mk1";
+    } else if (kind === "power") {
+      const hasPlant = typeof role.plant === "string" && role.plant.trim() !== "";
+      if (hasPlant && isWholePowerRole(role)) continue;
+      const whole = powerRole(hasPlant ? String(role.plant) : plantForClass(unitClassOf(def)));
+      if (isWholePowerRole(role)) role.plant = whole.plant;
+      else Object.assign(role, whole);
       c.role = role;
       emptyRefsFixed++;
     } else if (kind === "core" && !(typeof role.core === "string" && role.core.trim())) {
@@ -813,73 +822,43 @@ export function healUnitHardpointLoadout(
   }
   def.components = comps;
 
-  // Step 4: Install missing essential primary sight & power plant
-  const midAudit = analyzeUnitHardpoints(next as JsonValue);
-  if (midAudit.weaponCount > 0 && !before.isShip && !midAudit.hasPrimarySight) {
-    comps.push({
-      id: allocUniqueId("sight_vis"),
-      section: mountSection,
-      role: { kind: "sensor", sensor: "tacsim.sensor.visual_mk1" },
-    });
-    essentialsAdded++;
-  }
-  if (comps.length > 0 && !midAudit.hasPowerPlant) {
-    comps.push({
-      id: allocUniqueId("power_plant"),
-      section: primarySection,
-      role: { kind: "power", plant: "tacsim.plant.vehicle_mk1" },
-    });
-    essentialsAdded++;
-  }
-  def.components = comps;
-
-  // Step 5: Size thermal sink for 100% sustained fire whenever thermal energy weapons have risk/missing sink
-  const preThermal = analyzeUnitLoadoutReadiness(next as JsonValue);
-  const thermalIssue = preThermal.audit.findings.some(
-    (f) => f.code === "MISSING_THERMAL_SINK" || f.code === "THERMAL_LOCKOUT_RISK",
-  );
-  if (thermalIssue && preThermal.audit.totalHeatPerS > 0) {
-    const curMax = preThermal.audit.heatMax;
-    const curDiss = preThermal.audit.heatDissipationPerS;
-    const nextMax = Math.max(curMax, preThermal.recommendedHeatMax);
-    const nextDiss = Math.max(curDiss, preThermal.recommendedDissipationPerS);
-    if (nextMax !== curMax || nextDiss !== curDiss) {
-      def.heat_max = nextMax;
-      def.heat_dissipation_per_s = nextDiss;
-      thermalSinkTuned = true;
-    }
+  // Step 4: Give a heat gun's unit the half of the heat pair that it lacks
+  const mid = analyzeUnitLoadoutReadiness(next as JsonValue);
+  if (mid.audit.findings.some((f) => f.code === "MISSING_THERMAL_SINK")) {
+    if (mid.audit.heatMax <= 0) def.heat_max = mid.recommendedHeatMax;
+    if (mid.audit.heatDissipationPerS <= 0) def.heat_dissipation_per_s = mid.recommendedDissipationPerS;
+    thermalSinkTuned = true;
   }
 
-  // Step 6: Sync manifest.requires
-  const synced = syncUnitManifestRequires(next as JsonValue);
-  const finalDoc = synced.updated;
-  const requiresAdded = synced.addedCount;
-  const requiresRemoved = synced.removedCount;
+  // Step 5: Add the pack pins that Check adds (`reconcile_requires` in crates/tacsim/src/content_studio.rs)
+  const requiresAdded = mid.audit.missingRequires.length;
+  if (requiresAdded > 0) {
+    const manifest = asRecord(next.manifest);
+    const declared = Array.isArray(manifest.requires) ? manifest.requires : [];
+    manifest.requires = [...declared, ...mid.audit.missingRequires.map((id) => ({ id, version: 1 }))];
+    next.manifest = manifest;
+  }
 
   const totalFixes =
     idsFixed +
     sectionsRebound +
     emptyRefsFixed +
-    essentialsAdded +
     (thermalSinkTuned ? 1 : 0) +
-    requiresAdded +
-    requiresRemoved;
+    requiresAdded;
   const healed = totalFixes > 0;
-  const after = healed ? analyzeUnitLoadoutReadiness(finalDoc) : before;
+  const after = healed ? analyzeUnitLoadoutReadiness(next as JsonValue) : before;
   const summary = healed
-    ? `Healed unit hardpoint loadout (${totalFixes} fix(es): ids ${idsFixed}, sections ${sectionsRebound}, refs ${emptyRefsFixed}, essentials +${essentialsAdded}, thermal ${thermalSinkTuned ? "tuned" : "ok"}, requires +${requiresAdded}/-${requiresRemoved}; score ${before.loadoutReadinessScore}% -> ${after.loadoutReadinessScore}%).`
-    : "Unit hardpoints, thermal sink, and manifest requires are already optimal.";
+    ? `Healed unit hardpoint loadout (${totalFixes} fix(es): ids ${idsFixed}, sections ${sectionsRebound}, refs ${emptyRefsFixed}, thermal ${thermalSinkTuned ? "mended" : "ok"}, requires +${requiresAdded}; score ${before.loadoutReadinessScore}% -> ${after.loadoutReadinessScore}%).`
+    : "Nothing in this unit's rack needs mending.";
 
   return {
-    doc: healed ? finalDoc : doc,
+    doc: healed ? (next as JsonValue) : doc,
     healed,
     idsFixed,
     sectionsRebound,
     emptyRefsFixed,
-    essentialsAdded,
     thermalSinkTuned,
     requiresAdded,
-    requiresRemoved,
     totalFixes,
     scoreBefore: before.loadoutReadinessScore,
     scoreAfter: after.loadoutReadinessScore,

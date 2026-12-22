@@ -169,16 +169,17 @@ pub fn duty_word(duty: CrewDuty) -> &'static str {
     }
 }
 
+/// Every duty of the game.
+pub(crate) const DUTIES: [CrewDuty; 4] = [
+    CrewDuty::Mining,
+    CrewDuty::Combat,
+    CrewDuty::Recovery,
+    CrewDuty::Technician,
+];
+
 /// The duty a word names.
-fn parse_duty(word: &str) -> Option<CrewDuty> {
-    [
-        CrewDuty::Mining,
-        CrewDuty::Combat,
-        CrewDuty::Recovery,
-        CrewDuty::Technician,
-    ]
-    .into_iter()
-    .find(|d| duty_word(*d) == word)
+pub(crate) fn parse_duty(word: &str) -> Option<CrewDuty> {
+    DUTIES.into_iter().find(|d| duty_word(*d) == word)
 }
 
 fn duties_words(duties: &BTreeSet<CrewDuty>) -> String {

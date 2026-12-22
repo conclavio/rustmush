@@ -2,6 +2,7 @@
   // Visual Direct-Fire Resolution Curve, Ammunition Breach Matrix, Compute Core
   // Capabilities, and Power Plant Lifecycle editors (Content Studio PR 25).
   import type { JsonValue } from "$lib/proto";
+  import { SHIPPED_GUNS, SUITE_SCOPE_NOTE, type GunCatalog } from "$lib/content/shipped-guns";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     AMMUNITION_PRESETS,
@@ -39,6 +40,7 @@
     def,
     documentJson = null,
     stagedFiles = [],
+    guns = SHIPPED_GUNS,
     onPatch,
     onChangeDoc,
   }: {
@@ -46,6 +48,7 @@
     def: Record<string, unknown>;
     documentJson?: JsonValue | null;
     stagedFiles?: readonly StagedWorkspaceFile[];
+    guns?: GunCatalog;
     onPatch: (patch: Record<string, unknown>) => void;
     onChangeDoc?: (next: JsonValue) => void;
   } = $props();
@@ -88,14 +91,14 @@
       }
       packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
     }
-    return packs.length > 0 ? auditCatalogBallisticsPowerSuite(packs) : null;
+    return packs.length > 0 ? auditCatalogBallisticsPowerSuite(packs, guns) : null;
   });
 
   async function copySupportSuiteMarkdown(): Promise<void> {
     if (!catalogSupportSuite) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogSupportSuite.markdownReport);
+        await navigator.clipboard.writeText(`${catalogSupportSuite.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         supportSuiteCopyNote = "Copied Support Matrix (.md)";
         return;
       } catch {
@@ -224,6 +227,7 @@
             Weapons linked: {catalogSupportSuite.linkedWeaponAmmoCount}/{catalogSupportSuite.totalWeaponsChecked}
           </span>
         {/if}
+        <span class="bp-pill">{SUITE_SCOPE_NOTE}</span>
         <button
           type="button"
           class="bp-fix-btn"

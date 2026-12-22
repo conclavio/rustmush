@@ -15,6 +15,7 @@ import {
   type StationCatalogEntry,
   type UnitCatalogEntry,
 } from "./store";
+import { unitCatalogRow } from "./unit-ship-editor";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 import {
   detectWorkspacePackDomain,
@@ -264,6 +265,18 @@ function cloneCatalogBase(base: CatalogData | null): CatalogData {
 }
 
 /**
+ * The units that a hull recipe may name: the server's, with the staged packs laid over them. Empty while
+ * the server's units are not known, because then nobody can say that a hull has no unit.
+ */
+export function hullUnitsCatalog(
+  stagedFiles: ReadonlyArray<CrossPackOverlayFileInput>,
+  catalog: CatalogData | null,
+): UnitCatalogEntry[] {
+  if (!catalog || catalog.units.length === 0) return [];
+  return buildEffectiveWorkspaceCatalog(stagedFiles, catalog).catalog.units;
+}
+
+/**
  * Project all staged workspace files onto the base catalog so cross-pack audits
  * reflect newly added, edited, renamed, and deleted rooms, NPCs, lore pools,
  * goods, units, and corridor ports in the current PR workspace.
@@ -477,21 +490,8 @@ export function buildEffectiveWorkspaceCatalog(
           const raw = entries[key];
           if (!isObj(raw) || raw.kind !== "unit" || !isObj(raw.def)) continue;
           curUnitIds.add(key);
-          const def = raw.def;
-          const entry: UnitCatalogEntry = {
-            pack_id: packId,
-            repo_path: f.repoPath,
-            unit_id: key,
-            label: typeof def.label === "string" && def.label.trim() ? def.label.trim() : key,
-            class: typeof def.class === "string" ? def.class : "ground",
-            is_ship: isObj(def.logistics) || isObj(def.interior),
-            total_armor: 0,
-            total_internals: 0,
-            section_count: Array.isArray(def.sections) ? def.sections.length : 0,
-            weapon_count: 0,
-            interior_room_count: 0,
-            dry_mass_t: 0,
-          };
+          const entry = unitCatalogRow(packId, f.repoPath, key, raw.def as JsonValue);
+          if (!entry) continue;
           const idx = catalog.units.findIndex((u) => u.unit_id === key);
           if (idx >= 0) catalog.units[idx] = entry;
           else catalog.units.push(entry);

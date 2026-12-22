@@ -1580,13 +1580,18 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>
+        /// Audit the support packs and the guns handed in. A gun's ammunition is looked up in them, then in
+        /// <paramref name="guns"/>, by default the shipped catalog.
+        /// </summary>
         public static StudioCatalogBallisticsPowerSuiteReport AuditCatalogBallisticsPowerSuite(
-            IReadOnlyList<StudioBallisticsPowerCatalogPackInput> inputs)
+            IReadOnlyList<StudioBallisticsPowerCatalogPackInput> inputs,
+            GunCatalog guns = null)
         {
             var rep = new StudioCatalogBallisticsPowerSuiteReport();
             var entryIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            var ammoById = new Dictionary<string, (string penetrationClass, double damage)>(StringComparer.Ordinal);
-            var ammoConsumerCount = new Dictionary<string, int>(StringComparer.Ordinal);
+            var suppliedAmmoIds = new HashSet<string>(StringComparer.Ordinal);
+            var docs = new List<JsonNode>();
             var penSeen = new HashSet<string>(StringComparer.Ordinal);
             var coreSeen = new HashSet<string>(StringComparer.Ordinal);
             var plantTierSeen = new HashSet<string>(StringComparer.Ordinal);
@@ -1608,6 +1613,7 @@ namespace TacSim.UI
                     bool isSupport = IsBallisticsPowerPackDoc(input.Doc);
                     bool isWeapon = HasWeaponEntriesBp(input.Doc);
                     if (!isSupport && !isWeapon) continue;
+                    docs.Add(input.Doc);
 
                     var manifest = input.Doc["manifest"];
                     string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
@@ -1652,11 +1658,8 @@ namespace TacSim.UI
                         {
                             ammunitionCount++;
                             string pen = def.Str("penetration_class", string.Empty).Trim();
-                            var dmgNode = def["damage"];
-                            double dmg = dmgNode != null && dmgNode.IsNumber ? dmgNode.AsDouble(0.0) : 0.0;
                             if (!string.IsNullOrEmpty(pen)) penSeen.Add(pen);
-                            if (!ammoById.ContainsKey(eid))
-                                ammoById[eid] = (pen, dmg);
+                            suppliedAmmoIds.Add(eid);
                         }
                         else if (k == "core")
                         {
@@ -1707,6 +1710,7 @@ namespace TacSim.UI
             });
 
             // Cross-pack weapon -> ammunition linkage
+            guns = TacSimGunCatalogModel.Lay(docs, guns);
             int totalWeaponsChecked = 0;
             int linkedWeaponAmmoCount = 0;
             int unresolvedWeaponAmmoCount = 0;
@@ -1715,6 +1719,7 @@ namespace TacSim.UI
             for (int wi = 0; wi < weaponPacks.Count; wi++)
             {
                 var wp = weaponPacks[wi];
+                bool mayMiss = TacSimGunCatalogModel.MayMissReferences(wp.doc, guns);
                 var entriesDict = wp.doc["entries"].AsObject();
                 var wIds = new List<string>();
                 if (entriesDict != null)
@@ -1739,11 +1744,12 @@ namespace TacSim.UI
                     string rawDel = def.Str("delivery", "direct").Trim();
                     string delivery = !string.IsNullOrEmpty(rawDel) ? rawDel : "direct";
                     string ammoRef = def.Str("ammunition", string.Empty).Trim();
-                    if (ammunitionCount == 0) continue;
                     if (string.IsNullOrEmpty(ammoRef) || string.Equals(ammoRef, "none", StringComparison.Ordinal)) continue;
 
-                    if (!ammoById.TryGetValue(ammoRef, out var ammoInfo))
+                    if (!guns.Ammunition.TryGetValue(ammoRef, out var ammo))
                     {
+                        // A pack that nobody here has read may hold it, so it is not checked.
+                        if (mayMiss) continue;
                         unresolvedWeaponAmmoCount++;
                         weaponCrossFindings.Add(new StudioBallisticsPowerSuiteFinding
                         {
@@ -1756,9 +1762,9 @@ namespace TacSim.UI
                     else
                     {
                         linkedWeaponAmmoCount++;
-                        ammoConsumerCount[ammoRef] = (ammoConsumerCount.TryGetValue(ammoRef, out int cc) ? cc : 0) + 1;
+                        string penetrationClass = ammo.Def.Str("penetration_class", string.Empty).Trim();
                         bool weaponIsBeam = string.Equals(delivery, "beam", StringComparison.Ordinal);
-                        bool ammoIsBeam = string.Equals(ammoInfo.penetrationClass, "beam", StringComparison.Ordinal);
+                        bool ammoIsBeam = string.Equals(penetrationClass, "beam", StringComparison.Ordinal);
                         if (weaponIsBeam != ammoIsBeam)
                         {
                             weaponCrossFindings.Add(new StudioBallisticsPowerSuiteFinding
@@ -1766,7 +1772,7 @@ namespace TacSim.UI
                                 Severity = "error",
                                 Code = "WEAPON_AMMO_DELIVERY_MISMATCH",
                                 TargetId = wid,
-                                Message = $"Weapon '{wid}' ({delivery} delivery) is paired with incompatible '{ammoInfo.penetrationClass}' ammunition '{ammoRef}'.",
+                                Message = $"Weapon '{wid}' ({delivery} delivery) is paired with incompatible '{penetrationClass}' ammunition '{ammoRef}'.",
                             });
                         }
                     }
@@ -1794,12 +1800,14 @@ namespace TacSim.UI
 
             if (ammunitionCount > 0 && totalWeaponsChecked > 0)
             {
-                var sortedAmmoIds = new List<string>(ammoById.Keys);
+                var usedAmmoIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var gun in guns.Guns.Values) usedAmmoIds.Add(gun.Def.Str("ammunition", string.Empty).Trim());
+                var sortedAmmoIds = new List<string>(suppliedAmmoIds);
                 sortedAmmoIds.Sort(StringComparer.Ordinal);
                 for (int i = 0; i < sortedAmmoIds.Count; i++)
                 {
                     string aid = sortedAmmoIds[i];
-                    if (!ammoConsumerCount.TryGetValue(aid, out int cnt) || cnt == 0)
+                    if (!usedAmmoIds.Contains(aid))
                         rep.UnusedAmmoIds.Add(aid);
                 }
             }
@@ -1941,7 +1949,7 @@ namespace TacSim.UI
                         Severity = "warning",
                         Code = "UNUSED_AMMUNITION_ENTRY",
                         TargetId = uaid,
-                        Message = $"Ammunition '{uaid}' is not referenced by any weapon pack in the suite.",
+                        Message = $"Ammunition '{uaid}' is not named by any known weapon.",
                     });
                 }
             }

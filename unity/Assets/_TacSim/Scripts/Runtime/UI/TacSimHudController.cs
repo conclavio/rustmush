@@ -338,7 +338,6 @@ namespace TacSim.UI
         private Button _helmMatchBtn;
         private Button _helmAutopilotBtn;
         private Button _helmRunPicketBtn;
-        private float _helmRunPicketArmedUntil = -100f;
         private Button _helmDockBtn;
         private Text _helmDockBtnLbl;
         private bool _helmDockingActive;
@@ -617,7 +616,6 @@ namespace TacSim.UI
         }
 
         private bool _exchangeSpreadSortByNetPerDay;
-        private string _armedSpreadPlanKey = string.Empty;
         public bool ExchangeSpreadSortByNetPerDay => _exchangeSpreadSortByNetPerDay;
         public void SetExchangeSpreadSortByNetPerDayForTests(bool sortByNetPerDay)
         {
@@ -694,7 +692,6 @@ namespace TacSim.UI
         private Text _sailingBackhaulBtnLbl;
         private TacSimTradeAndShipState.DestinationBackhaulBrief _cachedDestBackhaul;
         private bool _hasDestBackhaul;
-        private string _armedDestBackhaulKey = string.Empty;
         private Transform _sailingOrderCardsContent;
         private ParsedSailingPlan _lastParsedSailingPlan;
 
@@ -769,7 +766,7 @@ namespace TacSim.UI
             if (_lastParsedSailingPlan == null) return false;
             var found = _lastParsedSailingPlan.Orders.Find(o => o.OrderId == orderId);
             if (found == null || found.IsInflight || string.IsNullOrEmpty(found.StrikeCommand)) return false;
-            OnCommandSubmitted?.Invoke(found.StrikeCommand);
+            _sailingOrderRowPool[_lastParsedSailingPlan.Orders.IndexOf(found)].StrikeButton.onClick.Invoke();
             return true;
         }
         public bool CanMoveSailingOrderForTests(int orderId, bool moveUp)
@@ -888,7 +885,7 @@ namespace TacSim.UI
         private Button _exchangeSellAllBtn;
         private Image _exchangeSellAllBtnBg;
         private Text _exchangeSellAllBtnLbl;
-        private bool _exchangeSellAllArmed;
+        private string _exchangeSellAllRestLabel = string.Empty;
         private readonly List<SellableCargoOffer> _exchangeLiquidationOffers = new List<SellableCargoOffer>();
         private bool _hasExchangeSellCargoOffer;
         private SellableCargoOffer _exchangeSellCargoOffer;
@@ -899,7 +896,6 @@ namespace TacSim.UI
         private Text _bulletinRoundTripBtnLbl;
         private bool _hasBulletinRoundTrip;
         private TacSimTradeAndShipState.BulletinRoundTripLoop _boundBulletinRoundTrip;
-        private string _armedBulletinRoundTripKey = string.Empty;
         private enum ExchangeQuestJumpMode { Sail, RefitYard, TurnInNow, TurnInWayfinder, RecoverRig }
         private ExchangeQuestJumpMode _exchangeJumpMode;
         private string _exchangeTurnInCmd = string.Empty;
@@ -939,7 +935,9 @@ namespace TacSim.UI
         private Text _sailingLegQueueBtnLbl;
         private Button _sailingClearQueueBtn;
         private Text _sailingClearQueueBtnLbl;
-        private bool _sailingClearArmed;
+        /// <summary>The second press of every button here that spends or ends something. Closing the trade window drops it.</summary>
+        private TacSimSecondPress _twiceHere;
+        private TacSimSecondPress _twice => _twiceHere ??= new TacSimSecondPress(() => IsTradePanelOpen);
         private bool _sailingLegIsBuy = true;
         private string _sailingLegAction = "buy";
         private string _sailingLegSavedQtyText = "10";
@@ -1018,7 +1016,7 @@ namespace TacSim.UI
         public string ExchangeSellCargoButtonLabelSnapshot => _exchangeSellCargoBtnLbl != null ? _exchangeSellCargoBtnLbl.text : string.Empty;
         public bool IsExchangeSellAllVisible => _exchangeSellAllBtn != null && _exchangeSellAllBtn.gameObject.activeSelf;
         public bool IsExchangeSellAllInteractable => _exchangeSellAllBtn != null && _exchangeSellAllBtn.gameObject.activeSelf && _exchangeSellAllBtn.interactable;
-        public bool IsExchangeSellAllArmed => _exchangeSellAllArmed;
+        public bool IsExchangeSellAllArmed => _twice.IsArmed(SellAllCommands(), _exchangeSellAllRestLabel);
         public string ExchangeSellAllButtonLabelSnapshot => _exchangeSellAllBtnLbl != null ? _exchangeSellAllBtnLbl.text : string.Empty;
         public string ExchangeHoldLiquidationSummarySnapshot { get; private set; } = string.Empty;
         public bool TriggerExchangeSellAllForTests() => TriggerExchangeSellAll();
@@ -1047,7 +1045,7 @@ namespace TacSim.UI
         public string SailingLegClampLabelSnapshot => _sailingLegClampBtnLbl != null ? _sailingLegClampBtnLbl.text : string.Empty;
         public bool IsSailingLegQueueInteractable => _sailingLegQueueBtn != null && _sailingLegQueueBtn.interactable;
         public string SailingLegQueueButtonLabelSnapshot => _sailingLegQueueBtnLbl != null ? _sailingLegQueueBtnLbl.text : string.Empty;
-        public bool IsSailingClearArmed => _sailingClearArmed;
+        public bool IsSailingClearArmed => _twice.IsArmed("+ship/order clear", SailingPlanName);
         public string SailingClearButtonLabelSnapshot => _sailingClearQueueBtnLbl != null ? _sailingClearQueueBtnLbl.text : string.Empty;
         public bool TriggerSailingClearQueueForTests() => TriggerSailingClearQueue();
         public void SetSailingAwaitLegForTests(int rigSlot = 0, int untilIcHours = 0)
@@ -1118,7 +1116,7 @@ namespace TacSim.UI
         public bool TriggerQueueCustomSailingLegForTests()
         {
             if (IsSailingPlanQueueFull || string.IsNullOrEmpty(_sailingLegPreviewCmd)) return false;
-            DisarmSailingClearConfirm();
+            _twice.Disarm();
             OnCommandSubmitted?.Invoke(_sailingLegPreviewCmd);
             OnCommandSubmitted?.Invoke("+ship/orders");
             return true;
@@ -1333,6 +1331,7 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
+            TacSimSecondPress.DropWaiting();
             _activeServerRequest = null;
             _activeNpcTargetName = null;
             _modalNpcThinking = false;
@@ -2138,18 +2137,8 @@ namespace TacSim.UI
             _helmAutopilotBtn = AddOpsCtrlBtn(controlsRowBot.transform, "AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint)), 1.04f);
             _helmRunPicketBtn = AddOpsCtrlBtn(controlsRowBot.transform, "RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () =>
             {
-                float now = Time.unscaledTime;
-                if (now > _helmRunPicketArmedUntil)
-                {
-                    _helmRunPicketArmedUntil = now + 6f;
-                    var lbl = _helmRunPicketBtn != null ? _helmRunPicketBtn.GetComponentInChildren<Text>() : null;
-                    if (lbl != null) lbl.text = "CONFIRM RUN";
-                    return;
-                }
-                _helmRunPicketArmedUntil = -100f;
-                var resetLbl = _helmRunPicketBtn != null ? _helmRunPicketBtn.GetComponentInChildren<Text>() : null;
-                if (resetLbl != null) resetLbl.text = "RUN PICKET";
-                OnCommandSubmitted?.Invoke("+helm/run");
+                if (_twice.Press("+helm/run", string.Empty, _helmRunPicketBtn, "RUN PICKET", "CONFIRM RUN"))
+                    OnCommandSubmitted?.Invoke("+helm/run");
             }, 1.12f);
             _helmDockBtn = AddOpsCtrlBtn(controlsRowBot.transform, "6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(_helmDockingActive ? "+helm/dock abort" : ResolveDockCommand()), 1.12f);
             _helmDockBtnLbl = _helmDockBtn.GetComponentInChildren<Text>();
@@ -2505,7 +2494,7 @@ namespace TacSim.UI
             {
                 _tradePanel.SetActive(false);
                 EconomyPanels?.DisarmConfirm();
-                DisarmSailingClearConfirm();
+                _twice.Disarm();
                 EconomyPanels?.BatchQueue.Clear();
                 BatchQueue.Clear();
             });
@@ -2935,17 +2924,17 @@ namespace TacSim.UI
             _sailingQuickTopUpBtn.gameObject.SetActive(false);
             CreateButton(row1.transform, "+ Bunker Fuel (fill)", new Color(0.48f, 0.32f, 0.12f), () =>
             {
-                DisarmSailingClearConfirm();
+                _twice.Disarm();
                 OnCommandSubmitted?.Invoke("+ship/order buy propellant fill");
             });
             CreateButton(row1.transform, "+ Provisions (fill)", new Color(0.32f, 0.26f, 0.48f), () =>
             {
-                DisarmSailingClearConfirm();
+                _twice.Disarm();
                 OnCommandSubmitted?.Invoke("+ship/order buy provisions fill");
             });
             CreateButton(row1.transform, "+ Buy Metals", new Color(0.14f, 0.44f, 0.36f), () =>
             {
-                DisarmSailingClearConfirm();
+                _twice.Disarm();
                 OnCommandSubmitted?.Invoke($"+ship/order buy metals {GetOrderTradeQty()}");
             });
 
@@ -2959,17 +2948,17 @@ namespace TacSim.UI
             _sailingViaToggleBtn.gameObject.SetActive(false);
             CreateButton(row2.transform, "+ Sell Volatiles (all)", new Color(0.46f, 0.34f, 0.14f), () =>
             {
-                DisarmSailingClearConfirm();
+                _twice.Disarm();
                 OnCommandSubmitted?.Invoke("+ship/order sell volatiles all");
             });
             CreateButton(row2.transform, "+ Sell Alloys (all)", new Color(0.46f, 0.34f, 0.14f), () =>
             {
-                DisarmSailingClearConfirm();
+                _twice.Disarm();
                 OnCommandSubmitted?.Invoke("+ship/order sell structural_alloys all");
             });
             _sailingDepartBtn = CreateButton(row2.transform, "+ Queue Depart", new Color(0.16f, 0.50f, 0.42f), () =>
             {
-                DisarmSailingClearConfirm();
+                _twice.Disarm();
                 InvokeSailingCorridorCommand("+ship/order depart");
             });
             _sailingDepartBtnLbl = _sailingDepartBtn.GetComponentInChildren<Text>();
@@ -2983,7 +2972,7 @@ namespace TacSim.UI
             _sailingBackhaulBtn.gameObject.SetActive(false);
             CreateButton(row2.transform, "Standing Orders", new Color(0.16f, 0.32f, 0.44f), () =>
             {
-                DisarmSailingClearConfirm();
+                _twice.Disarm();
                 OnCommandSubmitted?.Invoke("+ship/orders");
             });
             _sailingClearQueueBtn = CreateButton(row2.transform, "Clear Queue", new Color(0.44f, 0.18f, 0.20f), () =>
@@ -4773,7 +4762,7 @@ namespace TacSim.UI
             {
                 _tradePanel.SetActive(false);
                 EconomyPanels?.DisarmConfirm();
-                DisarmSailingClearConfirm();
+                _twice.Disarm();
                 EconomyPanels?.BatchQueue.Clear();
                 BatchQueue.Clear();
                 return true;
@@ -6526,8 +6515,9 @@ namespace TacSim.UI
                     AddQuickBtn(questWantsTrade ? "[Q] Visual Trade Board" : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
                     if (questWantsMining || questWantsLease)
                     {
-                        AddQuickBtn("[Q] Buy License", () => OnCommandSubmitted?.Invoke("+license/buy go"), isQuestHighlight: true);
-                        AddQuickBtn("[Q] Lease Rig", () => OnCommandSubmitted?.Invoke("+tv/lease go"), isQuestHighlight: true);
+                        // A number key presses these, so they ask for the price and spend nothing (Q-53-7).
+                        AddQuickBtn("[Q] Buy License", () => OnCommandSubmitted?.Invoke("+license/buy"), isQuestHighlight: true);
+                        AddQuickBtn("[Q] Lease Rig", () => OnCommandSubmitted?.Invoke("+tv/lease"), isQuestHighlight: true);
                     }
                     else
                     {
@@ -6795,11 +6785,6 @@ namespace TacSim.UI
             if (_helmRunPicketBtn != null)
             {
                 _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv && (sp == null || sp.PicketOrdersOpen);
-                if (Time.unscaledTime > _helmRunPicketArmedUntil)
-                {
-                    var rpLbl = _helmRunPicketBtn.GetComponentInChildren<Text>();
-                    if (rpLbl != null && rpLbl.text != "RUN PICKET") rpLbl.text = "RUN PICKET";
-                }
             }
             if (_helmTransitSimBtn != null) _helmTransitSimBtn.interactable = !isWrecked && !isDocking;
 
@@ -7152,7 +7137,7 @@ namespace TacSim.UI
             ActiveTradeTab = tab;
             _tradeSailingTabActive = tab == TradeTerminalTab.Sailing;
             EconomyPanels?.DisarmConfirm();
-            DisarmSailingClearConfirm();
+            _twice.Disarm();
             RefreshEconomyPanelsQuestGuidance();
             if (_exchangeTabBody != null) _exchangeTabBody.SetActive(tab == TradeTerminalTab.Exchange);
             if (EconomyPanels?.HistoryTabBody != null) EconomyPanels.HistoryTabBody.SetActive(tab == TradeTerminalTab.History);
@@ -8235,6 +8220,7 @@ namespace TacSim.UI
             string destId = !string.IsNullOrEmpty(_exchangeProfitLoadPlan.DestinationPortId)
                 ? _exchangeProfitLoadPlan.DestinationPortId
                 : "stickney";
+            string here = ResolveCurrentOriginPortForSailing();
             var cmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
                 _exchangeProfitLoadPlan.Ask.GoodCode,
                 _exchangeProfitLoadPlan.Quantity,
@@ -8242,22 +8228,92 @@ namespace TacSim.UI
                 destId,
                 _exchangeProfitLoadPlan.RemoteUnitBidMinor,
                 includeConsumableFill: includeConsumableFill,
-                viaKirkwood: false);
-            if (cmds.Count == 0) return false;
+                viaKirkwood: false,
+                preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(CurrentSailingPlan(), here, here));
+            if (!HasRoomForRun(cmds.Count)) return false;
             int idx = CorridorDestinationIndex(destId);
             if (idx >= 0) SelectDestinationPort(idx, CorridorDestinations[idx].code);
             else _boundTradeState.SelectedDestinationPort = destId;
-            for (int i = 0; i < cmds.Count; i++)
-                OnCommandSubmitted?.Invoke(cmds[i]);
             SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-            OnCommandSubmitted?.Invoke("+ship/orders");
+            return FileSailingOrders(cmds);
+        }
+
+        private ParsedSailingPlan CurrentSailingPlan()
+        {
+            var lines = new List<string>();
+            if (_boundTradeState != null)
+            {
+                lines.AddRange(_boundTradeState.SailingPlanMetaLines);
+                lines.AddRange(_boundTradeState.SailingOrderLines);
+            }
+            lines.AddRange(_tabEchoLines[TradeTerminalTab.Sailing]);
+            return TacSimEconomyParsers.ParseSailingPlanLines(lines);
+        }
+
+        /// <summary>Whether a run of this many orders can be filed now. It says why when it cannot.</summary>
+        private bool HasRoomForRun(int orders)
+        {
+            if (orders == 0) return false;
+            // Orders on their way are not in the plan yet, so the port where it ends is not known.
+            if (BatchQueue.IsInFlight)
+            {
+                ShowTradeNote("Not filed: the orders before these are still on their way. Try again in a moment.");
+                return false;
+            }
+            // A plan that was never read is not an empty one: it can end at another port.
+            if (_boundTradeState == null || !_boundTradeState.SailingPlanRead)
+            {
+                OnCommandSubmitted?.Invoke("+ship/orders");
+                ShowTradeNote("Not filed: your sailing plan was not read yet. Try again when it is here.");
+                return false;
+            }
+            int free = CurrentSailingPlan().RemainingSlots;
+            if (free >= orders) return true;
+            ShowTradeNote($"Not filed: this run needs {orders} orders, and the plan has room for {free}.");
+            return false;
+        }
+
+        /// <summary>
+        /// Files the orders of one press. Each waits until the server has filed the one before it, and a
+        /// refusal stops the rest.
+        /// </summary>
+        private bool FileSailingOrders(List<string> commands)
+        {
+            if (!HasRoomForRun(commands.Count)) return false;
+            BatchQueue.Enqueue(commands, cmd => OnCommandSubmitted?.Invoke(cmd),
+                onComplete: () => OnCommandSubmitted?.Invoke("+ship/orders"),
+                onAbort: (reason, dropped) =>
+                {
+                    ShowTradeNote($"Stopped: {reason} Not sent: {dropped}.");
+                    OnCommandSubmitted?.Invoke("+ship/orders");
+                });
             return true;
+        }
+
+        /// <summary>The second press of an entry in the detail window. Closing the window drops it.</summary>
+        private TacSimSecondPress _detailTwice;
+
+        /// <summary>The first press asks the server for its price. The second one takes the offer.</summary>
+        public void QuoteThenGo(string quote)
+        {
+            _detailTwice ??= new TacSimSecondPress(() => _modalPanel != null && _modalPanel.activeSelf);
+            string go = quote + " go";
+            bool second = _detailTwice.Press(go);
+            OnCommandSubmitted?.Invoke(second ? go : quote);
+            if (!second) ShowTradeNote($"Press again to send: {go}");
+        }
+
+        private void ShowTradeNote(string text)
+        {
+            string rich = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
+            AppendLogLine(rich);
+            AppendModalResponseLine(rich);
         }
 
         private bool TriggerToggleSailingPlanPause()
         {
             if (_lastParsedSailingPlan == null) return false;
-            DisarmSailingClearConfirm();
+            _twice.Disarm();
             bool pausedOrHeld = string.Equals(_lastParsedSailingPlan.PlanState, "paused", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(_lastParsedSailingPlan.PlanState, "held", StringComparison.OrdinalIgnoreCase);
             OnCommandSubmitted?.Invoke(pausedOrHeld ? "+ship/order resume" : "+ship/order pause");
@@ -8431,27 +8487,35 @@ namespace TacSim.UI
             return true;
         }
 
+        private static string SellCommand(SellableCargoOffer o) =>
+            $"+market/sell {o.Bid.ListingId}={(o.SellAll ? "all" : o.SellQuantity.ToString(CultureInfo.InvariantCulture))}";
+
+        private string SellAllCommands()
+        {
+            var lines = new List<string>(_exchangeLiquidationOffers.Count);
+            foreach (var o in _exchangeLiquidationOffers)
+                if (o.Bid != null && o.SellQuantity > 0) lines.Add(SellCommand(o));
+            return string.Join("\n", lines);
+        }
+
+        private void ShowSellAllWaits(bool waits)
+        {
+            if (_exchangeSellAllBtnLbl != null)
+                _exchangeSellAllBtnLbl.text = waits ? $"CONFIRM SELL ALL ({_exchangeLiquidationOffers.Count})" : _exchangeSellAllRestLabel;
+            if (_exchangeSellAllBtnBg != null)
+                _exchangeSellAllBtnBg.color = waits ? new Color(0.76f, 0.24f, 0.14f, 1f) : new Color(0.16f, 0.50f, 0.36f, 0.96f);
+        }
+
         public bool TriggerExchangeSellAll()
         {
             if (!IsExchangeSellAllVisible || !IsExchangeSellAllInteractable || _exchangeLiquidationOffers.Count < 2)
                 return false;
             bool blocked = (_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive)) ||
                            (_boundTradeState != null && _boundTradeState.HasActiveVoyage);
-            if (blocked)
-            {
-                _exchangeSellAllArmed = false;
-                return false;
-            }
-            if (!_exchangeSellAllArmed)
-            {
-                _exchangeSellAllArmed = true;
-                if (_exchangeSellAllBtnLbl != null)
-                    _exchangeSellAllBtnLbl.text = $"CONFIRM SELL ALL ({_exchangeLiquidationOffers.Count})";
-                if (_exchangeSellAllBtnBg != null)
-                    _exchangeSellAllBtnBg.color = new Color(0.76f, 0.24f, 0.14f, 1f);
-                return true;
-            }
-            _exchangeSellAllArmed = false;
+            if (blocked) return false;
+            string sends = SellAllCommands();
+            bool second = _twice.Press(sends, _exchangeSellAllRestLabel, ShowSellAllWaits);
+            if (!second) return !string.IsNullOrEmpty(sends);
             // Review B-154: Pace multi-lot Sell All authoritative commands sequentially on server commits.
             var sellCmds = new List<string>(_exchangeLiquidationOffers.Count);
             var offerByCmd = new Dictionary<string, SellableCargoOffer>(StringComparer.Ordinal);
@@ -8460,7 +8524,7 @@ namespace TacSim.UI
                 var o = _exchangeLiquidationOffers[i];
                 if (o.Bid != null && o.SellQuantity > 0)
                 {
-                    string key = $"+market/sell {o.Bid.ListingId}={(o.SellAll ? "all" : o.SellQuantity.ToString(CultureInfo.InvariantCulture))}";
+                    string key = SellCommand(o);
                     if (!offerByCmd.ContainsKey(key))
                     {
                         offerByCmd[key] = o;
@@ -8477,6 +8541,15 @@ namespace TacSim.UI
             return true;
         }
 
+        private void ShowRoundTripWaits(bool waits)
+        {
+            long totalCr = (long)Math.Round(_boundBulletinRoundTrip.CombinedProfitMinor / 100.0, MidpointRounding.AwayFromZero);
+            if (_bulletinRoundTripBtnLbl != null)
+                _bulletinRoundTripBtnLbl.text = $"{(waits ? "CONFIRM" : "QUEUE")} ROUND-TRIP (+{totalCr}cr)";
+            if (_bulletinRoundTripBtnBg != null)
+                _bulletinRoundTripBtnBg.color = waits ? new Color(0.72f, 0.28f, 0.14f) : new Color(0.56f, 0.42f, 0.10f);
+        }
+
         public bool TriggerQueueBulletinRoundTrip()
         {
             if (!_hasBulletinRoundTrip || !IsBulletinRoundTripVisible || !IsBulletinRoundTripInteractable)
@@ -8488,26 +8561,25 @@ namespace TacSim.UI
             if (!lp.StartsAtCurrentPort)
                 return false;
 
-            string rtKey = $"{lp.PortAId}:{lp.PortBId}:{lp.OutGoodSlug}:{lp.BackGoodSlug}:{lp.OutQty}:{lp.BackQty}";
-            if (!string.Equals(_armedBulletinRoundTripKey, rtKey, StringComparison.Ordinal))
-            {
-                _armedBulletinRoundTripKey = rtKey;
-                long totalCr = (long)Math.Round(lp.CombinedProfitMinor / 100.0, MidpointRounding.AwayFromZero);
-                if (_bulletinRoundTripBtnLbl != null)
-                    _bulletinRoundTripBtnLbl.text = $"CONFIRM ROUND-TRIP (+{totalCr}cr)";
-                if (_bulletinRoundTripBtnBg != null)
-                    _bulletinRoundTripBtnBg.color = new Color(0.72f, 0.28f, 0.14f);
-                return true;
-            }
-            _armedBulletinRoundTripKey = string.Empty;
+            var commands = RoundTripCommands();
+            if (!HasRoomForRun(commands.Count)) return false;
+            if (!_twice.Press(string.Join("\n", commands), string.Empty, ShowRoundTripWaits)) return true;
+            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            return FileSailingOrders(commands);
+        }
 
+        /// <summary>Both legs, or nothing when one of them cannot be ordered.</summary>
+        private List<string> RoundTripCommands()
+        {
+            var lp = _boundBulletinRoundTrip;
             var outCmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
                 lp.OutGoodSlug,
                 lp.OutQty,
                 lp.OutBuyAskMinor,
                 lp.PortBId,
                 lp.OutSellBidMinor,
-                includeConsumableFill: false);
+                includeConsumableFill: false,
+                preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(CurrentSailingPlan(), lp.PortAId, lp.PortAId));
             var backCmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
                 lp.BackGoodSlug,
                 lp.BackQty,
@@ -8515,20 +8587,9 @@ namespace TacSim.UI
                 lp.PortAId,
                 lp.BackSellBidMinor,
                 includeConsumableFill: false);
-            if (outCmds.Count == 0 || backCmds.Count == 0)
-                return false;
-            // Review B-171: Refuse to file a truncated partial round-trip when too few sailing slots remain.
-            int totalNeeded = outCmds.Count + backCmds.Count;
-            if (_lastParsedSailingPlan != null && _lastParsedSailingPlan.RemainingSlots < totalNeeded)
-                return false;
-
-            for (int i = 0; i < outCmds.Count; i++)
-                OnCommandSubmitted?.Invoke(outCmds[i]);
-            for (int i = 0; i < backCmds.Count; i++)
-                OnCommandSubmitted?.Invoke(backCmds[i]);
-            OnCommandSubmitted?.Invoke("+ship/orders");
-            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-            return true;
+            if (outCmds.Count == 0 || backCmds.Count == 0) return new List<string>();
+            outCmds.AddRange(backCmds);
+            return outCmds;
         }
 
         public bool ApplyQuestTradeQuantity()
@@ -9458,7 +9519,6 @@ namespace TacSim.UI
             _hasExchangeSellCargoOffer = false;
             _exchangeSellCargoOffer = default;
             _exchangeLiquidationOffers.Clear();
-            _exchangeSellAllArmed = false;
             ExchangeHoldLiquidationSummarySnapshot = string.Empty;
             bool showSellAllBtn = false;
             if (!hasRefitPrep && _boundTradeState != null && _exchangeSellCargoBanner != null)
@@ -9527,13 +9587,14 @@ namespace TacSim.UI
                             _exchangeSellAllBtn.interactable = !sellAllBlocked;
                             if (_exchangeSellAllBtnLbl != null)
                             {
+                                _exchangeSellAllRestLabel = $"SELL ALL {liq.TotalLotCount} LOTS (+{Math.Round(liq.TotalGrossMinor / 100.0):0}cr)";
                                 _exchangeSellAllBtnLbl.text = hullWreckedSell
                                     ? "HULL WRECKED"
                                     : dockingSell
                                         ? "DOCKING"
                                         : underWaySell
                                             ? "UNDER WAY"
-                                            : $"SELL ALL {liq.TotalLotCount} LOTS (+{Math.Round(liq.TotalGrossMinor / 100.0):0}cr)";
+                                            : _exchangeSellAllRestLabel;
                             }
                             if (_exchangeSellAllBtnBg != null)
                             {
@@ -9541,6 +9602,7 @@ namespace TacSim.UI
                                     ? new Color(0.26f, 0.22f, 0.22f, 0.88f)
                                     : new Color(0.16f, 0.50f, 0.36f, 0.96f);
                             }
+                            if (!sellAllBlocked) _twice.Redrawn(SellAllCommands(), _exchangeSellAllRestLabel, ShowSellAllWaits);
                         }
                     }
                     if (_exchangeSellCargoBannerRt != null)
@@ -9709,9 +9771,6 @@ namespace TacSim.UI
                     }
                     if (_bulletinRoundTripBtn != null)
                     {
-                        string rtKey = $"{lp.PortAId}:{lp.PortBId}:{lp.OutGoodSlug}:{lp.BackGoodSlug}:{lp.OutQty}:{lp.BackQty}";
-                        if (!lp.StartsAtCurrentPort || !string.Equals(_armedBulletinRoundTripKey, rtKey, StringComparison.Ordinal))
-                            _armedBulletinRoundTripKey = string.Empty;
                         bool canQueueHere = !planBlocked && lp.StartsAtCurrentPort;
                         _bulletinRoundTripBtn.interactable = canQueueHere;
                         if (_bulletinRoundTripBtnLbl != null)
@@ -9720,18 +9779,16 @@ namespace TacSim.UI
                                 ? planBlockedLabel
                                 : (!lp.StartsAtCurrentPort
                                     ? $"STARTS AT {lp.PortAName.ToUpperInvariant()}"
-                                    : (string.Equals(_armedBulletinRoundTripKey, rtKey, StringComparison.Ordinal)
-                                        ? $"CONFIRM ROUND-TRIP (+{totalCr}cr)"
-                                        : $"QUEUE ROUND-TRIP (+{totalCr}cr)"));
+                                    : $"QUEUE ROUND-TRIP (+{totalCr}cr)");
                         }
                         if (_bulletinRoundTripBtnBg != null)
                         {
                             _bulletinRoundTripBtnBg.color = !canQueueHere
                                 ? new Color(0.24f, 0.24f, 0.28f)
-                                : (string.Equals(_armedBulletinRoundTripKey, rtKey, StringComparison.Ordinal)
-                                    ? new Color(0.72f, 0.28f, 0.14f)
-                                    : new Color(0.56f, 0.42f, 0.10f));
+                                : new Color(0.56f, 0.42f, 0.10f);
                         }
+                        if (canQueueHere)
+                            _twice.Redrawn(string.Join("\n", RoundTripCommands()), string.Empty, ShowRoundTripWaits);
                     }
                     _bulletinRoundTripBanner.SetActive(true);
                 }
@@ -9778,30 +9835,37 @@ namespace TacSim.UI
                         slot.LoadPlanButton.gameObject.SetActive(showLoadPlan);
                         if (showLoadPlan)
                         {
-                            string spKey = $"{sp.GoodSlug}:{sp.BuyPortId}:{sp.SellPortId}:{sp.HoldLoadQty}";
-                            bool isArmed = string.Equals(_armedSpreadPlanKey, spKey, StringComparison.Ordinal);
+                            // The filed plan can change while the row stays as it is, so each press works the run out again.
+                            Func<List<string>> run = () => TacSimEconomyParsers.BuildArbitrageLoopCommands(
+                                capturedSp.GoodSlug,
+                                capturedSp.HoldLoadQty,
+                                capturedSp.BuyAskMinor,
+                                capturedSp.SellPortId,
+                                capturedSp.SellBidMinor,
+                                includeConsumableFill: false,
+                                preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(CurrentSailingPlan(), capturedSp.BuyPortId, capturedSp.BuyPortId));
+                            Action<bool> show = waits =>
+                            {
+                                if (slot.LoadPlanButtonLabel == null) return;
+                                slot.LoadPlanButtonLabel.text = waits ? "CONFIRM PLAN" : "LOAD PLAN";
+                                ApplyButtonNormalColor(slot.LoadPlanButton, waits ? new Color(0.72f, 0.28f, 0.14f) : new Color(0.18f, 0.48f, 0.42f));
+                            };
                             slot.LoadPlanButton.interactable = !planBlocked;
-                            slot.LoadPlanButtonLabel.text = planBlocked ? planBlockedLabel : (isArmed ? "CONFIRM PLAN" : "LOAD PLAN");
-                            ApplyButtonNormalColor(slot.LoadPlanButton, planBlocked ? new Color(0.24f, 0.24f, 0.28f) : (isArmed ? new Color(0.72f, 0.28f, 0.14f) : new Color(0.18f, 0.48f, 0.42f)));
+                            show(false);
+                            if (planBlocked)
+                            {
+                                slot.LoadPlanButtonLabel.text = planBlockedLabel;
+                                ApplyButtonNormalColor(slot.LoadPlanButton, new Color(0.24f, 0.24f, 0.28f));
+                            }
+                            else
+                            {
+                                _twice.Redrawn(string.Join("\n", run()), string.Empty, show);
+                            }
                             slot.OnLoadPlanClick = planBlocked ? null : (Action)(() =>
                             {
-                                if (!string.Equals(_armedSpreadPlanKey, spKey, StringComparison.Ordinal))
-                                {
-                                    _armedSpreadPlanKey = spKey;
-                                    RebuildListingCards();
-                                    return;
-                                }
-                                _armedSpreadPlanKey = string.Empty;
-                                var cmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
-                                    capturedSp.GoodSlug,
-                                    capturedSp.HoldLoadQty,
-                                    capturedSp.BuyAskMinor,
-                                    capturedSp.SellPortId,
-                                    capturedSp.SellBidMinor,
-                                    includeConsumableFill: false);
-                                if (cmds != null && cmds.Count > 0)
-                                    BatchQueue.Enqueue(cmds, cmd => OnCommandSubmitted?.Invoke(cmd));
-                                RebuildListingCards();
+                                var commands = run();
+                                if (HasRoomForRun(commands.Count) && _twice.Press(string.Join("\n", commands), string.Empty, show))
+                                    FileSailingOrders(commands);
                             });
                         }
                         else
@@ -10184,36 +10248,20 @@ namespace TacSim.UI
             }
         }
 
-        private void DisarmSailingClearConfirm()
+        private string SailingPlanName =>
+            _lastParsedSailingPlan != null ? $"revision {_lastParsedSailingPlan.Revision}, {ParsedSailingOrderCount} orders" : string.Empty;
+
+        private void ShowSailingClearWaits(bool waits)
         {
-            _sailingClearArmed = false;
-            if (_sailingClearQueueBtnLbl != null) _sailingClearQueueBtnLbl.text = "Clear Queue";
-            if (_sailingClearQueueBtn != null)
-            {
-                var img = _sailingClearQueueBtn.GetComponent<Image>();
-                if (img != null) img.color = new Color(0.44f, 0.18f, 0.20f);
-            }
+            if (_sailingClearQueueBtnLbl != null) _sailingClearQueueBtnLbl.text = waits ? "Confirm Clear?" : "Clear Queue";
+            var img = _sailingClearQueueBtn != null ? _sailingClearQueueBtn.GetComponent<Image>() : null;
+            if (img != null) img.color = waits ? new Color(0.76f, 0.16f, 0.18f) : new Color(0.44f, 0.18f, 0.20f);
         }
 
         private bool TriggerSailingClearQueue()
         {
-            if (ParsedSailingOrderCount <= 0)
-            {
-                DisarmSailingClearConfirm();
-                return false;
-            }
-            if (!_sailingClearArmed)
-            {
-                _sailingClearArmed = true;
-                if (_sailingClearQueueBtnLbl != null) _sailingClearQueueBtnLbl.text = "Confirm Clear?";
-                if (_sailingClearQueueBtn != null)
-                {
-                    var img = _sailingClearQueueBtn.GetComponent<Image>();
-                    if (img != null) img.color = new Color(0.76f, 0.16f, 0.18f);
-                }
-                return false;
-            }
-            DisarmSailingClearConfirm();
+            if (ParsedSailingOrderCount <= 0) return false;
+            if (!_twice.Press("+ship/order clear", SailingPlanName, ShowSailingClearWaits)) return false;
             OnCommandSubmitted?.Invoke("+ship/order clear");
             OnCommandSubmitted?.Invoke("+ship/orders");
             return true;
@@ -10622,23 +10670,16 @@ namespace TacSim.UI
                 _sailingBackhaulBtn.gameObject.SetActive(_hasDestBackhaul);
                 if (_hasDestBackhaul)
                 {
-                    string bhKey = $"{_cachedDestBackhaul.DestPortId}:{_cachedDestBackhaul.GoodSlug}:{_cachedDestBackhaul.SellPortId}:{_cachedDestBackhaul.LoadableQty}";
-                    if (!string.Equals(_armedDestBackhaulKey, bhKey, StringComparison.Ordinal))
-                        _armedDestBackhaulKey = string.Empty;
                     bool blocked = IsSailingUndockBlocked(out string blockedLbl);
                     _sailingBackhaulBtn.interactable = !blocked;
                     if (_sailingBackhaulBtnLbl != null)
                     {
                         _sailingBackhaulBtnLbl.text = blocked
                             ? blockedLbl
-                            : (string.Equals(_armedDestBackhaulKey, bhKey, StringComparison.Ordinal)
-                                ? $"Confirm Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero):0}cr)"
-                                : $"Queue Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero):0}cr)");
+                            : $"Queue Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero):0}cr)";
                     }
-                }
-                else
-                {
-                    _armedDestBackhaulKey = string.Empty;
+                    if (!blocked)
+                        _twice.Redrawn(string.Join("\n", BackhaulCommands()), string.Empty, ShowBackhaulWaits);
                 }
             }
             if (_boundTradeState.SailingOrderLines.Count > 0)
@@ -10673,16 +10714,10 @@ namespace TacSim.UI
                 s.SellPortId,
                 s.SellBidMinor,
                 includeConsumableFill: false,
-                viaKirkwood: false);
-            if (cmds.Count == 0) return false;
-            // Review B-171 / B-204: Enforce remaining sailing plan slot budget before filing loop legs.
-            if (_lastParsedSailingPlan != null && _lastParsedSailingPlan.RemainingSlots < cmds.Count)
-                return false;
-            DisarmSailingClearConfirm();
-            for (int i = 0; i < cmds.Count; i++)
-                OnCommandSubmitted?.Invoke(cmds[i]);
-            OnCommandSubmitted?.Invoke("+ship/orders");
-            return true;
+                viaKirkwood: false,
+                preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(CurrentSailingPlan(), s.BuyPortId, s.BuyPortId));
+            _twice.Disarm();
+            return FileSailingOrders(cmds);
         }
 
         private bool TriggerQueueDestinationBackhaul()
@@ -10692,49 +10727,32 @@ namespace TacSim.UI
             var b = _cachedDestBackhaul;
             if (b.LoadableQty <= 0 || string.IsNullOrEmpty(b.GoodSlug) || string.IsNullOrEmpty(b.SellPortId))
                 return false;
+            var commands = BackhaulCommands();
+            if (!HasRoomForRun(commands.Count)) return false;
+            if (!_twice.Press(string.Join("\n", commands), string.Empty, ShowBackhaulWaits)) return true;
+            return FileSailingOrders(commands);
+        }
 
-            // Review B-64: Determine whether a depart leg to `b.DestPortId` must be prepended so the
-            // backhaul buy leg executes at `b.DestPortId` rather than the current docked port.
-            var planLegs = new List<TacSimTradeAndShipState.SailingOrderLegInput>();
-            if (_lastParsedSailingPlan != null && _lastParsedSailingPlan.Orders != null)
-            {
-                for (int i = 0; i < _lastParsedSailingPlan.Orders.Count; i++)
-                {
-                    var o = _lastParsedSailingPlan.Orders[i];
-                    planLegs.Add(new TacSimTradeAndShipState.SailingOrderLegInput
-                    {
-                        Summary = o.Summary,
-                        PortLabel = o.PortLabel,
-                        IsTerminal = o.IsTerminal
-                    });
-                }
-            }
+        private bool BackhaulNeedsDeparture => TacSimEconomyParsers.DepartureToBuyPort(
+            CurrentSailingPlan(), ResolveCurrentOriginPortForSailing(), _cachedDestBackhaul.DestPortId) != null;
+
+        private void ShowBackhaulWaits(bool waits)
+        {
+            if (_sailingBackhaulBtnLbl == null) return;
+            long cr = (long)Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero);
+            string what = waits && BackhaulNeedsDeparture ? "Depart + Backhaul" : "Backhaul";
+            _sailingBackhaulBtnLbl.text = $"{(waits ? "Confirm" : "Queue")} {what} (+{cr}cr)";
+        }
+
+        private List<string> BackhaulCommands()
+        {
+            var b = _cachedDestBackhaul;
             string originPort = ResolveCurrentOriginPortForSailing();
-            string terminalPort = TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(planLegs, originPort);
-            bool needsPreDepart = !string.Equals(
-                TacSimTradeAndShipState.ResolveCanonicalVenuePortId(b.DestPortId),
-                terminalPort,
-                StringComparison.OrdinalIgnoreCase);
-
-            string bhKey = $"{b.DestPortId}:{b.GoodSlug}:{b.SellPortId}:{b.LoadableQty}";
-            if (!string.Equals(_armedDestBackhaulKey, bhKey, StringComparison.Ordinal))
-            {
-                _armedDestBackhaulKey = bhKey;
-                long cr = (long)Math.Round(b.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero);
-                if (_sailingBackhaulBtnLbl != null)
-                {
-                    _sailingBackhaulBtnLbl.text = needsPreDepart
-                        ? $"Confirm Depart + Backhaul (+{cr}cr)"
-                        : $"Confirm Backhaul (+{cr}cr)";
-                }
-                return true;
-            }
-            _armedDestBackhaulKey = string.Empty;
-
+            bool needsPreDepart = BackhaulNeedsDeparture;
             bool viaKirkwood = needsPreDepart &&
                 TacSimTradeAndShipState.SupportsKirkwoodViaOption(originPort, b.DestPortId) &&
                 _boundTradeState.PreferViaKirkwood;
-            var cmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
+            return TacSimEconomyParsers.BuildArbitrageLoopCommands(
                 b.GoodSlug,
                 b.LoadableQty,
                 b.BuyAskMinor,
@@ -10744,15 +10762,6 @@ namespace TacSim.UI
                 viaKirkwood: false,
                 preDepartPortId: needsPreDepart ? b.DestPortId : null,
                 preDepartViaKirkwood: viaKirkwood);
-            if (cmds.Count == 0) return false;
-            // Review B-171 / B-204: Enforce remaining sailing plan slot budget before filing backhaul legs.
-            if (_lastParsedSailingPlan != null && _lastParsedSailingPlan.RemainingSlots < cmds.Count)
-                return false;
-            DisarmSailingClearConfirm();
-            for (int i = 0; i < cmds.Count; i++)
-                OnCommandSubmitted?.Invoke(cmds[i]);
-            OnCommandSubmitted?.Invoke("+ship/orders");
-            return true;
         }
 
         private void RefreshSailingOrderCards()
@@ -10788,22 +10797,15 @@ namespace TacSim.UI
                 }
             }
 
-            var combined = new List<string>(
-                _boundTradeState.SailingPlanMetaLines.Count +
-                _boundTradeState.SailingOrderLines.Count +
-                _tabEchoLines[TradeTerminalTab.Sailing].Count);
-            combined.AddRange(_boundTradeState.SailingPlanMetaLines);
-            combined.AddRange(_boundTradeState.SailingOrderLines);
-            combined.AddRange(_tabEchoLines[TradeTerminalTab.Sailing]);
-            _lastParsedSailingPlan = TacSimEconomyParsers.ParseSailingPlanLines(combined);
+            _lastParsedSailingPlan = CurrentSailingPlan();
 
             int count = _lastParsedSailingPlan.Orders.Count;
             int activeCount = _lastParsedSailingPlan.ActiveOrderCount;
             // Review B-181: Disable Clear Queue whenever the sailing plan is empty.
             if (_sailingClearQueueBtn != null) _sailingClearQueueBtn.interactable = count > 0;
+            ShowSailingClearWaits(IsSailingClearArmed);
             if (count == 0)
             {
-                DisarmSailingClearConfirm();
                 for (int i = 0; i < _sailingOrderRowPool.Count; i++)
                     _sailingOrderRowPool[i].Root.SetActive(false);
                 _sailingOrdersCardsPanel.SetActive(false);
@@ -10823,25 +10825,7 @@ namespace TacSim.UI
             }
             if (_sailingBackhaulBtn != null && _hasDestBackhaul)
             {
-                var bhLegs = new List<TacSimTradeAndShipState.SailingOrderLegInput>(count);
-                for (int bi = 0; bi < count; bi++)
-                {
-                    var bo = _lastParsedSailingPlan.Orders[bi];
-                    bhLegs.Add(new TacSimTradeAndShipState.SailingOrderLegInput
-                    {
-                        Summary = bo.Summary,
-                        PortLabel = bo.PortLabel,
-                        IsTerminal = bo.IsTerminal
-                    });
-                }
-                string termPort = TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(
-                    bhLegs,
-                    ResolveCurrentOriginPortForSailing());
-                bool bhNeedsPre = !string.Equals(
-                    TacSimTradeAndShipState.ResolveCanonicalVenuePortId(_cachedDestBackhaul.DestPortId),
-                    termPort,
-                    StringComparison.OrdinalIgnoreCase);
-                int bhSlotsNeeded = bhNeedsPre ? 4 : 3;
+                int bhSlotsNeeded = BackhaulNeedsDeparture ? 4 : 3;
                 if (_lastParsedSailingPlan.RemainingSlots < bhSlotsNeeded)
                 {
                     _sailingBackhaulBtn.interactable = false;
@@ -10911,26 +10895,32 @@ namespace TacSim.UI
                 row.OnMoveUp = () =>
                 {
                     if (string.IsNullOrEmpty(upCmd)) return;
-                    DisarmSailingClearConfirm();
+                    _twice.Disarm();
                     OnCommandSubmitted?.Invoke(upCmd);
                     OnCommandSubmitted?.Invoke("+ship/orders");
                 };
                 row.OnMoveDown = () =>
                 {
                     if (string.IsNullOrEmpty(downCmd)) return;
-                    DisarmSailingClearConfirm();
+                    _twice.Disarm();
                     OnCommandSubmitted?.Invoke(downCmd);
                     OnCommandSubmitted?.Invoke("+ship/orders");
                 };
                 row.OnSkip = () =>
                 {
-                    DisarmSailingClearConfirm();
+                    _twice.Disarm();
                     OnCommandSubmitted?.Invoke(skipCmd);
                 };
+                void ShowStrikeWaits(bool waits)
+                {
+                    var label = row.StrikeButton.GetComponentInChildren<Text>();
+                    if (label != null) label.text = waits ? "CONFIRM" : "STRIKE";
+                }
+                ShowStrikeWaits(false);
+                _twice.Redrawn(strikeCmd, ord.Summary, ShowStrikeWaits);
                 row.OnStrike = () =>
                 {
-                    DisarmSailingClearConfirm();
-                    OnCommandSubmitted?.Invoke(strikeCmd);
+                    if (_twice.Press(strikeCmd, ord.Summary, ShowStrikeWaits)) OnCommandSubmitted?.Invoke(strikeCmd);
                 };
                 bool editable = !ord.IsTerminal && !ord.IsInflight;
                 row.MoveUpButton.gameObject.SetActive(editable);

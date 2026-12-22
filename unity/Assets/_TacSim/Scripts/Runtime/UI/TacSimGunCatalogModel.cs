@@ -70,6 +70,12 @@ namespace TacSim.UI
         /// <summary>The guns, their ammunition and the units that mount them, as shipped.</summary>
         public static GunCatalog Shipped => ShippedCatalog.Value;
 
+        /// <summary>
+        /// What a multi-pack summary's counts cover when only the open file is handed to it. A reference is
+        /// looked up in the whole catalog.
+        /// </summary>
+        public const string SuiteScopeNote = " Counts the open file only.";
+
         private static double Num(JsonNode value) => value.IsNumber ? value.AsDouble() : 0.0;
 
         /// <summary>Lay packs over a catalog, by default the shipped one. A later pack wins.</summary>

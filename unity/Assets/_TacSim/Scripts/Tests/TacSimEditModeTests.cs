@@ -23538,13 +23538,18 @@ namespace TacSim.Tests
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 Assert.IsNotNull(openNpcMethod);
                 openNpcMethod.Invoke(coord, new object[] { rosWi });
+                // Q-53-7: the first press asks the server for its price, the second pays it.
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License"));
-                Assert.IsTrue(sent.Contains("+license/buy go"));
+                CollectionAssert.AreEqual(new[] { "+license/buy" }, sent);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License"));
+                CollectionAssert.AreEqual(new[] { "+license/buy", "+license/buy go" }, sent);
 
                 sent.Clear();
                 openNpcMethod.Invoke(coord, new object[] { rosWi });
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
-                Assert.IsTrue(sent.Contains("+tv/lease go"));
+                CollectionAssert.AreEqual(new[] { "+tv/lease" }, sent);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
+                CollectionAssert.AreEqual(new[] { "+tv/lease", "+tv/lease go" }, sent);
 
                 // 4. Ceres Exchange Hall contextual quick bar upgrades to 1-click [Q] Buy License & [Q] Lease Rig when Step 6 is active
                 coord.Hud.ShowLoginOverlay(false);
@@ -23560,12 +23565,12 @@ namespace TacSim.Tests
                     if (txt.Contains("Buy License")) buyLicBtn = btn;
                     if (txt.Contains("Lease Rig")) leaseRigBtn = btn;
                 }
-                Assert.IsNotNull(buyLicBtn, "Exchange Hall quick bar must surface 1-click [Q] Buy License during Step 6");
-                Assert.IsNotNull(leaseRigBtn, "Exchange Hall quick bar must surface 1-click [Q] Lease Rig during Step 6");
+                Assert.IsNotNull(buyLicBtn, "Exchange Hall quick bar must surface [Q] Buy License during Step 6");
+                Assert.IsNotNull(leaseRigBtn, "Exchange Hall quick bar must surface [Q] Lease Rig during Step 6");
                 buyLicBtn.onClick.Invoke();
                 leaseRigBtn.onClick.Invoke();
-                CollectionAssert.Contains(hudSent, "+license/buy go");
-                CollectionAssert.Contains(hudSent, "+tv/lease go");
+                buyLicBtn.onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "+license/buy", "+tv/lease", "+license/buy" }, hudSent, "a number key presses these");
             }
             finally
             {
@@ -46512,6 +46517,8 @@ namespace TacSim.Tests
                 coord.Hud.SceneIntelModal.SetOpen(true);
                 coord.Hud.SceneIntelModal.SelectTab(TacSim.UI.SceneIntelTab.RecordTickets);
                 coord.DispatchCommandForTests("+record");
+                coord.SimulateServerSystemLineForTests("Proven offenses:");
+                coord.SimulateServerSystemLineForTests("  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, due; its grace runs to Day 40 (+debts/pay 44).");
                 coord.SimulateServerSystemLineForTests("Restrictions in force:");
                 coord.SimulateServerSystemLineForTests("  Martian Republic: refuses trade. It lifts on paying fine #44.");
                 Assert.AreEqual(1, coord.Hud.SceneIntelModal.ComplianceStateForTests.Snapshot.Restrictions.Count);
