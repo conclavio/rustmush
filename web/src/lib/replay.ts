@@ -1152,12 +1152,11 @@ export function formatReplayFocusUnitBadge(
 
 /**
  * Formats a concise, plain-text After-Action Report (AAR) summary for clipboard sharing,
- * built strictly from the replay document and its computed cumulative scorecard.
+ * built strictly from the replay document. The report states the match's outcome, so its score is
+ * the whole match's too, wherever the playback stands (B-119).
  */
-export function formatReplayAfterActionReport(
-  replay: Replay,
-  scorecard: ReplayScorecard,
-): string {
+export function formatReplayAfterActionReport(replay: Replay): string {
+  const scorecard = computeReplayScorecard(replay, replay.end_ms);
   const modeStr = replay.mode && replay.mode !== "skirmish" ? ` [${replay.mode}]` : "";
   const outcomeStr = outcomeWords(replay.outcome, replay.reason);
   const parts = [
