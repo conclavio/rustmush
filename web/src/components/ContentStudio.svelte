@@ -1680,6 +1680,7 @@
           companionRevisionOf={(id) => workspace.revisionOf(id)}
           companionRefusal={rawDraftRefusal}
           onCompanionPublished={applyCompanionPublish}
+          onOpenPack={openPackInEditor}
           onStatus={(msg) => (statusMessage = msg)}
           onError={(msg) => (errorMessage = msg)}
         />
