@@ -3071,6 +3071,15 @@
             <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
           </div>
         </header>
+        {#if app.tacsim.helpPage}
+          <section class="help-page" aria-label="help page">
+            <div class="card-section-head">
+              <h4>{app.tacsim.helpPage.title}</h4>
+              <button type="button" class="ghost sm" onclick={() => (app.tacsim.helpPage = null)}>Close Help</button>
+            </div>
+            <pre>{app.tacsim.helpPage.body}</pre>
+          </section>
+        {/if}
 
         <div class="gauges">
           <div
@@ -19636,11 +19645,9 @@
   .desk > :global(*) {
     min-height: 0;
   }
-  .desk > .modal-log {
-    flex: none;
-  }
 
   .modal-log {
+    flex: none;
     background: #070d16;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -19650,6 +19657,24 @@
     color: #b8d8f0;
     max-height: 7.5rem;
     overflow-y: auto;
+  }
+
+  .help-page {
+    flex: none;
+  }
+  .help-page pre {
+    margin: 0;
+    max-height: 45vh;
+    overflow-y: auto;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #070d16;
+    color: #b8d8f0;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .quest-banner {

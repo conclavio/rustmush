@@ -12,3 +12,6 @@ export const TRADE_HELP_PAGES = {
 } as const;
 
 export type TradeTab = keyof typeof TRADE_HELP_PAGES;
+
+/** `help` sends a page as one line with headings in it, right after a line with its title. */
+export const isHelpPage = (line: string): boolean => line.includes("\n## ");

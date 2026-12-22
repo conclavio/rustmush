@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { QuestsStore, preflightTag } from "$lib/stores/quests.svelte";
+import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
@@ -143,6 +144,48 @@ it("opens the help page that owns the open tab's rules (B-127, Q-53-3)", async (
   sailing.tacsim.activeModal = "sailing";
   render(TacsimPortModals, { props: { app: sailing, onCmd } });
   expect(await helpFor()).toEqual([[`help ${TRADE_HELP_PAGES.sailing}`]]);
+}, 60_000);
+
+it("shows the whole help page in the trade dialog, line by line, and leaves the server's lines alone (Q-53-3)", async () => {
+  const store = new TacsimPortStore({
+    hasPanel: () => false,
+    subscribePanel: () => false,
+    sendCommand: () => {},
+    selfCharacterId: () => null,
+  });
+  // As `help_cmd` answers: the title is one line, and the rest of the file is one more.
+  const answer = (cmd: string): { title: string; body: string } => {
+    const file = readFileSync(resolve(process.cwd(), "../docs/help", `${cmd.slice("help ".length)}.md`), "utf8");
+    const [head, ...rest] = file.replace(/\r/g, "").split("\n");
+    const page = { title: head!.replace("# ", ""), body: rest.join("\n").trim() };
+    store.observeSys(page.title);
+    store.observeSys(page.body);
+    return page;
+  };
+  const onCmd = vi.fn();
+  store.openModal("trade");
+  render(TacsimPortModals, { props: { app: { quests: new QuestsStore(), tacsim: store } as unknown as GameApp, onCmd } });
+  store.observeSys("Your order 12 is ready.");
+
+  for (const tab of ["Commodity Exchange", "24-Week History", "Jobs & Crew", "Works & Yard", "Sailing Plan & Route"]) {
+    await fireEvent.click(screen.getByRole("button", { name: tab }));
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: /^Help: / }));
+    const { title, body } = answer(onCmd.mock.calls[0]![0] as string);
+    const page = await screen.findByLabelText("help page");
+    expect(within(page).getByRole("heading").textContent).toBe(title);
+    // `pre` keeps the line breaks.
+    expect(page.querySelector("pre")!.textContent).toBe(body);
+    expect(screen.getByLabelText("terminal output").textContent).toBe("Your order 12 is ready.");
+  }
+  await fireEvent.click(screen.getByRole("button", { name: "Close Help" }));
+  expect(screen.queryByLabelText("help page")).toBeNull();
+
+  // The page of a dialog that was closed does not come back with the next one.
+  answer("help orders");
+  store.closeModal();
+  store.openModal("trade");
+  expect(store.helpPage).toBeNull();
 }, 60_000);
 
 const LOOP_CARDS = [
