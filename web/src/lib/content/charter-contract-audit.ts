@@ -95,12 +95,7 @@ export function auditCharterContracts(
     npcCommandsById.set(id, asStringList(prof.command_refs));
   }
 
-  const knownPortTokens = new Set<string>();
-  for (const p of portsCatalog) {
-    if (p.id) knownPortTokens.add(p.id);
-    if (p.venue) knownPortTokens.add(p.venue);
-    if (p.location) knownPortTokens.add(p.location);
-  }
+  const { knownPortTokens } = collectCanonicalPorts(portsCatalog);
 
   const crewContracts: CrewContractSummary[] = [];
   const passengerContracts: PassengerContractSummary[] = [];
@@ -925,27 +920,17 @@ function gradeFromCharterScore(score: number): CharterReadinessGrade {
   return "F";
 }
 
+/** The words a contract may name a port by: its venue (`ceres`), and not its entry id (`ceres_port`). */
 function collectCanonicalPorts(portsCatalog: readonly PortCatalogEntry[]): {
   canonicalPorts: string[];
   knownPortTokens: Set<string>;
 } {
-  const canonicalPorts: string[] = [];
-  const seenCanonical = new Set<string>();
   const knownPortTokens = new Set<string>();
   for (const p of portsCatalog) {
-    const id = String(p.id ?? "").trim();
     const venue = String(p.venue ?? "").trim();
-    const location = String(p.location ?? "").trim();
-    if (id) knownPortTokens.add(id);
     if (venue) knownPortTokens.add(venue);
-    if (location) knownPortTokens.add(location);
-    const primary = id || venue || location;
-    if (primary && !seenCanonical.has(primary)) {
-      seenCanonical.add(primary);
-      canonicalPorts.push(primary);
-    }
   }
-  return { canonicalPorts, knownPortTokens };
+  return { canonicalPorts: [...knownPortTokens], knownPortTokens };
 }
 
 /**

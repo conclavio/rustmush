@@ -135,16 +135,7 @@ namespace TacSim.UI
                 npcCmds[kv.Key] = cmds;
             }
 
-            var knownPorts = new HashSet<string>(StringComparer.Ordinal);
-            if (ports != null)
-            {
-                for (int i = 0; i < ports.Count; i++)
-                {
-                    if (!string.IsNullOrEmpty(ports[i].Id)) knownPorts.Add(ports[i].Id);
-                    if (!string.IsNullOrEmpty(ports[i].Venue)) knownPorts.Add(ports[i].Venue);
-                    if (!string.IsNullOrEmpty(ports[i].Location)) knownPorts.Add(ports[i].Location);
-                }
-            }
+            CollectCanonicalPorts(ports, out _, out var knownPorts);
 
             foreach (var kv in entries)
             {
@@ -853,6 +844,8 @@ namespace TacSim.UI
             return "F";
         }
 
+        /// <summary>The words a contract may name a port by: its venue ("ceres"), and not its entry id
+        /// ("ceres_port").</summary>
         private static void CollectCanonicalPorts(
             IReadOnlyList<StudioPortEntry> ports,
             out List<string> canonicalPorts,
@@ -860,19 +853,12 @@ namespace TacSim.UI
         {
             canonicalPorts = new List<string>();
             knownPortTokens = new HashSet<string>(StringComparer.Ordinal);
-            var seenCanonical = new HashSet<string>(StringComparer.Ordinal);
             if (ports == null) return;
             for (int i = 0; i < ports.Count; i++)
             {
-                string id = (ports[i].Id ?? string.Empty).Trim();
                 string venue = (ports[i].Venue ?? string.Empty).Trim();
-                string loc = (ports[i].Location ?? string.Empty).Trim();
-                if (!string.IsNullOrEmpty(id)) knownPortTokens.Add(id);
-                if (!string.IsNullOrEmpty(venue)) knownPortTokens.Add(venue);
-                if (!string.IsNullOrEmpty(loc)) knownPortTokens.Add(loc);
-                string primary = !string.IsNullOrEmpty(id) ? id : (!string.IsNullOrEmpty(venue) ? venue : loc);
-                if (!string.IsNullOrEmpty(primary) && seenCanonical.Add(primary))
-                    canonicalPorts.Add(primary);
+                if (!string.IsNullOrEmpty(venue) && knownPortTokens.Add(venue))
+                    canonicalPorts.Add(venue);
             }
         }
 

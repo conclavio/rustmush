@@ -75,16 +75,37 @@ describe("quest-editor (Cut CS.2)", () => {
   it("reconciles manifest.requires across npc_pack, room_pack, and prerequisite quests", () => {
     const [quest] = extractQuestModels(SAMPLE_QUEST_DOC);
     expect(quest).toBeDefined();
-    const updatedDoc = applyQuestModelToDoc(SAMPLE_QUEST_DOC, quest!) as Record<
-      string,
-      unknown
-    >;
-    const manifest = updatedDoc.manifest as {
-      requires: Array<{ id: string; version: number }>;
-    };
-    expect(manifest.requires).toEqual([
-      { id: "neighborhood.ceres_freeport", version: 4 },
+    const pack = (id: string, version: number, latched_version: number | null) => ({
+      id,
+      repo_path: "",
+      family: "",
+      kind: "",
+      version,
+      entry_count: 1,
+      latched_version,
+      retired: false,
+    });
+    const packs = [
+      pack("neighborhood.ceres_freeport", 4, 5),
+      pack("tacsim.passengers.stickney", 2, null),
+      pack("tacsim.unused", 1, 1),
+    ];
+    const pinsOf = (doc: JsonValue) =>
+      (doc as { manifest: { requires: Array<{ id: string; version: number }> } }).manifest.requires;
+    // A new pin takes the version that the world has applied, or else the catalog's own.
+    expect(pinsOf(applyQuestModelToDoc(SAMPLE_QUEST_DOC, quest!, packs))).toEqual([
+      { id: "neighborhood.ceres_freeport", version: 5 },
       { id: "tacsim.passengers.stickney", version: 2 },
+    ]);
+    // B-443: a pin that the pack has already stands while a quest needs it, and goes when none does.
+    const pinned = JSON.parse(JSON.stringify(SAMPLE_QUEST_DOC)) as typeof SAMPLE_QUEST_DOC;
+    (pinned.manifest as { requires: unknown[] }).requires = [
+      { id: "tacsim.passengers.stickney", version: 7 },
+      { id: "tacsim.unused", version: 1 },
+    ];
+    expect(pinsOf(applyQuestModelToDoc(pinned, quest!, packs))).toEqual([
+      { id: "neighborhood.ceres_freeport", version: 5 },
+      { id: "tacsim.passengers.stickney", version: 7 },
     ]);
   });
 

@@ -3,10 +3,10 @@
 import type { JsonValue } from "../proto";
 import {
   nextUniqueEntryId,
-  requiredNeighborhoodVersion,
   utf8ByteLength,
+  writeRequiredPins,
 } from "./npc-editor";
-import type { CatalogData } from "./store";
+import type { CatalogData, PackSummary } from "./store";
 
 export { utf8ByteLength };
 
@@ -298,20 +298,11 @@ export function buildQuestDagEdges(
   return edges;
 }
 
-function inferPackVersion(packId: string): number {
-  if (packId.startsWith("neighborhood.")) {
-    return requiredNeighborhoodVersion(packId);
-  }
-  if (packId === "tacsim.passengers.stickney") {
-    return 2;
-  }
-  return 1;
-}
-
 /** Write an updated `QuestEditorModel` back into the pack JSON document and reconcile `manifest.requires`. */
 export function applyQuestModelToDoc(
   doc: JsonValue,
   model: QuestEditorModel,
+  packs: readonly PackSummary[] = [],
 ): JsonValue {
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const entries = asRecord(clone.entries);
@@ -383,37 +374,37 @@ export function applyQuestModelToDoc(
   };
 
   // Reconcile `manifest.requires` across all quest entries in the pack
-  const reqMap = new Map<string, number>();
+  const needed = new Set<string>();
   for (const raw of Object.values(entries)) {
     const e = asRecord(raw);
     const d = asRecord(e.def);
     if (e.kind === "npc" && typeof d.room_pack === "string" && d.room_pack !== selfPackId) {
-      reqMap.set(d.room_pack, inferPackVersion(d.room_pack));
+      needed.add(d.room_pack);
     }
     if (e.kind !== "quest") continue;
     if (typeof d.npc_pack === "string" && d.npc_pack && d.npc_pack !== selfPackId) {
-      reqMap.set(d.npc_pack, inferPackVersion(d.npc_pack));
+      needed.add(d.npc_pack);
     }
     if (
       typeof d.turn_in_npc_pack === "string" &&
       d.turn_in_npc_pack &&
       d.turn_in_npc_pack !== selfPackId
     ) {
-      reqMap.set(d.turn_in_npc_pack, inferPackVersion(d.turn_in_npc_pack));
+      needed.add(d.turn_in_npc_pack);
     }
     const pre = asRecord(d.prerequisite);
     const completed = asRecord(pre.completed);
     if (typeof completed.quest === "string" && completed.quest.includes("/")) {
       const [depPack] = completed.quest.split("/");
       if (depPack && depPack !== selfPackId) {
-        reqMap.set(depPack, inferPackVersion(depPack));
+        needed.add(depPack);
       }
     }
     const cps = Array.isArray(d.checkpoints) ? d.checkpoints : [];
     for (const cp of cps) {
       const c = asRecord(cp);
       if (typeof c.room_pack === "string" && c.room_pack && c.room_pack !== selfPackId) {
-        reqMap.set(c.room_pack, inferPackVersion(c.room_pack));
+        needed.add(c.room_pack);
       }
       const obj = asRecord(c.objective);
       if (
@@ -421,13 +412,11 @@ export function applyQuestModelToDoc(
         obj.npc_pack &&
         obj.npc_pack !== selfPackId
       ) {
-        reqMap.set(obj.npc_pack, inferPackVersion(obj.npc_pack));
+        needed.add(obj.npc_pack);
       }
     }
   }
-  manifest.requires = Array.from(reqMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([id, version]) => ({ id, version }));
+  writeRequiredPins(manifest, needed, packs);
 
   return clone as JsonValue;
 }
@@ -928,7 +917,7 @@ export function createQuestFromTemplate(
 
   const { quest: wired } = autoWireQuestCheckpoints(baseModel, catalog);
   return {
-    doc: applyQuestModelToDoc(doc, wired),
+    doc: applyQuestModelToDoc(doc, wired, catalog?.packs),
     model: wired,
     entryId,
   };

@@ -200,7 +200,7 @@
   function commitNpc(updated: NpcEditorModel): void {
     if (!documentJson) return;
     selectedEntryId = updated.entryId;
-    onChange(applyNpcModelToDoc(documentJson, updated));
+    onChange(applyNpcModelToDoc(documentJson, updated, catalog.packs));
   }
 
   function commitLorePool(updated: LorePoolEditorModel): void {
@@ -252,7 +252,7 @@
           ? {
               schema: 1,
               npc: entryId,
-              port: "ceres_port",
+              port: "ceres",
               duties: ["recovery"],
               fee_minor: 50_000,
               daily_wage_minor: 2_500,
@@ -262,8 +262,8 @@
         role === "passenger"
           ? {
               npc: entryId,
-              origin: "ceres_port",
-              destination: "stickney_port",
+              origin: "ceres",
+              destination: "stickney",
               fare_minor: 45_000,
               deadline_days: 14,
               opening: "Looking for a berth to Stickney Yards before the next shift.",
@@ -349,7 +349,7 @@
       next.crewTerms = next.crewTerms ?? {
         schema: 1,
         npc: next.entryId,
-        port: "ceres_port",
+        port: "ceres",
         duties: ["recovery"],
         fee_minor: 50_000,
         daily_wage_minor: 2_500,
@@ -363,8 +363,8 @@
     } else if (nextRole === "passenger") {
       next.passengerTerms = next.passengerTerms ?? {
         npc: next.entryId,
-        origin: "ceres_port",
-        destination: "stickney_port",
+        origin: "ceres",
+        destination: "stickney",
         fare_minor: 45_000,
         deadline_days: 14,
         opening: "Looking for passage down the corridor.",
@@ -768,7 +768,7 @@
             onclick={() => {
               if (!documentJson) return;
               const res = seedMissingCharterCoverage(documentJson, {
-                defaultPort: catalog.ports[0]?.id ?? "ceres",
+                defaultPort: catalog.ports[0]?.venue ?? "ceres",
               });
               if (res.totalSeeded > 0) {
                 onChange(res.doc);
@@ -1338,7 +1338,7 @@
                     })}
                 >
                   {#each catalog.ports as port (port.id)}
-                    <option value={port.id}>{port.venue} ({port.id})</option>
+                    <option value={port.venue}>{port.venue} ({port.id})</option>
                   {/each}
                 </select>
               </label>
@@ -1356,7 +1356,7 @@
                     })}
                 >
                   {#each catalog.ports as port (port.id)}
-                    <option value={port.id}>{port.venue} ({port.id})</option>
+                    <option value={port.venue}>{port.venue} ({port.id})</option>
                   {/each}
                 </select>
               </label>

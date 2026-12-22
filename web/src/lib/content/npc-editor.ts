@@ -2,7 +2,7 @@
 // for Cut CS.1 — NPC Studio (Station Cast, Crew, Passengers, and Lore Pools)
 // (doc 34 §3, D-34-3, D-34-4, D-34-8, D-34-9).
 import type { JsonValue } from "../proto";
-import type { CatalogData } from "./store";
+import type { CatalogData, PackSummary } from "./store";
 
 export type NpcRoleFilter = "all" | "station" | "crew" | "passenger" | "lore";
 
@@ -91,14 +91,35 @@ export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-export function requiredNeighborhoodVersion(roomPack: string): number {
-  if (
-    roomPack === "neighborhood.ceres_freeport" ||
-    roomPack === "neighborhood.stickney_yards"
-  ) {
-    return 4;
+/**
+ * Write the pins of every pack in `needed` over the pins `keep` holds on to. A pin that the document
+ * has already stands; a new one takes the version this world has applied, or else the catalog's own.
+ * The server raises a pin that is too old when it checks the pack, so an unknown pack starts at 1.
+ */
+export function writeRequiredPins(
+  manifest: Record<string, unknown>,
+  needed: ReadonlySet<string>,
+  packs: readonly PackSummary[] = [],
+  keep: (packId: string) => boolean = () => false,
+): void {
+  const pins = new Map<string, number>();
+  if (Array.isArray(manifest.requires)) {
+    for (const raw of manifest.requires) {
+      const pin = asRecord(raw);
+      const version = finiteNum(pin.version);
+      if (typeof pin.id === "string" && version !== null && (needed.has(pin.id) || keep(pin.id))) {
+        pins.set(pin.id, version);
+      }
+    }
   }
-  return 1;
+  for (const id of needed) {
+    if (pins.has(id)) continue;
+    const pack = packs.find((p) => p.id === id);
+    pins.set(id, pack?.latched_version ?? pack?.version ?? 1);
+  }
+  manifest.requires = Array.from(pins.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, version]) => ({ id, version }));
 }
 
 function asRecord(val: unknown): Record<string, unknown> {
@@ -158,7 +179,7 @@ export function extractNpcModels(doc: JsonValue | null): NpcEditorModel[] {
       crewByNpc.set(def.npc, {
         schema: 1,
         npc: def.npc,
-        port: typeof terms.port === "string" ? terms.port : "ceres_port",
+        port: typeof terms.port === "string" ? terms.port : "ceres",
         duties: rawDuties.length > 0 ? rawDuties : ["recovery"],
         fee_minor: finiteNum(terms.fee_minor) ?? 50_000,
         daily_wage_minor: finiteNum(terms.daily_wage_minor) ?? 2_500,
@@ -175,9 +196,9 @@ export function extractNpcModels(doc: JsonValue | null): NpcEditorModel[] {
       const funding = finiteNum(def.funding_minor) ?? undefined;
       passengerByNpc.set(def.npc, {
         npc: def.npc,
-        origin: typeof def.origin === "string" ? def.origin : "ceres_port",
+        origin: typeof def.origin === "string" ? def.origin : "ceres",
         destination:
-          typeof def.destination === "string" ? def.destination : "stickney_port",
+          typeof def.destination === "string" ? def.destination : "stickney",
         fare_minor: finiteNum(def.fare_minor) ?? openingFare ?? 40_000,
         opening_fare_minor: openingFare,
         max_fare_minor: maxFare,
@@ -272,7 +293,8 @@ export function extractLorePools(doc: JsonValue | null): LorePoolEditorModel[] {
  * Relocate an NPC model to a target corridor port (`portId`) using the live catalog:
  * updates `roomPack`, picks the first room in that station neighborhood (or keeps
  * the current room if already in that neighborhood), and updates `crewTerms.port`
- * or `passengerTerms.origin` (D-34-9).
+ * or `passengerTerms.origin` (D-34-9). Those terms name the port by its venue word (`ceres`), which
+ * is what the server matches, and never by its entry id (`ceres_port`).
  */
 export function relocateNpcToPort(
   model: NpcEditorModel,
@@ -281,6 +303,7 @@ export function relocateNpcToPort(
 ): NpcEditorModel {
   const port = catalog.ports.find((p) => p.id === portId);
   const area = port?.area ?? "neighborhood.ceres_freeport";
+  const venue = port?.venue ?? "ceres";
   const station = catalog.stations.find((s) => s.pack_id === area);
   const firstRoom =
     station?.rooms[0]?.id ??
@@ -296,19 +319,19 @@ export function relocateNpcToPort(
   if (next.crewTerms) {
     next.crewTerms = {
       ...next.crewTerms,
-      port: portId,
+      port: venue,
     };
   }
   if (next.passengerTerms) {
     const nextDest =
-      next.passengerTerms.destination === portId
-        ? portId === "ceres_port"
-          ? "stickney_port"
-          : "ceres_port"
+      next.passengerTerms.destination === venue
+        ? venue === "ceres"
+          ? "stickney"
+          : "ceres"
         : next.passengerTerms.destination;
     next.passengerTerms = {
       ...next.passengerTerms,
-      origin: portId,
+      origin: venue,
       destination: nextDest,
     };
   }
@@ -319,6 +342,7 @@ export function relocateNpcToPort(
 export function applyNpcModelToDoc(
   doc: JsonValue,
   model: NpcEditorModel,
+  packs: readonly PackSummary[] = [],
 ): JsonValue {
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const entries = asRecord(clone.entries);
@@ -430,34 +454,22 @@ export function applyNpcModelToDoc(
   const manifest = asRecord(clone.manifest);
   clone.manifest = manifest;
   const selfPackId = typeof manifest.id === "string" ? manifest.id.trim() : "";
-  const reqMap = new Map<string, number>();
-  if (Array.isArray(manifest.requires)) {
-    for (const r of manifest.requires) {
-      const ro = asRecord(r);
-      const ver = finiteNum(ro.version);
-      if (
-        typeof ro.id === "string" &&
-        ver !== null &&
-        ro.id !== selfPackId &&
-        !ro.id.startsWith("neighborhood.")
-      ) {
-        reqMap.set(ro.id, ver);
-      }
-    }
-  }
+  const needed = new Set<string>();
   for (const raw of Object.values(entries)) {
     const e = asRecord(raw);
     if (e.kind === "npc") {
       const d = asRecord(e.def);
       if (typeof d.room_pack === "string" && d.room_pack.trim() && d.room_pack.trim() !== selfPackId) {
-        const rp = d.room_pack.trim();
-        reqMap.set(rp, requiredNeighborhoodVersion(rp));
+        needed.add(d.room_pack.trim());
       }
     }
   }
-  manifest.requires = Array.from(reqMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([id, version]) => ({ id, version }));
+  writeRequiredPins(
+    manifest,
+    needed,
+    packs,
+    (id) => id !== selfPackId && !id.startsWith("neighborhood."),
+  );
 
   return clone as JsonValue;
 }
@@ -567,7 +579,7 @@ export function applyAssistPatchToNpc(
     next.crewTerms = {
       schema: 1,
       npc: next.entryId,
-      port: typeof termsObj.port === "string" ? termsObj.port : "ceres_port",
+      port: typeof termsObj.port === "string" ? termsObj.port : "ceres",
       duties: duties.length > 0 ? duties : ["recovery"],
       fee_minor: finiteNum(termsObj.fee_minor) ?? 50_000,
       daily_wage_minor: finiteNum(termsObj.daily_wage_minor) ?? 2_500,
@@ -577,11 +589,11 @@ export function applyAssistPatchToNpc(
     next.passengerTerms = {
       npc: next.entryId,
       origin:
-        typeof termsObj.origin === "string" ? termsObj.origin : "ceres_port",
+        typeof termsObj.origin === "string" ? termsObj.origin : "ceres",
       destination:
         typeof termsObj.destination === "string"
           ? termsObj.destination
-          : "stickney_port",
+          : "stickney",
       fare_minor: finiteNum(termsObj.fare_minor) ?? 40_000,
       deadline_days: finiteNum(termsObj.deadline_days) ?? 14,
       opening: typeof termsObj.opening === "string" ? termsObj.opening : "",

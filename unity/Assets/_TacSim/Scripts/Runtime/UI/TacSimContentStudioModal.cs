@@ -2956,7 +2956,7 @@ namespace TacSim.UI
                 if (patch.ContainsKey("persona")) target.Persona = patch.Str("persona", target.Persona);
                 if (patch.ContainsKey("background")) target.Background = patch.Str("background", target.Background);
                 if (patch.ContainsKey("speech_style")) target.SpeechStyle = patch.Str("speech_style", target.SpeechStyle);
-                ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, target));
+                ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, target, Catalog));
             }
             else if (string.Equals(family, "quest", StringComparison.Ordinal))
             {
@@ -2966,7 +2966,7 @@ namespace TacSim.UI
                 if (patch.ContainsKey("title")) target.Title = patch.Str("title", target.Title);
                 if (patch.ContainsKey("introduction")) target.Introduction = patch.Str("introduction", target.Introduction);
                 if (patch.ContainsKey("completion")) target.Completion = patch.Str("completion", target.Completion);
-                ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, target));
+                ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, target, Catalog));
             }
             return true;
         }
@@ -3227,7 +3227,7 @@ namespace TacSim.UI
                         return;
                     }
                     SelectedEntryId = npc.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc, Catalog));
                     StatusMessage = $"Updated NPC {npc.Name} ({npc.EntryId}).";
                     RefreshBanner();
                     break;
@@ -3243,7 +3243,7 @@ namespace TacSim.UI
                     quest.Destination = c.Trim();
                     quest.Introduction = body;
                     SelectedEntryId = quest.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest, Catalog));
                     StatusMessage = $"Updated Quest {quest.Title} ({quest.EntryId}).";
                     RefreshBanner();
                     break;
@@ -3414,7 +3414,7 @@ namespace TacSim.UI
                     npc.Tags.Add("corridor_trade");
                     npc.Tags.Add("port_ceres");
                     SelectedEntryId = npc.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc, Catalog));
                     StatusMessage = $"Added NPC {npc.EntryId}.";
                     break;
                 }
@@ -3442,7 +3442,7 @@ namespace TacSim.UI
                         Instructions = "Visit the Registry desk and verify your standing.",
                     });
                     SelectedEntryId = quest.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest, Catalog));
                     StatusMessage = $"Added Quest {quest.EntryId}.";
                     break;
                 }

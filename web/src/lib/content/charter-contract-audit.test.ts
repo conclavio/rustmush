@@ -220,6 +220,23 @@ describe("crew_offer parsing & auditCharterContracts", () => {
     ).toBe(true);
   });
 
+  it("knows a port by its venue alone, and heals an entry id into one", () => {
+    const port = (id: string, venue: string, location: string): PortCatalogEntry => ({
+      id, venue, location, area: "", rooms: {}, orgs: [], vendors: [],
+    });
+    const ports = [port("ceres_port", "ceres", "ceres_freeport"), port("stickney_port", "stickney", "stickney_yards")];
+    const doc = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, "../../../../crates/tacsim/content/passengers/ceres.json"), "utf8"),
+    ) as { entries: Record<string, { def: Record<string, unknown> }> };
+    const terms = (d: unknown) => (d as typeof doc).entries["passenger.nadia"]!.def;
+    terms(doc).origin = "ceres_port";
+    terms(doc).destination = "stickney_yards";
+    const before = analyzeCharterPackReadiness(doc as unknown as JsonValue, ports);
+    expect(before.findings.filter((f) => f.code === "UNKNOWN_CONTRACT_PORT")).toHaveLength(2);
+    const healed = terms(healCharterPackFull(doc as unknown as JsonValue, ports).doc);
+    expect([healed.origin, healed.destination]).toEqual(["ceres", "stickney"]);
+  });
+
   it("verifies all shipped crew and passenger packs pass Grade A readiness and heal cleanly to 100%", () => {
     const repoRoot = path.resolve(__dirname, "../../../..");
     const shippedPorts: PortCatalogEntry[] = [

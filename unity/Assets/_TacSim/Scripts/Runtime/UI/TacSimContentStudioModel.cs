@@ -1388,7 +1388,7 @@ namespace TacSim.UI
     {
         public int Schema = 1;
         public string Npc = string.Empty;
-        public string Port = "ceres_port";
+        public string Port = "ceres";
         public readonly List<string> Duties = new List<string> { "recovery" };
         public long FeeMinor = 50000;
         public long DailyWageMinor = 2500;
@@ -1400,8 +1400,8 @@ namespace TacSim.UI
     public sealed class StudioPassengerTerms
     {
         public string Npc = string.Empty;
-        public string Origin = "ceres_port";
-        public string Destination = "stickney_port";
+        public string Origin = "ceres";
+        public string Destination = "stickney";
         public long FareMinor = 45000;
         public long? OpeningFareMinor;
         public long? MaxFareMinor;
@@ -1650,22 +1650,17 @@ namespace TacSim.UI
             });
         }
 
-        public static int RequiredNeighborhoodVersion(string roomPack)
+        /// <summary>The version this world has applied, or else the catalog's own. The server raises a pin
+        /// that is too old when it checks the pack, so an unknown pack starts at 1.</summary>
+        private static int RequiredPackVersion(string packId, ContentStudioCatalog catalog)
         {
-            if (string.Equals(roomPack, "neighborhood.ceres_freeport", StringComparison.Ordinal) ||
-                string.Equals(roomPack, "neighborhood.stickney_yards", StringComparison.Ordinal))
+            if (catalog == null) return 1;
+            for (int i = 0; i < catalog.Packs.Count; i++)
             {
-                return 4;
+                var pack = catalog.Packs[i];
+                if (string.Equals(pack.Id, packId, StringComparison.Ordinal))
+                    return pack.LatchedVersion ?? pack.Version;
             }
-            return 1;
-        }
-
-        private static int InferRequiredPackVersion(string packId)
-        {
-            if (!string.IsNullOrEmpty(packId) && packId.StartsWith("neighborhood.", StringComparison.Ordinal))
-                return RequiredNeighborhoodVersion(packId);
-            if (string.Equals(packId, "tacsim.passengers.stickney", StringComparison.Ordinal))
-                return 2;
             return 1;
         }
 
@@ -1708,7 +1703,7 @@ namespace TacSim.UI
                     {
                         Schema = 1,
                         Npc = npcRef,
-                        Port = termsNode.Str("port", "ceres_port"),
+                        Port = termsNode.Str("port", "ceres"),
                         FeeMinor = termsNode.Long("fee_minor", 50000),
                         DailyWageMinor = termsNode.Long("daily_wage_minor", 2500),
                         EntryKey = kv.Key,
@@ -1743,8 +1738,8 @@ namespace TacSim.UI
                     passengerByNpc[npcRef] = new StudioPassengerTerms
                     {
                         Npc = npcRef,
-                        Origin = def.Str("origin", "ceres_port"),
-                        Destination = def.Str("destination", "stickney_port"),
+                        Origin = def.Str("origin", "ceres"),
+                        Destination = def.Str("destination", "stickney"),
                         FareMinor = def.ContainsKey("fare_minor") && IsNumericNode(def["fare_minor"])
                             ? def.Long("fare_minor", 40000)
                             : (openingFare ?? 40000),
@@ -1871,7 +1866,7 @@ namespace TacSim.UI
             }
         }
 
-        public static JsonNode ApplyNpcModelToDoc(JsonNode doc, StudioNpcModel model)
+        public static JsonNode ApplyNpcModelToDoc(JsonNode doc, StudioNpcModel model, ContentStudioCatalog catalog = null)
         {
             var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
             if (!next["entries"].IsObject)
@@ -1983,7 +1978,7 @@ namespace TacSim.UI
                 entries.RemoveKey($"passenger.{model.Slug}");
             }
 
-            EnsureManifestRequires(next, model.RoomPack);
+            EnsureManifestRequires(next, model.RoomPack, catalog);
             return next;
         }
 
@@ -2022,16 +2017,17 @@ namespace TacSim.UI
                 break;
             }
 
+            // The terms name a port by its venue word ("ceres"), which is what the server matches.
             if (model.CrewTerms != null)
-                model.CrewTerms.Port = port.Id;
+                model.CrewTerms.Port = port.Venue;
             if (model.PassengerTerms != null)
             {
-                model.PassengerTerms.Origin = port.Id;
-                if (string.Equals(model.PassengerTerms.Destination, port.Id, StringComparison.Ordinal))
+                model.PassengerTerms.Origin = port.Venue;
+                if (string.Equals(model.PassengerTerms.Destination, port.Venue, StringComparison.Ordinal))
                 {
-                    model.PassengerTerms.Destination = string.Equals(port.Id, "ceres_port", StringComparison.Ordinal)
-                        ? "stickney_port"
-                        : "ceres_port";
+                    model.PassengerTerms.Destination = string.Equals(port.Venue, "ceres", StringComparison.Ordinal)
+                        ? "stickney"
+                        : "ceres";
                 }
             }
 
@@ -2754,7 +2750,7 @@ namespace TacSim.UI
             return edges;
         }
 
-        public static JsonNode ApplyQuestModelToDoc(JsonNode doc, StudioQuestModel quest)
+        public static JsonNode ApplyQuestModelToDoc(JsonNode doc, StudioQuestModel quest, ContentStudioCatalog catalog = null)
         {
             var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
             if (!next["entries"].IsObject)
@@ -2782,7 +2778,7 @@ namespace TacSim.UI
                 def["prerequisite"] = pre;
                 int slashIdx = prereqRef.IndexOf('/');
                 if (slashIdx > 0)
-                    EnsureManifestRequires(next, prereqRef.Substring(0, slashIdx));
+                    EnsureManifestRequires(next, prereqRef.Substring(0, slashIdx), catalog);
             }
             else if (string.Equals(quest.PrerequisiteKind, "paid_passage", StringComparison.Ordinal))
             {
@@ -2841,12 +2837,12 @@ namespace TacSim.UI
                         cpNode["objective"] = objNode;
                         string objNpcPack = objNode.Str("npc_pack", string.Empty).Trim();
                         if (!string.IsNullOrEmpty(objNpcPack))
-                            EnsureManifestRequires(next, objNpcPack);
+                            EnsureManifestRequires(next, objNpcPack, catalog);
                     }
                 }
 
                 cpsArr.Add(cpNode);
-                EnsureManifestRequires(next, cp.RoomPack);
+                EnsureManifestRequires(next, cp.RoomPack, catalog);
             }
             def["checkpoints"] = cpsArr;
 
@@ -2854,9 +2850,9 @@ namespace TacSim.UI
             entry["kind"] = JsonNode.FromString("quest");
             entry["def"] = def;
             next["entries"][quest.EntryId] = entry;
-            EnsureManifestRequires(next, npcPack);
+            EnsureManifestRequires(next, npcPack, catalog);
             if (!string.IsNullOrEmpty(turnInPack))
-                EnsureManifestRequires(next, turnInPack);
+                EnsureManifestRequires(next, turnInPack, catalog);
             return next;
         }
 
@@ -3581,7 +3577,7 @@ namespace TacSim.UI
             return arr;
         }
 
-        private static void EnsureManifestRequires(JsonNode doc, string depPackId)
+        private static void EnsureManifestRequires(JsonNode doc, string depPackId, ContentStudioCatalog catalog)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(depPackId)) return;
             var manifest = doc["manifest"];
@@ -3599,7 +3595,7 @@ namespace TacSim.UI
             }
             var dep = JsonNode.NewObject();
             dep["id"] = JsonNode.FromString(depPackId);
-            dep["version"] = JsonNode.FromLong(InferRequiredPackVersion(depPackId));
+            dep["version"] = JsonNode.FromLong(RequiredPackVersion(depPackId, catalog));
             manifest["requires"].Add(dep);
         }
     }
