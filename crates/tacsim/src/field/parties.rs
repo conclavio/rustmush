@@ -417,22 +417,51 @@ pub(crate) fn roster_leader(record: &crate::detachment::sortie::OperationRecord)
     }
 }
 
+/// **Where the leader rules read an operation's record**: a command's context, or the context a
+/// panel feed is pulled with. One rule ([`current_leader`]) answers both, so a panel and `+field`
+/// name the same leader.
+pub(crate) trait OperationReads {
+    /// The operation's record; `None` when there is none or it will not read.
+    fn operation(
+        &self,
+        id: &crate::detachment::sortie::OperationId,
+    ) -> Option<&crate::detachment::sortie::OperationRecord>;
+}
+
+impl OperationReads for Ctx<'_> {
+    fn operation(
+        &self,
+        id: &crate::detachment::sortie::OperationId,
+    ) -> Option<&crate::detachment::sortie::OperationRecord> {
+        let handles = self
+            .w
+            .module_state::<crate::detachment::sortie::SortieHandles>()?;
+        self.action_state(&handles.operations, id).ok().flatten()
+    }
+}
+
+impl OperationReads for mush_core::HookReadContext<'_> {
+    fn operation(
+        &self,
+        id: &crate::detachment::sortie::OperationId,
+    ) -> Option<&crate::detachment::sortie::OperationRecord> {
+        let handles = self
+            .world()
+            .module_state::<crate::detachment::sortie::SortieHandles>()?;
+        self.action_state(&handles.operations, id).ok().flatten()
+    }
+}
+
 /// **Who leads `party` now** (doc 36a §11 row 6): a roster party's leader is its operation's
 /// current command roster, read at command time as [`entrants`] reads it at admission, so a
 /// succession (doc 26) moves the mark with it — the successor marks, the deposed leader does
 /// not. A party of one, or a fixture raider's, keeps the leader its row names. An operation
 /// record that will not read keeps the row's leader too.
 #[must_use]
-pub(crate) fn current_leader(ctx: &Ctx<'_>, party: &FieldParty) -> Option<ObjId> {
+pub(crate) fn current_leader(reads: &impl OperationReads, party: &FieldParty) -> Option<ObjId> {
     match party.key {
-        PartyKey::Operation { operation } => ctx
-            .w
-            .module_state::<crate::detachment::sortie::SortieHandles>()
-            .and_then(|handles| {
-                ctx.action_state(&handles.operations, &operation)
-                    .ok()
-                    .flatten()
-            })
+        PartyKey::Operation { operation } => reads
+            .operation(&operation)
             .map_or(party.leader, roster_leader),
         PartyKey::Unit { .. } | PartyKey::Fixture { .. } => party.leader,
     }
@@ -440,10 +469,14 @@ pub(crate) fn current_leader(ctx: &Ctx<'_>, party: &FieldParty) -> Option<ObjId>
 
 /// **The party `actor` leads in `live` now** ([`current_leader`] over the record's parties).
 #[must_use]
-pub(crate) fn led_now(ctx: &Ctx<'_>, live: &super::FieldLive, actor: ObjId) -> Option<PartyId> {
+pub(crate) fn led_now(
+    reads: &impl OperationReads,
+    live: &super::FieldLive,
+    actor: ObjId,
+) -> Option<PartyId> {
     live.parties
         .iter()
-        .find(|party| current_leader(ctx, party) == Some(actor))
+        .find(|party| current_leader(reads, party) == Some(actor))
         .map(|party| party.party)
 }
 

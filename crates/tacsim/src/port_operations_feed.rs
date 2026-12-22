@@ -16,8 +16,13 @@
 //!   row; `salvage.custody` includes ONLY hulls held by the actor.
 //! - `claims` project ONLY public `BlockTenure` metadata (never pocket counts or
 //!   ore reserves).
-//! - `active_fields` include ONLY running fields where the actor is a party
-//!   leader, unit pilot, or aboard an admitted carrier.
+//! - `rigs[].telemetry` is the lessee's own: a rig's record is keyed by the rig and
+//!   outlives a lease, so it goes only to the live lease whose lessee, or crew
+//!   working for them, wrote it. The run, the plan and the log go only while the
+//!   excursion they were written on is open.
+//! - `active_fields` include ONLY running fields where the actor leads a party now
+//!   (as `+field` asks it), pilots a unit, or is aboard an admitted carrier. A
+//!   captive aboard one is not crew and gets nothing.
 //! - `jobs` include ONLY tickets opened by or assigned to the actor.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
@@ -38,7 +43,7 @@ use serde_json::{Value, json};
 use smol_str::SmolStr;
 
 use crate::client_sync::{check_keyframe_size, decode_closed_params, resolve_actor_venue};
-use crate::field::FieldBook;
+use crate::field::{FieldBook, crew, parties};
 use crate::port::board::money;
 use crate::port::coop::{name_of, port_name};
 use crate::port::def::BLOCK_LETTERS;
@@ -46,10 +51,11 @@ use crate::port::families::PortHandles;
 use crate::port::licence::{self, Licence, LicenceStanding};
 use crate::port::market::port_of_venue;
 use crate::port::readiness::report_ports;
+use crate::port::site_map::excursion_log;
 use crate::port::tv::{TvLease, TvLeaseStatus};
 use crate::store::TacsimStore;
 use crate::surface::claims::{BlockKey, BlockTenure, PaperState};
-use crate::surface::excursion::{TvRec, TvRecState, TvState};
+use crate::surface::excursion::{ExcursionId, RigKey, RigRecord, TvRec, TvRecState, TvState};
 use crate::surface::retrieval::principal_name;
 use crate::surface::salvage::{ClaimSeam, SalvageCustody};
 use crate::surface::site_record::{KnownSalvage, SiteKey, SiteRecord};
@@ -226,7 +232,47 @@ fn build_license_json(w: &World, store: &TacsimStore, actor: ObjId, now_ic: i64)
     })
 }
 
-fn build_tv_rec_json(rec: &TvRec, now_ic: i64) -> Value {
+/// The telemetry `actor` may read of the rig on `lease`: null unless the lease is live and the
+/// rig's record is the lessee's own work (B-481). The record is keyed by the rig, so on a returned
+/// lease it is the next lessee's, and on a new one it is still the last lessee's.
+fn build_telemetry_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    lease: &TvLease,
+    now_ic: i64,
+) -> Option<Value> {
+    if !lease.live() {
+        return None;
+    }
+    let rec = match store.tv_rec(lease.tv)? {
+        TvRecState::Present(rec) => rec,
+        TvRecState::Unreadable => return Some(json!({ "record_unreadable": true })),
+    };
+    let rig: Option<&RigRecord> = ctx.and_then(|hook| {
+        let handles = w.module_state::<PortHandles>()?;
+        hook.action_state(&handles.families.excursions, &RigKey(lease.tv))
+            .ok()
+            .flatten()
+    });
+    let operator = rec.operator?;
+    let crewed = || {
+        rig.and_then(|rig| rig.field_crew.as_deref())
+            .is_some_and(|crew| crew.works_for(operator, actor))
+    };
+    if operator != actor && !crewed() {
+        return None;
+    }
+    let open = rig
+        .and_then(|rig| rig.excursion.as_ref())
+        .map(|excursion| excursion.id);
+    Some(build_tv_rec_json(rec, open, now_ic))
+}
+
+/// `open` is the rig's open excursion. The run, the plan and the log are that excursion's or null.
+fn build_tv_rec_json(rec: &TvRec, open: Option<ExcursionId>, now_ic: i64) -> Value {
+    let on_open = open.is_some() && rec.excursion == open;
     let pose_json = rec.pose.map(|p| {
         json!({
             "x_cm": p.x_cm,
@@ -242,7 +288,7 @@ fn build_tv_rec_json(rec: &TvRec, now_ic: i64) -> Value {
             "remaining_ic_secs": a.due_ic.saturating_sub(now_ic).max(0),
         })
     });
-    let run_json = rec.run.as_ref().map(|r| {
+    let run_json = rec.run.as_ref().filter(|_| on_open).map(|r| {
         json!({
             "ordinal": r.ordinal,
             "cycle": r.k,
@@ -255,7 +301,7 @@ fn build_tv_rec_json(rec: &TvRec, now_ic: i64) -> Value {
             "blind": r.blind,
         })
     });
-    let plan_json = rec.plan.as_ref().map(|p| {
+    let plan_json = rec.plan.as_ref().filter(|_| on_open).map(|p| {
         json!({
             "no": p.no,
             "state": p.state.as_str(),
@@ -267,9 +313,9 @@ fn build_tv_rec_json(rec: &TvRec, now_ic: i64) -> Value {
             "end": p.end.as_deref(),
         })
     });
-    let recent_log: Vec<Value> = rec
-        .log
-        .iter()
+    let recent_log: Vec<Value> = open
+        .map_or_else(Vec::new, |open| excursion_log(rec, open))
+        .into_iter()
         .rev()
         .take(MAX_RIG_LOG_LINES)
         .rev()
@@ -294,18 +340,21 @@ fn build_tv_rec_json(rec: &TvRec, now_ic: i64) -> Value {
     })
 }
 
-fn build_rig_lease_json(w: &World, store: &TacsimStore, lease: &TvLease, now_ic: i64) -> Value {
+fn build_rig_lease_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    lease: &TvLease,
+    now_ic: i64,
+) -> Value {
     let past_term = lease.status == TvLeaseStatus::Active && now_ic >= lease.term_ends_ic;
     let remaining_term_ic_secs = if lease.status == TvLeaseStatus::Active {
         lease.term_ends_ic.saturating_sub(now_ic).max(0)
     } else {
         0
     };
-    let telemetry = match store.tv_rec(lease.tv) {
-        Some(TvRecState::Present(rec)) => Some(build_tv_rec_json(rec, now_ic)),
-        Some(TvRecState::Unreadable) => Some(json!({ "record_unreadable": true })),
-        None => None,
-    };
+    let telemetry = build_telemetry_json(ctx, w, store, actor, lease, now_ic);
     json!({
         "lease_id": lease.lease,
         "tv_id": lease.tv.to_string(),
@@ -334,6 +383,7 @@ fn build_rig_lease_json(w: &World, store: &TacsimStore, lease: &TvLease, now_ic:
 }
 
 fn build_rigs_json(
+    ctx: Option<&HookReadContext<'_>>,
     w: &World,
     store: &TacsimStore,
     actor: ObjId,
@@ -348,7 +398,7 @@ fn build_rigs_json(
     leases
         .into_iter()
         .take(MAX_RIG_LEASES)
-        .map(|l| build_rig_lease_json(w, store, l, now_ic))
+        .map(|l| build_rig_lease_json(ctx, w, store, actor, l, now_ic))
         .collect()
 }
 
@@ -405,7 +455,8 @@ fn build_claim_json(
             "lapsing": c.lapsing(now_ic),
             "lapsed_ic": c.lapsed_ic,
             "declared_ore": c.declared.map(|f| f.id()),
-            "fee_contract_id": c.fee,
+            // Only on the player's own claims: `+registry` does not print it (B-497).
+            "fee_contract_id": c.fee.filter(|_| is_own),
         })
     });
     let paper_json = tenure.paper.as_ref().map(|p| {
@@ -608,24 +659,33 @@ fn collect_claims_json(
     out
 }
 
-fn build_active_fields_json(w: &World, actor: ObjId) -> Vec<Value> {
+fn build_active_fields_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+) -> Vec<Value> {
     let Some(book) = w.module_state::<FieldBook>() else {
         return Vec::new();
     };
+    // The rows name everyone aboard a carrier at admission. A captive among them is their captor's
+    // prisoner, not one of the party (B-545).
+    let held = crew::held(w, actor).is_some();
     let mut out = Vec::new();
     for (site, hosted) in book.running() {
         let live = &hosted.live;
-        let actor_party = live
-            .parties
-            .iter()
-            .find(|p| p.leader == Some(actor))
-            .map(|p| p.party)
+        // `+field`'s own order: the party the actor leads now, by the operation's current roster
+        // and not by the leader named at admission, then the unit they pilot. Crew aboard a
+        // carrier come last; `+field` has no such case.
+        let actor_party = ctx
+            .and_then(|hook| parties::led_now(hook, live, actor))
             .or_else(|| {
                 live.units
                     .iter()
-                    .find(|u| {
-                        u.pilot.as_ref().is_some_and(|(who, _)| *who == actor)
-                            || u.aboard.contains(&actor)
+                    .find(|u| u.pilot.as_ref().is_some_and(|(who, _)| *who == actor))
+                    .or_else(|| {
+                        live.units
+                            .iter()
+                            .find(|u| !held && u.aboard.contains(&actor))
                     })
                     .map(|u| u.party)
             });
@@ -727,11 +787,11 @@ fn build_port_operations_frame(
     let include_closed_jobs = params.include_closed_jobs.unwrap_or(false);
 
     let license_json = build_license_json(w, store, actor, now_ic);
-    let rigs_json = build_rigs_json(w, store, actor, now_ic, include_returned_leases);
+    let rigs_json = build_rigs_json(ctx, w, store, actor, now_ic, include_returned_leases);
     let claims_json = collect_claims_json(w, actor, now_ic, &sites, own_claims_only, ctx);
     let (known_salvage, custody, promoted_sites) =
         project_site_records_for_actor(w, actor, &sites, ctx);
-    let active_fields_json = build_active_fields_json(w, actor);
+    let active_fields_json = build_active_fields_json(ctx, w, actor);
     let jobs_json = build_jobs_json(w, actor, include_closed_jobs);
 
     json!({
@@ -758,8 +818,12 @@ fn build_port_operations_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::detachment::sortie::{FlightKey, OperationId, SortieHandles, SurfaceCrew};
+    use crate::field::{FieldLive, FieldParty, FieldUnit, PartyKey};
     use crate::port::tv::{TV_LEASE_SCHEMA, TvLeaseState};
-    use crate::surface::excursion::{ActKind, ActView, RunView, TV_REC_SCHEMA, TvLogLine, TvPose};
+    use crate::surface::excursion::{
+        ActKind, ActView, Excursion, PlanView, RunView, TV_REC_SCHEMA, TvLogLine, TvPose,
+    };
     use crate::surface::site_record::{
         GroundKind, GroundObject, KnownItem, KnownWhat, LeftCondition, LeftUnit, PromotedBy,
         Promotion, SITE_RECORD_SCHEMA, SitePose,
@@ -777,6 +841,465 @@ mod tests {
             Box::new(mush_jobs::JobsModule::new()),
             Box::new(crate::TacsimRuleset::with_config(cfg)),
         ])
+    }
+
+    /// The composed game, so the typed families a pulled feed reads are registered.
+    fn wired_world() -> mush_testkit::TestWorld {
+        let (mut modules, inventory) = crate::composition::domain_modules_with_tacsim();
+        modules.push(crate::composition::tacsim_module_wired(
+            crate::config::TacsimConfig {
+                enabled: true,
+                ..Default::default()
+            },
+            false,
+            inventory,
+        ));
+        mush_testkit::TestWorld::with_modules(modules)
+    }
+
+    /// The feed as `actor`'s client pulls it.
+    fn pull(tw: &mut mush_testkit::TestWorld, actor: ObjId, args: Value) -> Option<Value> {
+        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+        tw.engine_mut().step(
+            mush_core::Inbound::Query {
+                conn: 1,
+                actor,
+                id: 1,
+                name: SmolStr::new_static(PORT_OPERATIONS_FEED),
+                args,
+            },
+            &mut out,
+            &mut fx,
+        );
+        out.events().iter().find_map(|(_, event)| match event {
+            OutputEvent::Reply { event, .. } => match event.as_ref() {
+                OutputEvent::Panel { data, .. } => Some(data.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// Commit one typed record, as an authoritative action would.
+    fn commit<K, V>(
+        tw: &mut mush_testkit::TestWorld,
+        family: &mush_core::StateFamilyHandle<K, V>,
+        key: &K,
+        value: V,
+    ) -> TestResult
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        let engine = tw.engine_mut();
+        let prepared = {
+            let mut txn = engine.action_transaction(family)?;
+            if txn.get(family, key)?.is_some() {
+                txn.replace(family, key, value)?;
+            } else {
+                txn.insert(family, key, value)?;
+            }
+            txn.prepare()?
+        };
+        let (_, install) = prepared.into_parts();
+        engine.install_prepared_action(install)?;
+        Ok(())
+    }
+
+    fn lease_of(
+        lease: u64,
+        tv: ObjId,
+        hull: ObjId,
+        pilot: ObjId,
+        status: TvLeaseStatus,
+    ) -> TvLease {
+        TvLease {
+            schema: TV_LEASE_SCHEMA,
+            lease,
+            tv,
+            mark: "OWP-TV-01".to_owned(),
+            pilot,
+            hull,
+            slot: 1,
+            hold: 500 + lease,
+            fee_minor: 140_000,
+            deposit_minor: 500_000,
+            term_secs: 168 * 86_400,
+            leased_at_ic: 100,
+            term_ends_ic: 10_000,
+            terms_paid: 1,
+            status,
+            ended_at_ic: None,
+            repossessed: false,
+            written_off: false,
+            wreck_aboard_ic: None,
+            loans_issued: true,
+        }
+    }
+
+    /// The rig's own record, out on the excursion `operator` launched at IC 1,000.
+    fn rig_out(
+        tv: ObjId,
+        hull: ObjId,
+        operator: ObjId,
+    ) -> Result<RigRecord, Box<dyn std::error::Error>> {
+        let mut rig = RigRecord::fresh_unread(tv);
+        rig.excursion = Some(Excursion {
+            id: ExcursionId {
+                tv,
+                launch_ic: 1_000,
+            },
+            operator,
+            hull,
+            slot: 1,
+            site: CanonicalId::new("occator_rim")?,
+        });
+        Ok(rig)
+    }
+
+    /// The tick's projection of that excursion, with one log line from before the launch.
+    fn projection_out(
+        tv: ObjId,
+        operator: ObjId,
+        rig: &RigRecord,
+    ) -> Result<TvRec, Box<dyn std::error::Error>> {
+        let mut rec = TvRec::new(tv, 1);
+        rec.operator = Some(operator);
+        rec.excursion = rig.excursion.as_ref().map(|out| out.id);
+        rec.state = TvState::Out;
+        rec.site = Some(CanonicalId::new("occator_rim")?);
+        rec.pose = Some(TvPose {
+            x_cm: 12_500,
+            y_cm: 24_500,
+            heading_mdeg: 90_000,
+        });
+        rec.run = Some(Box::new(RunView {
+            ordinal: 4,
+            k: 2,
+            cycles: 6,
+            due_ic: 3_600,
+            addr: "C117".to_owned(),
+            good: Some(CanonicalId::new("metal_ore")?),
+            stop: false,
+            blind: false,
+        }));
+        rec.plan = Some(PlanView {
+            no: 1,
+            state: "live".to_owned(),
+            step: 1,
+            steps: 3,
+            next: vec!["mine C117".to_owned()],
+            deadline_ic: 9_000,
+            end: None,
+        });
+        rec.push_log(900, "before the launch");
+        rec.push_log(1_100, "a reading");
+        Ok(rec)
+    }
+
+    fn set_rec(tw: &mut mush_testkit::TestWorld, rec: TvRec) {
+        if let Some(store) = tw.world_mut().module_state_mut::<TacsimStore>() {
+            store.tv_recs.insert(rec.tv.0, TvRecState::Present(rec));
+        }
+    }
+
+    fn set_lease(tw: &mut mush_testkit::TestWorld, lease: TvLease) {
+        if let Some(store) = tw.world_mut().module_state_mut::<TacsimStore>() {
+            store
+                .tv_leases
+                .insert(lease.lease, TvLeaseState::Present(lease));
+        }
+    }
+
+    /// The telemetry of `pilot`'s one lease row.
+    fn telemetry(tw: &mut mush_testkit::TestWorld, pilot: ObjId) -> Result<Value, String> {
+        let frame = pull(tw, pilot, json!({ "include_returned_leases": true }))
+            .ok_or("the feed answers")?;
+        match frame["rigs"].as_array().map(Vec::as_slice) {
+            Some([row]) => Ok(row["telemetry"].clone()),
+            other => Err(format!("one lease row, not {other:?}")),
+        }
+    }
+
+    /// **B-481**: the rig's record outlives a lease. The lessee before never reads the lessee now,
+    /// and the lessee now never reads the one before.
+    #[test]
+    fn a_rigs_telemetry_is_its_own_lessees() -> TestResult {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let (tv, hull) = (ObjId(50_001), ObjId(900));
+        let rigs = tw
+            .world()
+            .module_state::<PortHandles>()
+            .ok_or("port handles")?
+            .families
+            .excursions
+            .clone();
+        set_lease(&mut tw, lease_of(1, tv, hull, alice, TvLeaseStatus::Active));
+        let out = rig_out(tv, hull, alice)?;
+        set_rec(&mut tw, projection_out(tv, alice, &out)?);
+        commit(&mut tw, &rigs, &RigKey(tv), out)?;
+
+        // Her own, on the excursion she has open: everything, and no line from before the launch.
+        let own = telemetry(&mut tw, alice)?;
+        check_eq!(own["state"], json!("out"));
+        check_eq!(own["run"]["pocket"], json!("C117"));
+        check_eq!(own["plan"]["no"], json!(1));
+        check_eq!(
+            own["recent_log"],
+            json!([{ "at_ic": 1_100, "text": "a reading" }])
+        );
+
+        // The excursion is closed: the record is still hers, but that work is not sent.
+        commit(&mut tw, &rigs, &RigKey(tv), RigRecord::fresh_unread(tv))?;
+        let closed = telemetry(&mut tw, alice)?;
+        check_eq!(closed["state"], json!("out"));
+        check_eq!(closed["run"], Value::Null);
+        check_eq!(closed["plan"], Value::Null);
+        check_eq!(closed["recent_log"], json!([]));
+
+        // She returns it and Bob leases it. Until his first act the record is still hers.
+        set_lease(
+            &mut tw,
+            lease_of(1, tv, hull, alice, TvLeaseStatus::Returned),
+        );
+        set_lease(&mut tw, lease_of(2, tv, hull, bob, TvLeaseStatus::Active));
+        check_eq!(telemetry(&mut tw, bob)?, Value::Null);
+        check_eq!(telemetry(&mut tw, alice)?, Value::Null);
+
+        // Bob takes it out: he reads it and she does not.
+        let out = rig_out(tv, hull, bob)?;
+        set_rec(&mut tw, projection_out(tv, bob, &out)?);
+        commit(&mut tw, &rigs, &RigKey(tv), out)?;
+        check_eq!(telemetry(&mut tw, bob)?["run"]["pocket"], json!("C117"));
+        check_eq!(telemetry(&mut tw, alice)?, Value::Null);
+        Ok(())
+    }
+
+    /// **B-481**: a crew member working the rig for its lessee writes the record in their own name,
+    /// and the lessee reads it. Anyone else's work is null, though the lease is live.
+    #[test]
+    fn a_lessee_reads_the_rig_their_crew_works() -> TestResult {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let mate = tw.spawn_player("Mate");
+        let (tv, hull) = (ObjId(50_001), ObjId(900));
+        let rigs = tw
+            .world()
+            .module_state::<PortHandles>()
+            .ok_or("port handles")?
+            .families
+            .excursions
+            .clone();
+        set_lease(&mut tw, lease_of(1, tv, hull, alice, TvLeaseStatus::Active));
+        for (principal, reads) in [(alice, true), (bob, false)] {
+            let mut out = rig_out(tv, hull, mate)?;
+            out.field_crew = Some(Box::new(SurfaceCrew {
+                operation: OperationId {
+                    organizer: principal,
+                    draft: mush_tactics::detachment::planning::PlanId(1),
+                    activation: 1,
+                },
+                flight: FlightKey {
+                    unit: tv,
+                    ordinal: 1,
+                },
+                operator: mate,
+                principal,
+            }));
+            set_rec(&mut tw, projection_out(tv, mate, &out)?);
+            commit(&mut tw, &rigs, &RigKey(tv), out)?;
+            let seen = telemetry(&mut tw, alice)?;
+            if reads {
+                check_eq!(seen["run"]["pocket"], json!("C117"));
+            } else {
+                check_eq!(seen, Value::Null);
+            }
+        }
+        Ok(())
+    }
+
+    /// **B-497**: the fee contract's number goes with the player's own claim only.
+    #[test]
+    fn a_claims_fee_contract_is_its_holders_to_read() -> TestResult {
+        let (alice, bob) = (ObjId(7), ObjId(8));
+        let tw = enabled_world();
+        let tenure = BlockTenure {
+            schema: crate::surface::claims::CLAIM_SCHEMA,
+            site: CanonicalId::new("occator_port")?,
+            letter: "A".to_owned(),
+            place: ObjId(70),
+            claim: Some(crate::surface::claims::BlockClaim {
+                holder: PrincipalId::Object(alice),
+                account: None,
+                epoch: 0,
+                opened_ic: None,
+                registered_ic: 100,
+                term_start_ic: 100,
+                term_end_ic: 200,
+                worked_at_term_start: 0,
+                discovered_ic: Some(90),
+                declared: None,
+                fee: Some(4),
+                refund: None,
+                lapsed_ic: None,
+            }),
+            paper: None,
+        };
+        let w = tw.world();
+        let row = |reader| build_claim_json(w, &tenure, 150, &actor_principals(w, reader));
+        check_eq!(row(alice)["claim"]["fee_contract_id"], json!(4));
+        check_eq!(row(bob)["claim"]["is_own"], json!(false));
+        check_eq!(row(bob)["claim"]["fee_contract_id"], Value::Null);
+        Ok(())
+    }
+
+    /// An operation `organizer` set up, whose roster has `leader` in its first slot.
+    fn operation_led_by(
+        organizer: ObjId,
+        leader: ObjId,
+        carrier: ObjId,
+        unit: ObjId,
+    ) -> Result<crate::detachment::sortie::OperationRecord, Box<dyn std::error::Error>> {
+        use mush_tactics::detachment::planning::{Plan, PlanId, PlannedController, SlotPlan};
+        let plan = Plan {
+            carrier,
+            slots: vec![SlotPlan {
+                slot: mush_tactics::detachment::roster::Slot::new(1)?,
+                unit: Some(unit),
+                controller: PlannedController::Player { character: leader },
+                role: None,
+                mind: None,
+            }],
+            npc_commander: None,
+            financial_terms: None,
+            work_point: None,
+        };
+        let began = mush_core::ClockStamp {
+            clock: mush_core::ClockRef::WorldIc { generation: 1 },
+            at: 1_000,
+        };
+        let mut roster = crate::detachment::activation::ActiveDetachment {
+            schema: 1,
+            organizer,
+            draft: PlanId(1),
+            detachment: 0,
+            revision: 1,
+            source_revision: 1,
+            plan_hash: plan.material_hash()?,
+            plan,
+            duty: crate::detachment::crew::CrewDuty::Combat,
+            npc_terms: std::collections::BTreeMap::new(),
+            activated_at: began.clone(),
+            closed_at: None,
+        };
+        roster.detachment = crate::detachment::activation::detachment_id(roster.reference())?;
+        Ok(crate::detachment::sortie::OperationRecord {
+            schema: 1,
+            id: OperationId::of(&roster),
+            roster,
+            began,
+            ended: None,
+            flights: Vec::new(),
+            command: None,
+            orders: None,
+        })
+    }
+
+    /// **B-545**: a field's party is the one `+field` names. It follows the operation's current
+    /// leader, not the one written at admission, and a captive aboard the carrier is told nothing.
+    #[test]
+    fn a_fields_party_follows_its_leader_and_is_kept_from_a_captive() -> TestResult {
+        let mut tw = wired_world();
+        let old = tw.spawn_player("Old");
+        let new = tw.spawn_player("New");
+        let mate = tw.spawn_player("Mate");
+        let captive = tw.spawn_player("Captive");
+        let (carrier, unit) = (ObjId(900), ObjId(901));
+        let operation = operation_led_by(old, new, carrier, unit)?;
+        let operations = tw
+            .world()
+            .module_state::<SortieHandles>()
+            .ok_or("sortie handles")?
+            .operations
+            .clone();
+        let party = crate::arena::PartyId::nth(0).ok_or("party A")?;
+        let live = FieldLive {
+            format: crate::field::record::FIELD_LIVE_FORMAT,
+            field: crate::surface::site_record::FieldId {
+                site: CanonicalId::new("occator_rim")?,
+                ordinal: 1,
+            },
+            opened_ic: 100,
+            segment: 1,
+            at_ms: 0,
+            parties: vec![FieldParty {
+                party,
+                key: PartyKey::Operation {
+                    operation: operation.id,
+                },
+                leader: Some(old),
+                stance_hostile: Vec::new(),
+                director: false,
+            }],
+            units: vec![FieldUnit {
+                unit: carrier,
+                party,
+                pilot: None,
+                epoch: None,
+                aboard: vec![mate, captive],
+                arrived: true,
+                away: None,
+            }],
+            homes: Vec::new(),
+            fire: None,
+            owed_exits: Vec::new(),
+            held: Vec::new(),
+            tally: Vec::new(),
+            carried: Vec::new(),
+        };
+        commit(&mut tw, &operations, &operation.id.clone(), operation)?;
+        if let Some(book) = tw.world_mut().module_state_mut::<FieldBook>() {
+            book.host_for_test(live);
+        }
+        crew::hold_for_tests(
+            tw.world_mut(),
+            crew::CrewRecord {
+                format: crew::CREW_FORMAT,
+                character: captive,
+                location: crew::CrewLocation::Captured {
+                    carrier,
+                    captor: old,
+                    since_ic: 50,
+                },
+                condition: crew::CrewCondition::Fit,
+                at_ic: 50,
+                organizer: None,
+                extraction: None,
+                treatment: None,
+                resolve_permille: None,
+            },
+        );
+
+        for (reader, parties, who) in [
+            (new, 1, "the leader now"),
+            (old, 0, "the leader replaced"),
+            (mate, 1, "crew aboard"),
+            (captive, 0, "a captive aboard"),
+        ] {
+            let frame = pull(&mut tw, reader, json!({})).ok_or("the feed answers")?;
+            let fields = frame["active_fields"].as_array().ok_or("active_fields")?;
+            check_eq!((who, fields.len()), (who, parties));
+        }
+        // `+field` agrees about the two leaders.
+        for (reader, stands) in [(new, true), (old, false)] {
+            let events = tw.run(reader, "+field");
+            let said = tw.seen_by(&events, reader).join("\n");
+            check_eq!(said.contains(crate::field::NO_FIELD), !stands);
+        }
+        Ok(())
     }
 
     #[test]
@@ -841,7 +1364,7 @@ mod tests {
 
     #[test]
     fn isolates_rigs_and_projects_live_tv_telemetry() -> TestResult {
-        let mut tw = enabled_world();
+        let mut tw = wired_world();
         let alice = tw.spawn_player("Alice");
         let bob = tw.spawn_player("Bob");
         let hull = tw
@@ -886,7 +1409,10 @@ mod tests {
             ..active_lease.clone()
         };
         let mut rec = TvRec::new(tv_active, 1);
+        let out = rig_out(tv_active, hull, alice)?;
         rec.schema = TV_REC_SCHEMA;
+        rec.operator = Some(alice);
+        rec.excursion = out.excursion.as_ref().map(|out| out.id);
         rec.state = TvState::Out;
         rec.site = Some(CanonicalId::new("occator_rim")?);
         rec.pose = Some(TvPose {
@@ -911,7 +1437,7 @@ mod tests {
         }));
         for i in 1..=12_i64 {
             rec.log.push(TvLogLine {
-                at_ic: i * 100,
+                at_ic: 1_000 + i * 100,
                 text: format!("log {i}"),
             });
         }
@@ -925,10 +1451,16 @@ mod tests {
                 .insert(returned_lease.lease, TvLeaseState::Present(returned_lease));
             store.tv_recs.insert(tv_active.0, TvRecState::Present(rec));
         }
+        let rigs = tw
+            .world()
+            .module_state::<PortHandles>()
+            .ok_or("port handles")?
+            .families
+            .excursions
+            .clone();
+        commit(&mut tw, &rigs, &RigKey(tv_active), out)?;
 
-        let w = &tw.engine().world;
-        let alice_active =
-            build_port_operations_frame(None, w, alice, &PortOperationsParams::default());
+        let alice_active = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
         check_eq!(alice_active["rigs"].as_array().map(Vec::len), Some(1));
         check_eq!(alice_active["rigs"][0]["mark"], json!("OWP-TV-01"));
         check_eq!(alice_active["rigs"][0]["telemetry"]["state"], json!("out"));
@@ -943,19 +1475,12 @@ mod tests {
             Some(MAX_RIG_LOG_LINES)
         );
 
-        let alice_all = build_port_operations_frame(
-            None,
-            w,
-            alice,
-            &PortOperationsParams {
-                include_returned_leases: Some(true),
-                ..Default::default()
-            },
-        );
+        let alice_all = pull(&mut tw, alice, json!({ "include_returned_leases": true }))
+            .ok_or("the feed answers")?;
         check_eq!(alice_all["rigs"].as_array().map(Vec::len), Some(2));
 
         // Bob must never see Alice's leased rigs.
-        let bob_frame = build_port_operations_frame(None, w, bob, &PortOperationsParams::default());
+        let bob_frame = pull(&mut tw, bob, json!({})).ok_or("the feed answers")?;
         check_eq!(bob_frame["rigs"].as_array().map(Vec::len), Some(0));
         Ok(())
     }

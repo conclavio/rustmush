@@ -21,6 +21,13 @@ pub struct SurfaceCrew {
     /// Existing lease/contract principal, independently of the field leader.
     pub principal: ObjId,
 }
+impl SurfaceCrew {
+    /// Whether this link has `operator` working the rig for its lessee `principal`. Another lessee's
+    /// crew, and a link left from an earlier lease, do not count.
+    pub(crate) fn works_for(&self, operator: ObjId, principal: ObjId) -> bool {
+        self.operator == operator && self.principal == principal
+    }
+}
 pub(super) struct Selection {
     pub crew: SurfaceCrew,
     pub flight: Flight,
