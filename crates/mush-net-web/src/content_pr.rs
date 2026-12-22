@@ -7,6 +7,10 @@
 //! via [`crate::WebConfig::content_studio_pr_push`]) pushing the branch and
 //! opening a GitHub pull request via `gh pr create`.
 //!
+//! A client reads only the values of a JSON file, so the text it sends has lost the layout of the
+//! repository's. Its values are applied to the text on the base branch (`content_text`), and only
+//! the lines that they change move.
+//!
 //! ## Security posture
 //!
 //! - **Opt-in and fail-closed**: disabled unless BOTH a repo directory
@@ -36,6 +40,7 @@ use sha2::{Digest as _, Sha256};
 use tokio::process::Command;
 
 use crate::app::AppState;
+use crate::content_text::{client_canonical_json, patch_json_text, replace_json_string};
 
 /// Hard request body cap for `POST /api/content-studio/pr` (4 MiB).
 pub(crate) const CONTENT_PR_BODY_LIMIT_BYTES: usize = 4 * 1024 * 1024;
@@ -108,7 +113,12 @@ struct SubmitContentPrResp {
     diff_truncated: bool,
     pushed: bool,
     pr_url: Option<String>,
+    /// Why the pushed branch has no pull request yet.
+    pr_error: Option<String>,
+    /// What is left to do by hand; empty once the pull request is open.
     next_command: String,
+    /// Where a file differs from what the author sent, or is written whole.
+    notes: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -648,7 +658,7 @@ pub(crate) async fn submit_content_pr(
         Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
     };
 
-    let mut validated_files: Vec<(String, String)> = Vec::with_capacity(req.files.len());
+    let mut paths: Vec<String> = Vec::with_capacity(req.files.len());
     let mut seen_paths = BTreeSet::new();
     for file in &req.files {
         let norm_path = match normalize_allowlisted_path(&file.path) {
@@ -667,14 +677,7 @@ pub(crate) async fn submit_content_pr(
                 &format!("File `{norm_path}` exceeds 1 MiB limit."),
             );
         }
-        if let Err(msg) = validate_staged_file_content(&norm_path, &file.content) {
-            return err_json(StatusCode::BAD_REQUEST, &msg);
-        }
-        let mut normalized_content = file.content.replace("\r\n", "\n");
-        if !normalized_content.ends_with('\n') {
-            normalized_content.push('\n');
-        }
-        validated_files.push((norm_path, normalized_content));
+        paths.push(norm_path);
     }
 
     let base_sha = match resolve_base_branch_sha(&repo_dir, &base_branch).await {
@@ -687,7 +690,15 @@ pub(crate) async fn submit_content_pr(
         }
     };
 
-    // Each file is written whole over the base branch, so an author who started from an older copy
+    let base_texts = read_base_texts(&repo_dir, &base_sha, &req.files).await;
+    for (file, norm_path) in req.files.iter().zip(&paths) {
+        let text = kept_copy(file, &req.files, &base_texts).unwrap_or(&file.content);
+        if let Err(msg) = validate_staged_file_content(norm_path, text) {
+            return err_json(StatusCode::BAD_REQUEST, &msg);
+        }
+    }
+
+    // A file takes every value that its author sent, so an author who started from an older copy
     // would take back whatever changed there since. A dry run is held to the same rule: it must
     // not promise a pull request that the real run refuses.
     if let Err(refusal) = refuse_stale_files(
@@ -695,14 +706,17 @@ pub(crate) async fn submit_content_pr(
         &base_branch,
         &base_sha,
         &req.files,
-        &validated_files,
+        &paths,
+        &base_texts,
     )
     .await
     {
         return refusal.into_response();
     }
+    let (texts, notes) = texts_to_write(&req.files, &paths, &base_texts);
+    let validated_files: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
 
-    // Provision a unique sequence + cryptographic random suffix for isolated worktree & branch collision safety (B-146).
+    // Provision a unique sequence + cryptographic random suffix for the isolated worktree (B-146).
     let seq = NEXT_WORKTREE_SEQ.fetch_add(1, Ordering::Relaxed);
     let rand_tag = random_hex_suffix(8);
     let slug = sanitize_branch_slug(if req.branch_slug.trim().is_empty() {
@@ -710,26 +724,9 @@ pub(crate) async fn submit_content_pr(
     } else {
         &req.branch_slug
     });
-    let mut branch = format!("content-studio/{slug}");
-    if !req.dry_run
-        && run_git(
-            &repo_dir,
-            &[
-                "show-ref",
-                "--verify",
-                "--quiet",
-                &format!("refs/heads/{branch}"),
-            ],
-        )
-        .await
-        .is_ok()
-    {
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let short_rand = rand_tag.get(..6).unwrap_or(&rand_tag);
-        branch = format!("content-studio/{slug}-{ts}-{seq}-{short_rand}");
-    }
+    // The same slug may be taken by a branch that is only on origin, by one that is only here, or by a
+    // request that runs at this moment, so every branch gets a suffix of its own.
+    let branch = format!("content-studio/{slug}-{}", random_hex_suffix(4));
 
     let cleaned_title: String = req
         .title
@@ -778,7 +775,6 @@ pub(crate) async fn submit_content_pr(
         let result = apply_in_worktree(
             &repo_dir,
             &worktree_dir,
-            &slug,
             &branch,
             &base_branch,
             &base_sha,
@@ -787,6 +783,7 @@ pub(crate) async fn submit_content_pr(
             dry_run,
             push_enabled,
             &validated_files,
+            notes,
         )
         .await;
 
@@ -819,8 +816,7 @@ pub(crate) async fn submit_content_pr(
 async fn apply_in_worktree(
     repo_dir: &Path,
     worktree_dir: &Path,
-    slug: &str,
-    initial_branch: &str,
+    branch: &str,
     base_branch: &str,
     base_sha: &str,
     title: &str,
@@ -828,6 +824,7 @@ async fn apply_in_worktree(
     dry_run: bool,
     push_enabled: bool,
     validated_files: &[(String, String)],
+    notes: Vec<String>,
 ) -> Result<SubmitContentPrResp, (StatusCode, String)> {
     let canonical_wt = tokio::fs::canonicalize(worktree_dir).await.map_err(|e| {
         (
@@ -907,21 +904,22 @@ async fn apply_in_worktree(
         (raw_diff, false)
     };
 
-    let format_next_cmd = |branch_name: &str| {
-        format!(
-            "git push -u origin {} && gh pr create --base {} --head {} --title {}",
-            shell_single_quote(branch_name),
-            shell_single_quote(base_branch),
-            shell_single_quote(branch_name),
-            shell_single_quote(title),
-        )
-    };
+    let pr_command = format!(
+        "gh pr create --base {} --head {} --title {}",
+        shell_single_quote(base_branch),
+        shell_single_quote(branch),
+        shell_single_quote(title),
+    );
+    let push_and_pr_command = format!(
+        "git push -u origin {} && {pr_command}",
+        shell_single_quote(branch)
+    );
 
     if dry_run {
         return Ok(SubmitContentPrResp {
             ok: true,
             dry_run: true,
-            branch: initial_branch.to_owned(),
+            branch: branch.to_owned(),
             base_branch: base_branch.to_owned(),
             base_sha: base_sha.to_owned(),
             commit_sha: None,
@@ -930,7 +928,9 @@ async fn apply_in_worktree(
             diff_truncated,
             pushed: false,
             pr_url: None,
-            next_command: format_next_cmd(initial_branch),
+            pr_error: None,
+            next_command: push_and_pr_command,
+            notes,
         });
     }
 
@@ -941,23 +941,9 @@ async fn apply_in_worktree(
         ));
     }
 
-    let mut branch = initial_branch.to_owned();
-    if run_git(worktree_dir, &["checkout", "-b", &branch])
+    run_git(worktree_dir, &["checkout", "-b", branch])
         .await
-        .is_err()
-    {
-        // B-146: concurrent submission claimed the initial branch name; pick a fresh unique branch and retry.
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let retry_seq = NEXT_WORKTREE_SEQ.fetch_add(1, Ordering::Relaxed);
-        let rand_short = random_hex_suffix(4);
-        branch = format!("content-studio/{slug}-{ts}-{retry_seq}-{rand_short}");
-        run_git(worktree_dir, &["checkout", "-b", &branch])
-            .await
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    }
-    let next_command = format_next_cmd(&branch);
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     run_git(
         worktree_dir,
         &[
@@ -979,55 +965,38 @@ async fn apply_in_worktree(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
-    let mut pushed = false;
     let mut pr_url = None;
+    let mut pr_error = None;
+    let mut next_command = push_and_pr_command;
     if push_enabled {
         run_git_with_timeout(
             worktree_dir,
-            &["push", "-u", "origin", &branch],
+            &["push", "-u", "origin", branch],
             REMOTE_CMD_TIMEOUT,
         )
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("git push failed: {e}")))?;
-        pushed = true;
 
-        if gh_is_available(repo_dir).await {
+        // The branch is on origin from here on, so nothing below may fail the request.
+        let opened = if gh_is_available(repo_dir).await {
             let mut gh_cmd = Command::new("gh");
             gh_cmd
-                .args([
-                    "pr",
-                    "create",
-                    "--base",
-                    base_branch,
-                    "--head",
-                    &branch,
-                    "--title",
-                    title,
-                    "--body",
-                    body,
-                ])
-                .current_dir(worktree_dir)
-                .kill_on_drop(true);
-            let gh_out = tokio::time::timeout(REMOTE_CMD_TIMEOUT, gh_cmd.output())
-                .await
-                .map_err(|_| {
-                    (
-                        StatusCode::GATEWAY_TIMEOUT,
-                        format!(
-                            "gh pr create timed out after {}s",
-                            REMOTE_CMD_TIMEOUT.as_secs()
-                        ),
-                    )
-                })?
-                .map_err(|e| (StatusCode::BAD_GATEWAY, format!("failed to run gh: {e}")))?;
-            if gh_out.status.success() {
-                let url = String::from_utf8_lossy(&gh_out.stdout).trim().to_owned();
-                if !url.is_empty() {
-                    pr_url = Some(url);
-                }
-            } else {
-                let err_txt = String::from_utf8_lossy(&gh_out.stderr).trim().to_owned();
-                tracing::warn!(%branch, %err_txt, "content-studio: gh pr create failed after push");
+                .args(["pr", "create", "--base", base_branch, "--head", branch])
+                .args(["--title", title, "--body", body])
+                .current_dir(worktree_dir);
+            open_pull_request(gh_cmd, REMOTE_CMD_TIMEOUT).await
+        } else {
+            Err("the server has no `gh` command".to_owned())
+        };
+        match opened {
+            Ok(url) => {
+                pr_url = Some(url);
+                next_command = String::new();
+            }
+            Err(err) => {
+                tracing::warn!(%branch, %err, "content-studio: no pull request after the push");
+                pr_error = Some(err);
+                next_command = pr_command;
             }
         }
     }
@@ -1035,17 +1004,171 @@ async fn apply_in_worktree(
     Ok(SubmitContentPrResp {
         ok: true,
         dry_run: false,
-        branch,
+        branch: branch.to_owned(),
         base_branch: base_branch.to_owned(),
         base_sha: base_sha.to_owned(),
         commit_sha: Some(commit_sha),
         files_changed,
         diff,
         diff_truncated,
-        pushed,
+        pushed: push_enabled,
         pr_url,
+        pr_error,
         next_command,
+        notes,
     })
+}
+
+/// Run `gh pr create`, and answer with the address of the pull request.
+async fn open_pull_request(mut gh: Command, limit: Duration) -> Result<String, String> {
+    let output = tokio::time::timeout(limit, gh.kill_on_drop(true).output())
+        .await
+        .map_err(|_| {
+            format!(
+                "gh pr create timed out after {}s; look on GitHub before you try again, since it may have opened one",
+                limit.as_secs()
+            )
+        })?
+        .map_err(|e| format!("failed to run gh: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        return Err(format!("gh pr create failed: {stderr}"));
+    }
+    let url = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if url.is_empty() {
+        return Err("gh pr create gave no address".to_owned());
+    }
+    Ok(url)
+}
+
+/// What the base branch holds of one file: `None` when it has no such file.
+type BaseText = Result<Option<String>, String>;
+
+/// The base branch's text of each file. A path that is refused later has none.
+async fn read_base_texts(
+    repo_dir: &Path,
+    base_sha: &str,
+    files: &[BaselinedPrFile],
+) -> Vec<BaseText> {
+    let mut texts = Vec::with_capacity(files.len());
+    for file in files {
+        texts.push(match normalize_allowlisted_path(&file.path) {
+            Ok(path) => read_git_blob_at(repo_dir, base_sha, &path).await,
+            Err(_) => Ok(None),
+        });
+    }
+    texts
+}
+
+/// The base branch's text of the edited file that `file` keeps an old version of, if it is such a
+/// copy. A client can send only the values, and the digest inside is over the numbers as they were
+/// written, so a copy of a file with a `10.0` in it verifies only as the base branch has it.
+fn kept_copy<'a>(
+    file: &BaselinedPrFile,
+    files: &[BaselinedPrFile],
+    base_texts: &'a [BaseText],
+) -> Option<&'a str> {
+    if file.has_baseline() || !file.path.trim().ends_with(".json") {
+        return None;
+    }
+    let read = |text: &str| {
+        serde_json::from_str::<serde_json::Value>(text)
+            .ok()
+            .map(|value| client_canonical_json(&value))
+    };
+    let sent = read(&file.content)?;
+    files
+        .iter()
+        .zip(base_texts)
+        .filter(|(edited, _)| edited.has_baseline())
+        .filter_map(|(_, base)| base.as_ref().ok()?.as_deref())
+        .find(|base| read(base).as_ref() == Some(&sent))
+}
+
+/// The text to commit for each file, and what the author should know about them.
+fn texts_to_write(
+    files: &[BaselinedPrFile],
+    paths: &[String],
+    base_texts: &[BaseText],
+) -> (Vec<String>, Vec<String>) {
+    let mut texts = Vec::with_capacity(files.len());
+    let mut notes = Vec::new();
+    for ((file, path), base) in files.iter().zip(paths).zip(base_texts) {
+        let mut sent = file.content.replace("\r\n", "\n");
+        if !sent.ends_with('\n') {
+            sent.push('\n');
+        }
+        let base = base.as_ref().ok().and_then(Option::as_deref);
+        texts.push(match base {
+            Some(base) if path.ends_with(".json") => {
+                // Another file of the request may name this one by a digest, which only the author can
+                // write again.
+                let named = |digest: &str| {
+                    files
+                        .iter()
+                        .zip(paths)
+                        .find(|(other, at)| *at != path && other.content.contains(digest))
+                        .map(|(_, at)| at.as_str())
+                };
+                match apply_to_base(base, &sent, named) {
+                    Ok((text, None)) => text,
+                    Ok((text, Some(note))) => {
+                        notes.push(format!("`{path}`: {note}"));
+                        text
+                    }
+                    Err(reason) => {
+                        notes.push(format!("`{path}` is written whole, because {reason}."));
+                        sent
+                    }
+                }
+            }
+            Some(_) => sent,
+            None => kept_copy(file, files, base_texts).map_or(sent, str::to_owned),
+        });
+    }
+    (texts, notes)
+}
+
+/// Apply the text that an author sent to the base branch's, and say what else had to change. The
+/// error says why the file must be written as it was sent. `named` gives the file that holds a digest.
+fn apply_to_base<'a>(
+    base: &str,
+    sent: &str,
+    named: impl Fn(&str) -> Option<&'a str>,
+) -> Result<(String, Option<String>), String> {
+    let text = patch_json_text(base, sent)
+        .ok_or("the edit could not be applied to the text on the base branch")?;
+    if text == sent {
+        return Ok((text, None));
+    }
+    if let Some(other) = named(&sha256_hex(sent.as_bytes())) {
+        return Err(format!("`{other}` holds the digest of that exact text"));
+    }
+    let Ok(pack) = mush_content::load_pack(sent) else {
+        // Not a pack: a submission with a pack that does not verify is refused before this.
+        return Ok((text, None));
+    };
+    // A `10.0` that stays was signed as the client's `10`, and the digest of a pack is over the
+    // numbers as they are written.
+    let signed = pack.manifest().digest().to_hex();
+    let digest = mush_content::parse_pack(&text)
+        .and_then(|pack| pack.computed_digest())
+        .map_err(|err| format!("the edited text is no pack: {err}"))?
+        .to_hex();
+    if digest == signed {
+        return Ok((text, None));
+    }
+    if let Some(other) = named(&signed) {
+        return Err(format!("`{other}` holds its digest"));
+    }
+    let text = replace_json_string(&text, &["manifest", "digest"], &digest)
+        .ok_or("its digest could not be written")?;
+    Ok((
+        text,
+        Some(format!(
+            "its numbers keep the base branch's spelling, so its digest is `{digest}` and not the one that Check gave"
+        )),
+    ))
 }
 
 /// Refuse a submission that would silently undo work on the base branch: a file that changed there
@@ -1056,12 +1179,13 @@ async fn refuse_stale_files(
     base_branch: &str,
     base_sha: &str,
     files: &[BaselinedPrFile],
-    validated_files: &[(String, String)],
+    paths: &[String],
+    base_texts: &[BaseText],
 ) -> Result<(), StaleRefusal> {
     let mut stale = Vec::new();
-    for (file, (norm_path, _)) in files.iter().zip(validated_files) {
+    for ((file, norm_path), base) in files.iter().zip(paths).zip(base_texts) {
         let (report, conflict, invalid) =
-            compare_file_with_base(repo_dir, base_sha, norm_path.clone(), file).await;
+            compare_file_with_base(repo_dir, base_sha, norm_path.clone(), file, base).await;
         if invalid {
             return Err(StaleRefusal {
                 status: StatusCode::BAD_REQUEST,
@@ -1089,66 +1213,6 @@ async fn refuse_stale_files(
         ),
         files: stale,
     })
-}
-
-/// Write `value` as the studio clients do before they hash a baseline: compact, with sorted keys and
-/// with numbers as JavaScript prints them. A browser reads `10.0` as the number 10 and cannot write
-/// the original text back, so hashing the server's own form would call every such file changed.
-fn client_canonical_json(value: &serde_json::Value) -> String {
-    fn write(value: &serde_json::Value, out: &mut String) {
-        match value {
-            serde_json::Value::Array(items) => {
-                out.push('[');
-                for (idx, item) in items.iter().enumerate() {
-                    if idx > 0 {
-                        out.push(',');
-                    }
-                    write(item, out);
-                }
-                out.push(']');
-            }
-            serde_json::Value::Object(map) => {
-                let mut keys: Vec<&String> = map.keys().collect();
-                keys.sort_unstable();
-                out.push('{');
-                for (idx, key) in keys.into_iter().enumerate() {
-                    if idx > 0 {
-                        out.push(',');
-                    }
-                    out.push_str(&serde_json::Value::from(key.as_str()).to_string());
-                    out.push(':');
-                    write(&map[key], out);
-                }
-                out.push('}');
-            }
-            serde_json::Value::Number(num) => match num.as_f64() {
-                Some(float) => out.push_str(&client_number_text(float)),
-                None => out.push_str(&num.to_string()),
-            },
-            other => out.push_str(&other.to_string()),
-        }
-    }
-    let mut out = String::new();
-    write(value, &mut out);
-    out
-}
-
-/// The text of a number as JavaScript's `JSON.stringify` writes it.
-fn client_number_text(float: f64) -> String {
-    let size = float.abs();
-    if size == 0.0 {
-        // Also negative zero, which JavaScript writes without its sign.
-        return "0".to_owned();
-    }
-    if (1e-6..1e21).contains(&size) {
-        return format!("{float}");
-    }
-    let text = format!("{float:e}");
-    if size >= 1e21 {
-        text.replace('e', "e+")
-    } else {
-        text
-    }
 }
 
 fn normalize_text_for_compare(raw: &str) -> String {
@@ -1228,6 +1292,8 @@ async fn evaluate_preflight_file(
     repo_dir: &Path,
     base_sha: &str,
     file: &BaselinedPrFile,
+    base: &BaseText,
+    kept_copy: Option<&str>,
 ) -> (PreflightFileReport, bool, bool) {
     let norm_path = match normalize_allowlisted_path(&file.path) {
         Ok(p) => p,
@@ -1258,7 +1324,8 @@ async fn evaluate_preflight_file(
             true,
         );
     }
-    if let Err(msg) = validate_staged_file_content(&norm_path, &file.content) {
+    let text = kept_copy.unwrap_or(&file.content);
+    if let Err(msg) = validate_staged_file_content(&norm_path, text) {
         return (
             PreflightFileReport {
                 path: norm_path,
@@ -1272,7 +1339,7 @@ async fn evaluate_preflight_file(
         );
     }
 
-    compare_file_with_base(repo_dir, base_sha, norm_path, file).await
+    compare_file_with_base(repo_dir, base_sha, norm_path, file, base).await
 }
 
 /// The last commit in the history of `base_sha` that touched `norm_path`, or an empty text.
@@ -1358,8 +1425,9 @@ async fn compare_file_with_base(
     base_sha: &str,
     norm_path: String,
     file: &BaselinedPrFile,
+    base: &BaseText,
 ) -> (PreflightFileReport, bool, bool) {
-    let upstream_text = match read_git_blob_at(repo_dir, base_sha, &norm_path).await {
+    let upstream_text = match base {
         Ok(Some(text)) => text,
         Ok(None) => {
             return compare_missing_file_with_base(repo_dir, base_sha, norm_path, file).await;
@@ -1379,11 +1447,11 @@ async fn compare_file_with_base(
         }
     };
 
-    let norm_upstream = normalize_text_for_compare(&upstream_text);
+    let norm_upstream = normalize_text_for_compare(upstream_text);
     let norm_content = normalize_text_for_compare(&file.content);
     let upstream_json = norm_path
         .ends_with(".json")
-        .then(|| serde_json::from_str::<serde_json::Value>(&upstream_text).ok())
+        .then(|| serde_json::from_str::<serde_json::Value>(upstream_text).ok())
         .flatten();
     let upstream_canonical = upstream_json.as_ref().map(client_canonical_json);
     // B-114: compare parsed JSON values when available so formatting differences alone
@@ -1470,7 +1538,7 @@ async fn compare_file_with_base(
                 status: "upstream_drift".to_owned(),
                 upstream_exists: true,
                 detail: detail.to_owned(),
-                base_content: Some(upstream_text),
+                base_content: Some(upstream_text.clone()),
             },
             true,
             false,
@@ -1532,11 +1600,12 @@ pub(crate) async fn preflight_content_pr(
         }
     };
 
+    let base_texts = read_base_texts(&repo_dir, &base_sha, &req.files).await;
     let mut reports = Vec::with_capacity(req.files.len());
     let mut seen_paths = BTreeSet::new();
     let mut has_conflicts = false;
     let mut has_errors = false;
-    for file in &req.files {
+    for (file, base) in req.files.iter().zip(&base_texts) {
         if let Ok(norm_path) = normalize_allowlisted_path(&file.path)
             && !seen_paths.insert(norm_path.clone())
         {
@@ -1550,7 +1619,14 @@ pub(crate) async fn preflight_content_pr(
             });
             continue;
         }
-        let (rep, conflict, invalid) = evaluate_preflight_file(&repo_dir, &base_sha, file).await;
+        let (rep, conflict, invalid) = evaluate_preflight_file(
+            &repo_dir,
+            &base_sha,
+            file,
+            base,
+            kept_copy(file, &req.files, &base_texts),
+        )
+        .await;
         has_conflicts |= conflict;
         has_errors |= invalid;
         reports.push(rep);
@@ -1572,4 +1648,39 @@ pub(crate) async fn preflight_content_pr(
         }),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(args: &[&str]) -> Command {
+        let mut cmd = Command::new("git");
+        cmd.args(args);
+        cmd
+    }
+
+    /// 53a, B-225: whatever becomes of `gh`, the caller gets a reason and not a failed request.
+    #[tokio::test]
+    async fn a_pull_request_that_is_not_opened_gives_its_reason() {
+        // `git` stands in for `gh`: a test cannot count on the one, and needs the other anyway.
+        let opened = open_pull_request(git(&["--version"]), REMOTE_CMD_TIMEOUT).await;
+        assert!(opened.is_ok_and(|url| url.starts_with("git version")));
+        for (cmd, limit, reason) in [
+            (git(&["--version"]), Duration::ZERO, "timed out"),
+            (
+                git(&["no-such-command"]),
+                REMOTE_CMD_TIMEOUT,
+                "gh pr create failed: git",
+            ),
+            (
+                Command::new("no-such-program"),
+                REMOTE_CMD_TIMEOUT,
+                "failed to run gh",
+            ),
+        ] {
+            let err = open_pull_request(cmd, limit).await.expect_err(reason);
+            assert!(err.contains(reason), "{err}");
+        }
+    }
 }

@@ -49,6 +49,7 @@
 >   - An arena needs its ground. If this world does not have the ground pack yet, publish that first.
 > - **To change a house mind's envelope and its manifest,** publish the envelope first. Check then
 >   compares the manifest's digest with the text that a pull request writes for the stored envelope.
+>   Send both in one pull request, so that the envelope is written as that text.
 > - **There is a third exit.** With the content pull request service switched on
 >   ([ops.md](../ops.md#content-pull-requests)), the workspace is committed to a branch of a
 >   checkout and can be pushed as a pull request.

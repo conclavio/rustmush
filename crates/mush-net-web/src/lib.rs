@@ -75,6 +75,7 @@ mod auth;
 mod bug_reports;
 mod config;
 mod content_pr;
+mod content_text;
 mod downloads;
 mod hooks;
 mod ip;
