@@ -1051,6 +1051,7 @@ namespace TacSim.UI
             public int KeyRenames;
             public int ValueReplacements;
             public readonly List<string> SamplePaths = new List<string>();
+            public readonly List<KeyValuePair<string, string>> Changed = new List<KeyValuePair<string, string>>();
         }
 
         private static JsonNode RefactorJsonNode(
@@ -1074,6 +1075,7 @@ namespace TacSim.UI
                 if (cnt > 0)
                 {
                     counters.ValueReplacements += cnt;
+                    counters.Changed.Add(new KeyValuePair<string, string>(raw, next));
                     if (counters.SamplePaths.Count < MaxRefactorSamplePaths)
                         counters.SamplePaths.Add(path);
                 }
@@ -1143,6 +1145,64 @@ namespace TacSim.UI
                 return outObj;
             }
             return node.Clone();
+        }
+
+        private static bool NamesAnEntry(string text)
+        {
+            int dot = text.IndexOf('.');
+            return dot > 0 && dot < text.Length - 1 &&
+                Array.IndexOf(TacSimStationAtlasRules.EntryKinds, text.Substring(0, dot)) >= 0 &&
+                text.IndexOfAny(new[] { ' ', '\t', '\r', '\n' }) < 0;
+        }
+
+        /// <summary>
+        /// Whether a text names a pack, or an entry of one, that the staged files or the catalog hold:
+        /// `&lt;pack&gt;`, `&lt;pack&gt;.&lt;entry&gt;` or `&lt;entry&gt;`, as `Run::resolve` in mush-atlas
+        /// `validate.rs` reads it.
+        /// </summary>
+        private static Predicate<string> PackReferenceResolver(
+            IReadOnlyList<StagedContentFile> files, ContentStudioCatalog baseCatalog)
+        {
+            var catalog = TacSimStagedCatalogOverlayModel.BuildEffectiveCatalog(files, baseCatalog).Catalog;
+            var entriesOf = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var all = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> EntriesOf(string packId)
+            {
+                if (!entriesOf.TryGetValue(packId ?? string.Empty, out var known))
+                    entriesOf[packId ?? string.Empty] = known = new HashSet<string>(StringComparer.Ordinal);
+                return known;
+            }
+            foreach (var p in catalog.Packs) EntriesOf(p.Id);
+            foreach (var s in catalog.Stations)
+            {
+                var known = EntriesOf(s.PackId);
+                foreach (var r in s.Rooms) known.Add(r.Id);
+                foreach (var i in s.Items) known.Add(i.Id);
+            }
+            foreach (var n in catalog.Npcs)
+            {
+                EntriesOf(n.PackId).Add(n.EntryId);
+                // A port names its people by the station they stand in.
+                if (!string.IsNullOrEmpty(n.RoomPack)) EntriesOf(n.RoomPack).Add(n.EntryId);
+            }
+            foreach (var f in files)
+            {
+                var known = EntriesOf(f.Id);
+                if (f.CurrentDoc != null && f.CurrentDoc["entries"].IsObject)
+                    known.UnionWith(f.CurrentDoc["entries"].AsObject().Keys);
+            }
+            foreach (var ids in entriesOf.Values) all.UnionWith(ids);
+            return reference =>
+            {
+                if (entriesOf.ContainsKey(reference) || all.Contains(reference)) return true;
+                foreach (var pack in entriesOf)
+                {
+                    if (reference.StartsWith(pack.Key + ".", StringComparison.Ordinal) &&
+                        pack.Value.Contains(reference.Substring(pack.Key.Length + 1)))
+                        return true;
+                }
+                return false;
+            };
         }
 
         private static string RefactorVerdictLabel(string verdict)
@@ -1221,6 +1281,7 @@ namespace TacSim.UI
                 preview.CodeBoundMatches.Sort(StringComparer.Ordinal);
             }
 
+            var changed = new List<KeyValuePair<string, string>>();
             var nextDocById = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
             for (int i = 0; i < sortedFiles.Count; i++)
             {
@@ -1236,6 +1297,7 @@ namespace TacSim.UI
                 var nextDoc = RefactorJsonNode(
                     f.CurrentDoc, "$", string.Empty, findText, replaceText,
                     includeKeys, exactStringOnly, matchCase, counters);
+                changed.AddRange(counters.Changed);
                 int matchCount = counters.KeyRenames + counters.ValueReplacements;
                 if (matchCount > 0)
                 {
@@ -1295,8 +1357,12 @@ namespace TacSim.UI
             preview.QualityErrorsDelta = rollupAfter.TotalErrors - rollupBefore.TotalErrors;
             preview.QualityWarningsDelta = rollupAfter.TotalWarnings - rollupBefore.TotalWarnings;
             preview.CrossPackScoreAfter = crossAfter.ConsistencyScore;
-            preview.CrossPackBrokenAfter = crossAfter.BrokenLinksCount;
-            preview.CrossPackBrokenDelta = crossAfter.BrokenLinksCount - crossBefore.BrokenLinksCount;
+            // The audit above reads casts, quests, relays and industry. This reads every changed reference.
+            var namedBefore = PackReferenceResolver(sortedFiles, catalog);
+            var namedAfter = PackReferenceResolver(simulated, catalog);
+            int lostRefs = changed.FindAll(c => (NamesAnEntry(c.Key) || namedBefore(c.Key)) && !namedAfter(c.Value)).Count;
+            preview.CrossPackBrokenDelta = Math.Max(crossAfter.BrokenLinksCount - crossBefore.BrokenLinksCount, lostRefs);
+            preview.CrossPackBrokenAfter = crossBefore.BrokenLinksCount + preview.CrossPackBrokenDelta;
             preview.CodeBoundBlocked = preview.CodeBoundMatches.Count > 0 && preview.TotalReplacements > 0;
 
             preview.SafetyVerdict = (preview.CodeBoundBlocked || preview.QualityErrorsDelta > 0 || preview.CrossPackBrokenDelta > 0)

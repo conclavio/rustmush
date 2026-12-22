@@ -272,17 +272,32 @@ namespace TacSim.Tests
         [Test]
         public void FindReplace_LeavesPackIdsRequirementsAndEntryKindsAlone()
         {
-            const string path = "atlas/neighborhood.occator_rim.json";
-            var doc = TacSimStationTestGround.Shipped(path);
-            var staged = new System.Collections.Generic.List<StagedContentFile>
+            StagedContentFile File(string path)
             {
-                new StagedContentFile { Id = "neighborhood.occator_rim", RepoPath = path, BaselinePrettyJson = doc.ToJson(), CurrentDoc = doc },
-            };
+                var text = TacSimStationTestGround.Shipped(path);
+                return new StagedContentFile { Id = text["manifest"].Str("id"), RepoPath = path, BaselinePrettyJson = text.ToJson(), CurrentDoc = text };
+            }
+            var station = File("atlas/neighborhood.occator_rim.json");
+            var region = File("atlas/region.occator_rim.json");
+            var lane = File("lane/ceres_phobos.json");
+            StudioWorkspaceRefactorPreview Preview(string find, string with, params StagedContentFile[] files) =>
+                TacSimGlobalSearchModel.PreviewWorkspaceFindReplace(files, Replace(find, with), BuildSampleCatalog());
+            var staged = new[] { station };
+            var doc = station.CurrentDoc;
 
-            var renamed = TacSimGlobalSearchModel.PreviewWorkspaceFindReplace(staged, Replace("occator_rim", "occator_edge")).UpdatedDocs[0].NextDoc;
+            // The region pack is not staged, so the new region and locality names would be in no pack.
+            var alone = Preview("occator_rim", "occator_edge", station);
             foreach (string key in new[] { "id", "kind", "requires" })
-                Assert.AreEqual(doc["manifest"][key].ToJson(), renamed["manifest"][key].ToJson(), key);
-            Assert.AreEqual("region.occator_edge", renamed["entries"]["neighborhood"]["def"].Str("region", ""));
+                Assert.AreEqual(doc["manifest"][key].ToJson(), alone.UpdatedDocs[0].NextDoc["manifest"][key].ToJson(), key);
+            Assert.AreEqual("blocked", alone.SafetyVerdict);
+            Assert.AreEqual(2, alone.CrossPackBrokenDelta);
+            // With it, both ends get the new name.
+            Assert.AreEqual(0, Preview("occator_rim", "occator_edge", station, region).CrossPackBrokenDelta);
+            // A port names the pack itself, whose id stays.
+            Assert.AreEqual("blocked", Preview("occator_rim", "occator_edge", station, region, lane).SafetyVerdict);
+            Assert.AreEqual("blocked", Preview("ceres_freeport", "ceres_hub", lane).SafetyVerdict);
+            // A text that names nothing stays possible.
+            Assert.AreEqual("safe", Preview("Ceres Freeport", "Ceres Hub", lane).SafetyVerdict);
 
             int Rooms(JsonNode d)
             {
@@ -352,6 +367,69 @@ namespace TacSim.Tests
                 Assert.AreEqual("room.quay", modal.ActiveDocument["entries"]["npc.vale"]["def"].Str("room", ""));
                 Assert.IsFalse(modal.CanUndoEdit);
                 Assert.IsFalse(modal.History.CanRedo);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void FindReplace_ACheckOrAnotherPackDoesNotSplitTheBatch()
+        {
+            var go = new UnityEngine.GameObject("FindReplaceCheckUndo");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                const string cast = "tacsim.cast.vesta";
+                const string other = "tacsim.cast.pallas";
+                foreach (string id in new[] { cast, other })
+                    modal.Workspace.StageEdit(id, "cast/" + id.Substring(12) + ".json", null, JsonNode.Parse(
+                        @"{""manifest"":{""id"":""" + id + @""",""version"":1},""entries"":{""lore.quay"":{""kind"":""lore"",""def"":{""tag"":""quay""}}}}"));
+                modal.OpenPackInEditor(cast);
+                string Tag(string id) => modal.Workspace.Get(id).CurrentDoc["entries"]["lore.quay"]["def"].Str("tag", "");
+                void Check(string tag)
+                {
+                    var signed = modal.Workspace.Get(cast).CurrentDoc.Clone();
+                    signed["manifest"]["version"] = JsonNode.FromLong(9);
+                    signed["manifest"]["digest"] = JsonNode.FromString(new string('1', 64));
+                    signed["entries"]["lore.quay"]["def"]["tag"] = JsonNode.FromString(tag);
+                    Assert.IsTrue(modal.Workspace.MarkChecked(
+                        cast, "cast/vesta.json", signed, new string('1', 64), System.Array.Empty<string>(),
+                        System.Array.Empty<CascadePackEntry>(), modal.Workspace.RevisionOf(cast)));
+                }
+                var rename = Replace("quay", "pier");
+                rename.IncludeKeys = false;
+
+                // A signature alone leaves the batch as it was.
+                modal.ApplyWorkspaceFindReplace(rename);
+                Check("pier");
+                modal.UndoEdit();
+                Assert.AreEqual("quay quay", Tag(cast) + " " + Tag(other));
+
+                // Another change of one pack: neither goes back, and the message names it.
+                modal.ApplyWorkspaceFindReplace(rename);
+                Check("dock");
+                modal.UndoEdit();
+                Assert.AreEqual("dock pier", Tag(cast) + " " + Tag(other));
+                StringAssert.Contains("cannot take the batch edit back: " + cast + " changed", modal.ErrorMessage);
+                Check("pier");
+
+                // An edit of a third pack, and then a fourth opened, leave the batch open to Undo.
+                foreach (string id in new[] { "tacsim.cast.hygiea", "tacsim.cast.juno" })
+                {
+                    modal.Workspace.StageEdit(id, "cast/" + id.Substring(12) + ".json", null, JsonNode.Parse(
+                        @"{""manifest"":{""id"":""" + id + @""",""version"":1},""entries"":{}}"));
+                    modal.OpenPackInEditor(id);
+                    if (id.EndsWith("juno", System.StringComparison.Ordinal)) break;
+                    var edited = modal.ActiveDocument.Clone();
+                    edited["entries"]["lore.dock"] = JsonNode.Parse(@"{""kind"":""lore"",""def"":{""tag"":""dock""}}");
+                    modal.ApplyDocumentEdit(edited);
+                }
+                Assert.IsTrue(modal.CanUndoEdit);
+                modal.UndoEdit();
+                Assert.AreEqual("quay quay", Tag(cast) + " " + Tag(other));
             }
             finally
             {

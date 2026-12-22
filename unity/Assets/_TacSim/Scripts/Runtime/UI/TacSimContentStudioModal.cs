@@ -1447,10 +1447,15 @@ namespace TacSim.UI
         }
 
         private readonly List<BatchStep> _batchSteps = new List<BatchStep>();
-        /// <summary>Edits of the open document after the last batch edit: Undo takes those back first.</summary>
-        private int _editsSinceBatch;
 
-        public bool CanUndoEdit => History.CanUndo || UndoableBatch() != null;
+        public bool CanUndoEdit
+        {
+            get
+            {
+                var step = NextBatch();
+                return History.CanUndo || (step != null && ChangedSinceBatch(step).Count == 0);
+            }
+        }
 
         /// <summary>Run an edit of many staged packs so that one Undo takes all of it back.</summary>
         private void StageBatch(Action stage)
@@ -1467,14 +1472,16 @@ namespace TacSim.UI
                 if (now == was) continue;
                 step.Before[f.Id] = was;
                 step.After[f.Id] = now;
-                if (!string.Equals(SelectedDocumentId, f.Id, StringComparison.Ordinal)) continue;
-                History.Record(ActiveDocument);
-                ActiveDocument = f.CurrentDoc.Clone();
-                ComputedDigest = string.Empty;
             }
             if (step.After.Count == 0) return;
             _batchSteps.Add(step);
-            _editsSinceBatch = 0;
+            // The open document gets a step also when the batch did not touch it: Undo goes back in order.
+            History.Record(ActiveDocument, batch: true);
+            if (step.After.ContainsKey(SelectedDocumentId ?? string.Empty))
+            {
+                ActiveDocument = Workspace.Get(SelectedDocumentId).CurrentDoc.Clone();
+                ComputedDigest = string.Empty;
+            }
             InvalidateWorkspacePrState();
         }
 
@@ -1488,27 +1495,45 @@ namespace TacSim.UI
             }
         }
 
-        /// <summary>The batch edit that Undo takes back next, if every pack still has the text that it gave.</summary>
-        private BatchStep UndoableBatch()
+        /// <summary>The last batch edit, unless the open document has newer edits: Undo takes those back first.</summary>
+        private BatchStep NextBatch()
         {
-            if (_batchSteps.Count == 0 || _editsSinceBatch > 0) return null;
-            var step = _batchSteps[_batchSteps.Count - 1];
+            if (_batchSteps.Count == 0 || (History.CanUndo && !History.AtBatch)) return null;
+            return _batchSteps[_batchSteps.Count - 1];
+        }
+
+        /// <summary>The packs of a batch edit that something other than a check has changed since.</summary>
+        private List<string> ChangedSinceBatch(BatchStep step)
+        {
+            var changed = new List<string>();
             foreach (var kv in step.After)
-                if (Workspace.Get(kv.Key)?.CurrentDoc?.ToJson() != kv.Value) return null;
-            return step;
+            {
+                var now = Workspace.Get(kv.Key)?.CurrentDoc;
+                if (now == null ||
+                    ContentWorkspaceChangeSet.TextApartFromSigning(now) !=
+                    ContentWorkspaceChangeSet.TextApartFromSigning(JsonNode.Parse(kv.Value)))
+                    changed.Add(kv.Key);
+            }
+            return changed;
+        }
+
+        private void DropBatchStep()
+        {
+            History.Undo(ActiveDocument);
+            History.DropRedo();
         }
 
         /// <summary>Take a batch edit back in all of its packs: half of a rename would break the references.</summary>
         private void UndoBatch(BatchStep step)
         {
             _batchSteps.Remove(step);
+            if (History.AtBatch) DropBatchStep();
             foreach (var kv in step.Before)
             {
                 var existing = Workspace.Get(kv.Key);
                 var before = JsonNode.Parse(kv.Value);
                 Workspace.StageEdit(kv.Key, existing.RepoPath, TryParseBaselineObject(existing.BaselinePrettyJson), before, existing.LatchedVersion);
                 if (!string.Equals(SelectedDocumentId, kv.Key, StringComparison.Ordinal)) continue;
-                History.Undo(ActiveDocument);
                 History.DropRedo();
                 ActiveDocument = before.Clone();
                 ComputedDigest = string.Empty;
@@ -3009,7 +3034,6 @@ namespace TacSim.UI
             if (nextDoc == null || !nextDoc.IsObject) return;
             if (ActiveDocument != null)
                 History.Record(ActiveDocument);
-            _editsSinceBatch++;
             ActiveDocument = nextDoc.Clone();
             ComputedDigest = string.Empty;
             ErrorMessage = string.Empty;
@@ -3065,16 +3089,27 @@ namespace TacSim.UI
 
         public void UndoEdit()
         {
-            var batch = UndoableBatch();
-            if (batch != null)
+            var batch = NextBatch();
+            var changed = batch != null ? ChangedSinceBatch(batch) : null;
+            if (batch != null && changed.Count == 0)
             {
                 UndoBatch(batch);
                 return;
             }
+            if (batch != null && History.AtBatch)
+            {
+                if (batch.After.ContainsKey(SelectedDocumentId ?? string.Empty))
+                {
+                    ErrorMessage = $"Undo cannot take the batch edit back: {string.Join(", ", changed)} changed after it, and the other packs of the batch must go back together with it.";
+                    RefreshBanner();
+                    return;
+                }
+                // The batch did not touch the open document, whose own older edits can still go back.
+                DropBatchStep();
+            }
             if (ActiveDocument == null) return;
             var prev = History.Undo(ActiveDocument);
             if (prev == null) return;
-            _editsSinceBatch = Math.Max(0, _editsSinceBatch - 1);
             ActiveDocument = prev;
             ComputedDigest = string.Empty;
             SyncActiveDocumentWithWorkspace();
@@ -3087,7 +3122,6 @@ namespace TacSim.UI
             if (ActiveDocument == null) return;
             var next = History.Redo(ActiveDocument);
             if (next == null) return;
-            _editsSinceBatch++;
             ActiveDocument = next;
             ComputedDigest = string.Empty;
             SyncActiveDocumentWithWorkspace();
