@@ -1112,9 +1112,9 @@ namespace TacSim.Tests
                         if (button.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text == "New Wizard") button.onClick.Invoke();
                     ReadsSent(ws);
                 }
-                void AnswerWithTheShippedPacks()
+                void AnswerWithTheShippedPacks(Dictionary<string, ulong> sent = null)
                 {
-                    var reads = ReadsSent(ws);
+                    var reads = sent ?? ReadsSent(ws);
                     Assert.AreEqual(6, reads.Count);
                     foreach (var read in reads)
                     {
@@ -1139,6 +1139,16 @@ namespace TacSim.Tests
                 AnswerWithTheShippedPacks();
                 Assert.AreEqual(0, modal.Workspace.Count);
                 Assert.That(modal.StatusMessage, Does.Contain("form was closed"));
+
+                // So does opening another form before the packs are read.
+                Open();
+                TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Belt Alloys", "");
+                var late = ReadsSent(ws);
+                form.SetActive(false);
+                Open();
+                AnswerWithTheShippedPacks(late);
+                Assert.AreEqual(0, modal.Workspace.Count);
+                Assert.IsTrue(form.activeSelf, "The new form stays open.");
 
                 Open();
                 TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Belt Alloys", "");

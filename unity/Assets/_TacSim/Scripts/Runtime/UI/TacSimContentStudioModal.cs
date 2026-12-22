@@ -323,6 +323,8 @@ namespace TacSim.UI
         private Button _wizardKindBtn;
         private Text _wizardKindLabel;
         private ContentStudioTab _wizardTab;
+        // Counts the forms opened, so that late reads of one form stage nothing under the next.
+        private int _wizardFormNo;
         private string _wizardKind = string.Empty;
         private string _prBaseUrl = "http://127.0.0.1:8080";
         private bool _prBaseUrlExplicit;
@@ -1124,7 +1126,7 @@ namespace TacSim.UI
             string faction,
             IReadOnlyList<StorefrontGoodSpec> goods)
         {
-            return CreateStorefrontBundle(stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, false, null);
+            return CreateStorefrontBundle(stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, 0, null);
         }
 
         private bool CreateStorefrontBundle(
@@ -1137,10 +1139,10 @@ namespace TacSim.UI
             int capitalMajor,
             string faction,
             IReadOnlyList<StorefrontGoodSpec> goods,
-            bool fromForm,
+            int formNo,
             Dictionary<string, LoadedPack> loaded)
         {
-            if (fromForm && loaded != null && !_wizardPanel.activeSelf)
+            if (formNo > 0 && loaded != null && (!_wizardPanel.activeSelf || formNo != _wizardFormNo))
             {
                 StatusMessage = "The storefront was not staged, because its form was closed first.";
                 RefreshBanner();
@@ -1188,11 +1190,11 @@ namespace TacSim.UI
             if (unread.Count > 0)
             {
                 LoadPacks("The storefront bundle", unread, loaded, packs => CreateStorefrontBundle(
-                    stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, fromForm, packs));
+                    stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, formNo, packs));
                 return false;
             }
             // The form makes a new shop. Another caller may run it again over its own.
-            string taken = fromForm
+            string taken = formNo > 0
                 ? TacSimStorefrontBundleModel.TakenBy(stationSlug, vendorSlug, existingStation, existingCast, existingLane)
                 : string.Empty;
             if (taken.Length > 0)
@@ -2350,6 +2352,7 @@ namespace TacSim.UI
             var kinds = WizardsOf(ActiveTab);
             if (kinds.Length == 0) return;
             _wizardTab = ActiveTab;
+            _wizardFormNo++;
             _wizardNameInput.SetTextWithoutNotify(string.Empty);
             _wizardSlugInput.SetTextWithoutNotify(string.Empty);
             ShowWizardKind(kinds[0]);
@@ -2439,7 +2442,7 @@ namespace TacSim.UI
                     60000,
                     "company",
                     new[] { new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 720, StockQty = 240 } },
-                    true,
+                    _wizardFormNo,
                     null);
             }
         }
