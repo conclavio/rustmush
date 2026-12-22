@@ -93,7 +93,7 @@ const HEADING = 45;
 
 function mount(
   cockpit: CockpitFrame | null = null,
-  extraProps: { targetTerrainCover?: string | null } = {},
+  extraProps: { targetTerrainCover?: string | null; mayFire?: () => boolean } = {},
 ): {
   picture: PictureStore;
   helm: ReturnType<typeof vi.fn>;
@@ -1713,7 +1713,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     sp.unmount();
   });
 
-  it("Wave JA: Ground PictureView blocks fire slots, g/Shift+1 hotkeys, and tints canopy LCK neutral on locked neutral contact", async () => {
+  it("Wave JA + B-115: Ground PictureView asks its screen before a shot at a locked neutral, and tints canopy LCK neutral", async () => {
     const raw = fixtureFrame();
     raw.lock_designator = "N1";
     raw.contacts = [
@@ -1727,14 +1727,15 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
       },
       ...raw.contacts,
     ];
-    const mounted = mount(raw);
+    const mayFire = vi.fn(() => false);
+    const mounted = mount(raw, { mayFire });
     await tick();
 
-    // Quick-fire slots must disable with neutral lock tooltip
+    // Quick-fire slots stay up, and their tooltip names the relation
     const wpnBtns = [...document.querySelectorAll("button.wpn-slot-btn")] as HTMLButtonElement[];
     expect(wpnBtns.length).toBeGreaterThan(0);
     for (const btn of wpnBtns) {
-      expect(btn.disabled).toBe(true);
+      expect(btn.disabled).toBe(false);
       expect(btn.title).toContain("Neutral target locked");
     }
 
@@ -1743,16 +1744,50 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(lckLed?.getAttribute("data-lock-state")).toBe("neutral");
     expect(lckLed?.getAttribute("fill")).toBe("#94b8d0");
 
-    // Volley (`g`) and quick-fire (`Shift+1` / `!`) hotkeys must be blocked, while scan (`n`) remains allowed
+    // The slot, volley (`g`) and quick-fire (`Shift+1` / `!`) each ask, and go on its word
     mounted.helm.mockClear();
-    await fireEvent.keyDown(mounted.frame, { key: "g" });
-    await fireEvent.keyDown(mounted.frame, { key: "!", shiftKey: true });
+    const shoot = async (): Promise<void> => {
+      await fireEvent.click(wpnBtns[0]!);
+      await fireEvent.keyDown(mounted.frame, { key: "g" });
+      await fireEvent.keyDown(mounted.frame, { key: "!", shiftKey: true });
+    };
+    await shoot();
+    expect(mayFire).toHaveBeenCalledTimes(3);
     expect(mounted.helm).not.toHaveBeenCalled();
+    mayFire.mockReturnValue(true);
+    await shoot();
+    expect(mounted.helm.mock.calls).toEqual([["FIRE cannon"], ["FIRE ALL"], ["FIRE cannon"]]);
 
     await fireEvent.keyDown(mounted.frame, { key: "n" });
     expect(mounted.helm).toHaveBeenCalledWith("SCAN N1");
 
     mounted.unmount();
+
+    // With no screen to answer for it, the picture fires on nothing but a live hostile
+    const alone = mount(raw);
+    await tick();
+    await fireEvent.keyDown(alone.frame, { key: "g" });
+    expect(alone.helm).not.toHaveBeenCalled();
+    alone.unmount();
+  });
+
+  it("B-450: with no rule armed the picture's odds and mount list send nothing", async () => {
+    const m = mount(fixtureFrame({ power: "online", rules: [], weapons_free: false }));
+    await tick();
+    const slider = screen.getByLabelText("picture auto-fire odds");
+    await fireEvent.input(slider, { target: { value: "75" } });
+    await fireEvent.change(slider, { target: { value: "75" } });
+    await fireEvent.change(screen.getByLabelText("picture auto-fire weapon"), { target: { value: "cannon" } });
+    expect(m.helm).not.toHaveBeenCalled();
+    await fireEvent.click(document.querySelector("button.wf-btn")!);
+    expect(m.helm.mock.calls).toEqual([["FIRE FREE"], ["FIRE cannon WHEN odds >= 75"]]);
+    // Armed: a drag sends the rule once, at its end.
+    m.helm.mockClear();
+    await fireEvent.input(slider, { target: { value: "80" } });
+    await fireEvent.input(slider, { target: { value: "90" } });
+    await fireEvent.change(slider, { target: { value: "90" } });
+    expect(m.helm.mock.calls).toEqual([["FIRE cannon WHEN odds >= 90"]]);
+    m.unmount();
   });
 
   it("Wave JJ: hides ground glass overlay in space view, reflects WPN LED offline/dry/hold/ready, clears wrecked weapon armed state, and blocks asteroid rock space fire", async () => {

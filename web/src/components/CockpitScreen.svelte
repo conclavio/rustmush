@@ -182,6 +182,38 @@
     return isNeutralGroundContact(locked);
   });
   const lockedTargetNonHostile = $derived(lockedTargetFriendly || lockedTargetNeutral);
+
+  /** Whether the pilot has been asked about the neutral they hold locked. The answer stands for
+   * that lock, and a new lock is asked about again. */
+  let neutralAsked = false;
+  const lockKey = $derived(`${frame?.match}:${frame?.lock_designator}`);
+  $effect(() => {
+    void lockKey;
+    neutralAsked = false;
+  });
+
+  /**
+   * Whether a fire control may send its order now (B-115, Q-53-14). The first press on a neutral
+   * answers with one line that names the relation, and the next one fires. A friendly or a wreck
+   * is refused with the reason, so no key does nothing in silence.
+   */
+  function mayFire(): boolean {
+    const lock = frame?.lock_designator;
+    if (!lock) return true;
+    let line: string;
+    if (lockedDossier?.readsDead) {
+      line = `${lock} is a wreck. Nothing was fired.`;
+    } else if (lockedTargetFriendly) {
+      line = `${lock} is friendly. Nothing was fired.`;
+    } else if (lockedTargetNeutral && !neutralAsked) {
+      neutralAsked = true;
+      line = `${lock} is neutral. Nothing was fired: press again to fire on them.`;
+    } else {
+      return true;
+    }
+    app.cockpit.pushReply(line);
+    return false;
+  }
   const groundVolleyPlan = $derived(evaluateGroundVolleyPlan(frame));
   const ownArmorAdvisory = $derived(frame?.wreck ? null : evaluateOwnArmorAdvisory(frame?.sections));
   const closestThreat = $derived(
@@ -605,7 +637,7 @@
       return { text: `${hostiles.length} Hostile(s) · [Tab] Cycle / [3] Lock`, tone: "warn" };
     }
     if (frame.contacts.length > 0) {
-      return { text: `${frame.contacts.length} Contact(s) · Press [3] Lock`, tone: "warn" };
+      return { text: `${frame.contacts.length} Contact(s) · None hostile`, tone: "default" };
     }
     return { text: "Scope Clear · Press [4] Scan", tone: "default" };
   });
@@ -641,7 +673,7 @@
     const hostiles = listLiveHostileContacts(frame.contacts);
     const lockIdx = getLockedHostileIndex(frame.contacts, frame.lock_designator);
     const targetWrecked = lockedDossier?.readsDead === true;
-    const targetNonFireable = targetWrecked || lockedTargetNonHostile;
+    const targetNonFireable = targetWrecked || lockedTargetFriendly;
     const candNextHostile =
       frame.lock_designator && hostiles.length > 0
         ? pickNextHostileDesignator(frame.contacts, frame.lock_designator, 1)
@@ -650,6 +682,12 @@
       candNextHostile && candNextHostile.designator !== frame.lock_designator
         ? candNextHostile
         : null;
+    // B-451: `LOCK nearest` is only the word of a standing rule, so the order names the contact.
+    const lockPick =
+      nextHostile ??
+      (frame.lock_designator || hostiles.length === 0
+        ? null
+        : hostiles.reduce((a, b) => (b.range_m < a.range_m ? b : a)));
     let hasDryWeapon = false;
     let bestLoadedLockPct: number | null = null;
     for (const w of frame.weapons) {
@@ -707,7 +745,7 @@
             : lockedTargetFriendly
               ? "Friendly target locked — fire blocked"
               : lockedTargetNeutral
-                ? "Neutral target locked — fire blocked"
+                ? "Neutral target locked: fire"
                 : unarmedHull
                   ? "No weapons mounted"
                   : "fire",
@@ -745,7 +783,7 @@
             : lockedTargetFriendly
               ? "Friendly target locked — volley blocked"
               : lockedTargetNeutral
-                ? "Neutral target locked — volley blocked"
+                ? "Neutral target locked: fire all"
                 : unarmedHull
                   ? "No weapons mounted"
                   : "fire all",
@@ -777,14 +815,17 @@
         label: nextHostile ? "Cycle Lock" : "Lock Nearest",
         title: frame.wreck
           ? "Vehicle destroyed"
-          : nextHostile
-            ? `lock ${nextHostile.designator}`
-            : "lock nearest",
+          : lockPick
+            ? `lock ${lockPick.designator}`
+            : frame.lock_designator
+              ? "No other hostile contact to lock"
+              : "No hostile contact to lock",
         tone: "quest",
-        disabled: frame.wreck,
+        disabled: frame.wreck || lockPick === null,
         badge: frame.wreck ? "Wreck" : lockBadge,
-        onTrigger: () =>
-          app.focusComposer(nextHostile ? `lock ${nextHostile.designator}` : "lock nearest"),
+        onTrigger: () => {
+          if (lockPick) app.focusComposer(`lock ${lockPick.designator}`);
+        },
       },
       {
         id: "combat.scan",
@@ -1040,15 +1081,15 @@
     }
   }
 
-  function sendFireRule(): void {
-    if (frame?.wreck) return;
-    fireRuleArmed = true;
-    const clampedOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(fireRuleOdds)));
-    fireRuleOdds = clampedOdds;
-    if (frame?.weapons_free === false) {
-      app.helm("FIRE FREE");
+  function setFireRuleOdds(pct: number): void {
+    if (Number.isFinite(pct)) {
+      fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(pct)));
     }
-    app.helm(`FIRE ${fireRuleWeapon} WHEN odds >= ${clampedOdds}`);
+  }
+
+  function sendFireRule(): void {
+    setFireRuleOdds(fireRuleOdds);
+    app.helm(`FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`);
   }
 
   function isAllWeaponsDry(): boolean {
@@ -1064,25 +1105,28 @@
     );
   }
 
+  // B-450: these choose the rule's values and never give the order to open fire. An armed rule is
+  // sent again with its new value, once a drag ends; an unarmed one waits for the toggle.
   function onFireWeaponChange(ev: Event): void {
     if (frame?.wreck || isFireRuleArmingBlocked()) return;
     fireRuleWeapon = (ev.currentTarget as HTMLSelectElement).value || "ALL";
-    sendFireRule();
+    if (fireRuleArmed) sendFireRule();
+  }
+
+  function onFireOddsInput(ev: Event): void {
+    if (frame?.wreck || isFireRuleArmingBlocked()) return;
+    setFireRuleOdds(Number((ev.currentTarget as HTMLInputElement).value));
   }
 
   function onFireOddsChange(ev: Event): void {
-    if (frame?.wreck || isFireRuleArmingBlocked()) return;
-    const raw = Number((ev.currentTarget as HTMLInputElement).value);
-    if (Number.isFinite(raw)) {
-      fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(raw)));
-    }
-    sendFireRule();
+    onFireOddsInput(ev);
+    if (fireRuleArmed && !frame?.wreck) sendFireRule();
   }
 
   function applyFireOddsPreset(pct: number): void {
     if (frame?.wreck || pct < compactOddsFloorPct || isFireRuleArmingBlocked()) return;
-    fireRuleOdds = Math.max(10, compactOddsFloorPct, Math.min(100, Math.round(pct)));
-    sendFireRule();
+    setFireRuleOdds(pct);
+    if (fireRuleArmed) sendFireRule();
   }
 
   /** Arm the fire rule, or remove the slots the frame shows holding fire
@@ -1097,6 +1141,8 @@
       if (slots.length === 0) app.helm(`FIRE ${fireRuleWeapon} OFF`);
       for (const slot of slots) app.helm(`MIND RULE ${slot} OFF`);
     } else {
+      fireRuleArmed = true;
+      if (frame?.weapons_free === false) app.helm("FIRE FREE");
       sendFireRule();
     }
   }
@@ -1398,14 +1444,6 @@
           </span>
         </div>
         <div class="debrief-actions">
-          {#if frame.match !== null && frame.match > 0}
-            <button
-              type="button"
-              class="inline-btn"
-              title={`sim replay ${frame.match}`}
-              onclick={() => app.helm(`sim replay ${frame.match}`)}>Watch Replay</button
-            >
-          {/if}
           <button
             type="button"
             class="inline-btn"
@@ -1553,6 +1591,7 @@
         headingDeg={frame.heading_deg}
         {frame}
         {prefill}
+        {mayFire}
         combatTally={matchKills > 0 || matchShots > 0 ? `${matchKills}K · ${matchHits}/${matchShots}H` : null}
         terrainCover={terrainTactics.selfTerrain ? terrainTactics.selfTerrain.name : null}
         targetTerrainCover={!lockedDossier?.readsDead &&
@@ -1740,14 +1779,12 @@
                 type="button"
                 class="desig"
                 aria-pressed={row.designator === frame.lock_designator}
-                disabled={frame.wreck || ctObj?.reads_dead === true || isFriendlyGroundContact(ctObj) || isNeutralGroundContact(ctObj)}
+                disabled={frame.wreck || ctObj?.reads_dead === true || isFriendlyGroundContact(ctObj)}
                 title={ctObj?.reads_dead === true
                   ? "Target destroyed"
                   : isFriendlyGroundContact(ctObj)
                     ? "Friendly unit"
-                    : isNeutralGroundContact(ctObj)
-                      ? "Neutral unit"
-                      : contactText(row)}
+                    : contactText(row)}
                 onclick={() => app.helm(`LOCK ${row.designator}`)}>{row.designator}</button
               >
               <span class="detail">{row.detail}</span>
@@ -1776,8 +1813,6 @@
               <button
                 type="button"
                 class="scanbtn"
-                class:stale-rescan={ctObj !== undefined && ctObj.reads_dead !== true && ctObj.age_s >= 10}
-                data-stale={ctObj && ctObj.reads_dead !== true && ctObj.age_s >= 10 ? "true" : undefined}
                 disabled={frame.wreck || ctObj?.reads_dead === true}
                 title={ctObj?.reads_dead === true ? "Target destroyed" : `SCAN ${row.designator}`}
                 onclick={() => app.helm(`SCAN ${row.designator}`)}>scan</button
@@ -1964,7 +1999,7 @@
                     : lockedTargetFriendly
                       ? "Friendly target locked — fire blocked"
                       : lockedTargetNeutral
-                        ? "Neutral target locked — fire blocked"
+                        ? "Neutral target locked: press twice to fire"
                         : frame.armed === false || frame.weapons.length === 0
                           ? "No weapons mounted"
                           : weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0
@@ -1976,15 +2011,16 @@
                   powerNotOnline ||
                   frame.armed === false ||
                   lockedDossier.readsDead ||
-                  lockedTargetNonHostile ||
+                  lockedTargetFriendly ||
                   frame.weapons.length === 0 ||
                   (weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0)}
-                onclick={() => app.helm("FIRE")}>Fire Locked</button
+                onclick={() => {
+                  if (mayFire()) app.helm("FIRE");
+                }}>Fire Locked</button
               >
               <button
                 type="button"
                 class="inline-btn"
-                class:stale-rescan={!frame.wreck && lockedDossier.stalePlot}
                 title={frame.wreck ? "Vehicle destroyed" : `SCAN ${lockedDossier.designator}`}
                 disabled={frame.wreck || lockedDossier.readsDead}
                 onclick={() => app.helm(`SCAN ${lockedDossier.designator}`)}>Scan Lock</button
@@ -2537,15 +2573,7 @@
         >
       {/if}
       {#if unscannedContact}
-        <button
-          type="button"
-          class="inline-btn unscanned-btn"
-          disabled={frame.wreck}
-          title={frame.wreck ? "Vehicle destroyed" : `SCAN ${unscannedContact.designator}`}
-          aria-label="unscanned contact advisory"
-          onclick={() => app.helm(`SCAN ${unscannedContact.designator}`)}
-          >{unscannedContact.label}</button
-        >
+        <span class="unscanned-pill" aria-label="unscanned contact advisory">{unscannedContact.label}</span>
       {/if}
       {#if standingOrderBadge}
         <span
@@ -2984,7 +3012,7 @@
               max="100"
               step="5"
               value={effectiveFireRuleOdds}
-              oninput={onFireOddsChange}
+              oninput={onFireOddsInput}
               onchange={onFireOddsChange}
             />
             <span class="wf-odds">&gt;={effectiveFireRuleOdds}%</span>
@@ -3011,7 +3039,9 @@
                             ? "No weapons mounted"
                             : !fireRuleArmed && isAllWeaponsDry()
                               ? "All weapons out of ammo"
-                              : `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
+                              : fireRuleArmed
+                                ? `FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`
+                                : `Set the odds to ${pct}%`}
                   onclick={() => applyFireOddsPreset(pct)}>{pct}%</button
                 >
               {/each}
@@ -3027,7 +3057,7 @@
                 powerNotOnline ||
                 frame.armed === false ||
                 lockedDossier?.readsDead === true ||
-                lockedTargetNonHostile ||
+                lockedTargetFriendly ||
                 (weaponsReadiness !== null &&
                   weaponsReadiness.total > 0 &&
                   weaponsReadiness.ready === 0)}
@@ -3044,13 +3074,15 @@
                       : lockedTargetFriendly
                         ? "Friendly target locked — volley blocked"
                         : lockedTargetNeutral
-                          ? "Neutral target locked — volley blocked"
+                          ? "Neutral target locked: press twice to fire"
                           : thermalTelemetry?.volleyWouldOverheat
                             ? `Overheat risk (+${thermalTelemetry.readyVolleyHeat} heat): FIRE ALL`
                             : weaponsReadiness && weaponsReadiness.total > 0
                               ? `FIRE ALL (${weaponsReadiness.ready}/${weaponsReadiness.total} ready)`
                               : "FIRE ALL"}
-              onclick={() => app.helm("FIRE ALL")}>Volley</button
+              onclick={() => {
+                if (mayFire()) app.helm("FIRE ALL");
+              }}>Volley</button
             >
             {#if weaponsReadiness}
               <span
@@ -3106,7 +3138,7 @@
                 class:ready={!frame.wreck && !powerNotOnline && weapon.ready && !fit.outOfAmmo}
                 class:cycling={!frame.wreck && !powerNotOnline && !weapon.ready && !fit.outOfAmmo}
                 class:best={isBestWeapon}
-                disabled={frame.wreck || powerNotOnline || fit.outOfAmmo || lockedDossier?.readsDead === true || lockedTargetNonHostile}
+                disabled={frame.wreck || powerNotOnline || fit.outOfAmmo || lockedDossier?.readsDead === true || lockedTargetFriendly}
                 data-ready={!frame.wreck && !powerNotOnline && weapon.ready && !fit.outOfAmmo ? "true" : "false"}
                 data-best={isBestWeapon ? "true" : undefined}
                 style={!weapon.ready && !fit.outOfAmmo && weapon.ready_in_ms > 0
@@ -3125,9 +3157,11 @@
                         : lockedTargetFriendly
                           ? "Friendly target locked — fire blocked"
                           : lockedTargetNeutral
-                            ? "Neutral target locked — fire blocked"
+                            ? "Neutral target locked: press twice to fire"
                             : `FIRE ${weapon.id}`}
-                onclick={() => app.helm(`FIRE ${weapon.id}`)}>{line}</button></p>
+                onclick={() => {
+                  if (mayFire()) app.helm(`FIRE ${weapon.id}`);
+                }}>{line}</button></p>
             <div class="weapon-telemetry" data-weapon-id={weapon.id}>
               {#if isBestWeapon}
                 <span class="best-wpn-pill" aria-label={`recommended best weapon ${weapon.id}`}
@@ -4275,10 +4309,13 @@
     font-weight: 700;
   }
 
-  .unscanned-btn {
-    border-color: rgba(56, 189, 248, 0.65);
+  .unscanned-pill {
+    padding: 0.06rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.65);
     background: rgba(12, 74, 110, 0.3);
     color: #bae6fd;
+    font-size: 0.7rem;
     font-weight: 600;
   }
 
@@ -4614,12 +4651,6 @@
 
   .catchup-text {
     font-weight: 600;
-  }
-
-  .inline-btn.stale-rescan,
-  .scanbtn.stale-rescan {
-    border-color: rgba(251, 146, 60, 0.75);
-    color: #fed7aa;
   }
 
   .dossier-fatal {
