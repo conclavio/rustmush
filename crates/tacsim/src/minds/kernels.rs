@@ -77,6 +77,9 @@ use crate::arena::stock_mind::{
 /// A full turn, millidegrees: an angle helper reads its argument modulo one.
 const TURN_MDEG: INT = 360_000;
 
+/// How many times one think may call `terrain_at`.
+pub(crate) const TERRAIN_CALLS_MAX: u32 = 16;
+
 /// The refusal a weapon id the view does not carry answers.
 const NO_SUCH_WEAPON: &str = "No such weapon on this hull.";
 
@@ -220,7 +223,7 @@ fn terrain_at(at: Dynamic) -> Result<Dynamic, Box<EvalAltResult>> {
     with(|ctx| {
         charge(FEE_TERRAIN);
         ctx.terrain_calls = ctx.terrain_calls.saturating_add(1);
-        if ctx.terrain_calls > 16 {
+        if ctx.terrain_calls > TERRAIN_CALLS_MAX {
             return Err(refuse(
                 ctx,
                 REFUSED_LIMIT,
