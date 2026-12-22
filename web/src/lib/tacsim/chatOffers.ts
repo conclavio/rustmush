@@ -74,6 +74,13 @@ function shortActorName(fullName: string | null | undefined): string {
   return first.replace(/[,:;]+$/, "");
 }
 
+/** A chip whose command only prints the terms of an offer. */
+const REVIEW_KEY_RE = /^(?:survey|core):/;
+
+/**
+ * Adds or replaces a chip. On a full bar the oldest one goes, but a review chip never pushes out
+ * an offer the server signed: that one runs out, and the player cannot ask for it again.
+ */
 function upsertOffer(list: ChatOfferAction[], next: ChatOfferAction): ChatOfferAction[] {
   const idx = list.findIndex((o) => o.key === next.key);
   if (idx >= 0) {
@@ -81,10 +88,18 @@ function upsertOffer(list: ChatOfferAction[], next: ChatOfferAction): ChatOfferA
     copy[idx] = next;
     return copy;
   }
-  const copy = list.length >= MAX_CHAT_OFFERS ? list.slice(1) : list.slice();
+  const copy = list.slice();
+  if (copy.length >= MAX_CHAT_OFFERS) {
+    const out = REVIEW_KEY_RE.test(next.key) ? copy.findIndex((o) => !o.hasSignedToken) : 0;
+    if (out < 0) return list;
+    copy.splice(out, 1);
+  }
   copy.push(next);
   return copy;
 }
+
+/** The last line of a job on a board. Its command belongs on the job's card, not in the chip bar. */
+export const JOB_LISTING_RE = /; posted by .+?\. Take it: \+/;
 
 export type ChatOfferSource = "sys" | "npc_narrative" | "player_narrative";
 

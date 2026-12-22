@@ -2430,7 +2430,7 @@ namespace TacSim.UI
                         string cargoNote = hasCargoPayout
                             ? $" · <color=#FFEE88>Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr</color>"
                             : (isEmptyCorridorHold ? " · <color=#BBD4E6>Hold empty</color>" : string.Empty);
-                        _helmPrimarySummaryText.text = $"<color=#66EEAA>READY → {destShort}</color>  ·  FUEL {trade.TankTonnes}/{needFuelT}t · STORES {trade.StoresCrewDays}/{needStoresD}d{transitNote}{cargoNote}";
+                        _helmPrimarySummaryText.text = $"<color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}>{TacSimQuestJournal.PreflightTag(true)} → {destShort}</color>  ·  Empty hull: FUEL {trade.TankTonnes}/{needFuelT}t · STORES {trade.StoresCrewDays}/{needStoresD}d{transitNote}{cargoNote}";
                     }
                     else
                     {
@@ -2460,7 +2460,7 @@ namespace TacSim.UI
                                 ? new Color(0.18f, 0.34f, 0.44f)
                                 : (IsHelmPreflightLowFuelWarning
                                     ? new Color(0.58f, 0.34f, 0.08f)
-                                    : new Color(0.14f, 0.56f, 0.34f)));
+                                    : new Color(0.20f, 0.40f, 0.58f)));
                     }
                 }
                 if (_helmDepartPrimaryLbl != null)
@@ -4170,6 +4170,10 @@ namespace TacSim.UI
                 : ResolveUnambiguousNpcAddressName(full, new[] { full });
         }
 
+        /// <summary>
+        /// Adds or replaces a chip. On a full bar the oldest one goes, but a review chip never pushes out an offer
+        /// the server signed: that one runs out, and the player cannot ask for it again.
+        /// </summary>
         private void UpsertChatOffer(ChatOfferChip chip)
         {
             int idx = _activeChatOffers.FindIndex(o => string.Equals(o.Key, chip.Key, StringComparison.OrdinalIgnoreCase));
@@ -4180,7 +4184,12 @@ namespace TacSim.UI
             else
             {
                 if (_activeChatOffers.Count >= MaxChatOfferChips)
-                    _activeChatOffers.RemoveAt(0);
+                {
+                    bool review = chip.Key.StartsWith("survey:", StringComparison.Ordinal) || chip.Key.StartsWith("core:", StringComparison.Ordinal);
+                    int goes = review ? _activeChatOffers.FindIndex(o => !o.HasSignedToken) : 0;
+                    if (goes < 0) return;
+                    _activeChatOffers.RemoveAt(goes);
+                }
                 _activeChatOffers.Add(chip);
             }
         }
@@ -5998,7 +6007,7 @@ namespace TacSim.UI
                 string cargoPart = hasCargo
                     ? $" · Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr"
                     : (isEmptyCorridorHold ? " · Hold empty" : string.Empty);
-                summary = $"Ready to Board → {destLabel}: Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d{etaPart}{cargoPart}";
+                summary = $"{TacSimQuestJournal.PreflightTag(true)} → {destLabel}: Empty hull: Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d{etaPart}{cargoPart}";
             }
         }
 
@@ -6550,8 +6559,6 @@ namespace TacSim.UI
                             AddQuickBtn("[!] Board Ship (Recover)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Recover);
                         else if (berthLowSuppliesNow)
                             AddQuickBtn(berthLowFuelNow ? "Board Ship (Low Fuel)" : "Board Ship (Low Stores)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Warn);
-                        else if (berthReadyNow)
-                            AddQuickBtn("Board Ship (Ready)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Ready);
                         else
                             AddQuickBtn("Board Ship", () => OnCommandSubmitted?.Invoke("+ship/board"));
                     }
@@ -10416,13 +10423,15 @@ namespace TacSim.UI
                 sailingLowFuel = !fuelOk;
                 sailingLowStores = !storesOk;
                 string fuelTag = fuelOk
-                    ? $"<color=#66EEAA>FUEL {_boundTradeState.TankTonnes}/{sailingNeedFuel}t [OK]</color>"
+                    ? $"FUEL {_boundTradeState.TankTonnes}/{sailingNeedFuel}t"
                     : $"<color=#FFAA44>FUEL {_boundTradeState.TankTonnes}/{sailingNeedFuel}t [LOW +{sailingNeedFuel - _boundTradeState.TankTonnes}t]</color>";
                 string storesTag = storesOk
-                    ? $"<color=#66EEAA>STORES {_boundTradeState.StoresCrewDays}/{sailingNeedStores}d [OK]</color>"
+                    ? $"STORES {_boundTradeState.StoresCrewDays}/{sailingNeedStores}d"
                     : $"<color=#FFAA44>STORES {_boundTradeState.StoresCrewDays}/{sailingNeedStores}d [LOW +{sailingNeedStores - _boundTradeState.StoresCrewDays}d]</color>";
-                sb.AppendFormat("<color=#FFEE88><b>LIVE ROUTE PREVIEW:</b></color> {0} ({1:0.0}d IC)  ·  {2}  ·  {3}\n",
+                sb.AppendFormat("<color=#FFEE88><b>LIVE ROUTE PREVIEW:</b></color> {0} ({1:0.0}d IC)  ·  Empty hull: {2}  ·  {3}\n",
                     MushProtocol.EscapeUnityRichText(realEta), icDays, fuelTag, storesTag);
+                if (fuelOk && storesOk)
+                    sb.AppendLine($"<color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}><b>{TacSimQuestJournal.PreflightTag(true)}</b></color>");
             }
 
             // Wave 180: Guard Clear & Undock when route fuel/stores are short & surface 1-click inline top-up / step-ashore button
@@ -10510,18 +10519,10 @@ namespace TacSim.UI
 
             // Wave MB: Round-trip fuel reserve check, fuel/stores burn-adjusted trip margin, and empty-hold outbound trade tip
             var tripEcon = _boundTradeState.EvaluateSailingTripEconomics(destCode, sailingNeedFuel, sailingNeedStores);
-            if (sailingNeedFuel > 0 && !sailingLowFuel)
+            if (sailingNeedFuel > 0 && !sailingLowFuel && !tripEcon.RoundTripFuelReady)
             {
-                if (tripEcon.RoundTripFuelReady)
-                {
-                    sb.AppendFormat("<color=#66EEAA><b>ROUND-TRIP RESERVE:</b></color> Round-Trip Fuel OK ({0}/{1}t)\n",
-                        _boundTradeState.TankTonnes, tripEcon.RoundTripFuelTonnes);
-                }
-                else
-                {
-                    sb.AppendFormat("<color=#FFCC66><b>ROUND-TRIP RESERVE:</b></color> One-Way Only ({0}/{1}t — refuel +{2}t at destination)\n",
-                        _boundTradeState.TankTonnes, tripEcon.RoundTripFuelTonnes, tripEcon.RoundTripFuelDeficit);
-                }
+                sb.AppendFormat("<color=#FFCC66><b>ROUND-TRIP RESERVE:</b></color> Round trip short ({0}/{1}t — refuel +{2}t at destination)\n",
+                    _boundTradeState.TankTonnes, tripEcon.RoundTripFuelTonnes, tripEcon.RoundTripFuelDeficit);
             }
 
             if (tripEcon.HasCargoPayout)

@@ -994,7 +994,7 @@
             ? "danger"
             : dockingActive || questRecoverRigFirst || (liveRoutePreflight && !liveRoutePreflight.ready)
               ? "warn"
-              : "ready",
+              : "default",
           disabled: departBlocked,
           onTrigger: () => {
             if (departBlocked) return;
@@ -1314,7 +1314,7 @@
       if (liveRoutePreflight && !liveRoutePreflight.ready) {
         return { text: `Route → ${primaryDestLabel} · Low Supplies`, tone: "warn" };
       }
-      return { text: `Route → ${primaryDestLabel} · Ready`, tone: "ready" };
+      return { text: `Route → ${primaryDestLabel} · ${preflightTag(true)}`, tone: "default" };
     }
     if (sceneActionBarContext === "Ship Deck") {
       const hull = app.tacsim.ambient.hullName || app.tacsim.trade.hullName || "Ship";
@@ -1484,8 +1484,8 @@
     const realEta = passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
     const shortDest = PORT_LABELS[targetLow] ?? destPort;
     return {
-      text: realEta ? `Ready → ${shortDest} (${realEta})` : `Ready → ${shortDest}`,
-      tone: "ready" as const,
+      text: `${preflightTag(true)} → ${shortDest}${realEta ? ` (${realEta})` : ""}`,
+      tone: "info" as const,
       action: "ui:open_sailing",
       title: `Open Sailing Plan for ${shortDest}`,
     };
@@ -2613,16 +2613,15 @@
     <div
       class="berth-readiness-strip"
       class:warn={!berthReadiness.ready}
-      class:ready={berthReadiness.ready}
       role="status"
       aria-label="berth pre-boarding readiness"
     >
       <div class="br-copy">
-        <span class="br-badge">{berthReadiness.ready ? "Ready to Board" : "Berth Check"}</span>
+        <span class="br-badge">{berthReadiness.ready ? preflightTag(true) : "Berth Check"}</span>
         <span class="br-text">
           → <strong>{berthReadiness.destLabel}</strong>:{" "}
           {#if berthReadiness.ready}
-            Fuel {berthReadiness.haveFuelT}/{berthReadiness.needFuelT}t · Stores {berthReadiness.haveStoresD}/{berthReadiness.needStoresD}d{#if berthReadiness.realEta}{" "}· {berthReadiness.realEta}{/if}{#if berthReadiness.transitDays}{" "}(~{berthReadiness.transitDays}d){/if}{#if berthReadiness.cargoPayout}{" "}· <span class="br-payout">Cargo ~{Math.floor(berthReadiness.cargoPayout.estGrossMinor / 100)}cr</span>{:else if berthReadiness.holdEmpty}{" "}· <span class="br-empty">Hold empty</span>{/if}
+            Empty hull: Fuel {berthReadiness.haveFuelT}/{berthReadiness.needFuelT}t · Stores {berthReadiness.haveStoresD}/{berthReadiness.needStoresD}d{#if berthReadiness.realEta}{" "}· {berthReadiness.realEta}{/if}{#if berthReadiness.transitDays}{" "}(~{berthReadiness.transitDays}d){/if}{#if berthReadiness.cargoPayout}{" "}· <span class="br-payout">Cargo ~{Math.floor(berthReadiness.cargoPayout.estGrossMinor / 100)}cr</span>{:else if berthReadiness.holdEmpty}{" "}· <span class="br-empty">Hold empty</span>{/if}
           {:else}
             {#if berthReadiness.lowFuel}Low fuel {berthReadiness.haveFuelT}/{berthReadiness.needFuelT}t (+{berthReadiness.needFuelAdd}t){/if}{#if berthReadiness.lowFuel && berthReadiness.lowStores}{" "}·{" "}{/if}{#if berthReadiness.lowStores}Low stores {berthReadiness.haveStoresD}/{berthReadiness.needStoresD}d (+{berthReadiness.needStoresAdd}d){/if}
           {/if}
@@ -2649,7 +2648,6 @@
           <button
             type="button"
             class="qbtn"
-            data-tone="ready"
             onclick={() => onCmd("+ship/board")}
           >
             Board Ship (+ship/board)
@@ -2678,12 +2676,11 @@
             <span
               class="route-preflight-pill"
               class:warn={!liveRoutePreflight.ready}
-              class:ready={liveRoutePreflight.ready}
               role="status"
               aria-label="live route fuel preflight"
             >
               {#if liveRoutePreflight.ready}
-                Ready · Fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t · Stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{#if liveRoutePreflight.realEta}{" "}· {liveRoutePreflight.realEta}{/if}{#if liveRoutePreflight.transitDays}{" "}(~{liveRoutePreflight.transitDays}d){/if}{#if bridgeCargoPayout}{" "}· Cargo ~{Math.floor(bridgeCargoPayout.estGrossMinor / 100)}cr{:else if isBridgeHoldEmptyForCorridor}{" "}· Hold empty{/if}
+                {preflightTag(true)} Empty hull: Fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t · Stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{#if liveRoutePreflight.realEta}{" "}· {liveRoutePreflight.realEta}{/if}{#if liveRoutePreflight.transitDays}{" "}(~{liveRoutePreflight.transitDays}d){/if}{#if bridgeCargoPayout}{" "}· Cargo ~{Math.floor(bridgeCargoPayout.estGrossMinor / 100)}cr{:else if isBridgeHoldEmptyForCorridor}{" "}· Hold empty{/if}
               {:else}
                 {#if liveRoutePreflight.lowFuel}Low fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t (+{liveRoutePreflight.needFuelT - liveRoutePreflight.haveFuelT}t){/if}{#if liveRoutePreflight.lowFuel && liveRoutePreflight.lowStores} · {/if}{#if liveRoutePreflight.lowStores}Low stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{/if}
               {/if}
@@ -6103,9 +6100,9 @@
     font-weight: 700;
     padding: 0.1rem 0.5rem;
     border-radius: 999px;
-    border: 1px solid #34d399;
-    background: rgb(6 78 59 / 45%);
-    color: #a7f3d0;
+    border: 1px solid #38bdf8;
+    background: rgb(12 34 54 / 45%);
+    color: #bae6fd;
   }
 
   .route-preflight-pill.warn {
@@ -7578,9 +7575,9 @@
     flex-wrap: wrap;
     gap: 0.45rem 0.75rem;
     padding: 0.32rem 0.75rem;
-    border-bottom: 1px solid rgb(52 211 153 / 42%);
-    background: rgb(8 28 32 / 90%);
-    color: #dcfce7;
+    border-bottom: 1px solid rgb(56 189 248 / 42%);
+    background: rgb(8 28 40 / 90%);
+    color: #e0f2fe;
     font-family: var(--font-mono);
     font-size: 0.74rem;
     flex: none;
@@ -7608,8 +7605,8 @@
     letter-spacing: 0.05em;
     padding: 0.06rem 0.42rem;
     border-radius: 4px;
-    color: #052e16;
-    background: #34d399;
+    color: #082f49;
+    background: #38bdf8;
     flex: none;
   }
 

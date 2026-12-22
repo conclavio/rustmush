@@ -441,7 +441,6 @@
       {#if vesselCorridorTelemetry}
         <section
           class="block vessel-corridor"
-          class:ready={!aboardSailBlocked && vesselCorridorTelemetry.mode === "docked" && vesselCorridorTelemetry.ready}
           class:warn={aboardHullWrecked || (!aboardDockingActive && vesselCorridorTelemetry.mode === "docked" && !vesselCorridorTelemetry.ready)}
           class:voyage={!aboardHullWrecked && (aboardDockingActive || vesselCorridorTelemetry.mode === "voyage")}
           aria-label="sheet vessel corridor telemetry"
@@ -457,7 +456,7 @@
                 {:else if vesselCorridorTelemetry.mode === "voyage"}
                   Under Way
                 {:else if vesselCorridorTelemetry.ready}
-                  Corridor Ready
+                  {preflightTag(true)}
                 {:else}
                   Check Supplies
                 {/if}
@@ -474,7 +473,7 @@
               → <strong>{vesselCorridorTelemetry.destLabel}</strong>:{" "}
               {#if vesselCorridorTelemetry.lowFuel}Low fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t (+{vesselCorridorTelemetry.needFuelAdd}t){/if}{#if vesselCorridorTelemetry.lowFuel && vesselCorridorTelemetry.lowStores}{" "}·{" "}{/if}{#if vesselCorridorTelemetry.lowStores}Low stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d (+{vesselCorridorTelemetry.needStoresAdd}d){/if}{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
             {:else}
-              → <strong>{vesselCorridorTelemetry.destLabel}</strong>: Fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t · Stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.transitDays}{" "}(~{vesselCorridorTelemetry.transitDays}d){/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
+              → <strong>{vesselCorridorTelemetry.destLabel}</strong>: Empty hull: Fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t · Stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.transitDays}{" "}(~{vesselCorridorTelemetry.transitDays}d){/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
             {/if}
           </p>
         </section>
@@ -1310,11 +1309,6 @@
     padding: 0.45rem 0.65rem;
   }
 
-  .vessel-corridor.ready {
-    border-color: rgba(52, 211, 153, 0.55);
-    background: rgba(10, 44, 34, 0.45);
-  }
-
   .vessel-corridor.warn {
     border-color: rgba(251, 191, 36, 0.58);
     background: rgba(54, 36, 10, 0.48);
@@ -1339,11 +1333,6 @@
     letter-spacing: 0.04em;
     background: #38bdf8;
     color: #082f49;
-  }
-
-  .vessel-corridor.ready .vc-badge {
-    background: #34d399;
-    color: #052e16;
   }
 
   .vessel-corridor.warn .vc-badge {

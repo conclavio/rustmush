@@ -978,7 +978,7 @@ namespace TacSim.UI
                 }
             }
             else if (low.StartsWith("decoupled from corridor leg", StringComparison.Ordinal) ||
-                     low.Contains("already decoupled in free flight"))
+                     low.StartsWith("ship is already decoupled in free flight", StringComparison.Ordinal))
             {
                 _spaceDecoupled = true;
                 _spaceAutopilotDest = string.Empty;
@@ -994,7 +994,7 @@ namespace TacSim.UI
                     changed = true;
                 }
             }
-            else if (low.Contains("tow line locked to disabled derelict"))
+            else if (low.StartsWith("[salvage] tow line locked to disabled derelict", StringComparison.Ordinal))
             {
                 int hashIdx = trimmed.IndexOf('#');
                 if (hashIdx >= 0)
@@ -1009,7 +1009,8 @@ namespace TacSim.UI
                     }
                 }
             }
-            else if (low.Contains("tow line and collar clamp released") || low.Contains("no active tow line"))
+            else if (low.StartsWith("[salvage] tow line and collar clamp released", StringComparison.Ordinal) ||
+                     low.StartsWith("no active tow line or collar clamp", StringComparison.Ordinal))
             {
                 if (!string.IsNullOrEmpty(_spaceTowTarget))
                 {
@@ -1018,7 +1019,7 @@ namespace TacSim.UI
                     changed = true;
                 }
             }
-            else if (low.Contains("vacate your bridge station"))
+            else if (low.StartsWith("you vacate your bridge station", StringComparison.Ordinal))
             {
                 if (!string.IsNullOrEmpty(_spaceBridgeSeat))
                 {
@@ -1051,7 +1052,7 @@ namespace TacSim.UI
                     }
                 }
             }
-            else if (low.Contains("docked at ") || low.Contains("docks at ") || low.Contains("settled on the pad"))
+            else if (TacSimTradeAndShipState.IsHullAtPortLine(trimmed))
             {
                 if (_spaceDecoupled || !string.IsNullOrEmpty(_spaceGuidanceMode) || !string.IsNullOrEmpty(_spaceAutopilotDest))
                 {

@@ -2957,9 +2957,8 @@ export class GameApp {
                   key: `corridor.sail.${destCode}`,
                   command: planCmd,
                   title: `Sail → ${destLabel}${etaSummary ? ` (${etaSummary})` : ""}`,
-                  detail: `Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d${payPart} · ${planCmd}`,
-                  ready: true,
-                  tone: "ready",
+                  // The chart plans an empty hull: only the plan can clear her (B-027).
+                  detail: `Empty hull: Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d${payPart} · ${planCmd}`,
                   keywords: `sail plan depart corridor route eta ${destCode} ${destLabel}`,
                 });
               }

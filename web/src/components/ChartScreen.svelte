@@ -312,7 +312,8 @@
         const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
         const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
         if (!lowFuel && !lowStores) {
-          supply = { ready: true, text: `Supplies OK (${haveFuelT}/${needFuelT}t)` };
+          // The chart plans an empty hull, so its figures clear nothing (B-027).
+          supply = { ready: true, text: `${preflightTag(true)} empty hull ${needFuelT}t` };
         } else {
           const parts: string[] = [];
           if (lowFuel) parts.push(`Fuel ${haveFuelT}/${needFuelT}t (+${needFuelT - haveFuelT}t)`);
@@ -814,16 +815,20 @@
             </div>
 
             <div class="drawer-checklist" aria-label="route preflight checklist">
-              <span class="pf-pill" class:ok={pf.fuelOk} class:warn={!pf.fuelOk}>
+              {#if pf.haveFuelT !== null && pf.fuelOk && pf.storesOk}
+                <span class="pf-pill">{preflightTag(true)}</span>
+              {/if}
+              <span class="pf-pill">Empty hull:</span>
+              <span class="pf-pill" class:warn={!pf.fuelOk}>
                 {#if pf.haveFuelT !== null && pf.needFuelT > 0}
-                  {pf.fuelOk ? "✓" : "✗"} Fuel {pf.haveFuelT}/{pf.needFuelT}t{#if !pf.fuelOk}{" "}(+{pf.needFuelT - pf.haveFuelT}t){/if}
+                  {pf.fuelOk ? "" : "✗ "}Fuel {pf.haveFuelT}/{pf.needFuelT}t{#if !pf.fuelOk}{" "}(+{pf.needFuelT - pf.haveFuelT}t){/if}
                 {:else}
                   Fuel {pf.needFuelT > 0 ? `${pf.needFuelT}t req` : "—"}
                 {/if}
               </span>
-              <span class="pf-pill" class:ok={pf.storesOk} class:warn={!pf.storesOk}>
+              <span class="pf-pill" class:warn={!pf.storesOk}>
                 {#if pf.haveStoresD !== null && pf.needStoresD > 0}
-                  {pf.storesOk ? "✓" : "✗"} Stores {pf.haveStoresD}/{pf.needStoresD}d{#if !pf.storesOk}{" "}(+{pf.needStoresD - pf.haveStoresD}d){/if}
+                  {pf.storesOk ? "" : "✗ "}Stores {pf.haveStoresD}/{pf.needStoresD}d{#if !pf.storesOk}{" "}(+{pf.needStoresD - pf.haveStoresD}d){/if}
                 {:else}
                   Stores {pf.needStoresD > 0 ? `${pf.needStoresD}d req` : "—"}
                 {/if}
@@ -915,7 +920,7 @@
                       : undefined}
                   onclick={() => prefillRoutePlan(routePort)}
                 >
-                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:ok={item.supply.ready} class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl?.hasBasis}{" "}({item.cargoNetPnl.netPnlMinor > 0 ? `+${Math.floor(item.cargoNetPnl.netPnlMinor / 100)}cr net` : item.cargoNetPnl.netPnlMinor < 0 ? `-${Math.floor(Math.abs(item.cargoNetPnl.netPnlMinor) / 100)}cr net` : "even"}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
+                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl?.hasBasis}{" "}({item.cargoNetPnl.netPnlMinor > 0 ? `+${Math.floor(item.cargoNetPnl.netPnlMinor / 100)}cr net` : item.cargoNetPnl.netPnlMinor < 0 ? `-${Math.floor(Math.abs(item.cargoNetPnl.netPnlMinor) / 100)}cr net` : "even"}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
                 </button>
               </li>
             {/each}
@@ -1366,11 +1371,6 @@
     background: rgba(30, 58, 138, 0.35);
     border: 1px solid rgba(96, 165, 250, 0.45);
   }
-  .passage-supply.ok {
-    color: #6ee7b7;
-    background: rgba(16, 74, 52, 0.42);
-    border: 1px solid rgba(52, 211, 153, 0.55);
-  }
   .passage-supply.warn {
     color: #fed7aa;
     background: rgba(124, 45, 18, 0.45);
@@ -1499,11 +1499,6 @@
     border: 1px solid rgba(148, 163, 184, 0.4);
     background: rgba(30, 41, 59, 0.7);
     color: #cbd5e1;
-  }
-  .pf-pill.ok {
-    color: #6ee7b7;
-    background: rgba(16, 74, 52, 0.48);
-    border-color: rgba(52, 211, 153, 0.6);
   }
   .pf-pill.warn {
     color: #fed7aa;

@@ -6635,7 +6635,6 @@ namespace TacSim.Core
             // or `+intel` must never feed batch queues, or space/trade regexes.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
             {
-                Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false, serverOffers: serverOffers);
                 // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
                 // from authoritative server sys/error lines (never from local echoes or UI refreshes).
                 bool isErrorMarkup = !string.IsNullOrEmpty(richMarkup) &&
@@ -6679,6 +6678,14 @@ namespace TacSim.Core
                  (plainLine != null && plainLine.StartsWith("  ", StringComparison.Ordinal))))
             {
                 consumedBySilentQuery = true;
+            }
+
+            // A listing puts its commands on its own cards. Rows of them would push the offer the player was
+            // just made out of the chip bar.
+            if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
+            {
+                bool listed = consumedBySilentQuery || TacSimEconomyParsers.IsJobListingLine(plainLine);
+                Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false, serverOffers: listed ? null : serverOffers);
             }
 
             bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(plainLine, out string cleanPlain);

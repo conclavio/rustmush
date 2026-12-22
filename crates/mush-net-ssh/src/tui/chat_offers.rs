@@ -46,9 +46,15 @@ pub enum OfferSource<'a> {
     NpcSpeech,
 }
 
-/// The commands the server itself offers in `text`: the spans it tagged [`OFFER_TAG`].
+/// The commands the server itself offers in `text`: the spans it tagged [`OFFER_TAG`]. A job on a
+/// board offers none here: a list of them would push the offer the player was just made out of the
+/// chip bar.
 #[must_use]
 pub fn server_offers(text: &RichText) -> Vec<String> {
+    let line = text.to_plain_text();
+    if line.contains("; posted by ") && line.contains(". Take it: +") {
+        return Vec::new();
+    }
     text.spans()
         .iter()
         .filter(|span| span.tag.as_deref() == Some(OFFER_TAG))
@@ -109,13 +115,19 @@ fn quote_total(line: &str) -> Option<&str> {
     Some(head.split_once(" = ")?.1)
 }
 
+/// Adds or replaces a chip. On a full bar the oldest one goes, but a review chip never pushes out
+/// an offer the server signed: that one runs out, and the player cannot ask for it again.
 fn upsert_offer(list: &mut Vec<ChatOfferAction>, next: ChatOfferAction) {
     if let Some(slot) = list.iter_mut().find(|o| o.key == next.key) {
         *slot = next;
         return;
     }
     if list.len() >= MAX_CHAT_OFFERS {
-        list.remove(0);
+        let review = next.key.starts_with("survey:") || next.key.starts_with("core:");
+        let Some(goes) = list.iter().position(|o| !(review && o.has_signed_token)) else {
+            return;
+        };
+        list.remove(goes);
     }
     list.push(next);
 }

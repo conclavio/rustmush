@@ -680,7 +680,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(stickneyBtn1.textContent).toContain("Cargo ~9900cr");
     r1.unmount();
 
-    // 2. Fueled (55/50t) & provisioned (10/5d) -> shows Supplies OK (55/50t)
+    // 2. Fueled (55/50t) & provisioned (10/5d) -> points at +ship/plan
     const readyStowage = { ...lowStowage, propellantKg: 55_000, provisionsCrewDays: 10 };
     const appReady = {
       chart,
@@ -696,7 +696,8 @@ describe("ChartScreen quest destination guidance", () => {
     render(ChartScreen, { props: { app: appReady } });
     const stickneyBtn2 = screen.getByRole("button", { name: /stickney/i });
     expect(stickneyBtn2.textContent).toContain("~4h 08m real");
-    expect(stickneyBtn2.textContent).toContain("Supplies OK (55/50t)");
+    expect(stickneyBtn2.textContent).toContain("[RUN +SHIP/PLAN] empty hull 50t");
+    expect(stickneyBtn2.querySelector(".ok")).toBeNull();
     expect(stickneyBtn2.textContent).toContain("Cargo ~9900cr");
   });
 

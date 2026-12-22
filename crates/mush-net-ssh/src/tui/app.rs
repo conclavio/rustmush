@@ -21809,6 +21809,37 @@ mod tests {
             assert!(!chip.command.ends_with("go"), "{}", chip.command);
         }
 
+        // A list is not an offer: rows of jobs or surveys leave a signed offer in the bar.
+        app.dismiss_chat_offers();
+        let marked = |app: &mut TuiApp, before: &str, command: &str| {
+            app.apply_event(&OutputEvent::Sys(RichText::with_offers(
+                "market",
+                &format!("{before}{command}"),
+                &[command],
+            )));
+        };
+        let commands = |app: &TuiApp| -> Vec<String> {
+            app.chat_offers()
+                .iter()
+                .map(|o| o.command.clone())
+                .collect()
+        };
+        let passage = "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99";
+        marked(&mut app, "Accept: ", passage);
+        for id in ["a", "b", "c", "d"] {
+            let take = "  5 IC days from acceptance; posted by Occator. Take it: ";
+            marked(&mut app, take, &format!("+survey/accept {id}"));
+        }
+        assert_eq!(commands(&app), [passage]);
+        for id in ["a", "b", "c", "d"] {
+            let terms = "  For its terms, type: ";
+            marked(&mut app, terms, &format!("+survey/accept {id}"));
+        }
+        assert_eq!(
+            commands(&app),
+            [passage, "+survey/accept c", "+survey/accept d"]
+        );
+
         // Those two chips print these lines, which give no chip, marked or not: it would only
         // send the same command again.
         app.dismiss_chat_offers();

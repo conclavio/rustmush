@@ -1582,7 +1582,8 @@ namespace TacSim.UI
                                 _allEntries.Add(new PaletteEntry(
                                     "CORRIDOR",
                                     $"Sail -> {destLabel}{etaParen}",
-                                    $"Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d{payPart} · {planCmd}",
+                                    // The chart plans an empty hull: only the plan can clear her (B-027).
+                                    $"Empty hull: Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d{payPart} · {planCmd}",
                                     () => OnPrefillCommandRequested?.Invoke(planCmd),
                                     $"sail plan depart corridor route eta {destCode} {destLabel}"));
                             }

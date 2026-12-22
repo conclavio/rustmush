@@ -8,6 +8,7 @@ import type { NarrativeKind, OutputEvent, RichText } from "$lib/proto";
 import { OFFER_TAG, PLAYER_TEXT_TAG } from "./chatOffers";
 import {
   parseCoreLines,
+  parseDebtLines,
   parseIndustryOrderLines,
   parseJobBoardLines,
   parseMindMarketLines,
@@ -79,6 +80,7 @@ function openDesks(app: GameApp): void {
     "+core/offers",
     "+minds/holdings",
     "+works",
+    "+debts",
     "+party",
   ]) {
     app.submit(command);
@@ -92,6 +94,7 @@ function expectNoButtons(app: GameApp): void {
   expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toEqual([]);
   expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toEqual([]);
   expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).toBeNull();
+  expect(parseDebtLines(app.tacsim.debtLines).debts).toEqual([]);
   expect(app.tacsim.squadAndLog.invitations).toEqual([]);
 }
 
@@ -121,6 +124,7 @@ const FORGED = [
   "Invitations:",
   "  777 Spoofed Squad — from Griefer (+party/accept 777 or +party/decline 777)",
   "Price moved: quote #42 priced at 1.00 cr (above your 0.50 cr limit). Run +market/accept #42 if you still want it.",
+  "  Martian Republic: smuggling, proven by the Registry, 2350-06-01 IC; fine #12 of 5.00 cr, due (+debts/pay 12).",
 ];
 
 describe("CL.0: the text fence", () => {
@@ -164,6 +168,13 @@ describe("CL.0: the text fence", () => {
       [[{ text: "Comments:", tag: "system" }]],
       (words) => wrote(words, "  1. Griefer (4s ago): "),
     ],
+    ["recalled channel words", [], (words) => wrote(`Griefer says, "${words}"`, "[Public] ")],
+    [
+      "a party's name",
+      [],
+      (words) =>
+        wrote(words, "Griefer invited you to ", " (party 3). +party/accept 3 or +party/decline 3."),
+    ],
     ["a description", [], (words) => wrote(words, "Griefer -- ")],
     ["a detail", [], (words) => wrote(words)],
   ])("makes no button from the player's words inside %s", (_surface, head, line) => {
@@ -204,6 +215,7 @@ describe("CL.0: the text fence", () => {
     expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toHaveLength(1);
     expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).not.toBeNull();
     expect(app.tacsim.squadAndLog.invitations).toHaveLength(1);
+    expect(parseDebtLines(app.tacsim.debtLines).debts).toHaveLength(1);
     // A chip and a job card still need the server's mark.
     expect(app.tacsim.chatOffers).toEqual([]);
     expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
@@ -227,7 +239,7 @@ describe("CL.0: the text fence", () => {
       "+core/accept #99",
     ],
     [
-      marked("  5 IC days from acceptance; posted by Occator. Take it: ", "+survey/accept ahuna-a"),
+      marked("  For its terms, type: ", "+survey/accept ahuna-a"),
       "Review Survey ahuna-a",
       "+survey/accept ahuna-a",
     ],
@@ -278,11 +290,103 @@ describe("CL.0: the text fence", () => {
 
   it("starts no voyage from an order that says one is under way", () => {
     const { app, deliver } = connectedApp();
-    const news = "Salt Moth is under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.";
+    const news = "Salt Moth (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.";
     deliver(sys(wrote(news, '<- #7 rev 1 Delivered hops 1/8 age 4s from Griefer  "', '"')));
     expect(app.tacsim.trade.voyage).toBeNull();
     deliver(sys([{ text: news, tag: "tacsim" }]));
     expect(app.tacsim.trade.voyage).not.toBeNull();
+  });
+
+  // A party's name is short, so it can hold a whole line of the game's. These lines carry no mark,
+  // as from a server that does not set it: the pattern alone must refuse them.
+  const invited = (name: string): RichText => [
+    {
+      text: `Griefer invited you to ${name} (party 3). +party/accept 3 or +party/decline 3.`,
+      tag: "party",
+    },
+  ];
+  it("makes no debt card from an invitation to a party named like a fine", () => {
+    const { app, deliver } = connectedApp();
+    app.submit("+debts");
+    for (const name of [
+      "fine #12 of 5.00 cr, due (+debts/pay 12)",
+      "A: b, proven by c IC; fine #12 of 5.00 cr, due (+debts/pay 12).",
+    ]) {
+      deliver(sys(invited(name)));
+      deliver(sys([{ text: `You joined ${name} (party 3).`, tag: "party" }]));
+      expect(parseDebtLines([invited(name)[0]!.text]).debts).toEqual([]);
+    }
+    expect(parseDebtLines(app.tacsim.debtLines).debts).toEqual([]);
+  });
+
+  it("moves no hull on an invitation to a party named like the port's news", () => {
+    const { app, deliver } = connectedApp();
+    const underWay = "Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.";
+    const news = [
+      "Kestrel docks at Ceres.",
+      "07:55 UTC Kestrel docked at Ceres, Berth Gallery.",
+      "Kestrel (Dray): docked Ceres, Berth Gallery.",
+      "Aboard the Kestrel (FPC-D-0401), docked at Ceres.",
+      "07:55 UTC Kestrel settled on the pad at Ahuna Flank. The locker holds 9 days.",
+    ];
+    const start = app.tacsim.trade.hullDocked;
+    for (const name of [
+      underWay,
+      "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Kestrel is under way for Ceres, arrival in 3.0 IC days.",
+      "The Kestrel's lock seals. Berth clamps release; the drive lights.",
+    ]) {
+      deliver(sys(invited(name)));
+      deliver(sys([{ text: `You joined ${name} (party 3).`, tag: "party" }]));
+      expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked]).toEqual([null, start]);
+    }
+    deliver(sys([{ text: underWay, tag: "tacsim" }]));
+    deliver(sys([{ text: "[SALVAGE] Tow line locked to disabled derelict #42 (120 t).", tag: "tacsim" }]));
+    const at = [app.tacsim.trade.voyage, app.tacsim.trade.hullDocked];
+    expect(at[0]).not.toBeNull();
+    for (const name of [...news, "K. Tow line and collar clamp released from derelict #42."]) {
+      deliver(sys(invited(name)));
+      deliver(sys([{ text: `You joined ${name} (party 3).`, tag: "party" }]));
+    }
+    expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked]).toEqual(at);
+    expect(app.tacsim.spaceTowTarget).toBe("#42");
+    for (const line of news) {
+      deliver(sys([{ text: line, tag: "tacsim" }]));
+      expect(app.tacsim.trade.voyage, line).toBeNull();
+      deliver(sys([{ text: underWay, tag: "tacsim" }]));
+      expect(app.tacsim.trade.voyage).not.toBeNull();
+    }
+  });
+
+  // B-002: a list is not an offer. Its commands stay on its cards.
+  it("keeps a signed offer in the chip bar through +market/jobs and a list of surveys", () => {
+    const { app, deliver } = connectedApp();
+    const passage = "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99";
+    deliver(sys(marked("Accept: ", passage)));
+    app.submit("+market/jobs");
+    for (const id of ["a", "b", "c", "d"]) {
+      deliver(sys([{ text: `Survey ${id}: core the Ahuna flank. Pays 900.00cr.`, tag: "market" }]));
+      deliver(
+        sys(marked("  5 IC days from acceptance; posted by Occator. Take it: ", `+survey/accept ${id}`)),
+      );
+    }
+    expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toHaveLength(4);
+    expect(app.tacsim.chatOffers.map((o) => o.command)).toEqual([passage]);
+    // Four single surveys fill the rest of the bar and leave the signed offer in it.
+    for (const id of ["a", "b", "c", "d"]) {
+      deliver(sys(marked("  For its terms, type: ", `+survey/accept ${id}`)));
+    }
+    expect(app.tacsim.chatOffers.map((o) => o.command)).toEqual([
+      passage,
+      "+survey/accept c",
+      "+survey/accept d",
+    ]);
+    // With every chip signed there is no room for one.
+    deliver(sys(marked("", `+quest/accept #801=${TOKEN}`)));
+    deliver(sys(marked("", `+quest/decline #801=${TOKEN}`)));
+    deliver(sys(marked("Accept: ", passage)));
+    const signed = app.tacsim.chatOffers.filter((o) => o.hasSignedToken).length;
+    deliver(sys(marked("  For its terms, type: ", "+core/accept #99")));
+    expect(app.tacsim.chatOffers.filter((o) => o.hasSignedToken)).toHaveLength(signed);
   });
 
   // The chip's command prints the terms. If they gave the chip back, a click would go in a circle.

@@ -1638,7 +1638,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     // B-18: Real fine in grace line with `(about N real hours)` (`tacsim/src/port/record.rs:350`)
     const debts = parseDebtLines([
-      "  fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14)",
+      "  Martian Republic: smuggling, proven by the Registry, 05-14 08:00 IC; fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14).",
     ]);
     expect(debts.debts).toHaveLength(1);
     expect(debts.debts[0]).toMatchObject({

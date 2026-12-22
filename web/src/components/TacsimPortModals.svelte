@@ -4985,6 +4985,8 @@
     return spreads.find((s) => s.holdLoadQty > 0 && s.estLoadProfitMinor > 0) ?? null;
   });
 
+  // The chart plans the port's empty hull and never reads this one's hold, so its figures can show
+  // a lack and can clear nothing (B-027).
   const routeTelemetryByPort = $derived.by(() => {
     const routes = app.chart?.frame?.chart?.routes ?? [];
     const haveFuelT = Math.floor(Math.max(0, st.propellantKg) / 1000);
@@ -30161,8 +30163,8 @@
                   </strong>
                   <span>{dest.body}</span>
                   {#if rt}
-                    <span class="dest-telemetry" class:ready={rt.ready} class:warn={!rt.ready}>
-                      {rt.realEta} · {rt.burnT}t · {rt.crewDays}d · {rt.ready ? "READY" : (rt.lowFuel ? "Low fuel" : "Low stores").toUpperCase()}
+                    <span class="dest-telemetry" class:warn={!rt.ready}>
+                      {rt.realEta} · empty hull {rt.burnT}t · {rt.crewDays}d · {rt.ready ? preflightTag(true) : (rt.lowFuel ? "Low fuel" : "Low stores").toUpperCase()}
                     </span>
                   {/if}
                 </button>
@@ -30194,33 +30196,24 @@
             {#if selectedRouteTelemetry}
               <div
                 class="refit-check-strip"
-                class:ready={selectedRouteTelemetry.ready}
                 role="status"
                 aria-label="selected route preflight summary"
               >
                 <span class="qtag">
-                  {selectedRouteTelemetry.ready ? "[ROUTE READY]" : "[CHECK SUPPLIES]"}
+                  {selectedRouteTelemetry.ready ? preflightTag(true) : "[CHECK SUPPLIES]"}
                 </span>
                 <span>
                   {effectiveSailViaKirkwood ? "Via Kirkwood (2 legs)" : `Direct (${selectedRouteTelemetry.legs} leg)`} · {selectedRouteTelemetry.realEta} ({selectedRouteTelemetry.icDays}d IC)
                 </span>
-                <span class:ok={!selectedRouteTelemetry.lowFuel}>
-                  Fuel {Math.floor(Math.max(0, st.propellantKg) / 1000)}/{selectedRouteTelemetry.burnT}t
+                <span>
+                  Empty hull: Fuel {Math.floor(Math.max(0, st.propellantKg) / 1000)}/{selectedRouteTelemetry.burnT}t
                 </span>
-                <span class:ok={!selectedRouteTelemetry.lowStores}>
+                <span>
                   Stores {Math.max(0, Math.floor(st.provisionsCrewDays))}/{selectedRouteTelemetry.crewDays}d
                 </span>
-                {#if selectedRouteTripEcon && selectedRouteTelemetry.burnT > 0 && !selectedRouteTelemetry.lowFuel}
-                  <span
-                    class="trip-rt-badge"
-                    class:ok={selectedRouteTripEcon.roundTripFuelReady}
-                    class:warn={!selectedRouteTripEcon.roundTripFuelReady}
-                  >
-                    {#if selectedRouteTripEcon.roundTripFuelReady}
-                      Round-Trip Fuel OK ({selectedRouteTripEcon.roundTripFuelTonnes}t)
-                    {:else}
-                      One-Way Only (+{selectedRouteTripEcon.roundTripFuelDeficit}t RT)
-                    {/if}
+                {#if selectedRouteTripEcon && selectedRouteTelemetry.burnT > 0 && !selectedRouteTelemetry.lowFuel && !selectedRouteTripEcon.roundTripFuelReady}
+                  <span class="trip-rt-badge warn">
+                    Round trip short (+{selectedRouteTripEcon.roundTripFuelDeficit}t)
                   </span>
                 {/if}
                 {#if selectedDestCargoPayout}
@@ -34411,10 +34404,6 @@
     margin-top: 0.1rem;
   }
 
-  .dest-card .dest-telemetry.ready {
-    color: #7df2b8;
-  }
-
   .dest-card .dest-telemetry.warn {
     color: #fbbf24;
   }
@@ -34787,7 +34776,6 @@
     font-weight: 700;
   }
 
-  .trip-rt-badge.ok,
   .trip-margin-badge.profit {
     color: #6ee7b7;
     background: rgba(16, 74, 52, 0.56);

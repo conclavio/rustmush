@@ -1697,7 +1697,7 @@ namespace TacSim.UI
                             }
                             else
                             {
-                                sb.AppendFormat("<color=#66EEAA><b>Corridor Ready → {0}:</b></color> Fuel {1}/{2}t · Stores {3}/{4}d{5}{6}\n\n",
+                                sb.AppendFormat($"<color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}><b>{TacSimQuestJournal.PreflightTag(true)} → {{0}}:</b></color> Empty hull: Fuel {{1}}/{{2}}t · Stores {{3}}/{{4}}d{{5}}{{6}}\n\n",
                                     MushProtocol.EscapeUnityRichText(destLabel),
                                     haveFuelT,
                                     needFuelT,

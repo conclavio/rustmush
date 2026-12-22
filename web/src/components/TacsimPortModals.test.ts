@@ -5613,21 +5613,24 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       },
     };
 
-    // 1. Loaded ship: One-Way Only (+40t RT), Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
+    // 1. Loaded ship: Round trip short (+40t), Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
     const r1 = render(TacsimPortModals, { props: { app, onCmd } });
     const summary = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(summary.textContent).toContain("One-Way Only (+40t RT)");
+    expect(summary.textContent).toContain("Round trip short (+40t)");
     expect(summary.textContent).toContain("Est. ~3000cr (+1000cr net)");
     expect(summary.textContent).toContain("Burn ~600cr → Net Trip +400cr");
     r1.unmount();
 
-    // 2. Empty hold with 100t fuel: Round-Trip Fuel OK (100t) + 1-click Load 5t Metal Concentrate CTA
+    // 2. Empty hold with 100t fuel: nothing is cleared + 1-click Load 5t Metal Concentrate CTA
     app.tacsim.trade.stowage.cargoKg = 0;
     app.tacsim.trade.stowage.cargoLines = [];
     app.tacsim.trade.stowage.propellantKg = 100_000;
     const r2 = render(TacsimPortModals, { props: { app, onCmd } });
     const summary2 = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(summary2.textContent).toContain("Round-Trip Fuel OK (100t)");
+    expect(summary2.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(summary2.textContent).toContain("Empty hull: Fuel 100/50t");
+    expect(summary2.textContent).not.toMatch(/\bOK\b|READY|Round trip/);
+    expect(summary2.classList.contains("ready")).toBe(false);
     const emptyPrompt = screen.getByLabelText("empty hold outbound trade prompt");
     expect(emptyPrompt.textContent).toContain("Metal Concentrate");
     expect(emptyPrompt.textContent).toContain("+100cr/t, est. +500cr for 5t");

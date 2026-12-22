@@ -2462,9 +2462,10 @@ export function auditIndustryOrder(
 
 const DEBT_ROW_RE =
   /^\s*#(\d+)\s+(.+?)\s+to\s+(.+?)\s+\((due|delinquent)\)\s*(?:—|--|-)?\s*\+debts\/pay\s+\d+\s*$/i;
-// Review B-18: Fines in grace contain `(about N real hours)` before `(+debts/pay ID)` (`tacsim/src/port/record.rs:350`).
+// The Registry's own line on `+record`, from its first word to its last (`tacsim/src/port/record.rs`).
+// A name or a note that only holds the words `fine #12 of …` is not one.
 const FINE_ROW_RE =
-  /fine\s+#(\d+)\s+of\s+([^,]+),\s*(past its grace|due).*?\(\+debts\/pay\s+\d+\)/i;
+  /^\s*[^:]+: .+?, proven by .+? IC; fine #(\d+) of (.+?), (past its grace|due)\b.*?\(\+debts\/pay \1\)\.$/;
 
 /**
  * Parses `+debts` and fine notices into interactive 1-click Pay cards.

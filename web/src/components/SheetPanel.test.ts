@@ -517,9 +517,9 @@ describe("SheetPanel guided corridor tour summary", () => {
 
     const rOk = render(SheetPanel, { props: { app: makeApp(55_000, 10) } });
     const vcOk = screen.getByLabelText("sheet vessel corridor telemetry");
-    expect(vcOk.classList.contains("ready")).toBe(true);
-    expect(vcOk.textContent).toContain("Corridor Ready");
-    expect(vcOk.textContent).toContain("Fuel 55/50t · Stores 10/5d");
+    expect(vcOk.classList.contains("ready")).toBe(false);
+    expect(vcOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(vcOk.textContent).toContain("Empty hull: Fuel 55/50t · Stores 10/5d");
     expect(vcOk.textContent).toContain("~4h 08m real");
     expect(vcOk.textContent).toContain("Cargo ~9900cr");
     rOk.unmount();

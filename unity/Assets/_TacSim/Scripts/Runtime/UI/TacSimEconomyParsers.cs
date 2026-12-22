@@ -544,10 +544,11 @@ namespace TacSim.UI
             @"^\s*#(\d+)\s+(.+?)\s+to\s+(.+?)\s+\((due|delinquent)\)\s*(?:—|--|-)?\s*\+debts/pay\s+\d+\s*$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        // Review B-18: Fines in grace contain `(about N real hours)` before `(+debts/pay ID)` (`tacsim/src/port/record.rs:350`).
+        // The Registry's own line on `+record`, from its first word to its last (`tacsim/src/port/record.rs`).
+        // A name or a note that only holds the words `fine #12 of …` is not one.
         private static readonly Regex RxFineLine = new Regex(
-            @"fine\s+#(\d+)\s+of\s+([^,]+),\s*(past its grace|due).*?\(\+debts/pay\s+\d+\)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            @"^\s*[^:]+: .+?, proven by .+? IC; fine #(\d+) of (.+?), (past its grace|due)\b.*?\(\+debts/pay \1\)\.$",
+            RegexOptions.Compiled);
 
         // `+ship/orders`: `The Salt Moth's sailing plan (DR-01), revision 3: running.`
         private static readonly Regex RxSailingHeader = new Regex(
@@ -673,6 +674,9 @@ namespace TacSim.UI
             }
             return true;
         }
+
+        /// <summary>The last line of a job on a board. Its command belongs on the job's card, not in the chip bar.</summary>
+        public static bool IsJobListingLine(string plainLine) => plainLine != null && RxJobTake.IsMatch(plainLine);
 
         public static List<ParsedJobBoardCard> ParseJobBoardLines(IReadOnlyList<string> rawLines)
         {

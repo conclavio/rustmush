@@ -203,8 +203,12 @@ namespace TacSim.Tests
             var files = System.IO.Directory.GetFiles(runtime, "*.cs", System.IO.SearchOption.AllDirectories);
             Assert.Greater(files.Length, 50);
             var clearing = new List<string>();
+            // The chart plans the port's empty hull (`port/chart.rs`), so no screen may tick its figures off.
+            const string Clears = "(?i:PRE-FLIGHT OK|Cleared to Depart|Pad Return Ready)|SHIP READY|Ready to Board →|Corridor Ready|" +
+                "Ready →|READY →|Round-Trip Fuel OK|One-Way Only|Board Ship \\(Ready\\)|✓ (?:FUEL|STORES) \\{|(?:Need|need)(?:Fuel|Stores)[A-Z]?\\}[td] \\[OK\\]|" +
+                "Preflight(?:Fuel|Stores)Ready \\? okBg";
             foreach (string file in files)
-                if (Regex.IsMatch(System.IO.File.ReadAllText(file), "PRE-FLIGHT OK|Cleared to Depart|Pad Return Ready", RegexOptions.IgnoreCase))
+                if (Regex.IsMatch(System.IO.File.ReadAllText(file), Clears))
                     clearing.Add(System.IO.Path.GetFileName(file));
             CollectionAssert.IsEmpty(clearing);
         }

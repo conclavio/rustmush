@@ -1502,7 +1502,7 @@ namespace TacSim.UI
                         bool lowStores = needStoresD > 0 && _boundTradeState.StoresCrewDays < needStoresD;
                         if (!lowFuel && !lowStores)
                         {
-                            rsb.Append($"<color=#55EE99><b>[SHIP READY]</b></color> Fuel {_boundTradeState.TankTonnes}/{needFuelT}t · Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d\n");
+                            rsb.Append($"<color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}><b>{TacSimQuestJournal.PreflightTag(true)}</b></color> Empty hull: Fuel {_boundTradeState.TankTonnes}/{needFuelT}t · Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d\n");
                         }
                         else
                         {
@@ -1655,19 +1655,19 @@ namespace TacSim.UI
             PreflightFuelReady = needFuelT <= 0 || haveFuelT >= needFuelT;
             PreflightStoresReady = needStoresD <= 0 || haveStoresD >= needStoresD;
 
-            if (_pfFuelPillBg != null) _pfFuelPillBg.color = PreflightFuelReady ? okBg : warnBg;
+            if (_pfFuelPillBg != null) _pfFuelPillBg.color = PreflightFuelReady ? infoBg : warnBg;
             if (_pfFuelPillText != null)
             {
                 _pfFuelPillText.text = PreflightFuelReady
-                    ? $"✓ FUEL {haveFuelT}/{needFuelT}t"
+                    ? $"FUEL {haveFuelT}/{needFuelT}t EMPTY"
                     : $"✗ FUEL {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)";
             }
 
-            if (_pfStoresPillBg != null) _pfStoresPillBg.color = PreflightStoresReady ? okBg : warnBg;
+            if (_pfStoresPillBg != null) _pfStoresPillBg.color = PreflightStoresReady ? infoBg : warnBg;
             if (_pfStoresPillText != null)
             {
                 _pfStoresPillText.text = PreflightStoresReady
-                    ? $"✓ STORES {haveStoresD}/{needStoresD}d"
+                    ? $"STORES {haveStoresD}/{needStoresD}d"
                     : $"✗ STORES {haveStoresD}/{needStoresD}d (+{needStoresD - haveStoresD}d)";
             }
 

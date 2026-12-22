@@ -219,7 +219,16 @@ describe("the voyage preflight clears nothing (B-027)", () => {
       (f) => /\.(?:ts|svelte)$/.test(f) && !/\.test\.ts$/.test(f),
     );
     expect(files.length).toBeGreaterThan(100);
-    const clearing = files.filter((f) => /PRE-FLIGHT OK|Cleared to Depart/i.test(readFileSync(resolve(src, f), "utf8")));
+    // The chart plans the port's empty hull (`port/chart.rs`), so no screen may tick its figures off.
+    const CLEARS = new RegExp(
+      [
+        "PRE-FLIGHT OK|[Cc]leared to [Dd]epart|CLEARED TO DEPART|Supplies OK|Corridor Ready|Ready to Board|ROUTE READY",
+        "SHIP READY|Round-Trip Fuel OK|One-Way Only|Ready →|Ready · Fuel|\\} · Ready`",
+        '\\? "✓[^"]*" : "[^"]*"\\} (?:Fuel|Stores)\\b',
+        "class:(?:ok|ready)=\\{[^}]*(?:fuelOk|storesOk|lowFuel|lowStores|RoutePreflight|berthReadiness|roundTripFuelReady)",
+      ].join("|"),
+    );
+    const clearing = files.filter((f) => CLEARS.test(readFileSync(resolve(src, f), "utf8")));
     expect(clearing).toEqual([]);
   });
 });
