@@ -142,8 +142,9 @@ offer an update.
 dotnet test unity/CI~/TacSim.CI.csproj --configuration Release
 ```
 
-This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts into one
-assembly against `UnityEngineStubs.cs`, a hand-written stand-in for the engine, and runs 1,917 tests.
+This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts as three
+assemblies, as Unity does. Each one sees only what its own `.asmdef` names. The engine is a set of
+hand-written stand-ins under `unity/CI~/Stubs`. Then it runs 1,917 tests.
 
 What ties the client to the server:
 - **Recorded frames.** Rust tests write some of the server's frames to fixture files, and fail when the
@@ -162,8 +163,8 @@ No automatic check covers any of these. Look at them by hand in the editor befor
 - **The screen.** Nothing draws a frame, so layout, materials, cameras and the studio's 3D preview are
   unproven.
 - **Keys and the mouse** in a running client.
-- **The editor's own compile.** The tests call `internal` members from another assembly. The stand-in
-  build allows that, and the editor should not.
+- **The editor's own compile.** The stand-in build skips every block under `UNITY_5_3_OR_NEWER`,
+  `UNITY_EDITOR` or `DEVELOPMENT_BUILD`, so only the editor finds an error in one.
 - **A standalone build**, and its speed.
 - **The studio's output.** Rust loads sample files written by the web studio, and none written by this
   one.
