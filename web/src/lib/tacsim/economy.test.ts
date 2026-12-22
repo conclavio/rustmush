@@ -1577,7 +1577,18 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const opBoard = parseSortieBoardLines(opLines);
     expect(opBoard.activeState).toBe("open_op");
     expect(opBoard.slots[0]?.flightPhase).toBe("field");
-    expect(opBoard.slots[0]?.recoverCommand).toBe("+sortie/recover 4:3=1");
+    expect(opBoard.slots[0]?.recoverCommand).toBe("+sortie/recover 12:4:3=1");
+    expect(opBoard.endOperationCommand).toBe("+sortie/end 12:4:3");
+
+    // B-035: another organizer's operation names that organizer, and offers only the slot's own act.
+    const theirs = parseSortieBoardLines(foldSortieBoardLines(
+      opLines,
+      "Open operation 42:4:3; accepted draft revision 2.\nSlot 1: unit #301 — last confirmed field; history: +sortie/history #301:1.",
+    )!);
+    expect(theirs.slots[0]?.recoverCommand).toBe("+sortie/recover 42:4:3=1");
+    expect(theirs.operationCommand).toBe("+sortie/operation 42:4:3");
+    expect([theirs.endOperationCommand, theirs.launchAllCommand, theirs.preflightCommand]).toEqual([null, null, null]);
+    expect(theirs.slots[0]?.launchCommand).toBeNull();
 
     // Pilot medical & condition parser
     const injured = parsePilotConditionLines(

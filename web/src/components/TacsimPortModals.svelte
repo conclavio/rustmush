@@ -1781,9 +1781,10 @@
   const effectiveSortieDraftRev = $derived(
     sortieDraftRevDraft.trim() || parsedSortiePlanning.editableDraftRev || "",
   );
+  // Only the player's own roster comes with a release line: a bare reference means their own.
   const effectiveSortieOpRef = $derived(
     sortieOpRefDraft.trim() ||
-      (parsedSortiePlanning.activeRoster
+      (parsedSortiePlanning.activeRoster?.deactivateCommand
         ? `${parsedSortiePlanning.activeRoster.draftId}:${parsedSortiePlanning.activeRoster.activationRev}`
         : ""),
   );

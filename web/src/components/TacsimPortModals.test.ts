@@ -4491,7 +4491,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.\n" +
         "  Player currently aboard selected carrier: yes; accepted physical helm station present: yes.\n" +
         "Slot 2: unit #202 — NPC #802.\n" +
-        "Arrange NPC station: +sortie/seat 4:3=2",
+        "Arrange NPC station: +sortie/seat 4:3=2\n" +
+        "Release: +sortie/deactivate 4:3",
     ];
     app.tacsim.pilotConditionLines = [
       "Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.",
@@ -7775,6 +7776,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       own,
       "Discard: +sortie/discard 1:1",
       "Prepared detachment for draft 1, activation revision 3 (source draft revision 1, duty Mining).",
+      "Release: +sortie/deactivate 1:3",
       // The list is read again, and the invitation comes last.
       own,
       invited,
@@ -7803,6 +7805,52 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).not.toHaveBeenCalled();
     await fireEvent.click(board.getByRole("button", { name: "Confirm Release" }));
     expect(onCmd.mock.calls).toEqual([["+sortie/deactivate 1:3"]]);
+  });
+
+  it("B-035: an invitation's roster with the player's own numbers offers no act on their detachment", async () => {
+    const head = "Prepared detachment for draft 1, activation revision 1 (source draft revision 1, duty Mining).";
+    const own = [
+      "Draft 1, revision 1, organizer #7 — +sortie/plan 7:1",
+      "Discard: +sortie/discard 1:1",
+      head,
+      "Slot 1: unit #88 — NPC #501.",
+      "Arrange NPC station: +sortie/seat 1:1=1",
+      "Inspect launch: +sortie/preflight 1:1",
+      "Release: +sortie/deactivate 1:1",
+    ];
+    // What the server prints to a slot holder who is not the organizer.
+    const theirs = [
+      "Draft 1, revision 1, organizer #42 — +sortie/plan 42:1",
+      head,
+      "Slot 1: unit #99 — player #7.",
+      "Slot 2: unit #98 — NPC #502.",
+      "Detachment IC chat: +sortie/chat 42:1:1",
+    ];
+    const acts = /^(Run Preflight|Preflight|Launch|Launch All|Seat NPC|Release Roster|Deactivate|Operation Status)$/;
+    const show = async (lines: string[]) => {
+      const app = makeApp(new QuestsStore(), "trade");
+      for (const line of lines) {
+        app.tacsim.sortieBoardLines = foldSortieBoardLines(app.tacsim.sortieBoardLines, line) ?? app.tacsim.sortieBoardLines;
+      }
+      app.tacsim.sortiePlanningLines = lines;
+      const r = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+      await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+      const board = screen.getByLabelText("sortie roster and launch board");
+      const text = board.textContent!;
+      const onBoard = within(board).queryAllByRole("button", { name: acts }).length;
+      await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+      const endOp = screen.getByRole("button", { name: "End Op" }) as HTMLButtonElement;
+      const canEnd = !endOp.disabled;
+      r.unmount();
+      return { text, onBoard, canEnd };
+    };
+    const mine = await show(own);
+    expect(mine.onBoard).toBe(6);
+    expect(mine.canEnd).toBe(true);
+    const shown = await show([...own, ...theirs]);
+    expect(shown.text).toContain("Unit #99");
+    expect(shown.onBoard).toBe(0);
+    expect(shown.canEnd).toBe(false);
   });
 
   it("Wave NV: 28-recipe Works & 17-hull Shipyard workbench supports category filters, refining chains, BoM quote drawer, per-good buy, org commissioning, Stickney fund, and rig stow handoff", async () => {

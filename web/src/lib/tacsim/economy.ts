@@ -5889,6 +5889,7 @@ export function foldSortieBoardLines(
       SORTIE_WP_NONE_RE.test(l) ||
       SORTIE_ACTIVE_SLOT_RE.test(l) ||
       SORTIE_SEAT_CMD_RE.test(l) ||
+      SORTIE_DEACTIVATE_HINT_RE.test(l) ||
       SORTIE_PREFLIGHT_SLOT_RE.test(l) ||
       SORTIE_OP_SLOT_RE.test(l) ||
       SORTIE_OP_SLOT_NONE_RE.test(l) ||
@@ -5940,6 +5941,10 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
   let lastDraft: ParsedSortieDraft | null = null;
   // The server prints the discard line of a draft to its organizer alone.
   let ownOrganizerId: number | null = null;
+  // Whose detachment is shown. A slot holder may read another organizer's roster, whose first line
+  // names no organizer; the release line goes to the organizer alone. An operation names its organizer.
+  let rosterOwn = false;
+  let opOrganizerId: number | null = null;
   const slotMap = new Map<number, ParsedSortieSlot>();
   let currentSlotNum: number | null = null;
 
@@ -6024,7 +6029,15 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
         board.activationRev = Number.parseInt(ah[3], 10) || null;
         board.sourceDraftRev = Number.parseInt(ah[4], 10) || null;
         board.dutyLabel = ah[5].trim();
+        rosterOwn = false;
+        opOrganizerId = null;
         currentSlotNum = null;
+        continue;
+      }
+
+      const release = SORTIE_DEACTIVATE_HINT_RE.exec(line);
+      if (release) {
+        rosterOwn = release[1] === `+sortie/deactivate ${board.activeDraftId}:${board.activationRev}`;
         continue;
       }
 
@@ -6036,17 +6049,21 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
         board.activationRev = Number.parseInt(ph[2], 10) || null;
         board.sourceDraftRev = Number.parseInt(ph[3], 10) || null;
         board.dutyLabel = ph[4].trim();
+        // The server runs the preflight of the player's own roster only.
+        rosterOwn = true;
+        opOrganizerId = null;
         currentSlotNum = null;
         continue;
       }
 
       const oh = SORTIE_OP_HEAD_RE.exec(line);
-      if (oh && oh[1] && oh[3] && oh[4] && oh[5]) {
+      if (oh && oh[1] && oh[2] && oh[3] && oh[4] && oh[5]) {
         board.hasData = true;
         board.activeState = oh[1].toLowerCase() === "open" ? "open_op" : "ended_op";
         board.activeDraftId = Number.parseInt(oh[3], 10) || null;
         board.activationRev = Number.parseInt(oh[4], 10) || null;
         board.sourceDraftRev = Number.parseInt(oh[5], 10) || null;
+        opOrganizerId = Number.parseInt(oh[2], 10) || null;
         currentSlotNum = null;
         continue;
       }
@@ -6194,19 +6211,30 @@ export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoa
     };
   }
   if (board.activeDraftId !== null && board.activationRev !== null) {
-    const fence = `${board.activeDraftId}:${board.activationRev}`;
-    board.preflightCommand = `+sortie/preflight ${fence}`;
-    board.launchAllCommand = `+sortie/launch ${fence}=all`;
-    board.operationCommand = `+sortie/operation ${fence}`;
-    board.deactivateCommand = `+sortie/deactivate ${fence}`;
-    board.endOperationCommand = `+sortie/end ${fence}`;
+    // The server reads a reference with no organizer as the player's own.
+    const ownRef = `${board.activeDraftId}:${board.activationRev}`;
+    const isOp = opOrganizerId !== null;
+    const fence = isOp ? `${opOrganizerId}:${ownRef}` : ownRef;
+    const own = isOp ? ownOrganizerId === null || ownOrganizerId === opOrganizerId : rosterOwn;
+    if (own) {
+      board.preflightCommand = `+sortie/preflight ${ownRef}`;
+      board.launchAllCommand = `+sortie/launch ${fence}=all`;
+      board.deactivateCommand = `+sortie/deactivate ${ownRef}`;
+      board.endOperationCommand = `+sortie/end ${fence}`;
+    }
+    // A closed roster has no release line; reading its operation changes nothing.
+    if (own || isOp || board.activeState === "closed") {
+      board.operationCommand = `+sortie/operation ${fence}`;
+    }
     for (const s of slotMap.values()) {
-      if (s.controllerKind === "npc" && !s.seatCommand) {
+      if (!own) s.seatCommand = null;
+      else if (s.controllerKind === "npc" && !s.seatCommand) {
         s.seatCommand = `+sortie/seat ${fence}=${s.slot}`;
       }
-      s.launchCommand = `+sortie/launch ${fence}=${s.slot}`;
-      s.recoverCommand = `+sortie/recover ${fence}=${s.slot}`;
-      s.cancelLaunchCommand = `+sortie/cancel-launch ${fence}=${s.slot}`;
+      s.launchCommand = own ? `+sortie/launch ${fence}=${s.slot}` : null;
+      s.cancelLaunchCommand = own ? `+sortie/cancel-launch ${fence}=${s.slot}` : null;
+      // A slot's operator may recover it too.
+      s.recoverCommand = own || isOp ? `+sortie/recover ${fence}=${s.slot}` : null;
     }
   }
   board.slots = [...slotMap.values()].sort((a, b) => a.slot - b.slot);
