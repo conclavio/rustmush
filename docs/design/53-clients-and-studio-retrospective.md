@@ -892,19 +892,19 @@ design: they add routes to the lane, raise payload ceilings on five terrain vehi
 spacecraft drives, drop shared lore tags from the casts, and invent speech styles. The corridor healer's
 new routes are ones the loader refuses.
 
-Since this survey, the healers of the corridor, storefront, charter, cast, industry, supply chain, region
-and outer bodies packs were withdrawn on both clients. So were the full heals of the goods, hardware, encounter, mind,
-look, arena, relay, tariff, cab, resource and tool packs, and the button that wrote cast dialogue. Heal All now
-mends quests, and packs of resolution tables, rounds, cores and plants. It changes only what the loader refuses,
-or a pin that is out of date. The web shows each change and asks, and one Undo takes them all back. The healers of
-guns, ship fits and space mounts no longer change a shipped file, but they put a stock name or stock figures in
-place of an unknown one, so Heal All leaves them out. Those of sensors, units and hulls also change legal values.
+Since this survey, the healers of the corridor, storefront, charter, cast, industry, supply chain and region
+packs were withdrawn on both clients. So were the full heals of the goods, hardware, look, arena, relay network,
+tariff, cab, resource and tool packs, and the button that wrote cast dialogue. The healers of units, hulls,
+sensors, encounters, mind scripts, the relay service, the proving conduct and outer bodies were rewritten, and
+now change only what the loader refuses, or a pin that is out of date. Heal All mends quests, resolution tables,
+rounds, cores, plants, sensors, hull recipes, encounters, the relay service, the proving conduct and outer
+bodies. The web shows each change and asks, and one Undo takes them all back. The healers of guns, ship fits and
+space mounts put a stock name or stock figures in place of an unknown one, and that of units moves a part whose
+section it does not know. So Heal All leaves these four out.
 A web test runs every healer that a button calls over every shipped file
-(`web/src/lib/content/healers.test.ts`). Heal All finds no change. Four single heals still change shipped files,
-and the test names each file: `healStationDetails` (four stations), `healUnitReleaseGateFull` (six units),
-`healShipFlightLogistics` (five of them) and `healUnitVulnerabilityIntegrity` (one unit). Their mend belongs to
-the ship and station tools.
-The audits of these packs show no letter.
+(`web/src/lib/content/healers.test.ts`). Heal All finds no change. One single heal still changes shipped files:
+`healStationDetails` writes prose in four stations. Its mend belongs to the station tools.
+Some of the audits show no letter. Those of units, hulls, sensors, guns, fits, mounts, goods and hardware still do.
 
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust
 test loads the output of some of them (`content_studio.rs:6454`), offline.
