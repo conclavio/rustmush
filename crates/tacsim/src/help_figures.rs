@@ -7,6 +7,8 @@
 //! page's line breaks and table padding read as single spaces. Constants that belong to another
 //! crate are pinned by that crate's own `help_figures` test.
 
+#![cfg(test)]
+
 use serde_json::Value;
 
 use crate::arena::core::{ClassTable, CoreClass, CoreProfile};

@@ -2,6 +2,8 @@
 //! page and a phrase of it built from the constants, so a constant that moves makes a phrase the
 //! page does not carry.
 
+#![cfg(test)]
+
 /// `text` with every run of white space as one space.
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
