@@ -38,6 +38,8 @@ export interface StagedCatalogOverlaySummary {
   renamedRoomMap: Record<string, string>;
   removedGoodIds: string[];
   renamedGoodMap: Record<string, string>;
+  removedNpcRefs: string[];
+  renamedNpcMap: Record<string, string>;
 }
 
 export interface EffectiveWorkspaceCatalogResult {
@@ -64,9 +66,21 @@ export interface WorkspaceCrossPackFinding {
   sourceEntryId: string;
   targetRef: string;
   causedByStagedEdit: boolean;
+  /** True only when the staged edits tell where the target went: then the sync may rewire it. */
   autoSyncable: boolean;
   suggestedTarget: string;
+  /** Targets that the author can choose from when no rename is known. */
+  candidates: string[];
   message: string;
+}
+
+/** What the author chose for findings with candidates, by `crossPackFindingKey`. */
+export type CrossPackChoices = Readonly<Record<string, string>>;
+
+export function crossPackFindingKey(
+  f: Pick<WorkspaceCrossPackFinding, "sourceFileId" | "sourceEntryId" | "targetRef">,
+): string {
+  return `${f.sourceFileId}|${f.sourceEntryId}|${f.targetRef}`;
 }
 
 export interface WorkspaceCrossPackAuditReport {
@@ -95,17 +109,6 @@ export interface WorkspaceCrossPackSyncResult {
   reportAfter: WorkspaceCrossPackAuditReport;
   summary: string;
 }
-
-const ANCHOR_ROOM_HINTS = [
-  "concourse",
-  "slack",
-  "bar",
-  "gallery",
-  "arrivals",
-  "exchange",
-  "plaza",
-  "commons",
-] as const;
 
 function cmpOrdinal(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -171,12 +174,59 @@ function extractRoomPrefix(roomId: string): string {
   return match ? match[1]!.toLowerCase() : "";
 }
 
-function pickAnchorRoom(rooms: readonly string[]): string {
-  for (const hint of ANCHOR_ROOM_HINTS) {
-    const match = rooms.find((r) => r.toLowerCase().includes(hint));
-    if (match) return match;
+function onlyOne<T>(items: readonly T[]): T | undefined {
+  return items.length === 1 ? items[0] : undefined;
+}
+
+/** Entry id and name of every NPC in a cast text. */
+function extractNpcNames(doc: unknown): Map<string, string> {
+  const names = new Map<string, string>();
+  if (!isObj(doc) || !isObj(doc.entries)) return names;
+  for (const key of Object.keys(doc.entries).sort(cmpOrdinal)) {
+    const raw = doc.entries[key];
+    if (!isObj(raw) || raw.kind !== "npc" || !isObj(raw.def)) continue;
+    names.set(key, typeof raw.def.name === "string" ? raw.def.name.trim().toLowerCase() : "");
   }
-  return rooms[0] ?? "";
+  return names;
+}
+
+/**
+ * Where broken room and NPC references may go. A rename that the staged edits show is the only
+ * target taken without a question: any other room or NPC is the author's choice.
+ */
+function crossPackTargets(catalog: CatalogData, overlay: StagedCatalogOverlaySummary) {
+  const roomsByPack = new Map<string, Set<string>>();
+  for (const st of catalog.stations) {
+    if (st.pack_id) roomsByPack.set(st.pack_id, new Set(st.rooms.map((r) => r.id)));
+  }
+  const npcIds = new Set<string>(catalog.npcs.map((n) => n.entry_id));
+  return {
+    roomsByPack,
+    npcIds,
+    renamedRoom(packId: string, roomId: string): string {
+      const renamed = overlay.renamedRoomMap[`${packId}::${roomId}`];
+      return renamed && roomsByPack.get(packId)?.has(renamed) ? `${packId}::${renamed}` : "";
+    },
+    /** The rooms of the station. An unknown station has none: its own name must be mended first. */
+    roomCandidates(packId: string): string[] {
+      return [...(roomsByPack.get(packId) ?? [])].sort(cmpOrdinal).map((r) => `${packId}::${r}`);
+    },
+    renamedNpc(npcId: string): string {
+      const renamed = overlay.renamedNpcMap[npcId];
+      return renamed && npcIds.has(renamed) ? renamed : "";
+    },
+    npcCandidates(npcPack: string): string[] {
+      return catalog.npcs
+        .filter((n) => n.room_pack === npcPack || n.pack_id === npcPack)
+        .map((n) => n.entry_id)
+        .sort(cmpOrdinal);
+    },
+  };
+}
+
+function splitRoomTarget(target: string): { pack: string; room: string } {
+  const at = target.indexOf("::");
+  return { pack: target.slice(0, at), room: target.slice(at + 2) };
 }
 
 function cloneCatalogBase(base: CatalogData | null): CatalogData {
@@ -237,6 +287,8 @@ export function buildEffectiveWorkspaceCatalog(
   const renamedRoomMap: Record<string, string> = {};
   const removedGoodSet = new Set<string>();
   const renamedGoodMap: Record<string, string> = {};
+  const removedNpcSet = new Set<string>();
+  const renamedNpcMap: Record<string, string> = {};
 
   for (const f of sorted) {
     const domain = detectWorkspacePackDomain(f.currentDoc, f.repoPath);
@@ -269,12 +321,13 @@ export function buildEffectiveWorkspaceCatalog(
           removedRoomSet.add(refKey);
           const baseNameLower = br.name.trim().toLowerCase();
           const basePrefix = extractRoomPrefix(br.id);
-          const byName = addedRooms.find(
-            (ar) => ar.name.trim().toLowerCase() === baseNameLower,
+          // Two rooms that fit alike tell nothing.
+          const byName = onlyOne(
+            addedRooms.filter((ar) => ar.name.trim().toLowerCase() === baseNameLower),
           );
           const byPrefix =
             !byName && basePrefix
-              ? addedRooms.find((ar) => extractRoomPrefix(ar.id) === basePrefix)
+              ? onlyOne(addedRooms.filter((ar) => extractRoomPrefix(ar.id) === basePrefix))
               : undefined;
           const matched = byName ?? byPrefix;
           if (matched) {
@@ -286,6 +339,17 @@ export function buildEffectiveWorkspaceCatalog(
       if (isObj(f.currentDoc) && isObj(f.currentDoc.entries)) {
         catalog.npcs = catalog.npcs.filter((n) => n.pack_id !== packId);
         catalog.lore_pools = catalog.lore_pools.filter((lp) => lp.pack_id !== packId);
+
+        const curNpcs = extractNpcNames(f.currentDoc);
+        const baseNpcs = extractNpcNames(f.baselineDoc);
+        for (const [baseId, baseName] of baseNpcs) {
+          if (curNpcs.has(baseId)) continue;
+          removedNpcSet.add(baseId);
+          const matched = onlyOne(
+            [...curNpcs].filter(([id, name]) => name && name === baseName && !baseNpcs.has(id)),
+          );
+          if (matched) renamedNpcMap[baseId] = matched[0];
+        }
 
         const entries = f.currentDoc.entries;
         const defaultRoomPack = packId.startsWith("tacsim.cast.")
@@ -497,6 +561,8 @@ export function buildEffectiveWorkspaceCatalog(
       renamedRoomMap,
       removedGoodIds: Array.from(removedGoodSet).sort(cmpOrdinal),
       renamedGoodMap,
+      removedNpcRefs: Array.from(removedNpcSet).sort(cmpOrdinal),
+      renamedNpcMap,
     },
   };
 }
@@ -516,46 +582,21 @@ export function auditWorkspaceCrossPackRefs(
   );
   const removedRoomSet = new Set(overlaySummary.removedRoomRefs);
   const removedGoodSet = new Set(overlaySummary.removedGoodIds);
+  const removedNpcSet = new Set(overlaySummary.removedNpcRefs);
 
-  const stationRoomsByPack = new Map<string, string[]>();
-  const stationRoomSetByPack = new Map<string, Set<string>>();
-  for (const st of catalog.stations) {
-    if (!st.pack_id) continue;
-    const roomIds = st.rooms.map((r) => r.id);
-    stationRoomsByPack.set(st.pack_id, roomIds);
-    stationRoomSetByPack.set(st.pack_id, new Set(roomIds));
-  }
-  const nonEmptyStationPacks = Array.from(stationRoomsByPack.entries())
-    .filter(([, rooms]) => rooms.length > 0)
-    .map(([pid]) => pid)
-    .sort(cmpOrdinal);
-  const fallbackStationPack = nonEmptyStationPacks[0] ?? "";
-
-  const allNpcIds = new Set<string>(catalog.npcs.map((n) => n.entry_id));
-  const sortedNpcs = [...catalog.npcs].sort((a, b) => cmpOrdinal(a.entry_id, b.entry_id));
+  const targets = crossPackTargets(catalog, overlaySummary);
+  const stationRoomSetByPack = targets.roomsByPack;
+  const allNpcIds = targets.npcIds;
   const knownGoodIds = new Set<string>(catalog.goods.map((g) => g.id));
   const knownUnitIds = new Set<string>(catalog.units.map((u) => u.unit_id));
 
-  const suggestRoomForPack = (
-    packId: string,
-    brokenRoomId: string,
-  ): { pack: string; room: string } => {
-    const renamed = overlaySummary.renamedRoomMap[`${packId}::${brokenRoomId}`];
-    const packRoomSet = stationRoomSetByPack.get(packId);
-    if (renamed && packRoomSet && packRoomSet.has(renamed)) {
-      return { pack: packId, room: renamed };
-    }
-    const packRooms = stationRoomsByPack.get(packId);
-    if (packRooms && packRooms.length > 0) {
-      return { pack: packId, room: pickAnchorRoom(packRooms) };
-    }
-    if (fallbackStationPack) {
-      return {
-        pack: fallbackStationPack,
-        room: pickAnchorRoom(stationRoomsByPack.get(fallbackStationPack) ?? []),
-      };
-    }
-    return { pack: "", room: "" };
+  const roomOutcome = (packId: string, brokenRoomId: string) => {
+    const renamed = targets.renamedRoom(packId, brokenRoomId);
+    return {
+      autoSyncable: renamed !== "",
+      suggestedTarget: renamed,
+      candidates: renamed ? [] : targets.roomCandidates(packId),
+    };
   };
 
   let totalLinksChecked = 0;
@@ -569,7 +610,7 @@ export function auditWorkspaceCrossPackRefs(
     const packId = readManifestId(f.currentDoc, f.id);
 
     if (domain === "cast" || domain === "charter") {
-      if (stationRoomsByPack.size === 0) continue;
+      if (stationRoomSetByPack.size === 0) continue;
       const defaultRoomPack = packId.startsWith("tacsim.cast.")
         ? `neighborhood.${packId.slice("tacsim.cast.".length)}`
         : "neighborhood.ceres_freeport";
@@ -589,7 +630,6 @@ export function auditWorkspaceCrossPackRefs(
 
         const validSet = stationRoomSetByPack.get(roomPack);
         if (!validSet) {
-          const sugg = suggestRoomForPack(roomPack, roomNorm);
           findings.push({
             code: "CAST_NPC_BROKEN_STATION",
             severity: "error",
@@ -597,15 +637,15 @@ export function auditWorkspaceCrossPackRefs(
             sourceEntryId: key,
             targetRef: `${roomPack}::${room}`,
             causedByStagedEdit: false,
-            autoSyncable: Boolean(sugg.pack && sugg.room),
-            suggestedTarget: sugg.pack && sugg.room ? `${sugg.pack}::${sugg.room}` : "",
+            autoSyncable: false,
+            suggestedTarget: "",
+            candidates: [],
             message: `${key} references unknown station '${roomPack}'.`,
           });
         } else if (!validSet.has(room) && !validSet.has(roomNorm)) {
           const caused =
             removedRoomSet.has(`${roomPack}::${room}`) ||
             removedRoomSet.has(`${roomPack}::${roomNorm}`);
-          const sugg = suggestRoomForPack(roomPack, roomNorm);
           findings.push({
             code: "CAST_NPC_BROKEN_ROOM",
             severity: "error",
@@ -613,8 +653,7 @@ export function auditWorkspaceCrossPackRefs(
             sourceEntryId: key,
             targetRef: `${roomPack}::${room}`,
             causedByStagedEdit: caused,
-            autoSyncable: Boolean(sugg.pack && sugg.room),
-            suggestedTarget: sugg.pack && sugg.room ? `${sugg.pack}::${sugg.room}` : "",
+            ...roomOutcome(roomPack, roomNorm),
             message: caused
               ? `${key} points to room '${room}' removed or renamed in staged ${roomPack}.`
               : `${key} points to missing room '${room}' in ${roomPack}.`,
@@ -632,23 +671,26 @@ export function auditWorkspaceCrossPackRefs(
           const npcPack = typeof def.npc_pack === "string" ? def.npc_pack.trim() : "";
           totalLinksChecked += 1;
           if (!allNpcIds.has(npcId)) {
-            const matchByRoomPack = sortedNpcs.find((n) => n.room_pack === npcPack || n.pack_id === npcPack);
-            const fallbackNpc = matchByRoomPack ?? sortedNpcs[0];
+            const renamed = targets.renamedNpc(npcId);
+            const caused = removedNpcSet.has(npcId);
             findings.push({
               code: "QUEST_GIVER_MISSING_NPC",
               severity: "error",
               sourceFileId: f.id,
               sourceEntryId: key,
               targetRef: npcId,
-              causedByStagedEdit: false,
-              autoSyncable: Boolean(fallbackNpc),
-              suggestedTarget: fallbackNpc ? fallbackNpc.entry_id : "",
-              message: `${key} references missing giver '${npcId}'.`,
+              causedByStagedEdit: caused,
+              autoSyncable: renamed !== "",
+              suggestedTarget: renamed,
+              candidates: renamed ? [] : targets.npcCandidates(npcPack),
+              message: caused
+                ? `${key} references giver '${npcId}' removed or renamed in a staged cast.`
+                : `${key} references missing giver '${npcId}'.`,
             });
           }
         }
 
-        if (stationRoomsByPack.size > 0 && Array.isArray(def.checkpoints)) {
+        if (stationRoomSetByPack.size > 0 && Array.isArray(def.checkpoints)) {
           for (let ci = 0; ci < def.checkpoints.length; ci++) {
             const cp = def.checkpoints[ci];
             if (!isObj(cp)) continue;
@@ -664,7 +706,6 @@ export function auditWorkspaceCrossPackRefs(
             const cpId = typeof cp.id === "string" && cp.id.trim() ? cp.id.trim() : `cp_${ci}`;
             const validSet = stationRoomSetByPack.get(cpPack);
             if (!validSet) {
-              const sugg = suggestRoomForPack(cpPack, cpRoom);
               findings.push({
                 code: "QUEST_CHECKPOINT_BROKEN_STATION",
                 severity: "error",
@@ -672,13 +713,13 @@ export function auditWorkspaceCrossPackRefs(
                 sourceEntryId: `${key}/${cpId}`,
                 targetRef: `${cpPack}::${cpRoom}`,
                 causedByStagedEdit: false,
-                autoSyncable: Boolean(sugg.pack && sugg.room),
-                suggestedTarget: sugg.pack && sugg.room ? `${sugg.pack}::${sugg.room}` : "",
+                autoSyncable: false,
+                suggestedTarget: "",
+                candidates: [],
                 message: `${key}/${cpId} references unknown station '${cpPack}'.`,
               });
             } else if (!validSet.has(cpRoom)) {
               const caused = removedRoomSet.has(`${cpPack}::${cpRoom}`);
-              const sugg = suggestRoomForPack(cpPack, cpRoom);
               findings.push({
                 code: "QUEST_CHECKPOINT_BROKEN_ROOM",
                 severity: "error",
@@ -686,8 +727,7 @@ export function auditWorkspaceCrossPackRefs(
                 sourceEntryId: `${key}/${cpId}`,
                 targetRef: `${cpPack}::${cpRoom}`,
                 causedByStagedEdit: caused,
-                autoSyncable: Boolean(sugg.pack && sugg.room),
-                suggestedTarget: sugg.pack && sugg.room ? `${sugg.pack}::${sugg.room}` : "",
+                ...roomOutcome(cpPack, cpRoom),
                 message: caused
                   ? `${key}/${cpId} points to room '${cpRoom}' removed or renamed in staged ${cpPack}.`
                   : `${key}/${cpId} points to missing room '${cpRoom}' in ${cpPack}.`,
@@ -697,7 +737,7 @@ export function auditWorkspaceCrossPackRefs(
         }
       }
     } else if (domain === "relay_network") {
-      if (stationRoomsByPack.size === 0) continue;
+      if (stationRoomSetByPack.size === 0) continue;
       for (const key of Object.keys(entries).sort(cmpOrdinal)) {
         const raw = entries[key];
         if (!isObj(raw) || raw.kind !== "relay_network" || !isObj(raw.def)) continue;
@@ -715,7 +755,6 @@ export function auditWorkspaceCrossPackRefs(
               const validSet = stationRoomSetByPack.get(pPack);
               if (validSet && !validSet.has(pEntry)) {
                 const caused = removedRoomSet.has(`${pPack}::${pEntry}`);
-                const sugg = suggestRoomForPack(pPack, pEntry);
                 findings.push({
                   code: "RELAY_PLACE_BROKEN_ROOM",
                   severity: "error",
@@ -723,8 +762,7 @@ export function auditWorkspaceCrossPackRefs(
                   sourceEntryId: `${nodeId}.place`,
                   targetRef: `${pPack}::${pEntry}`,
                   causedByStagedEdit: caused,
-                  autoSyncable: Boolean(sugg.pack && sugg.room),
-                  suggestedTarget: sugg.pack && sugg.room ? `${sugg.pack}::${sugg.room}` : "",
+                  ...roomOutcome(pPack, pEntry),
                   message: caused
                     ? `Relay node '${nodeId}' host anchor '${pEntry}' was removed or renamed in staged ${pPack}.`
                     : `Relay node '${nodeId}' host anchor '${pEntry}' is missing from ${pPack}.`,
@@ -742,7 +780,6 @@ export function auditWorkspaceCrossPackRefs(
               const validSet = stationRoomSetByPack.get(cPack);
               if (validSet && !validSet.has(cEntry)) {
                 const caused = removedRoomSet.has(`${cPack}::${cEntry}`);
-                const renamed = overlaySummary.renamedRoomMap[`${cPack}::${cEntry}`] ?? "";
                 findings.push({
                   code: "RELAY_COVERAGE_BROKEN_ROOM",
                   severity: "warning",
@@ -750,8 +787,7 @@ export function auditWorkspaceCrossPackRefs(
                   sourceEntryId: `${nodeId}.coverage`,
                   targetRef: `${cPack}::${cEntry}`,
                   causedByStagedEdit: caused,
-                  autoSyncable: true,
-                  suggestedTarget: renamed ? `${cPack}::${renamed}` : "",
+                  ...roomOutcome(cPack, cEntry),
                   message: caused
                     ? `Relay node '${nodeId}' coverage room '${cEntry}' was removed or renamed in staged ${cPack}.`
                     : `Relay node '${nodeId}' coverage room '${cEntry}' is missing from ${cPack}.`,
@@ -786,6 +822,7 @@ export function auditWorkspaceCrossPackRefs(
               causedByStagedEdit: caused,
               autoSyncable: Boolean(renamed && knownGoodIds.has(renamed)),
               suggestedTarget: renamed && knownGoodIds.has(renamed) ? renamed : "",
+              candidates: [],
               message: caused
                 ? `Recipe '${key}' uses commodity '${comm}' removed or renamed in staged goods catalog.`
                 : `Recipe '${key}' references unknown commodity '${comm}'.`,
@@ -817,6 +854,7 @@ export function auditWorkspaceCrossPackRefs(
               causedByStagedEdit: false,
               autoSyncable: false,
               suggestedTarget: "",
+              candidates: [],
               message: `Space fit '${key}' targets unknown unit '${hull}'.`,
             });
           }
@@ -834,6 +872,7 @@ export function auditWorkspaceCrossPackRefs(
               causedByStagedEdit: false,
               autoSyncable: false,
               suggestedTarget: "",
+              candidates: [],
               message: `Hull layup '${key}' targets unknown unit '${unitId}'.`,
             });
           }
@@ -877,15 +916,17 @@ export function auditWorkspaceCrossPackRefs(
 
 /**
  * 1-click deterministic, strictly idempotent cross-pack reference synchronizer:
- * rewires broken NPC room refs, quest giver/checkpoint refs, relay node place/coverage
- * refs, and renamed industry recipe commodities against the live staged overlay.
+ * rewires NPC room refs, quest giver/checkpoint refs, relay node place/coverage refs and
+ * recipe commodities whose target was renamed in the staged overlay. Any other broken
+ * reference stays open, unless `choices` holds the author's choice for it.
  */
 export function syncWorkspaceCrossPackRefs(
   stagedFiles: ReadonlyArray<CrossPackOverlayFileInput>,
   baseCatalog: CatalogData | null = null,
+  choices: CrossPackChoices = {},
 ): WorkspaceCrossPackSyncResult {
   const reportBefore = auditWorkspaceCrossPackRefs(stagedFiles, baseCatalog);
-  if (reportBefore.autoSyncableCount === 0) {
+  if (reportBefore.autoSyncableCount === 0 && Object.keys(choices).length === 0) {
     return {
       synced: false,
       syncedFilesCount: 0,
@@ -905,43 +946,30 @@ export function syncWorkspaceCrossPackRefs(
     stagedFiles,
     baseCatalog,
   );
-  const stationRoomsByPack = new Map<string, string[]>();
-  const stationRoomSetByPack = new Map<string, Set<string>>();
-  for (const st of catalog.stations) {
-    if (!st.pack_id) continue;
-    const roomIds = st.rooms.map((r) => r.id);
-    stationRoomsByPack.set(st.pack_id, roomIds);
-    stationRoomSetByPack.set(st.pack_id, new Set(roomIds));
-  }
-  const nonEmptyStationPacks = Array.from(stationRoomsByPack.entries())
-    .filter(([, rooms]) => rooms.length > 0)
-    .map(([pid]) => pid)
-    .sort(cmpOrdinal);
-  const fallbackStationPack = nonEmptyStationPacks[0] ?? "";
-  const allNpcIds = new Set<string>(catalog.npcs.map((n) => n.entry_id));
-  const sortedNpcs = [...catalog.npcs].sort((a, b) => cmpOrdinal(a.entry_id, b.entry_id));
+  const targets = crossPackTargets(catalog, overlaySummary);
+  const stationRoomSetByPack = targets.roomsByPack;
+  const allNpcIds = targets.npcIds;
   const knownGoodIds = new Set<string>(catalog.goods.map((g) => g.id));
 
+  /** The author's choice, if it is one of the candidates that the finding offered. */
+  const chosen = (sourceFileId: string, sourceEntryId: string, targetRef: string): string => {
+    const key = crossPackFindingKey({ sourceFileId, sourceEntryId, targetRef });
+    const choice = choices[key];
+    if (!choice) return "";
+    const finding = reportBefore.findings.find((x) => crossPackFindingKey(x) === key);
+    return finding?.candidates.includes(choice) ? choice : "";
+  };
   const resolveRoomTarget = (
+    sourceFileId: string,
+    sourceEntryId: string,
     packId: string,
-    brokenRoomId: string,
+    roomId: string,
+    writtenRoomId: string = roomId,
   ): { pack: string; room: string } | null => {
-    const renamed = overlaySummary.renamedRoomMap[`${packId}::${brokenRoomId}`];
-    const packRoomSet = stationRoomSetByPack.get(packId);
-    if (renamed && packRoomSet && packRoomSet.has(renamed)) {
-      return { pack: packId, room: renamed };
-    }
-    const packRooms = stationRoomsByPack.get(packId);
-    if (packRooms && packRooms.length > 0) {
-      return { pack: packId, room: pickAnchorRoom(packRooms) };
-    }
-    if (fallbackStationPack) {
-      return {
-        pack: fallbackStationPack,
-        room: pickAnchorRoom(stationRoomsByPack.get(fallbackStationPack) ?? []),
-      };
-    }
-    return null;
+    const target =
+      targets.renamedRoom(packId, roomId) ||
+      chosen(sourceFileId, sourceEntryId, `${packId}::${writtenRoomId}`);
+    return target ? splitRoomTarget(target) : null;
   };
 
   const sorted = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
@@ -965,7 +993,7 @@ export function syncWorkspaceCrossPackRefs(
     const packId = readManifestId(cloned, f.id);
     let fileChanged = false;
 
-    if ((domain === "cast" || domain === "charter") && stationRoomsByPack.size > 0) {
+    if ((domain === "cast" || domain === "charter") && stationRoomSetByPack.size > 0) {
       const defaultRoomPack = packId.startsWith("tacsim.cast.")
         ? `neighborhood.${packId.slice("tacsim.cast.".length)}`
         : "neighborhood.ceres_freeport";
@@ -982,7 +1010,7 @@ export function syncWorkspaceCrossPackRefs(
           roomPack && room.startsWith(`${roomPack}.`) ? room.slice(roomPack.length + 1) : room;
         const validSet = stationRoomSetByPack.get(roomPack);
         if (!validSet || (!validSet.has(room) && !validSet.has(roomNorm))) {
-          const target = resolveRoomTarget(roomPack, roomNorm);
+          const target = resolveRoomTarget(f.id, key, roomPack, roomNorm, room);
           if (target) {
             def.room_pack = target.pack;
             def.room = target.room;
@@ -998,22 +1026,19 @@ export function syncWorkspaceCrossPackRefs(
         const def = raw.def;
         if (allNpcIds.size > 0 && typeof def.npc === "string" && def.npc.trim()) {
           const npcId = def.npc.trim();
-          const npcPack = typeof def.npc_pack === "string" ? def.npc_pack.trim() : "";
           if (!allNpcIds.has(npcId)) {
-            const matchByRoomPack = sortedNpcs.find(
-              (n) => n.room_pack === npcPack || n.pack_id === npcPack,
-            );
-            const fallbackNpc = matchByRoomPack ?? sortedNpcs[0];
-            if (fallbackNpc) {
-              def.npc = fallbackNpc.entry_id;
+            const target = targets.renamedNpc(npcId) || chosen(f.id, key, npcId);
+            if (target) {
+              def.npc = target;
               questRefsSynced += 1;
               fileChanged = true;
             }
           }
         }
-        if (stationRoomsByPack.size > 0 && Array.isArray(def.checkpoints)) {
-          for (const cp of def.checkpoints) {
+        if (stationRoomSetByPack.size > 0 && Array.isArray(def.checkpoints)) {
+          for (const [ci, cp] of def.checkpoints.entries()) {
             if (!isObj(cp)) continue;
+            const cpId = typeof cp.id === "string" && cp.id.trim() ? cp.id.trim() : `cp_${ci}`;
             const cpPack = typeof cp.room_pack === "string" ? cp.room_pack.trim() : "";
             const hasRoomEntry = typeof cp.room_entry === "string" && cp.room_entry.trim().length > 0;
             const cpRoom = hasRoomEntry
@@ -1024,7 +1049,7 @@ export function syncWorkspaceCrossPackRefs(
             if (!cpPack || !cpRoom) continue;
             const validSet = stationRoomSetByPack.get(cpPack);
             if (!validSet || !validSet.has(cpRoom)) {
-              const target = resolveRoomTarget(cpPack, cpRoom);
+              const target = resolveRoomTarget(f.id, `${key}/${cpId}`, cpPack, cpRoom);
               if (target) {
                 cp.room_pack = target.pack;
                 if (hasRoomEntry || "room_entry" in cp) cp.room_entry = target.room;
@@ -1036,7 +1061,7 @@ export function syncWorkspaceCrossPackRefs(
           }
         }
       }
-    } else if (domain === "relay_network" && stationRoomsByPack.size > 0) {
+    } else if (domain === "relay_network" && stationRoomSetByPack.size > 0) {
       for (const key of Object.keys(entries).sort(cmpOrdinal)) {
         const raw = entries[key];
         if (!isObj(raw) || raw.kind !== "relay_network" || !isObj(raw.def)) continue;
@@ -1051,7 +1076,7 @@ export function syncWorkspaceCrossPackRefs(
             const pEntry = typeof place.entry === "string" ? place.entry.trim() : "";
             const validSet = pPack ? stationRoomSetByPack.get(pPack) : undefined;
             if (pPack && pEntry && validSet && !validSet.has(pEntry)) {
-              const target = resolveRoomTarget(pPack, pEntry);
+              const target = resolveRoomTarget(f.id, `${nodeId}.place`, pPack, pEntry);
               if (target) {
                 place.pack = target.pack;
                 place.entry = target.room;
@@ -1072,14 +1097,15 @@ export function syncWorkspaceCrossPackRefs(
               const cPack = typeof covItem.pack === "string" ? covItem.pack.trim() : "";
               const cEntry = typeof covItem.entry === "string" ? covItem.entry.trim() : "";
               const validSet = cPack ? stationRoomSetByPack.get(cPack) : undefined;
-              if (cPack && cEntry && validSet && !validSet.has(cEntry)) {
-                const renamed = overlaySummary.renamedRoomMap[`${cPack}::${cEntry}`] ?? "";
-                if (renamed && validSet.has(renamed)) {
-                  const dedupKey = `${cPack}::${renamed}`;
-                  if (!seen.has(dedupKey)) {
-                    seen.add(dedupKey);
-                    nextCov.push({ ...covItem, pack: cPack, entry: renamed });
-                  }
+              const target =
+                cPack && cEntry && validSet && !validSet.has(cEntry)
+                  ? resolveRoomTarget(f.id, `${nodeId}.coverage`, cPack, cEntry)
+                  : null;
+              if (target) {
+                const dedupKey = `${target.pack}::${target.room}`;
+                if (!seen.has(dedupKey)) {
+                  seen.add(dedupKey);
+                  nextCov.push({ ...covItem, pack: target.pack, entry: target.room });
                 }
                 relayRefsSynced += 1;
                 covChanged = true;
