@@ -1519,22 +1519,40 @@ async fn omitted_memory_while_waiting_for_worldgen_preserves_notes_and_finishes_
             if step >= 3 {
                 assert_eq!(context["memory"], NOTES, "omitted memory must preserve the previous notes");
             }
+            // What the last command's answer must show before each turn is
+            // taken. An answer comes once its commit is stored, which can
+            // outlast the bot's quiet window: the model is then asked before
+            // the answer is on the screen, and waits for it as a real one
+            // would (`docs/flaky-tests.md` row 33). An answer that never comes
+            // ends the run at its own limits.
+            let shown = match step {
+                1 => "Bookstore created with room number",
+                2 => "Bookstore #",
+                4 => "Accepted. Wrote: desc. Draft cleared.",
+                5 => DESCRIPTION,
+                6 => "Market Square #",
+                _ => "",
+            };
+            if !observed.contains(shown) {
+                return reply(json!({"action":"wait", "summary":"Wait for the command's answer."}));
+            }
             let mut action = match step {
                 0 => decision("command", Some("@dig Bookstore=north;n,south;s"), "Create the bookstore and return exit."),
                 1 => {
-                    assert!(observed.contains("Bookstore created with room number"));
                     decision("command", Some("goto north"), "Enter the bookstore.")
                 }
                 2 => {
-                    assert!(observed.contains("Bookstore #"));
                     let mut action = decision("command", Some("@gen here=A tidy secondhand bookstore with wooden shelves and an armchair."), "Request a bookstore draft.");
                     action["memory"] = json!(NOTES);
                     action
                 }
                 3 => {
                     if !observed.contains("Draft ready.") {
-                        assert!(observed.contains("Generating a description for Bookstore"));
-                        if waiting.fetch_add(1, Ordering::SeqCst) == 0 {
+                        // The draft is held until the bot has been asked while
+                        // the world says it is generating.
+                        if observed.contains("Generating a description for Bookstore")
+                            && waiting.fetch_add(1, Ordering::SeqCst) == 0
+                        {
                             release.notify_one();
                         }
                         // Regression: a real provider omitted memory on this turn.
@@ -1545,15 +1563,12 @@ async fn omitted_memory_while_waiting_for_worldgen_preserves_notes_and_finishes_
                     decision("command", Some("@gen/accept desc"), "The draft matches the brief; accept its description.")
                 }
                 4 => {
-                    assert!(observed.contains("Accepted. Wrote: desc. Draft cleared."));
                     decision("command", Some("look"), "Verify the accepted description.")
                 }
                 5 => {
-                    assert!(observed.contains(DESCRIPTION));
                     decision("command", Some("goto south"), "Return to Market Square.")
                 }
                 6 => {
-                    assert!(observed.contains("Market Square #"));
                     decision("done", None, "The bookstore is described and I am back at Market Square.")
                 }
                 n => panic!("unexpected bookstore turn {n}"),
@@ -1641,49 +1656,55 @@ async fn builder_bot_digs_generates_reviews_retries_accepts_and_walks_both_exits
             let history = context["terminal_history"].as_str().unwrap();
             let observed = history.rsplit("[command]").next().unwrap();
             let wait = || {
-                let mut d = decision("wait", None, "Wait for the generated draft before reviewing it.");
+                let mut d = decision("wait", None, "Wait for the last command's answer before going on.");
                 d["wait_ms"] = json!(200);
                 reply(d)
             };
-            let action = match next.load(Ordering::SeqCst) {
+            let turn = next.load(Ordering::SeqCst);
+            // What the last command's answer must show before each turn is
+            // taken, for the reason the bookstore story gives
+            // (`docs/flaky-tests.md` row 33).
+            let shown = match turn {
+                0 => "Market Square",
+                1 => "Rose Garden created with room number",
+                3 => FIRST,
+                5 | 7 | 9 => REVISED,
+                2 | 4 => "Rose Garden #",
+                6 => "Accepted. Wrote: desc. Draft cleared.",
+                8 => "Market Square #",
+                _ => "",
+            };
+            if !observed.contains(shown) { return wait(); }
+            let action = match turn {
                 0 => {
-                    assert!(observed.contains("Market Square"));
                     decision("command", Some("@dig Rose Garden=north;n,south;s"), "Create the requested garden and linked exits.")
                 }
                 1 => {
-                    assert!(observed.contains("Rose Garden created with room number"));
                     assert!(observed.contains("Opened exit north"));
                     assert!(observed.contains("Opened exit south"));
                     decision("command", Some("goto north"), "Enter the new room through its exit.")
                 }
                 2 => {
-                    assert!(observed.contains("Rose Garden #"));
                     decision("command", Some("@gen here=A moonlit rose garden with a marble fountain and a south gate back to the market."), "Generate a draft for the garden.")
                 }
                 3 => {
-                    if !observed.contains(FIRST) { return wait(); }
                     assert!(observed.contains("Worldgen draft for Rose Garden"));
                     decision("command", Some("look"), "Check that the preview has not changed the room yet.")
                 }
                 4 => {
-                    assert!(observed.contains("Rose Garden #"));
                     assert!(!observed.contains(FIRST), "draft must remain uncommitted");
                     decision("command", Some("@gen/retry Use moonlight instead of the summer sun; include the existing south gate."), "Revise the draft to match the requested night setting.")
                 }
                 5 => {
-                    if !observed.contains(REVISED) { return wait(); }
                     decision("command", Some("@gen/accept desc"), "The revised draft matches the brief and existing exit; commit its description.")
                 }
                 6 => {
-                    assert!(observed.contains("Accepted. Wrote: desc. Draft cleared."));
                     decision("command", Some("look"), "Verify the accepted description in the world.")
                 }
                 7 => {
-                    assert!(observed.contains(REVISED));
                     decision("command", Some("goto south"), "Verify the return exit.")
                 }
                 8 => {
-                    assert!(observed.contains("Market Square #"));
                     decision("command", Some("goto north"), "Verify the entrance and persisted description again.")
                 }
                 9 => {

@@ -131,9 +131,9 @@ async fn register(addr: SocketAddr, name: &str) -> (russh::client::Handle<Accept
     .await;
     // `create` logs the new character in itself. Only if the world came up
     // between the two halves of that one command does the rig type the login.
-    let at = term
-        .expect_one_of_after(mark, &[&connected, WORLD_NOT_UP[0]])
-        .await;
+    let mut said: Vec<&str> = vec![&connected];
+    said.extend(WORLD_NOT_UP);
+    let at = term.expect_one_of_after(mark, &said).await;
     if at != 0 {
         when_admitted(
             &mut term,

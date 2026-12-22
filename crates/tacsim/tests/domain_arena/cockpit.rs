@@ -12373,6 +12373,13 @@ async fn o3_the_range_with_the_fill_on_fields_no_machines_and_says_so() {
     o3_until_terminal(&mut rig).await;
 }
 
+/// The dice of the range below. How many rounds the target takes is drawn from
+/// the match's seed, and an unpinned match draws its seed from the OS: over
+/// seeds 1 to 640 the last round landed between 36 and 181 arena seconds, and in
+/// CI one run was still firing at 203, when the story stops
+/// (`docs/flaky-tests.md` row 30). On this seed it lands at 36.
+const O3_RANGE_SEED: u64 = 17;
+
 /// **16b cut O.3: the range's own end**, under paused time (plan item 26's
 /// pattern) — one pilot, `SIM RANGE 1`, the shooter posed four cells behind
 /// the target with both facing east, so every round lands on the rear band.
@@ -12382,7 +12389,9 @@ async fn o3_the_range_with_the_fill_on_fields_no_machines_and_says_so() {
 /// the pilot's own header line carries the hit rate off the real counters.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn o3_a_range_ends_when_its_target_is_out_of_action() {
-    let mut rig = Rig::boot(1);
+    let mut cfg = config();
+    cfg.arena.seed = Some(O3_RANGE_SEED);
+    let mut rig = Rig::boot_with(1, cfg);
     rig.say(0, "sim team red");
     rig.say(0, "sim range 1");
     for (callsign, x) in [("BA", 130), ("RA", 126)] {
