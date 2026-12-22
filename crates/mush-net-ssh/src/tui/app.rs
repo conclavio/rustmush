@@ -233,6 +233,36 @@ pub struct TuiManifest {
 pub const MAX_TUI_BURST_OPS: usize = 16;
 /// What stands between the orders of one palette entry in the input line.
 const ORDER_JOINT: &str = " ; ";
+/// The verbs in the palette's entries of several orders. The server reads no ` ; ` after
+/// any of them.
+const SEQUENCE_VERBS: [&str; 11] = [
+    "+helm/emcon",
+    "+helm/thrust",
+    "+tac/beam",
+    "+tac/pdc",
+    "+tac/railgun",
+    "+tac/scan",
+    "+tac/torp",
+    "EMCON",
+    "FIRE",
+    "HEADING",
+    "SPEED",
+];
+
+/// The orders of a line that holds several (B-138): the palette's, edited or recalled. Any other
+/// line, such as speech that quotes them, is one line and gives `None`.
+fn joined_orders(line: &str) -> Option<impl Iterator<Item = &str>> {
+    let (first, _) = line.split_once(ORDER_JOINT)?;
+    let verb = first.split_whitespace().next()?;
+    SEQUENCE_VERBS
+        .iter()
+        .any(|v| v.eq_ignore_ascii_case(verb))
+        .then(|| {
+            line.split(ORDER_JOINT)
+                .map(str::trim)
+                .filter(|order| !order.is_empty())
+        })
+}
 
 /// Maximum cumulative UTF-8 bytes of submitted command lines accepted from a
 /// single TUI input burst (EXT-P1-5). Matches [`crate::editor::MAX_FEED_OUT_BYTES`]
@@ -725,9 +755,6 @@ pub struct TuiApp {
     /// The chat line was opened by `F1` … `F6` (G.12b): Esc drops the order
     /// rather than keeping it as a draft.
     order_prefill: bool,
-    /// The orders of the palette entry last filled in, when it holds several: the line shows
-    /// them joined with ` ; `, and Enter sends each as its own (B-138).
-    order_sequence: Vec<String>,
     /// A key showed or hid screen 0's picture (G.12b): `feed_input`'s burst
     /// repaints.
     pixel_moved: bool,
@@ -1151,7 +1178,6 @@ impl TuiApp {
             pixel: PixelView::new(),
             cockpit_text: false,
             order_prefill: false,
-            order_sequence: Vec::new(),
             pixel_moved: false,
             sounds: super::sound::Sounds::new(),
             port_walk: PortWalkState::new(),
@@ -5747,16 +5773,9 @@ impl TuiApp {
             r.push_respond((id, epoch, choice));
             return;
         }
-        // The palette's several orders, edited or not, go one by one. A line that holds none
-        // of them (a pose with ` ; ` in it) is the player's own and goes whole.
-        let parts: Vec<&str> = line.split(ORDER_JOINT).map(str::trim).collect();
-        if parts.len() > 1
-            && parts
-                .iter()
-                .any(|p| self.order_sequence.iter().any(|o| o == p))
-        {
-            for part in parts.into_iter().filter(|p| !p.is_empty()) {
-                self.submit_line_with_budget(part.to_string(), r, budget);
+        if let Some(orders) = joined_orders(&line) {
+            for order in orders {
+                self.submit_line_with_budget(order.to_string(), r, budget);
             }
             return;
         }
@@ -7690,9 +7709,7 @@ impl TuiApp {
             match action {
                 PaletteQuestAction::SubmitCommands(cmds) => {
                     let fill = if cmds.len() > 1 {
-                        let all = cmds.join(ORDER_JOINT);
-                        self.order_sequence = cmds;
-                        all
+                        cmds.join(ORDER_JOINT)
                     } else if !e.insert.trim().is_empty() {
                         e.insert
                     } else {
@@ -15538,6 +15555,12 @@ mod tests {
                 }
             }
         });
+        // The terminal reports held letters, so a second `g` is a second press.
+        for keys in ["\x1b[?0u", "p", "p", "\x1b[?15u"] {
+            app.feed_input(keys.as_bytes());
+            app.pixel_sync();
+        }
+        assert!(app.pixel_active() && app.pixel.letters_held());
         assert!(app.feed_input(b"g").submit.is_empty());
         let text = super::super::frame_text(&mut app, 120, 40);
         assert!(text.contains("BA is neutral. Press a"), "{text}");
@@ -17430,6 +17453,54 @@ mod tests {
             pose.submit.last().map(String::as_str),
             Some(":nods ; waits")
         );
+        let speech = "say do +helm/emcon ghost ; +helm/thrust 0";
+        let said = app.feed_input(format!("{speech}\r").as_bytes());
+        assert_eq!(said.submit, [speech], "quoted orders are speech");
+
+        // Every order edited, and a line recalled after another entry was picked.
+        app.feed_input(b"\x0bsilent running\r\x15");
+        let all = app.feed_input(b"+helm/emcon passive ; +helm/thrust 50\r");
+        assert_eq!(all.submit, ["+helm/emcon passive", "+helm/thrust 50"]);
+        app.feed_input(b"\x0bbattle stations\r");
+        let stations = ["+helm/emcon combat", "+tac/pdc auto", "+tac/scan"];
+        assert_eq!(app.feed_input(b"\r").submit, stations);
+        app.feed_input(b"\x0bsilent running\r");
+        app.feed_input(b"\r");
+        app.feed_input(b"\x1b[A\x1b[A");
+        assert_eq!(app.line.text(), stations.join(ORDER_JOINT));
+        assert_eq!(app.feed_input(b"\r").submit, stations);
+    }
+
+    /// B-138: every builder of several orders opens with a verb the split knows.
+    #[test]
+    fn b138_every_order_sequence_is_split() {
+        use super::super::{ground_tactics as gt, space_tactics as st};
+        let ground = |free: bool| {
+            serde_json::json!({
+                "seated": true, "heading_deg": 90, "max_speed_kph": 60, "ecm": "on",
+                "weapons_free": free, "lock_designator": "BA",
+                "contacts": [{ "designator": "BA", "relation": "hostile", "range_m": 200 }],
+                "weapons": [{ "id": "cannon", "ammo": 9 }, { "id": "mg", "ammo": 9 }]
+            })
+        };
+        let space = st::SpaceFireSnapshot::decode(&serde_json::json!({
+            "hull_pct": 90,
+            "fire": { "lock_id": "K1", "mounts": [
+                { "id": "L1", "family": "laser", "state": "ready", "mode": "offense" },
+                { "id": "R1", "family": "spinal", "state": "ready", "rounds": 2, "rounds_max": 9 }
+            ] }
+        }));
+        for orders in [
+            gt::build_evade_break_commands(&ground(true)),
+            gt::build_ground_stance_commands(&ground(true), "ambush"),
+            gt::build_ground_stance_commands(&ground(false), "assault"),
+            st::evaluate_space_alpha_strike(&space, false, false, 1),
+        ] {
+            assert!(orders.len() > 1, "{orders:?}");
+            let line = orders.join(ORDER_JOINT);
+            let split: Vec<&str> = joined_orders(&line).expect("a known verb").collect();
+            assert_eq!(split, orders);
+        }
     }
 
     /// B-139: the palette's docking brake and dampeners work on a terminal without pictures.
