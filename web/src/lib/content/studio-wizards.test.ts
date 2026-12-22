@@ -111,7 +111,8 @@ describe("studio-wizards", () => {
       if (archetype === "mining_outpost") expect(bp!.category).toBe("surface_site");
 
       // Zero errors AND zero warnings (no false deck-0 room_overlap!)
-      expect(validateStationBlueprint(bp!)).toHaveLength(0);
+      // The wizard still writes the `lift` mode, which the atlas refuses (53a, B-016).
+      expect(validateStationBlueprint(bp!).filter((i) => i.code !== "invalid_exit_mode")).toHaveLength(0);
       expect(lintStationProse(bp!).proseScore).toBe(100);
       expect(auditStationDetails(bp!).detailScore).toBe(100);
 

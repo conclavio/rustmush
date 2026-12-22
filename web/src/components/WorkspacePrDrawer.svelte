@@ -61,6 +61,7 @@
   } from "$lib/content/release-dossier";
   import {
     auditWorkspaceCrossPackRefs,
+    crossPackFindingKey,
     syncWorkspaceCrossPackRefs,
   } from "$lib/content/staged-catalog-overlay";
   import {
@@ -146,6 +147,13 @@
   const qualityDeltaById = $derived(new Map(qualityDelta.rows.map((r) => [r.id, r])));
   const prQualityMarkdown = $derived(buildPrQualitySectionMarkdown(qualityRollup, qualityDelta));
   const crossPackAudit = $derived(auditWorkspaceCrossPackRefs(stagedFiles, catalog));
+  /** What the author chose for the broken references that no known rename explains. */
+  let crossPackChoices = $state<Record<string, string>>({});
+  const crossPackSyncCount = $derived(
+    crossPackAudit.autoSyncableCount +
+      crossPackAudit.findings.filter((f) => f.candidates.includes(crossPackChoices[crossPackFindingKey(f)] ?? ""))
+        .length,
+  );
   const executiveCatalogMatrix = $derived(auditWorkspaceCatalogExecutiveMatrix(stagedFiles, catalog));
   const executiveMatrixDelta = $derived(auditWorkspaceExecutiveMatrixDelta(stagedFiles, catalog));
   let executiveDossierCopyNote = $state<string>("");
@@ -180,7 +188,7 @@
 
   function applyCrossPackRefSync(): void {
     if (!onApplyBatchEdits || stagedFiles.length === 0) return;
-    const res = syncWorkspaceCrossPackRefs(stagedFiles, catalog);
+    const res = syncWorkspaceCrossPackRefs(stagedFiles, catalog, crossPackChoices);
     if (!res.synced) {
       localNotice = res.summary;
       return;
@@ -189,6 +197,7 @@
       res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
       res.summary,
     ) === false) return;
+    crossPackChoices = {};
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
@@ -907,14 +916,14 @@
           >
             Refs {crossPackAudit.grade} ({crossPackAudit.clean ? `${crossPackAudit.totalLinksChecked} ok` : `${crossPackAudit.brokenLinksCount} broken`})
           </button>
-          {#if crossPackAudit.autoSyncableCount > 0 && onApplyBatchEdits}
+          {#if crossPackSyncCount > 0 && onApplyBatchEdits}
             <button
               type="button"
               class="primary-btn"
               data-testid="workspace-cross-pack-sync-btn"
               onclick={applyCrossPackRefSync}
             >
-              Sync Cross-Pack Refs ({crossPackAudit.autoSyncableCount})
+              Sync Cross-Pack Refs ({crossPackSyncCount})
             </button>
           {/if}
         {/if}
@@ -1242,14 +1251,14 @@
         <strong>
           Cross-Pack Reference Consistency: Grade {crossPackAudit.grade} ({crossPackAudit.consistencyScore}% · {crossPackAudit.totalLinksChecked} link(s) checked · {crossPackAudit.brokenLinksCount} broken{#if crossPackAudit.causedByStagedEditCount > 0} · {crossPackAudit.causedByStagedEditCount} from staged edits{/if})
         </strong>
-        {#if crossPackAudit.autoSyncableCount > 0 && onApplyBatchEdits}
+        {#if crossPackSyncCount > 0 && onApplyBatchEdits}
           <button
             type="button"
             class="primary-btn"
             data-testid="workspace-drawer-cross-pack-sync-btn"
             onclick={applyCrossPackRefSync}
           >
-            Sync Cross-Pack Refs ({crossPackAudit.autoSyncableCount})
+            Sync Cross-Pack Refs ({crossPackSyncCount})
           </button>
         {/if}
       </div>
@@ -1269,6 +1278,17 @@
               <span>{f.message}</span>
               {#if f.suggestedTarget}
                 <span>-&gt; {f.suggestedTarget}</span>
+              {:else if f.candidates.length > 0 && onApplyBatchEdits}
+                <select
+                  aria-label={`Choose a target for ${f.sourceEntryId}`}
+                  value={crossPackChoices[crossPackFindingKey(f)] ?? ""}
+                  onchange={(e) => (crossPackChoices[crossPackFindingKey(f)] = e.currentTarget.value)}
+                >
+                  <option value="">Choose a target…</option>
+                  {#each f.candidates as c (c)}
+                    <option value={c}>{c}</option>
+                  {/each}
+                </select>
               {/if}
             </div>
           {/each}

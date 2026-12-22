@@ -216,6 +216,11 @@ namespace TacSim.UI
         public readonly List<StudioLookCatalogEntry> Looks = new List<StudioLookCatalogEntry>();
         public readonly List<StudioModelCatalogEntry> Models = new List<StudioModelCatalogEntry>();
         public StudioAuditSummary Audit;
+        /// <summary>The server's gun, ammunition and space mount packs, as far as they are read.</summary>
+        public readonly List<JsonNode> GunPacks = new List<JsonNode>();
+        public bool GunPacksUnread;
+        /// <summary>The last read of them failed. The next catalog reads them again.</summary>
+        public bool GunPacksFailed;
 
         public static ContentStudioCatalog Empty()
         {
@@ -739,7 +744,14 @@ namespace TacSim.UI
     /// </summary>
     public sealed class StudioDocumentHistory
     {
-        private readonly List<string> _undo = new List<string>();
+        private readonly struct Step
+        {
+            public readonly string Text;
+            public readonly bool Batch;
+            public Step(string text, bool batch) { Text = text; Batch = batch; }
+        }
+
+        private readonly List<Step> _undo = new List<Step>();
         private readonly List<string> _redo = new List<string>();
         private readonly int _limit;
 
@@ -750,16 +762,20 @@ namespace TacSim.UI
 
         public bool CanUndo => _undo.Count > 0;
         public bool CanRedo => _redo.Count > 0;
+        /// <summary>Whether the step that Undo takes back next is that of a batch edit.</summary>
+        public bool AtBatch => _undo.Count > 0 && _undo[_undo.Count - 1].Batch;
         public int UndoCount => _undo.Count;
         public int RedoCount => _redo.Count;
 
-        public void Record(JsonNode snapshot)
+        /// <param name="batch">Marks the step of an edit that changed other packs too.</param>
+        public void Record(JsonNode snapshot, bool batch = false)
         {
             if (snapshot == null) return;
             string encoded = snapshot.ToJson();
-            if (_undo.Count > 0 && string.Equals(_undo[_undo.Count - 1], encoded, StringComparison.Ordinal))
+            if (!batch && _undo.Count > 0 && !AtBatch &&
+                string.Equals(_undo[_undo.Count - 1].Text, encoded, StringComparison.Ordinal))
                 return;
-            _undo.Add(encoded);
+            _undo.Add(new Step(encoded, batch));
             if (_undo.Count > _limit)
                 _undo.RemoveAt(0);
             _redo.Clear();
@@ -768,7 +784,7 @@ namespace TacSim.UI
         public JsonNode Undo(JsonNode current)
         {
             if (_undo.Count == 0) return null;
-            string prev = _undo[_undo.Count - 1];
+            string prev = _undo[_undo.Count - 1].Text;
             _undo.RemoveAt(_undo.Count - 1);
             if (current != null)
                 _redo.Add(current.ToJson());
@@ -781,8 +797,14 @@ namespace TacSim.UI
             string next = _redo[_redo.Count - 1];
             _redo.RemoveAt(_redo.Count - 1);
             if (current != null)
-                _undo.Add(current.ToJson());
+                _undo.Add(new Step(current.ToJson(), false));
             return JsonNode.Parse(next);
+        }
+
+        /// <summary>An undone batch edit cannot be redone for one document alone.</summary>
+        public void DropRedo()
+        {
+            _redo.Clear();
         }
 
         public void Clear()
@@ -1079,6 +1101,23 @@ namespace TacSim.UI
         private static bool SameApartFromDigest(JsonNode a, JsonNode b)
         {
             return string.Equals(TextWithoutDigest(a), TextWithoutDigest(b), StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// The text of a pack without what a check writes into it: the digest, the version and the
+        /// versions it pins. Two texts that differ only there hold the same work of the author.
+        /// </summary>
+        public static string TextApartFromSigning(JsonNode doc)
+        {
+            var copy = doc.Clone();
+            if (copy.IsObject && copy["manifest"].IsObject)
+            {
+                copy["manifest"].RemoveKey("version");
+                if (copy["manifest"]["requires"].IsArray)
+                    foreach (var req in copy["manifest"]["requires"].AsArray())
+                        if (req.IsObject) req.RemoveKey("version");
+            }
+            return TextWithoutDigest(copy);
         }
 
         private static string TextWithoutDigest(JsonNode doc)

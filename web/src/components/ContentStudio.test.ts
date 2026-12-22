@@ -134,6 +134,8 @@ const UNIT_DOC: JsonValue = {
   },
 };
 
+const FRIGATE_DOC = JSON.parse(JSON.stringify(UNIT_DOC).replaceAll("corvette", "frigate")) as JsonValue;
+
 describe("ContentStudio.svelte", () => {
   beforeEach(() => {
     globalThis.localStorage?.clear();
@@ -305,6 +307,39 @@ describe("ContentStudio.svelte", () => {
     await waitFor(() => expect(screen.getByText(/Workspace & PR \(1\)/)).toBeTruthy());
   });
 
+  it("says when a gun pack could not be read, and reads it again on a press", async () => {
+    const client = new FakeStudioClient();
+    let ammoReads = 0;
+    const catalog = {
+      ...(SAMPLE_CATALOG as Record<string, JsonValue>),
+      packs: [
+        ...((SAMPLE_CATALOG as { packs: JsonValue[] }).packs),
+        {
+          id: "tacsim.pack.he_105", repo_path: "ammunition/he_105.json", family: "component",
+          kind: "rules_definition", version: 1, entry_count: 1, latched_version: null, retired: false,
+        },
+      ],
+    };
+    client.autoRespond = (req) => {
+      if (req.op === "catalog") return { status: "catalog", catalog };
+      if (req.op !== "read" || req.id.startsWith("repository/")) return null;
+      if (req.id === "tacsim.pack.he_105" && ++ammoReads === 1) {
+        return { status: "error", code: "timeout", message: "No answer." };
+      }
+      return {
+        status: "document", id: req.id, repo_path: "units/corvette.json", content: UNIT_DOC,
+        latched_version: null, retired: false,
+      };
+    };
+    render(ContentStudio, { props: { app: makeFakeApp(client) } });
+    await waitFor(() => expect(ammoReads).toBe(1));
+    await fireEvent.click(screen.getByRole("tab", { name: /Ships & Units/ }));
+    await waitFor(() => expect(screen.getByTestId("gun-packs-unread")).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: "Read them again" }));
+    await waitFor(() => expect(ammoReads).toBe(2));
+    await waitFor(() => expect(screen.queryByTestId("gun-packs-unread")).toBeNull());
+  });
+
   // --- 53a, unit CS.7: the workspace keeps the author's work ---
 
   const AUTOSAVE_KEY = "rustmush.content_studio.workspace_autosave.v1";
@@ -359,6 +394,146 @@ describe("ContentStudio.svelte", () => {
       expect(stagedInStorage()[0], op).toMatchObject({ checked: false, currentDoc: JSON.parse(crewNamed("Second")) });
       cleanup();
     }
+  });
+
+  const undo = () => screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+  const texts = () => stagedInStorage().map((f) => JSON.stringify(f.currentDoc));
+
+  /** Open the studio with the crew and a unit staged, both of which name Kessler. */
+  async function openTwoStaged(alsoFrigate = false): Promise<FakeStudioClient> {
+    const unit = JSON.parse(JSON.stringify(UNIT_DOC).replace('"label":"', '"label":"Kessler ')) as JsonValue;
+    const file = (id: string, repoPath: string, doc: JsonValue) => ({
+      id, repoPath, baselineDoc: null, currentDoc: doc, checked: false, digest: null, refusals: [],
+      cascade: false, latchedVersion: null, preserveHistorical: false,
+    });
+    globalThis.localStorage.setItem(
+      AUTOSAVE_KEY,
+      JSON.stringify({
+        schema: 1,
+        kind: "rustmush_content_workspace_snapshot",
+        files: [
+          file("tacsim.crew.ceres", "crew/ceres.json", CREW_DOC),
+          file("tacsim.pack.corvette", "units/corvette.json", unit),
+          ...(alsoFrigate ? [file("tacsim.pack.frigate", "units/frigate.json", FRIGATE_DOC)] : []),
+        ],
+      }),
+    );
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    return client;
+  }
+
+  async function renameKessler(fileFilter = ""): Promise<void> {
+    await fireEvent.click(screen.getByRole("button", { name: "Global Search (Ctrl+K)" }));
+    await fireEvent.click(screen.getByTestId("toggle-refactor-mode-btn"));
+    await fireEvent.input(screen.getByLabelText("Refactor find text"), { target: { value: "Kessler" } });
+    await fireEvent.input(screen.getByLabelText("Refactor replace text"), { target: { value: "Varga" } });
+    await fireEvent.input(screen.getByLabelText("Refactor file filter"), { target: { value: fileFilter } });
+    await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+  }
+
+  it("B-159: Undo takes a batch edit back in every pack, also in those that are not open", async () => {
+    await openTwoStaged();
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Kessler Two") } });
+    const before = texts();
+    expect(before).toHaveLength(2);
+
+    await renameKessler();
+    expect(texts().every((t) => t.includes("Varga") && !t.includes("Kessler"))).toBe(true);
+
+    // An edit after the batch goes first, then the batch as a whole, then the edit before it.
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+    await fireEvent.click(undo());
+    expect(rawEditor().value).toContain("Varga Two");
+    await fireEvent.click(undo());
+    expect(texts()).toEqual(before);
+    expect(rawEditor().value).toBe(crewNamed("Kessler Two"));
+    expect((screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(undo());
+    expect(rawEditor().value).toBe(crewNamed("Kessler"));
+
+    // A batch over other packs only: an edit made after it in the open pack still goes first.
+    await fireEvent.input(screen.getByLabelText("Refactor file filter"), { target: { value: "units" } });
+    await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+    await fireEvent.click(undo());
+    expect(rawEditor().value).toBe(crewNamed("Kessler"));
+    expect(texts()[1]).toContain("Varga");
+    await fireEvent.click(undo());
+    expect(texts()[1]).toBe(before[1]);
+  });
+
+  it("B-159: a check does not split a batch edit, and Undo refuses to take half of it back", async () => {
+    const client = await openTwoStaged();
+    const before = texts();
+    /** The server's answer: signed, under a new version, with the keys in its own order. */
+    const sign = async (id: string, change: (doc: Record<string, unknown>) => void = () => {}) => {
+      const sent = lastInvoke(client, "check");
+      const { manifest, ...rest } = stagedInStorage().find((f) => f.id === id)!.currentDoc as Record<string, unknown>;
+      const pack = { ...rest, manifest: { ...(manifest as object), version: 9, digest: "1".repeat(64) } };
+      change(pack);
+      client.reply(sent.id, {
+        status: "checked", id, repo_path: "crew/ceres.json", refusals: [], pack, digest: "1".repeat(64), cascade: [],
+      } as unknown as ContentStudioResponse);
+      await waitFor(() => expect(stagedInStorage().find((f) => f.id === id)!.checked).toBe(true));
+    };
+    await renameKessler();
+    await fireEvent.click(screen.getByRole("button", { name: "Check & Sign" }));
+    await sign("tacsim.crew.ceres");
+    await fireEvent.click(undo());
+    expect(texts()).toEqual(before);
+
+    // Something else changed the crew since: neither pack goes back, and the message names the crew.
+    await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+    await fireEvent.click(screen.getByRole("button", { name: "Check & Sign" }));
+    await sign("tacsim.crew.ceres", (doc) => (doc.note = "changed"));
+    const now = texts();
+    await fireEvent.click(undo());
+    expect(texts()).toEqual(now);
+    expect(screen.getByText(/cannot take the batch edit back: tacsim\.crew\.ceres changed/)).toBeTruthy();
+  });
+
+  it("B-159: Undo passes a batch that changed since, and takes the batch before it back whole", async () => {
+    for (const editBetween of [false, true]) {
+      await openTwoStaged(true);
+      const before = texts();
+      await renameKessler();
+      const renamed = texts();
+      if (editBetween) await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+      // The second batch is in the frigate only, which then goes back to its old text.
+      await fireEvent.input(screen.getByLabelText("Refactor find text"), { target: { value: "Corvette" } });
+      await fireEvent.input(screen.getByLabelText("Refactor replace text"), { target: { value: "Frigate" } });
+      await fireEvent.input(screen.getByLabelText("Refactor file filter"), { target: { value: "frigate" } });
+      await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+      expect(texts()[1]).toBe(renamed[1]);
+      expect(texts()[2]).not.toBe(before[2]);
+      await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+      await fireEvent.click(screen.getAllByRole("button", { name: "Revert" })[2]!);
+      expect(texts()).toHaveLength(2);
+
+      await fireEvent.click(undo());
+      if (editBetween) {
+        expect(texts()).toEqual(renamed.slice(0, 2));
+        expect(screen.getByText(/Left the last batch edit in place: tacsim\.pack\.frigate changed/)).toBeTruthy();
+        await fireEvent.click(undo());
+      }
+      expect(texts()).toEqual(before.slice(0, 2));
+      expect(undo().disabled).toBe(true);
+      cleanup();
+    }
+  });
+
+  it("B-159: a batch edit can still be undone after an edit elsewhere and another pack opened", async () => {
+    await openTwoStaged();
+    const before = texts();
+    await renameKessler("units");
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+    await fireEvent.click(screen.getByRole("tab", { name: /Units/ }));
+    await waitFor(() => expect(rawEditor().value).toContain("Varga"));
+    await fireEvent.click(undo());
+    expect(texts()[1]).toBe(before[1]);
+    expect(texts()[0]).toContain("Later");
   });
 
   it("B-048: does not sign, publish or write over raw text that does not parse yet", async () => {
@@ -740,9 +915,8 @@ describe("ContentStudio.svelte", () => {
     await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(JSON.stringify(stagedInStorage()[0]!.currentDoc)).toContain("tacsim.crew.ceres/quest.one");
 
-    await fireEvent.click(screen.getByTestId("batch-undo-btn"));
+    await fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(stagedInStorage()[0]!.currentDoc).toEqual(doc);
-    expect(screen.queryByTestId("batch-undo-btn")).toBeNull();
   });
 
   it("B-047: a publish from the map brings its cascade, and one without a check does not sign", async () => {

@@ -332,7 +332,7 @@ describe("pack-cloner", () => {
       "atlas/neighborhood.ceres_freeport.json",
       verified.result,
       null,
-      [{ id: "neighborhood.vesta_freeport", repoPath: "atlas/neighborhood.vesta_freeport.json" }],
+      [{ id: "neighborhood.vesta_freeport", repoPath: "atlas/neighborhood.vesta_freeport.json", currentDoc: null }],
     );
     expect(dupCheck.packIdCollision).toBe(true);
     expect(dupCheck.readyToStage).toBe(false);

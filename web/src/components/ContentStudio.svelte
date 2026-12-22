@@ -8,6 +8,7 @@
   import type { GameApp } from "$lib/game.svelte";
   import type { JsonValue } from "$lib/proto";
   import { ContentStudioRpc, readForEdit } from "$lib/content/rpc";
+  import { readServerGunPacks } from "$lib/content/shipped-guns";
   import CatalogStudio from "./CatalogStudio.svelte";
   import CorridorStudio from "./CorridorStudio.svelte";
   import NpcStudio from "./NpcStudio.svelte";
@@ -35,6 +36,7 @@
     formatStagedFileContent,
     fullRepoPath,
     historicalVersionOf,
+    textApartFromSigning,
     type PreflightFileReport,
     type StagedWorkspaceFile,
   } from "$lib/content/workspace-pr";
@@ -283,36 +285,20 @@
     errorMessage = "";
   }
 
-  /** The last change of several files at once, kept so that it can be taken back whole. */
-  let batchUndo = $state.raw<{
-    summary: string;
-    files: Array<{ id: string; before: JsonValue; after: JsonValue }>;
-  } | null>(null);
-
-  function undoBatchWorkspaceEdits(): void {
-    const last = batchUndo;
-    if (!last) return;
-    const same = last.files.filter(
-      (f) => JSON.stringify(workspace.get(f.id)?.currentDoc) === JSON.stringify(f.after),
-    );
-    const edited = last.files.filter((f) => !same.includes(f)).map((f) => f.id);
-    if (!applyBatchWorkspaceEdits(same.map((f) => ({ id: f.id, nextDoc: f.before })), "")) return;
-    batchUndo = null;
-    statusMessage =
-      `Took back the change of ${same.length} file(s).` +
-      (edited.length > 0 ? ` Edited since, so left as they are: ${edited.join(", ")}.` : "");
-  }
-
   function applyBatchWorkspaceEdits(
     updates: Array<{ id: string; nextDoc: JsonValue }>,
     summary: string,
   ): boolean {
     if (refuseOverRawDraft(updates.map((u) => u.id))) return false;
-    const files: Array<{ id: string; before: JsonValue; after: JsonValue }> = [];
+    const files: BatchStep["files"] = [];
     for (const u of updates) {
       const existing = workspace.get(u.id);
       if (!existing) continue;
-      files.push({ id: u.id, before: existing.currentDoc, after: u.nextDoc });
+      files.push({
+        id: u.id,
+        before: JSON.stringify(existing.currentDoc),
+        after: JSON.stringify(u.nextDoc),
+      });
       workspace.stageEdit(
         existing.id,
         existing.repoPath,
@@ -320,17 +306,66 @@
         u.nextDoc,
         existing.latchedVersion,
       );
-      if (u.id === selectedPackId) {
-        if (documentJson !== null) history.record(documentJson);
-        syncHistoryFlags();
-        documentJson = JSON.parse(JSON.stringify(u.nextDoc)) as JsonValue;
-        rawEditorText = `${JSON.stringify(u.nextDoc, null, 2)}\n`;
+    }
+    if (files.length > 0) {
+      batchSteps.push({ files });
+      // The open document gets a step also when the batch did not touch it: Undo goes back in order.
+      if (documentJson !== null) history.record(documentJson, true);
+      const open = updates.find((u) => u.id === selectedPackId && workspace.get(u.id));
+      if (open) {
+        documentJson = JSON.parse(JSON.stringify(open.nextDoc)) as JsonValue;
+        rawEditorText = `${JSON.stringify(open.nextDoc, null, 2)}\n`;
       }
     }
     syncWorkspaceSnapshot();
-    batchUndo = files.length > 0 ? { summary, files } : null;
+    syncHistoryFlags();
     statusMessage = `Batch rebalance staged: ${summary}`;
     return true;
+  }
+
+  /** The last batch edit, unless the open document has newer edits: Undo takes those back first. */
+  function nextBatch(): BatchStep | null {
+    return history.atBatch || !history.canUndo ? (batchSteps.at(-1) ?? null) : null;
+  }
+
+  /** The packs of a batch edit that something other than a check has changed since. */
+  function changedSinceBatch(step: BatchStep): string[] {
+    return step.files
+      .filter((f) => {
+        const now = workspace.get(f.id)?.currentDoc;
+        return now === undefined || textApartFromSigning(now) !== textApartFromSigning(JSON.parse(f.after));
+      })
+      .map((f) => f.id);
+  }
+
+  /** Forget the last batch edit together with its step in the history. */
+  function dropBatchStep(): void {
+    batchSteps.pop();
+    if (!history.atBatch) return;
+    history.undo(documentJson);
+    history.dropRedo();
+  }
+
+  /** Take a batch edit back in all of its packs: half of a rename would break the references. */
+  function undoBatch(step: BatchStep): void {
+    if (refuseOverRawDraft(step.files.map((f) => f.id))) return;
+    dropBatchStep();
+    for (const f of step.files) {
+      const existing = workspace.get(f.id);
+      if (!existing) continue;
+      const before = JSON.parse(f.before) as JsonValue;
+      workspace.stageEdit(f.id, existing.repoPath, existing.baselineDoc, before, existing.latchedVersion);
+      if (f.id === selectedPackId) {
+        history.dropRedo();
+        documentJson = before;
+        rawEditorText = JSON.stringify(before, null, 2);
+        computedDigest = null;
+      }
+    }
+    syncWorkspaceSnapshot();
+    syncHistoryFlags();
+    statusMessage = `Took back the batch edit in ${step.files.length} pack(s).`;
+    errorMessage = "";
   }
 
   function submitCloneActive(): void {
@@ -369,6 +404,9 @@
   }
 
   const history = new DocumentHistory<JsonValue>();
+  /** One batch edit, with the text of each pack before and after it. */
+  type BatchStep = { files: Array<{ id: string; before: string; after: string }> };
+  let batchSteps: BatchStep[] = [];
   let canUndo = $state<boolean>(false);
   let canRedo = $state<boolean>(false);
 
@@ -555,8 +593,7 @@
     documentJson = res.primary.doc;
     rawEditorText = JSON.stringify(res.primary.doc, null, 2);
     history.clear();
-    canUndo = false;
-    canRedo = false;
+    syncHistoryFlags();
     showWizard = false;
     statusMessage = res.summary;
     errorMessage = "";
@@ -695,6 +732,25 @@
     };
   });
 
+  let gunPackReads = 0;
+  let gunPacksFailed = $state(false);
+
+  function takeCatalog(raw: JsonValue): void {
+    const docs = catalog.server_packs?.docs ?? [];
+    catalog = { ...parseCatalog(raw), server_packs: { docs, unread: true } };
+    void readGunPacks();
+  }
+
+  async function readGunPacks(): Promise<void> {
+    if (!rpc) return;
+    const turn = ++gunPackReads;
+    gunPacksFailed = false;
+    const read = await readServerGunPacks(rpc, catalog.packs);
+    if (turn !== gunPackReads) return;
+    catalog = { ...catalog, server_packs: read };
+    gunPacksFailed = read.unread;
+  }
+
   async function refreshCatalogAndLoad(initialPackId?: string): Promise<void> {
     if (!rpc) return;
     loading = true;
@@ -706,7 +762,7 @@
       return;
     }
     if (res.status === "catalog") {
-      catalog = parseCatalog(res.catalog);
+      takeCatalog(res.catalog);
       const target = initialPackId ?? selectedPackId;
       if (target) {
         await loadPack(target);
@@ -893,7 +949,8 @@
   }
 
   function syncHistoryFlags(): void {
-    canUndo = history.canUndo;
+    const step = nextBatch();
+    canUndo = history.canUndo || (step !== null && changedSinceBatch(step).length === 0);
     canRedo = history.canRedo;
   }
 
@@ -966,6 +1023,25 @@
       rawEditorText = JSON.stringify(documentJson, null, 2);
       errorMessage = "";
       syncWorkspaceSnapshot();
+      return;
+    }
+    const batch = nextBatch();
+    const changed = batch ? changedSinceBatch(batch) : [];
+    if (batch && changed.length === 0) {
+      undoBatch(batch);
+      return;
+    }
+    if (batch && history.atBatch) {
+      if (batch.files.some((f) => f.id === selectedPackId)) {
+        errorMessage = `Undo cannot take the batch edit back: ${changed.join(", ")} changed after it, and the other packs of the batch must go back together with it.`;
+        return;
+      }
+      // The batch did not touch the open document, whose own older edits can still go back.
+      // The step before it can be another batch, so Undo starts over.
+      dropBatchStep();
+      statusMessage = `Left the last batch edit in place: ${changed.join(", ")} changed after it.`;
+      syncHistoryFlags();
+      undoEdit();
       return;
     }
     const prev = history.undo(documentJson);
@@ -1196,7 +1272,7 @@
       showActiveStagedCopy();
       const catRes = await rpc.request({ op: "catalog" });
       if (catRes.status === "catalog") {
-        catalog = parseCatalog(catRes.catalog);
+        takeCatalog(catRes.catalog);
         const updatedPack = catalog.packs.find((p) => p.id === selectedPackId);
         if (updatedPack) {
           latchedVersion = updatedPack.latched_version;
@@ -1596,14 +1672,6 @@
   {#if statusMessage}
     <div class="banner ok">{statusMessage}</div>
   {/if}
-  {#if batchUndo}
-    <div class="banner" data-testid="batch-undo-banner">
-      <button type="button" data-testid="batch-undo-btn" onclick={undoBatchWorkspaceEdits}>
-        Undo the change of {batchUndo.files.length} file(s)
-      </button>
-      {batchUndo.summary}
-    </div>
-  {/if}
 
   {#if cascadePacks.length > 0}
     <div class="banner cascade" data-testid="cascade-notice-banner">
@@ -1677,6 +1745,13 @@
     </div>
 
     <div class="editor-pane">
+      {#if gunPacksFailed && (subTab === "units" || subTab === "components" || subTab === "workspace")}
+        <div class="banner" role="status" data-testid="gun-packs-unread">
+          The server's gun, ammunition and space mount packs could not all be read. A gun may be scored
+          with its shipped figures, and a reference that leads nowhere is not marked.
+          <button type="button" class="small-btn" onclick={() => void readGunPacks()}>Read them again</button>
+        </div>
+      {/if}
       {#if subTab === "stations"}
         <StationLayoutStudio
           {documentJson}
@@ -1688,6 +1763,7 @@
           companionRevisionOf={(id) => workspace.revisionOf(id)}
           companionRefusal={rawDraftRefusal}
           onCompanionPublished={applyCompanionPublish}
+          onOpenPack={openPackInEditor}
           onStatus={(msg) => (statusMessage = msg)}
           onError={(msg) => (errorMessage = msg)}
         />

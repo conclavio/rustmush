@@ -7550,7 +7550,7 @@ namespace TacSim.Tests
 
                 emittedVerbs.Clear();
                 hud.Overlays.ClickAutoFireToggleForTests();
-                CollectionAssert.AreEqual(new[] { "FIRE FREE", "FIRE ALL WHEN odds >= 60" }, emittedVerbs);
+                CollectionAssert.AreEqual(new[] { "FIRE FREE", "FIRE ALL WHEN odds >= 60 AND target = best_hostile" }, emittedVerbs);
 
                 // Server confirms slots #1 (lock) and #2 (fire) -> cycling odds updates rule immediately; toggling disarms via exact MIND RULE <slot> OFF
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -7573,7 +7573,7 @@ namespace TacSim.Tests
                 emittedVerbs.Clear();
                 hud.Overlays.CycleAutoFireOddsForTests();
                 Assert.AreEqual(80, hud.Overlays.AutoFireOddsThresholdPct);
-                CollectionAssert.AreEqual(new[] { "FIRE ALL WHEN odds >= 80" }, emittedVerbs);
+                CollectionAssert.AreEqual(new[] { "FIRE ALL WHEN odds >= 80 AND target = best_hostile" }, emittedVerbs);
 
                 emittedVerbs.Clear();
                 hud.Overlays.ClickAutoLockToggleForTests();
@@ -8292,7 +8292,7 @@ namespace TacSim.Tests
                     ""heat"": { ""heat"": 990, ""max"": 1000, ""overheated"": true },
                     ""rules"": [
                         { ""slot"": 1, ""action"": ""lock"" },
-                        { ""slot"": 3, ""action"": ""fire"", ""weapon"": ""main_gun"", ""percent"": 60 }
+                        { ""slot"": 3, ""rule"": { ""action"": ""fire"", ""condition"": { ""weapon"": ""main_gun"", ""min_permille"": 600 } } }
                     ],
                     ""order"": {
                         ""squad"": ""red"", ""objective"": ""advance"", ""to"": [140, 110],
@@ -28759,9 +28759,6 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 StringAssert.Contains("OPENING (-80m/s)", hud.Overlays.SpaceLockSummaryText);
-                emittedSpaceCmds.Clear();
-                Assert.IsTrue(hud.Overlays.ClickSpaceInterceptActionForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/guidance intercept" }, emittedSpaceCmds);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -28961,7 +28958,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("HEADING 225 QUIET", evadeHdg);
                 Assert.AreEqual("SPEED 72 QUIET", evadeSpd);
 
-                // Wave BY: Bingo Delta-V danger escalation (< 35 m/s) & Past Reach Close Intercept flag
+                // Wave BY: Bingo Delta-V danger escalation (< 35 m/s) & Past Reach badge
                 var bingoAlerts = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(
                     hasHullVitals: true, hullPct: 90, heatPermille: 200, deltaVMps: 20, mounts: null);
                 Assert.AreEqual(1, bingoAlerts.Count);
@@ -28971,7 +28968,7 @@ namespace TacSim.Tests
                 var pastReachSol = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(
                     new[] { new TacSim.Space.SpaceMountTelemetry { Id = "laser_1", Family = "laser", State = "past_reach", Mode = "offense" } },
                     hasLock: true, lockId: "raider_bx");
-                Assert.IsTrue(pastReachSol.NeedsCloseIntercept);
+                Assert.AreEqual("past_reach", pastReachSol.Kind);
 
                 // Wave BZ: Shortest reload countdowns (Ground + Space) & Unity 1-click Space tactical advisory action button
                 string bzSpaceBadge = TacSim.Space.TacSimSpaceCombatTactics.FormatCombatReadinessBadge(new[]
@@ -29002,9 +28999,9 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
-                Assert.AreEqual("INTERCEPT", hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
-                Assert.IsTrue(hud.Overlays.ClickSpaceAdvisoryActionForTests());
-                CollectionAssert.Contains(emittedSpaceCmds, "+helm/guidance intercept");
+                emittedSpaceCmds.Clear();
+                hud.Overlays.ClickSpaceAdvisoryActionForTests();
+                CollectionAssert.IsEmpty(emittedSpaceCmds, "The server refuses a guidance mode in a bubble, so none is offered");
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -29106,16 +29103,13 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_cd` (1 combat event(s)).", out var cdEv1));
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Launched torpedo salvo (x2) at `raider_cd`.", out var cdEv2));
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Torpedo impact registered on `raider_cd`.", out var cdEv3));
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept enabled.", out var cdEv4));
                 hud.Overlays.AppendSpaceCombatEvent(cdEv1);
                 hud.Overlays.AppendSpaceCombatEvent(cdEv2);
-                hud.Overlays.AppendSpaceCombatEvent(cdEv3);
                 hud.Overlays.AppendSpaceCombatEvent(cdEv4);
                 StringAssert.Contains("1 FIRED", hud.Overlays.SpaceCombatTallySnapshot);
                 StringAssert.Contains("1 SALVO", hud.Overlays.SpaceCombatTallySnapshot);
-                StringAssert.Contains("1 HIT", hud.Overlays.SpaceCombatTallySnapshot);
-                StringAssert.Contains("1 PDC", hud.Overlays.SpaceCombatTallySnapshot);
+                StringAssert.DoesNotContain("PDC", hud.Overlays.SpaceCombatTallySnapshot);
                 StringAssert.Contains("TALLY:", hud.Overlays.SpaceCombatLogSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -30672,8 +30666,8 @@ namespace TacSim.Tests
                     Assert.IsTrue(hud.Overlays.ClickSpaceEvadeStbdForTests());
                     CollectionAssert.Contains(enCmds, "+helm/heading 45,20");
                     CollectionAssert.Contains(enCmds, "+helm/heading 45,0");
-                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,-1000,0,0");
-                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,0,-1000,0");
+                    CollectionAssert.Contains(enCmds, "+helm/thrust 0", "A ship at rest has nothing to brake");
+                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,-707,707,0", "Starboard of yaw 45");
                 }
                 finally
                 {
@@ -30875,7 +30869,7 @@ namespace TacSim.Tests
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
-                    ""rules"": [ { ""slot"": 1, ""action"": ""fire"", ""weapon"": ""ALL"", ""percent"": 80 } ]
+                    ""rules"": [ { ""slot"": 1, ""rule"": { ""action"": ""fire"", ""condition"": { ""weapon"": ""cannon"", ""min_permille"": 800 } } } ]
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsTrue(hud.Overlays.IsAutoFireOddsArmedHighlight);
@@ -34250,7 +34244,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.ClickSpaceAdvisoryActionForTests());
                 Assert.AreEqual("+helm/thrust 0", cmds[cmds.Count - 1]);
 
-                // 2. Past-reach INTERCEPT advisory disables when propellant is exhausted (0 dV)
+                // 2. Past reach offers no order: the server refuses a guidance mode in a bubble
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""thrust_permille"": 0, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
@@ -34260,8 +34254,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.AreEqual("INTERCEPT", overlays.SpaceAdvisoryButtonLabelSnapshot);
-                Assert.IsFalse(overlays.IsSpaceAdvisoryInteractable, "INTERCEPT advisory must disable at 0 dV");
+                Assert.AreEqual(string.Empty, overlays.SpaceAdvisoryButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsSpaceAdvisoryInteractable);
 
                 // 3. Space combat engagement log surfaces 1-click LOCK button for newest filtered event with valid TargetId
                 overlays.ClearSpaceCombatLogForTests();
@@ -35161,7 +35155,7 @@ namespace TacSim.Tests
                         { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 20 }
                     ],
                     ""rules"": [
-                        { ""slot"": 1, ""action"": ""fire"", ""weapon"": ""ALL"", ""min_percent"": 60 }
+                        { ""slot"": 1, ""rule"": { ""action"": ""fire"", ""condition"": { ""weapon"": ""cannon"", ""min_permille"": 600 } } }
                     ],
                     ""contacts"": [
                         { ""designator"": ""B2"", ""cell"": [28, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": false, ""range_m"": 240, ""bearing_deg"": 90 }
@@ -36637,7 +36631,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(56, arena.State.OddsFloorPercent, "555 permille must round up to 56% floor");
                 emitted.Clear();
                 arena.SetAutoFireRule(40, enable: true, weaponId: "ALL");
-                CollectionAssert.AreEqual(new[] { "FIRE ALL WHEN odds >= 56" }, emitted, "SetAutoFireRule must clamp below Compact floor up to 56%");
+                CollectionAssert.AreEqual(new[] { "FIRE ALL WHEN odds >= 56 AND target = best_hostile" }, emitted, "SetAutoFireRule must clamp below Compact floor up to 56%");
 
                 hud.Overlays.CycleAutoFireOddsForTests();
                 Assert.AreEqual(80, hud.Overlays.AutoFireOddsThresholdPct);
@@ -37270,29 +37264,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveIJ_SpaceEventParserSalvageExclusionPdcToggleAndLockClearFeedback()
+        public void WaveIJ_SpacePdcToggleAndLockClearFeedback()
         {
             var rootGo = new UnityEngine.GameObject("WaveIJ_Root");
             try
             {
-                // 1. Salvage tow / collar clamp lines mentioning "disabled derelict" must NOT parse as naval kill impacts
-                Assert.IsFalse(
-                    TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                        "[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).",
-                        out _),
-                    "Salvage tow line lock must not parse as a naval kill impact");
-                Assert.IsFalse(
-                    TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                        "[SALVAGE] Tow line and collar clamp released from derelict #42.",
-                        out _),
-                    "Salvage tow line release must not parse as a naval kill impact");
-                Assert.IsTrue(
-                    TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                        "Torpedo impact registered on `raider_ij` — hull disabled (derelict).",
-                        out var killEv));
-                Assert.AreEqual("impact", killEv.Kind);
-
-                // 2. Coordinator feedback: PDC config toggle plays UI click (not HitConfirmTick/POINT DEFENSE ACTIVE);
+                // Coordinator feedback: PDC config toggle plays UI click (not HitConfirmTick/POINT DEFENSE ACTIVE);
                 //    Lock cleared plays UI click (not TargetLockTone)
                 var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
@@ -37302,11 +37279,6 @@ namespace TacSim.Tests
                 coord.DispatchSpaceCombatEventFeedback(pdcOff);
                 Assert.AreEqual("ui_click", coord.Audio.LastPlayedSfxKindForTests);
                 Assert.AreEqual("PDC AUTO-INTERCEPT OFF", coord.Hud.FloatingCallouts.LastShownText);
-
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept destroyed incoming warhead.", out var pdcHit));
-                coord.DispatchSpaceCombatEventFeedback(pdcHit);
-                Assert.AreEqual("hit_confirm_tick", coord.Audio.LastPlayedSfxKindForTests);
-                Assert.AreEqual("POINT DEFENSE ACTIVE", coord.Hud.FloatingCallouts.LastShownText);
 
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Target lock cleared.", out var lkClr));
                 coord.DispatchSpaceCombatEventFeedback(lkClr);
@@ -38276,7 +38248,7 @@ namespace TacSim.Tests
                 // Shift+F arms auto-fire when weapons have ammo, and X sends speed 0 when online/mobile
                 arenaCmds.Clear();
                 Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true), "Shift+F must arm auto-fire");
-                CollectionAssert.AreEqual(new[] { "FIRE FREE", "FIRE ALL WHEN odds >= 60" }, arenaCmds);
+                CollectionAssert.AreEqual(new[] { "FIRE FREE", "FIRE ALL WHEN odds >= 60 AND target = best_hostile" }, arenaCmds);
 
                 arenaCmds.Clear();
                 Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.X), "X must send speed 0 when online & mobile");
@@ -38638,17 +38610,20 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"), "INTERCEPT must disable at 0 dV");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("run_picket"), "RUN PICKET must disable at 0 dV");
 
-                // 2. With propellant & active throttle but no lock/rock, torch presets enable while INTERCEPT/MATCH stay guarded
+                // 2. With propellant & active throttle the torch presets enable. The guidance modes wait for free flight
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 400, ""thrust_permille"": 350, ""emcon"": ""standard""
                 }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("0%"), "0% button must enable while burning");
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("70%"), "70% button must enable with propellant");
-                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"), "INTERCEPT must stay disabled without a locked target");
-                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"), "MATCH must stay disabled without a lock or selected rock");
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
+                coord.SimulateServerSystemLineForTests("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight.");
+                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
+                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
 
-                // Locking a target unlocks INTERCEPT and MATCH
+                // In a bubble the server refuses every guidance mode, locked target or not
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_iy"",
                     ""contacts"": [
@@ -38657,8 +38632,8 @@ namespace TacSim.Tests
                     ]
                 }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
-                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
-                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
 
                 // 3. Active 6-DOF docking switches helm Dock button to ABORT DOCK and powers 4 interactive docking HUD buttons (even while KeyboardSuspended is true)
                 coord.SpaceStage.StartDockingFromFeed(JsonNode.Parse(@"{
@@ -38856,14 +38831,13 @@ namespace TacSim.Tests
                     ]
                 }"));
 
-                // 1. Offensive maneuvers, squad engage, fire/volley hotkeys, and 3D click-to-lock all block on neutral contacts
+                // 1. Offensive maneuvers, squad engage and 3D click-to-lock block on neutral contacts. The fire keys ask once (Q-53-14)
                 Assert.IsFalse(arena.FlankLockedTarget(90), "Flank must block when locked contact is neutral");
                 Assert.IsFalse(arena.EvadeBreakLockedTarget(), "Evade break must block when locked contact is neutral");
                 Assert.IsFalse(arena.EngageLockedTargetWithSquad(), "Squad engage must block when locked contact is neutral");
                 Assert.IsFalse(arena.TryLock3DContactDesignator("N1"), "3D contact click must not lock a neutral unit");
-                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space), "Space fire hotkey must block on neutral lock");
-                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G), "G volley hotkey must block on neutral lock");
-                Assert.AreEqual(0, emitted.Count, "No offensive verbs should be emitted against a neutral lock");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space), "The first press on a neutral only names the relation");
+                Assert.AreEqual(0, emitted.Count, "No offensive verbs should be emitted before the second press");
 
                 // 2. Ground combat tactics alerts emit locked_neutral pointing at nearest live hostile B1,
                 //    suppress weapons_hold_lock and stale_lock, empty volley plan, and skip neutral from unscanned scan advisory
@@ -38929,22 +38903,22 @@ namespace TacSim.Tests
                     ]
                 }"));
 
-                // 1. Ground Target Unit Frame: NEUT crest, [NEUT] title, NEUTRAL CONTACT bar, FIRE/VOLLEY hidden, SCAN preserved
+                // 1. Ground Target Unit Frame: NEUT crest, [NEUT] title, NEUTRAL CONTACT bar, FIRE/VOLLEY and SCAN offered
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
                 Assert.AreEqual("NEUT", frames.TargetCrestText);
                 StringAssert.Contains("[NEUT]", frames.TargetTitleText);
                 Assert.AreEqual("NEUTRAL CONTACT", frames.TargetBarText);
-                Assert.AreEqual(string.Empty, frames.TargetAction1Label, "FIRE button must be hidden on neutral lock");
+                Assert.AreEqual("FIRE", frames.TargetAction1Label, "FIRE button must stay available on neutral lock (Q-53-14)");
                 Assert.AreEqual("SCAN", frames.TargetAction2Label, "SCAN button must stay available on neutral lock");
-                Assert.AreEqual(string.Empty, frames.TargetAction3Label, "VOLLEY button must be hidden on neutral lock");
+                Assert.AreEqual("VOLLEY", frames.TargetAction3Label, "VOLLEY button must stay available on neutral lock (Q-53-14)");
 
-                // 2. Command Palette suppresses Fire Main Weapon and Volley All Weapons while locked on neutral
+                // 2. Command Palette offers Fire Main Weapon and Volley All Weapons while locked on neutral
                 pal.SetActiveStage(TacSimActiveStage.SimulatorArena);
                 pal.SetOpen(true);
                 pal.SetQuery(string.Empty);
                 var arenaTitles = pal.GetFilteredTitlesSnapshot();
-                Assert.IsFalse(arenaTitles.Exists(t => t.Contains("Fire Main Weapon")), "Neutral lock must hide Fire Main Weapon in palette");
-                Assert.IsFalse(arenaTitles.Exists(t => t.Contains("Volley All Weapons")), "Neutral lock must hide Volley All Weapons in palette");
+                Assert.IsTrue(arenaTitles.Exists(t => t.Contains("Fire Main Weapon")), "Neutral lock must keep Fire Main Weapon in palette");
+                Assert.IsTrue(arenaTitles.Exists(t => t.Contains("Volley All Weapons")), "Neutral lock must keep Volley All Weapons in palette");
 
                 // 3. Tactical Overview excludes civilian/neutral from FOES count, tags [NEUT], and disables click-to-lock while keeping SCAN
                 overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
@@ -38965,14 +38939,14 @@ namespace TacSim.Tests
                 Assert.IsFalse(overview.GetRowPrimaryInteractableForTests(neutRowIdx), "Neutral overview row must disable primary lock click");
                 Assert.IsTrue(overview.GetRowSecondaryInteractableForTests(neutRowIdx), "Neutral overview row must keep secondary SCAN click");
 
-                // 4. Mission Overlays: Hull Fire label, Fire/Volley/Maneuvers/Squad Engage/Fire Best all disabled on neutral lock
+                // 4. Mission Overlays: the fire buttons work on a neutral lock; the volley plan, the maneuvers and Squad Engage stay a hostile's
                 overlays.RefreshArenaHud();
-                Assert.AreEqual("NEUTRAL LOCKED [TAB]", overlays.ArenaFireButtonLabelSnapshot);
-                Assert.IsFalse(overlays.IsArenaFireMainInteractable);
-                Assert.IsFalse(overlays.IsArenaVolleyInteractable);
+                StringAssert.StartsWith("FIRE AT N1", overlays.ArenaFireButtonLabelSnapshot);
+                Assert.IsTrue(overlays.IsArenaFireMainInteractable);
+                Assert.IsTrue(overlays.IsArenaVolleyInteractable);
                 Assert.IsFalse(overlays.IsArenaTacticalManeuversInteractable);
-                Assert.IsFalse(overlays.IsTargetFireBestInteractable);
-                Assert.AreEqual("NEUT", overlays.TargetFireBestButtonLabelSnapshot);
+                Assert.IsTrue(overlays.IsTargetFireBestInteractable);
+                Assert.AreEqual("FIRE", overlays.TargetFireBestButtonLabelSnapshot);
                 Assert.IsFalse(overlays.IsTargetVolleyInteractable);
                 Assert.IsFalse(overlays.IsArenaTargetSquadEngageInteractable);
 
@@ -45090,7 +45064,7 @@ namespace TacSim.Tests
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""match"": 778, ""seated"": true, ""callsign"": ""R1"", ""party"": ""R"",
                     ""mode"": ""skirmish"", ""power"": ""starting"", ""wreck"": false, ""armed"": true,
-                    ""rules"": [{ ""slot"": 2, ""action"": ""fire"", ""weapon"": ""ALL"", ""percent"": 60 }],
+                    ""rules"": [{ ""slot"": 2, ""rule"": { ""action"": ""fire"", ""condition"": { ""weapon"": ""cannon"", ""min_permille"": 600 } } }],
                     ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 }]
                 }"));
                 Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true), "Armed fire rule must stay disarmable via Shift+F while reactor starts");

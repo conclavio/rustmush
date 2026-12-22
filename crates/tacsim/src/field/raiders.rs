@@ -264,16 +264,18 @@ pub(crate) fn parse(json: &str) -> Result<Vec<RaiderDef>, String> {
             ));
         }
         let carrier = &def.carrier;
-        let apart = (carrier.cell[0] - carrier.ramp[0])
-            .abs()
-            .max((carrier.cell[1] - carrier.ramp[1]).abs());
+        // B-024: `abs_diff` holds the gap between any two cells, so cells far off every site are
+        // refused below and never overflow here.
+        let apart = carrier.cell[0]
+            .abs_diff(carrier.ramp[0])
+            .max(carrier.cell[1].abs_diff(carrier.ramp[1]));
         if carrier
             .cell
             .iter()
             .chain(&carrier.ramp)
             .any(|v| !(-side + 1..side).contains(v))
             || carrier.heading_mdeg >= 360_000
-            || !(1..=RAMP_REACH_CELLS).contains(&apart)
+            || !(1..=RAMP_REACH_CELLS.unsigned_abs()).contains(&apart)
         {
             return Err(format!(
                 "raiders: {}'s carrier and its ramp stand on the site, the ramp beside it",
@@ -1974,6 +1976,21 @@ mod tests {
             &|f| f["raiders"][0]["units"][0]["crew"] = serde_json::json!(" ")
         ));
         assert!(refused(&|f| f["schema"] = serde_json::json!(4)));
+    }
+
+    /// **B-024**: cells at the ends of `i64` are refused as a sentence, on either axis and either
+    /// way round. The gap between them once overflowed and stopped the world task.
+    #[test]
+    fn b024_cells_off_every_site_are_refused_not_subtracted() {
+        for axis in [0, 1] {
+            for (cell, ramp) in [(i64::MAX, i64::MIN), (i64::MIN, i64::MAX), (0, i64::MIN)] {
+                let mut file: serde_json::Value = serde_json::from_str(RAIDERS_JSON).expect("json");
+                file["raiders"][0]["carrier"]["cell"][axis] = serde_json::json!(cell);
+                file["raiders"][0]["carrier"]["ramp"][axis] = serde_json::json!(ramp);
+                let refusal = parse(&file.to_string()).expect_err("off every site");
+                assert!(refusal.contains("the ramp beside it"), "{refusal}");
+            }
+        }
     }
 
     /// **Doc 42b cut SU.3** (Q-42b-4): the pressure's gate and terms, summed and clamped.

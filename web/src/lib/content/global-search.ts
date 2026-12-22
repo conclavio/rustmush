@@ -7,7 +7,12 @@ import {
   analyzeWorkspaceQualityRollup,
   type WorkspaceQualityGrade,
 } from "./workspace-quality-rollup";
-import { auditWorkspaceCrossPackRefs } from "./staged-catalog-overlay";
+import { ATLAS_ENTRY_KINDS } from "./station-atlas-rules";
+import {
+  auditWorkspaceCrossPackRefs,
+  buildEffectiveWorkspaceCatalog,
+  type CrossPackOverlayFileInput,
+} from "./staged-catalog-overlay";
 
 export type SearchEntityKind =
   | "all"
@@ -69,7 +74,8 @@ function matchScore(queryLower: string, primary: string, secondary: string): num
   return 0;
 }
 
-function resolveLanePackId(catalog: CatalogData): string {
+/** The pack that holds the ports. The family of a pack does not tell: every atlas pack has "corridor". */
+export function resolveLanePackId(catalog: CatalogData): string {
   const lanePack = catalog.packs.find(
     (pk) =>
       pk.repo_path.startsWith("lane/") ||
@@ -916,6 +922,10 @@ export interface WorkspaceRefactorPreview {
 }
 
 const PROTECTED_REFACTOR_VALUE_KEYS = new Set(["digest", "sha256"]);
+/** Fields whose words look like entry names and name none: `SITE_KINDS` in mush-atlas, and NPC interfaces. */
+const REFACTOR_WORD_LIST_KEYS = new Set(["site_kind", "interfaces"]);
+/** What a pack is, and which packs it needs: the file name and the loader hold the same words. */
+const PROTECTED_REFACTOR_MANIFEST_KEYS = new Set(["id", "kind", "requires"]);
 const PROTECTED_REFACTOR_STRUCTURAL_KEYS = new Set([
   "manifest",
   "entries",
@@ -983,7 +993,13 @@ function refactorJsonValue(
     exactStringOnly: boolean;
     matchCase: boolean;
   },
-  counters: { keyRenames: number; valueReplacements: number; samplePaths: string[] },
+  counters: {
+    keyRenames: number;
+    valueReplacements: number;
+    samplePaths: string[];
+    changed: Array<[string, string]>;
+  },
+  depth = 0,
 ): unknown {
   if (typeof node === "string") {
     if (PROTECTED_REFACTOR_VALUE_KEYS.has(parentKey)) return node;
@@ -996,6 +1012,7 @@ function refactorJsonValue(
     );
     if (res.count > 0) {
       counters.valueReplacements += res.count;
+      if (!REFACTOR_WORD_LIST_KEYS.has(parentKey)) counters.changed.push([node, res.next]);
       if (counters.samplePaths.length < MAX_REFACTOR_SAMPLE_PATHS) {
         counters.samplePaths.push(path);
       }
@@ -1004,7 +1021,7 @@ function refactorJsonValue(
   }
   if (Array.isArray(node)) {
     return node.map((item, idx) =>
-      refactorJsonValue(item, `${path}[${idx}]`, parentKey, spec, counters),
+      refactorJsonValue(item, `${path}[${idx}]`, parentKey, spec, counters, depth + 1),
     );
   }
   if (node && typeof node === "object") {
@@ -1047,11 +1064,61 @@ function refactorJsonValue(
     const out: Record<string, unknown> = {};
     for (const k of sortedKeys) {
       const nextKey = keyMap.get(k) ?? k;
-      out[nextKey] = refactorJsonValue(rec[k], `${path}.${nextKey}`, nextKey, spec, counters);
+      const fixed =
+        (path === "$.manifest" && PROTECTED_REFACTOR_MANIFEST_KEYS.has(k)) ||
+        (depth === 2 && path.startsWith("$.entries.") && k === "kind");
+      out[nextKey] = fixed
+        ? rec[k]
+        : refactorJsonValue(rec[k], `${path}.${nextKey}`, nextKey, spec, counters, depth + 1);
     }
     return out;
   }
   return node;
+}
+
+const NAMES_AN_ENTRY = new RegExp(`^(${ATLAS_ENTRY_KINDS.join("|")})\\.\\S+$`);
+/** The entries that the catalog lists, or that a pack in it is named after. The rest are known from staged packs only. */
+const CATALOG_LISTS_ENTRY = /^(room|item|npc|region|neighborhood)\./;
+
+/**
+ * Whether a text names a pack, or an entry of one, that the staged files or the catalog hold:
+ * `<pack>`, `<pack>.<entry>` or `<entry>`, as `Run::resolve` in mush-atlas `validate.rs` reads it.
+ */
+function packReferenceResolver(
+  files: ReadonlyArray<CrossPackOverlayFileInput>,
+  baseCatalog: CatalogData | null,
+): (ref: string) => boolean {
+  const { catalog } = buildEffectiveWorkspaceCatalog(files, baseCatalog);
+  const entriesOf = new Map<string, Set<string>>();
+  const add = (packId: string, ids: string[]): void => {
+    const known = entriesOf.get(packId) ?? new Set();
+    for (const id of ids) known.add(id);
+    entriesOf.set(packId, known);
+  };
+  for (const p of catalog.packs) {
+    // A region pack names its region after itself: `tacsim.mars_canyon` holds `region.mars_canyon`.
+    add(p.id, p.kind === "region" ? [`region.${p.id.slice(p.id.indexOf(".") + 1)}`] : []);
+  }
+  for (const s of catalog.stations) {
+    add(s.pack_id, [...s.rooms, ...(s.items ?? [])].map((e) => e.id));
+  }
+  for (const n of catalog.npcs) {
+    add(n.pack_id, [n.entry_id]);
+    // A port names its people by the station they stand in.
+    if (n.room_pack) add(n.room_pack, [n.entry_id]);
+  }
+  for (const f of files) {
+    const entries = (f.currentDoc as { entries?: JsonValue } | null)?.entries;
+    add(f.id, entries && typeof entries === "object" ? Object.keys(entries) : []);
+  }
+  const all = new Set([...entriesOf.values()].flatMap((ids) => [...ids]));
+  return (ref) => {
+    if (entriesOf.has(ref) || all.has(ref)) return true;
+    for (const [packId, ids] of entriesOf) {
+      if (ref.startsWith(`${packId}.`) && ids.has(ref.slice(packId.length + 1))) return true;
+    }
+    return false;
+  };
 }
 
 function refactorVerdictLabel(verdict: WorkspaceRefactorSafetyVerdict): string {
@@ -1063,6 +1130,21 @@ function refactorVerdictLabel(verdict: WorkspaceRefactorSafetyVerdict): string {
     case "blocked":
       return "Blocked";
   }
+}
+
+/** Why a refactor cannot be applied, in plain words. Empty when it can. */
+export function refactorBlockedReasons(preview: WorkspaceRefactorPreview): string[] {
+  const reasons: string[] = [];
+  if (preview.codeBoundBlocked) {
+    reasons.push(`matches code-bound Rust IDs (${preview.codeBoundMatches.join(", ")})`);
+  }
+  if (preview.qualityErrorsDelta > 0) {
+    reasons.push(`adds ${preview.qualityErrorsDelta} error(s) to the staged packs`);
+  }
+  if (preview.crossPackBrokenDelta > 0) {
+    reasons.push(`breaks ${preview.crossPackBrokenDelta} reference(s) between packs`);
+  }
+  return reasons;
 }
 
 /**
@@ -1135,6 +1217,7 @@ export function previewWorkspaceFindReplace(
   let totalKeyRenames = 0;
   let totalValueReplacements = 0;
   const affectedFiles: WorkspaceRefactorFilePreview[] = [];
+  const changed: Array<[string, string]> = [];
   const nextDocById = new Map<string, JsonValue>();
 
   for (const f of sortedFiles) {
@@ -1146,7 +1229,7 @@ export function previewWorkspaceFindReplace(
       continue;
     }
     scannedFilesCount += 1;
-    const counters = { keyRenames: 0, valueReplacements: 0, samplePaths: [] as string[] };
+    const counters = { keyRenames: 0, valueReplacements: 0, samplePaths: [] as string[], changed };
     const nextDoc = refactorJsonValue(
       f.currentDoc,
       "$",
@@ -1184,7 +1267,20 @@ export function previewWorkspaceFindReplace(
 
   const qualityErrorsDelta = rollupAfter.totalErrors - rollupBefore.totalErrors;
   const qualityWarningsDelta = rollupAfter.totalWarnings - rollupBefore.totalWarnings;
-  const crossPackBrokenDelta = crossAfter.brokenLinksCount - crossBefore.brokenLinksCount;
+  // The audit above reads casts, quests, relays and industry. This reads every changed reference.
+  const namedBefore = packReferenceResolver(sortedFiles, catalog);
+  const namedAfter = packReferenceResolver(simulatedStaged, catalog);
+  const lostRefs = changed.filter(
+    ([was, now]) => (NAMES_AN_ENTRY.test(was) || namedBefore(was)) && !namedAfter(now),
+  );
+  // A name of a kind that the catalog does not list can be in a pack that is not staged, as the old one was.
+  const unknownRefs = lostRefs.filter(
+    ([was, now]) => !namedBefore(was) && NAMES_AN_ENTRY.test(now) && !CATALOG_LISTS_ENTRY.test(now),
+  );
+  const crossPackBrokenDelta = Math.max(
+    crossAfter.brokenLinksCount - crossBefore.brokenLinksCount,
+    lostRefs.length - unknownRefs.length,
+  );
   const codeBoundBlocked = codeBoundMatches.length > 0 && totalReplacements > 0;
 
   const safetyVerdict: WorkspaceRefactorSafetyVerdict =
@@ -1192,15 +1288,20 @@ export function previewWorkspaceFindReplace(
       ? "blocked"
       : rollupAfter.overallScore < rollupBefore.overallScore ||
           qualityWarningsDelta > 0 ||
+          unknownRefs.length > 0 ||
           crossAfter.consistencyScore < crossBefore.consistencyScore
         ? "caution"
         : "safe";
+  const unknownNote =
+    unknownRefs.length > 0
+      ? ` Not checked, because no staged pack holds it: ${[...new Set(unknownRefs.map(([, now]) => now))].join(", ")}.`
+      : "";
 
   const updatedDocs = affectedFiles.map((af) => ({ id: af.id, nextDoc: af.nextDoc }));
   const summary =
     totalReplacements === 0
       ? `No matches for '${findText}' across ${scannedFilesCount} staged file(s).`
-      : `Refactor '${findText}' -> '${replaceText}': ${totalReplacements} replacement(s) in ${affectedFiles.length} file(s) · Verdict ${refactorVerdictLabel(safetyVerdict)} (Quality ${rollupBefore.overallGrade} ${rollupBefore.overallScore}% -> ${rollupAfter.overallGrade} ${rollupAfter.overallScore}%, Refs ${crossBefore.consistencyScore}% -> ${crossAfter.consistencyScore}%).`;
+      : `Refactor '${findText}' -> '${replaceText}': ${totalReplacements} replacement(s) in ${affectedFiles.length} file(s) · Verdict ${refactorVerdictLabel(safetyVerdict)} (Quality ${rollupBefore.overallGrade} ${rollupBefore.overallScore}% -> ${rollupAfter.overallGrade} ${rollupAfter.overallScore}%, Refs ${crossBefore.consistencyScore}% -> ${crossAfter.consistencyScore}%).${unknownNote}`;
 
   return {
     findText,
@@ -1221,7 +1322,7 @@ export function previewWorkspaceFindReplace(
     crossPackScoreBefore: crossBefore.consistencyScore,
     crossPackScoreAfter: crossAfter.consistencyScore,
     crossPackBrokenBefore: crossBefore.brokenLinksCount,
-    crossPackBrokenAfter: crossAfter.brokenLinksCount,
+    crossPackBrokenAfter: crossBefore.brokenLinksCount + crossPackBrokenDelta,
     crossPackBrokenDelta,
     safetyVerdict,
     affectedFiles,

@@ -697,7 +697,8 @@ namespace TacSim.UI
                         CurrentDoc = clonedDoc,
                     },
                 },
-                catalog);
+                catalog,
+                stagedFiles);
             var row = rollup.Rows.Count > 0 ? rollup.Rows[0] : null;
             rep.Rollup = rollup;
             rep.Domain = row != null ? row.Domain : "unsupported";
@@ -868,7 +869,7 @@ namespace TacSim.UI
                 for (int i = 0; i < stagedFiles.Count; i++)
                 {
                     var f = stagedFiles[i];
-                    if (f != null) cumulativeStaged.Add(new StagedContentFile { Id = f.Id, RepoPath = f.RepoPath });
+                    if (f != null) cumulativeStaged.Add(f);
                 }
             }
 
@@ -913,7 +914,12 @@ namespace TacSim.UI
                     }
 
                     seenBatchTargetIds.Add(after.TargetId);
-                    cumulativeStaged.Add(new StagedContentFile { Id = after.TargetId, RepoPath = after.TargetRepoPath });
+                    cumulativeStaged.Add(new StagedContentFile
+                    {
+                        Id = after.TargetId,
+                        RepoPath = after.TargetRepoPath,
+                        CurrentDoc = verified.Result.Primary.Doc,
+                    });
 
                     scoreSum += after.IntegrityScore;
                     if (after.IntegrityScore < batch.LowestIntegrityScore)

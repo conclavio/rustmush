@@ -32,6 +32,7 @@ namespace TacSim.UI
         private JsonNode _doc;
         private UnitShipModel _model;
         private IReadOnlyList<StudioUnitCatalogEntry> _fleetUnits;
+        private GunCatalog _guns;
         private UnitShipModel _loadedDuelTarget;
         private UnitShipModel _loadedCompareTarget;
 
@@ -192,6 +193,7 @@ namespace TacSim.UI
                     Facet = CompareFacet,
                     GoalMode = CompareGoalMode,
                     RightIsExact = isExact,
+                    Guns = _guns,
                 });
             return LastMatchupParity;
         }
@@ -212,6 +214,7 @@ namespace TacSim.UI
                     Facet = CompareFacet,
                     GoalMode = CompareGoalMode,
                     RightIsExact = isExact,
+                    Guns = _guns,
                 });
             LastMatchupParity = res.AfterReport;
             if (res.Changed && res.Doc != null)
@@ -224,9 +227,11 @@ namespace TacSim.UI
             return res;
         }
 
-        public void Refresh(JsonNode doc, IReadOnlyList<StudioUnitCatalogEntry> fleetUnits = null)
+        /// <summary>The guns' figures come from `guns`. Null reads the shipped packs.</summary>
+        public void Refresh(JsonNode doc, IReadOnlyList<StudioUnitCatalogEntry> fleetUnits = null, GunCatalog guns = null)
         {
             _doc = doc;
+            _guns = guns;
             if (fleetUnits != null) _fleetUnits = fleetUnits;
             _model = TacSimUnitDesignerModel.Parse(doc);
             if (_model == null)
@@ -710,15 +715,18 @@ namespace TacSim.UI
             UnitShipModel catalogTarget = TacSimCombatDuelModel.ResolveCatalogDuelTarget(
                 effectiveTargetId, _fleetUnits, _loadedDuelTarget);
             LastDuelResult = TacSimCombatDuelModel.SimulateUnitDuel(
-                _model, effectiveTargetId, DuelRangeM, DuelFacet, null, catalogTarget);
+                _model, effectiveTargetId, DuelRangeM, DuelFacet, _guns, catalogTarget);
             LastRangeSweep = TacSimCombatDuelModel.SweepDuelAcrossRanges(
-                _model, effectiveTargetId, DuelFacet, null, catalogTarget);
+                _model, effectiveTargetId, DuelFacet, _guns, catalogTarget);
             LastBenchmarkMatrix = TacSimCombatDuelModel.EvaluateUnitAgainstBenchmarks(
-                _model, DuelRangeM, DuelFacet);
+                _model, DuelRangeM, DuelFacet, _guns);
             LastCounterPickMatrix = TacSimCombatDuelModel.BuildUnitCounterPickMatrix(
-                _model, DuelFacet);
+                _model, DuelFacet, _guns);
             string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s{(LastDuelResult.RunsDryBeforeKill ? " (dry)" : string.Empty)}" : "n/a";
             sb.AppendLine($"Duel @ {LastDuelResult.RangeM:0}m ({LastDuelResult.TargetFacet}) vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalArmorEffectiveDps:0.##}/{LastDuelResult.TotalEffectiveDps:0.##} arm/int DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
+            var notSimulated = TacSimCombatDuelModel.GunsNotSimulated(LastDuelResult);
+            if (notSimulated.Count > 0)
+                sb.AppendLine($"Not simulated, no pack gives their figures: {string.Join(", ", notSimulated)}");
             string bestSweepTtk = LastRangeSweep.BestTtkS.HasValue ? $"{LastRangeSweep.BestTtkS.Value:0.#}s @ {LastRangeSweep.BestTtkRangeM:0}m" : "n/a";
             sb.AppendLine($"Range Sweep (250-2000m): {LastRangeSweep.EnvelopeVerdict}  |  Optimal {LastRangeSweep.OptimalStandOffRangeM:0}m  |  Best TTK {bestSweepTtk}  |  Favorable {LastRangeSweep.FavorableRangeCount}/{LastRangeSweep.Rows.Count}");
             sb.AppendLine($"Benchmark Matrix (6 hulls): {LastBenchmarkMatrix.WinRatePct}% ({LastBenchmarkMatrix.WinCount}W-{LastBenchmarkMatrix.DrawCount}D-{LastBenchmarkMatrix.LossCount}L, {LastBenchmarkMatrix.MetaVerdict})  |  Toughest: {LastBenchmarkMatrix.ToughestMatchupTargetId}");
@@ -788,7 +796,7 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(CompareTargetId))
             {
                 var opponent = TacSimUnitCompareModel.ResolveOpponent(CompareTargetId, _fleetUnits, _loadedCompareTarget, out bool isExact);
-                LastComparisonReport = TacSimUnitCompareModel.Compare(_model, opponent, CompareRangeM, CompareFacet, isExact);
+                LastComparisonReport = TacSimUnitCompareModel.Compare(_model, opponent, CompareRangeM, CompareFacet, isExact, _guns);
                 LastMatchupParity = TacSimUnitCompareModel.AnalyzeMatchupParity(
                     _model,
                     opponent,
@@ -798,6 +806,7 @@ namespace TacSim.UI
                         Facet = CompareFacet,
                         GoalMode = CompareGoalMode,
                         RightIsExact = isExact,
+                        Guns = _guns,
                     });
                 if (LastComparisonReport != null)
                     sb.AppendLine($"Compare vs {LastComparisonReport.RightLabel}: {LastComparisonReport.VerdictSummary}");

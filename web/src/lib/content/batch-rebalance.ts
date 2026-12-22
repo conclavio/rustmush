@@ -1092,8 +1092,11 @@ export function evaluateBatchSafetyGuard(
     });
   }
 
-  const beforeRollup = analyzeWorkspaceQualityRollup(beforeSlice, catalog);
-  const afterRollup = analyzeWorkspaceQualityRollup(afterSlice, catalog);
+  // The staged packs that the batch leaves alone. Its files may name their entries.
+  const affectedIds = new Set(affectedFiles.map((f) => f.id));
+  const besideFiles = stagedFiles.filter((f) => !affectedIds.has(f.id));
+  const beforeRollup = analyzeWorkspaceQualityRollup(beforeSlice, catalog, besideFiles);
+  const afterRollup = analyzeWorkspaceQualityRollup(afterSlice, catalog, besideFiles);
   const beforeRowById = new Map(beforeRollup.rows.map((r) => [r.id, r]));
   const afterRowById = new Map(afterRollup.rows.map((r) => [r.id, r]));
 

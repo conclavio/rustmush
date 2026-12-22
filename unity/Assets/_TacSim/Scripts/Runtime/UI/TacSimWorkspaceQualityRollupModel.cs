@@ -222,9 +222,10 @@ namespace TacSim.UI
             string id,
             string repoPath,
             JsonNode doc,
-            ContentStudioCatalog catalog)
+            ContentStudioCatalog catalog,
+            GunCatalog guns)
         {
-            var row = AuditSingleFile(id, repoPath, doc, catalog);
+            var row = AuditSingleFile(id, repoPath, doc, catalog, guns);
             if (!HealAllDomains.Contains(row.Domain)) row.AutoFixableCount = 0;
             return row;
         }
@@ -233,7 +234,8 @@ namespace TacSim.UI
             string id,
             string repoPath,
             JsonNode doc,
-            ContentStudioCatalog catalog)
+            ContentStudioCatalog catalog,
+            GunCatalog guns)
         {
             string domain = DetectPackDomain(doc, repoPath);
             IReadOnlyList<StudioGoodEntry> goods = catalog != null ? catalog.Goods : null;
@@ -310,7 +312,7 @@ namespace TacSim.UI
                 }
                 case "space_fit":
                 {
-                    var r = TacSimSpaceFitAuditModel.AnalyzePackReadiness(doc, units);
+                    var r = TacSimSpaceFitAuditModel.AnalyzePackReadiness(doc, units, guns);
                     return new StudioWorkspaceFileQualityRow
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
@@ -548,7 +550,7 @@ namespace TacSim.UI
                 }
                 case "ground_weapon":
                 {
-                    var r = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(doc);
+                    var r = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(doc, null, guns);
                     return new StudioWorkspaceFileQualityRow
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
@@ -764,9 +766,25 @@ namespace TacSim.UI
             return sb.ToString();
         }
 
+        /// <summary>Every staged pack that a reference may lead to: the files beside the slice, then the slice.</summary>
+        private static List<StagedContentFile> KnownFiles(
+            IReadOnlyList<StagedContentFile> besideFiles, List<StagedContentFile> files)
+        {
+            var known = new List<StagedContentFile>();
+            for (int i = 0; besideFiles != null && i < besideFiles.Count; i++)
+                if (besideFiles[i] != null) known.Add(besideFiles[i]);
+            known.AddRange(files);
+            return known;
+        }
+
+        /// <summary>
+        /// Score the staged files. <paramref name="besideFiles"/> are the staged packs beside them:
+        /// a reference may lead to them, but they get no score.
+        /// </summary>
         public static StudioWorkspaceQualityRollupReport AnalyzeRollup(
             IReadOnlyList<StagedContentFile> stagedFiles,
-            ContentStudioCatalog catalog = null)
+            ContentStudioCatalog catalog = null,
+            IReadOnlyList<StagedContentFile> besideFiles = null)
         {
             var rep = new StudioWorkspaceQualityRollupReport();
             if (stagedFiles == null || stagedFiles.Count == 0)
@@ -777,15 +795,16 @@ namespace TacSim.UI
 
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
-
-            var effective = StagedCatalog(sorted, catalog);
+            var known = KnownFiles(besideFiles, sorted);
+            var effective = StagedCatalog(known, catalog);
+            var guns = TacSimGunCatalogModel.ForStudio(catalog, known.ConvertAll(f => f.CurrentDoc));
             int sumScore = 0;
             int lowestScore = 100;
 
             for (int i = 0; i < sorted.Count; i++)
             {
                 var f = sorted[i];
-                var row = EvaluateSingleFile(f.Id ?? string.Empty, f.RepoPath ?? string.Empty, f.CurrentDoc, effective);
+                var row = EvaluateSingleFile(f.Id ?? string.Empty, f.RepoPath ?? string.Empty, f.CurrentDoc, effective, guns);
                 rep.Rows.Add(row);
                 if (!row.Supported)
                 {
@@ -830,13 +849,15 @@ namespace TacSim.UI
 
         /// <summary>
         /// What Heal All would change: each file's domain healer runs once, against the server's catalog and
-        /// the staged packs. Nothing is applied here. The caller shows the changes and asks.
+        /// the staged packs, <paramref name="besideFiles"/> among them, which are read and not healed. Nothing is
+        /// applied here. The caller shows the changes and asks.
         /// </summary>
         public static StudioWorkspaceBatchHealResult HealStagedPacks(
             IReadOnlyList<StagedContentFile> stagedFiles,
-            ContentStudioCatalog catalog = null)
+            ContentStudioCatalog catalog = null,
+            IReadOnlyList<StagedContentFile> besideFiles = null)
         {
-            var reportBefore = AnalyzeRollup(stagedFiles, catalog);
+            var reportBefore = AnalyzeRollup(stagedFiles, catalog, besideFiles);
             var beforeRowById = new Dictionary<string, StudioWorkspaceFileQualityRow>(StringComparer.Ordinal);
             for (int i = 0; i < reportBefore.Rows.Count; i++)
                 beforeRowById[reportBefore.Rows[i].Id] = reportBefore.Rows[i];
@@ -859,7 +880,9 @@ namespace TacSim.UI
 
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
-            var effective = StagedCatalog(sorted, catalog);
+            var known = KnownFiles(besideFiles, sorted);
+            var effective = StagedCatalog(known, catalog);
+            var guns = TacSimGunCatalogModel.ForStudio(catalog, known.ConvertAll(f => f.CurrentDoc));
             var nextFiles = new List<StagedContentFile>(sorted.Count);
 
             for (int i = 0; i < sorted.Count; i++)
@@ -878,7 +901,7 @@ namespace TacSim.UI
                 var nextDoc = HealSingleFile(id, f.CurrentDoc, beforeRow.Domain, effective, out bool healed, out int actionsCount);
                 if (healed && actionsCount > 0)
                 {
-                    var afterRow = EvaluateSingleFile(id, f.RepoPath ?? string.Empty, nextDoc, effective);
+                    var afterRow = EvaluateSingleFile(id, f.RepoPath ?? string.Empty, nextDoc, effective, guns);
                     result.HealedFiles.Add(new StudioWorkspaceBatchHealFileSummary
                     {
                         Id = id,
@@ -910,7 +933,7 @@ namespace TacSim.UI
 
             result.Healed = result.HealedFiles.Count > 0;
             result.HealedFilesCount = result.HealedFiles.Count;
-            result.ReportAfter = result.Healed ? AnalyzeRollup(nextFiles, catalog) : reportBefore;
+            result.ReportAfter = result.Healed ? AnalyzeRollup(nextFiles, catalog, besideFiles) : reportBefore;
             result.ScoreAfter = result.ReportAfter.OverallScore;
             result.GradeAfter = result.ReportAfter.OverallGrade;
             result.Summary = result.Healed
@@ -1057,6 +1080,8 @@ namespace TacSim.UI
             rep.TotalFiles = stagedFiles.Count;
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
+            var guns = TacSimGunCatalogModel.ForStudio(catalog, sorted.ConvertAll(f => f.CurrentDoc));
+            var baselineGuns = TacSimGunCatalogModel.ForStudio(catalog, sorted.ConvertAll(f => TryParseBaselineDoc(f.BaselinePrettyJson)));
 
             var effective = StagedCatalog(sorted, catalog);
             var baselineFiles = new List<StagedContentFile>(sorted.Count);
@@ -1079,7 +1104,7 @@ namespace TacSim.UI
                 var f = sorted[i];
                 string id = f.Id ?? string.Empty;
                 string repoPath = f.RepoPath ?? string.Empty;
-                var cur = EvaluateSingleFile(id, repoPath, f.CurrentDoc, effective);
+                var cur = EvaluateSingleFile(id, repoPath, f.CurrentDoc, effective, guns);
                 var baseDoc = TryParseBaselineDoc(f.BaselinePrettyJson);
 
                 if (!cur.Supported)
@@ -1112,7 +1137,7 @@ namespace TacSim.UI
                 }
 
                 rep.ComparedFiles++;
-                var baseRow = EvaluateSingleFile(id, repoPath, baseDoc, baselineCatalog);
+                var baseRow = EvaluateSingleFile(id, repoPath, baseDoc, baselineCatalog, baselineGuns);
                 int scoreDelta = cur.ReadinessScore - baseRow.ReadinessScore;
                 int errorDelta = cur.ErrorCount - baseRow.ErrorCount;
                 int warningDelta = cur.WarningCount - baseRow.WarningCount;
@@ -1509,6 +1534,7 @@ namespace TacSim.UI
             }
 
             var effectiveCatalog = StagedCatalog(validFiles, catalog);
+            var guns = TacSimGunCatalogModel.ForStudio(catalog, validFiles.ConvertAll(f => f.CurrentDoc));
             var effectiveGoods = CollectEffectiveGoodsForMatrix(validFiles, catalog);
             var effectiveUnitsById = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
             if (catalog != null && catalog.Units != null)
@@ -1580,7 +1606,7 @@ namespace TacSim.UI
                 var inputs = new List<TacSimGroundWeaponAuditModel.StudioGroundWeaponCatalogPackInput>(validFiles.Count);
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimGroundWeaponAuditModel.StudioGroundWeaponCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
-                var rep = TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(inputs);
+                var rep = TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(inputs, null, guns);
                 addDomain("ground_weapons", "Ground Weapons Arsenal", rep.TotalPacks, rep.ArsenalScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("ground_weapons", "Ground Weapons Arsenal", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
@@ -1646,7 +1672,7 @@ namespace TacSim.UI
                 var inputs = new List<TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput>(validFiles.Count);
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
-                var rep = TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(inputs);
+                var rep = TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(inputs, guns);
                 addDomain("space_ordnance", "Space Ordnance & Fits", rep.TotalPacks, rep.SuiteScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("space_ordnance", "Space Ordnance & Fits", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
@@ -1894,7 +1920,7 @@ namespace TacSim.UI
                 var target = validFiles.Find(f => f.Id == b.TargetId);
                 bool autoHeal = IsExecutiveFindingAutoHealable(b.Code) &&
                     target != null &&
-                    EvaluateSingleFile(target.Id, target.RepoPath ?? string.Empty, target.CurrentDoc, effectiveCatalog).AutoFixableCount > 0;
+                    EvaluateSingleFile(target.Id, target.RepoPath ?? string.Empty, target.CurrentDoc, effectiveCatalog, guns).AutoFixableCount > 0;
                 if (autoHeal) autoHealableCount++;
                 else manualCount++;
                 remediationPlan.Add(new StudioExecutiveRemediationAction

@@ -45,6 +45,7 @@ namespace TacSim.UI
         private JsonNode _doc;
         private string _entryId = string.Empty;
         private ContentStudioCatalog _catalog;
+        private GunCatalog _guns;
         private ComponentDocShape _shape = ComponentDocShape.Unknown;
 
         public GameObject Root => _root;
@@ -167,38 +168,26 @@ namespace TacSim.UI
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId))
                 return false;
-            var updated = TacSimWeaponCompareModel.ApplyWeaponRolePreset(_doc, _entryId, presetId);
+            var updated = TacSimWeaponCompareModel.ApplyWeaponRolePreset(_doc, _entryId, presetId, _guns);
             if (ReferenceEquals(updated, _doc)) return false;
             _onCommitDoc?.Invoke(updated, $"Applied weapon role preset '{presetId}' to {_entryId}.");
             return true;
-        }
-
-        public TacSimWeaponCompareModel.StudioWeaponThermalTuneResult TriggerAutoTuneWeaponThermal(string mode = "preserve_cadence")
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId))
-                return new TacSimWeaponCompareModel.StudioWeaponThermalTuneResult { Mode = mode ?? "preserve_cadence" };
-            var updated = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(_doc, _entryId, out var res, mode);
-            if (res.Tuned)
-            {
-                _onCommitDoc?.Invoke(
-                    updated,
-                    $"Auto-tuned thermal envelope for {_entryId} ({res.Mode}: heat {res.PreviousHeatPerShot}->{res.NextHeatPerShot}, cycle {res.PreviousCycleMs}->{res.NextCycleMs} ms).");
-            }
-            return res;
         }
 
         public void SetCompareWeaponTarget(string targetId, double targetWidthM = 3.5)
         {
             CompareWeaponTargetId = string.IsNullOrWhiteSpace(targetId) ? "tacsim.weapon.cannon_105" : targetId.Trim();
             CompareWeaponTargetWidthM = targetWidthM > 0.1 ? targetWidthM : 3.5;
-            if (_doc != null) Refresh(_doc, _entryId, _catalog);
+            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns);
         }
 
-        public void Refresh(JsonNode doc, string entryId, ContentStudioCatalog catalog)
+        /// <summary>`guns` holds the staged packs too. Without it, only the server's packs and `doc` are laid.</summary>
+        public void Refresh(JsonNode doc, string entryId, ContentStudioCatalog catalog, GunCatalog guns = null)
         {
             _doc = doc;
             _entryId = entryId ?? string.Empty;
             _catalog = catalog ?? ContentStudioCatalog.Empty();
+            _guns = guns ?? TacSimGunCatalogModel.ForStudio(_catalog, new[] { doc });
             _shape = TacSimContentStudioModel.DetectComponentDocShape(doc);
 
             var bars = new List<(string label, float pct, string value, Color color)>();
@@ -536,9 +525,10 @@ namespace TacSim.UI
             {
                 var bal = TacSimContentStudioModel.ComputeWeaponBallistics(def);
                 double heatMin = TacSimComponentStudioModel.ComputeWeaponHeatPerMinute(def);
-                var wAudit = TacSimGroundWeaponAuditModel.Analyze(def);
+                var guns = _guns;
+                var wAudit = TacSimGroundWeaponAuditModel.Analyze(def, _entryId, guns);
                 LastGroundWeaponAudit = wAudit;
-                LastGroundWeaponPackReadiness = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(_doc);
+                LastGroundWeaponPackReadiness = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(_doc, null, guns);
                 string activeWeaponPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_weapons") : "active_weapons";
                 LastCatalogWeaponArsenal = TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(new[]
                 {
@@ -547,7 +537,7 @@ namespace TacSim.UI
                         PackId = string.IsNullOrEmpty(activeWeaponPackId) ? "active_weapons" : activeWeaponPackId,
                         Doc = _doc,
                     },
-                });
+                }, null, guns);
                 LastWeaponComparison = TacSimWeaponCompareModel.CompareWeaponDefs(
                     def,
                     def.Str("label", _entryId),
@@ -556,7 +546,9 @@ namespace TacSim.UI
                     CompareWeaponTargetWidthM);
                 LastWeaponThermalEnvelope = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(
                     def,
-                    CompareWeaponTargetWidthM);
+                    CompareWeaponTargetWidthM,
+                    _entryId,
+                    guns);
                 string loadPart = wAudit.SustainedFireMin.HasValue ? $"  |  Load: {wAudit.SustainedFireMin.Value:0.#} min" : string.Empty;
                 string arsenalPart = LastGroundWeaponPackReadiness != null && LastGroundWeaponPackReadiness.IsWeaponPack
                     ? $"  |  Arsenal: Grade {LastGroundWeaponPackReadiness.Grade} ({LastGroundWeaponPackReadiness.ReadinessScore}%, {LastGroundWeaponPackReadiness.WeaponCount} wpn)"
@@ -565,7 +557,7 @@ namespace TacSim.UI
                     ? $"\nCompare vs {LastWeaponComparison.RightLabel}: Hit@1km {LastWeaponComparison.LeftHit1000}% vs {LastWeaponComparison.RightHit1000}%  |  Range {LastWeaponComparison.LeftMaxRangeM}m vs {LastWeaponComparison.RightMaxRangeM}m"
                     : string.Empty;
                 string thermalPart = LastWeaponThermalEnvelope != null
-                    ? $"\nThermal Duty: {LastWeaponThermalEnvelope.ThermalDutyCyclePct.ToString("0.#", CultureInfo.InvariantCulture)}% ({LastWeaponThermalEnvelope.SustainedRoundsPerMin}/{LastWeaponThermalEnvelope.TheoreticalRoundsPerMin} rds/min, {LastWeaponThermalEnvelope.OverheatLockoutsPerMin} lockouts)  |  Eff: {LastWeaponThermalEnvelope.CompositeEffectiveHitsPerMin.ToString("0.#", CultureInfo.InvariantCulture)} hits/min  |  Peer: {LastWeaponThermalEnvelope.ClosestBenchmarkId} ({LastWeaponThermalEnvelope.ThroughputRatioVsPeerPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Grade {LastWeaponThermalEnvelope.BalanceGrade} ({LastWeaponThermalEnvelope.BalanceScore}%)"
+                    ? $"\nFirst Minute From Cold: {LastWeaponThermalEnvelope.ThermalDutyCyclePct.ToString("0.#", CultureInfo.InvariantCulture)}% ({LastWeaponThermalEnvelope.SustainedRoundsPerMin}/{LastWeaponThermalEnvelope.TheoreticalRoundsPerMin} rds/min, {LastWeaponThermalEnvelope.OverheatLockoutsPerMin} lockouts, ceiling {LastWeaponThermalEnvelope.HeatCeiling:0.#} cooling {LastWeaponThermalEnvelope.HeatDissipationPerS:0.#}/s on {LastWeaponThermalEnvelope.HeatBudgetUnitId})  |  Eff: {LastWeaponThermalEnvelope.CompositeEffectiveHitsPerMin.ToString("0.#", CultureInfo.InvariantCulture)} hits/min  |  Peer: {LastWeaponThermalEnvelope.ClosestBenchmarkId} ({LastWeaponThermalEnvelope.ThroughputRatioVsPeerPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Grade {LastWeaponThermalEnvelope.BalanceGrade} ({LastWeaponThermalEnvelope.BalanceScore}%)"
                     : string.Empty;
                 _telemetryText.text =
                     $"Delivery: {def.Str("delivery", "direct")}  |  Max Range: {bal.MaxRangeM:0.#} m ({wAudit.ArenaDiagonalPct}% arena)  |  RoF: {bal.RoundsPerMinute:0.#} rds/min  |  Heat: {heatMin:0.#}/min\n" +
@@ -647,7 +639,7 @@ namespace TacSim.UI
                         PackId = string.IsNullOrEmpty(activeMountPackId) ? "active_space_mounts" : activeMountPackId,
                         Doc = _doc,
                     },
-                });
+                }, _guns);
                 _telemetryText.text =
                     $"{ms.Headline}  |  Sustained: {mb.SustainedDpm} dmg/min  |  Max: {mb.MaxRangeKm:0.#} km  |  Ordnance Readiness: Grade {mp.Grade} ({mp.ReadinessScore}%) ({mp.FamilyCoveragePct}% fam)\n" +
                     $"{ms.Secondary}\n{LastCatalogSpaceOrdnanceSuite.Summary}";
@@ -670,9 +662,9 @@ namespace TacSim.UI
             {
                 var mounts = def["mounts"].AsArray();
                 int mCount = mounts != null ? mounts.Count : 0;
-                var fitAudit = TacSimSpaceFitAuditModel.Analyze(def);
+                var fitAudit = TacSimSpaceFitAuditModel.Analyze(def, _guns);
                 LastSpaceFitAudit = fitAudit;
-                var packReadiness = TacSimSpaceFitAuditModel.AnalyzePackReadiness(_doc, _catalog?.Units);
+                var packReadiness = TacSimSpaceFitAuditModel.AnalyzePackReadiness(_doc, _catalog?.Units, _guns);
                 LastSpaceFitPackReadiness = packReadiness;
                 string activeFitPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_space_fits") : "active_space_fits";
                 LastCatalogSpaceOrdnanceSuite = TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(new[]
@@ -682,8 +674,8 @@ namespace TacSim.UI
                         PackId = string.IsNullOrEmpty(activeFitPackId) ? "active_space_fits" : activeFitPackId,
                         Doc = _doc,
                     },
-                });
-                var salvoSim = TacSimSpaceFitAuditModel.SimulateSalvoInterception(def, SalvoSimIncomingCount, SalvoSimUseDecoy);
+                }, _guns);
+                var salvoSim = TacSimSpaceFitAuditModel.SimulateSalvoInterception(def, SalvoSimIncomingCount, SalvoSimUseDecoy, _guns);
                 LastSalvoInterception = salvoSim;
                 _telemetryText.text =
                     $"Hull: {def.Str("unit", "unknown")}  |  Model: {def.Str("pixel_model", "none")}  |  Decoys: {def.Int("decoys", 0)}  |  Hardpoints: {mCount}  |  Fleet Readiness: Grade {packReadiness.Grade} ({packReadiness.ReadinessScore}%) ({packReadiness.FleetCoveragePct}% cov)\n" +
@@ -1063,7 +1055,7 @@ namespace TacSim.UI
         {
             PicketSimTargetKey = string.Equals(targetKey, "interdictor", StringComparison.Ordinal) ? "interdictor" : "raider";
             if (_doc != null && _shape == ComponentDocShape.PicketCast)
-                Refresh(_doc, _entryId, _catalog);
+                Refresh(_doc, _entryId, _catalog, _guns);
         }
 
         public bool TriggerApplyPicketEngagementPreset(string presetId)
@@ -1211,7 +1203,7 @@ namespace TacSim.UI
             RelaySimAvgBytes = Math.Max(1, Math.Min(65536, avgBytes));
             RelaySimPriorityPct = Math.Max(0, Math.Min(100, priorityPct));
             if (_doc != null && _shape == ComponentDocShape.RelayService)
-                Refresh(_doc, _entryId, _catalog);
+                Refresh(_doc, _entryId, _catalog, _guns);
         }
 
         public bool TriggerApplyRelayServicePreset(string presetId)
@@ -1255,7 +1247,7 @@ namespace TacSim.UI
         {
             HardwareFabUtilPct = Math.Max(10, Math.Min(100, utilPct));
             if (_doc != null && _shape == ComponentDocShape.RulesPack)
-                Refresh(_doc, _entryId, _catalog);
+                Refresh(_doc, _entryId, _catalog, _guns);
         }
 
         public bool TriggerApplyGovernedHardwarePreset(string presetId)
@@ -1382,7 +1374,7 @@ namespace TacSim.UI
         {
             SensorEnvelopeJamPods = Math.Max(0, Math.Min(3, jamPods));
             SensorEnvelopeHasFilter = hasFilter;
-            if (_doc != null) Refresh(_doc, _entryId, _catalog);
+            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns);
         }
 
         public bool TriggerApplySensorEwPreset(string presetId)
@@ -1416,7 +1408,7 @@ namespace TacSim.UI
         {
             SalvoSimIncomingCount = Math.Max(1, Math.Min(16, incomingTorpedoes));
             SalvoSimUseDecoy = useDecoy;
-            if (_doc != null) Refresh(_doc, _entryId, _catalog);
+            if (_doc != null) Refresh(_doc, _entryId, _catalog, _guns);
         }
 
         private void RenderMindEnvelope(List<(string label, float pct, string value, Color color)> bars)
@@ -1615,7 +1607,7 @@ namespace TacSim.UI
         {
             CargoPlannerHullId = string.Equals(hullId, "dray_p", StringComparison.Ordinal) ? "dray_p" : "dray";
             if (_doc != null && _shape == ComponentDocShape.GoodsTable)
-                Refresh(_doc, _entryId, _catalog);
+                Refresh(_doc, _entryId, _catalog, _guns);
         }
 
         public string TriggerStampGoodPreset(string presetId)
@@ -1813,7 +1805,7 @@ namespace TacSim.UI
             MiningShiftDistanceKm = Math.Max(0.5, Math.Min(25.0, Math.Round(siteDistanceKm, 1, MidpointRounding.AwayFromZero)));
             MiningShiftRichness = richness == "lean" || richness == "rich" ? richness : "fair";
             if (_doc != null && _shape == ComponentDocShape.ToolDef)
-                Refresh(_doc, _entryId, _catalog);
+                Refresh(_doc, _entryId, _catalog, _guns);
         }
 
         public bool TriggerApplyMiningToolPreset(string presetId)
@@ -1916,7 +1908,7 @@ namespace TacSim.UI
             ShipyardStandardSlipways = Math.Max(1, Math.Min(8, standardSlipways));
             ShipyardHeavySlipways = Math.Max(1, Math.Min(8, heavySlipways));
             if (_doc != null && _shape == ComponentDocShape.RulesPack)
-                Refresh(_doc, _entryId, _catalog);
+                Refresh(_doc, _entryId, _catalog, _guns);
         }
 
         public string TriggerStampHullLayupPreset(string presetId)
@@ -1969,7 +1961,7 @@ namespace TacSim.UI
         public int TriggerRepairSpaceFit()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return 0;
-            var next = TacSimSpaceFitAuditModel.RepairSpaceFit(_doc, _entryId, out int fixedCount);
+            var next = TacSimSpaceFitAuditModel.RepairSpaceFit(_doc, _entryId, out int fixedCount, _guns);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} space fit issue(s) on {_entryId}.");
             return fixedCount;
         }
@@ -1977,7 +1969,7 @@ namespace TacSim.UI
         public TacSimSpaceFitAuditModel.StudioSpaceFitPackHealResult TriggerHealSpaceFitPack()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
-            var res = TacSimSpaceFitAuditModel.HealPack(_doc, _catalog?.Units);
+            var res = TacSimSpaceFitAuditModel.HealPack(_doc, _catalog?.Units, _guns);
             if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
@@ -2008,7 +2000,7 @@ namespace TacSim.UI
         public TacSimGroundWeaponAuditModel.StudioGroundWeaponPackHealResult TriggerHealGroundWeaponArsenal()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
-            var res = TacSimGroundWeaponAuditModel.HealPack(_doc);
+            var res = TacSimGroundWeaponAuditModel.HealPack(_doc, null, _guns);
             if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }

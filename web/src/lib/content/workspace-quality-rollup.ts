@@ -135,6 +135,7 @@ import {
   analyzeRelayCoverageReadiness,
   extractRelayNetworkEntry,
 } from "./relay-coverage-audit";
+import { studioGunCatalog, type GunCatalog } from "./shipped-guns";
 
 export type WorkspaceQualityGrade = "A" | "B" | "C" | "D" | "F";
 
@@ -465,8 +466,9 @@ const HEAL_ALL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQ
 function evaluateSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
   catalog: CatalogData | null,
+  guns: GunCatalog,
 ): WorkspaceFileQualityRow {
-  const row = auditSingleWorkspaceFile(file, catalog);
+  const row = auditSingleWorkspaceFile(file, catalog, guns);
   if (!HEAL_ALL_DOMAINS.has(row.domain)) row.autoFixableCount = 0;
   return row;
 }
@@ -474,6 +476,7 @@ function evaluateSingleWorkspaceFile(
 function auditSingleWorkspaceFile(
   file: WorkspaceQualityFileInput,
   catalog: CatalogData | null,
+  guns: GunCatalog,
 ): WorkspaceFileQualityRow {
   const domain = detectWorkspacePackDomain(file.currentDoc, file.repoPath);
   const goods = catalog?.goods ?? [];
@@ -551,7 +554,7 @@ function auditSingleWorkspaceFile(
       };
     }
     case "space_fit": {
-      const r = analyzeSpaceFitPackReadiness(file.currentDoc, units);
+      const r = analyzeSpaceFitPackReadiness(file.currentDoc, units, guns);
       return {
         id: file.id,
         repoPath: file.repoPath,
@@ -824,7 +827,7 @@ function auditSingleWorkspaceFile(
       };
     }
     case "ground_weapon": {
-      const r = analyzeGroundWeaponPackReadiness(file.currentDoc);
+      const r = analyzeGroundWeaponPackReadiness(file.currentDoc, [], guns);
       return {
         id: file.id,
         repoPath: file.repoPath,
@@ -1068,16 +1071,20 @@ function buildRollupMarkdown(
 
 /**
  * Evaluate every staged workspace file across all 30 Content Studio quality
- * domains and aggregate a single release-gate scorecard.
+ * domains and aggregate a single release-gate scorecard. `besideFiles` are the staged
+ * packs beside `stagedFiles`: a reference may lead to them, but they get no score.
  */
 export function analyzeWorkspaceQualityRollup(
   stagedFiles: ReadonlyArray<StagedAuditFile>,
   catalog: CatalogData | null = null,
+  besideFiles: ReadonlyArray<StagedAuditFile> = [],
 ): WorkspaceQualityRollupReport {
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
-  const effective = stagedCatalog(sortedInputs, catalog);
+  const known = [...besideFiles, ...sortedInputs];
+  const effective = stagedCatalog(known, catalog);
+  const guns = studioGunCatalog(catalog, known.map((f) => f.currentDoc));
   const rows: WorkspaceFileQualityRow[] = sortedInputs.map((f) =>
-    evaluateSingleWorkspaceFile(f, effective),
+    evaluateSingleWorkspaceFile(f, effective, guns),
   );
 
   let auditedFiles = 0;
@@ -1163,17 +1170,21 @@ export function analyzeWorkspaceQualityRollup(
 
 /**
  * What Heal All would change: each file's domain healer runs once, against the server's catalog and
- * the staged packs. Nothing is applied here. The caller shows the changes and asks.
+ * the staged packs, `besideFiles` among them, which are read and not healed. Nothing is applied here.
+ * The caller shows the changes and asks.
  */
 export function healWorkspaceStagedPacks(
   stagedFiles: ReadonlyArray<StagedAuditFile>,
   catalog: CatalogData | null = null,
+  besideFiles: ReadonlyArray<StagedAuditFile> = [],
 ): WorkspaceBatchHealResult {
-  const reportBefore = analyzeWorkspaceQualityRollup(stagedFiles, catalog);
+  const reportBefore = analyzeWorkspaceQualityRollup(stagedFiles, catalog, besideFiles);
   const beforeRowById = new Map(reportBefore.rows.map((r) => [r.id, r]));
 
   const sortedInputs = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
-  const effective = stagedCatalog(sortedInputs, catalog);
+  const known = [...besideFiles, ...sortedInputs];
+  const effective = stagedCatalog(known, catalog);
+  const guns = studioGunCatalog(catalog, known.map((f) => f.currentDoc));
   const nextInputs: StagedAuditFile[] = [];
   const healedFiles: WorkspaceBatchHealFileSummary[] = [];
   let totalActions = 0;
@@ -1193,7 +1204,7 @@ export function healWorkspaceStagedPacks(
     const res = healSingleWorkspaceFile(f, beforeRow.domain, effective);
     if (res.healed && res.actionsCount > 0) {
       const nextFile: StagedAuditFile = { ...f, currentDoc: res.doc };
-      const afterRow = evaluateSingleWorkspaceFile(nextFile, effective);
+      const afterRow = evaluateSingleWorkspaceFile(nextFile, effective, guns);
       healedFiles.push({
         id: f.id,
         repoPath: f.repoPath,
@@ -1214,7 +1225,7 @@ export function healWorkspaceStagedPacks(
 
   const reportAfter =
     healedFiles.length > 0
-      ? analyzeWorkspaceQualityRollup(nextInputs, catalog)
+      ? analyzeWorkspaceQualityRollup(nextInputs, catalog, besideFiles)
       : reportBefore;
 
   if (healedFiles.length === 0) {
@@ -1397,6 +1408,8 @@ export function analyzeWorkspaceQualityDelta(
     sorted.flatMap((f) => (f.baselineDoc === null ? [] : [{ ...f, currentDoc: f.baselineDoc }])),
     catalog,
   );
+  const guns = studioGunCatalog(catalog, sorted.map((f) => f.currentDoc));
+  const baselineGuns = studioGunCatalog(catalog, sorted.map((f) => f.baselineDoc));
   const rows: WorkspaceFileQualityDeltaRow[] = [];
 
   let comparedFiles = 0;
@@ -1413,6 +1426,7 @@ export function analyzeWorkspaceQualityDelta(
     const cur = evaluateSingleWorkspaceFile(
       { id: f.id, repoPath: f.repoPath, currentDoc: f.currentDoc },
       effective,
+      guns,
     );
     if (!cur.supported) {
       rows.push({
@@ -1469,6 +1483,7 @@ export function analyzeWorkspaceQualityDelta(
     const base = evaluateSingleWorkspaceFile(
       { id: f.id, repoPath: f.repoPath, currentDoc: f.baselineDoc },
       baselineCatalog,
+      baselineGuns,
     );
     const scoreDelta = cur.readinessScore - base.readinessScore;
     const errorDelta = cur.errorCount - base.errorCount;
@@ -1914,6 +1929,7 @@ function evaluateExecutiveMatrixInternal(
   const packInputs = validFiles.map((f) => ({ packId: f.id, doc: f.currentDoc }));
 
   const effectiveCatalog = stagedCatalog(validFiles, catalog);
+  const guns = studioGunCatalog(catalog, validFiles.map((f) => f.currentDoc));
   const effectiveGoods = collectEffectiveGoodsForMatrix(validFiles, catalog);
   const effectiveUnitsById = new Map<string, UnitCatalogEntry>();
   if (catalog?.units) {
@@ -1973,7 +1989,7 @@ function evaluateExecutiveMatrixInternal(
 
   // 1. Ground Weapons Arsenal
   if (validFiles.some((f) => isGroundWeaponPackDoc(f.currentDoc))) {
-    const rep = auditCatalogWeaponArsenal(packInputs);
+    const rep = auditCatalogWeaponArsenal(packInputs, [], guns);
     pushDomain(
       "ground_weapons",
       "Ground Weapons Arsenal",
@@ -2038,7 +2054,7 @@ function evaluateExecutiveMatrixInternal(
 
   // 4. Space Ordnance & Fits
   if (validFiles.some((f) => isSpaceFitPackDoc(f.currentDoc) || isSpaceMountPackDoc(f.currentDoc))) {
-    const rep = auditCatalogSpaceOrdnanceSuite(packInputs);
+    const rep = auditCatalogSpaceOrdnanceSuite(packInputs, guns);
     pushDomain(
       "space_ordnance",
       "Space Ordnance & Fits",
@@ -2305,7 +2321,7 @@ function evaluateExecutiveMatrixInternal(
     const autoHealable =
       isExecutiveFindingAutoHealable(b.code) &&
       target !== undefined &&
-      evaluateSingleWorkspaceFile(target, effectiveCatalog).autoFixableCount > 0;
+      evaluateSingleWorkspaceFile(target, effectiveCatalog, guns).autoFixableCount > 0;
     if (autoHealable) autoHealableActionCount += 1;
     else manualActionCount += 1;
     remediationPlan.push({

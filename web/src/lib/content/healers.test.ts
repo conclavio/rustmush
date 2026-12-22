@@ -160,16 +160,14 @@ const SHIPS_WITHOUT_LOGISTICS_FIGURES = [
   "units/tycho_crawler.json",
 ];
 /**
- * The healers that still change shipped files. The station healers write prose; the others belong to
- * the gun, unit and ship tools. Take a healer out of this list when it is mended or withdrawn.
+ * The healers that still change shipped files. The station healer writes prose; the others belong to
+ * the unit and ship tools. Take a healer out of this list when it is mended or withdrawn.
  */
 const STILL_CHANGED: Record<string, string[]> = {
-  healStationReleaseGateFull: STATIONS_IN_HOUSE_STYLE,
   healStationDetails: STATIONS_IN_HOUSE_STYLE,
   healUnitReleaseGateFull: ["units/conduct_carrier.json", ...SHIPS_WITHOUT_LOGISTICS_FIGURES],
   healUnitVulnerabilityIntegrity: ["units/conduct_carrier.json"],
   healShipFlightLogistics: SHIPS_WITHOUT_LOGISTICS_FIGURES,
-  healSpaceFitPack: ["space/fits.json"],
 };
 
 describe("the healers of the Content Studio (Q-53-21)", () => {

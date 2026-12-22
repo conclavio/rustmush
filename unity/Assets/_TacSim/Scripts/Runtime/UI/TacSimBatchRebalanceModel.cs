@@ -1088,6 +1088,20 @@ namespace TacSim.UI
             }
         }
 
+        // The staged packs that a batch leaves alone. Its files may name their entries.
+        private static List<StagedContentFile> FilesBesideBatch(
+            IReadOnlyList<StagedContentFile> stagedFiles, List<StudioBatchAffectedFile> affected)
+        {
+            var files = new List<StagedContentFile>();
+            for (int i = 0; stagedFiles != null && i < stagedFiles.Count; i++)
+            {
+                var f = stagedFiles[i];
+                if (f != null && !affected.Exists(a => string.Equals(a.Id, f.Id, StringComparison.Ordinal)))
+                    files.Add(f);
+            }
+            return files;
+        }
+
         public static StudioBatchSafetyGuardReport EvaluateBatchSafetyGuard(
             IReadOnlyList<StagedContentFile> stagedFiles,
             IReadOnlyList<StudioBatchAffectedFile> affectedFiles,
@@ -1134,8 +1148,9 @@ namespace TacSim.UI
                 });
             }
 
-            var beforeRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(beforeSlice, catalog);
-            var afterRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(afterSlice, catalog);
+            var besideFiles = FilesBesideBatch(stagedFiles, sortedAffected);
+            var beforeRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(beforeSlice, catalog, besideFiles);
+            var afterRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(afterSlice, catalog, besideFiles);
             var beforeRowById = new Dictionary<string, StudioWorkspaceFileQualityRow>(StringComparer.Ordinal);
             var afterRowById = new Dictionary<string, StudioWorkspaceFileQualityRow>(StringComparer.Ordinal);
             for (int i = 0; i < beforeRollup.Rows.Count; i++) beforeRowById[beforeRollup.Rows[i].Id] = beforeRollup.Rows[i];

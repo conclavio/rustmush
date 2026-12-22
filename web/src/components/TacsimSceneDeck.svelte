@@ -37,7 +37,6 @@
   import {
     buildAttitudeSlewCommand,
     buildAutopilotCommand,
-    buildCombatBurnCommand,
     buildLaserModeToggleCommand,
     buildMineContestCommand,
     buildMineDronesCommand,
@@ -48,7 +47,7 @@
     buildRollManeuverCommand,
     buildSalvageTowCommand,
     buildSpaceDoctrinePresetCommands,
-    buildSpaceManeuverBurnCommand,
+    buildSpaceManeuverCommand,
     buildTorpedoSalvoCommand,
     classifyProgradeAlignment,
     classifySpinalAlignment,
@@ -87,7 +86,6 @@
     formatNearestCanopyBodyBadge,
     formatSpaceAttitudeBadge,
     formatSpaceMiningTelemetryBadge,
-    getActivePicketAlert,
     isSpaceDockingActive,
     isSpaceHullDisabled,
     nextSpaceEmconPosture,
@@ -117,6 +115,7 @@
     summarizeTorpedoInventory,
     type OrbitalContactFilter,
     type OrbitalContactSort,
+    type SpaceManeuver,
   } from "$lib/tacsim/space-fire";
   import { parseAccountStandingLines } from "$lib/tacsim/economy";
   import {
@@ -1539,6 +1538,34 @@
       orbitalHolotankSummary.contacts.some((c) => !c.isRock),
   );
   const inDecoupledFreeFlight = $derived(app.tacsim.spaceDecoupled && !inActiveSpaceBubble);
+  function maneuverCmd(maneuver: SpaceManeuver): string {
+    return buildSpaceManeuverCommand(
+      maneuver,
+      inDecoupledFreeFlight,
+      app.tacsim.spaceFire,
+      app.picture?.spaceHolotankData,
+    );
+  }
+  // In a bubble the push is a standing order at half thrust until Cut Thrust. Only free flight takes
+  // a short burn.
+  const combatBurnButtons = $derived<{ id: SpaceManeuver; label: string }[]>([
+    { id: "ahead", label: inDecoupledFreeFlight ? "Burn +5" : "Ahead 50%" },
+    { id: "brake", label: inDecoupledFreeFlight ? "Brake -5" : "Brake 50%" },
+    { id: "port", label: "Evade Port" },
+    { id: "starboard", label: "Evade Stbd" },
+    { id: "up", label: "Evade Up" },
+    { id: "down", label: "Evade Down" },
+  ]);
+  // B-007: the server takes a guidance mode only in free flight. The feeds show three places where it
+  // refuses one: a bubble, a cluster and a berth. The room is not sent again at a launch, so its
+  // berth counts only while the trade state agrees. A passage to a port refuses one too, but no feed
+  // tells it from free flight, and `spaceDecoupled` is read from a printed line and is false after a
+  // reload. So there the buttons stay live and their titles name the condition.
+  const guidanceRefused = $derived(
+    inActiveSpaceBubble ||
+      app.tacsim.spaceFire.mining !== null ||
+      (app.tacsim.ambient.docked && app.tacsim.trade.hullDocked),
+  );
   const lockedOrbitalNonThreat = $derived(lockedOrbitalRole !== null);
   const lockedOrbitalKnownNonDerelict = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
@@ -1888,7 +1915,7 @@
       copiedSpaceLogTimer = null;
     }, 1800);
   }
-  const activePicketAlert = $derived(getActivePicketAlert(app.tacsim.spaceCombatEvents));
+  const activePicketAlert = $derived(app.tacsim.spacePicketAlert);
   let lastTriggeredSpacePulseSeq = 0;
   let lastSpaceCombatAudioSeq = 0;
   let lastLiveTorpedoCount = 0;
@@ -2434,6 +2461,7 @@
         aimCmd,
         lockedOrbitalNonThreat,
         dockingActive,
+        orbitalCollar,
       );
       if (action && action.commands.length > 0) {
         ev.preventDefault();
@@ -3520,8 +3548,8 @@
                           ? "Requires Command or Helm bridge station"
                           : spaceBurnDry
                             ? "Out of propellant (0 m/s dV)"
-                            : buildSpaceManeuverBurnCommand(0, 5, 0, 10, inDecoupledFreeFlight)}
-                    onclick={() => onCmd(buildSpaceManeuverBurnCommand(0, 5, 0, 10, inDecoupledFreeFlight))}>Evade Burn</button
+                            : maneuverCmd("port")}
+                    onclick={() => onCmd(maneuverCmd("port"))}>Evade Burn</button
                   >
                 </div>
               </div>
@@ -3980,7 +4008,6 @@
                 >
                 {#if spaceFireSolution.actionLabel && spaceFireSolution.actionCommand}
                   {@const solNeedsDv =
-                    spaceFireSolution.actionCommand.startsWith("+helm/guidance") ||
                     spaceFireSolution.actionCommand.startsWith("+helm/approach") ||
                     spaceFireSolution.actionCommand.startsWith("+helm/match")}
                   {@const solCutIdle =
@@ -4012,27 +4039,6 @@
                   data-kind={spaceInterceptAdvisory.kind}
                   aria-label="space intercept maneuver advisory">{spaceInterceptAdvisory.label}</span
                 >
-                {#if spaceInterceptAdvisory.actionLabel && spaceInterceptAdvisory.actionCommand}
-                  {@const advNeedsDv =
-                    spaceInterceptAdvisory.actionCommand.startsWith("+helm/guidance") ||
-                    spaceInterceptAdvisory.actionCommand.startsWith("+helm/approach") ||
-                    spaceInterceptAdvisory.actionCommand.startsWith("+helm/match")}
-                  <button
-                    type="button"
-                    class="qbtn"
-                    disabled={spaceHullWrecked || dockingActive || (advNeedsDv && spaceBurnDry)}
-                    data-dry-dv={advNeedsDv && spaceBurnDry ? "true" : undefined}
-                    title={spaceHullWrecked
-                      ? "Hull wrecked — systems offline"
-                      : dockingActive
-                        ? "6-DOF docking approach active — abort dock first"
-                        : advNeedsDv && spaceBurnDry
-                          ? "Out of propellant (0 m/s dV)"
-                          : spaceInterceptAdvisory.actionCommand}
-                    onclick={() => onCmd(spaceInterceptAdvisory.actionCommand!)}
-                    >{spaceInterceptAdvisory.actionLabel}</button
-                  >
-                {/if}
               {/if}
               {#if app.tacsim.spaceFire.mounts.length > 0}
                 <span class="readiness-pill" aria-label="space weapon readiness summary"
@@ -4543,11 +4549,7 @@
               <div class="bridge-group">
                 <span class="bridge-lbl">Guidance</span>
                 {#each ["prograde", "retrograde", "intercept", "match"] as gmode (gmode)}
-                  {@const needsLock =
-                    (gmode === "intercept" || gmode === "match") &&
-                    !app.tacsim.spaceFire.lock &&
-                    !app.tacsim.spaceFire.lockId}
-                  {@const guidDisabled = spaceHullWrecked || dockingActive || !spaceCanMove || needsLock || spaceBurnDry}
+                  {@const guidDisabled = spaceHullWrecked || dockingActive || !spaceCanMove || guidanceRefused || spaceBurnDry}
                   <button
                     type="button"
                     class="qbtn"
@@ -4561,11 +4563,13 @@
                         ? "6-DOF docking approach active — abort dock first"
                         : !spaceCanMove
                           ? "Requires Command or Helm bridge station"
-                          : spaceBurnDry
-                            ? "Out of propellant (0 m/s dV)"
-                            : needsLock
-                              ? "Requires an active target lock"
-                              : `+helm/guidance ${gmode}`}
+                          : guidanceRefused
+                            ? "Guidance modes work only in free flight"
+                            : spaceBurnDry
+                              ? "Out of propellant (0 m/s dV)"
+                              : app.tacsim.spaceDecoupled
+                                ? `+helm/guidance ${gmode}`
+                                : `+helm/guidance ${gmode} (only in free flight: on a passage to a port, press Decouple first)`}
                     onclick={() => onCmd(`+helm/guidance ${gmode}`)}
                     >{gmode.charAt(0).toUpperCase() + gmode.slice(1)}</button
                   >
@@ -4832,54 +4836,24 @@
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Combat Burn</span>
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(5, 0, 0, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(5, 0, 0, 10, inDecoupledFreeFlight))}>Sprint +5</button
-                >
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(-5, 0, 0, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(-5, 0, 0, 10, inDecoupledFreeFlight))}>Brake -5</button
-                >
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(0, 5, 0, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(0, 5, 0, 10, inDecoupledFreeFlight))}>Evade Port</button
-                >
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(0, -5, 0, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(0, -5, 0, 10, inDecoupledFreeFlight))}>Evade Stbd</button
-                >
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(0, 0, 5, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(0, 0, 5, 10, inDecoupledFreeFlight))}>Evade Up</button
-                >
-                <button
-                  type="button"
-                  class="qbtn"
-                  disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
-                  data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
-                  title={spaceHullWrecked ? "Hull wrecked — drive offline" : dockingActive ? "6-DOF docking approach active — abort dock first" : !spaceCanMove ? "Requires Command or Helm bridge station" : spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildSpaceManeuverBurnCommand(0, 0, -5, 10, inDecoupledFreeFlight)}
-                  onclick={() => onCmd(buildSpaceManeuverBurnCommand(0, 0, -5, 10, inDecoupledFreeFlight))}>Evade Down</button
-                >
+                {#each combatBurnButtons as push (push.id)}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    disabled={spaceHullWrecked || spaceBurnDry || dockingActive || !spaceCanMove}
+                    data-dry-dv={!spaceHullWrecked && spaceBurnDry ? "true" : undefined}
+                    title={spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : !spaceCanMove
+                          ? "Requires Command or Helm bridge station"
+                          : spaceBurnDry
+                            ? "Out of propellant (0 m/s dV)"
+                            : maneuverCmd(push.id)}
+                    onclick={() => onCmd(maneuverCmd(push.id))}>{push.label}</button
+                  >
+                {/each}
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Salvage</span>

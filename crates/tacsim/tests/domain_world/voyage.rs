@@ -10649,6 +10649,13 @@ fn sfr20_one_damage_table_and_canonical_drives_sub_1mps2_kinematics_pdc_checkin_
             let _ = run(&mut rig_combat.tw, pilot_c, "+helm/heading 180 0");
             let _ = run(&mut rig_combat.tw, pilot_c, "+tac/beam Interdictor Picket");
             let _ = run(&mut rig_combat.tw, pilot_c, "+damage/vent");
+            // Review 53a B-219 (Q-53-12): her crew patches the mount, 30 real seconds of work,
+            // while the fire falls astern. This fight is over before that.
+            let asked = run(&mut rig_combat.tw, pilot_c, "+helm/repair pdc");
+            assert!(
+                asked.contains("patching the point defense") && asked.contains("30 s left"),
+                "{asked}"
+            );
             turned = true;
         } else if turned && drive < 250 {
             rear_split = true;
@@ -10658,6 +10665,26 @@ fn sfr20_one_damage_table_and_canonical_drives_sub_1mps2_kinematics_pdc_checkin_
     assert!(
         turned && rear_split,
         "the interdictor's fire stripped a mount from the bow and then reached her drive from astern"
+    );
+    // She asks for her drive next, with the fire still coming from astern: the next hit there
+    // undoes that patch, and her crew hears it.
+    let asked = run(&mut rig_combat.tw, pilot_c, "+helm/repair drive");
+    assert!(
+        asked.contains("will patch the main drive (`drive`) in its turn"),
+        "{asked}"
+    );
+    let mut news = String::new();
+    for _ in 0..12 {
+        let (heard, submits) = one_second(&mut rig_combat, pilot_c);
+        land_quietly(&mut rig_combat, &submits);
+        news.push_str(&heard);
+        if news.contains("DAMAGE CONTROL") {
+            break;
+        }
+    }
+    assert!(
+        news.contains("[DAMAGE CONTROL] A new hit on the main drive has undone the patch there."),
+        "{news}"
     );
     let _ = heave_to_until_stood_down(&mut rig_combat, pilot_c, hull_c);
     assert!(
@@ -10695,6 +10722,33 @@ fn sfr20_one_damage_table_and_canonical_drives_sub_1mps2_kinematics_pdc_checkin_
         rechecked_out_ship.crits,
         rechecked_out_ship.pdcs
     );
+    // Review 53a B-220: out of the bubble the canopy names her real damage in its own field, and
+    // leaves `crits` empty, so no client offers a repair the server refuses here.
+    let refused = run(&mut rig_combat.tw, pilot_c, "+helm/repair pdc");
+    assert!(refused.contains("No active space bubble"), "{refused}");
+    let canopy = rig_combat
+        .tw
+        .run(pilot_c, "+helm/emcon standard")
+        .into_iter()
+        .rev()
+        .find_map(|(_, event)| match event {
+            OutputEvent::Panel { feed, data, .. }
+                if feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED =>
+            {
+                Some(data)
+            }
+            _ => None,
+        })
+        .expect("she has a canopy out of the bubble");
+    let recorded: Vec<&str> = rechecked_out_ship
+        .crits
+        .iter()
+        .map(|crit| crit.slug())
+        .collect();
+    assert!(recorded.contains(&"pdc"));
+    assert_eq!(canopy["damaged_subsystems"], serde_json::json!(recorded));
+    assert_eq!(canopy["crits"], serde_json::json!([]));
+    assert_eq!(canopy["bubble_active"], serde_json::json!(false));
     assert!(
         rechecked_out_ship.sections[&tacsim::space::ShipSectionId::Drive].internals < 250
             && rechecked_out_ship.sections[&tacsim::space::ShipSectionId::Hull].internals < 600,
@@ -18661,6 +18715,17 @@ fn query_space_panel(
         .unwrap_or_else(|| panic!("{feed} reply panel missing"))
 }
 
+/// The `space.cockpit` fields of review 53a B-215 and B-220, as JSON pointers to their object and
+/// their name. The server sends them before the clients read them. A fixture blessed without one
+/// passes; one that holds it is compared like any other field. Drop this list once the clients
+/// read them and their fixtures are blessed again.
+const FIELDS_AHEAD_OF_THE_FIXTURES: [(&str, &str); 4] = [
+    ("", "bubble_active"),
+    ("", "damaged_subsystems"),
+    ("", "patches"),
+    ("/mining", "bloom_permille"),
+];
+
 fn verify_or_bless_space_fixture(filename: &str, live: &serde_json::Value) {
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/lib/fixtures/space");
@@ -18678,9 +18743,22 @@ fn verify_or_bless_space_fixture(filename: &str, live: &serde_json::Value) {
     });
     let fixture: serde_json::Value = serde_json::from_str(&raw)
         .unwrap_or_else(|e| panic!("fixture {filename} invalid JSON: {e}"));
+    let mut live = live.clone();
+    for (object, field) in FIELDS_AHEAD_OF_THE_FIXTURES {
+        let blessed = fixture
+            .pointer(object)
+            .is_some_and(|held| held.get(field).is_some());
+        if !blessed
+            && let Some(sent) = live
+                .pointer_mut(object)
+                .and_then(serde_json::Value::as_object_mut)
+        {
+            let _ = sent.remove(field);
+        }
+    }
     assert_eq!(
         space_frame_shape(&fixture),
-        space_frame_shape(live),
+        space_frame_shape(&live),
         "{filename} drifted from the live server frame shape: rerun with TACSIM_BLESS=1 and update client decoders"
     );
 }

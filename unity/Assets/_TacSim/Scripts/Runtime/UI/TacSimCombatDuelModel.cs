@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using TacSim.Core;
 
 namespace TacSim.UI
 {
@@ -14,6 +15,8 @@ namespace TacSim.UI
         public string WeaponRef = string.Empty;
         public string Label = string.Empty;
         public string Delivery = "direct";
+        /// <summary>False when no pack gives the gun's figures: it then adds nothing to the duel.</summary>
+        public bool Simulated = true;
         public bool InRange;
         public int HitProbPct;
         public double RawDps;
@@ -64,21 +67,6 @@ namespace TacSim.UI
         public int LeakerCount;
         public int ExpectedHullDamage;
         public string ScreenRating = string.Empty;
-    }
-
-    public sealed class DuelWeaponSpec
-    {
-        public string Label = string.Empty;
-        public string Delivery = "direct";
-        public int CycleMs = 10000;
-        public int Burst = 1;
-        public double Damage = 40.0;
-        public double Heat;
-        public int CountPerLoad = 30;
-        public double MaxRangeM = 2000.0;
-        public double InnerRangeM = 1000.0;
-        public double InnerMrad = 4.0;
-        public double OuterMrad = 8.0;
     }
 
     public static class TacSimCombatDuelModel
@@ -187,29 +175,14 @@ namespace TacSim.UI
             internalOverflow = Math.Max(0, dmg - spent);
         }
 
-        private static DuelWeaponSpec LookupWeapon(string refId, Dictionary<string, DuelWeaponSpec> overrides)
+        /// <summary>The band that holds the range: the first whose reach is not passed. Null past the last.</summary>
+        private static double? DispersionAtRange(GunFigures gun, double rangeM)
         {
-            if (overrides != null && !string.IsNullOrEmpty(refId) && overrides.TryGetValue(refId, out var custom) && custom != null)
-                return custom;
-            switch (refId)
+            for (int i = 0; i < gun.Bands.Count; i++)
             {
-                case "tacsim.weapon.cannon_105":
-                    return new DuelWeaponSpec { Label = "105 mm Cannon", Delivery = "direct", CycleMs = 15000, Burst = 1, Damage = 120, Heat = 0, CountPerLoad = 24, MaxRangeM = 3000, InnerRangeM = 1500, InnerMrad = 3, OuterMrad = 6 };
-                case "tacsim.weapon.autocannon_30":
-                    return new DuelWeaponSpec { Label = "30 mm Autocannon", Delivery = "direct", CycleMs = 10000, Burst = 3, Damage = 20, Heat = 0, CountPerLoad = 120, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
-                case "tacsim.weapon.laser_mk1":
-                    return new DuelWeaponSpec { Label = "Mk1 Pulse Laser", Delivery = "beam", CycleMs = 5000, Burst = 1, Damage = 120, Heat = 20, CountPerLoad = 500, MaxRangeM = 2400, InnerRangeM = 1200, InnerMrad = 2, OuterMrad = 5 };
-                case "tacsim.weapon.mg_coax":
-                    return new DuelWeaponSpec { Label = "7.62 mm Coax MG", Delivery = "direct", CycleMs = 5000, Burst = 10, Damage = 3, Heat = 0, CountPerLoad = 600, MaxRangeM = 1200, InnerRangeM = 600, InnerMrad = 8, OuterMrad = 16 };
-                case "tacsim.weapon.missile_lr":
-                    return new DuelWeaponSpec { Label = "Long-Range Missile", Delivery = "direct", CycleMs = 30000, Burst = 1, Damage = 350, Heat = 0, CountPerLoad = 4, MaxRangeM = 3000, InnerRangeM = 600, InnerMrad = 12, OuterMrad = 2 };
-                default:
-                    bool isBeam = refId != null && refId.IndexOf("laser", StringComparison.OrdinalIgnoreCase) >= 0;
-                    string fallbackLabel = string.IsNullOrEmpty(refId)
-                        ? "weapon"
-                        : (refId.StartsWith("tacsim.weapon.", StringComparison.Ordinal) ? refId.Substring("tacsim.weapon.".Length) : refId);
-                    return new DuelWeaponSpec { Label = fallbackLabel, Delivery = isBeam ? "beam" : "direct", CycleMs = 10000, Burst = 1, Damage = 40, Heat = 0, CountPerLoad = 30, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
+                if (rangeM <= gun.Bands[i].MaxRangeM) return gun.Bands[i].DispersionMrad;
             }
+            return null;
         }
 
         public static int FacetArmorForUnit(UnitShipModel unit, string facet)
@@ -279,7 +252,7 @@ namespace TacSim.UI
             string targetPresetId = "line_tank",
             double rangeM = 1000.0,
             string targetFacet = "front",
-            Dictionary<string, DuelWeaponSpec> weaponOverrides = null,
+            GunCatalog guns = null,
             UnitShipModel targetUnit = null)
         {
             var res = new DuelSimulationResult
@@ -289,53 +262,13 @@ namespace TacSim.UI
             };
             if (attacker == null) return res;
 
-            string targetLabel;
-            int aFront, aSide, aRear, internals;
-            double frontWidthM, sideWidthM, rearWidthM;
-            if (targetUnit != null)
-            {
-                targetLabel = string.IsNullOrEmpty(targetUnit.Label) ? targetUnit.UnitId : targetUnit.Label;
-                aFront = FacetArmorForUnit(targetUnit, "front");
-                aSide = FacetArmorForUnit(targetUnit, "side");
-                aRear = FacetArmorForUnit(targetUnit, "rear");
-                internals = targetUnit.Sections.Count > 0 ? Math.Max(40, targetUnit.Sections[0].Internals) : 160;
-                frontWidthM = SilhouetteWidthForUnit(targetUnit, "front");
-                sideWidthM = SilhouetteWidthForUnit(targetUnit, "side");
-                rearWidthM = SilhouetteWidthForUnit(targetUnit, "rear");
-            }
-            else
-            {
-                switch (targetPresetId)
-                {
-                    case "heavy_mk1":
-                        targetLabel = "Heavy Tank Mk1"; aFront = 700; aSide = 450; aRear = 250; internals = 320; frontWidthM = 4.0; sideWidthM = 7.5; rearWidthM = 4.0; break;
-                    case "scout_mk1":
-                        targetLabel = "Scout Recon Mk1"; aFront = 200; aSide = 140; aRear = 100; internals = 120; frontWidthM = 2.4; sideWidthM = 4.8; rearWidthM = 2.4; break;
-                    case "biped_mk1":
-                        targetLabel = "Biped Walker Mk1"; aFront = 450; aSide = 300; aRear = 220; internals = 260; frontWidthM = 5.2; sideWidthM = 5.2; rearWidthM = 5.2; break;
-                    case "dray":
-                        targetLabel = "Dray Bulk Hauler"; aFront = 120; aSide = 80; aRear = 60; internals = 600; frontWidthM = 18.0; sideWidthM = 60.0; rearWidthM = 18.0; break;
-                    case "corvette":
-                        targetLabel = "Customs Corvette"; aFront = 120; aSide = 80; aRear = 60; internals = 600; frontWidthM = 18.0; sideWidthM = 60.0; rearWidthM = 18.0; break;
-                    case "mirror":
-                        targetLabel = (string.IsNullOrEmpty(attacker.Label) ? attacker.UnitId : attacker.Label) + " (Mirror)";
-                        aFront = FacetArmorForUnit(attacker, "front");
-                        aSide = FacetArmorForUnit(attacker, "side");
-                        aRear = FacetArmorForUnit(attacker, "rear");
-                        internals = attacker.Sections.Count > 0 ? Math.Max(40, attacker.Sections[0].Internals) : 160;
-                        frontWidthM = SilhouetteWidthForUnit(attacker, "front");
-                        sideWidthM = SilhouetteWidthForUnit(attacker, "side");
-                        rearWidthM = SilhouetteWidthForUnit(attacker, "rear");
-                        break;
-                    default:
-                        targetLabel = "Line Tank"; aFront = 400; aSide = 250; aRear = 150; internals = 200; frontWidthM = 3.5; sideWidthM = 7.0; rearWidthM = 3.5; break;
-                }
-            }
-
-            res.TargetLabel = targetLabel;
-            res.TargetArmor = targetFacet == "side" ? aSide : (targetFacet == "rear" ? aRear : aFront);
-            res.TargetInternals = internals;
-            double targetWidthM = targetFacet == "side" ? sideWidthM : (targetFacet == "rear" ? rearWidthM : frontWidthM);
+            bool isMirror = targetUnit == null && targetPresetId == "mirror";
+            var target = targetUnit ?? (isMirror ? attacker : BuildBenchmarkOpponentModel(targetPresetId));
+            string targetName = string.IsNullOrEmpty(target.Label) ? target.UnitId : target.Label;
+            res.TargetLabel = isMirror ? targetName + " (Mirror)" : targetName;
+            res.TargetArmor = FacetArmorForUnit(target, res.TargetFacet);
+            res.TargetInternals = target.Sections.Count > 0 ? Math.Max(40, target.Sections[0].Internals) : 160;
+            double targetWidthM = SilhouetteWidthForUnit(target, res.TargetFacet);
 
             double totalEffDps = 0.0;
             double totalArmorEffDps = 0.0;
@@ -346,19 +279,32 @@ namespace TacSim.UI
             {
                 var comp = attacker.Components[i];
                 if (!string.Equals(comp.RoleKind, "weapon", StringComparison.Ordinal)) continue;
-                var wp = LookupWeapon(comp.RefId, weaponOverrides);
-                bool inRange = res.RangeM <= wp.MaxRangeM;
-                double mrad = res.RangeM <= wp.InnerRangeM ? wp.InnerMrad : wp.OuterMrad;
-                int hitPct = inRange ? TacSimComponentStudioModel.ComputeEngineHitProbPct(res.RangeM, mrad, targetWidthM) : 0;
+                var wp = TacSimGunCatalogModel.Figures(comp.RefId, guns);
+                if (wp == null)
+                {
+                    string refId = comp.RefId ?? string.Empty;
+                    res.Weapons.Add(new DuelWeaponBreakdown
+                    {
+                        SlotId = comp.Id,
+                        WeaponRef = refId,
+                        Label = refId.StartsWith("tacsim.weapon.", StringComparison.Ordinal) ? refId.Substring("tacsim.weapon.".Length) : refId,
+                        Simulated = false,
+                    });
+                    continue;
+                }
+                double? mrad = DispersionAtRange(wp, res.RangeM);
+                bool inRange = mrad.HasValue;
+                int hitPct = inRange ? TacSimComponentStudioModel.ComputeEngineHitProbPct(res.RangeM, mrad.Value, targetWidthM) : 0;
                 double cycleS = Math.Max(1.0, wp.CycleMs / 1000.0);
-                int burst = Math.Max(1, wp.Burst);
-                double dmg = Math.Max(0.0, wp.Damage);
+                double burst = Math.Max(1.0, wp.BurstRounds);
+                double dmg = Math.Max(0.0, wp.DamagePerHit);
                 double rawDps = Math.Round((dmg * burst) / cycleS, 2, MidpointRounding.AwayFromZero);
                 double effDps = Math.Round(rawDps * (hitPct / 100.0), 2, MidpointRounding.AwayFromZero);
                 double armorMult = wp.Delivery == "beam" ? BeamArmorMultiplier : 1.0;
                 double armorEffDps = Math.Round(effDps * armorMult, 2, MidpointRounding.AwayFromZero);
-                double heatS = Math.Round((Math.Max(0.0, wp.Heat) * burst) / cycleS, 2, MidpointRounding.AwayFromZero);
-                int pulls = Math.Max(1, Math.Max(0, wp.CountPerLoad) / burst);
+                // One trigger pull adds heat_per_shot once, whatever the burst: arena/heat.rs.
+                double heatS = Math.Round(Math.Max(0.0, wp.HeatPerShot) / cycleS, 2, MidpointRounding.AwayFromZero);
+                double pulls = Math.Max(1.0, Math.Floor(Math.Max(0.0, wp.CountPerLoad) / burst));
                 int enduranceS = (int)Math.Round(pulls * cycleS, MidpointRounding.AwayFromZero);
 
                 totalEffDps += effDps;
@@ -431,11 +377,11 @@ namespace TacSim.UI
             string[] benchIds = { "tacsim.weapon.cannon_105", "tacsim.weapon.autocannon_30", "tacsim.weapon.laser_mk1" };
             for (int b = 0; b < benchIds.Length; b++)
             {
-                var wp = LookupWeapon(benchIds[b], weaponOverrides);
-                bool inRange = res.RangeM <= wp.MaxRangeM;
-                double mrad = res.RangeM <= wp.InnerRangeM ? wp.InnerMrad : wp.OuterMrad;
-                int hitPct = inRange ? TacSimComponentStudioModel.ComputeEngineHitProbPct(res.RangeM, mrad, ownFrontWidthM) : 0;
-                double rawDps = (Math.Max(0.0, wp.Damage) * Math.Max(1, wp.Burst)) / Math.Max(1.0, wp.CycleMs / 1000.0);
+                var wp = TacSimGunCatalogModel.Figures(benchIds[b], guns);
+                if (wp == null) continue;
+                double? mrad = DispersionAtRange(wp, res.RangeM);
+                int hitPct = mrad.HasValue ? TacSimComponentStudioModel.ComputeEngineHitProbPct(res.RangeM, mrad.Value, ownFrontWidthM) : 0;
+                double rawDps = (Math.Max(0.0, wp.DamagePerHit) * Math.Max(1.0, wp.BurstRounds)) / Math.Max(1.0, wp.CycleMs / 1000.0);
                 double effDps = Math.Round(rawDps * (hitPct / 100.0), 2, MidpointRounding.AwayFromZero);
                 double armorMult = wp.Delivery == "beam" ? BeamArmorMultiplier : 1.0;
                 double armorEffDps = Math.Round(effDps * armorMult, 2, MidpointRounding.AwayFromZero);
@@ -451,6 +397,21 @@ namespace TacSim.UI
                 });
             }
 
+            return res;
+        }
+
+        /// <summary>The guns in these duels that no pack gives figures for, each once.</summary>
+        public static List<string> GunsNotSimulated(params DuelSimulationResult[] duels)
+        {
+            var res = new List<string>();
+            foreach (var duel in duels)
+            {
+                if (duel == null) continue;
+                foreach (var w in duel.Weapons)
+                {
+                    if (!w.Simulated && !res.Contains(w.WeaponRef)) res.Add(w.WeaponRef);
+                }
+            }
             return res;
         }
 
@@ -512,7 +473,7 @@ namespace TacSim.UI
             UnitShipModel attacker,
             string targetPresetId,
             string targetFacet = "front",
-            Dictionary<string, DuelWeaponSpec> weaponOverrides = null,
+            GunCatalog guns = null,
             UnitShipModel targetUnit = null,
             IReadOnlyList<double> rangesM = null)
         {
@@ -525,7 +486,7 @@ namespace TacSim.UI
 
             for (int i = 0; i < sweepRanges.Count; i++)
             {
-                var sim = SimulateUnitDuel(attacker, targetPresetId, sweepRanges[i], normFacet, weaponOverrides, targetUnit);
+                var sim = SimulateUnitDuel(attacker, targetPresetId, sweepRanges[i], normFacet, guns, targetUnit);
                 if (string.IsNullOrEmpty(rep.TargetLabel)) rep.TargetLabel = sim.TargetLabel;
 
                 int inRangeCount = 0;
@@ -650,67 +611,36 @@ namespace TacSim.UI
             public string MetaGrade = "A";
         }
 
-        private static readonly (string id, string label, int f, int s, int r, int ints, int fw, int sw, int rw, bool isShip, string uClass, string[] weapons)[] BenchmarkSpecs =
-        {
-            ("line_tank", "Line Tank", 400, 250, 150, 200, 350, 700, 350, false, "armour", new[] { "tacsim.weapon.cannon_105", "tacsim.weapon.mg_coax" }),
-            ("heavy_mk1", "Heavy Tank Mk1", 700, 450, 250, 320, 400, 750, 400, false, "armour", new[] { "tacsim.weapon.cannon_105", "tacsim.weapon.autocannon_30" }),
-            ("scout_mk1", "Scout Recon Mk1", 200, 140, 100, 120, 240, 480, 240, false, "armour", new[] { "tacsim.weapon.autocannon_30" }),
-            ("biped_mk1", "Biped Walker Mk1", 450, 300, 220, 260, 520, 520, 520, false, "walker", new[] { "tacsim.weapon.laser_mk1", "tacsim.weapon.mg_coax" }),
-            ("dray", "Dray Bulk Hauler", 120, 80, 60, 600, 1800, 6000, 1800, true, "ship", Array.Empty<string>()),
-            ("corvette", "Customs Corvette", 120, 80, 60, 600, 1800, 6000, 1800, true, "ship", new[] { "tacsim.weapon.laser_mk1", "tacsim.weapon.missile_lr" }),
-        };
+        /// <summary>The shipped units offered as built-in opponents, by short id.</summary>
+        public static readonly IReadOnlyList<string> BenchmarkIds =
+            new[] { "line_tank", "heavy_mk1", "scout_mk1", "biped_mk1", "dray", "corvette" };
 
+        private static readonly Lazy<Dictionary<string, UnitShipModel>> BenchmarkUnits = new Lazy<Dictionary<string, UnitShipModel>>(() =>
+        {
+            var res = new Dictionary<string, UnitShipModel>(StringComparer.Ordinal);
+            foreach (string id in BenchmarkIds)
+            {
+                string unitId = "tacsim.unit." + id;
+                if (!TacSimGunCatalogModel.Shipped.Units.TryGetValue(unitId, out var entry))
+                    throw new InvalidOperationException($"The shipped unit packs hold no {unitId}.");
+                var doc = JsonNode.NewObject();
+                doc["manifest"] = JsonNode.NewObject();
+                doc["manifest"]["id"] = JsonNode.FromString(entry.PackId);
+                doc["entries"] = JsonNode.NewObject();
+                doc["entries"][unitId] = JsonNode.NewObject();
+                doc["entries"][unitId]["kind"] = JsonNode.FromString("unit");
+                doc["entries"][unitId]["def"] = entry.Def;
+                res[id] = TacSimUnitDesignerModel.Parse(doc);
+            }
+            return res;
+        });
+
+        /// <summary>A shipped unit as an opponent, by its short id. An unknown id gives the line tank.</summary>
         public static UnitShipModel BuildBenchmarkOpponentModel(string presetId)
         {
-            var spec = BenchmarkSpecs[0];
-            for (int i = 0; i < BenchmarkSpecs.Length; i++)
-            {
-                if (string.Equals(BenchmarkSpecs[i].id, presetId, StringComparison.Ordinal))
-                {
-                    spec = BenchmarkSpecs[i];
-                    break;
-                }
-            }
-            int totalArmor = spec.f + spec.s * 2 + spec.r;
-            var model = new UnitShipModel
-            {
-                PackId = $"tacsim.benchmark.{spec.id}",
-                UnitId = spec.id,
-                Label = spec.label,
-                UnitClass = spec.uClass,
-                IsShip = spec.isShip,
-                SensorHeightCm = spec.isShip ? 1200 : 220,
-                HeatMax = 150,
-                HeatDissipationPerS = 18,
-                HasLogistics = spec.isShip,
-                HasDrive = spec.isShip,
-                TotalArmor = totalArmor,
-                TotalInternals = spec.ints,
-                MaxSectionArmor = spec.f,
-            };
-            var sec = new UnitSectionInfo { Id = "hull", Internals = spec.ints, TotalArmor = totalArmor };
-            sec.Facets.Add(new UnitFacetArmor { Id = "front", Armor = spec.f });
-            sec.Facets.Add(new UnitFacetArmor { Id = "left", Armor = spec.s });
-            sec.Facets.Add(new UnitFacetArmor { Id = "right", Armor = spec.s });
-            sec.Facets.Add(new UnitFacetArmor { Id = "rear", Armor = spec.r });
-            model.Sections.Add(sec);
-            for (int i = 0; i < spec.weapons.Length; i++)
-            {
-                model.Components.Add(new UnitComponentInfo
-                {
-                    Index = i,
-                    Id = $"w_{i}",
-                    Section = "hull",
-                    RoleKind = "weapon",
-                    RefId = spec.weapons[i],
-                    Coaxial = spec.weapons[i] == "tacsim.weapon.mg_coax",
-                });
-            }
-            int hCm = spec.isShip ? 1200 : 240;
-            model.Silhouettes.Add(new UnitSilhouetteBand { Band = "front", WidthCm = spec.fw, HeightCm = hCm });
-            model.Silhouettes.Add(new UnitSilhouetteBand { Band = "left", WidthCm = spec.sw, HeightCm = hCm });
-            model.Silhouettes.Add(new UnitSilhouetteBand { Band = "rear", WidthCm = spec.rw, HeightCm = hCm });
-            return model;
+            return presetId != null && BenchmarkUnits.Value.TryGetValue(presetId, out var unit)
+                ? unit
+                : BenchmarkUnits.Value["line_tank"];
         }
 
         private static (string outcome, double? deltaS) ResolveHeadToHeadPair(double? attackerTtkS, double? opponentTtkS)
@@ -739,7 +669,7 @@ namespace TacSim.UI
             UnitShipModel attacker,
             double rangeM = 1000.0,
             string targetFacet = "front",
-            Dictionary<string, DuelWeaponSpec> weaponOverrides = null)
+            GunCatalog guns = null)
         {
             double clampedRange = Math.Max(50.0, Math.Min(4000.0, rangeM));
             string normFacet = targetFacet == "side" || targetFacet == "rear" ? targetFacet : "front";
@@ -754,12 +684,11 @@ namespace TacSim.UI
             double fastestKill = double.PositiveInfinity;
             double lowestDom = double.PositiveInfinity;
 
-            for (int i = 0; i < BenchmarkSpecs.Length; i++)
+            foreach (string oppId in BenchmarkIds)
             {
-                var spec = BenchmarkSpecs[i];
-                var opp = BuildBenchmarkOpponentModel(spec.id);
-                var outSim = SimulateUnitDuel(attacker, spec.id, clampedRange, normFacet, weaponOverrides, opp);
-                var inSim = SimulateUnitDuel(opp, attacker.UnitId, clampedRange, normFacet, weaponOverrides, attacker);
+                var opp = BuildBenchmarkOpponentModel(oppId);
+                var outSim = SimulateUnitDuel(attacker, oppId, clampedRange, normFacet, guns, opp);
+                var inSim = SimulateUnitDuel(opp, attacker.UnitId, clampedRange, normFacet, guns, attacker);
                 var pair = ResolveHeadToHeadPair(outSim.TimeToKillS, inSim.TimeToKillS);
 
                 if (pair.outcome == "win") rep.WinCount++;
@@ -773,7 +702,7 @@ namespace TacSim.UI
                     if (outSim.TimeToKillS.Value < fastestKill)
                     {
                         fastestKill = outSim.TimeToKillS.Value;
-                        rep.FastestKillTargetId = spec.id;
+                        rep.FastestKillTargetId = oppId;
                     }
                 }
 
@@ -781,13 +710,13 @@ namespace TacSim.UI
                 if (dom < lowestDom)
                 {
                     lowestDom = dom;
-                    rep.ToughestMatchupTargetId = spec.id;
+                    rep.ToughestMatchupTargetId = oppId;
                 }
 
                 rep.Rows.Add(new StudioUnitBenchmarkMatchupRow
                 {
-                    OpponentId = spec.id,
-                    OpponentLabel = spec.label,
+                    OpponentId = oppId,
+                    OpponentLabel = opp.Label,
                     AttackerTtkS = outSim.TimeToKillS,
                     OpponentTtkS = inSim.TimeToKillS,
                     TtkDeltaS = pair.deltaS,
@@ -818,7 +747,7 @@ namespace TacSim.UI
             IReadOnlyList<UnitShipModel> combatants,
             double rangeM = 1000.0,
             string targetFacet = "front",
-            Dictionary<string, DuelWeaponSpec> weaponOverrides = null)
+            GunCatalog guns = null)
         {
             double clampedRange = Math.Max(50.0, Math.Min(4000.0, rangeM));
             string normFacet = targetFacet == "side" || targetFacet == "rear" ? targetFacet : "front";
@@ -859,8 +788,8 @@ namespace TacSim.UI
                 {
                     var a = combatants[i];
                     var b = combatants[j];
-                    var simAB = SimulateUnitDuel(a, b.UnitId, clampedRange, normFacet, weaponOverrides, b);
-                    var simBA = SimulateUnitDuel(b, a.UnitId, clampedRange, normFacet, weaponOverrides, a);
+                    var simAB = SimulateUnitDuel(a, b.UnitId, clampedRange, normFacet, guns, b);
+                    var simBA = SimulateUnitDuel(b, a.UnitId, clampedRange, normFacet, guns, a);
                     if (simAB.TimeToKillS.HasValue) { ttkSum[i] += simAB.TimeToKillS.Value; ttkCnt[i]++; }
                     if (simBA.TimeToKillS.HasValue) { ttkSum[j] += simBA.TimeToKillS.Value; ttkCnt[j]++; }
 
@@ -977,7 +906,7 @@ namespace TacSim.UI
         public static StudioUnitCounterPickMatrixReport BuildUnitCounterPickMatrix(
             UnitShipModel attacker,
             string targetFacet = "front",
-            Dictionary<string, DuelWeaponSpec> weaponOverrides = null,
+            GunCatalog guns = null,
             double[] rangesM = null)
         {
             string normFacet = (targetFacet == "side" || targetFacet == "rear") ? targetFacet : "front";
@@ -1000,10 +929,9 @@ namespace TacSim.UI
             double highestDom = double.NegativeInfinity;
             double lowestDom = double.PositiveInfinity;
 
-            for (int pi = 0; pi < BenchmarkSpecs.Length; pi++)
+            foreach (string oppId in BenchmarkIds)
             {
-                var preset = BenchmarkSpecs[pi];
-                var opp = BuildBenchmarkOpponentModel(preset.id);
+                var opp = BuildBenchmarkOpponentModel(oppId);
                 int winRangesCount = 0;
                 int drawRangesCount = 0;
                 int lossRangesCount = 0;
@@ -1019,8 +947,8 @@ namespace TacSim.UI
                 for (int ri = 0; ri < bandCount; ri++)
                 {
                     int rangeM = ranges[ri];
-                    var outSim = SimulateUnitDuel(attacker, preset.id, rangeM, normFacet, weaponOverrides, opp);
-                    var inSim = SimulateUnitDuel(opp, attacker != null ? attacker.UnitId : string.Empty, rangeM, normFacet, weaponOverrides, attacker);
+                    var outSim = SimulateUnitDuel(attacker, oppId, rangeM, normFacet, guns, opp);
+                    var inSim = SimulateUnitDuel(opp, attacker != null ? attacker.UnitId : string.Empty, rangeM, normFacet, guns, attacker);
                     if (outSim.TimeToKillS.HasValue)
                     {
                         engagedRangesCount++;
@@ -1091,21 +1019,21 @@ namespace TacSim.UI
                 else
                     tacticalAdvice = $"Avoid frontal duel; countered across all {bandCount} bands";
 
-                if (bestDom > highestDom || (bestDom == highestDom && !string.IsNullOrEmpty(rep.BestMatchupId) && string.CompareOrdinal(preset.id, rep.BestMatchupId) < 0))
+                if (bestDom > highestDom || (bestDom == highestDom && !string.IsNullOrEmpty(rep.BestMatchupId) && string.CompareOrdinal(oppId, rep.BestMatchupId) < 0))
                 {
                     highestDom = bestDom;
-                    rep.BestMatchupId = preset.id;
+                    rep.BestMatchupId = oppId;
                 }
-                if (bestDom < lowestDom || (bestDom == lowestDom && !string.IsNullOrEmpty(rep.WorstCounterId) && string.CompareOrdinal(preset.id, rep.WorstCounterId) < 0))
+                if (bestDom < lowestDom || (bestDom == lowestDom && !string.IsNullOrEmpty(rep.WorstCounterId) && string.CompareOrdinal(oppId, rep.WorstCounterId) < 0))
                 {
                     lowestDom = bestDom;
-                    rep.WorstCounterId = preset.id;
+                    rep.WorstCounterId = oppId;
                 }
 
                 rep.Rows.Add(new StudioUnitCounterPickRow
                 {
-                    OpponentId = preset.id,
-                    OpponentLabel = preset.label,
+                    OpponentId = oppId,
+                    OpponentLabel = opp.Label,
                     WinRangesCount = winRangesCount,
                     DrawRangesCount = drawRangesCount,
                     LossRangesCount = lossRangesCount,

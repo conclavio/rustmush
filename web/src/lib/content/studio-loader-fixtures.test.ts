@@ -19,6 +19,7 @@ import { applyNpcModelToDoc, extractNpcModels } from "./npc-editor";
 import { applyQuestModelToDoc, extractQuestModels } from "./quest-editor";
 import { repairRelayServiceSla } from "./relay-conduct-studio";
 import { stampStationWingTemplate } from "./station-autolayout";
+import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import {
   buildNewComponentDraft,
   buildNewLookDraft,
@@ -68,9 +69,16 @@ describe("T-7: Studio wizard, editor, repair, and batch fixtures stay in sync wi
     assertMatchesFixture("wizard_station_region.json", formatJson(regionCompanion!.doc));
     assertMatchesFixture("wizard_station_cast.json", formatJson(castCompanion!.doc));
 
+    // The wizard's hull has no free 55 by 30 m, so the wing is refused. The fixture on disk is from
+    // before that rule (53a, B-153): its wing stands outside the hull, and the gate now says so.
     const stamped = stampStationWingTemplate(station.primary.doc, 0, "market_wing");
-    expect(stamped.createdRoomIds.length).toBeGreaterThan(0);
-    assertMatchesFixture("editor_station_stamped_wing.json", formatJson(stamped.doc));
+    expect(stamped.error).toContain("no free 55 by 30 m");
+    expect(stamped.doc).toBe(station.primary.doc);
+    const outside = JSON.parse(
+      readFileSync(path.join(FIXTURE_DIR, "editor_station_stamped_wing.json"), "utf8"),
+    ) as JsonValue;
+    const codes = validateStationBlueprint(extractStationBlueprint(outside)!).map((i) => i.code);
+    expect(codes.filter((c) => c === "outside_hull")).toHaveLength(3);
   });
 
   it("pins unit/ship wizards, component wizards, and look sprite-sheet wizard + auto-center", () => {

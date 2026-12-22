@@ -15,7 +15,7 @@ namespace TacSim.Tests
                 {
                     Id = "neighborhood.broken_hub",
                     RepoPath = "atlas/neighborhood.broken_hub.json",
-                    CurrentDoc = JsonNode.Parse(@"{
+                    CurrentDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                         ""manifest"": { ""id"": ""neighborhood.broken_hub"", ""version"": 1, ""kind"": ""neighborhood"" },
                         ""entries"": {
                             ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Broken Hub"", ""region"": ""sol"", ""setting"": ""station"" } },
@@ -38,7 +38,7 @@ namespace TacSim.Tests
                                 }
                             }
                         }
-                    }"),
+                    }")),
                 },
                 new StagedContentFile
                 {
