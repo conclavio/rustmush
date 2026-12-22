@@ -352,10 +352,9 @@ press fires; on a friendly it says why nothing was fired. The 3D client sends
 nothing on a friendly or a neutral from these keys yet; type `FIRE` there. On a
 wreck none of them fires. The standing orders are not held back: `f`
 (`FIRE FREE`) and `F` (fire by itself) still go out whatever you have locked.
-The rule that the TUI and the web arm fires only at a hostile lock, because it
-cannot ask you first. The rule the 3D client arms fires at any lock you have
-identified, a neutral or a friendly too, and so does a rule you type without
-`target = best_hostile`.
+The rule that these clients arm fires only at a hostile lock, because it cannot
+ask you first. A rule you type without `target = best_hostile` fires at any lock
+you have identified, a neutral or a friendly too.
 
 `FIRE` shoots the lock with your machine's main gun — the cannon on a tank that
 carries one, the autocannon on the scout car; `WEAPONSTATUS` lists what you

@@ -2211,6 +2211,7 @@ namespace TacSim.UI
             _chanSpeakInput.text = string.Empty;
             if (string.IsNullOrEmpty(msg)) return;
             OnCommandRequested?.Invoke($"{ch.Alias} {msg}");
+            _chanSpeakInput.ActivateInputField();
         }
 
         private void SubmitJoinChannel()

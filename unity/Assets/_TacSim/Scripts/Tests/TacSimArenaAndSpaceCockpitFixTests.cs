@@ -1,0 +1,387 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using TacSim.Arena;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.Space;
+using TacSim.UI;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace TacSim.Tests
+{
+    /// <summary>Faults of the arena and space cockpit from docs/design/53a, by their B number.</summary>
+    [TestFixture]
+    public sealed class TacSimArenaAndSpaceCockpitFixTests
+    {
+        private GameObject _root;
+
+        [SetUp]
+        public void SetUp() => _root = new GameObject("CockpitFixTests");
+
+        [TearDown]
+        public void TearDown()
+        {
+            Object.DestroyImmediate(_root);
+            var es = Object.FindAnyObjectByType<EventSystem>();
+            if (es != null) Object.DestroyImmediate(es.gameObject);
+        }
+
+        /// <summary>The frame a real server wrote, shared with the web client's tests.</summary>
+        private static string ServerCockpitFrame()
+        {
+            string dir = TestContext.CurrentContext.TestDirectory;
+            while (!string.IsNullOrEmpty(dir))
+            {
+                string path = Path.Combine(dir, "web", "src", "lib", "fixtures", "cockpit", "cockpit_frame.json");
+                if (File.Exists(path)) return File.ReadAllText(path);
+                dir = Path.GetDirectoryName(dir);
+            }
+            Assert.Fail("cockpit_frame.json was not found above the test directory");
+            return string.Empty;
+        }
+
+        private TacSimHudController BuildHud(OocArenaController arena, SpaceFlightController space)
+        {
+            var hud = _root.AddComponent<TacSimHudController>();
+            hud.BuildHud();
+            hud.Overlays.BindControllers(null, arena, space);
+            return hud;
+        }
+
+        [Test]
+        public void B441_ThrottleKeysInTheArenaSendOneCommandEach()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            var hud = BuildHud(arena, null);
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame()));
+            hud.Overlays.RefreshArenaHud();
+            Assert.IsTrue(hud.Overlays.IsArenaLiveCombatActive);
+
+            var sent = new List<string>();
+            arena.OnLiveCockpitVerbRequested += sent.Add;
+            hud.Overlays.OnArenaCockpitVerbRequested += sent.Add;
+            for (int slot = 0; slot < 4; slot++)
+            {
+                sent.Clear();
+                KeyCode key = KeyCode.Alpha1 + slot;
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(key), $"{key} must still set the throttle");
+                Assert.IsFalse(hud.TriggerContextActionSlot(slot), $"{key} must not also press the action bar");
+                Assert.AreEqual(1, sent.Count, $"{key} sent: {string.Join(" | ", sent)}");
+                StringAssert.StartsWith("SPEED", sent[0].ToUpperInvariant());
+            }
+
+            sent.Clear();
+            Assert.IsFalse(arena.HandleArenaCombatHotkey(KeyCode.Alpha6));
+            Assert.IsTrue(hud.TriggerContextActionSlot(5), "Key 6 is not a throttle key and keeps its slot");
+            Assert.AreEqual(1, sent.Count);
+        }
+
+        [Test]
+        public void B442_NoKeyPressesTheButtonThatWasClickedLast()
+        {
+            var ensure = typeof(TacSimHudController).GetMethod("EnsureEventSystem", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.IsFalse(((EventSystem)ensure.Invoke(null, null)).sendNavigationEvents);
+        }
+
+        /// <summary>Types a line into the private field and presses Enter. Unity takes the focus away after the submit.</summary>
+        private static bool FocusedAfterEnter(object owner, string fieldName, string line)
+        {
+            var input = (InputField)owner.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner);
+            input.DeactivateInputField();
+            input.text = line;
+            input.onSubmit.Invoke(line);
+            // Unity gives a field the focus it asked for in LateUpdate.
+            typeof(InputField).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(input, null);
+            return input.isFocused;
+        }
+
+        [Test]
+        public void B442_AFieldThatSentALineIsReadyForTheNextOne()
+        {
+            var hud = BuildHud(null, null);
+            var sent = new List<string>();
+            hud.OnCommandSubmitted += sent.Add;
+            hud.ShowDetailModal("CLERK", "Yes?", npcName: "Clerk");
+            Assert.IsTrue(FocusedAfterEnter(hud, "_npcSayInput", "hello"));
+            hud.ShowDetailModal("CO-OP", "Enter name:", commandPrefix: "+coop/enroll");
+            Assert.IsTrue(FocusedAfterEnter(hud, "_npcSayInput", "Kestrel"));
+            Assert.IsFalse(FocusedAfterEnter(hud, "_npcSayInput", ""), "Enter on an empty field leaves it");
+            CollectionAssert.AreEqual(new[] { "say Clerk, hello", "+coop/enroll Kestrel" }, sent);
+
+            sent.Clear();
+            hud.SocialModal.OnCommandRequested += sent.Add;
+            hud.SocialModal.ApplyComsysPanel(JsonNode.Parse(@"{ ""channels"": [ { ""name"": ""Trade"", ""alias"": ""tr"" } ] }"));
+            hud.SocialModal.SetOpen(true, SocialModalTab.Channels);
+            sent.Clear();
+            Assert.IsTrue(FocusedAfterEnter(hud.SocialModal, "_chanSpeakInput", "ore for sale"));
+            CollectionAssert.AreEqual(new[] { "tr ore for sale" }, sent);
+        }
+
+        [Test]
+        public void B123_OnlyAnIncomingTorpedoRaisesTheAlarm()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var onPanel = typeof(TacSimGameCoordinator).GetMethod("HandleServerPanelUpdated", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(onPanel);
+            void Holotank(string torpedoes) => onPanel.Invoke(coord, new object[]
+            {
+                "space.holotank",
+                JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
+                    { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                    { ""id"": ""raider"", ""relation"": ""hostile"", ""x_km"": 40, ""y_km"": 0, ""z_km"": 0 } ],
+                    ""torpedoes"": [" + torpedoes + "] }")
+            });
+            const string own = @"{ ""id"": ""t1"", ""friendly"": true, ""x_km"": 5, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 30 }";
+            const string hostile = @"{ ""id"": ""t2"", ""x_km"": 30, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 20 }";
+
+            Holotank(own);
+            Assert.AreEqual(1, coord.SpaceStage.OutboundTorpedoCount);
+            StringAssert.DoesNotContain("INCOMING", coord.Hud.FloatingCallouts.LastShownText);
+
+            Holotank(own + "," + hostile);
+            Assert.AreEqual("INCOMING TORPEDO (1)", coord.Hud.FloatingCallouts.LastShownText);
+        }
+
+        [Test]
+        public void B134_RuleTermsAreReadWhereTheServerPutsThem()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame()));
+            var rule = arena.State.Rules.First(r => r.Action == "fire");
+            Assert.AreEqual("cannon", rule.Weapon);
+            Assert.AreEqual("lock", rule.Target);
+            Assert.AreEqual(60, rule.MinPercent);
+        }
+
+        [Test]
+        public void B134_AutoFireOddsFollowTheRuleOnTheServer()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            var hud = BuildHud(arena, null);
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame().Replace("\"min_permille\": 600", "\"min_permille\": 400")));
+            hud.Overlays.RefreshArenaHud();
+            Assert.AreEqual(40, hud.Overlays.AutoFireOddsThresholdPct);
+        }
+
+        [Test]
+        public void B449_AContactWithNoReadingStaysUnknown()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(ServerCockpitFrame()));
+            ArenaContactState Contact(string id) => arena.State.Contacts.First(c => c.Designator == id);
+
+            Assert.AreEqual("unknown", Contact("X3").HealthWord);
+            Assert.AreEqual("?", Contact("X3").Party);
+            Assert.AreEqual("unknown", Contact("RB").HealthWord);
+            Assert.AreEqual("R", Contact("RB").Party);
+            Assert.AreEqual("crippled", Contact("BA").HealthWord);
+            Assert.AreEqual(1, arena.State.BlueAliveCount, "Only BA is known to be blue");
+        }
+
+        [Test]
+        public void B449_AContactIsPaintedAgainWhenItsSideBecomesKnown()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            string Frame(string party) => @"{ ""seated"": true, ""match"": 7, ""callsign"": ""R1"", ""party"": ""R"", ""contacts"": [
+                { ""designator"": ""X3"", ""cell"": [14, 7], ""party"": " + party + @", ""health"": null } ] }";
+            TacSim.World.SpawnedGroundVehicleRig Rig() =>
+                ((Dictionary<string, TacSim.World.SpawnedGroundVehicleRig>)typeof(OocArenaController)
+                    .GetField("_contactRigs", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(arena))["X3"];
+            string Paint() => Rig().GroundIffRingRenderer.sharedMaterial.name;
+
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(Frame("null")));
+            string unknownPaint = Paint();
+            Assert.IsFalse(Rig().HealthBarRoot.activeSelf, "No reading draws no health bar");
+            StringAssert.DoesNotContain("Blue", unknownPaint);
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(Frame("\"B\"")));
+            Assert.AreNotEqual(unknownPaint, Paint());
+        }
+
+        [Test]
+        public void B452_EachFacingCountsEverySection()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            string Frame(int hullFront) => @"{ ""seated"": true, ""match"": 7, ""callsign"": ""R1"", ""party"": ""R"", ""sections"": [
+                { ""id"": ""hull"", ""internals"": 60, ""internals_max"": 60, ""facets"": [
+                    { ""id"": ""front"", ""armor"": " + hullFront + @", ""armor_max"": 80 }, { ""id"": ""rear"", ""armor"": 15, ""armor_max"": 30 } ] },
+                { ""id"": ""turret"", ""internals"": 30, ""internals_max"": 30, ""facets"": [
+                    { ""id"": ""front"", ""armor"": 20, ""armor_max"": 20 }, { ""id"": ""rear"", ""armor"": 10, ""armor_max"": 10 } ] } ] }";
+            string hit = string.Empty;
+            arena.OnPlayerArmorDamaged += (facet, delta, inside) => hit = $"{facet} {delta}";
+
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(Frame(80)));
+            Assert.AreEqual(100, arena.State.ArmorFrontPct);
+            Assert.AreEqual(63, arena.State.ArmorRearPct, 1);
+
+            arena.ApplyLiveCockpitFrame(JsonNode.Parse(Frame(30)));
+            Assert.AreEqual(50, arena.State.ArmorFrontPct, "30 of 80 on the hull and 20 of 20 on the turret");
+            Assert.AreEqual("FRONT 50", hit, "A hit on the hull front must reach the alert although the turret front is whole");
+        }
+
+        [TestCase(0f, 0f, 1, 0, 0, "1000,0,0")]
+        [TestCase(90f, 0f, 1, 0, 0, "0,1000,0")]
+        [TestCase(180f, 0f, 0, 1, 0, "0,-1000,0")]
+        [TestCase(0f, 0f, 0, 1, 0, "0,1000,0")]
+        [TestCase(90f, 0f, 0, 1, 0, "-1000,0,0")]
+        [TestCase(90f, 30f, 1, 0, 0, "0,866,500")]
+        [TestCase(0f, 30f, 0, 0, 1, "-500,0,866")]
+        public void B006_ABurnInAFightFollowsTheShipsNose(float yaw, float pitch, int ahead, int starboard, int up, string axis)
+        {
+            Assert.AreEqual("+helm/thrust 500," + axis,
+                TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(ahead * 5, starboard * 5, up * 5, 10, false, yaw, pitch));
+        }
+
+        private SpaceFlightController SpaceFight(string emcon = "standard")
+        {
+            var space = _root.AddComponent<SpaceFlightController>();
+            space.BuildSpaceStage(null);
+            // The ship drifts along +x at 200 m/s with its nose on yaw 90.
+            space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
+                { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.2, ""vy_kms"": 0, ""vz_kms"": 0 },
+                { ""id"": ""raider"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.7, ""vy_kms"": 0, ""vz_kms"": 0 } ] }"));
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""thrust_permille"": 100,
+                ""yaw_deg"": 90, ""pitch_deg"": 0, ""emcon"": """ + emcon + @""",
+                ""fire"": { ""lock_id"": ""raider"", ""lock"": { ""id"": ""raider"", ""label"": ""Raider"", ""range_m"": 20000, ""facet"": ""front"" },
+                    ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""past_reach"", ""ready_in_ms"": 0, ""mode"": ""offense"" }] } }"));
+            Assert.IsTrue(space.IsInActiveSpaceBubble());
+            return space;
+        }
+
+        [Test]
+        public void B006_TheEvadeAndBrakeButtonsPushTheWayTheirLabelsSay()
+        {
+            var hud = BuildHud(null, SpaceFight());
+            var sent = new List<string>();
+            hud.Overlays.OnCommandRequested += sent.Add;
+            Assert.IsTrue(hud.Overlays.ClickSpaceEvadeStbdForTests());
+            Assert.IsTrue(hud.Overlays.ClickSpaceEvadeUpForTests());
+            Assert.IsTrue(hud.Overlays.ClickSpaceBrakeBurnForTests());
+            CollectionAssert.AreEqual(new[] { "+helm/thrust 500,-1000,0,0", "+helm/thrust 500,0,0,1000", "+helm/thrust 500,-1000,0,0" }, sent);
+            Assert.AreEqual("+helm/thrust 0", TacSimSpaceCombatTactics.BuildBubbleBrakeCommand(Vector3.zero), "A ship at rest has nothing to brake");
+        }
+
+        [Test]
+        public void B006_TheAheadAndBrakeLabelsSayWhatIsSent()
+        {
+            var space = SpaceFight();
+            var hud = BuildHud(null, space);
+            hud.Overlays.SetHelmSeatedVisible(true);
+            string[] Labels() => _root.GetComponentsInChildren<RectTransform>(true)
+                .Single(t => t.name == "SpaceManeuverAndSalvageRow").GetComponentsInChildren<Text>(true).Select(t => t.text).ToArray();
+
+            hud.Overlays.RefreshSpaceFireCard();
+            CollectionAssert.IsSubsetOf(new[] { "AHEAD 50%", "BRAKE 50%" }, Labels());
+            CollectionAssert.DoesNotContain(Labels(), "BURN +5");
+
+            // Out of the fight the card stays up for a damaged system.
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));
+            space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""refused"": true }"));
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""] }"));
+            Assert.IsFalse(space.IsInActiveSpaceBubble());
+            hud.Overlays.ObserveSpaceSysLine("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight.");
+            CollectionAssert.IsSubsetOf(new[] { "BURN +5", "BRK -5" }, Labels());
+        }
+
+        private static void AssertGuidance(TacSimHudController hud, bool live, string reason)
+        {
+            foreach (string key in new[] { "prograde", "retro", "intercept", "match" })
+                Assert.AreEqual(live, hud.GetHelmOpsButtonInteractableForTests(key), key);
+            if (live)
+                StringAssert.DoesNotContain("GUIDANCE", hud.HelmStatusSnapshot);
+            else
+                StringAssert.Contains(reason, hud.HelmStatusSnapshot);
+        }
+
+        [Test]
+        public void B007_TheGuidanceButtonsFollowFreeFlight()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var space = coord.SpaceStage;
+            void Cockpit(string more)
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500" + more + " }"));
+                coord.Hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+            }
+
+            Cockpit("");
+            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+            coord.SimulateServerSystemLineForTests("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.");
+            AssertGuidance(coord.Hud, true, null);
+            coord.SimulateServerSystemLineForTests("Autopilot engaged for Ceres Freeport (`ceres`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).");
+            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+            coord.SimulateServerSystemLineForTests("Autopilot engaged for orbital cluster Kirkwood (`kirkwood`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).");
+            AssertGuidance(coord.Hud, true, null);
+            Cockpit(@", ""mining"": { ""cluster"": ""kirkwood"" }");
+            AssertGuidance(coord.Hud, false, "NO GUIDANCE AT CLUSTER");
+            // A client that came back after a reconnect asks to decouple and is told that the ship already flies free.
+            coord.Hud.Overlays.ResetSessionState();
+            Cockpit("");
+            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+            coord.SimulateServerSystemLineForTests("Ship is already decoupled in free flight.");
+            AssertGuidance(coord.Hud, true, null);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void B007_ADockByHandEndsFreeFlight(bool ownDock)
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var space = coord.SpaceStage;
+            void Cockpit()
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500 }"));
+                coord.Hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+            }
+            void Room(bool docked) => coord.SimulateServerRoomViewForTests(new MushRoomView
+            {
+                Id = "#10",
+                Name = "Bridge",
+                TacSim = new TacSimRoomAmbient { Mode = "interior", HullName = "Phoenix", RoomTemplateId = "bridge", Docked = docked, Port = docked ? "ceres" : null }
+            });
+
+            Room(false);
+            coord.SimulateServerSystemLineForTests("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.");
+            Room(false);
+            Cockpit();
+            AssertGuidance(coord.Hud, true, null);
+            // The pilot who docks reads the line. The rest of the crew learn it from the room.
+            if (ownDock)
+                coord.SimulateServerSystemLineForTests("[DOCKING] Hard dock and magnetic collar seal confirmed at Ceres Freeport on frame 900 (dz=0 mm, vz=0 mm/s, spent 12 kg RCS propellant; berth transitioned to `Berth::Docked`).");
+            else
+                Room(true);
+            Assert.AreEqual("DECOUPLE", coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
+            coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""docked"": false, ""voyage"": { ""status"": ""under_way"" } } }"));
+            Room(false);
+            Cockpit();
+            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+        }
+
+        [Test]
+        public void B007_NoGuidanceOrderIsOfferedInABubble()
+        {
+            var space = SpaceFight("combat");
+            var hud = BuildHud(null, space);
+            var sent = new List<string>();
+            hud.Overlays.OnCommandRequested += sent.Add;
+            hud.Overlays.SetHelmSeatedVisible(true);
+            hud.Overlays.RefreshSpaceFireCard();
+            StringAssert.Contains("PAST REACH", hud.Overlays.SpaceLockSummaryText);
+            StringAssert.Contains("OPENING", hud.Overlays.SpaceLockSummaryText);
+            Assert.AreEqual(string.Empty, hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
+            Assert.IsFalse(hud.Overlays.ClickSpaceAdvisoryActionForTests());
+            CollectionAssert.IsEmpty(sent);
+
+            hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+            AssertGuidance(hud, false, "NO GUIDANCE IN BUBBLE");
+        }
+    }
+}

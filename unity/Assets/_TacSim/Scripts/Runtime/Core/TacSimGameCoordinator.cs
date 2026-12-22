@@ -5836,6 +5836,8 @@ namespace TacSim.Core
                         bool nowDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
                         if (nowDocked && TradeState != null)
                             TradeState.ReconcileAuthoritativeDocked(rv.TacSim.Port, rv.TacSim.SettledPad);
+                        if (nowDocked)
+                            Hud?.Overlays?.ObserveSpaceShipDocked();
                         bool nowUnderWay = !nowDocked || (TradeState != null && TradeState.HasActiveVoyage);
                         _hullIsDocked = nowDocked;
                         _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark}) — {(rv.TacSim.Docked ? "DOCKED" : (rv.TacSim.SettledPad ? "SETTLED PAD" : "UNDER WAY"))}";
@@ -6701,6 +6703,9 @@ namespace TacSim.Core
 
                 // Review B-164: Scope bridge seat updates to the active local character name.
                 Hud?.Overlays?.ObserveSpaceSysLine(plainLine, _ws?.ActiveCharacter?.Name);
+                // The line may have begun or ended free flight, and no feed says so.
+                if (SpaceStage != null)
+                    Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                 if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
                 {
                     DispatchSpaceCombatEventFeedback(spaceEv);
@@ -6972,14 +6977,14 @@ namespace TacSim.Core
                     break;
                 case "space.holotank":
                 {
-                    int prevTorps = SpaceStage.LiveTorpedoCount;
+                    int prevTorps = SpaceStage.IncomingTorpedoCount;
                     ShipInterior.PopulateHoloBlips(data);
                     SpaceStage.ApplyHolotankFeed(data);
-                    if (SpaceStage.LiveTorpedoCount > prevTorps)
+                    if (SpaceStage.IncomingTorpedoCount > prevTorps)
                     {
                         Audio?.PlayRedAlertKlaxon();
                         Hud?.FloatingCallouts?.ShowCallout(
-                            $"INCOMING TORPEDO ({SpaceStage.LiveTorpedoCount})",
+                            $"INCOMING TORPEDO ({SpaceStage.IncomingTorpedoCount})",
                             new Color(1f, 0.30f, 0.22f, 1f),
                             2.2f);
                     }

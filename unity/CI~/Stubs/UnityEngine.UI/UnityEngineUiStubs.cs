@@ -11,6 +11,7 @@ namespace UnityEngine
         public class EventSystem : UIBehaviour
         {
             public static EventSystem current { get; set; }
+            public bool sendNavigationEvents { get; set; } = true;
             public GameObject currentSelectedGameObject { get; set; }
             public bool IsPointerOverGameObject() => false;
             public void SetSelectedGameObject(GameObject selected) => currentSelectedGameObject = selected;
