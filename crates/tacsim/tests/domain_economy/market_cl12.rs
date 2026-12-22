@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::driving_rig::{
     HullRow, Rig, cid, drain, file_and_launch, fire, hold_pool, hold_vault_of, land_all,
-    land_quietly, port_map, run, seed_hold, station_room, stocked, sweep, teleport,
+    land_quietly, port_map, run, seed_hold, seed_pool, station_room, stocked, sweep, teleport,
 };
 use crate::hull_resale_ex2::{captain, exchange, mint, owner_of_her};
 
@@ -33,8 +33,16 @@ fn row_of<'a>(rows: &'a Value, good: &str) -> Option<&'a Value> {
     rows.as_array()?.iter().find(|row| row["good"] == good)
 }
 
-/// Buy `qty` of `good` at Ceres into the buyer's docked hold; the unit price paid, minor units.
+/// Buy `qty` of `good` at Ceres into the buyer's docked hold and let the deal settle; the unit
+/// price paid, minor units.
 fn buy(rig: &mut Rig, who: ObjId, good: &str, qty: u64) -> i64 {
+    let price = order(rig, who, good, qty);
+    settle(rig);
+    price
+}
+
+/// [`buy`], the deal struck and nothing landed.
+fn order(rig: &mut Rig, who: ObjId, good: &str, qty: u64) -> i64 {
     let frame = trade(rig, who);
     let ask = frame["listings"]
         .as_array()
@@ -60,7 +68,6 @@ fn buy(rig: &mut Rig, who: ObjId, good: &str, qty: u64) -> i64 {
         out.contains("Agreed") || out.contains("Contract #"),
         "{out}"
     );
-    settle(rig);
     price
 }
 
@@ -164,6 +171,34 @@ fn b040_a_cost_follows_a_locker_move_and_leaves_with_a_delivery() {
     assert_eq!(known(&rig, owner, hold, METALS), Some(2), "at {price}");
 }
 
+/// **B-040: a move made before a purchase settles carries its cost.** Two tonnes are aboard and
+/// paid for; two more are bought and land, and two go to the locker at once. The deal settles a
+/// minute or more later: all four still have their price.
+#[test]
+fn b040_a_move_before_the_deal_settles_keeps_both_costs() {
+    let mut rig = stocked();
+    let (owner, row, locker) = owner_with_a_locker(&mut rig, "Swift", 98, "Quick Tern");
+    let hold = hold_vault_of(&rig.tw, &row);
+    let first = buy(&mut rig, owner, METALS, 2);
+    let second = order(&mut rig, owner, METALS, 2);
+    let queued = drain(&mut rig.tw);
+    land_all(&mut rig, &queued);
+    assert_eq!(hold_pool(&mut rig.tw, hold, METALS), 4, "landed");
+    move_goods(&mut rig, owner, hold, locker, METALS, 2);
+    assert_eq!(known(&rig, owner, hold, METALS), Some(2), "not settled yet");
+    assert_eq!(known(&rig, owner, locker, METALS), None);
+    settle(&mut rig);
+    let frame = trade(&mut rig, owner);
+    assert_eq!(
+        cost(row_of(&frame["locker"]["items"], METALS)),
+        ("purchased".into(), Some(first), Some(first * 2))
+    );
+    assert_eq!(
+        cost(row_of(&frame["ship"]["stowage"]["items"], METALS)),
+        ("purchased".into(), Some(second), Some(second * 2))
+    );
+}
+
 /// **B-040: a burn takes its cost with it.** Reaction mass is bought, a passage burns most of it,
 /// and what is left is all that still has a price.
 #[test]
@@ -194,12 +229,17 @@ fn b040_a_burn_takes_its_cost_with_it() {
 }
 
 /// **B-040: a cost is its payer's own.** The hull changes hands with the cargo aboard; the new
-/// captain is told the cost is unknown, not what the last one paid.
+/// captain is told the cost is unknown, not what the last one paid. Ore is told the same way: nobody
+/// is known to have mined what lies in this locker.
 #[test]
 fn b040_a_new_captain_never_reads_the_last_ones_prices() {
     let mut rig = stocked();
-    let (first, row, _) = owner_with_a_locker(&mut rig, "First", 93, "Handover");
+    let (first, row, locker) = owner_with_a_locker(&mut rig, "First", 93, "Handover");
     let _ = buy(&mut rig, first, METALS, 2);
+    seed_pool(&mut rig, locker, "strategic_ore", 3, LotId(0xc117));
+    let frame = trade(&mut rig, first);
+    let ore = row_of(&frame["locker"]["items"], "strategic_ore");
+    assert_eq!(cost(ore), ("unknown".into(), None, None), "nobody mined it");
     let second = crate::driving_rig::pilot(&mut rig, "Second", 94);
     let hull = ObjId(row.hull);
     let out = run(

@@ -17,8 +17,8 @@
 //!    reads the last one's prices. A purchase is counted as it settles, and each port tick brings
 //!    the rows into step with the vaults (`CostBasisLedger::settle`): whatever took goods out (a
 //!    sale, a burn, a delivery, a meal), a row is never larger than what its vault holds, and a
-//!    person's own `@inv/move` carries the cost with the goods. It is a display estimate: no fee,
-//!    share or law may read it.
+//!    person's own `@inv/move` carries the cost with the goods. Ore a person's own rig unloads
+//!    joins their row at no cost. It is a display estimate: no fee, share or law may read it.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -49,8 +49,11 @@ pub const MAX_BULLETIN_ENTRIES: usize = 384;
 /// Upper bound on `(owner, vault, good)` cost-basis rows persisted in `TacsimStore`.
 pub const MAX_COST_BASIS_ENTRIES: usize = 2_048;
 
-/// Upper bound on settled purchases waiting for the next port tick.
+/// Upper bound on arrivals waiting for the next port tick.
 const MAX_ARRIVALS: usize = 256;
+
+/// Upper bound on the moves remembered as counted.
+const MAX_COUNTED: usize = 1_024;
 
 /// One port's daily published public bid/ask summary for one commodity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,7 +148,7 @@ pub struct CostBasisEntry {
     pub vault: u64,
     /// Commodity code (e.g. `"metals"`).
     pub good: SmolStr,
-    /// Purchased units this row still answers for.
+    /// Units this row still answers for, bought or mined.
     pub qty: u64,
     /// Total acquisition cost across `qty` units, in minor currency units.
     pub total_cost_minor: i64,
@@ -153,6 +156,9 @@ pub struct CostBasisEntry {
     pub last_unit_minor: i64,
     /// IC timestamp (seconds) of the last update.
     pub updated_ic_secs: i64,
+    /// Whether some of it is ore its owner mined, at no cost.
+    #[serde(default)]
+    pub mined: bool,
 }
 
 impl CostBasisEntry {
@@ -184,29 +190,55 @@ impl CostBasisEntry {
     }
 }
 
-/// A purchase that has settled and waits for the next [`CostBasisLedger::settle`]: the
-/// settlement is heard on the economy's context, where a vault cannot be read.
+/// A settled purchase, or ore just unloaded, that waits for the next [`CostBasisLedger::settle`]:
+/// a settlement is heard on the economy's context, where a vault cannot be read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Arrival {
-    /// What was bought, for whom, into which vault.
+    /// What came, for whom, into which vault.
     bought: CostBasisEntry,
-    /// The real second from which its buyer could have moved it on.
+    /// The real second from which its owner could have moved it on. A purchase settles up to
+    /// minutes after its goods land.
     since: i64,
+}
+
+/// One person's move of goods between two vaults of theirs.
+#[derive(Clone, Debug)]
+struct Move {
+    /// Its applied marker's id.
+    marker: SmolStr,
+    /// The real second it was asked for.
+    wall: i64,
+    /// The vault it went to.
+    to: u64,
+    /// How much.
+    units: u64,
+}
+
+/// How much of one [`Move`] has already carried a cost, so that no later look carries it again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Counted {
+    marker: SmolStr,
+    wall: i64,
+    units: u64,
 }
 
 /// What [`CostBasisLedger::settle`] reads of the vaults.
 trait Vaults {
     /// The units of `good` in `vault`; `None` when they cannot be read.
     fn held(&self, vault: u64, good: &str) -> Option<u64>;
-    /// `owner`'s own moves of `good` out of `vault` since the real second `since`, oldest first:
-    /// the vault of theirs each went to, and how much.
-    fn moved(&self, owner: ObjId, vault: u64, good: &str, since: i64) -> Vec<(u64, u64)>;
+    /// `owner`'s own moves of `good` out of `vault` since the real second `since`, oldest first.
+    fn moved(&self, owner: ObjId, vault: u64, good: &str, since: i64) -> Vec<Move>;
 }
 
 /// How far before the last look a move is still looked for, real seconds: a move is stamped as it
 /// is asked for and commits a little later.
 const MOVE_SLACK_SECS: i64 = 10;
+
+/// How far back any look goes, real seconds, and so how long a counted move is remembered: a
+/// purchase settles inside its contract's window.
+const MOVE_LOOK_BACK_SECS: i64 = 2 * mush_market::DRAW_WINDOW_SECS;
 
 /// Wire wrapper for serializing [`CostBasisLedger`] as a JSON array of rows.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -216,14 +248,18 @@ struct CostBasisLedgerWire {
     entries: Vec<CostBasisEntry>,
     #[serde(default)]
     arrivals: Vec<Arrival>,
+    #[serde(default)]
+    counted: Vec<Counted>,
 }
 
 /// **Every person's purchase costs** (`tacsim:cost_basis:v1`; Q-53-11).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CostBasisLedger {
     entries: BTreeMap<(ObjId, u64, SmolStr), CostBasisEntry>,
-    /// Purchases not yet counted in, oldest first.
+    /// Arrivals not yet counted in, oldest first.
     arrivals: Vec<Arrival>,
+    /// Moves that carried a cost within [`MOVE_LOOK_BACK_SECS`], oldest first.
+    counted: Vec<Counted>,
     /// The real second of the last [`Self::settle`]; `0` before the first after a boot.
     looked: i64,
 }
@@ -263,6 +299,7 @@ impl CostBasisLedger {
             entry.total_cost_minor = entry.total_cost_minor.saturating_add(row.total_cost_minor);
             entry.last_unit_minor = row.last_unit_minor;
             entry.updated_ic_secs = row.updated_ic_secs;
+            entry.mined |= row.mined;
         } else {
             if self.entries.len() >= MAX_COST_BASIS_ENTRIES {
                 self.evict_oldest();
@@ -271,7 +308,7 @@ impl CostBasisLedger {
         }
     }
 
-    /// Keep a settled purchase for the next [`Self::settle`].
+    /// Keep an arrival for the next [`Self::settle`].
     fn arrive(&mut self, arrival: Arrival) {
         if self.arrivals.len() >= MAX_ARRIVALS {
             self.arrivals.remove(0);
@@ -282,8 +319,9 @@ impl CostBasisLedger {
     /// **Bring every row into step with the vaults.** Goods without a known cost leave a vault
     /// first, so a row is cut only when its vault holds less than it answers for. What the row
     /// lost follows its owner's own moves, and the cost of anything else that left is forgotten.
-    /// The purchases that settled since are counted in after that cut, so they are never averaged
-    /// with goods that are gone. Returns whether the ledger changed.
+    /// The arrivals since are counted in after that cut, so they are never averaged with goods that
+    /// are gone; a move made while a purchase waited to settle is looked for from its deal on, and
+    /// no move carries more than it took. Returns whether the ledger changed.
     fn settle(&mut self, vaults: &impl Vaults, now: i64) -> bool {
         let looked = std::mem::replace(&mut self.looked, now);
         let since = if looked == 0 {
@@ -291,10 +329,14 @@ impl CostBasisLedger {
         } else {
             looked.saturating_sub(MOVE_SLACK_SECS)
         };
-        let mut came: BTreeMap<(u64, SmolStr), u64> = BTreeMap::new();
-        for Arrival { bought, .. } in &self.arrivals {
-            let units = came.entry((bought.vault, bought.good.clone())).or_default();
+        // How much came into each vault, and from when it was there.
+        let mut came: BTreeMap<(u64, SmolStr), (u64, i64)> = BTreeMap::new();
+        for Arrival { bought, since } in &self.arrivals {
+            let (units, first) = came
+                .entry((bought.vault, bought.good.clone()))
+                .or_insert((0, *since));
             *units = units.saturating_add(bought.qty);
+            *first = (*first).min(*since);
         }
         let mut changed = false;
         let mut gone: Vec<(CostBasisEntry, i64)> = Vec::new();
@@ -302,10 +344,14 @@ impl CostBasisLedger {
             let Some(held) = vaults.held(row.vault, &row.good) else {
                 continue;
             };
-            let bought = came.get(&(row.vault, row.good.clone())).copied();
-            let stayed = held.saturating_sub(bought.unwrap_or(0));
+            let (units, first) = came
+                .get(&(row.vault, row.good.clone()))
+                .copied()
+                .unwrap_or((0, since));
+            let stayed = held.saturating_sub(units);
             if row.qty > stayed {
-                gone.push((row.split_off(row.qty.saturating_sub(stayed)), since));
+                let out = row.split_off(row.qty.saturating_sub(stayed));
+                gone.push((out, first.min(since)));
             }
         }
         for mut arrival in std::mem::take(&mut self.arrivals) {
@@ -321,15 +367,20 @@ impl CostBasisLedger {
             self.add(arrival.bought);
         }
         changed |= !gone.is_empty();
-        for (mut row, since) in gone {
-            for (to, units) in vaults.moved(row.owner, row.vault, &row.good, since) {
-                let mut carried = row.split_off(units);
-                carried.vault = to;
-                self.add(carried);
-            }
-        }
         if !changed {
             return false;
+        }
+        let oldest = now.saturating_sub(MOVE_LOOK_BACK_SECS);
+        self.counted.retain(|counted| counted.wall >= oldest);
+        for (mut row, since) in gone {
+            for moved in vaults.moved(row.owner, row.vault, &row.good, since.max(oldest)) {
+                let mut carried = row.split_off(self.uncounted(&moved));
+                if carried.qty > 0 {
+                    self.count(&moved, carried.qty);
+                    carried.vault = moved.to;
+                    self.add(carried);
+                }
+            }
         }
         // A row a move or a second buyer's purchase filled past what its vault holds.
         for row in self.entries.values_mut() {
@@ -343,6 +394,30 @@ impl CostBasisLedger {
         true
     }
 
+    /// How much of `moved` has carried no cost yet.
+    fn uncounted(&self, moved: &Move) -> u64 {
+        let counted = self.counted.iter().find(|c| c.marker == moved.marker);
+        moved
+            .units
+            .saturating_sub(counted.map_or(0, |counted| counted.units))
+    }
+
+    /// Remember that `units` of `moved` carried a cost.
+    fn count(&mut self, moved: &Move, units: u64) {
+        if let Some(counted) = self.counted.iter_mut().find(|c| c.marker == moved.marker) {
+            counted.units = counted.units.saturating_add(units);
+            return;
+        }
+        if self.counted.len() >= MAX_COUNTED {
+            self.counted.remove(0);
+        }
+        self.counted.push(Counted {
+            marker: moved.marker.clone(),
+            wall: moved.wall,
+            units,
+        });
+    }
+
     /// Serialize to a JSON value for module persistence.
     ///
     /// # Errors
@@ -351,6 +426,7 @@ impl CostBasisLedger {
         let wire = CostBasisLedgerWire {
             entries: self.entries.values().cloned().collect(),
             arrivals: self.arrivals.clone(),
+            counted: self.counted.clone(),
         };
         serde_json::to_value(wire)
     }
@@ -370,6 +446,8 @@ impl CostBasisLedger {
         }
         let mut arrivals = wire.arrivals;
         arrivals.truncate(MAX_ARRIVALS);
+        let mut counted = wire.counted;
+        counted.truncate(MAX_COUNTED);
         let mut entries = BTreeMap::new();
         for row in wire.entries {
             if row.vault == 0
@@ -385,6 +463,7 @@ impl CostBasisLedger {
         Ok(Self {
             entries,
             arrivals,
+            counted,
             looked: 0,
         })
     }
@@ -412,8 +491,8 @@ pub struct CostBasisView {
     pub cost_source: &'static str,
 }
 
-/// **What `actor` paid for the `held_qty` of `good` in `vault`** ([`CostBasisLedger`]). Ore with no
-/// purchase behind it is `"mined"` and cost nothing; anything else with none is `"unknown"`.
+/// **What `actor` paid for the `held_qty` of `good` in `vault`** ([`CostBasisLedger`]). Ore they are
+/// known to have mined is `"mined"` and cost nothing; goods nothing is known of are `"unknown"`.
 #[must_use]
 pub fn resolve_cost_basis(
     store: &TacsimStore,
@@ -421,23 +500,30 @@ pub fn resolve_cost_basis(
     vault: Option<u64>,
     good: &str,
     held_qty: u64,
-    is_ore: bool,
 ) -> CostBasisView {
     let bought = vault
         .filter(|_| held_qty > 0)
         .and_then(|vault| store.cost_basis().get(actor, vault, good))
         .filter(|entry| entry.qty > 0);
     let (cost, total, cost_source) = match bought {
+        // Mined, and nothing bought with it.
+        Some(entry) if entry.total_cost_minor == 0 => {
+            if held_qty <= entry.qty {
+                (Some(0), Some(0), "mined")
+            } else {
+                (None, None, "unknown")
+            }
+        }
         Some(entry) if held_qty <= entry.qty => {
             let avg = entry.avg_unit_minor();
             let total = i128::from(avg).saturating_mul(i128::from(held_qty));
             (
                 Some(avg),
                 Some(i64::try_from(total).unwrap_or(i64::MAX)),
-                "purchased",
+                if entry.mined { "mixed" } else { "purchased" },
             )
         }
-        // Held quantity exceeds tracked purchased units (e.g., mixed mined + bought).
+        // More is held than the row answers for.
         Some(entry) => {
             let total = entry.total_cost_minor.max(0);
             let avg = i128::from(total) / i128::from(held_qty);
@@ -447,7 +533,6 @@ pub fn resolve_cost_basis(
                 "mixed",
             )
         }
-        None if is_ore && held_qty > 0 => (Some(0), Some(0), "mined"),
         None => (None, None, "unknown"),
     };
     CostBasisView {
@@ -470,25 +555,52 @@ pub(crate) fn record_purchase(
     else {
         return;
     };
-    // A quote lives this long at the most before it is taken up, so the goods moved after it.
-    let since = ctx
-        .w
-        .now()
-        .saturating_sub(mush_market::QUOTE_TTL_LIVE.saturating_mul(2));
-    let arrival = Arrival {
+    let bought = CostBasisEntry {
+        owner: buyer,
+        vault: purchase.destination.vault().0,
+        good: SmolStr::new(purchase.commodity.as_str()),
+        qty: purchase.quantity,
+        total_cost_minor: total,
+        last_unit_minor: unit,
+        updated_ic_secs: ctx.w.world_ic_now().at,
+        mined: false,
+    };
+    // The goods landed after the deal, and could be moved on before it settled.
+    let since = purchase.accepted_at;
+    arrive(ctx, [Arrival { bought, since }]);
+}
+
+/// Keep the ore a person's own rig just unloaded into `hold`, at no cost, for the next
+/// [`settle_costs`].
+pub(crate) fn record_mined(
+    ctx: &mut Ctx<'_>,
+    operator: ObjId,
+    hold: VaultId,
+    ore: &BTreeMap<CanonicalId, u64>,
+) {
+    let since = ctx.w.now().saturating_sub(MOVE_SLACK_SECS);
+    let updated_ic_secs = ctx.w.world_ic_now().at;
+    let landed = ore.iter().map(|(good, qty)| Arrival {
         bought: CostBasisEntry {
-            owner: buyer,
-            vault: purchase.destination.vault().0,
-            good: SmolStr::new(purchase.commodity.as_str()),
-            qty: purchase.quantity,
-            total_cost_minor: total,
-            last_unit_minor: unit,
-            updated_ic_secs: ctx.w.world_ic_now().at,
+            owner: operator,
+            vault: hold.0,
+            good: SmolStr::new(good.as_str()),
+            qty: *qty,
+            total_cost_minor: 0,
+            last_unit_minor: 0,
+            updated_ic_secs,
+            mined: true,
         },
         since,
-    };
+    });
+    arrive(ctx, landed);
+}
+
+fn arrive(ctx: &mut Ctx<'_>, arrivals: impl IntoIterator<Item = Arrival>) {
     if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.cost_basis.arrive(arrival);
+        for arrival in arrivals {
+            store.cost_basis.arrive(arrival);
+        }
         crate::store::put_cost_basis(ctx);
     }
 }
@@ -502,7 +614,7 @@ impl Vaults for LiveVaults<'_, '_> {
         crate::port_tick::read_held(self.0, EndpointRef(VaultId(vault)), &good).ok()
     }
 
-    fn moved(&self, owner: ObjId, vault: u64, good: &str, since: i64) -> Vec<(u64, u64)> {
+    fn moved(&self, owner: ObjId, vault: u64, good: &str, since: i64) -> Vec<Move> {
         let from = EndpointRef(VaultId(vault));
         let Some(families) = self
             .0
@@ -525,7 +637,12 @@ impl Vaults for LiveVaults<'_, '_> {
                     && marker.actor() == owner
                     && marker.commodity().as_str() == good
                     && mush_inventory::may_take(self.0.w, owner, to))
-                .then(|| (to.vault().0, marker.quantity()))
+                .then(|| Move {
+                    marker: entry.key.clone(),
+                    wall: entry.wall,
+                    to: to.vault().0,
+                    units: marker.quantity(),
+                })
             })
             .collect()
     }
@@ -879,11 +996,17 @@ mod tests {
             )
         }
 
-        fn moved(&self, owner: ObjId, vault: u64, good: &str, since: i64) -> Vec<(u64, u64)> {
+        fn moved(&self, owner: ObjId, vault: u64, good: &str, since: i64) -> Vec<Move> {
             self.moves
                 .iter()
-                .filter(|m| m.0 == owner && m.1 == vault && m.2 == good && m.3 >= since)
-                .map(|m| (m.4, m.5))
+                .enumerate()
+                .filter(|(_, m)| m.0 == owner && m.1 == vault && m.2 == good && m.3 >= since)
+                .map(|(n, m)| Move {
+                    marker: SmolStr::new(n.to_string()),
+                    wall: m.3,
+                    to: m.4,
+                    units: m.5,
+                })
                 .collect()
         }
     }
@@ -892,6 +1015,18 @@ mod tests {
     const BO: ObjId = ObjId(8);
 
     fn buy(ledger: &mut CostBasisLedger, owner: ObjId, vault: u64, qty: u64, unit: i64) {
+        buy_at(ledger, owner, vault, qty, unit, 0);
+    }
+
+    /// [`buy`], its deal struck at the real second `since`.
+    fn buy_at(
+        ledger: &mut CostBasisLedger,
+        owner: ObjId,
+        vault: u64,
+        qty: u64,
+        unit: i64,
+        since: i64,
+    ) {
         ledger.arrive(Arrival {
             bought: CostBasisEntry {
                 owner,
@@ -901,8 +1036,9 @@ mod tests {
                 total_cost_minor: i64::try_from(qty).expect("fits") * unit,
                 last_unit_minor: unit,
                 updated_ic_secs: 1_000,
+                mined: false,
             },
-            since: 0,
+            since,
         });
     }
 
@@ -953,6 +1089,70 @@ mod tests {
         assert_eq!(paid(&ledger, ADA, 43), Some((6, 20_000)));
         assert_eq!(paid(&ledger, ADA, 44), None);
         assert_eq!(ledger.len(), 2);
+    }
+
+    /// One move carries its goods' cost once, however often it is looked at: neither what is sold
+    /// seconds after it nor a purchase struck after it goes along (review 53a B-040).
+    #[test]
+    fn a_move_carries_a_cost_once() {
+        let (mut ledger, mut shelf) = (CostBasisLedger::default(), Shelf::default());
+        shelf.held.insert((42, "metals"), 10);
+        shelf.held.insert((43, "metals"), 5);
+        buy(&mut ledger, ADA, 42, 10, 200);
+        buy(&mut ledger, ADA, 43, 5, 100);
+        assert!(ledger.settle(&shelf, 100));
+
+        shelf.held.insert((42, "metals"), 5);
+        shelf.held.insert((43, "metals"), 10);
+        shelf.moves.push((ADA, 42, "metals", 104, 43, 5));
+        assert!(ledger.settle(&shelf, 105));
+        assert_eq!(paid(&ledger, ADA, 43), Some((10, 150)));
+
+        // The other five are sold at once, while the move is still inside the slack.
+        shelf.held.insert((42, "metals"), 0);
+        assert!(ledger.settle(&shelf, 110));
+        assert_eq!(paid(&ledger, ADA, 43), Some((10, 150)), "sold, not moved");
+
+        // An hour later five more are bought and sold before the purchase settles; a restart
+        // forgets nothing.
+        let kept = ledger.to_json_value().expect("serializes");
+        let mut ledger = CostBasisLedger::from_json_value(kept).expect("decodes");
+        buy_at(&mut ledger, ADA, 42, 5, 900, 100);
+        assert!(ledger.settle(&shelf, 3_700));
+        assert_eq!(paid(&ledger, ADA, 43), Some((10, 150)), "an old move");
+        assert_eq!(ledger.len(), 1);
+    }
+
+    /// Goods moved on while a purchase waited to settle keep their cost, the ones that were there
+    /// before it and the new ones (review 53a B-040).
+    #[test]
+    fn a_move_before_the_purchase_settles_carries_its_cost() {
+        let (mut ledger, mut shelf) = (CostBasisLedger::default(), Shelf::default());
+        shelf.held.insert((42, "metals"), 40);
+        buy(&mut ledger, ADA, 42, 40, 100);
+        assert!(ledger.settle(&shelf, 100));
+
+        // Forty more land at 200, and forty go to the locker, long before the deal settles.
+        shelf.held.insert((43, "metals"), 40);
+        shelf.moves.push((ADA, 42, "metals", 125, 43, 40));
+        for now in [130, 160, 190] {
+            assert!(!ledger.settle(&shelf, now), "nothing is missing yet");
+        }
+        buy_at(&mut ledger, ADA, 42, 40, 200, 105);
+        assert!(ledger.settle(&shelf, 195));
+        assert_eq!(paid(&ledger, ADA, 43), Some((40, 100)));
+        assert_eq!(paid(&ledger, ADA, 42), Some((40, 200)));
+
+        // Twenty more land at 300, and everything goes in one move before that deal settles: the
+        // forty are missed at once, the twenty only as their deal settles.
+        shelf.held.insert((42, "metals"), 0);
+        shelf.held.insert((43, "metals"), 100);
+        shelf.moves.push((ADA, 42, "metals", 199, 43, 60));
+        assert!(ledger.settle(&shelf, 200));
+        assert_eq!(paid(&ledger, ADA, 43), Some((80, 150)));
+        buy_at(&mut ledger, ADA, 42, 20, 300, 196);
+        assert!(ledger.settle(&shelf, 300));
+        assert_eq!(paid(&ledger, ADA, 43), Some((100, 180)));
     }
 
     #[test]

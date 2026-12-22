@@ -1967,14 +1967,12 @@ fn build_stowage_item_json(
         })
         .unwrap_or(0);
     let note = def.map_or("", |g| g.note.as_str());
-    let is_ore = stowage == "stow.ore";
     let basis = crate::port::bulletin::resolve_cost_basis(
         ic.store,
         ic.actor,
         ic.vault_id,
         good_id.as_str(),
         qty,
-        is_ore,
     );
     let movable_qty = ic.vault_id.map_or(0, |vault| {
         let endpoint = EndpointRef(mush_economy::VaultId(vault));

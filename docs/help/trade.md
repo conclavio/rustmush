@@ -54,8 +54,8 @@ port. A price may have moved since, so read the board at the port before you cou
 on one.
 
 The web and 3D clients also show what your cargo cost you. That figure is your
-own and an estimate: it counts what you bought, follows goods you move to your
-locker, and forgets goods that are gone.
+own and an estimate: it counts what you bought, takes ore your own rig unloads as
+free, follows goods you move to your locker, and forgets goods that are gone.
 
 ## Buying
 

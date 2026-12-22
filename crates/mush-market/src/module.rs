@@ -234,9 +234,9 @@ pub trait VenueGate: Send + Sync + std::fmt::Debug {
         None
     }
     /// **What anyone may read of `venue`'s board from elsewhere** (Q-53-10), as the lines to
-    /// print, of one `good` when it is named: the one remote view, which `+market/list` and
-    /// `+market/depth` give in place of the live board. Default: `None`, so a composition whose
-    /// gate does not answer shows the live board everywhere.
+    /// print, of one `good` when it is named: the one remote view, which `+market/list`,
+    /// `+market/show` and `+market/depth` give in place of the live board. Default: `None`, so a
+    /// composition whose gate does not answer shows the live board everywhere.
     fn remote_board(
         &self,
         _w: &mush_core::World,
@@ -457,6 +457,8 @@ pub struct SettledPurchase<'a> {
     pub quantity: u64,
     /// Unit price paid.
     pub price: mush_economy::Amount,
+    /// The real second of the deal: the goods landed after it.
+    pub accepted_at: i64,
 }
 
 /// **A private sale of a lot, settled** (doc 50 unit LW.3; Q-50-66): what the policy's
