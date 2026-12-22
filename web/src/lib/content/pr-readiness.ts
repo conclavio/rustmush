@@ -2,7 +2,12 @@
 // Composer for the Content Studio Source-Tree Workspace (Content Studio PR 40).
 import type { PackSummary } from "./store";
 import { sha256HexUtf8 } from "./mind-envelope-studio";
-import { buildPackDependencyDag } from "./pack-dependency-dag";
+import {
+  buildPackDependencyDag,
+  isStalePin,
+  type HeldPackVersion,
+  type PackDependencyEdge,
+} from "./pack-dependency-dag";
 import { computeSemanticDiff } from "./semantic-diff";
 import {
   buildStagedPrFiles,
@@ -204,7 +209,7 @@ function sanitizeBranchSlug(raw: string): string {
  */
 export function evaluatePrReadiness(
   stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
-  catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">> = [],
+  catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version" | "live_only">> = [],
   codeBoundIds: ReadonlyArray<string> = [],
   preflight: PreflightContentPrResponse | null = null,
 ): PrReadinessReport {
@@ -390,20 +395,27 @@ export function evaluatePrReadiness(
     });
   }
 
-  // Gate 2: Dependency Graph & Requires Pins. A pin on a version that is neither staged here nor in
-  // the repository names a text that is in no file: the packs would not load, so the drift blocks.
+  // Gate 2: Dependency Graph & Requires Pins. A pack loads only with the exact versions that it pins.
+  // Of a pack that is not staged the catalog knows what the server was built with. A pin that is older
+  // than that is wrong. Whether the base branch has a newer one, or a pack that only the running world
+  // has, is for the preflight to say.
   const stagedNodeIds = new Set(dag.nodes.filter((n) => n.staged).map((n) => n.id));
+  const liveOnlyIds = new Set(catalogPacks.filter((p) => p.live_only).map((p) => p.id));
   const drift = dag.edges.filter((e) => e.status === "version_drift");
-  const drifted = (staged: boolean): string =>
-    drift
-      .filter((e) => stagedNodeIds.has(e.toPackId) === staged)
-      .map(
-        (e) =>
-          `${e.fromPackId} pins ${e.toPackId}@${e.requiredVersion}, ${staged ? "staged is" : "the repository has"} ${e.actualVersion}`,
-      )
-      .join("; ");
-  const stagedDrift = drifted(true);
-  const unstagedDrift = drifted(false);
+  const pinText = (e: PackDependencyEdge): string => `${e.fromPackId} pins ${e.toPackId}@${e.requiredVersion}`;
+  const stagedDrift = drift
+    .filter((e) => stagedNodeIds.has(e.toPackId))
+    .map((e) => `${pinText(e)}, staged is ${e.actualVersion}`)
+    .join("; ");
+  const unstagedDrift = drift
+    .filter((e) => !stagedNodeIds.has(e.toPackId))
+    .map((e) => `${pinText(e)}, the repository has ${e.actualVersion}`)
+    .join("; ");
+  const notInBuild = dag.edges
+    .filter((e) => e.status === "ok" && !stagedNodeIds.has(e.toPackId))
+    .filter((e) => e.requiredVersion !== e.actualVersion || liveOnlyIds.has(e.toPackId))
+    .map(pinText)
+    .join("; ");
   if (dag.cyclePackIds.length > 0) {
     gates.push({
       id: "dag",
@@ -423,7 +435,14 @@ export function evaluatePrReadiness(
       id: "dag",
       label: "Dependencies",
       status: "block",
-      detail: `A pin names a version that is in no file: ${unstagedDrift}. Add the pinned pack to this pull request, or sync the pins.`,
+      detail: `A pin is out of date: ${unstagedDrift}. Sync the pins.`,
+    });
+  } else if (notInBuild && !preflight?.ok) {
+    gates.push({
+      id: "dag",
+      label: "Dependencies",
+      status: "warn",
+      detail: `This server's build does not have a pinned version: ${notInBuild}. The preflight says whether the base branch has it.`,
     });
   } else if (dag.missingCount > 0) {
     gates.push({
@@ -1260,14 +1279,14 @@ export function analyzeWorkspaceReleasePrep(
     }
   }
 
-  const effectiveVersionByPack = new Map<string, number>();
+  const effectiveVersionByPack = new Map<string, HeldPackVersion>();
   for (const p of catalogPacks) {
     if (p.id && typeof p.version === "number" && p.version >= 1) {
-      effectiveVersionByPack.set(p.id, p.version);
+      effectiveVersionByPack.set(p.id, { version: p.version, staged: false });
     }
   }
   for (const [id, ver] of plannedVersions.entries()) {
-    effectiveVersionByPack.set(id, ver);
+    effectiveVersionByPack.set(id, { version: ver, staged: true });
   }
 
   let projectedDriftedPinCount = 0;
@@ -1277,8 +1296,8 @@ export function analyzeWorkspaceReleasePrep(
     const reqs = readManifestRequiresList(f.currentDoc);
     let fileHasDrift = false;
     for (const r of reqs) {
-      const targetVer = effectiveVersionByPack.get(r.id);
-      if (targetVer !== undefined && targetVer !== r.version) {
+      const held = effectiveVersionByPack.get(r.id);
+      if (held !== undefined && isStalePin(r.version, held)) {
         projectedDriftedPinCount++;
         fileHasDrift = true;
       }
@@ -1390,15 +1409,15 @@ export function prepareWorkspaceForPr(
   }
 
   // Step 4: cascade manifest.requires version pins against updated versions.
-  const liveVersionByPack = new Map<string, number>();
+  const liveVersionByPack = new Map<string, HeldPackVersion>();
   for (const p of catalogPacks) {
     if (p.id && typeof p.version === "number" && p.version >= 1) {
-      liveVersionByPack.set(p.id, p.version);
+      liveVersionByPack.set(p.id, { version: p.version, staged: false });
     }
   }
   for (const id of remainingSortedIds) {
     const ver = readManifestVersionInt(nextById.get(id)!.currentDoc);
-    if (ver !== null) liveVersionByPack.set(id, ver);
+    if (ver !== null) liveVersionByPack.set(id, { version: ver, staged: true });
   }
 
   let pinsSyncedCount = 0;
@@ -1408,8 +1427,8 @@ export function prepareWorkspaceForPr(
     const reqs = readManifestRequiresList(f.currentDoc);
     let needsPinUpdate = false;
     for (const r of reqs) {
-      const targetVer = liveVersionByPack.get(r.id);
-      if (targetVer !== undefined && targetVer !== r.version) {
+      const held = liveVersionByPack.get(r.id);
+      if (held !== undefined && isStalePin(r.version, held)) {
         needsPinUpdate = true;
         break;
       }
@@ -1424,9 +1443,10 @@ export function prepareWorkspaceForPr(
     for (const rec of rawReqs) {
       if (!rec || typeof rec !== "object" || Array.isArray(rec)) continue;
       const reqId = typeof rec.id === "string" ? rec.id.trim() : "";
-      const targetVer = reqId ? liveVersionByPack.get(reqId) : undefined;
-      if (targetVer !== undefined && rec.version !== targetVer) {
-        rec.version = targetVer;
+      const held = reqId ? liveVersionByPack.get(reqId) : undefined;
+      const pinned = typeof rec.version === "number" ? rec.version : 0;
+      if (held !== undefined && isStalePin(pinned, held)) {
+        rec.version = held.version;
         pinsSyncedCount++;
       }
     }

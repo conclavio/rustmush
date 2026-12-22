@@ -976,6 +976,7 @@ struct CatalogDoc {
     repo_path: String,
     family: &'static str,
     doc: Value,
+    shipped: bool,
 }
 
 fn catalog_docs(
@@ -989,6 +990,7 @@ fn catalog_docs(
             repo_path: spec.repo_path.to_owned(),
             family: spec.family,
             doc: shelf_or_shipped_value(atlas_state, tacsim_store, spec),
+            shipped: true,
         })
         .collect();
     // The starter area ships with the atlas, outside the folders that the studio writes to.
@@ -1017,6 +1019,7 @@ fn catalog_docs(
             repo_path,
             family,
             doc,
+            shipped: shipped_text(id.as_str()).is_some(),
         });
     }
     docs
@@ -1420,7 +1423,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
             .ok()
             .and_then(|cid| content_state.and_then(|cs| cs.latches.applied(&cid)));
 
-        pack_summaries.push(json!({
+        let mut summary = json!({
             "id": spec.id,
             "repo_path": spec.repo_path,
             "family": spec.family,
@@ -1429,7 +1432,12 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
             "entry_count": entry_count,
             "latched_version": latch.map(mush_content::Applied::version),
             "retired": latch.is_some_and(mush_content::Applied::is_retired),
-        }));
+        });
+        if !spec.shipped {
+            // The version is then this world's, and says nothing of the repository.
+            summary["live_only"] = json!(true);
+        }
+        pack_summaries.push(summary);
 
         if spec.family == "look" {
             let doll = doc_val.get("doll");
@@ -3727,19 +3735,31 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
     }
 }
 
-/// The version of a pack in the repository that this server was built from.
-fn shipped_version(pack_id: &str) -> Option<u32> {
-    static SHIPPED: LazyLock<BTreeMap<&'static str, u32>> = LazyLock::new(|| {
+/// The version and the digest of a pack in the repository that this server was built from.
+fn shipped_text(pack_id: &str) -> Option<(u32, &'static str)> {
+    static SHIPPED: LazyLock<BTreeMap<String, (u32, String)>> = LazyLock::new(|| {
+        // The studio lists the arenas' grounds from the live shelf only.
+        let grounds = [
+            crate::definitions::content::PROVING_GROUND_ATLAS_JSON,
+            crate::definitions::content::WINTER_VALLEY_ATLAS_JSON,
+            crate::definitions::content::MARS_CANYON_ATLAS_JSON,
+        ];
         shipped_docs()
             .into_iter()
-            .filter_map(|spec| {
-                let doc: Value = serde_json::from_str(spec.bytes).ok()?;
-                let version = doc.get("manifest")?.get("version")?.as_u64()?;
-                Some((spec.id, u32::try_from(version).ok()?))
+            .map(|spec| spec.bytes)
+            .chain(grounds)
+            .filter_map(|bytes| {
+                let doc: Value = serde_json::from_str(bytes).ok()?;
+                let manifest = doc.get("manifest")?;
+                let id = manifest.get("id")?.as_str()?.to_owned();
+                let version = u32::try_from(manifest.get("version")?.as_u64()?).ok()?;
+                let digest = manifest.get("digest")?.as_str()?.to_owned();
+                Some((id, (version, digest)))
             })
             .collect()
     });
-    SHIPPED.get(pack_id).copied()
+    let (version, digest) = SHIPPED.get(pack_id)?;
+    Some((*version, digest))
 }
 
 /// The version that the repository holds of a pack, or else the version of a pack that only this
@@ -3748,7 +3768,8 @@ fn repository_version(
     content_state: Option<&mush_content::ContentState>,
     pack_id: &str,
 ) -> Option<u32> {
-    shipped_version(pack_id).or_else(|| {
+    let shipped = shipped_text(pack_id).map(|(version, _)| version);
+    shipped.or_else(|| {
         content_state?
             .latches
             .applied(&CanonicalId::new(pack_id).ok()?)
@@ -3881,8 +3902,9 @@ fn check_document(ctx: &Ctx<'_>, id: &str, content: Value, live_check: bool) -> 
     }
 }
 
-/// Changed text at a trial's version moves above it. The author would otherwise commit a second text
-/// under a version that the world already holds, and the world would never take it.
+/// Changed text moves above a trial. The author would otherwise commit it under a version that is not
+/// newer than the world's, and the world would never take it. After a restart the studio opens the
+/// shipped text, so changed text may also be at a version below the trial's.
 fn above_the_trial(
     ctx: &Ctx<'_>,
     id: &str,
@@ -3892,10 +3914,14 @@ fn above_the_trial(
     let Some(pack) = &checked.pack else {
         return Ok(checked);
     };
-    let version = pack.manifest().version();
+    let manifest = pack.manifest();
     let live = live_form(ctx, pack).map_err(|err| vec![err.to_string()])?;
     let raised = live.manifest().version();
-    if raised == version || shipped_version(pack.manifest().id().as_str()) >= Some(version) {
+    // The live form is one above what the world holds. Where that is what ships, there is no trial.
+    let stays = shipped_text(manifest.id().as_str()).is_some_and(|(version, digest)| {
+        raised <= version.saturating_add(1) || digest == manifest.digest().to_hex()
+    });
+    if raised == manifest.version() || stays {
         return Ok(checked);
     }
     validate_and_sign(ctx, id, at_version(checked.signed_doc, raised), live_check)

@@ -424,18 +424,58 @@ namespace TacSim.Tests
             Assert.That(Gate(1).Detail, Does.Contain("tacsim.cast.dep pins tacsim.lane.up@1, staged is 2"));
             Assert.AreEqual("pass", Gate(2).Status);
 
-            // The pinned pack is not staged, so only the repository's version of it is in a file.
+            // The pinned pack is not staged, so the pin must not be older than the repository's version of it.
             StudioPrReadinessGate Alone(int pin)
             {
                 var ws = new ContentWorkspaceChangeSet();
                 ws.StageEdit("tacsim.cast.dep", "cast/dep.json", null,
                     JsonNode.Parse($@"{{""manifest"":{{""id"":""tacsim.cast.dep"",""version"":2,""requires"":[{{""id"":""tacsim.lane.up"",""version"":{pin}}}]}}}}"));
-                var packs = new[] { new StudioPackSummary { Id = "tacsim.lane.up", RepoPath = "lane/up.json", Version = 1 } };
+                var packs = new[] { new StudioPackSummary { Id = "tacsim.lane.up", RepoPath = "lane/up.json", Version = 2 } };
                 return TacSimPrReadinessModel.Evaluate(ws.GetAllFiles(), packs).Gates.Find(g => g.Id == "dag");
             }
-            Assert.AreEqual("block", Alone(2).Status);
-            Assert.That(Alone(2).Detail, Does.Contain("tacsim.cast.dep pins tacsim.lane.up@2, the repository has 1"));
-            Assert.AreEqual("pass", Alone(1).Status);
+            Assert.AreEqual("block", Alone(1).Status);
+            Assert.That(Alone(1).Detail, Does.Contain("tacsim.cast.dep pins tacsim.lane.up@1, the repository has 2"));
+            Assert.AreEqual("pass", Alone(2).Status);
+        }
+
+        [Test]
+        public void APinThatTheBuildDoesNotKnowIsLeftToThePreflightAndNeverLowered()
+        {
+            // A pull request with up@3 is merged, and the server is still the build with up@2. The author
+            // then edits the pack that pins it, from the base branch's text.
+            string Pack(int version, string note) =>
+                $@"{{""manifest"":{{""id"":""tacsim.cast.dep"",""version"":{version},""requires"":[{{""id"":""tacsim.lane.up"",""version"":3}}]}},""entries"":{{""note"":""{note}""}}}}";
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("tacsim.cast.dep", "cast/dep.json", null, JsonNode.Parse(Pack(3, "edited")));
+            ws.Rebase("cast/dep.json", Pack(2, "merged"));
+            var upText = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.lane.up"",""version"":3,""requires"":[]}}");
+            var other = new ContentWorkspaceChangeSet();
+            other.StageEdit("tacsim.lane.up", "lane/up.json", upText, upText);
+            var merged = other.Get("tacsim.lane.up");
+            // A pack that only the running world has is listed at the world's version.
+            var trial = ContentStudioCatalog.Parse(JsonNode.Parse(
+                @"{""packs"":[{""id"":""tacsim.lane.up"",""repo_path"":""lane/up.json"",""version"":3,""live_only"":true}]}")).Packs;
+            var built = new List<StudioPackSummary>
+            {
+                new StudioPackSummary { Id = "tacsim.lane.up", RepoPath = "lane/up.json", Version = 2 },
+            };
+            foreach (var packs in new[] { built, trial })
+            {
+                StudioPrReadinessGate Gate(ContentPrPreflightResponse preflight) =>
+                    TacSimPrReadinessModel.Evaluate(ws.GetAllFiles(), packs, null, preflight).Gates.Find(g => g.Id == "dag");
+                Assert.AreEqual("warn", Gate(null).Status);
+                Assert.That(Gate(null).Detail, Does.Contain("tacsim.cast.dep pins tacsim.lane.up@3"));
+                Assert.AreEqual("warn", Gate(new ContentPrPreflightResponse { Ok = false, HasErrors = true }).Status);
+                Assert.AreEqual("pass", Gate(new ContentPrPreflightResponse { Ok = true }).Status);
+                Assert.AreEqual(0, TacSimPackDependencyDagModel.SyncStagedRequiresVersions(ws, packs, out _));
+                Assert.AreEqual(0, TacSimPackDependencyDagModel.HealReleaseGraph(ws, packs, out _));
+                Assert.AreEqual(0, TacSimPrReadinessModel.AnalyzeReleasePrep(ws.GetAllFiles(), packs).ProjectedDriftedPinCount);
+                // The merged pack is still staged, and leaves because the base branch has the same text.
+                var withMerged = new List<StagedContentFile>(ws.GetAllFiles()) { merged };
+                var prep = TacSimPrReadinessModel.PrepareWorkspaceForPr(withMerged, packs);
+                CollectionAssert.AreEqual(new[] { merged.Id }, prep.PrunedIds);
+                Assert.AreEqual(0, prep.UpdatedDocs.Count);
+            }
         }
 
         [Test]

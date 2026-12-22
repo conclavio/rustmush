@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { StagedWorkspaceFile } from "./workspace-pr";
+import type { JsonValue } from "../proto";
+import { healPackReleaseGraph, syncStagedRequiresVersions } from "./pack-dependency-dag";
+import {
+  ContentWorkspace,
+  type PreflightContentPrResponse,
+  type StagedWorkspaceFile,
+} from "./workspace-pr";
 import {
   analyzeWorkspaceReleasePrep,
   buildWorkspacePrWaveStackExport,
@@ -102,14 +108,54 @@ describe("pr-readiness", () => {
     expect(gate([up, dep(1)]).detail).toContain("tacsim.cast.dep pins tacsim.lane.up@1, staged is 2");
     expect(gate([up, dep(2)]).status).toBe("pass");
 
-    // The pinned pack is not staged, so only the repository's version of it is in a file.
-    const alone = (pin: number) =>
-      evaluatePrReadiness([dep(pin)], [{ id: "tacsim.lane.up", repo_path: "lane/up.json", version: 1 }]).gates.find(
-        (g) => g.id === "dag",
-      )!;
-    expect(alone(2).status).toBe("block");
-    expect(alone(2).detail).toContain("tacsim.cast.dep pins tacsim.lane.up@2, the repository has 1");
-    expect(alone(1).status).toBe("pass");
+    // The pinned pack is not staged, so the pin must not be older than the repository's version of it.
+    const alone = [{ id: "tacsim.lane.up", repo_path: "lane/up.json", version: 2 }];
+    const old = evaluatePrReadiness([dep(1)], alone).gates.find((g) => g.id === "dag")!;
+    expect(old.status).toBe("block");
+    expect(old.detail).toContain("tacsim.cast.dep pins tacsim.lane.up@1, the repository has 2");
+    expect(evaluatePrReadiness([dep(2)], alone).gates.find((g) => g.id === "dag")!.status).toBe("pass");
+  });
+
+  it("leaves a pin that the server's build does not know to the preflight, and never lowers it", () => {
+    // A pull request with up@3 is merged, and the server is still the build with up@2. The author then
+    // edits the pack that pins it, from the base branch's text.
+    const pack = (version: number, note: string): JsonValue => ({
+      manifest: { id: "tacsim.cast.dep", version, requires: [{ id: "tacsim.lane.up", version: 3 }] },
+      entries: { note },
+    });
+    const ws = new ContentWorkspace();
+    ws.stageEdit("tacsim.cast.dep", "cast/dep.json", null, pack(3, "edited"));
+    ws.rebase("cast/dep.json", JSON.stringify(pack(2, "merged")));
+    const staged = ws.list();
+    const upText = { manifest: { id: "tacsim.lane.up", version: 3, requires: [] } };
+    const up = makeStaged({ id: "tacsim.lane.up", repoPath: "lane/up.json", baselineDoc: upText, currentDoc: upText });
+    const preflight = (ok: boolean): PreflightContentPrResponse => ({
+      ok,
+      base_branch: "main",
+      base_sha: "abc",
+      has_conflicts: false,
+      has_errors: !ok,
+      files: [],
+      studio_branches: [],
+    });
+    const built = [{ id: "tacsim.lane.up", repo_path: "lane/up.json", version: 2 }];
+    // A pack that only the running world has is listed at the world's version.
+    const trial = [{ ...built[0]!, version: 3, live_only: true }];
+    for (const catalog of [built, trial]) {
+      const gate = (result: PreflightContentPrResponse | null) =>
+        evaluatePrReadiness(staged, catalog, [], result).gates.find((g) => g.id === "dag")!;
+      expect(gate(null).status).toBe("warn");
+      expect(gate(null).detail).toContain("tacsim.cast.dep pins tacsim.lane.up@3");
+      expect(gate(preflight(false)).status).toBe("warn");
+      expect(gate(preflight(true)).status).toBe("pass");
+      expect(syncStagedRequiresVersions(staged, catalog).updates).toEqual([]);
+      expect(healPackReleaseGraph(staged, catalog).updates).toEqual([]);
+      expect(analyzeWorkspaceReleasePrep(staged, catalog).projectedDriftedPinCount).toBe(0);
+      // The merged pack is still staged, and leaves because the base branch has the same text.
+      const prep = prepareWorkspaceForPr([...staged, up], catalog);
+      expect(prep.prunedIds).toEqual([up.id]);
+      expect(prep.updatedDocs).toEqual([]);
+    }
   });
 
   it("blocks a manifest whose digests are not those of the files staged beside it", () => {

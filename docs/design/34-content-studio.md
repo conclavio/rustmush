@@ -60,15 +60,20 @@
 >     (`ceres_port`).
 >   - An NPC's name must be free in the world.
 >   - Text that changed after its trial is a second text. Check raises its version above the trial's, so
->     that the world takes the merged file for a new one.
+>     that the world takes the merged file for a new one. After a restart this also holds for a change to
+>     the build's text, which is older than the trial.
 >   - An arena needs its ground. If this world does not have the ground pack yet, publish that first.
 > - **To change a house mind's envelope and its manifest,** publish the envelope first. Check then
 >   compares the manifest's digest with the text that a pull request writes for the stored envelope.
 > - **A person keeps the quest service.** A quest pack gives it to the people of another pack that it
 >   names. A new text of such a person, published or applied, leaves it with them.
-> - **A pull request must hold together.** Both clients block it when a pin names a version that is
->   neither staged nor in the repository, and when a manifest's digest is not that of the script or
->   envelope staged beside it. Taking a pack out of the workspace puts the pins on it back.
+> - **A pull request must hold together.** Both clients block it when a pin differs from the version of
+>   a staged pack or is older than the repository's, and when a manifest's digest is not that of the
+>   script or envelope staged beside it. Taking a pack out of the workspace puts the pins on it back.
+>   - A pin may also name a version that the server was not built with, or a pack that only the running
+>     world has. The clients cannot tell whether the base branch has it, so they warn. The preflight and
+>     the pull request itself are refused when it does not.
+>   - Syncing or healing the pins never lowers one to the version of the server's build.
 > - **There is a third exit.** With the content pull request service switched on
 >   ([ops.md](../ops.md#content-pull-requests)), the workspace is committed to a branch of a
 >   checkout and can be pushed as a pull request.

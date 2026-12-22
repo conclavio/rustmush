@@ -665,7 +665,8 @@
     if (res.data.has_conflicts) {
       localError = `Upstream drift detected against ${res.data.base_branch} @ ${res.data.base_sha}. Reload or reconcile drifted files before opening PR.`;
     } else if (res.data.has_errors) {
-      localError = `Preflight rejected one or more files against ${res.data.base_branch}.`;
+      const refused = res.data.files.find((f) => f.status === "invalid");
+      localError = `Preflight refused ${refused?.path}: ${refused?.detail}`;
     } else {
       localNotice = `Preflight clean against ${res.data.base_branch} @ ${res.data.base_sha} (${res.data.studio_branches.length} open studio branch(es)).`;
     }

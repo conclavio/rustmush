@@ -147,6 +147,8 @@ namespace TacSim.UI
         public int EntryCount;
         public int? LatchedVersion;
         public bool Retired;
+        /// <summary>Only this world has the pack: the repository that the server was built from does not.</summary>
+        public bool LiveOnly;
     }
 
     public sealed class StudioSpaceClusterEntry
@@ -469,6 +471,7 @@ namespace TacSim.UI
                             ? (int?)pk.Int("latched_version", 1)
                             : null,
                         Retired = pk.Bool("retired", false),
+                        LiveOnly = pk.Bool("live_only", false),
                     });
                 }
             }

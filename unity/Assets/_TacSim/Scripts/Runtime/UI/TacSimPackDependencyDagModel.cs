@@ -118,6 +118,14 @@ namespace TacSim.UI
             return meta;
         }
 
+        // Whether a pin is out of date. The catalog lists what the server was built with, and the base
+        // branch may have a newer version of a pack that is not staged, so a newer pin on it is left to
+        // the author.
+        internal static bool IsStalePin(int pinned, (int version, bool staged) held)
+        {
+            return held.staged ? pinned != held.version : pinned < held.version;
+        }
+
         public static StudioPackDependencyDagReport BuildDag(
             IReadOnlyList<StagedContentFile> stagedFiles,
             IReadOnlyList<StudioPackSummary> catalogPacks = null)
@@ -160,7 +168,8 @@ namespace TacSim.UI
                     allNodeIds.Add(reqId);
 
                     int? actual = null;
-                    if (stagedById.TryGetValue(reqId, out var st) && st.Version.HasValue)
+                    bool isStaged = stagedById.TryGetValue(reqId, out var st);
+                    if (isStaged && st.Version.HasValue)
                         actual = st.Version.Value;
                     else if (catalogById.TryGetValue(reqId, out var cat))
                         actual = cat.Version;
@@ -176,7 +185,7 @@ namespace TacSim.UI
                         status = DependencyEdgeStatus.Missing;
                         report.MissingCount++;
                     }
-                    else if (actual.Value != reqVer)
+                    else if (IsStalePin(reqVer, (actual.Value, isStaged)))
                     {
                         status = DependencyEdgeStatus.VersionDrift;
                         report.DriftCount++;
@@ -364,16 +373,16 @@ namespace TacSim.UI
             syncedPins = 0;
             if (workspace == null) return 0;
             var all = workspace.GetAllFiles();
-            var versionMap = new Dictionary<string, int>(StringComparer.Ordinal);
+            var versionMap = new Dictionary<string, (int version, bool staged)>(StringComparer.Ordinal);
             if (catalogPacks != null)
             {
                 for (int i = 0; i < catalogPacks.Count; i++)
-                    versionMap[catalogPacks[i].Id] = catalogPacks[i].Version;
+                    versionMap[catalogPacks[i].Id] = (catalogPacks[i].Version, false);
             }
             for (int i = 0; i < all.Count; i++)
             {
                 var meta = ExtractMeta(all[i]);
-                if (meta.Version.HasValue) versionMap[meta.PackId] = meta.Version.Value;
+                if (meta.Version.HasValue) versionMap[meta.PackId] = (meta.Version.Value, true);
             }
 
             int filesTouched = 0;
@@ -410,9 +419,9 @@ namespace TacSim.UI
                         syncedPins++;
                         continue;
                     }
-                    if (versionMap.TryGetValue(rid, out int actual) && req.Int("version", 0) != actual)
+                    if (versionMap.TryGetValue(rid, out var held) && IsStalePin(req.Int("version", 0), held))
                     {
-                        req["version"] = JsonNode.FromLong(actual);
+                        req["version"] = JsonNode.FromLong(held.version);
                         touched = true;
                         syncedPins++;
                     }
@@ -922,16 +931,16 @@ namespace TacSim.UI
             for (int i = 0; i < before.CycleBackEdges.Count; i++)
                 backEdgeSet.Add(before.CycleBackEdges[i].FromPackId + "->" + before.CycleBackEdges[i].ToPackId);
 
-            var versionMap = new Dictionary<string, int>(StringComparer.Ordinal);
+            var versionMap = new Dictionary<string, (int version, bool staged)>(StringComparer.Ordinal);
             if (catalogPacks != null)
             {
                 for (int i = 0; i < catalogPacks.Count; i++)
-                    versionMap[catalogPacks[i].Id] = catalogPacks[i].Version;
+                    versionMap[catalogPacks[i].Id] = (catalogPacks[i].Version, false);
             }
             for (int i = 0; i < all.Count; i++)
             {
                 var meta = ExtractMeta(all[i]);
-                if (meta.Version.HasValue) versionMap[meta.PackId] = meta.Version.Value;
+                if (meta.Version.HasValue) versionMap[meta.PackId] = (meta.Version.Value, true);
             }
 
             var ordered = new List<StagedContentFile>(all);
@@ -985,7 +994,7 @@ namespace TacSim.UI
                         result.CyclesBroken++;
                         continue;
                     }
-                    if (!versionMap.TryGetValue(rid, out int actual))
+                    if (!versionMap.TryGetValue(rid, out var held))
                     {
                         if (pruneMissing)
                         {
@@ -998,9 +1007,9 @@ namespace TacSim.UI
                         continue;
                     }
                     seenIds.Add(rid);
-                    if (req.Int("version", 0) != actual)
+                    if (IsStalePin(req.Int("version", 0), held))
                     {
-                        req["version"] = JsonNode.FromLong(actual);
+                        req["version"] = JsonNode.FromLong(held.version);
                         touched = true;
                         result.PinsSynced++;
                     }

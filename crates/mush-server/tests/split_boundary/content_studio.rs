@@ -890,6 +890,15 @@ async fn check_raises_text_that_changed_after_its_trial() {
     assert!(refusals.is_empty(), "{refusals:?}");
     assert_eq!(u64::from(version), shipped + 2);
     assert!(!summary.contains("raised"), "{summary}");
+
+    // A restart loads the build's text again, below the trial that the world still holds.
+    studio.restart().await;
+    let mut doc = studio.read(id);
+    assert_eq!(doc["manifest"]["version"], json!(shipped));
+    assert_eq!(checked(&mut studio, &doc), doc);
+    *doc.pointer_mut(persona).unwrap() = json!("The text after the restart.");
+    let signed = checked(&mut studio, &doc);
+    assert_eq!(signed["manifest"]["version"], json!(shipped + 3));
 }
 
 /// A quest pack gives the quest service to the people that it names, and their own packs do not
@@ -1252,6 +1261,15 @@ async fn a_new_pack_is_in_the_catalog_with_its_folder() {
         .find(|pack| pack["id"] == id)
         .expect("the new pack is listed");
     assert_eq!(listed["repo_path"], json!("cast/studio_newcomers.json"));
+    // A pin on it must not pass for a pin on the repository's text.
+    let live_only: Vec<&Value> = catalog["packs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|pack| pack["live_only"] == true)
+        .map(|pack| &pack["id"])
+        .collect();
+    assert_eq!(live_only, [id]);
     let size = serde_json::to_string(&catalog).unwrap().len();
     assert!(size < 260_000, "the catalog is {size} bytes, near its cap");
 }
