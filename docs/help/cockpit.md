@@ -824,7 +824,7 @@ While the picture is showing (the bottom line names the keys):
                  (Shift and the digit, on a US keyboard)
   F              fire by itself or stop: `FIRE ALL WHEN odds >= 60`, and off
                  again (it sends `FIRE FREE` first if fire is held); the web
-                 adds `AND target = best_hostile`
+                 adds `target = best_hostile`
   t, T           lock the next or previous contact: hostiles first, then
                  unidentified, then your own side, nearest first in each;
                  with nothing locked, the first
