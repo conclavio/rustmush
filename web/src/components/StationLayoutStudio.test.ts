@@ -1294,6 +1294,48 @@ describe("StationLayoutStudio companion packs", () => {
     expect([def.name, def.room]).toEqual(["Kessler Edited", "room.c01_berth"]);
   });
 
+  it("B-052: an edit begun at one station is not saved into the cast of the next", async () => {
+    const rpc = heldRpc();
+    const onCompanionChange = vi.fn();
+    const props = {
+      catalog: catalogOf(
+        [FREEPORT_CAST, "cast/ceres_freeport.json"],
+        [LUNA_CAST, "cast/luna_yard.json"],
+        [LANE, "lane/ceres_phobos.json"],
+      ),
+      rpc: rpc as never,
+      onChange: vi.fn(),
+      onError: vi.fn(),
+      onCompanionChange,
+    };
+    const view = render(StationLayoutStudio, { props: { ...props, documentJson: makeStationDoc() } });
+    await rpc.answer(
+      FREEPORT_CAST,
+      documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler"), "cast/ceres_freeport.json"),
+    );
+    await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
+    await fireEvent.click(view.getByRole("button", { name: "Edit" }));
+    const name = () => view.getByPlaceholderText("e.g. Mira Chen") as HTMLInputElement;
+    expect(name().value).toBe("Kessler");
+
+    // The cast is read again without them: there is nothing to update.
+    const empty = { ...(castDocOf(FREEPORT_CAST, "Kessler") as object), entries: {} } as JsonValue;
+    const gone = {
+      id: FREEPORT_CAST, repoPath: "cast/ceres_freeport.json", baselineDoc: null, currentDoc: empty, checked: false,
+      digest: null, refusals: [], cascade: false, latchedVersion: null, preserveHistorical: false,
+    };
+    await view.rerender({ ...props, documentJson: makeStationDoc(), stagedFiles: [gone] });
+    await fireEvent.click(view.getByRole("button", { name: "Update NPC in Cast" }));
+    expect(onCompanionChange).not.toHaveBeenCalled();
+    expect(props.onError).toHaveBeenCalledWith(`npc.kessler is not in ${FREEPORT_CAST}, so there is nothing to update.`);
+
+    // Another station: the form is empty, and it adds.
+    await view.rerender({ ...props, documentJson: stationOf("neighborhood.luna_yard"), stagedFiles: [] });
+    expect(name().value).toBe("");
+    expect(view.queryByRole("button", { name: "Update NPC in Cast" })).toBeNull();
+    expect(view.getByRole("button", { name: "Add NPC to Room" })).toBeTruthy();
+  });
+
   it("B-155: names what loses its room, and asks again before it deletes one", async () => {
     const rpc = heldRpc();
     const onChange = vi.fn();

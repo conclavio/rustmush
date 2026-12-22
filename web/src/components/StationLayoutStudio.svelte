@@ -384,6 +384,15 @@
     }
   });
 
+  // A half-filled NPC form and an act that waits for its second press belong to one station.
+  const stationId = $derived(blueprint?.packId ?? "");
+  $effect(() => {
+    void stationId;
+    clearNpcForm();
+    newNpcTier = "supporting";
+    armed = null;
+  });
+
   // Load the station's cast pack and lane pack when the station changes, and again when the
   // connection or the catalog arrives.
   $effect(() => {
@@ -861,6 +870,12 @@
     onStatus?.(`Added storefront manifold ${res.itemId} in ${selectedRoom.name}.`);
   }
 
+  function clearNpcForm(): void {
+    editingNpcId = null;
+    newNpcName = "";
+    newNpcPersona = "";
+  }
+
   function handleSaveStationNpc(): void {
     const existingOverlay = editingNpcId
       ? overlays?.npcs.find((n) => n.packId === cast.id && n.entryId === editingNpcId) ?? null
@@ -871,6 +886,11 @@
     if (castBlocked) {
       // A pack started here would replace the station's own cast, which was not read.
       onError?.(`${cast.id} is not loaded, so its NPCs cannot be edited yet.`);
+      return;
+    }
+    if (editingNpcId && !existingOverlay) {
+      // Saving would add a second copy of them here, without the rest of their profile.
+      onError?.(`${editingNpcId} is not in ${cast.id}, so there is nothing to update.`);
       return;
     }
     const baseCast: JsonValue =
@@ -912,9 +932,7 @@
     if (!commitCompanion("cast", res.doc)) return;
     const cId = cast.id;
     onStatus?.(`Updated ${res.entryId} in ${cId} (ready to Check & Publish).`);
-    editingNpcId = null;
-    newNpcName = "";
-    newNpcPersona = "";
+    clearNpcForm();
   }
 
   function handleMoveStationNpc(entryId: string, targetRoomId: string): void {
@@ -949,11 +967,7 @@
     const nextCast = removeStationNpcInCastDoc(castDoc, entryId);
     if (nextCast === castDoc) return;
     if (!commitCompanion("cast", nextCast)) return;
-    if (editingNpcId === entryId) {
-      editingNpcId = null;
-      newNpcName = "";
-      newNpcPersona = "";
-    }
+    if (editingNpcId === entryId) clearNpcForm();
     const cId = cast.id;
     onStatus?.(`Removed ${entryId} from ${cId}.`);
   }
