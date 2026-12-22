@@ -538,6 +538,20 @@ impl VenueGate for PortVenueGate {
             .and_then(|(_, def, _)| MarketId::new(def.venue.as_str()))
     }
 
+    fn remote_board(
+        &self,
+        w: &World,
+        venue: &MarketId,
+        good: Option<&mush_economy::CatalogRef>,
+    ) -> Option<Vec<String>> {
+        let (def, _) = port_of_venue(w, venue)?;
+        Some(crate::port::bulletin::board_lines(
+            w,
+            def,
+            good.map(|good| good.code.as_str()),
+        ))
+    }
+
     fn endpoint_for(
         &self,
         w: &World,

@@ -8,20 +8,25 @@
 //!    commodity. Only open/legal public listings from non-hidden organizations are included —
 //!    private offers, hidden org listings, and forbidden goods are never published. Players can
 //!    inspect the most recently published bulletin across all ports without having to visit
-//!    every station first.
+//!    every station first. It is common knowledge and free, and it is the only remote view of a
+//!    board (Q-53-10): `+market/list` and `+market/depth` for another port print its rows and
+//!    their age (`board_lines`).
 //!
-//! 2. **Per-Vault Weighted-Average Cost Basis** (`tacsim:cost_basis:v1`):
-//!    Tracks weighted-average acquisition cost per `(vault_id, commodity)` as market purchases
-//!    and sales settle, with a read-only fallback to recent settled `MarketStore` buyer quotes
-//!    for pre-existing cargo lots. Enables the Inventory / Cargo Manifest UI to display what
-//!    the pilot paid for each stowed stack and compute estimated profit/loss against each
-//!    port's published offer.
+//! 2. **What a person paid for what they hold** (`tacsim:cost_basis:v1`; Q-53-11):
+//!    a weighted-average purchase cost per `(owner, vault, good)`, so a hull's next captain never
+//!    reads the last one's prices. A purchase is counted as it settles, and each port tick brings
+//!    the rows into step with the vaults (`CostBasisLedger::settle`): whatever took goods out (a
+//!    sale, a burn, a delivery, a meal), a row is never larger than what its vault holds, and a
+//!    person's own `@inv/move` carries the cost with the goods. It is a display estimate: no fee,
+//!    share or law may read it.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use mush_core::{Ctx, ObjId, World};
-use mush_economy::Amount;
-use mush_market::{Legality, MarketStore, MarketVisibility, PaidKind};
+use mush_core::{CanonicalId, Ctx, ObjId, World};
+use mush_economy::{Amount, VaultId};
+use mush_inventory::EndpointRef;
+use mush_market::{Legality, MarketStore, MarketVisibility};
 use mush_org::PrincipalId;
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
@@ -34,14 +39,18 @@ use crate::store::TacsimStore;
 /// Persisted document key for the system-wide daily port market bulletin.
 pub const BULLETIN_KEY: &str = "tacsim:market_bulletin:v1";
 
-/// Persisted document key for the per-vault weighted-average cost basis ledger.
+/// Persisted document key for the cost basis ledger.
 pub const COST_BASIS_KEY: &str = "tacsim:cost_basis:v1";
 
 /// Upper bound on rows in a single published daily port market bulletin.
-pub const MAX_BULLETIN_ENTRIES: usize = 512;
+/// Each row is some 280 bytes of the `port.trade` frame, which is held to 128 KiB.
+pub const MAX_BULLETIN_ENTRIES: usize = 384;
 
-/// Upper bound on `(vault, good)` cost-basis rows persisted in `TacsimStore`.
+/// Upper bound on `(owner, vault, good)` cost-basis rows persisted in `TacsimStore`.
 pub const MAX_COST_BASIS_ENTRIES: usize = 2_048;
+
+/// Upper bound on settled purchases waiting for the next port tick.
+const MAX_ARRIVALS: usize = 256;
 
 /// One port's daily published public bid/ask summary for one commodity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,13 +67,17 @@ pub struct BulletinQuote {
     /// Highest funded public bid (what the port pays when you sell), minor units.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub best_bid_minor: Option<i64>,
-    /// Total funded public bid quantity wanted at this port.
+    /// How much is wanted at `best_bid_minor`: what a sale at that price can count on.
+    pub best_bid_qty: u64,
+    /// Total funded public bid quantity wanted at this port, at every price.
     #[serde(default)]
     pub bid_qty: u64,
     /// Lowest in-stock public ask (what the port charges when you buy), minor units.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub best_ask_minor: Option<i64>,
-    /// Total in-stock public ask quantity available at this port.
+    /// How much is on offer at `best_ask_minor`: what that price buys.
+    pub best_ask_qty: u64,
+    /// Total in-stock public ask quantity available at this port, at every price.
     #[serde(default)]
     pub ask_qty: u64,
 }
@@ -88,6 +101,15 @@ pub struct MarketBulletinBoard {
 }
 
 impl MarketBulletinBoard {
+    /// Whole IC hours since it was published.
+    fn age_ic_hours(&self, w: &World) -> i64 {
+        if self.published_ic_secs <= 0 {
+            return 0;
+        }
+        let age = w.world_ic_now().at.saturating_sub(self.published_ic_secs);
+        age.max(0) / 3_600
+    }
+
     /// Validate invariants on boot decode.
     ///
     /// # Errors
@@ -113,15 +135,17 @@ impl MarketBulletinBoard {
     }
 }
 
-/// Weighted-average acquisition cost record for one `(vault, commodity)` pair.
+/// **What one person paid for one good in one vault** (Q-53-11).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CostBasisEntry {
+    /// Who paid.
+    pub owner: ObjId,
     /// Vault object ID (`EndpointRef::vault().0`).
     pub vault: u64,
     /// Commodity code (e.g. `"metals"`).
     pub good: SmolStr,
-    /// Tracked purchased units still attributable to this cost pool.
+    /// Purchased units this row still answers for.
     pub qty: u64,
     /// Total acquisition cost across `qty` units, in minor currency units.
     pub total_cost_minor: i64,
@@ -141,7 +165,48 @@ impl CostBasisEntry {
         let avg = i128::from(self.total_cost_minor) / i128::from(self.qty);
         i64::try_from(avg).unwrap_or(i64::MAX)
     }
+
+    /// Take `qty` units out at the average cost, leaving the rest.
+    fn split_off(&mut self, qty: u64) -> Self {
+        let qty = qty.min(self.qty);
+        let rest = self.qty.saturating_sub(qty);
+        let kept =
+            i128::from(self.total_cost_minor) * i128::from(rest) / i128::from(self.qty.max(1));
+        let kept = i64::try_from(kept).unwrap_or(i64::MAX);
+        let out = Self {
+            qty,
+            total_cost_minor: self.total_cost_minor.saturating_sub(kept),
+            ..self.clone()
+        };
+        self.qty = rest;
+        self.total_cost_minor = kept;
+        out
+    }
 }
+
+/// A purchase that has settled and waits for the next [`CostBasisLedger::settle`]: the
+/// settlement is heard on the economy's context, where a vault cannot be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Arrival {
+    /// What was bought, for whom, into which vault.
+    bought: CostBasisEntry,
+    /// The real second from which its buyer could have moved it on.
+    since: i64,
+}
+
+/// What [`CostBasisLedger::settle`] reads of the vaults.
+trait Vaults {
+    /// The units of `good` in `vault`; `None` when they cannot be read.
+    fn held(&self, vault: u64, good: &str) -> Option<u64>;
+    /// `owner`'s own moves of `good` out of `vault` since the real second `since`, oldest first:
+    /// the vault of theirs each went to, and how much.
+    fn moved(&self, owner: ObjId, vault: u64, good: &str, since: i64) -> Vec<(u64, u64)>;
+}
+
+/// How far before the last look a move is still looked for, real seconds: a move is stamped as it
+/// is asked for and commits a little later.
+const MOVE_SLACK_SECS: i64 = 10;
 
 /// Wire wrapper for serializing [`CostBasisLedger`] as a JSON array of rows.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -149,22 +214,28 @@ impl CostBasisEntry {
 struct CostBasisLedgerWire {
     #[serde(default)]
     entries: Vec<CostBasisEntry>,
+    #[serde(default)]
+    arrivals: Vec<Arrival>,
 }
 
-/// Persisted per-vault weighted-average acquisition cost ledger (`tacsim:cost_basis:v1`).
+/// **Every person's purchase costs** (`tacsim:cost_basis:v1`; Q-53-11).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CostBasisLedger {
-    entries: BTreeMap<(u64, SmolStr), CostBasisEntry>,
+    entries: BTreeMap<(ObjId, u64, SmolStr), CostBasisEntry>,
+    /// Purchases not yet counted in, oldest first.
+    arrivals: Vec<Arrival>,
+    /// The real second of the last [`Self::settle`]; `0` before the first after a boot.
+    looked: i64,
 }
 
 impl CostBasisLedger {
-    /// Look up the cost-basis record for `(vault, good)`.
+    /// What `owner` paid for the `good` in `vault`.
     #[must_use]
-    pub fn get(&self, vault: u64, good: &str) -> Option<&CostBasisEntry> {
-        self.entries.get(&(vault, SmolStr::new(good)))
+    pub fn get(&self, owner: ObjId, vault: u64, good: &str) -> Option<&CostBasisEntry> {
+        self.entries.get(&(owner, vault, SmolStr::new(good)))
     }
 
-    /// Number of tracked `(vault, good)` entries.
+    /// Number of tracked `(owner, vault, good)` entries.
     #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()
@@ -176,70 +247,99 @@ impl CostBasisLedger {
         self.entries.is_empty()
     }
 
-    /// Add purchased units to `(vault, good)` using weighted-average cost accumulation.
-    pub fn record_purchase(
-        &mut self,
-        vault: u64,
-        good: &str,
-        qty: u64,
-        unit_price_minor: i64,
-        now_ic_secs: i64,
-    ) {
-        if vault == 0 || good.is_empty() || qty == 0 || unit_price_minor < 0 {
+    /// Count `row` into the ledger, averaging its cost with what is there.
+    fn add(&mut self, row: CostBasisEntry) {
+        if row.vault == 0
+            || row.good.is_empty()
+            || row.qty == 0
+            || row.total_cost_minor < 0
+            || row.last_unit_minor < 0
+        {
             return;
         }
-        let key = (vault, SmolStr::new(good));
-        let added_cost = i128::from(unit_price_minor).saturating_mul(i128::from(qty));
+        let key = (row.owner, row.vault, row.good.clone());
         if let Some(entry) = self.entries.get_mut(&key) {
-            let new_qty = entry.qty.saturating_add(qty);
-            let new_total = i128::from(entry.total_cost_minor)
-                .saturating_add(added_cost)
-                .clamp(0, i128::from(i64::MAX));
-            entry.qty = new_qty;
-            entry.total_cost_minor = i64::try_from(new_total).unwrap_or(i64::MAX);
-            entry.last_unit_minor = unit_price_minor;
-            entry.updated_ic_secs = now_ic_secs;
+            entry.qty = entry.qty.saturating_add(row.qty);
+            entry.total_cost_minor = entry.total_cost_minor.saturating_add(row.total_cost_minor);
+            entry.last_unit_minor = row.last_unit_minor;
+            entry.updated_ic_secs = row.updated_ic_secs;
         } else {
             if self.entries.len() >= MAX_COST_BASIS_ENTRIES {
                 self.evict_oldest();
             }
-            let total =
-                i64::try_from(added_cost.clamp(0, i128::from(i64::MAX))).unwrap_or(i64::MAX);
-            self.entries.insert(
-                key,
-                CostBasisEntry {
-                    vault,
-                    good: SmolStr::new(good),
-                    qty,
-                    total_cost_minor: total,
-                    last_unit_minor: unit_price_minor,
-                    updated_ic_secs: now_ic_secs,
-                },
-            );
+            self.entries.insert(key, row);
         }
     }
 
-    /// Proportionally draw down `(vault, good)` when units are sold, preserving average unit cost.
-    /// Returns `true` if the ledger mutated.
-    pub fn record_sale(&mut self, vault: u64, good: &str, sold_qty: u64, now_ic_secs: i64) -> bool {
-        if vault == 0 || good.is_empty() || sold_qty == 0 {
-            return false;
+    /// Keep a settled purchase for the next [`Self::settle`].
+    fn arrive(&mut self, arrival: Arrival) {
+        if self.arrivals.len() >= MAX_ARRIVALS {
+            self.arrivals.remove(0);
         }
-        let key = (vault, SmolStr::new(good));
-        let Some(entry) = self.entries.get_mut(&key) else {
-            return false;
+        self.arrivals.push(arrival);
+    }
+
+    /// **Bring every row into step with the vaults.** Goods without a known cost leave a vault
+    /// first, so a row is cut only when its vault holds less than it answers for. What the row
+    /// lost follows its owner's own moves, and the cost of anything else that left is forgotten.
+    /// The purchases that settled since are counted in after that cut, so they are never averaged
+    /// with goods that are gone. Returns whether the ledger changed.
+    fn settle(&mut self, vaults: &impl Vaults, now: i64) -> bool {
+        let looked = std::mem::replace(&mut self.looked, now);
+        let since = if looked == 0 {
+            now
+        } else {
+            looked.saturating_sub(MOVE_SLACK_SECS)
         };
-        if sold_qty >= entry.qty {
-            self.entries.remove(&key);
-            return true;
+        let mut came: BTreeMap<(u64, SmolStr), u64> = BTreeMap::new();
+        for Arrival { bought, .. } in &self.arrivals {
+            let units = came.entry((bought.vault, bought.good.clone())).or_default();
+            *units = units.saturating_add(bought.qty);
         }
-        let remaining = entry.qty.saturating_sub(sold_qty);
-        let new_total =
-            (i128::from(entry.total_cost_minor) * i128::from(remaining)) / i128::from(entry.qty);
-        entry.qty = remaining;
-        entry.total_cost_minor =
-            i64::try_from(new_total.clamp(0, i128::from(i64::MAX))).unwrap_or(i64::MAX);
-        entry.updated_ic_secs = now_ic_secs;
+        let mut changed = false;
+        let mut gone: Vec<(CostBasisEntry, i64)> = Vec::new();
+        for row in self.entries.values_mut() {
+            let Some(held) = vaults.held(row.vault, &row.good) else {
+                continue;
+            };
+            let bought = came.get(&(row.vault, row.good.clone())).copied();
+            let stayed = held.saturating_sub(bought.unwrap_or(0));
+            if row.qty > stayed {
+                gone.push((row.split_off(row.qty.saturating_sub(stayed)), since));
+            }
+        }
+        for mut arrival in std::mem::take(&mut self.arrivals) {
+            let Some(held) = vaults.held(arrival.bought.vault, &arrival.bought.good) else {
+                self.arrivals.push(arrival);
+                continue;
+            };
+            changed = true;
+            let short = arrival.bought.qty.saturating_sub(held);
+            if short > 0 {
+                gone.push((arrival.bought.split_off(short), arrival.since));
+            }
+            self.add(arrival.bought);
+        }
+        changed |= !gone.is_empty();
+        for (mut row, since) in gone {
+            for (to, units) in vaults.moved(row.owner, row.vault, &row.good, since) {
+                let mut carried = row.split_off(units);
+                carried.vault = to;
+                self.add(carried);
+            }
+        }
+        if !changed {
+            return false;
+        }
+        // A row a move or a second buyer's purchase filled past what its vault holds.
+        for row in self.entries.values_mut() {
+            if let Some(held) = vaults.held(row.vault, &row.good)
+                && row.qty > held
+            {
+                let _ = row.split_off(row.qty.saturating_sub(held));
+            }
+        }
+        self.entries.retain(|_, row| row.qty > 0);
         true
     }
 
@@ -250,6 +350,7 @@ impl CostBasisLedger {
     pub fn to_json_value(&self) -> Result<serde_json::Value, serde_json::Error> {
         let wire = CostBasisLedgerWire {
             entries: self.entries.values().cloned().collect(),
+            arrivals: self.arrivals.clone(),
         };
         serde_json::to_value(wire)
     }
@@ -267,6 +368,8 @@ impl CostBasisLedger {
                 wire.entries.len()
             ));
         }
+        let mut arrivals = wire.arrivals;
+        arrivals.truncate(MAX_ARRIVALS);
         let mut entries = BTreeMap::new();
         for row in wire.entries {
             if row.vault == 0
@@ -277,16 +380,20 @@ impl CostBasisLedger {
             {
                 return Err("cost basis row failed invariant check".to_owned());
             }
-            entries.insert((row.vault, row.good.clone()), row);
+            entries.insert((row.owner, row.vault, row.good.clone()), row);
         }
-        Ok(Self { entries })
+        Ok(Self {
+            entries,
+            arrivals,
+            looked: 0,
+        })
     }
 
     fn evict_oldest(&mut self) {
         if let Some(oldest_key) = self
             .entries
             .iter()
-            .min_by_key(|(_, v)| (v.updated_ic_secs, v.vault))
+            .min_by_key(|(_, v)| (v.updated_ic_secs, v.vault, v.owner))
             .map(|(k, _)| k.clone())
         {
             self.entries.remove(&oldest_key);
@@ -305,16 +412,10 @@ pub struct CostBasisView {
     pub cost_source: &'static str,
 }
 
-/// Resolve acquisition cost for a stowed `(vault, good, held_qty)` stack.
-///
-/// Order of precedence:
-/// 1. Durable per-vault weighted-average ledger (`TacsimStore::cost_basis`).
-/// 2. Read-only reconstruction from recent settled buyer quotes in `MarketStore`
-///    (seamlessly handles cargo bought before this ledger existed).
-/// 3. `"mined"` (`0cr`) for raw ore commodities (`stow.ore`), else `"unknown"`.
+/// **What `actor` paid for the `held_qty` of `good` in `vault`** ([`CostBasisLedger`]). Ore with no
+/// purchase behind it is `"mined"` and cost nothing; anything else with none is `"unknown"`.
 #[must_use]
 pub fn resolve_cost_basis(
-    w: &World,
     store: &TacsimStore,
     actor: ObjId,
     vault: Option<u64>,
@@ -322,149 +423,128 @@ pub fn resolve_cost_basis(
     held_qty: u64,
     is_ore: bool,
 ) -> CostBasisView {
-    if held_qty == 0 {
-        return CostBasisView {
-            avg_cost_minor: None,
-            total_cost_minor: None,
-            cost_source: "unknown",
-        };
-    }
-
-    if let Some(vault_id) = vault {
-        if let Some(entry) = store.cost_basis().get(vault_id, good)
-            && entry.qty > 0
-        {
-            if held_qty <= entry.qty {
-                let avg = entry.avg_unit_minor();
-                let total = i128::from(avg)
-                    .saturating_mul(i128::from(held_qty))
-                    .clamp(0, i128::from(i64::MAX));
-                return CostBasisView {
-                    avg_cost_minor: Some(avg),
-                    total_cost_minor: Some(i64::try_from(total).unwrap_or(i64::MAX)),
-                    cost_source: "purchased",
-                };
-            }
-            // Held quantity exceeds tracked purchased units (e.g., mixed mined + bought).
+    let bought = vault
+        .filter(|_| held_qty > 0)
+        .and_then(|vault| store.cost_basis().get(actor, vault, good))
+        .filter(|entry| entry.qty > 0);
+    let (cost, total, cost_source) = match bought {
+        Some(entry) if held_qty <= entry.qty => {
+            let avg = entry.avg_unit_minor();
+            let total = i128::from(avg).saturating_mul(i128::from(held_qty));
+            (
+                Some(avg),
+                Some(i64::try_from(total).unwrap_or(i64::MAX)),
+                "purchased",
+            )
+        }
+        // Held quantity exceeds tracked purchased units (e.g., mixed mined + bought).
+        Some(entry) => {
             let total = entry.total_cost_minor.max(0);
             let avg = i128::from(total) / i128::from(held_qty);
-            return CostBasisView {
-                avg_cost_minor: Some(i64::try_from(avg).unwrap_or(i64::MAX)),
-                total_cost_minor: Some(total),
-                cost_source: "mixed",
-            };
+            (
+                Some(i64::try_from(avg).unwrap_or(i64::MAX)),
+                Some(total),
+                "mixed",
+            )
         }
-
-        // Fallback: reconstruct from recent settled buyer quotes in MarketStore.
-        if let Some(market_store) = w.module_state::<MarketStore>() {
-            let buyer = PrincipalId::Object(actor);
-            let mut matching: Vec<(i64, u64, i64)> = market_store
-                .quotes_of_buyer(&buyer)
-                .filter_map(|q| {
-                    let settled = q.settled.as_ref()?;
-                    let lot = q.lot.as_ref()?;
-                    if !matches!(lot.kind, PaidKind::Draw | PaidKind::Hold) {
-                        return None;
-                    }
-                    if lot.destination.0.vault().0 != vault_id
-                        || lot.commodity.0.as_str() != good
-                        || q.quantity == 0
-                        || q.price.minor() < 0
-                    {
-                        return None;
-                    }
-                    Some((settled.at, q.quantity, q.price.minor()))
-                })
-                .collect();
-            if !matching.is_empty() {
-                // Walk newest settled purchases first up to `held_qty`.
-                matching.sort_by_key(|a| std::cmp::Reverse(a.0));
-                let mut covered: u64 = 0;
-                let mut cost_sum: i128 = 0;
-                for &(_at, q_qty, unit_minor) in &matching {
-                    let take = q_qty.min(held_qty.saturating_sub(covered));
-                    if take == 0 {
-                        break;
-                    }
-                    covered = covered.saturating_add(take);
-                    cost_sum = cost_sum.saturating_add(i128::from(unit_minor) * i128::from(take));
-                }
-                if covered > 0 {
-                    let denom = if covered >= held_qty {
-                        held_qty
-                    } else {
-                        covered
-                    };
-                    let avg = cost_sum / i128::from(denom);
-                    let total = if covered >= held_qty {
-                        cost_sum
-                    } else {
-                        avg.saturating_mul(i128::from(held_qty))
-                    };
-                    return CostBasisView {
-                        avg_cost_minor: Some(
-                            i64::try_from(avg.clamp(0, i128::from(i64::MAX))).unwrap_or(i64::MAX),
-                        ),
-                        total_cost_minor: Some(
-                            i64::try_from(total.clamp(0, i128::from(i64::MAX))).unwrap_or(i64::MAX),
-                        ),
-                        cost_source: if covered >= held_qty {
-                            "purchased"
-                        } else {
-                            "mixed"
-                        },
-                    };
-                }
-            }
-        }
-    }
-
-    if is_ore {
-        return CostBasisView {
-            avg_cost_minor: Some(0),
-            total_cost_minor: Some(0),
-            cost_source: "mined",
-        };
-    }
-
+        None if is_ore && held_qty > 0 => (Some(0), Some(0), "mined"),
+        None => (None, None, "unknown"),
+    };
     CostBasisView {
-        avg_cost_minor: None,
-        total_cost_minor: None,
-        cost_source: "unknown",
+        avg_cost_minor: cost,
+        total_cost_minor: total,
+        cost_source,
     }
 }
 
-/// Record a settled market purchase into the durable per-vault cost-basis ledger.
+/// Keep a person's settled purchase for the next [`settle_costs`].
 pub(crate) fn record_purchase(
     ctx: &mut Ctx<'_>,
-    vault: u64,
-    good: &str,
-    qty: u64,
-    unit_price_minor: i64,
+    buyer: ObjId,
+    purchase: &mush_market::SettledPurchase<'_>,
 ) {
-    let now_ic = ctx.w.world_ic_now().at;
-    let mutated = ctx
+    let unit = purchase.price.minor();
+    let Some(total) = i64::try_from(purchase.quantity)
+        .ok()
+        .and_then(|units| units.checked_mul(unit))
+    else {
+        return;
+    };
+    // A quote lives this long at the most before it is taken up, so the goods moved after it.
+    let since = ctx
         .w
-        .module_state_mut::<TacsimStore>()
-        .is_some_and(|store| {
-            store
-                .cost_basis
-                .record_purchase(vault, good, qty, unit_price_minor, now_ic);
-            true
-        });
-    if mutated {
+        .now()
+        .saturating_sub(mush_market::QUOTE_TTL_LIVE.saturating_mul(2));
+    let arrival = Arrival {
+        bought: CostBasisEntry {
+            owner: buyer,
+            vault: purchase.destination.vault().0,
+            good: SmolStr::new(purchase.commodity.as_str()),
+            qty: purchase.quantity,
+            total_cost_minor: total,
+            last_unit_minor: unit,
+            updated_ic_secs: ctx.w.world_ic_now().at,
+        },
+        since,
+    };
+    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
+        store.cost_basis.arrive(arrival);
         crate::store::put_cost_basis(ctx);
     }
 }
 
-/// Record a settled market sale against the durable per-vault cost-basis ledger.
-pub(crate) fn record_sale(ctx: &mut Ctx<'_>, vault: u64, good: &str, sold_qty: u64) {
-    let now_ic = ctx.w.world_ic_now().at;
-    let mutated = ctx
+/// The vaults, through the port tick's own typed-state reads.
+struct LiveVaults<'c, 'w>(&'c Ctx<'w>);
+
+impl Vaults for LiveVaults<'_, '_> {
+    fn held(&self, vault: u64, good: &str) -> Option<u64> {
+        let good = CanonicalId::new(good).ok()?;
+        crate::port_tick::read_held(self.0, EndpointRef(VaultId(vault)), &good).ok()
+    }
+
+    fn moved(&self, owner: ObjId, vault: u64, good: &str, since: i64) -> Vec<(u64, u64)> {
+        let from = EndpointRef(VaultId(vault));
+        let Some(families) = self
+            .0
+            .w
+            .module_state::<crate::port::families::PortHandles>()
+            .and_then(|handles| handles.inventory.as_ref())
+        else {
+            return Vec::new();
+        };
+        let Ok(Some(ring)) = self.0.action_state(&families.marker_ring, &from) else {
+            return Vec::new();
+        };
+        ring.entries()
+            .iter()
+            .filter(|entry| entry.wall >= since)
+            .filter_map(|entry| {
+                let marker = self.0.action_state(&families.applied, &entry.key).ok()??;
+                let to = marker.to()?;
+                (marker.kind() == mush_inventory::FACT_TRANSFERRED
+                    && marker.actor() == owner
+                    && marker.commodity().as_str() == good
+                    && mush_inventory::may_take(self.0.w, owner, to))
+                .then(|| (to.vault().0, marker.quantity()))
+            })
+            .collect()
+    }
+}
+
+/// Port-tick hook: [`CostBasisLedger::settle`], persisted when it changed anything.
+pub(crate) fn settle_costs(ctx: &mut Ctx<'_>) {
+    let Some(mut ledger) = ctx
         .w
         .module_state_mut::<TacsimStore>()
-        .is_some_and(|store| store.cost_basis.record_sale(vault, good, sold_qty, now_ic));
-    if mutated {
+        .map(|store| std::mem::take(&mut store.cost_basis))
+    else {
+        return;
+    };
+    let changed = ledger.settle(&LiveVaults(ctx), ctx.w.now());
+    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
+        store.cost_basis = ledger;
+    }
+    if changed {
         crate::store::put_cost_basis(ctx);
     }
 }
@@ -540,24 +620,32 @@ pub fn build_snapshot(w: &World) -> MarketBulletinBoard {
                 port_name: port_label.clone(),
                 good: good_code,
                 best_bid_minor: None,
+                best_bid_qty: 0,
                 bid_qty: 0,
                 best_ask_minor: None,
+                best_ask_qty: 0,
                 ask_qty: 0,
             });
 
         if l.source.is_wanted() {
             if summary.funded {
-                row.best_bid_minor = Some(
-                    row.best_bid_minor
-                        .map_or(price_minor, |prev| prev.max(price_minor)),
-                );
+                if row.best_bid_minor.is_none_or(|best| price_minor > best) {
+                    row.best_bid_minor = Some(price_minor);
+                    row.best_bid_qty = 0;
+                }
+                if row.best_bid_minor == Some(price_minor) {
+                    row.best_bid_qty = row.best_bid_qty.saturating_add(l.quantity);
+                }
                 row.bid_qty = row.bid_qty.saturating_add(l.quantity);
             }
         } else {
-            row.best_ask_minor = Some(
-                row.best_ask_minor
-                    .map_or(price_minor, |prev| prev.min(price_minor)),
-            );
+            if row.best_ask_minor.is_none_or(|best| price_minor < best) {
+                row.best_ask_minor = Some(price_minor);
+                row.best_ask_qty = 0;
+            }
+            if row.best_ask_minor == Some(price_minor) {
+                row.best_ask_qty = row.best_ask_qty.saturating_add(l.quantity);
+            }
             row.ask_qty = row.ask_qty.saturating_add(l.quantity);
         }
     }
@@ -647,31 +735,68 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
     crate::store::put_market_bulletin(ctx, snapshot);
 }
 
-/// Project the latest daily published port market bulletin into the `port.trade` JSON shape.
-///
-/// Serves the persisted daily publication once published; falls back to an on-the-fly
-/// read-only snapshot for today when queried on a freshly-seeded world prior to the first tick.
+/// The bulletin as anyone may read it: the persisted daily publication once published, else an
+/// on-the-fly read-only snapshot for today (a freshly-seeded world prior to the first tick).
+fn published(w: &World) -> Cow<'_, MarketBulletinBoard> {
+    w.module_state::<TacsimStore>()
+        .map(TacsimStore::market_bulletin)
+        .filter(|b| b.published_ic_secs > 0 && !b.entries.is_empty())
+        .map_or_else(|| Cow::Owned(build_snapshot(w)), Cow::Borrowed)
+}
+
+/// **`port`'s rows of the daily bulletin as text**, of one `good` when it is named: what
+/// `+market/list` and `+market/depth` show of a port from elsewhere (Q-53-10).
+pub(crate) fn board_lines(
+    w: &World,
+    port: &crate::port::PortDef,
+    good: Option<&str>,
+) -> Vec<String> {
+    let board = published(w);
+    let goods = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
+    let price = |minor: Option<i64>, at_best: u64, in_all: u64, verb: &str| {
+        minor.map(|minor| {
+            let price = money(w, Amount::from_minor(minor));
+            format!("{verb} at {price}, {at_best} at that price, {in_all} in all")
+        })
+    };
+    let mut lines = vec![format!(
+        "{}, from the daily bulletin, {} IC hours old. Prices there may have moved since.",
+        port_name(port),
+        board.age_ic_hours(w)
+    )];
+    for row in board.entries.iter().filter(|row| {
+        row.venue.as_str() == port.venue.as_str() && good.is_none_or(|good| row.good == good)
+    }) {
+        let label = CanonicalId::new(row.good.as_str())
+            .ok()
+            .and_then(|id| goods?.good(&id))
+            .map_or(row.good.as_str(), |good| good.label.as_str());
+        let sides: Vec<String> = [
+            price(
+                row.best_ask_minor,
+                row.best_ask_qty,
+                row.ask_qty,
+                "for sale",
+            ),
+            price(row.best_bid_minor, row.best_bid_qty, row.bid_qty, "wanted"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        lines.push(format!("  {label}: {}", sides.join("; ")));
+    }
+    if lines.len() == 1 {
+        lines.push("  It lists nothing.".to_owned());
+    }
+    lines
+}
+
+/// Project the latest daily published port market bulletin (`published`) into the `port.trade`
+/// JSON shape.
 #[must_use]
 pub fn project_bulletin_json(w: &World, current_venue: Option<&str>) -> serde_json::Value {
-    let stored = w
-        .module_state::<TacsimStore>()
-        .map(TacsimStore::market_bulletin)
-        .filter(|b| b.published_ic_secs > 0 && !b.entries.is_empty());
-
-    let fallback;
-    let board = if let Some(b) = stored {
-        b
-    } else {
-        fallback = build_snapshot(w);
-        &fallback
-    };
-
-    let now_ic = w.world_ic_now().at;
-    let age_ic_hours = if board.published_ic_secs > 0 {
-        now_ic.saturating_sub(board.published_ic_secs).max(0) / 3_600
-    } else {
-        0
-    };
+    let board = published(w);
+    let age_ic_hours = board.age_ic_hours(w);
 
     let mut grouped: BTreeMap<&str, Vec<&BulletinQuote>> = BTreeMap::new();
     for entry in &board.entries {
@@ -711,9 +836,11 @@ pub fn project_bulletin_json(w: &World, current_venue: Option<&str>) -> serde_js
                     "port_name": q.port_name,
                     "best_bid_minor": q.best_bid_minor,
                     "best_bid_text": best_bid_text,
+                    "best_bid_qty": q.best_bid_qty,
                     "bid_qty": q.bid_qty,
                     "best_ask_minor": q.best_ask_minor,
                     "best_ask_text": best_ask_text,
+                    "best_ask_qty": q.best_ask_qty,
                     "ask_qty": q.ask_qty,
                     "is_current_port": is_current,
                 })
@@ -735,56 +862,125 @@ pub fn project_bulletin_json(w: &World, current_venue: Option<&str>) -> serde_js
 mod tests {
     use super::*;
 
+    /// Vaults a test fills by hand: what each holds, and every move out of one.
+    #[derive(Default)]
+    struct Shelf {
+        held: BTreeMap<(u64, &'static str), u64>,
+        moves: Vec<(ObjId, u64, &'static str, i64, u64, u64)>,
+    }
+
+    impl Vaults for Shelf {
+        fn held(&self, vault: u64, good: &str) -> Option<u64> {
+            Some(
+                self.held
+                    .iter()
+                    .find(|((v, g), _)| *v == vault && *g == good)
+                    .map_or(0, |(_, units)| *units),
+            )
+        }
+
+        fn moved(&self, owner: ObjId, vault: u64, good: &str, since: i64) -> Vec<(u64, u64)> {
+            self.moves
+                .iter()
+                .filter(|m| m.0 == owner && m.1 == vault && m.2 == good && m.3 >= since)
+                .map(|m| (m.4, m.5))
+                .collect()
+        }
+    }
+
+    const ADA: ObjId = ObjId(7);
+    const BO: ObjId = ObjId(8);
+
+    fn buy(ledger: &mut CostBasisLedger, owner: ObjId, vault: u64, qty: u64, unit: i64) {
+        ledger.arrive(Arrival {
+            bought: CostBasisEntry {
+                owner,
+                vault,
+                good: SmolStr::new_static("metals"),
+                qty,
+                total_cost_minor: i64::try_from(qty).expect("fits") * unit,
+                last_unit_minor: unit,
+                updated_ic_secs: 1_000,
+            },
+            since: 0,
+        });
+    }
+
+    fn paid(ledger: &CostBasisLedger, owner: ObjId, vault: u64) -> Option<(u64, i64)> {
+        ledger
+            .get(owner, vault, "metals")
+            .map(|row| (row.qty, row.avg_unit_minor()))
+    }
+
+    /// Two purchases average; whatever leaves takes its share of the cost, and the next purchase is
+    /// never averaged with goods that are gone (review 53a B-040).
     #[test]
-    fn cost_basis_weighted_average_and_proportional_sale_drawdown() {
-        let mut ledger = CostBasisLedger::default();
-        // Buy 10t metals at 200.00cr (20_000 minor)
-        ledger.record_purchase(42, "metals", 10, 20_000, 1_000);
-        let e = ledger.get(42, "metals").expect("entry exists");
-        assert_eq!(e.qty, 10);
-        assert_eq!(e.total_cost_minor, 200_000);
-        assert_eq!(e.avg_unit_minor(), 20_000);
+    fn a_row_averages_what_is_held_and_forgets_what_left() {
+        let (mut ledger, mut shelf) = (CostBasisLedger::default(), Shelf::default());
+        shelf.held.insert((42, "metals"), 20);
+        buy(&mut ledger, ADA, 42, 10, 20_000);
+        buy(&mut ledger, ADA, 42, 10, 24_000);
+        assert!(ledger.settle(&shelf, 100));
+        assert_eq!(paid(&ledger, ADA, 42), Some((20, 22_000)));
+        assert!(!ledger.settle(&shelf, 105), "nothing changed");
 
-        // Buy 10t more at 240.00cr (24_000 minor) -> avg should be 220.00cr (22_000 minor)
-        ledger.record_purchase(42, "metals", 10, 24_000, 2_000);
-        let e = ledger.get(42, "metals").expect("entry exists");
-        assert_eq!(e.qty, 20);
-        assert_eq!(e.total_cost_minor, 440_000);
-        assert_eq!(e.avg_unit_minor(), 22_000);
-        assert_eq!(e.last_unit_minor, 24_000);
+        // Fifteen leave, and five more come at another price before the next look.
+        shelf.held.insert((42, "metals"), 10);
+        buy(&mut ledger, ADA, 42, 5, 30_000);
+        assert!(ledger.settle(&shelf, 110));
+        assert_eq!(paid(&ledger, ADA, 42), Some((10, 26_000)));
 
-        // Sell 5t -> 15t left at same weighted avg 220.00cr -> 330_000 minor total
-        assert!(ledger.record_sale(42, "metals", 5, 3_000));
-        let e = ledger.get(42, "metals").expect("entry remains");
-        assert_eq!(e.qty, 15);
-        assert_eq!(e.total_cost_minor, 330_000);
-        assert_eq!(e.avg_unit_minor(), 22_000);
+        shelf.held.insert((42, "metals"), 0);
+        assert!(ledger.settle(&shelf, 115));
+        assert!(ledger.is_empty());
+    }
 
-        // Sell remaining 15t -> entry cleared
-        assert!(ledger.record_sale(42, "metals", 15, 4_000));
-        assert!(ledger.get(42, "metals").is_none());
-        assert!(!ledger.record_sale(42, "metals", 1, 5_000));
+    /// An owner's own move carries the cost; nobody else's goods or moves touch it.
+    #[test]
+    fn a_move_carries_the_cost_and_a_row_is_its_owners_alone() {
+        let (mut ledger, mut shelf) = (CostBasisLedger::default(), Shelf::default());
+        shelf.held.insert((42, "metals"), 10);
+        buy(&mut ledger, ADA, 42, 10, 20_000);
+        assert!(ledger.settle(&shelf, 100));
+        assert_eq!(paid(&ledger, BO, 42), None, "not Bo's");
+
+        shelf.held.insert((42, "metals"), 3);
+        shelf.held.insert((43, "metals"), 6);
+        shelf.moves.push((BO, 42, "metals", 104, 44, 1));
+        shelf.moves.push((ADA, 42, "metals", 104, 43, 6));
+        assert!(ledger.settle(&shelf, 105));
+        assert_eq!(paid(&ledger, ADA, 42), Some((3, 20_000)));
+        assert_eq!(paid(&ledger, ADA, 43), Some((6, 20_000)));
+        assert_eq!(paid(&ledger, ADA, 44), None);
+        assert_eq!(ledger.len(), 2);
     }
 
     #[test]
     fn cost_basis_roundtrips_json_and_rejects_corrupt_rows() {
-        let mut ledger = CostBasisLedger::default();
-        ledger.record_purchase(7, "volatiles", 12, 10_500, 86_400);
+        let (mut ledger, mut shelf) = (CostBasisLedger::default(), Shelf::default());
+        shelf.held.insert((7, "metals"), 12);
+        buy(&mut ledger, ADA, 7, 12, 10_500);
+        assert!(ledger.settle(&shelf, 0));
+        buy(&mut ledger, ADA, 7, 1, 11_000);
         let val = ledger.to_json_value().expect("serializes");
         let decoded = CostBasisLedger::from_json_value(val).expect("decodes");
         assert_eq!(decoded, ledger);
 
-        let bad = serde_json::json!({
-            "entries": [{
-                "vault": 7,
-                "good": "volatiles",
-                "qty": 5,
-                "total_cost_minor": -100,
-                "last_unit_minor": 100,
-                "updated_ic_secs": 0
-            }]
-        });
-        assert!(CostBasisLedger::from_json_value(bad).is_err());
+        let row = |total: i64| {
+            serde_json::json!({
+                "entries": [{
+                    "owner": 7,
+                    "vault": 7,
+                    "good": "volatiles",
+                    "qty": 5,
+                    "total_cost_minor": total,
+                    "last_unit_minor": 100,
+                    "updated_ic_secs": 0
+                }]
+            })
+        };
+        assert!(CostBasisLedger::from_json_value(row(100)).is_ok());
+        assert!(CostBasisLedger::from_json_value(row(-100)).is_err());
     }
 
     #[test]
@@ -799,8 +995,10 @@ mod tests {
                 port_name: "Stickney Yards".to_owned(),
                 good: SmolStr::new_static("metals"),
                 best_bid_minor: Some(28_000),
+                best_bid_qty: 80,
                 bid_qty: 120,
                 best_ask_minor: None,
+                best_ask_qty: 0,
                 ask_qty: 0,
             }],
         };
