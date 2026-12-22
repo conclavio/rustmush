@@ -263,7 +263,8 @@ fn create_npc(
     );
     // Public affiliation is a runtime role binding/staff choice, not an authored
     // pack default. Reapplying prose must not reset that independent decision.
-    if let Some(old) = old {
+    if let (Some(old), Some(npc)) = (old, existing) {
+        keep_given_services(ctx, npc, &old, &mut profile).map_err(|e| format!("{id}: {e}"))?;
         profile.public_faction = old.public_faction;
     }
     let knowledge = knowledge_of(&def).map_err(|e| format!("{id}: {e}"))?;
@@ -293,6 +294,36 @@ fn create_npc(
     write_json(ctx, npc, PROFILE_ATTR, &profile).map_err(|e| format!("{id}: {e}"))?;
     write_json(ctx, npc, KNOWLEDGE_ATTR, &knowledge).map_err(|e| format!("{id}: {e}"))?;
     Ok(Some(npc))
+}
+
+/// Leave the services with an NPC that another pack gave it, such as a quest giver's: they are in no
+/// text of the NPC's own, and a new version of that text would take them away.
+fn keep_given_services(
+    ctx: &Ctx<'_>,
+    npc: ObjId,
+    old: &AgentProfile,
+    profile: &mut AgentProfile,
+) -> Result<(), String> {
+    for id in &old.interfaces {
+        let Some(provider) = ctx
+            .reg
+            .interface_provider(id)
+            .filter(|provider| provider.serves_through(ctx.w, npc))
+        else {
+            continue;
+        };
+        if !profile.interfaces.contains(id) {
+            profile.interfaces.push(id.clone());
+        }
+        for ability in provider.abilities() {
+            if old.command_refs.contains(&ability.command)
+                && !profile.command_refs.contains(&ability.command)
+            {
+                profile.command_refs.push(ability.command);
+            }
+        }
+    }
+    profile.validate().map_err(|e| format!("profile: {e}"))
 }
 
 /// Refuse a name that another actor of the world holds, or another NPC of this pack: the world keeps
@@ -489,6 +520,17 @@ impl EntryApplier for NpcApplier {
             }
             check_name_is_free(ctx.w, pack, id, def.name.trim())
                 .map_err(|error| format!("{id}: {error}"))?;
+            let standing = ctx
+                .w
+                .module_state::<mush_content::ContentState>()
+                .and_then(|content| content.latches.applied(pack.manifest().id()))
+                .and_then(|latch| latch.object_of(id));
+            if let Some(npc) = standing
+                && let Some(old) = crate::module::read_profile(ctx.w, npc)
+            {
+                keep_given_services(ctx, npc, &old, &mut profile_of(&def)?)
+                    .map_err(|error| format!("{id}: {error}"))?;
+            }
         }
         Ok(())
     }

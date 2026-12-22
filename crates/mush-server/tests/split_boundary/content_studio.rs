@@ -857,6 +857,88 @@ async fn text_at_an_older_version_is_published_above_the_live_one() {
     }
 }
 
+/// Text that changes after its trial is a second text, so Check gives it a version of its own. A world
+/// that holds the trial would otherwise take the merged file for the text that it has.
+#[tokio::test]
+async fn check_raises_text_that_changed_after_its_trial() {
+    let mut studio = Studio::boot("check-above-trial").await;
+    let id = "tacsim.crew.ceres";
+    let persona = "/entries/npc.ilya_mendes/def/profile/persona";
+    let mut doc = studio.read(id);
+    let shipped = doc["manifest"]["version"].as_u64().unwrap();
+    let checked = |studio: &mut Studio, doc: &Value| {
+        let (refusals, signed) = studio.check(id, doc.clone());
+        assert!(refusals.is_empty(), "{refusals:?}");
+        signed.expect("signed")
+    };
+    *doc.pointer_mut(persona).unwrap() = json!("The first text.");
+    let signed = checked(&mut studio, &doc);
+    assert_eq!(signed["manifest"]["version"], json!(shipped));
+    let (_, refusals, _) = studio.publish(id, signed);
+    assert!(refusals.is_empty(), "{refusals:?}");
+
+    // The text of the trial itself keeps the trial's version.
+    let mut doc = studio.read(id);
+    let signed = checked(&mut studio, &doc);
+    assert_eq!(signed["manifest"]["version"], json!(shipped + 1));
+    *doc.pointer_mut(persona).unwrap() = json!("The second text.");
+    let signed = checked(&mut studio, &doc);
+    assert_eq!(signed["manifest"]["version"], json!(shipped + 2));
+    // It now has a version of its own, so a second check and a publish leave it alone.
+    assert_eq!(checked(&mut studio, &signed), signed);
+    let (version, refusals, summary) = studio.publish(id, signed);
+    assert!(refusals.is_empty(), "{refusals:?}");
+    assert_eq!(u64::from(version), shipped + 2);
+    assert!(!summary.contains("raised"), "{summary}");
+}
+
+/// A quest pack gives the quest service to the people that it names, and their own packs do not
+/// author it. A new text of such a person leaves it with them.
+#[tokio::test]
+async fn a_published_person_keeps_the_quest_service() {
+    let mut studio = Studio::boot("publish-giver").await;
+    let services = |studio: &Studio| -> std::collections::BTreeMap<String, Vec<String>> {
+        studio
+            .tw
+            .world()
+            .iter()
+            .filter_map(|person| {
+                let profile = person.attrs.get(mush_npc::PROFILE_ATTR)?.as_json()?.clone();
+                let profile: mush_npc::AgentProfile = serde_json::from_value(profile).ok()?;
+                let mut all: Vec<String> = profile
+                    .interfaces
+                    .iter()
+                    .chain(&profile.command_refs)
+                    .map(ToString::to_string)
+                    .collect();
+                all.sort();
+                Some((person.name.to_string(), all))
+            })
+            .collect()
+    };
+    let before = services(&studio);
+    for id in ["tacsim.cast.ceres_freeport", "tacsim.cast.stickney_yards"] {
+        let mut doc = studio.read(id);
+        let mut gives = 0;
+        for entry in doc["entries"].as_object_mut().unwrap().values_mut() {
+            if entry["kind"] != "npc" {
+                continue;
+            }
+            let authored = entry["def"]["profile"].to_string().contains("\"quest\"");
+            let name = entry["def"]["name"].as_str().unwrap();
+            if !authored && before[name].iter().any(|service| service == "quest") {
+                gives += 1;
+            }
+            entry["def"]["profile"]["persona"] = json!("The studio changed this person.");
+        }
+        assert!(gives > 0, "{id} has nobody whom a quest pack names");
+        let (_, refusals, summary) = studio.publish(id, doc);
+        assert!(refusals.is_empty(), "{refusals:?}");
+        assert!(summary.starts_with("Applied to the world: "), "{summary}");
+    }
+    assert_eq!(services(&studio), before);
+}
+
 /// Q-53-22: a world pack is applied to the world, and the running game then has it. The author left
 /// each version alone, so each one is raised.
 #[tokio::test]
