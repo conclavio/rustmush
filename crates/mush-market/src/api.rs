@@ -1806,12 +1806,7 @@ pub fn may_view_listing(w: &World, viewer: ObjId, l: &Listing) -> bool {
     if is_staff(w, viewer) {
         return true;
     }
-    if mush_economy::acts_for(w, viewer, &l.seller) {
-        return true;
-    }
-    // Doc 48 cut EX.1a (Q-48-5): a private offer is `Hidden`, and its one counterparty may
-    // see it.
-    if l.private_to.as_ref() == Some(&PrincipalId::Object(viewer)) {
+    if deals_in(w, viewer, l) {
         return true;
     }
     if !matches!(l.visibility, MarketVisibility::Public) {
@@ -1824,6 +1819,15 @@ pub fn may_view_listing(w: &World, viewer: ObjId, l: &Listing) -> bool {
         PrincipalId::Object(_) => true,
         PrincipalId::System(_) => false,
     }
+}
+
+/// Whether `l` is the viewer's own business, wherever they stand: they act for its seller, or
+/// it is offered to them alone (doc 48 cut EX.1a, Q-48-5: a private offer is `Hidden`, and its
+/// one counterparty may see it).
+#[must_use]
+pub(crate) fn deals_in(w: &World, viewer: ObjId, l: &Listing) -> bool {
+    mush_economy::acts_for(w, viewer, &l.seller)
+        || l.private_to.as_ref() == Some(&PrincipalId::Object(viewer))
 }
 
 /// Whether `viewer` may see this **vendor** at all — the same rule as a listing's,
@@ -1853,6 +1857,8 @@ pub struct MarketPage {
     pub next: Option<ListingId>,
     /// How many records the walk **visited** — what [`MARKET_PAGE_VISIT`] bounds.
     pub visited: usize,
+    /// Whether a listing that matched stands where the viewer may not read the live board.
+    pub withheld: bool,
 }
 
 /// The listings `viewer` may see, newest first (§5.3's per-viewer half).
@@ -1868,6 +1874,20 @@ pub fn visible(
     filter: Option<&MarketFilter>,
     page: usize,
     after: Option<ListingId>,
+) -> MarketPage {
+    visible_from(w, viewer, filter, page, after, &mut |_| false)
+}
+
+/// [`visible`] from where the viewer stands (Q-53-10): of a venue that `remote` answers for, the
+/// page holds only the listings they deal in ([`deals_in`]). The rest are passed over before the
+/// page is counted, so they never fill it and never name its cursor.
+pub(crate) fn visible_from(
+    w: &World,
+    viewer: ObjId,
+    filter: Option<&MarketFilter>,
+    page: usize,
+    after: Option<ListingId>,
+    remote: &mut dyn FnMut(&MarketId) -> bool,
 ) -> MarketPage {
     let Some(store) = w.module_state::<MarketStore>() else {
         return MarketPage::default();
@@ -1886,24 +1906,31 @@ pub fn visible(
         ),
         None => Box::new(store.live_ids_desc().filter_map(|id| store.listing(id))),
     };
+    // **The page and the projection agree about what is gone** (independent verify
+    // fold, R3 and R6). `MarketStore::reindex` builds `live` from `quantity > 0`
+    // (and, since doc 18 cut IC10, an exhausted bid at 0, rendered " — not
+    // buying"), so a lapsed listing stayed in it and the page rendered it as buyable
+    // while `quote` refused it; and a pack reload that dropped an entry left
+    // listings nothing can define, quote or deliver. The sweep deletes both, and
+    // this is what makes the render honest between two fires.
+    let matches = |l: &Listing| {
+        !crate::projection::lapsed(l.expires.at, l.expires.clock, now)
+            && store.entry_of(&l.catalog).is_some()
+            && filter.is_none_or(|f| f.matches(store, l))
+            && may_view_listing(w, viewer, l)
+    };
     for l in walk {
+        if remote(&l.market) && !deals_in(w, viewer, l) {
+            out.withheld = out.withheld || matches(l);
+            continue;
+        }
         if out.visited >= MARKET_PAGE_VISIT || out.ids.len() >= page {
             out.next = last;
             return out;
         }
         out.visited = out.visited.saturating_add(1);
         last = Some(l.id);
-        // **The page and the projection agree about what is gone** (independent verify
-        // fold, R3 and R6). `MarketStore::reindex` builds `live` from `quantity > 0`
-        // (and, since doc 18 cut IC10, an exhausted bid at 0, rendered " — not
-        // buying"), so a lapsed listing stayed in it and the page rendered it as buyable
-        // while `quote` refused it; and a pack reload that dropped an entry left
-        // listings nothing can define, quote or deliver. The sweep deletes both, and
-        // this is what makes the render honest between two fires.
-        let closed = crate::projection::lapsed(l.expires.at, l.expires.clock, now)
-            || store.entry_of(&l.catalog).is_none();
-        let matches = !closed && filter.is_none_or(|f| f.matches(store, l));
-        if matches && may_view_listing(w, viewer, l) {
+        if matches(l) {
             out.ids.push(l.id);
         }
     }

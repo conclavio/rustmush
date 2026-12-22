@@ -1916,7 +1916,8 @@ pub(crate) fn simulator_lobby_json(
     }))
 }
 
-struct StowageItemCtx<'a> {
+struct StowageItemCtx<'a, 'c> {
+    ctx: &'a HookReadContext<'c>,
     w: &'a World,
     store: &'a TacsimStore,
     goods: &'a crate::definitions::goods::GoodsTable,
@@ -1927,9 +1928,11 @@ struct StowageItemCtx<'a> {
 }
 
 /// Build one enriched stowage item JSON row with unit/total mass, volume, catalog description,
-/// and per-vault acquisition cost basis (`avg_cost_minor`, `total_cost_minor`, `cost_source`).
+/// what the viewer paid (`avg_cost_minor`, `total_cost_minor`, `cost_source`), and how much of
+/// `qty` one `@inv/move` can take (`movable_qty`): the loose units nothing holds, so never a lot
+/// or a part, and `0` where they cannot be read.
 fn build_stowage_item_json(
-    ic: &StowageItemCtx<'_>,
+    ic: &StowageItemCtx<'_, '_>,
     good_id: &CanonicalId,
     qty: u64,
 ) -> serde_json::Value {
@@ -1964,16 +1967,17 @@ fn build_stowage_item_json(
         })
         .unwrap_or(0);
     let note = def.map_or("", |g| g.note.as_str());
-    let is_ore = stowage == "stow.ore";
     let basis = crate::port::bulletin::resolve_cost_basis(
-        ic.w,
         ic.store,
         ic.actor,
         ic.vault_id,
         good_id.as_str(),
         qty,
-        is_ore,
     );
+    let movable_qty = ic.vault_id.map_or(0, |vault| {
+        let endpoint = EndpointRef(mush_economy::VaultId(vault));
+        crate::port::site_map::SurfaceReads::available(ic.ctx, endpoint, good_id).unwrap_or(0)
+    });
     let avg_cost_text = basis
         .avg_cost_minor
         .map(|m| crate::port::board::money(ic.w, mush_economy::Amount::from_minor(m)));
@@ -1988,6 +1992,7 @@ fn build_stowage_item_json(
         "unit": unit,
         "stowage": stowage,
         "qty": qty,
+        "movable_qty": movable_qty,
         "unit_mass_kg": unit_mass_kg,
         "unit_volume_l": unit_volume_l,
         "total_mass_kg": total_mass_kg,
@@ -2022,6 +2027,7 @@ pub(crate) fn hull_stowage_json(
     let mass_id = CanonicalId::new(crate::definitions::logistics::MASS_KG).ok()?;
     let vol_id = CanonicalId::new(crate::definitions::logistics::VOLUME_L).ok()?;
     let item_ctx = StowageItemCtx {
+        ctx,
         w,
         store,
         goods,
@@ -2125,6 +2131,7 @@ pub(crate) fn locker_stowage_json(
     };
     let endpoint = EndpointRef(mush_economy::VaultId(record.vault));
     let item_ctx = StowageItemCtx {
+        ctx,
         w,
         store,
         goods,
