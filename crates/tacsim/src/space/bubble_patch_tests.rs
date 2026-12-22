@@ -166,8 +166,9 @@ fn b219_a_lost_point_defense_patch_takes_its_mounts_down_again() {
     assert!(ship.pdcs.iter().all(|pdc| !pdc.operational));
 }
 
-/// What the bay reads is her record, and it is the same whether or not a crew patched her: the
-/// bay bills all four crits. The next bubble starts with all four, and her stripped mount down.
+/// What the bay reads is her record, and it is the same whether or not a crew patched her: its
+/// quote mends her power part for the drive and radiator crits, and has a line and a price of its
+/// own for each of the other two. The next bubble starts with all four, and her stripped mount down.
 #[test]
 fn b219_check_in_puts_the_patched_damage_back_on_her_record() {
     let (unit, spec) =
@@ -202,6 +203,28 @@ fn b219_check_in_puts_the_patched_damage_back_on_her_record() {
     };
     let after = check_in(ship);
     assert_eq!(after, check_in(&neglected.ships[ID]));
+    let mends = |unit: &mush_tactics::TacticalUnit| {
+        let tariff = crate::definitions::workshop::workshop_tariff().expect("the tariff");
+        let quote = crate::port::bay_work::jobs::quote(
+            unit,
+            &spec,
+            &crate::field_ops::anatomy_for_unit_spec(&spec).expect("her anatomy"),
+            &crate::builtin_definitions().expect("the catalog"),
+            &crate::definitions::goods::goods_table().expect("the goods"),
+            &tariff,
+            crate::port::bay_work::FacilityClass::Workshop,
+        )
+        .expect("her quote");
+        let mends = quote.select("mend").unwrap_or_default();
+        for job in &mends {
+            assert_eq!(job.cost_minor, tariff.cost_repair_component);
+            assert_eq!(job.secs, tariff.duration_ic_repair_component);
+        }
+        let words = mends.iter().map(|job| job.job.describe());
+        words.collect::<Vec<_>>()
+    };
+    assert!(mends(&unit).is_empty());
+    assert_eq!(mends(&after), ["mend power", "mend pdc", "mend sensor"]);
     let again = out(&after);
     for crit in hurt {
         assert!(again.crits.contains(&crit), "{crit:?} is on her record");

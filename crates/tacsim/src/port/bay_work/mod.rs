@@ -896,18 +896,21 @@ pub fn needs_repair_here(w: &World, hull: ObjId) -> Result<bool, String> {
     Ok(jobs::needs_repair(&unit, &anatomy))
 }
 
-/// **The op that lands a repair's clearing of `before`'s space crits** (48e review rounds:G4):
-/// a revoke of [`crate::space::custody::SPACE_SUBSYSTEMS_CAPABILITY`] when `before` holds the
-/// record and the work's `after` does not.
-fn crits_cleared(
-    before: &TacticalUnit,
-    after: &TacticalUnit,
-) -> Option<mush_tactics::UnitMutationOp> {
+/// **The op that lands a repair's change to `before`'s space crits** (48e review rounds:G4): the
+/// [`crate::space::custody::SPACE_SUBSYSTEMS_CAPABILITY`] record of the work's `after`, or a
+/// revoke when `after` has none left. `None` when the two agree.
+fn crits_op(before: &TacticalUnit, after: &TacticalUnit) -> Option<mush_tactics::UnitMutationOp> {
     let id =
         mush_tactics::CapabilityId::new(crate::space::custody::SPACE_SUBSYSTEMS_CAPABILITY).ok()?;
     let key = mush_tactics::CapabilityKey { id, source: None };
-    (before.capability(&key).is_some() && after.capability(&key).is_none())
-        .then_some(mush_tactics::UnitMutationOp::RevokeCapability { key })
+    let left = after.capability(&key);
+    (before.capability(&key) != left).then(|| match left {
+        Some(rules) => mush_tactics::UnitMutationOp::GrantCapability {
+            rules: rules.clone(),
+            key,
+        },
+        None => mush_tactics::UnitMutationOp::RevokeCapability { key },
+    })
 }
 
 /// **A quote for `hull` where it stands now** (D-31-13): the tariff at the operator's
@@ -2079,8 +2082,8 @@ fn complete(ctx: &mut Ctx<'_>, hull: ObjId) {
         if let Some(record) = magazines::record_op(&before, &after)? {
             records.push(record);
         }
-        if let Some(revoke) = crits_cleared(&before, &after) {
-            records.push(revoke);
+        if let Some(op) = crits_op(&before, &after) {
+            records.push(op);
         }
         if records.is_empty() {
             return Ok(plan);
