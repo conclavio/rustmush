@@ -132,9 +132,15 @@ namespace TacSim.Tests
                     new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 720, StockQty = 240, BidPriceMajor = 540, IntakeQty = 120 },
                     new StorefrontGoodSpec { Good = "water", AskPriceMajor = 140, StockQty = 300 },
                 };
-                bool validOk = modal.CreateStorefrontBundleFromWizard(
+                bool addStorefront() => modal.CreateStorefrontBundleFromWizard(
                     "ceres_freeport", "ceres_port", "room.c10_slack_line", "belt_alloys", "Belt Alloys Factor", "Tamsin Sato", 75000, "syndicate", multiGoods);
-                Assert.IsTrue(validOk);
+                // Without a server nobody can say that there is no cast or lane pack yet.
+                Assert.IsFalse(addStorefront());
+                Assert.That(modal.ErrorMessage, Does.Contain("not connected"));
+                Assert.AreEqual(1, modal.Workspace.Count);
+                modal.Workspace.StageEdit("tacsim.cast.ceres_freeport", "cast/ceres_freeport.json", null, JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.ceres_freeport"",""version"":1},""entries"":{}}"));
+                modal.Workspace.StageEdit("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", null, JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.lane.ceres_phobos"",""version"":1},""entries"":{}}"));
+                Assert.IsTrue(addStorefront());
                 Assert.AreEqual(3, modal.Workspace.Count);
                 var stagedStation = modal.Workspace.Get("neighborhood.ceres_freeport");
                 Assert.IsNotNull(stagedStation);

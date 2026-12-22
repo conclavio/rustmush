@@ -133,7 +133,7 @@ export type PictureKey =
   | { kind: "emcon" }
   /** The standing lock rule armed or disarmed (`LOCK nearest WHEN nolock`). */
   | { kind: "autoTarget" }
-  /** The standing fire rule armed or disarmed (`FIRE ALL WHEN odds >= 60`). */
+  /** The standing fire rule armed or disarmed (`fireRuleLine`). */
   | { kind: "autoFire" }
   /** The detachment's proposal accepted (its `wilco_command`). */
   | { kind: "wilco" }
@@ -290,6 +290,12 @@ export function speedLine(kph: number): string {
  * seat's default (Q-21-9) and the behaviour before the gate existed. */
 export function gateLine(weaponsFree: boolean | null): string {
   return weaponsFree === false ? "FIRE FREE" : "FIRE HOLD";
+}
+
+/** The standing order to fire by itself. It names a hostile lock, because a rule asks nothing
+ * before it fires: a plain one fires at whatever is locked, a neutral or a friend too (Q-53-14). */
+export function fireRuleLine(weapon: string, oddsPct: number): string {
+  return `FIRE ${weapon} WHEN odds >= ${oddsPct} AND target = best_hostile`;
 }
 
 /** The header's word for the gate, as the TUI's top line prints it. */

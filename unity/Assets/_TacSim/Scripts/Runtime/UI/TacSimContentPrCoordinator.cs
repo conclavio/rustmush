@@ -3,6 +3,7 @@
 // patch-bundle builder for the Unity Content Studio (parity with web workspace-pr.ts).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -61,6 +62,8 @@ namespace TacSim.UI
         public string NextCommand = string.Empty;
         public string Error = string.Empty;
         public readonly List<string> FilesChanged = new List<string>();
+        /// <summary>With a refusal: the files whose base branch text is not the one the edit started from.</summary>
+        public readonly List<ContentPrPreflightFileReport> DriftedFiles = new List<ContentPrPreflightFileReport>();
 
         public static ContentPrResponse Parse(JsonNode node)
         {
@@ -74,6 +77,7 @@ namespace TacSim.UI
             {
                 r.Ok = false;
                 r.Error = node.Str("error", "PR coordinator returned an error.");
+                ContentPrPreflightFileReport.ReadList(node["files"], r.DriftedFiles);
                 return r;
             }
             r.Ok = node.Bool("ok", false);
@@ -98,6 +102,27 @@ namespace TacSim.UI
         public string Status = "clean";
         public bool UpstreamExists;
         public string Detail = string.Empty;
+        /// <summary>What the base branch holds of a drifted file, or null when it has no such file.</summary>
+        public string BaseContent;
+
+        internal static void ReadList(JsonNode node, List<ContentPrPreflightFileReport> target)
+        {
+            var files = node != null ? node.AsArray() : null;
+            if (files == null) return;
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                if (!f.IsObject) continue;
+                target.Add(new ContentPrPreflightFileReport
+                {
+                    Path = f.Str("path", string.Empty),
+                    Status = f.Str("status", "clean"),
+                    UpstreamExists = f.Bool("upstream_exists", false),
+                    Detail = f.Str("detail", string.Empty),
+                    BaseContent = f.ContainsKey("base_content") ? f["base_content"].AsString() : null,
+                });
+            }
+        }
     }
 
     public sealed class StudioBranchSummary
@@ -138,22 +163,7 @@ namespace TacSim.UI
             r.BaseSha = node.Str("base_sha", string.Empty);
             r.HasConflicts = node.Bool("has_conflicts", false);
             r.HasErrors = node.Bool("has_errors", false);
-            var files = node["files"].AsArray();
-            if (files != null)
-            {
-                for (int i = 0; i < files.Count; i++)
-                {
-                    var f = files[i];
-                    if (!f.IsObject) continue;
-                    r.Files.Add(new ContentPrPreflightFileReport
-                    {
-                        Path = f.Str("path", string.Empty),
-                        Status = f.Str("status", "clean"),
-                        UpstreamExists = f.Bool("upstream_exists", false),
-                        Detail = f.Str("detail", string.Empty),
-                    });
-                }
-            }
+            ContentPrPreflightFileReport.ReadList(node["files"], r.Files);
             var branches = node["studio_branches"].AsArray();
             if (branches != null)
             {
@@ -337,7 +347,7 @@ namespace TacSim.UI
             }
         }
 
-        private static JsonNode SortJsonKeysDeep(JsonNode node)
+        internal static JsonNode SortJsonKeysDeep(JsonNode node)
         {
             if (node == null || node.IsNull) return JsonNode.Null;
             if (node.IsArray)
@@ -361,6 +371,62 @@ namespace TacSim.UI
             return node.Clone();
         }
 
+        /// <summary>
+        /// Compact JSON with numbers as JavaScript prints them, which is the form that the web studio
+        /// hashes and the server's `client_canonical_json` compares. .NET would write the lane pack's
+        /// 0.000063129 as 6.3129E-05, and the server would call every such baseline changed.
+        /// </summary>
+        private static void WriteClientCanonicalJson(JsonNode node, StringBuilder sb)
+        {
+            if (node.IsArray)
+            {
+                sb.Append('[');
+                for (int i = 0; i < node.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    WriteClientCanonicalJson(node[i], sb);
+                }
+                sb.Append(']');
+            }
+            else if (node.IsObject)
+            {
+                sb.Append('{');
+                bool first = true;
+                foreach (var kv in node.AsObject())
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append(JsonNode.FromString(kv.Key).ToJson()).Append(':');
+                    WriteClientCanonicalJson(kv.Value, sb);
+                }
+                sb.Append('}');
+            }
+            else
+            {
+                sb.Append(node.Kind == JsonKind.Float ? ClientNumberText(node.AsDouble()) : node.ToJson());
+            }
+        }
+
+        private static string ClientNumberText(double value)
+        {
+            if (value == 0.0) return "0";
+            string text = value.ToString("R", CultureInfo.InvariantCulture);
+            int e = text.IndexOf('E');
+            if (e < 0) return text;
+            string sign = value < 0 ? "-" : string.Empty;
+            string mantissa = text.Substring(sign.Length, e - sign.Length);
+            int exponent = int.Parse(text.Substring(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            double size = Math.Abs(value);
+            if (size < 1e-6 || size >= 1e21)
+                return $"{sign}{mantissa}e{(exponent < 0 ? "-" : "+")}{Math.Abs(exponent)}";
+            string digits = mantissa.Replace(".", string.Empty);
+            if (exponent < 0)
+                return $"{sign}0.{new string('0', -exponent - 1)}{digits}";
+            return sign + (digits.Length <= exponent + 1
+                ? digits.PadRight(exponent + 1, '0')
+                : digits.Substring(0, exponent + 1) + "." + digits.Substring(exponent + 1));
+        }
+
         public static string FormatBaselineForHash(string repoPath, string baselinePrettyJson)
         {
             if (string.IsNullOrEmpty(baselinePrettyJson)) return string.Empty;
@@ -371,7 +437,11 @@ namespace TacSim.UI
             {
                 var baseNode = JsonNode.Parse(baselinePrettyJson);
                 if (baseNode != null && !baseNode.IsNull)
-                    return SortJsonKeysDeep(baseNode).ToJson();
+                {
+                    var sb = new StringBuilder();
+                    WriteClientCanonicalJson(SortJsonKeysDeep(baseNode), sb);
+                    return sb.ToString();
+                }
             }
             catch
             {
@@ -515,7 +585,7 @@ namespace TacSim.UI
                 if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
                 {
                     string baseContent = FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson);
-                    outList.Add((FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value)), baseContent));
+                    outList.Add((FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion)), baseContent));
                 }
             }
             return outList;
@@ -536,19 +606,8 @@ namespace TacSim.UI
             req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
             req["dry_run"] = JsonNode.FromBool(dryRun);
 
-            var filesArr = JsonNode.NewArray();
-            if (workspace != null)
-            {
-                var built = BuildStagedPrFiles(workspace.GetAllFiles());
-                for (int i = 0; i < built.Count; i++)
-                {
-                    var item = JsonNode.NewObject();
-                    item["path"] = JsonNode.FromString(built[i].path);
-                    item["content"] = JsonNode.FromString(built[i].content);
-                    filesArr.Add(item);
-                }
-            }
-            req["files"] = filesArr;
+            // The server refuses a stale base, so it gets the baselines that the preflight sends.
+            req["files"] = BuildPreflightRequestPayload(workspace, baseBranch)["files"];
             return req;
         }
 
@@ -561,6 +620,10 @@ namespace TacSim.UI
         {
             var payload = BuildPrRequestPayload(workspace, branchSlug, title, body, baseBranch, dryRun: false);
             payload["schema"] = JsonNode.FromLong(1);
+            // The bundle is applied by hand, with no server to compare a base.
+            var files = payload["files"].AsArray();
+            for (int i = 0; i < files.Count; i++)
+                files[i].RemoveKey("baseline_sha256");
             return payload.ToPrettyJson() + "\n";
         }
 
@@ -568,6 +631,8 @@ namespace TacSim.UI
         /// Build a paired `/api/content-studio/pr` payload containing both the unit rules pack
         /// (`crates/tacsim/content/units/&lt;slug&gt;.json`) and unit look (`crates/mush-pixel/looks/&lt;slug&gt;.json`),
         /// plus the D-34-5 Rust pack registration snippet (parity with web `buildDesignPrRequest`).
+        /// The baselines are the texts that the base branch holds now. The server refuses a file that
+        /// is on the base branch and has none, so they are null only for a design that is not.
         /// </summary>
         public static JsonNode BuildPairedUnitAndLookPrPayload(
             string unitId,
@@ -578,6 +643,8 @@ namespace TacSim.UI
             string body,
             string baseBranch,
             bool dryRun,
+            JsonNode unitPackBaseline,
+            JsonNode lookBaseline,
             out string registrationSnippet)
         {
             string raw = (unitId ?? string.Empty).Trim();
@@ -617,6 +684,8 @@ namespace TacSim.UI
                 var rulesItem = JsonNode.NewObject();
                 rulesItem["path"] = JsonNode.FromString(fullRulesPath);
                 rulesItem["content"] = JsonNode.FromString(FormatStagedFileContent(fullRulesPath, unitPackDoc));
+                if (unitPackBaseline != null)
+                    rulesItem["baseline_content"] = JsonNode.FromString(FormatStagedFileContent(fullRulesPath, unitPackBaseline));
                 filesArr.Add(rulesItem);
             }
             if (lookDoc != null)
@@ -624,6 +693,8 @@ namespace TacSim.UI
                 var lookItem = JsonNode.NewObject();
                 lookItem["path"] = JsonNode.FromString(fullLookPath);
                 lookItem["content"] = JsonNode.FromString(FormatStagedFileContent(fullLookPath, lookDoc));
+                if (lookBaseline != null)
+                    lookItem["baseline_content"] = JsonNode.FromString(FormatStagedFileContent(fullLookPath, lookBaseline));
                 filesArr.Add(lookItem);
             }
             req["files"] = filesArr;
@@ -736,7 +807,7 @@ namespace TacSim.UI
                     if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
                     {
                         var snap = JsonNode.NewObject();
-                        snap["path"] = JsonNode.FromString(FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value)));
+                        snap["path"] = JsonNode.FromString(FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion)));
                         snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
                         filesArr.Add(snap);
                     }

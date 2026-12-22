@@ -217,18 +217,22 @@ fn push_tilted_ring(
     });
 }
 
+/// The tank's zoom factor from `look` (`0` is an unset look, `1.0x`).
+fn zoom_of(look: &Look) -> f64 {
+    if look.zoom_permille == 0 {
+        1.0
+    } else {
+        (f64::from(look.zoom_permille) / 1_000.0).clamp(0.25, 4.0)
+    }
+}
+
 /// Build a 3D Holo-Tank [`Scene`] from a `space.holotank` local-bubble keyframe.
 #[must_use]
 pub fn bubble_holotank_scene(frame: &Frame, holo: &Value, look: &Look) -> Option<Scene> {
     let range_km = num(holo.get("range_km"))
         .filter(|r| *r > 0.0)
         .unwrap_or(1_000.0);
-    let zoom = if look.zoom_permille == 0 {
-        1.0
-    } else {
-        (f64::from(look.zoom_permille) / 1_000.0).clamp(0.25, 4.0)
-    };
-    let r_max = (range_km / zoom).max(1.0);
+    let r_max = (range_km / zoom_of(look)).max(1.0);
     let az_deg = num(holo.get("azimuth_deg")).unwrap_or(DEFAULT_AZIMUTH_DEG)
         + (look.offset_mdeg as f64) / 1_000.0;
     let tilt_deg = num(holo.get("tilt_deg")).unwrap_or(DEFAULT_TILT_DEG);
@@ -474,7 +478,8 @@ pub fn bubble_holotank_scene(frame: &Frame, holo: &Value, look: &Look) -> Option
 pub fn sky_holotank_scene(frame: &Frame, sky: &Value, look: &Look) -> Option<Scene> {
     let chart = sky.get("chart")?;
     let scale = chart.get("scale")?;
-    let r_max = num(scale.get("au_max")).filter(|r| *r > 0.0)?;
+    let zoom = zoom_of(look);
+    let r_max = num(scale.get("au_max")).filter(|r| *r > 0.0)? / zoom;
     let r0 = num(scale.get("r0_au")).filter(|r| *r > 0.0).unwrap_or(0.3);
     let bodies_json = chart.get("bodies")?.as_array()?;
 
@@ -513,6 +518,10 @@ pub fn sky_holotank_scene(frame: &Frame, sky: &Value, look: &Look) -> Option<Sce
         };
         let z = num(b.get("z_au")).unwrap_or(0.0);
         let r_au = num(b.get("r_au")).unwrap_or_else(|| x.det_hypot(y));
+        // Zoomed in, a body past the edge is out of the picture, not piled on its rim.
+        if zoom > 1.0 && r_au > r_max {
+            continue;
+        }
         let here = b.get("here").and_then(Value::as_bool) == Some(true);
         let label = b.get("label").and_then(Value::as_str).unwrap_or("?");
 
@@ -608,7 +617,8 @@ pub fn draw_holotank_inset(
         let range_km = num(holo.get("range_km"))
             .filter(|r| *r > 0.0)
             .unwrap_or(1_000.0);
-        // Own ship coordinates in bubble space (used for PDC range check, B-61).
+        // Own ship coordinates in bubble space: the inset puts the ship at its center, so
+        // every contact and every range is measured from here (B-61, B-221).
         let (own_x, own_y, own_z) = holo
             .get("contacts")
             .and_then(Value::as_array)
@@ -623,6 +633,13 @@ pub fn draw_holotank_inset(
                     num(c.get("z_km")).unwrap_or(0.0),
                 )
             });
+        let from_own = |x: f64, y: f64, z: f64| {
+            (
+                (x - own_x) / range_km,
+                (y - own_y) / range_km,
+                (z - own_z) / range_km,
+            )
+        };
         // Optional PDC range ring (crimson ONLY when explicitly hostile torpedo intrudes, B-61).
         if let Some(pdc_km) = num(holo.get("pdc_range_km")).filter(|r| *r > 0.0) {
             let pdc_frac = (pdc_km / range_km).clamp(0.05, 1.0);
@@ -672,11 +689,7 @@ pub fn draw_holotank_inset(
                     continue;
                 };
                 let z = num(c.get("z_km")).unwrap_or(0.0);
-                let ((fx, fy), (ex, ey)) = project_3d(
-                    (x / range_km, y / range_km, z / range_km),
-                    az_deg,
-                    DEFAULT_TILT_DEG,
-                );
+                let ((fx, fy), (ex, ey)) = project_3d(from_own(x, y, z), az_deg, DEFAULT_TILT_DEG);
                 let pfx = cx + (fx.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
                 let pfy = cy - (fy.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
                 let pex = cx + (ex.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
@@ -705,11 +718,7 @@ pub fn draw_holotank_inset(
                     continue;
                 };
                 let z = num(t.get("z_km")).unwrap_or(0.0);
-                let (_, (ex, ey)) = project_3d(
-                    (x / range_km, y / range_km, z / range_km),
-                    az_deg,
-                    DEFAULT_TILT_DEG,
-                );
+                let (_, (ex, ey)) = project_3d(from_own(x, y, z), az_deg, DEFAULT_TILT_DEG);
                 let pex = cx + (ex.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
                 let pey = cy - (ey.clamp(-1.0, 1.0) * (rad_x as f64)).round() as i64;
                 let col = match t.get("relation").and_then(Value::as_str) {
@@ -828,6 +837,72 @@ mod tests {
         let mut frame = Frame::new(640, 480);
         assert!(pic.draw(&mut frame, &feeds, &Look::default()));
         assert!(frame.count_colours(256) <= 32);
+    }
+
+    /// B-146: zoom works on the tank's sky as on its bubble: a body past the zoomed edge
+    /// leaves the picture.
+    #[test]
+    fn b146_the_sky_tank_zooms() {
+        let sky = json!({ "chart": {
+            "scale": { "au_max": 32.0, "r0_au": 0.3 },
+            "bodies": [
+                { "label": "NEAR", "x_au": 3.0, "y_au": 0.0, "z_au": 0.0, "r_au": 3.0 },
+                { "label": "FAR", "x_au": 30.0, "y_au": 0.0, "z_au": 0.0, "r_au": 30.0 }
+            ]
+        }});
+        let frame = Frame::new(320, 240);
+        let names = |zoom_permille: u16| -> Vec<String> {
+            let look = Look {
+                zoom_permille,
+                ..Look::default()
+            };
+            let scene = sky_holotank_scene(&frame, &sky, &look).expect("a sky");
+            scene
+                .layers
+                .iter()
+                .flat_map(|layer| &layer.items)
+                .filter_map(|item| match item {
+                    Item::Text { text, .. } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(names(1_000), ["NEAR", "FAR"]);
+        assert_eq!(names(2_000), ["NEAR"]);
+    }
+
+    /// B-221: the inset draws the ship at its center, so a rock at 1.2 km while the ship is at
+    /// 3.8 km stands behind it, as it would with the ship at 0 and the rock at -2.6 km.
+    #[test]
+    fn b221_the_inset_measures_contacts_and_torpedoes_from_the_own_ship() {
+        let drawn = |own: f64, rock: f64, torpedo: f64| {
+            let mut feeds = HashMap::new();
+            feeds.insert(
+                SPACE_HOLOTANK_FEED.to_owned(),
+                json!({
+                    "range_km": 5.0,
+                    "contacts": [
+                        { "id": "me", "kind": "ship", "you": true, "x_km": own, "y_km": 0.5, "z_km": 0.0 },
+                        { "id": "A", "kind": "rock", "x_km": rock, "y_km": 0.5, "z_km": 0.0 }
+                    ],
+                    "torpedoes": [
+                        { "id": "T", "relation": "hostile", "x_km": torpedo, "y_km": 0.5, "z_km": 0.0 }
+                    ]
+                }),
+            );
+            let mut frame = Frame::new(100, 80);
+            draw_holotank_inset(&mut frame, (0, 0, 100, 80), &feeds, &Look::default());
+            frame.rgb().to_vec()
+        };
+        let shifted = drawn(3.8, 1.2, 4.8);
+        assert!(
+            shifted == drawn(0.0, -2.6, 1.0),
+            "the same view from the ship"
+        );
+        assert!(
+            shifted != drawn(0.0, 1.2, 4.8),
+            "the bubble's origin is no viewpoint"
+        );
     }
 
     #[test]

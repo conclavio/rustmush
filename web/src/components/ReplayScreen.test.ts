@@ -308,11 +308,19 @@ describe("ReplayScreen mounted", () => {
         },
         configurable: true,
       });
+      // B-119: copied from the first keyframe, it still gives the whole match's score
+      const copyBtn = screen.getByLabelText("copy replay after action report");
+      replay.seek(0);
+      await tick();
+      await fireEvent.click(copyBtn);
+      const fromTheStart = copiedText;
+      expect(fromTheStart).toContain("1/2 hits");
+      expect(fromTheStart).toContain("1 wrecks");
       replay.seek(9000);
       await tick();
-      const copyBtn = screen.getByLabelText("copy replay after action report");
       await fireEvent.click(copyBtn);
       await tick();
+      expect(copiedText).toBe(fromTheStart);
       expect(copiedText).toContain("Match #");
       expect(copiedText).toContain("Red");
       expect(copiedText).toContain("Blue");

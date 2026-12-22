@@ -193,6 +193,11 @@ export function castPackIdForStation(stationPackId: string): string {
   return `tacsim.cast.${slug}`;
 }
 
+/** Where a station's own cast pack lives, for a station that has none yet. */
+export function castRepoPathForStation(stationPackId: string): string {
+  return `cast/${castPackIdForStation(stationPackId).slice("tacsim.cast.".length)}.json`;
+}
+
 export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint | null {
   const root = asObj(doc);
   if (!root) return null;
@@ -1711,6 +1716,56 @@ export function upsertStationNpcInCastDoc(
   return { doc: next as JsonValue, entryId };
 }
 
+/**
+ * One stock, ask or bid row with the edited fields written over the authored row. The overlay reads
+ * only the fields it shows, so a row built from it alone would drop the rest (a bid's daily
+ * `refresh` and its `as` name). A field the authored row left out stays out while it still holds
+ * the value the overlay assumed for it.
+ */
+function patchVendorRow(
+  authored: Record<string, unknown> | undefined,
+  fields: ReadonlyArray<{ key: string; value: number | string | undefined; assumed?: number }>,
+  boards?: readonly string[],
+): Record<string, unknown> {
+  const row: Record<string, unknown> = { ...(authored ?? {}) };
+  for (const { key, value, assumed } of fields) {
+    if (value === undefined) continue;
+    if (authored && !(key in authored) && value === assumed) continue;
+    row[key] = value;
+  }
+  if (boards) {
+    if (boards.length > 0) row.boards = [...boards];
+    else if (asStrArray(authored?.boards).length > 0) delete row.boards;
+  }
+  return row;
+}
+
+/**
+ * Pair each edited line with the authored row it came from: the row at the same place when it
+ * names the same good, else the first unclaimed row for that good. A line with no pair is new.
+ */
+function pairVendorRows<T extends { good: string }>(
+  lines: readonly T[],
+  rawRows: unknown,
+): Array<{ line: T; authored: Record<string, unknown> | undefined }> {
+  const rows = (Array.isArray(rawRows) ? rawRows : [])
+    .map((raw) => asObj(raw))
+    .filter((row): row is Record<string, unknown> => row !== null);
+  const claimed = new Set<number>();
+  const paired = lines.map((line, i) => {
+    const same = rows[i] !== undefined && asStr(rows[i].good) === line.good;
+    if (same) claimed.add(i);
+    return { line, authored: same ? rows[i] : undefined };
+  });
+  return paired.map((pair) => {
+    if (pair.authored) return pair;
+    const idx = rows.findIndex((row, i) => !claimed.has(i) && asStr(row.good) === pair.line.good);
+    if (idx < 0) return pair;
+    claimed.add(idx);
+    return { line: pair.line, authored: rows[idx] };
+  });
+}
+
 export function upsertStationStorefrontInLaneDoc(
   laneDoc: JsonValue,
   portId: string,
@@ -1732,10 +1787,8 @@ export function upsertStationStorefrontInLaneDoc(
   if (!def) return laneDoc;
 
   const vendors = Array.isArray(def.vendors) ? [...(def.vendors as Array<Record<string, unknown>>)] : [];
-  const existing =
-    vendorIndex !== null && vendorIndex >= 0 && vendorIndex < vendors.length
-      ? asObj(vendors[vendorIndex]) ?? {}
-      : {};
+  const isAuthored = vendorIndex !== null && vendorIndex >= 0 && vendorIndex < vendors.length;
+  const existing = isAuthored ? (asObj(vendors[vendorIndex]) ?? {}) : {};
 
   const updated: Record<string, unknown> = {
     ...existing,
@@ -1743,29 +1796,44 @@ export function upsertStationStorefrontInLaneDoc(
     storefront: params.storefront.trim(),
     agent: params.agent?.trim() || asStr(existing.agent, `${portId}.clerk`),
     signatory: params.signatory.trim(),
-    stock: params.stock.map((s) => ({
-      good: s.good,
-      qty: s.qty,
-      grade: s.grade,
-      issue: s.issue,
-    })),
-    asks: params.asks.map((a) => {
-      const row: Record<string, unknown> = { good: a.good, price_major: a.priceMajor };
-      if (a.boards.length > 0) row.boards = [...a.boards];
-      return row;
-    }),
-    bids: params.bids.map((b) => {
-      const row: Record<string, unknown> = {
-        good: b.good,
-        price_major: b.priceMajor,
-        intake: b.intake ?? 100,
-      };
-      if (b.boards.length > 0) row.boards = [...b.boards];
-      return row;
-    }),
+    stock: pairVendorRows(params.stock, existing.stock).map(({ line, authored }) =>
+      patchVendorRow(authored, [
+        { key: "good", value: line.good },
+        { key: "qty", value: line.qty, assumed: 0 },
+        { key: "grade", value: line.grade, assumed: 50 },
+        { key: "issue", value: line.issue, assumed: 1 },
+      ]),
+    ),
+    asks: pairVendorRows(params.asks, existing.asks).map(({ line, authored }) =>
+      patchVendorRow(
+        authored,
+        [
+          { key: "good", value: line.good },
+          { key: "price_major", value: line.priceMajor, assumed: 0 },
+        ],
+        line.boards,
+      ),
+    ),
+    bids: pairVendorRows(params.bids, existing.bids).map(({ line, authored }) =>
+      patchVendorRow(
+        authored,
+        [
+          { key: "good", value: line.good },
+          { key: "price_major", value: line.priceMajor, assumed: 0 },
+          { key: "intake", value: line.intake ?? (authored ? undefined : 100) },
+        ],
+        line.boards,
+      ),
+    ),
   };
+  // A list that the authored vendor left out stays out while it is empty.
+  for (const key of ["stock", "asks", "bids"]) {
+    if (isAuthored && !(key in existing) && (updated[key] as unknown[]).length === 0) {
+      delete updated[key];
+    }
+  }
 
-  if (vendorIndex !== null && vendorIndex >= 0 && vendorIndex < vendors.length) {
+  if (isAuthored) {
     vendors[vendorIndex] = updated;
   } else {
     vendors.push(updated);
