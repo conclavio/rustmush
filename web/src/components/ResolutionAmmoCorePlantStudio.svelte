@@ -21,6 +21,8 @@
     evaluateReferenceEngagements,
     evaluateResolutionShot,
     healBallisticsPowerPack,
+    MAX_ERROR_WEIGHT,
+    mergeErrorTerms,
     isBallisticsPowerPackDoc,
     normalizePowerPlant,
     normalizeResolutionCurve,
@@ -141,16 +143,8 @@
   }
 
   function patchErrorTerm(key: string, val: number): void {
-    if (!resolution) return;
-    onPatch({
-      error_terms: {
-        shooter_speed: resolution.errorTerms.shooterSpeed,
-        target_lateral_speed: resolution.errorTerms.targetLateralSpeed,
-        gunnery: resolution.errorTerms.gunnery,
-        sensor_condition: resolution.errorTerms.sensorCondition,
-        [key]: Math.max(0, Math.min(5000, Math.round(val))),
-      },
-    });
+    const weight = Math.max(0, Math.min(MAX_ERROR_WEIGHT, Math.round(val)));
+    onPatch({ error_terms: mergeErrorTerms(def.error_terms, { [key]: weight }) });
   }
 
   function handleNormalizeResolution(): void {
@@ -176,7 +170,7 @@
   }
 
   function handleApplyResolutionPreset(presetId: ResolutionCurvePresetId): void {
-    onPatch(buildResolutionPresetPatch(presetId));
+    onPatch(buildResolutionPresetPatch(presetId, def.error_terms));
   }
 </script>
 
@@ -354,7 +348,7 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.shooterSpeed}
             oninput={(e) => patchErrorTerm("shooter_speed", Number((e.currentTarget as HTMLInputElement).value) || 0)}
@@ -365,7 +359,7 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.targetLateralSpeed}
             oninput={(e) => patchErrorTerm("target_lateral_speed", Number((e.currentTarget as HTMLInputElement).value) || 0)}
@@ -376,7 +370,7 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.gunnery}
             oninput={(e) => patchErrorTerm("gunnery", Number((e.currentTarget as HTMLInputElement).value) || 0)}
@@ -387,10 +381,21 @@
           <input
             type="number"
             min="0"
-            max="5000"
+            max={MAX_ERROR_WEIGHT}
             step="50"
             value={resolution.errorTerms.sensorCondition}
             oninput={(e) => patchErrorTerm("sensor_condition", Number((e.currentTarget as HTMLInputElement).value) || 0)}
+          />
+        </label>
+        <label class="bp-field">
+          <span>Beam Attenuation</span>
+          <input
+            type="number"
+            min="0"
+            max={MAX_ERROR_WEIGHT}
+            step="50"
+            value={resolution.errorTerms.beamAttenuation}
+            oninput={(e) => patchErrorTerm("beam_attenuation", Number((e.currentTarget as HTMLInputElement).value) || 0)}
           />
         </label>
       </div>

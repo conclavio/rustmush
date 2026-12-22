@@ -187,6 +187,14 @@ export interface ModelCatalogEntry {
   has_sheet: boolean;
 }
 
+/** The server's gun, ammunition and space mount packs. The catalog lists packs without their text,
+ * so the studio reads these beside it. */
+export interface ServerGunPacks {
+  docs: JsonValue[];
+  /** Set until every one of them is read. */
+  unread: boolean;
+}
+
 export interface CatalogData {
   ports: PortCatalogEntry[];
   stations: StationCatalogEntry[];
@@ -202,6 +210,7 @@ export interface CatalogData {
   outer_bodies: string[];
   packs: PackSummary[];
   audit?: ProjectAuditSummary;
+  server_packs?: ServerGunPacks;
 }
 
 export function emptyCatalog(): CatalogData {

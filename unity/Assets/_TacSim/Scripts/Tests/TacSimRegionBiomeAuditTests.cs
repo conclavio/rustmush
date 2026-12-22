@@ -82,7 +82,6 @@ namespace TacSim.Tests
             Assert.AreEqual("corridor", TacSimWorkspaceQualityRollupModel.DetectPackDomain(corridorWithRegion, "lane/test.json"));
 
             var wiz = TacSimContentWizardModel.BuildNewStationDraft("vesta_outpost", "Vesta Outpost", "orbital_hub", 2, true, true);
-            wiz.Primary.Doc = TacSimStationTestGround.MendLift(wiz.Primary.Doc);
             var preview = TacSimContentWizardModel.PreviewDraftQuality(wiz, null);
             Assert.AreEqual(3, preview.FileCount);
             Assert.AreEqual(3, preview.AuditedCount);

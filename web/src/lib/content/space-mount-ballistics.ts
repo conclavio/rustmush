@@ -299,7 +299,7 @@ export function analyzeSpaceMountBallistics(
     if (defM > maxM) {
       rep.findings.push({
         code: "DEFENSE_EXCEEDS_MAX_RANGE",
-        severity: "error",
+        severity: "warn", // `SpaceMountDef::check` bounds each reach on its own.
         message: `Defense intercept range (${Math.round(defM / 1000)} km) exceeds max range (${Math.round(maxM / 1000)} km).`,
       });
     }
@@ -484,9 +484,8 @@ export function analyzeSpaceMountBallistics(
 }
 
 /**
- * 1-click repair: enforce Doc 49 space mount bounds (`laser` 5s offense / 1s
- * defense cycle floor and `defence_range_m <= max_range_m`, `point_defence`
- * positive envelope/burst damage).
+ * Bring one mount within the loader's bounds, and change nothing else (Q-53-21):
+ * `SpaceMountDef::check` in `crates/tacsim/src/definitions/space_mount.rs`.
  */
 export function normalizeSpaceMountBounds(
   doc: JsonValue,
@@ -529,8 +528,8 @@ export function normalizeSpaceMountBounds(
       t.accel_mps2 = SPACE_MOUNT_BOUNDS.maxTorpedoAccelMps2;
       fixedCount++;
     }
-    if ((t.dv_mps !== undefined && !isFiniteField(t.dv_mps)) || asFiniteNum(t.dv_mps, 12000) < 4000) {
-      t.dv_mps = 4000;
+    if ((t.dv_mps !== undefined && !isFiniteField(t.dv_mps)) || asFiniteNum(t.dv_mps, 12000) < 1) {
+      t.dv_mps = 1;
       fixedCount++;
     } else if (asFiniteNum(t.dv_mps, 12000) > SPACE_MOUNT_BOUNDS.maxTorpedoDvMps) {
       t.dv_mps = SPACE_MOUNT_BOUNDS.maxTorpedoDvMps;
@@ -560,10 +559,6 @@ export function normalizeSpaceMountBounds(
       l.max_range_m = SPACE_MOUNT_BOUNDS.maxRangeM;
       fixedCount++;
     }
-    const maxM = Math.min(
-      SPACE_MOUNT_BOUNDS.maxRangeM,
-      Math.max(1000, Math.round(asFiniteNum(l.max_range_m, 150000))),
-    );
     if (
       (l.falloff_half_m !== undefined && !isFiniteField(l.falloff_half_m)) ||
       asFiniteNum(l.falloff_half_m, 25000) < SPACE_MOUNT_BOUNDS.minLaserFalloffM
@@ -582,8 +577,8 @@ export function normalizeSpaceMountBounds(
       if (defM < 1) {
         l.defence_range_m = 1;
         fixedCount++;
-      } else if (defM > maxM) {
-        l.defence_range_m = maxM;
+      } else if (defM > SPACE_MOUNT_BOUNDS.maxRangeM) {
+        l.defence_range_m = SPACE_MOUNT_BOUNDS.maxRangeM;
         fixedCount++;
       }
     }
@@ -646,8 +641,8 @@ export function normalizeSpaceMountBounds(
       s.cycle_ms = SPACE_MOUNT_BOUNDS.maxCycleMs;
       fixedCount++;
     }
-    if ((s.muzzle_mps !== undefined && !isFiniteField(s.muzzle_mps)) || asFiniteNum(s.muzzle_mps, 20000) < 5000) {
-      s.muzzle_mps = 5000;
+    if ((s.muzzle_mps !== undefined && !isFiniteField(s.muzzle_mps)) || asFiniteNum(s.muzzle_mps, 20000) < SPACE_MOUNT_BOUNDS.minSpinalMuzzleMps) {
+      s.muzzle_mps = SPACE_MOUNT_BOUNDS.minSpinalMuzzleMps;
       fixedCount++;
     } else if (asFiniteNum(s.muzzle_mps, 20000) > SPACE_MOUNT_BOUNDS.maxSpinalMuzzleMps) {
       s.muzzle_mps = SPACE_MOUNT_BOUNDS.maxSpinalMuzzleMps;
@@ -827,17 +822,8 @@ export function applySpaceMountPreset(
 }
 
 // =========================================================================
-// Space Mount Ordnance Pack Readiness Scorecard & 4-Stage Pack Healer (PR 202)
+// Space Mount Ordnance Pack Readiness Scorecard & Pack Healer (PR 202)
 // =========================================================================
-
-export const LASER_EXTREME_HEAT_RATE_LIMIT = 2400;
-
-export const CANONICAL_SPACE_MOUNT_FAMILIES: ReadonlyArray<SpaceMountBallisticsFamily> = [
-  "tubes",
-  "laser",
-  "spinal",
-  "point_defence",
-];
 
 export type SpaceMountReadinessGrade = "A" | "B" | "C" | "D" | "F";
 
@@ -868,9 +854,6 @@ export interface SpaceMountPackHealResult {
   changed: boolean;
   repairedUnknownFamilies: number;
   normalizedBoundFields: number;
-  clampedThermalLasers: number;
-  synthesizedFamilyMounts: number;
-  synthesizedMountIds: string[];
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
@@ -907,21 +890,6 @@ function inferPresetForUnknownMount(entryId: string, label: string): SpaceMountP
     return "spinal_gun";
   }
   return "rotary_pd";
-}
-
-function canonicalEntryAndPresetForFamily(
-  fam: SpaceMountBallisticsFamily,
-): { baseId: string; presetId: SpaceMountPresetId } {
-  if (fam === "tubes") {
-    return { baseId: "tacsim.space_mount.twin_tubes", presetId: "twin_tubes" };
-  }
-  if (fam === "laser") {
-    return { baseId: "tacsim.space_mount.turret_laser", presetId: "turret_laser" };
-  }
-  if (fam === "spinal") {
-    return { baseId: "tacsim.space_mount.spinal_gun", presetId: "spinal_gun" };
-  }
-  return { baseId: "tacsim.space_mount.rotary_pd", presetId: "rotary_pd" };
 }
 
 /**
@@ -973,12 +941,12 @@ export function analyzeSpaceMountPackReadiness(
     }
   }
 
+  // Shown, not scored: one pack cannot see the families that other packs hold.
   const missingFamilies: SpaceMountBallisticsFamily[] = [];
   if (tubesCount === 0) missingFamilies.push("tubes");
   if (laserCount === 0) missingFamilies.push("laser");
   if (spinalCount === 0) missingFamilies.push("spinal");
   if (pointDefenceCount === 0) missingFamilies.push("point_defence");
-  totalWarnings += missingFamilies.length;
 
   const mountCount = mountIds.length;
   const isSpaceMountPack = mountCount > 0 || manifestId.includes("space_mount");
@@ -992,24 +960,21 @@ export function analyzeSpaceMountPackReadiness(
   const grade = spaceMountGradeFromScore(readinessScore);
   const readyForRelease =
     mountCount > 0 && totalErrors === 0 && totalWarnings === 0 && readinessScore >= 90;
-  const autoFixableCount = isSpaceMountPack ? totalErrors + totalWarnings : 0;
+  const autoFixableCount = totalErrors;
 
   let nextPriorityAction: string;
   if (mountCount === 0) {
-    nextPriorityAction =
-      "Synthesize the 4 canonical Doc 49 space mount families (tubes, laser, spinal, point_defence).";
+    nextPriorityAction = "Add a space_mount entry.";
   } else if (unknownFamilyMountIds.length > 0) {
     nextPriorityAction = `Repair ${unknownFamilyMountIds.length} space mount(s) with unrecognized family blocks.`;
   } else if (totalErrors > 0) {
     nextPriorityAction = `Normalize ${totalErrors} Doc 49 space mount loader-bound violation(s).`;
   } else if (overheatingLaserIds.length > 0) {
-    nextPriorityAction = `Clamp thermal load on ${overheatingLaserIds.length} overheating laser mount(s) to <= 2,400 permille/min.`;
-  } else if (missingFamilies.length > 0) {
-    nextPriorityAction = `Synthesize ${missingFamilies.length} missing ordnance family(s): ${missingFamilies.join(", ")}.`;
+    nextPriorityAction = `Review thermal load on ${overheatingLaserIds.length} laser mount(s) over 2,400 permille/min.`;
   } else if (totalWarnings > 0) {
-    nextPriorityAction = `Resolve ${totalWarnings} remaining space mount warning(s) (torpedo delta-v or spinal velocity).`;
+    nextPriorityAction = `Resolve ${totalWarnings} remaining space mount warning(s) (torpedo delta-v, spinal velocity or defense reach).`;
   } else {
-    nextPriorityAction = `All ${mountCount} space mount(s) across 4 families pass Doc 49 ballistics, thermal, and loader checks.`;
+    nextPriorityAction = `All ${mountCount} space mount(s) pass Doc 49 ballistics, thermal, and loader checks.`;
   }
 
   return {
@@ -1036,11 +1001,9 @@ export function analyzeSpaceMountPackReadiness(
 }
 
 /**
- * 1-click idempotent 4-stage Space Mount ordnance pack compliance healer:
- * 1. Repairs mounts with unrecognized/missing `family` blocks via canonical presets.
- * 2. Normalizes Doc 49 loader bounds on every `space_mount` entry.
- * 3. Clamps laser `heat_per_shot_permille` to eliminate `EXTREME_HEAT_RATE` (> 2,400/min).
- * 4. Synthesizes missing canonical ordnance families (`tubes`, `laser`, `spinal`, `point_defence`).
+ * Mend what the loader refuses in a pack of space mounts, and nothing else (Q-53-21):
+ * 1. Mounts with no recognized `family` block take the stock numbers their name suggests.
+ * 2. Every `space_mount` entry is brought within the loader's bounds.
  */
 export function healSpaceMountPack(doc: JsonValue): SpaceMountPackHealResult {
   const before = analyzeSpaceMountPackReadiness(doc);
@@ -1050,9 +1013,6 @@ export function healSpaceMountPack(doc: JsonValue): SpaceMountPackHealResult {
       changed: false,
       repairedUnknownFamilies: 0,
       normalizedBoundFields: 0,
-      clampedThermalLasers: 0,
-      synthesizedFamilyMounts: 0,
-      synthesizedMountIds: [],
       totalActions: 0,
       scoreBefore: before.readinessScore,
       scoreAfter: before.readinessScore,
@@ -1072,9 +1032,6 @@ export function healSpaceMountPack(doc: JsonValue): SpaceMountPackHealResult {
 
   let repairedUnknownFamilies = 0;
   let normalizedBoundFields = 0;
-  let clampedThermalLasers = 0;
-  let synthesizedFamilyMounts = 0;
-  const synthesizedMountIds: string[] = [];
 
   // Stage 1: Repair unrecognized/missing family blocks
   for (const id of existingMountIds) {
@@ -1103,81 +1060,12 @@ export function healSpaceMountPack(doc: JsonValue): SpaceMountPackHealResult {
     }
   }
 
-  // Stage 3: Clamp laser heat_per_shot_permille when EXTREME_HEAT_RATE (> 2,400/min)
-  const entriesAfterBounds = asRecord(workingDoc.entries);
-  for (const id of existingMountIds) {
-    const entry = asRecord(entriesAfterBounds[id]);
-    const def = asRecord(entry.def);
-    const rep = analyzeSpaceMountBallistics(def as JsonValue);
-    if (rep.familyKind !== "laser" || rep.heatPerMinPermille <= LASER_EXTREME_HEAT_RATE_LIMIT) {
-      continue;
-    }
-    const family = asRecord(def.family);
-    const l = asRecord(family.laser);
-    const modes = asRecord(l.modes);
-    const offObj = isObject(modes.offence) ? modes.offence : null;
-    const defObj = isObject(modes.defence) ? modes.defence : null;
-    const hasOff = offObj !== null;
-    const hasDef = defObj !== null;
-    const offCycle = Math.max(100, offObj ? asFiniteNum(offObj.cycle_ms, 5000) : 5000);
-    const defCycle = Math.max(100, defObj ? asFiniteNum(defObj.cycle_ms, 4000) : 4000);
-    const fastest = hasOff && hasDef ? Math.min(offCycle, defCycle) : hasDef ? defCycle : offCycle;
-    const maxSafeHeat = Math.max(
-      0,
-      Math.min(
-        SPACE_MOUNT_BOUNDS.maxHeatPermille,
-        Math.floor((LASER_EXTREME_HEAT_RATE_LIMIT * fastest) / 60_000),
-      ),
-    );
-    l.heat_per_shot_permille = maxSafeHeat;
-    family.laser = l;
-    def.family = family;
-    entry.def = def;
-    entriesAfterBounds[id] = entry;
-    clampedThermalLasers++;
-  }
-  workingDoc.entries = entriesAfterBounds;
-
-  // Stage 4: Synthesize missing canonical ordnance families
-  const presentFamilies = new Set<SpaceMountBallisticsFamily>();
-  for (const k of Object.keys(entriesAfterBounds)) {
-    const entry = asRecord(entriesAfterBounds[k]);
-    if (entry.kind !== "space_mount") continue;
-    const fam = analyzeSpaceMountBallistics(entry.def as JsonValue | null).familyKind;
-    if (fam !== "unknown") presentFamilies.add(fam);
-  }
-  if (before.isSpaceMountPack) {
-    for (const fam of CANONICAL_SPACE_MOUNT_FAMILIES) {
-      if (presentFamilies.has(fam)) continue;
-      const { baseId, presetId } = canonicalEntryAndPresetForFamily(fam);
-      let newId = baseId;
-      let suffix = 2;
-      while (Object.prototype.hasOwnProperty.call(entriesAfterBounds, newId)) {
-        newId = `${baseId}_${suffix}`;
-        suffix++;
-      }
-      entriesAfterBounds[newId] = {
-        kind: "space_mount",
-        def: buildSpaceMountPresetDef(presetId),
-      };
-      presentFamilies.add(fam);
-      synthesizedMountIds.push(newId);
-      synthesizedFamilyMounts++;
-    }
-  }
-  synthesizedMountIds.sort(ordinalCompare);
-  workingDoc.entries = entriesAfterBounds;
-
-  const totalActions =
-    repairedUnknownFamilies +
-    normalizedBoundFields +
-    clampedThermalLasers +
-    synthesizedFamilyMounts;
+  const totalActions = repairedUnknownFamilies + normalizedBoundFields;
   const changed = totalActions > 0;
   const outDoc = changed ? (workingDoc as unknown as JsonValue) : doc;
   const after = analyzeSpaceMountPackReadiness(outDoc);
   const summary = changed
-    ? `Healed space mount ordnance pack (${totalActions} action(s): ${repairedUnknownFamilies} family repair(s), ${normalizedBoundFields} bound fix(es), ${clampedThermalLasers} laser thermal clamp(s), ${synthesizedFamilyMounts} synthesized family mount(s); ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
+    ? `Healed space mount ordnance pack (${totalActions} action(s): ${repairedUnknownFamilies} family repair(s), ${normalizedBoundFields} bound fix(es); ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
     : `Space mount ordnance pack already clean (${after.readinessScore}% Grade ${after.grade}).`;
 
   return {
@@ -1185,9 +1073,6 @@ export function healSpaceMountPack(doc: JsonValue): SpaceMountPackHealResult {
     changed,
     repairedUnknownFamilies,
     normalizedBoundFields,
-    clampedThermalLasers,
-    synthesizedFamilyMounts,
-    synthesizedMountIds,
     totalActions,
     scoreBefore: before.readinessScore,
     scoreAfter: after.readinessScore,

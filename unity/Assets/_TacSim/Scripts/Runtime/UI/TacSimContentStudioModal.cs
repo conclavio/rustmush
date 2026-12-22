@@ -218,6 +218,8 @@ namespace TacSim.UI
             public bool CheckAll;
             // Set for a read that a tool asked for. The pack is not opened.
             public SideLoad Side;
+            // Set for a read of one gun pack. It gets the answer, or null when none came.
+            public Action<JsonNode> GunPackRead;
         }
 
         // What the server has of a pack that a tool changes without opening it.
@@ -1193,6 +1195,68 @@ namespace TacSim.UI
                 }
             }
             if (--load.Waiting == 0) load.Then(load.Packs);
+        }
+
+        // Read the server's gun, ammunition and space mount packs one after another without opening them, so
+        // that the gun tools use the server's figures. The packs read before stay in use until the last one
+        // is in.
+        private void ReadGunPacks(ContentStudioCatalog catalog, int from, List<JsonNode> docs)
+        {
+            void Finish(bool failed)
+            {
+                catalog.GunPacks.Clear();
+                catalog.GunPacks.AddRange(docs);
+                catalog.GunPacksUnread = failed;
+                catalog.GunPacksFailed = failed;
+                if (UsesGunPacks(ActiveTab)) RefreshAllViews(keepTypedText: true);
+            }
+
+            int at = catalog.Packs.FindIndex(from, p =>
+                p.RepoPath.StartsWith("weapons/", StringComparison.Ordinal) ||
+                p.RepoPath.StartsWith("ammunition/", StringComparison.Ordinal) ||
+                p.RepoPath == "space/mounts.json");
+            if (at < 0)
+            {
+                Finish(false);
+                return;
+            }
+            ulong id = _ws != null && _ws.CanEnqueueOutbound
+                ? _ws.SendContentStudioInvoke(MushProtocol.BuildContentStudioReadRequest(catalog.Packs[at].Id))
+                : 0;
+            if (id == 0)
+            {
+                Finish(true);
+                return;
+            }
+            _pending[id] = new PendingStudioRequest
+            {
+                Op = PendingOp.Read,
+                TargetId = catalog.Packs[at].Id,
+                SentAtRealtime = Time.realtimeSinceStartup,
+                GunPackRead = answer =>
+                {
+                    if (!ReferenceEquals(catalog, Catalog)) return;
+                    if (answer == null || !answer.IsObject || answer.Str("status", string.Empty) != "document")
+                    {
+                        Finish(true);
+                        return;
+                    }
+                    docs.Add(answer["content"].Clone());
+                    ReadGunPacks(catalog, at + 1, docs);
+                },
+            };
+        }
+
+        private static bool UsesGunPacks(ContentStudioTab tab) =>
+            tab == ContentStudioTab.Units || tab == ContentStudioTab.Components || tab == ContentStudioTab.Workspace;
+
+        // The packs that the gun tools judge by: the server's, then the staged ones, then the open one.
+        private GunCatalog GunsForViews()
+        {
+            var docs = new List<JsonNode>();
+            foreach (var file in Workspace.GetAllFiles()) docs.Add(file.CurrentDoc);
+            docs.Add(ActiveDocument);
+            return TacSimGunCatalogModel.ForStudio(Catalog, docs);
         }
 
         private static int? LatchedVersionIn(JsonNode result)
@@ -2735,6 +2799,10 @@ namespace TacSim.UI
                 {
                     TakeSideRead(req, null, "no answer from the server");
                 }
+                else if (req.GunPackRead != null)
+                {
+                    req.GunPackRead(null);
+                }
                 else if (req.Op != PendingOp.ReadRepository)
                 {
                     StatusMessage = string.Empty;
@@ -2756,6 +2824,11 @@ namespace TacSim.UI
             if (!_pending.TryGetValue(requestId, out PendingStudioRequest req)) return;
             _pending.Remove(requestId);
 
+            if (req.GunPackRead != null)
+            {
+                req.GunPackRead(result);
+                return;
+            }
             if (result == null || !result.IsObject)
                 return;
 
@@ -2780,7 +2853,10 @@ namespace TacSim.UI
                     break;
 
                 case "catalog":
+                    var gunPacks = Catalog.GunPacks;
                     Catalog = ContentStudioCatalog.Parse(result["catalog"]);
+                    Catalog.GunPacks.AddRange(gunPacks);
+                    Catalog.GunPacksUnread = true;
                     ErrorMessage = string.Empty;
                     StatusMessage = $"Catalog loaded: {Catalog.Packs.Count} packs, {Catalog.Stations.Count} stations, {Catalog.Npcs.Count} NPCs.";
                     OnCatalogUpdated?.Invoke(Catalog);
@@ -2790,6 +2866,7 @@ namespace TacSim.UI
                         if (initialPacks.Count > 0 && _ws != null && _ws.CanEnqueueOutbound)
                             RequestRead(initialPacks[0].Id);
                     }
+                    ReadGunPacks(Catalog, 0, new List<JsonNode>());
                     break;
 
                 case "document":
@@ -3936,6 +4013,11 @@ namespace TacSim.UI
                 _bannerText.color = new Color(1f, 0.72f, 0.42f);
                 _bannerText.text = $"Refusals ({_refusals.Count}): " + string.Join(" | ", _refusals);
             }
+            else if (Catalog.GunPacksFailed && UsesGunPacks(ActiveTab))
+            {
+                _bannerText.color = new Color(1f, 0.72f, 0.42f);
+                _bannerText.text = "The server's gun, ammunition and space mount packs could not all be read. A gun may be scored with its shipped figures, and a reference that leads nowhere is not marked. Press Refresh to read them again.";
+            }
             else
             {
                 _bannerText.color = new Color(0.68f, 0.94f, 0.76f);
@@ -4202,7 +4284,7 @@ namespace TacSim.UI
             }
             else if (ActiveTab == ContentStudioTab.Units && ActiveDocument != null && _unitDesignerView != null)
             {
-                _unitDesignerView.Refresh(ActiveDocument, Catalog.Units);
+                _unitDesignerView.Refresh(ActiveDocument, Catalog.Units, GunsForViews());
             }
             else if (ActiveTab == ContentStudioTab.Looks && ActiveDocument != null && _lookStudioView != null)
             {
@@ -4285,7 +4367,7 @@ namespace TacSim.UI
                 {
                     if (_componentStudioView != null)
                     {
-                        _componentStudioView.Refresh(ActiveDocument, SelectedEntryId, Catalog);
+                        _componentStudioView.Refresh(ActiveDocument, SelectedEntryId, Catalog, GunsForViews());
                         return;
                     }
                     var shape = TacSimContentStudioModel.DetectComponentDocShape(ActiveDocument);

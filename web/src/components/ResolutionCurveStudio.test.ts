@@ -2,9 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fireEvent, render } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   analyzePowerPlant,
+  RESOLUTION_CURVE_PRESETS,
   analyzeResolution,
   evaluateReferenceEngagements,
   normalizePowerPlant,
@@ -103,14 +104,40 @@ describe("Direct-Fire Resolution Curve Editor, Reference Table & Plant Normalize
     await fireEvent.click(getByRole("button", { name: /Normalize Plant Lifecycle/i }));
 
     const healed = analyzePowerPlant(merged);
-    expect(healed.warnings).toEqual([]);
-    expect(healed.massKg).toBeGreaterThanOrEqual(50);
-    expect(healed.states).toContain("off");
-    expect(healed.states).toContain("starting");
-    expect(healed.states).toContain("online");
+    // The loader wants a mass and states with no repeats. It asks for no particular state.
+    expect(healed.massKg).toBeGreaterThanOrEqual(1);
+    expect(healed.states).toEqual(["online"]);
 
     const direct = normalizePowerPlant(brokenPlant);
-    expect(direct.fixedCount).toBeGreaterThanOrEqual(3);
+    expect(direct.fixedCount).toBe(2);
+  });
+
+  it("keeps beam attenuation when a weight or a preset changes, and edits it", async () => {
+    const def: Record<string, unknown> = {
+      label: "Beam table",
+      hit_curve: [[0, 0], [1000, 500]],
+      error_terms: {
+        shooter_speed: 9000,
+        target_lateral_speed: 800,
+        gunnery: 1000,
+        sensor_condition: 500,
+        beam_attenuation: 2500,
+      },
+      p_min: 10,
+      p_max: 950,
+    };
+    const onPatch = vi.fn();
+    const { getByLabelText, getByRole } = render(ResolutionAmmoCorePlantStudio, {
+      props: { kind: "resolution", def, onPatch },
+    });
+    const lastTerms = (): unknown =>
+      (onPatch.mock.lastCall?.[0] as { error_terms: unknown }).error_terms;
+    await fireEvent.input(getByLabelText("Gunnery Weight"), { target: { value: "7000" } });
+    expect(lastTerms()).toEqual({ ...(def.error_terms as object), gunnery: 7000 });
+    await fireEvent.input(getByLabelText("Beam Attenuation"), { target: { value: "99999" } });
+    expect(lastTerms()).toEqual({ ...(def.error_terms as object), beam_attenuation: 10000 });
+    await fireEvent.click(getByRole("button", { name: RESOLUTION_CURVE_PRESETS[0]!.shortLabel }));
+    expect(lastTerms()).toMatchObject({ beam_attenuation: 2500 });
   });
 
   it("renders multi-pack ground support suite matrix with cross-pack weapon linkage and copies Markdown", async () => {

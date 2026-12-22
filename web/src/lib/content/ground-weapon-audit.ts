@@ -1,6 +1,13 @@
 // Ground Weapon Ballistics, Thermal Cadence & Loader-Bound Auditor (doc 16 §3.5, doc 49 CC.2/CC.3, doc 48e G13).
 // Mirrors `crates/tacsim/src/definitions/weapon.rs` loader checks with 1-click deterministic repair.
 import type { JsonValue } from "$lib/proto";
+import {
+  SHIPPED_GUNS,
+  gunHeatBudget,
+  mayMissReferences,
+  unitsWithoutHeatCeiling,
+  type GunCatalog,
+} from "./shipped-guns";
 
 export const WEAPON_CYCLE_FLOOR_MS = 5_000;
 export const WEAPON_MAX_CYCLE_MS = 3_600_000;
@@ -10,18 +17,8 @@ export const WEAPON_MAX_DISPERSION_MRAD = 10_000;
 export const WEAPON_MAX_BURST_ROUNDS = 1_000;
 export const WEAPON_MAX_MUZZLE_SPEED_CMS = 3_000_000_000;
 export const WEAPON_MAX_HEAT_PER_SHOT = 100_000;
-export const STANDARD_HEAT_CEILING = 60;
-export const STANDARD_DISSIPATION_PER_MIN = 120;
 export const PROVING_GROUND_DIAGONAL_M = 2_560;
 export const ENGAGED_PULSE_MS = 500;
-
-const STANDARD_AMMO_LOADS: Record<string, number> = {
-  "tacsim.ammunition.he_105": 24,
-  "tacsim.ammunition.ap_30": 120,
-  "tacsim.ammunition.ball_762": 600,
-  "tacsim.ammunition.laser_charge": 500,
-  "tacsim.ammunition.missile_round": 4,
-};
 
 export type GroundWeaponFindingCode =
   | "INVALID_DELIVERY_KIND"
@@ -35,7 +32,8 @@ export type GroundWeaponFindingCode =
   | "INVALID_BURST_ROUNDS"
   | "EXCESSIVE_HEAT_PER_SHOT"
   | "MISSING_AMMUNITION_ID"
-  | "SINGLE_PULL_OVERHEAT";
+  | "SINGLE_PULL_OVERHEAT"
+  | "UNIT_WITHOUT_HEAT_MAX";
 
 export interface GroundWeaponFinding {
   severity: "error" | "warning";
@@ -58,6 +56,8 @@ export interface GroundWeaponAuditReport {
   heatPerShot: number;
   heatPerPull: number;
   heatPerMinute: number;
+  /** The ceiling the heat is judged against: that of the units that mount the gun. */
+  heatCeiling: number;
   shotsToLockout: number | null;
   thermalSustainable: boolean;
   standardLoadRounds: number | null;
@@ -74,7 +74,12 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-export function auditGroundWeaponDef(def: JsonValue | null): GroundWeaponAuditReport {
+/** Audit one gun. `gunId` finds the units that mount it, for their heat ceiling and cooling. */
+export function auditGroundWeaponDef(
+  def: JsonValue | null,
+  gunId = "",
+  guns: GunCatalog = SHIPPED_GUNS,
+): GroundWeaponAuditReport {
   const obj = asRecord(def) ?? {};
   const hasExplicitDelivery = obj.delivery !== undefined;
   const rawDelivery = typeof obj.delivery === "string" ? obj.delivery.trim() : "";
@@ -220,20 +225,31 @@ export function auditGroundWeaponDef(def: JsonValue | null): GroundWeaponAuditRe
         ? Math.round((maxRangeCm / safeMuzzle) * 100) / 100
         : null;
 
-  const heatPerPull = safeHeat * safeBurst;
+  // One trigger pull adds `heat_per_shot` once, whatever the burst: `arena/heat.rs`.
+  const heatPerPull = safeHeat;
   const heatPerMinute = Math.round(heatPerPull * (60_000 / safeCycle));
-  const shotsToLockout = heatPerPull > 0 ? Math.floor(STANDARD_HEAT_CEILING / heatPerPull) : null;
-  const thermalSustainable = heatPerMinute <= STANDARD_DISSIPATION_PER_MIN;
+  const budget = gunHeatBudget(gunId, guns);
+  const shotsToLockout = heatPerPull > 0 ? Math.floor(budget.heatMax / heatPerPull) : null;
+  const thermalSustainable = heatPerMinute <= budget.dissipationPerS * 60;
 
-  if (heatPerPull > STANDARD_HEAT_CEILING) {
+  if (heatPerPull > budget.heatMax) {
     findings.push({
       severity: "warning",
       code: "SINGLE_PULL_OVERHEAT",
-      message: `Single pull adds ${heatPerPull} heat, exceeding the standard ${STANDARD_HEAT_CEILING}-heat ceiling.`,
+      message: `Single pull adds ${heatPerPull} heat, above the ${budget.heatMax}-heat ceiling of ${budget.unitId || "any unit"}.`,
+    });
+  }
+  const unitsWithoutCeiling = heatPerPull > 0 ? unitsWithoutHeatCeiling(gunId, guns) : [];
+  if (unitsWithoutCeiling.length > 0) {
+    findings.push({
+      severity: "warning",
+      code: "UNIT_WITHOUT_HEAT_MAX",
+      message: `The gun makes heat, but these units mount it and have no heat_max, so the loader refuses them: ${unitsWithoutCeiling.join(", ")}.`,
     });
   }
 
-  const standardLoadRounds = STANDARD_AMMO_LOADS[ammunition] ?? null;
+  const ammoLoad = Number(guns.ammunition.get(ammunition)?.def.count_per_load);
+  const standardLoadRounds = ammoLoad > 0 ? ammoLoad : null;
   const sustainedFireMin =
     standardLoadRounds !== null
       ? Math.round(((standardLoadRounds / safeBurst) * (safeCycle / 60_000)) * 10) / 10
@@ -258,6 +274,7 @@ export function auditGroundWeaponDef(def: JsonValue | null): GroundWeaponAuditRe
     heatPerShot: safeHeat,
     heatPerPull,
     heatPerMinute,
+    heatCeiling: budget.heatMax,
     shotsToLockout,
     thermalSustainable,
     standardLoadRounds,
@@ -444,21 +461,12 @@ export interface GroundWeaponPackHealResult {
   changed: boolean;
   totalFixes: number;
   boundsFixed: number;
-  overheatClamped: number;
   ammoRefsRepaired: number;
   ammoRequiresAdded: string[];
   beforeScore: number;
   afterScore: number;
   summary: string;
 }
-
-const CANONICAL_AMMO_PACK_BY_ID: Record<string, string> = {
-  "tacsim.ammunition.he_105": "tacsim.pack.he_105",
-  "tacsim.ammunition.ap_30": "tacsim.pack.ap_30",
-  "tacsim.ammunition.ball_762": "tacsim.pack.ball_762",
-  "tacsim.ammunition.laser_charge": "tacsim.pack.laser_charge",
-  "tacsim.ammunition.missile_round": "tacsim.pack.missile_round",
-};
 
 function compareWeaponOrdinal(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -489,6 +497,7 @@ function inferCanonicalAmmoId(entryId: string, delivery: "direct" | "beam"): str
 export function analyzeGroundWeaponPackReadiness(
   doc: JsonValue | null,
   knownAmmoIds: ReadonlyArray<string> = [],
+  guns: GunCatalog = SHIPPED_GUNS,
 ): GroundWeaponPackReadinessReport {
   const root = asRecord(doc);
   const entriesObj = asRecord(root?.entries);
@@ -525,8 +534,9 @@ export function analyzeGroundWeaponPackReadiness(
   }
   weaponIds.sort(compareWeaponOrdinal);
 
+  const mayMiss = mayMissReferences(doc, guns);
   const validAmmoSet = new Set<string>([
-    ...Object.keys(CANONICAL_AMMO_PACK_BY_ID),
+    ...guns.ammunition.keys(),
     ...inlineAmmoIds,
     ...knownAmmoIds.map((x) => x.trim()).filter(Boolean),
   ]);
@@ -556,10 +566,10 @@ export function analyzeGroundWeaponPackReadiness(
   for (const eid of weaponIds) {
     const entry = asRecord(entriesObj[eid]);
     const def = asRecord(entry?.def);
-    const rep = auditGroundWeaponDef((def ?? null) as JsonValue | null);
+    const rep = auditGroundWeaponDef((def ?? null) as JsonValue | null, eid, guns);
     const label = String(def?.label ?? eid);
     const ammo = String(def?.ammunition ?? "").trim();
-    const ammoKnown = !ammo || validAmmoSet.has(ammo);
+    const ammoKnown = !ammo || mayMiss || validAmmoSet.has(ammo);
 
     if (rep.delivery === "beam") beamCount++;
     else directCount++;
@@ -571,7 +581,7 @@ export function analyzeGroundWeaponPackReadiness(
     if (ammo && !ammoKnown) {
       unknownAmmoWeaponIds.push(eid);
     } else if (hasManifest && ammo && !inlineAmmoIds.has(ammo)) {
-      const reqPack = CANONICAL_AMMO_PACK_BY_ID[ammo];
+      const reqPack = guns.ammunition.get(ammo)?.packId;
       if (reqPack && !declaredReqIds.has(reqPack)) {
         missingReqPackSet.add(reqPack);
       }
@@ -598,7 +608,6 @@ export function analyzeGroundWeaponPackReadiness(
   const missingAmmoPackRequires = [...missingReqPackSet].sort(compareWeaponOrdinal);
   const autoFixableCount =
     weaponErrorCount +
-    overheatingWeaponIds.length +
     unknownAmmoWeaponIds.length +
     missingAmmoPackRequires.length;
 
@@ -616,7 +625,6 @@ export function analyzeGroundWeaponPackReadiness(
     weaponErrorCount === 0 &&
     unknownAmmoWeaponIds.length === 0 &&
     missingAmmoPackRequires.length === 0 &&
-    overheatingWeaponIds.length === 0 &&
     readinessScore >= 80;
 
   let nextPriorityAction = "Ground weapon arsenal compliance checks passed";
@@ -648,16 +656,15 @@ export function analyzeGroundWeaponPackReadiness(
 }
 
 /**
- * 1-click idempotent Ground Weapon Pack Arsenal Healer: normalizes every weapon's Doc 49
- * loader bounds, clamps single-pull heat ceilings so no mount locks out on pull 1, repairs
- * dangling ammunition references, and syncs missing canonical external ammunition pack pins
- * in `manifest.requires` (Engine #82).
+ * Mend what the loader refuses in a pack of guns, and nothing else (Q-53-21): bounds, ammunition
+ * references that lead nowhere, and missing ammunition pack pins in `manifest.requires`.
  */
 export function healGroundWeaponPack(
   doc: JsonValue,
   knownAmmoIds: ReadonlyArray<string> = [],
+  guns: GunCatalog = SHIPPED_GUNS,
 ): GroundWeaponPackHealResult {
-  const before = analyzeGroundWeaponPackReadiness(doc, knownAmmoIds);
+  const before = analyzeGroundWeaponPackReadiness(doc, knownAmmoIds, guns);
   const beforeScore = before.readinessScore;
   if (!before.isWeaponPack) {
     return {
@@ -665,7 +672,6 @@ export function healGroundWeaponPack(
       changed: false,
       totalFixes: 0,
       boundsFixed: 0,
-      overheatClamped: 0,
       ammoRefsRepaired: 0,
       ammoRequiresAdded: [],
       beforeScore,
@@ -676,7 +682,6 @@ export function healGroundWeaponPack(
 
   let workingDoc: JsonValue = JSON.parse(JSON.stringify(doc)) as JsonValue;
   let boundsFixed = 0;
-  let overheatClamped = 0;
   let ammoRefsRepaired = 0;
   const ammoRequiresAdded: string[] = [];
 
@@ -688,7 +693,6 @@ export function healGroundWeaponPack(
       changed: false,
       totalFixes: 0,
       boundsFixed: 0,
-      overheatClamped: 0,
       ammoRefsRepaired: 0,
       ammoRequiresAdded: [],
       beforeScore,
@@ -708,8 +712,9 @@ export function healGroundWeaponPack(
   }
   weaponIds.sort(compareWeaponOrdinal);
 
+  const mayMiss = mayMissReferences(doc, guns);
   const validAmmoSet = new Set<string>([
-    ...Object.keys(CANONICAL_AMMO_PACK_BY_ID),
+    ...guns.ammunition.keys(),
     ...inlineAmmoIds,
     ...knownAmmoIds.map((x) => x.trim()).filter(Boolean),
   ]);
@@ -726,26 +731,20 @@ export function healGroundWeaponPack(
   const nextRoot = asRecord(workingDoc)!;
   const nextEntries = asRecord(nextRoot.entries)!;
 
-  // Stage 2 & 3: Clamp single-pull overheat & repair unknown ammunition refs
+  // Stage 2: Repair unknown ammunition refs
   for (const eid of weaponIds) {
     const def = asRecord(asRecord(nextEntries[eid])?.def);
     if (!def) continue;
     const delivery: "direct" | "beam" =
       String(def.delivery ?? "").trim() === "beam" ? "beam" : "direct";
-    const burst = Math.max(1, Math.round(Number(def.burst_rounds ?? 1)));
-    const heat = Math.max(0, Math.round(Number(def.heat_per_shot ?? 0)));
-    if (heat * burst > STANDARD_HEAT_CEILING) {
-      def.heat_per_shot = Math.floor(STANDARD_HEAT_CEILING / burst);
-      overheatClamped++;
-    }
     const ammo = String(def.ammunition ?? "").trim();
-    if (!ammo || !validAmmoSet.has(ammo)) {
+    if (!ammo || (!mayMiss && !validAmmoSet.has(ammo))) {
       def.ammunition = inferCanonicalAmmoId(eid, delivery);
       ammoRefsRepaired++;
     }
   }
 
-  // Stage 4: Sync missing canonical external ammunition packs into manifest.requires
+  // Stage 3: Sync missing canonical external ammunition packs into manifest.requires
   const manifest = asRecord(nextRoot.manifest);
   if (manifest) {
     const reqList = Array.isArray(manifest.requires) ? [...manifest.requires] : [];
@@ -754,18 +753,18 @@ export function healGroundWeaponPack(
       const rid = String(asRecord(r)?.id ?? "").trim();
       if (rid) existingReqIds.add(rid);
     }
-    const neededPackSet = new Set<string>();
+    const neededPacks = new Map<string, number>();
     for (const eid of weaponIds) {
       const def = asRecord(asRecord(nextEntries[eid])?.def);
       const ammo = String(def?.ammunition ?? "").trim();
       if (!ammo || inlineAmmoIds.has(ammo)) continue;
-      const reqPack = CANONICAL_AMMO_PACK_BY_ID[ammo];
+      const reqPack = guns.ammunition.get(ammo)?.packId;
       if (reqPack && !existingReqIds.has(reqPack)) {
-        neededPackSet.add(reqPack);
+        neededPacks.set(reqPack, guns.ammunition.get(ammo)!.packVersion);
       }
     }
-    for (const packId of [...neededPackSet].sort(compareWeaponOrdinal)) {
-      reqList.push({ id: packId, version: 1 });
+    for (const packId of [...neededPacks.keys()].sort(compareWeaponOrdinal)) {
+      reqList.push({ id: packId, version: neededPacks.get(packId) });
       ammoRequiresAdded.push(packId);
     }
     if (ammoRequiresAdded.length > 0) {
@@ -774,14 +773,13 @@ export function healGroundWeaponPack(
     }
   }
 
-  const totalFixes = boundsFixed + overheatClamped + ammoRefsRepaired + ammoRequiresAdded.length;
+  const totalFixes = boundsFixed + ammoRefsRepaired + ammoRequiresAdded.length;
   if (totalFixes === 0) {
     return {
       doc,
       changed: false,
       totalFixes: 0,
       boundsFixed: 0,
-      overheatClamped: 0,
       ammoRefsRepaired: 0,
       ammoRequiresAdded: [],
       beforeScore,
@@ -790,10 +788,9 @@ export function healGroundWeaponPack(
     };
   }
 
-  const after = analyzeGroundWeaponPackReadiness(workingDoc, knownAmmoIds);
+  const after = analyzeGroundWeaponPackReadiness(workingDoc, knownAmmoIds, guns);
   const summaryParts: string[] = [];
   if (boundsFixed > 0) summaryParts.push(`normalized ${boundsFixed} weapon bound(s)`);
-  if (overheatClamped > 0) summaryParts.push(`clamped ${overheatClamped} single-pull overheat(s)`);
   if (ammoRefsRepaired > 0) summaryParts.push(`repaired ${ammoRefsRepaired} ammo ref(s)`);
   if (ammoRequiresAdded.length > 0) summaryParts.push(`pinned ${ammoRequiresAdded.length} ammo pack require(s)`);
 
@@ -802,7 +799,6 @@ export function healGroundWeaponPack(
     changed: true,
     totalFixes,
     boundsFixed,
-    overheatClamped,
     ammoRefsRepaired,
     ammoRequiresAdded,
     beforeScore,
@@ -925,6 +921,7 @@ export function isGroundWeaponPackDoc(doc: JsonValue | null | undefined): boolea
 export function auditCatalogWeaponArsenal(
   inputs: readonly GroundWeaponCatalogPackInput[],
   knownAmmoIds: ReadonlyArray<string> = [],
+  guns: GunCatalog = SHIPPED_GUNS,
 ): CatalogWeaponArsenalReport {
   const weapons: GroundWeaponArsenalRow[] = [];
   const rangeBracketCounts: Record<GroundWeaponRangeBracket, number> = {
@@ -957,7 +954,7 @@ export function auditCatalogWeaponArsenal(
     const trimmedPackId = (input.packId ?? "").trim();
     const packId = trimmedPackId || manifestId || `weapons_${i + 1}`;
 
-    const packReadiness = analyzeGroundWeaponPackReadiness(input.doc, knownAmmoIds);
+    const packReadiness = analyzeGroundWeaponPackReadiness(input.doc, knownAmmoIds, guns);
     packMetas.push({
       packId,
       readinessScore: packReadiness.readinessScore,
@@ -976,7 +973,7 @@ export function auditCatalogWeaponArsenal(
 
     for (const eid of weaponIds) {
       const def = asRecord(asRecord(entriesObj[eid])?.def)!;
-      const audit = auditGroundWeaponDef(def as JsonValue);
+      const audit = auditGroundWeaponDef(def as JsonValue, eid, guns);
       const rawLabel = typeof def.label === "string" ? def.label.trim() : "";
       const label = rawLabel || eid;
       const ammo = typeof def.ammunition === "string" ? def.ammunition.trim() : "";

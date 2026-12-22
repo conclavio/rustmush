@@ -1,9 +1,11 @@
 // Pure DOM-free Combat Duel, Armor Breach / Time-to-Kill (TTK), Thermal
 // Sustainability, Doc 49 CC.2/CC.3 ballistics & beam-vs-armor rules, and Space
 // Torpedo Screen Saturation simulator for the Ship & Combat Unit Designer.
+import type { JsonValue } from "../proto";
 import { computeEngineHitProbPct } from "./catalog-editor";
+import { SHIPPED_GUNS, gunFigures, type GunCatalog, type GunFigures } from "./shipped-guns";
 import type { UnitCatalogEntry } from "./store";
-import type { UnitShipModel } from "./unit-ship-editor";
+import { extractUnitShipModel, type UnitShipModel } from "./unit-ship-editor";
 
 export const CATALOG_DUEL_TARGET_PREFIX = "catalog:";
 
@@ -30,32 +32,9 @@ export function resolveEngineHitDamage(
   return { armorSpent: spent, internalOverflow: Math.max(0, dmg - spent) };
 }
 
-export interface WeaponBallisticsPreset {
-  id: string;
-  label: string;
-  delivery: "direct" | "beam";
-  cycleMs: number;
-  burstRounds: number;
-  damagePerHit: number;
-  heatPerShot: number;
-  countPerLoad: number;
-  maxRangeM: number;
-  innerRangeM: number;
-  innerMrad: number;
-  outerMrad: number;
-}
-
 export interface DuelTargetPreset {
   id: string;
   label: string;
-  armorFront: number;
-  armorSide: number;
-  armorRear: number;
-  internals: number;
-  targetRadiusM: number;
-  frontWidthM?: number;
-  sideWidthM?: number;
-  rearWidthM?: number;
 }
 
 export interface WeaponDuelBreakdown {
@@ -63,6 +42,8 @@ export interface WeaponDuelBreakdown {
   weaponRef: string;
   label: string;
   delivery: "direct" | "beam";
+  /** False when no pack gives the gun's figures: it then adds nothing to the duel. */
+  simulated: boolean;
   inRange: boolean;
   hitProbPct: number;
   rawDps: number;
@@ -112,110 +93,38 @@ export interface SpaceScreenSimulation {
   screenRating: "Warship Screen (Stops Salvo)" | "Hauler Screen (Leaks)" | "Unscreened";
 }
 
-/** Shipped Doc 49 weapon & ammunition specs (`crates/tacsim/content/{weapons,ammunition}/*.json`). */
-export const WEAPON_PRESETS: Record<string, WeaponBallisticsPreset> = {
-  "tacsim.weapon.cannon_105": {
-    id: "tacsim.weapon.cannon_105",
-    label: "105 mm Cannon",
-    delivery: "direct",
-    cycleMs: 15000,
-    burstRounds: 1,
-    damagePerHit: 120,
-    heatPerShot: 0,
-    countPerLoad: 24,
-    maxRangeM: 3000,
-    innerRangeM: 1500,
-    innerMrad: 3,
-    outerMrad: 6,
-  },
-  "tacsim.weapon.autocannon_30": {
-    id: "tacsim.weapon.autocannon_30",
-    label: "30 mm Autocannon",
-    delivery: "direct",
-    cycleMs: 10000,
-    burstRounds: 3,
-    damagePerHit: 20,
-    heatPerShot: 0,
-    countPerLoad: 120,
-    maxRangeM: 2000,
-    innerRangeM: 1000,
-    innerMrad: 4,
-    outerMrad: 8,
-  },
-  "tacsim.weapon.laser_mk1": {
-    id: "tacsim.weapon.laser_mk1",
-    label: "Mk1 Pulse Laser",
-    delivery: "beam",
-    cycleMs: 5000,
-    burstRounds: 1,
-    damagePerHit: 120,
-    heatPerShot: 20,
-    countPerLoad: 500,
-    maxRangeM: 2400,
-    innerRangeM: 1200,
-    innerMrad: 2,
-    outerMrad: 5,
-  },
-  "tacsim.weapon.mg_coax": {
-    id: "tacsim.weapon.mg_coax",
-    label: "7.62 mm Coax MG",
-    delivery: "direct",
-    cycleMs: 5000,
-    burstRounds: 10,
-    damagePerHit: 3,
-    heatPerShot: 0,
-    countPerLoad: 600,
-    maxRangeM: 1200,
-    innerRangeM: 600,
-    innerMrad: 8,
-    outerMrad: 16,
-  },
-  "tacsim.weapon.missile_lr": {
-    id: "tacsim.weapon.missile_lr",
-    label: "Long-Range Missile",
-    delivery: "direct",
-    cycleMs: 30000,
-    burstRounds: 1,
-    damagePerHit: 350,
-    heatPerShot: 0,
-    countPerLoad: 4,
-    maxRangeM: 3000,
-    innerRangeM: 600,
-    innerMrad: 12,
-    outerMrad: 2,
-  },
-};
+const BENCHMARK_IDS = ["line_tank", "heavy_mk1", "scout_mk1", "biped_mk1", "dray", "corvette"];
 
-/** Shipped hull armor, internals & silhouette widths (`crates/tacsim/content/units/*.json`). */
-export const DUEL_TARGET_PRESETS: DuelTargetPreset[] = [
-  { id: "line_tank", label: "Line Tank", armorFront: 400, armorSide: 250, armorRear: 150, internals: 200, targetRadiusM: 2.5, frontWidthM: 3.5, sideWidthM: 7.0, rearWidthM: 3.5 },
-  { id: "heavy_mk1", label: "Heavy Tank Mk1", armorFront: 700, armorSide: 450, armorRear: 250, internals: 320, targetRadiusM: 3.0, frontWidthM: 4.0, sideWidthM: 7.5, rearWidthM: 4.0 },
-  { id: "scout_mk1", label: "Scout Recon Mk1", armorFront: 200, armorSide: 140, armorRear: 100, internals: 120, targetRadiusM: 2.0, frontWidthM: 2.4, sideWidthM: 4.8, rearWidthM: 2.4 },
-  { id: "biped_mk1", label: "Biped Walker Mk1", armorFront: 450, armorSide: 300, armorRear: 220, internals: 260, targetRadiusM: 2.6, frontWidthM: 5.2, sideWidthM: 5.2, rearWidthM: 5.2 },
-  { id: "dray", label: "Dray Bulk Hauler", armorFront: 120, armorSide: 80, armorRear: 60, internals: 600, targetRadiusM: 6.0, frontWidthM: 18.0, sideWidthM: 60.0, rearWidthM: 18.0 },
-  { id: "corvette", label: "Customs Corvette", armorFront: 120, armorSide: 80, armorRear: 60, internals: 600, targetRadiusM: 8.0, frontWidthM: 18.0, sideWidthM: 60.0, rearWidthM: 18.0 },
-];
+/** The benchmark opponents, read from the shipped unit packs as the edited unit is read. */
+const BENCHMARK_UNITS: ReadonlyMap<string, UnitShipModel> = new Map(
+  BENCHMARK_IDS.map((id) => {
+    const unitId = `tacsim.unit.${id}`;
+    const entry = SHIPPED_GUNS.units.get(unitId);
+    const model =
+      entry &&
+      extractUnitShipModel({
+        manifest: { id: entry.packId, version: entry.packVersion },
+        entries: { [unitId]: { kind: "unit", def: entry.def } },
+      } as unknown as JsonValue);
+    if (!model) throw new Error(`The shipped unit packs hold no ${unitId}.`);
+    return [id, model];
+  }),
+);
 
-function lookupWeaponPreset(
-  refId: string,
-  overrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>,
-): WeaponBallisticsPreset {
-  const base: WeaponBallisticsPreset = WEAPON_PRESETS[refId] ?? {
-    id: refId,
-    label: refId.replace(/^tacsim\.weapon\./, ""),
-    delivery: refId.includes("laser") ? "beam" : "direct",
-    cycleMs: 10000,
-    burstRounds: 1,
-    damagePerHit: 40,
-    heatPerShot: 0,
-    countPerLoad: 30,
-    maxRangeM: 2000,
-    innerRangeM: 1000,
-    innerMrad: 4,
-    outerMrad: 8,
-  };
-  const custom = overrides?.[refId];
-  return custom ? { ...base, ...custom, id: refId } : base;
+/** The shipped units offered as built-in opponents. */
+export const DUEL_TARGET_PRESETS: readonly DuelTargetPreset[] = BENCHMARK_IDS.map((id) => ({
+  id,
+  label: buildBenchmarkOpponentModel(id).label,
+}));
+
+/** A shipped unit as an opponent, by its short id. An unknown id gives the line tank. */
+export function buildBenchmarkOpponentModel(presetId: string): UnitShipModel {
+  return BENCHMARK_UNITS.get(presetId) ?? BENCHMARK_UNITS.get("line_tank")!;
+}
+
+/** The band that holds `rangeM`: the first whose reach is not passed. */
+function dispersionAtRange(gun: GunFigures, rangeM: number): number | null {
+  return gun.bands.find((b) => rangeM <= b.maxRangeM)?.dispersionMrad ?? null;
 }
 
 /** Read primary hull armor for a facet, mapping `"side"` to shipped `"left"`/`"right"` facets. */
@@ -374,50 +283,18 @@ export function simulateUnitDuel(
     rangeM: number;
     targetFacet: "front" | "side" | "rear";
     targetUnit?: UnitShipModel | null;
-    weaponOverrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>;
+    guns?: GunCatalog;
   },
 ): DuelSimulationResult {
   const rangeM = Math.max(50, Math.min(4000, opts.rangeM));
-  const preset: DuelTargetPreset = opts.targetUnit
-    ? {
-        id: opts.targetUnit.unitId,
-        label: opts.targetUnit.label || opts.targetUnit.unitId,
-        armorFront: facetArmorForUnit(opts.targetUnit, "front"),
-        armorSide: facetArmorForUnit(opts.targetUnit, "side"),
-        armorRear: facetArmorForUnit(opts.targetUnit, "rear"),
-        internals: Math.max(40, opts.targetUnit.sections[0]?.internals ?? 160),
-        targetRadiusM: opts.targetUnit.isShip ? 6.5 : 2.5,
-        frontWidthM: silhouetteWidthForUnit(opts.targetUnit, "front"),
-        sideWidthM: silhouetteWidthForUnit(opts.targetUnit, "side"),
-        rearWidthM: silhouetteWidthForUnit(opts.targetUnit, "rear"),
-      }
-    : opts.targetPresetId === "mirror"
-      ? {
-          id: "mirror",
-          label: `${attacker.label || attacker.unitId} (Mirror)`,
-          armorFront: facetArmorForUnit(attacker, "front"),
-          armorSide: facetArmorForUnit(attacker, "side"),
-          armorRear: facetArmorForUnit(attacker, "rear"),
-          internals: Math.max(40, attacker.sections[0]?.internals ?? 160),
-          targetRadiusM: attacker.isShip ? 6.5 : 2.5,
-          frontWidthM: silhouetteWidthForUnit(attacker, "front"),
-          sideWidthM: silhouetteWidthForUnit(attacker, "side"),
-          rearWidthM: silhouetteWidthForUnit(attacker, "rear"),
-        }
-      : (DUEL_TARGET_PRESETS.find((t) => t.id === opts.targetPresetId) ?? DUEL_TARGET_PRESETS[0]!);
-
-  const targetArmor =
-    opts.targetFacet === "front"
-      ? preset.armorFront
-      : opts.targetFacet === "side"
-        ? preset.armorSide
-        : preset.armorRear;
-  const targetWidthM =
-    opts.targetFacet === "front"
-      ? (preset.frontWidthM ?? preset.targetRadiusM * 2)
-      : opts.targetFacet === "side"
-        ? (preset.sideWidthM ?? preset.targetRadiusM * 2)
-        : (preset.rearWidthM ?? preset.targetRadiusM * 2);
+  const guns = opts.guns ?? SHIPPED_GUNS;
+  const isMirror = !opts.targetUnit && opts.targetPresetId === "mirror";
+  const target =
+    opts.targetUnit ?? (isMirror ? attacker : buildBenchmarkOpponentModel(opts.targetPresetId));
+  const targetName = target.label || target.unitId;
+  const targetArmor = facetArmorForUnit(target, opts.targetFacet);
+  const targetWidthM = silhouetteWidthForUnit(target, opts.targetFacet);
+  const targetInternals = Math.max(40, target.sections[0]?.internals ?? 160);
 
   const weapons: WeaponDuelBreakdown[] = [];
   let totalEffDps = 0;
@@ -427,9 +304,27 @@ export function simulateUnitDuel(
 
   for (const comp of attacker.components) {
     if (comp.roleKind !== "weapon") continue;
-    const wp = lookupWeaponPreset(comp.refId, opts.weaponOverrides);
-    const inRange = rangeM <= wp.maxRangeM;
-    const mrad = rangeM <= wp.innerRangeM ? wp.innerMrad : wp.outerMrad;
+    const wp = gunFigures(comp.refId, guns);
+    if (!wp) {
+      weapons.push({
+        slotId: comp.id,
+        weaponRef: comp.refId,
+        label: comp.refId.replace(/^tacsim\.weapon\./, ""),
+        delivery: "direct",
+        simulated: false,
+        inRange: false,
+        hitProbPct: 0,
+        rawDps: 0,
+        effectiveDps: 0,
+        armorEffectiveDps: 0,
+        heatPerSec: 0,
+        ammoEnduranceS: 0,
+        runsDryBeforeKill: false,
+      });
+      continue;
+    }
+    const mrad = dispersionAtRange(wp, rangeM);
+    const inRange = mrad !== null;
     const hitProbPct = inRange ? computeEngineHitProbPct(rangeM, mrad, targetWidthM) : 0;
     const cycleS = Math.max(1, wp.cycleMs / 1000);
     const burst = Math.max(1, wp.burstRounds);
@@ -438,7 +333,8 @@ export function simulateUnitDuel(
     const effectiveDps = Number((rawDps * (hitProbPct / 100)).toFixed(2));
     const armorMult = wp.delivery === "beam" ? BEAM_ARMOR_MULTIPLIER : 1.0;
     const armorEffectiveDps = Number((effectiveDps * armorMult).toFixed(2));
-    const heatPerSec = Number(((Math.max(0, wp.heatPerShot) * burst) / cycleS).toFixed(2));
+    // One trigger pull adds `heat_per_shot` once, whatever the burst: `arena/heat.rs`.
+    const heatPerSec = Number((Math.max(0, wp.heatPerShot) / cycleS).toFixed(2));
     const pulls = Math.max(1, Math.floor(Math.max(0, wp.countPerLoad) / burst));
     const ammoEnduranceS = Math.round(pulls * cycleS);
 
@@ -457,6 +353,7 @@ export function simulateUnitDuel(
       weaponRef: comp.refId,
       label: wp.label,
       delivery: wp.delivery,
+      simulated: true,
       inRange,
       hitProbPct,
       rawDps,
@@ -474,7 +371,7 @@ export function simulateUnitDuel(
     totalArmorEffDps > 0 ? Number((targetArmor / totalArmorEffDps).toFixed(1)) : null;
   const timeToKillS =
     timeToBreachS !== null && totalEffDps > 0
-      ? Number((timeToBreachS + preset.internals / totalEffDps).toFixed(1))
+      ? Number((timeToBreachS + targetInternals / totalEffDps).toFixed(1))
       : null;
 
   for (const w of weapons) {
@@ -508,15 +405,15 @@ export function simulateUnitDuel(
   const ownSide = facetArmorForUnit(attacker, "side");
   const ownFrontWidthM = silhouetteWidthForUnit(attacker, "front");
   const incomingThreats: IncomingThreatRow[] = [
-    lookupWeaponPreset("tacsim.weapon.cannon_105", opts.weaponOverrides),
-    lookupWeaponPreset("tacsim.weapon.autocannon_30", opts.weaponOverrides),
-    lookupWeaponPreset("tacsim.weapon.laser_mk1", opts.weaponOverrides),
-  ].map((wp) => {
-    const inRange = rangeM <= wp.maxRangeM;
-    const mrad = rangeM <= wp.innerRangeM ? wp.innerMrad : wp.outerMrad;
-    const hitProbPct = inRange
-      ? computeEngineHitProbPct(rangeM, mrad, ownFrontWidthM)
-      : 0;
+    "tacsim.weapon.cannon_105",
+    "tacsim.weapon.autocannon_30",
+    "tacsim.weapon.laser_mk1",
+  ].flatMap((gunId) => {
+    const wp = gunFigures(gunId, guns);
+    if (!wp) return [];
+    const mrad = dispersionAtRange(wp, rangeM);
+    const hitProbPct =
+      mrad !== null ? computeEngineHitProbPct(rangeM, mrad, ownFrontWidthM) : 0;
     const rawDps = (Math.max(0, wp.damagePerHit) * Math.max(1, wp.burstRounds)) / Math.max(1, wp.cycleMs / 1000);
     const effDps = Number((rawDps * (hitProbPct / 100)).toFixed(2));
     const armorMult = wp.delivery === "beam" ? BEAM_ARMOR_MULTIPLIER : 1.0;
@@ -533,11 +430,11 @@ export function simulateUnitDuel(
   });
 
   return {
-    targetLabel: preset.label,
+    targetLabel: isMirror ? `${targetName} (Mirror)` : targetName,
     rangeM,
     targetFacet: opts.targetFacet,
     targetArmor,
-    targetInternals: preset.internals,
+    targetInternals,
     totalEffectiveDps: totalEffDps,
     totalArmorEffectiveDps: totalArmorEffDps,
     timeToBreachS,
@@ -641,7 +538,7 @@ export function sweepDuelAcrossRanges(
   opts: {
     targetPresetId: string;
     targetFacet: DuelFacet;
-    weaponOverrides?: Record<string, Partial<WeaponBallisticsPreset>>;
+    guns?: GunCatalog;
     targetUnit?: UnitShipModel | null;
     rangesM?: readonly number[];
   },
@@ -663,7 +560,7 @@ export function sweepDuelAcrossRanges(
       targetPresetId: opts.targetPresetId,
       rangeM: rawRange,
       targetFacet: opts.targetFacet,
-      weaponOverrides: opts.weaponOverrides,
+      guns: opts.guns,
       targetUnit: opts.targetUnit,
     });
     if (!targetLabel) targetLabel = sim.targetLabel;
@@ -804,92 +701,6 @@ export interface FleetRoundRobinReport {
   metaGrade: "A" | "B" | "C" | "D";
 }
 
-const BENCHMARK_ARMAMENTS: Record<string, readonly string[]> = {
-  line_tank: ["tacsim.weapon.cannon_105", "tacsim.weapon.mg_coax"],
-  heavy_mk1: ["tacsim.weapon.cannon_105", "tacsim.weapon.autocannon_30"],
-  scout_mk1: ["tacsim.weapon.autocannon_30"],
-  biped_mk1: ["tacsim.weapon.laser_mk1", "tacsim.weapon.mg_coax"],
-  dray: [],
-  corvette: ["tacsim.weapon.laser_mk1", "tacsim.weapon.missile_lr"],
-};
-
-/** Build a canonical armed `UnitShipModel` for any shipped `DUEL_TARGET_PRESETS` benchmark hull. */
-export function buildBenchmarkOpponentModel(presetId: string): UnitShipModel {
-  const preset =
-    DUEL_TARGET_PRESETS.find((p) => p.id === presetId) ?? DUEL_TARGET_PRESETS[0]!;
-  const isShip = preset.id === "dray" || preset.id === "corvette";
-  const weapons = BENCHMARK_ARMAMENTS[preset.id] ?? [];
-  const frontW = roundAwayFromZeroDuel((preset.frontWidthM ?? preset.targetRadiusM * 2) * 100);
-  const sideW = roundAwayFromZeroDuel((preset.sideWidthM ?? preset.targetRadiusM * 2) * 100);
-  const rearW = roundAwayFromZeroDuel((preset.rearWidthM ?? preset.targetRadiusM * 2) * 100);
-  const totalArmor = preset.armorFront + preset.armorSide * 2 + preset.armorRear;
-
-  return {
-    packId: `tacsim.benchmark.${preset.id}`,
-    unitId: preset.id,
-    label: preset.label,
-    unitClass: isShip ? "ship" : preset.id === "biped_mk1" ? "walker" : "armour",
-    isShip,
-    sensorHeightCm: isShip ? 1200 : 220,
-    heatMax: 150,
-    heatDissipationPerS: 18,
-    note: "",
-    sections: [
-      {
-        id: "hull",
-        internals: preset.internals,
-        facets: [
-          { id: "front", armor: preset.armorFront },
-          { id: "left", armor: preset.armorSide },
-          { id: "right", armor: preset.armorSide },
-          { id: "rear", armor: preset.armorRear },
-        ],
-        consequences: [],
-        struckThrough: null,
-        totalArmor,
-      },
-    ],
-    components: weapons.map((refId, index) => ({
-      index,
-      id: `w_${index}`,
-      section: "hull",
-      roleKind: "weapon",
-      refId,
-      coaxial: refId === "tacsim.weapon.mg_coax",
-    })),
-    facetBands: [],
-    silhouettes: [
-      { band: "front", widthCm: frontW, heightCm: isShip ? 1200 : 240 },
-      { band: "left", widthCm: sideW, heightCm: isShip ? 1200 : 240 },
-      { band: "rear", widthCm: rearW, heightCm: isShip ? 1200 : 240 },
-    ],
-    mobilityKind: isShip ? "orbital" : "tracked",
-    maxSpeedCms: 0,
-    accelCms2: 0,
-    brakeCms2: 0,
-    turnRateMdegS: 0,
-    reverseFactorPct: 50,
-    hasLogistics: isShip,
-    dryMassT: 0,
-    berths: 1,
-    occupantAllowanceKg: 100,
-    payloadCeilingKg: 220,
-    hasDrive: isShip,
-    driveClass: "",
-    accelMg: 0,
-    exhaustKms: 0,
-    landingAccelMg: 0,
-    stowage: [],
-    hasInterior: false,
-    interiorSpace: "",
-    interiorRooms: [],
-    interiorExits: [],
-    totalArmor,
-    totalInternals: preset.internals,
-    maxSectionArmor: preset.armorFront,
-  };
-}
-
 function resolveHeadToHeadPair(
   attackerTtkS: number | null,
   opponentTtkS: number | null,
@@ -930,7 +741,7 @@ export function evaluateUnitAgainstBenchmarks(
   opts: {
     rangeM?: number;
     targetFacet?: DuelFacet;
-    weaponOverrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>;
+    guns?: GunCatalog;
   } = {},
 ): UnitBenchmarkMatrixReport {
   const rangeM = Math.max(50, Math.min(4000, opts.rangeM ?? 1000));
@@ -955,14 +766,14 @@ export function evaluateUnitAgainstBenchmarks(
       rangeM,
       targetFacet,
       targetUnit: opp,
-      weaponOverrides: opts.weaponOverrides,
+      guns: opts.guns,
     });
     const inSim = simulateUnitDuel(opp, {
       targetPresetId: attacker.unitId,
       rangeM,
       targetFacet,
       targetUnit: attacker,
-      weaponOverrides: opts.weaponOverrides,
+      guns: opts.guns,
     });
 
     const { outcome, ttkDeltaS } = resolveHeadToHeadPair(outSim.timeToKillS, inSim.timeToKillS);
@@ -1037,7 +848,7 @@ export function runFleetRoundRobinTournament(
   opts: {
     rangeM?: number;
     targetFacet?: DuelFacet;
-    weaponOverrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>;
+    guns?: GunCatalog;
   } = {},
 ): FleetRoundRobinReport {
   const rangeM = Math.max(50, Math.min(4000, opts.rangeM ?? 1000));
@@ -1086,14 +897,14 @@ export function runFleetRoundRobinTournament(
         targetUnit: b,
         rangeM,
         targetFacet,
-        weaponOverrides: opts.weaponOverrides,
+        guns: opts.guns,
       });
       const simBA = simulateUnitDuel(b, {
         targetPresetId: a.unitId,
         targetUnit: a,
         rangeM,
         targetFacet,
-        weaponOverrides: opts.weaponOverrides,
+        guns: opts.guns,
       });
 
       if (simAB.timeToKillS !== null) {
@@ -1249,7 +1060,7 @@ export function buildUnitCounterPickMatrix(
   attacker: UnitShipModel,
   opts: {
     targetFacet?: DuelFacet;
-    weaponOverrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>;
+    guns?: GunCatalog;
     rangesM?: readonly number[];
   } = {},
 ): UnitCounterPickMatrixReport {
@@ -1300,14 +1111,14 @@ export function buildUnitCounterPickMatrix(
         rangeM,
         targetFacet,
         targetUnit: opp,
-        weaponOverrides: opts.weaponOverrides,
+        guns: opts.guns,
       });
       const inSim = simulateUnitDuel(opp, {
         targetPresetId: attacker.unitId,
         rangeM,
         targetFacet,
         targetUnit: attacker,
-        weaponOverrides: opts.weaponOverrides,
+        guns: opts.guns,
       });
       if (outSim.timeToKillS !== null) {
         engagedRangesCount++;

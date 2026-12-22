@@ -8,7 +8,8 @@ import type { JsonValue } from "../proto";
 import { analyzeArenaPack } from "./arena-studio";
 import { auditCastPack } from "./cast-pack-audit";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
-import { WEAPON_PRESETS, resolveEngineHitDamage, simulateUnitDuel } from "./combat-duel-sim";
+import { resolveEngineHitDamage, simulateUnitDuel } from "./combat-duel-sim";
+import { gunFigures } from "./shipped-guns";
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
 import { auditCorridorNetwork } from "./corridor-network-audit";
 import { simulateCorridorVoyages } from "./corridor-voyage-sim";
@@ -161,7 +162,7 @@ describe("T-8: Studio auditors and simulators on real shipped crates/tacsim/cont
     expect(computeEngineHitProbPct(1000, 3, 3.5)).toBe(30);
     expect(resolveEngineHitDamage(10, 120, true)).toEqual({ armorSpent: 10, internalOverflow: 70 });
 
-    // Pin shipped ammunition damage against WEAPON_PRESETS
+    // Pin shipped ammunition damage against the duel's gun figures
     const ammoChecks: Array<[string, string]> = [
       ["he_105.json", "tacsim.weapon.cannon_105"],
       ["ap_30.json", "tacsim.weapon.autocannon_30"],
@@ -172,7 +173,7 @@ describe("T-8: Studio auditors and simulators on real shipped crates/tacsim/cont
     for (const [ammoFile, weaponId] of ammoChecks) {
       const doc = readJson(path.join(CONTENT_DIR, "ammunition", ammoFile)) as Record<string, Record<string, Record<string, Record<string, unknown>>>>;
       const entry = Object.values(doc.entries ?? {})[0];
-      expect(entry?.def?.damage, ammoFile).toBe(WEAPON_PRESETS[weaponId]!.damagePerHit);
+      expect(entry?.def?.damage, ammoFile).toBe(gunFigures(weaponId)!.damagePerHit);
     }
 
     // Run duel sim between real shipped line_tank and heavy_mk1
