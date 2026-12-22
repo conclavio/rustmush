@@ -50,6 +50,8 @@ namespace TacSim.UI
         private ComponentDocShape _shape = ComponentDocShape.Unknown;
 
         public GameObject Root => _root;
+        /// <summary>The staged doctrine texts by name, for a picket's pins. A pin of any other is "not checked".</summary>
+        internal IReadOnlyDictionary<string, string> DoctrineSources { get; set; }
         public ComponentDocShape CurrentShape => _shape;
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public int ActiveBarCount { get; private set; }
@@ -1015,7 +1017,7 @@ namespace TacSim.UI
         }
 
         private string EncounterHealLabel(TacSimEncounterStudioModel.StudioEncounterSuiteReadinessReport suite) =>
-            HealLabel(suite.AutoFixableCount, () => TacSimEncounterStudioModel.HealEncounterSuite(_doc, suite.SuiteKind).Doc);
+            HealLabel(suite.AutoFixableCount, () => TacSimEncounterStudioModel.HealEncounterSuite(_doc, suite.SuiteKind, doctrineSources: DoctrineSources).Doc);
 
         /// <summary>What a doctrine pin's state means, in the words of the web studio.</summary>
         private static string DigestLabel(string state)
@@ -1031,10 +1033,10 @@ namespace TacSim.UI
 
         private void RenderPicketCast(List<(string label, float pct, string value, Color color)> bars)
         {
-            var rep = TacSimEncounterStudioModel.AnalyzePicketCast(_doc);
-            var audit = TacSimEncounterStudioModel.AuditPicketCast(_doc, _catalog);
+            var rep = TacSimEncounterStudioModel.AnalyzePicketCast(_doc, DoctrineSources);
+            var audit = TacSimEncounterStudioModel.AuditPicketCast(_doc, _catalog, DoctrineSources);
             var sim = TacSimEncounterStudioModel.SimulatePicketEngagement(_doc, PicketSimTargetKey);
-            var suiteReady = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(_doc, "picket_cast", _catalog);
+            var suiteReady = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(_doc, "picket_cast", _catalog, DoctrineSources);
             LastPicketReport = rep;
             LastPicketEngagementSim = sim;
             LastEncounterAudit = audit;
@@ -1047,7 +1049,7 @@ namespace TacSim.UI
                     Doc = _doc,
                     SuiteKind = "picket_cast",
                 },
-            }, _catalog);
+            }, _catalog, DoctrineSources);
             _headerText.text = $"Space Picket & Raider Cast ({rep.Actors.Count} hulls · Health {audit.EncounterScore}% · Advice score {suiteReady.ReadinessScore}%)";
             string torpStr = sim.EntersTorpedoRange ? $"{sim.TimeToTorpedoS:0.#}s" : "none";
             string laserStr = sim.EntersLaserRange ? $"{sim.TimeToLaserS:0.#}s" : "none";
@@ -1943,7 +1945,7 @@ namespace TacSim.UI
                         ? "picket_cast"
                         : "unknown";
             if (suiteKind == "unknown") return null;
-            var res = TacSimEncounterStudioModel.HealEncounterSuite(_doc, suiteKind, _catalog);
+            var res = TacSimEncounterStudioModel.HealEncounterSuite(_doc, suiteKind, _catalog, DoctrineSources);
             if (res != null && res.Changed)
                 _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} ({res.TotalActions} change(s)).");
             return res;
