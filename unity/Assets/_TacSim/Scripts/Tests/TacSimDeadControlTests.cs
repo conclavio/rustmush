@@ -83,7 +83,6 @@ namespace TacSim.Tests
                         coord.SurfaceStage.SetOreFamilyFilter("strategic");
                         coord.SurfaceStage.ApplySiteMapFrame(JsonNode.Parse(frame));
                         string label = Label(button);
-                        string word = label.StartsWith("POST: ") ? "POST" : label;
                         sent.Clear();
                         button.onClick.Invoke();
                         if (sent.Count == 0) button.onClick.Invoke();
@@ -97,7 +96,7 @@ namespace TacSim.Tests
                         StringAssert.IsMatch(RigGrammar.ToString(), sent[0], label);
                         var act = Regex.Match(sent[0], @"^\+tv/\d (\w+)");
                         if (act.Success) StringAssert.Contains($"\"{act.Groups[1].Value}\"", acts);
-                        sentBy[word] = sent[0];
+                        sentBy[label] = sent[0];
                     }
                 }
                 finally
@@ -118,6 +117,67 @@ namespace TacSim.Tests
             Assert.AreEqual("+tv/1 plan B family=strategic go", sentBy["AUTO-FILL (B)"]);
             Assert.AreEqual("+tv/1 plan clear", sentBy["CLEAR PLAN (3/9)"]);
             Assert.AreEqual("+tv/1 mine stop", sentBy["STOP RUN (2/5)"]);
+        }
+
+        [Test]
+        public void ThePostureButton_ShowsWhatTheServerSaysEachRigHolds()
+        {
+            // The answers of posture/order.rs, filled as `tv()` fills them.
+            string source = File.ReadAllText(RepoPath("crates/tacsim/src/posture/order.rs"));
+            string Said(string name, int rig, string posture)
+            {
+                string text = Regex.Match(source, $@"pub const {name}: &str =\s*""([^""]+)""").Groups[1].Value;
+                Assert.IsNotEmpty(text, name);
+                return text.Replace("{unit}", $"Rig {rig}").Replace("{posture}", posture);
+            }
+            var root = new GameObject("PostureRoot");
+            try
+            {
+                var coord = root.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var sent = new List<string>();
+                coord.OnCommandDispatched += sent.Add;
+                coord.SurfaceStage.EnterSurfaceMode();
+                string Rigs(string mark) => SiteFrame(@"{ ""slot"": 1, ""mark"": """ + mark + @""", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1"" },
+                    { ""slot"": 2, ""mark"": ""#2"", ""cell"": null, ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 2"" }", "");
+                coord.SurfaceStage.ApplySiteMapFrame(JsonNode.Parse(Rigs("#1")));
+                var panel = Part(coord.Hud.gameObject, "SurfaceMiningHud");
+                string Shown() => Label(panel.GetComponentsInChildren<Button>(true).Single(b => Label(b).StartsWith("POST")));
+                void Press(string label, string sends)
+                {
+                    sent.Clear();
+                    Click(panel, label);
+                    CollectionAssert.AreEqual(new[] { sends }, sent);
+                }
+
+                Press("POST", "+tv/1 posture guard");
+                Assert.AreEqual("POST", Shown(), "B-008: no rig took it yet");
+                coord.SimulateServerSystemLineForTests(Said("POSTURE_JAMMED", 1, "RETURN"), isError: true);
+                Assert.AreEqual("POST: RETURN", Shown());
+                Press("POST: RETURN", "+tv/1 posture guard");
+                coord.SimulateServerSystemLineForTests(Said("POSTURE_NO_PATH", 1, "GUARD"), isError: true);
+                Assert.AreEqual("POST: RETURN", Shown());
+                coord.SimulateServerSystemLineForTests(Said("POSTURE_RELAYED", 1, "GUARD"));
+                Assert.AreEqual("POST: GUARD", Shown());
+
+                coord.SurfaceStage.SelectRigSlot(2);
+                Assert.AreEqual("POST", Shown(), "B-008: the other rig has its own");
+                coord.SimulateServerSystemLineForTests(Said("POSTURE_KEPT", 2, "HOLD"));
+                Press("POST: HOLD", "+tv/2 posture return");
+                coord.SimulateServerSystemLineForTests(Said("POSTURE_SET", 2, "RETURN"));
+                Assert.AreEqual("POST: RETURN", Shown());
+                coord.SurfaceStage.SelectRigSlot(1);
+                Press("POST: GUARD", "+tv/1 posture hold");
+
+                coord.SurfaceStage.ApplySiteMapFrame(JsonNode.Parse(Rigs("#9")));
+                coord.SurfaceStage.SelectRigSlot(1);
+                Assert.AreEqual("POST", Shown(), "another rig in the same slot");
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
         }
 
         [Test]
@@ -170,7 +230,10 @@ namespace TacSim.Tests
                 sent.Clear();
                 Click(Part(coord.Hud.gameObject, card), button);
                 CollectionAssert.AreEqual(new[] { preview }, sent, button);
+                var box = Part(coord.Hud.gameObject, tab == TradeTerminalTab.Jobs ? "JobsViewport" : "IndustryViewport").GetComponent<ScrollRect>();
+                box.verticalNormalizedPosition = 1f;
                 coord.Hud.AppendModalResponseLine(reply);
+                Assert.AreEqual(0f, box.verticalNormalizedPosition, "the preview is the last line, and the box shows its end");
                 // More lines than the tab keeps.
                 for (int n = 0; n < 70; n++) coord.Hud.AppendModalResponseLine($"07:{n % 60:00} UTC Lark docked at Ceres, Berth Gallery.");
                 Click(Part(coord.Hud.gameObject, card), confirm);
@@ -204,6 +267,113 @@ namespace TacSim.Tests
             PressTwice(TradeTerminalTab.Industry, "+core/offers", "Core #56: Maren to Nadia, 900.00cr; 20 days left to accept it.",
                 "CoreOffer_56", "ACCEPT", "CONFIRM BUY", "+core/accept #56",
                 "Your money leaves your account only as it passes to you. To buy it, type: +core/accept #56=go", "+core/accept #56=go");
+        }
+
+        [Test]
+        public void AFixedButton_ClearsTheTabForItsPreview()
+        {
+            var root = new GameObject("FixedRoot");
+            try
+            {
+                var sent = new List<string>();
+                var coord = OpenTrade(root, TradeTerminalTab.Jobs, sent);
+                var hud = coord.Hud.gameObject;
+                coord.Hud.AppendModalResponseLine("  #12  Salt Moth, restored by Tycho Recovery at Stickney: 9,000.00cr.");
+                Part(hud, "Input_Job #").GetComponent<InputField>().text = "7";
+                Click(hud, "Accept Haul");
+                const string terms = "Haul #7: fee 250.00cr, declared value 900.00cr, bond 90.00cr to escrow.";
+                coord.Hud.AppendModalResponseLine(terms);
+                string box = Part(hud, "JobsViewport").GetComponentInChildren<Text>().text;
+                StringAssert.DoesNotContain("Salt Moth", box);
+                StringAssert.Contains(terms, box);
+                Click(hud, "CONFIRM HAUL");
+                CollectionAssert.AreEqual(new[] { "+haul/accept 7", "+haul/accept 7 go" }, sent);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        private const string NoPart = "The workshop has no visual sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.";
+
+        [Test]
+        public void TheBayDesk_KeepsThePicksAndTheTypedPart_WhenALineArrives()
+        {
+            var root = new GameObject("BayPicksRoot");
+            try
+            {
+                var sent = new List<string>();
+                var coord = OpenTrade(root, TradeTerminalTab.Industry, sent);
+                var hud = coord.Hud.gameObject;
+                InputField Box(string name) => Part(hud, "Input_" + name).GetComponent<InputField>();
+                coord.Hud.AppendModalResponseLine("Phoenix (#77) stands in a workshop.\n  Condition: damaged.\n" +
+                    "  mend reactor                           650.00cr  3h30\n  unjam autocannon                       150.00cr  0h30");
+                Box("Slot").text = "plant";
+                Box("Part/Lot").text = "0123456789abcdef";
+                Click(Part(hud, "BayJob_1"), "[ ] ADD");
+                coord.Hud.AppendModalResponseLine("The Lark docks at Ceres.");
+                Assert.AreEqual("[x] SEL", Label(Part(hud, "BayJob_1").GetComponentInChildren<Button>()), "B-100: the pick is lost");
+                sent.Clear();
+                Click(hud, "FIT PART");
+                CollectionAssert.AreEqual(new[] { "+bay/fit #77=plant 0123456789abcdef" }, sent, "B-100: the boxes are empty");
+
+                coord.Hud.AppendModalResponseLine("Phoenix (#77) stands in a workshop.\n  mend reactor                           650.00cr  3h30\n  unjam autocannon                       150.00cr  0h30");
+                Click(Part(hud, "BayJob_1"), "[ ] ADD");
+                coord.Hud.AppendModalResponseLine("The Lark docks at Ceres.");
+                sent.Clear();
+                Click(hud, "ORDER SELECTED (1)");
+                CollectionAssert.AreEqual(new[] { "+bay/order #77=autocannon" }, sent);
+
+                coord.Hud.AppendModalResponseLine("Heron (#78) stands in a workshop.\n  unjam autocannon                       150.00cr  0h30");
+                Assert.AreEqual(1, Count(hud, "ORDER SELECTED (0)"), "the picks were for another hull");
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void TheBayDesk_OrdersWhatOneOrderCanTake_AndSaysWhatItLeavesOut()
+        {
+            const string head = "Phoenix (#77) stands in a workshop.\n  Condition: damaged.\n  replace turret.sight                   400.00cr  4h00\n    " + NoPart;
+            const string rest = "\n  replace radar                          400.00cr  4h00\n    the part                             200.00cr  from the workshop's stores" +
+                "\n  rearm hull.cannon (4 rounds, 4 shells)  30.00cr  0h30\n  all                                    1,030.00cr  9h00";
+            var root = new GameObject("BayOrderRoot");
+            try
+            {
+                var sent = new List<string>();
+                var coord = OpenTrade(root, TradeTerminalTab.Industry, sent);
+                var hud = coord.Hud.gameObject;
+                Part(hud, "Input_Ship").GetComponent<InputField>().text = "#77";
+                coord.Hud.AppendModalResponseLine(head + rest);
+                Click(hud, "ALL (2)");
+                StringAssert.Contains("leaves out 1 without a part in the stores", coord.Hud.EconomyPanels.BayTriageBudgetSnapshot);
+                sent.Clear();
+                Click(hud, "Full Repair");
+                StringAssert.Contains("It leaves out 1 without a part in the stores.", Part(hud, "IndustryViewport").GetComponentInChildren<Text>().text);
+                Click(hud, "CONFIRM REPAIR");
+                CollectionAssert.AreEqual(new[] { "+bay/order #77=radar,hull.cannon" }, sent, "B-104");
+
+                coord.Hud.AppendModalResponseLine(head + rest);
+                sent.Clear();
+                Click(hud, "FULL SVC");
+                CollectionAssert.AreEqual(new[] { "+bay/order #77=radar,hull.cannon" }, sent, "B-104");
+
+                // Every part is missing: there is nothing to order.
+                coord.Hud.AppendModalResponseLine(head);
+                foreach (string label in new[] { "FULL SVC", "FLIGHT (0)", "COMBAT (0)", "ALL (0)" })
+                    Assert.IsFalse(Part(hud, "IndustryOrderCardsPanel").GetComponentsInChildren<Button>(true).Single(b => Label(b) == label).interactable, label);
+                sent.Clear();
+                Click(hud, "Full Repair");
+                StringAssert.Contains("No repair to order", Part(hud, "IndustryViewport").GetComponentInChildren<Text>().text);
+                CollectionAssert.IsEmpty(sent);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
         }
 
         [Test]
@@ -370,6 +540,17 @@ namespace TacSim.Tests
                 var steps = TacSimEconomyParsers.BuildRefitCashflowSequencer(bay, 5_000_000L, "#77");
                 Assert.AreEqual("+bay/order #77=autocannon,pdc", steps.MaxAffordableOrderCommand);
                 Assert.AreEqual(2, steps.BlockedByPartCount);
+
+                // The refusal of an order is the same sentence, with no replace job above it.
+                var refused = TacSimEconomyParsers.ParseBayLines(new[]
+                {
+                    "Phoenix (#77) stands in a workshop.",
+                    "  replace sight                          400.00cr  4h00",
+                    "    " + sentence,
+                    "  rearm pdc                              150.00cr  0h30",
+                    sentence
+                });
+                Assert.AreEqual(string.Empty, refused.QuotedJobs[1].StorePartUnavailable);
             }
         }
 

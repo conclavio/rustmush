@@ -106,9 +106,12 @@ namespace TacSim.Tests
             Assert.IsFalse(triage.FlightReady.Affordable);
             Assert.AreEqual(5000L, triage.FlightReady.ShortfallMinor);
             Assert.AreEqual("5h30", triage.FlightReady.EstimatedTimeText);
-            Assert.AreEqual(3, triage.CombatReady.JobCount);
+            Assert.AreEqual(2, triage.CombatReady.JobCount);
+            Assert.AreEqual(35000L, triage.CombatReady.EstimatedCostMinor);
+            Assert.AreEqual("1 without a part in the stores", triage.CombatReady.LeftOut);
             Assert.AreEqual(1, triage.CombatReady.MissingStorePartsCount);
-            Assert.AreEqual(5, triage.FullOverhaul.JobCount);
+            Assert.AreEqual(4, triage.FullOverhaul.JobCount);
+            Assert.AreEqual(190000L, TacSimEconomyParsers.BuildBayStripVsRepairPlan(bayReport, null).TotalRepairCostMinor);
             Assert.AreEqual("+bay/order #77=hull,reactor", triage.Selected.OrderCommand);
         }
 

@@ -3433,6 +3433,7 @@ namespace TacSim.UI
         private readonly List<Button> _firstOrderShortfallBuyBtns = new List<Button>();
         // Wave NW: Bay Workbench selective jobs, drydock/fit/strip/scrap/return & permanent Co-op Drydock
         private readonly List<string> _selectedBayWorkTokens = new List<string>();
+        private string _selectedBayHull = string.Empty;
         private readonly List<Button> _bayJobToggleBtns = new List<Button>();
         private readonly List<Button> _bayStripCompBtns = new List<Button>();
         private Button _bayOrderSelectedBtn;
@@ -7487,10 +7488,19 @@ namespace TacSim.UI
         /// <summary>The second press of every button in these tabs that spends or ends something.</summary>
         private readonly TacSimSecondPress _twice;
         /// <summary>
-        /// True while a first press sends its preview. The reply is added to the tab, because the card that asks
-        /// for the second press is drawn from the lines already there.
+        /// True while a first press on a card sends its preview. The reply is added to the tab, because the card
+        /// that asks for the second press is drawn from the lines already there.
         /// </summary>
         public bool IsAskingForPreview { get; private set; }
+        private bool _askedOnCard;
+
+        /// <summary>The preview of a card comes after the lines the card is drawn from: show the end of the reply.</summary>
+        private void ShowPreviewOfCard(Text output, RectTransform viewport)
+        {
+            if (!_askedOnCard || !_twice.Waits || output == null || viewport == null) return;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(output.rectTransform);
+            viewport.GetComponent<ScrollRect>().verticalNormalizedPosition = 0f;
+        }
         public bool WaitsForSecondPress => _twice.Waits;
 
         public bool IsAnyInputFocused =>
@@ -11236,6 +11246,7 @@ namespace TacSim.UI
                 }
                 RebuildJobCards(echoLines);
                 if (_jobsOutputText != null) _jobsOutputText.text = joined;
+                ShowPreviewOfCard(_jobsOutputText, _jobsViewportRect);
             }
             else if (tab == TradeTerminalTab.Industry)
             {
@@ -11246,6 +11257,7 @@ namespace TacSim.UI
                 }
                 RebuildIndustryOrderCards(echoLines);
                 if (_industryOutputText != null) _industryOutputText.text = joined;
+                ShowPreviewOfCard(_industryOutputText, _industryViewportRect);
             }
         }
 
@@ -11296,6 +11308,8 @@ namespace TacSim.UI
             Func<string> sends)
         {
             Text lblRef = null;
+            bool onCard = (_jobCardsRoot != null && parent.IsChildOf(_jobCardsRoot)) ||
+                          (_industryOrderCardsRoot != null && parent.IsChildOf(_industryOrderCardsRoot));
             void Show(bool armed)
             {
                 if (lblRef != null) lblRef.text = armed ? confirmLabel : label;
@@ -11307,7 +11321,8 @@ namespace TacSim.UI
                     SendInTurn(cmd);
                 else if (onFirstClickPreview != null)
                 {
-                    IsAskingForPreview = true;
+                    _askedOnCard = onCard;
+                    IsAskingForPreview = onCard;
                     try { onFirstClickPreview(); }
                     finally { IsAskingForPreview = false; }
                 }
@@ -12041,10 +12056,14 @@ namespace TacSim.UI
                 new Color(0.16f, 0.48f, 0.36f),
                 onFirstClickPreview: () =>
                 {
+                    string order = TacSimEconomyParsers.BuildBayFullOrder(LatestBayReport, ResolveBayTarget(), out string leftOut);
+                    string note = leftOut.Length > 0 ? $" It leaves out {leftOut}." : string.Empty;
                     if (_industryOutputText != null)
-                        _industryOutputText.text = $"<color=#FFCC66>Confirm full repair order for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}: click CONFIRM REPAIR to commit.</color>";
+                        _industryOutputText.text = string.IsNullOrEmpty(order)
+                            ? $"<color=#FFAA55>No repair to order for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}.{note}</color>"
+                            : $"<color=#FFCC66>Confirm full repair order for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}: click CONFIRM REPAIR to commit.{note}</color>";
                 },
-                sends: () => $"+bay/order {ResolveBayTarget()}=all");
+                sends: () => TacSimEconomyParsers.BuildBayFullOrder(LatestBayReport, ResolveBayTarget(), out _));
             CreateButton(topRow, "Core Shop", new Color(0.32f, 0.26f, 0.48f), () => _emitCommand?.Invoke("+core"));
             CreateButton(topRow, "Core Offers", new Color(0.28f, 0.24f, 0.44f), () => _emitCommand?.Invoke("+core/offers"));
             CreateButton(topRow, "End-User", new Color(0.34f, 0.22f, 0.46f), () => _emitCommand?.Invoke("+enduser/show"));
@@ -14793,7 +14812,10 @@ namespace TacSim.UI
             _firstOrderShortfallBuyBtns.Clear();
             _bayJobToggleBtns.Clear();
             _bayStripCompBtns.Clear();
-            _selectedBayWorkTokens.Clear();
+            // The picks stay while the quote still holds them: every line that arrives draws the desk again.
+            if (!string.Equals(_selectedBayHull, bay.HullRef, StringComparison.OrdinalIgnoreCase)) _selectedBayWorkTokens.Clear();
+            _selectedBayHull = bay.HullRef;
+            _selectedBayWorkTokens.RemoveAll(t => !bay.QuotedJobs.Exists(j => string.Equals(j.OrderToken, t, StringComparison.OrdinalIgnoreCase)));
             _bayOrderSelectedBtn = null;
             _bayTriageFlightBtn = null;
             _bayTriageCombatBtn = null;
@@ -17275,8 +17297,10 @@ namespace TacSim.UI
                     ? new Color(0.30f, 0.20f, 0.08f, 0.94f)
                     : new Color(0.08f, 0.26f, 0.20f, 0.94f);
                 var bayCard = CreateCardRow(_industryOrderCardsRoot, "BaySummaryCard", bayBg, 48f);
+                string fullOrder = TacSimEconomyParsers.BuildBayFullOrder(bay, bayTarget, out string fullLeavesOut);
                 string quoteInfo = bay.NothingNeedsDoing
                     ? "Nothing needs doing"
+                    : fullLeavesOut.Length > 0 ? $"Full service leaves out {fullLeavesOut}"
                     : (!string.IsNullOrEmpty(bay.AllQuoteCost) ? $"Full service {bay.AllQuoteCost} ({bay.AllQuoteHours})" : bay.FacilitySummary);
                 var bayLbl = CreateText(bayCard.transform,
                     $"[BAY {condTag}] {bay.HullName} ({bayTarget}) · {bay.Sections.Count} sec · {bay.Components.Count} comp\n{quoteInfo}",
@@ -17298,7 +17322,8 @@ namespace TacSim.UI
                     var armorBtn = CreateButton(bayCard.transform, "ARMOR", new Color(0.18f, 0.42f, 0.50f), () => _emitCommand?.Invoke($"+bay/order {bayTarget}=armor"));
                     SetRect(armorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 5f), new Vector2(-96f, -5f));
                 }
-                var allBtn = CreateButton(bayCard.transform, "FULL SVC", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke($"+bay/order {bayTarget}=all"));
+                var allBtn = CreateButton(bayCard.transform, "FULL SVC", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke(fullOrder));
+                allBtn.interactable = !string.IsNullOrEmpty(fullOrder);
                 SetRect(allBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 5f), new Vector2(-8f, -5f));
 
                 for (int s = 0; s < bay.Sections.Count && s < 4; s++)
@@ -17376,6 +17401,13 @@ namespace TacSim.UI
                             string budgetNote = sp.Affordable ? "Fits credits" : $"Short {TacSimEconomyParsers.FormatMinorCreditsCompact(sp.ShortfallMinor)}";
                             string missNote = sp.MissingStorePartsCount > 0 ? $" · {sp.MissingStorePartsCount} NO_PART" : string.Empty;
                             if (sp.LaterStorePartsCount > 0) missNote += $" · 1 store part an order, {sp.LaterStorePartsCount} after it";
+                            // The picks of a preset: say what it did not pick.
+                            foreach (var pre in new[] { LatestBayTriagePlan.FullOverhaul, LatestBayTriagePlan.FlightReady, LatestBayTriagePlan.CombatReady })
+                            {
+                                if (pre.LeftOut.Length == 0 || pre.Tokens.Count != sp.Tokens.Count || !pre.Tokens.TrueForAll(sp.Tokens.Contains)) continue;
+                                missNote += $" · {pre.Label} leaves out {pre.LeftOut}";
+                                break;
+                            }
                             BayTriageBudgetSnapshot = $"Selected: {sp.JobCount} job(s) · Est. {sp.EstimatedCostText} · {sp.EstimatedTimeText} · {budgetNote}{missNote}";
                         }
                         else
@@ -17427,6 +17459,7 @@ namespace TacSim.UI
                         _selectedBayWorkTokens.AddRange(allPre.Tokens);
                         RefreshBayTriageSelectionUi();
                     });
+                    _bayTriageAllBtn.interactable = allPre.JobCount > 0;
                     SetRect(_bayTriageAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-72f, -4f));
                     _bayTriageClearBtn = CreateButton(triageRow.transform, "CLR", new Color(0.26f, 0.24f, 0.30f), () =>
                     {
@@ -17461,6 +17494,7 @@ namespace TacSim.UI
                         SetRect(togBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-8f, -3f));
                         _bayJobToggleBtns.Add(togBtn);
                     }
+                    RefreshBayTriageSelectionUi();
                 }
 
                 if (!string.IsNullOrEmpty(bay.FloorCostText) || !string.IsNullOrEmpty(bay.HoldDrawSummary) || !string.IsNullOrEmpty(bay.MagazineSplitSummary) || bay.HasBale || bay.ElsewhereNotices.Count > 0)
@@ -17508,8 +17542,8 @@ namespace TacSim.UI
                 }
                 if ((bay.InWorkshop || bay.AwayFromPort) && !bay.IsScrapped)
                 {
-                    _bayFitSlotInput = CreateMiniInput(ddRow.transform, "Slot", string.Empty);
-                    _bayFitPartInput = CreateMiniInput(ddRow.transform, "Part/Lot", string.Empty);
+                    _bayFitSlotInput = CreateCardInput(ddRow.transform, "Slot", string.Empty);
+                    _bayFitPartInput = CreateCardInput(ddRow.transform, "Part/Lot", string.Empty);
                     _bayFitPartBtn = CreateButton(ddRow.transform, "FIT PART", new Color(0.16f, 0.46f, 0.40f), () =>
                     {
                         string fCmd = TacSimEconomyParsers.BuildBayFitCommand(

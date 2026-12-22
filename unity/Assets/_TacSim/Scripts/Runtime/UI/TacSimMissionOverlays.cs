@@ -120,7 +120,24 @@ namespace TacSim.UI
             return true;
         }
         // Wave OB: Surface Mining Depth, Stealth Sounding, Route Plan, Mind Launch & Field Recovery helpers
-        private string _surfPostureMode = "return";
+        /// <summary>The posture each rig holds, in the server's own words. A rig it has not named is not here.</summary>
+        private readonly Dictionary<string, string> _surfPostures = new Dictionary<string, string>();
+        /// <summary>The slot and the mark, because the same slot on another carrier is another rig.</summary>
+        private string RigKey(int slot)
+        {
+            if (_surface != null)
+                foreach (var rig in _surface.OwnedRigs)
+                    if (rig.Slot == slot) return $"{slot} {rig.Mark}";
+            return slot.ToString(CultureInfo.InvariantCulture);
+        }
+        private string AddressedRigPosture =>
+            _surface != null && _surfPostures.TryGetValue(RigKey(_surface.AddressedRigSlot), out string posture) ? posture : string.Empty;
+        private void RefreshSurfacePostureLabel()
+        {
+            if (_surfPostureBtnLbl == null) return;
+            string posture = AddressedRigPosture;
+            _surfPostureBtnLbl.text = posture.Length > 0 ? $"POST: {posture}" : "POST";
+        }
         /// <summary>The second press of every button on these bars that spends or ends something.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private Button _surfQuietSoundBtn;
@@ -128,7 +145,6 @@ namespace TacSim.UI
         private Text _surfPostureBtnLbl;
         private Button _surfScrapBtn;
         private Text _surfScrapBtnLbl;
-        public string SurfacePostureModeSnapshot => _surfPostureMode;
         public bool IsSurfaceQuietSoundInteractable => _surfQuietSoundBtn != null && _surfQuietSoundBtn.interactable;
         public bool TriggerSurfaceQuietSoundForTests()
         {
@@ -157,15 +173,13 @@ namespace TacSim.UI
         }
         public bool TriggerSurfacePostureCycleForTests()
         {
-            _surfPostureMode = _surfPostureMode switch
+            string next = AddressedRigPosture switch
             {
-                "return" => "guard",
-                "guard" => "hold",
-                _ => "return"
+                "GUARD" => "hold",
+                "HOLD" => "return",
+                _ => "guard"
             };
-            if (_surfPostureBtnLbl != null)
-                _surfPostureBtnLbl.text = $"POST: {_surfPostureMode.ToUpperInvariant()}";
-            OnCommandRequested?.Invoke($"surface:posture:{_surfPostureMode}");
+            OnCommandRequested?.Invoke($"surface:posture:{next}");
             return true;
         }
         public bool TriggerSurfaceFieldRecoveryForTests(string action, string targetRef = "")
@@ -955,6 +969,12 @@ namespace TacSim.UI
         {
             if (string.IsNullOrWhiteSpace(plainLine)) return;
             string trimmed = plainLine.Trim();
+            if (TacSimEconomyParsers.TryReadRigPosture(trimmed, out int rigSlot, out string rigPosture))
+            {
+                _surfPostures[RigKey(rigSlot)] = rigPosture;
+                RefreshSurfacePostureLabel();
+                return;
+            }
             string low = trimmed.ToLowerInvariant();
             bool changed = false;
             const string guidPrefix = "helm guidance mode set:";
@@ -2566,6 +2586,8 @@ namespace TacSim.UI
             _orbitalQuestCommand = string.Empty;
             _orbitalQuestOpenGround = false;
             _surfReturnPortId = string.Empty;
+            _surfPostures.Clear();
+            RefreshSurfacePostureLabel();
             HighlightedSurfaceQuestStepForTests = string.Empty;
             if (_orbitalOpsBar != null) _orbitalOpsBar.SetActive(false);
             if (_orbitalQuestStrip != null) _orbitalQuestStrip.SetActive(false);
@@ -6197,7 +6219,7 @@ namespace TacSim.UI
             if (_surfQuietSoundBtn.GetComponentInChildren<Text>() != null) _surfQuietSoundBtn.GetComponentInChildren<Text>().fontSize = 9;
             var planShowBtn = CreateBtn(fieldDepthRow.transform, "PLAN", new Color(0.18f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("surface:plan_show"));
             if (planShowBtn.GetComponentInChildren<Text>() != null) planShowBtn.GetComponentInChildren<Text>().fontSize = 9;
-            _surfPostureBtn = CreateBtn(fieldDepthRow.transform, "POST: RETURN", new Color(0.22f, 0.30f, 0.46f), () => TriggerSurfacePostureCycleForTests());
+            _surfPostureBtn = CreateBtn(fieldDepthRow.transform, "POST", new Color(0.22f, 0.30f, 0.46f), () => TriggerSurfacePostureCycleForTests());
             _surfPostureBtnLbl = _surfPostureBtn.GetComponentInChildren<Text>();
             if (_surfPostureBtnLbl != null) _surfPostureBtnLbl.fontSize = 9;
             var towBtn = CreateBtn(fieldDepthRow.transform, "TOW", new Color(0.32f, 0.34f, 0.18f), () => OnCommandRequested?.Invoke("surface:tow"));
@@ -6274,6 +6296,7 @@ namespace TacSim.UI
             bool show = _surface != null && _surface.IsExcursionActive && (_arena == null || !_arena.IsArenaActive);
             _surfaceHudRoot.SetActive(show);
             if (!show) return;
+            RefreshSurfacePostureLabel();
 
             bool isHopperFull = _surface.HopperCapacityTonnes > 0 && _surface.HopperLoadedTonnes >= _surface.HopperCapacityTonnes;
             bool isLowBattery = _surface.BatteryPct <= 25;

@@ -3262,6 +3262,8 @@ namespace TacSim.UI
             var rep = new ParsedBayReport();
             if (rawLines == null || rawLines.Count == 0) return rep;
             string lastSection = string.Empty;
+            // The replace job of the line above: the server prints its part's line directly under it.
+            ParsedBayQuotedJob partLineOf = null;
 
             for (int i = 0; i < rawLines.Count; i++)
             {
@@ -3273,6 +3275,8 @@ namespace TacSim.UI
                     string raw = sublines[s];
                     string line = raw.Trim();
                     if (string.IsNullOrEmpty(line)) continue;
+                    var lineAbove = partLineOf;
+                    partLineOf = null;
 
                     if (RxBayAtRisk.IsMatch(line))
                     {
@@ -3380,6 +3384,7 @@ namespace TacSim.UI
                             CostText = jm.Groups[3].Value.Trim(),
                             HoursText = jm.Groups[4].Value.Trim()
                         });
+                        if (kind == "replace") partLineOf = rep.QuotedJobs[rep.QuotedJobs.Count - 1];
                         continue;
                     }
 
@@ -3389,9 +3394,10 @@ namespace TacSim.UI
                         rep.QuotedJobs[rep.QuotedJobs.Count - 1].StorePartCostText = spm.Groups[1].Value.Trim();
                         continue;
                     }
-                    if (RxBayStorePartNone.IsMatch(line) && rep.QuotedJobs.Count > 0)
+                    // An order that is refused for the same part says the same sentence.
+                    if (RxBayStorePartNone.IsMatch(line))
                     {
-                        rep.QuotedJobs[rep.QuotedJobs.Count - 1].StorePartUnavailable = line;
+                        if (lineAbove != null) lineAbove.StorePartUnavailable = line;
                         continue;
                     }
 
@@ -8695,6 +8701,19 @@ namespace TacSim.UI
             return $"@station/handoff #{id}/{st}";
         }
 
+        /// <summary>The posture a rig holds, from any answer of the server to `+tv/&lt;n&gt; posture` that names it.</summary>
+        public static bool TryReadRigPosture(string line, out int slot, out string posture)
+        {
+            slot = 0;
+            posture = string.Empty;
+            var m = RxAutonomyRigHold.Match(line);
+            if (!m.Success) m = RxAutonomyRigRelayed.Match(line);
+            if (!m.Success) m = RxAutonomyRigJammed.Match(line);
+            if (!m.Success) return false;
+            posture = m.Groups[m.Groups.Count - 1].Value.ToUpperInvariant();
+            return int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out slot);
+        }
+
         public static ParsedAutonomyAndCaptivesDesk ParseAutonomyAndCaptivesLines(IEnumerable<string> lines)
         {
             var desk = new ParsedAutonomyAndCaptivesDesk();
@@ -11904,6 +11923,10 @@ namespace TacSim.UI
             return $"{m / 60}h{(m % 60):00}";
         }
 
+        /// <summary>The labor of a job, and its part from the stores.</summary>
+        private static long BayJobCostMinor(ParsedBayQuotedJob job) =>
+            ParseBayQuoteCreditsMinor(job.CostText) + ParseBayQuoteCreditsMinor(job.StorePartCostText);
+
         private static BayTriageBucketSummary SummarizeBayBucket(
             string kind,
             string label,
@@ -11911,7 +11934,7 @@ namespace TacSim.UI
             string hullRef,
             long creditsMinor)
         {
-            var summary = new BayTriageBucketSummary { Kind = kind, Label = label, JobCount = jobs.Count };
+            var summary = new BayTriageBucketSummary { Kind = kind, Label = label };
             long costMinor = 0L;
             int mins = 0;
             int missing = 0;
@@ -11923,16 +11946,19 @@ namespace TacSim.UI
                 bool takesPart = !string.IsNullOrEmpty(job.StorePartCostText);
                 if (lacksPart) missing++;
                 if (takesPart) storeParts++;
-                // A preset picks what one order can take (ONE_STORE_PART in port/bay_work/mod.rs). The
-                // player's own selection stays as it is, with a warning.
-                bool orderable = kind == "selected" || (!lacksPart && (!takesPart || storeParts == 1));
-                if (orderable && !summary.Tokens.Exists(t => string.Equals(t, job.OrderToken, StringComparison.OrdinalIgnoreCase)))
+                // A preset picks, counts and prices what one order can take (ONE_STORE_PART in
+                // port/bay_work/mod.rs). The player's own selection stays as it is, with a warning.
+                if (kind != "selected" && (lacksPart || (takesPart && storeParts > 1))) continue;
+                summary.JobCount++;
+                if (!summary.Tokens.Exists(t => string.Equals(t, job.OrderToken, StringComparison.OrdinalIgnoreCase)))
                     summary.Tokens.Add(job.OrderToken);
-                costMinor += ParseBayQuoteCreditsMinor(job.CostText);
-                if (takesPart)
-                    costMinor += ParseBayQuoteCreditsMinor(job.StorePartCostText);
+                costMinor += BayJobCostMinor(job);
                 mins += ParseBayQuoteMinutes(job.HoursText);
             }
+            var leftOut = new List<string>();
+            if (kind != "selected" && missing > 0) leftOut.Add($"{missing} without a part in the stores");
+            if (kind != "selected" && storeParts > 1) leftOut.Add($"{storeParts - 1} for a later order");
+            summary.LeftOut = string.Join(", ", leftOut);
             long safeCredits = Math.Max(0L, creditsMinor);
             long shortfall = Math.Max(0L, costMinor - safeCredits);
             summary.EstimatedCostMinor = costMinor;
@@ -11988,6 +12014,24 @@ namespace TacSim.UI
                 FullOverhaul = SummarizeBayBucket("full_overhaul", "All Work", jobs, hullRef, creditsMinor),
                 Selected = SummarizeBayBucket("selected", "Selected", selectedJobs, hullRef, creditsMinor)
             };
+        }
+
+        /// <summary>
+        /// The order for all the work on <paramref name="target"/>. The server refuses `all` when it covers a
+        /// missing part or a second store part, so when the quote shows one the order names its jobs. Empty when
+        /// the stores lack the part of every job.
+        /// </summary>
+        public static string BuildBayFullOrder(ParsedBayReport bay, string target, out string leftOut)
+        {
+            leftOut = string.Empty;
+            if (bay != null && (string.Equals(bay.HullRef, target, StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(bay.HullName, target, StringComparison.OrdinalIgnoreCase)))
+            {
+                var all = SummarizeBayBucket("full_overhaul", "All Work", bay.QuotedJobs, target, 0L);
+                leftOut = all.LeftOut;
+                if (leftOut.Length > 0) return all.OrderCommand;
+            }
+            return $"+bay/order {target}=all";
         }
 
         private static string NormalizeCorridorHubId(string raw)
@@ -13112,9 +13156,9 @@ namespace TacSim.UI
             string fallbackHullRef = null)
         {
             string hullRef = !string.IsNullOrEmpty(bay?.HullRef) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
-            long creditsMinor = trade != null ? trade.CreditsMinor : 0L;
-            var triage = BuildBayTriagePlan(bay, creditsMinor, null, hullRef);
-            long repairCost = triage.FullOverhaul.EstimatedCostMinor;
+            long repairCost = 0L;
+            if (bay != null)
+                foreach (var job in bay.QuotedJobs) repairCost += BayJobCostMinor(job);
 
             var plan = new BayStripVsRepairPlan
             {
@@ -37502,6 +37546,8 @@ namespace TacSim.UI
         public int MissingStorePartsCount;
         /// <summary>Parts in the stores that wait for a later order: an order fits one.</summary>
         public int LaterStorePartsCount;
+        /// <summary>What a preset does not order, in words. Empty for the player's own selection.</summary>
+        public string LeftOut = string.Empty;
         public bool Affordable;
         public long ShortfallMinor;
         public string OrderCommand = string.Empty;
