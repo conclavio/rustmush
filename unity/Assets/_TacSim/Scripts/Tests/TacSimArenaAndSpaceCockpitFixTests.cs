@@ -10,6 +10,7 @@ using TacSim.Space;
 using TacSim.UI;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace TacSim.Tests
@@ -86,6 +87,40 @@ namespace TacSim.Tests
         {
             var ensure = typeof(TacSimHudController).GetMethod("EnsureEventSystem", BindingFlags.Static | BindingFlags.NonPublic);
             Assert.IsFalse(((EventSystem)ensure.Invoke(null, null)).sendNavigationEvents);
+        }
+
+        /// <summary>Types a line into the private field and presses Enter. Unity takes the focus away after the submit.</summary>
+        private static bool FocusedAfterEnter(object owner, string fieldName, string line)
+        {
+            var input = (InputField)owner.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner);
+            input.DeactivateInputField();
+            input.text = line;
+            input.onSubmit.Invoke(line);
+            // Unity gives a field the focus it asked for in LateUpdate.
+            typeof(InputField).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(input, null);
+            return input.isFocused;
+        }
+
+        [Test]
+        public void B442_AFieldThatSentALineIsReadyForTheNextOne()
+        {
+            var hud = BuildHud(null, null);
+            var sent = new List<string>();
+            hud.OnCommandSubmitted += sent.Add;
+            hud.ShowDetailModal("CLERK", "Yes?", npcName: "Clerk");
+            Assert.IsTrue(FocusedAfterEnter(hud, "_npcSayInput", "hello"));
+            hud.ShowDetailModal("CO-OP", "Enter name:", commandPrefix: "+coop/enroll");
+            Assert.IsTrue(FocusedAfterEnter(hud, "_npcSayInput", "Kestrel"));
+            Assert.IsFalse(FocusedAfterEnter(hud, "_npcSayInput", ""), "Enter on an empty field leaves it");
+            CollectionAssert.AreEqual(new[] { "say Clerk, hello", "+coop/enroll Kestrel" }, sent);
+
+            sent.Clear();
+            hud.SocialModal.OnCommandRequested += sent.Add;
+            hud.SocialModal.ApplyComsysPanel(JsonNode.Parse(@"{ ""channels"": [ { ""name"": ""Trade"", ""alias"": ""tr"" } ] }"));
+            hud.SocialModal.SetOpen(true, SocialModalTab.Channels);
+            sent.Clear();
+            Assert.IsTrue(FocusedAfterEnter(hud.SocialModal, "_chanSpeakInput", "ore for sale"));
+            CollectionAssert.AreEqual(new[] { "tr ore for sale" }, sent);
         }
 
         [Test]

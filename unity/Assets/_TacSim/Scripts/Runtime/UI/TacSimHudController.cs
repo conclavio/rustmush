@@ -1597,8 +1597,9 @@ namespace TacSim.UI
                 es.gameObject.AddComponent<StandaloneInputModule>();
             }
             // A clicked button stays selected, and Unity presses the selected button again on Space or Enter
-            // and moves the selection on W, A, S and D. Those keys fire and drive here. Text fields read their
-            // own keys and do not need this.
+            // and moves the selection on W, A, S and D. Those keys fire and drive here. A focused text field reads
+            // its own keys. Enter does not focus a field again once it has sent its line, so a field that is
+            // written to line after line takes the focus back itself.
             es.sendNavigationEvents = false;
             return es;
         }
@@ -5246,15 +5247,12 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(cleanSpoken)) return;
 
             if (!string.IsNullOrEmpty(_modalCommandPrefix))
-            {
                 OnCommandSubmitted?.Invoke($"{_modalCommandPrefix} {cleanSpoken}");
-                return;
-            }
-
-            if (MushProtocol.TryValidateSafeKeywordOrName(_activeNpcTargetName, out string safeNpcTarget))
+            else if (MushProtocol.TryValidateSafeKeywordOrName(_activeNpcTargetName, out string safeNpcTarget))
                 OnCommandSubmitted?.Invoke($"say {safeNpcTarget}, {cleanSpoken}");
             else
                 OnCommandSubmitted?.Invoke($"say {cleanSpoken}");
+            _npcSayInput.ActivateInputField();
         }
 
         private void SubmitChatInput()
