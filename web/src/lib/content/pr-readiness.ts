@@ -1,6 +1,7 @@
 // Automated PR Readiness Gate, Schema Risk Classifier & Structured PR Body
 // Composer for the Content Studio Source-Tree Workspace (Content Studio PR 40).
 import type { PackSummary } from "./store";
+import { sha256HexUtf8 } from "./mind-envelope-studio";
 import { buildPackDependencyDag } from "./pack-dependency-dag";
 import { computeSemanticDiff } from "./semantic-diff";
 import {
@@ -389,12 +390,20 @@ export function evaluatePrReadiness(
     });
   }
 
-  // Gate 2: Dependency Graph & Requires Pins. A pin that misses a pack staged beside it would put
-  // two files that contradict each other into one pull request, so that drift blocks.
+  // Gate 2: Dependency Graph & Requires Pins. A pin on a version that is neither staged here nor in
+  // the repository names a text that is in no file: the packs would not load, so the drift blocks.
   const stagedNodeIds = new Set(dag.nodes.filter((n) => n.staged).map((n) => n.id));
-  const stagedDrift = dag.edges.filter(
-    (e) => e.status === "version_drift" && stagedNodeIds.has(e.toPackId),
-  );
+  const drift = dag.edges.filter((e) => e.status === "version_drift");
+  const drifted = (staged: boolean): string =>
+    drift
+      .filter((e) => stagedNodeIds.has(e.toPackId) === staged)
+      .map(
+        (e) =>
+          `${e.fromPackId} pins ${e.toPackId}@${e.requiredVersion}, ${staged ? "staged is" : "the repository has"} ${e.actualVersion}`,
+      )
+      .join("; ");
+  const stagedDrift = drifted(true);
+  const unstagedDrift = drifted(false);
   if (dag.cyclePackIds.length > 0) {
     gates.push({
       id: "dag",
@@ -402,21 +411,26 @@ export function evaluatePrReadiness(
       status: "block",
       detail: `Circular manifest dependency detected (${dag.cyclePackIds.join(", ")}).`,
     });
-  } else if (stagedDrift.length > 0) {
+  } else if (stagedDrift) {
     gates.push({
       id: "dag",
       label: "Dependencies",
       status: "block",
-      detail: `${stagedDrift.length} pin(s) do not match the staged version: ${stagedDrift
-        .map((e) => `${e.fromPackId} pins ${e.toPackId}@${e.requiredVersion}, staged is ${e.actualVersion}`)
-        .join("; ")}. Run Check & Sign All.`,
+      detail: `A pin does not match the staged version: ${stagedDrift}. Run Check & Sign All.`,
     });
-  } else if (dag.driftCount > 0 || dag.missingCount > 0) {
+  } else if (unstagedDrift) {
+    gates.push({
+      id: "dag",
+      label: "Dependencies",
+      status: "block",
+      detail: `A pin names a version that is in no file: ${unstagedDrift}. Add the pinned pack to this pull request, or sync the pins.`,
+    });
+  } else if (dag.missingCount > 0) {
     gates.push({
       id: "dag",
       label: "Dependencies",
       status: "warn",
-      detail: `${dag.driftCount} drifted pin(s), ${dag.missingCount} missing dependency ref(s).`,
+      detail: `${dag.missingCount} missing dependency ref(s).`,
     });
   } else {
     gates.push({
@@ -426,6 +440,19 @@ export function evaluatePrReadiness(
       detail: `Acyclic publish order (${dag.publishOrder.length} staged pack(s)).`,
     });
   }
+
+  // A manifest was checked against what the server held then, and its script or envelope may have
+  // changed here since.
+  const staleManifestPins = findStaleManifestPins(stagedFiles);
+  gates.push({
+    id: "doctrine",
+    label: "Doctrine Digests",
+    status: staleManifestPins.length > 0 ? "block" : "pass",
+    detail:
+      staleManifestPins.length > 0
+        ? `${staleManifestPins.join("; ")}. Correct the digest, publish the changed file, and check the manifest again.`
+        : "Every staged manifest holds the digests of the files staged with it.",
+  });
 
   // Gate 3: Source-Tree Preflight Drift
   if (!preflight) {
@@ -560,6 +587,27 @@ export function evaluatePrReadiness(
     fileRisks,
     gates,
   };
+}
+
+/** Each digest in a staged manifest that is not that of the text this pull request writes. */
+function findStaleManifestPins(stagedFiles: ReadonlyArray<StagedWorkspaceFile>): string[] {
+  const byPath = new Map(stagedFiles.map((f) => [fullRepoPath(f.repoPath), f]));
+  const stale: string[] = [];
+  for (const [path, file] of byPath) {
+    const doc = file.currentDoc;
+    if (!path.endsWith(".manifest.json") || !doc || typeof doc !== "object" || Array.isArray(doc)) continue;
+    const stem = path.slice(0, -".manifest.json".length);
+    for (const [field, siblingPath] of [
+      ["source_sha256", `${stem}.rhai`],
+      ["envelope_sha256", `${stem}.envelope.json`],
+    ] as const) {
+      const sibling = byPath.get(siblingPath);
+      if (!sibling || doc[field] === undefined) continue;
+      const digest = sha256HexUtf8(formatStagedFileContent(sibling.repoPath, sibling.currentDoc));
+      if (doc[field] !== digest) stale.push(`${file.repoPath} needs ${field} ${digest} for ${sibling.repoPath}`);
+    }
+  }
+  return stale;
 }
 
 /**

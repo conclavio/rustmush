@@ -423,6 +423,50 @@ namespace TacSim.Tests
             Assert.AreEqual("block", Gate(1).Status);
             Assert.That(Gate(1).Detail, Does.Contain("tacsim.cast.dep pins tacsim.lane.up@1, staged is 2"));
             Assert.AreEqual("pass", Gate(2).Status);
+
+            // The pinned pack is not staged, so only the repository's version of it is in a file.
+            StudioPrReadinessGate Alone(int pin)
+            {
+                var ws = new ContentWorkspaceChangeSet();
+                ws.StageEdit("tacsim.cast.dep", "cast/dep.json", null,
+                    JsonNode.Parse($@"{{""manifest"":{{""id"":""tacsim.cast.dep"",""version"":2,""requires"":[{{""id"":""tacsim.lane.up"",""version"":{pin}}}]}}}}"));
+                var packs = new[] { new StudioPackSummary { Id = "tacsim.lane.up", RepoPath = "lane/up.json", Version = 1 } };
+                return TacSimPrReadinessModel.Evaluate(ws.GetAllFiles(), packs).Gates.Find(g => g.Id == "dag");
+            }
+            Assert.AreEqual("block", Alone(2).Status);
+            Assert.That(Alone(2).Detail, Does.Contain("tacsim.cast.dep pins tacsim.lane.up@2, the repository has 1"));
+            Assert.AreEqual("pass", Alone(1).Status);
+        }
+
+        [Test]
+        public void AManifestWithTheDigestsOfOtherFilesBlocks()
+        {
+            const string stem = "minds/house/new";
+            const string script = "fn think(v, c) {}";
+            var envelope = JsonNode.Parse(@"{""schema"":{""sections"":[]}}");
+            StudioPrReadinessGate Gate(string source, string env, bool alone = false)
+            {
+                var ws = new ContentWorkspaceChangeSet();
+                if (!alone)
+                {
+                    var doc = JsonNode.Parse(@"{""kind"":""mind_script"",""repo_path"":""minds/house/new.rhai""}");
+                    doc["source"] = JsonNode.FromString(script);
+                    ws.StageEdit(stem + ".rhai", stem + ".rhai", null, doc);
+                    ws.StageEdit(stem + ".envelope.json", stem + ".envelope.json", null, envelope);
+                }
+                ws.StageEdit(stem + ".manifest.json", stem + ".manifest.json", null,
+                    JsonNode.Parse($@"{{""source_sha256"":""{source}"",""envelope_sha256"":""{env}""}}"));
+                return TacSimPrReadinessModel.Evaluate(ws.GetAllFiles()).Gates.Find(g => g.Id == "doctrine");
+            }
+            // The pins are over the files that the pull request writes.
+            string right = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(script + "\n");
+            string rightEnvelope = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(envelope.ToPrettyJson() + "\n");
+            string wrong = new string('0', 64);
+            Assert.AreEqual("pass", Gate(right, rightEnvelope).Status);
+            Assert.AreEqual("block", Gate(wrong, rightEnvelope).Status);
+            Assert.That(Gate(wrong, rightEnvelope).Detail, Does.Contain($"needs source_sha256 {right} for minds/house/new.rhai"));
+            Assert.That(Gate(right, wrong).Detail, Does.Contain("needs envelope_sha256"));
+            Assert.AreEqual("pass", Gate(wrong, wrong, true).Status);
         }
     }
 }

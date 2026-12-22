@@ -3135,7 +3135,7 @@ export function buildNewMindDoctrineDraft(opts: {
         registrationSnippet: newPackRegistrationSnippet(scriptPath, scriptPath),
       },
     ],
-    summary: `Generated ${arch} mind doctrine triad ${label} (Class ${declaredClass}, ${opsCeiling} ops, ${profiles.length} presets, 3 files). To publish them, publish the envelope and the script before the manifest, which pins both.`,
+    summary: `Generated ${arch} mind doctrine triad ${label} (Class ${declaredClass}, ${opsCeiling} ops, ${profiles.length} presets, 3 files). Publish the envelope and the script before you check the manifest, which pins both.`,
   };
 }
 

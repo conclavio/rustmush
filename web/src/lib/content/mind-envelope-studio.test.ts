@@ -335,12 +335,14 @@ describe("mind-envelope-studio", () => {
     expect(before.findings.some((f) => f.code === "SOURCE_SHA256_MISMATCH")).toBe(true);
     expect(before.findings.some((f) => f.code === "ENVELOPE_SHA256_MISMATCH")).toBe(true);
 
-    const after = auditDoctrineTriad(script, SAMPLE_ENVELOPE, {
+    const right: JsonValue = {
       ...(pinnedManifest as Record<string, JsonValue>),
       source_sha256: sha256HexUtf8(script),
       envelope_sha256: sha256HexUtf8(`${JSON.stringify(SAMPLE_ENVELOPE, null, 2)}\n`),
-    });
-    expect(after.findings).toEqual([]);
+    };
+    expect(auditDoctrineTriad(script, SAMPLE_ENVELOPE, right).findings).toEqual([]);
+    // The pins are over the file that the pull request writes, whose last line ends.
+    expect(auditDoctrineTriad(script.trimEnd(), SAMPLE_ENVELOPE, right).findings).toEqual([]);
   });
 
   it("verifies all shipped TacSim mind envelopes, manifests, and Rhai scripts pass Mind Suite readiness", () => {

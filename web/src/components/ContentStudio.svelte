@@ -1230,14 +1230,25 @@
   }
 
   function revertStagedFile(packId: string): void {
+    const others = workspace.list().filter((f) => f.id !== packId);
+    const signed = others.filter((f) => f.checked);
+    const open = workspace.get(selectedPackId);
     const removed = workspace.revert(packId);
     syncWorkspaceSnapshot();
-    if (removed && packId === selectedPackId && removed.baselineDoc) {
-      baselineJson = removed.baselineDoc;
-      documentJson = JSON.parse(JSON.stringify(removed.baselineDoc)) as JsonValue;
+    if (!removed) return;
+    if (open?.baselineDoc && !workspace.get(selectedPackId)) {
+      baselineJson = open.baselineDoc;
+      documentJson = JSON.parse(JSON.stringify(open.baselineDoc)) as JsonValue;
       rawEditorText = JSON.stringify(documentJson, null, 2);
-      statusMessage = `Reverted ${removed.repoPath}.`;
+    } else {
+      showActiveStagedCopy();
     }
+    const paths = (files: StagedWorkspaceFile[]): string => files.map((f) => f.repoPath).join(", ");
+    const left = others.filter((f) => !workspace.get(f.id));
+    const unsigned = signed.filter((f) => workspace.get(f.id)?.checked === false);
+    statusMessage = `Reverted ${removed.repoPath}.`;
+    if (left.length > 0) statusMessage += ` These only followed its new version and left too: ${paths(left)}.`;
+    if (unsigned.length > 0) statusMessage += ` These must be signed again: ${paths(unsigned)}.`;
   }
 
   function revertAllStagedFiles(): void {

@@ -392,6 +392,26 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(JSON.stringify(ws.get("dep")!.currentDoc)).toBe(before);
   });
 
+  it("releases the pins that a check raised when the checked pack leaves", () => {
+    const ws = new ContentWorkspace();
+    const follower = packDoc("follower", 1, [["root", 2]]);
+    const edited = packDoc("edited", 5, [["root", 2]]);
+    ws.stageEdit("root", "atlas/root.json", packDoc("root", 2, []), packDoc("root", 3, []));
+    ws.stageEdit("edited", "cast/edited.json", edited, packDoc("edited", 5, [["root", 2]], "author's text"));
+    ws.markChecked("root", "atlas/root.json", packDoc("root", 3, []), "r", [], [
+      cascadeEntry(packDoc("follower", 2, [["root", 3]]), follower, "f"),
+      cascadeEntry(packDoc("edited", 6, [["root", 3]]), edited, "e"),
+    ]);
+    ws.markChecked("edited", "cast/edited.json", ws.get("edited")!.currentDoc, "e2", [], []);
+    expect(ws.list().map((f) => f.checked)).toEqual([true, true, true]);
+
+    ws.revert("root");
+    expect(ws.list().map((f) => f.id)).toEqual(["edited"]);
+    expect(manifestIn(ws, "edited").requires).toEqual([{ id: "root", version: 2 }]);
+    expect(ws.get("edited")!.checked).toBe(false);
+    expect((ws.get("edited")!.currentDoc as { entries: { note: string } }).entries.note).toBe("author's text");
+  });
+
   it("B-044: names a kept copy after the text in it, and raises above the live version", () => {
     const ws = new ContentWorkspace();
     // Version 5 is in the repository, and version 6 was published live and never merged.

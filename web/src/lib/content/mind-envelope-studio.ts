@@ -1,6 +1,7 @@
 // Visual Mind Envelope UI Schema, Preset Tuning Deck & House Doctrine Manifest
 // analyzer/editor (Content Studio PR 38).
 import type { JsonValue } from "../proto";
+import { formatStagedFileContent } from "./workspace-pr";
 import {
   MIND_SANDBOX_MAX_FUNCTIONS,
   MIND_SANDBOX_MAX_MEMORY_KEY_CHARS,
@@ -20,6 +21,14 @@ const SHA256_K = new Uint32Array([
   0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
+
+/**
+ * The text that a pull request writes for a script. A pin holds the digest of this text, and the
+ * server's Check compares the two.
+ */
+export function mindScriptFileText(source: string): string {
+  return source === "" ? "" : formatStagedFileContent("script.rhai", source);
+}
 
 /** Pure synchronous SHA-256 hex digest over UTF-8 bytes, matching `mush_roll::source_digest`. */
 export function sha256HexUtf8(text: string): string {
@@ -834,7 +843,8 @@ export function auditDoctrineTriad(
   manifestDoc: JsonValue | null,
   envelopeRawText?: string,
 ): DoctrineTriadReport {
-  const script = analyzeMindScript(scriptSource);
+  const scriptText = mindScriptFileText(scriptSource);
+  const script = analyzeMindScript(scriptText);
   const env = analyzeMindEnvelope(envelopeDoc);
   const man = analyzeDoctrineManifest(manifestDoc);
   const findings: DoctrineTriadFinding[] = [];
@@ -902,7 +912,7 @@ export function auditDoctrineTriad(
       });
     }
     if (man.sourceSha256 && scriptSource.length > 0) {
-      const expectedSrcSha = sha256HexUtf8(scriptSource);
+      const expectedSrcSha = sha256HexUtf8(scriptText);
       if (man.sourceSha256 !== expectedSrcSha) {
         findings.push({
           severity: "error",

@@ -24,6 +24,7 @@
 //!   failures still refuse boot. This never upgrades a dependency implicitly.
 //! - A latch that is **newer** than the shipped pack is a trial that staff published in the studio.
 //!   It stays, and a new pack that pins the shipped version is applied over it.
+//! - A latch at the **same** version with another text is left alone too, with a warning.
 //! - A first-boot pack that will not apply, or stops with an entry anomaly,
 //!   **fails boot** with the pack and cause (16c cut L, T-85). The host does not
 //!   persist boot output or open listeners after that failure. This supersedes
@@ -233,11 +234,34 @@ impl GameModule for ContentModule {
                         "content: a newer version of a shipped pack is available; `@atlas/pack plan` shows the diff"
                     );
                 }
+                Some(latch)
+                    if latch.version() == pack.manifest().version()
+                        && ctx.state::<ContentState>().is_some_and(|slot| {
+                            holds_another_text(&slot.latches, &latch, pack)
+                        }) =>
+                {
+                    tracing::warn!(
+                        pack = %id,
+                        version = latch.version(),
+                        "content: this world holds another text under the version of the shipped pack, and the shipped text is not in it; `@atlas/pack plan` shows the diff"
+                    );
+                }
                 Some(_) => {}
             }
         }
         Ok(())
     }
+}
+
+/// Whether `latch` was made from another text than `pack`. A pack that was applied over a trial of a
+/// required pack pins the trial, and that alone is no other text.
+fn holds_another_text(latches: &Latches, latch: &Applied, pack: &Pack) -> bool {
+    latch.digest() != pack.manifest().digest()
+        && !pack
+            .raised(pack.manifest().version(), |pin| {
+                latches.newer_than(&pin.id, pin.version)
+            })
+            .is_ok_and(|raised| raised.manifest().digest() == latch.digest())
 }
 
 /// Run every pre-mutation check against this world's latches and composed appliers
@@ -318,4 +342,65 @@ fn with_state<T>(
         slot.latches = latches;
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mush_core::{ClockRef, ClockStamp};
+
+    fn pack(id: &str, version: u32, name: &str, requires: serde_json::Value) -> Pack {
+        let pack: Pack = serde_json::from_value(serde_json::json!({
+            "manifest": {
+                "id": id,
+                "version": version,
+                "kind": "neighborhood",
+                "digest": "0".repeat(64),
+                "requires": requires,
+            },
+            "entries": {"one": {"kind": "thing", "def": {"name": name}}},
+        }))
+        .unwrap();
+        pack.raised(version, |_| None).unwrap()
+    }
+
+    fn latch(pack: &Pack) -> Applied {
+        let at = ClockStamp {
+            clock: ClockRef::WorldIc { generation: 1 },
+            at: 0,
+        };
+        let manifest = pack.manifest();
+        Applied::new(
+            manifest.id().clone(),
+            manifest.version(),
+            manifest.digest(),
+            at,
+            BTreeMap::new(),
+            false,
+            None,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_shipped_text_under_the_version_of_a_trial_is_another_text() {
+        let none = serde_json::json!([]);
+        let shipped = pack("cast", 3, "merged", none.clone());
+        let mut latches = Latches::new();
+        assert!(!holds_another_text(&latches, &latch(&shipped), &shipped));
+        let trial = latch(&pack("cast", 3, "trial", none.clone()));
+        assert!(holds_another_text(&latches, &trial, &shipped));
+
+        // Applied over a trial of a required pack: the pin differs, and the text does not.
+        let pinned = pack(
+            "cast",
+            3,
+            "merged",
+            serde_json::json!([{"id": "base", "version": 2}]),
+        );
+        let over = latch(&pinned.raised(3, |_| Some(5)).unwrap());
+        assert!(holds_another_text(&latches, &over, &pinned));
+        latches.set(latch(&pack("base", 5, "trial", none)));
+        assert!(!holds_another_text(&latches, &over, &pinned));
+    }
 }

@@ -2839,7 +2839,7 @@ namespace TacSim.UI
                     Doc = manifestDoc,
                     RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(manifestPath, manifestPath),
                 },
-                Summary = $"Generated {arch} mind doctrine triad {label} (Class {declaredClass}, {opsCeiling} ops, {profilesArr.Count} presets, 3 files). To publish them, publish the envelope and the script before the manifest, which pins both.",
+                Summary = $"Generated {arch} mind doctrine triad {label} (Class {declaredClass}, {opsCeiling} ops, {profilesArr.Count} presets, 3 files). Publish the envelope and the script before you check the manifest, which pins both.",
             };
             result.Companions.Add(new WizardGeneratedFile
             {

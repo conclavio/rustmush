@@ -2,7 +2,7 @@
 // (`field/raiders.json`), and Space Picket Cast (`space/picket_cast.json`)
 // Studio model, geometry/intercept calculators, validators, and patchers (PR 24).
 import type { JsonValue } from "../proto";
-import { sha256HexUtf8 } from "./mind-envelope-studio";
+import { mindScriptFileText, sha256HexUtf8 } from "./mind-envelope-studio";
 import type { CatalogData } from "./store";
 
 export const RAMP_REACH_CELLS = 4;
@@ -491,7 +491,7 @@ export function picketDigestState(
   if (!HEX64_RE.test(sha256)) return "malformed";
   const source = doctrineSources?.[doctrine];
   if (typeof source !== "string") return "unchecked";
-  return sha256HexUtf8(source) === sha256 ? "match" : "stale";
+  return sha256HexUtf8(mindScriptFileText(source)) === sha256 ? "match" : "stale";
 }
 
 /** The doctrine texts among a workspace's documents, by doctrine name. */
@@ -629,7 +629,7 @@ export function updatePicketActor(
   const actor = clone[actorKey] as Record<string, unknown>;
   Object.assign(actor, patch);
   const source = patch.doctrine === undefined ? undefined : doctrineSources?.[patch.doctrine];
-  if (typeof source === "string") actor.doctrine_sha256 = sha256HexUtf8(source);
+  if (typeof source === "string") actor.doctrine_sha256 = sha256HexUtf8(mindScriptFileText(source));
   return clone as JsonValue;
 }
 
@@ -1264,7 +1264,7 @@ export function repairPicketDigests(
     const trimmed = pinned.trim();
     const right =
       typeof source === "string"
-        ? sha256HexUtf8(source)
+        ? sha256HexUtf8(mindScriptFileText(source))
         : HEX64_ANYCASE_RE.test(trimmed)
           ? trimmed.toLowerCase()
           : pinned;

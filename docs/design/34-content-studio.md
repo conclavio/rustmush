@@ -23,7 +23,7 @@
 >     `crates/tacsim/tests/support/studio_wizards/`, and a Rust test runs the service's own Check and
 >     Publish on it.
 >   - The manifest of the mind wizard pins the files that a pull request writes for its envelope and its
->     script. Publish those two first, and the manifest last.
+>     script. Publish those two first. Check refuses the manifest until the server has both.
 >   - A new station is published in an order: its region, the station, its cast. Check refuses a pack
 >     until the packs it requires are published. The wizard says so.
 >   - The corridor and raider wizards are hidden on both clients. The game reads one lane file and one
@@ -59,9 +59,16 @@
 >   - A `terms.port`, `origin` or `destination` is a port's venue word (`ceres`), never its entry id
 >     (`ceres_port`).
 >   - An NPC's name must be free in the world.
+>   - Text that changed after its trial is a second text. Check raises its version above the trial's, so
+>     that the world takes the merged file for a new one.
 >   - An arena needs its ground. If this world does not have the ground pack yet, publish that first.
 > - **To change a house mind's envelope and its manifest,** publish the envelope first. Check then
 >   compares the manifest's digest with the text that a pull request writes for the stored envelope.
+> - **A person keeps the quest service.** A quest pack gives it to the people of another pack that it
+>   names. A new text of such a person, published or applied, leaves it with them.
+> - **A pull request must hold together.** Both clients block it when a pin names a version that is
+>   neither staged nor in the repository, and when a manifest's digest is not that of the script or
+>   envelope staged beside it. Taking a pack out of the workspace puts the pins on it back.
 > - **There is a third exit.** With the content pull request service switched on
 >   ([ops.md](../ops.md#content-pull-requests)), the workspace is committed to a branch of a
 >   checkout and can be pushed as a pull request.

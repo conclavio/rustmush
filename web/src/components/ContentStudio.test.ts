@@ -524,6 +524,34 @@ describe("ContentStudio.svelte", () => {
     }
   });
 
+  it("a file that only followed a reverted one leaves with it, and the studio names it", async () => {
+    globalThis.localStorage.clear();
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Varga") } });
+    await fireEvent.click(screen.getByRole("button", { name: "Check & Sign" }));
+    const pack = JSON.parse(crewNamed("Varga")) as { manifest: { version: number } };
+    const shipped = pack.manifest.version;
+    pack.manifest.version = shipped + 1;
+    const follower = (version: number, pin: number): JsonValue => ({
+      manifest: { id: "tacsim.quests.follower", version, requires: [{ id: "tacsim.crew.ceres", version: pin }] },
+      entries: {},
+    });
+    client.reply(lastInvoke(client, "check").id, {
+      status: "checked", id: "tacsim.crew.ceres", repo_path: "crew/ceres.json", refusals: [], pack, digest: "1".repeat(64),
+      cascade: [{
+        id: "tacsim.quests.follower", repo_path: "quests/follower.json", version: 2, digest: "2".repeat(64),
+        pack: follower(2, shipped + 1), baseline: follower(1, shipped),
+      }],
+    } as unknown as ContentStudioResponse);
+    await waitFor(() => expect(stagedInStorage()).toHaveLength(2));
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    await fireEvent.click(screen.getAllByRole("button", { name: "Revert" })[0]!);
+    expect(stagedInStorage()).toEqual([]);
+    expect(screen.getByText(/Reverted crew\/ceres\.json\..*left too: quests\/follower\.json/)).toBeTruthy();
+  });
+
   it("B-159: a batch edit can still be undone after an edit elsewhere and another pack opened", async () => {
     await openTwoStaged();
     const before = texts();

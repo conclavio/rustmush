@@ -305,12 +305,20 @@ namespace TacSim.UI
 
             if (dag.CyclePackIds.Count > 0)
                 AddGate(report, "dag", "Dependencies", "block", $"Circular manifest dependency detected ({string.Join(", ", dag.CyclePackIds)}).");
-            else if (StagedDriftDetail(dag, out string driftDetail))
-                AddGate(report, "dag", "Dependencies", "block", driftDetail);
-            else if (dag.DriftCount > 0 || dag.MissingCount > 0)
-                AddGate(report, "dag", "Dependencies", "warn", $"{dag.DriftCount} drifted pin(s), {dag.MissingCount} missing dependency ref(s).");
+            else if (DriftedPins(dag, true) is string stagedDrift)
+                AddGate(report, "dag", "Dependencies", "block", $"A pin does not match the staged version: {stagedDrift}. Run Check & Sign All.");
+            else if (DriftedPins(dag, false) is string unstagedDrift)
+                AddGate(report, "dag", "Dependencies", "block", $"A pin names a version that is in no file: {unstagedDrift}. Add the pinned pack to this pull request, or sync the pins.");
+            else if (dag.MissingCount > 0)
+                AddGate(report, "dag", "Dependencies", "warn", $"{dag.MissingCount} missing dependency ref(s).");
             else
                 AddGate(report, "dag", "Dependencies", "pass", $"Acyclic publish order ({dag.PublishOrder.Count} staged pack(s)).");
+
+            var stalePins = StaleManifestPins(files);
+            if (stalePins.Count > 0)
+                AddGate(report, "doctrine", "Doctrine Digests", "block", $"{string.Join("; ", stalePins)}. Correct the digest, publish the changed file, and check the manifest again.");
+            else
+                AddGate(report, "doctrine", "Doctrine Digests", "pass", "Every staged manifest holds the digests of the files staged with it.");
 
             if (preflight == null)
             {
@@ -922,7 +930,9 @@ namespace TacSim.UI
         /// Name the pins that miss the version of a pack staged beside them. They would put two files
         /// that contradict each other into one pull request.
         /// </summary>
-        private static bool StagedDriftDetail(StudioPackDependencyDagReport dag, out string detail)
+        // The pins on a version that is neither staged here nor in the repository, to the packs that are
+        // staged or to those that are not. Null when there are none.
+        private static string DriftedPins(StudioPackDependencyDagReport dag, bool toStaged)
         {
             var staged = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < dag.Nodes.Count; i++)
@@ -931,11 +941,36 @@ namespace TacSim.UI
             for (int i = 0; i < dag.Edges.Count; i++)
             {
                 var e = dag.Edges[i];
-                if (e.Status == DependencyEdgeStatus.VersionDrift && staged.Contains(e.ToPackId))
-                    drifts.Add($"{e.FromPackId} pins {e.ToPackId}@{e.RequiredVersion}, staged is {e.ActualVersion}");
+                if (e.Status == DependencyEdgeStatus.VersionDrift && staged.Contains(e.ToPackId) == toStaged)
+                    drifts.Add($"{e.FromPackId} pins {e.ToPackId}@{e.RequiredVersion}, {(toStaged ? "staged is" : "the repository has")} {e.ActualVersion}");
             }
-            detail = $"{drifts.Count} pin(s) do not match the staged version: {string.Join("; ", drifts)}. Run Check & Sign All.";
-            return drifts.Count > 0;
+            return drifts.Count > 0 ? string.Join("; ", drifts) : null;
+        }
+
+        // Each digest in a staged manifest that is not that of the text this pull request writes. A
+        // manifest was checked against what the server held then, and its files may have changed since.
+        private static List<string> StaleManifestPins(IReadOnlyList<StagedContentFile> files)
+        {
+            const string ext = ".manifest.json";
+            var stale = new List<string>();
+            var byPath = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+            for (int i = 0; files != null && i < files.Count; i++)
+                if (files[i] != null) byPath[TacSimContentPrCoordinator.FullRepoPath(files[i].RepoPath)] = files[i];
+            foreach (var kv in byPath)
+            {
+                var doc = kv.Value.SignedDoc ?? kv.Value.CurrentDoc;
+                if (!kv.Key.EndsWith(ext, StringComparison.Ordinal) || doc == null || !doc.IsObject) continue;
+                string stem = kv.Key.Substring(0, kv.Key.Length - ext.Length);
+                foreach (var (field, sibling) in new[] { ("source_sha256", ".rhai"), ("envelope_sha256", ".envelope.json") })
+                {
+                    if (!doc.ContainsKey(field) || !byPath.TryGetValue(stem + sibling, out StagedContentFile file)) continue;
+                    string digest = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(
+                        TacSimContentPrCoordinator.FormatStagedFileContent(file.RepoPath, file.SignedDoc ?? file.CurrentDoc));
+                    if (doc.Str(field, string.Empty) != digest)
+                        stale.Add($"{kv.Value.RepoPath} needs {field} {digest} for {file.RepoPath}");
+                }
+            }
+            return stale;
         }
 
         private static void AddGate(StudioPrReadinessReport rep, string id, string label, string status, string detail)

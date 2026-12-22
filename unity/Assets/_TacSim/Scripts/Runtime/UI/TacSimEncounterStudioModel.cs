@@ -873,7 +873,7 @@ namespace TacSim.UI
                 string trimmed = pinned.Trim();
                 string right = pinned;
                 if (doctrineSources != null && doctrineSources.TryGetValue(node.Str("doctrine", string.Empty), out string src))
-                    right = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src);
+                    right = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(TacSimMindEnvelopeModel.ScriptFileText(src));
                 else if (IsLowerHex64(trimmed.ToLowerInvariant()))
                     right = trimmed.ToLowerInvariant();
                 if (string.Equals(right, pinned, StringComparison.Ordinal)) continue;
@@ -891,7 +891,7 @@ namespace TacSim.UI
         {
             if (!IsLowerHex64(sha256)) return "malformed";
             if (doctrineSources == null || !doctrineSources.TryGetValue(doctrine ?? string.Empty, out string src)) return "unchecked";
-            return string.Equals(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src), sha256, StringComparison.Ordinal) ? "match" : "stale";
+            return string.Equals(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(TacSimMindEnvelopeModel.ScriptFileText(src)), sha256, StringComparison.Ordinal) ? "match" : "stale";
         }
 
         /// <summary>The doctrine texts among a workspace's documents, by doctrine name.</summary>

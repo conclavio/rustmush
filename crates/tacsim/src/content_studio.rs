@@ -2968,7 +2968,7 @@ fn validate_mind_envelope(id: &str, content: &Value) -> Result<(), String> {
 /// one newline. The digests that one file holds of another are over these bytes.
 fn committed_text(doc: &Value) -> Option<String> {
     let mut text = match doc.get("source").and_then(Value::as_str) {
-        Some(source) => source.to_owned(),
+        Some(source) => source.replace("\r\n", "\n"),
         None => serde_json::to_string_pretty(doc).ok()?,
     };
     if !text.ends_with('\n') {
@@ -2989,6 +2989,12 @@ fn resolve_sibling_bytes(tacsim_store: Option<&TacsimStore>, sibling_path: &str)
         return committed_text(stored);
     }
     shipped.map(|d| d.bytes.to_owned())
+}
+
+fn not_compared(id: &str, pin: &str, sibling_path: &str) -> String {
+    format!(
+        "{id}: `{pin}` was not compared, because the server has no `{sibling_path}`: publish that file first"
+    )
 }
 
 fn validate_doctrine_manifest(
@@ -3067,6 +3073,8 @@ fn validate_doctrine_manifest(
                     rhai_bytes.len()
                 ));
             }
+        } else {
+            return Err(not_compared(id, "source_sha256", &rhai_path));
         }
         let is_house_recipe = repo_path.starts_with("minds/house/");
         if is_house_recipe && obj.get("content_version").and_then(Value::as_u64) != Some(3) {
@@ -3093,6 +3101,8 @@ fn validate_doctrine_manifest(
                          If the envelope is edited, publish it first"
                     ));
                 }
+            } else {
+                return Err(not_compared(id, "envelope_sha256", &env_path));
             }
         } else if is_house_recipe {
             return Err(format!(
@@ -3717,12 +3727,8 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
     }
 }
 
-/// The version that the repository holds of a pack, or else the version of a pack that only this
-/// world has. A trial of a shipped pack does not count: its version is in no file.
-fn repository_version(
-    content_state: Option<&mush_content::ContentState>,
-    pack_id: &str,
-) -> Option<u32> {
+/// The version of a pack in the repository that this server was built from.
+fn shipped_version(pack_id: &str) -> Option<u32> {
     static SHIPPED: LazyLock<BTreeMap<&'static str, u32>> = LazyLock::new(|| {
         shipped_docs()
             .into_iter()
@@ -3733,7 +3739,16 @@ fn repository_version(
             })
             .collect()
     });
-    SHIPPED.get(pack_id).copied().or_else(|| {
+    SHIPPED.get(pack_id).copied()
+}
+
+/// The version that the repository holds of a pack, or else the version of a pack that only this
+/// world has. A trial of a shipped pack does not count: its version is in no file.
+fn repository_version(
+    content_state: Option<&mush_content::ContentState>,
+    pack_id: &str,
+) -> Option<u32> {
+    shipped_version(pack_id).or_else(|| {
         content_state?
             .latches
             .applied(&CanonicalId::new(pack_id).ok()?)
@@ -3839,7 +3854,9 @@ fn compute_cascade(pack: &mush_content::Pack) -> Vec<Value> {
 
 fn check_document(ctx: &Ctx<'_>, id: &str, content: Value, live_check: bool) -> InvokeResult {
     let repo_path = repo_path_of(id, &content);
-    match validate_and_sign(ctx, id, content, live_check) {
+    let checked = validate_and_sign(ctx, id, content, live_check)
+        .and_then(|checked| above_the_trial(ctx, id, checked, live_check));
+    match checked {
         Ok(CheckedDocument {
             signed_doc,
             digest,
@@ -3862,6 +3879,33 @@ fn check_document(ctx: &Ctx<'_>, id: &str, content: Value, live_check: bool) -> 
             cascade: Vec::new(),
         }),
     }
+}
+
+/// Changed text at a trial's version moves above it. The author would otherwise commit a second text
+/// under a version that the world already holds, and the world would never take it.
+fn above_the_trial(
+    ctx: &Ctx<'_>,
+    id: &str,
+    checked: CheckedDocument,
+    live_check: bool,
+) -> Result<CheckedDocument, Vec<String>> {
+    let Some(pack) = &checked.pack else {
+        return Ok(checked);
+    };
+    let version = pack.manifest().version();
+    let live = live_form(ctx, pack).map_err(|err| vec![err.to_string()])?;
+    let raised = live.manifest().version();
+    if raised == version || shipped_version(pack.manifest().id().as_str()) >= Some(version) {
+        return Ok(checked);
+    }
+    validate_and_sign(ctx, id, at_version(checked.signed_doc, raised), live_check)
+}
+
+fn at_version(mut doc: Value, version: u32) -> Value {
+    if let Some(manifest) = doc.get_mut("manifest").and_then(Value::as_object_mut) {
+        manifest.insert("version".to_owned(), json!(version));
+    }
+    doc
 }
 
 // The four outcomes of a publish (doc 53, Q-53-22). A summary opens with one of them.
@@ -3914,11 +3958,7 @@ fn publish_document(
     if version == pack.manifest().version() {
         return publish_world_pack(ctx, checked, &live, "", relocate_npcs);
     }
-    let mut raised = checked.signed_doc;
-    if let Some(manifest) = raised.get_mut("manifest").and_then(Value::as_object_mut) {
-        manifest.insert("version".to_owned(), json!(version));
-    }
-    match validate_and_sign(ctx, id, raised, true) {
+    match validate_and_sign(ctx, id, at_version(checked.signed_doc, version), true) {
         Ok(checked) => publish_world_pack(
             ctx,
             checked,
@@ -5462,6 +5502,55 @@ mod tests {
             let digest: String = digest.iter().map(|b| format!("{b:02x}")).collect();
             manifest["envelope_sha256"] = json!(digest);
             check_eq!(refusals_of(ctx, manifest_id, &manifest), None);
+            Ok(())
+        })
+    }
+
+    /// A digest that nothing was compared with is not a good one, so Check says which file it needs.
+    #[test]
+    fn a_manifest_waits_for_the_files_that_it_pins() -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let read = |ctx: &mut Ctx<'_>, id: &str| match read_document(ctx, id) {
+                InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    content, ..
+                }) => Ok(content),
+                other => Err(format!("{id}: {other:?}")),
+            };
+            let shipped = "minds/house/safe_conduct";
+            let new = "minds/house/new_conduct";
+            let manifest = read(ctx, &format!("{shipped}.manifest.json"))?;
+            for file in ["rhai", "envelope.json"] {
+                let refusals =
+                    validate_and_sign(ctx, &format!("{new}.manifest.json"), manifest.clone(), true)
+                        .err()
+                        .ok_or("a digest that was not compared passed")?;
+                check!(
+                    refusals
+                        .iter()
+                        .any(|line| line.contains(&format!("the server has no `{new}.{file}`"))),
+                    "{refusals:?}"
+                );
+                let doc = if file == "rhai" {
+                    // An editor on Windows may send its own line ends, which no file here has.
+                    let doc = read(ctx, &format!("{shipped}.rhai"))?;
+                    let source = doc["source"].as_str().ok_or("a source")?;
+                    json!({ "source": source.trim_end().replace('\n', "\r\n") })
+                } else {
+                    read(ctx, &format!("{shipped}.envelope.json"))?
+                };
+                publish_document(ctx, &format!("{new}.{file}"), doc, &[]);
+            }
+            // The shipped envelope is not in the order that a pull request writes, so its digest is
+            // of another text; the script's own digest was compared and is right.
+            let refusals =
+                validate_and_sign(ctx, &format!("{new}.manifest.json"), manifest, true).err();
+            check!(
+                refusals.as_deref().is_none_or(|lines| lines
+                    .iter()
+                    .all(|line| line.contains("does not match sibling")
+                        && line.contains("envelope_sha256"))),
+                "{refusals:?}"
+            );
             Ok(())
         })
     }

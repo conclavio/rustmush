@@ -9,6 +9,7 @@ import {
   prepareWorkspaceForPr,
   suggestPrMetadata,
 } from "./pr-readiness";
+import { sha256HexUtf8 } from "./mind-envelope-studio";
 
 function makeStaged(
   partial: Partial<StagedWorkspaceFile> &
@@ -100,6 +101,52 @@ describe("pr-readiness", () => {
     expect(gate([up, dep(1)]).status).toBe("block");
     expect(gate([up, dep(1)]).detail).toContain("tacsim.cast.dep pins tacsim.lane.up@1, staged is 2");
     expect(gate([up, dep(2)]).status).toBe("pass");
+
+    // The pinned pack is not staged, so only the repository's version of it is in a file.
+    const alone = (pin: number) =>
+      evaluatePrReadiness([dep(pin)], [{ id: "tacsim.lane.up", repo_path: "lane/up.json", version: 1 }]).gates.find(
+        (g) => g.id === "dag",
+      )!;
+    expect(alone(2).status).toBe("block");
+    expect(alone(2).detail).toContain("tacsim.cast.dep pins tacsim.lane.up@2, the repository has 1");
+    expect(alone(1).status).toBe("pass");
+  });
+
+  it("blocks a manifest whose digests are not those of the files staged beside it", () => {
+    const script = "fn think(v, c) {}";
+    const envelope = { schema: { sections: [] } };
+    const manifest = (source: string, env: string) =>
+      makeStaged({
+        id: "minds/house/new.manifest.json",
+        repoPath: "minds/house/new.manifest.json",
+        baselineDoc: null,
+        currentDoc: { source_sha256: source, envelope_sha256: env },
+      });
+    const files = [
+      makeStaged({
+        id: "minds/house/new.rhai",
+        repoPath: "minds/house/new.rhai",
+        baselineDoc: null,
+        currentDoc: { kind: "mind_script", repo_path: "minds/house/new.rhai", source: script },
+      }),
+      makeStaged({
+        id: "minds/house/new.envelope.json",
+        repoPath: "minds/house/new.envelope.json",
+        baselineDoc: null,
+        currentDoc: envelope,
+      }),
+    ];
+    const gate = (staged: StagedWorkspaceFile[]) =>
+      evaluatePrReadiness(staged).gates.find((g) => g.id === "doctrine")!;
+    // The pins are over the files that the pull request writes.
+    const right = sha256HexUtf8(`${script}\n`);
+    const rightEnvelope = sha256HexUtf8(`${JSON.stringify(envelope, null, 2)}\n`);
+    expect(gate([...files, manifest(right, rightEnvelope)]).status).toBe("pass");
+    const stale = gate([...files, manifest("0".repeat(64), rightEnvelope)]);
+    expect(stale.status).toBe("block");
+    expect(stale.detail).toContain(`needs source_sha256 ${right} for minds/house/new.rhai`);
+    expect(gate([...files, manifest(right, "0".repeat(64))]).detail).toContain("needs envelope_sha256");
+    expect(gate([manifest("0".repeat(64), "0".repeat(64))]).status).toBe("pass");
   });
 
   it("enforces the 1 MiB per-file payload size budget gate while accepting 300 KiB corridor packs", () => {

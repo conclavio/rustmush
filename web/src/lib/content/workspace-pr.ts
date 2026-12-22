@@ -689,7 +689,40 @@ export class ContentWorkspace {
     const entry = this.#files.get(id) ?? null;
     const hadDraft = this.#rawDrafts.delete(id);
     if (this.#files.delete(id) || hadDraft) this.#touch(id);
+    if (entry) this.#releasePins(entry);
     return entry;
+  }
+
+  /**
+   * A check raises the pins of the packs that require the checked one. When that one leaves, they go
+   * back to the repository's version of it, and a pack in which nothing else changed leaves too.
+   */
+  #releasePins(gone: StagedWorkspaceFile): void {
+    const version = manifestOf(gone.baselineDoc)?.version;
+    const goneManifest = manifestOf(gone.currentDoc);
+    if (typeof version !== "number" || !goneManifest) return;
+    const goneId = manifestId(goneManifest, gone.id);
+    for (const { id } of this.list()) {
+      const f = this.#files.get(id);
+      if (!f) continue;
+      const nextDoc = cloneJson(f.currentDoc);
+      const manifest = manifestOf(nextDoc);
+      if (!manifest || !Array.isArray(manifest.requires)) continue;
+      let released = false;
+      for (const req of manifest.requires as Array<Record<string, unknown> | null>) {
+        if (req?.id !== goneId || req.version === version) continue;
+        req.version = version;
+        released = true;
+      }
+      if (!released) continue;
+      manifest.digest = "0".repeat(64);
+      this.#rewriteDependent(id, nextDoc);
+      const baselineVersion = manifestOf(f.baselineDoc)?.version;
+      if (typeof baselineVersion !== "number" || this.#rawDrafts.has(id)) continue;
+      const atBaselineVersion = cloneJson(nextDoc);
+      manifestOf(atBaselineVersion)!.version = baselineVersion;
+      if (sameApartFromDigest(atBaselineVersion, f.baselineDoc!)) this.revert(id);
+    }
   }
 
   clear(): void {
