@@ -301,9 +301,15 @@
     summary: string,
   ): boolean {
     if (refuseOverRawDraft(updates.map((u) => u.id))) return false;
+    const files: BatchStep["files"] = [];
     for (const u of updates) {
       const existing = workspace.get(u.id);
       if (!existing) continue;
+      files.push({
+        id: u.id,
+        before: JSON.stringify(existing.currentDoc),
+        after: JSON.stringify(u.nextDoc),
+      });
       workspace.stageEdit(
         existing.id,
         existing.repoPath,
@@ -312,13 +318,52 @@
         existing.latchedVersion,
       );
       if (u.id === selectedPackId) {
+        if (documentJson !== null) history.record(documentJson);
         documentJson = JSON.parse(JSON.stringify(u.nextDoc)) as JsonValue;
         rawEditorText = `${JSON.stringify(u.nextDoc, null, 2)}\n`;
       }
     }
+    if (files.length > 0) {
+      batchSteps.push({ files });
+      editsSinceBatch = 0;
+    }
     syncWorkspaceSnapshot();
+    syncHistoryFlags();
     statusMessage = `Batch rebalance staged: ${summary}`;
     return true;
+  }
+
+  /** The batch edit that Undo takes back next, if every pack still has the text that it gave. */
+  function undoableBatch(): BatchStep | null {
+    const step = batchSteps[batchSteps.length - 1];
+    if (!step || editsSinceBatch > 0) return null;
+    const untouched = step.files.every(
+      (f) => JSON.stringify(workspace.get(f.id)?.currentDoc) === f.after,
+    );
+    return untouched ? step : null;
+  }
+
+  /** Take a batch edit back in all of its packs: half of a rename would break the references. */
+  function undoBatch(step: BatchStep): void {
+    if (refuseOverRawDraft(step.files.map((f) => f.id))) return;
+    batchSteps.pop();
+    for (const f of step.files) {
+      const existing = workspace.get(f.id);
+      if (!existing) continue;
+      const before = JSON.parse(f.before) as JsonValue;
+      workspace.stageEdit(f.id, existing.repoPath, existing.baselineDoc, before, existing.latchedVersion);
+      if (f.id === selectedPackId) {
+        if (documentJson !== null) history.undo(documentJson);
+        history.dropRedo();
+        documentJson = before;
+        rawEditorText = JSON.stringify(before, null, 2);
+        computedDigest = null;
+      }
+    }
+    syncWorkspaceSnapshot();
+    syncHistoryFlags();
+    statusMessage = `Took back the batch edit in ${step.files.length} pack(s).`;
+    errorMessage = "";
   }
 
   function submitCloneActive(): void {
@@ -365,6 +410,11 @@
   }
 
   const history = new DocumentHistory<JsonValue>();
+  /** One batch edit, with the text of each pack before and after it. */
+  type BatchStep = { files: Array<{ id: string; before: string; after: string }> };
+  let batchSteps: BatchStep[] = [];
+  /** Edits of the open document after the last batch edit: Undo takes those back first. */
+  let editsSinceBatch = 0;
   let canUndo = $state<boolean>(false);
   let canRedo = $state<boolean>(false);
 
@@ -889,7 +939,7 @@
   }
 
   function syncHistoryFlags(): void {
-    canUndo = history.canUndo;
+    canUndo = history.canUndo || undoableBatch() !== null;
     canRedo = history.canRedo;
   }
 
@@ -907,6 +957,7 @@
     if (documentJson !== null) {
       history.record(documentJson);
     }
+    editsSinceBatch += 1;
     documentJson = nextDoc;
     rawEditorText = JSON.stringify(nextDoc, null, 2);
     errorMessage = "";
@@ -924,6 +975,7 @@
       if (documentJson !== null) {
         history.record(documentJson);
       }
+      editsSinceBatch += 1;
       documentJson = parsed;
       errorMessage = "";
       if (selectedPackId) {
@@ -964,8 +1016,14 @@
       syncWorkspaceSnapshot();
       return;
     }
+    const batch = undoableBatch();
+    if (batch) {
+      undoBatch(batch);
+      return;
+    }
     const prev = history.undo(documentJson);
     if (prev !== null) {
+      editsSinceBatch = Math.max(0, editsSinceBatch - 1);
       documentJson = prev;
       rawEditorText = JSON.stringify(prev, null, 2);
       computedDigest = null;
@@ -978,6 +1036,7 @@
     if (!documentJson || refuseUnparsedRawText()) return;
     const next = history.redo(documentJson);
     if (next !== null) {
+      editsSinceBatch += 1;
       documentJson = next;
       rawEditorText = JSON.stringify(next, null, 2);
       computedDigest = null;

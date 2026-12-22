@@ -69,7 +69,8 @@ function matchScore(queryLower: string, primary: string, secondary: string): num
   return 0;
 }
 
-function resolveLanePackId(catalog: CatalogData): string {
+/** The pack that holds the ports. The family of a pack does not tell: every atlas pack has "corridor". */
+export function resolveLanePackId(catalog: CatalogData): string {
   const lanePack = catalog.packs.find(
     (pk) =>
       pk.repo_path.startsWith("lane/") ||
@@ -916,6 +917,8 @@ export interface WorkspaceRefactorPreview {
 }
 
 const PROTECTED_REFACTOR_VALUE_KEYS = new Set(["digest", "sha256"]);
+/** What a pack is, and which packs it needs: the file name and the loader hold the same words. */
+const PROTECTED_REFACTOR_MANIFEST_KEYS = new Set(["id", "kind", "requires"]);
 const PROTECTED_REFACTOR_STRUCTURAL_KEYS = new Set([
   "manifest",
   "entries",
@@ -984,6 +987,7 @@ function refactorJsonValue(
     matchCase: boolean;
   },
   counters: { keyRenames: number; valueReplacements: number; samplePaths: string[] },
+  depth = 0,
 ): unknown {
   if (typeof node === "string") {
     if (PROTECTED_REFACTOR_VALUE_KEYS.has(parentKey)) return node;
@@ -1004,7 +1008,7 @@ function refactorJsonValue(
   }
   if (Array.isArray(node)) {
     return node.map((item, idx) =>
-      refactorJsonValue(item, `${path}[${idx}]`, parentKey, spec, counters),
+      refactorJsonValue(item, `${path}[${idx}]`, parentKey, spec, counters, depth + 1),
     );
   }
   if (node && typeof node === "object") {
@@ -1047,7 +1051,12 @@ function refactorJsonValue(
     const out: Record<string, unknown> = {};
     for (const k of sortedKeys) {
       const nextKey = keyMap.get(k) ?? k;
-      out[nextKey] = refactorJsonValue(rec[k], `${path}.${nextKey}`, nextKey, spec, counters);
+      const fixed =
+        (path === "$.manifest" && PROTECTED_REFACTOR_MANIFEST_KEYS.has(k)) ||
+        (depth === 2 && path.startsWith("$.entries.") && k === "kind");
+      out[nextKey] = fixed
+        ? rec[k]
+        : refactorJsonValue(rec[k], `${path}.${nextKey}`, nextKey, spec, counters, depth + 1);
     }
     return out;
   }
@@ -1063,6 +1072,21 @@ function refactorVerdictLabel(verdict: WorkspaceRefactorSafetyVerdict): string {
     case "blocked":
       return "Blocked";
   }
+}
+
+/** Why a refactor cannot be applied, in plain words. Empty when it can. */
+export function refactorBlockedReasons(preview: WorkspaceRefactorPreview): string[] {
+  const reasons: string[] = [];
+  if (preview.codeBoundBlocked) {
+    reasons.push(`matches code-bound Rust IDs (${preview.codeBoundMatches.join(", ")})`);
+  }
+  if (preview.qualityErrorsDelta > 0) {
+    reasons.push(`adds ${preview.qualityErrorsDelta} error(s) to the staged packs`);
+  }
+  if (preview.crossPackBrokenDelta > 0) {
+    reasons.push(`breaks ${preview.crossPackBrokenDelta} reference(s) between packs`);
+  }
+  return reasons;
 }
 
 /**

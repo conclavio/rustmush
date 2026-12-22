@@ -361,6 +361,61 @@ describe("ContentStudio.svelte", () => {
     }
   });
 
+  it("B-159: Undo takes a batch edit back in every pack, also in those that are not open", async () => {
+    const unit = JSON.parse(JSON.stringify(UNIT_DOC).replace('"label":"', '"label":"Kessler ')) as JsonValue;
+    const file = (id: string, repoPath: string, doc: JsonValue) => ({
+      id, repoPath, baselineDoc: null, currentDoc: doc, checked: false, digest: null, refusals: [],
+      cascade: false, latchedVersion: null, preserveHistorical: false,
+    });
+    globalThis.localStorage.setItem(
+      AUTOSAVE_KEY,
+      JSON.stringify({
+        schema: 1,
+        kind: "rustmush_content_workspace_snapshot",
+        files: [
+          file("tacsim.crew.ceres", "crew/ceres.json", CREW_DOC),
+          file("tacsim.pack.corvette", "units/corvette.json", unit),
+        ],
+      }),
+    );
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    const undo = () => screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    const texts = () => stagedInStorage().map((f) => JSON.stringify(f.currentDoc));
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Kessler Two") } });
+    const before = texts();
+    expect(before).toHaveLength(2);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Global Search (Ctrl+K)" }));
+    await fireEvent.click(screen.getByTestId("toggle-refactor-mode-btn"));
+    await fireEvent.input(screen.getByLabelText("Refactor find text"), { target: { value: "Kessler" } });
+    await fireEvent.input(screen.getByLabelText("Refactor replace text"), { target: { value: "Varga" } });
+    await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+    expect(texts().every((t) => t.includes("Varga") && !t.includes("Kessler"))).toBe(true);
+
+    // An edit after the batch goes first, then the batch as a whole, then the edit before it.
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+    await fireEvent.click(undo());
+    expect(rawEditor().value).toContain("Varga Two");
+    await fireEvent.click(undo());
+    expect(texts()).toEqual(before);
+    expect(rawEditor().value).toBe(crewNamed("Kessler Two"));
+    expect((screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(undo());
+    expect(rawEditor().value).toBe(crewNamed("Kessler"));
+
+    // A batch over other packs only: an edit made after it in the open pack still goes first.
+    await fireEvent.input(screen.getByLabelText("Refactor file filter"), { target: { value: "units" } });
+    await fireEvent.click(screen.getByTestId("apply-refactor-btn"));
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Later") } });
+    await fireEvent.click(undo());
+    expect(rawEditor().value).toBe(crewNamed("Kessler"));
+    expect(texts()[1]).toContain("Varga");
+    await fireEvent.click(undo());
+    expect(texts()[1]).toBe(before[1]);
+  });
+
   it("B-048: does not sign, publish or write over raw text that does not parse yet", async () => {
     const client = new FakeStudioClient();
     client.autoRespond = answerReads(SAMPLE_DOCS);

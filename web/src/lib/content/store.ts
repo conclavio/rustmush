@@ -409,6 +409,11 @@ export class DocumentHistory<T> {
     return JSON.parse(next) as T;
   }
 
+  /** An undone batch edit cannot be redone for one document alone. */
+  dropRedo(): void {
+    this.#redo = [];
+  }
+
   get canUndo(): boolean {
     return this.#undo.length > 0;
   }

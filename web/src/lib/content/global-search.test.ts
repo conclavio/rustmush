@@ -1,5 +1,13 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { countCatalogHitsByKind, findEntityReferences, searchCatalog } from "./global-search";
+import type { JsonValue } from "../proto";
+import {
+  countCatalogHitsByKind,
+  findEntityReferences,
+  previewWorkspaceFindReplace,
+  searchCatalog,
+} from "./global-search";
 import { emptyCatalog } from "./store";
 import { ContentWorkspace } from "./workspace-pr";
 
@@ -273,5 +281,29 @@ describe("global-search & workspace snapshots", () => {
 
     const clusterImpact = findEntityReferences("ceres_port", cat);
     expect(clusterImpact.references.some((r) => r.sourceKind === "Mining Cluster")).toBe(true);
+  });
+
+  it("B-159: Find and Replace leaves pack ids, requirements and entry kinds alone", () => {
+    const path = "atlas/neighborhood.occator_rim.json";
+    const doc = JSON.parse(
+      readFileSync(resolve(process.cwd(), "../crates/tacsim/content", path), "utf8"),
+    ) as { manifest: unknown; entries: Record<string, { kind: string; def: { region?: string } }> };
+    const staged = [
+      { id: "neighborhood.occator_rim", repoPath: path, baselineDoc: doc as JsonValue, currentDoc: doc as JsonValue },
+    ];
+    const run = (findText: string, replaceText: string) =>
+      previewWorkspaceFindReplace(
+        staged,
+        { findText, replaceText, includeKeys: true, exactStringOnly: false, matchCase: true, fileFilter: "" },
+        null,
+      ).updatedDocs[0]!.nextDoc as typeof doc;
+
+    const renamed = run("occator_rim", "occator_edge");
+    expect(renamed.manifest).toEqual(doc.manifest);
+    expect(renamed.entries.neighborhood!.def.region).toBe("region.occator_edge");
+
+    const kinds = (d: typeof doc) => Object.values(d.entries).map((e) => e.kind).sort();
+    expect(kinds(doc)).toContain("room");
+    expect(kinds(run("room", "chamber"))).toEqual(kinds(doc));
   });
 });
