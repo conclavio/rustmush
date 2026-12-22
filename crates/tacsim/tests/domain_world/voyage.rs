@@ -3516,12 +3516,24 @@ fn sfr1_interdicted_leg_promotes_pauses_leg_timer_steps_wall_bubble_and_resumes_
     );
     let mut heave_ticks = 0_u64;
     let mut clear_heard = String::new();
+    let mut last_frame = None;
     while heave_ticks < 120 {
         heave_ticks += 1;
         let next_real = rig.tw.world().now() + 1;
         rig.tw.set_now(next_real);
         let clear_events = rig.tw.fire_due(next_real * 1_000);
         clear_heard = said(&rig.tw, &clear_events, pilot);
+        last_frame = clear_events
+            .iter()
+            .rev()
+            .find_map(|(_, event)| match event {
+                OutputEvent::Panel { feed, data, .. }
+                    if feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED =>
+                {
+                    Some(data.clone())
+                }
+                _ => None,
+            });
         if clear_heard.contains("[SPACE] Interdiction contact cleared") {
             break;
         }
@@ -3533,6 +3545,10 @@ fn sfr1_interdicted_leg_promotes_pauses_leg_timer_steps_wall_bubble_and_resumes_
         ),
         "clear narration heard: {clear_heard}"
     );
+    // Review 53a B-116 and B-215: no client keeps the last frame of the fight.
+    let last = last_frame.expect("a cockpit frame as the bubble closes");
+    assert_eq!(last["bubble_active"], serde_json::json!(false), "{last}");
+    assert_eq!(last["picket"]["hailed"], serde_json::json!(false), "{last}");
 
     let bubble_book = rig
         .tw
@@ -13712,7 +13728,7 @@ fn sfr26c_a_customs_ruling_is_one_submitted_action_and_settles_nothing_until_it_
 ///
 /// The banner of the web and Unity reads `picket`. A client that asks after the hail finds it
 /// set, an order that customs has not yet recorded is named, and a clearance or a landed run
-/// ends it. The frame pushed when the bubble closes says that she is in none.
+/// ends it.
 #[test]
 fn b116_the_cockpit_feed_says_which_picket_holds_the_ship() {
     let picket = |rig: &mut Rig, who: ObjId| {
@@ -13721,7 +13737,7 @@ fn b116_the_cockpit_feed_says_which_picket_holds_the_ship() {
     let nobody = serde_json::json!({ "hailed": false, "pending": null });
     let hailed = serde_json::json!({ "hailed": true, "pending": null });
 
-    let (mut rig, pilot, hull, _) = hove_to_at_the_picket("Payer", 2);
+    let (mut rig, pilot, _, _) = hove_to_at_the_picket("Payer", 2);
     assert_eq!(
         picket(&mut rig, pilot),
         hailed,
@@ -13737,28 +13753,6 @@ fn b116_the_cockpit_feed_says_which_picket_holds_the_ship() {
     }
     let _ = one_second(&mut rig, pilot);
     assert_eq!(picket(&mut rig, pilot), nobody, "she is cleared");
-
-    assert!(tacsim::space::clear_interdiction_bubble(
-        rig.tw.world_mut(),
-        hull
-    ));
-    let t = rig.tw.world().now().saturating_add(1);
-    rig.tw.set_now(t);
-    let events = rig.tw.fire_due(t.saturating_mul(1_000));
-    let last = events
-        .iter()
-        .rev()
-        .find_map(|(_, event)| match event {
-            OutputEvent::Panel { feed, data, .. }
-                if feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED =>
-            {
-                Some(data)
-            }
-            _ => None,
-        })
-        .expect("a frame as the bubble closes");
-    assert_eq!(last["bubble_active"], serde_json::json!(false), "{last}");
-    assert_eq!(last["picket"], nobody);
 
     let (mut rig, pilot, _, _) = hove_to_at_the_picket("Bolter", 0);
     let _ = run(&mut rig.tw, pilot, "+helm/run");
