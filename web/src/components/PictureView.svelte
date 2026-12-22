@@ -1379,7 +1379,7 @@
     );
     if (desig !== null) {
       const clicked = frame.contacts.find((c) => c.designator === desig);
-      if (clicked?.reads_dead || isFriendlyGroundContact(clicked) || isNeutralGroundContact(clicked)) {
+      if (clicked?.reads_dead || isFriendlyGroundContact(clicked)) {
         return;
       }
       app.picture.lockAsked = { designator: desig, at: Date.now() };

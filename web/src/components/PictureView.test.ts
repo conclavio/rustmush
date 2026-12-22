@@ -572,6 +572,26 @@ describe("PictureView mounted: the cockpit's keys (doc 21 §7.3, cut G.12c)", ()
     expect(helm.mock.calls).toEqual([["LOCK BA"]]);
   });
 
+  it("B-115: a click on a neutral in the picture locks it, and a click on a friendly does not", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 640, 480),
+    );
+    for (const [relation, sent] of [
+      ["neutral", [["LOCK BA"]]],
+      ["friend", []],
+    ] as const) {
+      const raw = fixtureFrame();
+      raw.contacts = raw.contacts.map((c) =>
+        c.designator === "BA" ? { ...c, friendly: relation === "friend", relation, reads_dead: false } : c,
+      );
+      const m = mount(raw);
+      await tick();
+      await fireEvent.click(document.querySelector("canvas")!, { clientX: 320, clientY: 240 });
+      expect(m.helm.mock.calls, relation).toEqual(sent);
+      m.unmount();
+    }
+  });
+
   it("t walks the fixture's contacts hostiles first, then unidentified, then the rest, wrapping", async () => {
     const { helm, frame } = mount(fixtureFrame());
     await tick();

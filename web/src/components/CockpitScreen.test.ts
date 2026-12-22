@@ -4404,7 +4404,7 @@ describe("interactive cockpit controls", () => {
     expect(lockedEvPill.title).toBe("B1 already locked");
   });
 
-  it("Wave JH: Cockpit map click & legend guard neutral/friendly/wreck contacts, header tags [Neutral]/[Ally], and cold reactor clears heading active state", async () => {
+  it("Wave JH + B-115: Cockpit map click, legend & event pills lock a neutral and guard friendly/wreck contacts, header tags [Neutral]/[Ally], and cold reactor clears heading active state", async () => {
     const { cockpit, app } = await seated();
     const raw = json("cockpit_frame.json") as Record<string, unknown>;
     cockpit.applyFrame({
@@ -4491,20 +4491,30 @@ describe("interactive cockpit controls", () => {
     expect(northBtn.classList.contains("active")).toBe(false);
     expect(northBtn.getAttribute("aria-pressed")).toBe("false");
 
-    // 3. Map legend disables neutral (N1) contact button, keeps friendly (R2) non-clickable, and keeps hostile (B1) enabled
+    // 3. Map legend offers the neutral (N1) and the hostile (B1), and keeps friendly (R2) non-clickable
     const legendBtns = [...document.querySelectorAll("button.legend-btn")] as HTMLButtonElement[];
     const neutLegend = legendBtns.find((b) => b.textContent?.includes("N1"));
     const allyLegend = legendBtns.find((b) => b.textContent?.includes("R2"));
     const foeLegend = legendBtns.find((b) => b.textContent?.includes("B1"));
-    expect(neutLegend?.disabled).toBe(true);
+    expect(neutLegend?.disabled).toBe(false);
     expect(allyLegend).toBeUndefined();
     expect(foeLegend?.disabled).toBe(false);
 
-    // 4. Clicking neutral N1 on the 2D arena map canvas does NOT emit LOCK N1
+    // 4. The legend button, the event pill and a click on the arena map each lock neutral N1
     const canvas = screen.getByLabelText("arena window") as HTMLCanvasElement;
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      lock_designator: null,
+      contacts: cockpit.frame!.contacts,
+      notices: [{ kind: "hit", designator: "N1", weapon: "cannon", section: "hull" }],
+    });
+    await tick();
     vi.mocked(app.helm).mockClear();
+    await fireEvent.click(neutLegend!);
+    await fireEvent.click(screen.getByRole("button", { name: /Lock N1 from/i }));
     await fireEvent.click(canvas, { clientX: 182, clientY: 247 });
-    expect(app.helm).not.toHaveBeenCalledWith("LOCK N1");
+    expect(vi.mocked(app.helm).mock.calls).toEqual([["LOCK N1"], ["LOCK N1"], ["LOCK N1"]]);
 
     // 5. Switching lock to friendly R2 tags map header [Ally]
     cockpit.applyFrame({

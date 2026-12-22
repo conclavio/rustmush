@@ -1222,9 +1222,7 @@
       );
       if (
         contactRec &&
-        (contactRec.reads_dead === true ||
-          isFriendlyGroundContact(contactRec) ||
-          isNeutralGroundContact(contactRec))
+        (contactRec.reads_dead === true || isFriendlyGroundContact(contactRec))
       ) {
         continue;
       }
@@ -1676,9 +1674,7 @@
                       )
                     : undefined}{@const legendContactBlocked =
                   legendContact !== undefined &&
-                  (legendContact.reads_dead === true ||
-                    isFriendlyGroundContact(legendContact) ||
-                    isNeutralGroundContact(legendContact))}{@const isLegendActive =
+                  (legendContact.reads_dead === true || isFriendlyGroundContact(legendContact))}{@const isLegendActive =
                   item.cmd !== null &&
                   ((item.kind === "spot" &&
                     isMotorDriveLive &&
@@ -1698,9 +1694,7 @@
                       title={legendContactBlocked
                         ? legendContact?.reads_dead === true
                           ? "Target destroyed"
-                          : isFriendlyGroundContact(legendContact)
-                            ? "Friendly unit"
-                            : "Neutral unit"
+                          : "Friendly unit"
                         : item.cmd}
                       onclick={() => app.helm(item.cmd!)}>{item.text}</button>{:else}<span>{item.text}</span>{/if}{/each}</p>
             {/if}
@@ -3290,7 +3284,7 @@
                   frame.contacts.some(
                     (c) =>
                       c.designator.toLowerCase() === evDesig.toLowerCase() &&
-                      (c.reads_dead || isFriendlyGroundContact(c) || isNeutralGroundContact(c)),
+                      (c.reads_dead || isFriendlyGroundContact(c)),
                   )}
                 {#if evDesig !== null && !evNonLockable}
                   {@const evLocked =
