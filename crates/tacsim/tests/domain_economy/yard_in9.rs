@@ -299,11 +299,7 @@ fn bay_block(
     hull: ObjId,
     args: serde_json::Value,
 ) -> Option<serde_json::Value> {
-    let frame = industry_feed(rig, who, args);
-    let rows = frame["bay"]["rows"].as_array().expect("the bay");
-    rows.iter()
-        .find(|row| row["hull_id"] == hull.to_string())
-        .cloned()
+    crate::support::bay_block(&mut rig.tw, who, hull, args)
 }
 
 fn name_of(rig: &Rig, obj: ObjId) -> String {

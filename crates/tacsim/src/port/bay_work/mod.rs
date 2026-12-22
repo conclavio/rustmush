@@ -60,7 +60,7 @@ pub use record::{
     SHOP_BALE_PREFIX, ShopBale, VacatedLot, bay_key, bay_key_owner, shop_bale_key,
 };
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mush_core::{CanonicalId, Ctx, EventHook, HookReadContext, ObjId, World};
 use mush_economy::{
@@ -341,6 +341,31 @@ fn carrier_of_bay(w: &World, room: ObjId) -> Option<ObjId> {
         crate::port::ship::hull_view(w, *hull)
             .is_some_and(|view| crate::port::vehicle::bay_rooms(w, &view).contains(&room))
     })
+}
+
+/// **Every rig that stands where [`facility_of`] has a rig worked on**: in a port's workshop, or in
+/// a carrier's bay. A right over a hull comes from many records, so a list of what somebody may have
+/// worked on starts here and asks [`right_in`] of each (B-489).
+pub(crate) fn rigs_in_bays(w: &World) -> BTreeSet<ObjId> {
+    let berthed = workshops(w)
+        .into_iter()
+        .flat_map(|(.., room)| w.contents_of(room).iter().copied());
+    let stowed = bay_carriers(w)
+        .into_iter()
+        .filter_map(|carrier| crate::port::ship::hull_view(w, carrier))
+        .flat_map(|view| crate::port::vehicle::rigs_in_bay(w, &view))
+        .map(|rig| rig.tv);
+    berthed
+        .chain(stowed)
+        .filter(|hull| is_rig(w, *hull))
+        .collect()
+}
+
+/// Whether `hull` is a rig: a unit that is no ship, and is not broken up.
+pub(crate) fn is_rig(w: &World, hull: ObjId) -> bool {
+    crate::port::ship::hull_view(w, hull).is_none()
+        && mush_tactics::module::unit_of(w, hull).is_some()
+        && !scrapped(w, hull)
 }
 
 /// **The site `carrier` stands on** (doc 41 cut RS.2): the site port she is docked at, else the

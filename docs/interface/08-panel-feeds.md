@@ -177,8 +177,10 @@ orders, which `max_open_contracts` limits, and not the colleagues' orders that a
 order's `requester` is null to a colleague, because no command names them.
 
 `bay` has a row for the ship that the player acts from, for each rig in a bay or a workshop that they
-hold a right over, and for each other rig in the room. `standing` is their right. When it is null they
-only stand by the hull, and what `+bay` would not tell them is null.
+hold a right over, and for each other rig in the room. `standing` is their right, and null when they
+only stand by the hull. The whole row is for the ship's crew, a rig's title holder and staff. To
+anybody else what `+bay` would not tell them is null, except that the one who booked the last order
+reads that order whole.
 
 ## Ids
 
@@ -271,7 +273,7 @@ cap is cut only when the frame is too large.
 | --- | --- | --- |
 | `port.industry` `orders` | 64 | Open before closed, own, newest |
 | `recipes` of a facility | none | By pack and code |
-| `bay` | 16 | The ship, then rigs under the player's right, then other rigs in the room |
+| `bay` | 16 | The ship, then rigs under the player's right (by a grant last), then other rigs in the room |
 | `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
 | `contracts` | 48 | Live before finished, own, newest |

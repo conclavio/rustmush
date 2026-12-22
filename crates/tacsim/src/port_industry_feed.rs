@@ -26,7 +26,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::client_sync::decode_closed_params;
-use crate::port::bay_work::{self, BayHull, BayHullState, BayJob, BayQuote, OrderStatus};
+use crate::port::bay_work::{self, BayHull, BayHullState, BayJob, BayQuote, OrderStatus, Right};
 use crate::port::board::money;
 use crate::port::coop::name_of;
 use crate::port::ship::{
@@ -637,15 +637,16 @@ fn build_bay_order_json(w: &World, rec: &BayHull, now_ic: i64) -> Option<Value> 
     }))
 }
 
-/// **What `+bay <hull>` tells anybody who stands by her**, of a block's fields. The rest is for her
-/// crew and for those who hold a right to have her worked on.
-const TOLD_TO_ANYBODY: [&str; 11] = [
+/// **What `+bay <hull>` tells anybody it answers**, of a block's fields: one who stands by her, or
+/// who holds a right that is less than her title. The rest is for her crew and her title holder.
+const TOLD_TO_ANYBODY: [&str; 12] = [
     "hull_id",
     "hull_name",
     "docked",
     "port",
     "venue",
     "port_name",
+    "standing",
     "damage_summary",
     "berthed",
     "active_order",
@@ -654,7 +655,7 @@ const TOLD_TO_ANYBODY: [&str; 11] = [
 ];
 /// The same of her berth.
 const BERTH_TOLD: [&str; 2] = ["workshop_id", "workshop_name"];
-/// The same of her open or last order.
+/// The same of her open or last order, which the one who booked it reads whole.
 const ORDER_TOLD: [&str; 9] = [
     "seq",
     "status",
@@ -679,6 +680,22 @@ fn withhold(block: &mut Value, told: &[&str]) {
     }
 }
 
+/// The record of a hull's bay work, when there is one and it reads.
+const fn present(state: Option<&BayHullState>) -> Option<&BayHull> {
+    match state {
+        Some(BayHullState::Present(record)) => Some(record),
+        Some(BayHullState::Unreadable) | None => None,
+    }
+}
+
+/// Whether `actor` booked the hull's open or last order.
+fn booked_by(record: &BayHull, actor: ObjId) -> bool {
+    record
+        .order
+        .as_ref()
+        .is_some_and(|order| order.requester == actor)
+}
+
 /// **The hulls whose bay block a frame carries.** The one the client named, when `+bay` would tell
 /// the reader of her. Else the ship they act from, then the rigs in a bay or a workshop that they
 /// hold a right over, then the other rigs that stand in the room.
@@ -695,52 +712,37 @@ fn bay_hulls(
     let Some(hook) = ctx else {
         return Vec::new();
     };
-    let is_rig = |hull: ObjId| {
-        hull_view(w, hull).is_none() && mush_tactics::module::unit_of(w, hull).is_some()
-    };
     if let Some(hull) = named {
-        let known = hull_view(w, hull).is_some() || is_rig(hull);
+        let known =
+            hull_view(w, hull).is_some() || mush_tactics::module::unit_of(w, hull).is_some();
         let told = known && bay_work::command::may_inspect(hook, actor, hull);
         return told.then_some(hull).into_iter().collect();
     }
-    let owned = crate::port::owned::rows(w)
-        .filter(|row| row.rig().is_some())
-        .filter(|row| {
-            w.module_state::<mush_economy::EconomyStore>()
-                .and_then(|economy| economy.snapshot().asset(row.hull))
+    // Staff act for every organization, so a title is theirs only by the reader's own rule. The
+    // other rights are given to a person, and nobody has them for being staff.
+    let own = |hull: ObjId, right: Right| {
+        right != Right::Title
+            || w.module_state::<mush_economy::EconomyStore>()
+                .and_then(|economy| economy.snapshot().asset(hull))
                 .is_some_and(|asset| reader.share(w, &asset.title_owner).is_some())
+            || present(store.bay_hull(hull)).is_some_and(|record| booked_by(record, actor))
+    };
+    let mut theirs: Vec<(bool, ObjId)> = bay_work::rigs_in_bays(w)
+        .into_iter()
+        .filter_map(|hull| {
+            let right = bay_work::right_in(hook, actor, hull)?;
+            // One grant may be over every rig of an organization: those come after the reader's own.
+            own(hull, right).then_some((right == Right::Grant, hull))
         })
-        .map(|row| row.hull);
-    let worked_on = store.bay_hulls.values().filter_map(|state| match state {
-        BayHullState::Present(rec) => {
-            let berthed = rec.berth.as_ref().is_some_and(|berth| berth.by == actor);
-            let ordered = rec.order.as_ref().is_some_and(|o| o.requester == actor);
-            (berthed || ordered).then_some(rec.hull)
-        }
-        BayHullState::Unreadable => None,
-    });
-    let mut theirs: Vec<ObjId> = store
-        .tv_leases_of(actor)
-        .map(|lease| lease.tv)
-        .chain(
-            crate::port::yard::house_rigs(w, actor)
-                .into_iter()
-                .map(|lease| lease.tv),
-        )
-        .chain(owned)
-        .chain(worked_on)
-        .filter(|hull| is_rig(*hull) && !bay_work::scrapped(w, *hull))
-        .filter(|hull| bay_work::facility_of(w, *hull).is_ok())
-        .filter(|hull| bay_work::right_in(hook, actor, *hull).is_some())
         .collect();
     theirs.sort_unstable();
-    theirs.dedup();
+    let theirs: Vec<ObjId> = theirs.into_iter().map(|(_, hull)| hull).collect();
     let is_staff = crate::commands::is_staff(w, actor);
     let beside = room
         .map_or(&[][..], |room| w.contents_of(room))
         .iter()
         .copied()
-        .filter(|hull| !theirs.contains(hull) && is_rig(*hull) && !bay_work::scrapped(w, *hull))
+        .filter(|hull| !theirs.contains(hull) && bay_work::is_rig(w, *hull))
         .filter(|hull| {
             let dark = w.get(*hull).is_none_or(|o| o.flags.contains(Flags::DARK));
             is_staff || (!dark && hook.can_perceive(actor, *hull))
@@ -772,9 +774,8 @@ fn build_bay_json(
     let crew = view.is_some() && may_view_stowage(w, actor, hull);
     // Same P2-TSW-45 authorization gate as `port.trade`: never expose bay/repair internals
     // to passengers, visitors, stowaways, or captives.
-    let full = crew
-        || crate::commands::is_staff(w, actor)
-        || (right.is_some() && crate::field::crew::held(w, actor).is_none());
+    let free = crate::field::crew::held(w, actor).is_none();
+    let full = crew || crate::commands::is_staff(w, actor) || (right == Some(Right::Title) && free);
     let standing = match standing {
         None if crew => json!(standing_for_hull(w, actor, hull).standing_word),
         None => json!(right),
@@ -792,10 +793,7 @@ fn build_bay_json(
     let damage_summary = crate::port::ship::damage_line(w, hull);
 
     let bay_state = store.bay_hull(hull);
-    let bay_record = match bay_state {
-        Some(BayHullState::Present(rec)) => Some(rec),
-        Some(BayHullState::Unreadable) | None => None,
-    };
+    let bay_record = present(bay_state);
 
     let mut berthed_json = bay_record.and_then(|rec| {
         rec.berth.as_ref().map(|b| {
@@ -811,14 +809,13 @@ fn build_bay_json(
 
     let mut active_order_json = bay_record.and_then(|rec| build_bay_order_json(w, rec, now_ic));
 
-    if !full {
-        for (block, told) in [
-            (&mut berthed_json, &BERTH_TOLD[..]),
-            (&mut active_order_json, &ORDER_TOLD),
-        ] {
-            if let Some(block) = block {
-                withhold(block, told);
-            }
+    let booked = free && bay_record.is_some_and(|rec| booked_by(rec, actor));
+    for (block, told, whole) in [
+        (&mut berthed_json, &BERTH_TOLD[..], full),
+        (&mut active_order_json, &ORDER_TOLD, full || booked),
+    ] {
+        if let Some(block) = block.as_mut().filter(|_| !whole) {
+            withhold(block, told);
         }
     }
 
@@ -1008,7 +1005,7 @@ fn build_port_industry_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::port::bay_work::{Bale, BayHull, BayJob, BayOrder, FacilityClass, QuotedJob, Right};
+    use crate::port::bay_work::{Bale, BayHull, BayJob, BayOrder, FacilityClass, QuotedJob};
     use crate::port::works::{Goods, WorksState};
     use crate::port_feed_wire::test_rig::{name_faults, pull, rows};
     use mush_core::{Flags, ObjKind};
@@ -1598,6 +1595,9 @@ mod tests {
         check!(materials_of(&c, Err(())) == Materials::AllDelivered);
         c.closed = Some(Close::Collected);
         check!(materials_of(&c, Ok(None)) == Materials::Unknown);
+        Ok(())
+    }
+
     /// **A frame's cost** (B-485): each order that is short of parts asks what the same hold carries,
     /// and one reading, good or bad, answers them all.
     #[test]
@@ -1614,9 +1614,6 @@ mod tests {
             }
         }
         assert_eq!(read.get(), 2);
-    }
-
-        Ok(())
     }
 
     /// **B-489**: work in a carrier's bay takes twice as long, and away from port nobody is charged.
