@@ -1974,7 +1974,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
           turn_in_name: "Rosalind Qureshi-Mbeki",
           next_step: "Recover rig and return to Ceres Exchange",
           ready_to_finish: true,
-          can_finish_now: true,
+          can_finish_now: false,
           finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
             { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
@@ -2027,6 +2027,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     rBlocked.unmount();
 
     // 2. 1t carbon_ore stowed -> emerald .ready strip + [?] Complete Now (+quest/finish)
+    quests.active[0]!.canFinishNow = true;
     const onCmdReady = vi.fn();
     const readyApp = makeApp(quests, "trade", stowedOreStowage);
     const rt = readyApp.tacsim as unknown as {

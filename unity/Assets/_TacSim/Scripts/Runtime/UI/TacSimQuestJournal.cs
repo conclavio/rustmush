@@ -4,6 +4,7 @@ using System.Text;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.Space;
+using TacSim.Surface;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
@@ -437,6 +438,19 @@ namespace TacSim.UI
             }
         }
 
+        private SurfaceMiningController _boundSurfaceStage;
+
+        public void BindSurfaceStage(SurfaceMiningController surface)
+        {
+            _boundSurfaceStage = surface;
+        }
+
+        /// <summary>The server's last word on rig 1, which the recover command names, puts it in the bay.</summary>
+        private bool IsRigInBay =>
+            _boundSurfaceStage != null &&
+            _boundSurfaceStage.AddressedRigSlot == 1 &&
+            string.Equals(_boundSurfaceStage.RigStateWord, "bay", StringComparison.Ordinal);
+
         private bool IsAboardHullWrecked => _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
         private bool IsAboardDockingActive => _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
         private bool IsAboardUnderWay => _boundTradeState != null && _boundTradeState.HasActiveVoyage;
@@ -662,19 +676,6 @@ namespace TacSim.UI
             return false;
         }
 
-        private bool IsBlockedStep6TurnInMarker(MushNpcQuestMarker m)
-        {
-            if (m == null || !HasActiveStep6RigRecovery(out var q)) return false;
-            if (!string.IsNullOrEmpty(m.QuestKey))
-            {
-                return string.Equals(m.QuestKey, q.Key, StringComparison.OrdinalIgnoreCase) ||
-                       m.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0;
-            }
-            return (string.IsNullOrEmpty(q.TurnInId) && string.IsNullOrEmpty(q.TurnInName))
-                || (!string.IsNullOrEmpty(q.TurnInId) && string.Equals(m.NpcId, q.TurnInId, StringComparison.OrdinalIgnoreCase))
-                || (!string.IsNullOrEmpty(q.TurnInName) && string.Equals(m.NpcName, q.TurnInName, StringComparison.OrdinalIgnoreCase));
-        }
-
         public bool TryGetTopRoomQuestAction(
             out string symbol,
             out string npcName,
@@ -696,8 +697,7 @@ namespace TacSim.UI
             for (int i = 0; i < panel.RoomMarkers.Count; i++)
             {
                 var m = panel.RoomMarkers[i];
-                if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) &&
-                    !IsBlockedStep6TurnInMarker(m))
+                if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase))
                 {
                     symbol = "?";
                     npcName = m.NpcName ?? string.Empty;
@@ -789,7 +789,6 @@ namespace TacSim.UI
                 var m = panel.RoomMarkers[i];
                 if (m == null) continue;
                 bool isTurnIn = string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
-                if (isTurnIn && IsBlockedStep6TurnInMarker(m)) continue;
                 if (isTurnIn ||
                     string.Equals(m.Marker, "available", StringComparison.OrdinalIgnoreCase))
                 {
@@ -1028,7 +1027,7 @@ namespace TacSim.UI
                 {
                     summary = $"[ORE HOLD READY] {oreLabel}: {oreCur}/1 t";
                 }
-                else if (qm.MineDone)
+                else if (qm.MineDone && !q.CanFinishNow && !q.CanCheckNow && !IsRigInBay)
                 {
                     summary = $"[RECOVER RIG FIRST] {oreLabel}: {oreCur}/1 t (run +tv/1 recover go)";
                 }

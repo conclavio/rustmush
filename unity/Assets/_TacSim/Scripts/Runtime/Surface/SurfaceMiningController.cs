@@ -119,7 +119,8 @@ namespace TacSim.Surface
         public int AddressedRigSlot { get; private set; } = 1;
         public bool AddressedRigIsAway { get; private set; }
         public bool RigOnGround { get; private set; }
-        public string RigStateWord { get; private set; } = "bay";
+        /// <summary>The `state` word of the last `tv.status` frame; empty until one arrives.</summary>
+        public string RigStateWord { get; private set; } = string.Empty;
         public bool IsRigHeld { get; private set; }
         public int AuthoritativeSiteCellX { get; private set; } = 128;
         public int AuthoritativeSiteCellY { get; private set; } = 128;
@@ -292,7 +293,7 @@ namespace TacSim.Surface
         {
             IsExcursionActive = false;
             RigOnGround = false;
-            RigStateWord = "bay";
+            RigStateWord = string.Empty;
             IsRigHeld = false;
             _activeLegWaypoints.Clear();
             _hasDriveWaypoint = false;
@@ -1096,7 +1097,7 @@ namespace TacSim.Surface
                 {
                     RigOnGround = true;
                     IsRigHeld = true;
-                    StatusSummaryLine = $"Rig {AddressedRigSlot} HELD (stranded/fault — recover or inspect +tv/status).";
+                    StatusSummaryLine = $"Rig {AddressedRigSlot} HELD (stranded/fault — recover or inspect +tv/{AddressedRigSlot}).";
                 }
                 else if (state == "out" || state == "parked")
                 {

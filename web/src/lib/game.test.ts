@@ -3751,7 +3751,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and report back",
           ready_to_finish: true,
-          can_finish_now: true,
+          can_finish_now: false,
           turn_in_here: true,
           finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
@@ -3778,6 +3778,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(activeRow?.questTone).toBe("recover");
 
     // 2. Rig recovered (1t carbon_ore stowed) -> emerald +quest/finish #31=tok6 resumes
+    app.quests.active[0]!.canFinishNow = true;
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     app.paletteQuery("/quest");
@@ -3850,7 +3851,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
             next_room_name: "Exchange Hall",
             next_step: "Recover rig and report back",
             ready_to_finish: true,
-            can_finish_now: true,
+            can_finish_now: false,
             checkpoints: [
               { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
               { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },

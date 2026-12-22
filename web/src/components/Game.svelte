@@ -224,11 +224,7 @@
         app.tacsim?.ambient?.ownStowage ??
         app.tacsim?.ambient?.stowage ??
         (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null)}
-      {@const turnInHere = hasActionableTurnInHere(
-        app.quests.active,
-        app.quests.roomMarkers,
-        liveQuestStowage,
-      )}
+      {@const turnInHere = hasActionableTurnInHere(app.quests.active, app.quests.roomMarkers)}
       {@const recoverRigHere =
         !turnInHere && hasStep6RigRecovery(app.quests.active, liveQuestStowage)}
       {@const offerHere = !turnInHere && !recoverRigHere && app.quests.hasAvailableHere}

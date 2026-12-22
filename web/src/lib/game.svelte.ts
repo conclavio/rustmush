@@ -1399,9 +1399,10 @@ export class GameApp {
       }
     } else if (d.feed === TV_STATUS_FEED) {
       // A rig's projection changed (doc 20 cut SM.9, decision D13): the quarry, when it is
-      // the screen, pulls the site map again; anywhere else the cue is dropped.
-      if (d.kind === "keyframe" && this.screens.active === QUARRY_SCREEN.def.id) {
-        this.refreshQuarrySite();
+      // the screen, pulls the site map again. The quests read whether the rig is home.
+      if (d.kind === "keyframe") {
+        this.quests.observeRigStatus(d.data);
+        if (this.screens.active === QUARRY_SCREEN.def.id) this.refreshQuarrySite();
       }
     } else if (d.feed === REPLAY_FEED) {
       // A finished match (16b cut I.2; 16c N9): the pushed grid opens it, the

@@ -1805,7 +1805,10 @@ namespace TacSim.UI
             switch (ActiveTab)
             {
                 case SocialModalTab.OnlineWho: OnRefreshWhoRequested?.Invoke(); break;
-                case SocialModalTab.Mail: OnRefreshMailRequested?.Invoke(_activeMailFolder); break;
+                case SocialModalTab.Mail:
+                    // READ and DEL name a row number, which the server counts in its own current folder.
+                    SwitchMailFolder(_activeMailFolder);
+                    break;
                 case SocialModalTab.Channels: OnRefreshComsysRequested?.Invoke(); break;
                 case SocialModalTab.PartySquad: RequestPartyRefresh(); break;
                 case SocialModalTab.LogAndLaw:

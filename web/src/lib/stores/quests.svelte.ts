@@ -56,6 +56,8 @@ export interface ActiveQuestView {
   nextObjectiveReady: boolean;
   canCheckNow: boolean;
   canFinishNow: boolean;
+  /** The server's last word on rig 1, which the recover command names, puts it in the bay. */
+  rigInBay?: boolean;
   checkCmd: string;
   finishCmd: string;
   abandonCmd: string;
@@ -379,6 +381,7 @@ export function formatQuestHoldReadinessSummary(
     }
     const targetQty = 1;
     const ready = currentQty >= targetQty;
+    const recover = mining.mineDone && !quest.canFinishNow && !quest.canCheckNow && !quest.rigInBay;
     const label = mining.targetOreSlug.replaceAll("_", " ").toUpperCase();
     const primary: QuestStowageReadiness = {
       commoditySlug: mining.targetOreSlug,
@@ -391,10 +394,10 @@ export function formatQuestHoldReadinessSummary(
     };
     return {
       kind: "trade",
-      tag: ready ? "[ORE HOLD READY]" : mining.mineDone ? "[RECOVER RIG FIRST]" : "[ORE HOLD]",
+      tag: ready ? "[ORE HOLD READY]" : recover ? "[RECOVER RIG FIRST]" : "[ORE HOLD]",
       text: ready
         ? `✓ ${label}: ${currentQty}/${targetQty} t`
-        : mining.mineDone
+        : recover
           ? `○ ${label}: ${currentQty}/${targetQty} t · recover rig (+tv/1 recover go)`
           : `○ ${label}: ${currentQty}/${targetQty} t`,
       ready,
@@ -1136,43 +1139,12 @@ export function hasStep6RigRecovery(
   );
 }
 
-/**
- * Live-stowage-aware check for whether the current room has a genuine turn-in ready,
- * filtering out Step 6 rig-recovery turn-in markers/flags while `0t` mined ore is stowed.
- */
+/** Whether a quest can be turned in to someone in the current room. */
 export function hasActionableTurnInHere(
   active: readonly ActiveQuestView[],
   roomMarkers: readonly NpcQuestMarker[],
-  stowage?: {
-    cargoKg: number;
-    propellantKg: number;
-    provisionsCrewDays: number;
-    cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
-  } | null,
 ): boolean {
-  const normalized = stowage ? { ...stowage, cargoLines: stowage.cargoLines ?? [] } : null;
-  const step6Blocked = hasStep6RigRecovery(active, normalized);
-  if (
-    active.some(
-      (q) =>
-        q.canFinishNow &&
-        !(
-          normalized &&
-          formatQuestHoldReadinessSummary(q, normalized)?.tag === "[RECOVER RIG FIRST]"
-        ),
-    )
-  ) {
-    return true;
-  }
-  return roomMarkers.some((m) => {
-    if (m.marker !== "turn_in") return false;
-    if (!step6Blocked) return true;
-    const isStep6Marker =
-      !m.questKey ||
-      m.questKey.includes("surface_mining") ||
-      guidedStepNumber(m.questKey) === 6;
-    return !isStep6Marker;
-  });
+  return active.some((q) => q.canFinishNow) || roomMarkers.some((m) => m.marker === "turn_in");
 }
 
 export function computeGuidedTourProgress(
@@ -2192,6 +2164,16 @@ export class QuestsStore {
     return extractQuestSuggestedAction(this.trackedQuest);
   }
 
+  #rigInBay = false;
+
+  /** Reads where rig 1 is from a `tv.status` frame. */
+  observeRigStatus(data: unknown): void {
+    const rig = asObj(asObj(data)?.["rig"]);
+    if (rig?.["slot"] !== 1) return;
+    this.#rigInBay = rig["state"] === "bay";
+    for (const a of this.active) a.rigInBay = this.#rigInBay;
+  }
+
   applyFrame(
     data: unknown,
     stowage?: {
@@ -2204,6 +2186,7 @@ export class QuestsStore {
     const o = asObj(data);
     if (!o) return [];
     const nextActive = parseActive(o["active"]);
+    for (const a of nextActive) a.rigInBay = this.#rigInBay;
     const nextAvailable = parseAvailable(o["available"]);
     const nextCompleted = parseCompleted(o["completed"]);
 
@@ -2561,6 +2544,7 @@ export class QuestsStore {
     this.roomName = "";
     this.roomMarkers = [];
     this.active = [];
+    this.#rigInBay = false;
     this.available = [];
     this.completed = [];
     this.trackedKey = null;

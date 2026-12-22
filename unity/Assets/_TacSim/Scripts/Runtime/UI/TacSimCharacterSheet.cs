@@ -942,7 +942,7 @@ namespace TacSim.UI
             CreateButton(_standardGroundActionsRow.transform, "ROVER STATUS (+tv)", new Color(0.44f, 0.34f, 0.14f), () =>
             {
                 int slot = _surface != null ? Mathf.Max(1, _surface.AddressedRigSlot) : 1;
-                OnCommandRequested?.Invoke($"+tv/{slot} status");
+                OnCommandRequested?.Invoke($"+tv/{slot}");
             });
             CreateButton(_standardGroundActionsRow.transform, "ROVER SCAN", new Color(0.16f, 0.44f, 0.52f), () => OnCommandRequested?.Invoke("surface:scan"));
             CreateButton(_standardGroundActionsRow.transform, "ARENA STATUS", new Color(0.46f, 0.20f, 0.24f), () => OnCommandRequested?.Invoke("status"));
@@ -1910,7 +1910,7 @@ namespace TacSim.UI
                     sb.AppendFormat("Site: <b>{0}</b>\n", MushProtocol.EscapeUnityRichText(_surface.ActiveSiteTitle));
                     sb.AppendFormat("Rig Slot: <b>#{0}</b>  |  State: <b>{1}</b>\n",
                         _surface.AddressedRigSlot,
-                        MushProtocol.EscapeUnityRichText((_surface.RigStateWord ?? "bay").ToUpperInvariant()));
+                        MushProtocol.EscapeUnityRichText((string.IsNullOrEmpty(_surface.RigStateWord) ? "bay" : _surface.RigStateWord).ToUpperInvariant()));
                     sb.AppendFormat("Grid Cell: <b>({0}, {1})</b>  |  Hdg: <b>{2:000}°</b>\n",
                         _surface.AuthoritativeSiteCellX,
                         _surface.AuthoritativeSiteCellY,

@@ -19894,7 +19894,7 @@ namespace TacSim.Tests
                 string sentCmd = null;
                 hud.OnCommandSubmitted += c => sentCmd = c;
 
-                // 1. Step 6 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
+                // 1. Step 6 post-mine with ready_to_finish=true but 0t carbon_ore stowed
                 //    -> crimson [RECOVER RIG FIRST] across Exchange, Jobs & Industry; suppresses premature [QUEST READY]
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
@@ -19918,7 +19918,7 @@ namespace TacSim.Tests
                         ""next_room_name"": ""Ceres Exchange"",
                         ""next_room_entry"": ""room.c07_exchange"",
                         ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
+                        ""can_finish_now"": false,
                         ""finish_cmd"": ""+quest/finish #31=tok6"",
                         ""checkpoints"": [
                             { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
@@ -19966,6 +19966,8 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> emerald [QUEST READY] resumes on Exchange, Jobs & Industry
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 sentCmd = null;
                 hud.OpenTradeAndSailingModal("CERES", openSailingTab: false);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -20019,7 +20021,7 @@ namespace TacSim.Tests
                 };
                 hud.OpsDirectory.UpdateLiveRoom(room, TacSimActiveStage.StationWalk);
 
-                // 1. Step 6 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
+                // 1. Step 6 post-mine with ready_to_finish=true but 0t carbon_ore stowed
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
                     ""ship"": {
@@ -20051,7 +20053,7 @@ namespace TacSim.Tests
                         ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
                         ""next_step"": ""Recover rig and report back"",
                         ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
+                        ""can_finish_now"": false,
                         ""finish_cmd"": ""+quest/finish #31=tok6"",
                         ""checkpoints"": [
                             { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
@@ -20081,6 +20083,8 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("[READY TO TURN IN]", hud.OpsDirectory.OpsSummarySnapshot);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> TURN IN / [READY TO TURN IN] / [?] COMPLETE NOW resume
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 sentCmd = null;
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
@@ -20370,7 +20374,7 @@ namespace TacSim.Tests
                 hud.CommandPalette.BindTradeState(tradeState);
                 hud.CommandPalette.BindQuestJournal(hud.QuestJournal);
 
-                // 1. Step 6 with CanFinishNow=true & TurnInHere=true but 0t carbon_ore stowed
+                // 1. Step 6 with ReadyToFinish=true but 0t carbon_ore stowed
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20393,7 +20397,7 @@ namespace TacSim.Tests
                         ""next_room_entry"": ""room.c07_exchange"",
                         ""next_step"": ""Recover rig and report back"",
                         ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
+                        ""can_finish_now"": false,
                         ""turn_in_here"": true,
                         ""finish_cmd"": ""+quest/finish #31=tok6"",
                         ""checkpoints"": [
@@ -20414,6 +20418,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("#FF7766", hud.CommandPalette.GetRenderedRowMarkupForTests(0));
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> emerald Finish Now & Complete Quest [?] resume
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20453,7 +20459,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(tradeState);
                 hud.CharacterSheet.BindQuestJournal(hud.QuestJournal);
 
-                // 1. Step 6 active with premature CanFinishNow=true & ReadyToFinish=true while 0t ore stowed
+                // 1. Step 6 active with ReadyToFinish=true while 0t ore stowed
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20476,7 +20482,7 @@ namespace TacSim.Tests
                         ""next_room_entry"": ""room.c07_exchange"",
                         ""next_step"": ""Recover rig and return to Ceres Exchange"",
                         ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
+                        ""can_finish_now"": false,
                         ""finish_cmd"": ""+quest/finish #31=tok6"",
                         ""checkpoints"": [
                             { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
@@ -20498,6 +20504,8 @@ namespace TacSim.Tests
                 Assert.IsFalse(blocked.Contains("[RUN +SHIP/PLAN]"), "Must suppress premature [RUN +SHIP/PLAN]:\n" + blocked);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> [READY], [?] 6. Surface Mining, and [?] READY TO TURN IN HERE
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20575,7 +20583,7 @@ namespace TacSim.Tests
                 }")));
                 Assert.AreEqual(0, fired.Count);
 
-                // 2. Mine completes + ReadyToFinish/CanFinishNow flip while 0t ore stowed -> recover_rig, NOT ready
+                // 2. Mine completes + ReadyToFinish flips while 0t ore stowed -> recover_rig, NOT ready
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_markers"": [],
@@ -20586,7 +20594,7 @@ namespace TacSim.Tests
                         ""next_room_entry"": ""room.c07_exchange"",
                         ""next_room_name"": ""Exchange Hall"",
                         ""ready_to_finish"": true,
-                        ""can_finish_now"": true,
+                        ""can_finish_now"": false,
                         ""checkpoints"": [
                             { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
                         ]
@@ -20598,6 +20606,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(6, fired[0].step);
 
                 // 3. Live port.trade stows 1t carbon_ore -> deferred ready milestone fires immediately
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20634,7 +20644,7 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 hud.QuestJournal.OnCommandRequested += cmd => sent.Add(cmd);
 
-                // 1. Step 6 active with premature CanFinishNow=true & 0t carbon_ore stowed
+                // 1. Step 6 active with ReadyToFinish=true & 0t carbon_ore stowed
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20659,7 +20669,7 @@ namespace TacSim.Tests
                             ""next_room_entry"": ""room.c07_exchange"",
                             ""next_step"": ""Recover rig and report back"",
                             ""ready_to_finish"": true,
-                            ""can_finish_now"": true,
+                            ""can_finish_now"": false,
                             ""finish_cmd"": ""+quest/finish #31=tok6"",
                             ""checkpoints"": [
                                 { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
@@ -20711,6 +20721,8 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> LIVE flip to COMPLETE [?] / COMPLETE QUEST & +quest/finish
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -20767,7 +20779,7 @@ namespace TacSim.Tests
                         {
                             ""npc_id"": ""#31"",
                             ""npc_name"": ""Rosalind Qureshi-Mbeki"",
-                            ""marker"": ""turn_in"",
+                            ""marker"": ""in_progress"",
                             ""symbol"": ""?"",
                             ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
                             ""quest_title"": ""Scan, Sound, and Mine a Landing Site"",
@@ -20783,7 +20795,7 @@ namespace TacSim.Tests
                             ""next_room_entry"": ""room.c07_exchange"",
                             ""next_step"": ""Recover rig and report back"",
                             ""ready_to_finish"": true,
-                            ""can_finish_now"": true,
+                            ""can_finish_now"": false,
                             ""finish_cmd"": ""+quest/finish #31=tok6"",
                             ""checkpoints"": [
                                 { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
@@ -20809,6 +20821,9 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 recover go", hud.RoomQuestBannerPrefillForTests);
 
                 // 2. Rig recovered (1t carbon_ore stowed via live port.trade) -> top badge, room banner, count, and minimap flip to emerald Turn-In
+                // The rig is home and the player stands with the quest giver.
+                hud.QuestJournal.LatestPanel.Active[0].CanFinishNow = true;
+                hud.QuestJournal.LatestPanel.RoomMarkers[0].Marker = "turn_in";
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {

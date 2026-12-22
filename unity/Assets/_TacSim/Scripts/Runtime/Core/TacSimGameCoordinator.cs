@@ -279,6 +279,7 @@ namespace TacSim.Core
 
             if (Hud.OpsDirectory != null)
                 Hud.OpsDirectory.BindSources(StationWorld, ShipInterior, Wayfinder, TradeState, SpaceStage, SurfaceStage, ArenaStage);
+            Hud.QuestJournal?.BindSurfaceStage(SurfaceStage);
             if (Hud.CommandPalette != null)
             {
                 Hud.CommandPalette.BindWorldSources(StationWorld, ShipInterior, ArenaStage, SpaceStage);
@@ -1118,7 +1119,7 @@ namespace TacSim.Core
                 _ws.SendCommandsQuery();
                 _ws.SendNarrativeBacklogQuery(null, 30);
                 if (_ws.HasAdvertisedPanel("mail") || _ws.HasAdvertisedPanel("mail.list"))
-                    _ws.SendMailListQuery();
+                    _ws.SendMailListQuery(Hud?.SocialModal?.ActiveMailFolder);
                 if (_ws.HasAdvertisedPanel("comsys") || _ws.HasAdvertisedPanel("comsys.state"))
                     _ws.SendPanelSubscribe("comsys");
                 if (_ws.HasAdvertisedPanel("tacsim.quests"))
@@ -2234,8 +2235,8 @@ namespace TacSim.Core
                 Hud.QuestJournal.TryGetMinimapObjective(out string roomEntry, out bool isTurnIn, out bool hasOffer))
             {
                 string minimapRoom = roomEntry;
-                bool recoverRigFirst = Hud.QuestJournal.HasActiveStep6RigRecovery(out _);
-                bool minimapTurnIn = isTurnIn && !recoverRigFirst;
+                bool recoverRigFirst = !isTurnIn && Hud.QuestJournal.HasActiveStep6RigRecovery(out _);
+                bool minimapTurnIn = isTurnIn;
                 if (!_isAboardShip && StationWorld != null)
                 {
                     bool needsOrigin = Hud.QuestJournal.NeedsOriginPortProcurement(TradeState);
@@ -3810,6 +3811,9 @@ namespace TacSim.Core
                             var trackedBay = Hud.QuestJournal.GetTrackedActiveQuest();
                             int stepNo = TacSimQuestJournal.GuidedStepNumber(trackedBay?.Key);
                             int holdOre = TradeState != null ? TradeState.GetHoldCommodityQuantity(bayMining.TargetOreSlug) : -1;
+                            // An empty hold asks for the rig only while the journal does.
+                            bool rigHome = holdOre == 0 && !Hud.QuestJournal.HasActiveStep6RigRecovery(out _);
+                            if (rigHome) holdOre = -1;
                             string retPortId = null;
                             string retPortLabel = null;
                             if (bayMining.MineDone)
@@ -3828,7 +3832,7 @@ namespace TacSim.Core
                             bayQuestBanner = FormatVehicleBayQuestBannerMarkup(bayMining, holdOre, retPortId, retPortLabel, stepNo) + "\n\n";
                             if (bayMining.MineDone)
                             {
-                                bool oreStowed = holdOre > 0;
+                                bool oreStowed = holdOre > 0 || rigHome;
                                 if (oreStowed)
                                 {
                                     if (trackedBay != null && trackedBay.CanFinishNow && !string.IsNullOrEmpty(trackedBay.FinishCmd))

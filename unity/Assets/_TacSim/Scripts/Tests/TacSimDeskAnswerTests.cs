@@ -148,6 +148,76 @@ namespace TacSim.Tests
             }
         }
 
+        [Test]
+        public void MailTab_NamesTheFolderItShowsWhenItOpens()
+        {
+            var root = new GameObject("MailFolderRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var sent = new List<string>();
+                hud.SocialModal.OnCommandRequested += sent.Add;
+                hud.SocialModal.SetOpen(true, SocialModalTab.Mail);
+                CollectionAssert.AreEqual(new[] { "@mail/folder inbox" }, sent);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void SoldOre_LeavesTheQuestToFinish_AndARigInTheBayIsNotAskedFor()
+        {
+            var root = new GameObject("SoldOreRoot");
+            var surfaceGo = new GameObject("SoldOreSurface");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""listings"": [], ""ship"": { ""hull_id"": ""#99"", ""stowage"": { ""cargo_kg"": 0, ""items"": [] } } }"));
+                var journal = hud.QuestJournal;
+                var sent = new List<string>();
+                journal.OnCommandRequested += sent.Add;
+                void Apply(bool here) => journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_id"": ""#31"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": " + (here ? "true" : "false") + @",
+                        ""finish_cmd"": ""+quest/finish #31"",
+                        ""checkpoints"": [{ ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }]
+                    }]
+                }")));
+
+                Apply(true);
+                journal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
+                Assert.IsTrue(journal.TriggerPrimaryDialogAction());
+                Assert.AreEqual("+quest/finish #31", sent[sent.Count - 1]);
+
+                // With the giver elsewhere, the rig's own status decides.
+                Apply(false);
+                Assert.IsTrue(journal.HasActiveStep6RigRecovery(out _), "no status yet: the hold is the only sign");
+                var surface = surfaceGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                journal.BindSurfaceStage(surface);
+                Assert.IsTrue(journal.HasActiveStep6RigRecovery(out _), "still no status");
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }"));
+                Assert.IsTrue(journal.HasActiveStep6RigRecovery(out _));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""bay"" } }"));
+                Assert.IsFalse(journal.HasActiveStep6RigRecovery(out _));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(surfaceGo);
+            }
+        }
+
         private static string ScriptPath(string relative)
         {
             for (string dir = Directory.GetCurrentDirectory(); !string.IsNullOrEmpty(dir); dir = Directory.GetParent(dir)?.FullName)
