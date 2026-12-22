@@ -576,7 +576,7 @@
     {#if showUnitReleaseGate && unitReleaseGate && unitReleaseGate.hasUnit}
       <div class="diag-bar" data-testid="unit-release-gate-drawer" role="region" aria-label="Unified unit and ship release gate scorecard">
         <strong>
-          Unit advice: {unitReleaseGate.readinessScore}% · {unitReleaseGate.readyForRelease ? "no error found here" : "errors found"} · Loadout {unitReleaseGate.loadoutScore}% · Survivability {unitReleaseGate.survivabilityScore}%{unitReleaseGate.hasInterior ? ` · Interior ${unitReleaseGate.interiorScore}%` : ""}{unitReleaseGate.hasLogistics ? ` · Flight ${unitReleaseGate.flightScore}%` : ""}
+          Unit advice: {unitReleaseGate.readinessScore}% · {unitReleaseGate.errorCount === 0 ? "no error found here" : "errors found"} · Loadout {unitReleaseGate.loadoutScore}% · Survivability {unitReleaseGate.survivabilityScore}%{unitReleaseGate.hasInterior ? ` · Interior ${unitReleaseGate.interiorScore}%` : ""}{unitReleaseGate.hasLogistics ? ` · Flight ${unitReleaseGate.flightScore}%` : ""}
         </strong>
         <span>Next: {unitReleaseGate.nextPriorityAction}</span>
         {#each unitReleaseGate.findings as f (`${f.code}-${f.pillar}`)}

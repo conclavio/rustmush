@@ -7,6 +7,7 @@ import type { JsonValue } from "$lib/proto";
 import { CATALOG_DUEL_TARGET_PREFIX } from "$lib/content/combat-duel-sim";
 import type { ContentStudioRpc } from "$lib/content/rpc";
 import type { CatalogData } from "$lib/content/store";
+import { analyzeUnitReleaseGate } from "$lib/content/unit-release-gate";
 import ShipUnitStudio from "./ShipUnitStudio.svelte";
 
 function makeCorvetteDoc(): JsonValue {
@@ -655,6 +656,23 @@ describe("ShipUnitStudio component", () => {
     await rerender({ documentJson: healedDoc, onChange, onStatus });
     expect(getByTestId("unit-release-gate-pill").textContent).toContain("1 err");
     expect(queryByTestId("unit-heal-full-btn")).toBeNull();
+  });
+
+  it("says that errors were found only when there are errors", async () => {
+    const tank = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content/units/line_tank.json"), "utf8"),
+    ) as { entries: Record<string, { def: Record<string, unknown> }> };
+    // One aspect, no kill condition, and no sight, core or plant: legal, with a low score.
+    const def = Object.values(tank.entries)[0]!.def;
+    def.facets = [{ band: "front", sections: [{ section: "hull", weight: 60 }] }];
+    def.silhouettes = (def.silhouettes as Array<{ band: string }>).filter((s) => s.band === "front");
+    for (const sec of def.sections as Array<Record<string, unknown>>) sec.consequences = [];
+    def.components = (def.components as Array<{ role: { weapon?: string } }>).filter((c) => c.role.weapon);
+    const gate = analyzeUnitReleaseGate(tank as unknown as JsonValue);
+    expect([gate.errorCount, gate.readyForRelease]).toEqual([0, false]);
+    const { getByTestId } = render(ShipUnitStudio, { props: { documentJson: tank as unknown as JsonValue, onChange: vi.fn() } });
+    await fireEvent.click(getByTestId("unit-release-gate-pill"));
+    expect(getByTestId("unit-release-gate-drawer").textContent).toContain("no error found here");
   });
 
   it("renders matchup parity gate & 3-range envelope in Compare tab and auto-tunes unit in 1 click", async () => {
