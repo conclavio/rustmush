@@ -274,11 +274,10 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MindSuiteReadinessAndOneClickHealer_HealsScriptEnvelopeAndManifestThroughView()
+        public void MindSuiteReadiness_ScoresScriptEnvelopeAndManifestThroughView()
         {
-            JsonNode committed = null;
             var host = new GameObject("HostMindSuite");
-            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+            var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
 
             // 1) Mind Script missing think + unclosed comment
             var brokenScript = JsonNode.NewObject();
@@ -290,27 +289,15 @@ namespace TacSim.Tests
             Assert.AreEqual("mind_script", view.LastMindSuiteReadiness.SuiteKind);
             Assert.IsFalse(view.LastMindSuiteReadiness.ReadyForRelease);
 
-            var sHeal = view.TriggerHealMindSuite();
-            Assert.IsTrue(sHeal.Changed);
-            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-            Assert.AreEqual(100, view.LastMindSuiteReadiness.ReadinessScore);
-            Assert.AreEqual("A", view.LastMindSuiteReadiness.Grade);
-            Assert.IsTrue(view.LastMindSuiteReadiness.ReadyForRelease);
-            Assert.IsFalse(view.TriggerHealMindSuite().Changed);
-
             // 2) Mind Envelope with invalid class and missing presets
             var brokenEnv = JsonNode.Parse(@"{
                 ""declared_class"": ""IV"",
                 ""schema"": { ""sections"": [{ ""id"": ""helm"", ""label"": ""Helm"", ""station"": ""helm"", ""fields"": [{ ""id"": ""band_m"", ""label"": ""Band"", ""widget"": { ""kind"": ""slider"", ""min"": 400, ""max"": 100, ""step"": 0, ""default"": 999 } }] }] },
                 ""presets"": {}
             }");
-            committed = null;
             view.Refresh(brokenEnv, string.Empty, ContentStudioCatalog.Empty());
             Assert.AreEqual("mind_envelope", view.LastMindSuiteReadiness.SuiteKind);
-            Assert.IsTrue(view.TriggerHealMindSuite().Changed);
-            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-            Assert.AreEqual(100, view.LastMindSuiteReadiness.ReadinessScore);
-            Assert.IsTrue(view.LastMindSuiteReadiness.ReadyForRelease);
+            Assert.IsFalse(view.LastMindSuiteReadiness.ReadyForRelease);
 
             // 3) Mind Manifest with class overflow and bad memory keys
             var brokenMan = JsonNode.Parse(@"{
@@ -321,13 +308,9 @@ namespace TacSim.Tests
                 ""functions"": [""helper"", ""helper""],
                 ""memory_keys"": [""this_key_is_way_longer_than_twenty_four_chars"", ""k1"", ""k1""]
             }");
-            committed = null;
             view.Refresh(brokenMan, string.Empty, ContentStudioCatalog.Empty());
             Assert.AreEqual("mind_manifest", view.LastMindSuiteReadiness.SuiteKind);
-            Assert.IsTrue(view.TriggerHealMindSuite().Changed);
-            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-            Assert.AreEqual(100, view.LastMindSuiteReadiness.ReadinessScore);
-            Assert.IsTrue(view.LastMindSuiteReadiness.ReadyForRelease);
+            Assert.IsFalse(view.LastMindSuiteReadiness.ReadyForRelease);
             Assert.IsNotNull(view.LastMindFleetMatrix);
             Assert.AreEqual(1, view.LastMindFleetMatrix.TotalDoctrines);
             Assert.That(view.TelemetryText, Does.Contain("Mind Fleet Grade"));

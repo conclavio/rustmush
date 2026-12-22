@@ -867,8 +867,8 @@ namespace TacSim.UI
         }
 
         // =========================================================================
-        // Unified Relay Service & Proving Conduct Readiness Scorecard &
-        // 1-Click 2-Format Suite Healer (PR 215, Engine #97)
+        // Unified Relay Service & Proving Conduct Readiness Scorecard
+        // (PR 215, Engine #97)
         // =========================================================================
 
         public sealed class StudioRelayConductReadinessFinding
@@ -898,23 +898,6 @@ namespace TacSim.UI
             public bool ReadyForRelease = true;
             public readonly List<StudioRelayConductReadinessFinding> Findings = new List<StudioRelayConductReadinessFinding>();
             public string NextPriorityAction = string.Empty;
-        }
-
-        public sealed class StudioRelayConductSuiteHealResult
-        {
-            public string SuiteKind = "relay_service";
-            public JsonNode Doc;
-            public bool Changed;
-            public int RepairedPolicyAndSchemaCount;
-            public int ReboundCatalogRefsCount;
-            public int CapacityAndRoleFixesCount;
-            public int MetadataAndConcessionFixesCount;
-            public int TotalActions;
-            public int BeforeScore;
-            public int AfterScore;
-            public string BeforeGrade = "A";
-            public string AfterGrade = "A";
-            public StudioRelayConductSuiteReadinessReport AfterReadiness;
         }
 
         private const int DefaultRelayBaselineMsgs = 50;
@@ -1088,275 +1071,16 @@ namespace TacSim.UI
             {
                 rep.NextPriorityAction = (errs == 0 && warns == 0)
                     ? "Relay service SLA, tariffs, concessions, and daily capacity are release-ready."
-                    : $"Run Heal Relay Service to auto-repair {fixables} SLA, tariff, concession, and capacity issue(s).";
+                    : $"Look at {rep.Findings.Count} SLA, tariff, concession, and capacity finding(s).";
             }
             else
             {
                 rep.NextPriorityAction = (errs == 0 && warns == 0)
                     ? "Safe-conduct convoy matrix, cargo stowage, seeds, and units are release-ready."
-                    : fixables > 0
-                        ? $"Run Heal Proving Conduct to auto-repair {fixables} unit, cargo, seed, metadata, and role-matrix issue(s)."
-                        : $"Review remaining {rep.Findings.Count} proving conduct audit finding(s) before release.";
+                    : $"Look at {rep.Findings.Count} proving conduct finding(s).";
             }
 
             return rep;
-        }
-
-        public static StudioRelayConductSuiteHealResult HealSuite(
-            JsonNode doc,
-            string suiteKind,
-            ContentStudioCatalog catalog = null)
-        {
-            string mode = suiteKind == "proving_conduct" ? "proving_conduct" : "relay_service";
-            var before = AnalyzeSuiteReadiness(doc, mode, catalog);
-            var res = new StudioRelayConductSuiteHealResult
-            {
-                SuiteKind = mode,
-                Doc = doc,
-                BeforeScore = before.ReadinessScore,
-                AfterScore = before.ReadinessScore,
-                BeforeGrade = before.Grade,
-                AfterGrade = before.Grade,
-                AfterReadiness = before,
-            };
-            if (doc == null || !doc.IsObject) return res;
-
-            var workDoc = doc.Clone();
-
-            if (mode == "relay_service")
-            {
-                // Stage 1: Canonical SLA, window, tariff & duplicate-port repair
-                workDoc = RepairRelayServiceSla(workDoc, out int slaFixes).Clone();
-                res.RepairedPolicyAndSchemaCount = slaFixes;
-
-                if (!workDoc["billing"].IsObject) workDoc["billing"] = JsonNode.NewObject();
-                var billing = workDoc["billing"];
-
-                // Stage 2: Prune unknown government concession ports against catalog
-                var ports = catalog != null ? catalog.Ports : null;
-                if (ports != null && ports.Count > 0 && billing["governments"].IsArray)
-                {
-                    var knownPorts = new HashSet<string>(StringComparer.Ordinal);
-                    for (int i = 0; i < ports.Count; i++) knownPorts.Add(ports[i].Id);
-                    var rawGovs = billing["governments"].AsArray();
-                    var kept = JsonNode.NewArray();
-                    for (int i = 0; i < rawGovs.Count; i++)
-                    {
-                        string portId = rawGovs[i].IsObject ? rawGovs[i].Str("port", string.Empty).Trim() : string.Empty;
-                        if (!string.IsNullOrEmpty(portId) && !knownPorts.Contains(portId))
-                        {
-                            res.ReboundCatalogRefsCount++;
-                            continue;
-                        }
-                        kept.Add(rawGovs[i].Clone());
-                    }
-                    if (res.ReboundCatalogRefsCount > 0)
-                        billing["governments"] = kept;
-                }
-
-                // Stage 3: Backfill missing scandal copy and empty concessions
-                if (string.IsNullOrWhiteSpace(workDoc.Str("scandal_title", string.Empty)))
-                {
-                    workDoc["scandal_title"] = JsonNode.FromString("The Exchange congestion board");
-                    res.MetadataAndConcessionFixesCount++;
-                }
-                if (string.IsNullOrWhiteSpace(workDoc.Str("scandal_summary", string.Empty)))
-                {
-                    workDoc["scandal_summary"] = JsonNode.FromString("Published service receipts show that the Malapert Exchange delayed Standard traffic while capacity was available.");
-                    res.MetadataAndConcessionFixesCount++;
-                }
-                var curGovs = billing["governments"].AsArray();
-                int validGovCount = 0;
-                if (curGovs != null)
-                {
-                    for (int i = 0; i < curGovs.Count; i++)
-                        if (curGovs[i].IsObject) validGovCount++;
-                }
-                if (validGovCount == 0)
-                {
-                    string fbPort = ports != null && ports.Count > 0 ? ports[0].Id : "ceres_port";
-                    var govArr = JsonNode.NewArray();
-                    var g = JsonNode.NewObject();
-                    g["port"] = JsonNode.FromString(fbPort);
-                    g["institution"] = JsonNode.FromString("freeport_registry");
-                    g["government"] = JsonNode.FromString("Port Authority");
-                    govArr.Add(g);
-                    billing["governments"] = govArr;
-                    res.MetadataAndConcessionFixesCount++;
-                }
-
-                // Stage 4: Relieve baseline corridor congestion (50 msgs/day @ 1024 B)
-                var tp = EstimateRelayDailyThroughput(
-                    workDoc, DefaultRelayBaselineMsgs, DefaultRelayBaselineBytes, DefaultRelayBaselinePriPct);
-                if (tp.Congested)
-                {
-                    if (!workDoc["policy"].IsObject) workDoc["policy"] = JsonNode.NewObject();
-                    var policy = workDoc["policy"];
-                    int periodS = Math.Max(1, policy.Int("window_period_s", 86400));
-                    int startS = Math.Max(0, policy.Int("window_start_s", 0));
-                    int durS = Math.Max(1, policy.Int("window_duration_s", 3600));
-                    int stdDelayS = Math.Max(1, policy.Int("standard_delay_s", 60));
-                    int burstUnits = Math.Max(8, policy.Int("burst_units", 8));
-
-                    int maxAvailDur = Math.Max(1, periodS - startS);
-                    int targetDur = Math.Min(maxAvailDur, Math.Max(durS, 3600));
-                    if (targetDur > durS)
-                    {
-                        durS = targetDur;
-                        policy["window_duration_s"] = JsonNode.FromLong(durS);
-                        res.CapacityAndRoleFixesCount++;
-                    }
-                    if (stdDelayS > durS)
-                    {
-                        stdDelayS = Math.Max(1, Math.Min(60, durS));
-                        policy["standard_delay_s"] = JsonNode.FromLong(stdDelayS);
-                        if (policy.Int("deferred_min_s", 7200) <= stdDelayS)
-                            policy["deferred_min_s"] = JsonNode.FromLong(stdDelayS + 3600);
-                        res.CapacityAndRoleFixesCount++;
-                    }
-                    int burstWindows = Math.Max(1, durS / stdDelayS);
-                    int neededBurst = Math.Max(8, Math.Min(1_000_000, (tp.TotalDailyUnits + burstWindows - 1) / burstWindows));
-                    if (burstUnits < neededBurst)
-                    {
-                        policy["burst_units"] = JsonNode.FromLong(neededBurst);
-                        res.CapacityAndRoleFixesCount++;
-                    }
-                }
-            }
-            else
-            {
-                // Stage 1: Metadata defaults
-                if (string.IsNullOrWhiteSpace(workDoc.Str("name", string.Empty)))
-                {
-                    workDoc["name"] = JsonNode.FromString("safe_conduct.ground.v1");
-                    res.MetadataAndConcessionFixesCount++;
-                }
-                if (string.IsNullOrWhiteSpace(workDoc.Str("core", string.Empty)))
-                {
-                    workDoc["core"] = JsonNode.FromString("tacsim.core.line");
-                    res.MetadataAndConcessionFixesCount++;
-                }
-                if (string.IsNullOrWhiteSpace(workDoc.Str("ground", string.Empty)))
-                {
-                    workDoc["ground"] = JsonNode.FromString("tacsim.arena.proving_ground");
-                    res.MetadataAndConcessionFixesCount++;
-                }
-
-                // Stage 2: Rebind unknown escort/carrier units and cargo commodity against catalog
-                var units = catalog != null ? catalog.Units : null;
-                if (units != null && units.Count > 0)
-                {
-                    var knownUnits = new HashSet<string>(StringComparer.Ordinal);
-                    for (int i = 0; i < units.Count; i++) knownUnits.Add(units[i].UnitId);
-                    string escort = workDoc.Str("escort", string.Empty).Trim();
-                    string carrier = workDoc.Str("carrier", string.Empty).Trim();
-                    if (!knownUnits.Contains(escort))
-                    {
-                        string picked = knownUnits.Contains("tacsim.unit.line_tank") ? "tacsim.unit.line_tank" : string.Empty;
-                        if (string.IsNullOrEmpty(picked))
-                        {
-                            for (int i = 0; i < units.Count; i++)
-                                if (!units[i].IsShip) { picked = units[i].UnitId; break; }
-                        }
-                        if (string.IsNullOrEmpty(picked)) picked = units[0].UnitId;
-                        workDoc["escort"] = JsonNode.FromString(picked);
-                        escort = picked;
-                        res.ReboundCatalogRefsCount++;
-                    }
-                    if (!knownUnits.Contains(carrier))
-                    {
-                        string picked = knownUnits.Contains("tacsim.unit.conduct_carrier") ? "tacsim.unit.conduct_carrier" : string.Empty;
-                        if (string.IsNullOrEmpty(picked))
-                        {
-                            for (int i = 0; i < units.Count; i++)
-                                if (units[i].UnitId != escort) { picked = units[i].UnitId; break; }
-                        }
-                        if (string.IsNullOrEmpty(picked)) picked = units[0].UnitId;
-                        workDoc["carrier"] = JsonNode.FromString(picked);
-                        res.ReboundCatalogRefsCount++;
-                    }
-                }
-
-                var goods = catalog != null ? catalog.Goods : null;
-                var cargo = workDoc["cargo"];
-                if (cargo.IsObject && goods != null && goods.Count > 0)
-                {
-                    string comm = cargo.Str("commodity", string.Empty).Trim();
-                    if (!string.IsNullOrEmpty(comm))
-                    {
-                        bool found = false;
-                        string metalsId = string.Empty;
-                        for (int i = 0; i < goods.Count; i++)
-                        {
-                            if (goods[i].Id == comm) found = true;
-                            if (goods[i].Id == "metals") metalsId = "metals";
-                        }
-                        if (!found)
-                        {
-                            string picked = !string.IsNullOrEmpty(metalsId) ? metalsId : goods[0].Id;
-                            cargo["commodity"] = JsonNode.FromString(picked);
-                            res.ReboundCatalogRefsCount++;
-                        }
-                    }
-                }
-
-                // Stage 3: Seed canonical 8 cases if cases array is empty
-                var existingCases = new List<string>();
-                ContentStudioCatalog.ReadStringList(workDoc["cases"], existingCases);
-                if (existingCases.Count == 0)
-                {
-                    string[] allCases = { "convoy", "escort_threat", "missing_charge", "foreign_charge", "hold_fire", "threat_stop_resume", "blocked_route", "withdraw" };
-                    string[] eCases = { "convoy", "escort_threat", "missing_charge", "foreign_charge", "hold_fire", "withdraw" };
-                    string[] tCases = { "convoy", "missing_charge", "hold_fire", "threat_stop_resume", "blocked_route", "withdraw" };
-                    JsonNode MakeArr(string[] items)
-                    {
-                        var arr = JsonNode.NewArray();
-                        for (int i = 0; i < items.Length; i++) arr.Add(JsonNode.FromString(items[i]));
-                        return arr;
-                    }
-                    workDoc["cases"] = MakeArr(allCases);
-                    workDoc["escort_cases"] = MakeArr(eCases);
-                    workDoc["transit_cases"] = MakeArr(tCases);
-                    res.CapacityAndRoleFixesCount++;
-                }
-
-                // Stage 4: Canonical timeout, seeds, cargo stowage/limits & role matrix repair + empty-role guard
-                workDoc = RepairProvingConduct(workDoc, catalog, out int conductFixes).Clone();
-                res.RepairedPolicyAndSchemaCount = conductFixes;
-
-                var postCases = new List<string>();
-                ContentStudioCatalog.ReadStringList(workDoc["cases"], postCases);
-                if (postCases.Count > 0)
-                {
-                    var postEscort = new List<string>();
-                    ContentStudioCatalog.ReadStringList(workDoc["escort_cases"], postEscort);
-                    var postTransit = new List<string>();
-                    ContentStudioCatalog.ReadStringList(workDoc["transit_cases"], postTransit);
-                    if (postEscort.Count == 0)
-                    {
-                        var arr = JsonNode.NewArray(); arr.Add(JsonNode.FromString(postCases[0]));
-                        workDoc["escort_cases"] = arr;
-                        res.CapacityAndRoleFixesCount++;
-                    }
-                    if (postTransit.Count == 0)
-                    {
-                        var arr = JsonNode.NewArray(); arr.Add(JsonNode.FromString(postCases[0]));
-                        workDoc["transit_cases"] = arr;
-                        res.CapacityAndRoleFixesCount++;
-                    }
-                }
-            }
-
-            res.TotalActions = res.RepairedPolicyAndSchemaCount +
-                               res.ReboundCatalogRefsCount +
-                               res.CapacityAndRoleFixesCount +
-                               res.MetadataAndConcessionFixesCount;
-            res.Changed = res.TotalActions > 0;
-            res.Doc = res.Changed ? workDoc : doc;
-            res.AfterReadiness = AnalyzeSuiteReadiness(res.Doc, mode, catalog);
-            res.AfterScore = res.AfterReadiness.ReadinessScore;
-            res.AfterGrade = res.AfterReadiness.Grade;
-            return res;
         }
     }
 }

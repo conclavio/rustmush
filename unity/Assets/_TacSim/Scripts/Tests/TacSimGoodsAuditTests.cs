@@ -63,11 +63,10 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void GoodsCatalogReadinessAndFullHealer_BootstrapsEmptyCatalogAndHealsThroughView()
+        public void GoodsCatalogReadiness_ScoresAnEmptyCatalogThroughView()
         {
-            JsonNode committed = null;
             var host = new GameObject("HostGoodsFull");
-            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+            var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
 
             var emptyCatalog = JsonNode.Parse(@"{ ""version"": 10, ""measures"": [], ""goods"": [] }");
             view.Refresh(emptyCatalog, string.Empty, ContentStudioCatalog.Empty());
@@ -76,18 +75,11 @@ namespace TacSim.Tests
             Assert.AreEqual(5, view.LastGoodsCatalogReadiness.TotalErrors);
             Assert.IsFalse(view.LastGoodsCatalogReadiness.ReadyForRelease);
 
-            var heal = view.TriggerHealGoodsCatalogFull();
-            Assert.IsNotNull(heal);
-            Assert.IsTrue(heal.Changed);
-            Assert.AreEqual(7, heal.SynthesizedMeasuresAndConsumables);
-            Assert.IsNotNull(committed);
-
-            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-            Assert.AreEqual(100, view.LastGoodsCatalogReadiness.ReadinessScore);
-            Assert.AreEqual("A", view.LastGoodsCatalogReadiness.Grade);
-            Assert.IsTrue(view.LastGoodsCatalogReadiness.ReadyForRelease);
-            Assert.IsFalse(view.TriggerHealGoodsCatalogFull().Changed);
-
+            var oneGood = JsonNode.Parse(@"{
+                ""version"": 10, ""measures"": [""si.mass_kg"", ""si.volume_l""],
+                ""goods"": [{ ""id"": ""metals"", ""label"": ""Metals"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 200 }]
+            }");
+            view.Refresh(oneGood, string.Empty, ContentStudioCatalog.Empty());
             Assert.IsNotNull(view.LastGoodsEconomyDensity);
             Assert.Greater(view.LastGoodsEconomyDensity.TotalBenchmarkedGoods, 0);
             Assert.Greater(view.LastGoodsEconomyDensity.DiversityScore, 0);

@@ -321,7 +321,7 @@ namespace TacSim.UI
         /// <summary>
         /// Mend the faults in one quest that the server refuses and that have one right answer:
         /// a blank or repeated checkpoint id, a prerequisite in this pack without its pack id,
-        /// a turn-in destination with no turn-in person, and spaces around a survey mode.
+        /// or a turn-in destination with no turn-in person.
         /// Every other finding needs the author. Without write, only count them.
         /// </summary>
         public static int RepairQuestIntegrity(StudioQuestModel quest, string packId, ISet<string> localQuestIds, bool write = true)
@@ -358,13 +358,6 @@ namespace TacSim.UI
                     fixedCount++;
                 }
                 seenIds.Add(id);
-
-                string mode = (cp.Objective?.Mode ?? string.Empty).Trim();
-                if (cp.Objective != null && cp.Objective.Kind == "survey" && cp.Objective.Mode != mode && (mode == "scan" || mode == "sound"))
-                {
-                    if (write) cp.Objective.Mode = mode;
-                    fixedCount++;
-                }
             }
             return fixedCount;
         }
@@ -541,19 +534,32 @@ namespace TacSim.UI
             };
 
             var localQuestIds = LocalIds(quests);
-            var nextDoc = doc;
+            var asRead = TacSimContentStudioModel.ExtractQuestModels(doc);
+            var nextDoc = doc != null ? doc.Clone() : JsonNode.Null;
             for (int i = 0; i < quests.Count; i++)
             {
                 int fixedCount = RepairQuestIntegrity(quests[i], resolvedPackId, localQuestIds);
                 if (fixedCount == 0) continue;
-                nextDoc = TacSimContentStudioModel.ApplyQuestModelToDoc(nextDoc, quests[i]);
+                // Only the mended fields are written. The editor's own write fills in and drops others.
+                var mended = quests[i];
+                var def = nextDoc["entries"][mended.EntryId]["def"];
+                if (mended.PrerequisiteQuest != asRead[i].PrerequisiteQuest)
+                    def["prerequisite"]["completed"]["quest"] = JsonNode.FromString(mended.PrerequisiteQuest);
+                if (mended.TurnInDestination != asRead[i].TurnInDestination) def.RemoveKey("turn_in_destination");
+                var checkpoints = def["checkpoints"].AsArray();
+                int at = 0;
+                for (int c = 0; checkpoints != null && c < checkpoints.Count; c++)
+                {
+                    if (!checkpoints[c].IsObject) continue;
+                    if (mended.Checkpoints[at].Id != asRead[i].Checkpoints[at].Id)
+                        checkpoints[c]["id"] = JsonNode.FromString(mended.Checkpoints[at].Id);
+                    at++;
+                }
                 result.QuestsTouched++;
                 result.TotalFixes += fixedCount;
             }
             if (result.TotalFixes == 0) return doc;
 
-            // The editor's write also rebuilds the pins of the pack. No mend here changes what the pack names.
-            if (!manifest.IsNull) nextDoc["manifest"] = manifest.Clone();
             result.Healed = true;
             result.ScoreAfter = AnalyzeCampaignReadiness(TacSimContentStudioModel.ExtractQuestModels(nextDoc), catalog, resolvedPackId).CampaignReadinessScore;
             result.Summary = $"Mended {result.TotalFixes} fault(s) in {result.QuestsTouched} quest(s).";

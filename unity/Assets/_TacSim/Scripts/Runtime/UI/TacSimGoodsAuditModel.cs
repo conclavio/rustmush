@@ -768,7 +768,7 @@ namespace TacSim.UI
 
         // =========================================================================
         // Unified Goods Catalog Economy, Measures & Value-Chain Readiness Scorecard
-        // & 1-Click 4-Stage Full Catalog Healer (PR 212 / Engine #94)
+        // (PR 212 / Engine #94)
         // =========================================================================
 
         public sealed class StudioGoodsCatalogReadinessFinding
@@ -802,19 +802,6 @@ namespace TacSim.UI
             public string Grade = "F";
             public bool ReadyForRelease;
             public readonly List<StudioGoodsCatalogReadinessFinding> Findings = new List<StudioGoodsCatalogReadinessFinding>();
-        }
-
-        public sealed class StudioGoodsCatalogFullHealResult
-        {
-            public JsonNode Doc;
-            public bool Changed;
-            public int SynthesizedMeasuresAndConsumables;
-            public int RepairedMeasuresAndIds;
-            public int ClampedExtremeDensities;
-            public int NormalizedPriceTiers;
-            public int TotalActions;
-            public StudioGoodsCatalogReadinessReport BeforeReadiness;
-            public StudioGoodsCatalogReadinessReport AfterReadiness;
         }
 
         private static string ComputeGoodsReadinessGrade(int score)
@@ -936,186 +923,6 @@ namespace TacSim.UI
             res.Grade = ComputeGoodsReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
-        }
-
-        public static StudioGoodsCatalogFullHealResult HealCatalogFull(JsonNode doc)
-        {
-            var before = AnalyzeCatalogReadiness(doc);
-            if (!before.IsGoodsTable || before.AutoFixableCount == 0)
-            {
-                return new StudioGoodsCatalogFullHealResult
-                {
-                    Doc = doc != null ? doc.Clone() : JsonNode.NewObject(),
-                    Changed = false,
-                    BeforeReadiness = before,
-                    AfterReadiness = before,
-                };
-            }
-
-            var workingDoc = doc.Clone();
-            int synthesizedMeasuresAndConsumables = 0;
-            int repairedMeasuresAndIds = 0;
-            int clampedExtremeDensities = 0;
-            int normalizedPriceTiers = 0;
-
-            // Stage 1: Required measures, empty starter set, and voyage consumables
-            {
-                if (!workingDoc["measures"].IsArray) workingDoc["measures"] = JsonNode.NewArray();
-                var measures = workingDoc["measures"].AsArray();
-                var mIds = new HashSet<string>(StringComparer.Ordinal);
-                for (int i = 0; i < measures.Count; i++)
-                    if (measures[i].IsObject) mIds.Add(measures[i].Str("id", string.Empty).Trim());
-                if (!mIds.Contains("si.mass_kg"))
-                {
-                    var m = JsonNode.NewObject();
-                    m["id"] = JsonNode.FromString("si.mass_kg");
-                    m["unit"] = JsonNode.FromString("kg");
-                    m["word"] = JsonNode.FromString("mass");
-                    measures.Add(m);
-                    synthesizedMeasuresAndConsumables++;
-                }
-                if (!mIds.Contains("si.volume_l"))
-                {
-                    var m = JsonNode.NewObject();
-                    m["id"] = JsonNode.FromString("si.volume_l");
-                    m["unit"] = JsonNode.FromString("L");
-                    m["word"] = JsonNode.FromString("packed volume");
-                    measures.Add(m);
-                    synthesizedMeasuresAndConsumables++;
-                }
-
-                if (!workingDoc["goods"].IsArray) workingDoc["goods"] = JsonNode.NewArray();
-                if (workingDoc["goods"].AsArray().Count == 0)
-                {
-                    workingDoc = StampGoodPreset(workingDoc, "dense_bulk_trade", out _);
-                    workingDoc = StampGoodPreset(workingDoc, "bulky_crated_trade", out _);
-                    workingDoc = StampGoodPreset(workingDoc, "raw_hopper_ore", out _);
-                    synthesizedMeasuresAndConsumables += 3;
-                }
-
-                var goods = workingDoc["goods"].AsArray();
-                bool hasProp = false;
-                bool hasProv = false;
-                var usedIds = new HashSet<string>(StringComparer.Ordinal);
-                for (int i = 0; i < goods.Count; i++)
-                {
-                    if (!goods[i].IsObject) continue;
-                    string id = goods[i].Str("id", string.Empty).Trim();
-                    if (!string.IsNullOrEmpty(id)) usedIds.Add(id);
-                    string cons = goods[i].Str("consumable", string.Empty).Trim();
-                    if (cons == "propellant") hasProp = true;
-                    if (cons == "provisions") hasProv = true;
-                }
-                string PickUnique(string baseId)
-                {
-                    string cand = baseId;
-                    int n = 2;
-                    while (usedIds.Contains(cand)) cand = $"{baseId}_{n++}";
-                    usedIds.Add(cand);
-                    return cand;
-                }
-
-                if (!hasProp)
-                {
-                    var g = JsonNode.NewObject();
-                    g["id"] = JsonNode.FromString(PickUnique("propellant"));
-                    g["label"] = JsonNode.FromString("reaction mass");
-                    g["family"] = JsonNode.FromString("propellant");
-                    g["class"] = JsonNode.FromString("trade");
-                    g["ledger_unit"] = JsonNode.FromString("t");
-                    g["quote_unit"] = JsonNode.FromString("t");
-                    var gm = JsonNode.NewObject();
-                    gm["si.mass_kg"] = JsonNode.FromLong(1000);
-                    gm["si.volume_l"] = JsonNode.FromLong(1000);
-                    g["measures"] = gm;
-                    g["stowage"] = JsonNode.FromString("stow.propellant");
-                    g["consumable"] = JsonNode.FromString("propellant");
-                    g["reference_major"] = JsonNode.FromLong(40);
-                    g["note"] = JsonNode.FromString("Reaction mass burned at departure.");
-                    goods.Add(g);
-                    synthesizedMeasuresAndConsumables++;
-                }
-                if (!hasProv)
-                {
-                    var g = JsonNode.NewObject();
-                    g["id"] = JsonNode.FromString(PickUnique("provisions"));
-                    g["label"] = JsonNode.FromString("voyage provisions");
-                    g["family"] = JsonNode.Null;
-                    g["class"] = JsonNode.FromString("ship_supply");
-                    g["ledger_unit"] = JsonNode.FromString("crew_day");
-                    g["quote_unit"] = JsonNode.FromString("crew_day");
-                    var gm = JsonNode.NewObject();
-                    gm["si.mass_kg"] = JsonNode.FromLong(4);
-                    gm["si.volume_l"] = JsonNode.FromLong(10);
-                    g["measures"] = gm;
-                    g["stowage"] = JsonNode.FromString("stow.provisions");
-                    g["consumable"] = JsonNode.FromString("provisions");
-                    g["reference_major"] = JsonNode.FromLong(10);
-                    g["note"] = JsonNode.FromString("One crew-day of voyage provisions.");
-                    goods.Add(g);
-                    synthesizedMeasuresAndConsumables++;
-                }
-            }
-
-            // Stage 2: Repair blank/dup IDs, non-canonical stowage, non-positive prices & measures
-            workingDoc = RepairInvalidMeasures(workingDoc, out int repFixes);
-            repairedMeasuresAndIds += repFixes;
-
-            // Stage 3: Clamp extreme bulk densities (< 0.01 or > 25 kg/L)
-            {
-                var goods = workingDoc["goods"].AsArray();
-                if (goods != null)
-                {
-                    for (int i = 0; i < goods.Count; i++)
-                    {
-                        var g = goods[i];
-                        if (!g.IsObject) continue;
-                        string stow = g.Str("stowage", "stow.bulk").Trim();
-                        string cls = g.Str("class", "trade");
-                        if (cls == "kit" || stow == "stow.kit") continue;
-                        if (!g["measures"].IsObject) continue;
-                        double massKg = g["measures"].StrictDouble("si.mass_kg", 0.0);
-                        double volL = g["measures"].StrictDouble("si.volume_l", 0.0);
-                        if (massKg <= 0.0 || volL <= 0.0) continue;
-                        double density = massKg / volL;
-                        if (density > 25.0)
-                        {
-                            long nextVol = Math.Max(1L, (long)Math.Ceiling(massKg / 20.0));
-                            g["measures"]["si.volume_l"] = JsonNode.FromLong(nextVol);
-                            clampedExtremeDensities++;
-                        }
-                        else if (density < 0.01)
-                        {
-                            long nextVol = Math.Max(1L, (long)Math.Floor(massKg / 0.05));
-                            g["measures"]["si.volume_l"] = JsonNode.FromLong(nextVol);
-                            clampedExtremeDensities++;
-                        }
-                    }
-                }
-            }
-
-            // Stage 4: Normalize value-chain price tiers and hold-value outliers
-            workingDoc = NormalizePriceTiers(workingDoc, out var normRes);
-            normalizedPriceTiers += normRes.AdjustedCount;
-
-            var after = AnalyzeCatalogReadiness(workingDoc);
-            int totalActions =
-                synthesizedMeasuresAndConsumables +
-                repairedMeasuresAndIds +
-                clampedExtremeDensities +
-                normalizedPriceTiers;
-            return new StudioGoodsCatalogFullHealResult
-            {
-                Doc = workingDoc,
-                Changed = totalActions > 0,
-                SynthesizedMeasuresAndConsumables = synthesizedMeasuresAndConsumables,
-                RepairedMeasuresAndIds = repairedMeasuresAndIds,
-                ClampedExtremeDensities = clampedExtremeDensities,
-                NormalizedPriceTiers = normalizedPriceTiers,
-                TotalActions = totalActions,
-                BeforeReadiness = before,
-                AfterReadiness = after,
-            };
         }
 
         public sealed class StudioGoodsDensityEntryMetric

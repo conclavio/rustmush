@@ -209,16 +209,6 @@ namespace TacSim.UI
             return LastCastDialogueQa;
         }
 
-        public StudioCastPackDialogueAutoGroundResult TriggerAutoGroundCastDialogue()
-        {
-            if (_doc == null || !_doc.IsObject) return null;
-            var res = TacSimNpcDialogueSimModel.AutoGroundCastPackDialogue(_doc);
-            LastCastDialogueQa = res.AfterReport;
-            if (res.Changed && res.Doc != null)
-                _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
         public void Refresh(ContentStudioTab mode, string packId, JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
         {
             _mode = mode;

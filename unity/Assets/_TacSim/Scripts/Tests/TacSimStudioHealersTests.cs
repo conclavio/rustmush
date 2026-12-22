@@ -1,6 +1,6 @@
-// The two rules of Q-53-21 that hold for every healer of the Content Studio: a healer leaves the
-// shipped content as it is, and Heal All keeps a reference to something new in the same workspace.
-// The web's twin is `web/src/lib/content/healers.test.ts`.
+// The rules of Q-53-21 for Heal All: it leaves the shipped content as it is, keeps a reference to
+// something new in the same workspace, and writes only a field that the server refuses.
+// The web's twin, `web/src/lib/content/healers.test.ts`, also presses each repair button on its own.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,9 +13,6 @@ namespace TacSim.Tests
     [TestFixture]
     public sealed class TacSimStudioHealersTests
     {
-        /// <summary>The space fits heal belongs to the gun and unit tools. It drops five shipped fits of this file.</summary>
-        private const string LeftToTheUnitTools = "space/fits.json";
-
         private static string Crates()
         {
             for (string dir = Directory.GetCurrentDirectory(); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
@@ -26,6 +23,8 @@ namespace TacSim.Tests
             Assert.Fail("Could not locate crates/tacsim/content.");
             return string.Empty;
         }
+
+        internal static string ContentPath(string repoPath) => Path.Combine(Crates(), "tacsim", "content", repoPath);
 
         private static List<StagedContentFile> ReadContent(params string[] parts)
         {
@@ -63,11 +62,11 @@ namespace TacSim.Tests
             TacSimStagedCatalogOverlayModel.BuildEffectiveCatalog(shipped, ContentStudioCatalog.Empty()).Catalog;
 
         [Test]
-        public void EveryHealer_FindsNothingToChangeInAnyShippedFile()
+        public void HealAll_FindsNothingToChangeInAnyShippedFile()
         {
             var shipped = ReadContent("tacsim", "content");
             var live = Live(shipped);
-            var files = shipped.FindAll(f => f.RepoPath != LeftToTheUnitTools);
+            var files = new List<StagedContentFile>(shipped);
             files.AddRange(ReadContent("mush-pixel", "looks"));
             Assert.Greater(files.Count, 130);
 
@@ -92,7 +91,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void HealAll_MendsARefusedFieldAndKeepsEachReferenceToSomethingNewInTheWorkspace()
+        public void HealAll_MendsAQuestAndKeepsEachReferenceToSomethingNewInTheWorkspace()
         {
             var live = Live(ReadContent("tacsim", "content"));
             var shipped = ReadContent("tacsim", "content");
@@ -116,18 +115,19 @@ namespace TacSim.Tests
             unitDoc["entries"] = JsonNode.NewObject();
             unitDoc["entries"]["tacsim.unit.silk_tank"] = tank;
 
-            // Each of these names something new, and has one field that the server refuses.
+            // Each of these names something new.
             var raiders = Find(shipped, "field/raiders.json");
             raiders.CurrentDoc["raiders"][0]["units"][0]["unit"] = JsonNode.FromString("tacsim.unit.silk_tank");
-            string raidersMended = raiders.CurrentDoc.ToPrettyJson();
-            raiders.CurrentDoc["schema"] = JsonNode.FromLong(4);
-
             var hardware = Find(shipped, "hardware/governed_hardware.json");
-            var catalogue = hardware.CurrentDoc["entries"]["tacsim.hardware.catalogue"]["def"];
-            catalogue["die_chain"][0][0]["good"] = JsonNode.FromString("belt_silk");
-            catalogue["tank"] = JsonNode.FromString("tacsim.unit.line_tank");
-            string hardwareMended = hardware.CurrentDoc.ToPrettyJson();
-            catalogue["tank"] = JsonNode.FromString(string.Empty);
+            hardware.CurrentDoc["entries"]["tacsim.hardware.catalogue"]["def"]["die_chain"][0][0]["good"] = JsonNode.FromString("belt_silk");
+            var rounds = Find(shipped, "ammunition/ap_30.json").CurrentDoc["entries"];
+            rounds["tacsim.ammunition.ap_35"] = rounds["tacsim.ammunition.ap_30"].Clone();
+            var gun = Find(shipped, "weapons/autocannon_30.json");
+            gun.CurrentDoc["entries"]["tacsim.weapon.autocannon_30"]["def"]["ammunition"] = JsonNode.FromString("tacsim.ammunition.ap_35");
+            var mounts = Find(shipped, "space/mounts.json").CurrentDoc["entries"];
+            mounts["tacsim.space_mount.new_laser"] = mounts["tacsim.space_mount.turret_laser"].Clone();
+            var fits = Find(shipped, "space/fits.json");
+            fits.CurrentDoc["entries"]["tacsim.space_fit.dray"]["def"]["mounts"][0]["mount"] = JsonNode.FromString("tacsim.space_mount.new_laser");
 
             var quest = Find(shipped, "quests/first_steps.json");
             string questId = FirstKey(quest.CurrentDoc);
@@ -140,14 +140,71 @@ namespace TacSim.Tests
             string questMended = quest.CurrentDoc.ToPrettyJson();
             after["prerequisite"]["completed"]["quest"] = JsonNode.FromString(questId);
 
-            staged.AddRange(new[] { goods, Staged("tacsim.pack.silk_tank", "units/silk_tank.json", unitDoc), raiders, hardware, quest });
+            staged.AddRange(new[]
+            {
+                goods, Staged("tacsim.pack.silk_tank", "units/silk_tank.json", unitDoc), raiders, hardware, gun, fits, quest,
+                Find(shipped, "ammunition/ap_30.json"), Find(shipped, "space/mounts.json"),
+            });
             var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(staged, live).HealedFiles;
-            CollectionAssert.AreEquivalent(
-                new[] { "field/raiders.json", "hardware/governed_hardware.json", "quests/first_steps.json" },
-                healed.ConvertAll(f => f.RepoPath));
-            Assert.AreEqual(raidersMended, healed.Find(f => f.RepoPath == "field/raiders.json").NextDoc.ToPrettyJson());
-            Assert.AreEqual(hardwareMended, healed.Find(f => f.RepoPath == "hardware/governed_hardware.json").NextDoc.ToPrettyJson());
-            Assert.AreEqual(questMended, healed.Find(f => f.RepoPath == "quests/first_steps.json").NextDoc.ToPrettyJson());
+            CollectionAssert.AreEqual(new[] { "quests/first_steps.json" }, healed.ConvertAll(f => f.RepoPath));
+            Assert.AreEqual(questMended, healed[0].NextDoc.ToPrettyJson());
+        }
+
+        [Test]
+        public void HealAll_LeavesALegalButUnusualValueAndAnUnknownNameAsWritten()
+        {
+            var live = Live(ReadContent("tacsim", "content"));
+            var noUnit = JsonNode.FromString("tacsim.unit.line_tnak");
+            var edits = new List<(string repoPath, Action<JsonNode> change)>
+            {
+                ("market/goods.json", d =>
+                {
+                    foreach (var good in d["goods"].AsArray())
+                        if (good.Str("id") == "metals") good["reference_major"] = JsonNode.FromLong(60);
+                }),
+                ("field/raiders.json", d => d["raiders"][0]["units"][0]["ore_kg"] = JsonNode.FromLong(900)),
+                ("field/raiders.json", d => d["raiders"][0]["units"][0]["unit"] = noUnit),
+                ("field/raiders.json", d => d["raiders"][1]["director"] = JsonNode.Null),
+                ("proving/conduct.json", d => d["escort"] = noUnit),
+                ("market/workshop_tariff.json", d => d["tariff"]["max_multiplier_permille"] = JsonNode.FromLong(2500)),
+                ("relays/service-v1.json", d => d["billing"]["governments"] = JsonNode.NewArray()),
+            };
+            foreach (var (repoPath, change) in edits)
+            {
+                var file = Find(ReadContent("tacsim", "content"), repoPath);
+                change(file.CurrentDoc);
+                Assert.AreNotEqual(file.BaselinePrettyJson, file.CurrentDoc.ToPrettyJson(), repoPath);
+                CollectionAssert.IsEmpty(TacSimWorkspaceQualityRollupModel.HealStagedPacks(new[] { file }, live).HealedFiles, repoPath);
+            }
+        }
+
+        [Test]
+        public void HealAll_WritesOnlyTheFieldThatTheServerRefuses()
+        {
+            var live = Live(ReadContent("tacsim", "content"));
+            var none = JsonNode.FromLong(0);
+            var blank = JsonNode.FromString(string.Empty);
+            // One field of each kind of pack that Heal All mends here. The unit and hull tools have their own tests.
+            var breaks = new List<(string repoPath, Func<JsonNode, JsonNode> holder, string key, JsonNode bad)>
+            {
+                // The givers of these two are in the quest's own pack, so npc_pack is not written.
+                ("quests/guided_onboarding.json", d => d["entries"]["quest.guide_01_coop_enroll"]["def"]["checkpoints"][0], "id", blank),
+                ("passengers/stickney.json", d => d["entries"]["quest.leila_second_reading"]["def"]["checkpoints"][0], "id", blank),
+                ("space/mounts.json", d => d["entries"]["tacsim.space_mount.twin_tubes"]["def"]["family"]["tubes"], "salvo", none),
+                ("sensors/thermal_mk1.json", d => d["entries"]["tacsim.sensor.thermal_mk1"]["def"], "max_range_cells", none),
+                ("ammunition/ap_30.json", d => d["entries"]["tacsim.ammunition.ap_30"]["def"], "label", blank),
+            };
+            foreach (var (repoPath, holder, key, bad) in breaks)
+            {
+                var file = Find(ReadContent("tacsim", "content"), repoPath);
+                holder(file.CurrentDoc)[key] = bad;
+                string broken = file.CurrentDoc.ToPrettyJson();
+                var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(new[] { file }, live).HealedFiles;
+                Assert.AreEqual(1, healed.Count, repoPath);
+                Assert.AreNotEqual(bad.ToJson(), holder(healed[0].NextDoc)[key].ToJson(), repoPath);
+                holder(healed[0].NextDoc)[key] = bad;
+                Assert.AreEqual(broken, healed[0].NextDoc.ToPrettyJson(), repoPath);
+            }
         }
 
         // B-182: a clone renames entry ids and the references to them, and nothing else.
@@ -181,6 +238,41 @@ namespace TacSim.Tests
                 afterDefs.Add(entry.Value.ToJson());
             }
             CollectionAssert.AreEqual(before, afterDefs);
+        }
+
+        [Test]
+        public void ClonedQuests_FollowEachOtherAndNotTheSourcePack()
+        {
+            var chain = Find(ReadContent("tacsim", "content"), "quests/guided_onboarding.json");
+            Assert.AreEqual(6, PrerequisiteQuests(chain.CurrentDoc).Count);
+            var clones = new List<(string id, JsonNode doc)>();
+            var single = TacSimPackClonerModel.CloneWithFreshEntryIds(chain.CurrentDoc, chain.Id, chain.RepoPath, "outpost").Result.Primary;
+            clones.Add((single.Id, single.Doc));
+            var batch = TacSimPackClonerModel.CloneVariantFamilyBatch(
+                chain.CurrentDoc, chain.Id, chain.RepoPath, TacSimPackClonerModel.ParseVariantFamilySpecs("east, west"));
+            foreach (var variant in batch.Variants) clones.Add((variant.WizardFile.Id, variant.WizardFile.Doc));
+            Assert.AreEqual(3, clones.Count);
+            foreach (var (id, doc) in clones)
+            {
+                var links = PrerequisiteQuests(doc);
+                Assert.AreEqual(6, links.Count);
+                foreach (string link in links)
+                {
+                    StringAssert.StartsWith(id + "/", link);
+                    Assert.IsTrue(doc["entries"].ContainsKey(link.Substring(id.Length + 1)), link);
+                }
+            }
+        }
+
+        private static List<string> PrerequisiteQuests(JsonNode doc)
+        {
+            var links = new List<string>();
+            foreach (var entry in doc["entries"].AsObject().Values)
+            {
+                var done = entry["def"]["prerequisite"]["completed"];
+                if (done.IsObject) links.Add(done.Str("quest"));
+            }
+            return links;
         }
     }
 }

@@ -819,7 +819,7 @@ namespace TacSim.UI
                 if (taken.Add(next)) renames[key] = next;
             }
 
-            clone.Primary.Doc = RenameEntries(doc, renames);
+            clone.Primary.Doc = RenameEntries(doc, renames, originalId, clone.Primary.Id);
             clone.Summary = $"Cloned {NormalizeContentRepoPath(originalRepoPath)} -> {clone.Primary.RepoPath} ({renames.Count} entry id(s) renamed).";
             return new StudioVerifiedCloneResult
             {

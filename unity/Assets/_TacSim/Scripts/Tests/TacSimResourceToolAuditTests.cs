@@ -127,13 +127,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentView_ResourceTableAndMiningToolReadinessHealers_WorkEndToEnd()
+        public void ComponentView_ResourceTableAndMiningToolReadiness_ScoreThroughView()
         {
             var host = new GameObject("ResourceToolReadinessViewHost");
             try
             {
-                JsonNode committed = null;
-                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+                var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
                 var catalog = ContentStudioCatalog.Empty();
                 catalog.Goods.Add(new StudioGoodEntry { Id = "metals", Family = "metals", ReferenceMajor = 200 });
                 catalog.Goods.Add(new StudioGoodEntry { Id = "water_ice", Family = "volatiles", ReferenceMajor = 120 });
@@ -149,16 +148,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("C", view.LastResourceTableReadiness.Grade);
                 StringAssert.Contains("Resource Readiness: Grade C", view.TelemetryText);
 
-                var resHeal = view.TriggerHealResourceTable();
-                Assert.IsNotNull(resHeal);
-                Assert.IsTrue(resHeal.Changed);
-                Assert.AreEqual(1, resHeal.SynthesizedFamilyRows);
-                Assert.AreEqual(100, resHeal.ScoreAfter);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, string.Empty, catalog);
-                Assert.IsTrue(view.LastResourceTableReadiness.ReadyForRelease);
-
-                committed = null;
                 var toolDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""id"": ""tacsim.tool.bad_scan"",
@@ -176,14 +165,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("F", view.LastMiningToolReadiness.Grade);
                 StringAssert.Contains("Compliance: Grade F", view.TelemetryText);
 
-                var toolHeal = view.TriggerHealMiningTool();
-                Assert.IsNotNull(toolHeal);
-                Assert.IsTrue(toolHeal.Changed);
-                Assert.AreEqual(100, toolHeal.ScoreAfter);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "tacsim.tool.bad_scan", catalog);
-                Assert.IsTrue(view.LastMiningToolReadiness.ReadyForRelease);
-                Assert.IsFalse(view.TriggerHealMiningTool().Changed);
                 Assert.IsNotNull(view.LastCatalogFieldOpsSuite);
                 Assert.AreEqual(1, view.LastCatalogFieldOpsSuite.TotalFieldOpsPacks);
                 Assert.AreEqual(1, view.LastCatalogFieldOpsSuite.ToolPackCount);

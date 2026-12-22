@@ -392,6 +392,8 @@ namespace TacSim.UI
             public readonly List<string> ThinCapitalHubs = new List<string>();
             public int AsymmetricPairCount;
             public int NetworkErrorCount;
+            /// <summary>The message of the first network error, or an empty string.</summary>
+            public string FirstNetworkError = string.Empty;
             public double FuelCoveragePct = 100.0;
             public double ProvisionsCoveragePct = 100.0;
             public double RouteSymmetryPct = 100.0;
@@ -408,6 +410,7 @@ namespace TacSim.UI
                 RouteCount = audit.RouteCount,
                 AsymmetricPairCount = audit.AsymmetricPairs.Count,
                 NetworkErrorCount = audit.ErrorCount,
+                FirstNetworkError = audit.Findings.Find(f => f.Severity == "error")?.Message ?? string.Empty,
             };
 
             var routesByDir = new Dictionary<string, List<(string id, string from, string to, double dur, long prop)>>(StringComparer.Ordinal);

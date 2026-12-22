@@ -114,44 +114,15 @@ namespace TacSim.Tests
             for (int i = 0; i < stations.Count; i++) cat.Stations.Add(stations[i]);
 
             var host = new GameObject("RelayCoverageHealViewHost");
-            JsonNode committedDoc = null;
-            string committedMsg = null;
             try
             {
-                var view = new TacSimCorridorView(
-                    host.transform,
-                    null,
-                    (next, msg) =>
-                    {
-                        committedDoc = next;
-                        committedMsg = msg;
-                    },
-                    null,
-                    null);
+                var view = new TacSimCorridorView(host.transform, null, (_, __) => { }, null, null);
                 view.Refresh(doc, "network", cat);
 
                 Assert.IsNotNull(view.LastRelayCoverageReadiness);
                 Assert.IsTrue(view.LastRelayCoverageReadiness.NeedsHealing);
                 CollectionAssert.AreEqual(new[] { "ceres" }, view.LastRelayCoverageReadiness.OrphanPlaceNodeIds);
                 StringAssert.Contains("Coverage Readiness", view.TelemetryText);
-
-                var res = view.TriggerHealRelayCoverage();
-                Assert.IsTrue(res.Healed);
-                Assert.AreEqual(1, res.OrphanPlacesRepaired);
-                Assert.AreEqual(1, res.OrphansRemoved);
-                Assert.AreEqual(1, res.HostPlacesAdded);
-                Assert.AreEqual(1, res.DeadZonesFilled);
-                Assert.IsNotNull(committedDoc);
-                StringAssert.Contains("Healed relay network coverage", committedMsg);
-
-                view.Refresh(committedDoc, "network", cat);
-                Assert.IsFalse(view.LastRelayCoverageReadiness.NeedsHealing);
-                Assert.AreEqual(100, view.LastRelayCoverageReadiness.ReadinessScore);
-                Assert.AreEqual("A", view.LastRelayCoverageReadiness.ReadinessGrade);
-                Assert.AreEqual("room.c15_maintenance", committedDoc["entries"]["network"]["def"]["nodes"]["ceres"]["place"].Str("entry", ""));
-
-                var second = view.TriggerHealRelayCoverage();
-                Assert.IsFalse(second.Healed);
             }
             finally
             {

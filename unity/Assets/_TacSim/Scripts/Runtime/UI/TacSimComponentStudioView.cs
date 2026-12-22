@@ -1295,25 +1295,6 @@ namespace TacSim.UI
             return fixedCount;
         }
 
-        public TacSimRelayConductModel.StudioRelayConductSuiteHealResult TriggerHealRelayConductSuite()
-        {
-            if (_doc == null) return null;
-            string mode = _shape == ComponentDocShape.RelayService
-                ? "relay_service"
-                : _shape == ComponentDocShape.ProvingConduct
-                    ? "proving_conduct"
-                    : string.Empty;
-            if (string.IsNullOrEmpty(mode)) return null;
-            var res = TacSimRelayConductModel.HealSuite(_doc, mode, _catalog);
-            if (res.Changed)
-            {
-                _onCommitDoc?.Invoke(
-                    res.Doc,
-                    $"Healed {mode} suite ({res.TotalActions} action(s): Grade {res.BeforeGrade} {res.BeforeScore}% -> Grade {res.AfterGrade} {res.AfterScore}%).");
-            }
-            return res;
-        }
-
         public void TriggerAddRelayGovernment(string port, string government, string institution)
         {
             if (_doc == null || _shape != ComponentDocShape.RelayService) return;
@@ -1567,24 +1548,6 @@ namespace TacSim.UI
             return count;
         }
 
-        public TacSimMindEnvelopeModel.StudioMindSuiteHealResult TriggerHealMindSuite(
-            TacSimMindEnvelopeModel.StudioMindSuiteTriadContext triad = null)
-        {
-            if (_doc == null) return null;
-            string suiteKind = _shape == ComponentDocShape.MindScript
-                ? "mind_script"
-                : _shape == ComponentDocShape.MindEnvelope
-                    ? "mind_envelope"
-                    : _shape == ComponentDocShape.MindManifest
-                        ? "mind_manifest"
-                        : "unknown";
-            if (suiteKind == "unknown") return null;
-            var res = TacSimMindEnvelopeModel.HealMindSuite(_doc, suiteKind, triad);
-            if (res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} ({res.TotalActions} action(s), readiness {res.BeforeReadiness.ReadinessScore}% -> {res.AfterReadiness.ReadinessScore}%).");
-            return res;
-        }
-
         private void RenderGoodsTable(List<(string label, float pct, string value, Color color)> bars)
         {
             var goodsReadiness = TacSimGoodsAuditModel.AnalyzeCatalogReadiness(_doc);
@@ -1677,15 +1640,6 @@ namespace TacSim.UI
                     next,
                     $"Normalized {res.AdjustedCount} commodity price tier(s) (score {res.ScoreBefore}% -> {res.ScoreAfter}%).");
             }
-            return res;
-        }
-
-        public TacSimGoodsAuditModel.StudioGoodsCatalogFullHealResult TriggerHealGoodsCatalogFull()
-        {
-            if (_doc == null || _shape != ComponentDocShape.GoodsTable) return null;
-            var res = TacSimGoodsAuditModel.HealCatalogFull(_doc);
-            if (res != null && res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Healed goods catalog ({res.TotalActions} action(s), readiness {res.BeforeReadiness.ReadinessScore}% -> {res.AfterReadiness.ReadinessScore}%).");
             return res;
         }
 
@@ -1786,14 +1740,6 @@ namespace TacSim.UI
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Clamped workshop tariff to 1,000 cr bay ceiling ({fixedCount} field(s)).");
         }
 
-        public TacSimWorkshopCabAuditModel.StudioWorkshopTariffHealResult TriggerHealWorkshopTariffCompliance()
-        {
-            if (_doc == null || _shape != ComponentDocShape.WorkshopTariff) return null;
-            var res = TacSimWorkshopCabAuditModel.HealWorkshopTariffCompliance(_doc);
-            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
         public bool TriggerApplyWorkshopTariffPreset(string presetId)
         {
             if (_doc == null || _shape != ComponentDocShape.WorkshopTariff) return false;
@@ -1816,14 +1762,6 @@ namespace TacSim.UI
             var next = TacSimWorkshopCabAuditModel.AutoAssignUncoveredCabUnits(_doc, _catalog?.Units, out int assignedCount);
             if (assignedCount > 0) _onCommitDoc?.Invoke(next, $"Assigned {assignedCount} uncovered ground unit(s) to canonical cab templates.");
             return assignedCount;
-        }
-
-        public TacSimWorkshopCabAuditModel.StudioCabTemplatesHealResult TriggerHealCabTemplatesFull()
-        {
-            if (_doc == null || _shape != ComponentDocShape.CabTemplates) return null;
-            var res = TacSimWorkshopCabAuditModel.HealCabTemplatesFull(_doc, _catalog != null ? _catalog.Units : null);
-            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
         }
 
         private void RenderToolDef(List<(string label, float pct, string value, Color color)> bars)
@@ -1944,22 +1882,6 @@ namespace TacSim.UI
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} mining tool parameter bound(s).");
         }
 
-        public TacSimResourceToolAuditModel.StudioResourceTableHealResult TriggerHealResourceTable()
-        {
-            if (_doc == null || _shape != ComponentDocShape.ResourceTable) return null;
-            var res = TacSimResourceToolAuditModel.HealResourceTable(_doc, _catalog?.Goods);
-            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
-        public TacSimResourceToolAuditModel.StudioMiningToolHealResult TriggerHealMiningTool()
-        {
-            if (_doc == null || _shape != ComponentDocShape.ToolDef) return null;
-            var res = TacSimResourceToolAuditModel.HealMiningTool(_doc, MiningShiftHours);
-            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
         public void TriggerNormalizeSpaceMountBounds()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
@@ -2035,38 +1957,12 @@ namespace TacSim.UI
             return fixedCount;
         }
 
-        public TacSimHardwareRelayModel.StudioGovernedHardwarePackHealResult TriggerHealGovernedHardwarePack()
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
-            var res = TacSimHardwareRelayModel.HealPack(_doc, _catalog?.Goods);
-            if (res != null && res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Healed governed hardware pack ({res.TotalActions} action(s): Grade {res.BeforeReadiness.Grade} -> {res.AfterReadiness.Grade}).");
-            return res;
-        }
-
         public TacSimBallisticsPowerModel.StudioBallisticsPowerPackHealResult TriggerHealBallisticsPowerPack()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
             var res = TacSimBallisticsPowerModel.HealPack(_doc);
             if (res != null && res.Changed)
                 _onCommitDoc?.Invoke(res.Doc, $"Healed ballistics/power pack ({res.TotalActions} action(s): Grade {res.BeforeReadiness.Grade} -> {res.AfterReadiness.Grade}).");
-            return res;
-        }
-
-        public TacSimEncounterStudioModel.StudioEncounterSuiteHealResult TriggerHealEncounterSuite()
-        {
-            if (_doc == null) return null;
-            string suiteKind = _shape == ComponentDocShape.RaidersTable
-                ? "raiders_table"
-                : _shape == ComponentDocShape.ProvingScenarios
-                    ? "proving_scenarios"
-                    : _shape == ComponentDocShape.PicketCast
-                        ? "picket_cast"
-                        : "unknown";
-            if (suiteKind == "unknown") return null;
-            var res = TacSimEncounterStudioModel.HealEncounterSuite(_doc, suiteKind, _catalog);
-            if (res != null && res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} encounter suite ({res.TotalActions} action(s): Grade {res.BeforeReadiness.Grade} -> {res.AfterReadiness.Grade}).");
             return res;
         }
 
@@ -2131,15 +2027,6 @@ namespace TacSim.UI
             var next = TacSimArenaRouteAuditModel.AutoBalanceFairness(_doc, out int fixesCount);
             if (fixesCount > 0) _onCommitDoc?.Invoke(next, $"Auto-balanced {fixesCount} arena match fairness issue(s).");
             return fixesCount;
-        }
-
-        public TacSimArenaRouteAuditModel.StudioArenaFullHealResult TriggerHealArenaFull()
-        {
-            if (_doc == null) return null;
-            var res = TacSimArenaRouteAuditModel.HealArenaFull(_doc);
-            if (res != null && res.Changed)
-                _onCommitDoc?.Invoke(res.Doc, $"Healed arena ({res.TotalActions} action(s), readiness {res.BeforeReadiness.ReadinessScore}% -> {res.AfterReadiness.ReadinessScore}%).");
-            return res;
         }
 
         public void TriggerMoveArenaKeySpot(string spotName, int x, int y)

@@ -2641,6 +2641,9 @@ namespace TacSim.UI
             var entries = doc["entries"].AsObject();
             if (entries == null) return result;
 
+            // The server looks for a giver without `npc_pack` in the quest's own pack.
+            string selfPackId = doc["manifest"].IsObject ? doc["manifest"].Str("id", string.Empty) : string.Empty;
+
             var keys = new List<string>(entries.Keys);
             keys.Sort(StringComparer.Ordinal);
             for (int k = 0; k < keys.Count; k++)
@@ -2674,7 +2677,7 @@ namespace TacSim.UI
                 {
                     EntryId = entryId,
                     Npc = def.Str("npc", "npc.oduya"),
-                    NpcPack = def.Str("npc_pack", "neighborhood.ceres_freeport"),
+                    NpcPack = def.Str("npc_pack", selfPackId),
                     TurnInNpc = def.Str("turn_in_npc", string.Empty),
                     TurnInNpcPack = def.Str("turn_in_npc_pack", string.Empty),
                     TurnInDestination = def.Str("turn_in_destination", string.Empty),

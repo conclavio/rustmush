@@ -253,11 +253,10 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ArenaReadinessAndFullHealer_HealsEmptyShellAndMultiDefectArenaThroughView()
+        public void ArenaReadiness_ScoresAnEmptyShellThroughView()
         {
-            JsonNode committed = null;
             var host = new GameObject("HostArenaFull");
-            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+            var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
 
             var emptyShell = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.empty_shell"", ""version"": 1, ""kind"": ""campaign_seed"" },
@@ -285,20 +284,9 @@ namespace TacSim.Tests
             Assert.IsFalse(view.LastArenaReadiness.ReadyForRelease);
             Assert.Greater(view.LastArenaReadiness.AutoFixableCount, 0);
 
-            var heal = view.TriggerHealArenaFull();
-            Assert.IsNotNull(heal);
-            Assert.IsTrue(heal.Changed);
-            Assert.AreEqual(5, heal.SynthesizedAnchors);
-            Assert.IsNotNull(committed);
-
-            view.Refresh(committed, "tacsim.arena.empty_shell", ContentStudioCatalog.Empty());
-            Assert.AreEqual(100, view.LastArenaReadiness.ReadinessScore);
-            Assert.AreEqual("A", view.LastArenaReadiness.Grade);
-            Assert.IsTrue(view.LastArenaReadiness.ReadyForRelease);
             Assert.IsNotNull(view.LastArenaSuiteBenchmark);
             Assert.AreEqual(1, view.LastArenaSuiteBenchmark.TotalMaps);
-            Assert.AreEqual(1, view.LastArenaSuiteBenchmark.ReadyMapCount);
-            Assert.IsFalse(view.TriggerHealArenaFull().Changed);
+            Assert.AreEqual(0, view.LastArenaSuiteBenchmark.ReadyMapCount);
 
             Object.DestroyImmediate(host);
         }

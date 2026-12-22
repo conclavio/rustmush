@@ -245,7 +245,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AuditAndRepair_AvoidCrossPackFalseCyclesNormalizePrefixedRoomsAndPreserveTrimmedSoundMode()
+        public void AuditAndRepair_AvoidCrossPackFalseCyclesAndLeavePrefixedRoomsAlone()
         {
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4 };
@@ -266,7 +266,7 @@ namespace TacSim.Tests
                 RoomPack = "neighborhood.ceres_freeport",
                 RoomEntry = "neighborhood.ceres_freeport.room.c05_registry",
                 Instructions = "Sound.",
-                Objective = new StudioQuestObjective { Kind = "survey", Mode = " sound " },
+                Objective = new StudioQuestObjective { Kind = "survey", Mode = "sound" },
             });
 
             var rep = TacSimQuestIntegrityModel.AuditPack(new List<StudioQuestModel> { q1 }, cat, "tacsim.quests.this_pack");
@@ -275,10 +275,9 @@ namespace TacSim.Tests
             Assert.IsFalse(rep.Findings.Exists(f => f.Code == "BROKEN_CHECKPOINT_ROOM"));
 
             int fixes = TacSimQuestIntegrityModel.RepairQuestIntegrity(q1, "tacsim.quests.this_pack", new HashSet<string> { "quest.intro" });
-            Assert.AreEqual(1, fixes);
+            Assert.AreEqual(0, fixes);
             Assert.AreEqual("completed", q1.PrerequisiteKind);
             Assert.AreEqual("neighborhood.ceres_freeport.room.c05_registry", q1.Checkpoints[0].RoomEntry);
-            Assert.AreEqual("sound", q1.Checkpoints[0].Objective.Mode);
 
             // GIVER_OVER_CAP populates QuestId
             var many = new List<StudioQuestModel>();
@@ -292,6 +291,15 @@ namespace TacSim.Tests
             var capFinding = capRep.Findings.Find(f => f.Code == "GIVER_OVER_CAP");
             Assert.IsNotNull(capFinding);
             Assert.AreEqual("quest.cap_0", capFinding.QuestId);
+        }
+
+        [Test]
+        public void AGiverWithoutAPack_IsReadAsOneOfTheQuestsOwnPack()
+        {
+            var doc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.quests.own"" }, ""entries"": { ""quest.a"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.x"", ""title"": ""A"", ""checkpoints"": [] } } } }");
+            var quest = TacSimContentStudioModel.ExtractQuestModels(doc)[0];
+            Assert.AreEqual("tacsim.quests.own", quest.NpcPack);
+            Assert.IsFalse(TacSimContentStudioModel.ApplyQuestModelToDoc(doc, quest)["entries"]["quest.a"]["def"].ContainsKey("npc_pack"));
         }
 
         [Test]

@@ -251,31 +251,6 @@ namespace TacSim.Tests
             var emptyReady = TacSimHardwareRelayModel.AnalyzePackReadiness(emptyDoc, goods);
             Assert.AreEqual(4, emptyReady.TotalErrors);
             Assert.IsFalse(emptyReady.ReadyForRelease);
-
-            var healedEmpty = TacSimHardwareRelayModel.HealPack(emptyDoc, goods);
-            Assert.IsTrue(healedEmpty.Changed);
-            Assert.AreEqual(1, healedEmpty.SynthesizedCatalogue);
-            Assert.AreEqual(3, healedEmpty.SynthesizedRecipes);
-            Assert.AreEqual(100, healedEmpty.AfterReadiness.ReadinessScore);
-            Assert.AreEqual("A", healedEmpty.AfterReadiness.Grade);
-            Assert.IsTrue(healedEmpty.AfterReadiness.ReadyForRelease);
-            Assert.IsFalse(TacSimHardwareRelayModel.HealPack(healedEmpty.Doc, goods).Changed);
-
-            // Duplicate 4th recipe is pruned cleanly
-            var dupDoc = healedEmpty.Doc.Clone();
-            dupDoc["entries"]["core_integrate_extra"] = JsonNode.Parse(@"{
-                ""kind"": ""hardware_recipe"",
-                ""def"": { ""format"": 1, ""label"": ""Extra"", ""process"": ""integrate"", ""work_units"": [12, 24, 48] }
-            }");
-            var dupReady = TacSimHardwareRelayModel.AnalyzePackReadiness(dupDoc, goods);
-            Assert.AreEqual(1, dupReady.DuplicateProcesses.Count);
-            Assert.AreEqual("integrate", dupReady.DuplicateProcesses[0]);
-
-            var healedDup = TacSimHardwareRelayModel.HealPack(dupDoc, goods);
-            Assert.AreEqual(1, healedDup.RepairedRecipes);
-            Assert.AreEqual(3, healedDup.AfterReadiness.RecipeCount);
-            Assert.AreEqual(100, healedDup.AfterReadiness.ReadinessScore);
-            Assert.IsFalse(TacSimHardwareRelayModel.HealPack(healedDup.Doc, goods).Changed);
         }
 
         [Test]
@@ -290,7 +265,10 @@ namespace TacSim.Tests
                 ""manifest"": { ""id"": ""tacsim.pack.governed_hardware"", ""version"": 1, ""kind"": ""rules_definition"" },
                 ""entries"": {}
             }");
-            var healedHw = TacSimHardwareRelayModel.HealPack(emptyDoc, goods).Doc;
+            var hardwareDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.governed_hardware"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": { ""core_print"": { ""kind"": ""hardware_recipe"", ""def"": { ""format"": 1, ""label"": ""Print"", ""process"": ""print"", ""work_units"": [12, 24, 48] } } }
+            }");
 
             var relayDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.relay.demo"", ""version"": 2, ""kind"": ""campaign_seed"" },
@@ -311,7 +289,7 @@ namespace TacSim.Tests
                 }
             }");
 
-            Assert.AreEqual("governed_hardware", TacSimHardwareRelayModel.ClassifyRelayHardwarePackRole(healedHw));
+            Assert.AreEqual("governed_hardware", TacSimHardwareRelayModel.ClassifyRelayHardwarePackRole(hardwareDoc));
             Assert.AreEqual("relay_network", TacSimHardwareRelayModel.ClassifyRelayHardwarePackRole(relayDoc));
             Assert.IsFalse(TacSimHardwareRelayModel.IsRelayHardwareEcosystemPackDoc(emptyDoc));
 
@@ -322,11 +300,9 @@ namespace TacSim.Tests
                 cat.Goods.AddRange(goods);
 
                 var compView = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
-                compView.Refresh(healedHw, "tacsim.hardware.catalogue", cat);
+                compView.Refresh(hardwareDoc, "core_print", cat);
                 Assert.IsNotNull(compView.LastCatalogRelayHardwareEcosystem);
                 Assert.AreEqual(1, compView.LastCatalogRelayHardwareEcosystem.GovernedHardwareCount);
-                Assert.AreEqual(100, compView.LastCatalogRelayHardwareEcosystem.EcosystemScore);
-                Assert.AreEqual("A", compView.LastCatalogRelayHardwareEcosystem.Grade);
 
                 var corView = new TacSimCorridorView(host.transform, null, (_, __) => { }, _ => { }, () => { });
                 corView.Refresh(relayDoc, "network", cat);

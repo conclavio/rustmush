@@ -1742,7 +1742,8 @@ namespace TacSim.UI
                         rep.InvertedGateCount++;
                         rep.Findings.Add(new StudioRaiderCampaignFinding
                         {
-                            IsError = true,
+                            // The server takes any order of threat. This is a matter of pacing.
+                            IsError = false,
                             Code = "INVERTED_THREAT_GATE",
                             PartyId = w.Id,
                             Message = $"Wave \"{w.Id}\" (budget {w.ThreatBudgetScore}) unlocks after stronger wave \"{prev.Id}\" (budget {prev.ThreatBudgetScore}).",
@@ -1762,9 +1763,8 @@ namespace TacSim.UI
                 }
             }
 
-            int errorCount = rep.InvertedGateCount;
-            int warningCount = rep.SpikeCount + rep.CooldownWarningCount + rep.DuplicateGateCount;
-            rep.CampaignCurveScore = Math.Max(0, 100 - errorCount * 22 - warningCount * 10);
+            int lesserCount = rep.SpikeCount + rep.CooldownWarningCount + rep.DuplicateGateCount;
+            rep.CampaignCurveScore = Math.Max(0, 100 - rep.InvertedGateCount * 22 - lesserCount * 10);
             rep.CurveGrade = rep.CampaignCurveScore >= 90
                 ? "A"
                 : rep.CampaignCurveScore >= 75
@@ -1839,7 +1839,7 @@ namespace TacSim.UI
         }
 
         // =========================================================================
-        // Unified Encounter Suite Readiness Scorecard & 1-Click 3-Mode Healer
+        // Unified Encounter Suite Readiness Scorecard
         // (PR 209 / Engine #91)
         // =========================================================================
 
@@ -1897,19 +1897,6 @@ namespace TacSim.UI
             public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioEncounterAuditFinding> Findings = new List<StudioEncounterAuditFinding>();
-        }
-
-        public sealed class StudioEncounterSuiteHealResult
-        {
-            public JsonNode Doc;
-            public bool Changed;
-            public int RepairedSchemaFields;
-            public int TunedCampaignParties;
-            public int SynthesizedItems;
-            public int AlignedVectorsAndDigests;
-            public int TotalActions;
-            public StudioEncounterSuiteReadinessReport BeforeReadiness;
-            public StudioEncounterSuiteReadinessReport AfterReadiness;
         }
 
         public static StudioEncounterSuiteReadinessReport AnalyzeEncounterSuiteReadiness(
@@ -2099,302 +2086,6 @@ namespace TacSim.UI
             res.Grade = ComputeEncounterSuiteGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
-        }
-
-        public static StudioEncounterSuiteHealResult HealEncounterSuite(
-            JsonNode doc,
-            string suiteKind,
-            ContentStudioCatalog catalog = null,
-            IReadOnlyDictionary<string, string> doctrineSources = null)
-        {
-            string kind = string.IsNullOrEmpty(suiteKind) ? "unknown" : suiteKind;
-            var before = AnalyzeEncounterSuiteReadiness(doc, kind, catalog, doctrineSources);
-            if (before.AutoFixableCount == 0 || kind == "unknown")
-            {
-                return new StudioEncounterSuiteHealResult
-                {
-                    Doc = doc != null ? doc.Clone() : JsonNode.NewObject(),
-                    Changed = false,
-                    BeforeReadiness = before,
-                    AfterReadiness = before,
-                };
-            }
-
-            var workingDoc = (doc != null && doc.IsObject) ? doc.Clone() : JsonNode.NewObject();
-            int repairedSchemaFields = 0;
-            int tunedCampaignParties = 0;
-            int synthesizedItems = 0;
-            int alignedVectorsAndDigests = 0;
-
-            var knownPortIds = new HashSet<string>(StringComparer.Ordinal);
-            string defaultPortId = "ahuna_port";
-            if (catalog != null && catalog.Ports != null)
-            {
-                for (int i = 0; i < catalog.Ports.Count; i++)
-                {
-                    string pid = catalog.Ports[i].Id;
-                    if (!string.IsNullOrEmpty(pid))
-                    {
-                        knownPortIds.Add(pid);
-                        if (i == 0) defaultPortId = pid;
-                    }
-                }
-            }
-
-            var knownUnitIds = new HashSet<string>(StringComparer.Ordinal);
-            string firstNonShip = string.Empty;
-            string firstShip = string.Empty;
-            string firstAny = string.Empty;
-            if (catalog != null && catalog.Units != null)
-            {
-                for (int i = 0; i < catalog.Units.Count; i++)
-                {
-                    var u = catalog.Units[i];
-                    if (string.IsNullOrEmpty(u.UnitId)) continue;
-                    knownUnitIds.Add(u.UnitId);
-                    if (string.IsNullOrEmpty(firstAny)) firstAny = u.UnitId;
-                    if (u.IsShip && string.IsNullOrEmpty(firstShip)) firstShip = u.UnitId;
-                    if (!u.IsShip && string.IsNullOrEmpty(firstNonShip)) firstNonShip = u.UnitId;
-                }
-            }
-            string defaultGroundUnit = (knownUnitIds.Count == 0 || knownUnitIds.Contains("tacsim.unit.line_tank"))
-                ? "tacsim.unit.line_tank"
-                : (!string.IsNullOrEmpty(firstNonShip) ? firstNonShip : firstAny);
-            string defaultHeavyUnit = (knownUnitIds.Count == 0 || knownUnitIds.Contains("tacsim.unit.heavy_mk1"))
-                ? "tacsim.unit.heavy_mk1"
-                : defaultGroundUnit;
-            string defaultCarrierUnit = (knownUnitIds.Count == 0 || knownUnitIds.Contains("tacsim.unit.dray"))
-                ? "tacsim.unit.dray"
-                : (!string.IsNullOrEmpty(firstShip) ? firstShip : firstAny);
-            string defaultCorvetteUnit = (knownUnitIds.Count == 0 || knownUnitIds.Contains("tacsim.unit.corvette"))
-                ? "tacsim.unit.corvette"
-                : defaultCarrierUnit;
-            string defaultRaiderShipUnit = (knownUnitIds.Count == 0 || knownUnitIds.Contains("tacsim.unit.raider_heavy"))
-                ? "tacsim.unit.raider_heavy"
-                : defaultCorvetteUnit;
-
-            if (kind == "raiders_table")
-            {
-                if (!workingDoc["raiders"].IsArray) workingDoc["raiders"] = JsonNode.NewArray();
-                if (workingDoc["raiders"].AsArray().Count == 0)
-                {
-                    workingDoc = AddRaiderWaveFromPreset(workingDoc, "scout_probe", catalog, out _, out _);
-                    synthesizedItems++;
-                }
-
-                var raiders = workingDoc["raiders"].AsArray();
-                for (int i = 0; i < raiders.Count; i++)
-                {
-                    var party = raiders[i];
-                    if (!party.IsObject) continue;
-                    string site = party.Str("site", string.Empty).Trim();
-                    if (string.IsNullOrEmpty(site) || (knownPortIds.Count > 0 && !knownPortIds.Contains(site)))
-                    {
-                        party["site"] = JsonNode.FromString(defaultPortId);
-                        repairedSchemaFields++;
-                    }
-                    if (!party["carrier"].IsObject) party["carrier"] = JsonNode.NewObject();
-                    var carrier = party["carrier"];
-                    string cUnit = carrier.Str("unit", string.Empty).Trim();
-                    if (string.IsNullOrEmpty(cUnit) || (knownUnitIds.Count > 0 && !knownUnitIds.Contains(cUnit)))
-                    {
-                        carrier["unit"] = JsonNode.FromString(defaultCarrierUnit);
-                        repairedSchemaFields++;
-                    }
-                    if (!party["units"].IsArray) party["units"] = JsonNode.NewArray();
-                    var units = party["units"].AsArray();
-                    if (units.Count == 0)
-                    {
-                        var uNode = JsonNode.NewObject();
-                        uNode["unit"] = JsonNode.FromString(defaultGroundUnit);
-                        uNode["name"] = JsonNode.FromString("Raider One");
-                        uNode["heading_mdeg"] = JsonNode.FromLong(90000);
-                        units.Add(uNode);
-                        repairedSchemaFields++;
-                    }
-                    else if (units.Count > 22)
-                    {
-                        var trimmed = JsonNode.NewArray();
-                        for (int k = 0; k < 22; k++) trimmed.Add(units[k].Clone());
-                        party["units"] = trimmed;
-                        units = party["units"].AsArray();
-                        repairedSchemaFields++;
-                    }
-                    for (int ui = 0; ui < units.Count; ui++)
-                    {
-                        var u = units[ui];
-                        if (!u.IsObject) continue;
-                        string uid = u.Str("unit", string.Empty).Trim();
-                        if (string.IsNullOrEmpty(uid) || (knownUnitIds.Count > 0 && !knownUnitIds.Contains(uid)))
-                        {
-                            u["unit"] = JsonNode.FromString(defaultGroundUnit);
-                            repairedSchemaFields++;
-                        }
-                    }
-                }
-
-                workingDoc = RepairRaiders(workingDoc, out int fixedRaiders);
-                repairedSchemaFields += fixedRaiders;
-
-                var curve = AnalyzeRaiderCampaignCurve(workingDoc, catalog);
-                if (curve.InvertedGateCount > 0 || curve.CooldownWarningCount > 0 || curve.DuplicateGateCount > 0)
-                {
-                    workingDoc = AutoTuneRaiderEscalation(workingDoc, catalog, out int tuned);
-                    tunedCampaignParties += tuned;
-                }
-            }
-            else if (kind == "proving_scenarios")
-            {
-                if (!workingDoc["scenarios"].IsArray) workingDoc["scenarios"] = JsonNode.NewArray();
-                if (!workingDoc["chassis"].IsObject)
-                {
-                    var ch = JsonNode.NewObject();
-                    ch["I"] = JsonNode.FromString(defaultGroundUnit);
-                    ch["II"] = JsonNode.FromString(defaultGroundUnit);
-                    ch["III"] = JsonNode.FromString(defaultHeavyUnit);
-                    workingDoc["chassis"] = ch;
-                    repairedSchemaFields++;
-                }
-                else if (knownUnitIds.Count > 0)
-                {
-                    var ch = workingDoc["chassis"];
-                    string[] tiers = { "I", "II", "III" };
-                    for (int ti = 0; ti < tiers.Length; ti++)
-                    {
-                        string t = tiers[ti];
-                        string uid = ch.Str(t, string.Empty).Trim();
-                        if (!string.IsNullOrEmpty(uid) && !knownUnitIds.Contains(uid))
-                        {
-                            ch[t] = JsonNode.FromString(t == "III" ? defaultHeavyUnit : defaultGroundUnit);
-                            repairedSchemaFields++;
-                        }
-                    }
-                }
-
-                workingDoc = RepairProvingScenarios(workingDoc, out int fixedSc);
-                repairedSchemaFields += fixedSc;
-
-                var midRep = AnalyzeProvingScenarios(workingDoc);
-                if (midRep.Scenarios.Count == 0)
-                {
-                    workingDoc = AddProvingScenarioFromPreset(workingDoc, "line_abreast", out _, out _);
-                    workingDoc = AddProvingScenarioFromPreset(workingDoc, "ridge_hold", out _, out _);
-                    synthesizedItems += 2;
-                }
-                else
-                {
-                    bool hasSkirmish = false;
-                    bool hasHold = false;
-                    for (int i = 0; i < midRep.Scenarios.Count; i++)
-                    {
-                        if (midRep.Scenarios[i].Mode == "skirmish") hasSkirmish = true;
-                        if (midRep.Scenarios[i].Mode == "hold") hasHold = true;
-                    }
-                    if (!hasSkirmish)
-                    {
-                        workingDoc = AddProvingScenarioFromPreset(workingDoc, "line_abreast", out _, out _);
-                        synthesizedItems++;
-                    }
-                    if (!hasHold)
-                    {
-                        workingDoc = AddProvingScenarioFromPreset(workingDoc, "ridge_hold", out _, out _);
-                        synthesizedItems++;
-                    }
-                }
-            }
-            else if (kind == "picket_cast")
-            {
-                if (!workingDoc["corvette"].IsObject)
-                {
-                    workingDoc["corvette"] = JsonNode.Parse($@"{{
-                        ""commander"": ""Customs Picket Commander"",
-                        ""organization"": ""Republic Customs"",
-                        ""hull_name"": ""Republic Customs Corvette"",
-                        ""unit"": ""{defaultCorvetteUnit}"",
-                        ""overlay"": ""{defaultCorvetteUnit}"",
-                        ""doctrine"": ""kirkwood_picket"",
-                        ""doctrine_sha256"": ""00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e"",
-                        ""pos_m"": [-6000, 400, 0],
-                        ""vel_mmps"": [13800, 0, 0]
-                    }}");
-                    synthesizedItems++;
-                }
-                if (!workingDoc["raider"].IsObject)
-                {
-                    workingDoc["raider"] = JsonNode.Parse($@"{{
-                        ""commander"": ""Kaelen Vane"",
-                        ""organization"": ""Kirkwood Corsairs"",
-                        ""hull_name"": ""Belt Raider"",
-                        ""unit"": ""{defaultRaiderShipUnit}"",
-                        ""overlay"": ""{defaultRaiderShipUnit}"",
-                        ""doctrine"": ""belt_raider"",
-                        ""doctrine_sha256"": ""47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4"",
-                        ""pos_m"": [120000, 0, 0],
-                        ""vel_mmps"": [-20000, 0, 0]
-                    }}");
-                    synthesizedItems++;
-                }
-                if (!workingDoc["drone"].IsObject)
-                {
-                    workingDoc["drone"] = JsonNode.Parse(@"{
-                        ""doctrine"": ""drone_mining"",
-                        ""doctrine_sha256"": ""f4dc7cde619e84175685b66d228a19c2c66001d114b6d94f70e8d026627eda04""
-                    }");
-                    synthesizedItems++;
-                }
-
-                if (knownUnitIds.Count > 0)
-                {
-                    string[] actorKeys = { "corvette", "raider", "interdictor" };
-                    for (int ai = 0; ai < actorKeys.Length; ai++)
-                    {
-                        string aKey = actorKeys[ai];
-                        var actor = workingDoc[aKey];
-                        if (!actor.IsObject) continue;
-                        string uid = actor.Str("unit", string.Empty).Trim();
-                        if (string.IsNullOrEmpty(uid) || !knownUnitIds.Contains(uid))
-                        {
-                            actor["unit"] = JsonNode.FromString(aKey == "raider" ? defaultRaiderShipUnit : defaultCorvetteUnit);
-                            repairedSchemaFields++;
-                        }
-                    }
-                }
-
-                var midAudit = AuditPicketCast(workingDoc, catalog, doctrineSources);
-                bool needsAlign = false;
-                for (int i = 0; i < midAudit.Findings.Count; i++)
-                {
-                    string code = midAudit.Findings[i].Code;
-                    if (code == "DIVERGING_INTERCEPT_VECTOR" ||
-                        code == "WIDE_MISS_CPA" ||
-                        code == "STALE_DOCTRINE_SHA256" ||
-                        (code == "INVALID_DOCTRINE_SHA256" && IsPicketDigestAutoFixable(workingDoc, midAudit.Findings[i].Subject, doctrineSources)))
-                    {
-                        needsAlign = true;
-                        break;
-                    }
-                }
-                if (needsAlign)
-                {
-                    workingDoc = AlignPicketInterceptVector(workingDoc, out int aligned, doctrineSources);
-                    alignedVectorsAndDigests += aligned;
-                }
-            }
-
-            var after = AnalyzeEncounterSuiteReadiness(workingDoc, kind, catalog, doctrineSources);
-            int totalActions = repairedSchemaFields + tunedCampaignParties + synthesizedItems + alignedVectorsAndDigests;
-            return new StudioEncounterSuiteHealResult
-            {
-                Doc = workingDoc,
-                Changed = totalActions > 0,
-                RepairedSchemaFields = repairedSchemaFields,
-                TunedCampaignParties = tunedCampaignParties,
-                SynthesizedItems = synthesizedItems,
-                AlignedVectorsAndDigests = alignedVectorsAndDigests,
-                TotalActions = totalActions,
-                BeforeReadiness = before,
-                AfterReadiness = after,
-            };
         }
 
         // =========================================================================

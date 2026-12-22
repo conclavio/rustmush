@@ -513,20 +513,6 @@ namespace TacSim.UI
             return fixedCount;
         }
 
-        public TacSimRelayCoverageAuditModel.StudioRelayCoverageHealResult TriggerHealRelayCoverage()
-        {
-            if (_doc == null)
-            {
-                return new TacSimRelayCoverageAuditModel.StudioRelayCoverageHealResult
-                {
-                    Summary = "No active relay network document.",
-                };
-            }
-            var next = TacSimRelayCoverageAuditModel.HealCoverage(_doc, _catalog?.Stations, out var res);
-            if (res.Healed) _onCommitDoc?.Invoke(next, res.Summary);
-            return res;
-        }
-
         public void SetFailoverNode(string nodeId)
         {
             SelectedFailoverNodeId = nodeId != null ? nodeId.Trim() : string.Empty;

@@ -211,10 +211,14 @@ namespace TacSim.UI
             return laid;
         }
 
-        /// <summary>The domains whose own healer changes only what the loader refuses, or a pin that is out of date.</summary>
-        private static readonly HashSet<string> LoaderHealDomains = new HashSet<string>(StringComparer.Ordinal)
+        /// <summary>
+        /// The domains that Heal All mends: those whose own healer changes only what the loader refuses, or a
+        /// pin that is out of date. The healers of "ground_weapon" and "space_fit" stay out while they swap a
+        /// round or a mount that only a staged pack defines.
+        /// </summary>
+        private static readonly HashSet<string> HealAllDomains = new HashSet<string>(StringComparer.Ordinal)
         {
-            "quest", "space_fit", "ground_weapon", "space_mount", "sensor_ew", "ballistics_power", "hull_layup",
+            "unit", "quest", "space_mount", "sensor_ew", "ballistics_power", "hull_layup",
         };
 
         private static StudioWorkspaceFileQualityRow EvaluateSingleFile(
@@ -224,10 +228,9 @@ namespace TacSim.UI
             ContentStudioCatalog catalog)
         {
             var row = AuditSingleFile(id, repoPath, doc, catalog);
-            // The other healers also mend matters of taste, so Heal All runs them only on a pack with an error.
-            if (row.ErrorCount == 0 && !LoaderHealDomains.Contains(row.Domain)) row.AutoFixableCount = 0;
-            // A station's healer writes prose, and Heal All writes none.
-            if (row.Domain == "station") row.AutoFixableCount = 0;
+            if (!HealAllDomains.Contains(row.Domain)) row.AutoFixableCount = 0;
+            // The unit healer also mends matters of taste, so Heal All runs it only on a pack with an error.
+            if (row.Domain == "unit" && row.ErrorCount == 0) row.AutoFixableCount = 0;
             return row;
         }
 
@@ -279,6 +282,7 @@ namespace TacSim.UI
                     var quests = TacSimContentStudioModel.ExtractQuestModels(doc);
                     var r = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(quests, catalog, id);
                     int autoFix = r.NeedsHealing ? Math.Max(1, r.Audit.ErrorCount) : 0;
+                    var first = r.Audit.Findings.Find(f => f.IsError) ?? (r.Audit.Findings.Count > 0 ? r.Audit.Findings[0] : null);
                     return new StudioWorkspaceFileQualityRow
                     {
                         Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
@@ -290,7 +294,7 @@ namespace TacSim.UI
                         AutoFixableCount = autoFix,
                         NextAction = r.NeedsHealing
                             ? "Heal the quest fields that the server refuses"
-                            : "Nothing to change",
+                            : first?.Message ?? "Nothing to change",
                     };
                 }
                 case "look":
@@ -421,7 +425,9 @@ namespace TacSim.UI
                         ErrorCount = r.NetworkErrorCount,
                         WarningCount = warnCount,
                         AutoFixableCount = 0,
-                        NextAction = warnCount > 0 ? "Look at the one-way legs, supplies and hub capital" : "Nothing to change",
+                        NextAction = r.FirstNetworkError.Length > 0
+                            ? r.FirstNetworkError
+                            : warnCount > 0 ? "Look at the one-way legs, supplies and hub capital" : "Nothing to change",
                     };
                 }
                 case "goods":
@@ -695,7 +701,7 @@ namespace TacSim.UI
                         WarningCount = r.Audit.WarningCount,
                         AutoFixableCount = autoFix,
                         NextAction = r.NeedsHealing
-                            ? "Repair relay host anchors, orphan refs, duplicates, and station coverage"
+                            ? "Look at the relay host anchors, orphan refs, duplicates, and station coverage"
                             : "Relay network station coverage passed",
                     };
                 }
@@ -738,104 +744,9 @@ namespace TacSim.UI
                     healed = r.Healed && actionsCount > 0;
                     return next;
                 }
-                case "look":
-                {
-                    var models = catalog != null ? catalog.Models : null;
-                    var r = TacSimLookSilhouetteAuditModel.HealVisualQuality(doc, models);
-                    actionsCount = r.TotalFixes;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "space_fit":
-                {
-                    var r = TacSimSpaceFitAuditModel.HealPack(doc, units);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "governed_hardware":
-                {
-                    var r = TacSimHardwareRelayModel.HealPack(doc, goods);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "resource_table":
-                {
-                    var r = TacSimResourceToolAuditModel.HealResourceTable(doc, goods);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "mining_tool":
-                {
-                    var r = TacSimResourceToolAuditModel.HealMiningTool(doc);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "raiders_table":
-                case "proving_scenarios":
-                case "picket_cast":
-                {
-                    var r = TacSimEncounterStudioModel.HealEncounterSuite(doc, domain, catalog);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "mind_envelope":
-                case "mind_manifest":
-                {
-                    var r = TacSimMindEnvelopeModel.HealMindSuite(doc, domain);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "goods":
-                {
-                    var r = TacSimGoodsAuditModel.HealCatalogFull(doc);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
                 case "hull_layup":
                 {
                     var r = TacSimHullLayupAuditModel.HealFleetPack(doc, units, goods);
-                    actionsCount = r.TotalFixes;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "relay_service":
-                {
-                    var r = TacSimRelayConductModel.HealSuite(doc, "relay_service", catalog);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "proving_conduct":
-                {
-                    var r = TacSimRelayConductModel.HealSuite(doc, "proving_conduct", catalog);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "arena":
-                {
-                    var r = TacSimArenaRouteAuditModel.HealArenaFull(doc);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "outer_bodies":
-                {
-                    var next = TacSimOuterBodiesModel.HealOuterBodiesPack(doc, out var r);
-                    actionsCount = r.TotalChanges;
-                    healed = actionsCount > 0;
-                    return next;
-                }
-                case "ground_weapon":
-                {
-                    var r = TacSimGroundWeaponAuditModel.HealPack(doc);
                     actionsCount = r.TotalFixes;
                     healed = r.Changed && actionsCount > 0;
                     return r.Doc;
@@ -860,28 +771,6 @@ namespace TacSim.UI
                     actionsCount = r.TotalActions;
                     healed = r.Changed && actionsCount > 0;
                     return r.Doc;
-                }
-                case "workshop_tariff":
-                {
-                    var r = TacSimWorkshopCabAuditModel.HealWorkshopTariffCompliance(doc);
-                    actionsCount = r.TotalFixes;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "cab_templates":
-                {
-                    var r = TacSimWorkshopCabAuditModel.HealCabTemplatesFull(doc, units);
-                    actionsCount = r.TotalFixes;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "relay_network":
-                {
-                    var stations = catalog != null ? catalog.Stations : null;
-                    var next = TacSimRelayCoverageAuditModel.HealCoverage(doc, stations, out var r);
-                    actionsCount = r.TotalFixes;
-                    healed = r.Healed && actionsCount > 0;
-                    return next;
                 }
                 default:
                     return doc;
@@ -1021,8 +910,8 @@ namespace TacSim.UI
                 string id = f.Id ?? string.Empty;
                 if (!beforeRowById.TryGetValue(id, out var beforeRow) ||
                     !beforeRow.Supported ||
-                    (beforeRow.AutoFixableCount == 0 &&
-                     (beforeRow.ReadyForRelease || !LoaderHealDomains.Contains(beforeRow.Domain))))
+                    !HealAllDomains.Contains(beforeRow.Domain) ||
+                    (beforeRow.AutoFixableCount == 0 && (beforeRow.ReadyForRelease || beforeRow.Domain == "unit")))
                 {
                     nextFiles.Add(f);
                     continue;

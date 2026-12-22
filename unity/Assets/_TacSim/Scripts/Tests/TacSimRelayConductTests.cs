@@ -211,7 +211,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_RelayConductSuiteReadinessAndFullHealer_RepairsBothModesIdempotently()
+        public void ComponentStudioView_RelayConductSuiteReadiness_ScoresBothModes()
         {
             var catalog = ContentStudioCatalog.Empty();
             catalog.Ports.Add(new StudioPortEntry { Id = "ceres_port" });
@@ -225,10 +225,9 @@ namespace TacSim.Tests
             var host = new GameObject("HostRelayConductSuiteHeal");
             try
             {
-                JsonNode committed = null;
-                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d);
+                var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
 
-                // 1) Relay Service full heal
+                // 1) Relay Service
                 var brokenRelay = JsonNode.Parse(@"{
                   ""policy"": { ""bytes_per_unit"": 128, ""short_message_bytes"": 1024, ""burst_units"": 8, ""standard_delay_s"": 300, ""deferred_min_s"": 7200, ""window_period_s"": 86400, ""window_start_s"": 0, ""window_duration_s"": 600 },
                   ""scandal_title"": """",
@@ -241,18 +240,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("relay_service", view.LastRelayConductReadiness.SuiteKind);
                 Assert.IsTrue(view.LastRelayConductReadiness.BaselineCongested);
 
-                var rHeal = view.TriggerHealRelayConductSuite();
-                Assert.IsNotNull(rHeal);
-                Assert.IsTrue(rHeal.Changed);
-                Assert.AreEqual(100, rHeal.AfterScore);
-                Assert.AreEqual("A", rHeal.AfterGrade);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(committed, string.Empty, catalog);
-                Assert.IsTrue(view.LastRelayConductReadiness.ReadyForRelease);
-                Assert.IsFalse(TacSimRelayConductModel.HealSuite(committed, "relay_service", catalog).Changed);
-
-                // 2) Proving Conduct full heal
+                // 2) Proving Conduct
                 var brokenConduct = JsonNode.Parse(@"{
                   ""format"": 1,
                   ""name"": """",
@@ -267,22 +255,10 @@ namespace TacSim.Tests
                   ""escort_cases"": [],
                   ""transit_cases"": []
                 }");
-                committed = null;
                 view.Refresh(brokenConduct, string.Empty, catalog);
                 Assert.IsNotNull(view.LastRelayConductReadiness);
                 Assert.AreEqual("proving_conduct", view.LastRelayConductReadiness.SuiteKind);
                 Assert.IsFalse(view.LastRelayConductReadiness.ReadyForRelease);
-
-                var cHeal = view.TriggerHealRelayConductSuite();
-                Assert.IsNotNull(cHeal);
-                Assert.IsTrue(cHeal.Changed);
-                Assert.AreEqual(100, cHeal.AfterScore);
-                Assert.AreEqual("A", cHeal.AfterGrade);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(committed, string.Empty, catalog);
-                Assert.IsTrue(view.LastRelayConductReadiness.ReadyForRelease);
-                Assert.IsFalse(TacSimRelayConductModel.HealSuite(committed, "proving_conduct", catalog).Changed);
             }
             finally
             {
