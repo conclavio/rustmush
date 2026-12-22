@@ -339,5 +339,234 @@ namespace TacSim.Tests
             TacSimRelayCoverageAuditModel.SyncCoverage(relayPack, stations, out int covFixes);
             Assert.AreEqual(0, covFixes);
         }
+
+        private static List<string> UnitFiles()
+        {
+            var files = new List<string>(Directory.GetFiles(Path.Combine(FindRepoRoot(), "crates", "tacsim", "content", "units"), "*.json"));
+            files.Sort(StringComparer.Ordinal);
+            Assert.GreaterOrEqual(files.Count, 24);
+            return files;
+        }
+
+        private static JsonNode Content(params string[] parts) =>
+            ReadJson(Path.Combine(FindRepoRoot(), "crates", "tacsim", "content", Path.Combine(parts)));
+
+        private static List<StudioUnitCatalogEntry> ShippedUnitRows()
+        {
+            var rows = new List<StudioUnitCatalogEntry>();
+            foreach (string file in UnitFiles())
+            {
+                var doc = ReadJson(file);
+                foreach (var kv in doc["entries"].AsObject())
+                {
+                    if (kv.Value.Str("kind", string.Empty) != "unit") continue;
+                    rows.Add(TacSimUnitDesignerModel.UnitCatalogRow(
+                        doc["manifest"].Str("id", string.Empty), "units/" + Path.GetFileName(file), kv.Key, kv.Value["def"]));
+                }
+            }
+            return rows;
+        }
+
+        [Test]
+        public void ShippedUnits_GetNoErrorAndNoChangeFromAnyHeal()
+        {
+            foreach (string file in UnitFiles())
+            {
+                string name = Path.GetFileName(file);
+                var doc = ReadJson(file);
+                Assert.IsFalse(TacSimUnitHardpointAuditModel.AnalyzeLoadoutReadiness(doc).NeedsHealing, name);
+                Assert.AreSame(doc, TacSimUnitHardpointAuditModel.HealLoadout(doc, out _), name);
+                Assert.AreSame(doc, TacSimUnitHardpointAuditModel.AutoTuneThermalSink(doc, out _, out _), name);
+                Assert.IsFalse(TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(doc).NeedsHealing, name);
+                Assert.AreSame(doc, TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(doc, out _), name);
+                TacSimShipInteriorAuditModel.HealInteriorFull(doc, out var interior);
+                Assert.IsFalse(interior.Healed, name);
+                Assert.AreSame(doc, TacSimShipLogisticsRailAuditModel.HealFlightLogistics(doc).Doc, name);
+                Assert.AreEqual(0, TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(doc).TotalErrors, name);
+
+                var gate = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(doc, "inner_corridor");
+                Assert.AreEqual(0, gate.ErrorCount, name);
+                Assert.IsTrue(gate.ReadyForRelease, name);
+                Assert.AreEqual(0, gate.AutoFixableCount, name);
+                var healed = TacSimUnitReleaseGateModel.HealUnitFull(doc, "inner_corridor");
+                Assert.IsFalse(healed.Healed, name);
+                Assert.AreEqual(doc.ToJson(), healed.Doc.ToJson(), name);
+            }
+        }
+
+        [Test]
+        public void UnitGate_IsNotReadyWhileTheLoaderWouldRefuseAnEmptyFacetOrSection()
+        {
+            foreach (bool facet in new[] { true, false })
+            {
+                var doc = Content("units", "line_tank.json");
+                JsonNode sections = null;
+                foreach (var kv in doc["entries"].AsObject()) sections = kv.Value["def"]["sections"];
+                if (facet)
+                {
+                    int i = 0;
+                    while (sections[i]["facets"].Count == 0) i++;
+                    sections[i]["facets"][0]["armor"] = JsonNode.FromLong(0);
+                }
+                else sections[0]["internals"] = JsonNode.FromLong(0);
+                var gate = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(doc);
+                Assert.IsFalse(gate.ReadyForRelease);
+                Assert.AreEqual("SCHEMA_ERROR", gate.Findings[0].Code);
+                Assert.IsFalse(TacSimUnitReleaseGateModel.HealUnitFull(doc).Healed);
+            }
+        }
+
+        [Test]
+        public void ShippedDray_CountsProvisionsTheSameWayInBothTabs_AndItsBerthSlotKeepsStep()
+        {
+            var dray = Content("units", "dray.json");
+            Assert.AreEqual(60.0, TacSimShipLogisticsRailAuditModel.Analyze(dray).ProvisionsCrewDays ?? 0.0, 0.01);
+            Assert.AreEqual(60.0, TacSimShipInteriorAuditModel.Analyze(dray).CrewEnduranceDays ?? 0.0, 0.01);
+
+            foreach (var (asked, got) in new[] { (4, 4), (0, 1), (40, TacSimUnitDesignerModel.MaxBerths) })
+            {
+                var doc = Content("units", "dray.json");
+                foreach (var kv in doc["entries"].AsObject())
+                {
+                    TacSimUnitDesignerModel.SetUnitBerths(kv.Value["def"], asked);
+                    Assert.AreEqual(got, kv.Value["def"]["logistics"].Int("berths", 0));
+                    Assert.AreEqual(got, kv.Value["def"]["interior"]["berths_slot"].Int("maximum_items", 0));
+                }
+            }
+        }
+
+        [Test]
+        public void ShippedFleet_HasNoAnomaly_AndItsHullRecipesNeedNoMending()
+        {
+            var rows = ShippedUnitRows();
+            var report = TacSimFleetBalanceModel.BuildReport(rows, null);
+            Assert.AreEqual(rows.Count, report.Rows.Count);
+            // What is left compares a unit with the median of its class.
+            foreach (var r in report.Rows)
+                Assert.IsFalse(r.Anomalies.Exists(note => !note.Contains("class median")), r.UnitId + ": " + string.Join("; ", r.Anomalies));
+            Assert.AreEqual(0, TacSimFleetBalanceModel.AuditRosterCoverage(report).ErrorCount);
+            Assert.AreEqual("tacsim.unit.biped_mk1, tacsim.unit.biped_mk2",
+                string.Join(", ", rows.FindAll(r => r.UnitClass == "walker").ConvertAll(r => r.UnitId)));
+
+            var hulls = Content("industry", "hulls-v2.json");
+            var ready = TacSimHullLayupAuditModel.AnalyzeReadiness(hulls, rows);
+            Assert.AreEqual(0, ready.Audit.Findings.Count);
+            Assert.AreEqual(17, ready.Audit.HullCount);
+            Assert.AreEqual(11, ready.Audit.HeavyHullCount);
+            Assert.AreEqual(0, ready.AutoFixableCount);
+            Assert.AreSame(hulls, TacSimHullLayupAuditModel.HealFleetPack(hulls, rows).Doc);
+        }
+
+        [Test]
+        public void LoadoutPresets_GoOnlyOnShippedUnitsThatTakeGroundGuns_WithOneSight()
+        {
+            foreach (string file in UnitFiles())
+            {
+                string name = Path.GetFileName(file);
+                var doc = ReadJson(file);
+                bool takes = TacSimUnitDesignerModel.TakesGroundLoadout(TacSimUnitDesignerModel.Parse(doc));
+                foreach (var preset in TacSimUnitDesignerModel.UnitLoadoutPresets)
+                {
+                    var next = TacSimUnitDesignerModel.ApplyUnitLoadoutPreset(doc, preset.Id);
+                    if (!takes)
+                    {
+                        Assert.AreSame(doc, next, name);
+                        continue;
+                    }
+                    var model = TacSimUnitDesignerModel.Parse(next);
+                    Assert.IsFalse(TacSimUnitDesignerModel.Validate(model).Exists(i => i.IsError), name + " " + preset.Id);
+                    Assert.LessOrEqual(model.Components.FindAll(c =>
+                        c.RefId == "tacsim.sensor.visual_mk1" || c.RefId == "tacsim.sensor.thermal_mk1").Count, 1, name + " " + preset.Id);
+                }
+            }
+        }
+
+        [Test]
+        public void ThermalSight_CarriesTheThermalChannelOfTheShippedUnits()
+        {
+            JsonNode ThermalOf(JsonNode doc)
+            {
+                foreach (var kv in doc["entries"].AsObject())
+                {
+                    var comps = kv.Value["def"]["components"];
+                    for (int i = 0; i < comps.Count; i++)
+                        if (comps[i]["role"].Str("sensor", string.Empty) == "tacsim.sensor.thermal_mk1") return comps[i]["role"]["thermal"];
+                }
+                return JsonNode.Null;
+            }
+            var shipped = ThermalOf(Content("units", "line_tank_thermal.json"));
+            Assert.IsTrue(shipped.IsObject);
+            var mounted = TacSimUnitDesignerModel.AddComponent(
+                Content("units", "line_tank.json"), "ir", "turret", "sensor", "tacsim.sensor.thermal_mk1");
+            Assert.AreEqual(shipped.ToJson(), ThermalOf(mounted).ToJson());
+        }
+
+        private static GunCatalog ShippedGuns(bool unread)
+        {
+            var guns = TacSimGunCatalogModel.Lay(new JsonNode[0], TacSimGunCatalogModel.Shipped);
+            guns.Unread = unread;
+            return guns;
+        }
+
+        [Test]
+        public void AmmunitionSuite_FindsAStagedGunsAmmunitionInTheShippedPacks()
+        {
+            TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput Pack(JsonNode doc) =>
+                new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = doc["manifest"].Str("id", string.Empty), Doc = doc };
+            var report = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(
+                new[] { Pack(Content("ammunition", "he_105.json")), Pack(Content("weapons", "laser_mk1.json")) });
+            Assert.AreEqual(0, report.ErrorCount);
+            Assert.AreEqual(1, report.LinkedWeaponAmmoCount);
+            Assert.AreEqual(0, report.UnusedAmmoIds.Count);
+
+            // With no ammunition pack staged, the gun is still checked.
+            var cores = Pack(Content("cores", "cores.json"));
+            var gun = Content("weapons", "laser_mk1.json");
+            Assert.AreEqual(1, TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(new[] { cores, Pack(gun) }).LinkedWeaponAmmoCount);
+
+            // An unknown name is wrong only when every pack was read.
+            foreach (var kv in gun["entries"].AsObject()) kv.Value["def"]["ammunition"] = JsonNode.FromString("tacsim.ammunition.nowhere");
+            string Errors(bool unread) => string.Join(",", TacSimBallisticsPowerModel
+                .AuditCatalogBallisticsPowerSuite(new[] { cores, Pack(gun) }, ShippedGuns(unread))
+                .Findings.FindAll(f => f.Severity == "error").ConvertAll(f => f.Code));
+            Assert.AreEqual("UNKNOWN_WEAPON_AMMO_REF", Errors(false));
+            Assert.AreEqual(string.Empty, Errors(true));
+        }
+
+        [Test]
+        public void MountSuite_LinksEverySlotOfTheShippedFits_WhenOnlyTheFitsAreStaged()
+        {
+            var doc = Content("space", "fits.json");
+            TacSimSpaceFitAuditModel.StudioCatalogSpaceOrdnanceSuiteReport Audit(bool unread) =>
+                TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(
+                    new[] { new TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput { PackId = "space/fits.json", Doc = doc } },
+                    ShippedGuns(unread));
+            var report = Audit(false);
+            Assert.AreEqual(34, report.TotalSlotCount);
+            Assert.AreEqual(34, report.ResolvedSlotCount);
+            Assert.AreEqual(0, report.Findings.Count);
+
+            foreach (var kv in doc["entries"].AsObject())
+            {
+                if (!kv.Value["def"]["mounts"].IsArray || kv.Value["def"]["mounts"].Count == 0) continue;
+                kv.Value["def"]["mounts"][0]["mount"] = JsonNode.FromString("tacsim.space_mount.nowhere");
+                break;
+            }
+            Assert.IsTrue(Audit(false).Findings.Exists(f => f.Code == "UNKNOWN_MOUNT_REFERENCE"));
+            Assert.IsFalse(Audit(true).Findings.Exists(f => f.Code == "UNKNOWN_MOUNT_REFERENCE"));
+        }
+
+        [Test]
+        public void StagedUnit_ReadsInTheCatalogAsTheServerWouldSendIt()
+        {
+            var staged = new StagedContentFile { Id = "biped", RepoPath = "units/biped_mk1.json", CurrentDoc = Content("units", "biped_mk1.json") };
+            var row = TacSimStagedCatalogOverlayModel.BuildEffectiveCatalog(new List<StagedContentFile> { staged }, null)
+                .Catalog.Units.Find(u => u.UnitId == "tacsim.unit.biped_mk1");
+            Assert.AreEqual("walker", row.UnitClass);
+            Assert.IsFalse(row.IsShip);
+            Assert.Greater(row.TotalArmor, 0);
+            Assert.Greater(row.WeaponCount, 0);
+            Assert.AreEqual(row.SectionCount, row.Sections.Count);
+        }
     }
 }

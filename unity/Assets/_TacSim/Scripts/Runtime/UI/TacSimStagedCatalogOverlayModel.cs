@@ -475,18 +475,8 @@ namespace TacSim.UI
                         var raw = entriesObj[key];
                         if (raw == null || !raw.IsObject || raw.Str("kind", string.Empty) != "unit" || !raw["def"].IsObject) continue;
                         curUnitIds.Add(key);
-                        var def = raw["def"];
-                        string lbl = def.Str("label", string.Empty).Trim();
-                        var u = new StudioUnitCatalogEntry
-                        {
-                            PackId = packId,
-                            RepoPath = repoPath,
-                            UnitId = key,
-                            Label = string.IsNullOrEmpty(lbl) ? key : lbl,
-                            UnitClass = def.Str("class", "ground"),
-                            IsShip = def["logistics"].IsObject || def["interior"].IsObject,
-                            SectionCount = def["sections"].IsArray ? def["sections"].AsArray().Count : 0,
-                        };
+                        var u = TacSimUnitDesignerModel.UnitCatalogRow(packId, repoPath, key, raw["def"]);
+                        if (u == null) continue;
                         int idx = res.Catalog.Units.FindIndex(x => string.Equals(x.UnitId, key, StringComparison.Ordinal));
                         if (idx >= 0) res.Catalog.Units[idx] = u;
                         else res.Catalog.Units.Add(u);

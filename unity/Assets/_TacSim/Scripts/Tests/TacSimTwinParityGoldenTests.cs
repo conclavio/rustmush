@@ -1,6 +1,6 @@
 // T-11 (Content Studio): Shared Cross-Client Twin Parity Golden Suite (Unity half).
 // Reads `crates/tacsim/tests/support/studio_twin_parity.json` with
-// `web/src/lib/fixtures/studio_gun_parity.json` laid over it — the EXACT same
+// `web/src/lib/fixtures/studio_gun_parity.json` and then `studio_unit_parity.json` laid over it — the EXACT same
 // fixture files consumed by Web's `twin-parity-golden.test.ts` — and asserts
 // bit-for-bit identical numeric, rounding, and diagnostic parity across clients.
 using System;
@@ -24,8 +24,9 @@ namespace TacSim.Tests
                 if (File.Exists(candidate))
                 {
                     var fixture = JsonNode.Parse(File.ReadAllText(candidate));
-                    LayFixture(fixture, JsonNode.Parse(File.ReadAllText(
-                        Path.Combine(dir, "web", "src", "lib", "fixtures", "studio_gun_parity.json"))));
+                    string over = Path.Combine(dir, "web", "src", "lib", "fixtures");
+                    LayFixture(fixture, JsonNode.Parse(File.ReadAllText(Path.Combine(over, "studio_gun_parity.json"))));
+                    LayFixture(fixture, JsonNode.Parse(File.ReadAllText(Path.Combine(over, "studio_unit_parity.json"))));
                     return fixture;
                 }
                 dir = Directory.GetParent(dir)?.FullName;
@@ -4117,10 +4118,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(uvHeal.Healed);
                 Assert.AreEqual(expA.Int("struckThroughFixed", -1), uvHeal.StruckThroughFixed);
                 Assert.AreEqual(expA.Int("consequencesFixed", -1), uvHeal.ConsequencesFixed);
-                Assert.AreEqual(expA.Int("killConditionAdded", -1), uvHeal.KillConditionAdded);
                 Assert.AreEqual(expA.Int("unknownFacetRefsRemoved", -1), uvHeal.UnknownFacetRefsRemoved);
-                Assert.AreEqual(expA.Int("missingBandsAdded", -1), uvHeal.MissingBandsAdded);
-                Assert.AreEqual(expA.Int("bandsNormalized", -1), uvHeal.BandsNormalized);
+                Assert.AreEqual(expA.Int("bandsMended", -1), uvHeal.BandsMended);
                 Assert.AreEqual(expA.Int("totalFixes", -1), uvHeal.TotalFixes);
 
                 var uvAfter = TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(uvHealedDoc);
@@ -4335,10 +4334,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(hpExpA.Int("idsFixed", -1), hpHeal.IdsFixed);
                 Assert.AreEqual(hpExpA.Int("sectionsRebound", -1), hpHeal.SectionsRebound);
                 Assert.AreEqual(hpExpA.Int("emptyRefsFixed", -1), hpHeal.EmptyRefsFixed);
-                Assert.AreEqual(hpExpA.Int("essentialsAdded", -1), hpHeal.EssentialsAdded);
                 Assert.AreEqual(hpExpA.Bool("thermalSinkTuned", false), hpHeal.ThermalSinkTuned);
                 Assert.AreEqual(hpExpA.Int("requiresAdded", -1), hpHeal.RequiresAdded);
-                Assert.AreEqual(hpExpA.Int("requiresRemoved", -1), hpHeal.RequiresRemoved);
                 Assert.AreEqual(hpExpA.Int("totalFixes", -1), hpHeal.TotalFixes);
 
                 var hpAfter = TacSimUnitHardpointAuditModel.AnalyzeLoadoutReadiness(hpHealedDoc);
@@ -5282,7 +5279,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(hlB.Int("fleetCoveragePct", -1), hlBefore.FleetCoveragePct);
                 Assert.AreEqual(hlB.Int("errorCount", -1), hlBefore.Audit.ErrorCount);
                 Assert.AreEqual(hlB.Int("warningCount", -1), hlBefore.Audit.WarningCount);
-                Assert.AreEqual(hlB.Int("bomFindingsCount", -1), hlBefore.BomFindingsCount);
                 Assert.AreEqual(hlB.Int("autoFixableCount", -1), hlBefore.AutoFixableCount);
                 Assert.AreEqual(hlB.Int("readinessScore", -1), hlBefore.ReadinessScore);
                 Assert.AreEqual(hlB.Str("grade", ""), hlBefore.Grade);
@@ -5292,9 +5288,6 @@ namespace TacSim.Tests
                 var hlHeal = TacSimHullLayupAuditModel.HealFleetPack(hlDoc, hlUnits, hlGoods);
                 Assert.AreEqual(hlA.Bool("changed", false), hlHeal.Changed);
                 Assert.AreEqual(hlA.Int("totalFixes", -1), hlHeal.TotalFixes);
-                Assert.AreEqual(hlA.Int("bomFixes", -1), hlHeal.BomFixes);
-                AssertHlList(hlA["prunedOrphanIds"], hlHeal.PrunedOrphanIds);
-                AssertHlList(hlA["synthesizedEntryIds"], hlHeal.SynthesizedEntryIds);
 
                 var hlAfter = TacSimHullLayupAuditModel.AnalyzeReadiness(hlHeal.Doc, hlUnits, hlGoods, 2, 1);
                 Assert.AreEqual(hlA.Int("hullCountAfter", -1), hlAfter.Audit.HullCount);
@@ -5303,16 +5296,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(hlA.Int("fleetCoveragePctAfter", -1), hlAfter.FleetCoveragePct);
                 Assert.AreEqual(hlA.Int("stdSlipwayUtilizationPctAfter", -1), hlAfter.StdSlipwayUtilizationPct);
                 Assert.AreEqual(hlA.Int("heavySlipwayUtilizationPctAfter", -1), hlAfter.HeavySlipwayUtilizationPct);
-                var heavyRow = hlAfter.Audit.Rows.Find(r => r.EntryId == "heavy_mk2");
-                Assert.IsNotNull(heavyRow);
-                Assert.AreEqual(hlA.Int("heavyMk2AlloysAfter", -1), heavyRow.AlloysT);
-                Assert.AreEqual(hlA.Int("heavyMk2FittingsAfter", -1), heavyRow.FittingsT);
-                Assert.AreEqual(hlA.Int("heavyMk2WorkUnitsAfter", -1), heavyRow.WorkUnits);
-                var prospRow = hlAfter.Audit.Rows.Find(r => r.EntryId == "tv_prospector");
-                Assert.IsNotNull(prospRow);
-                Assert.AreEqual(hlA.Int("prospectorAlloysAfter", -1), prospRow.AlloysT);
-                Assert.AreEqual(hlA.Int("prospectorFittingsAfter", -1), prospRow.FittingsT);
-                Assert.AreEqual(hlA.Int("prospectorWorkUnitsAfter", -1), prospRow.WorkUnits);
+                AssertHlList(hlB["uncoveredUnitIds"], hlAfter.UncoveredUnitIds);
+                AssertHlList(hlB["orphanHullEntryIds"], hlAfter.OrphanHullEntryIds);
                 Assert.AreEqual(hlA.Int("readinessScoreAfter", -1), hlAfter.ReadinessScore);
                 Assert.AreEqual(hlA.Str("gradeAfter", ""), hlAfter.Grade);
                 Assert.AreEqual(hlA.Bool("readyForReleaseAfter", false), hlAfter.ReadyForRelease);
@@ -5809,10 +5794,7 @@ namespace TacSim.Tests
                 var sflHeal = TacSimShipLogisticsRailAuditModel.HealFlightLogistics(sflDoc, "inner_corridor");
                 Assert.AreEqual(sflA.Bool("changed", false), sflHeal.Changed);
                 Assert.AreEqual(sflA.Int("repairedDryMass", -1), sflHeal.RepairedDryMass);
-                Assert.AreEqual(sflA.Int("synthesizedDriveLaw", -1), sflHeal.SynthesizedDriveLaw);
                 Assert.AreEqual(sflA.Int("repairedRailFields", -1), sflHeal.RepairedRailFields);
-                Assert.AreEqual(sflA.Int("boostedLandingThrusters", -1), sflHeal.BoostedLandingThrusters);
-                Assert.AreEqual(sflA.Bool("missionResized", false), sflHeal.MissionResized);
                 Assert.AreEqual(sflA.Int("totalActions", -1), sflHeal.TotalActions);
 
                 var sflAfter = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(sflHeal.Doc, "inner_corridor");

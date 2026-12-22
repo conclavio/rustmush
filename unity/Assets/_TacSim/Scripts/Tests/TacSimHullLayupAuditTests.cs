@@ -71,12 +71,11 @@ namespace TacSim.Tests
             Assert.AreEqual(0, report.WarningCount);
             Assert.AreEqual(100, report.HealthScore);
 
-            TacSimHullLayupAuditModel.Repair(doc, SampleUnits(), out int fixedCount);
-            Assert.AreEqual(0, fixedCount);
+            Assert.IsFalse(TacSimHullLayupAuditModel.HealFleetPack(doc, SampleUnits(), SampleGoods()).Changed);
         }
 
         [Test]
-        public void BrokenHullPackIsFlaggedAndRepairedTo100Health()
+        public void BrokenHullPackIsFlagged_AndItsLegalFiguresStayAsAuthored()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
@@ -112,21 +111,18 @@ namespace TacSim.Tests
             var before = TacSimHullLayupAuditModel.Audit(doc, SampleUnits(), SampleGoods());
             Assert.GreaterOrEqual(before.ErrorCount, 5);
 
-            var repaired = TacSimHullLayupAuditModel.Repair(doc, SampleUnits(), out int fixedCount);
-            Assert.GreaterOrEqual(fixedCount, 7);
-
-            var after = TacSimHullLayupAuditModel.Audit(repaired, SampleUnits(), SampleGoods());
-            Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(0, after.WarningCount);
-            Assert.AreEqual(100, after.HealthScore);
+            // Every one of these figures loads, so the heal leaves them to the author.
+            var healed = TacSimHullLayupAuditModel.HealFleetPack(doc, SampleUnits(), SampleGoods());
+            Assert.IsFalse(healed.Changed);
+            Assert.AreSame(doc, healed.Doc);
         }
 
         [Test]
-        public void LegacyArmourBipedResolvesWalkerAndDuplicateInputsRepairCleanly()
+        public void DuplicateInputIsReported_AndARecipeOfNoWorkIsMended()
         {
             var units = new List<StudioUnitCatalogEntry>
             {
-                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", UnitClass = "armour", DryMassT = 0.0 },
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", UnitClass = "walker", DryMassT = 0.0 },
             };
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
@@ -155,16 +151,16 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "DUPLICATE_INPUT_COMMODITY"));
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_WORK_UNITS"));
 
-            var repaired = TacSimHullLayupAuditModel.Repair(doc, units, out int fixedCount);
-            Assert.AreEqual(2, fixedCount);
-            var after = TacSimHullLayupAuditModel.Audit(repaired, units, SampleGoods());
+            var healed = TacSimHullLayupAuditModel.HealFleetPack(doc, units, SampleGoods());
+            Assert.AreEqual(1, healed.TotalFixes);
+            var after = TacSimHullLayupAuditModel.Audit(healed.Doc, units, SampleGoods());
             Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(0, after.WarningCount);
+            Assert.AreEqual("DUPLICATE_INPUT_COMMODITY", string.Join(",", after.Findings.ConvertAll(f => f.Code)));
             Assert.AreEqual(48, after.Rows[0].WorkUnits);
         }
 
         [Test]
-        public void ExtraOutputsAndNonPositiveExtraInputsAreFlaggedAndRepaired()
+        public void RefusedInputLinesAreMended_AndAnExtraOutputIsLeft()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
@@ -195,11 +191,10 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "KIT_OUTPUT_ID_MISMATCH"));
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_INPUT_UNITS"));
 
-            var repaired = TacSimHullLayupAuditModel.Repair(doc, SampleUnits(), out int fixedCount);
-            Assert.AreEqual(2, fixedCount);
-            var after = TacSimHullLayupAuditModel.Audit(repaired, SampleUnits(), SampleGoods());
-            Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(0, after.WarningCount);
+            var healed = TacSimHullLayupAuditModel.HealFleetPack(doc, SampleUnits(), SampleGoods());
+            Assert.AreEqual(2, healed.TotalFixes);
+            var after = TacSimHullLayupAuditModel.Audit(healed.Doc, SampleUnits(), SampleGoods());
+            Assert.AreEqual("KIT_OUTPUT_ID_MISMATCH", string.Join(",", after.Findings.ConvertAll(f => f.Code)));
         }
 
         [Test]
@@ -229,15 +224,15 @@ namespace TacSim.Tests
             Assert.AreEqual(0, before.Rows[0].WorkUnits);
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_WORK_UNITS"));
 
-            var repaired = TacSimHullLayupAuditModel.Repair(doc, null, out int fixedCount);
-            Assert.AreEqual(1, fixedCount);
-            var after = TacSimHullLayupAuditModel.Audit(repaired, null, SampleGoods());
+            var healed = TacSimHullLayupAuditModel.HealFleetPack(doc, null, SampleGoods());
+            Assert.AreEqual(1, healed.TotalFixes);
+            var after = TacSimHullLayupAuditModel.Audit(healed.Doc, null, SampleGoods());
             Assert.AreEqual(0, after.ErrorCount);
             Assert.AreEqual(48, after.Rows[0].WorkUnits);
         }
 
         [Test]
-        public void ComponentStudioView_HullLayupFleetReadinessAndHealer_WorksEndToEnd()
+        public void ComponentStudioView_HullHeal_NeitherDeletesAnOrphanNorWritesARecipe()
         {
             var rootGo = new UnityEngine.GameObject("HullFleetViewTestRoot");
             try
@@ -296,22 +291,33 @@ namespace TacSim.Tests
 
                 var res = view.TriggerHealHullLayupFleetPack();
                 Assert.IsNotNull(res);
-                Assert.IsTrue(res.Changed);
-                Assert.AreEqual(1, res.PrunedOrphanIds.Count);
-                Assert.AreEqual(1, res.SynthesizedEntryIds.Count);
-                Assert.IsNotNull(committed);
-                StringAssert.Contains("Grade A", statusMsg);
-
-                view.Refresh(committed, "dray", catalog);
-                Assert.AreEqual(100, view.LastHullLayupReadiness.ReadinessScore);
-                Assert.AreEqual(100, view.LastHullLayupReadiness.FleetCoveragePct);
-                Assert.IsTrue(view.LastHullLayupReadiness.ReadyForRelease);
-                Assert.IsFalse(view.TriggerHealHullLayupFleetPack().Changed);
+                Assert.IsFalse(res.Changed);
+                Assert.IsNull(committed);
+                Assert.IsNull(statusMsg);
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
+        }
+
+        [Test]
+        public void YardRecipeThatMakesNoHullKit_IsNotAHull()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.yard_parts"", ""version"": 1 },
+                ""entries"": { ""deck_plate"": { ""kind"": ""recipe"", ""def"": {
+                    ""label"": ""Deck plate"", ""output_lots"": ""pooled"",
+                    ""inputs"": [{ ""commodity"": ""structural_alloys"", ""units"": 2 }],
+                    ""outputs"": [{ ""commodity"": ""deck_plate"", ""units"": 4 }],
+                    ""requires"": [""tacsim.yard""], ""work_units"": 12
+                } } }
+            }");
+            var report = TacSimHullLayupAuditModel.Audit(doc, SampleUnits(), SampleGoods());
+            Assert.IsFalse(report.IsHullPack);
+            Assert.AreEqual(0, report.HullCount);
+            Assert.AreEqual(0, report.Findings.Count);
+            Assert.IsFalse(TacSimHullLayupAuditModel.HealFleetPack(doc, SampleUnits(), SampleGoods()).Changed);
         }
     }
 }

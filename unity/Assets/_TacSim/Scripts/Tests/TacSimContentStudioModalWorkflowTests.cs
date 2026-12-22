@@ -452,7 +452,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(presetView.TriggerApplyLoadoutPreset("ew_recon"));
                 Assert.IsNotNull(presetDoc);
                 var parsedPreset = TacSimUnitDesignerModel.Parse(presetDoc);
-                Assert.AreEqual(7, parsedPreset.Components.Count);
+                Assert.AreEqual(6, parsedPreset.Components.Count);
                 Assert.IsTrue(parsedPreset.Components.Exists(c => c.RoleKind == "ecm"));
                 Assert.IsTrue(parsedPreset.Components.Exists(c => c.RoleKind == "eccm"));
                 Assert.AreEqual(0, TacSimUnitHardpointAuditModel.Analyze(presetDoc).MissingRequires.Count);
