@@ -15,7 +15,7 @@ use mush_core::{
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
-use crate::api::{self, MarketFilter};
+use crate::api::MarketFilter;
 use crate::ids::{ListingId, QuoteId};
 use crate::store::MarketStore;
 use crate::trade::{QuoteRequest, QuoteWindow};
@@ -35,7 +35,7 @@ impl InterfaceAbilityProvider for MarketInterface {
         vec![
             InterfaceAbility {
                 name: SmolStr::new_static("market.list"),
-                description: "What is for sale that the asker can see, as +market/list prints it; an optional filter word (a good, legal=..., a vendor)."
+                description: "What is for sale where the asker stands, as +market/list prints it; an optional filter word (legal=<class>, tag=<tag>, or market=<venue>, which reads another port's daily bulletin)."
                     .to_string(),
                 params_schema: json!({
                     "type": "object",
@@ -63,34 +63,29 @@ impl InterfaceAbilityProvider for MarketInterface {
     fn invoke(
         &self,
         ctx: &mut Ctx<'_>,
-        call: AbilityCall,
+        _call: AbilityCall,
         name: &str,
         input: &Value,
     ) -> Result<InterfaceReply, InterfaceError> {
         match name {
             "market.list" => {
-                let filter = input
+                let word = input
                     .get("filter")
                     .and_then(Value::as_str)
                     .map(str::trim)
-                    .filter(|f| !f.is_empty())
-                    .map(MarketFilter::parse);
-                let page = api::visible(ctx.w, call.asker, filter.as_ref(), MAX_LIST_ROWS, None);
-                let mut rows: Vec<String> = Vec::new();
-                for id in &page.ids {
-                    if let Some(l) = ctx
-                        .w
-                        .module_state::<MarketStore>()
-                        .and_then(|s| s.listing(*id).cloned())
-                    {
-                        rows.push(crate::commands::listing_line(ctx, &l));
-                    }
-                }
-                if rows.is_empty() {
-                    rows.push("Nothing is for sale.".to_string());
-                }
-                if page.next.is_some() {
-                    rows.push("(There is more: +market/list shows the rest.)".to_string());
+                    .filter(|f| !f.is_empty());
+                let filter = word.map(MarketFilter::parse);
+                let narrowed = word.map(|word| format!(" {word}")).unwrap_or_default();
+                // The command context's actor is the asker, so the board is read from where
+                // they stand.
+                let page = crate::commands::board_page(ctx, filter, MAX_LIST_ROWS, None);
+                let mut rows = page.lines;
+                // Another port's bulletin may be long, and has its own head line.
+                let most = MAX_LIST_ROWS.saturating_add(1);
+                if page.next.is_some() || rows.len() > most {
+                    rows.truncate(most);
+                    let more = format!("(There is more: +market/list{narrowed} shows the rest.)");
+                    rows.push(more);
                 }
                 Ok(InterfaceReply::lines(&rows))
             }

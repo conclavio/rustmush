@@ -355,16 +355,18 @@ fn b041_another_ports_board_is_read_through_the_bulletin() {
     assert!(list.contains(" IC hours old."), "{list}");
     assert!(list.contains(&told), "{list}");
     assert!(!list.contains('#'), "no live listing: {list}");
-    let depth = run(
-        &mut rig.tw,
-        away,
-        "+market/depth tacsim:metals market=ceres",
-    );
+    assert!(!list.contains("(more:"), "nothing is left out: {list}");
+    let ask = "+market/depth tacsim:metals market=ceres";
+    let staff = run(&mut rig.tw, mush_core::GOD, ask);
+    assert!(staff.contains("last trade"), "staff read it live: {staff}");
+    let depth = run(&mut rig.tw, away, ask);
     assert!(
         depth.contains(&told) && !depth.contains("last trade"),
         "{depth}"
     );
-    assert_eq!(depth.lines().count(), 2, "that good alone: {depth}");
+    assert_eq!(depth.lines().count(), 3, "that good alone: {depth}");
+    // The clients drop the last venue's book at this line.
+    assert_eq!(depth.lines().next(), Some("tacsim:metals in ceres"));
 
     // The seller still sees their own listing from afar, and the live board at the port.
     teleport(&mut rig.tw, seller, gallery);
@@ -378,6 +380,123 @@ fn b041_another_ports_board_is_read_through_the_bulletin() {
     let list = run(&mut rig.tw, away, "+market/list");
     assert!(
         list.contains("Read another port's daily bulletin") && !list.contains('#'),
+        "{list}"
+    );
+}
+
+/// The live public listings at `venue`, oldest first.
+fn listed_at(rig: &Rig, venue: &str) -> Vec<mush_market::Listing> {
+    let store = rig.tw.world().module_state::<mush_market::MarketStore>();
+    let store = store.expect("the market");
+    let mut out: Vec<mush_market::Listing> = store
+        .live_listings()
+        .filter(|l| l.market.as_str() == venue && l.private_to.is_none())
+        .cloned()
+        .collect();
+    out.sort_by_key(|l| l.id);
+    out
+}
+
+/// **B-041: a filter never hides a port's own goods behind another port's.** Every good is legal,
+/// and more than a page of newer legal listings stand at other ports.
+#[test]
+fn b041_a_filter_reads_the_port_it_is_typed_in() {
+    let mut rig = stocked();
+    let who = crate::driving_rig::pilot(&mut rig, "Sifter", 99);
+    let ceres = listed_at(&rig, "ceres");
+    let (oldest, newest) = (ceres.first().expect("a row").id, ceres.last().unwrap().id);
+    let newer = ["stickney", "luna", "deimos", "isidis", "titan"]
+        .iter()
+        .flat_map(|venue| listed_at(&rig, venue))
+        .filter(|l| l.id > oldest)
+        .count();
+    assert!(
+        newer >= mush_market::MARKET_PAGE,
+        "newer elsewhere: {newer}"
+    );
+    let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    teleport(&mut rig.tw, who, exchange);
+    let list = run(&mut rig.tw, who, "+market/list legal=legal");
+    assert!(list.contains(&format!("#{newest} ")), "{list}");
+    assert!(!list.contains("Nothing is for sale here"), "{list}");
+    // Ceres' board is longer than a page, and its cursor keeps the filter.
+    let more = list
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("(more: "))
+        .unwrap_or_else(|| panic!("a second page: {list}"))
+        .trim_end_matches(')')
+        .to_owned();
+    assert!(more.ends_with(" legal=legal"), "{more}");
+    let rest = run(&mut rig.tw, who, &more);
+    assert!(rest.contains(&format!("#{oldest} ")), "{rest}");
+    assert!(!rest.contains("[stickney]"), "{rest}");
+}
+
+/// **B-041: every verb reads another port's board the same way** (Q-53-10). `+market/show` and the
+/// economist's `market.list` give the bulletin too, and an organization's officer keeps the live
+/// view of its own listings.
+#[test]
+fn b041_show_and_the_economist_read_the_bulletin_and_an_officer_their_own() {
+    let mut rig = stocked();
+    let (_, away, _) = undercut(&mut rig);
+    let house = listed_at(&rig, "ceres")
+        .into_iter()
+        .find(|l| {
+            l.catalog.code == METALS
+                && !l.source.is_wanted()
+                && matches!(l.seller, mush_org::PrincipalId::Organization(_))
+        })
+        .expect("a house sells metals");
+    let show = format!("+market/show {}", house.id);
+    let said = run(&mut rig.tw, away, &show);
+    assert!(
+        said.contains("from the daily bulletin") && !said.contains('#'),
+        "{said}"
+    );
+    let ask = |rig: &mut Rig, input: Value| {
+        let engine = rig.tw.engine_mut();
+        let provider = engine.registry.interface_provider("market");
+        let provider = provider.expect("the economist's interface");
+        let mut out = mush_core::Outbox::new();
+        let mut ctx = mush_core::Ctx {
+            w: &mut engine.world,
+            actor: away,
+            switches: mush_core::SwitchSet::default(),
+            args: mush_core::ParsedArgs::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some("npc".into()),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        let call = mush_core::AbilityCall {
+            npc: mush_core::GOD,
+            asker: away,
+        };
+        let reply = provider.invoke(&mut ctx, call, "market.list", &input);
+        reply.expect("a list").text
+    };
+    let here = ask(&mut rig, json!({}));
+    assert!(here.contains("[stickney]"), "{here}");
+    assert!(!here.contains("[ceres]"), "{here}");
+    let there = ask(&mut rig, json!({ "filter": "market=ceres" }));
+    assert!(
+        there.contains("from the daily bulletin") && !there.contains('#'),
+        "{there}"
+    );
+
+    let mush_org::PrincipalId::Organization(org) = house.seller else {
+        unreachable!("chosen above");
+    };
+    let out = run(
+        &mut rig.tw,
+        mush_core::GOD,
+        &format!("@org/grant #{}=#{} economy.account.post", away.0, org.0),
+    );
+    let said = run(&mut rig.tw, away, &show);
+    assert!(said.contains(&format!("#{} ", house.id)), "{out} {said}");
+    let list = run(&mut rig.tw, away, "+market/list market=ceres");
+    assert!(
+        list.contains("from the daily bulletin") && list.contains(&format!("#{} ", house.id)),
         "{list}"
     );
 }
