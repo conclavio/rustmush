@@ -4,7 +4,11 @@
        references, and runs the NUnit tests. This project is the test assembly; the other two are in their
        folders, and the engine's own assemblies are the stubs under Stubs/.
 
-       It proves that the C# compiles and that the logic tests pass. It never opens Unity: the real editor
+       It proves that the logic tests pass and that the C# compiles, except the blocks under
+       UNITY_5_3_OR_NEWER, UNITY_EDITOR and DEVELOPMENT_BUILD. No project here defines those, so only the
+       real editor compiles them: a wrong reference in one still passes this check. They are in
+       TacSimStandaloneBuilder and VerticalSliceSceneBuilder (editor), and in TacSimAssetCatalog,
+       TacSimUiTheme, MushAuthClient and MushWsClient (runtime). It never opens Unity: the real editor
        compiles the project and runs its tests before each client build (doc 53, Q-53-29). -->
   <PropertyGroup>
     <AssemblyName>TacSim.Client.Tests</AssemblyName>

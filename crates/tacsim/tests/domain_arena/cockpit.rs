@@ -12375,9 +12375,10 @@ async fn o3_the_range_with_the_fill_on_fields_no_machines_and_says_so() {
 
 /// The dice of the range below. How many rounds the target takes is drawn from
 /// the match's seed, and an unpinned match draws its seed from the OS: over
-/// seeds 1 to 640 the last round landed between 36 and 181 arena seconds, and in
-/// CI one run was still firing at 203, when the story stops
-/// (`docs/flaky-tests.md` row 30). On this seed it lands at 36.
+/// seeds 1 to 2493 the last round landed between 36 and 228 arena seconds, and
+/// the story stops at 203, where one run in CI was still firing
+/// (`docs/flaky-tests.md` row 30; seed 2453 does the same). On this seed it
+/// lands at 36.
 const O3_RANGE_SEED: u64 = 17;
 
 /// **16b cut O.3: the range's own end**, under paused time (plan item 26's

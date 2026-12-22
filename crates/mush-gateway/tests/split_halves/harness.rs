@@ -53,23 +53,32 @@ pub use mush_storykit::{
 /// never a span written at the call.
 pub const HEAL: Duration = mush_gateway::HEAL_WITHIN;
 
-/// **The gateway's answers while its server half is not admitting yet**
+/// **What a login reads while the server half is not admitting yet**
 /// (`ConnectErr`, `crates/mush-gateway/src/bridge_common.rs`). A rig that
 /// starts the two halves independently waits on the gateway's listener, and
 /// nothing there says the server half has been wired, so the first login can
 /// land in that window.
 ///
-/// The first two are `ConnectErr::WorldGone`: the link is not wired yet. The
-/// third is `ConnectErr::NotAdmitted`: the link is up and a commit of the
+/// The first is `ConnectErr::WorldGone`: the link is not wired yet. The
+/// second is `ConnectErr::NotAdmitted`: the link is up and a commit of the
 /// server's boot is still being written, so the server put the login's
-/// readiness question off for 250 ms (`COMMAND_DEFER_MS`) and then refused it
-/// (`docs/flaky-tests.md` row 29). A server that never admits the login fails
-/// the story at [`when_admitted`]'s limit.
-pub const WORLD_NOT_UP: [&str; 3] = [
+/// readiness question off for 250 ms (`COMMAND_DEFER_MS`) and answered Busy.
+///
+/// **The second covers for an open fault of the gateway**
+/// (`docs/flaky-tests.md` row 29): it reads that Busy as a refusal. Once it
+/// answers `ConnectErr::Busy`, put "Connection failed: the game is busy" here
+/// in its place, so that a real refusal fails a story at once. Until then a
+/// real refusal is typed again too, and fails at [`when_admitted`]'s limit.
+pub const LOGIN_NOT_ADMITTED: [&str; 2] = [
     "Connection failed: the game is shutting down",
-    "character creation failed: the world is shutting down",
     "Connection failed: the server did not admit this connection",
 ];
+
+/// What a `create` reads in the same window: no character was made, so no
+/// login followed. Kept apart from [`LOGIN_NOT_ADMITTED`] because a story that
+/// waits for the login of a `create` typed twice still has the first one's
+/// refusal on its screen.
+const CREATE_NOT_ADMITTED: &str = "character creation failed: the world is shutting down";
 
 /// The welcome screen's rate limit (one line a second after a burst of five,
 /// `crates/mush-net-ssh/src/server.rs`): what a login typed again too soon
@@ -77,14 +86,14 @@ pub const WORLD_NOT_UP: [&str; 3] = [
 const TYPED_TOO_FAST: &str = "You're doing that too fast.";
 
 /// **Type `line` until it is answered by one of `answers`**, typing it again
-/// while the gateway says its server half is not up yet ([`WORLD_NOT_UP`]) or
-/// that the last try came too soon after the one before it, under
-/// [`STEP_TIMEOUT`]. Answers which of `answers` came. Each try waits for an
+/// while the gateway says its server half is not up yet
+/// ([`LOGIN_NOT_ADMITTED`], [`CREATE_NOT_ADMITTED`]) or that the last try came
+/// too soon after the one before it, under [`STEP_TIMEOUT`]. Answers which of `answers` came. Each try waits for an
 /// answer, so the retry is paced by the gateway, not by a sleep.
 pub async fn when_admitted(term: &mut Term, line: &str, answers: &[&str]) -> usize {
     let mut needles: Vec<&str> = answers.to_vec();
-    needles.extend(WORLD_NOT_UP);
-    needles.push(TYPED_TOO_FAST);
+    needles.extend(LOGIN_NOT_ADMITTED);
+    needles.extend([CREATE_NOT_ADMITTED, TYPED_TOO_FAST]);
     let mut which = None;
     mush_storykit::wait_until(
         STEP_TIMEOUT,
