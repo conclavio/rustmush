@@ -114,6 +114,7 @@ import {
 import {
   analyzeSensorEwPackReadiness,
   auditCatalogSensorEwSuite,
+  healSensorEwPack,
   isSensorEwPackDoc,
 } from "./sensor-ew-matrix";
 import {
@@ -465,8 +466,7 @@ function stagedCatalog(
  * The domains that Heal All mends: those whose healer changes only what the loader refuses, or a pin
  * that is out of date. `ballistics_power` holds the resolution tables, rounds, cores and plants.
  * The healers of guns, fits and mounts put a stock name or stock figures in place of an unknown one.
- * That of units moves a part whose section it does not know, and that of sensors changes legal values.
- * So these kinds stay out.
+ * That of units moves a part whose section it does not know. So these kinds stay out.
  */
 const HEAL_ALL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQualityDomain>([
   "quest",
@@ -478,6 +478,7 @@ const HEAL_ALL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQ
   "proving_conduct",
   "hull_layup",
   "outer_bodies",
+  "sensor_ew",
 ]);
 
 function evaluateSingleWorkspaceFile(
@@ -1067,6 +1068,10 @@ function healSingleWorkspaceFile(
     case "relay_service":
     case "proving_conduct": {
       const r = healRelayConductSuite(file.currentDoc, domain, catalog);
+      return { doc: r.doc, healed: r.changed, actionsCount: r.totalActions };
+    }
+    case "sensor_ew": {
+      const r = healSensorEwPack(file.currentDoc);
       return { doc: r.doc, healed: r.changed, actionsCount: r.totalActions };
     }
     case "outer_bodies": {

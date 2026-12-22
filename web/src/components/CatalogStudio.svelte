@@ -1512,18 +1512,14 @@
                     {/if}
                   </span>
                   {#if documentJson && sensorPackReadiness.autoFixableCount > 0}
-                    <button
-                      type="button"
-                      class="mini-btn"
+                    <HealButton
                       data-testid="sensor-ew-heal-pack-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const res = healSensorEwPack(documentJson);
-                        if (res.changed) onChange(res.doc);
-                      }}
+                      doc={documentJson}
+                      heal={() => healSensorEwPack(documentJson!).doc}
+                      onAccept={onChange}
                     >
                       Heal Sensor/EW Pack ({sensorPackReadiness.autoFixableCount})
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
               {/if}
@@ -1552,21 +1548,14 @@
                 <strong>
                   Doc 16 Counter-Detection Matrix ({ewReport.clearRangeM}m clear → {ewReport.jammedOnePodRangeM}m jammed → {ewReport.burnThroughOnePodRangeM}m filtered)
                 </strong>
-                {#if documentJson && ewReport.findings.length > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const { doc: fixed, fixedCount } = normalizeSensorCounterBounds(
-                        documentJson,
-                        activeRuleEntry.id,
-                      );
-                      if (fixedCount > 0) onChange(fixed);
-                    }}
+                {#if documentJson && normalizeSensorCounterBounds(documentJson, activeRuleEntry.id).fixedCount > 0}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => normalizeSensorCounterBounds(documentJson!, activeRuleEntry.id).doc}
+                    onAccept={onChange}
                   >
                     Normalize Sensor Bounds
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               <div class="mind-chip-row" aria-label="Sensor and counter-detection presets">

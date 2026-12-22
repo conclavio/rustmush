@@ -415,126 +415,66 @@ export function analyzeSensorEwMatrix(
 }
 
 /**
- * 1-click repair: normalize monotonic stopped<=moving signature rows, share
- * radius <= max range, jammer bubble bounds, and counter-filter recovery cap.
+ * Put back in bounds the figures of one sensor that the server's loader refuses, and drop a second row for
+ * the same ground (Q-53-21). What it takes stays as written: a sight that no cover blocks, a share radius
+ * past the sight's own range, a weak jammer, a filter that undoes a whole bubble.
  */
 export function normalizeSensorCounterBounds(
   doc: JsonValue,
   entryId: string,
 ): { doc: JsonValue; fixedCount: number } {
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(clone.entries);
-  const entry = asRecord(entries[entryId]);
+  const entry = asRecord(asRecord(clone.entries)[entryId]);
   if (entry.kind !== "sensor") return { doc, fixedCount: 0 };
   const def = asRecord(entry.def);
   let fixedCount = 0;
+  /** `low` is what a figure under the minimum becomes. */
+  const bound = (of: Record<string, unknown>, field: string, min: number, max: number, low = min): void => {
+    const value = Number(of[field] ?? NaN);
+    if (value < min) of[field] = low;
+    else if (value > max) of[field] = max;
+    else return;
+    fixedCount++;
+  };
 
-  if (def.jamming && typeof def.jamming === "object") {
+  const hasJamming = Boolean(def.jamming && typeof def.jamming === "object");
+  const hasEmission = Boolean(def.emission && typeof def.emission === "object");
+  bound(def, "max_range_cells", 1, MAX_SENSOR_RANGE_CELLS, hasJamming || hasEmission ? 1 : 60);
+  bound(def, "max_attenuation", 0, MAX_SENSOR_ATTENUATION);
+  bound(def, "classify_after_ms", 0, MAX_SENSOR_CLASSIFY_MS);
+  bound(def, "share_range_cells", 0, MAX_SENSOR_SHARE_CELLS);
+  if (hasJamming) {
     const jam = asRecord(def.jamming);
-    const rad = Number(jam.radius_cells ?? 0);
-    if (rad <= 0) {
-      jam.radius_cells = 6;
-      fixedCount++;
-    } else if (rad > MAX_JAM_RADIUS_CELLS) {
-      jam.radius_cells = MAX_JAM_RADIUS_CELLS;
-      fixedCount++;
-    }
-    const att = Number(jam.attenuation_cost ?? 25);
-    if (att < 0 || att > MAX_SENSOR_ATTENUATION) {
-      jam.attenuation_cost = Math.max(0, Math.min(MAX_SENSOR_ATTENUATION, Math.round(att)));
-      fixedCount++;
-    }
-    const sig = Number(jam.signature_permille ?? 150);
-    if (sig < 0 || sig > 750) {
-      jam.signature_permille = Math.max(0, Math.min(750, Math.round(sig)));
-      fixedCount++;
-    }
-    def.jamming = jam;
-  } else if (def.emission && typeof def.emission === "object") {
+    bound(jam, "radius_cells", 1, MAX_JAM_RADIUS_CELLS, 6);
+    bound(jam, "attenuation_cost", 0, MAX_SENSOR_ATTENUATION);
+    bound(jam, "signature_permille", 0, MAX_SENSOR_SIGNATURE_PERMILLE);
+  }
+  if (hasEmission) {
     const em = asRecord(def.emission);
-    let attRec = Number(em.attenuation_recovery ?? 0);
-    let sigRec = Number(em.signature_recovery_permille ?? 0);
-    if (attRec < 0 || attRec > MAX_SENSOR_ATTENUATION) {
-      attRec = Math.max(0, Math.min(MAX_SENSOR_ATTENUATION, Math.round(attRec)));
-      em.attenuation_recovery = attRec;
-      fixedCount++;
-    }
-    if (sigRec < 0 || sigRec >= 850) {
-      sigRec = sigRec < 0 ? 0 : 500;
-      em.signature_recovery_permille = sigRec;
-      fixedCount++;
-    }
-    if (attRec <= 0 && sigRec <= 0) {
+    bound(em, "attenuation_recovery", 0, MAX_SENSOR_ATTENUATION);
+    bound(em, "signature_recovery_permille", 0, MAX_SENSOR_SIGNATURE_PERMILLE);
+    if (Number(em.attenuation_recovery ?? 0) === 0 && Number(em.signature_recovery_permille ?? 0) === 0) {
       em.attenuation_recovery = 25;
       em.signature_recovery_permille = 75;
       fixedCount++;
     }
-    def.emission = em;
-  } else {
-    const rawMaxCells = Number(def.max_range_cells ?? 60);
-    if (rawMaxCells < 1 || rawMaxCells > MAX_SENSOR_RANGE_CELLS) {
-      def.max_range_cells = Math.max(1, Math.min(MAX_SENSOR_RANGE_CELLS, Math.round(rawMaxCells || 60)));
-      fixedCount++;
-    }
-    const maxCells = Number(def.max_range_cells ?? 60);
-    const rawShare = Number(def.share_range_cells ?? 0);
-    const shareLimit = Math.min(MAX_SENSOR_SHARE_CELLS, maxCells);
-    if (rawShare < 0 || rawShare > shareLimit) {
-      def.share_range_cells = Math.max(0, Math.min(shareLimit, Math.round(rawShare)));
-      fixedCount++;
-    }
-    const rawAtten = Number(def.max_attenuation ?? 0);
-    if (rawAtten <= 0) {
-      def.max_attenuation = 25;
-      fixedCount++;
-    } else if (rawAtten > MAX_SENSOR_ATTENUATION) {
-      def.max_attenuation = MAX_SENSOR_ATTENUATION;
-      fixedCount++;
-    }
-    if (def.classify_after_ms !== undefined) {
-      const clsMs = Number(def.classify_after_ms ?? 0);
-      if (clsMs < 0 || clsMs > MAX_SENSOR_CLASSIFY_MS) {
-        def.classify_after_ms = Math.max(0, Math.min(MAX_SENSOR_CLASSIFY_MS, Math.round(clsMs)));
+  }
+  if (Array.isArray(def.signature)) {
+    const seen = new Set<unknown>();
+    def.signature = def.signature.filter((rawRow) => {
+      const row = asRecord(rawRow);
+      if (row.class && seen.has(row.class)) {
         fixedCount++;
+        return false;
       }
-    }
-    if (Array.isArray(def.signature)) {
-      const seenClasses = new Set<string>();
-      const deduped: unknown[] = [];
-      for (const rawRow of def.signature) {
-        const row = asRecord(rawRow);
-        const cls = String(row.class ?? "");
-        if (cls && seenClasses.has(cls)) {
-          fixedCount++;
-          continue;
-        }
-        if (cls) seenClasses.add(cls);
-        let mov = Number(row.moving_permille ?? 1000);
-        let stp = Number(row.stopped_permille ?? 1000);
-        if (mov < 0 || mov > MAX_SENSOR_SIGNATURE_PERMILLE) {
-          mov = Math.max(0, Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, Math.round(mov)));
-          row.moving_permille = mov;
-          fixedCount++;
-        }
-        if (stp < 0 || stp > MAX_SENSOR_SIGNATURE_PERMILLE) {
-          stp = Math.max(0, Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, Math.round(stp)));
-          row.stopped_permille = stp;
-          fixedCount++;
-        }
-        if (stp > mov) {
-          row.stopped_permille = mov;
-          fixedCount++;
-        }
-        deduped.push(row);
-      }
-      def.signature = deduped;
-    }
+      seen.add(row.class);
+      bound(row, "moving_permille", 0, MAX_SENSOR_SIGNATURE_PERMILLE);
+      bound(row, "stopped_permille", 0, MAX_SENSOR_SIGNATURE_PERMILLE);
+      return true;
+    });
   }
 
-  entry.def = def;
-  entries[entryId] = entry;
-  clone.entries = entries;
-  return { doc: clone as unknown as JsonValue, fixedCount };
+  return { doc: fixedCount > 0 ? (clone as unknown as JsonValue) : doc, fixedCount };
 }
 
 // =========================================================================
@@ -781,7 +721,7 @@ export function simulateSensorDetectionEnvelope(
 }
 
 // =========================================================================
-// Sensor & EW Pack Readiness Scorecard & 4-Stage Pack Healer (PR 203)
+// Sensor & EW Pack Readiness Scorecard & Pack Healer (PR 203)
 // =========================================================================
 
 export type SensorEwReadinessGrade = "A" | "B" | "C" | "D" | "F";
@@ -811,10 +751,6 @@ export interface SensorEwPackReadinessReport {
 export interface SensorEwPackHealResult {
   doc: JsonValue;
   changed: boolean;
-  resolvedDualRoleConflicts: number;
-  repairedEwFloorFields: number;
-  normalizedSensorFields: number;
-  cappedOverCancellingFilters: number;
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
@@ -967,7 +903,7 @@ export function analyzeSensorEwPackReadiness(
   const grade = sensorGradeFromScore(readinessScore);
   const readyForRelease =
     sensorCount > 0 && totalErrors === 0 && totalWarnings === 0 && readinessScore >= 90;
-  const autoFixableCount = sensorCount > 0 ? totalErrors + totalWarnings : 0;
+  const autoFixableCount = mendSensorPack(doc).fixedCount;
 
   let nextPriorityAction: string;
   if (sensorCount === 0) {
@@ -1009,184 +945,34 @@ export function analyzeSensorEwPackReadiness(
   };
 }
 
-/**
- * 1-click idempotent 4-stage Doc 16 Sensor & EW pack healer:
- * 1. Resolves dual-role conflicts (entries declaring both jamming and emission blocks).
- * 2. Restores Doc 16 schema floor bounds on jammer/filter entries.
- * 3. Runs `normalizeSensorCounterBounds` across every `sensor` entry.
- * 4. Caps counter-filters whose recovery would completely cancel pack jamming (`>= 1,000`).
- */
+function mendSensorPack(doc: JsonValue | null): { doc: JsonValue; fixedCount: number } {
+  let mended: JsonValue = doc;
+  let total = 0;
+  for (const id of Object.keys(asRecord(asRecord(doc).entries))) {
+    const { doc: next, fixedCount } = normalizeSensorCounterBounds(mended, id);
+    mended = next;
+    total += fixedCount;
+  }
+  return { doc: mended, fixedCount: total };
+}
+
+/** `normalizeSensorCounterBounds` on every sensor of a pack. A pack that the server takes comes back as it is. */
 export function healSensorEwPack(doc: JsonValue): SensorEwPackHealResult {
   const before = analyzeSensorEwPackReadiness(doc);
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
-    return {
-      doc,
-      changed: false,
-      resolvedDualRoleConflicts: 0,
-      repairedEwFloorFields: 0,
-      normalizedSensorFields: 0,
-      cappedOverCancellingFilters: 0,
-      totalActions: 0,
-      scoreBefore: before.readinessScore,
-      scoreAfter: before.readinessScore,
-      gradeBefore: before.grade,
-      gradeAfter: before.grade,
-      summary: "No sensor/EW document available to heal.",
-    };
-  }
-
-  let workingDoc = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entriesObj = asRecord(workingDoc.entries);
-  workingDoc.entries = entriesObj;
-
-  const sensorIds = Object.keys(entriesObj)
-    .filter((k) => asRecord(entriesObj[k]).kind === "sensor")
-    .sort(ordinalCompare);
-
-  let resolvedDualRoleConflicts = 0;
-  let repairedEwFloorFields = 0;
-  let normalizedSensorFields = 0;
-  let cappedOverCancellingFilters = 0;
-
-  // Stage 1: Resolve dual-role conflicts
-  for (const id of sensorIds) {
-    const entry = asRecord(entriesObj[id]);
-    const def = asRecord(entry.def);
-    const hasJam = Boolean(def.jamming && typeof def.jamming === "object");
-    const hasEm = Boolean(def.emission && typeof def.emission === "object");
-    if (hasJam && hasEm) {
-      const hay = `${id} ${String(def.label ?? "")}`.toLowerCase();
-      if (hay.includes("eccm") || hay.includes("filter")) {
-        def.jamming = null;
-      } else {
-        def.emission = null;
-      }
-      entry.def = def;
-      entriesObj[id] = entry;
-      resolvedDualRoleConflicts++;
-    }
-  }
-
-  // Stage 2: Restore Doc 16 schema floor bounds on jammer/filter entries
-  for (const id of sensorIds) {
-    const entry = asRecord(entriesObj[id]);
-    const def = asRecord(entry.def);
-    const isEwPod =
-      Boolean(def.jamming && typeof def.jamming === "object") ||
-      Boolean(def.emission && typeof def.emission === "object");
-    if (!isEwPod) continue;
-
-    let changedEntry = false;
-    if (def.max_range_cells !== undefined && def.max_range_cells !== null) {
-      const r = Number(def.max_range_cells);
-      if (!Number.isFinite(r) || r < 1 || r > MAX_SENSOR_RANGE_CELLS) {
-        def.max_range_cells = 1;
-        repairedEwFloorFields++;
-        changedEntry = true;
-      }
-    }
-    if (def.max_attenuation !== undefined && def.max_attenuation !== null) {
-      const a = Number(def.max_attenuation);
-      if (!Number.isFinite(a) || a < 0 || a > MAX_SENSOR_ATTENUATION) {
-        def.max_attenuation = 0;
-        repairedEwFloorFields++;
-        changedEntry = true;
-      }
-    }
-    if (def.classify_after_ms !== undefined && def.classify_after_ms !== null) {
-      const c = Number(def.classify_after_ms);
-      if (!Number.isFinite(c) || c < 0 || c > MAX_SENSOR_CLASSIFY_MS) {
-        def.classify_after_ms = 0;
-        repairedEwFloorFields++;
-        changedEntry = true;
-      }
-    }
-    if (def.share_range_cells !== undefined && def.share_range_cells !== null) {
-      const s = Number(def.share_range_cells);
-      if (!Number.isFinite(s) || s < 0 || s > MAX_SENSOR_SHARE_CELLS) {
-        def.share_range_cells = 0;
-        repairedEwFloorFields++;
-        changedEntry = true;
-      }
-    }
-    if (changedEntry) {
-      entry.def = def;
-      entriesObj[id] = entry;
-    }
-  }
-
-  // Stage 3: Run normalizeSensorCounterBounds on every sensor entry
-  for (const id of sensorIds) {
-    const res = normalizeSensorCounterBounds(workingDoc as unknown as JsonValue, id);
-    if (res.fixedCount > 0) {
-      workingDoc = res.doc as unknown as Record<string, unknown>;
-      normalizedSensorFields += res.fixedCount;
-    }
-  }
-
-  // Stage 4: Cap counter-filters that completely cancel pack jamming
-  const entriesAfterNorm = asRecord(workingDoc.entries);
-  let hasJammer = false;
-  let maxJamSigPm = 0;
-  for (const id of sensorIds) {
-    const def = asRecord(asRecord(entriesAfterNorm[id]).def);
-    if (def.jamming && typeof def.jamming === "object") {
-      hasJammer = true;
-      const sig = Math.max(
-        0,
-        Math.min(
-          MAX_SENSOR_SIGNATURE_PERMILLE,
-          Number(asRecord(def.jamming).signature_permille ?? REF_JAM_SIG_PERMILLE),
-        ),
-      );
-      if (sig > maxJamSigPm) maxJamSigPm = sig;
-    }
-  }
-  if (hasJammer) {
-    const maxAllowedFilterSigRec = Math.min(849, Math.max(0, 999 - maxJamSigPm));
-    for (const id of sensorIds) {
-      const entry = asRecord(entriesAfterNorm[id]);
-      const def = asRecord(entry.def);
-      if (def.jamming && typeof def.jamming === "object") continue;
-      if (!def.emission || typeof def.emission !== "object") continue;
-      const em = asRecord(def.emission);
-      const curRec = Number(em.signature_recovery_permille ?? 0);
-      if (maxJamSigPm + curRec >= MAX_SENSOR_SIGNATURE_PERMILLE) {
-        em.signature_recovery_permille = maxAllowedFilterSigRec;
-        def.emission = em;
-        entry.def = def;
-        entriesAfterNorm[id] = entry;
-        cappedOverCancellingFilters++;
-      }
-    }
-  }
-  workingDoc.entries = entriesAfterNorm;
-
-  const totalActions =
-    resolvedDualRoleConflicts +
-    repairedEwFloorFields +
-    normalizedSensorFields +
-    cappedOverCancellingFilters;
-  const changed = totalActions > 0;
-  const outDoc = changed ? (workingDoc as unknown as JsonValue) : doc;
-  const after = analyzeSensorEwPackReadiness(outDoc);
-  const summary = changed
-    ? `Healed sensor/EW pack (${totalActions} action(s): ${resolvedDualRoleConflicts} dual-role fix(es), ${repairedEwFloorFields} floor repair(s), ${normalizedSensorFields} bound fix(es), ${cappedOverCancellingFilters} filter cap(s); ${before.readinessScore}% ${before.grade} -> ${after.readinessScore}% ${after.grade}).`
-    : `Sensor/EW pack already clean (${after.readinessScore}% Grade ${after.grade}).`;
-
+  const { doc: healed, fixedCount } = mendSensorPack(doc);
+  const after = fixedCount > 0 ? analyzeSensorEwPackReadiness(healed) : before;
   return {
-    doc: outDoc,
-    changed,
-    resolvedDualRoleConflicts,
-    repairedEwFloorFields,
-    normalizedSensorFields,
-    cappedOverCancellingFilters,
-    totalActions,
+    doc: healed,
+    changed: fixedCount > 0,
+    totalActions: fixedCount,
     scoreBefore: before.readinessScore,
     scoreAfter: after.readinessScore,
     gradeBefore: before.grade,
     gradeAfter: after.grade,
-    summary,
+    summary:
+      fixedCount > 0
+        ? `Mended ${fixedCount} sensor figure(s) that the server refuses (advice score ${before.readinessScore}% -> ${after.readinessScore}%).`
+        : "No sensor figure here needs mending.",
   };
 }
 

@@ -281,6 +281,14 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       ["market/workshop_tariff.json", (d) => { d.tariff.max_multiplier_permille = 2500; }],
       ["relays/service-v1.json", (d) => { d.billing.governments.pop(); }],
       ["sensors/thermal_mk1.json", (d) => { d.entries["tacsim.sensor.thermal_mk1"].def.max_attenuation = 0; }],
+      ["sensors/visual_mk1.json", (d) => { d.entries["tacsim.sensor.visual_mk1"].def.share_range_cells = 200; }],
+      ["sensors/visual_mk1.json", (d) => {
+        Object.assign(d.entries["tacsim.sensor.visual_mk1"].def.signature[0], { class: "gruond", moving_permille: 10 });
+      }],
+      ["sensors/ecm_mk1.json", (d) => { d.entries["tacsim.sensor.ecm_mk1"].def.jamming.signature_permille = 990; }],
+      ["sensors/eccm_mk1.json", (d) => {
+        d.entries["tacsim.sensor.eccm_mk1"].def.emission.signature_recovery_permille = 1000;
+      }],
       ["plants/plants.json", (d) => { d.entries["tacsim.plant.light_mk1"].def.mass_kg = 900; }],
       ["plants/plants.json", (d) => { d.entries["tacsim.plant.light_mk1"].def.states = ["off", "online"]; }],
       ["cores/cores.json", (d) => { d.entries["tacsim.core.line"].def.governed = false; }],
@@ -340,6 +348,9 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       }],
       ["industry/hulls-v2.json", "entries.dray.def.work_units", (d) => {
         Object.assign(d.entries.dray.def, { work_units: 0 });
+      }],
+      ["sensors/visual_mk1.json", "entries.tacsim.sensor.visual_mk1.def.max_attenuation", (d) => {
+        Object.assign(d.entries["tacsim.sensor.visual_mk1"].def, { max_attenuation: 101, share_range_cells: 200 });
       }],
       ["relays/service-v1.json", "policy.burst_units", (d) => { d.policy.burst_units = 1; }],
       ["proving/scenarios.json", "format", (d) => { d.format = 2; }],

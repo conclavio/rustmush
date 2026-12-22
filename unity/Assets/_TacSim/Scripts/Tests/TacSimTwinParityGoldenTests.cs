@@ -5245,10 +5245,6 @@ namespace TacSim.Tests
                 var sewA = sewSec["afterHeal"];
                 var sewHeal = TacSimSensorEwMatrixModel.HealPack(sewDoc);
                 Assert.AreEqual(sewA.Bool("changed", false), sewHeal.Changed);
-                Assert.AreEqual(sewA.Int("resolvedDualRoleConflicts", -1), sewHeal.ResolvedDualRoleConflicts);
-                Assert.AreEqual(sewA.Int("repairedEwFloorFields", -1), sewHeal.RepairedEwFloorFields);
-                Assert.AreEqual(sewA.Int("normalizedSensorFields", -1), sewHeal.NormalizedSensorFields);
-                Assert.AreEqual(sewA.Int("cappedOverCancellingFilters", -1), sewHeal.CappedOverCancellingFilters);
                 Assert.AreEqual(sewA.Int("totalActions", -1), sewHeal.TotalActions);
 
                 var sewHybrid = sewHeal.Doc["entries"]["tacsim.sensor.hybrid_ecm"]["def"];

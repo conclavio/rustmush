@@ -6408,10 +6408,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const sewHeal = healSensorEwPack(sewDoc);
       expect(sewHeal.changed).toBe(sewSec.afterHeal.changed);
-      expect(sewHeal.resolvedDualRoleConflicts).toBe(sewSec.afterHeal.resolvedDualRoleConflicts);
-      expect(sewHeal.repairedEwFloorFields).toBe(sewSec.afterHeal.repairedEwFloorFields);
-      expect(sewHeal.normalizedSensorFields).toBe(sewSec.afterHeal.normalizedSensorFields);
-      expect(sewHeal.cappedOverCancellingFilters).toBe(sewSec.afterHeal.cappedOverCancellingFilters);
       expect(sewHeal.totalActions).toBe(sewSec.afterHeal.totalActions);
 
       const sewEntries = (sewHeal.doc as {

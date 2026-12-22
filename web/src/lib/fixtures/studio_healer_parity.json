@@ -1241,5 +1241,21 @@
       "rogueMoonParentAfter": "planet_x",
       "subMoonParentAfter": "rogue_moon"
     }
+  },
+  "sensorEwPackReadinessAndHealer": {
+    "beforeHeal": {
+      "autoFixableCount": 2
+    },
+    "afterHeal": {
+      "totalActions": 2,
+      "hybridEcmEmissionNullAfter": false,
+      "heavyEccmSigRecAfter": 500,
+      "triadBurnThroughRangeAfter": 720,
+      "totalErrorsAfter": 1,
+      "totalWarningsAfter": 4,
+      "readinessScoreAfter": 61,
+      "gradeAfter": "D",
+      "readyForReleaseAfter": false
+    }
   }
 }
