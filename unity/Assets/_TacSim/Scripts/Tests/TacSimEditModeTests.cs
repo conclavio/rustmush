@@ -24006,7 +24006,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 24, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 40, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -24095,7 +24095,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 24, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""industrial_parts"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""best_bid_qty"": 40, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -24240,7 +24240,7 @@ namespace TacSim.Tests
                 coord.TradeState.SelectedDestinationPort = "stickney";
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 StringAssert.Contains("CARGO PAYOUT:", coord.Hud.SailingOutputSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr at Stickney Yards", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr <color=#AABBCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SailingOutputSnapshot);
 
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
@@ -24341,7 +24341,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 24, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 40, ""is_current_port"": false }
                             ]
                         }
                     },
@@ -24766,7 +24766,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 20/50t (+30t)", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Stores 2/5d (+3d)", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Cargo payout:", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
 
                 // 2. Top up fuel (55/50t) & stores (10/5d) -> dossier points at +ship/plan
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -24788,7 +24788,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("SHIP READY", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.DoesNotContain("✓", coord.Hud.SolarMap.PreflightDrawerSnapshot);
                 StringAssert.Contains("Fuel 55/50t · Stores 10/5d", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("~9900cr at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("~9900cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
             }
             finally
             {

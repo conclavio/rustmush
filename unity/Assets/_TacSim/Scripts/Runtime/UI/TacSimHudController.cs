@@ -7331,11 +7331,9 @@ namespace TacSim.UI
                         _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
                         _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
                     if (held <= 0) return false;
-                    if (_boundTradeState.TryComputeBidProfitPreview(row, 1, out _, out long netMinor, out string costSrc, out bool hasBasis))
-                    {
-                        if (hasBasis && !string.Equals(costSrc, "mined", StringComparison.OrdinalIgnoreCase) && netMinor <= 0)
-                            return false;
-                    }
+                    if (!_boundTradeState.TryComputeBidProfitPreview(row, 1, out _, out long netMinor, out _, out bool hasBasis) ||
+                        !hasBasis || netMinor <= 0)
+                        return false;
                 }
             }
             return true;
@@ -8650,7 +8648,7 @@ namespace TacSim.UI
                 var lot = _boundTradeState.CargoLots[cIdx];
                 if (lot == null) continue;
                 sb.Append("|H:").Append(lot.GoodId).Append('=').Append(lot.Quantity)
-                  .Append(':').Append(lot.AvgCostMinor ?? -1L);
+                  .Append(':').Append(lot.UnitCostMinor ?? -1L);
             }
             ResolveExchangeRouteNeeds(out string sigDestCode, out _, out int sigNeedFuel, out int sigNeedStores);
             sb.Append("|RT:").Append(sigDestCode).Append(':').Append(sigNeedFuel).Append(':').Append(sigNeedStores);
@@ -8921,9 +8919,9 @@ namespace TacSim.UI
 
                 string unitWord = string.Equals(lot.Unit, "crew_day", StringComparison.OrdinalIgnoreCase) ? "d" : (string.IsNullOrEmpty(lot.Unit) ? "t" : lot.Unit);
                 string safeName = MushProtocol.EscapeUnityRichText((lot.Label ?? lot.GoodId).ToUpperInvariant());
-                string paidPart = lot.AvgCostMinor.HasValue
-                    ? (lot.CostSource == "mined" ? "Mined" : $"Paid {lot.AvgCostMinor.Value / 100.0:0}cr")
-                    : $"{lot.TotalMassKg / 1000.0:0.0}t";
+                string paidPart = !lot.UnitCostMinor.HasValue
+                    ? $"{lot.TotalMassKg / 1000.0:0.0}t · cost unknown"
+                    : lot.CostSource == "mined" ? "Mined" : $"Paid {lot.UnitCostMinor.Value / 100.0:0}cr";
 
                 // Find best funded local bid at this vendor/port so player can sell straight from their hold!
                 MarketListingRow matchingBid = null;
@@ -8960,11 +8958,10 @@ namespace TacSim.UI
                 {
                     long remoteBidMinor = bestRemote.BestBidMinor.Value;
                     string remotePnl = string.Empty;
-                    if (lot.CostSource == "mined")
-                        remotePnl = $" (+{(remoteBidMinor * lot.Quantity) / 100.0:0}cr)";
-                    else if (lot.AvgCostMinor.HasValue)
+                    if (lot.UnitCostMinor.HasValue)
                     {
-                        long delta = (remoteBidMinor - lot.AvgCostMinor.Value) * lot.Quantity;
+                        long delta = (remoteBidMinor - lot.UnitCostMinor.Value) *
+                                     Mathf.Min(lot.Quantity, bestRemote.BidQuantity);
                         if (delta > 0) remotePnl = $" (+{delta / 100.0:0}cr)";
                         else if (delta < 0) remotePnl = $" (-{Math.Abs(delta) / 100.0:0}cr)";
                     }
@@ -9534,6 +9531,12 @@ namespace TacSim.UI
                         string pnlCol = liq.EstRealizedNetPnlMinor >= 0 ? "#66FFAA" : "#FF8877";
                         pnlRich = $" · <color={pnlCol}>Net {sign}{absPnlCr:0}cr</color>";
                         plainSb.Append($" · Net {sign}{absPnlCr:0}cr");
+                    }
+                    if (liq.HasUnknownCost)
+                    {
+                        string unknown = liq.HasCostBasis ? " · some cost unknown" : " · cost unknown";
+                        pnlRich += $"<color=#AABBCC>{unknown}</color>";
+                        plainSb.Append(unknown);
                     }
                     string multiLotRich = liq.TotalLotCount >= 2
                         ? $" · <color=#99EEFF>All {liq.TotalLotCount} lots: +{Math.Round(liq.TotalGrossMinor / 100.0):0}cr</color>"
@@ -10124,9 +10127,11 @@ namespace TacSim.UI
                 else if (ownedQty > 0)
                 {
                     int previewSellQty = sellAll ? Mathf.Min(ownedQty, Math.Max(1, row.Quantity)) : sellQty;
-                    if (_boundTradeState.TryComputeBidProfitPreview(row, previewSellQty, out long grossMinor, out long netProfitMinor, out string costSrc, out bool hasBasis) && hasBasis)
+                    if (_boundTradeState.TryComputeBidProfitPreview(row, previewSellQty, out long grossMinor, out long netProfitMinor, out string costSrc, out bool hasBasis))
                     {
-                        if (string.Equals(costSrc, "mined", StringComparison.OrdinalIgnoreCase))
+                        if (!hasBasis)
+                            askGuidance += "  <color=#AABBCC>[Cost unknown]</color>";
+                        else if (string.Equals(costSrc, "mined", StringComparison.OrdinalIgnoreCase))
                             askGuidance += $"  <color=#66EEAA>[Mined: +{grossMinor / 100.0:0}cr net]</color>";
                         else if (netProfitMinor > 0)
                             askGuidance += $"  <color=#66EEAA>[Est. +{netProfitMinor / 100.0:0}cr profit]</color>";
@@ -10569,14 +10574,9 @@ namespace TacSim.UI
             if (tripEcon.HasCargoPayout)
             {
                 var destCargoPayout = tripEcon.CargoNetPnl.Payout;
-                string netTag = string.Empty;
-                if (tripEcon.CargoNetPnl.HasCostBasis)
-                {
-                    long netCr = tripEcon.CargoNetPnl.NetPnlMinor / 100;
-                    string nCol = netCr > 0 ? "#66EEAA" : (netCr < 0 ? "#FF8877" : "#AABBCC");
-                    string nLabel = netCr == 0 ? "break-even" : $"{(netCr > 0 ? "+" : string.Empty)}{netCr}cr net";
-                    netTag = $" <color={nCol}>({nLabel})</color>";
-                }
+                long netCr = tripEcon.CargoNetPnl.NetPnlMinor / 100;
+                string nCol = netCr > 0 ? "#66EEAA" : (netCr < 0 ? "#FF8877" : "#AABBCC");
+                string netTag = $" <color={nCol}>({tripEcon.CargoNetPnl.Label})</color>";
                 sb.AppendFormat("<color=#66EEAA><b>CARGO PAYOUT:</b></color> {0} → Est. ~{1}cr{2} at {3}\n",
                     MushProtocol.EscapeUnityRichText(destCargoPayout.ItemSummary),
                     destCargoPayout.EstimatedGrossMinor / 100,

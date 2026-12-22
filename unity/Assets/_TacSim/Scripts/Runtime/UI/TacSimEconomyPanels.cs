@@ -255,9 +255,7 @@ namespace TacSim.UI
         private InputField _bidDaysInput;
         private InputField _bidPrivateToInput;
         private InputField _bidVenueInput;
-        private bool _bidUseLockerVault = true;
-        private Button _bidVaultBtn;
-        private Text _bidVaultBtnLbl;
+        private Text _bidVaultLbl;
         private Text _bidEscrowHintText;
         private Button _bidSubmitBtn;
         private GameObject _lotInspectorPanel;
@@ -705,6 +703,7 @@ namespace TacSim.UI
         public MunitionsRestockPlan LatestMunitionsRestock { get; private set; }
         // Wave OV: Cargo Portfolio Liquidation & Cross-Port Arbitrage + Port Locker Rent Advisor
         private readonly Dictionary<string, Button> _cargoSellLocalBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _cargoSellLockerBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _cargoRefineBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _cargoPlotHaulBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private Button _lockerCheckBtn;
@@ -728,7 +727,8 @@ namespace TacSim.UI
         private Button _preflightPlotBtn;
         private Button _solvencyRefreshDebtsBtn;
         private Button _solvencyPayPriorityBtn;
-        private readonly List<ParsedDebtCard> _lastParsedDebts = new List<ParsedDebtCard>();
+        /// <summary>What the last `+debts` listed, or null while none has been read.</summary>
+        private List<ParsedDebtCard> _lastParsedDebts;
         public VoyagePreflightChecklist LatestVoyagePreflight { get; private set; }
         public DebtSolvencyPlan LatestDebtSolvency { get; private set; }
         // Wave OY: Optimal Dense/Bulky Cargo Mix Solver & Haulage Contract Stacking Planner
@@ -3555,6 +3555,8 @@ namespace TacSim.UI
         private string HaulPostCommand(bool commit)
         {
             string asOrg = _haulAsOrgInput != null ? _haulAsOrgInput.text.Trim() : string.Empty;
+            if (HaulWordProblem().Length > 0)
+                return string.Empty;
             if (string.IsNullOrEmpty(asOrg) && _hasLatestHaulReadiness && !_latestHaulReadiness.IsReady)
                 return string.Empty;
             string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
@@ -4103,6 +4105,9 @@ namespace TacSim.UI
 
         public bool TriggerPersonalPostSubmitForTests() => Emit(PersonalPostCommand());
 
+        /// <summary>The part of a cargo's quantity that no bid wants, to stand after its value.</summary>
+        private static string Unsold(int qty) => qty > 0 ? $" ({qty} unsold)" : string.Empty;
+
         private string PersonalPostCommand()
         {
             if (_postTargetInput == null || _postPriceInput == null) return string.Empty;
@@ -4582,6 +4587,7 @@ namespace TacSim.UI
                 "munitions_buy" => _munitionsBuyBtns.TryGetValue(k, out var mub) ? mub : null,
                 "munitions_craft" => _munitionsCraftBtns.TryGetValue(k, out var muc) ? muc : null,
                 "cargo_sell_local" => _cargoSellLocalBtns.TryGetValue(k, out var csl) ? csl : null,
+                "cargo_sell_locker" => _cargoSellLockerBtns.TryGetValue(k, out var csk) ? csk : null,
                 "cargo_refine" => _cargoRefineBtns.TryGetValue(k, out var crf) ? crf : null,
                 "cargo_plot_haul" => _cargoPlotHaulBtns.TryGetValue(k, out var cph) ? cph : null,
                 "locker_check" => _lockerCheckBtn,
@@ -6868,13 +6874,14 @@ namespace TacSim.UI
                 : 0m;
         }
 
-        private ulong ResolveActiveBidVaultId()
+        /// <summary>
+        /// Where a bid's goods go: the open locker. A bid for bulk goods never receives into a hold, and
+        /// every good in the list is bulk.
+        /// </summary>
+        private ulong ResolveBidLockerVaultId()
         {
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
-            if (trade == null) return 0UL;
-            ulong lk = trade.PortLockerOpen ? trade.PortLockerVaultId : 0UL;
-            ulong hold = trade.ShipHoldVaultId;
-            return _bidUseLockerVault ? (lk > 0UL ? lk : hold) : (hold > 0UL ? hold : lk);
+            return trade != null && trade.PortLockerOpen ? trade.PortLockerVaultId : 0UL;
         }
 
         private ulong ResolveActiveCrystallizeVaultId()
@@ -6889,16 +6896,12 @@ namespace TacSim.UI
         public void RefreshPersonalBidEscrowPreview()
         {
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
-            ulong vaultId = ResolveActiveBidVaultId();
+            ulong vaultId = ResolveBidLockerVaultId();
             if (_bidGoodBtnLbl != null)
                 _bidGoodBtnLbl.text = $"Good: {BidCommodityGoods[_selectedBidGoodIndex].code}";
-            if (_bidVaultBtnLbl != null)
-            {
-                bool isLocker = trade != null && trade.PortLockerOpen && vaultId == trade.PortLockerVaultId && vaultId > 0UL;
-                _bidVaultBtnLbl.text = vaultId > 0UL
-                    ? (isLocker ? $"Into: Locker #{vaultId}" : $"Into: Hold #{vaultId}")
-                    : "Into: No Vault";
-            }
+            if (_bidVaultLbl != null)
+                _bidVaultLbl.text = vaultId > 0UL ? $"Into: Locker #{vaultId}" : "Into: No Locker";
+            string wordProblem = BidWordProblem();
             int qty = _bidQtyInput != null && int.TryParse(_bidQtyInput.text.Trim(), out int q) ? Math.Max(0, q) : 0;
             decimal priceCr = 0m;
             if (_bidPriceInput != null)
@@ -6908,7 +6911,9 @@ namespace TacSim.UI
             if (_bidEscrowHintText != null)
             {
                 if (vaultId == 0UL)
-                    _bidEscrowHintText.text = "Dock a ship or open a Port Locker for a destination vault (+market/bid).";
+                    _bidEscrowHintText.text = "Open a Port Locker here first (+locker/open): a hold cannot receive a bid's goods.";
+                else if (wordProblem.Length > 0)
+                    _bidEscrowHintText.text = wordProblem;
                 else if (escrowMinor > 0L)
                 {
                     string status = affordable ? "AFFORDABLE" : "INSUFFICIENT CREDITS";
@@ -6924,14 +6929,36 @@ namespace TacSim.UI
                     _bidEscrowHintText.text = $"Enter qty and unit price (cr) to post a standing buy bid into vault#{vaultId}.";
                 }
             }
-            if (_bidSubmitBtn != null) _bidSubmitBtn.interactable = vaultId > 0UL && escrowMinor > 0L && affordable;
+            if (_bidSubmitBtn != null)
+                _bidSubmitBtn.interactable = vaultId > 0UL && escrowMinor > 0L && affordable && wordProblem.Length == 0;
         }
+
+        private static string WordProblem(InputField box, string label, string whatToType) =>
+            box == null ? string.Empty : TacSimEconomyParsers.OptionWordProblem(label, box.text, whatToType);
+
+        private static string FirstProblem(params string[] problems) =>
+            Array.Find(problems, p => !string.IsNullOrEmpty(p)) ?? string.Empty;
+
+        private string BidWordProblem() => FirstProblem(
+            WordProblem(_bidPrivateToInput, "Private to", TacSimEconomyParsers.PlayerWordHint),
+            WordProblem(_bidVenueInput, "Venue", TacSimEconomyParsers.VenueWordHint));
+
+        private string PostWordProblem() => FirstProblem(
+            WordProblem(_postPrivateToInput, "Private to", TacSimEconomyParsers.PlayerWordHint),
+            WordProblem(_postAsOrgInput, "Org", TacSimEconomyParsers.OrgWordHint),
+            WordProblem(_postMarketVenueInput, "Venue", TacSimEconomyParsers.VenueWordHint));
+
+        private string HaulWordProblem() => FirstProblem(
+            WordProblem(_haulAsOrgInput, "As org", TacSimEconomyParsers.OrgWordHint),
+            WordProblem(_haulIntoOrgInput, "Into org", TacSimEconomyParsers.OrgWordHint),
+            string.IsNullOrWhiteSpace(_haulIntoOrgInput?.text) || !string.IsNullOrWhiteSpace(_haulAsOrgInput?.text)
+                ? string.Empty
+                : "Into org needs As org: only an organization's haul goes to an organization.");
 
         public void SetPersonalBidDraftForTests(
             string goodSlug,
             int qty,
             decimal priceCr,
-            bool useLockerVault = true,
             int days = 7,
             string privateTo = null,
             string marketVenue = null)
@@ -6944,7 +6971,6 @@ namespace TacSim.UI
                     break;
                 }
             }
-            _bidUseLockerVault = useLockerVault;
             if (_bidQtyInput != null) _bidQtyInput.text = qty.ToString(CultureInfo.InvariantCulture);
             if (_bidPriceInput != null) _bidPriceInput.text = priceCr.ToString("0", CultureInfo.InvariantCulture);
             if (_bidDaysInput != null) _bidDaysInput.text = days.ToString(CultureInfo.InvariantCulture);
@@ -7711,6 +7737,7 @@ namespace TacSim.UI
             LatestCargoLiquidation = null;
             LatestLockerEconomics = null;
             _cargoSellLocalBtns.Clear();
+            _cargoSellLockerBtns.Clear();
             _cargoRefineBtns.Clear();
             _cargoPlotHaulBtns.Clear();
             _lockerCheckBtn = null;
@@ -10118,7 +10145,7 @@ namespace TacSim.UI
             _facCtlChartBtn = null;
             _facCtlCoopBtn = null;
             _facCtlMarketBtn = null;
-            _lastParsedDebts.Clear();
+            _lastParsedDebts = null;
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
             _opTermFieldIndex = 13;
@@ -10485,6 +10512,23 @@ namespace TacSim.UI
             string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
             int qty = ResolveHaulQuantity();
             int fee = ResolveHaulOrEscortFee(250);
+            string asOrg = _haulAsOrgInput != null ? _haulAsOrgInput.text.Trim() : string.Empty;
+            string wordProblem = HaulWordProblem();
+            if (asOrg.Length > 0)
+            {
+                // The goods and the fee are the organization's, so the player's own locker and balance say nothing.
+                _hasLatestHaulReadiness = false;
+                _latestHaulReadiness = default;
+                _haulReadinessQuickFixCmd = string.Empty;
+                _haulReadinessLabel.text = wordProblem.Length > 0
+                    ? $"<color=#FFAA55><b>[HAUL BLOCKED]</b></color> {MushProtocol.EscapeUnityRichText(wordProblem)}"
+                    : $"<color=#55EEAA><b>[HAUL FOR {MushProtocol.EscapeUnityRichText(asOrg)}]</b></color> {qty}t {SelectedHaulGood} from its vault here, {fee}cr from its account. The server checks both.";
+                if (_haulReadinessFixBtn != null) _haulReadinessFixBtn.gameObject.SetActive(false);
+                if (_postHaulBtn != null) _postHaulBtn.interactable = wordProblem.Length == 0;
+                _haulReadinessStrip.SetActive(true);
+                UpdateJobsVerticalLayout();
+                return;
+            }
             if (!trade.TryEvaluateHaulPostReadiness(qty, SelectedHaulGood, dest, fee, out var r))
             {
                 _hasLatestHaulReadiness = false;
@@ -10552,7 +10596,7 @@ namespace TacSim.UI
                     _haulReadinessFixBtnLbl.text = r.QuickFixLabel;
             }
             if (_postHaulBtn != null)
-                _postHaulBtn.interactable = r.IsReady;
+                _postHaulBtn.interactable = r.IsReady && wordProblem.Length == 0;
 
             _haulReadinessStrip.SetActive(true);
             UpdateJobsVerticalLayout();
@@ -11439,8 +11483,11 @@ namespace TacSim.UI
                 new Color(0.16f, 0.54f, 0.42f),
                 onFirstClickPreview: () =>
                 {
+                    string problem = PostWordProblem();
                     if (_historyOutputText != null)
-                        _historyOutputText.text = "<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post).</color>";
+                        _historyOutputText.text = problem.Length > 0
+                            ? $"<color=#FFAA55>Cannot post: {problem}</color>"
+                            : "<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post).</color>";
                 },
                 sends: PersonalPostCommand);
             var postOtcRow = CreateRow(_postAskPanel.transform, "PostAskOtcRow", -64f, -36f);
@@ -11465,12 +11512,7 @@ namespace TacSim.UI
             _bidPriceInput = CreateMiniInput(bidInputsRow, "Price cr", "200");
             _bidPriceInput.onValueChanged.AddListener(_ => RefreshPersonalBidEscrowPreview());
             _bidDaysInput = CreateMiniInput(bidInputsRow, "Days", "7");
-            _bidVaultBtn = CreateButton(bidInputsRow, "Into: Locker", new Color(0.18f, 0.40f, 0.38f), () =>
-            {
-                _bidUseLockerVault = !_bidUseLockerVault;
-                RefreshPersonalBidEscrowPreview();
-            });
-            _bidVaultBtnLbl = _bidVaultBtn.GetComponentInChildren<Text>();
+            _bidVaultLbl = CreateText(bidInputsRow, "Into: Locker", 11, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             _bidSubmitBtn = CreateConfirmButton(
                 bidInputsRow,
                 "Post Bid",
@@ -11483,7 +11525,7 @@ namespace TacSim.UI
                 },
                 sends: () =>
                 {
-                    ulong vid = ResolveActiveBidVaultId();
+                    ulong vid = ResolveBidLockerVaultId();
                     if (vid == 0UL) return null;
                     if (_bidQtyInput == null || !int.TryParse(_bidQtyInput.text.Trim(), out int q) || q < 1) return null;
                     if (_bidPriceInput == null || !decimal.TryParse(_bidPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal p) || p <= 0m) return null;
@@ -11495,7 +11537,9 @@ namespace TacSim.UI
                 });
             var bidOtcRow = CreateRow(_postBidPanel.transform, "PostBidOtcRow", -64f, -36f);
             _bidPrivateToInput = CreateMiniInput(bidOtcRow, "Private to=", string.Empty);
+            _bidPrivateToInput.onValueChanged.AddListener(_ => RefreshPersonalBidEscrowPreview());
             _bidVenueInput = CreateMiniInput(bidOtcRow, "Venue market=", string.Empty);
+            _bidVenueInput.onValueChanged.AddListener(_ => RefreshPersonalBidEscrowPreview());
             _bidEscrowHintText = CreateText(_postBidPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.94f, 0.98f));
             SetRect(_bidEscrowHintText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 4f), new Vector2(-10f, 28f));
             _postBidPanel.SetActive(false);
@@ -11877,7 +11921,9 @@ namespace TacSim.UI
             _haulFeeInput.onValueChanged.AddListener(_ => RefreshJobsHaulReadiness());
             _haulDeclaredValueInput = CreateMiniInput(paramsRow, "Value cr", string.Empty);
             _haulAsOrgInput = CreateMiniInput(paramsRow, "As org", string.Empty);
+            _haulAsOrgInput.onValueChanged.AddListener(_ => RefreshJobsHaulReadiness());
             _haulIntoOrgInput = CreateMiniInput(paramsRow, "Into org", string.Empty);
+            _haulIntoOrgInput.onValueChanged.AddListener(_ => RefreshJobsHaulReadiness());
             var escortModeBtn = CreateButton(paramsRow, "Escort: Port", new Color(0.36f, 0.24f, 0.20f), () =>
             {
                 _escortModeIndex = (_escortModeIndex + 1) % EscortPostModes.Length;
@@ -11923,7 +11969,7 @@ namespace TacSim.UI
                     if (!TriggerPostHaulWaveODForTests(commit: false))
                     {
                         if (_jobsOutputText != null)
-                            _jobsOutputText.text = $"<color=#FFAA55>Cannot post haul: {MushProtocol.EscapeUnityRichText(_latestHaulReadiness.StatusText)}</color>";
+                            _jobsOutputText.text = $"<color=#FFAA55>Cannot post haul: {MushProtocol.EscapeUnityRichText(FirstProblem(HaulWordProblem(), _latestHaulReadiness.StatusText))}</color>";
                     }
                 },
                 sends: () => HaulPostCommand(commit: true));
@@ -11936,8 +11982,11 @@ namespace TacSim.UI
                 {
                     if (!TriggerPostEscortWaveODForTests(commit: false))
                     {
+                        string problem = WordProblem(_haulAsOrgInput, "As org", TacSimEconomyParsers.OrgWordHint);
                         if (_jobsOutputText != null)
-                            _jobsOutputText.text = SelectedEscortMode == "haul"
+                            _jobsOutputText.text = problem.Length > 0
+                                ? $"<color=#FFAA55>Cannot post escort: {problem}</color>"
+                                : SelectedEscortMode == "haul"
                                 ? "<color=#FFAA55>Cannot post haul escort: enter a valid haul Job # first.</color>"
                                 : "<color=#FFAA55>Cannot post escort: no active vessel detected. Refresh vessel status while docked first.</color>";
                     }
@@ -13523,8 +13572,7 @@ namespace TacSim.UI
             var treasuryDesk = TacSimEconomyParsers.ParseTreasuryGovernanceLines(echoLines);
             var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
             ParsedDebtCount = debts.Count;
-            _lastParsedDebts.Clear();
-            for (int di = 0; di < debts.Count; di++) _lastParsedDebts.Add(debts[di]);
+            _lastParsedDebts = settledEmpty || debts.Count > 0 ? debts : null;
             ParsedPersonalListingCount = personalDesk.Listings.Count;
             ParsedOpenQuoteCount = personalDesk.Quotes.Count;
             _lastPersonalMarketDesk = personalDesk;
@@ -14806,6 +14854,7 @@ namespace TacSim.UI
             _munitionsBuyBtns.Clear();
             _munitionsCraftBtns.Clear();
             _cargoSellLocalBtns.Clear();
+            _cargoSellLockerBtns.Clear();
             _cargoRefineBtns.Clear();
             _cargoPlotHaulBtns.Clear();
             _lockerCheckBtn = null;
@@ -18995,11 +19044,21 @@ namespace TacSim.UI
                     string cg = cr.GoodId;
                     string srcTxt = cr.LockerQty > 0 ? $"{cr.HoldQty}h+{cr.LockerQty}lk" : $"{cr.HoldQty}h";
                     string remTxt = (!string.IsNullOrEmpty(cr.RemoteBestPortName) && cr.RemoteValueMinor.HasValue)
-                        ? $" · {cr.RemoteBestPortName} {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.RemoteValueMinor.Value)}"
+                        ? $" · {cr.RemoteBestPortName} {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.RemoteValueMinor.Value)}{Unsold(cr.RemoteUnsoldQty)}"
                         : string.Empty;
                     var lc = CreateCardRow(_industryOrderCardsRoot, $"CargoLiqCard_{cg}", (cr.BestAction == "refine_first" || cr.BestAction == "haul_remote") ? new Color(0.08f, 0.25f, 0.22f, 0.95f) : new Color(0.12f, 0.18f, 0.26f, 0.95f), 38f);
-                    var ll = CreateText(lc.transform, $"[{cr.BestActionLabel}] {cr.Label} ({srcTxt}) · Best {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.BestValueMinor)} (Local {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.LocalValueMinor)}){remTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(ll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-296f, -2f));
+                    var ll = CreateText(lc.transform, $"[{cr.BestActionLabel}] {cr.Label} ({srcTxt}) · Best {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.BestValueMinor)} (Local {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.LocalValueMinor)}{Unsold(cr.LocalUnsoldQty)}){remTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    bool sellsLocker = !string.IsNullOrEmpty(cr.SellLockerCommand);
+                    SetRect(ll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(sellsLocker ? -396f : -296f, -2f));
+                    if (sellsLocker)
+                    {
+                        string lkCmd = cr.SellLockerCommand;
+                        var lkBtn = CreateConfirmButton(lc.transform, $"LOCKER x{cr.LockerSellQty}", "CONFIRM", new Color(0.42f, 0.28f, 0.16f),
+                            () => NotifyIndustryConfirm(lkCmd),
+                            () => lkCmd);
+                        SetRect(lkBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-390f, 4f), new Vector2(-296f, -4f));
+                        _cargoSellLockerBtns[cg] = lkBtn;
+                    }
                     if (!string.IsNullOrEmpty(cr.SellLocalCommand))
                     {
                         string slCmd = cr.SellLocalCommand;
@@ -19362,7 +19421,16 @@ namespace TacSim.UI
                 var hsp = LatestHistoryPriceSignal;
                 var hsc = CreateCardRow(_industryOrderCardsRoot, "HistoryPriceSignalCard", (hsp.Verdict == "buy_dip" || hsp.Verdict == "sell_peak") ? new Color(0.08f, 0.28f, 0.22f, 0.96f) : new Color(0.12f, 0.20f, 0.28f, 0.96f), 40f);
                 var hsl = CreateText(hsc.transform, $"[HISTORY SIGNAL: {hsp.VerdictLabel}] {hsp.GoodLabel} · {hsp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(hsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-340f, -2f));
+                bool peakSellsLocker = !string.IsNullOrEmpty(hsp.SellLockerCommand);
+                SetRect(hsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(peakSellsLocker ? -436f : -340f, -2f));
+                if (peakSellsLocker)
+                {
+                    string hLockCmd = hsp.SellLockerCommand;
+                    var hLockBtn = CreateConfirmButton(hsc.transform, $"LOCKER x{hsp.LockerSellQty}", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
+                        () => NotifyIndustryConfirm(hLockCmd),
+                        () => hLockCmd);
+                    SetRect(hLockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-430f, 4f), new Vector2(-340f, -4f));
+                }
                 if (!string.IsNullOrEmpty(hsp.RefreshHistoryCommand))
                 {
                     string hRefCmd = hsp.RefreshHistoryCommand;

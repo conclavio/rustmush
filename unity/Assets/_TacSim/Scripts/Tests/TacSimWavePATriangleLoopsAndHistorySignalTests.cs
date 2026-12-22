@@ -53,14 +53,14 @@ namespace TacSim.Tests
                     ""published_ic_day"": 45,
                     ""by_good"": {
                         ""metals"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 26000, ""bid_qty"": 80, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 26000, ""best_bid_qty"": 80, ""is_current_port"": false }
                         ],
                         ""structural_alloys"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 35000, ""ask_qty"": 60, ""is_current_port"": false },
-                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Aitken"", ""best_bid_minor"": 50000, ""bid_qty"": 60, ""is_current_port"": false }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 35000, ""best_ask_qty"": 60, ""is_current_port"": false },
+                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Aitken"", ""best_bid_minor"": 50000, ""best_bid_qty"": 60, ""is_current_port"": false }
                         ],
                         ""instrument_boards"": [
-                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Aitken"", ""best_ask_minor"": 80000, ""ask_qty"": 40, ""is_current_port"": false }
+                            { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Aitken"", ""best_ask_minor"": 80000, ""best_ask_qty"": 40, ""is_current_port"": false }
                         ]
                     }
                 }

@@ -48,9 +48,10 @@ namespace TacSim.Tests
             var light = plants.Rows.Find(r => r.RecipeId == "plant_light");
             Assert.IsNotNull(light);
             Assert.AreEqual(44500L, light.BomCostMinor);
-            Assert.AreEqual(1500000L, light.BatchBuybackMinor);
-            Assert.AreEqual(1455500L, light.BatchNetProfitMinor);
-            Assert.AreEqual(24258L, light.ProfitPerWuMinor);
+            Assert.AreEqual(4, light.SellableQty); // the port buys 4 of the 5
+            Assert.AreEqual(1200000L, light.BatchBuybackMinor);
+            Assert.AreEqual(1155500L, light.BatchNetProfitMinor);
+            Assert.AreEqual(19258L, light.ProfitPerWuMinor);
 
             var hauler = plants.Rows.Find(r => r.RecipeId == "plant_hauler");
             Assert.IsNotNull(hauler);

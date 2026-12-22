@@ -52,9 +52,10 @@ namespace TacSim.Tests
             var mg = mounts.Rows.Find(r => r.RecipeId == "mount_mg");
             Assert.IsNotNull(mg);
             Assert.AreEqual(40000L, mg.BomCostMinor);
-            Assert.AreEqual(1500000L, mg.BatchBuybackMinor);
-            Assert.AreEqual(1460000L, mg.BatchNetProfitMinor);
-            Assert.AreEqual(60833L, mg.ProfitPerWuMinor);
+            Assert.AreEqual(4, mg.SellableQty); // the port buys 4 of the 10
+            Assert.AreEqual(600000L, mg.BatchBuybackMinor);
+            Assert.AreEqual(560000L, mg.BatchNetProfitMinor);
+            Assert.AreEqual(23333L, mg.ProfitPerWuMinor);
 
             var laser = mounts.Rows.Find(r => r.RecipeId == "mount_laser");
             Assert.IsNotNull(laser);

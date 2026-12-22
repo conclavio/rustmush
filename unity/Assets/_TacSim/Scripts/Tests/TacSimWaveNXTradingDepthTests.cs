@@ -185,7 +185,7 @@ namespace TacSim.Tests
         public void PanelsAndLocker_DispatchLiveBuyBid_LotOperations_Directory_AndDirectLockerSell()
         {
             // 1. Player Buy Bid composer: live escrow preview + 2-click armed confirm
-            _panels.SetPersonalBidDraftForTests("metal_ore", 10, 80m, useLockerVault: true, days: 5, privateTo: "Sera", marketVenue: "ceres");
+            _panels.SetPersonalBidDraftForTests("metal_ore", 10, 80m, days: 5, privateTo: "Sera", marketVenue: "ceres");
             StringAssert.Contains("800.00cr into vault#202", _panels.BidEscrowHintSnapshot);
             StringAssert.Contains("AFFORDABLE", _panels.BidEscrowHintSnapshot);
             _dispatched.Clear();
@@ -196,7 +196,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+market/bid tacsim:metal_ore qty=10 price=8000 into=202 days=5 to=Sera market=ceres", _dispatched[0]);
 
             // Unaffordable bid disables submit button
-            _panels.SetPersonalBidDraftForTests("metals", 100, 100m, useLockerVault: true); // 10,000cr > 5,000cr
+            _panels.SetPersonalBidDraftForTests("metals", 100, 100m); // 10,000cr > 5,000cr
             StringAssert.Contains("INSUFFICIENT CREDITS", _panels.BidEscrowHintSnapshot);
             Assert.IsFalse(_panels.TriggerPersonalBidSubmitForTests());
 
