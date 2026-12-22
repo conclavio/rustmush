@@ -7154,7 +7154,7 @@ export function formatSalvageBuyCommand(hullRef: string, confirm: boolean): stri
 
 const SALVAGE_NO_CLAIMS_RE = /^You\s+stand\s+in\s+no\s+salvage\s+claim\.?$/i;
 const SALVAGE_CLAIM_ROW_RE =
-  /^#(\d+)\s+the\s+(.+?)\s+[—-]\s+recovered\s+at\s+(.+?),\s+in\s+the\s+(.+?)'s\s+bay;\s*(.+?);\s*([^;]+)\.?$/i;
+  /^#(\d+)\s+the\s+(.+?)\s+[—-]\s+recovered\s+at\s+(.+?),\s+in\s+the\s+(.+?)'s\s+bay;\s*(.+?);\s*([^;]+?)\.?$/i;
 const SALVAGE_FILED_STAGE_RE =
   /^filed\s+as\s+contract\s+#(\d+),\s*(.+?),\s*(\d+)\s+contest\(s\)$/i;
 const SALVAGE_FORSALE_HEAD_RE = /^Hulls\s+for\s+sale\s+by\s+the\s+recovery\s+houses:?$/i;

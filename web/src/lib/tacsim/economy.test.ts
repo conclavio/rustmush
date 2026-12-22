@@ -2440,6 +2440,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       isCustodian: true,
       holdsEvidence: true,
     });
+    // A custodian with no other role may file too: the row's full stop is not part of the role.
+    const only = parseSalvageDeskLines(["#31 the Wren — recovered at Occator Rim, in the Starling's bay; a claim owed; custodian."]);
+    expect(only.claims[0]?.isCustodian).toBe(true);
     expect(desk.claims[1]).toMatchObject({
       hullId: "802",
       claimStage: "filed",

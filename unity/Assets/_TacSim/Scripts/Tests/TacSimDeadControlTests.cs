@@ -284,7 +284,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void FundOrgAndRefit_ShowThatTheyWaitWhenDrawnAgain_AndForgetItInTime()
+        public void FundOrg_ShowsThatItWaitsWhenDrawnAgain_AndForgetsItInTime()
         {
             var root = new GameObject("FundOrgRoot");
             try
