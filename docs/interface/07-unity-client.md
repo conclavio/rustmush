@@ -62,6 +62,9 @@ in `Scripts/Runtime/UI`.
 The trade terminal (`TacSimEconomyPanels`) opens from a desk in the station or from the palette. Its
 tabs are the exchange, price history, jobs, industry and the sailing plan.
 
+**The palette can also send what you type.** The row `Send as typed` is always in sight. It is the
+first row, and so the one that Enter runs, when no entry holds your words.
+
 **Some letter keys are taken while you are at the controls**, so their windows do not open on them:
 - at the helm in space, G, O and J;
 - in the arena, G, M, N and L;

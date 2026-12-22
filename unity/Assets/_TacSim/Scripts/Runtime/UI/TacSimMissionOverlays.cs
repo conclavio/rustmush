@@ -289,7 +289,8 @@ namespace TacSim.UI
         public bool TriggerOrbitalStandoffResetForTests()
         {
             if (!IsOrbitalStandoffResetInteractable || string.IsNullOrEmpty(_lastCollarActiveRock)) return false;
-            OnCommandRequested?.Invoke($"space:rock:{_lastCollarActiveRock}");
+            // The order itself: a click on the matched rock is refused, but this button means to drop the match.
+            OnCommandRequested?.Invoke($"+helm/approach {_lastCollarActiveRock}");
             return true;
         }
         public bool TriggerOrbitalCollarDronesForTests()

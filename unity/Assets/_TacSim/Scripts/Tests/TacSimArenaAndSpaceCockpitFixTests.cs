@@ -749,6 +749,137 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B320_AnAbortNeverReachesTheNextDockingRun()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var space = coord.SpaceStage;
+            JsonNode Run(int n) => JsonNode.Parse(WebFixture("space", "space_docking.json").Replace("dock.412.1", "dock.412." + n));
+            void Hud()
+            {
+                coord.Hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+                coord.Hud.UpdateDockingHud(space.ActiveDockingSession, space.GuidanceAssistEnabled);
+            }
+
+            // Pressed at the last moment of a run: the next one starts clean.
+            space.StartDockingFromFeed(Run(1));
+            Hud();
+            Assert.IsTrue(coord.Hud.GetDockingButtonInteractableForTests("abort"));
+            Assert.IsTrue(space.TriggerDockingAbort());
+            Assert.IsTrue(space.TriggerDockingDampenerToggle());
+            space.StartDockingFromFeed(JsonNode.Parse(@"{ ""closed"": true, ""outcome"": ""clamped"" }"));
+            space.StartDockingFromFeed(Run(2));
+            Assert.IsFalse(space.HasPendingDockingAbort);
+            Assert.IsFalse(space.HasPendingDampenerToggle);
+
+            // While the server checks the tape there is nothing to abort.
+            typeof(SpaceFlightController).GetField("_tapeSubmittedAwaitingServer", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(space, true);
+            Hud();
+            Assert.IsFalse(coord.Hud.GetDockingButtonInteractableForTests("abort"));
+            Assert.IsFalse(space.TriggerDockingAbort());
+            Assert.IsFalse(space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true));
+            Assert.IsFalse(space.HasPendingDockingAbort);
+            space.StartDockingFromFeed(Run(3));
+            Hud();
+            Assert.IsTrue(coord.Hud.GetDockingButtonInteractableForTests("abort"));
+        }
+
+        /// <summary>The palette's rows at the helm, for a query.</summary>
+        private static List<string> HelmPalette(TacSimHudController hud, string query)
+        {
+            hud.CommandPalette.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
+            hud.CommandPalette.SetOpen(false);
+            hud.CommandPalette.SetOpen(true);
+            hud.CommandPalette.SetQuery(query);
+            return hud.CommandPalette.GetFilteredSubtitlesSnapshot();
+        }
+
+        [Test]
+        public void B321_NoApproachIsOfferedToTheRockThatIsMatchedAlready()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var space = coord.SpaceStage;
+            space.ApplyHolotankFeed(JsonNode.Parse(WebFixture("space", "space_cluster_holotank.json")));
+            void Matched(string rock) => space.ApplyCockpitFeed(JsonNode.Parse(
+                WebFixture("space", "space_cluster_cockpit.json").Replace(@"""matched_rock"": null", @"""matched_rock"": " + rock)));
+
+            Matched("null");
+            CollectionAssert.Contains(HelmPalette(coord.Hud, "approach"), "+helm/approach A");
+            Matched(@"""A""");
+            Assert.IsTrue(space.IsVelocityMatchedToRock("A"));
+            CollectionAssert.DoesNotContain(HelmPalette(coord.Hud, "approach"), "+helm/approach A");
+            CollectionAssert.Contains(HelmPalette(coord.Hud, "approach"), "+helm/approach B");
+
+            coord.Hud.FloatingCallouts.ResetSessionState();
+            Assert.IsTrue(space.TryHandleOrbital3DClick("A"));
+            Assert.AreEqual("ALREADY MATCHED TO ROCK A", coord.Hud.FloatingCallouts.LastShownText);
+            coord.Hud.FloatingCallouts.ResetSessionState();
+            Assert.IsTrue(space.TryHandleOrbital3DClick("B"));
+            Assert.AreNotEqual("ALREADY MATCHED TO ROCK B", coord.Hud.FloatingCallouts.LastShownText);
+        }
+
+        [Test]
+        public void B324_TheChartForgetsAWreckWhenThePilotGoesAshore()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var space = coord.SpaceStage;
+            string Chart()
+            {
+                // The chart asks for its frame each time it opens.
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(WebFixture("chart", "sky_chart.json"))));
+                return coord.Hud.SolarMap.DepartButtonLabelSnapshot;
+            }
+            void Wrecked()
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""disabled"": true, ""hull_status"": ""disabled"" }"));
+                Assert.IsTrue(space.IsHullWrecked);
+                Assert.AreEqual("HULL WRECKED", Chart());
+            }
+
+            coord.SimulateServerRoomViewForTests(new MushRoomView
+            {
+                Id = "#10",
+                Name = "Bridge",
+                TacSim = new TacSimRoomAmbient { Mode = "interior", HullName = "Phoenix", RoomTemplateId = "bridge" }
+            });
+            Wrecked();
+            coord.SimulateServerRoomViewForTests(new MushRoomView
+            {
+                Id = "#11",
+                Name = "Arrivals",
+                Atlas = new AtlasRoomAmbient { Pack = "neighborhood.ceres_freeport", Entry = "room.c03_arrivals" }
+            });
+            Assert.IsFalse(space.IsHullWrecked, "The server sends no cockpit frame to people ashore");
+            Assert.AreNotEqual("HULL WRECKED", Chart());
+
+            Wrecked();
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));
+            Assert.IsFalse(space.IsHullWrecked);
+        }
+
+        [Test]
+        public void B325_ThePaletteListsOnlyTheSpaceOrdersOfTheShipsState()
+        {
+            var space = _root.AddComponent<SpaceFlightController>();
+            space.BuildSpaceStage(null);
+            var hud = BuildHud(null, space);
+            hud.CommandPalette.BindWorldSources(null, null, null, space);
+            string[] pdc = { "+tac/pdc offense", "+tac/pdc manual", "+tac/pdc point", "+tac/pdc auto" };
+
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""bubble_active"": false }"));
+            var free = HelmPalette(hud, "");
+            CollectionAssert.IsEmpty(free.Intersect(pdc));
+            CollectionAssert.Contains(free, "+helm/decouple");
+
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""bubble_active"": true, ""fire"": { ""mounts"": [] } }"));
+            var fight = HelmPalette(hud, "");
+            CollectionAssert.IsSubsetOf(pdc, fight);
+            CollectionAssert.DoesNotContain(fight, "+helm/decouple");
+        }
+
+        [Test]
         public void B327_ATwelveOnTwelveRosterScrollsInsideItsPanel()
         {
             var arena = _root.AddComponent<OocArenaController>();
@@ -803,6 +934,79 @@ namespace TacSim.Tests
             Assert.IsTrue(arena.HandleArenaCombatHotkey(key));
             CollectionAssert.AreEqual(new[] { order }, sent);
             Assert.AreEqual(1, said.Count);
+        }
+
+        [Test]
+        public void B329_TheStudioKeyIsNamedAsItIs()
+        {
+            var hud = BuildHud(null, null);
+            Assert.IsTrue(hud.GetComponentsInChildren<Text>(true).Any(t => t.text.Contains("<b>[Shift+F8]</b> Content Studio")));
+            hud.CommandPalette.SetOpen(true);
+            hud.CommandPalette.SetQuery("open content studio");
+            Assert.AreEqual("Open Content Studio [Shift+F8]", hud.CommandPalette.SelectedEntryTitle);
+        }
+
+        [Test]
+        public void B464_ANeutralShipIsHailedFromTheOverviewAndNotFiredOn()
+        {
+            var space = _root.AddComponent<SpaceFlightController>();
+            space.BuildSpaceStage(null);
+            var hud = BuildHud(null, space);
+            var overview = hud.TacticalOverview;
+            overview.BindControllers(space, null, null);
+            var hailed = new List<string>();
+            var fired = new List<string>();
+            overview.OnSpaceFriendlyHailClicked += hailed.Add;
+            overview.OnSpaceRowSecondaryAct += (id, _) => fired.Add(id);
+            void Contact(string id, string relation)
+            {
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
+                    { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                    { ""id"": """ + id + @""", ""kind"": ""ship"", ""relation"": """ + relation + @""", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 } ] }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500,
+                    ""fire"": { ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""ready"", ""ready_in_ms"": 0, ""mode"": ""offense"" }] } }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, false, forceImmediate: true);
+            }
+
+            Contact("hauler", "neutral");
+            Assert.AreEqual("HAIL", overview.GetRowActionLabelForTests(0));
+            overview.ClickRowSecondaryByIndex(0);
+            CollectionAssert.AreEqual(new[] { "hauler" }, hailed);
+            CollectionAssert.IsEmpty(fired);
+
+            Contact("raider", "hostile");
+            Assert.AreEqual("BEAM", overview.GetRowActionLabelForTests(0));
+            overview.ClickRowSecondaryByIndex(0);
+            CollectionAssert.AreEqual(new[] { "raider" }, fired);
+        }
+
+        [Test]
+        public void B465_TheTypedLineIsSentAndNoEntryThatOnlySpellsIt()
+        {
+            var hud = BuildHud(null, null);
+            var palette = hud.CommandPalette;
+            var sent = new List<string>();
+            palette.OnCommandRequested += sent.Add;
+            const string History = "Simulator Match History (Replay IDs)";
+            void Type(string line)
+            {
+                palette.SetOpen(true);
+                palette.SetQuery(line);
+            }
+
+            Type("north");
+            CollectionAssert.DoesNotContain(palette.GetFilteredTitlesSnapshot(), History);
+            Assert.AreEqual("Send as typed: north", palette.SelectedEntryTitle);
+            Assert.IsTrue(palette.ExecuteSelected());
+            CollectionAssert.AreEqual(new[] { "north" }, sent);
+
+            // An entry that holds the words comes first. The typed line is the last row in sight, however many match.
+            Type("a");
+            Assert.Greater(palette.FilteredMatchCount, 10);
+            Assert.AreEqual("Send as typed: a", palette.GetFilteredTitlesSnapshot()[9]);
+            Type("simulator match history");
+            Assert.AreEqual(History, palette.SelectedEntryTitle);
+            CollectionAssert.Contains(palette.GetFilteredTitlesSnapshot(), "Send as typed: simulator match history");
         }
 
         /// <summary>The arena as a pilot has it: the ground, then the frame that a real server wrote.</summary>

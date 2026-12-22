@@ -5421,10 +5421,13 @@ namespace TacSim.Tests
         public void CommandPaletteAndKeybindMacros_FuzzyMatchFastTrailSolarInspectAndCustomMacros()
         {
             // 1. Multi-token & ordered subsequence fuzzy matching
-            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("solar port chart & plan: stickney yards", "stickney"), 0);
-            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("ship active sailing orders +ship/orders", "shor"), 0);
-            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("world step out of character +ooc", "+ooc"), 0);
-            Assert.AreEqual(-1, TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("ceres freeport exchange", "titan"));
+            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("solar port chart & plan: stickney yards", "chart & plan: stickney yards", "stickney", out bool loose), 0);
+            Assert.IsFalse(loose);
+            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("ship active sailing orders +ship/orders", "active sailing orders", "slor", out loose), 0);
+            Assert.IsTrue(loose);
+            Assert.Greater(TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("world step out of character +ooc", "step out of character", "+ooc", out loose), 0);
+            Assert.IsFalse(loose);
+            Assert.AreEqual(-1, TacSim.UI.TacSimCommandPalette.ScoreFuzzyMatch("ceres freeport exchange", "freeport exchange", "titan", out _));
 
             var rootGo = new UnityEngine.GameObject("CommandPaletteAndMacrosTest");
             try
@@ -37695,7 +37698,7 @@ namespace TacSim.Tests
                 coord.SyncStageDirectorForTests(isAboardShip: true);
                 overlays.SetHelmSeatedVisible(true);
 
-                // 1. Live hostile lock in Holotank omits Attach Salvage Tow, exposes Laser Offense + Prograde/Retrograde/Decouple + Bridge Stations
+                // 1. Live hostile lock in Holotank omits Attach Salvage Tow, exposes Laser Offense + Prograde/Retrograde + Bridge Stations
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_in"",
                     ""contacts"": [
@@ -37725,7 +37728,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hostileTitles.Contains("Laser Offense Mode"), "Laser Offense Mode must appear when laser mounts exist");
                 Assert.IsTrue(hostileTitles.Contains("Align Prograde [O]"));
                 Assert.IsTrue(hostileTitles.Contains("Flip Retrograde [B]"));
-                Assert.IsTrue(hostileTitles.Contains("Decouple Inertial Flight [U]"));
+                Assert.IsFalse(hostileTitles.Contains("Decouple Inertial Flight [U]"), "The server refuses to decouple in a combat bubble");
                 Assert.IsTrue(hostileTitles.Contains("Claim Bridge Station: Tactical"));
                 Assert.IsFalse(hostileTitles.Contains("Vacate Bridge Station"));
 
