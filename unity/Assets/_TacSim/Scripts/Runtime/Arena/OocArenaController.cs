@@ -725,7 +725,8 @@ namespace TacSim.Arena
             {
                 if (State != null && !State.WeaponsFree)
                     OnLiveCockpitVerbRequested?.Invoke("FIRE FREE");
-                OnLiveCockpitVerbRequested?.Invoke($"FIRE {safeWeapon} WHEN odds >= {clampedOdds}");
+                // A standing rule cannot ask about a neutral, so it fires only at a lock known to be hostile.
+                OnLiveCockpitVerbRequested?.Invoke($"FIRE {safeWeapon} WHEN odds >= {clampedOdds} AND target = best_hostile");
                 return;
             }
 

@@ -7550,7 +7550,7 @@ namespace TacSim.Tests
 
                 emittedVerbs.Clear();
                 hud.Overlays.ClickAutoFireToggleForTests();
-                CollectionAssert.AreEqual(new[] { "FIRE FREE", "FIRE ALL WHEN odds >= 60" }, emittedVerbs);
+                CollectionAssert.AreEqual(new[] { "FIRE FREE", "FIRE ALL WHEN odds >= 60 AND target = best_hostile" }, emittedVerbs);
 
                 // Server confirms slots #1 (lock) and #2 (fire) -> cycling odds updates rule immediately; toggling disarms via exact MIND RULE <slot> OFF
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -7573,7 +7573,7 @@ namespace TacSim.Tests
                 emittedVerbs.Clear();
                 hud.Overlays.CycleAutoFireOddsForTests();
                 Assert.AreEqual(80, hud.Overlays.AutoFireOddsThresholdPct);
-                CollectionAssert.AreEqual(new[] { "FIRE ALL WHEN odds >= 80" }, emittedVerbs);
+                CollectionAssert.AreEqual(new[] { "FIRE ALL WHEN odds >= 80 AND target = best_hostile" }, emittedVerbs);
 
                 emittedVerbs.Clear();
                 hud.Overlays.ClickAutoLockToggleForTests();
@@ -36634,7 +36634,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(56, arena.State.OddsFloorPercent, "555 permille must round up to 56% floor");
                 emitted.Clear();
                 arena.SetAutoFireRule(40, enable: true, weaponId: "ALL");
-                CollectionAssert.AreEqual(new[] { "FIRE ALL WHEN odds >= 56" }, emitted, "SetAutoFireRule must clamp below Compact floor up to 56%");
+                CollectionAssert.AreEqual(new[] { "FIRE ALL WHEN odds >= 56 AND target = best_hostile" }, emitted, "SetAutoFireRule must clamp below Compact floor up to 56%");
 
                 hud.Overlays.CycleAutoFireOddsForTests();
                 Assert.AreEqual(80, hud.Overlays.AutoFireOddsThresholdPct);
@@ -38273,7 +38273,7 @@ namespace TacSim.Tests
                 // Shift+F arms auto-fire when weapons have ammo, and X sends speed 0 when online/mobile
                 arenaCmds.Clear();
                 Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F, shiftHeld: true), "Shift+F must arm auto-fire");
-                CollectionAssert.AreEqual(new[] { "FIRE FREE", "FIRE ALL WHEN odds >= 60" }, arenaCmds);
+                CollectionAssert.AreEqual(new[] { "FIRE FREE", "FIRE ALL WHEN odds >= 60 AND target = best_hostile" }, arenaCmds);
 
                 arenaCmds.Clear();
                 Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.X), "X must send speed 0 when online & mobile");
