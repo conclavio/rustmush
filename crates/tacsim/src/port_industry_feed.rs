@@ -144,7 +144,10 @@ fn build_facility_json(
     // The gate of `+works/order` itself, for the order a player books without naming anybody.
     let account = crate::port::credit::own_account(w, actor).map(|account| account.id);
     let refused = |beneficiary: &PrincipalId| {
-        works::order_gate(w, actor, front, facility, beneficiary, account).err()
+        let Some(hook) = ctx else {
+            return Some(ORDER_DARK.to_owned());
+        };
+        works::order_gate(hook, actor, front, facility, beneficiary, account).err()
     };
     let order_blocked = refused(&PrincipalId::Object(actor));
     // And for the operator, whose own order has a rule of its own, to those who act for it.

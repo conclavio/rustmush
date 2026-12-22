@@ -495,6 +495,66 @@ fn high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders() 
         vaults_at_cap,
         "no Vault allocated at cap"
     );
+
+    // 3. The industry's own limit counts the orders a player drafts with `@wo/draft` too, and it
+    // refuses before anything is made (B-486).
+    let keen = pilot(&mut rig, "Keen", 96);
+    let _ = run(
+        &mut rig.tw,
+        GOD,
+        &format!("@account/open #{}=tacsim.credit", keen.0),
+    );
+    mint_minor(&mut rig, keen, 100_000_000);
+    teleport(&mut rig.tw, keen, works_room);
+    let box_ = rig
+        .tw
+        .world_mut()
+        .create(mush_core::ObjKind::Thing, "Keen's box", keen, Some(keen))
+        .expect("a box");
+    let made = run(
+        &mut rig.tw,
+        GOD,
+        &format!(
+            "@vault/create Keen box=container:#{} owner=#{}",
+            box_.0, keen.0
+        ),
+    );
+    let (vault, account) = {
+        let economy = rig.tw.world().module_state::<EconomyStore>();
+        let book = economy.expect("econ").snapshot();
+        let owner = PrincipalId::Object(keen);
+        let vault = book.vaults().find(|v| v.owner == owner).map(|v| v.id.0);
+        let account = book.accounts_of(&owner).next().map(|a| a.id.0);
+        (
+            vault.unwrap_or_else(|| panic!("the vault: {made}")),
+            account.expect("an account"),
+        )
+    };
+    let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let frame = crate::support::pull_feed(&mut rig.tw, keen, feed, serde_json::json!({}));
+    let works = &frame["facilities"]["works"];
+    let recipes = works["recipes"]["rows"].as_array().expect("the recipes");
+    let row = recipes.iter().find(|row| row["recipe"] == "fittings");
+    let row = row.expect("the recipe");
+    let (pack, version) = (row["pack"].as_str().expect("a pack"), &row["version"]);
+    let facility = works["facility_id"].as_str().expect("the works");
+    let draft = format!(
+        "@wo/draft {pack}/fittings/{version}={} 1 {account} {vault} {vault}",
+        facility.trim_start_matches('#')
+    );
+    for i in 0..mush_industry::MAX_WORK_ORDERS_PER_REQUESTER {
+        assert_eq!(order_blocked(&mut rig, keen), None, "with {i} drafts");
+        let out = run(&mut rig.tw, keen, &draft);
+        assert!(out.contains("Queued"), "draft #{i}: {out}");
+        let refused = pump(&mut rig);
+        assert!(refused.is_empty(), "draft #{i}: {refused:?}");
+    }
+    let next_obj = rig.tw.world().next_id();
+    let capped = run(&mut rig.tw, keen, "+works/order fittings 1");
+    let why = order_blocked(&mut rig, keen).expect("a reason");
+    assert!(why.contains("maximum number of open work orders"), "{why}");
+    assert!(capped.contains(&why), "{capped}\nthe feed says: {why}");
+    assert_eq!(rig.tw.world().next_id(), next_obj, "nothing is made");
 }
 
 /// **HIGH-53**: `WorksProvider::room_for` accumulates a multi-good batch overlay so collecting

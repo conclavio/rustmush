@@ -1500,6 +1500,9 @@ pub(crate) struct Booking<'a> {
     pub account: Option<AccountId>,
 }
 
+/// The refusal of a world whose industry is not wired.
+const NO_INDUSTRY: &str = "Industry is not available here.";
+
 /// What an order costs the one who books it, once nothing stands in its way.
 pub(crate) struct OrderTerms {
     /// The account that pays.
@@ -1518,13 +1521,14 @@ pub(crate) struct OrderTerms {
 ///
 /// The refusal the actor reads.
 pub(crate) fn order_gate(
-    w: &World,
+    ctx: &impl Reads,
     actor: ObjId,
     front: Front,
     facility: &FacilityRecord,
     beneficiary: &PrincipalId,
     account: Option<AccountId>,
 ) -> Result<OrderTerms, String> {
+    let w = ctx.world();
     if !mush_industry::may_order(w, actor, facility) {
         return Err(format!(
             "The {} here takes no orders from you.",
@@ -1588,6 +1592,14 @@ pub(crate) fn order_gate(
         facility.owner(),
     )
     .map_err(|refusal| refusal.public().to_owned())?;
+    // Its limit is of every work order they opened, `@wo/draft`'s too, and not of these alone.
+    let (industry, _) = handles(w).ok_or(NO_INDUSTRY)?;
+    mush_industry::commands::check_open_orders(
+        w,
+        actor,
+        |token| ctx.record(&industry.requester_orders, token),
+        |id| ctx.record(&industry.work_orders, id),
+    )?;
     Ok(OrderTerms {
         account,
         house,
@@ -1622,8 +1634,8 @@ pub(crate) fn book(ctx: &mut Ctx<'_>, terms: Booking<'_>) -> Result<WorksContrac
         account,
         house,
         booking,
-    } = order_gate(ctx.w, ctx.actor, front, facility, &beneficiary, account)?;
-    let industry = handles(ctx.w).ok_or("Industry is not available here.")?.0;
+    } = order_gate(ctx, ctx.actor, front, facility, &beneficiary, account)?;
+    let industry = handles(ctx.w).ok_or(NO_INDUSTRY)?.0;
     if ctx.authoritative_queue_full() || ctx.authoritative_pending(ctx.actor) {
         return Err("You already have an action in flight; try again in a moment.".to_owned());
     }
