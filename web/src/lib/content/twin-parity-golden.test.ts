@@ -962,6 +962,24 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         code_bindings: [],
         latched: false,
       },
+      {
+        pack_id: "tacsim.passengers.stickney",
+        entry_id: "npc.stickney_traveler",
+        name: "Traveler",
+        room_pack: "neighborhood.stickney_yards",
+        room: "room.s01_dock",
+        tier: "minor",
+        role: "passenger",
+        interfaces: ["passenger"],
+        command_refs: ["+passage"],
+        tags: [],
+        quest_count: 0,
+        code_bound: false,
+        code_bindings: [],
+        latched: false,
+        origin: "stickney",
+        destination: "ceres",
+      },
     ];
     qCat.goods = [
       {
@@ -986,7 +1004,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       estimatedMinutes: number;
       pacingScore: number;
     }>) {
-      const created = createQuestFromTemplate(qBase, tpl.id, "tacsim.quests.twin_pack", qCat);
+      const created = createQuestFromTemplate(qBase, tpl.id, "tacsim.quests.twin_pack", qCat)!;
       const pacing = analyzeQuestPacing(created.model);
       const integrity = auditQuestPack([created.model], qCat, "tacsim.quests.twin_pack");
       expect(created.model.checkpoints, `tpl=${tpl.id}`).toHaveLength(tpl.checkpoints);

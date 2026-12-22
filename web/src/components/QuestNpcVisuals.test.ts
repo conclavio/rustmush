@@ -75,6 +75,95 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     expect(screen.getAllByText(/Deliver ore/i).length).toBeGreaterThanOrEqual(1);
   });
 
+  it("edits what the server reads of a crew hire and a passenger", async () => {
+    const npc = (name: string): JsonValue => ({
+      kind: "npc",
+      def: { name, tier: "minor", room_pack: "neighborhood.ceres_freeport", room: "room.c10_slack_line", profile: {} },
+    });
+    let doc = {
+      manifest: { id: "tacsim.crew.test", version: 1, requires: [] },
+      entries: {
+        "npc.hand": npc("Hand"),
+        "crew.hand": {
+          kind: "crew_offer",
+          def: { npc: "npc.hand", terms: { schema: 1, port: "ceres", mission_scope: "subordinate_operator", duties: ["recovery", "later_duty"] } },
+        },
+        "npc.rider": npc("Rider"),
+        "passenger.rider": {
+          kind: "passenger",
+          def: { npc: "npc.rider", origin: "ceres", destination: "stickney", opening_fare_minor: 30_000, max_fare_minor: 50_000, funding_minor: 50_000 },
+        },
+      },
+    };
+    const reply = vi.fn();
+    const [onStatus, onError] = [vi.fn(), vi.fn()];
+    const props = {
+      catalog: emptyCatalog(),
+      rpc: { request: reply } as never,
+      onChange: (next: JsonValue) => void (doc = next as typeof doc),
+      onStatus,
+      onError,
+    };
+    const view = render(NpcStudio, { ...props, documentJson: doc });
+
+    expect(view.queryByText(/Sign-On Fee|Daily Wage|Deadline Days/)).toBeNull();
+    expect(view.getByLabelText(/later_duty/).closest("label")!.textContent).toContain("not a duty of the game");
+    await fireEvent.click(view.getByRole("checkbox", { name: "technician" }));
+    expect(doc.entries["crew.hand"].def.terms.duties).toEqual(["recovery", "later_duty", "technician"]);
+
+    await view.rerender({ ...props, documentJson: doc });
+    await fireEvent.click(view.getAllByRole("button", { name: /Rider/ })[0]!);
+    await fireEvent.change(view.getByLabelText(/^Opening Fare Minor/), { target: { value: "42000" } });
+    expect(doc.entries["passenger.rider"].def).toMatchObject({ opening_fare_minor: 42_000, max_fare_minor: 50_000 });
+
+    // A draft with nothing in it is an error, and one with something is not.
+    const answer = async (patch: JsonValue): Promise<void> => {
+      reply.mockResolvedValueOnce({ status: "assisted", patch, model: "m", prompt_hash: "0".repeat(16) });
+      await fireEvent.click(view.getByRole("button", { name: "LLM Draft New NPC" }));
+      await new Promise((done) => setTimeout(done, 0));
+    };
+    onStatus.mockClear();
+    await answer({ note: "sorry" });
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining("Nothing was changed"));
+    expect(onStatus).not.toHaveBeenCalled();
+    await answer({ slug: "ito", name: "Ito", profile: { persona: "Counts bolts twice." }, terms: { port: "stickney", duties: ["mining"] } });
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Assisted"));
+    expect(doc.entries).toMatchObject({
+      "npc.ito": { def: { name: "Ito", profile: { persona: "Counts bolts twice." } } },
+      "crew.ito": { def: { terms: { port: "stickney", duties: ["mining"] } } },
+    });
+  });
+
+  it("offers the passenger charter only when the catalog has a traveler with a route", async () => {
+    const catalog = emptyCatalog();
+    const props = {
+      packId: "tacsim.quests.test",
+      latchedVersion: null,
+      documentJson: { manifest: { id: "tacsim.quests.test", version: 1, requires: [] }, entries: {} },
+      catalog,
+      rpc: null,
+      onChange: vi.fn(),
+      onStatus: vi.fn(),
+      onError: vi.fn(),
+    };
+    const view = render(QuestStudio, props);
+    const charter = () => view.getByRole<HTMLOptionElement>("option", { name: /Passenger Charter/ });
+    const add = () => view.getByRole<HTMLButtonElement>("button", { name: "Add From Template" });
+    expect(charter().disabled).toBe(true);
+    expect(add().disabled).toBe(false);
+
+    const traveler = {
+      pack_id: "tacsim.passengers.ceres", entry_id: "npc.nadia", name: "Nadia", room_pack: "neighborhood.ceres_freeport",
+      room: "room.c10_slack_line", tier: "minor", role: "passenger" as const, interfaces: [], command_refs: [], tags: [],
+      quest_count: 0, code_bound: false, code_bindings: [], latched: false, origin: "ceres", destination: "stickney",
+    };
+    await view.rerender({ ...props, catalog: { ...catalog, npcs: [traveler] } });
+    expect(charter().disabled).toBe(false);
+    await fireEvent.change(view.getByLabelText("Quest template preset"), { target: { value: "passenger_charter" } });
+    await fireEvent.click(add());
+    expect(JSON.stringify(props.onChange.mock.calls[0]![0])).toContain('"npc":"npc.nadia"');
+  });
+
   it("a slow assist reply goes to its own quest, or nowhere once another pack is open", async () => {
     const quest = (title: string): JsonValue => ({
       kind: "quest",
