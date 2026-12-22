@@ -749,7 +749,7 @@ namespace TacSim.UI
                 LastHullLayupAudit = hullAudit;
                 var yardQueue = hullAudit.IsHullPack ? hullReadiness.Queue : null;
                 LastShipyardQueue = yardQueue;
-                string supplyLine = $"Industry Readiness: Grade {indReadiness.Grade} ({indReadiness.ReadinessScore}%, depth {indReadiness.MaxChainDepth}, {indReadiness.AutoFixableCount} fixable)  |  Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}\nFacility Audit: Balance {indAudit.BalanceScore}% ({indAudit.Facilities.Count} facilities, Median {indAudit.MedianCrPerHour:0.#} cr/hr, Outliers: {indAudit.OutlierCount})  |  Chain Flow: {bottlenecks.BalancedChainScore}% ({bottlenecks.BottleneckCount} bottleneck(s))";
+                string supplyLine = $"Industry advice score: {indReadiness.ReadinessScore}% (depth {indReadiness.MaxChainDepth})  |  Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}\nFacility Audit: Balance {indAudit.BalanceScore}% ({indAudit.Facilities.Count} facilities, Median {indAudit.MedianCrPerHour:0.#} cr/hr, Outliers: {indAudit.OutlierCount})  |  Chain Flow: {bottlenecks.BalancedChainScore}% ({bottlenecks.BottleneckCount} bottleneck(s))";
                 if (hullAudit.IsHullPack && yardQueue != null)
                     supplyLine += $"\nShipyard Fleet Readiness: Grade {hullReadiness.Grade} ({hullReadiness.ReadinessScore}%) | Coverage: {hullReadiness.FleetCoveragePct}% | Parity: {hullAudit.HealthScore}% ({hullAudit.HullCount} hulls: {hullAudit.LightHullCount} light / {hullAudit.HeavyHullCount} heavy, {hullAudit.TotalSlipwayHours}h slipway, {hullAudit.ErrorCount} err / {hullAudit.WarningCount} warn) | Queue ({yardQueue.StandardSlipways}s/{yardQueue.HeavySlipways}h): {yardQueue.FleetMakespanDays:0.#}d ({yardQueue.BottleneckTier})";
                 _detailText.text = econ.UnknownCommodities.Count > 0
@@ -2017,29 +2017,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public int TriggerRepairIndustryPack(double targetCrPerHour = 120.0)
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack) return 0;
-            var next = TacSimIndustryAuditModel.RepairIndustryPack(_doc, _catalog?.Goods, out int fixedCount, targetCrPerHour);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} industry recipe issue(s).");
-            return fixedCount;
-        }
-
-        public TacSimIndustryAuditModel.StudioIndustryPackFullHealResult TriggerHealIndustryPackFull(
-            double targetCrPerHour = 120.0,
-            double targetMarginPct = 25.0)
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
-            var res = TacSimIndustryAuditModel.HealPackFull(_doc, _catalog?.Goods, targetCrPerHour, targetMarginPct);
-            if (res.Changed)
-            {
-                _onCommitDoc?.Invoke(
-                    res.Doc,
-                    $"Healed industry pack ({res.TotalFixes} fix(es): Grade {res.BeforeGrade} {res.BeforeScore}% -> Grade {res.AfterGrade} {res.AfterScore}%).");
-            }
-            return res;
-        }
-
         public string TriggerStampIndustryRecipePreset(string presetId)
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return string.Empty;
@@ -2048,24 +2025,6 @@ namespace TacSim.UI
             _onCommitDoc?.Invoke(next, $"Stamped industry recipe preset '{presetId}' as '{createdId}'.");
             _onSelectEntry?.Invoke(createdId);
             return createdId;
-        }
-
-        public TacSimIndustryAuditModel.StudioAutoBalanceReport TriggerAutoBalanceIndustryWorkUnits(double targetCrPerHour = 120.0)
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack) return new TacSimIndustryAuditModel.StudioAutoBalanceReport();
-            var next = TacSimIndustryAuditModel.AutoBalanceAllRecipeWorkUnits(_doc, _catalog?.Goods, out var rep, targetCrPerHour);
-            if (rep.AdjustedCount > 0)
-                _onCommitDoc?.Invoke(next, $"Balanced work_units on {rep.AdjustedCount} industry recipe(s) to {targetCrPerHour:0} cr/hr band (median {rep.PreviousMedianCrPerHour:0.#} -> {rep.NextMedianCrPerHour:0.#} cr/hr).");
-            return rep;
-        }
-
-        public int TriggerRebalanceUnderwaterRecipes(double targetMarginPct = 25.0)
-        {
-            if (_doc == null || _shape != ComponentDocShape.RulesPack) return 0;
-            var next = TacSimSupplyChainModel.RebalanceUnderwaterRecipes(_doc, _catalog?.Goods, out var fixedIds, targetMarginPct);
-            if (fixedIds.Count > 0)
-                _onCommitDoc?.Invoke(next, $"Rebalanced {fixedIds.Count} underwater recipe(s) to >= +{targetMarginPct:0}% margin.");
-            return fixedIds.Count;
         }
 
         public int TriggerRepairGovernedHardware()

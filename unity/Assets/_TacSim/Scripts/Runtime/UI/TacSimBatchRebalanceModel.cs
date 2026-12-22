@@ -1028,7 +1028,7 @@ namespace TacSim.UI
         }
 
         // -------------------------------------------------------------------
-        // Batch Rebalance Dry-Run Safety Guard & 1-Click Auto-Heal Regressions
+        // Batch Rebalance Dry-Run Safety Guard
         // (Content Studio PR 224 — Engine #106)
         // -------------------------------------------------------------------
 
@@ -1072,19 +1072,7 @@ namespace TacSim.UI
             public readonly List<string> RegressedFileIds = new List<string>();
             public readonly List<string> ImprovedFileIds = new List<string>();
             public string SafetyVerdict = "safe";
-            public bool AutoHealAvailable;
             public readonly List<StudioBatchSafetyFileRow> Rows = new List<StudioBatchSafetyFileRow>();
-            public string Summary = string.Empty;
-        }
-
-        public sealed class StudioBatchApplyWithHealResult
-        {
-            public readonly List<StudioBatchAffectedFile> FinalUpdates = new List<StudioBatchAffectedFile>();
-            public readonly List<string> HealedFileIds = new List<string>();
-            public int HealActionsCount;
-            public int ResolvedRegressionsCount;
-            public StudioBatchSafetyGuardReport SafetyBeforeHeal;
-            public StudioBatchSafetyGuardReport SafetyAfterHeal;
             public string Summary = string.Empty;
         }
 
@@ -1228,88 +1216,12 @@ namespace TacSim.UI
                 : (rep.RegressedFileIds.Count > 0 || rep.NewWarningsCount > 0 || rep.ScoreDelta < 0)
                     ? "caution"
                     : "safe";
-            rep.AutoHealAvailable = afterRollup.HealableFiles > 0;
             rep.Summary = rep.SafetyVerdict == "blocked"
-                ? $"Blocked: batch macro introduces {rep.NewErrorsCount} new error(s) across {rep.BlockedFileIds.Count} file(s) (Grade {rep.GradeBefore} {rep.ScoreBefore}% -> Grade {rep.GradeAfter} {rep.ScoreAfter}%)."
+                ? $"Blocked: batch macro introduces {rep.NewErrorsCount} new error(s) across {rep.BlockedFileIds.Count} file(s) (advice score {rep.ScoreBefore}% -> {rep.ScoreAfter}%)."
                 : rep.SafetyVerdict == "caution"
-                    ? $"Caution: batch macro reduces quality on {rep.RegressedFileIds.Count} file(s) (Grade {rep.GradeBefore} {rep.ScoreBefore}% -> Grade {rep.GradeAfter} {rep.ScoreAfter}%)."
-                    : $"Safe: {rep.AuditedAffectedCount} affected pack(s) pass quality checks (Grade {rep.GradeBefore} {rep.ScoreBefore}% -> Grade {rep.GradeAfter} {rep.ScoreAfter}%).";
+                    ? $"Caution: batch macro reduces quality on {rep.RegressedFileIds.Count} file(s) (advice score {rep.ScoreBefore}% -> {rep.ScoreAfter}%)."
+                    : $"Safe: {rep.AuditedAffectedCount} affected pack(s) pass quality checks (advice score {rep.ScoreBefore}% -> {rep.ScoreAfter}%).";
             return rep;
-        }
-
-        public static StudioBatchApplyWithHealResult ApplyBatchWithRegressionHeal(
-            IReadOnlyList<StagedContentFile> stagedFiles,
-            IReadOnlyList<StudioBatchAffectedFile> affectedFiles,
-            ContentStudioCatalog catalog = null)
-        {
-            var safetyBeforeHeal = EvaluateBatchSafetyGuard(stagedFiles, affectedFiles, catalog);
-            var res = new StudioBatchApplyWithHealResult
-            {
-                SafetyBeforeHeal = safetyBeforeHeal,
-                SafetyAfterHeal = safetyBeforeHeal,
-            };
-            if (affectedFiles == null || affectedFiles.Count == 0)
-            {
-                res.Summary = "No files affected by batch macro.";
-                return res;
-            }
-
-            var stagedById = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
-            if (stagedFiles != null)
-            {
-                for (int i = 0; i < stagedFiles.Count; i++)
-                {
-                    if (stagedFiles[i] != null && !string.IsNullOrEmpty(stagedFiles[i].Id))
-                        stagedById[stagedFiles[i].Id] = stagedFiles[i];
-                }
-            }
-
-            var sortedAffected = new List<StudioBatchAffectedFile>(affectedFiles);
-            sortedAffected.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
-            var postMacroSlice = new List<StagedContentFile>(sortedAffected.Count);
-            for (int i = 0; i < sortedAffected.Count; i++)
-            {
-                var af = sortedAffected[i];
-                stagedById.TryGetValue(af.Id ?? string.Empty, out var existing);
-                string rp = existing != null && !string.IsNullOrEmpty(existing.RepoPath) ? existing.RepoPath : (af.RepoPath ?? string.Empty);
-                postMacroSlice.Add(new StagedContentFile
-                {
-                    Id = af.Id,
-                    RepoPath = rp,
-                    CurrentDoc = af.NextDoc,
-                });
-            }
-
-            var healRes = TacSimWorkspaceQualityRollupModel.HealStagedPacks(postMacroSlice, catalog);
-            var healedDocById = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
-            for (int i = 0; i < healRes.HealedFiles.Count; i++)
-            {
-                healedDocById[healRes.HealedFiles[i].Id] = healRes.HealedFiles[i].NextDoc;
-                res.HealedFileIds.Add(healRes.HealedFiles[i].Id);
-            }
-            res.HealedFileIds.Sort(StringComparer.Ordinal);
-
-            for (int i = 0; i < sortedAffected.Count; i++)
-            {
-                var af = sortedAffected[i];
-                stagedById.TryGetValue(af.Id ?? string.Empty, out var existing);
-                string rp = existing != null && !string.IsNullOrEmpty(existing.RepoPath) ? existing.RepoPath : (af.RepoPath ?? string.Empty);
-                res.FinalUpdates.Add(new StudioBatchAffectedFile
-                {
-                    Id = af.Id,
-                    RepoPath = rp,
-                    ChangesCount = af.ChangesCount,
-                    NextDoc = healedDocById.TryGetValue(af.Id, out var healed) ? healed : af.NextDoc,
-                });
-            }
-
-            res.HealActionsCount = healRes.TotalActions;
-            res.SafetyAfterHeal = EvaluateBatchSafetyGuard(stagedFiles, res.FinalUpdates, catalog);
-            res.ResolvedRegressionsCount = Math.Max(0, safetyBeforeHeal.RegressedFileIds.Count - res.SafetyAfterHeal.RegressedFileIds.Count);
-            res.Summary = res.HealActionsCount > 0
-                ? $"Applied batch ({res.FinalUpdates.Count} file(s)) & healed {res.HealActionsCount} regression action(s) across {res.HealedFileIds.Count} file(s) — Grade {safetyBeforeHeal.GradeAfter} ({safetyBeforeHeal.ScoreAfter}%) -> Grade {res.SafetyAfterHeal.GradeAfter} ({res.SafetyAfterHeal.ScoreAfter}%)."
-                : $"Applied batch across {res.FinalUpdates.Count} file(s) with no auto-heal repairs needed (Grade {res.SafetyAfterHeal.GradeAfter} {res.SafetyAfterHeal.ScoreAfter}%).";
-            return res;
         }
     }
 

@@ -137,7 +137,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AggregatesRollupAndHealsAllStagedPacksIdempotently()
+        public void AggregatesRollupAndHealsThePacksWhoseHealerKeepsTheRuleOnce()
         {
             var files = MakeMixedBrokenWorkspace();
             var before = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, null);
@@ -146,20 +146,20 @@ namespace TacSim.Tests
             Assert.AreEqual(1, before.UnsupportedFiles);
             Assert.AreEqual(4, before.BlockedFiles);
             Assert.AreEqual(0, before.PassingFiles);
-            Assert.AreEqual(4, before.HealableFiles);
+            // The station's healer writes prose, so Heal All leaves the station alone.
+            Assert.AreEqual(3, before.HealableFiles);
             Assert.IsFalse(before.ReadyForRelease);
             Assert.That(before.MarkdownSummary, Does.Contain("## Workspace Content Quality Rollup"));
 
             var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(files, null);
             Assert.IsTrue(healed.Healed);
-            Assert.AreEqual(4, healed.HealedFilesCount);
+            CollectionAssert.AreEqual(
+                new[] { "tacsim.goods.table", "tacsim.market.workshop_tariff", "tacsim.relays.service" },
+                healed.HealedFiles.ConvertAll(f => f.Id));
             Assert.Greater(healed.TotalActions, 10);
-            Assert.AreEqual(0, healed.ReportAfter.BlockedFiles);
-            Assert.AreEqual(4, healed.ReportAfter.PassingFiles);
-            Assert.AreEqual(0, healed.ReportAfter.TotalErrors);
-            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
-            Assert.AreEqual("A", healed.ReportAfter.OverallGrade);
-            Assert.GreaterOrEqual(healed.ReportAfter.OverallScore, 90);
+            Assert.AreEqual(3, healed.ReportAfter.PassingFiles);
+            Assert.AreEqual("neighborhood.broken_hub", healed.ReportAfter.WorstFileId);
+            StringAssert.DoesNotMatch("Grade|[Rr]eady|Blocked", healed.Summary + healed.ReportAfter.MarkdownSummary);
 
             var updatedById = new Dictionary<string, JsonNode>();
             for (int i = 0; i < healed.HealedFiles.Count; i++)
@@ -181,7 +181,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzeAndHealRollup_CoversCastAndRelayNetworkDomains_Idempotently()
+        public void AnalyzeAndHealRollup_CoversCastAndRelayNetworkDomainsAndLeavesTheCastAlone()
         {
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4, LatchedVersion = 4 };
@@ -240,11 +240,7 @@ namespace TacSim.Tests
             Assert.IsFalse(before.ReadyForRelease);
 
             var heal = TacSimWorkspaceQualityRollupModel.HealStagedPacks(files, cat);
-            Assert.IsTrue(heal.Healed);
-            Assert.AreEqual(2, heal.HealedFilesCount);
-            Assert.IsTrue(heal.ReportAfter.ReadyForRelease);
-            Assert.AreEqual("A", heal.ReportAfter.OverallGrade);
-            Assert.AreEqual(0, heal.ReportAfter.TotalErrors);
+            CollectionAssert.AreEqual(new[] { "tacsim.relay.test" }, heal.HealedFiles.ConvertAll(f => f.Id));
 
             var nextMap = new Dictionary<string, JsonNode>(System.StringComparer.Ordinal);
             for (int i = 0; i < heal.HealedFiles.Count; i++)
@@ -264,7 +260,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzeQualityDelta_And_RunWorkspaceReleasePipeline_EliminatesRegressionsPrunesAndEmbedsPrBody()
+        public void AnalyzeQualityDelta_And_RunWorkspaceReleasePipeline_PrunesAndEmbedsPrBodyAndHealsNothing()
         {
             string cleanDrillJson = @"{
                 ""version"": 1,
@@ -310,13 +306,10 @@ namespace TacSim.Tests
             Assert.IsTrue(pipe.Changed);
             Assert.AreEqual(1, pipe.PrunedIds.Count);
             Assert.AreEqual("tacsim.tool.unchanged", pipe.PrunedIds[0]);
-            Assert.AreEqual(1, pipe.HealedFileIds.Count);
-            Assert.AreEqual("tacsim.tool.drill_core_mk1", pipe.HealedFileIds[0]);
             Assert.AreEqual(1, pipe.RegressionsBefore);
-            Assert.AreEqual(0, pipe.RegressionsAfter);
-            Assert.IsTrue(pipe.ReadyForPr);
-            StringAssert.Contains("### Content Studio Quality Gate (30 Domains)", pipe.ComposedPrBody);
-            StringAssert.Contains("Quality Delta vs. Baseline:", pipe.ComposedPrBody);
+            Assert.AreEqual(1, pipe.RegressionsAfter);
+            StringAssert.Contains("### Content Studio advice (30 domains)", pipe.ComposedPrBody);
+            StringAssert.Contains("Change since the baseline:", pipe.ComposedPrBody);
 
             var second = TacSimWorkspaceQualityRollupModel.RunWorkspaceReleasePipeline(pipe.Files, null, null);
             Assert.IsFalse(second.Changed);

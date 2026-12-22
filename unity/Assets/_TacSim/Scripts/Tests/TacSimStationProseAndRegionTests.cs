@@ -106,7 +106,7 @@ namespace TacSim.Tests
             Assert.IsNotNull(view.LastRegionAtlas);
             Assert.AreEqual(1, view.LastRegionAtlas.TotalPacks);
             Assert.AreEqual(1, view.LastRegionAtlas.DistinctBodies.Count);
-            Assert.IsTrue(view.TelemetryText.Contains("Region Atlas Grade"));
+            Assert.IsTrue(view.TelemetryText.Contains("Region Atlas advice"));
 
             Object.DestroyImmediate(host);
 

@@ -35,7 +35,7 @@ namespace TacSim.Tests
         }";
 
         [Test]
-        public void AnalyzePort_ComputesMillDailyProfitAndRepairsInvertedSpreads()
+        public void AnalyzePort_ComputesMillDailyProfitAndFindsInvertedSpreads()
         {
             var doc = JsonNode.Parse(PortPackJson);
             var rep = TacSimStorefrontEconomicsModel.AnalyzePort(doc["entries"]["ceres_port"]["def"]);
@@ -44,17 +44,10 @@ namespace TacSim.Tests
             Assert.AreEqual(800000.0, rep.TotalStockValuationCr, 0.5);
             Assert.AreEqual(400, rep.TotalDailyMillProfitCr);
             CollectionAssert.AreEqual(new[] { "metals" }, rep.SamePortArbitrageGoods);
-
-            var fixedDoc = TacSimStorefrontEconomicsModel.RepairPortInvertedSpreads(doc, "ceres_port", 10.0, out int fixedCount);
-            Assert.AreEqual(1, fixedCount);
-
-            var clean = TacSimStorefrontEconomicsModel.AnalyzePort(fixedDoc["entries"]["ceres_port"]["def"]);
-            Assert.AreEqual(0, clean.SamePortArbitrageGoods.Count);
-            Assert.AreEqual(0, clean.Vendors[0].InvertedSpreadCount);
         }
 
         [Test]
-        public void AnalyzePort_SupportsProcessMillCoInputAndHealsStorefrontIssues()
+        public void AnalyzePort_SupportsProcessMillCoInput()
         {
             const string ProcessPortJson = @"{
               ""manifest"": { ""id"": ""tacsim.lane.ceres_phobos"", ""version"": 55 },
@@ -106,21 +99,10 @@ namespace TacSim.Tests
             Assert.AreEqual(60.0, mill.WithUnitCostCr, 0.01);
             Assert.AreEqual(11.0, mill.MarginPerOutputCr, 0.1);
             Assert.AreEqual(5500, mill.DailyProfitCr);
-
-            var healedDoc = TacSimStorefrontEconomicsModel.RepairPortStorefrontIssues(doc, "stickney_port", goods, out var healRep);
-            Assert.AreEqual(1, healRep.RepairedPrices);
-            Assert.AreEqual(1, healRep.SeededStock);
-            Assert.AreEqual(1, healRep.FixedSpreads);
-            Assert.AreEqual(3, healRep.TotalFixed);
-
-            var after = TacSimStorefrontEconomicsModel.AnalyzePort(healedDoc["entries"]["stickney_port"]["def"], goods);
-            Assert.AreEqual(0, after.SamePortArbitrageGoods.Count);
-            Assert.AreEqual(0, after.TotalUnpricedQuotes);
-            Assert.AreEqual(0, after.TotalUnstockedAsks);
         }
 
         [Test]
-        public void RepairPortInvertedSpreads_LiftsOneCreditAskFloorAndFlagsInvalidMills()
+        public void AnalyzePort_FlagsOneCreditLoopsAndInvalidMills()
         {
             var doc = JsonNode.Parse(@"{
               ""manifest"": { ""id"": ""tacsim.lane.edge"", ""version"": 1 },
@@ -147,12 +129,6 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Vendors[0].Warnings.Exists(w => w.Contains("identical input and output")));
             Assert.IsTrue(rep.Vendors[0].Warnings.Exists(w => w.Contains("positive ratio")));
 
-            var fixedDoc = TacSimStorefrontEconomicsModel.RepairPortInvertedSpreads(doc, "edge_port", 10.0, out int fixedCount);
-            Assert.GreaterOrEqual(fixedCount, 1);
-            var after = TacSimStorefrontEconomicsModel.AnalyzePort(fixedDoc["entries"]["edge_port"]["def"]);
-            Assert.AreEqual(0, after.SamePortArbitrageGoods.Count);
-            Assert.AreEqual(0, after.Vendors[0].InvertedSpreadCount);
-
             // Duplicate asks/bids on one vendor keep min positive ask & max positive bid (matching Pass 1)
             var dupDoc = JsonNode.Parse(@"{
                 ""venue"": ""Dup Quotes"",
@@ -173,13 +149,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorView_StabilizePortSolvency_HealsInsolventAndStockoutTo100()
+        public void CorridorView_ShowsThePortSolvency()
         {
             var host = new GameObject("PortSolvencyStabilizerHost");
             try
             {
-                JsonNode committed = null;
-                var view = new TacSimCorridorView(host.transform, null, (doc, _) => committed = doc, _ => { }, () => { });
+                var view = new TacSimCorridorView(host.transform, null, (_, __) => { }, _ => { }, () => { });
                 var doc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.lane.thin_hub"", ""version"": 1, ""kind"": ""rules_definition"" },
                     ""entries"": {
@@ -199,22 +174,12 @@ namespace TacSim.Tests
                         }
                     }
                 }");
-                doc = TacSimStorefrontEconomicsModel.StampStorefrontVendorPreset(doc, "thin_hub", "water_chandlery", out _);
+                doc = TacSimStorefrontEconomicsModel.StampStorefrontVendorPreset(doc, "thin_hub", "water_chandlery", "", "", out _);
 
                 view.SetSolvencyStressParams(30, 100);
                 view.Refresh(doc, "thin_hub", ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastSolvencyStress);
                 Assert.AreEqual(50, view.LastSolvencyStress.SolvencyHealthScore);
-
-                var rep = view.TriggerStabilizePortSolvency(20);
-                Assert.AreEqual(2, rep.VendorsStabilized);
-                Assert.AreEqual(100, rep.AfterScore);
-                Assert.AreEqual(168000L, rep.TotalCapitalInjectedCr);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(committed, "thin_hub", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastSolvencyStress.SolvencyHealthScore);
-                Assert.AreEqual(0, view.TriggerStabilizePortSolvency(20).VendorsStabilized);
             }
             finally
             {
@@ -223,13 +188,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorView_StorefrontReadinessAndFullHealer_RepairsMillsOrgsSpreadsAndSolvencyIdempotently()
+        public void CorridorView_ShowsTheStorefrontAdvice()
         {
             var host = new GameObject("PortEconomyFullHealHost");
             try
             {
-                JsonNode committed = null;
-                var view = new TacSimCorridorView(host.transform, null, (doc, _) => committed = doc, _ => { }, () => { });
+                var view = new TacSimCorridorView(host.transform, null, (_, __) => { }, _ => { }, () => { });
                 var cat = ContentStudioCatalog.Empty();
                 cat.Goods.Add(new StudioGoodEntry { Id = "metal_ore", ReferenceMajor = 70.0 });
                 cat.Goods.Add(new StudioGoodEntry { Id = "metals", ReferenceMajor = 200.0 });
@@ -279,25 +243,67 @@ namespace TacSim.Tests
                 Assert.AreEqual(6, view.LastStorefrontReadiness.TotalErrors);
                 Assert.AreEqual(4, view.LastStorefrontReadiness.TotalWarnings);
                 Assert.AreEqual("F", view.LastStorefrontReadiness.Grade);
-
-                var res = view.TriggerHealPortStorefrontFull();
-                Assert.IsTrue(res.Changed);
-                Assert.AreEqual(1, res.SynthesizedOrgsCount);
-                Assert.AreEqual(4, res.RepairedMillsCount);
-                Assert.AreEqual(2, res.RepairedQuotesAndStockCount);
-                Assert.AreEqual(100, res.AfterScore);
-                Assert.AreEqual("A", res.AfterGrade);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(committed, "broken_port", cat);
-                Assert.IsTrue(view.LastStorefrontReadiness.ReadyForRelease);
-                Assert.AreEqual(0, view.LastStorefrontReadiness.AutoFixableCount);
-                Assert.IsFalse(TacSimStorefrontEconomicsModel.HealPortStorefrontFull(committed, "broken_port", cat.Goods, 30, 100).Changed);
             }
             finally
             {
                 Object.DestroyImmediate(host);
             }
+        }
+
+        // B-186: the loader refuses a vendor at a mining site, so a site without one lacks nothing.
+        [Test]
+        public void MiningSites_HaveNoStorefrontFindingAndTakeNoVendor()
+        {
+            var empty = JsonNode.Parse(@"{ ""venue"": ""New Outpost"", ""orgs"": [], ""vendors"": [] }");
+            var found = TacSimStorefrontEconomicsModel.AnalyzePortReadiness(empty, null, 30, 50).Findings;
+            Assert.AreEqual(1, found.Count);
+            Assert.AreEqual("EMPTY_STOREFRONT_PORT", found[0].Code);
+
+            empty["site"] = JsonNode.NewObject();
+            Assert.AreEqual(0, TacSimStorefrontEconomicsModel.AnalyzePortReadiness(empty, null, 30, 50).Findings.Count);
+            Assert.AreSame(empty, TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(empty, "water_chandlery", "site", "", "", out string orgId));
+            Assert.AreEqual(string.Empty, orgId);
+        }
+
+        // B-185: a known mill kind, one clerk, boards that the port has, and objects that the author picked.
+        [Test]
+        public void StorefrontPresets_AreOnesTheLoaderTakes()
+        {
+            var port = JsonNode.Parse(@"{
+                ""venue"": ""ceres"",
+                ""rooms"": { ""exchange"": ""neighborhood.ceres_freeport.room.c07_exchange"" },
+                ""orgs"": [{ ""id"": ""occator"", ""name"": ""Occator"", ""capital_major"": 1000 }],
+                ""vendors"": [],
+                ""refinery"": { ""operator"": ""occator"" }
+            }");
+            const string counter = "neighborhood.ceres_freeport.item.exchange_manifold";
+            const string signer = "neighborhood.ceres_freeport.npc.sondergaard";
+            foreach (var preset in TacSimStorefrontEconomicsModel.StorefrontVendorPresets)
+            {
+                var next = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(port, preset.Id, "ceres_port", counter, signer, out string orgId);
+                var vendor = next["vendors"][0];
+                Assert.AreEqual(counter, vendor.Str("storefront"), preset.Id);
+                Assert.AreEqual(signer, vendor.Str("signatory"), preset.Id);
+                Assert.AreEqual(orgId, vendor.Str("org"), preset.Id);
+                Assert.AreEqual(1, next["orgs"].AsArray().FindAll(o => o.Str("id") == orgId).Count, preset.Id);
+                foreach (string side in new[] { "asks", "bids" })
+                    foreach (var line in vendor[side].AsArray())
+                        foreach (var board in line["boards"].AsArray())
+                            Assert.AreEqual("exchange", board.AsString(), preset.Id);
+                if (!vendor["mill"].IsArray) continue;
+                foreach (var mill in vendor["mill"].AsArray())
+                {
+                    CollectionAssert.Contains(new[] { "mill", "refine", "process" }, mill.Str("kind", "mill"), preset.Id);
+                    if (mill.Str("kind", "mill") == "refine") Assert.AreEqual("occator", orgId);
+                }
+            }
+
+            port["vendors"].Add(JsonNode.Parse(@"{ ""org"": ""occator"", ""agent"": ""ceres_port.clerk"" }"));
+            var second = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(port, "ore_smelter", "other", counter, signer, out _);
+            Assert.AreEqual("ceres_port.clerk", second["vendors"][1].Str("agent"));
+            StringAssert.Contains("already keep a storefront", TacSimStorefrontEconomicsModel.StorefrontPresetBlocker(port, "alloy_foundry"));
+            port.RemoveKey("refinery");
+            StringAssert.Contains("has none", TacSimStorefrontEconomicsModel.StorefrontPresetBlocker(port, "alloy_foundry"));
         }
     }
 }

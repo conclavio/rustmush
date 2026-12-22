@@ -1215,23 +1215,12 @@ namespace TacSim.UI
 
         public StudioCloneVerificationReport PreviewActiveCloneVerification(
             string newSlug,
-            string newLabel = "",
-            bool autoHeal = true)
+            string newLabel = "")
         {
             if (ActiveDocument == null || string.IsNullOrWhiteSpace(newSlug)) return null;
             var staged = Workspace != null ? Workspace.GetAllFiles() : null;
-            if (autoHeal)
-            {
-                LastCloneVerification = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
-                    ActiveDocument, SelectedDocumentId, SelectedRepoPath, newSlug, newLabel, Catalog, staged).AfterVerification;
-            }
-            else
-            {
-                var raw = TacSimPackClonerModel.CloneDocumentWithNewSlug(
-                    ActiveDocument, SelectedDocumentId, SelectedRepoPath, newSlug, newLabel);
-                LastCloneVerification = TacSimPackClonerModel.VerifyClonedPack(
-                    ActiveDocument, SelectedDocumentId, SelectedRepoPath, raw, Catalog, staged);
-            }
+            LastCloneVerification = TacSimPackClonerModel.CloneWithFreshEntryIds(
+                ActiveDocument, SelectedDocumentId, SelectedRepoPath, newSlug, newLabel, Catalog, staged).Verification;
             return LastCloneVerification;
         }
 
@@ -1247,11 +1236,11 @@ namespace TacSim.UI
             return ApplyWizardResult(res, allowPatchExisting: false);
         }
 
-        public StudioVerifiedCloneResult CloneAndHealActiveDocument(string newSlug, string newLabel = "")
+        public StudioVerifiedCloneResult CloneActiveDocumentWithFreshEntryIds(string newSlug, string newLabel = "")
         {
             if (ActiveDocument == null || string.IsNullOrWhiteSpace(newSlug)) return null;
             var staged = Workspace != null ? Workspace.GetAllFiles() : null;
-            var verified = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+            var verified = TacSimPackClonerModel.CloneWithFreshEntryIds(
                 ActiveDocument,
                 SelectedDocumentId,
                 SelectedRepoPath,
@@ -1259,8 +1248,8 @@ namespace TacSim.UI
                 newLabel,
                 Catalog,
                 staged);
-            LastCloneVerification = verified.AfterVerification;
-            if (!verified.AfterVerification.PackIdCollision)
+            LastCloneVerification = verified.Verification;
+            if (!verified.Verification.PackIdCollision)
             {
                 ApplyWizardResult(verified.Result, allowPatchExisting: false);
             }
@@ -1479,32 +1468,6 @@ namespace TacSim.UI
         {
             var preview = TacSimBatchRebalanceModel.PreviewBatchMacro(Workspace.GetAllFiles(), spec);
             return TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(Workspace.GetAllFiles(), preview.AffectedFiles, Catalog);
-        }
-
-        public TacSimBatchRebalanceModel.StudioBatchApplyWithHealResult TriggerApplyBatchMacroWithAutoHeal(StudioBatchMacroSpec spec)
-        {
-            var files = Workspace.GetAllFiles();
-            var preview = TacSimBatchRebalanceModel.PreviewBatchMacro(files, spec);
-            var res = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(files, preview.AffectedFiles, Catalog);
-            if (res.FinalUpdates.Count > 0)
-            {
-                for (int i = 0; i < res.FinalUpdates.Count; i++)
-                {
-                    var u = res.FinalUpdates[i];
-                    var existing = Workspace.Get(u.Id);
-                    JsonNode baseDoc = null;
-                    if (existing != null && !string.IsNullOrEmpty(existing.BaselinePrettyJson))
-                    {
-                        try { baseDoc = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseDoc = null; }
-                    }
-                    Workspace.StageEdit(u.Id, u.RepoPath, baseDoc, u.NextDoc, existing?.LatchedVersion);
-                }
-                LastPreflightResult = null;
-                _prConfirmArmed = false;
-                StatusMessage = res.Summary;
-                RefreshAllViews();
-            }
-            return res;
         }
 
         public StudioPackDependencyDagReport AnalyzeWorkspaceDependencyDag()
@@ -1761,34 +1724,6 @@ namespace TacSim.UI
                 LastWorkspaceQualityRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Workspace.GetAllFiles(), Catalog);
                 LastWorkspaceQualityDelta = TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(Workspace.GetAllFiles(), Catalog);
                 LastWorkspaceReleasePrep = TacSimPrReadinessModel.AnalyzeReleasePrep(Workspace.GetAllFiles(), Catalog?.Packs);
-                StatusMessage = res.Summary;
-                RefreshAllViews();
-            }
-            return res;
-        }
-
-        public StudioWorkspaceBatchHealResult TriggerHealAllStagedPacks()
-        {
-            var res = TacSimWorkspaceQualityRollupModel.HealStagedPacks(Workspace.GetAllFiles(), Catalog);
-            if (res.Healed)
-            {
-                for (int i = 0; i < res.HealedFiles.Count; i++)
-                {
-                    var hf = res.HealedFiles[i];
-                    var existing = Workspace.Get(hf.Id);
-                    if (existing != null)
-                    {
-                        JsonNode baseDoc = null;
-                        if (!string.IsNullOrEmpty(existing.BaselinePrettyJson))
-                        {
-                            try { baseDoc = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseDoc = null; }
-                        }
-                        Workspace.StageEdit(hf.Id, existing.RepoPath, baseDoc, hf.NextDoc, existing.LatchedVersion);
-                    }
-                }
-                LastPreflightResult = null;
-                _prConfirmArmed = false;
-                LastWorkspaceQualityRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Workspace.GetAllFiles(), Catalog);
                 StatusMessage = res.Summary;
                 RefreshAllViews();
             }
@@ -2514,36 +2449,6 @@ namespace TacSim.UI
         {
             LastCatalogDomainCoverage = TacSimStudioHealthDashboardModel.AuditCatalogDomainCoverage(Catalog, Workspace);
             return LastCatalogDomainCoverage;
-        }
-
-        public StudioLiveOneClickFixResult TriggerLiveCommandCenterOneClickFix()
-        {
-            var res = TacSimStudioHealthDashboardModel.ExecuteLiveOneClickFix(Catalog, Workspace);
-            if (res.Applied && Workspace != null)
-            {
-                for (int i = 0; i < res.UpdatedDocs.Count; i++)
-                {
-                    var upd = res.UpdatedDocs[i];
-                    var existing = Workspace.Get(upd.Id);
-                    if (existing == null) continue;
-                    JsonNode baseline = null;
-                    if (!string.IsNullOrWhiteSpace(existing.BaselinePrettyJson))
-                    {
-                        try { baseline = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseline = null; }
-                    }
-                    Workspace.StageEdit(existing.Id, existing.RepoPath, baseline, upd.NextDoc, existing.LatchedVersion);
-                    if (string.Equals(SelectedDocumentId, upd.Id, StringComparison.Ordinal))
-                    {
-                        ActiveDocument = upd.NextDoc;
-                    }
-                }
-            }
-            LastLiveCommandCenter = res.AfterReport;
-            LastReleaseScorecard = res.AfterReport.Scorecard;
-            LastExecutiveDashboard = res.AfterReport.Scorecard.Dashboard;
-            StatusMessage = res.Summary;
-            RefreshBanner();
-            return res;
         }
 
         public string ExportReleaseTriageMarkdown()

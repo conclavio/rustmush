@@ -1,5 +1,5 @@
 // Unity Content Studio Industry Recipe Facility Load, Canonical Schema & Margin Balance Auditor
-// + 1-Click Pack-Wide Industry Healer — parity with web/src/lib/content/industry-facility-audit.ts.
+// The scores here are advice. In parity with web/src/lib/content/industry-facility-audit.ts.
 using System;
 using System.Collections.Generic;
 using TacSim.Core;
@@ -324,137 +324,6 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static JsonNode RebalanceWorkUnits(JsonNode doc, string recipeId, IReadOnlyList<StudioGoodEntry> goods, out int nextWorkUnits, double targetCrPerHour = 120.0)
-        {
-            nextWorkUnits = 1;
-            if (doc == null || !doc.IsObject) return doc;
-            var next = doc.Clone();
-            var entry = next["entries"].IsObject ? next["entries"][recipeId] : null;
-            if (entry == null || !entry.IsObject || entry.Str("kind", string.Empty) != "recipe") return doc;
-            var def = entry["def"];
-            var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goods);
-            double baseVal = econ.GrossMarginCr > 0.0 ? econ.GrossMarginCr : econ.OutputValueCr;
-            nextWorkUnits = Math.Max(1, (int)Math.Round(baseVal / Math.Max(10.0, targetCrPerHour), MidpointRounding.AwayFromZero));
-            def["work_units"] = JsonNode.FromLong(nextWorkUnits);
-            return next;
-        }
-
-        private static bool MergeIoLines(JsonNode arrNode, out JsonNode mergedArr, out List<string> commodities)
-        {
-            mergedArr = JsonNode.NewArray();
-            commodities = new List<string>();
-            var arr = arrNode.AsArray();
-            if (arr == null) return false;
-            var sums = new Dictionary<string, long>(StringComparer.Ordinal);
-            bool changed = false;
-            for (int i = 0; i < arr.Count; i++)
-            {
-                if (!arr[i].IsObject) { changed = true; continue; }
-                string comm = arr[i].Str("commodity", string.Empty).Trim();
-                long rawU = arr[i].Long("units", 0L);
-                long clampedU = Math.Max(1L, Math.Min(MaxRecipeUnits, rawU));
-                if (string.IsNullOrEmpty(comm)) { changed = true; continue; }
-                if (clampedU != rawU) changed = true;
-                if (sums.ContainsKey(comm)) { changed = true; sums[comm] = Math.Min(MaxRecipeUnits, sums[comm] + clampedU); }
-                else { commodities.Add(comm); sums[comm] = clampedU; }
-            }
-            for (int i = 0; i < commodities.Count; i++)
-            {
-                var line = JsonNode.NewObject();
-                line.AsObject()["commodity"] = JsonNode.FromString(commodities[i]);
-                line.AsObject()["units"] = JsonNode.FromLong(sums[commodities[i]]);
-                mergedArr.AsArray().Add(line);
-            }
-            return changed;
-        }
-
-        public static JsonNode RepairIndustryPack(
-            JsonNode doc,
-            IReadOnlyList<StudioGoodEntry> goods,
-            out int fixedCount,
-            double targetCrPerHour = 120.0)
-        {
-            fixedCount = 0;
-            if (doc == null || !doc["entries"].IsObject) return doc;
-            var before = Audit(doc, goods);
-            var outlierIds = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < before.Findings.Count; i++)
-            {
-                if (before.Findings[i].Code == "CR_PER_HOUR_OUTLIER")
-                    outlierIds.Add(before.Findings[i].RecipeId);
-            }
-
-            var next = doc.Clone();
-            var entries = next["entries"].AsObject();
-            if (entries == null) return doc;
-
-            foreach (var kv in entries)
-            {
-                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "recipe") continue;
-                var def = kv.Value["def"];
-                if (!def.IsObject) continue;
-                var defObj = def.AsObject();
-
-                if (MergeIoLines(def["inputs"], out var mergedIn, out _) && mergedIn.AsArray().Count > 0)
-                {
-                    defObj["inputs"] = mergedIn;
-                    fixedCount++;
-                }
-                bool outChanged = MergeIoLines(def["outputs"], out var mergedOut, out var outComms);
-                if (outChanged && mergedOut.AsArray().Count > 0)
-                {
-                    defObj["outputs"] = mergedOut;
-                    fixedCount++;
-                }
-
-                if (def["output_lots"] != null && def["output_lots"].Kind == JsonKind.String)
-                {
-                    string ol = def.Str("output_lots", string.Empty);
-                    if (ol != "pooled" && ol != "each")
-                    {
-                        bool serial = outComms.Exists(c => c.StartsWith("tacsim.part.", StringComparison.Ordinal) || c.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal));
-                        defObj["output_lots"] = JsonNode.FromString(serial ? "each" : "pooled");
-                        fixedCount++;
-                    }
-                }
-
-                var reqs = def["requires"].AsArray();
-                bool hasReq = false;
-                if (reqs != null)
-                {
-                    for (int i = 0; i < reqs.Count; i++)
-                        if (!string.IsNullOrWhiteSpace(reqs[i].AsString(string.Empty))) { hasReq = true; break; }
-                }
-                if (!hasReq)
-                {
-                    bool isHull = outComms.Exists(c => c.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal));
-                    var reqArr = JsonNode.NewArray();
-                    reqArr.AsArray().Add(JsonNode.FromString(isHull ? "tacsim.yard" : "tacsim.works"));
-                    defObj["requires"] = reqArr;
-                    fixedCount++;
-                }
-
-                long rawWu = def.Long("work_units", 0L);
-                if (rawWu <= 0L || rawWu > MaxRecipeUnits || outlierIds.Contains(kv.Key))
-                {
-                    var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goods);
-                    double baseVal = econ.GrossMarginCr > 0.0 ? econ.GrossMarginCr : econ.OutputValueCr;
-                    long nextWu = rawWu > MaxRecipeUnits && !outlierIds.Contains(kv.Key)
-                        ? MaxRecipeUnits
-                        : (baseVal > 0.0
-                            ? Math.Max(1L, Math.Min(MaxRecipeUnits, (long)Math.Round(baseVal / Math.Max(10.0, targetCrPerHour), MidpointRounding.AwayFromZero)))
-                            : 1L);
-                    if (nextWu != rawWu)
-                    {
-                        defObj["work_units"] = JsonNode.FromLong(nextWu);
-                        fixedCount++;
-                    }
-                }
-            }
-
-            return fixedCount > 0 ? next : doc;
-        }
-
         // =========================================================================
         // Industry Recipe Archetype Presets & Supply-Chain Bottleneck Balancer (PR 151)
         // =========================================================================
@@ -477,13 +346,6 @@ namespace TacSim.UI
             public int BottleneckCount;
             public string WorstBottleneckCommodity = string.Empty;
             public int BalancedChainScore = 100;
-        }
-
-        public sealed class StudioAutoBalanceReport
-        {
-            public int AdjustedCount;
-            public double PreviousMedianCrPerHour;
-            public double NextMedianCrPerHour;
         }
 
         private static JsonNode MakeIoLine(string commodity, long units)
@@ -667,67 +529,8 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static JsonNode AutoBalanceAllRecipeWorkUnits(
-            JsonNode doc,
-            IReadOnlyList<StudioGoodEntry> goods,
-            out StudioAutoBalanceReport report,
-            double targetCrPerHour = 120.0)
-        {
-            report = new StudioAutoBalanceReport();
-            if (doc == null || !doc["entries"].IsObject) return doc;
-            var before = Audit(doc, goods);
-            report.PreviousMedianCrPerHour = before.MedianCrPerHour;
-
-            var goodLookup = new Dictionary<string, StudioGoodEntry>(StringComparer.Ordinal);
-            if (goods != null)
-            {
-                for (int i = 0; i < goods.Count; i++)
-                    goodLookup[goods[i].Id] = goods[i];
-            }
-
-            var next = doc.Clone();
-            var entries = next["entries"].AsObject();
-            double safeTarget = Math.Max(10.0, targetCrPerHour);
-            int adjusted = 0;
-
-            foreach (var kv in entries)
-            {
-                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "recipe") continue;
-                var def = kv.Value["def"];
-                if (!def.IsObject) continue;
-                var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goods);
-                bool outputsKit = false;
-                for (int oi = 0; oi < econ.Outputs.Count; oi++)
-                {
-                    string cid = econ.Outputs[oi].Commodity;
-                    if (cid.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal) ||
-                        (goodLookup.TryGetValue(cid, out var meta) && string.Equals(meta.GoodClass, "kit", StringComparison.Ordinal)))
-                    {
-                        outputsKit = true;
-                        break;
-                    }
-                }
-                if (outputsKit || econ.UnknownCommodities.Count > 0 || econ.GrossMarginCr <= 0.0) continue;
-
-                long nextWu = Math.Max(1L, Math.Min(MaxRecipeUnits, (long)Math.Round(econ.GrossMarginCr / safeTarget, MidpointRounding.AwayFromZero)));
-                long curWu = def.Long("work_units", 0L);
-                if (nextWu != curWu)
-                {
-                    def.AsObject()["work_units"] = JsonNode.FromLong(nextWu);
-                    adjusted++;
-                }
-            }
-
-            var outDoc = adjusted > 0 ? next : doc;
-            var after = Audit(outDoc, goods);
-            report.AdjustedCount = adjusted;
-            report.NextMedianCrPerHour = after.MedianCrPerHour;
-            return outDoc;
-        }
-
         // =========================================================================
-        // Unified Industry Facility & Supply-Chain Readiness Scorecard &
-        // 1-Click 4-Stage Full Industry Healer (PR 213, Engine #95)
+        // Industry facility and supply-chain advice (PR 213, Engine #95)
         // =========================================================================
 
         public sealed class StudioIndustryReadinessFinding
@@ -737,7 +540,6 @@ namespace TacSim.UI
             public string RecipeId = string.Empty;
             public string Label = string.Empty;
             public string Message = string.Empty;
-            public bool AutoFixable;
         }
 
         public sealed class StudioIndustryPackReadinessReport
@@ -760,46 +562,12 @@ namespace TacSim.UI
             public double MedianCrPerHour;
             public int TotalErrors;
             public int TotalWarnings;
-            public int AutoFixableCount;
             public int ReadinessScore = 100;
             public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioIndustryReadinessFinding> Findings = new List<StudioIndustryReadinessFinding>();
             public string NextPriorityAction = string.Empty;
         }
-
-        public sealed class StudioIndustryPackFullHealResult
-        {
-            public JsonNode Doc;
-            public bool Changed;
-            public bool StampedStarterChain;
-            public int SeededRecipesCount;
-            public int StructuralFixCount;
-            public int SchemaFixCount;
-            public int UnderwaterFixedCount;
-            public int ConvergenceFixCount;
-            public int TotalFixes;
-            public int BeforeScore;
-            public int AfterScore;
-            public string BeforeGrade = "A";
-            public string AfterGrade = "A";
-        }
-
-        private static readonly HashSet<string> AlwaysAutoFixCodes = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "EMPTY_INDUSTRY_PACK",
-            "EMPTY_RECIPE_IO",
-            "TOO_MANY_RECIPE_LINES",
-            "NON_POSITIVE_WORK_UNITS",
-            "WORK_UNITS_EXCEEDS_MAX",
-            "DUPLICATE_RECIPE_IO",
-            "NON_POSITIVE_IO_UNITS",
-            "IO_UNITS_EXCEEDS_MAX",
-            "SELF_CYCLE_RECIPE",
-            "INVALID_OUTPUT_LOTS",
-            "MISSING_FACILITY_REQ",
-            "CR_PER_HOUR_OUTLIER",
-        };
 
         private static string GradeFromReadinessScore(int score)
         {
@@ -832,16 +600,7 @@ namespace TacSim.UI
             var supply = TacSimSupplyChainModel.Build(doc, goods);
             var bottlenecks = AnalyzeSupplyChainBottlenecks(doc);
 
-            var goodLookup = new Dictionary<string, StudioGoodEntry>(StringComparer.Ordinal);
-            if (goods != null)
-            {
-                for (int i = 0; i < goods.Count; i++)
-                    goodLookup[goods[i].Id] = goods[i];
-            }
-
             var selfCycleCommsAll = new HashSet<string>(StringComparer.Ordinal);
-            var underwaterFixableIds = new HashSet<string>(StringComparer.Ordinal);
-            var underwaterSet = new HashSet<string>(supply.UnderwaterRecipeIds, StringComparer.Ordinal);
 
             var entries = doc != null && doc.IsObject ? doc["entries"].AsObject() : null;
             if (entries != null)
@@ -857,19 +616,6 @@ namespace TacSim.UI
                     for (int i = 0; i < outComms.Count; i++)
                     {
                         if (inSet.Contains(outComms[i])) selfCycleCommsAll.Add(outComms[i]);
-                    }
-                    if (underwaterSet.Contains(kv.Key))
-                    {
-                        bool hasPricedOut = false;
-                        for (int i = 0; i < outComms.Count; i++)
-                        {
-                            if (goodLookup.TryGetValue(outComms[i], out var g) && g.ReferenceMajor > 0.0)
-                            {
-                                hasPricedOut = true;
-                                break;
-                            }
-                        }
-                        if (hasPricedOut) underwaterFixableIds.Add(kv.Key);
                     }
                 }
             }
@@ -958,8 +704,6 @@ namespace TacSim.UI
             for (int i = 0; i < audit.Findings.Count; i++)
             {
                 var f = audit.Findings[i];
-                bool fixable = AlwaysAutoFixCodes.Contains(f.Code) ||
-                               (f.Code == "UNDERWATER_RECIPE" && underwaterFixableIds.Contains(f.RecipeId));
                 rep.Findings.Add(new StudioIndustryReadinessFinding
                 {
                     Severity = f.Severity,
@@ -967,7 +711,6 @@ namespace TacSim.UI
                     RecipeId = f.RecipeId,
                     Label = f.Label,
                     Message = f.Message,
-                    AutoFixable = fixable,
                 });
             }
 
@@ -979,8 +722,7 @@ namespace TacSim.UI
                     Code = "EMPTY_INDUSTRY_PACK",
                     RecipeId = string.Empty,
                     Label = "Industry Pack",
-                    Message = "Industry pack contains no recipes; stamp starter smelting/alloy chain.",
-                    AutoFixable = true,
+                    Message = "Industry pack contains no recipes.",
                 });
             }
 
@@ -995,7 +737,6 @@ namespace TacSim.UI
                     RecipeId = string.Empty,
                     Label = row.Commodity,
                     Message = $"{row.Commodity} supply bottleneck ({row.ProducedPerHour:0.##}/hr produced vs {row.ConsumedPerHour:0.##}/hr consumed, {row.CoveragePct}% coverage).",
-                    AutoFixable = false,
                 });
             }
 
@@ -1009,39 +750,31 @@ namespace TacSim.UI
                     RecipeId = string.Empty,
                     Label = comm,
                     Message = $"Multi-hop cyclic BOM detected for {comm}; break circular recipe dependency.",
-                    AutoFixable = false,
                 });
             }
 
             int errs = 0;
             int warns = 0;
-            int fixableCount = 0;
             for (int i = 0; i < rep.Findings.Count; i++)
             {
                 var f = rep.Findings[i];
                 if (f.Severity == "error") errs++;
                 else warns++;
-                if (f.AutoFixable) fixableCount++;
             }
 
             rep.TotalErrors = errs;
             rep.TotalWarnings = warns;
-            rep.AutoFixableCount = fixableCount;
             rep.ReadinessScore = Math.Max(0, 100 - errs * 15 - warns * 6);
             rep.Grade = GradeFromReadinessScore(rep.ReadinessScore);
             rep.ReadyForRelease = errs == 0 && rep.ReadinessScore >= 80;
 
             if (errs == 0 && warns == 0)
             {
-                rep.NextPriorityAction = "Industry pack is release-ready with balanced margins and clean supply flow.";
+                rep.NextPriorityAction = "This audit found nothing to change.";
             }
             else if (audit.RecipeCount == 0)
             {
-                rep.NextPriorityAction = "Run Heal Industry Pack to stamp the starter ore-milling and alloy-smelting chain.";
-            }
-            else if (fixableCount > 0)
-            {
-                rep.NextPriorityAction = $"Run Heal Industry Pack to auto-repair {fixableCount} structural, margin, and outlier issue(s).";
+                rep.NextPriorityAction = "Add a recipe.";
             }
             else if (rep.BomCycleCommodities.Count > 0)
             {
@@ -1057,237 +790,11 @@ namespace TacSim.UI
             }
             else
             {
-                rep.NextPriorityAction = $"Review remaining {rep.Findings.Count} industry audit finding(s) before release.";
+                rep.NextPriorityAction = $"Review {rep.Findings.Count} industry audit finding(s).";
             }
 
             return rep;
         }
 
-        private static string PickFallbackCommodity(string[] candidates, HashSet<string> excluded, string defaultFallback)
-        {
-            for (int i = 0; i < candidates.Length; i++)
-            {
-                if (!excluded.Contains(candidates[i])) return candidates[i];
-            }
-            return defaultFallback;
-        }
-
-        public static StudioIndustryPackFullHealResult HealPackFull(
-            JsonNode doc,
-            IReadOnlyList<StudioGoodEntry> goods,
-            double targetCrPerHour = 120.0,
-            double targetMarginPct = 25.0)
-        {
-            var before = AnalyzePackReadiness(doc, goods);
-            var res = new StudioIndustryPackFullHealResult
-            {
-                Doc = doc,
-                BeforeScore = before.ReadinessScore,
-                AfterScore = before.ReadinessScore,
-                BeforeGrade = before.Grade,
-                AfterGrade = before.Grade,
-            };
-            if (doc == null || !doc.IsObject) return res;
-
-            var workDoc = doc.Clone();
-            if (!workDoc["entries"].IsObject) workDoc["entries"] = JsonNode.NewObject();
-
-            // Stage 1a: Empty pack bootstrap
-            var initEntries = workDoc["entries"].AsObject();
-            int recipeCount = 0;
-            foreach (var kv in initEntries)
-            {
-                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "recipe") recipeCount++;
-            }
-            if (recipeCount == 0)
-            {
-                workDoc = StampIndustryRecipePreset(workDoc, "ore_milling", out _);
-                workDoc = StampIndustryRecipePreset(workDoc, "alloy_smelting", out _);
-                res.StampedStarterChain = true;
-                res.SeededRecipesCount = 2;
-            }
-
-            // Stage 1b: Structural I/O backfill & self-cycle break
-            var s1Entries = workDoc["entries"].AsObject();
-            var s1Keys = new List<string>(s1Entries.Keys);
-            s1Keys.Sort(StringComparer.Ordinal);
-            var inCandidates = new[] { "carbon_ore", "metal_ore", "metals" };
-            var outCandidates = new[] { "structural_alloys", "industrial_parts", "metals" };
-
-            for (int ki = 0; ki < s1Keys.Count; ki++)
-            {
-                string id = s1Keys[ki];
-                var entry = s1Entries[id];
-                if (entry == null || !entry.IsObject || entry.Str("kind", string.Empty) != "recipe") continue;
-                var def = entry["def"];
-                if (def == null || !def.IsObject)
-                {
-                    var newDef = JsonNode.NewObject();
-                    newDef["label"] = JsonNode.FromString(id);
-                    var reqs = JsonNode.NewArray();
-                    reqs.AsArray().Add(JsonNode.FromString("tacsim.works"));
-                    newDef["requires"] = reqs;
-                    newDef["work_units"] = JsonNode.FromLong(1L);
-                    newDef["output_lots"] = JsonNode.FromString("pooled");
-                    var ins = JsonNode.NewArray();
-                    ins.AsArray().Add(MakeIoLine("carbon_ore", 2L));
-                    newDef["inputs"] = ins;
-                    var outs = JsonNode.NewArray();
-                    outs.AsArray().Add(MakeIoLine("structural_alloys", 1L));
-                    newDef["outputs"] = outs;
-                    entry.AsObject()["def"] = newDef;
-                    res.StructuralFixCount++;
-                    continue;
-                }
-
-                var defObj = def.AsObject();
-                var inComms = ExtractValidCommodities(def["inputs"]);
-                var outComms = ExtractValidCommodities(def["outputs"]);
-
-                if (inComms.Count == 0)
-                {
-                    var outSet = new HashSet<string>(outComms, StringComparer.Ordinal);
-                    string fbIn = PickFallbackCommodity(inCandidates, outSet, "carbon_ore");
-                    var ins = JsonNode.NewArray();
-                    ins.AsArray().Add(MakeIoLine(fbIn, 2L));
-                    defObj["inputs"] = ins;
-                    inComms = new List<string> { fbIn };
-                    res.StructuralFixCount++;
-                }
-
-                if (outComms.Count == 0)
-                {
-                    var inSet = new HashSet<string>(inComms, StringComparer.Ordinal);
-                    string fbOut = PickFallbackCommodity(outCandidates, inSet, "structural_alloys");
-                    var outs = JsonNode.NewArray();
-                    outs.AsArray().Add(MakeIoLine(fbOut, 1L));
-                    defObj["outputs"] = outs;
-                    outComms = new List<string> { fbOut };
-                    res.StructuralFixCount++;
-                }
-
-                var inSetAll = new HashSet<string>(inComms, StringComparer.Ordinal);
-                var outSetAll = new HashSet<string>(outComms, StringComparer.Ordinal);
-                var overlap = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var c in outSetAll)
-                {
-                    if (inSetAll.Contains(c)) overlap.Add(c);
-                }
-
-                if (overlap.Count > 0)
-                {
-                    bool hasNonOverlapIn = false;
-                    for (int i = 0; i < inComms.Count; i++)
-                        if (!overlap.Contains(inComms[i])) { hasNonOverlapIn = true; break; }
-                    bool hasNonOverlapOut = false;
-                    for (int i = 0; i < outComms.Count; i++)
-                        if (!overlap.Contains(outComms[i])) { hasNonOverlapOut = true; break; }
-
-                    if (hasNonOverlapIn && def["inputs"].IsArray)
-                    {
-                        var filtered = JsonNode.NewArray();
-                        var curIns = def["inputs"].AsArray();
-                        for (int i = 0; i < curIns.Count; i++)
-                        {
-                            if (!curIns[i].IsObject) continue;
-                            string comm = curIns[i].Str("commodity", string.Empty).Trim();
-                            if (!string.IsNullOrEmpty(comm) && !overlap.Contains(comm))
-                                filtered.AsArray().Add(curIns[i].Clone());
-                        }
-                        defObj["inputs"] = filtered;
-                        res.StructuralFixCount++;
-                    }
-                    else if (hasNonOverlapOut && def["outputs"].IsArray)
-                    {
-                        var filtered = JsonNode.NewArray();
-                        var curOuts = def["outputs"].AsArray();
-                        for (int i = 0; i < curOuts.Count; i++)
-                        {
-                            if (!curOuts[i].IsObject) continue;
-                            string comm = curOuts[i].Str("commodity", string.Empty).Trim();
-                            if (!string.IsNullOrEmpty(comm) && !overlap.Contains(comm))
-                                filtered.AsArray().Add(curOuts[i].Clone());
-                        }
-                        defObj["outputs"] = filtered;
-                        res.StructuralFixCount++;
-                    }
-                    else
-                    {
-                        string replacementOut = inSetAll.Contains("structural_alloys")
-                            ? "industrial_parts"
-                            : "structural_alloys";
-                        var outs = JsonNode.NewArray();
-                        outs.AsArray().Add(MakeIoLine(replacementOut, 1L));
-                        defObj["outputs"] = outs;
-                        res.StructuralFixCount++;
-                    }
-                }
-            }
-
-            // Stage 2a: Canonical schema, duplicate merge, unit bounds, facility & outlier repair
-            workDoc = RepairIndustryPack(workDoc, goods, out int schemaFixes, targetCrPerHour);
-            res.SchemaFixCount = schemaFixes;
-
-            // Stage 2b: Post-merge 16-line cap trim
-            var s2Clone = workDoc.Clone();
-            var s2Entries = s2Clone["entries"].AsObject();
-            bool trimmedAny = false;
-            if (s2Entries != null)
-            {
-                var s2Keys = new List<string>(s2Entries.Keys);
-                s2Keys.Sort(StringComparer.Ordinal);
-                for (int ki = 0; ki < s2Keys.Count; ki++)
-                {
-                    var entry = s2Entries[s2Keys[ki]];
-                    if (entry == null || !entry.IsObject || entry.Str("kind", string.Empty) != "recipe") continue;
-                    var def = entry["def"];
-                    if (def == null || !def.IsObject) continue;
-                    var ins = def["inputs"].AsArray();
-                    if (ins != null && ins.Count > MaxRecipeLines)
-                    {
-                        var trimmed = JsonNode.NewArray();
-                        for (int i = 0; i < MaxRecipeLines; i++) trimmed.AsArray().Add(ins[i].Clone());
-                        def.AsObject()["inputs"] = trimmed;
-                        res.StructuralFixCount++;
-                        trimmedAny = true;
-                    }
-                    var outs = def["outputs"].AsArray();
-                    if (outs != null && outs.Count > MaxRecipeLines)
-                    {
-                        var trimmed = JsonNode.NewArray();
-                        for (int i = 0; i < MaxRecipeLines; i++) trimmed.AsArray().Add(outs[i].Clone());
-                        def.AsObject()["outputs"] = trimmed;
-                        res.StructuralFixCount++;
-                        trimmedAny = true;
-                    }
-                }
-            }
-            if (trimmedAny) workDoc = s2Clone;
-
-            // Stage 3: Underwater margin rebalance
-            workDoc = TacSimSupplyChainModel.RebalanceUnderwaterRecipes(workDoc, goods, out var fixedUnderwaterIds, targetMarginPct);
-            res.UnderwaterFixedCount = fixedUnderwaterIds.Count;
-
-            // Stage 4: Post-rebalance outlier & bounds convergence (up to 3 passes)
-            for (int pass = 0; pass < 3; pass++)
-            {
-                workDoc = RepairIndustryPack(workDoc, goods, out int convFixes, targetCrPerHour);
-                if (convFixes == 0) break;
-                res.ConvergenceFixCount += convFixes;
-            }
-
-            res.TotalFixes = res.SeededRecipesCount +
-                             res.StructuralFixCount +
-                             res.SchemaFixCount +
-                             res.UnderwaterFixedCount +
-                             res.ConvergenceFixCount;
-            res.Changed = res.TotalFixes > 0;
-            res.Doc = res.Changed ? workDoc : doc;
-
-            var after = AnalyzePackReadiness(res.Doc, goods);
-            res.AfterScore = after.ReadinessScore;
-            res.AfterGrade = after.Grade;
-            return res;
-        }
     }
 }

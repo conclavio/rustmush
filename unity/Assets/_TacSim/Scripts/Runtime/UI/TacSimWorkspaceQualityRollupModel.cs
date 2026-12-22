@@ -1,5 +1,8 @@
-// Pure DOM-free Cross-Workspace Multi-Pack Content Quality Rollup & 1-Click Batch Studio Healer
-// for Unity Content Studio (parity with web/src/lib/content/workspace-quality-rollup.ts — Engine #100).
+// The advice score of every staged pack, Heal All, and the pull request's release pipeline
+// (parity with web/src/lib/content/workspace-quality-rollup.ts).
+// These scores are advice (Q-53-20): the server's check decides what a pack is worth. Heal All
+// changes only what the loader refuses, or a pin that is out of date, and its caller shows every
+// change before it applies one (Q-53-21).
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -191,7 +194,44 @@ namespace TacSim.UI
             return "unsupported";
         }
 
+        /// <summary>
+        /// The server's catalog with the staged packs laid over it, so that a reference to something new in
+        /// the same workspace is a good one. A list that the server has not sent stays empty: a pack that
+        /// names an entry of it is then not judged.
+        /// </summary>
+        private static ContentStudioCatalog StagedCatalog(IReadOnlyList<StagedContentFile> files, ContentStudioCatalog catalog)
+        {
+            if (catalog == null) return null;
+            var laid = TacSimStagedCatalogOverlayModel.BuildEffectiveCatalog(files, catalog).Catalog;
+            if (catalog.Stations.Count == 0) laid.Stations.Clear();
+            if (catalog.Npcs.Count == 0) laid.Npcs.Clear();
+            if (catalog.Goods.Count == 0) laid.Goods.Clear();
+            if (catalog.Units.Count == 0) laid.Units.Clear();
+            if (catalog.Ports.Count == 0) laid.Ports.Clear();
+            return laid;
+        }
+
+        /// <summary>The domains whose own healer changes only what the loader refuses, or a pin that is out of date.</summary>
+        private static readonly HashSet<string> LoaderHealDomains = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "quest", "space_fit", "ground_weapon", "space_mount", "sensor_ew", "ballistics_power", "hull_layup",
+        };
+
         private static StudioWorkspaceFileQualityRow EvaluateSingleFile(
+            string id,
+            string repoPath,
+            JsonNode doc,
+            ContentStudioCatalog catalog)
+        {
+            var row = AuditSingleFile(id, repoPath, doc, catalog);
+            // The other healers also mend matters of taste, so Heal All runs them only on a pack with an error.
+            if (row.ErrorCount == 0 && !LoaderHealDomains.Contains(row.Domain)) row.AutoFixableCount = 0;
+            // A station's healer writes prose, and Heal All writes none.
+            if (row.Domain == "station") row.AutoFixableCount = 0;
+            return row;
+        }
+
+        private static StudioWorkspaceFileQualityRow AuditSingleFile(
             string id,
             string repoPath,
             JsonNode doc,
@@ -249,8 +289,8 @@ namespace TacSim.UI
                         WarningCount = r.Audit.WarningCount,
                         AutoFixableCount = autoFix,
                         NextAction = r.NeedsHealing
-                            ? "Repair quest prerequisite graph, broken refs, and prose bounds"
-                            : "Quest campaign integrity passed",
+                            ? "Heal the quest fields that the server refuses"
+                            : "Nothing to change",
                     };
                 }
                 case "look":
@@ -371,7 +411,6 @@ namespace TacSim.UI
                         r.HubsMissingProvisions.Count +
                         r.ThinCapitalHubs.Count +
                         r.AsymmetricPairCount;
-                    int autoFix = r.NeedsHealing ? Math.Max(1, warnCount) : 0;
                     bool ready = r.NetworkErrorCount == 0 && r.ReadinessScore >= 75;
                     return new StudioWorkspaceFileQualityRow
                     {
@@ -381,10 +420,8 @@ namespace TacSim.UI
                         ReadyForRelease = ready,
                         ErrorCount = r.NetworkErrorCount,
                         WarningCount = warnCount,
-                        AutoFixableCount = autoFix,
-                        NextAction = r.NeedsHealing
-                            ? "Heal corridor return legs, supplies, and hub capital"
-                            : "Corridor service readiness passed",
+                        AutoFixableCount = 0,
+                        NextAction = warnCount > 0 ? "Look at the one-way legs, supplies and hub capital" : "Nothing to change",
                     };
                 }
                 case "goods":
@@ -413,7 +450,7 @@ namespace TacSim.UI
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
-                        AutoFixableCount = r.AutoFixableCount,
+                        AutoFixableCount = 0,
                         NextAction = r.NextPriorityAction,
                     };
                 }
@@ -444,7 +481,7 @@ namespace TacSim.UI
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.TotalErrors,
                         WarningCount = r.TotalWarnings,
-                        AutoFixableCount = r.AutoFixableCount,
+                        AutoFixableCount = 0,
                         NextAction = r.NextPriorityAction,
                     };
                 }
@@ -613,7 +650,7 @@ namespace TacSim.UI
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.ErrorCount,
                         WarningCount = r.WarningCount,
-                        AutoFixableCount = r.AutoFixableCount,
+                        AutoFixableCount = 0,
                         NextAction = r.NextPriorityAction,
                     };
                 }
@@ -628,7 +665,7 @@ namespace TacSim.UI
                         ReadyForRelease = r.ReadyForRelease,
                         ErrorCount = r.ErrorCount,
                         WarningCount = r.WarningCount,
-                        AutoFixableCount = r.AutoFixableCount,
+                        AutoFixableCount = 0,
                         NextAction = r.NextPriorityAction,
                     };
                 }
@@ -685,17 +722,8 @@ namespace TacSim.UI
             actionsCount = 0;
             IReadOnlyList<StudioGoodEntry> goods = catalog != null ? catalog.Goods : null;
             IReadOnlyList<StudioUnitCatalogEntry> units = catalog != null ? catalog.Units : null;
-            IReadOnlyList<StudioPortEntry> ports = catalog != null ? catalog.Ports : null;
-
             switch (domain)
             {
-                case "station":
-                {
-                    var r = TacSimStationReleaseGateModel.HealStationFull(doc, catalog);
-                    healed = r.Healed;
-                    actionsCount = r.TotalActions;
-                    return r.Doc;
-                }
                 case "unit":
                 {
                     var r = TacSimUnitReleaseGateModel.HealUnitFull(doc);
@@ -763,13 +791,6 @@ namespace TacSim.UI
                     healed = r.Changed && actionsCount > 0;
                     return r.Doc;
                 }
-                case "corridor":
-                {
-                    var next = TacSimCorridorNetworkAuditModel.HealNetworkServices(doc, out var r);
-                    actionsCount = r.ReturnRoutesAdded + r.EssentialSuppliesAdded + r.HubsRecapitalized + r.AsymmetricFixed;
-                    healed = r.Healed && actionsCount > 0;
-                    return next;
-                }
                 case "goods":
                 {
                     var r = TacSimGoodsAuditModel.HealCatalogFull(doc);
@@ -777,24 +798,10 @@ namespace TacSim.UI
                     healed = r.Changed && actionsCount > 0;
                     return r.Doc;
                 }
-                case "industry":
-                {
-                    var r = TacSimIndustryAuditModel.HealPackFull(doc, goods);
-                    actionsCount = r.TotalFixes;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
                 case "hull_layup":
                 {
                     var r = TacSimHullLayupAuditModel.HealFleetPack(doc, units, goods);
                     actionsCount = r.TotalFixes;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "charter":
-                {
-                    var r = TacSimCharterContractAuditModel.HealPackFull(doc, ports);
-                    actionsCount = r.TotalActions;
                     healed = r.Changed && actionsCount > 0;
                     return r.Doc;
                 }
@@ -868,20 +875,6 @@ namespace TacSim.UI
                     healed = r.Changed && actionsCount > 0;
                     return r.Doc;
                 }
-                case "cast":
-                {
-                    var r = TacSimCastPackAuditModel.HealPackFull(doc, catalog);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
-                case "region":
-                {
-                    var r = TacSimRegionBiomeAuditModel.HealPack(doc);
-                    actionsCount = r.TotalActions;
-                    healed = r.Changed && actionsCount > 0;
-                    return r.Doc;
-                }
                 case "relay_network":
                 {
                     var stations = catalog != null ? catalog.Stations : null;
@@ -895,25 +888,31 @@ namespace TacSim.UI
             }
         }
 
+        private static void AppendAdviceTable(StringBuilder sb, IReadOnlyList<StudioWorkspaceFileQualityRow> rows)
+        {
+            sb.AppendLine("| Pack | Domain | Advice score | Issues |");
+            sb.Append("| --- | --- | --- | --- |");
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var r = rows[i];
+                sb.AppendLine();
+                sb.Append(r.Supported
+                    ? $"| `{r.Id}` | {r.Domain} | {r.ReadinessScore}% | {r.ErrorCount}e/{r.WarningCount}w |"
+                    : $"| `{r.Id}` | {r.Domain} | Not audited | 0e/0w |");
+            }
+        }
+
         private static string BuildRollupMarkdown(StudioWorkspaceQualityRollupReport rep)
         {
             var sb = new StringBuilder();
             sb.AppendLine("## Workspace Content Quality Rollup");
-            sb.AppendLine($"- **Overall Grade**: {rep.OverallGrade} ({rep.OverallScore}% — {(rep.ReadyForRelease ? "Ready for PR" : "Blocked")})");
-            sb.Append($"- **Audited Packs**: {rep.AuditedFiles} ({rep.PassingFiles} passing, {rep.BlockedFiles} blocked · {rep.TotalErrors} err, {rep.TotalWarnings} warn)");
+            sb.AppendLine($"- **Advice score**: {rep.OverallScore}%. The server's check decides.");
+            sb.Append($"- **Audited Packs**: {rep.AuditedFiles} ({rep.PassingFiles} passing, {rep.BlockedFiles} to look at · {rep.TotalErrors} err, {rep.TotalWarnings} warn)");
             if (rep.Rows.Count > 0)
             {
                 sb.AppendLine();
                 sb.AppendLine();
-                sb.AppendLine("| Pack | Domain | Grade | Score | Status | Issues |");
-                sb.AppendLine("| --- | --- | --- | --- | --- | --- |");
-                for (int i = 0; i < rep.Rows.Count; i++)
-                {
-                    var r = rep.Rows[i];
-                    string status = !r.Supported ? "Generic" : (r.ReadyForRelease ? "Ready" : "Blocked");
-                    sb.Append($"| `{r.Id}` | {r.Domain} | {r.Grade} | {r.ReadinessScore}% | {status} | {r.ErrorCount}e/{r.WarningCount}w |");
-                    if (i + 1 < rep.Rows.Count) sb.AppendLine();
-                }
+                AppendAdviceTable(sb, rep.Rows);
             }
             return sb.ToString();
         }
@@ -932,13 +931,14 @@ namespace TacSim.UI
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
 
+            var effective = StagedCatalog(sorted, catalog);
             int sumScore = 0;
             int lowestScore = 100;
 
             for (int i = 0; i < sorted.Count; i++)
             {
                 var f = sorted[i];
-                var row = EvaluateSingleFile(f.Id ?? string.Empty, f.RepoPath ?? string.Empty, f.CurrentDoc, catalog);
+                var row = EvaluateSingleFile(f.Id ?? string.Empty, f.RepoPath ?? string.Empty, f.CurrentDoc, effective);
                 rep.Rows.Add(row);
                 if (!row.Supported)
                 {
@@ -981,6 +981,10 @@ namespace TacSim.UI
             return rep;
         }
 
+        /// <summary>
+        /// What Heal All would change: each file's domain healer runs once, against the server's catalog and
+        /// the staged packs. Nothing is applied here. The caller shows the changes and asks.
+        /// </summary>
         public static StudioWorkspaceBatchHealResult HealStagedPacks(
             IReadOnlyList<StagedContentFile> stagedFiles,
             ContentStudioCatalog catalog = null)
@@ -1002,12 +1006,13 @@ namespace TacSim.UI
                 result.ReportAfter = reportBefore;
                 result.ScoreAfter = reportBefore.OverallScore;
                 result.GradeAfter = reportBefore.OverallGrade;
-                result.Summary = "All 0 audited workspace pack(s) already pass automated checks (Grade A 100%).";
+                result.Summary = "Heal All found nothing to change in 0 audited pack(s).";
                 return result;
             }
 
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
+            var effective = StagedCatalog(sorted, catalog);
             var nextFiles = new List<StagedContentFile>(sorted.Count);
 
             for (int i = 0; i < sorted.Count; i++)
@@ -1016,16 +1021,17 @@ namespace TacSim.UI
                 string id = f.Id ?? string.Empty;
                 if (!beforeRowById.TryGetValue(id, out var beforeRow) ||
                     !beforeRow.Supported ||
-                    (beforeRow.AutoFixableCount == 0 && beforeRow.ReadyForRelease))
+                    (beforeRow.AutoFixableCount == 0 &&
+                     (beforeRow.ReadyForRelease || !LoaderHealDomains.Contains(beforeRow.Domain))))
                 {
                     nextFiles.Add(f);
                     continue;
                 }
 
-                var nextDoc = HealSingleFile(id, f.CurrentDoc, beforeRow.Domain, catalog, out bool healed, out int actionsCount);
+                var nextDoc = HealSingleFile(id, f.CurrentDoc, beforeRow.Domain, effective, out bool healed, out int actionsCount);
                 if (healed && actionsCount > 0)
                 {
-                    var afterRow = EvaluateSingleFile(id, f.RepoPath ?? string.Empty, nextDoc, catalog);
+                    var afterRow = EvaluateSingleFile(id, f.RepoPath ?? string.Empty, nextDoc, effective);
                     result.HealedFiles.Add(new StudioWorkspaceBatchHealFileSummary
                     {
                         Id = id,
@@ -1061,13 +1067,13 @@ namespace TacSim.UI
             result.ScoreAfter = result.ReportAfter.OverallScore;
             result.GradeAfter = result.ReportAfter.OverallGrade;
             result.Summary = result.Healed
-                ? $"Healed {result.HealedFilesCount} workspace pack(s) ({result.TotalActions} total action(s)) — Workspace Grade {result.GradeBefore} ({result.ScoreBefore}%) -> Grade {result.GradeAfter} ({result.ScoreAfter}%)."
-                : $"All {reportBefore.AuditedFiles} audited workspace pack(s) already pass automated checks (Grade {reportBefore.OverallGrade} {reportBefore.OverallScore}%).";
+                ? $"Heal All: {result.TotalActions} change(s) in {result.HealedFilesCount} pack(s) (advice score {result.ScoreBefore}% -> {result.ScoreAfter}%)."
+                : $"Heal All found nothing to change in {reportBefore.AuditedFiles} audited pack(s).";
             return result;
         }
 
         // -------------------------------------------------------------------
-        // Baseline-vs-Staged Quality Delta Diff & Unified 1-Click PR Pipeline
+        // Baseline-vs-Staged Quality Delta Diff & the PR Pipeline
         // (Content Studio PR 222 — Engine #104)
         // -------------------------------------------------------------------
 
@@ -1114,25 +1120,19 @@ namespace TacSim.UI
         public sealed class StudioWorkspaceReleasePipelineResult
         {
             public bool Changed;
-            public int QualityActionsCount;
-            public int PrepActionsCount;
             public int TotalActions;
             public readonly List<StagedContentFile> Files = new List<StagedContentFile>();
             public readonly List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate> UpdatedDocs = new List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate>();
-            public readonly List<string> HealedFileIds = new List<string>();
             public readonly List<string> PrunedIds = new List<string>();
             public readonly List<string> SnapshotsEnabledIds = new List<string>();
             public int BumpedVersionCount;
             public int PinsSyncedCount;
             public int QualityScoreBefore;
             public int QualityScoreAfter;
-            public string QualityGradeBefore = "A";
-            public string QualityGradeAfter = "A";
             public int PrepScoreBefore;
             public int PrepScoreAfter;
             public int RegressionsBefore;
             public int RegressionsAfter;
-            public bool ReadyForPr;
             public string SuggestedTitle = string.Empty;
             public string SuggestedBranchSlug = string.Empty;
             public string QualityMarkdown = string.Empty;
@@ -1192,9 +1192,9 @@ namespace TacSim.UI
                 if (!r.Supported)
                     sb.Append($"| `{r.Id}` | {r.Domain} | Generic | 0 | 0e/0w | Generic |");
                 else if (!r.HasBaseline)
-                    sb.Append($"| `{r.Id}` | {r.Domain} | New -> {r.CurrentGrade} ({r.CurrentScore}%) | {FormatSignedInt(r.ScoreDelta)} | {r.CurrentErrors}e/{r.CurrentWarnings}w | New |");
+                    sb.Append($"| `{r.Id}` | {r.Domain} | New -> {r.CurrentScore}% | {FormatSignedInt(r.ScoreDelta)} | {r.CurrentErrors}e/{r.CurrentWarnings}w | New |");
                 else
-                    sb.Append($"| `{r.Id}` | {r.Domain} | {r.BaselineGrade} ({r.BaselineScore}%) -> {r.CurrentGrade} ({r.CurrentScore}%) | {FormatSignedInt(r.ScoreDelta)} | {r.CurrentErrors}e/{r.CurrentWarnings}w | {TrendLabel(r.Trend)} |");
+                    sb.Append($"| `{r.Id}` | {r.Domain} | {r.BaselineScore}% -> {r.CurrentScore}% | {FormatSignedInt(r.ScoreDelta)} | {r.CurrentErrors}e/{r.CurrentWarnings}w | {TrendLabel(r.Trend)} |");
                 if (i + 1 < rows.Count) sb.AppendLine();
             }
             return sb.ToString();
@@ -1211,12 +1211,28 @@ namespace TacSim.UI
             var sorted = new List<StagedContentFile>(stagedFiles);
             sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
 
+            var effective = StagedCatalog(sorted, catalog);
+            var baselineFiles = new List<StagedContentFile>(sorted.Count);
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                var before = TryParseBaselineDoc(sorted[i].BaselinePrettyJson);
+                if (before == null) continue;
+                baselineFiles.Add(new StagedContentFile
+                {
+                    Id = sorted[i].Id,
+                    RepoPath = sorted[i].RepoPath,
+                    BaselinePrettyJson = sorted[i].BaselinePrettyJson,
+                    CurrentDoc = before,
+                });
+            }
+            var baselineCatalog = StagedCatalog(baselineFiles, catalog);
+
             for (int i = 0; i < sorted.Count; i++)
             {
                 var f = sorted[i];
                 string id = f.Id ?? string.Empty;
                 string repoPath = f.RepoPath ?? string.Empty;
-                var cur = EvaluateSingleFile(id, repoPath, f.CurrentDoc, catalog);
+                var cur = EvaluateSingleFile(id, repoPath, f.CurrentDoc, effective);
                 var baseDoc = TryParseBaselineDoc(f.BaselinePrettyJson);
 
                 if (!cur.Supported)
@@ -1249,7 +1265,7 @@ namespace TacSim.UI
                 }
 
                 rep.ComparedFiles++;
-                var baseRow = EvaluateSingleFile(id, repoPath, baseDoc, catalog);
+                var baseRow = EvaluateSingleFile(id, repoPath, baseDoc, baselineCatalog);
                 int scoreDelta = cur.ReadinessScore - baseRow.ReadinessScore;
                 int errorDelta = cur.ErrorCount - baseRow.ErrorCount;
                 int warningDelta = cur.WarningCount - baseRow.WarningCount;
@@ -1300,14 +1316,14 @@ namespace TacSim.UI
             StudioWorkspaceQualityDeltaReport delta = null)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("### Content Studio Quality Gate (30 Domains)");
+            sb.AppendLine("### Content Studio advice (30 domains)");
             sb.AppendLine();
-            sb.AppendLine($"- **Overall Grade:** {rollup.OverallGrade} ({rollup.OverallScore}% — {(rollup.ReadyForRelease ? "Ready for PR" : "Blocked")})");
-            sb.Append($"- **Audited Packs:** {rollup.AuditedFiles} ({rollup.PassingFiles} passing, {rollup.BlockedFiles} blocked · {rollup.TotalErrors} err, {rollup.TotalWarnings} warn)");
+            sb.AppendLine($"- **Advice score:** {rollup.OverallScore}%. The server's check decides.");
+            sb.Append($"- **Audited Packs:** {rollup.AuditedFiles} ({rollup.PassingFiles} passing, {rollup.BlockedFiles} to look at · {rollup.TotalErrors} err, {rollup.TotalWarnings} warn)");
             if (delta != null && (delta.ComparedFiles > 0 || delta.NewFiles > 0))
             {
                 sb.AppendLine();
-                sb.Append($"- **Quality Delta vs. Baseline:** {delta.ImprovedCount} improved, {delta.RegressedCount} regressed, {delta.NewFiles} new (net score {FormatSignedInt(delta.NetScoreDelta)}, net errors {FormatSignedInt(delta.NetErrorDelta)})");
+                sb.Append($"- **Change since the baseline:** {delta.ImprovedCount} improved, {delta.RegressedCount} regressed, {delta.NewFiles} new (net score {FormatSignedInt(delta.NetScoreDelta)}, net errors {FormatSignedInt(delta.NetErrorDelta)})");
             }
             if (delta != null && !string.IsNullOrEmpty(delta.MarkdownTable))
             {
@@ -1319,19 +1335,17 @@ namespace TacSim.UI
             {
                 sb.AppendLine();
                 sb.AppendLine();
-                sb.AppendLine("| Pack | Domain | Grade | Score | Status | Issues |");
-                sb.AppendLine("| --- | --- | --- | --- | --- | --- |");
-                for (int i = 0; i < rollup.Rows.Count; i++)
-                {
-                    var r = rollup.Rows[i];
-                    string status = !r.Supported ? "Generic" : (r.ReadyForRelease ? "Ready" : "Blocked");
-                    sb.Append($"| `{r.Id}` | {r.Domain} | {r.Grade} | {r.ReadinessScore}% | {status} | {r.ErrorCount}e/{r.WarningCount}w |");
-                    if (i + 1 < rollup.Rows.Count) sb.AppendLine();
-                }
+                AppendAdviceTable(sb, rollup.Rows);
             }
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Prepare the workspace for a pull request: prune unchanged files, bump edited latched packs,
+        /// enable `-vN` snapshots and cascade the `manifest.requires` pins. Then compose the title, the
+        /// branch and the body, with the advice scores in it. It heals nothing (Q-53-21): Heal All shows its
+        /// changes and asks.
+        /// </summary>
         public static StudioWorkspaceReleasePipelineResult RunWorkspaceReleasePipeline(
             IReadOnlyList<StagedContentFile> stagedFiles,
             ContentStudioCatalog catalog = null,
@@ -1344,45 +1358,11 @@ namespace TacSim.UI
             var deltaBefore = AnalyzeQualityDelta(inputFiles, catalog);
             var prepBefore = TacSimPrReadinessModel.AnalyzeReleasePrep(inputFiles, catalogPacks);
 
-            // Stage 1: 30-domain content quality heal
-            var healResult = HealStagedPacks(inputFiles, catalog);
-            var healedDocById = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
-            var healedIds = new List<string>(healResult.HealedFiles.Count);
-            for (int i = 0; i < healResult.HealedFiles.Count; i++)
-            {
-                healedDocById[healResult.HealedFiles[i].Id] = healResult.HealedFiles[i].NextDoc;
-                healedIds.Add(healResult.HealedFiles[i].Id);
-            }
-            healedIds.Sort(StringComparer.Ordinal);
-
-            var afterHealFiles = new List<StagedContentFile>(inputFiles.Count);
-            for (int i = 0; i < inputFiles.Count; i++)
-            {
-                var f = inputFiles[i];
-                bool wasHealed = healedDocById.TryGetValue(f.Id ?? string.Empty, out var healedDoc);
-                var copy = new StagedContentFile
-                {
-                    Id = f.Id,
-                    RepoPath = f.RepoPath,
-                    BaselinePrettyJson = f.BaselinePrettyJson,
-                    CurrentDoc = wasHealed ? healedDoc : f.CurrentDoc,
-                    SignedDoc = wasHealed ? null : f.SignedDoc,
-                    Digest = wasHealed ? string.Empty : f.Digest,
-                    IsChecked = !wasHealed && f.IsChecked,
-                    IsPublished = !wasHealed && f.IsPublished,
-                    IsCascade = f.IsCascade,
-                    LatchedVersion = f.LatchedVersion,
-                    PreserveHistorical = f.PreserveHistorical,
-                };
-                if (!wasHealed && f.Refusals != null) copy.Refusals.AddRange(f.Refusals);
-                afterHealFiles.Add(copy);
-            }
-
-            // Stage 2: Source-tree PR release prep
-            var prepResult = TacSimPrReadinessModel.PrepareWorkspaceForPr(afterHealFiles, catalogPacks);
+            // Source-tree PR release prep
+            var prepResult = TacSimPrReadinessModel.PrepareWorkspaceForPr(inputFiles, catalogPacks);
             var finalFiles = prepResult.Files;
 
-            var mutatedIds = new HashSet<string>(healedIds, StringComparer.Ordinal);
+            var mutatedIds = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < prepResult.UpdatedDocs.Count; i++)
                 mutatedIds.Add(prepResult.UpdatedDocs[i].Id);
             var finalById = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
@@ -1392,7 +1372,7 @@ namespace TacSim.UI
             var mutatedList = new List<string>(mutatedIds);
             mutatedList.Sort(StringComparer.Ordinal);
 
-            // Stage 3: Final verification & structured PR composition
+            // Final verification & structured PR composition
             var rollupAfter = AnalyzeRollup(finalFiles, catalog);
             var deltaAfter = AnalyzeQualityDelta(finalFiles, catalog);
             var prepAfter = TacSimPrReadinessModel.AnalyzeReleasePrep(finalFiles, catalogPacks);
@@ -1401,29 +1381,21 @@ namespace TacSim.UI
             string qualityMd = BuildPrQualitySectionMarkdown(rollupAfter, deltaAfter);
             string composedBody = TacSimPrReadinessModel.ComposeStructuredPrBody(finalFiles, impactAfter.Readiness, impactAfter, qualityMd);
 
-            int qualityActions = healResult.TotalActions;
-            int prepActions = prepResult.TotalActions;
-            int totalActions = qualityActions + prepActions;
+            int totalActions = prepResult.TotalActions;
             bool changed = totalActions > 0;
-            bool readyForPr = finalFiles.Count > 0 && rollupAfter.ReadyForRelease && !prepAfter.NeedsAutoPrep && !deltaAfter.HasRegressions;
 
             var res = new StudioWorkspaceReleasePipelineResult
             {
                 Changed = changed,
-                QualityActionsCount = qualityActions,
-                PrepActionsCount = prepActions,
                 TotalActions = totalActions,
                 BumpedVersionCount = prepResult.BumpedVersions.Count,
                 PinsSyncedCount = prepResult.PinsSyncedCount,
                 QualityScoreBefore = rollupBefore.OverallScore,
                 QualityScoreAfter = rollupAfter.OverallScore,
-                QualityGradeBefore = rollupBefore.OverallGrade,
-                QualityGradeAfter = rollupAfter.OverallGrade,
                 PrepScoreBefore = prepBefore.PrepScore,
                 PrepScoreAfter = prepAfter.PrepScore,
                 RegressionsBefore = deltaBefore.RegressedCount,
                 RegressionsAfter = deltaAfter.RegressedCount,
-                ReadyForPr = readyForPr,
                 SuggestedTitle = suggested.Title,
                 SuggestedBranchSlug = suggested.BranchSlug,
                 QualityMarkdown = qualityMd,
@@ -1436,11 +1408,10 @@ namespace TacSim.UI
                 PrepAfter = prepAfter,
                 ImpactAfter = impactAfter,
                 Summary = changed
-                    ? $"Release pipeline completed ({totalActions} action(s): {qualityActions} quality, {prepActions} PR prep) — Quality {rollupBefore.OverallGrade} ({rollupBefore.OverallScore}%) -> {rollupAfter.OverallGrade} ({rollupAfter.OverallScore}%), Prep {prepBefore.PrepScore}% -> {prepAfter.PrepScore}%."
-                    : $"Workspace is already healed and PR-prepared (Quality {rollupAfter.OverallGrade} {rollupAfter.OverallScore}%, Prep {prepAfter.PrepScore}%).",
+                    ? $"Release pipeline completed ({totalActions} PR prep action(s)) — Prep {prepBefore.PrepScore}% -> {prepAfter.PrepScore}%, advice score {rollupAfter.OverallScore}%."
+                    : $"Workspace is already PR-prepared (Prep {prepAfter.PrepScore}%, advice score {rollupAfter.OverallScore}%).",
             };
             res.Files.AddRange(finalFiles);
-            res.HealedFileIds.AddRange(healedIds);
             res.PrunedIds.AddRange(prepResult.PrunedIds);
             res.SnapshotsEnabledIds.AddRange(prepResult.SnapshotsEnabledIds);
             for (int i = 0; i < mutatedList.Count; i++)
@@ -1562,6 +1533,7 @@ namespace TacSim.UI
             return string.IsNullOrEmpty(b) ? "doctrine" : b;
         }
 
+        /// <summary>Whether a pack's healer may mend this finding. Whether it has a change for the pack is another matter.</summary>
         private static bool IsExecutiveFindingAutoHealable(string code)
         {
             string c = (code ?? string.Empty).Trim();
@@ -1582,7 +1554,7 @@ namespace TacSim.UI
             string message)
         {
             if (autoHealable)
-                return $"Run 1-click Workspace Heal on '{targetId}' ({domainLabel}) to auto-repair {code}.";
+                return $"Heal All has changes to show for '{targetId}' ({domainLabel}, {code}).";
             if (code.StartsWith("DUPLICATE_", StringComparison.Ordinal))
                 return $"Deduplicate conflicting ID '{targetId}' across staged {domainLabel} packs ({code}).";
             if (code.StartsWith("MISSING_", StringComparison.Ordinal) ||
@@ -1608,16 +1580,16 @@ namespace TacSim.UI
 
         private static string ExecutiveStatusLabel(string status)
         {
-            if (status == "blocked") return "Blocked";
+            if (status == "blocked") return "Needs work";
             if (status == "warn") return "Warn";
-            return "Ready";
+            return "Clear";
         }
 
         private static string ExecutiveVerdictLabel(string verdict)
         {
-            if (verdict == "RELEASE_READY") return "Release Ready";
-            if (verdict == "CONDITIONAL") return "Conditional";
-            if (verdict == "BLOCKED") return "Blocked";
+            if (verdict == "RELEASE_READY") return "No findings";
+            if (verdict == "CONDITIONAL") return "Warnings";
+            if (verdict == "BLOCKED") return "Needs work";
             return "No Matrix Domains";
         }
 
@@ -1689,6 +1661,7 @@ namespace TacSim.UI
                 }
             }
 
+            var effectiveCatalog = StagedCatalog(validFiles, catalog);
             var effectiveGoods = CollectEffectiveGoodsForMatrix(validFiles, catalog);
             var effectiveUnitsById = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
             if (catalog != null && catalog.Units != null)
@@ -1860,7 +1833,7 @@ namespace TacSim.UI
                 var inputs = new List<TacSimStationReleaseGateModel.StudioStationPortfolioPackInput>(validFiles.Count);
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimStationReleaseGateModel.StudioStationPortfolioPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
-                var rep = TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(inputs, catalog);
+                var rep = TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(inputs, effectiveCatalog);
                 addDomain("stations_casts", "Stations & Cast Portfolio", rep.TotalPacks, rep.PortfolioScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("stations_casts", "Stations & Cast Portfolio", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
@@ -1945,7 +1918,7 @@ namespace TacSim.UI
             }
             if (questPacks.Count > 0)
             {
-                var rep = TacSimQuestIntegrityModel.AuditCatalogQuestCoverage(questPacks, catalog);
+                var rep = TacSimQuestIntegrityModel.AuditCatalogQuestCoverage(questPacks, effectiveCatalog);
                 addDomain("quest_campaign", "Quest Campaign & Port Coverage", rep.PackCount, rep.Score, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("quest_campaign", "Quest Campaign & Port Coverage", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
@@ -2010,7 +1983,7 @@ namespace TacSim.UI
                 var inputs = new List<TacSimEncounterStudioModel.StudioEncounterCatalogPackInput>(validFiles.Count);
                 for (int i = 0; i < validFiles.Count; i++)
                     inputs.Add(new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
-                var rep = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(inputs, catalog);
+                var rep = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(inputs, effectiveCatalog);
                 addDomain("encounters_proving", "Encounters & Proving Suite", rep.TotalPacks, rep.PortfolioScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
                 for (int i = 0; i < rep.Findings.Count; i++)
                     addBlocker("encounters_proving", "Encounters & Proving Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
@@ -2071,7 +2044,10 @@ namespace TacSim.UI
                 if (!seenRemKeys.Add(dedupKey)) continue;
                 string domStatus = domainStatusById.TryGetValue(b.DomainId, out var ds) ? ds : "warn";
                 string priority = b.Severity == "error" ? "critical" : (domStatus == "blocked" ? "high" : "medium");
-                bool autoHeal = IsExecutiveFindingAutoHealable(b.Code);
+                var target = validFiles.Find(f => f.Id == b.TargetId);
+                bool autoHeal = IsExecutiveFindingAutoHealable(b.Code) &&
+                    target != null &&
+                    EvaluateSingleFile(target.Id, target.RepoPath ?? string.Empty, target.CurrentDoc, effectiveCatalog).AutoFixableCount > 0;
                 if (autoHeal) autoHealableCount++;
                 else manualCount++;
                 remediationPlan.Add(new StudioExecutiveRemediationAction
@@ -2129,7 +2105,7 @@ namespace TacSim.UI
             string vLabel = ExecutiveVerdictLabel(verdict);
             string summary = evaluatedDomainCount == 0
                 ? $"Executive Catalog Matrix: 0/{ExecutiveMatrixTotalDomains} domain matrices matched across {validFiles.Count} staged pack(s)."
-                : $"Executive Catalog Matrix: Grade {grade} ({executiveScore}% · {vLabel}) — {evaluatedDomainCount}/{ExecutiveMatrixTotalDomains} domains ({passingDomainCount} ready, {warningDomainCount} warn, {blockedDomainCount} blocked · {totalErrors}e/{totalWarnings}w).";
+                : $"Executive Catalog Matrix: advice score {executiveScore}% ({vLabel}) — {evaluatedDomainCount}/{ExecutiveMatrixTotalDomains} domains ({passingDomainCount} clear, {warningDomainCount} warn, {blockedDomainCount} need work · {totalErrors}e/{totalWarnings}w).";
 
             var result = new StudioWorkspaceCatalogExecutiveMatrixReport
             {
@@ -2157,21 +2133,21 @@ namespace TacSim.UI
 
             var md = new StringBuilder();
             md.Append("## Content Studio Executive Catalog Matrix Dossier\n\n");
-            md.Append($"- **Verdict:** {vLabel} (Grade {grade} · {executiveScore}%)\n");
-            md.Append($"- **Domains Evaluated:** {evaluatedDomainCount}/{ExecutiveMatrixTotalDomains} ({passingDomainCount} ready, {warningDomainCount} warn, {blockedDomainCount} blocked) across {validFiles.Count} staged pack(s)\n");
+            md.Append($"- **Advice:** {vLabel} (advice score {executiveScore}%). The server's check decides.\n");
+            md.Append($"- **Domains Evaluated:** {evaluatedDomainCount}/{ExecutiveMatrixTotalDomains} ({passingDomainCount} clear, {warningDomainCount} warn, {blockedDomainCount} need work) across {validFiles.Count} staged pack(s)\n");
             md.Append($"- **Cross-Pack Findings:** {totalErrors} error(s), {totalWarnings} warning(s)\n");
             md.Append($"- **Score Profile:** average {averageDomainScore}%, lowest {lowestDomainScore}%");
 
             if (domains.Count > 0)
             {
                 md.Append("\n\n### Domain Matrix Scorecard\n\n");
-                md.Append("| Domain | Packs | Score | Grade | Status | Issues | Summary |\n");
-                md.Append("| --- | --- | --- | --- | --- | --- | --- |");
+                md.Append("| Domain | Packs | Advice score | Status | Issues | Summary |\n");
+                md.Append("| --- | --- | --- | --- | --- | --- |");
                 for (int i = 0; i < domains.Count; i++)
                 {
                     var d = domains[i];
                     string safeSummary = (d.Summary ?? string.Empty).Replace("|", "\\|");
-                    md.Append($"\n| {d.Label} | {d.PackCount} | {d.Score}% | {d.Grade} | {ExecutiveStatusLabel(d.Status)} | {d.ErrorCount}e/{d.WarningCount}w | {safeSummary} |");
+                    md.Append($"\n| {d.Label} | {d.PackCount} | {d.Score}% | {ExecutiveStatusLabel(d.Status)} | {d.ErrorCount}e/{d.WarningCount}w | {safeSummary} |");
                 }
             }
 
@@ -2187,11 +2163,11 @@ namespace TacSim.UI
 
             if (result.RemediationPlan.Count > 0)
             {
-                md.Append($"\n\n### Prioritized Remediation Plan ({result.RemediationPlan.Count} action(s): {result.AutoHealableActionCount} auto-healable, {result.ManualActionCount} manual)\n");
+                md.Append($"\n\n### Prioritized Remediation Plan ({result.RemediationPlan.Count} action(s): {result.AutoHealableActionCount} for Heal All, {result.ManualActionCount} manual)\n");
                 for (int i = 0; i < result.RemediationPlan.Count; i++)
                 {
                     var a = result.RemediationPlan[i];
-                    md.Append($"\n- **[{a.Priority} · {(a.AutoHealable ? "auto-heal" : "manual")}] `{a.DomainId}` (`{a.TargetId}`):** {a.RecommendedStep}");
+                    md.Append($"\n- **[{a.Priority} · {(a.AutoHealable ? "Heal All" : "manual")}] `{a.DomainId}` (`{a.TargetId}`):** {a.RecommendedStep}");
                 }
             }
 
@@ -2517,12 +2493,12 @@ namespace TacSim.UI
             string gLabel = ExecutiveGateVerdictLabel(rep.GateVerdict);
             rep.Summary = rep.GateVerdict == "NO_COMPARISON"
                 ? "Cross-Domain Matrix Gate: No matrix domains to compare across baseline and staged workspace."
-                : $"Cross-Domain Matrix Gate [{gLabel}]: {baseRep.Grade} ({baseRep.ExecutiveScore}%) -> {curRep.Grade} ({curRep.ExecutiveScore}%, {FormatSignedInt(rep.ExecutiveScoreDelta)}) · {rep.RegressedDomainCount} regressed, {rep.ImprovedDomainCount} improved, {rep.NewDomainCount} new · net {FormatSignedInt(rep.NetErrorDelta)}e/{FormatSignedInt(rep.NetWarningDelta)}w.";
+                : $"Cross-Domain Matrix Gate [{gLabel}]: advice score {baseRep.ExecutiveScore}% -> {curRep.ExecutiveScore}% ({FormatSignedInt(rep.ExecutiveScoreDelta)}) · {rep.RegressedDomainCount} regressed, {rep.ImprovedDomainCount} improved, {rep.NewDomainCount} new · net {FormatSignedInt(rep.NetErrorDelta)}e/{FormatSignedInt(rep.NetWarningDelta)}w.";
 
             var md = new StringBuilder();
             md.Append("## Cross-Domain Executive Matrix Regression Gate\n\n");
             md.Append($"- **Gate Verdict:** {gLabel}\n");
-            md.Append($"- **Executive Score:** Grade {baseRep.Grade} ({baseRep.ExecutiveScore}%) -> Grade {curRep.Grade} ({curRep.ExecutiveScore}%, {FormatSignedInt(rep.ExecutiveScoreDelta)}) across {rep.CurrentEvaluatedDomains}/{ExecutiveMatrixTotalDomains} domain(s)\n");
+            md.Append($"- **Advice score:** {baseRep.ExecutiveScore}% -> {curRep.ExecutiveScore}% ({FormatSignedInt(rep.ExecutiveScoreDelta)}) across {rep.CurrentEvaluatedDomains}/{ExecutiveMatrixTotalDomains} domain(s)\n");
             md.Append($"- **Domain Trends:** {rep.RegressedDomainCount} regressed, {rep.ImprovedDomainCount} improved, {rep.UnchangedDomainCount} unchanged, {rep.NewDomainCount} new, {rep.RemovedDomainCount} removed\n");
             md.Append($"- **Net Cross-Pack Delta:** {FormatSignedInt(rep.NetErrorDelta)} error(s), {FormatSignedInt(rep.NetWarningDelta)} warning(s) · {rep.NewlyIntroducedCodeCount} newly introduced code(s), {rep.ResolvedCodeCount} resolved");
 
@@ -2534,10 +2510,10 @@ namespace TacSim.UI
                 {
                     var r = rep.Rows[i];
                     string transition = !r.HadBaseline
-                        ? $"New -> {r.CurrentGrade} ({r.CurrentScore}%)"
+                        ? $"New -> {r.CurrentScore}%"
                         : r.CurrentStatus == "none"
-                            ? $"{r.BaselineGrade} ({r.BaselineScore}%) -> Removed"
-                            : $"{r.BaselineGrade} ({r.BaselineScore}%) -> {r.CurrentGrade} ({r.CurrentScore}%)";
+                            ? $"{r.BaselineScore}% -> Removed"
+                            : $"{r.BaselineScore}% -> {r.CurrentScore}%";
                     var shifts = new List<string>(r.NewlyIntroducedCodes.Count + r.ResolvedCodes.Count);
                     for (int si = 0; si < r.NewlyIntroducedCodes.Count; si++) shifts.Add("+" + r.NewlyIntroducedCodes[si]);
                     for (int si = 0; si < r.ResolvedCodes.Count; si++) shifts.Add("-" + r.ResolvedCodes[si]);
