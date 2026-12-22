@@ -77,6 +77,8 @@ struct PortFinanceParams {
     #[serde(default)]
     good: Option<String>,
     #[serde(default)]
+    include_closed_accounts: Option<bool>,
+    #[serde(default)]
     include_terminal_contracts: Option<bool>,
     #[serde(default)]
     sections: Sections,
@@ -206,14 +208,15 @@ fn build_account_json(w: &World, actor: ObjId, account: &Account) -> Value {
     })
 }
 
-/// Every account the reader may see: open before closed, their own before an organization's, then the
+/// The accounts the reader may see: open before closed, their own before an organization's, then the
 /// lowest number.
-fn build_accounts_json(w: &World, actor: ObjId) -> Value {
+fn build_accounts_json(w: &World, actor: ObjId, include_closed: bool) -> Value {
     let own = PrincipalId::Object(actor);
     let mut seen: Vec<&Account> = w
         .module_state::<EconomyStore>()
         .into_iter()
         .flat_map(|economy| economy.snapshot().accounts())
+        .filter(|account| include_closed || account.status != AccountStatus::Closed)
         .filter(|account| {
             account.owner == own
                 || (matches!(account.owner, PrincipalId::Organization(_))
@@ -282,8 +285,8 @@ fn shown_account(w: &World, actor: ObjId, id: AccountId) -> Option<u64> {
     mush_economy::may_view_account(w, actor, id).then_some(id.0)
 }
 
-/// Every live debt the reader is a party to: one of their own before an organization's, then the
-/// lowest number.
+/// Every live debt the reader is a party to: one of their own before an organization's, then one that
+/// has missed a payment, then the newest.
 fn obligations_in_view<'a>(
     w: &World,
     economy: &'a EconomySnapshot,
@@ -300,7 +303,17 @@ fn obligations_in_view<'a>(
                 || actor_acts_for_or_is(w, actor, &o.creditor))
         })
         .collect();
-    seen.sort_by_key(|o| (o.debtor != own && o.creditor != own, o.id.0));
+    seen.sort_by_key(|o| {
+        let missed = matches!(
+            o.status,
+            ObligationStatus::Grace { .. } | ObligationStatus::Delinquent
+        );
+        (
+            o.debtor != own && o.creditor != own,
+            !missed,
+            Reverse(o.id.0),
+        )
+    });
     seen
 }
 
@@ -578,7 +591,9 @@ fn build_port_finance_frame(w: &World, actor: ObjId, params: &PortFinanceParams)
     frame.section("credit", || {
         json!(own_account(w, actor).map(|account| build_account_json(w, actor, account)))
     });
-    frame.section("accounts", || build_accounts_json(w, actor));
+    frame.section("accounts", || {
+        build_accounts_json(w, actor, params.include_closed_accounts.unwrap_or(false))
+    });
     frame.section("coop", || {
         json!(
             store
@@ -822,19 +837,28 @@ mod tests {
             };
             check!(mush_economy::open_account(&mut ctx, account));
         }
-        let list = build_accounts_json(tw.world(), staff);
-        let ids: Vec<&Value> = rows(&list)?
-            .iter()
-            .map(|row| &row["id"])
-            .filter(|id| id.as_u64().is_some_and(|id| id > 900))
-            .collect();
-        check_eq!(ids, [&json!(903), &json!(904), &json!(902), &json!(901)]);
-        check_eq!(rows(&list)?.last().map(|row| &row["id"]), Some(&json!(901)));
+        let ids = |args: Value| -> Result<(Vec<u64>, Value), Box<dyn std::error::Error>> {
+            let params: PortFinanceParams = serde_json::from_value(args)?;
+            let list = build_port_finance_frame(tw.world(), staff, &params)["accounts"].clone();
+            let ids = rows(&list)?
+                .iter()
+                .filter_map(|row| row["id"].as_u64())
+                .filter(|id| *id > 900)
+                .collect();
+            Ok((ids, list["total"].clone()))
+        };
+        // A closed one is left out, and out of the total, unless asked for.
+        let (open, open_total) = ids(json!({}))?;
+        check_eq!(open, [903, 904, 902]);
+        let (all, total) = ids(json!({ "include_closed_accounts": true }))?;
+        check_eq!(all, [903, 904, 902, 901]);
+        check_eq!(total.as_u64(), open_total.as_u64().map(|open| open + 1));
         Ok(())
     }
 
     /// **B-553**: a live contract goes before a finished one, the reader's own before an
-    /// organization's, and the newest first. Their own debts go before an organization's too.
+    /// organization's, and the newest first. Of the debts their own go before an organization's, then
+    /// one that has missed a payment, then the newest.
     #[test]
     fn the_readers_own_live_business_comes_first() -> TestResult {
         let tw = enabled_world();
@@ -858,14 +882,23 @@ mod tests {
         check_eq!(ids(true), [2, 1, 3, 4]);
         check_eq!(ids(false), [2, 1, 3]);
 
-        for (id, debtor) in [(1, GUILD), (2, own.clone())] {
-            economy.put_obligation(debt_of(id, debtor));
+        for (id, debtor, status) in [
+            (1, own.clone(), ObligationStatus::Active),
+            (2, own.clone(), ObligationStatus::Delinquent),
+            (3, own.clone(), ObligationStatus::Active),
+            (4, GUILD, ObligationStatus::Delinquent),
+            (5, GUILD, ObligationStatus::Active),
+        ] {
+            economy.put_obligation(Obligation {
+                status,
+                ..debt_of(id, debtor)
+            });
         }
         let debts: Vec<u64> = obligations_in_view(tw.world(), &economy, staff)
             .iter()
             .map(|o| o.id.0)
             .collect();
-        check_eq!(debts, [2, 1]);
+        check_eq!(debts, [2, 3, 1, 4, 5]);
         Ok(())
     }
 

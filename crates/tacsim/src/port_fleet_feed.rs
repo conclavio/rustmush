@@ -32,19 +32,19 @@ use crate::field::crew::{self, CrewCondition, CrewLocation, CrewRecord, Hold};
 use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{arrears_of, berth_namespace};
 use crate::port::board::money;
-use crate::port::coop::{name_of, trade_hulls};
+use crate::port::coop::{name_of, titled_to, trade_hulls};
 use crate::port::families::PortHandles;
-use crate::port::orders::{self, OrderState, OrdersState, PlanState, What};
+use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, What};
 use crate::port::passenger::store::{Booking, BookingKey, Phase as PassengerPhase};
 use crate::port::ship::{
     Berth, HullView, berth_of, damage_line, hull_view, may_view_stowage, resolve_actor_hull,
     standing_for_hull, status_line,
 };
 use crate::port::voyage::{self, VoyageState};
-use crate::port::when::NotBefore;
+use crate::port::when::{NotBefore, hhmm_minutes};
 use crate::port_feed_wire::{
     FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, merged, object_id,
-    panel_reply, port_of_entry, port_of_venue_word,
+    panel_reply, port_of_entry, port_of_venue_word, site_fields,
 };
 use crate::store::TacsimStore;
 
@@ -293,6 +293,9 @@ fn build_step_what_json(w: &World, what: &What) -> Value {
                 "when": when,
                 "not_before_utc": not_before_utc,
                 "daily_utc_text": daily_utc_time,
+                "daily_utc_secs": daily_utc_time
+                    .and_then(|hhmm| hhmm_minutes(hhmm))
+                    .map(|minutes| minutes.saturating_mul(60)),
                 "window_utc_secs": not_after_s,
                 "on_fail": on_fail,
                 "crew_ids": crew.iter().map(ObjId::to_string).collect::<Vec<_>>(),
@@ -310,7 +313,8 @@ fn build_step_what_json(w: &World, what: &What) -> Value {
 }
 
 /// The hull's sailing plan as `+ship/orders` reads it to `actor`: only its author may read it, so
-/// the next captain, a crew member and staff get null (B-503).
+/// the next captain, a crew member and staff get null (B-503). The steps still to do go before the
+/// finished ones, which a cut may take, and each says its place in the queue.
 fn build_orders_plan_json(
     w: &World,
     store: &TacsimStore,
@@ -329,15 +333,16 @@ fn build_orders_plan_json(
     };
 
     let goods = store.goods();
-    let steps = doc
-        .orders
-        .iter()
-        .filter(|step| include_completed || order_is_unfinished(step.state))
+    let mut steps: Vec<(usize, &Order)> = (1..)
+        .zip(&doc.orders)
+        .filter(|(_, step)| include_completed || order_is_unfinished(step.state))
         .collect();
-    let steps = capped(steps, NO_CAP, |step| {
+    steps.sort_by_key(|(_, step)| !order_is_unfinished(step.state));
+    let steps = capped(steps, NO_CAP, |(position, step)| {
         let summary = goods.map(|g| orders::order_summary(w, g, &step.what));
         json!({
             "id": step.id,
+            "position": position,
             "state": order_state_label(step.state),
             "attempt": step.attempt,
             "refusals": step.refusals,
@@ -469,12 +474,14 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
             "hull_id": hull.to_string(),
             "hull_name": name_of(w, *hull),
         }),
-        CrewLocation::Stranded { site, unit } => json!({
-            "kind": "stranded",
-            "site": site.as_str(),
-            "unit_id": unit.to_string(),
-            "unit_name": name_of(w, *unit),
-        }),
+        CrewLocation::Stranded { site, unit } => merged(
+            json!({
+                "kind": "stranded",
+                "unit_id": unit.to_string(),
+                "unit_name": name_of(w, *unit),
+            }),
+            site_fields(w, Some(site)),
+        ),
         CrewLocation::Port { port } => at_port(port, json!({ "kind": "port" })),
         CrewLocation::Captured {
             carrier,
@@ -556,7 +563,21 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
     })
 }
 
-/// The hulls the reader may see, the one they are aboard first: the one asked for alone when they
+/// The hulls the reader sails, the active one first, then their own (chartered, assigned or titled to
+/// them), then those they hold title to for an organization. Each group goes by number.
+fn hulls_of(w: &World, actor: ObjId, active: Option<ObjId>) -> Vec<ObjId> {
+    let owner = PrincipalId::Object(actor);
+    let mut others = trade_hulls(w, actor);
+    others.retain(|hull| Some(*hull) != active);
+    others.sort_by_cached_key(|hull| {
+        let own = titled_to(w, *hull, &owner)
+            || standing_for_hull(w, actor, *hull).standing_word != "title";
+        !own
+    });
+    active.into_iter().chain(others).collect()
+}
+
+/// The hulls the reader may see, in the order of [`hulls_of`]: the one asked for alone when they
 /// named one.
 fn hulls_in_view(
     w: &World,
@@ -566,11 +587,7 @@ fn hulls_in_view(
 ) -> Vec<(ObjId, HullView<'_>)> {
     let mut hulls: Vec<ObjId> = match requested {
         Some(hull) => vec![hull],
-        None => {
-            let others = trade_hulls(w, actor);
-            let others = others.into_iter().filter(|hull| Some(*hull) != active);
-            active.into_iter().chain(others).collect()
-        }
+        None => hulls_of(w, actor, active),
     };
     hulls.retain(|hull| may_view_stowage(w, actor, *hull));
     hulls
@@ -678,7 +695,7 @@ fn build_port_fleet_frame(
 mod tests {
     use super::*;
     use crate::field::crew::{CREW_FORMAT, CrewBook, Treatment};
-    use crate::port::orders::{HoldNote, LogLine, OnShort, Order, Orders};
+    use crate::port::orders::{HoldNote, LogLine, OnShort, Orders};
     use crate::port::passenger;
     use crate::port_feed_wire::test_rig::{self, name_faults, rows, stage_lane, wired_world};
     use mush_core::{Flags, ObjKind};
@@ -778,6 +795,13 @@ mod tests {
             }),
             resolve_permille: None,
         };
+        let stranded = CrewRecord {
+            location: CrewLocation::Stranded {
+                site: CanonicalId::new("occator_port")?,
+                unit: ObjId(12),
+            },
+            ..rec.clone()
+        };
         if let Some(book) = tw.world_mut().module_state_mut::<CrewBook>() {
             book.insert_for_test(rec);
         }
@@ -800,6 +824,8 @@ mod tests {
         check_eq!(treatment["venue"], json!("ceres"));
         check!(treatment["port_name"].is_string(), "{treatment}");
         check_eq!(name_faults(&alice_frame), Vec::<String>::new());
+        let stranded = build_crew_status_json(w, 600, &stranded);
+        check!(stranded["location"]["port_name"].is_string(), "{stranded}");
 
         // Bob must never see Alice's crew/medical record.
         let bob_frame = build_port_fleet_frame(None, w, bob, &PortFleetParams::default());
@@ -902,7 +928,84 @@ mod tests {
 
         let with_done = build_orders_plan_json(w, store, alice, hull, true)
             .ok_or("missing full orders plan")?;
-        check_eq!(with_done["steps"]["rows"].as_array().map(Vec::len), Some(2));
+        // The step still to do is first, since a cut takes the last, and each has its place.
+        let steps: Vec<Value> = rows(&with_done["steps"])?
+            .iter()
+            .map(|step| json!([step["id"], step["position"], step["state"]]))
+            .collect();
+        check_eq!(steps, [json!([2, 2, "held"]), json!([1, 1, "done"])]);
+        Ok(())
+    }
+
+    /// **B-553**: past the cap an organization's ship goes before one of the reader's own, though hers
+    /// has the highest number. The ship they are aboard is first of all.
+    #[test]
+    fn a_cut_hull_list_keeps_the_readers_own() -> TestResult {
+        use crate::port::map::HullRow;
+        use crate::port::owned::{Held, OwnedBody, OwnedHull};
+
+        let mut tw = wired_world();
+        // Staff act for every organization, so they hold title to its ships as an officer does.
+        let staff = ObjId(1);
+        let mut hulls = Vec::new();
+        for n in 1..=MAX_FLEET_HULLS + 2 {
+            let hull = tw
+                .world_mut()
+                .create(ObjKind::Thing, &format!("Dray {n}"), staff, None)?;
+            let owner = if n == MAX_FLEET_HULLS + 2 {
+                PrincipalId::Object(staff)
+            } else {
+                PrincipalId::Organization(mush_org::OrgId(7))
+            };
+            let mut out = mush_core::Outbox::new();
+            let engine = tw.engine_mut();
+            let mut ctx = mush_core::Ctx {
+                w: &mut engine.world,
+                actor: staff,
+                switches: Default::default(),
+                args: Default::default(),
+                out: &mut out,
+                reg: &engine.registry,
+                module: Some(crate::NS.into()),
+                typed_state: mush_core::ModuleActionState::unavailable(),
+            };
+            let issuer = mush_org::SystemPrincipalId::new("tacsim.registry").ok_or("an issuer")?;
+            mush_economy::issue_title(&mut ctx, hull, owner, None, issuer, None)
+                .map_err(|e| format!("the title: {e}"))?;
+            let row = HullRow {
+                n: 1,
+                mark: format!("SYN-{n:02}"),
+                hull: hull.0,
+                rooms: std::collections::BTreeMap::new(),
+                exits: Vec::new(),
+            };
+            let owned = OwnedHull {
+                hull,
+                design: CanonicalId::new("tacsim.unit.dray")?,
+                mark: row.mark.clone(),
+                home: CanonicalId::new("ceres_port")?,
+                provenance: 1,
+                body: OwnedBody::Ship(row),
+            };
+            let store = tw
+                .world_mut()
+                .module_state_mut::<TacsimStore>()
+                .ok_or("the store")?;
+            store
+                .yard
+                .owned
+                .insert(hull, Held::Present(Box::new(owned)));
+            hulls.push(hull);
+        }
+        let own = hulls.pop().ok_or("the reader's own")?;
+        let listed = hulls_of(tw.world(), staff, None);
+        check_eq!(listed.first(), Some(&own));
+        check_eq!(listed.get(1..), Some(hulls.as_slice()));
+
+        let aboard = hulls.remove(4);
+        let listed = hulls_of(tw.world(), staff, Some(aboard));
+        check_eq!(listed.get(..2), Some([aboard, own].as_slice()));
+        check_eq!(listed.get(2..), Some(hulls.as_slice()));
         Ok(())
     }
 
@@ -949,7 +1052,20 @@ mod tests {
         };
         let wait = build_step_what_json(w, &wait);
         check_eq!(wait["wait_ic_secs"], json!(7_200));
-        for step in [buy, depart, wait] {
+        // The hour of a daily departure can be read without taking the text apart.
+        let daily = What::Depart {
+            to: CanonicalId::new("stickney")?,
+            not_before: NotBefore::UtcDaily("19:30".to_owned()),
+            not_after_s: None,
+            on_fail: OnShort::Hold,
+            crew: Vec::new(),
+            throttle_permille: None,
+            via: None,
+        };
+        let daily = build_step_what_json(w, &daily);
+        check_eq!(daily["daily_utc_text"], json!("19:30"));
+        check_eq!(daily["daily_utc_secs"], json!(70_200));
+        for step in [buy, depart, wait, daily] {
             check_eq!(name_faults(&step), Vec::<String>::new());
         }
         Ok(())

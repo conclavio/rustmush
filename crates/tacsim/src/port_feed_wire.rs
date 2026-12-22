@@ -287,6 +287,15 @@ pub(crate) fn port_of_entry(w: &World, entry: Option<&CanonicalId>) -> Value {
     merged(fields, json!({ "port": entry.map(CanonicalId::as_str) }))
 }
 
+/// **The two keys that name a place that can be mined**: `site`, its entry in the lane pack, which
+/// the `site` parameter takes, and `port_name`, for people.
+pub(crate) fn site_fields(w: &World, entry: Option<&CanonicalId>) -> Value {
+    json!({
+        "site": entry.map(CanonicalId::as_str),
+        "port_name": port_of_entry(w, entry)["port_name"],
+    })
+}
+
 /// **A deadline that can be on any clock**, with the clock it is on.
 pub(crate) fn deadline_json(deadline: EconomicDeadline) -> Value {
     let clock = match deadline.clock {
@@ -298,7 +307,9 @@ pub(crate) fn deadline_json(deadline: EconomicDeadline) -> Value {
     json!({ "clock": clock, "at": deadline.at })
 }
 
-/// **A person, an organization or the game itself**, where a field can hold any of them.
+/// **A person, an organization or the game itself**, where a field can hold any of them. An
+/// organization the lane does not have goes by its number: `+registry` does not name one either, and
+/// it may be hidden.
 pub(crate) fn principal_json(w: &World, principal: &PrincipalId) -> Value {
     match principal {
         PrincipalId::Object(id) => {
@@ -455,7 +466,11 @@ pub(crate) mod test_rig {
                     } else if ends(&["_days"]) {
                         // Crew-days are provisions, not a time.
                         whole && ends(&["ic_days", "crew_days"])
-                    } else if matches!(key.as_str(), "port" | "venue" | "port_name") {
+                    } else if matches!(key.as_str(), "port" | "site") {
+                        fields.contains_key("port_name")
+                    } else if key == "port_name" {
+                        fields.contains_key("port") || fields.contains_key("site")
+                    } else if key == "venue" {
                         // A price series names only its market.
                         fields.contains_key("port") == fields.contains_key("port_name")
                     } else {

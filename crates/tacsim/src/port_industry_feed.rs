@@ -414,21 +414,31 @@ fn build_bay_job_json(job: &BayJob) -> Value {
     fields
 }
 
-/// What the bays have ever done to a hull. A hull with no record has had nothing done; of one whose
-/// record does not read nobody knows, so 0 would be false.
-fn bay_counts(state: Option<&BayHullState>) -> Value {
+/// What the bays have ever done to a hull, and whether they still owe her an inventory act. A hull with
+/// no record has had nothing done; of one whose record does not read nobody knows, so 0 or false would
+/// be a false answer.
+fn bay_totals(state: Option<&BayHullState>) -> Value {
     let record = match state {
-        Some(BayHullState::Unreadable) => None,
-        Some(BayHullState::Present(rec)) => {
-            Some((rec.orders, rec.repaired_kg, rec.scrapped_kg, rec.loaded_kg))
+        Some(BayHullState::Unreadable) => {
+            return json!({
+                "record_unreadable": true,
+                "orders_total": null,
+                "repaired_kg": null,
+                "scrapped_kg": null,
+                "loaded_kg": null,
+                "settling": null,
+            });
         }
-        None => Some((0, 0, 0, 0)),
+        Some(BayHullState::Present(rec)) => Some(rec),
+        None => None,
     };
     json!({
-        "orders_total": record.map(|(orders, _, _, _)| orders),
-        "repaired_kg": record.map(|(_, repaired, _, _)| repaired),
-        "scrapped_kg": record.map(|(_, _, scrapped, _)| scrapped),
-        "loaded_kg": record.map(|(_, _, _, loaded)| loaded),
+        "record_unreadable": false,
+        "orders_total": record.map_or(0, |rec| rec.orders),
+        "repaired_kg": record.map_or(0, |rec| rec.repaired_kg),
+        "scrapped_kg": record.map_or(0, |rec| rec.scrapped_kg),
+        "loaded_kg": record.map_or(0, |rec| rec.loaded_kg),
+        "settling": record.is_some_and(|rec| rec.owed.is_some()),
     })
 }
 
@@ -455,10 +465,10 @@ fn build_bay_json(
     let under_sale = bay_work::under_sale(w, resolved.hull);
     let damage_summary = crate::port::ship::damage_line(w, resolved.hull);
 
-    let (record_unreadable, bay_record) = match store.bay_hull(resolved.hull) {
-        Some(BayHullState::Unreadable) => (true, None),
-        Some(BayHullState::Present(rec)) => (false, Some(rec)),
-        None => (false, None),
+    let bay_state = store.bay_hull(resolved.hull);
+    let bay_record = match bay_state {
+        Some(BayHullState::Present(rec)) => Some(rec),
+        Some(BayHullState::Unreadable) | None => None,
     };
 
     let berthed_json = bay_record.and_then(|rec| {
@@ -548,15 +558,13 @@ fn build_bay_json(
         "standing": resolved.standing_word,
         "under_sale": under_sale,
         "damage_summary": damage_summary,
-        "record_unreadable": record_unreadable,
         "scrapped_ic": bay_record.and_then(|r| r.scrapped_ic),
-        "settling": bay_record.is_some_and(|r| r.owed.is_some()),
         "bale": bale_json,
         "berthed": berthed_json,
         "active_order": active_order_json,
         "shop_bale": shop_bale_json,
     });
-    let bay = merged(bay, bay_counts(store.bay_hull(resolved.hull)));
+    let bay = merged(bay, bay_totals(bay_state));
     Some(merged(bay, port_of_entry(w, docked_port)))
 }
 
@@ -1000,17 +1008,31 @@ mod tests {
     }
 
     #[test]
-    fn a_bay_record_that_does_not_read_has_no_counts() -> TestResult {
+    fn a_bay_record_that_does_not_read_has_no_totals() -> TestResult {
         let mut record = BayHull::new(ObjId(777));
         record.orders = 3;
-        for (state, total, repaired) in [
-            (None, json!(0), json!(0)),
-            (Some(BayHullState::Present(record)), json!(3), json!(0)),
-            (Some(BayHullState::Unreadable), Value::Null, Value::Null),
+        for (state, unreadable, total, repaired, settling) in [
+            (None, false, json!(0), json!(0), json!(false)),
+            (
+                Some(BayHullState::Present(record)),
+                false,
+                json!(3),
+                json!(0),
+                json!(false),
+            ),
+            (
+                Some(BayHullState::Unreadable),
+                true,
+                Value::Null,
+                Value::Null,
+                Value::Null,
+            ),
         ] {
-            let counts = bay_counts(state.as_ref());
-            check_eq!(counts["orders_total"], total);
-            check_eq!(counts["repaired_kg"], repaired);
+            let totals = bay_totals(state.as_ref());
+            check_eq!(totals["record_unreadable"], json!(unreadable));
+            check_eq!(totals["orders_total"], total);
+            check_eq!(totals["repaired_kg"], repaired);
+            check_eq!(totals["settling"], settling);
         }
         Ok(())
     }

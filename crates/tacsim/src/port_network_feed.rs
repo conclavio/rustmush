@@ -64,7 +64,7 @@ use smol_str::SmolStr;
 
 use crate::client_sync::decode_closed_params;
 use crate::port_feed_wire::{
-    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, is_active_member,
+    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, is_active_member, merged,
     panel_reply, preview, principal_json,
 };
 
@@ -297,12 +297,16 @@ fn build_relays_section(w: &World, actor: ObjId, is_staff: bool) -> Value {
             }
             let rights: Vec<&str> = g.rights.iter().copied().map(access_right_label).collect();
             let principal = match g.principal {
-                service::Principal::Object(id) => PrincipalId::Object(id),
-                service::Principal::Organization(id) => PrincipalId::Organization(OrgId(id)),
+                service::Principal::Object(id) => principal_json(w, &PrincipalId::Object(id)),
+                // The reader acts for it, so they read its name, as `representation` gives it.
+                service::Principal::Organization(id) => merged(
+                    principal_json(w, &PrincipalId::Organization(OrgId(id))),
+                    json!({ "name": org_name(w, OrgId(id)) }),
+                ),
             };
             grants_json.push(json!({
                 "pair": g.pair.as_str(),
-                "principal": principal_json(w, &principal),
+                "principal": principal,
                 "rights": rights,
             }));
         }

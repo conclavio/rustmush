@@ -5,8 +5,9 @@ a command: `port.industry`, `port.finance`, `port.fleet`, `port.operations` and 
 follow one set of rules, and this page is that set. The code that keeps it is
 `crates/tacsim/src/port_feed_wire.rs`.
 
-`port.trade` and the feeds that clients already read are older than this page. They agree with it
-where they can, and [the last section](#older-feeds) says where they do not.
+The feeds that clients already read are older than this page and do not follow all of it.
+[The last section](#porttrade) says where `port.trade`, the nearest of them, differs. The others are
+not covered here.
 
 ## Asking
 
@@ -24,13 +25,34 @@ where they can, and [the last section](#older-feeds) says where they do not.
 { "sections": ["passengers"], "include_completed_passengers": true }
 ```
 
-| Feed | Sections | Other parameters |
-| --- | --- | --- |
-| `port.industry` | `facilities`, `orders`, `bay` | `include_closed` |
-| `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `market_history`, `order_depth` | `good`, `include_terminal_contracts` |
-| `port.fleet` | `hulls`, `passengers`, `crew_status` | `hull_id`, `include_completed_orders`, `include_completed_passengers` |
-| `port.operations` | `license`, `rigs`, `claims`, `salvage`, `active_fields`, `jobs` | `site`, `own_claims_only`, `include_lapsed_claims`, `include_returned_leases`, `include_closed_jobs` |
-| `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` | `include_terminal_envelopes`, `faction`, `region_id`, and for staff `faction_id` |
+| Feed | Sections |
+| --- | --- |
+| `port.industry` | `facilities`, `orders`, `bay` |
+| `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `market_history`, `order_depth` |
+| `port.fleet` | `hulls`, `passengers`, `crew_status` |
+| `port.operations` | `license`, `rigs`, `claims`, `salvage`, `active_fields`, `jobs` |
+| `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
+
+Every other parameter changes only the sections named here. The other sections stay as they are.
+
+| Feed | Parameter | Changes | What it does |
+| --- | --- | --- | --- |
+| `port.industry` | `include_closed` | `orders` | Adds closed orders |
+| `port.finance` | `good` | `market_history`, `order_depth` | Only this good, by its code |
+| | `include_closed_accounts` | `accounts` | Adds closed accounts |
+| | `include_terminal_contracts` | `contracts` | Adds finished contracts |
+| `port.fleet` | `hull_id` | `hulls` | Only this hull, if the player may see it |
+| | `include_completed_orders` | `hulls` | Adds the finished steps of each sailing plan |
+| | `include_completed_passengers` | `passengers` | Adds finished bookings |
+| `port.operations` | `site` | `claims`, `salvage` | Only this site, by its `port` key |
+| | `own_claims_only` | `claims` | Only the player's own and their organizations' |
+| | `include_lapsed_claims` | `claims` | Adds claims that have lapsed |
+| | `include_returned_leases` | `rigs` | Adds leases of returned rigs |
+| | `include_closed_jobs` | `jobs` | Adds closed tickets |
+| `port.network` | `include_terminal_envelopes` | `envelopes` | Adds finished orders and reports |
+| | `faction` | `factions` | Only this faction, by name or alias |
+| | `faction_id` | `factions` | Only this faction, by number. Staff only |
+| | `region_id` | `regions` | Only this region |
 
 ## The header
 
@@ -50,9 +72,10 @@ A feed may add header values of its own, such as `active_hull_id` in `port.fleet
 
 - **`null` means "not for you" or "does not apply".** The feed does not say which of the two.
 - **An absent section was not asked for.** It is not an empty one.
-- **`"record_unreadable": true` means that the server could not read the record.** Show "cannot be
-  read". Never show zero or "none": the other fields of that object are null or absent, and nobody
-  knows their values.
+- **`"record_unreadable": true` means that the server could not read the record behind that object.**
+  Show "cannot be read". Every field that comes from the record is then null or absent, and nobody
+  knows its value, so never show zero, "no" or "none". A field that comes from somewhere else still
+  holds: in `bay` the ship's name, port, standing and damage, and in `voyage` the `passage`.
 
 One gap is known (B-552 in `docs/design/53a-review-findings-2026-12-21.md`): some records that cannot
 be read are still sent as absent or as 0, for example the materials delivered to a work order, a
@@ -89,8 +112,8 @@ A port always comes with three keys, side by side:
 Where an object has two ports, each is an object of its own, under `from` and `to`. A destination that
 is no port has a null `port`.
 
-`site` is the `port` key of a place that can be mined. A price series carries `venue` alone, because
-its market is the one in the header.
+`site` is the `port` key of a place that can be mined, and only `port_name` comes with it. A price
+series carries `venue` alone, because its market is the one in the header.
 
 ## Times
 
@@ -105,7 +128,8 @@ seconds is meant where nothing else is said.
 | `_ic_days` | A length in IC days |
 | `_field_ms` | Milliseconds of one field operation's own clock |
 
-`crew_days` is an amount of provisions and not a time.
+`crew_days` is an amount of provisions and not a time. `daily_utc_secs`, in a sailing plan's step, is
+a time of every day, in seconds after 00:00 UTC.
 
 A deadline that can be on any clock is an object, `{ "clock": "ic", "at": 1200 }`. `clock` is one of:
 
@@ -131,13 +155,39 @@ A list that can be cut has one shape:
 
 - `rows` are what was sent. `total` is how many there are. `truncated` is true when rows are missing.
 - `total` counts only the rows this player may see and asked for. It never hints at others.
-- The order is by need, because a cut takes the last rows: live before finished, then the player's own
-  before an organization's or a stranger's, then the newest. Lists of names go by name.
-- A log has its newest line first.
+- A cut takes the last rows, so the rows that matter most come first. The table gives each order.
 - **A plain array is always whole.**
 
 Finished rows are left out unless a parameter asks for them, and so are claims that have lapsed. A
 block that is under another issuer's paper still has its row then, with a null `claim`.
+
+"Own" is the player's own before an organization's or a stranger's. A list with no cap is cut only
+when the frame is too large.
+
+| List | Cap | Order |
+| --- | --- | --- |
+| `port.industry` `orders` | 64 | Open before closed, own, newest |
+| `recipes` of a facility | none | By pack and code |
+| `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
+| `obligations` | 48 | Own, then in grace or delinquent, then newest |
+| `contracts` | 48 | Live before finished, own, newest |
+| `market_history`, `order_depth` | 64 | By the good's code |
+| `asks` and `bids` of a good | 12 | Best price first |
+| `port.fleet` `hulls` | 16 | `active_hull_id`, own, lowest number |
+| `steps` of a sailing plan | none | Still to do before finished, then queue order. `position` is the place in the queue, from 1 |
+| `recent_log` of a sailing plan or a rig | 8 | Newest line first |
+| `passengers` | 32 | Live before finished, newest |
+| `port.operations` `rigs` | 16 | Running, forfeit, returned; then bay slot; then newest |
+| `claims` | 64 | Standing or under paper before run out, own, then by site and block |
+| `known_salvage`, `promoted_sites`, `active_fields` | none | By site |
+| `custody` | 32 | Last recovered first |
+| `jobs` | 32 | Open before closed, last touched first |
+| `port.network` `pairs` | none | By code |
+| `private_grants`, `my_memberships` | none | No order to rely on |
+| `envelopes` | 32 | Live before finished, newest |
+| `factions` | 64 | Own, then by name |
+| `regions` | 64 | Held by an own faction, then by name |
+| `stances` | 128 | Own, then no order to rely on |
 
 ## A frame that is too large
 
@@ -145,14 +195,32 @@ A frame takes at most 128 KiB. When it would take more, the server cuts the long
 end, then the next longest, until the frame fits. Each list it cut says `"truncated": true` and keeps
 its `total`. Everything else in the frame is complete.
 
-So check `truncated` on every list, whatever its usual length. To get more rows, ask for that section
-alone, or narrow the query with a parameter.
+So check `truncated` on every list, whatever its usual length. Asking for one section alone brings
+back the rows that were cut for the size of the frame. It does not bring back rows over the list's own
+cap. Only a parameter that narrows that list can do that, and where there is none, a client cannot get
+them.
 
 A frame that is too large even with every list empty is refused with one line, such as
 `Port fleet payload too large.`
 
-## Older feeds
+## port.trade
 
-`port.trade` keeps the names its clients read: `aboard_docked_port` for the port's name, `origin`,
-`destination` and `eta_real_seconds` in a passage, and plain arrays for its lists. `port.fleet` sends
-the same passage as `from_port_name`, `to_port_name` and `remaining_utc_secs`.
+`port.trade` keeps the names its clients read. It breaks these rules:
+
+- **Ports.** The header has `venue` and `port_name` but no `port`, and `aboard_docked_port` is a name.
+  An open quote's port is `market`, which is the `venue` word. The `port` key is `port_entry` in
+  `berth` and `port_id` in a market bulletin.
+- **Times.** An open quote's `expires_at` does not say its clock. It is UTC.
+- **Lists.** They are plain arrays, and `listings` comes in pages. Send `next_after` back as the
+  parameter `after` for the next one.
+- **Size.** A frame that is too large is refused, not cut.
+- **A passage** has other names, and two of its times are texts. `port.fleet` sends the same passage
+  by the rules of this page:
+
+| `port.trade` | `port.fleet` | Value |
+| --- | --- | --- |
+| `origin` | `from_port_name` | Name of the port |
+| `destination` | `to_port_name` | Name of the port |
+| `eta_real_seconds` | `remaining_utc_secs` | Whole seconds |
+| `eta_ic_days` | `eta_ic_days_text` | Text |
+| `eta_utc` | `eta_text` | Text such as `14:05 UTC today`, not a moment |
