@@ -33,16 +33,19 @@ namespace TacSim.Tests
         }
 
         /// <summary>The frame a real server wrote, shared with the web client's tests.</summary>
-        private static string ServerCockpitFrame()
+        private static string ServerCockpitFrame() => WebFixture("cockpit", "cockpit_frame.json");
+
+        /// <summary>A file that the web client's tests read too.</summary>
+        private static string WebFixture(string folder, string name)
         {
             string dir = TestContext.CurrentContext.TestDirectory;
             while (!string.IsNullOrEmpty(dir))
             {
-                string path = Path.Combine(dir, "web", "src", "lib", "fixtures", "cockpit", "cockpit_frame.json");
+                string path = Path.Combine(dir, "web", "src", "lib", "fixtures", folder, name);
                 if (File.Exists(path)) return File.ReadAllText(path);
                 dir = Path.GetDirectoryName(dir);
             }
-            Assert.Fail("cockpit_frame.json was not found above the test directory");
+            Assert.Fail($"{name} was not found above the test directory");
             return string.Empty;
         }
 
@@ -225,19 +228,6 @@ namespace TacSim.Tests
             Assert.AreEqual("FRONT 50", hit, "A hit on the hull front must reach the alert although the turret front is whole");
         }
 
-        [TestCase(0f, 0f, 1, 0, 0, "1000,0,0")]
-        [TestCase(90f, 0f, 1, 0, 0, "0,1000,0")]
-        [TestCase(180f, 0f, 0, 1, 0, "0,-1000,0")]
-        [TestCase(0f, 0f, 0, 1, 0, "0,1000,0")]
-        [TestCase(90f, 0f, 0, 1, 0, "-1000,0,0")]
-        [TestCase(90f, 30f, 1, 0, 0, "0,866,500")]
-        [TestCase(0f, 30f, 0, 0, 1, "-500,0,866")]
-        public void B006_ABurnInAFightFollowsTheShipsNose(float yaw, float pitch, int ahead, int starboard, int up, string axis)
-        {
-            Assert.AreEqual("+helm/thrust 500," + axis,
-                TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(ahead * 5, starboard * 5, up * 5, 10, false, yaw, pitch));
-        }
-
         private SpaceFlightController SpaceFight(string emcon = "standard")
         {
             var space = _root.AddComponent<SpaceFlightController>();
@@ -252,6 +242,51 @@ namespace TacSim.Tests
                     ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""past_reach"", ""ready_in_ms"": 0, ""mode"": ""offense"" }] } }"));
             Assert.IsTrue(space.IsInActiveSpaceBubble());
             return space;
+        }
+
+        /// <summary>The web client's cockpitTwins.test.ts reads the same table.</summary>
+        [Test]
+        public void B006_ThePushButtonsSendTheOrdersOfTheTableThatTheWebReads()
+        {
+            var space = SpaceFight();
+            var hud = BuildHud(null, space);
+            hud.Overlays.SetHelmSeatedVisible(true);
+            var sent = new List<string>();
+            hud.Overlays.OnCommandRequested += sent.Add;
+            var rows = JsonNode.Parse(WebFixture("space", "maneuver_orders.json"));
+            Assert.Greater(rows.Count, 0);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                bool free = row.Bool("free_flight", false);
+                var v = row["velocity_kms"];
+                string Part(int axis) => (v.IsArray ? v[axis].AsDouble() : 0.0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string own = @"{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": " + Part(0)
+                    + @", ""vy_kms"": " + Part(1) + @", ""vz_kms"": " + Part(2) + " }";
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [" + own + (free ? "" :
+                    @", { ""id"": ""raider"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }") + "] }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""],
+                    ""yaw_deg"": " + row.Int("yaw_deg", 0) + @", ""pitch_deg"": " + row.Int("pitch_deg", 0)
+                    + (free ? " }" : @", ""fire"": { ""mounts"": [] } }")));
+                if (free)
+                    hud.Overlays.ObserveSpaceSysLine("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight.");
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual(!free, space.IsInActiveSpaceBubble(), row.ToString());
+
+                string label = row.Str("button", "") switch
+                {
+                    "ahead" => free ? "BURN +5" : "AHEAD 50%",
+                    "brake" => free ? "BRK -5" : "BRAKE 50%",
+                    "port" => "EVADE",
+                    "starboard" => "EVD STB",
+                    "up" => "EVADE UP",
+                    _ => "EVADE DN"
+                };
+                sent.Clear();
+                _root.GetComponentsInChildren<RectTransform>(true).Single(t => t.name == "SpaceManeuverAndSalvageRow")
+                    .GetComponentsInChildren<Button>(true).Single(b => b.GetComponentInChildren<Text>(true).text == label).onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { row.Str("order", "") }, sent, $"{i}: {label}");
+            }
         }
 
         [Test]

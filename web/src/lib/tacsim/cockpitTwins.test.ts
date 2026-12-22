@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+//
+// Tables that the web client and the Unity client read alike, so that the same button in the same
+// state sends the same order from both. The Unity side is `TacSimArenaAndSpaceCockpitFixTests.cs`.
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
+import { describe, expect, it, vi } from "vitest";
+
+import TacsimSceneDeck from "../../components/TacsimSceneDeck.svelte";
+import { GameApp } from "../game.svelte";
+import type { RoomView } from "../proto";
+import type { WebSocketLike } from "../ws";
+
+function readTable<T>(name: string): T[] {
+  return JSON.parse(readFileSync(resolve(__dirname, "../fixtures/space", name), "utf-8")) as T[];
+}
+
+/** A pilot at the helm in the 3D view. */
+function helmApp(): GameApp {
+  const app = new GameApp({
+    url: "ws://test/ws",
+    webSocketFactory: () => ({ readyState: 0, send() {}, close() {} }) as unknown as WebSocketLike,
+    random: () => 0.5,
+  });
+  app.tacsim.view3dOpen = true;
+  app.tacsim.observeRoom({
+    id: 800,
+    name: "Drift Kestrel — Bridge",
+    desc: "Bridge deck.",
+    exits: [],
+    contents: [],
+    ambient: {
+      kind: "tacsim.room.v1",
+      scope: "ship",
+      hull_id: "#77",
+      hull_name: "Drift Kestrel",
+      compartment: "bridge",
+      docked: false,
+    },
+  } as unknown as RoomView);
+  app.tacsim.sitAtBridgeHelm();
+  app.tacsim.orbitalCruiseView = false;
+  return app;
+}
+
+interface ManeuverRow {
+  button: string;
+  yaw_deg: number;
+  pitch_deg: number;
+  velocity_kms?: [number, number, number];
+  free_flight?: boolean;
+  order: string;
+}
+
+function flyRow(app: GameApp, row: ManeuverRow): void {
+  const [vx_kms, vy_kms, vz_kms] = row.velocity_kms ?? [0, 0, 0];
+  const own = { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms, vy_kms, vz_kms };
+  const raider = { id: "raider", kind: "ship", relation: "hostile", x_km: 20, y_km: 0, z_km: 0 };
+  app.tacsim.spaceDecoupled = row.free_flight === true;
+  app.picture.spaceHolotankData = { range_km: 100, contacts: row.free_flight ? [own] : [own, raider] };
+  app.tacsim.observeSpaceCockpit({
+    seated: true,
+    hull_pct: 90,
+    delta_v_mps: 500,
+    emcon: "combat",
+    yaw_deg: row.yaw_deg,
+    pitch_deg: row.pitch_deg,
+    ...(row.free_flight ? {} : { fire: { lock_id: null, lock: null, mounts: [] } }),
+  });
+}
+
+describe("B-006: the push buttons of the bridge", () => {
+  it("send the orders of the table that Unity reads", async () => {
+    const app = helmApp();
+    const onCmd = vi.fn();
+    const rows = readTable<ManeuverRow>("maneuver_orders.json");
+    flyRow(app, rows[0]!);
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+    const label = (row: ManeuverRow): string =>
+      ({
+        ahead: row.free_flight ? "Burn +5" : "Ahead 50%",
+        brake: row.free_flight ? "Brake -5" : "Brake 50%",
+        port: "Evade Port",
+        starboard: "Evade Stbd",
+        up: "Evade Up",
+        down: "Evade Down",
+      })[row.button]!;
+    for (const row of rows) {
+      flyRow(app, row);
+      await tick();
+      const tactical = screen.queryByRole("button", { name: label(row) });
+      if (!tactical) {
+        await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
+        await tick();
+      }
+      onCmd.mockClear();
+      await fireEvent.click(screen.getByRole("button", { name: label(row) }));
+      expect(onCmd.mock.calls, JSON.stringify(row)).toEqual([[row.order]]);
+    }
+    deck.unmount();
+  });
+});

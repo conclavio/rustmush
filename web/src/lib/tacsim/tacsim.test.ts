@@ -10458,7 +10458,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       },
     });
     await tick();
-    const sprintBtn = screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement;
+    const sprintBtn = screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement;
     expect(sprintBtn.disabled).toBe(true);
     expect(sprintBtn.getAttribute("data-dry-dv")).toBe("true");
     // Wave FE: Non-zero thrust presets also disable at 0 m/s dV while 0% remains available
@@ -13507,7 +13507,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       b.textContent?.includes("Rock R1"),
     ) as HTMLButtonElement;
     expect(rockPill.disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement).disabled).toBe(false);
     // Review B-30: Autopilot is disabled inside an active space bubble
     expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Evade Burn" }) as HTMLButtonElement).disabled).toBe(false);
@@ -13519,7 +13519,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       target_label: "Drifter",
     };
     await tick();
-    expect((screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Evade Burn" }) as HTMLButtonElement).disabled).toBe(true);
     for (const runBtn of screen.getAllByRole("button", { name: "Run Picket" }) as HTMLButtonElement[]) {
@@ -13953,7 +13953,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       "Level 0°",
       "Yaw -15°",
       "Zero",
-      "Sprint +5",
+      "Ahead 50%",
       "Evade Port",
       "Approach Lock",
       "Dock Lock",
@@ -17138,7 +17138,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // B-06: Inside bubble, Combat Burn sends directional `+helm/thrust 500,...` (not `+helm/burn`)
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
-    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,0,1000,0");
+    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,0,-1000,0");
 
     // B-30: Operational ship locked disables Approach Lock & Dock Lock; Helm seat disables Fire Beam & Silent Running
     expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
@@ -17208,7 +17208,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(false);
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
-    expect(onCmd).toHaveBeenCalledWith("+helm/burn 0,5,0 10");
+    expect(onCmd).toHaveBeenCalledWith("+helm/burn 0,-5,0 10");
 
     deck.unmount();
     helmSpy.mockRestore();

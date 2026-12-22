@@ -2220,26 +2220,67 @@ export function buildCombatBurnCommand(
   return `+helm/burn ${ax},${ay},${az} ${dur}`;
 }
 
+/** One push button of the ship's bridge, named along the ship's own nose, side and top. */
+export type SpaceManeuver = "ahead" | "brake" | "port" | "starboard" | "up" | "down";
+
+const SPACE_MANEUVER_PUSH: Record<SpaceManeuver, readonly [number, number, number]> = {
+  ahead: [5, 0, 0],
+  brake: [-5, 0, 0],
+  port: [0, -5, 0],
+  starboard: [0, 5, 0],
+  up: [0, 0, 5],
+  down: [0, 0, -5],
+};
+
+function halfThrustAlong(x: number, y: number, z: number): string {
+  const mag = Math.hypot(x, y, z);
+  if (mag < 1e-6) return "+helm/thrust 0";
+  const part = (v: number): number => Math.round((v * 1000) / mag);
+  return `+helm/thrust 500,${part(x)},${part(y)},${part(z)}`;
+}
+
+/** The ship's own velocity from `space.holotank` in m/s along the axes of the map. */
+function ownShipVelocityMps(holotankData: unknown): [number, number, number] {
+  const contacts = asObj(holotankData)?.["contacts"];
+  const own = (Array.isArray(contacts) ? contacts : []).map(asObj).find((c) => c?.["you"] === true);
+  const mps = (key: string): number => {
+    const v = own?.[key];
+    return typeof v === "number" && Number.isFinite(v) ? v * 1000 : 0;
+  };
+  return [mps("vx_kms"), mps("vy_kms"), mps("vz_kms")];
+}
+
 /**
- * Review B-06: Context-aware maneuver burn builder. Inside a space bubble, the server
- * refuses `+helm/burn` and accepts `+helm/thrust <permille>,<dx>,<dy>,<dz>`
- * (`crates/tacsim/src/space/commands.rs:1829`); in decoupled free flight, `+helm/burn` applies.
+ * B-006: the order for one push button. The Unity client builds the same one
+ * (`TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand`), and both read
+ * `fixtures/space/maneuver_orders.json` in their tests.
+ *
+ * The server refuses `+helm/burn` in a bubble and reads the line of `+helm/thrust` along the axes
+ * of the map. So in a bubble the push is turned by the ship's yaw and pitch first (roll is not
+ * counted), and Brake pushes against the ship's real velocity. The free-flight feeds carry no
+ * heading of the hull, so a burn there is sent as it was given.
  */
-export function buildSpaceManeuverBurnCommand(
-  axMps2: number,
-  ayMps2: number,
-  azMps2: number,
-  durationIcSec = 10,
-  inFreeFlight = false,
+export function buildSpaceManeuverCommand(
+  maneuver: SpaceManeuver,
+  inFreeFlight: boolean,
+  fire: Pick<SpaceFireSnapshot, "yawDeg" | "pitchDeg">,
+  holotankData: unknown,
 ): string {
-  if (inFreeFlight) {
-    return buildCombatBurnCommand(axMps2, ayMps2, azMps2, durationIcSec);
+  const [ahead, starboard, up] = SPACE_MANEUVER_PUSH[maneuver];
+  if (inFreeFlight) return buildCombatBurnCommand(ahead, starboard, up);
+  if (maneuver === "brake") {
+    const [vx, vy, vz] = ownShipVelocityMps(holotankData);
+    return Math.hypot(vx, vy, vz) < 1 ? "+helm/thrust 0" : halfThrustAlong(-vx, -vy, -vz);
   }
-  const dx = Math.sign(Math.round(axMps2)) * 1000;
-  const dy = Math.sign(Math.round(ayMps2)) * 1000;
-  const dz = Math.sign(Math.round(azMps2)) * 1000;
-  if (dx === 0 && dy === 0 && dz === 0) return "+helm/thrust 0";
-  return `+helm/thrust 500,${dx},${dy},${dz}`;
+  // The same axes as the server's `select_facet_for_attack`: starboard is +y at yaw 0.
+  const yaw = ((fire.yawDeg ?? 0) * Math.PI) / 180;
+  const pitch = ((fire.pitchDeg ?? 0) * Math.PI) / 180;
+  const level = ahead * Math.cos(pitch) - up * Math.sin(pitch);
+  return halfThrustAlong(
+    level * Math.cos(yaw) - starboard * Math.sin(yaw),
+    level * Math.sin(yaw) + starboard * Math.cos(yaw),
+    ahead * Math.sin(pitch) + up * Math.cos(pitch),
+  );
 }
 
 /** Builds a salvage tow attach or release command (`+helm/tow [<id>|release]`). */

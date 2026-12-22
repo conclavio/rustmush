@@ -12,7 +12,6 @@ import {
   buildRollManeuverCommand,
   buildSalvageTowCommand,
   buildSpaceDoctrinePresetCommands,
-  buildSpaceManeuverBurnCommand,
   buildTorpedoSalvoCommand,
   classifyProgradeAlignment,
   classifySpinalAlignment,
@@ -2758,9 +2757,7 @@ describe("space-fire combat tactics", () => {
     expect(collar?.inEnvelope).toBe(true);
     expect(collar?.statusLabel).toBe("In Collar (≤2,000 m) · Match Velocity");
 
-    // B-06 + B-31 + B-30: bubble directional thrust vs free-flight burn; hull token normalization; seat channels
-    expect(buildSpaceManeuverBurnCommand(0, 5, 0, 10, false)).toBe("+helm/thrust 500,0,1000,0");
-    expect(buildSpaceManeuverBurnCommand(0, 5, 0, 10, true)).toBe("+helm/burn 0,5,0 10");
+    // B-31 + B-30: hull token normalization; seat channels
     expect(normalizeSpaceHullToken("#42")).toBe("42");
     expect(normalizeSpaceHullToken("hull.42")).toBe("42");
     expect(normalizeSpaceHullToken("ship.42")).toBe("42");
