@@ -32,15 +32,20 @@
 > - **Heal All (`Show Heals` in the workspace) changes only what the server refuses, or a pin that is out of date** (Q-53-21 in
 >   [doc 53](53-clients-and-studio-retrospective.md)). The web shows each change first. The author accepts
 >   the changes, and can undo them.
->   - It finds nothing to change in the shipped content, except in `space/fits.json`: there the heal for
->     ship fits still drops five fits.
+>   - It mends six kinds of pack: quests, units, space mounts, sensors, rounds and cores, and hulls. It finds
+>     nothing to change in the shipped content.
+>   - **Gap:** guns and ship fits are not in it. Their heals put a stock round or mount in place of one that
+>     only a staged pack defines. The gun and ship tools must read the staged packs first.
 >   - A reference to something new in the same workspace is a good reference.
->   - The heals that added routes, orders, capital, people, drives or prose are gone from both clients. The
+>   - The heals that added routes, orders, capital, people, drives or prose are gone from both clients. So are
+>     the full heals that retuned legal figures or put a stock name in place of an unknown one. The
 >     audits still report what these heals used to fill in, and the author decides.
+>   - The repair buttons of the panels stay. On the web each shows its change first. In Unity each still
+>     applies at once.
 > - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. Most of
 >   them show no letter. A few older panels still do.
 > - **A clone gets fresh entry ids.** The clone tool renames the entry ids, the references to them and the
->   pack's own id. Goods, prose, organizations and the ids of other packs keep their names.
+>   pack's own id, so the quests of a cloned chain follow each other. Goods, prose, organizations and the ids of other packs keep their names.
 > - **The service has five operations (D-34-7):** `Catalog`, `Read`, `Check`, `Publish` and `Assist`.
 > - **Publish never raises a version (D-34-2).** It applies the version the document states, so the
 >   author raises it. The `tacsim:studio_seed:` and `tacsim:studio_rules:` rows were not built.

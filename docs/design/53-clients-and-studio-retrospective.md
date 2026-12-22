@@ -893,10 +893,14 @@ spacecraft drives, drop shared lore tags from the casts, and invent speech style
 new routes are ones the loader refuses.
 
 Since this survey, the healers of the corridor, storefront, charter, cast, industry, supply chain and
-region packs were withdrawn on both clients. Heal All now changes only what the loader refuses, or a pin that is
-out of date. The web shows each change, asks, and can undo it. A test runs every healer that is left over
-every shipped file. It finds no change, except in `space/fits.json`, whose heal belongs to
-the ship tools and still drops five fits. The heals of the gun, ship and station tools are a separate change.
+region packs were withdrawn on both clients. So were the full heals of the goods, hardware, encounter, mind,
+look, arena, relay, tariff, cab, resource and tool packs, and the button that wrote cast dialogue. Heal All now
+changes only what the loader refuses, or a pin that is out of date. The web shows each change, asks, and can
+undo it. A web test runs every healer that a button calls over every shipped file
+(`web/src/lib/content/healers.test.ts`). Heal All finds no change. Six single heals still change shipped files,
+and the test names each file: `healStationReleaseGateFull` and `healStationDetails` (four stations),
+`healUnitReleaseGateFull` (six units), `healShipFlightLogistics` (five of them), `healUnitVulnerabilityIntegrity`
+(one unit) and `healSpaceFitPack` (`space/fits.json`). Their mend belongs to the gun, ship and station tools.
 The audits of these packs show no letter.
 
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust
