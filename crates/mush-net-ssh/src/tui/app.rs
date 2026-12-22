@@ -3143,12 +3143,16 @@ impl TuiApp {
                     self.panels.push_cockpit_reply(&plain);
                     self.port_walk.observe_sys(&safe_plain);
                     // B-145: only feed space engagement log when in space context and not mail/recap.
-                    // Off a ship the server answers `active: false`, and a live frame has no such
+                    // The last live frame is still held after the player leaves the ship. With no
+                    // space around it the server answers `active: false`; a live frame has no such
                     // key. The picture keeps its kind after it closes.
-                    let in_space = self
-                        .panels
-                        .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)
-                        .is_some_and(|f| f.get("active").and_then(Value::as_bool).unwrap_or(true))
+                    let in_space = self.port_walk.is_aboard_ship()
+                        && self
+                            .panels
+                            .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)
+                            .is_some_and(|f| {
+                                f.get("active").and_then(Value::as_bool).unwrap_or(true)
+                            })
                         || self.pixel.is_active()
                             && matches!(
                                 self.pixel.kind(),
@@ -4173,10 +4177,7 @@ impl TuiApp {
     /// desk's own, so none acts behind it.
     fn desk_key(&mut self, key: Key, r: &mut InputResult) {
         if self.avatar_modal.open {
-            if key == Key::Ctrl('f') {
-                self.avatar_modal.close_modal();
-                return;
-            }
+            let key = if key == Key::Ctrl('f') { Key::Esc } else { key };
             let out = self.avatar_modal.handle_key(key);
             for cmd in out.commands {
                 self.submit_ui_command(cmd, r);
@@ -22460,25 +22461,46 @@ mod tests {
             app.space_log.entries().is_empty(),
             "engagement log must stay empty outside space context"
         );
+    }
 
-        // B-367: off the ship the server answers `active: false`, and a space picture closed
-        // since is no sign of a ship either.
-        let hit = || OutputEvent::Sys(RichText::plain("Railgun direct hit on Corsair-2."));
+    /// B-367: the space log takes the lines heard aboard. The server sends no frame to a player
+    /// who leaves the ship, so the last live one is still held; a closed space picture is no sign
+    /// of a ship either.
+    #[test]
+    fn the_space_log_stops_when_the_player_leaves_the_ship() {
+        let room = |name: &str, tacsim: Value| {
+            OutputEvent::Room(RoomView {
+                name: name.into(),
+                id: "#2".into(),
+                desc: RichText::plain("A room."),
+                contents: vec![],
+                exits: vec![],
+                zone: None,
+                ambient: [(SmolStr::new_static("tacsim"), tacsim)].into(),
+            })
+        };
         let cockpit = |data: Value| OutputEvent::Panel {
             feed: mush_pixel::space_cockpit::SPACE_COCKPIT_FEED.into(),
             kind: PanelFrameKind::Keyframe,
             data,
         };
+        let mut app = app();
         app.pixel.switch_kind_live(PictureKind::SpaceCockpit);
-        app.apply_event(&cockpit(serde_json::json!({ "active": false })));
-        app.apply_event(&hit());
-        assert!(
-            app.space_log.entries().is_empty(),
-            "the player left the ship"
-        );
-        app.apply_event(&cockpit(serde_json::json!({ "callsign": "Lark" })));
-        app.apply_event(&hit());
-        assert_eq!(app.space_log.entries().len(), 1, "aboard");
+        let hit = OutputEvent::Sys(RichText::plain("Railgun direct hit on Corsair-2."));
+        let mut logged = |event: OutputEvent| {
+            app.apply_event(&event);
+            app.apply_event(&hit);
+            app.space_log.entries().len()
+        };
+        let bridge = serde_json::json!({ "mode": "interior", "room": "bridge" });
+        assert_eq!(logged(room("Lark - Bridge", bridge)), 0, "no frame yet");
+        let live = serde_json::json!({ "callsign": "Lark" });
+        assert_eq!(logged(cockpit(live.clone())), 1);
+        let no_space = serde_json::json!({ "active": false });
+        assert_eq!(logged(cockpit(no_space)), 1, "no space around the ship");
+        assert_eq!(logged(cockpit(live)), 2);
+        let ashore = serde_json::json!({ "mode": "berth_gallery" });
+        assert_eq!(logged(room("Concourse", ashore)), 2, "ashore");
     }
 
     /// A line the server marks as an offer, as it reaches the client.
@@ -22567,6 +22589,35 @@ mod tests {
             assert!(!app.pixel.is_active(), "no picture opened behind the desk");
             app.feed_input(opener);
             assert!(app.feed_input(&[0x1d]).detach, "Ctrl+] still detaches");
+        }
+    }
+
+    /// B-361: closing the avatar editor on its own key drops the colors that were not saved, as
+    /// Esc does.
+    #[test]
+    fn ctrl_f_drops_the_colors_the_editor_did_not_save() {
+        for close in [&b"\x06"[..], b"q"] {
+            let mut app = app();
+            app.apply_event(&OutputEvent::Panel {
+                feed: crate::tui::avatar_modal::AVATAR_FEED.into(),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({
+                    "schema_version": 1,
+                    "self_id": "#42",
+                    "self_avatar": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=0;g=16;p=a8323c;x=f0b83c",
+                    "avatars": {}
+                }),
+            });
+            let color = |app: &TuiApp| {
+                let feed = app.port_walk.to_feed_value();
+                let hex = feed.pointer("/you/primary_hex").and_then(Value::as_str);
+                hex.map(str::to_owned)
+            };
+            app.feed_input(b"\x06jjjjjjjjl");
+            assert_ne!(color(&app).as_deref(), Some("a8323c"), "the draft shows");
+            app.feed_input(close);
+            assert!(!app.avatar_modal.open);
+            assert_eq!(color(&app).as_deref(), Some("a8323c"), "{close:?}");
         }
     }
 
