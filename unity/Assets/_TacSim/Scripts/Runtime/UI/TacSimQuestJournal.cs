@@ -403,8 +403,8 @@ namespace TacSim.UI
         private float _captureExpiresAt;
         private bool _manualPinActive;
         private int _selectedQuestIndex;
-        private string _confirmAbandonKey = string.Empty;
-        private string _confirmDeclineKey = string.Empty;
+        /// <summary>The second press of ABANDON and DECLINE, in the journal and in the talk window.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private string _pendingAutoFinishQuestKey = string.Empty;
         private int _pendingAutoFinishStepsRemaining;
         private string _pendingChainNpcId = string.Empty;
@@ -1823,8 +1823,7 @@ namespace TacSim.UI
         {
             if (panel == null) return;
             LatestPanel = panel;
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
 
             // Detect genuine server-side quest transitions after initial login hydration
             // so celebration callouts and chimes never spam on reconnect.
@@ -3014,8 +3013,7 @@ namespace TacSim.UI
 
             DialogNpcId = npcId;
             DialogQuestKey = pickKey;
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             if (_modalRoot != null) _modalRoot.SetActive(false);
             if (_questDialogRoot != null) _questDialogRoot.SetActive(true);
             RefreshQuestDialogUi();
@@ -3027,8 +3025,7 @@ namespace TacSim.UI
             if (LatestPanel == null || string.IsNullOrEmpty(questKey)) return false;
             DialogNpcId = string.Empty;
             DialogQuestKey = questKey;
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             if (_modalRoot != null) _modalRoot.SetActive(false);
             if (_questDialogRoot != null) _questDialogRoot.SetActive(true);
             RefreshQuestDialogUi();
@@ -3039,8 +3036,7 @@ namespace TacSim.UI
 
         private void CloseQuestDialogInternal(bool preserveChainState)
         {
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             if (!preserveChainState)
             {
                 _pendingAutoFinishQuestKey = string.Empty;
@@ -3056,8 +3052,7 @@ namespace TacSim.UI
         {
             ActiveQuestSubTab = subTab ?? "active";
             _selectedQuestIndex = ResolveDefaultJournalIndex(ActiveQuestSubTab);
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             RefreshJournalBody();
         }
 
@@ -3135,6 +3130,7 @@ namespace TacSim.UI
         {
             if (_modalRoot == null) return;
             if (open) CloseQuestDialog();
+            if (!open) _twice.Disarm();
             _modalRoot.SetActive(open);
             if (open)
             {
@@ -3158,8 +3154,7 @@ namespace TacSim.UI
             TrackedQuestKey = string.Empty;
             DialogNpcId = string.Empty;
             DialogQuestKey = string.Empty;
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             _pendingAutoFinishQuestKey = string.Empty;
             _pendingAutoFinishStepsRemaining = 0;
             _pendingChainNpcId = string.Empty;
@@ -3413,14 +3408,7 @@ namespace TacSim.UI
             var active = FindActiveByKey(DialogQuestKey);
             if (active != null && !string.IsNullOrEmpty(active.AbandonCmd))
             {
-                if (_confirmAbandonKey != active.Key)
-                {
-                    _confirmAbandonKey = active.Key;
-                    _confirmDeclineKey = string.Empty;
-                    RefreshQuestDialogUi();
-                    return false;
-                }
-                _confirmAbandonKey = string.Empty;
+                if (!_twice.Press(active.AbandonCmd, active.Title, _ => RefreshQuestDialogUi())) return false;
                 OnCommandRequested?.Invoke(active.AbandonCmd);
                 CloseQuestDialog();
                 return true;
@@ -3428,14 +3416,7 @@ namespace TacSim.UI
             var offer = FindAvailableByKey(DialogQuestKey);
             if (offer != null && !offer.AllowRestart && !string.IsNullOrEmpty(offer.DeclineCmd))
             {
-                if (_confirmDeclineKey != offer.Key)
-                {
-                    _confirmDeclineKey = offer.Key;
-                    _confirmAbandonKey = string.Empty;
-                    RefreshQuestDialogUi();
-                    return false;
-                }
-                _confirmDeclineKey = string.Empty;
+                if (!_twice.Press(offer.DeclineCmd, offer.Title, _ => RefreshQuestDialogUi())) return false;
                 OnCommandRequested?.Invoke(offer.DeclineCmd);
                 CloseQuestDialog();
                 return true;
@@ -3919,8 +3900,7 @@ namespace TacSim.UI
             if (keys.Count <= 1) return;
             int idx = keys.IndexOf(DialogQuestKey);
             DialogQuestKey = keys[(idx + 1) % keys.Count];
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             RefreshQuestDialogUi();
         }
 
@@ -4510,7 +4490,7 @@ namespace TacSim.UI
                 bool canDecline = !offer.AllowRestart && !string.IsNullOrEmpty(offer.DeclineCmd);
                 if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(canDecline);
                 if (canDecline && _dlgAbandonLbl != null)
-                    _dlgAbandonLbl.text = _confirmDeclineKey == offer.Key ? "CONFIRM DECLINE" : "DECLINE";
+                    _dlgAbandonLbl.text = _twice.IsArmed(offer.DeclineCmd, offer.Title) ? "CONFIRM DECLINE" : "DECLINE";
                 return;
             }
 
@@ -4609,7 +4589,7 @@ namespace TacSim.UI
                 if (_dlgWayfinderBtn != null) _dlgWayfinderBtn.gameObject.SetActive(!string.IsNullOrEmpty(active.NextRoomEntry));
                 if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(true);
                 if (_dlgAbandonLbl != null)
-                    _dlgAbandonLbl.text = _confirmAbandonKey == active.Key ? "CONFIRM ABANDON" : "ABANDON QUEST";
+                    _dlgAbandonLbl.text = _twice.IsArmed(active.AbandonCmd, active.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
             }
         }
 
@@ -4623,8 +4603,7 @@ namespace TacSim.UI
                     : LatestPanel.Active.Count;
             if (count <= 1) return;
             _selectedQuestIndex = (_selectedQuestIndex + 1) % count;
-            _confirmAbandonKey = string.Empty;
-            _confirmDeclineKey = string.Empty;
+            _twice.Disarm();
             RefreshJournalBody();
         }
 
@@ -4705,14 +4684,7 @@ namespace TacSim.UI
             {
                 var active = LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count];
                 if (string.IsNullOrEmpty(active.AbandonCmd)) return;
-                if (_confirmAbandonKey != active.Key)
-                {
-                    _confirmAbandonKey = active.Key;
-                    _confirmDeclineKey = string.Empty;
-                    RefreshJournalBody();
-                    return;
-                }
-                _confirmAbandonKey = string.Empty;
+                if (!_twice.Press(active.AbandonCmd, active.Title, _ => RefreshJournalBody())) return;
                 OnCommandRequested?.Invoke(active.AbandonCmd);
                 return;
             }
@@ -4720,14 +4692,7 @@ namespace TacSim.UI
             {
                 var offer = LatestPanel.Available[_selectedQuestIndex % LatestPanel.Available.Count];
                 if (offer.AllowRestart || string.IsNullOrEmpty(offer.DeclineCmd)) return;
-                if (_confirmDeclineKey != offer.Key)
-                {
-                    _confirmDeclineKey = offer.Key;
-                    _confirmAbandonKey = string.Empty;
-                    RefreshJournalBody();
-                    return;
-                }
-                _confirmDeclineKey = string.Empty;
+                if (!_twice.Press(offer.DeclineCmd, offer.Title, _ => RefreshJournalBody())) return;
                 OnCommandRequested?.Invoke(offer.DeclineCmd);
             }
         }
@@ -4947,7 +4912,7 @@ namespace TacSim.UI
                         }
                         if (_qWayfinderBtn != null) _qWayfinderBtn.gameObject.SetActive(!string.IsNullOrEmpty(q.NextRoomEntry));
                         if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(true);
-                        if (_qAbandonLbl != null) _qAbandonLbl.text = _confirmAbandonKey == q.Key ? "CONFIRM ABANDON" : "ABANDON QUEST";
+                        if (_qAbandonLbl != null) _qAbandonLbl.text = _twice.IsArmed(q.AbandonCmd, q.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
                     }
                 }
                 else if (ActiveQuestSubTab == "available")
@@ -4986,7 +4951,7 @@ namespace TacSim.UI
                         bool canDeclineOffer = !q.AllowRestart && !string.IsNullOrEmpty(q.DeclineCmd);
                         if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(canDeclineOffer);
                         if (canDeclineOffer && _qAbandonLbl != null)
-                            _qAbandonLbl.text = _confirmDeclineKey == q.Key ? "CONFIRM DECLINE" : "DECLINE";
+                            _qAbandonLbl.text = _twice.IsArmed(q.DeclineCmd, q.Title) ? "CONFIRM DECLINE" : "DECLINE";
                     }
                 }
                 else

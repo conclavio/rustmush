@@ -287,18 +287,18 @@ const RECAP_HEADER_RE = /^Recap of .+ \(scene #\d+\)/i;
 // The server's own lines on a hull, each from its first word to its last (`tacsim/src/port/ship.rs`,
 // `voyage.rs`). A name, a note or an invitation that only holds such words moves no hull.
 /** A hull's name as the Registry admits it (`port/coop.rs`, `name_shape_ok`). */
-const HULL = "[A-Za-z][A-Za-z0-9 '.-]{0,31}";
+const HULL = "(?<hull>[A-Za-z][A-Za-z0-9 '.-]{0,31})";
 /** A port's name, or a cluster's with its id: `Ceres Halo (ceres_halo)` (`voyage.rs`, `venue_name`). */
 const DEST = "[^.,;()]+(?: \\([a-z0-9_.]+\\))?";
 const DEPARTS = "(?:; departs \\d\\d:\\d\\d UTC \\(in [^()]+\\))?\\.\\r?$";
 const UNDER_WAY_RE = new RegExp(
-  `^${HULL} \\([^()]+\\): under way for (${DEST}), leg (\\d+) of (\\d+); ` +
+  `^${HULL} \\([^()]+\\): under way for (?<dest>${DEST}), leg (\\d+) of (\\d+); ` +
     `arrives in ([0-9.]+) IC days(?:, about ([^.]+))?\\.\\r?$`,
   "m",
 );
 const CLEARANCE_RE = new RegExp(
   `^Clearance granted\\. .+ crew-days committed; the ${HULL} is under way for ` +
-    `(${DEST}), arrival in ([0-9.]+) IC days\\.\\r?$`,
+    `(?<dest>${DEST}), arrival in ([0-9.]+) IC days\\.\\r?$`,
   "m",
 );
 const LOCK_SEALS_RE = new RegExp(
@@ -545,6 +545,9 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   return out;
 }
 
+/** How long a void offer stays open: ten IC minutes at 24 IC seconds a second (`VOID_WINDOW_IC_S`). */
+const VOID_OFFER_MS = 25_000;
+
 function unrefTimer(timer: ReturnType<typeof setTimeout>): ReturnType<typeof setTimeout> {
   if (typeof timer === "object" && timer !== null && "unref" in timer) {
     (timer as { unref?: () => void }).unref?.();
@@ -780,6 +783,7 @@ export class TacsimPortStore {
   #awaitingAppendTradePage = false;
   #hasHydratedTrade = false;
   #deltaCleanupTimer: ReturnType<typeof setTimeout> | null = null;
+  #voidOfferTimer: ReturnType<typeof setTimeout> | null = null;
   #lastAutoTradeRefreshAt = 0;
   #playerChoseBridgeInterior = false;
   #pendingSysQueries = new Map<PendingSysParserFamily, { expiresAtMs: number; silent: boolean }>();
@@ -1055,9 +1059,34 @@ export class TacsimPortStore {
     return entry;
   }
 
+  /**
+   * The server drops a void offer at the player's next command (Q-53-9), so the client calls this
+   * when it sends one. While the offer is open it sends no query of its own.
+   */
+  closeVoidOffer(): void {
+    this.#stopVoidOfferTimer();
+    if (this.fieldAndRigs.friendlyFireVoidPending) {
+      this.fieldAndRigs = { ...this.fieldAndRigs, friendlyFireVoidPending: false, friendlyFireAlert: "" };
+    }
+  }
+
+  #stopVoidOfferTimer(): void {
+    if (this.#voidOfferTimer !== null) clearTimeout(this.#voidOfferTimer);
+    this.#voidOfferTimer = null;
+  }
+
+  /**
+   * The match, unless the line names another ship. A player may own several, and `+ship` lists them all.
+   */
+  #ofThisShip(match: RegExpExecArray | null): RegExpExecArray | null {
+    const own = this.trade.hullName ?? this.ambient.hullName ?? this.ambient.ownHullName;
+    const named = match?.groups?.["hull"];
+    return !own || named?.toLowerCase() === own.toLowerCase() ? match : null;
+  }
+
   #dispatchUiQuery(cmd: string, force = false): boolean {
     const trimmed = cmd.trim();
-    if (!trimmed) return false;
+    if (!trimmed || this.fieldAndRigs.friendlyFireVoidPending) return false;
     const key = trimmed.toLowerCase();
     const now = Date.now();
     // Review B-26: Deduplicate and throttle repeated silent modal hydration queries so
@@ -1720,7 +1749,12 @@ export class TacsimPortStore {
     if (pField || (serverLine && isUnsolicitedFieldPushLine(trimmed))) {
       const nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
       if (nextFieldRigs.changed) {
+        const offered = nextFieldRigs.next.friendlyFireVoidPending && !this.fieldAndRigs.friendlyFireVoidPending;
         this.fieldAndRigs = nextFieldRigs.next;
+        if (offered) {
+          this.#stopVoidOfferTimer();
+          this.#voidOfferTimer = unrefTimer(setTimeout(() => this.closeVoidOffer(), VOID_OFFER_MS));
+        }
         if (pField) markConsumed(pField);
       }
     }
@@ -1756,14 +1790,14 @@ export class TacsimPortStore {
     }
     const prevDocked = this.trade.hullDocked;
     const prevHasVoyage = this.trade.voyage !== null;
-    const uwMatch = UNDER_WAY_RE.exec(trimmed);
-    const clrMatch = !uwMatch ? CLEARANCE_RE.exec(trimmed) : null;
+    const uwMatch = this.#ofThisShip(UNDER_WAY_RE.exec(trimmed));
+    const clrMatch = !uwMatch ? this.#ofThisShip(CLEARANCE_RE.exec(trimmed)) : null;
     if (uwMatch) {
-      const destination = (uwMatch[1] ?? "").trim();
-      const leg = Number.parseInt(uwMatch[2] ?? "1", 10) || 1;
-      const legs = Number.parseInt(uwMatch[3] ?? "1", 10) || 1;
-      const etaIcDays = (uwMatch[4] ?? "").trim();
-      const etaUtc = uwMatch[5] ? uwMatch[5].trim() : null;
+      const destination = (uwMatch.groups?.["dest"] ?? "").trim();
+      const leg = Number.parseInt(uwMatch[3] ?? "1", 10) || 1;
+      const legs = Number.parseInt(uwMatch[4] ?? "1", 10) || 1;
+      const etaIcDays = (uwMatch[5] ?? "").trim();
+      const etaUtc = uwMatch[6] ? uwMatch[6].trim() : null;
       this.trade = {
         ...this.trade,
         hullDocked: false,
@@ -1783,8 +1817,8 @@ export class TacsimPortStore {
       };
       this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
     } else if (clrMatch) {
-      const destination = (clrMatch[1] ?? "").trim();
-      const etaIcDays = (clrMatch[2] ?? "").trim();
+      const destination = (clrMatch.groups?.["dest"] ?? "").trim();
+      const etaIcDays = (clrMatch[3] ?? "").trim();
       this.trade = {
         ...this.trade,
         hullDocked: false,
@@ -1803,7 +1837,7 @@ export class TacsimPortStore {
         },
       };
       this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
-    } else if (LOCK_SEALS_RE.test(trimmed)) {
+    } else if (this.#ofThisShip(LOCK_SEALS_RE.exec(trimmed))) {
       const dest = this.trade.voyage?.destination || this.selectedDestination || "Corridor";
       this.trade = {
         ...this.trade,
@@ -1823,7 +1857,7 @@ export class TacsimPortStore {
         },
       };
       this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
-    } else if (AT_PORT_RES.some((re) => re.test(trimmed))) {
+    } else if (AT_PORT_RES.some((re) => this.#ofThisShip(re.exec(trimmed)))) {
       if (this.trade.voyage !== null) {
         this.trade = { ...this.trade, hullDocked: true, voyage: null };
         this.#handleVoyageTransition(prevDocked, true, prevHasVoyage, false, true);
@@ -2200,7 +2234,7 @@ export class TacsimPortStore {
         this.#awaitingAppendTradePage = false;
         this.#hooks.subscribePanel(PORT_TRADE_FEED);
       }
-    } else {
+    } else if (!this.fieldAndRigs.friendlyFireVoidPending) {
       this.#hooks.sendCommand("+market/list");
       this.#hooks.sendCommand("+credit");
       this.#hooks.sendCommand("+ship");
@@ -2228,11 +2262,6 @@ export class TacsimPortStore {
   }
 
   refreshFieldAndRigs(force = false): void {
-    // Review B-162: Never auto-send `+field`/`+tv` while a friendly-fire void offer is pending,
-    // because any command advances server `SessionStat::prev_input` and irrevocably expires the offer.
-    if (!force && this.fieldAndRigs.friendlyFireVoidPending) {
-      return;
-    }
     this.#dispatchUiQuery("+field", force);
     this.#dispatchUiQuery("+tv", force);
   }

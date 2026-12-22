@@ -138,6 +138,8 @@
   import PictureView from "./PictureView.svelte";
   import TacsimMinimap from "./TacsimMinimap.svelte";
   import TacsimPortModals from "./TacsimPortModals.svelte";
+  import SecondPressLine from "./SecondPressLine.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import ContextActionBar, {
     type ActionBarContext,
     type ContextActionSlot,
@@ -1882,20 +1884,11 @@
   const spaceCombatTally = $derived(
     app.tacsim.spaceCombatTally ?? summarizeSpaceCombatEvents(app.tacsim.spaceCombatEvents),
   );
-  // Review B-28: Consistent 2-click confirm guard for irreversible visor actions (Run Picket, Contest Claim, Release Tow).
-  let armedVisorAction = $state<string>("");
-  function confirmVisorAction(key: string, exec: () => void): void {
-    if (armedVisorAction !== key) {
-      armedVisorAction = key;
-      return;
-    }
-    armedVisorAction = "";
-    exec();
-  }
+  const twice = secondPress(() => app);
+  const LICENSE_BUY = "+license/buy go";
+  const LICENSE_NAMES = "spends 2,500cr on a prospecting license";
   $effect(() => {
-    if (spaceHullWrecked || dockingActive) {
-      armedVisorAction = "";
-    }
+    if (spaceHullWrecked || dockingActive) twice.disarm();
   });
   let copiedSpaceLog = $state(false);
   let copiedSpaceLogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2014,8 +2007,6 @@
   );
   let selectedMineFamily = $state<string>("");
   let selectedDroneCount = $state<number>(1);
-  // Review B-85: Require 2-click confirmation before spending 2,500cr on `+license/buy go`.
-  let armedOrbitalLicenseBuy = $state<boolean>(false);
   $effect(() => {
     void orbitalCollar?.rockId;
     selectedMineFamily = "";
@@ -2145,11 +2136,6 @@
       disabled: false,
       showButton: true,
     };
-  });
-  $effect(() => {
-    if (orbitalLicenseReadiness.command !== "+license/buy go") {
-      armedOrbitalLicenseBuy = false;
-    }
   });
   const lookupOrbitalOreBidMinor = (goodId: string): number | null => {
     const q = getBestBulletinBid(app.tacsim.trade, goodId, false);
@@ -3127,24 +3113,20 @@
                 <button
                   type="button"
                   class="qbtn oc-license-btn {orbitalLicenseReadiness.tone}"
-                  class:armed={isPaidLicense && armedOrbitalLicenseBuy}
+                  class:armed={isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)}
                   disabled={orbitalLicenseReadiness.disabled}
                   title={isPaidLicense
-                    ? (armedOrbitalLicenseBuy
+                    ? (twice.armed(LICENSE_BUY, LICENSE_NAMES)
                         ? "Confirm spending 2,500cr (+license/buy go)"
                         : "Click twice to confirm spending 2,500cr (+license/buy go)")
                     : (orbitalLicenseReadiness.command ?? "Prospecting license suspended by Registry")}
                   onclick={() => {
                     if (orbitalLicenseReadiness.disabled || !orbitalLicenseReadiness.command) return;
-                    if (isPaidLicense && !armedOrbitalLicenseBuy) {
-                      armedOrbitalLicenseBuy = true;
-                      return;
-                    }
-                    armedOrbitalLicenseBuy = false;
+                    if (isPaidLicense && !twice.press(LICENSE_BUY, LICENSE_NAMES)) return;
                     sendTacCmd(orbitalLicenseReadiness.command);
                   }}
                 >
-                  {isPaidLicense && armedOrbitalLicenseBuy
+                  {isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)
                     ? `Confirm ${orbitalLicenseReadiness.buttonLabel} (2,500cr)`
                     : orbitalLicenseReadiness.buttonLabel}
                 </button>
@@ -3226,16 +3208,15 @@
                     : collarContestBlockReason ?? "Contest Registry claim on this rock"}
                 onclick={() => {
                   if (!spaceHullWrecked && !dockingActive && collarContestBlockReason === null) {
-                    const rk = orbitalCollar.rockId;
-                    confirmVisorAction(`contest:${rk}`, () =>
-                      sendTacCmd(buildMineContestCommand(rk)),
-                    );
+                    const cmd = buildMineContestCommand(orbitalCollar.rockId);
+                    if (twice.press(cmd)) sendTacCmd(cmd);
                   }
                 }}
               >
-                {armedVisorAction === `contest:${orbitalCollar.rockId}` ? "Confirm Contest" : "Contest Claim"}
+                {twice.armed(buildMineContestCommand(orbitalCollar.rockId)) ? "Confirm Contest" : "Contest Claim"}
               </button>
             </div>
+            <SecondPressLine {twice} />
           </div>
         {/if}
 
@@ -3468,9 +3449,10 @@
                           : spaceBurnDry
                             ? "Out of propellant (0 m/s dV)"
                             : "+helm/run"}
-                    onclick={() =>
-                      confirmVisorAction("run_picket", () => onCmd("+helm/run"))}
-                    >{armedVisorAction === "run_picket" ? "Confirm Run Picket" : "Run Picket"}</button
+                    onclick={() => {
+                    if (twice.press("+helm/run")) onCmd("+helm/run");
+                  }}
+                    >{twice.armed("+helm/run") ? "Confirm Run Picket" : "Run Picket"}</button
                   >
                 </div>
               </div>
@@ -4502,9 +4484,10 @@
                         : spaceBurnDry
                           ? "Out of propellant (0 m/s dV)"
                           : "+helm/run"}
-                  onclick={() =>
-                    confirmVisorAction("run_picket", () => onCmd("+helm/run"))}
-                  >{armedVisorAction === "run_picket" ? "Confirm Run Picket" : "Run Picket"}</button
+                  onclick={() => {
+                    if (twice.press("+helm/run")) onCmd("+helm/run");
+                  }}
+                  >{twice.armed("+helm/run") ? "Confirm Run Picket" : "Run Picket"}</button
                 >
                 <button
                   type="button"
@@ -4950,11 +4933,11 @@
                       : app.tacsim.spaceTowTarget
                         ? "+helm/tow release"
                         : "No active salvage tow line"}
-                  onclick={() =>
-                    confirmVisorAction("release_tow", () =>
-                      onCmd(buildSalvageTowCommand(null, true)),
-                    )}
-                  >{armedVisorAction === "release_tow" ? "Confirm Release Tow" : "Release Tow"}</button
+                  onclick={() => {
+                    const cmd = buildSalvageTowCommand(null, true);
+                    if (twice.press(cmd)) onCmd(cmd);
+                  }}
+                  >{twice.armed(buildSalvageTowCommand(null, true)) ? "Confirm Release Tow" : "Release Tow"}</button
                 >
               </div>
             </div>

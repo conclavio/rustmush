@@ -477,6 +477,23 @@ namespace TacSim.Net
         }
 
         /// <summary>
+        /// The tag the server puts on every refusal. A client reads a refusal from this, never from the color
+        /// or the words.
+        /// </summary>
+        public const string ErrorTag = "error";
+
+        /// <summary>True when the server marks this text as a refusal.</summary>
+        public static bool IsErrorText(JsonNode richText)
+        {
+            var spans = richText?.AsArray();
+            for (int i = 0; spans != null && i < spans.Count; i++)
+            {
+                if (spans[i].IsObject && spans[i].Str("tag", string.Empty) == ErrorTag) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// The tag the server puts on words another person wrote (`mush_proto::PLAYER_TEXT_TAG`).
         /// </summary>
         public const string PlayerTextTag = "player_text";

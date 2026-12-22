@@ -266,8 +266,11 @@ namespace TacSim.UI
         private Text _homeSummaryText;
         private InputField _homeGuestInput;
         private Button _homeLeaveBtn;
-        private Text _homeLeaveBtnLabel;
-        private bool _armedHomeLeave;
+        private Button _homePickBtn;
+        private Text _homePickBtnLabel;
+        private Button _homeGuestAddBtn;
+        private Button _homeGuestRemoveBtn;
+        private string _selectedTenancyId = string.Empty;
         private Text _billetsEmptyText;
         private readonly List<PooledBilletRow> _billetPool = new List<PooledBilletRow>(MaxBilletRows);
         private Text _relayBoardText;
@@ -299,8 +302,6 @@ namespace TacSim.UI
         private InputField _musterOpInput;
         private Text _musterSummaryText;
         private Button _musterLockBtn;
-        private Text _musterLockBtnLabel;
-        private bool _armedMusterLock;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public SocialModalTab ActiveTab { get; private set; } = SocialModalTab.OnlineWho;
@@ -966,7 +967,7 @@ namespace TacSim.UI
                     string pid = card.BoundPartyId;
                     string cmd = TacSimSquadAndLogState.BuildPartyLeaveCommand(pid);
                     if (string.IsNullOrEmpty(cmd)) return;
-                    if (!ConsumeOrArmConfirm($"party_leave:{pid}", card.LeaveBtn, "LEAVE", "CONFIRM LEAVE"))
+                    if (!_twice.Press(cmd, string.Empty, card.LeaveBtn, "LEAVE", "CONFIRM LEAVE"))
                         return;
                     OnCommandRequested?.Invoke(cmd);
                     RequestPartyRefresh();
@@ -977,7 +978,7 @@ namespace TacSim.UI
                     string pid = card.BoundPartyId;
                     string cmd = TacSimSquadAndLogState.BuildPartyDisbandCommand(pid);
                     if (string.IsNullOrEmpty(cmd)) return;
-                    if (!ConsumeOrArmConfirm($"party_disband:{pid}", card.DisbandBtn, "DISBAND", "CONFIRM DISBAND"))
+                    if (!_twice.Press(cmd, string.Empty, card.DisbandBtn, "DISBAND", "CONFIRM DISBAND"))
                         return;
                     OnCommandRequested?.Invoke(cmd);
                     RequestPartyRefresh();
@@ -1101,7 +1102,7 @@ namespace TacSim.UI
                     string cat = row.BoundCategory;
                     string cmd = TacSimSquadAndLogState.BuildNoteDeleteCommand("me", cat);
                     if (string.IsNullOrEmpty(cmd)) return;
-                    if (!ConsumeOrArmConfirm($"note_del:{cat}", row.DeleteBtn, "DELETE", "CONFIRM DEL"))
+                    if (!_twice.Press(cmd, cat, row.DeleteBtn, "DELETE", "CONFIRM DEL"))
                         return;
                     OnCommandRequested?.Invoke(cmd);
                     OnCommandRequested?.Invoke("+notes");
@@ -1136,16 +1137,18 @@ namespace TacSim.UI
             _homeSummaryText = CreateText(homePane.transform, "Click REFRESH to inspect your residence tenancy and guest list.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
             _homeSummaryText.supportRichText = true;
             _homeSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_homeSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 42f), new Vector2(-8f, -28f));
+            SetRect(_homeSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 72f), new Vector2(-8f, -28f));
 
-            _homeGuestInput = CreateInputField(homePane.transform, "Guest name...", new Vector2(0f, 0f), new Vector2(0.42f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
-            var addGuestBtn = CreateButton(homePane.transform, "ADD", new Color(0.14f, 0.48f, 0.38f), () => SubmitGuestChange(add: true));
-            SetRect(addGuestBtn.GetComponent<RectTransform>(), new Vector2(0.43f, 0f), new Vector2(0.58f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
-            var remGuestBtn = CreateButton(homePane.transform, "REMOVE", new Color(0.38f, 0.28f, 0.16f), () => SubmitGuestChange(add: false));
-            SetRect(remGuestBtn.GetComponent<RectTransform>(), new Vector2(0.59f, 0f), new Vector2(0.77f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            _homeGuestInput = CreateInputField(homePane.transform, "Guest name...", new Vector2(0f, 0f), new Vector2(0.58f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
+            _homeGuestAddBtn = CreateButton(homePane.transform, "ADD", new Color(0.14f, 0.48f, 0.38f), () => SubmitGuestChange(add: true));
+            SetRect(_homeGuestAddBtn.GetComponent<RectTransform>(), new Vector2(0.59f, 0f), new Vector2(0.77f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            _homeGuestRemoveBtn = CreateButton(homePane.transform, "REMOVE", new Color(0.38f, 0.28f, 0.16f), () => SubmitGuestChange(add: false));
+            SetRect(_homeGuestRemoveBtn.GetComponent<RectTransform>(), new Vector2(0.78f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
+            _homePickBtn = CreateButton(homePane.transform, "NO HOME", new Color(0.14f, 0.38f, 0.48f), PickNextTenancy);
+            _homePickBtnLabel = _homePickBtn.GetComponentInChildren<Text>();
+            SetRect(_homePickBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.42f, 0f), new Vector2(6f, 38f), new Vector2(-2f, 66f));
             _homeLeaveBtn = CreateButton(homePane.transform, "MOVE OUT", new Color(0.50f, 0.18f, 0.20f), HandleHomeLeaveClicked);
-            _homeLeaveBtnLabel = _homeLeaveBtn.GetComponentInChildren<Text>();
-            SetRect(_homeLeaveBtn.GetComponent<RectTransform>(), new Vector2(0.78f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
+            SetRect(_homeLeaveBtn.GetComponent<RectTransform>(), new Vector2(0.43f, 0f), new Vector2(1f, 0f), new Vector2(2f, 38f), new Vector2(-6f, 66f));
 
             // Top-right: Control Billets & Foreground Focus (+stations / +focus)
             var bilPane = CreatePanel(body.transform, "BilletsPane", new Vector2(0.51f, 0.48f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
@@ -1195,8 +1198,9 @@ namespace TacSim.UI
             // The foundry issues its starting blanks once, so the button says so and asks first (53a B-028).
             _relayStockIssueBtn = CreateButton(relayPane.transform, "ISSUE STOCK", new Color(0.20f, 0.34f, 0.46f), () =>
             {
-                if (!ConsumeOrArmConfirm("relay_stock_issue", _relayStockIssueBtn, "ISSUE STOCK", "CONFIRM")) return;
-                OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayPairStockCommand());
+                string issue = TacSimRelayFoundryAndMusterState.BuildRelayPairStockCommand();
+                if (!_twice.Press(issue, string.Empty, _relayStockIssueBtn, "ISSUE STOCK", "CONFIRM")) return;
+                OnCommandRequested?.Invoke(issue);
                 OnCommandRequested?.Invoke("+relaypair");
             });
             SetRect(_relayStockIssueBtn.GetComponent<RectTransform>(), new Vector2(0.49f, 1f), new Vector2(0.61f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
@@ -1398,7 +1402,6 @@ namespace TacSim.UI
             var musterBtn = CreateButton(seatPane.transform, "MUSTER", new Color(0.14f, 0.44f, 0.50f), SubmitMusterCheck);
             SetRect(musterBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0f), new Vector2(0.73f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
             _musterLockBtn = CreateButton(seatPane.transform, "LOCK", new Color(0.50f, 0.18f, 0.20f), HandleMusterLockClicked);
-            _musterLockBtnLabel = _musterLockBtn.GetComponentInChildren<Text>();
             SetRect(_musterLockBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
 
             // Right: Standing Orders & Command Envelopes (+orders, +orders/ack, +order)
@@ -1495,8 +1498,6 @@ namespace TacSim.UI
         private void SubmitMusterCheck()
         {
             if (_musterOpInput == null) return;
-            _armedMusterLock = false;
-            if (_musterLockBtnLabel != null) _musterLockBtnLabel.text = "LOCK";
             string cmd = TacSimRelayFoundryAndMusterState.BuildMusterCommand(_musterOpInput.text, lockRoster: false);
             if (!string.IsNullOrEmpty(cmd))
                 OnCommandRequested?.Invoke(cmd);
@@ -1509,20 +1510,12 @@ namespace TacSim.UI
                 : (_musterOpInput != null ? _musterOpInput.text : string.Empty);
             string cmd = TacSimRelayFoundryAndMusterState.BuildMusterCommand(op, lockRoster: true);
             if (string.IsNullOrEmpty(cmd)) return;
-            if (!_armedMusterLock)
-            {
-                _armedMusterLock = true;
-                if (_musterLockBtnLabel != null) _musterLockBtnLabel.text = "CONFIRM";
-                return;
-            }
-            _armedMusterLock = false;
-            if (_musterLockBtnLabel != null) _musterLockBtnLabel.text = "LOCK";
+            if (!_twice.Press(cmd, op, _musterLockBtn, "LOCK", "CONFIRM")) return;
             OnCommandRequested?.Invoke(cmd);
         }
 
         private void RequestHomeRefresh()
         {
-            _armedHomeLeave = false;
             _quartersRelay.PrepareFreshHomeQuery();
             OnCommandRequested?.Invoke("+home");
         }
@@ -1536,19 +1529,41 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke("+relayfleet");
         }
 
-        private string PrimaryOwnedTenancyId()
+        private List<HomeTenancyEntry> OwnedTenancies()
         {
+            var owned = new List<HomeTenancyEntry>();
             var list = _quartersRelay.Snapshot.Tenancies;
             for (int i = 0; i < list.Count; i++)
                 if (!list[i].IsGuestOnly && !string.IsNullOrEmpty(list[i].TenancyId))
-                    return list[i].TenancyId;
-            return null;
+                    owned.Add(list[i]);
+            return owned;
         }
+
+        /// <summary>The home these buttons act on: the only lease, or the one the player chose of several.</summary>
+        private HomeTenancyEntry ChosenTenancy()
+        {
+            var owned = OwnedTenancies();
+            if (owned.Count == 1) return owned[0];
+            return owned.Find(t => string.Equals(t.TenancyId, _selectedTenancyId, StringComparison.Ordinal));
+        }
+
+        private void PickNextTenancy()
+        {
+            var owned = OwnedTenancies();
+            if (owned.Count == 0) return;
+            int at = owned.FindIndex(t => string.Equals(t.TenancyId, _selectedTenancyId, StringComparison.Ordinal));
+            _selectedTenancyId = owned[(at + 1) % owned.Count].TenancyId;
+            _twice.Disarm();
+            RefreshQuartersAndRelayUi();
+        }
+
+        private static string HomeName(HomeTenancyEntry home) => $"{home.PropertyName} #{home.TenancyId}";
 
         private void SubmitGuestChange(bool add)
         {
             if (_homeGuestInput == null) return;
-            string tid = PrimaryOwnedTenancyId();
+            string tid = ChosenTenancy()?.TenancyId;
+            if (tid == null && OwnedTenancies().Count > 1) return;
             string cmd = add
                 ? TacSimQuartersAndRelayState.BuildGuestAddCommand(_homeGuestInput.text, tid)
                 : TacSimQuartersAndRelayState.BuildGuestRemoveCommand(_homeGuestInput.text, tid);
@@ -1560,17 +1575,12 @@ namespace TacSim.UI
 
         private void HandleHomeLeaveClicked()
         {
-            string tid = PrimaryOwnedTenancyId();
-            if (string.IsNullOrEmpty(tid)) return;
-            if (!_armedHomeLeave)
-            {
-                _armedHomeLeave = true;
-                if (_homeLeaveBtnLabel != null) _homeLeaveBtnLabel.text = "CONFIRM";
-                return;
-            }
-            _armedHomeLeave = false;
-            if (_homeLeaveBtnLabel != null) _homeLeaveBtnLabel.text = "MOVE OUT";
-            OnCommandRequested?.Invoke(TacSimQuartersAndRelayState.BuildHomeLeaveCommand(tid));
+            var home = ChosenTenancy();
+            if (home == null) return;
+            string cmd = TacSimQuartersAndRelayState.BuildHomeLeaveCommand(home.TenancyId);
+            string name = HomeName(home);
+            if (!_twice.Press(cmd, name, _homeLeaveBtn, "MOVE OUT", $"CONFIRM: LEAVE {name}")) return;
+            OnCommandRequested?.Invoke(cmd);
             RequestHomeRefresh();
         }
 
@@ -1620,34 +1630,8 @@ namespace TacSim.UI
         private Button _relayStockIssueBtn;
         public Button RelayStockIssueButtonForTests => _relayStockIssueBtn;
 
-        private string _armedConfirmKey = string.Empty;
-        private Text _armedConfirmLabel;
-        private string _armedConfirmOriginalText = string.Empty;
-
-        private void DisarmConfirmButtons()
-        {
-            if (_armedConfirmLabel != null && !string.IsNullOrEmpty(_armedConfirmOriginalText))
-                _armedConfirmLabel.text = _armedConfirmOriginalText;
-            _armedConfirmKey = string.Empty;
-            _armedConfirmLabel = null;
-            _armedConfirmOriginalText = string.Empty;
-        }
-
-        private bool ConsumeOrArmConfirm(string key, Button btn, string baseLabel, string armedLabel)
-        {
-            if (string.Equals(_armedConfirmKey, key, StringComparison.Ordinal))
-            {
-                DisarmConfirmButtons();
-                return true;
-            }
-            DisarmConfirmButtons();
-            _armedConfirmKey = key;
-            _armedConfirmOriginalText = baseLabel;
-            _armedConfirmLabel = btn != null ? btn.GetComponentInChildren<Text>() : null;
-            if (_armedConfirmLabel != null)
-                _armedConfirmLabel.text = armedLabel;
-            return false;
-        }
+        /// <summary>The second press of every button in this window that ends something.</summary>
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
 
         public Button GetPartySelectButtonForTests(int index)
         {
@@ -1725,7 +1709,7 @@ namespace TacSim.UI
             string pid = ResolveTargetPartyId();
             string cmd = TacSimSquadAndLogState.BuildPartyKickCommand(_partyInviteInput.text, pid);
             if (string.IsNullOrEmpty(cmd)) return;
-            if (!ConsumeOrArmConfirm($"party_kick:{pid}:{_partyInviteInput.text.Trim()}", _partyKickBtn, "KICK", "CONFIRM KICK"))
+            if (!_twice.Press(cmd, string.Empty, _partyKickBtn, "KICK", "CONFIRM KICK"))
                 return;
             _partyInviteInput.text = string.Empty;
             OnCommandRequested?.Invoke(cmd);
@@ -1759,6 +1743,7 @@ namespace TacSim.UI
         public void SetOpen(bool open, SocialModalTab? tabOverride = null)
         {
             if (_modalRoot == null) return;
+            if (!open) _twice.Disarm();
             _modalRoot.SetActive(open);
             if (open)
             {
@@ -1794,21 +1779,20 @@ namespace TacSim.UI
             _selectedPartyId = string.Empty;
             _mailQuotaLabel = string.Empty;
             _activeHullId = string.Empty;
-            _armedHomeLeave = false;
+            _selectedTenancyId = string.Empty;
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
-            DisarmConfirmButtons();
+            _twice.Disarm();
             _squadState.Reset();
             _quartersRelay.Reset();
             _travelSeatsOrders.Reset();
             _relayFoundryMuster.Reset();
-            _armedMusterLock = false;
             SetUnreadCount(0);
             SetOpen(false);
         }
 
         public void SelectTab(SocialModalTab tab, bool autoRefresh = false)
         {
-            DisarmConfirmButtons();
+            _twice.Disarm();
             ActiveTab = tab;
             int idx = (int)tab;
             for (int i = 0; i < _tabBodies.Length; i++)
@@ -2479,9 +2463,13 @@ namespace TacSim.UI
             }
             if (_homeLeaveBtn != null)
             {
-                _homeLeaveBtn.interactable = !string.IsNullOrEmpty(PrimaryOwnedTenancyId());
-                if (_homeLeaveBtnLabel != null && !_armedHomeLeave)
-                    _homeLeaveBtnLabel.text = "MOVE OUT";
+                int leases = OwnedTenancies().Count;
+                var home = ChosenTenancy();
+                _homeLeaveBtn.interactable = home != null;
+                _homeGuestAddBtn.interactable = home != null || leases == 0;
+                _homeGuestRemoveBtn.interactable = home != null || leases == 0;
+                _homePickBtn.interactable = leases > 1;
+                _homePickBtnLabel.text = home != null ? HomeName(home) : (leases > 1 ? $"CHOOSE A HOME ({leases})" : "NO HOME");
             }
 
             int shownBil = Mathf.Min(snap.Billets.Count, _billetPool.Count);

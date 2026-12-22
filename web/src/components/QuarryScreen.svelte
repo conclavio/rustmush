@@ -67,6 +67,8 @@
     resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
   import ContextActionBar, { type ContextActionSlot } from "./ContextActionBar.svelte";
+  import SecondPressLine from "./SecondPressLine.svelte";
+  import { secondPress } from "$lib/tacsim/secondPress.svelte";
 
   let { app }: { app: GameApp } = $props();
 
@@ -810,7 +812,6 @@
         : p.grade.grade === "rich" || p.grade.grade === "fair",
     );
   });
-  let armedReleaseKey = $state<string | null>(null);
   let renewCycleIndex = $state(0);
   // Wave OB: Surface Mining Depth, Click-to-Queue Route Planner, Mind-Sealed Launch, Field Recovery & Claim Contestation state.
   let queuedPlanTargets = $state<string[]>([]);
@@ -819,7 +820,7 @@
   let surfaceMindDraft = $state<string>("");
   let surfaceMindOrgDraft = $state<string>("");
   let surfaceRecoveryTargetDraft = $state<string>("");
-  let armedSurfaceOp = $state<string | null>(null);
+  const twice = secondPress(() => app);
 
   function togglePlanTarget(target: string): void {
     const tok = target.trim().toUpperCase();
@@ -831,14 +832,8 @@
     }
   }
 
-  function armAndPrefillSurfaceOp(key: string, cmd: string): void {
-    if (!cmd) return;
-    if (armedSurfaceOp !== key) {
-      armedSurfaceOp = key;
-      return;
-    }
-    armedSurfaceOp = null;
-    prefill(cmd);
+  function prefillTwice(cmd: string | null): void {
+    if (cmd && twice.press(cmd)) prefill(cmd);
   }
   const orderedClaims = $derived.by(() =>
     [...parsedClaims.claims].sort((a, b) => {
@@ -1867,6 +1862,8 @@
       {/if}
       {#if block}
         {@const activeSlot = q.selectedRig ?? 1}
+        {@const scrapWreckCmd = formatSurfaceFieldRecoveryCommand(activeSlot, "scrap", surfaceRecoveryTargetDraft, true)}
+        {@const forgetSiteCmd = formatSurfaceForgetCommand(activeRegistrySiteSlug, true)}
         {@const parsedCycles = Number.parseInt(surfaceMineCyclesDraft, 10)}
         {@const planGoCmd = formatSurfaceRoutePlanCommand(activeSlot, queuedPlanTargets, surfaceMineFamilyDraft, true)}
         {@const planPreviewCmd = formatSurfaceRoutePlanCommand(activeSlot, queuedPlanTargets, surfaceMineFamilyDraft, false)}
@@ -2077,26 +2074,18 @@
             <button
               type="button"
               class="mini-pin-btn warn"
-              class:armed={armedSurfaceOp === `scrap:${activeSlot}`}
-              onclick={() =>
-                armAndPrefillSurfaceOp(
-                  `scrap:${activeSlot}`,
-                  formatSurfaceFieldRecoveryCommand(activeSlot, "scrap", surfaceRecoveryTargetDraft, true),
-                )}
+              class:armed={twice.armed(scrapWreckCmd)}
+              onclick={() => prefillTwice(scrapWreckCmd)}
             >
-              {armedSurfaceOp === `scrap:${activeSlot}` ? "Confirm Scrap" : "Scrap Wreck"}
+              {twice.armed(scrapWreckCmd) ? "Confirm Scrap" : "Scrap Wreck"}
             </button>
             <button
               type="button"
               class="mini-pin-btn warn"
-              class:armed={armedSurfaceOp === `forget:${activeRegistrySiteSlug}`}
-              onclick={() =>
-                armAndPrefillSurfaceOp(
-                  `forget:${activeRegistrySiteSlug}`,
-                  formatSurfaceForgetCommand(activeRegistrySiteSlug, true),
-                )}
+              class:armed={twice.armed(forgetSiteCmd)}
+              onclick={() => prefillTwice(forgetSiteCmd)}
             >
-              {armedSurfaceOp === `forget:${activeRegistrySiteSlug}` ? "Confirm Forget" : "Forget Site"}
+              {twice.armed(forgetSiteCmd) ? "Confirm Forget" : "Forget Site"}
             </button>
           </div>
         </section>
@@ -2169,6 +2158,7 @@
         </div>
       </div>
 
+      <SecondPressLine {twice} />
       {#if claimsWorkSummary}
         <div class="claims-summary-bar" role="status" aria-label="mining claims work summary">
           {claimsWorkSummary.claimCount} {claimsWorkSummary.claimCount === 1 ? "claim" : "claims"} · {claimsWorkSummary.renewableCount} renew ready · {claimsWorkSummary.remainingFloorT}t work floor left{#if claimsWorkSummary.estFloorWorkCr > 0}{" "}(~{claimsWorkSummary.estFloorWorkCr}cr){/if}
@@ -2178,8 +2168,7 @@
       {#if orderedClaims.length > 0}
         <ul class="claims-list">
           {#each orderedClaims as c (`${c.site}:${c.block}`)}
-            {@const releaseKey = `${c.site}:${c.block}`}
-            {@const isReleaseArmed = armedReleaseKey === releaseKey}
+            {@const isReleaseArmed = twice.armed(c.releaseCommand)}
             {@const claimPlotCmd = resolveClaimPlotCommand(c)}
             <li class="claim-card" class:renew-ready={c.canRenew}>
               <div class="claim-top">
@@ -2223,14 +2212,7 @@
                     title={isReleaseArmed
                       ? `Click again to prefill ${c.releaseCommand}`
                       : "Click twice to confirm releasing this claim"}
-                    onclick={() => {
-                      if (!isReleaseArmed) {
-                        armedReleaseKey = releaseKey;
-                        return;
-                      }
-                      armedReleaseKey = null;
-                      prefill(c.releaseCommand);
-                    }}
+                    onclick={() => prefillTwice(c.releaseCommand)}
                   >
                     {isReleaseArmed ? "Confirm Release" : "Release"}
                   </button>
@@ -2252,7 +2234,7 @@
             {/if}
           </div>
           {#each parsedClaims.registryBlocks as rb (`${rb.block}-${rb.statusKind}`)}
-            {@const contestKey = `contest:${rb.block}`}
+            {@const contestGoCmd = rb.contestGoCommand ?? formatClaimContestCommand(rb.block, true)}
             <div class="reg-row">
               <strong>Block {rb.block}</strong>
               <span class="muted">{rb.holderOrIssuer} · {rb.detailText}</span>
@@ -2269,14 +2251,10 @@
                   <button
                     type="button"
                     class="mini-pin-btn warn"
-                    class:armed={armedSurfaceOp === contestKey}
-                    onclick={() =>
-                      armAndPrefillSurfaceOp(
-                        contestKey,
-                        rb.contestGoCommand ?? formatClaimContestCommand(rb.block, true),
-                      )}
+                    class:armed={twice.armed(contestGoCmd)}
+                    onclick={() => prefillTwice(contestGoCmd)}
                   >
-                    {armedSurfaceOp === contestKey ? "Confirm Contest" : "Contest Block"}
+                    {twice.armed(contestGoCmd) ? "Confirm Contest" : "Contest Block"}
                   </button>
                 </div>
               {/if}
