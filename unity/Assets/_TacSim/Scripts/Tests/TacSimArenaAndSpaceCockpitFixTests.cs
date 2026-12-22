@@ -429,6 +429,19 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B215_MiningBloomHasItsOwnFigure()
+        {
+            var space = SpaceFight();
+            var overlays = BuildHud(null, space).Overlays;
+            overlays.SetHelmSeatedVisible(true);
+            space.ApplyCockpitFeed(JsonNode.Parse(WebFixture("space", "space_cluster_cockpit.json").Replace("\"bloom_permille\": 0", "\"bloom_permille\": 900")));
+            Assert.AreEqual(900, space.MiningBloomPermille);
+            overlays.UpdateOrbitalTargetReadout("A", null, "A", string.Empty, null, 400.0, 0.2);
+            StringAssert.Contains("Mining Bloom: 90%", overlays.OrbitalCollarSnapshot);
+            Assert.AreEqual(0, space.HeatPermille);
+        }
+
+        [Test]
         public void B220_TheDamageComesFromItsOwnListAndNoSubsystemIsRepairedTwice()
         {
             var space = SpaceFight();
