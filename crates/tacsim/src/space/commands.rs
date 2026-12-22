@@ -162,6 +162,9 @@ pub const NO_SUCH_CONTACT: &str = "No such contact.";
 /// Speed of light in vacuum ($c = 299{,}792{,}458\text{ m/s}$).
 pub const SPEED_OF_LIGHT_MPS: u64 = 299_792_458;
 
+/// How many times its own dry mass a ship may take on a tow line.
+pub(crate) const MAX_TOW_DRY_MASS_RATIO: u32 = 2;
+
 /// Canonical six-seat bridge role taxonomy (`doc 35` §5.2, `D-35-9`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BridgeRole {
@@ -7169,7 +7172,7 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
     let tug_dry_mass_t = canonical_hull_dry_mass_t(ctx.w, hull, 240);
     let derelict_dry_mass_t = canonical_hull_dry_mass_t(ctx.w, clamped_derelict, 180);
-    let max_tow_mass_t = tug_dry_mass_t.saturating_mul(2);
+    let max_tow_mass_t = tug_dry_mass_t.saturating_mul(MAX_TOW_DRY_MASS_RATIO);
     if derelict_dry_mass_t > max_tow_mass_t {
         return Err(CmdError::msg(format!(
             "Derelict #{} dry mass ({derelict_dry_mass_t} t) exceeds 2x tug dry-mass cap ({max_tow_mass_t} t for {tug_dry_mass_t} t tug; `doc 27/27a`).",

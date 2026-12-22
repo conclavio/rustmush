@@ -590,7 +590,7 @@ pub fn post(
 /// **Minimum provider bond on a player retrieval acceptance** (`P2-TSW-14`): 20% of the fee
 /// (matching `mush_economy::JOB_BOND_PERMILLE`), at least 100 cr (`10_000` minor), capped at
 /// the fee itself, so non-house acceptors always risk collateral even when `fee <= 10,000 cr`.
-const MIN_RETRIEVAL_BOND_MINOR: i64 = 10_000;
+pub(crate) const MIN_RETRIEVAL_BOND_MINOR: i64 = 10_000;
 
 /// **The bond a non-house player escrows to accept a retrieval job** (`P2-TSW-14`): uses
 /// `mush_economy::job_bond` when above the 10,000 cr threshold, and enforces a minimum 20%
