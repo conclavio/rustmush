@@ -1517,8 +1517,11 @@ namespace TacSim.UI
             return changed;
         }
 
+        /// <summary>Forget the last batch edit together with its step in the history.</summary>
         private void DropBatchStep()
         {
+            _batchSteps.RemoveAt(_batchSteps.Count - 1);
+            if (!History.AtBatch) return;
             History.Undo(ActiveDocument);
             History.DropRedo();
         }
@@ -1526,8 +1529,7 @@ namespace TacSim.UI
         /// <summary>Take a batch edit back in all of its packs: half of a rename would break the references.</summary>
         private void UndoBatch(BatchStep step)
         {
-            _batchSteps.Remove(step);
-            if (History.AtBatch) DropBatchStep();
+            DropBatchStep();
             foreach (var kv in step.Before)
             {
                 var existing = Workspace.Get(kv.Key);
@@ -3105,7 +3107,12 @@ namespace TacSim.UI
                     return;
                 }
                 // The batch did not touch the open document, whose own older edits can still go back.
+                // The step before it can be another batch, so Undo starts over.
                 DropBatchStep();
+                StatusMessage = $"Left the last batch edit in place: {string.Join(", ", changed)} changed after it.";
+                RefreshAllViews();
+                UndoEdit();
+                return;
             }
             if (ActiveDocument == null) return;
             var prev = History.Undo(ActiveDocument);

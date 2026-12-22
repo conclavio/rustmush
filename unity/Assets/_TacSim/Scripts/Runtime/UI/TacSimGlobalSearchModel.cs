@@ -972,6 +972,10 @@ namespace TacSim.UI
         private static readonly HashSet<string> ProtectedRefactorValueKeys =
             new HashSet<string>(StringComparer.Ordinal) { "digest", "sha256" };
 
+        /// <summary>Fields whose words look like entry names and name none: `SITE_KINDS` in mush-atlas, and NPC interfaces.</summary>
+        private static readonly HashSet<string> RefactorWordListKeys =
+            new HashSet<string>(StringComparer.Ordinal) { "site_kind", "interfaces" };
+
         /// <summary>What a pack is, and which packs it needs: the file name and the loader hold the same words.</summary>
         private static readonly HashSet<string> ProtectedRefactorManifestKeys =
             new HashSet<string>(StringComparer.Ordinal) { "id", "kind", "requires" };
@@ -1075,7 +1079,8 @@ namespace TacSim.UI
                 if (cnt > 0)
                 {
                     counters.ValueReplacements += cnt;
-                    counters.Changed.Add(new KeyValuePair<string, string>(raw, next));
+                    if (!RefactorWordListKeys.Contains(parentKey))
+                        counters.Changed.Add(new KeyValuePair<string, string>(raw, next));
                     if (counters.SamplePaths.Count < MaxRefactorSamplePaths)
                         counters.SamplePaths.Add(path);
                 }
@@ -1156,6 +1161,16 @@ namespace TacSim.UI
         }
 
         /// <summary>
+        /// Whether the catalog lists entries of this kind, or packs named after them. The rest are known from
+        /// staged packs only.
+        /// </summary>
+        private static bool CatalogListsEntry(string text)
+        {
+            string kind = text.Substring(0, text.IndexOf('.'));
+            return kind == "room" || kind == "item" || kind == "npc" || kind == "region" || kind == "neighborhood";
+        }
+
+        /// <summary>
         /// Whether a text names a pack, or an entry of one, that the staged files or the catalog hold:
         /// `&lt;pack&gt;`, `&lt;pack&gt;.&lt;entry&gt;` or `&lt;entry&gt;`, as `Run::resolve` in mush-atlas
         /// `validate.rs` reads it.
@@ -1172,7 +1187,12 @@ namespace TacSim.UI
                     entriesOf[packId ?? string.Empty] = known = new HashSet<string>(StringComparer.Ordinal);
                 return known;
             }
-            foreach (var p in catalog.Packs) EntriesOf(p.Id);
+            foreach (var p in catalog.Packs)
+            {
+                var known = EntriesOf(p.Id);
+                // A region pack names its region after itself: `tacsim.mars_canyon` holds `region.mars_canyon`.
+                if (p.Kind == "region") known.Add("region." + p.Id.Substring(p.Id.IndexOf('.') + 1));
+            }
             foreach (var s in catalog.Stations)
             {
                 var known = EntriesOf(s.PackId);
@@ -1360,20 +1380,30 @@ namespace TacSim.UI
             // The audit above reads casts, quests, relays and industry. This reads every changed reference.
             var namedBefore = PackReferenceResolver(sortedFiles, catalog);
             var namedAfter = PackReferenceResolver(simulated, catalog);
-            int lostRefs = changed.FindAll(c => (NamesAnEntry(c.Key) || namedBefore(c.Key)) && !namedAfter(c.Value)).Count;
-            preview.CrossPackBrokenDelta = Math.Max(crossAfter.BrokenLinksCount - crossBefore.BrokenLinksCount, lostRefs);
+            var lostRefs = changed.FindAll(c => (NamesAnEntry(c.Key) || namedBefore(c.Key)) && !namedAfter(c.Value));
+            // A name of a kind that the catalog does not list can be in a pack that is not staged, as the old one was.
+            var unknownRefs = lostRefs.FindAll(c => !namedBefore(c.Key) && NamesAnEntry(c.Value) && !CatalogListsEntry(c.Value));
+            preview.CrossPackBrokenDelta = Math.Max(
+                crossAfter.BrokenLinksCount - crossBefore.BrokenLinksCount, lostRefs.Count - unknownRefs.Count);
             preview.CrossPackBrokenAfter = crossBefore.BrokenLinksCount + preview.CrossPackBrokenDelta;
             preview.CodeBoundBlocked = preview.CodeBoundMatches.Count > 0 && preview.TotalReplacements > 0;
 
             preview.SafetyVerdict = (preview.CodeBoundBlocked || preview.QualityErrorsDelta > 0 || preview.CrossPackBrokenDelta > 0)
                 ? "blocked"
-                : (rollupAfter.OverallScore < rollupBefore.OverallScore || preview.QualityWarningsDelta > 0 || crossAfter.ConsistencyScore < crossBefore.ConsistencyScore
+                : (rollupAfter.OverallScore < rollupBefore.OverallScore || preview.QualityWarningsDelta > 0 || unknownRefs.Count > 0 || crossAfter.ConsistencyScore < crossBefore.ConsistencyScore
                     ? "caution"
                     : "safe");
 
             preview.Summary = preview.TotalReplacements == 0
                 ? $"No matches for '{findText}' across {preview.ScannedFilesCount} staged file(s)."
                 : $"Refactor '{findText}' -> '{replaceText}': {preview.TotalReplacements} replacement(s) in {preview.AffectedFilesCount} file(s) · Verdict {RefactorVerdictLabel(preview.SafetyVerdict)} (Quality {rollupBefore.OverallGrade} {rollupBefore.OverallScore}% -> {rollupAfter.OverallGrade} {rollupAfter.OverallScore}%, Refs {crossBefore.ConsistencyScore}% -> {crossAfter.ConsistencyScore}%).";
+            if (unknownRefs.Count > 0)
+            {
+                var names = new List<string>();
+                foreach (var c in unknownRefs)
+                    if (!names.Contains(c.Value)) names.Add(c.Value);
+                preview.Summary += $" Not checked, because no staged pack holds it: {string.Join(", ", names)}.";
+            }
             return preview;
         }
     }
