@@ -450,6 +450,11 @@ namespace TacSim.Core
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(verb);
             };
+            ArenaStage.OnFireHeldBack += line =>
+            {
+                Hud?.AppendLogLine(MushProtocol.EscapeUnityRichText(line));
+                Hud?.FloatingCallouts?.ShowCallout(line, new Color(1f, 0.78f, 0.32f, 1f), 2.4f);
+            };
             ArenaStage.OnWeaponShotFired += isLaser =>
             {
                 if (Audio != null)
@@ -2939,7 +2944,7 @@ namespace TacSim.Core
                                     staleInfo = $" · STALE {lockedCt.AgeMs / 1000}s";
                             }
                             bool canActOnTarget = !st.IsWreck && !targetWrecked;
-                            bool canShowFireActions = canActOnTarget && !targetFriendly && !targetNeutral && !arenaUnarmed;
+                            bool canShowFireActions = canActOnTarget && !targetFriendly && !arenaUnarmed;
                             int totalArenaWeapons = st.Weapons != null ? st.Weapons.Count : 0;
                             int readyArenaWeapons = 0;
                             int bestLoadedHitPct = -1;
@@ -2960,7 +2965,7 @@ namespace TacSim.Core
                                 }
                             }
                             int displayHitPct = bestLoadedHitPct > 0 ? bestLoadedHitPct : st.LockHitPercent;
-                            bool canFireTarget = !targetFriendly && !targetNeutral && !arenaPowerNotOnline && !arenaUnarmed && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
+                            bool canFireTarget = !targetFriendly && !arenaPowerNotOnline && !arenaUnarmed && (totalArenaWeapons == 0 || readyArenaWeapons > 0);
                             string targetCrest = targetWrecked ? "WRECK" : (targetFriendly ? "ALLY" : (targetNeutral ? "NEUT" : "LOCK"));
                             Color targetCrestCol = targetWrecked
                                 ? new Color(0.36f, 0.34f, 0.38f, 0.96f)
@@ -3005,11 +3010,11 @@ namespace TacSim.Core
                                 targetBarTxt,
                                 targetBarCol,
                                 canShowFireActions ? "FIRE" : null,
-                                canShowFireActions ? (Action)(() => HandleArenaCockpitVerb("fire")) : null,
+                                canShowFireActions ? (Action)(() => { if (ArenaStage.MayFireAtLock()) HandleArenaCockpitVerb("fire"); }) : null,
                                 canActOnTarget ? "SCAN" : null,
                                 canActOnTarget ? (Action)(() => HandleArenaCockpitVerb(validScanDes ? $"scan {safeDes}" : "scan")) : null,
                                 canShowFireActions ? "VOLLEY" : null,
-                                canShowFireActions ? (Action)(() => HandleArenaCockpitVerb("fire all")) : null,
+                                canShowFireActions ? (Action)(() => { if (ArenaStage.MayFireAtLock()) HandleArenaCockpitVerb("fire all"); }) : null,
                                 action1Interactable: canFireTarget,
                                 action2Interactable: true,
                                 action3Interactable: canFireTarget);
@@ -6379,6 +6384,11 @@ namespace TacSim.Core
                                      _lastRoomView.NpcIds.Contains(nar.Actor.Id);
                 if (isDirectSpeech && isVerifiedNpc)
                     Hud.ObserveChatOfferLine(nar.Text, nar.Actor.Name, signedOnly: true);
+                // B-116: the server tells the whole hull of a contact and of the picket's hail as narration
+                // that names no actor.
+                if (nar.Kind == "emit" && nar.Actor == null &&
+                    TacSimSpaceCombatTactics.TryParsePicketEvent(nar.Text, out var picketEv))
+                    DispatchSpaceCombatEventFeedback(picketEv);
             }
 
             bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(nar.Text, out string cleanPlain);

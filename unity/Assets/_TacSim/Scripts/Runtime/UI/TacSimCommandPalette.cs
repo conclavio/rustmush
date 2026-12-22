@@ -471,6 +471,11 @@ namespace TacSim.UI
             }
         }
 
+        private void FireInArena(string order)
+        {
+            if (_arena != null && _arena.MayFireAtLock()) OnArenaActionRequested?.Invoke(order);
+        }
+
         public void RebuildCatalog()
         {
             _allEntries.Clear();
@@ -671,13 +676,12 @@ namespace TacSim.UI
                             (!_arena.TryGetLockedContact(out var lockedCmdCt) ||
                              lockedCmdCt == null ||
                              lockedCmdCt.IsWreck ||
-                             TacSimGroundCombatTactics.IsFriendlyContact(lockedCmdCt) ||
-                             TacSimGroundCombatTactics.IsNeutralContact(lockedCmdCt));
+                             TacSimGroundCombatTactics.IsFriendlyContact(lockedCmdCt));
                         _allEntries.Add(new PaletteEntry("ARENA", "Toggle Auto-Lock Nearest [L]", _arena.HasAutoLockRule ? "Disable standing auto-lock rule" : "LOCK nearest WHEN nolock", () => _arena.ToggleAutoLockRule(), "auto lock rule nearest"));
                         if (!arenaUnarmed && !allWeaponsDry && hasReadyWeapon && !lockedNonFireable && !powerNotOnline)
                         {
-                            _allEntries.Add(new PaletteEntry("ARENA", "Fire Main Weapon [Space]", "fire", () => OnArenaActionRequested?.Invoke("fire"), "shoot gun cannon"));
-                            _allEntries.Add(new PaletteEntry("ARENA", "Volley All Weapons [G]", "fire all", () => OnArenaActionRequested?.Invoke("fire all"), "salvo alpha strike volley"));
+                            _allEntries.Add(new PaletteEntry("ARENA", "Fire Main Weapon [Space]", "fire", () => FireInArena("fire"), "shoot gun cannon"));
+                            _allEntries.Add(new PaletteEntry("ARENA", "Volley All Weapons [G]", "fire all", () => FireInArena("fire all"), "salvo alpha strike volley"));
                         }
                         if (!arenaUnarmed && !allWeaponsDry && !powerNotOnline)
                         {
