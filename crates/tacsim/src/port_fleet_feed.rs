@@ -169,7 +169,7 @@ fn condition_label(cond: CrewCondition) -> &'static str {
     }
 }
 
-fn build_voyage_json(w: &World, store: &TacsimStore, hull: ObjId) -> Value {
+fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) -> Value {
     let passage = voyage::passage_summary_json(w, hull);
     let (record_unreadable, voyage_doc) = match store.voyage_state(hull) {
         VoyageState::Absent => (false, None),
@@ -179,6 +179,9 @@ fn build_voyage_json(w: &World, store: &TacsimStore, hull: ObjId) -> Value {
 
     let pending_json = voyage_doc.and_then(|v| {
         v.pending.as_ref().map(|p| {
+            // The step and its attempt are the sailing plan's, so its author's alone (B-503). The
+            // pilot of a planned departure is that author.
+            let own = p.pilot == actor;
             json!({
                 "seq": p.seq,
                 "pilot_id": p.pilot.to_string(),
@@ -188,8 +191,8 @@ fn build_voyage_json(w: &World, store: &TacsimStore, hull: ObjId) -> Value {
                 "payload_kg": p.payload_kg,
                 "filed_ic": p.filed_ic,
                 "filed_at": p.filed_at,
-                "order_id": p.order,
-                "attempt": p.attempt,
+                "order_id": p.order.filter(|_| own),
+                "attempt": own.then_some(p.attempt),
                 "carried_rig_count": p.carried.len(),
                 "left_behind_count": p.left_behind.len(),
                 "plan": {
@@ -584,7 +587,7 @@ fn build_port_fleet_frame(
             "berth_arrears_text": money(w, Amount::from_minor(berth_arrears_minor)),
             "status_line": status_line(w, &view),
             "damage_summary": damage_line(w, hull),
-            "voyage": build_voyage_json(w, store, hull),
+            "voyage": build_voyage_json(w, store, actor, hull),
             "orders_plan": build_orders_plan_json(w, store, actor, hull, include_completed_orders),
         }));
     }

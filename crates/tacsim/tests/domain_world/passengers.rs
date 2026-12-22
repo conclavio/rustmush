@@ -942,21 +942,44 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
         "the fares are the captain's"
     );
 
-    // Under way, the passage is a live fact and both read it.
+    // A planned departure: that the plan filed the clearance, and at which step, is the plan's.
     let out = run(&mut rig.tw, captain, "+ship/order clear");
     assert!(!out.contains("No sailing plan"), "{out}");
     let (out, queued) = command(&mut rig, captain, &format!("+passage/cancel #{}", npc.0));
     assert_eq!(queued.len(), 1, "{out}");
     land_all(&mut rig, &queued);
-    let ticket = file_and_launch(&mut rig, captain, hull, "+ship/undock ceres");
+    let out = run(&mut rig.tw, captain, "+ship/order depart ceres");
+    assert!(out.contains("filed"), "{out}");
+    let mut burn = Vec::new();
+    for _ in 0..10 {
+        burn = fire(&mut rig).1;
+        if fleet_row(&mut rig, captain, hull).0["voyage"]["pending"].is_object() {
+            break;
+        }
+        land_quietly(&mut rig, &burn);
+    }
     let (own, _) = fleet_row(&mut rig, captain, hull);
-    assert_eq!(own["docked"], false);
-    assert_eq!(
-        own["voyage"]["departed"]["pilot_id"],
-        json!(captain.to_string())
-    );
-    assert_eq!(
-        own["voyage"]["departed"]["depart_ic"],
-        json!(ticket.plan.depart_ic)
-    );
+    let filed = &own["voyage"]["pending"];
+    assert_eq!(filed["order_id"], own["orders_plan"]["steps"][0]["id"]);
+    assert!(filed["order_id"].is_u64(), "the plan filed it: {filed}");
+    assert_eq!(filed["attempt"], json!(1));
+    let (seen, _) = fleet_row(&mut rig, mate, hull);
+    let shown = &seen["voyage"]["pending"];
+    assert_eq!(shown["filed_ic"], filed["filed_ic"], "the clearance shows");
+    assert_eq!(shown["order_id"], Value::Null, "nothing says a plan did it");
+    assert_eq!(shown["attempt"], Value::Null);
+
+    // Under way, the passage is a live fact and both read it.
+    let seq = u32::try_from(filed["seq"].as_u64().expect("a burn sequence")).expect("a u32");
+    land_quietly(&mut rig, &burn);
+    let ticket = ticket(&mut rig.tw, hull, seq).expect("the ticket");
+    let (_, queued) = fire(&mut rig);
+    land_quietly(&mut rig, &queued);
+    for reader in [captain, mate] {
+        let (row, _) = fleet_row(&mut rig, reader, hull);
+        assert_eq!(row["docked"], false);
+        let departed = &row["voyage"]["departed"];
+        assert_eq!(departed["pilot_id"], json!(captain.to_string()));
+        assert_eq!(departed["depart_ic"], json!(ticket.plan.depart_ic));
+    }
 }
