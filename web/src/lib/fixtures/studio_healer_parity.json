@@ -1229,5 +1229,17 @@
       "overallGradeAfter": "F",
       "readyForReleaseAfter": false
     }
+  },
+  "outerBodiesAndClusterReadinessHealer": {
+    "beforeHeal": {
+      "autoFixableCount": 10
+    },
+    "afterHeal": {
+      "repairedParents": 0,
+      "totalChanges": 10,
+      "totalErrorCountAfter": 2,
+      "rogueMoonParentAfter": "planet_x",
+      "subMoonParentAfter": "rogue_moon"
+    }
   }
 }

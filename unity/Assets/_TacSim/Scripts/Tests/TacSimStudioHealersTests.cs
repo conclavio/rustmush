@@ -166,6 +166,15 @@ namespace TacSim.Tests
                 ("field/raiders.json", d => d["raiders"][0]["units"][0]["unit"] = noUnit),
                 ("field/raiders.json", d => d["raiders"][1]["director"] = JsonNode.Null),
                 ("proving/conduct.json", d => d["escort"] = noUnit),
+                ("proving/scenarios.json", d => d["chassis"]["I"] = noUnit),
+                ("space/picket_cast.json", d => d["raider"]["doctrine"] = JsonNode.FromString("belt_radier")),
+                ("space/picket_cast.json", d => d["raider"]["unit"] = noUnit),
+                ("sky/outer_bodies.json", d => d["entries"]["triton"]["def"]["parent"] = JsonNode.FromString("neptuen")),
+                ("industry/hulls-v2.json", d => d["entries"]["dray"]["def"]["outputs"][0]["commodity"] = JsonNode.FromString("tacsim.hull_kit.drya")),
+                ("industry/hulls-v2.json", d => d["entries"]["dray"]["def"]["inputs"][0]["commodity"] = JsonNode.FromString("structural_aloys")),
+                ("industry/hulls-v2.json", d => d["entries"]["dray"]["def"]["work_units"] = JsonNode.FromLong(d["entries"]["dray"]["def"].Int("work_units", 0) + 7)),
+                ("relays/service-v1.json", d => d["billing"]["governments"][0]["port"] = JsonNode.FromString("cers_port")),
+                ("relays/service-v1.json", d => d["policy"]["burst_units"] = JsonNode.FromLong(9)),
                 ("market/workshop_tariff.json", d => d["tariff"]["max_multiplier_permille"] = JsonNode.FromLong(2500)),
                 ("relays/service-v1.json", d => d["billing"]["governments"] = JsonNode.NewArray()),
                 ("sensors/thermal_mk1.json", d => d["entries"]["tacsim.sensor.thermal_mk1"]["def"]["max_attenuation"] = JsonNode.FromLong(0)),
@@ -212,6 +221,7 @@ namespace TacSim.Tests
                 ("plants/plants.json", "tacsim.plant.light_mk1"),
                 ("cores/cores.json", "tacsim.core.line"),
                 ("industry/hulls-v2.json", "dray"),
+                ("sky/outer_bodies.json", "ceres_halo"),
             };
             foreach (var (repoPath, only) in packs)
             {
@@ -237,6 +247,9 @@ namespace TacSim.Tests
                 ("ammunition/ap_30.json", d => d["entries"]["tacsim.ammunition.ap_30"]["def"], "damage", JsonNode.FromLong(0)),
                 ("cores/cores.json", d => d["entries"]["tacsim.core.line"]["def"], "class", JsonNode.FromString("IV")),
                 ("plants/plants.json", d => d["entries"]["tacsim.plant.light_mk1"]["def"], "mass_kg", JsonNode.FromLong(0)),
+                ("industry/hulls-v2.json", d => d["entries"]["dray"]["def"], "work_units", JsonNode.FromLong(0)),
+                ("relays/service-v1.json", d => d["policy"], "burst_units", JsonNode.FromLong(1)),
+                ("proving/scenarios.json", d => d, "format", JsonNode.FromLong(2)),
                 ("resolution.json", d => d["entries"]["tacsim.resolution.stock"]["def"], "p_max", JsonNode.FromLong(1200)),
                 ("resolution.json", d => d["entries"]["tacsim.resolution.stock"]["def"], "p_min", JsonNode.FromLong(1200)),
                 ("resolution.json", d => d["entries"]["tacsim.resolution.stock"]["def"], "hit_curve", JsonNode.Parse("[[0, -5], [1000, 350]]")),

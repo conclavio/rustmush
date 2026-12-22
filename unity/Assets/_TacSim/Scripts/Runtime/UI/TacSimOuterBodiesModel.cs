@@ -1638,7 +1638,9 @@ namespace TacSim.UI
             res.CoverageGapCount = coverageGapCount;
             res.TotalErrorCount = totalErr;
             res.TotalWarningCount = totalWarn;
-            res.AutoFixableCount = audit.Findings.FindAll(f => Array.IndexOf(HealedCodes, f.Code) >= 0).Count;
+            var defs = BodyDefs(doc);
+            res.AutoFixableCount = audit.Findings.FindAll(f => Array.IndexOf(HealedCodes, f.Code) >= 0 &&
+                (f.Code != "NESTED_MOON_PARENT" || PlanetAbove(defs, f.BodyId).Length > 0)).Count;
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
             res.ReadinessGrade = ComputeReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = totalErr == 0 && res.ReadinessScore >= 85;
@@ -1684,32 +1686,43 @@ namespace TacSim.UI
             return res;
         }
 
-        /// <summary>The findings that the heal mends. A row out of range has no value to put in its place.</summary>
+        /// <summary>The findings that the heal mends. A row out of range has no value to put in its place, and nor has an unknown parent.</summary>
         private static readonly string[] HealedCodes =
         {
-            "INVALID_OUTER_KIND", "NON_POSITIVE_ORBIT", "NON_POSITIVE_PERIOD", "UNKNOWN_PARENT",
+            "INVALID_OUTER_KIND", "NON_POSITIVE_ORBIT", "NON_POSITIVE_PERIOD",
             "NESTED_MOON_PARENT", "RADIUS_OUT_OF_BOUNDS", "GRAVITY_OUT_OF_BOUNDS", "EMPTY_ELEMENTS_TABLE",
             "MISSING_EPOCH_IC", "NON_MONOTONIC_ELEMENTS", "ELEMENTS_DISAGREE",
         };
 
+        private static SortedDictionary<string, JsonNode> BodyDefs(JsonNode doc)
+        {
+            var defs = new SortedDictionary<string, JsonNode>(StringComparer.Ordinal);
+            var entries = doc != null ? doc["entries"].AsObject() : null;
+            if (entries == null) return defs;
+            foreach (var kv in entries)
+                if (kv.Value.Str("kind", string.Empty) == "body" && kv.Value["def"].IsObject) defs[kv.Key] = kv.Value["def"];
+            return defs;
+        }
+
+        /// <summary>The known planet that a moon's moon goes round in the end, or an empty name when there is none.</summary>
+        private static string PlanetAbove(SortedDictionary<string, JsonNode> defs, string id)
+        {
+            string ParentOf(string of) => defs.TryGetValue(of, out var def) ? def.Str("parent", string.Empty) : string.Empty;
+            string top = ParentOf(ParentOf(id));
+            bool known = defs.ContainsKey(top) ? ParentOf(top).Length == 0 : Array.IndexOf(ParentsOutsideThePack, top) >= 0;
+            return known && top != id ? top : string.Empty;
+        }
+
         /// <summary>
         /// Changes only what the server's loader refuses (Q-53-21). A summary that disagrees with its
-        /// elements table takes the table's numbers, and an empty table becomes one circular orbit.
+        /// elements table takes the table's numbers, and an empty table becomes one circular orbit. A moon of a
+        /// moon goes to that moon's own planet. A parent that nobody knows stays as the author wrote it.
         /// </summary>
         public static JsonNode HealOuterBodiesPack(JsonNode doc, out StudioOuterBodiesHealResult result)
         {
             result = new StudioOuterBodiesHealResult { BeforeReadiness = AnalyzeOuterBodiesReadiness(doc) };
             var next = doc != null ? doc.Clone() : JsonNode.NewObject();
-            var defs = new SortedDictionary<string, JsonNode>(StringComparer.Ordinal);
-            var entries = next["entries"].AsObject();
-            if (entries != null)
-            {
-                foreach (var kv in entries)
-                    if (kv.Value.Str("kind", string.Empty) == "body" && kv.Value["def"].IsObject) defs[kv.Key] = kv.Value["def"];
-            }
-            bool IsPrimary(string id) => defs.TryGetValue(id, out var primary)
-                ? string.IsNullOrEmpty(primary.Str("parent", string.Empty))
-                : Array.IndexOf(ParentsOutsideThePack, id) >= 0;
+            var defs = BodyDefs(next);
 
             foreach (var kv in defs)
             {
@@ -1720,12 +1733,10 @@ namespace TacSim.UI
                     def["outer_kind"] = JsonNode.FromString(parent.Length > 0 ? "moon" : "planet");
                     result.RepairedMetadata++;
                 }
-                if (parent.Length > 0 && (parent == kv.Key || !IsPrimary(parent)))
+                string planet = PlanetAbove(defs, kv.Key);
+                if (planet.Length > 0)
                 {
-                    string top = defs.TryGetValue(parent, out var middle) ? middle.Str("parent", string.Empty) : string.Empty;
-                    if (top.Length > 0 && top != kv.Key && IsPrimary(top)) def["parent"] = JsonNode.FromString(top);
-                    else if (def.Str("outer_kind", string.Empty) == "moon") def["parent"] = JsonNode.FromString("jupiter");
-                    else def.RemoveKey("parent");
+                    def["parent"] = JsonNode.FromString(planet);
                     result.RepairedParents++;
                 }
             }

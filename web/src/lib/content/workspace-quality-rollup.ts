@@ -101,6 +101,7 @@ import {
 } from "./arena-route-audit";
 import {
   analyzeOuterBodiesReadiness,
+  healOuterBodiesPack,
 } from "./outer-bodies-studio";
 import {
   analyzeGroundWeaponPackReadiness,
@@ -476,6 +477,7 @@ const HEAL_ALL_DOMAINS: ReadonlySet<WorkspaceQualityDomain> = new Set<WorkspaceQ
   "relay_service",
   "proving_conduct",
   "hull_layup",
+  "outer_bodies",
 ]);
 
 function evaluateSingleWorkspaceFile(
@@ -1066,6 +1068,10 @@ function healSingleWorkspaceFile(
     case "proving_conduct": {
       const r = healRelayConductSuite(file.currentDoc, domain, catalog);
       return { doc: r.doc, healed: r.changed, actionsCount: r.totalActions };
+    }
+    case "outer_bodies": {
+      const r = healOuterBodiesPack(file.currentDoc);
+      return { doc: r.doc, healed: r.totalChanges > 0, actionsCount: r.totalChanges };
     }
     case "hull_layup": {
       const r = healHullLayupFleetPack(file.currentDoc, catalog?.units ?? [], catalog?.goods ?? []);

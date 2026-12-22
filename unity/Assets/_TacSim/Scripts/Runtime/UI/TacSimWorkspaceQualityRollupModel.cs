@@ -222,7 +222,7 @@ namespace TacSim.UI
             new HashSet<string>(StringComparer.Ordinal)
             {
                 "quest", "ballistics_power", "raiders_table", "proving_scenarios", "picket_cast",
-                "relay_service", "proving_conduct", "hull_layup",
+                "relay_service", "proving_conduct", "hull_layup", "outer_bodies",
             };
 
         private static StudioWorkspaceFileQualityRow EvaluateSingleFile(
@@ -762,6 +762,13 @@ namespace TacSim.UI
                     actionsCount = r.TotalActions;
                     healed = r.Changed;
                     return r.Doc;
+                }
+                case "outer_bodies":
+                {
+                    var next = TacSimOuterBodiesModel.HealOuterBodiesPack(doc, out var r);
+                    actionsCount = r.TotalChanges;
+                    healed = actionsCount > 0;
+                    return next;
                 }
                 case "hull_layup":
                 {
