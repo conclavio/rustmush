@@ -21884,8 +21884,8 @@ mod tests {
                     "age_ic_hours": 1,
                     "by_good": {
                         "metal_ore": [
-                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_bid_minor": 4000, "bid_qty": 30, "is_current_port": true },
-                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 6000, "bid_qty": 30, "is_current_port": false }
+                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_bid_minor": 4000, "best_bid_qty": 30, "is_current_port": true },
+                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 6000, "best_bid_qty": 30, "is_current_port": false }
                         ]
                     }
                 }

@@ -7099,9 +7099,9 @@ impl PortWalkState {
                 return;
             };
             let move_qty = if preset == 0 {
-                item.qty
+                item.movable_qty
             } else {
-                preset.min(item.qty)
+                preset.min(item.movable_qty)
             };
             (
                 self.hold_vault_id,
@@ -7115,9 +7115,9 @@ impl PortWalkState {
                 return;
             };
             let move_qty = if preset == 0 {
-                item.qty
+                item.movable_qty
             } else {
-                preset.min(item.qty)
+                preset.min(item.movable_qty)
             };
             (
                 locker.vault_id,
@@ -7127,6 +7127,13 @@ impl PortWalkState {
                 false,
             )
         };
+        if qty <= 0 && !locked {
+            self.push_drawer_log(
+                "[Locker] Parts and sealed lots stay where they are: only loose goods move."
+                    .to_string(),
+            );
+            return;
+        }
         match super::trade_desk::build_vault_transfer_command(from_v, to_v, &good, qty, locked) {
             Ok(cmd) => {
                 self.push_drawer_log(format!("> {cmd}"));
@@ -8930,14 +8937,17 @@ impl PortWalkState {
                                     };
                                     base.max(1)
                                 };
+                                let held_item = self.stowage_detail_for_good(&bid.good_id);
                                 let pl = super::trade_desk::evaluate_bid_profit_loss(
                                     bid.unit_price_minor,
                                     sell_preview_qty,
-                                    self.stowage_detail_for_good(&bid.good_id),
+                                    held_item,
                                 );
-                                let pl_suffix = pl
-                                    .as_ref()
-                                    .map_or_else(String::new, |p| format!(" [{}]", p.badge_text));
+                                let pl_suffix = match (&pl, held_item) {
+                                    (Some(p), _) => format!(" [{}]", p.badge_text),
+                                    (None, Some(_)) => " [Cost unknown]".to_string(),
+                                    (None, None) => String::new(),
+                                };
                                 let dim_by_filter = match self.trade_filter {
                                     super::trade_desk::TradeFilterKind::All => false,
                                     super::trade_desk::TradeFilterKind::InHold => held_qty <= 0,
@@ -9042,10 +9052,12 @@ impl PortWalkState {
                                 if let Some((item, is_sup)) = items.get(idx) {
                                     let sel = idx == cur;
                                     let mark = if sel { "> " } else { "  " };
-                                    let cost = item
-                                        .avg_cost_text
-                                        .as_deref()
-                                        .map_or_else(String::new, |t| format!(" avg:{t}"));
+                                    let cost = match (item.unit_cost_minor(), &item.avg_cost_text) {
+                                        (None, _) => " cost unknown".to_string(),
+                                        (Some(0), _) => " mined".to_string(),
+                                        (Some(_), Some(t)) => format!(" avg:{t}"),
+                                        (Some(_), None) => String::new(),
+                                    };
                                     let tag = if *is_sup { "[Sup] " } else { "" };
                                     let st = if sel {
                                         Style::default()
@@ -15486,6 +15498,7 @@ mod tests {
                 unit: "d".into(),
                 stowage: "stow.provisions".into(),
                 qty: 12,
+                movable_qty: 9,
                 ..Default::default()
             });
         st.locker = Some(crate::tui::trade_desk::LockerState {
@@ -15499,6 +15512,15 @@ mod tests {
         // Owned hull: moving provisions from Ship Hold -> Port Locker emits @inv/move.
         let out = st.handle_drawer_key(Key::Enter, &[], Instant::now());
         assert_eq!(out.commands, vec!["@inv/move 41/provisions:5=77"]);
+
+        // Review 53a B-223: a move takes the loose units only, and none of a part or a sealed lot.
+        st.supply_details[0].movable_qty = 3;
+        let some = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+        assert_eq!(some.commands, vec!["@inv/move 41/provisions:3=77"]);
+        st.supply_details[0].movable_qty = 0;
+        let none = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+        assert!(none.commands.is_empty());
+        assert!(st.drawer_log.iter().any(|l| l.contains("sealed lots")));
 
         // Chartered hull: hold-to-locker transfer refuses cleanly.
         st.hold_charter_locked = true;
@@ -18497,8 +18519,8 @@ mod tests {
                 "market_bulletins": {
                     "by_good": {
                         "metals": [
-                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 18000, "ask_qty": 25, "is_current_port": true },
-                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 26000, "bid_qty": 20, "is_current_port": false }
+                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 18000, "best_ask_qty": 25, "is_current_port": true },
+                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 26000, "best_bid_qty": 20, "is_current_port": false }
                         ]
                     }
                 },
