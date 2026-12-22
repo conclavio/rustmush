@@ -6,6 +6,7 @@ import {
   countCatalogHitsByKind,
   findEntityReferences,
   previewWorkspaceFindReplace,
+  refactorBlockedReasons,
   searchCatalog,
 } from "./global-search";
 import { emptyCatalog } from "./store";
@@ -288,19 +289,41 @@ describe("global-search & workspace snapshots", () => {
     const doc = JSON.parse(
       readFileSync(resolve(process.cwd(), "../crates/tacsim/content", path), "utf8"),
     ) as { manifest: unknown; entries: Record<string, { kind: string; def: { region?: string } }> };
-    const staged = [
-      { id: "neighborhood.occator_rim", repoPath: path, baselineDoc: doc as JsonValue, currentDoc: doc as JsonValue },
-    ];
-    const run = (findText: string, replaceText: string) =>
+    const file = (repoPath: string) => {
+      const text = JSON.parse(
+        readFileSync(resolve(process.cwd(), "../crates/tacsim/content", repoPath), "utf8"),
+      ) as { manifest: { id: string } };
+      return { id: text.manifest.id, repoPath, baselineDoc: text as JsonValue, currentDoc: text as JsonValue };
+    };
+    const staged = file(path);
+    const region = file("atlas/region.occator_rim.json");
+    const lane = file("lane/ceres_phobos.json");
+    const preview = (files: typeof staged[], findText: string, replaceText: string, cat = emptyCatalog()) =>
       previewWorkspaceFindReplace(
-        staged,
+        files,
         { findText, replaceText, includeKeys: true, exactStringOnly: false, matchCase: true, fileFilter: "" },
-        null,
-      ).updatedDocs[0]!.nextDoc as typeof doc;
+        cat,
+      );
+    const run = (findText: string, replaceText: string) =>
+      preview([staged], findText, replaceText).updatedDocs[0]!.nextDoc as typeof doc;
 
-    const renamed = run("occator_rim", "occator_edge");
-    expect(renamed.manifest).toEqual(doc.manifest);
-    expect(renamed.entries.neighborhood!.def.region).toBe("region.occator_edge");
+    // The region pack is not staged, so the new region and locality names would be in no pack.
+    const alone = preview([staged], "occator_rim", "occator_edge");
+    expect((alone.updatedDocs[0]!.nextDoc as typeof doc).manifest).toEqual(doc.manifest);
+    expect([alone.safetyVerdict, alone.crossPackBrokenDelta]).toEqual(["blocked", 2]);
+    expect(refactorBlockedReasons(alone)).toEqual(["breaks 2 reference(s) between packs"]);
+    // With it, both ends get the new name.
+    const both = preview([staged, region], "occator_rim", "occator_edge");
+    expect(both.crossPackBrokenDelta).toBe(0);
+    // A port names the pack itself, whose id stays.
+    expect(preview([staged, region, lane], "occator_rim", "occator_edge").safetyVerdict).toBe("blocked");
+    expect(preview([lane], "ceres_freeport", "ceres_hub").safetyVerdict).toBe("blocked");
+    // A text that names nothing, and a reference to a room that the catalog has, stay possible.
+    expect(preview([lane], "Ceres Freeport", "Ceres Hub").safetyVerdict).toBe("safe");
+    const cat = sampleCatalog();
+    cat.stations[0]!.rooms.push({ ...cat.stations[0]!.rooms[0]!, id: "room.c02_pressure" });
+    expect(preview([lane], "room.c01_berth_gallery", "room.c02_pressure", cat).safetyVerdict).toBe("safe");
+    expect(preview([lane], "room.c01_berth_gallery", "room.c99_gone", cat).safetyVerdict).toBe("blocked");
 
     const kinds = (d: typeof doc) => Object.values(d.entries).map((e) => e.kind).sort();
     expect(kinds(doc)).toContain("room");

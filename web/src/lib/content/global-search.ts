@@ -7,7 +7,12 @@ import {
   analyzeWorkspaceQualityRollup,
   type WorkspaceQualityGrade,
 } from "./workspace-quality-rollup";
-import { auditWorkspaceCrossPackRefs } from "./staged-catalog-overlay";
+import { ATLAS_ENTRY_KINDS } from "./station-atlas-rules";
+import {
+  auditWorkspaceCrossPackRefs,
+  buildEffectiveWorkspaceCatalog,
+  type CrossPackOverlayFileInput,
+} from "./staged-catalog-overlay";
 
 export type SearchEntityKind =
   | "all"
@@ -986,7 +991,12 @@ function refactorJsonValue(
     exactStringOnly: boolean;
     matchCase: boolean;
   },
-  counters: { keyRenames: number; valueReplacements: number; samplePaths: string[] },
+  counters: {
+    keyRenames: number;
+    valueReplacements: number;
+    samplePaths: string[];
+    changed: Array<[string, string]>;
+  },
   depth = 0,
 ): unknown {
   if (typeof node === "string") {
@@ -1000,6 +1010,7 @@ function refactorJsonValue(
     );
     if (res.count > 0) {
       counters.valueReplacements += res.count;
+      counters.changed.push([node, res.next]);
       if (counters.samplePaths.length < MAX_REFACTOR_SAMPLE_PATHS) {
         counters.samplePaths.push(path);
       }
@@ -1061,6 +1072,46 @@ function refactorJsonValue(
     return out;
   }
   return node;
+}
+
+const NAMES_AN_ENTRY = new RegExp(`^(${ATLAS_ENTRY_KINDS.join("|")})\\.\\S+$`);
+
+/**
+ * Whether a text names a pack, or an entry of one, that the staged files or the catalog hold:
+ * `<pack>`, `<pack>.<entry>` or `<entry>`, as `Run::resolve` in mush-atlas `validate.rs` reads it.
+ */
+function packReferenceResolver(
+  files: ReadonlyArray<CrossPackOverlayFileInput>,
+  baseCatalog: CatalogData | null,
+): (ref: string) => boolean {
+  const { catalog } = buildEffectiveWorkspaceCatalog(files, baseCatalog);
+  const entriesOf = new Map<string, Set<string>>();
+  const add = (packId: string, ids: string[]): void => {
+    const known = entriesOf.get(packId) ?? new Set();
+    for (const id of ids) known.add(id);
+    entriesOf.set(packId, known);
+  };
+  for (const p of catalog.packs) add(p.id, []);
+  for (const s of catalog.stations) {
+    add(s.pack_id, [...s.rooms, ...(s.items ?? [])].map((e) => e.id));
+  }
+  for (const n of catalog.npcs) {
+    add(n.pack_id, [n.entry_id]);
+    // A port names its people by the station they stand in.
+    if (n.room_pack) add(n.room_pack, [n.entry_id]);
+  }
+  for (const f of files) {
+    const entries = (f.currentDoc as { entries?: JsonValue } | null)?.entries;
+    add(f.id, entries && typeof entries === "object" ? Object.keys(entries) : []);
+  }
+  const all = new Set([...entriesOf.values()].flatMap((ids) => [...ids]));
+  return (ref) => {
+    if (entriesOf.has(ref) || all.has(ref)) return true;
+    for (const [packId, ids] of entriesOf) {
+      if (ref.startsWith(`${packId}.`) && ids.has(ref.slice(packId.length + 1))) return true;
+    }
+    return false;
+  };
 }
 
 function refactorVerdictLabel(verdict: WorkspaceRefactorSafetyVerdict): string {
@@ -1159,6 +1210,7 @@ export function previewWorkspaceFindReplace(
   let totalKeyRenames = 0;
   let totalValueReplacements = 0;
   const affectedFiles: WorkspaceRefactorFilePreview[] = [];
+  const changed: Array<[string, string]> = [];
   const nextDocById = new Map<string, JsonValue>();
 
   for (const f of sortedFiles) {
@@ -1170,7 +1222,7 @@ export function previewWorkspaceFindReplace(
       continue;
     }
     scannedFilesCount += 1;
-    const counters = { keyRenames: 0, valueReplacements: 0, samplePaths: [] as string[] };
+    const counters = { keyRenames: 0, valueReplacements: 0, samplePaths: [] as string[], changed };
     const nextDoc = refactorJsonValue(
       f.currentDoc,
       "$",
@@ -1208,7 +1260,16 @@ export function previewWorkspaceFindReplace(
 
   const qualityErrorsDelta = rollupAfter.totalErrors - rollupBefore.totalErrors;
   const qualityWarningsDelta = rollupAfter.totalWarnings - rollupBefore.totalWarnings;
-  const crossPackBrokenDelta = crossAfter.brokenLinksCount - crossBefore.brokenLinksCount;
+  // The audit above reads casts, quests, relays and industry. This reads every changed reference.
+  const namedBefore = packReferenceResolver(sortedFiles, catalog);
+  const namedAfter = packReferenceResolver(simulatedStaged, catalog);
+  const lostRefs = changed.filter(
+    ([was, now]) => (NAMES_AN_ENTRY.test(was) || namedBefore(was)) && !namedAfter(now),
+  );
+  const crossPackBrokenDelta = Math.max(
+    crossAfter.brokenLinksCount - crossBefore.brokenLinksCount,
+    lostRefs.length,
+  );
   const codeBoundBlocked = codeBoundMatches.length > 0 && totalReplacements > 0;
 
   const safetyVerdict: WorkspaceRefactorSafetyVerdict =
@@ -1245,7 +1306,7 @@ export function previewWorkspaceFindReplace(
     crossPackScoreBefore: crossBefore.consistencyScore,
     crossPackScoreAfter: crossAfter.consistencyScore,
     crossPackBrokenBefore: crossBefore.brokenLinksCount,
-    crossPackBrokenAfter: crossAfter.brokenLinksCount,
+    crossPackBrokenAfter: crossBefore.brokenLinksCount + crossPackBrokenDelta,
     crossPackBrokenDelta,
     safetyVerdict,
     affectedFiles,
