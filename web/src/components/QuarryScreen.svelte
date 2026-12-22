@@ -19,6 +19,7 @@
     groundPrintRows,
     icNow,
     isSiteRigAway,
+    isValidSurfacePlanAddress,
     matchGroundSiteClaim,
     parseGroundPassage,
     pickBestSurfaceReading,
@@ -821,6 +822,13 @@
   let surfaceMindOrgDraft = $state<string>("");
   let surfaceRecoveryTargetDraft = $state<string>("");
   const twice = secondPress(() => app);
+
+  // A plan is for one rig at one site.
+  const planFor = $derived(`${q.selectedRig ?? 1} ${activeRegistrySiteSlug}`);
+  $effect(() => {
+    void planFor;
+    queuedPlanTargets = [];
+  });
 
   function togglePlanTarget(target: string): void {
     const tok = target.trim().toUpperCase();
@@ -1834,15 +1842,17 @@
                 >
                   Drive
                 </button>
-                <button
-                  type="button"
-                  class="mini-pin-btn"
-                  class:mine={queuedPlanTargets.includes(r.target.trim().toUpperCase())}
-                  title={`Queue ${r.target} into custom +tv/${q.selectedRig ?? 1} plan`}
-                  onclick={() => togglePlanTarget(r.target)}
-                >
-                  {queuedPlanTargets.includes(r.target.trim().toUpperCase()) ? "Queued" : "+Plan"}
-                </button>
+                {#if isValidSurfacePlanAddress(r.target)}
+                  <button
+                    type="button"
+                    class="mini-pin-btn"
+                    class:mine={queuedPlanTargets.includes(r.target.trim().toUpperCase())}
+                    title={`Queue ${r.target} into custom +tv/${q.selectedRig ?? 1} plan`}
+                    onclick={() => togglePlanTarget(r.target)}
+                  >
+                    {queuedPlanTargets.includes(r.target.trim().toUpperCase()) ? "Queued" : "+Plan"}
+                  </button>
+                {/if}
                 <button
                   type="button"
                   class="mini-pin-btn mine"

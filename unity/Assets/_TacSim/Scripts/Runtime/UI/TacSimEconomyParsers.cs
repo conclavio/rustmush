@@ -6377,8 +6377,9 @@ namespace TacSim.UI
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < targets.Count; i++)
             {
-                string tok = Regex.Replace((targets[i] ?? string.Empty).Trim().ToUpperInvariant(), @"[^A-Z0-9-]", string.Empty);
-                if (!string.IsNullOrEmpty(tok) && seen.Add(tok)) clean.Add(tok);
+                // One field name in the list would make the server refuse all of it.
+                string tok = (targets[i] ?? string.Empty).Trim().ToUpperInvariant();
+                if (TacSim.Surface.SurfaceMiningController.IsValidSurfacePlanAddress(tok) && seen.Add(tok)) clean.Add(tok);
             }
             if (clean.Count == 0) return string.Empty;
             var parts = new List<string>(4) { $"+tv/{n} plan", string.Join(",", clean) };

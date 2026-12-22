@@ -2478,6 +2478,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "+tv/2 plan C117,C118,B family=volatiles go",
     );
     expect(formatSurfaceRoutePlanCommand(1, [], "metals", true)).toBe("");
+    // B-130: the server takes blocks and pockets, and one field name would sink the whole plan.
+    expect(formatSurfaceRoutePlanCommand(1, ["C117", "C-NW"], "auto", true)).toBe("+tv/1 plan C117 go");
+    expect(formatSurfaceRoutePlanCommand(1, ["C-NW"], "auto", true)).toBe("");
     expect(formatSurfacePlanShowCommand(3)).toBe("+tv/3 plan show");
     expect(formatSurfaceMindLaunchCommand(1, "filed:kestrel_1", "house_kestrel", true)).toBe(
       "+tv/1 launch mind=filed:kestrel_1 org=house_kestrel go",

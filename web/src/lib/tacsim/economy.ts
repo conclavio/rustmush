@@ -1,6 +1,7 @@
 // Doc 48 (`EX.1`–`EX.8`, `PL.1`–`PL.9`) Economy, 24-Week Price History, Open Jobs,
 // Shipyards, Works, Bay & Parts Market helpers for the Web Corridor Port UI.
 
+import { isValidSurfacePlanAddress } from "../quarry";
 import type { QuestRefitHoldReadiness } from "../stores/quests.svelte";
 
 export interface EconomyGoodOption {
@@ -7385,7 +7386,10 @@ export function formatSurfaceTargetedMineCommand(
   return parts.join(" ");
 }
 
-/** Wave OB: `+tv/<n> plan <targets> [family=<good>] [go]` — multi-pocket/block route plan. */
+/**
+ * Wave OB: `+tv/<n> plan <targets> [family=<good>] [go]` — multi-pocket/block route plan.
+ * One field name in the list would make the server refuse all of it, so only addresses go in.
+ */
 export function formatSurfaceRoutePlanCommand(
   rigSlot: number | null | undefined,
   targets: readonly string[],
@@ -7396,8 +7400,8 @@ export function formatSurfaceRoutePlanCommand(
   const cleanTargets: string[] = [];
   const seen = new Set<string>();
   for (const raw of targets) {
-    const tok = raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "");
-    if (!tok || seen.has(tok)) continue;
+    const tok = raw.trim().toUpperCase();
+    if (!isValidSurfacePlanAddress(tok) || seen.has(tok)) continue;
     seen.add(tok);
     cleanTargets.push(tok);
   }
