@@ -1097,6 +1097,70 @@ namespace TacSim.Tests
             });
         }
 
+        [Test]
+        public void B212_TheStorefrontFormRefusesATakenSlugAlsoAfterTheReads()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                GameObject form = null;
+                foreach (var t in modal.GetComponentsInChildren<Transform>(true))
+                    if (t.name == "WizardForm") form = t.gameObject;
+                void Open()
+                {
+                    modal.SelectTab(ContentStudioTab.Corridor);
+                    foreach (var button in modal.GetComponentsInChildren<UnityEngine.UI.Button>(true))
+                        if (button.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text == "New Wizard") button.onClick.Invoke();
+                    ReadsSent(ws);
+                }
+                void AnswerWithTheShippedPacks()
+                {
+                    var reads = ReadsSent(ws);
+                    Assert.AreEqual(6, reads.Count);
+                    foreach (var read in reads)
+                    {
+                        string id = read.Key.Replace("repository/", string.Empty);
+                        string path = id.StartsWith("neighborhood.") ? "atlas/neighborhood.ceres_freeport.json"
+                            : id.StartsWith("tacsim.cast.") ? "cast/ceres_freeport.json" : "lane/ceres_phobos.json";
+                        Reply(ws, read.Value, DocumentReply(id, TacSimContentWizardGoldenTests.Read(("content/" + path).Split('/')).ToJson(), path));
+                    }
+                }
+
+                Open();
+                TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Occator", "");
+                Assert.IsTrue(form.activeSelf, "It stays open until the packs are read.");
+                AnswerWithTheShippedPacks();
+                Assert.That(modal.ErrorMessage, Does.Contain("item.occator_manifold").And.Contain("unique slug"));
+                Assert.AreEqual(0, modal.Workspace.Count);
+                Assert.IsTrue(form.activeSelf);
+
+                // Closing the form calls the draft off.
+                TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Belt Alloys", "");
+                form.SetActive(false);
+                AnswerWithTheShippedPacks();
+                Assert.AreEqual(0, modal.Workspace.Count);
+                Assert.That(modal.StatusMessage, Does.Contain("form was closed"));
+
+                Open();
+                TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Belt Alloys", "");
+                AnswerWithTheShippedPacks();
+                Assert.AreEqual(3, modal.Workspace.Count, modal.ErrorMessage);
+                Assert.IsFalse(form.activeSelf);
+
+                // The author's own shop is not written over either.
+                Open();
+                TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Belt Alloys", "");
+                Assert.That(modal.ErrorMessage, Does.Contain("unique slug"));
+                Assert.IsTrue(form.activeSelf);
+
+                // An organization without a counter has the id too, also at another port.
+                foreach (string org in new[] { "tycho_mutual", "voltaire_bond" })
+                {
+                    TacSimStudioWindowTests.FillWizardForm(modal.gameObject, "Some Shop", org);
+                    Assert.That(modal.ErrorMessage, Does.Contain(org).And.Contain("unique slug"));
+                }
+            });
+        }
+
         private static bool RunStorefrontWizard(TacSimContentStudioModal modal) => modal.CreateStorefrontBundleFromWizard(
             "ceres_freeport", "ceres_port", "room.c10", "new_factor", "New Factor", "Clerk", 50000, "company",
             new[] { new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 20 } });
@@ -1275,6 +1339,24 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Edited")));
                 Assert.That(modal.Workspace.Get(CrewPack).BaselinePrettyJson, Does.Contain("Kessler"));
+            });
+        }
+
+        [Test]
+        public void B210_CheckingALivePublishThatWasNeverMergedStagesItAgainstTheRepositoryText()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                ReadsSent(ws);
+                Reply(ws, modal.RequestRead(CrewPack), DocumentReply(CrewPack, CrewJson("Live")));
+                Reply(ws, ReadsSent(ws)["repository/" + CrewPack], DocumentReply(CrewPack, CrewJson("Shipped")));
+                Reply(ws, modal.RequestCheck(true), CheckedReply(CrewPack, CrewJson("Live")));
+                var staged = modal.Workspace.Get(CrewPack);
+                Assert.IsNotNull(staged, modal.StatusMessage);
+                Assert.IsTrue(staged.IsChecked);
+                Assert.That(staged.BaselinePrettyJson, Does.Contain("Shipped"));
+                Assert.AreEqual("Live", staged.CurrentDoc["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.That(modal.StatusMessage, Does.StartWith("Signed"));
             });
         }
 

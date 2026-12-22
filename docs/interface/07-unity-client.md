@@ -105,13 +105,18 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
 - **Both lists on the left scroll** and hold every row. The box above a list keeps the rows that contain
   what you type.
 - **`New Wizard` opens a small form** for the wizard of the open tab. Give a name. The slug, which names
-  the file and the ids, is made from the name if you leave it blank. Stations can also make a region, and
-  Components an arena or a mind: `Kind` changes between them. The other values are fixed, and you change
-  them in the draft. The Workspace tab has no wizard.
-- **`Check & Sign` on a pack without edits** checks it and stages nothing.
+  the file and the ids, is made from the name if you leave it blank. A slug that is taken is refused. The
+  Corridor tab can also make a region, and Components an arena or a mind: `Kind` changes between them.
+  The other values are fixed, and you change them in the draft. The Workspace tab has no wizard.
+- **`Check & Sign` on a pack without edits** checks it and stages nothing. The exception is a pack that
+  was published live and never merged. Its live text differs from the repository's, so it is staged.
+- **`Check & Sign All`** on the Workspace tab signs every staged file. It repeats until the packs that
+  require each other are all signed, or one is refused.
 - **To take one file out**, select it on the Workspace tab. `Revert File` puts the baseline text back,
   and Undo brings the edits back until you open another file. `Unstage File` drops the file for good.
-  Both ask for a second press. A file that is back at its baseline leaves the workspace by itself.
+  Both ask for a second press. A file that is back at its baseline leaves the workspace by itself. The
+  files that a check staged only because they require this one leave with it. One that you also edited
+  stays, and must be signed again.
 - **`3D`** shows a preview at the lower left on the Stations and Units tabs. It goes off when you open
   another tab, close the studio or lose the session.
 - **`Form View`** (`Form` on the Corridor tab) hides the graph or the map, and `Graph View` or
@@ -127,6 +132,7 @@ reaches it:
 - the pack cloner and the global search;
 - the sprite editor of a look, and the tools that shift, flip or resize its doll or change its legend;
 - the workspace snapshot and the batch rebalance;
+- the switch that keeps the old text of a live pack as a `-vN` copy, and clearing the whole workspace;
 - the check against the repository before a pull request.
 
 The corridor and encounter wizards are off on both clients, because the server refuses what they make.

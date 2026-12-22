@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Text;
 using NUnit.Framework;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.UI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -269,7 +270,7 @@ namespace TacSim.Tests
         // --- B-212 ---
 
         [TestCase(ContentStudioTab.Stations, "station", "Vesta Outpost", "vesta_outpost", "orbital_hub")]
-        [TestCase(ContentStudioTab.Stations, "region", "Vesta Basin", "vesta_basin", "regolith_crater_basin")]
+        [TestCase(ContentStudioTab.Corridor, "region", "Vesta Basin", "vesta_basin", "regolith_crater_basin")]
         [TestCase(ContentStudioTab.Npcs, "cast", "Vesta Hub", "vesta_hub", "station_operations")]
         [TestCase(ContentStudioTab.Quests, "quest", "Freeport Dispatch", "freeport_dispatch", "station_onboarding")]
         [TestCase(ContentStudioTab.Units, "unit", "Clipper Fast Hauler", "clipper_mk1", "corvette")]
@@ -290,6 +291,10 @@ namespace TacSim.Tests
                 FillWizardForm(go, name, slug);
                 Assert.AreEqual(string.Empty, modal.ErrorMessage);
                 Assert.IsFalse(Named(go, "WizardForm").activeSelf);
+                Assert.AreEqual(tab, modal.ActiveTab);
+                Assert.IsTrue(
+                    modal.Catalog.BuildTabPackList(tab, modal.Workspace).Exists(p => p.Id == modal.SelectedDocumentId),
+                    "The pack list of its tab shows the new file.");
                 if (golden.Length == 0)
                 {
                     Assert.IsNotNull(modal.Workspace.Get($"crates/mush-pixel/looks/{slug}.json"));
@@ -474,6 +479,90 @@ namespace TacSim.Tests
                 Press(go, "Apply Structured Edits");
                 Assert.AreEqual(0, modal.Workspace.Count);
                 Assert.That(modal.StatusMessage, Does.Contain("not staged any more: crates/tacsim/content/sensors/a.json"));
+            });
+        }
+
+        /// <summary>
+        /// Pack root 2 with the dependents that a check raised for it: mid, which only pins it, top, which
+        /// pins both, and own, which the author edited too.
+        /// </summary>
+        private static void ACheckedRootWithItsCascade(TacSimContentStudioModal modal)
+        {
+            JsonNode Doc(string id, int version, string note, params string[] pins)
+            {
+                var doc = Pack("tacsim.pack." + id, note);
+                doc["manifest"]["version"] = JsonNode.FromLong(version);
+                foreach (string pin in pins)
+                    doc["manifest"]["requires"].Add(JsonNode.Parse($@"{{""id"":""tacsim.pack.{pin.Split('@')[0]}"",""version"":{pin.Split('@')[1]}}}"));
+                return doc;
+            }
+            CascadePackEntry Raised(string id, string[] pins, string[] was) => new CascadePackEntry
+            {
+                Id = "tacsim.pack." + id,
+                RepoPath = $"sensors/{id}.json",
+                Version = 2,
+                Digest = id,
+                Pack = Doc(id, 2, "old", pins),
+                Baseline = Doc(id, 1, "old", was),
+            };
+            modal.Workspace.StageEdit("tacsim.pack.own", "sensors/own.json", Doc("own", 1, "old", "root@1"), Doc("own", 1, "mine", "root@1"));
+            modal.Workspace.StageEdit("tacsim.pack.root", "sensors/root.json", Doc("root", 1, "old"), Doc("root", 2, "new"));
+            Assert.IsTrue(modal.Workspace.MarkChecked(
+                "tacsim.pack.root", "sensors/root.json", Doc("root", 2, "new"), "root", null,
+                new[]
+                {
+                    Raised("a_top", new[] { "root@2", "mid@2" }, new[] { "root@1", "mid@1" }),
+                    Raised("mid", new[] { "root@2" }, new[] { "root@1" }),
+                    Raised("own", new[] { "root@2" }, new[] { "root@1" }),
+                },
+                modal.Workspace.RevisionOf("tacsim.pack.root")));
+            var own = modal.Workspace.Get("tacsim.pack.own");
+            Assert.IsTrue(modal.Workspace.MarkChecked(own.Id, own.RepoPath, own.CurrentDoc, "own", null, null, modal.Workspace.RevisionOf(own.Id)));
+            foreach (var f in modal.Workspace.GetAllFiles()) Assert.IsTrue(f.IsChecked, f.Id);
+            Assert.AreEqual(4, modal.Workspace.Count);
+            modal.SelectTab(ContentStudioTab.Workspace);
+        }
+
+        [TestCase("Unstage")]
+        [TestCase("Revert")]
+        public void B214_TheDependentsOfAFileThatLeavesDoNotKeepAPinToItsNewVersion(string act)
+        {
+            WithStudio((modal, go) =>
+            {
+                ACheckedRootWithItsCascade(modal);
+                Press(Named(go, "EntryList"), "[OK] sensors/root.json");
+                Press(go, act + " File");
+                Press(go, act + ": sure?");
+
+                Assert.AreEqual(1, modal.Workspace.Count, "a_top and mid only followed root.");
+                var own = modal.Workspace.Get("tacsim.pack.own");
+                Assert.AreEqual(1, own.CurrentDoc["manifest"]["requires"][0].Int("version"));
+                Assert.That(own.CurrentDoc.ToJson(), Does.Contain("mine"));
+                Assert.IsFalse(own.IsChecked);
+                Assert.That(modal.StatusMessage, Does.Contain("left too: sensors/a_top.json, sensors/mid.json.").And.Contain("signed again: sensors/own.json."));
+            });
+        }
+
+        [Test]
+        public void CheckAndSignAllIsOnTheWorkspaceTab()
+        {
+            WithStudio((modal, go) =>
+            {
+                modal.SelectTab(ContentStudioTab.Workspace);
+                Assert.IsFalse(Find(go, "Check & Sign All").interactable);
+                TwoStagedFiles(modal);
+                using (var ws = new MushWsClient())
+                {
+                    modal.BindClient(ws);
+                    while (ws.TryDequeueOutbound(out _)) { }
+                    Press(go, "Check & Sign All");
+                    int checks = 0;
+                    while (ws.TryDequeueOutbound(out string wire))
+                        if (wire.Contains("\"check\"")) checks++;
+                    Assert.AreEqual(2, checks);
+                }
+                modal.SelectTab(ContentStudioTab.Components);
+                Assert.IsNull(Find(go, "Check & Sign All"));
             });
         }
 

@@ -1262,9 +1262,40 @@ namespace TacSim.UI
 
         public bool Remove(string id)
         {
-            if (string.IsNullOrEmpty(id) || !_files.Remove(id)) return false;
+            var gone = Get(id);
+            if (gone == null) return false;
+            _files.Remove(id);
             Touch(id);
+            ReleasePins(gone);
             return true;
+        }
+
+        // A check raises the pins of the packs that require the checked one. When that one leaves, they go
+        // back to the repository's version of it, and a pack in which nothing else changed leaves too.
+        private void ReleasePins(StagedContentFile gone)
+        {
+            int version = gone.BaselineVersion;
+            if (version <= 0 || gone.CurrentDoc == null) return;
+            string goneId = ManifestId(gone);
+            foreach (var f in GetAllFiles())
+            {
+                if (!_files.ContainsKey(f.Id) || f.CurrentDoc == null || !f.CurrentDoc["manifest"]["requires"].IsArray) continue;
+                var nextDoc = f.CurrentDoc.Clone();
+                bool released = false;
+                foreach (var req in nextDoc["manifest"]["requires"].AsArray())
+                {
+                    if (req.Str("id", string.Empty) != goneId || req.Long("version") == version) continue;
+                    req["version"] = JsonNode.FromLong(version);
+                    released = true;
+                }
+                if (!released) continue;
+                nextDoc["manifest"]["digest"] = JsonNode.FromString(new string('0', 64));
+                RewriteDependent(f, nextDoc);
+                if (f.BaselineVersion <= 0) continue;
+                var atBaselineVersion = nextDoc.Clone();
+                atBaselineVersion["manifest"]["version"] = JsonNode.FromLong(f.BaselineVersion);
+                if (SameApartFromDigest(atBaselineVersion, JsonNode.Parse(f.BaselinePrettyJson))) Remove(f.Id);
+            }
         }
 
         /// <summary>Take a staged file out when its text is that of its baseline. Returns whether it was.</summary>

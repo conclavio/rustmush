@@ -310,6 +310,7 @@ namespace TacSim.UI
         private Text _revertBtnLabel;
         private Button _unstageBtn;
         private Text _unstageBtnLabel;
+        private Button _checkAllBtn;
         // The press that the next one confirms: the button, the file and its edit count.
         private string _dropAsked = string.Empty;
         private Button _wizardBtn;
@@ -721,17 +722,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public int TriggerResignCascadeAndUnchecked()
-        {
-            int sent = RequestCheckAllStaged();
-            if (sent > 0)
-            {
-                StatusMessage = $"Re-signing {sent} staged/cascade pack(s) in dependency order...";
-                RefreshBanner();
-            }
-            return sent;
-        }
-
         public List<(string id, string repoPath, string snippet)> GetNewPackRegistrationSnippets()
         {
             return TacSimContentPrCoordinator.BuildNewPackRegistrationSummary(Workspace.GetAllFiles());
@@ -759,9 +749,27 @@ namespace TacSim.UI
             if (!AskedTwice("revert", id, "Revert", "Its text goes back to the baseline, and its edits are lost.")) return;
             if (!string.Equals(SelectedDocumentId, id, StringComparison.Ordinal)) RequestRead(id);
             // Undo can bring the edits back while the file stays open.
-            ApplyDocumentEdit(BaselineDocument);
-            StatusMessage = $"Reverted {SelectedRepoPath}. Undo brings the edits back until you open another file.";
+            string also = AlsoChangedBy(() => ApplyDocumentEdit(BaselineDocument), id);
+            StatusMessage = $"Reverted {SelectedRepoPath}. Undo brings the edits back until you open another file.{also}";
             RefreshBanner();
+        }
+
+        // Names the other files that change when one leaves the workspace.
+        private string AlsoChangedBy(Action takeOut, string id)
+        {
+            var others = new List<StagedContentFile>();
+            foreach (var f in Workspace.GetAllFiles())
+                if (f.Id != id) others.Add(f);
+            var signed = others.FindAll(f => f.IsChecked);
+            takeOut();
+            var left = others.FindAll(f => Workspace.Get(f.Id) == null);
+            var unsigned = signed.FindAll(f => Workspace.Get(f.Id) != null && !f.IsChecked);
+            string text = string.Empty;
+            if (left.Count > 0)
+                text += $" These only followed its new version and left too: {string.Join(", ", left.ConvertAll(f => f.RepoPath))}.";
+            if (unsigned.Count > 0)
+                text += $" These must be signed again: {string.Join(", ", unsigned.ConvertAll(f => f.RepoPath))}.";
+            return text;
         }
 
         private void AskUnstageFile()
@@ -769,7 +777,7 @@ namespace TacSim.UI
             string id = SelectedEntryId;
             if (!AskedTwice("unstage", id, "Unstage", "It leaves the workspace, and its edits are lost.")) return;
             string path = Workspace.Get(id).RepoPath;
-            Workspace.Remove(id);
+            string also = AlsoChangedBy(() => Workspace.Remove(id), id);
             InvalidateWorkspacePrState();
             if (string.Equals(SelectedDocumentId, id, StringComparison.Ordinal))
             {
@@ -785,7 +793,7 @@ namespace TacSim.UI
                 History.Clear();
             }
             ErrorMessage = string.Empty;
-            StatusMessage = $"Unstaged {path}.";
+            StatusMessage = $"Unstaged {path}.{also}";
             RefreshAllViews();
         }
 
@@ -813,6 +821,8 @@ namespace TacSim.UI
             _assistBtn.gameObject.SetActive(!here);
             _revertBtn.gameObject.SetActive(here);
             _unstageBtn.gameObject.SetActive(here);
+            _checkAllBtn.gameObject.SetActive(here);
+            _checkAllBtn.interactable = Workspace.Count > 0;
             var staged = here ? Workspace.Get(SelectedEntryId) : null;
             string file = staged != null ? $"|{staged.Id}|{Workspace.RevisionOf(staged.Id)}" : string.Empty;
             if (staged == null || !_dropAsked.EndsWith(file, StringComparison.Ordinal)) _dropAsked = string.Empty;
@@ -940,6 +950,7 @@ namespace TacSim.UI
             History.Clear();
             ErrorMessage = string.Empty;
             StatusMessage = result.Summary;
+            if (_wizardPanel != null) _wizardPanel.SetActive(false);
             RefreshAllViews();
             return true;
         }
@@ -1097,39 +1108,6 @@ namespace TacSim.UI
                 includeStarterSprites));
         }
 
-        public void CreateStorefrontBundleFromWizard(
-            string stationSlug = "ceres_freeport",
-            string portId = "ceres_port",
-            string roomId = "room.c10_slack_line",
-            string vendorSlug = "belt_alloys_factor",
-            string orgName = "Belt Alloys Factor",
-            string clerkName = "Tamsin Sato",
-            int capitalMajor = 60000,
-            string goodId = "structural_alloys",
-            int askPriceMajor = 720,
-            int stockQty = 240)
-        {
-            var goods = new List<StorefrontGoodSpec>
-            {
-                new StorefrontGoodSpec
-                {
-                    Good = goodId,
-                    AskPriceMajor = askPriceMajor,
-                    StockQty = stockQty,
-                }
-            };
-            CreateStorefrontBundleFromWizard(
-                stationSlug,
-                portId,
-                roomId,
-                vendorSlug,
-                orgName,
-                clerkName,
-                capitalMajor,
-                "company",
-                goods);
-        }
-
         /// <summary>
         /// Stage a storefront on the station, its cast and the lane pack. Packs that are neither staged
         /// nor open are read from the server first: then this returns false, and the bundle is staged
@@ -1146,7 +1124,7 @@ namespace TacSim.UI
             string faction,
             IReadOnlyList<StorefrontGoodSpec> goods)
         {
-            return CreateStorefrontBundle(stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, null);
+            return CreateStorefrontBundle(stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, false, null);
         }
 
         private bool CreateStorefrontBundle(
@@ -1159,8 +1137,15 @@ namespace TacSim.UI
             int capitalMajor,
             string faction,
             IReadOnlyList<StorefrontGoodSpec> goods,
+            bool fromForm,
             Dictionary<string, LoadedPack> loaded)
         {
+            if (fromForm && loaded != null && !_wizardPanel.activeSelf)
+            {
+                StatusMessage = "The storefront was not staged, because its form was closed first.";
+                RefreshBanner();
+                return false;
+            }
             // Two at once would both patch the lane, and could add the same vendor twice.
             if (loaded == null && IsSideLoading())
             {
@@ -1203,7 +1188,17 @@ namespace TacSim.UI
             if (unread.Count > 0)
             {
                 LoadPacks("The storefront bundle", unread, loaded, packs => CreateStorefrontBundle(
-                    stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, packs));
+                    stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, fromForm, packs));
+                return false;
+            }
+            // The form makes a new shop. Another caller may run it again over its own.
+            string taken = fromForm
+                ? TacSimStorefrontBundleModel.TakenBy(stationSlug, vendorSlug, existingStation, existingCast, existingLane)
+                : string.Empty;
+            if (taken.Length > 0)
+            {
+                ErrorMessage = $"Refused: {taken} already exists. Choose a unique slug.";
+                RefreshBanner();
                 return false;
             }
 
@@ -2293,13 +2288,13 @@ namespace TacSim.UI
         {
             switch (tab)
             {
-                case ContentStudioTab.Stations: return new[] { "station", "region" };
+                case ContentStudioTab.Stations: return new[] { "station" };
                 case ContentStudioTab.Npcs: return new[] { "cast" };
                 case ContentStudioTab.Quests: return new[] { "quest" };
                 case ContentStudioTab.Units: return new[] { "unit" };
                 case ContentStudioTab.Looks: return new[] { "look" };
                 case ContentStudioTab.Components: return new[] { "component", "arena", "mind" };
-                case ContentStudioTab.Corridor: return new[] { "storefront" };
+                case ContentStudioTab.Corridor: return new[] { "storefront", "region" };
                 default: return Array.Empty<string>();
             }
         }
@@ -2391,9 +2386,8 @@ namespace TacSim.UI
                 return;
             }
             ErrorMessage = string.Empty;
+            // The form closes when the draft is staged. A refusal leaves it open, so that the slug can be changed.
             RunWizard(_wizardKind, slug, name);
-            // A refused draft leaves the form open, so that the slug can be changed.
-            if (string.IsNullOrEmpty(ErrorMessage)) _wizardPanel.SetActive(false);
         }
 
         private void RunWizard(string kind, string slug, string name)
@@ -2435,7 +2429,7 @@ namespace TacSim.UI
                         }
                     }
                 }
-                CreateStorefrontBundleFromWizard(
+                CreateStorefrontBundle(
                     stationSlug,
                     portId,
                     roomId,
@@ -2443,9 +2437,10 @@ namespace TacSim.UI
                     name,
                     "Factor Clerk " + (Workspace.Count + 1),
                     60000,
-                    "structural_alloys",
-                    720,
-                    240);
+                    "company",
+                    new[] { new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 720, StockQty = 240 } },
+                    true,
+                    null);
             }
         }
 
@@ -2910,6 +2905,10 @@ namespace TacSim.UI
         {
             if (string.IsNullOrWhiteSpace(SelectedDocumentId) || ActiveDocument == null)
                 return 0;
+            // A live publish that was never merged differs from the repository without an edit here.
+            if (Workspace.Get(SelectedDocumentId) == null && BaselineDocument != null &&
+                !string.Equals(ActiveDocument.ToPrettyJson(), BaselineDocument.ToPrettyJson(), StringComparison.Ordinal))
+                SyncActiveDocumentWithWorkspace();
             ulong id = RequestCheckForDocument(SelectedDocumentId, ActiveDocument, liveCheck);
             if (id > 0)
             {
@@ -3296,7 +3295,7 @@ namespace TacSim.UI
             BaselineDocument = result["content"].Clone();
             if (staged == null)
             {
-                StatusMessage = $"Loaded {SelectedRepoPath} ({SelectedDocumentId}). This is the live text; the repository's differs.";
+                StatusMessage = $"Loaded {SelectedRepoPath} ({SelectedDocumentId}). This is the live text; the repository's differs. Check & Sign stages it.";
                 RefreshBanner();
             }
         }
@@ -3392,7 +3391,7 @@ namespace TacSim.UI
             if (string.IsNullOrWhiteSpace(SelectedDocumentId) || ActiveDocument == null) return;
             Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument, LatchedVersion);
             // B-70: a pack that is back at the text it was loaded as is not an edit.
-            Workspace.RemoveIfUnchanged(SelectedDocumentId);
+            if (Workspace.RemoveIfUnchanged(SelectedDocumentId)) _cascadePacks.Clear();
             InvalidateWorkspacePrState();
         }
 
@@ -4050,6 +4049,8 @@ namespace TacSim.UI
             _unstageBtn = CreateButton(_structuredPanel.transform, "Unstage File", new Color(0.45f, 0.16f, 0.18f), AskUnstageFile);
             SetRect(_unstageBtn.GetComponent<RectTransform>(), new Vector2(0.775f, 0f), new Vector2(1f, 0.095f), Vector2.zero, Vector2.zero);
             _unstageBtnLabel = _unstageBtn.GetComponentInChildren<Text>();
+            _checkAllBtn = CreateButton(_structuredPanel.transform, "Check & Sign All", new Color(0.16f, 0.34f, 0.44f), () => RequestCheckAllStaged());
+            SetRect(_checkAllBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.30f, 0.095f), Vector2.zero, Vector2.zero);
 
             // Raw JSON panel
             _rawJsonPanel = CreatePanel(rightPane.transform, "RawJsonPanel", Vector2.zero, Vector2.one, new Vector2(10f, 10f), new Vector2(-10f, -10f), Color.clear);

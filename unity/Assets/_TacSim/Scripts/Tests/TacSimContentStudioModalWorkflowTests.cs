@@ -369,8 +369,7 @@ namespace TacSim.Tests
                     StringAssert.DoesNotContain("unchanged_field", diff);
                     StringAssert.DoesNotContain("neighborhood.ceres_freeport", diff);
 
-                    // TriggerResignCascadeAndUnchecked dispatches check requests in dependency order
-                    int sent = modal.TriggerResignCascadeAndUnchecked();
+                    int sent = modal.RequestCheckAllStaged();
                     Assert.AreEqual(2, sent);
                 }
             }
