@@ -403,23 +403,42 @@ fn listed_at(rig: &Rig, venue: &str) -> Vec<mush_market::Listing> {
 fn b041_a_filter_reads_the_port_it_is_typed_in() {
     let mut rig = stocked();
     let who = crate::driving_rig::pilot(&mut rig, "Sifter", 99);
+    let ports = [
+        ("stickney", "stickney_port", "room.p01_berth_gallery"),
+        ("luna", "luna_port", "room.l01_berth_gallery"),
+        ("deimos", "deimos_port", "room.d01_berth_gallery"),
+        ("isidis", "isidis_port", "room.i01_landing_field"),
+        ("titan", "titan_port", "room.t01_berth_gallery"),
+    ];
     let ceres = listed_at(&rig, "ceres");
-    let (oldest, newest) = (ceres.first().expect("a row").id, ceres.last().unwrap().id);
-    let newer = ["stickney", "luna", "deimos", "isidis", "titan"]
-        .iter()
-        .flat_map(|venue| listed_at(&rig, venue))
-        .filter(|l| l.id > oldest)
-        .count();
-    assert!(
-        newer >= mush_market::MARKET_PAGE,
-        "newer elsewhere: {newer}"
+    let mut all: Vec<mush_market::ListingId> = ceres.iter().map(|l| l.id).collect();
+    all.extend(
+        ports
+            .iter()
+            .flat_map(|p| listed_at(&rig, p.0))
+            .map(|l| l.id),
     );
+    let mut buried = 0;
+    for (venue, port, gallery) in ports {
+        let Some(newest) = listed_at(&rig, venue).last().map(|l| l.id) else {
+            continue;
+        };
+        if all.iter().filter(|id| **id > newest).count() < mush_market::MARKET_PAGE {
+            continue;
+        }
+        buried += 1;
+        let gallery = station_room(&rig.tw, port, gallery);
+        teleport(&mut rig.tw, who, gallery);
+        let list = run(&mut rig.tw, who, "+market/list legal=legal");
+        assert!(list.contains(&format!("#{newest} ")), "{venue}: {list}");
+    }
+    assert!(buried > 0, "no port has a page of newer listings elsewhere");
+
+    // Ceres' board is longer than a page, and its cursor keeps the filter.
+    let oldest = ceres.first().expect("a row").id;
     let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     teleport(&mut rig.tw, who, exchange);
     let list = run(&mut rig.tw, who, "+market/list legal=legal");
-    assert!(list.contains(&format!("#{newest} ")), "{list}");
-    assert!(!list.contains("Nothing is for sale here"), "{list}");
-    // Ceres' board is longer than a page, and its cursor keeps the filter.
     let more = list
         .lines()
         .find_map(|line| line.trim().strip_prefix("(more: "))
