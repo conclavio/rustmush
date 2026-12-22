@@ -88,6 +88,7 @@ use act::{GoodUnits, OwedAct, OwedKind};
 use crate::detachment::planning::PlanningHandles;
 use crate::port::def::PortDef;
 use crate::port::map::PortMap;
+use crate::port_tick::Reads;
 use crate::store::{TacsimStore, put_bay_hull};
 
 /// **What a right may do** (Q-36-33).
@@ -607,18 +608,18 @@ fn berth_stands(ctx: &Ctx<'_>, actor: ObjId, record: &BayHull) -> Result<(), Str
     )
 }
 
-/// Whether Org's unit authority allows `ctx.actor` `capability` on `hull` now: the grant
+/// Whether Org's unit authority allows the one who asks `capability` on `hull` now: the grant
 /// registry read through its owner (no World mirror exists).
-fn unit_grant(ctx: &Ctx<'_>, hull: ObjId, capability: UnitCapability) -> bool {
+fn unit_grant(ctx: &impl Reads, hull: ObjId, capability: UnitCapability) -> bool {
     let Some(reader) = ctx
-        .w
+        .world()
         .module_state::<PlanningHandles>()
         .and_then(|h| h.unit_authority_reader.as_ref())
     else {
         return false;
     };
     matches!(
-        ctx.read_owner(
+        ctx.owner(
             reader,
             UnitAuthorityRequest::Authorize {
                 unit: hull,
@@ -651,30 +652,35 @@ fn leases(w: &World, actor: ObjId, hull: ObjId) -> bool {
 /// the prior owner answers for her again only when the claim is vacated or awarded.
 #[must_use]
 pub fn right_of(ctx: &Ctx<'_>, hull: ObjId) -> Option<Right> {
-    let actor = ctx.actor;
+    right_in(ctx, ctx.actor, hull)
+}
+
+/// [`right_of`] for `actor`, the one who asks, through a command's context or a feed's.
+pub(crate) fn right_in(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Right> {
+    let w = ctx.world();
     let custody = crate::surface::salvage::custody_of(ctx, hull);
     if custody.as_ref().is_some_and(|row| row.holder != actor) {
         return None;
     }
-    if holds_title(ctx.w, actor, hull) {
+    if holds_title(w, actor, hull) {
         return Some(Right::Title);
     }
     // Doc 39 cut IN.9 (§4.13): a commissioned hull titled to an organization the actor acts for
     // is theirs to work as its title holder's officer.
-    if crate::port::owned::owned(ctx.w, hull).is_some()
-        && crate::port::owned::titled_for(ctx.w, hull, actor)
+    if crate::port::owned::owned(w, hull).is_some()
+        && crate::port::owned::titled_for(w, hull, actor)
     {
         return Some(Right::Title);
     }
     if unit_grant(ctx, hull, UnitCapability::MaintainRefit) {
         return Some(Right::Grant);
     }
-    if leases(ctx.w, actor, hull)
-        || crate::port::coop::helm_of(ctx.w, actor).is_some_and(|h| h.hull == hull)
+    if leases(w, actor, hull)
+        || crate::port::coop::helm_of(w, actor).is_some_and(|h| h.hull == hull)
     {
         return Some(Right::Lessee);
     }
-    if custody.is_none() && crate::surface::retrieval::held_by(ctx.w, hull, actor).is_some() {
+    if custody.is_none() && crate::surface::retrieval::held_by(w, hull, actor).is_some() {
         return Some(Right::Retrieval);
     }
     custody.map(|_| Right::Salvor)

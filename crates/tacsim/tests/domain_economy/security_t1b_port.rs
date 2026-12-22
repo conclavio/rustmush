@@ -416,6 +416,19 @@ fn high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders() 
         refused.contains("cannot cover the booking fee"),
         "expected affordability refusal: {refused}"
     );
+    // A client is told before it asks, and in the same words (B-486).
+    let order_blocked = |rig: &mut Rig, who: ObjId| {
+        let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+        let frame = crate::support::pull_feed(&mut rig.tw, who, feed, serde_json::json!({}));
+        let works = &frame["facilities"]["works"];
+        let why = works["order_blocked_text"].as_str().map(str::to_owned);
+        assert_eq!(works["may_order"], why.is_none(), "{works}");
+        // They act for nobody else here.
+        assert!(works["may_order_for_operator"].is_null(), "{works}");
+        why
+    };
+    let why = order_blocked(&mut rig, broke).expect("a reason");
+    assert!(refused.contains(&why), "{refused}\nthe feed says: {why}");
     assert_eq!(
         rig.tw.world().next_id(),
         next_obj_before,
@@ -443,6 +456,7 @@ fn high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders() 
     );
     mint_minor(&mut rig, rich, 100_000_000);
     teleport(&mut rig.tw, rich, works_room);
+    assert_eq!(order_blocked(&mut rig, rich), None);
     for i in 0..tacsim::port::works::MAX_OPEN_CONTRACTS_PER_ACTOR {
         let out = run(&mut rig.tw, rich, "+works/order fittings 1");
         assert!(out.contains("Order "), "booking #{i} failed: {out}");
@@ -463,6 +477,8 @@ fn high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders() 
         capped.contains("cap is"),
         "expected open contract cap refusal, got: {capped}"
     );
+    let why = order_blocked(&mut rig, rich).expect("a reason");
+    assert!(capped.contains(&why), "{capped}\nthe feed says: {why}");
     assert_eq!(
         rig.tw.world().next_id(),
         next_obj_at_cap,

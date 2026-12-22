@@ -44,6 +44,8 @@ use mush_tactics::unit::ComponentId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::port_tick::Reads;
+
 use crate::port::market::PortCapacity;
 use crate::port_tick::port_error;
 use crate::store::TacsimStore;
@@ -640,12 +642,12 @@ pub(crate) fn landed(ctx: &mush_core::Ctx<'_>, hull: ObjId) -> Option<u32> {
 /// # Errors
 ///
 /// The sentence for an unreadable family.
-pub fn provenance(ctx: &mush_core::Ctx<'_>, lot: LotId) -> Result<Option<PartProvenance>, String> {
-    let handles = ctx
-        .w
+pub fn provenance(reads: &impl Reads, lot: LotId) -> Result<Option<PartProvenance>, String> {
+    let handles = reads
+        .world()
         .module_state::<BayActHandles>()
         .ok_or("The bay's records are not loaded.")?;
-    match ctx.action_state(&handles.parts, &lot) {
+    match reads.record(&handles.parts, &lot) {
         Ok(found) => Ok(found.filter(|p| p.lot == lot).cloned()),
         Err(_) => Err("The bay's part records cannot be read.".to_owned()),
     }

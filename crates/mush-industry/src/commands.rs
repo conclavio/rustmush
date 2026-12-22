@@ -1154,6 +1154,9 @@ pub const TERMS_KEPT_PUBLIC: &str =
     "That facility was sold to stay open to every customer; its doors cannot be closed.";
 /// The line an unknown, unreadable or unviewable facility renders.
 pub const NO_SUCH_FACILITY: &str = "No such facility.";
+/// The refusal of a draft at a facility whose capacity book was lost
+/// ([`IndustryStore::is_facility_quarantined`]).
+pub const FACILITY_QUARANTINED: &str = "That facility is unavailable.";
 /// The line an unknown or unviewable work order renders — byte-identical to the
 /// nonexistent-id line (the P lens).
 pub const NO_SUCH_WORK_ORDER: &str = "No such work order.";
@@ -1611,7 +1614,7 @@ fn cmd_wo(
             .module_state::<IndustryStore>()
             .is_some_and(|store| store.is_facility_quarantined(order.facility()))
         {
-            return Err(CmdError::msg("That facility is unavailable."));
+            return Err(CmdError::msg(FACILITY_QUARANTINED));
         }
         let facility_ok = facility_rec.capacity_revision() == order.capacity_revision()
             && facility_rec.policy_revision() == order.policy_revision();
@@ -1960,7 +1963,7 @@ pub fn draft(
         .module_state::<IndustryStore>()
         .is_some_and(|store| store.is_facility_quarantined(facility))
     {
-        return Err(CmdError::msg("That facility is unavailable."));
+        return Err(CmdError::msg(FACILITY_QUARANTINED));
     }
     if !facility_rec.offers(pinned.requires()) {
         return Err(CmdError::msg("That facility cannot run that recipe."));

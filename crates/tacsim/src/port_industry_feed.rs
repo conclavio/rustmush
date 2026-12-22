@@ -3,7 +3,7 @@
 //! Pull-only panel feed for graphical and TUI clients (Web, Unity URP, SSH TUI),
 //! served exclusively over authenticated `PanelSubscribe` queries so clients can
 //! render live works/yard facility capacity, recipe bills, active player work
-//! orders, escrow shortfalls, and authorized hull bay/repair state without
+//! orders, escrow shortfalls, and the bay state of their ship and rigs without
 //! regex-scraping prose output from `+works`, `+yard`, or `+bay`.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
@@ -14,25 +14,28 @@ use std::cmp::Reverse;
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
-use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
+use mush_core::{CanonicalId, Flags, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::Amount;
-use mush_industry::{FacilityRecord, WorkOrder, WorkOrderId, WorkOrderState};
+use mush_industry::{WorkOrder, WorkOrderState};
+use mush_org::PrincipalId;
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::client_sync::decode_closed_params;
-use crate::port::bay_work::{self, BayHullState, BayJob, OrderStatus};
+use crate::port::bay_work::{self, BayHull, BayHullState, BayJob, BayQuote, OrderStatus};
 use crate::port::board::money;
 use crate::port::coop::name_of;
-use crate::port::ship::{Berth, berth_of, hull_view, may_view_stowage, resolve_actor_hull};
+use crate::port::ship::{
+    Berth, berth_of, hull_view, may_view_stowage, resolve_actor_hull, standing_for_hull,
+};
 use crate::port::works::{
-    self, Close, DAY_SECS, Front, MAX_OPEN_CONTRACTS_PER_ACTOR, STORAGE_GRACE_SECS, WorksContract,
-    YARD_HEAVY_CAPABILITY,
+    self, Close, DAY_SECS, DarkContract, Desk, EscrowLots, Front, MAX_OPEN_CONTRACTS_PER_ACTOR,
+    ORDER_DARK, STORAGE_GRACE_SECS, WorksContract, YARD_HEAVY_CAPABILITY,
 };
 use crate::port_feed_wire::{
-    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, marked, merged,
-    panel_reply, port_of_entry,
+    FeedFrame, NO_CAP, Reader, Sections, Share, capped, disabled_frame, enabled_store, marked,
+    merged, object_id, panel_reply, port_of_entry, principal_json,
 };
 use crate::store::TacsimStore;
 
@@ -47,12 +50,19 @@ pub const PORT_INDUSTRY_SCHEMA_VERSION: u32 = 1;
 const SECTIONS: [&str; 3] = ["facilities", "orders", "bay"];
 /// Maximum contracts included in one frame.
 const MAX_ORDERS: usize = 64;
+/// Maximum hulls in the bay section of one frame.
+const MAX_BAY_HULLS: usize = 16;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PortIndustryParams {
     #[serde(default)]
     include_closed: Option<bool>,
+    #[serde(default)]
+    include_every_organization: Option<bool>,
+    /// The one hull whose bay block is asked for, as `+bay #<id>` names it.
+    #[serde(default, deserialize_with = "object_id")]
+    hull_id: Option<ObjId>,
     #[serde(default)]
     sections: Sections,
 }
@@ -79,7 +89,8 @@ fn answer(
     const BAD_QUERY: &str = "Invalid port industry query.";
     let parsed: PortIndustryParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
     parsed.sections.check(&SECTIONS, BAD_QUERY)?;
-    let data = build_port_industry_frame(ctx, w, actor, &parsed);
+    let reader = Reader::of(w, actor, parsed.include_every_organization, BAD_QUERY)?;
+    let data = build_port_industry_frame(ctx, w, reader, &parsed);
     panel_reply(PORT_INDUSTRY_FEED, data, "Port industry payload too large.")
 }
 
@@ -118,19 +129,29 @@ fn build_facility_json(
     store: &TacsimStore,
     actor: ObjId,
     front: Front,
-    facility: &FacilityRecord,
+    (_, facility): &Desk,
 ) -> Value {
     let quarantined = w
         .module_state::<mush_industry::IndustryStore>()
         .is_some_and(|s| s.is_facility_quarantined(facility.object()));
-    let free_slots = ctx.and_then(|hook| works::slots_free_in(hook, facility).ok());
+    let free_slots = ctx.and_then(|hook| works::slots_free(hook, facility).ok());
     let capabilities: Vec<&str> = facility
         .capabilities()
         .iter()
         .map(CanonicalId::as_str)
         .collect();
     let is_heavy_yard = capabilities.contains(&YARD_HEAVY_CAPABILITY);
-    let may_order = mush_industry::may_order(w, actor, facility);
+    // The gate of `+works/order` itself, for the order a player books without naming anybody.
+    let account = crate::port::credit::own_account(w, actor).map(|account| account.id);
+    let refused = |beneficiary: &PrincipalId| {
+        works::order_gate(w, actor, front, facility, beneficiary, account).err()
+    };
+    let order_blocked = refused(&PrincipalId::Object(actor));
+    // And for the operator, whose own order has a rule of its own, to those who act for it.
+    let operator = facility.owner();
+    let for_operator = (matches!(operator, PrincipalId::Organization(_))
+        && mush_economy::acts_for(w, actor, operator))
+    .then(|| refused(operator));
     let (booking_fee_minor, booking_fee_text) = money_opt(w, facility.booking_fee_minor());
     let (daily_cost_minor, daily_cost_text) = money_opt(
         w,
@@ -138,7 +159,6 @@ fn build_facility_json(
             .cost()
             .map(mush_industry::FacilityCostDef::daily_cost_minor),
     );
-    let max_order_qty: u32 = if front == Front::Yard { 1 } else { 100 };
 
     let mut recipes = Vec::new();
     for (recipe, pinned) in works::menu(w, facility) {
@@ -175,7 +195,7 @@ fn build_facility_json(
             "version": recipe.version(),
             "work_units": units,
             "ic_days": works::days_of(units),
-            "max_order_qty": max_order_qty,
+            "max_order_qty": works::most_runs(front, &pinned),
             "requires_heavy_yard": requires_heavy_yard,
             "fee_minor": fee_minor,
             "fee_text": fee_text,
@@ -196,7 +216,10 @@ fn build_facility_json(
         "record_unreadable": free_slots.is_none(),
         "free_slots": free_slots,
         "quarantined": quarantined,
-        "may_order": may_order,
+        "may_order": order_blocked.is_none(),
+        "order_blocked_text": order_blocked,
+        "may_order_for_operator": for_operator.as_ref().map(Option::is_none),
+        "order_for_operator_blocked_text": for_operator.flatten(),
         "booking_fee_minor": booking_fee_minor,
         "booking_fee_text": booking_fee_text,
         "daily_cost_minor": daily_cost_minor,
@@ -215,24 +238,59 @@ fn close_label(close: Close) -> &'static str {
     }
 }
 
-/// What a client says of an order whose `can_*` flags are off because its records do not read.
-const ORDER_DARK: &str = "That order's records cannot be read right now.";
-
 /// The work order `c` is bound to, none before its draft lands. `Err` when it does not read, which
 /// is not the same: such an order may be running, or delivered.
-fn bound_order_in<'a>(
-    ctx: Option<&HookReadContext<'a>>,
+fn bound_order_in(
+    ctx: Option<&HookReadContext<'_>>,
     c: &WorksContract,
-) -> Result<Option<&'a WorkOrder>, ()> {
-    let Some(id) = c.order else {
-        return Ok(None);
-    };
-    let hook = ctx.ok_or(())?;
-    let (industry, _) = works::handles(hook.world()).ok_or(())?;
-    hook.action_state(&industry.work_orders, &WorkOrderId(id))
-        .map_err(|error| {
-            tracing::warn!(contract = c.id, %error, "tacsim: a work order cannot be read");
-        })
+) -> Result<Option<WorkOrder>, ()> {
+    match ctx {
+        Some(hook) => works::bound_order(hook, c).map_err(drop),
+        None if c.order.is_none() => Ok(None),
+        None => Err(()),
+    }
+}
+
+/// Whether `c` is over and its escrow waits to be collected, as far as its records say.
+fn to_collect(c: &WorksContract, work_order: Result<Option<&WorkOrder>, ()>) -> bool {
+    c.closed.is_none()
+        && match work_order {
+            Ok(Some(order)) => matches!(
+                order.state(),
+                WorkOrderState::Completed { .. }
+                    | WorkOrderState::Cancelled
+                    | WorkOrderState::Failed
+            ),
+            Ok(None) | Err(()) => c.delivered_ic.is_some(),
+        }
+}
+
+/// What is known of the materials of an order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Materials {
+    /// The escrow holds what was delivered: the work has not begun, or never will.
+    InEscrow,
+    /// The whole bill was delivered. The work takes it out of the escrow.
+    AllDelivered,
+    /// Nothing: the order is closed, or it cannot be told how far it is.
+    Unknown,
+}
+
+fn materials_of(c: &WorksContract, work_order: Result<Option<&WorkOrder>, ()>) -> Materials {
+    if c.closed.is_some() {
+        return Materials::Unknown;
+    }
+    match work_order {
+        Ok(Some(order)) => match order.state() {
+            WorkOrderState::Draft | WorkOrderState::Cancelled | WorkOrderState::Failed => {
+                Materials::InEscrow
+            }
+            _ => Materials::AllDelivered,
+        },
+        Ok(None) | Err(()) if c.delivered_ic.is_some() => Materials::AllDelivered,
+        Ok(None) => Materials::InEscrow,
+        Err(()) => Materials::Unknown,
+    }
 }
 
 /// Where an order stands: its word, that word for people, and the work done of the whole.
@@ -304,30 +362,49 @@ fn phase_of(
     })
 }
 
+/// Where the reader stands at a port: its two desks, or why there is none.
+struct Desks {
+    works: Result<Desk, String>,
+    yard: Result<Desk, String>,
+}
+
+impl Desks {
+    const fn of(&self, front: Front) -> &Result<Desk, String> {
+        match front {
+            Front::Works => &self.works,
+            Front::Yard => &self.yard,
+        }
+    }
+}
+
+/// One order's row. `lots` are the lots in the escrows of the orders that wait to be collected.
 fn build_order_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     store: &TacsimStore,
     actor: ObjId,
-    local_facilities: &[ObjId],
+    desks: &Desks,
+    lots: &EscrowLots,
     c: &WorksContract,
 ) -> Value {
     let facility = works::facility_record(w, c.facility);
     let fee_risen = facility
         .as_ref()
         .is_some_and(|fac| works::fee_risen(fac, c));
-    let work_order = bound_order_in(ctx, c);
+    let bound = bound_order_in(ctx, c);
+    let work_order = bound.as_ref().map(Option::as_ref).or(Err(()));
 
+    let materials = materials_of(c, work_order);
     let mut bill_json = Vec::with_capacity(c.bill.len());
     let mut covered = Some(true);
     for line in &c.bill {
-        let delivered = ctx.and_then(|hook| {
-            crate::port_tick::read_pool_in(hook, c.escrow(), &line.good)
-                .inspect_err(|error| {
-                    tracing::warn!(contract = c.id, ?error, "tacsim: an escrow cannot be read");
-                })
-                .ok()
-        });
+        let delivered = match materials {
+            Materials::InEscrow => {
+                ctx.and_then(|hook| works::escrow_units(hook, c, &line.good).ok())
+            }
+            Materials::AllDelivered => Some(line.units),
+            Materials::Unknown => None,
+        };
         let shortfall = delivered.map(|held| line.units.saturating_sub(held));
         covered = covered.and_then(|so_far| Some(so_far && shortfall? == 0));
         bill_json.push(json!({
@@ -341,29 +418,44 @@ fn build_order_json(
     let stands = phase_of(c, work_order, covered);
     let phase = stands.as_ref().map(|(phase, ..)| *phase);
     // `+works/collect` takes the escrow's lots too, and refuses while they do not read.
-    let to_collect =
-        c.closed.is_none() && matches!(phase, Some("delivered" | "canceled" | "failed"));
-    let lots_read = || ctx.is_some_and(|hook| works::escrow_reads_in(hook, c.escrow()));
-    let record_unreadable =
-        work_order.is_err() || covered.is_none() || (to_collect && !lots_read());
+    let output = lots.get(&c.escrow());
+    let record_unreadable = work_order.is_err()
+        || (materials == Materials::InEscrow && covered.is_none())
+        || (to_collect(c, work_order) && output.is_none());
 
     let grace_ends_ic = c
         .delivered_ic
         .map(|delivered| delivered.saturating_add(STORAGE_GRACE_SECS));
-    let at_current_port = local_facilities.contains(&c.facility);
-    let settling = c.owed.is_some();
-    let is_requester = c.requester == actor;
-    // Nothing is offered on an order whose records do not read, whatever else is known of it.
-    let may_act =
-        c.closed.is_none() && is_requester && at_current_port && !settling && !record_unreadable;
-    let can_deliver = may_act && phase == Some("booked");
-    let can_collect = may_act && to_collect;
-    let cancel_past_half = stands
+    let desk = desks.of(c.front);
+    let at_current_port = desk
         .as_ref()
-        .is_some_and(|(.., done, total)| *total > 0 && done.saturating_mul(2) > *total);
-    let can_cancel = may_act
-        && matches!(phase, Some("booked" | "supplied" | "starting" | "running"))
-        && !cancel_past_half;
+        .is_ok_and(|(_, facility)| facility.object() == c.facility);
+    let settling = c.owed.is_some()
+        || ctx
+            .zip(output)
+            .is_some_and(|(hook, lots)| works::output_settling(hook, lots));
+    // Each act's own check says whether it would be taken, and why not. Nothing is offered on an
+    // order whose records do not read, whatever else is known of it.
+    let refused = |check: &dyn Fn(&HookReadContext<'_>, &Desk) -> Result<(), String>| {
+        let Some(hook) = ctx.filter(|_| !record_unreadable) else {
+            return Some(ORDER_DARK.to_owned());
+        };
+        match desk {
+            Ok(desk) if works::served_at(desk, c) => check(hook, desk).err(),
+            Ok(_) => Some(works::NO_ORDER.to_owned()),
+            Err(nowhere) => Some(nowhere.clone()),
+        }
+    };
+    let nothing = Vec::new();
+    let deliver_blocked = refused(&|hook, desk| works::check_deliver(hook, actor, desk, c));
+    let collect_blocked = refused(&|hook, desk| {
+        works::check_collect(hook, actor, desk, c, output.unwrap_or(&nothing))
+    });
+    let cancel_blocked = refused(&|hook, _| works::cancelable(hook, actor, c).map(drop));
+    // The commands do not tell an officer which colleague booked an order. Staff are told.
+    let is_requester = c.requester == actor;
+    let requester = (is_requester || crate::commands::is_staff(w, actor))
+        .then(|| principal_json(w, &PrincipalId::Object(c.requester)));
 
     let (booking_minor, booking_text) = money_opt(w, Some(c.booking_minor));
     let (pinned_fee_minor, pinned_fee_text) = money_opt(w, c.fee_minor);
@@ -375,6 +467,8 @@ fn build_order_json(
         "facility_name": name_of(w, c.facility),
         "at_current_port": at_current_port,
         "is_requester": is_requester,
+        "requester": requester,
+        "beneficiary": principal_json(w, &c.beneficiary),
         "is_house": c.house,
         "recipe": c.recipe.as_str(),
         "pack": c.pack.as_str(),
@@ -401,10 +495,12 @@ fn build_order_json(
         // Storage is charged by the whole day, so the first charge falls a day after the grace.
         "first_storage_charge_ic": grace_ends_ic.map(|ends| ends.saturating_add(DAY_SECS)),
         "settling": settling,
-        "can_deliver": can_deliver,
-        "can_collect": can_collect,
-        "can_cancel": can_cancel,
-        "blocked_text": record_unreadable.then_some(ORDER_DARK),
+        "can_deliver": deliver_blocked.is_none(),
+        "deliver_blocked_text": deliver_blocked,
+        "can_collect": collect_blocked.is_none(),
+        "collect_blocked_text": collect_blocked,
+        "can_cancel": cancel_blocked.is_none(),
+        "cancel_blocked_text": cancel_blocked,
         "bill": bill_json,
     })
 }
@@ -463,36 +559,213 @@ fn build_shop_bale_json(w: &World, store: &TacsimStore, port: &CanonicalId) -> V
     merged(kept, port_of_entry(w, Some(port)))
 }
 
+/// A hull's open or last order in the bays.
+fn build_bay_order_json(w: &World, rec: &BayHull, now_ic: i64) -> Option<Value> {
+    let ord = rec.order.as_ref()?;
+    let remaining_ic_secs = if ord.status == OrderStatus::Open {
+        Some(
+            ord.paused
+                .unwrap_or_else(|| ord.due_ic.saturating_sub(now_ic).max(0)),
+        )
+    } else {
+        Some(0)
+    };
+    let jobs: Vec<Value> = ord
+        .jobs
+        .iter()
+        .map(|j| {
+            json!({
+                "job": build_bay_job_json(&j.job),
+                "needs_facility": j.job.needs().word(),
+                // An order that files no fee charges for no line of it.
+                "cost_minor": ord.contract.map(|_| j.cost_minor),
+                "part_minor": ord.contract.map(|_| j.part_minor),
+                "duration_ic_secs": BayQuote::secs(std::slice::from_ref(j), ord.class),
+                "points": j.points,
+            })
+        })
+        .collect();
+    Some(json!({
+        "seq": ord.seq,
+        "status": ord.status,
+        "right": ord.right,
+        "facility_id": ord.facility.to_string(),
+        "facility_class": ord.class.word(),
+        "fee_minor": ord.fee_minor,
+        "fee_text": money(w, Amount::from_minor(ord.fee_minor)),
+        "started_ic": ord.started_ic,
+        "due_ic": ord.due_ic,
+        "remaining_ic_secs": remaining_ic_secs,
+        "paused_remaining_ic_secs": ord.paused,
+        "closed_ic": ord.closed_ic,
+        "note": ord.note,
+        "job_count": ord.jobs.len(),
+        "jobs": jobs,
+        "settling": ord.draw_act.is_some() && rec.owed.is_some(),
+    }))
+}
+
+/// **What `+bay <hull>` tells anybody who stands by her**, of a block's fields. The rest is for her
+/// crew and for those who hold a right to have her worked on.
+const TOLD_TO_ANYBODY: [&str; 11] = [
+    "hull_id",
+    "hull_name",
+    "docked",
+    "port",
+    "venue",
+    "port_name",
+    "damage_summary",
+    "berthed",
+    "active_order",
+    "settling",
+    "record_unreadable",
+];
+/// The same of her berth.
+const BERTH_TOLD: [&str; 2] = ["workshop_id", "workshop_name"];
+/// The same of her open or last order.
+const ORDER_TOLD: [&str; 9] = [
+    "seq",
+    "status",
+    "facility_class",
+    "fee_minor",
+    "fee_text",
+    "due_ic",
+    "remaining_ic_secs",
+    "paused_remaining_ic_secs",
+    "note",
+];
+
+/// Null every field of `block` that is not in `told`.
+fn withhold(block: &mut Value, told: &[&str]) {
+    for (_, value) in block
+        .as_object_mut()
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| !told.contains(&name.as_str()))
+    {
+        *value = Value::Null;
+    }
+}
+
+/// **The hulls whose bay block a frame carries.** The one the client named, when `+bay` would tell
+/// the reader of her. Else the ship they act from, then the rigs in a bay or a workshop that they
+/// hold a right over, then the other rigs that stand in the room.
+fn bay_hulls(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    reader: Reader,
+    room: Option<ObjId>,
+    ship: Option<ObjId>,
+    named: Option<ObjId>,
+) -> Vec<ObjId> {
+    let actor = reader.actor;
+    let Some(hook) = ctx else {
+        return Vec::new();
+    };
+    let is_rig = |hull: ObjId| {
+        hull_view(w, hull).is_none() && mush_tactics::module::unit_of(w, hull).is_some()
+    };
+    if let Some(hull) = named {
+        let known = hull_view(w, hull).is_some() || is_rig(hull);
+        let told = known && bay_work::command::may_inspect(hook, actor, hull);
+        return told.then_some(hull).into_iter().collect();
+    }
+    let owned = crate::port::owned::rows(w)
+        .filter(|row| row.rig().is_some())
+        .filter(|row| {
+            w.module_state::<mush_economy::EconomyStore>()
+                .and_then(|economy| economy.snapshot().asset(row.hull))
+                .is_some_and(|asset| reader.share(w, &asset.title_owner).is_some())
+        })
+        .map(|row| row.hull);
+    let worked_on = store.bay_hulls.values().filter_map(|state| match state {
+        BayHullState::Present(rec) => {
+            let berthed = rec.berth.as_ref().is_some_and(|berth| berth.by == actor);
+            let ordered = rec.order.as_ref().is_some_and(|o| o.requester == actor);
+            (berthed || ordered).then_some(rec.hull)
+        }
+        BayHullState::Unreadable => None,
+    });
+    let mut theirs: Vec<ObjId> = store
+        .tv_leases_of(actor)
+        .map(|lease| lease.tv)
+        .chain(
+            crate::port::yard::house_rigs(w, actor)
+                .into_iter()
+                .map(|lease| lease.tv),
+        )
+        .chain(owned)
+        .chain(worked_on)
+        .filter(|hull| is_rig(*hull) && !bay_work::scrapped(w, *hull))
+        .filter(|hull| bay_work::facility_of(w, *hull).is_ok())
+        .filter(|hull| bay_work::right_in(hook, actor, *hull).is_some())
+        .collect();
+    theirs.sort_unstable();
+    theirs.dedup();
+    let is_staff = crate::commands::is_staff(w, actor);
+    let beside = room
+        .map_or(&[][..], |room| w.contents_of(room))
+        .iter()
+        .copied()
+        .filter(|hull| !theirs.contains(hull) && is_rig(*hull) && !bay_work::scrapped(w, *hull))
+        .filter(|hull| {
+            let dark = w.get(*hull).is_none_or(|o| o.flags.contains(Flags::DARK));
+            is_staff || (!dark && hook.can_perceive(actor, *hull))
+        });
+    ship.into_iter()
+        .chain(theirs.iter().copied())
+        .chain(beside)
+        .collect()
+}
+
+/// `hull`'s bay block. `standing` is the reader's word for the ship they act from.
 fn build_bay_json(
+    ctx: Option<&HookReadContext<'_>>,
     w: &World,
     store: &TacsimStore,
     actor: ObjId,
-    now_ic: i64,
-    actor_room: Option<ObjId>,
-    venue: Option<&mush_market::MarketId>,
+    hull: ObjId,
+    standing: Option<&'static str>,
     port_id: Option<&CanonicalId>,
-) -> Option<Value> {
-    let resolved = resolve_actor_hull(w, actor, actor_room, venue)?;
+) -> Value {
+    let now_ic = w.world_ic_now().at;
+    let view = hull_view(w, hull);
+    let rig_mark = || {
+        crate::port::owned::rig_row(w, hull)
+            .map(|rig| rig.mark.clone())
+            .or_else(|| crate::port::yard::rig_lease(w, hull).map(|lease| lease.mark))
+    };
+    let right = ctx.and_then(|hook| bay_work::right_in(hook, actor, hull));
+    let crew = view.is_some() && may_view_stowage(w, actor, hull);
     // Same P2-TSW-45 authorization gate as `port.trade`: never expose bay/repair internals
     // to passengers, visitors, stowaways, or captives.
-    if !may_view_stowage(w, actor, resolved.hull) {
-        return None;
-    }
-    let view = hull_view(w, resolved.hull)?;
-    let (docked, docked_port) = match berth_of(w, resolved.hull) {
-        Berth::Docked { map, .. } => (true, Some(&map.entry)),
-        Berth::UnderWay | Berth::Elsewhere => (false, None),
+    let full = crew
+        || crate::commands::is_staff(w, actor)
+        || (right.is_some() && crate::field::crew::held(w, actor).is_none());
+    let standing = match standing {
+        None if crew => json!(standing_for_hull(w, actor, hull).standing_word),
+        None => json!(right),
+        Some(word) => json!(word),
     };
-    let under_sale = bay_work::under_sale(w, resolved.hull);
-    let damage_summary = crate::port::ship::damage_line(w, resolved.hull);
+    let (docked, docked_port) = match berth_of(w, hull) {
+        Berth::Docked { map, .. } => (true, Some(map.entry.clone())),
+        // A rig is where the port's workshop, or her carrier there, has her.
+        Berth::UnderWay | Berth::Elsewhere => {
+            let facility = bay_work::facility_of(w, hull).ok();
+            (false, facility.and_then(|at| at.port))
+        }
+    };
+    let under_sale = bay_work::under_sale(w, hull);
+    let damage_summary = crate::port::ship::damage_line(w, hull);
 
-    let bay_state = store.bay_hull(resolved.hull);
+    let bay_state = store.bay_hull(hull);
     let bay_record = match bay_state {
         Some(BayHullState::Present(rec)) => Some(rec),
         Some(BayHullState::Unreadable) | None => None,
     };
 
-    let berthed_json = bay_record.and_then(|rec| {
+    let mut berthed_json = bay_record.and_then(|rec| {
         rec.berth.as_ref().map(|b| {
             json!({
                 "workshop_id": b.workshop.to_string(),
@@ -504,50 +777,18 @@ fn build_bay_json(
         })
     });
 
-    let active_order_json = bay_record.and_then(|rec| {
-        rec.order.as_ref().map(|ord| {
-            let remaining_ic_secs = if ord.status == OrderStatus::Open {
-                Some(
-                    ord.paused
-                        .unwrap_or_else(|| ord.due_ic.saturating_sub(now_ic).max(0)),
-                )
-            } else {
-                Some(0)
-            };
-            let jobs: Vec<Value> = ord
-                .jobs
-                .iter()
-                .map(|j| {
-                    json!({
-                        "job": build_bay_job_json(&j.job),
-                        "needs_facility": j.job.needs().word(),
-                        "cost_minor": j.cost_minor,
-                        "part_minor": j.part_minor,
-                        "duration_ic_secs": j.secs,
-                        "points": j.points,
-                    })
-                })
-                .collect();
-            json!({
-                "seq": ord.seq,
-                "status": ord.status,
-                "right": ord.right,
-                "facility_id": ord.facility.to_string(),
-                "facility_class": ord.class.word(),
-                "fee_minor": ord.fee_minor,
-                "fee_text": money(w, Amount::from_minor(ord.fee_minor)),
-                "started_ic": ord.started_ic,
-                "due_ic": ord.due_ic,
-                "remaining_ic_secs": remaining_ic_secs,
-                "paused_remaining_ic_secs": ord.paused,
-                "closed_ic": ord.closed_ic,
-                "note": ord.note,
-                "job_count": ord.jobs.len(),
-                "jobs": jobs,
-                "settling": ord.draw_act.is_some() && rec.owed.is_some(),
-            })
-        })
-    });
+    let mut active_order_json = bay_record.and_then(|rec| build_bay_order_json(w, rec, now_ic));
+
+    if !full {
+        for (block, told) in [
+            (&mut berthed_json, &BERTH_TOLD[..]),
+            (&mut active_order_json, &ORDER_TOLD),
+        ] {
+            if let Some(block) = block {
+                withhold(block, told);
+            }
+        }
+    }
 
     let bale_json = bay_record.and_then(|rec| {
         rec.bale.map(|b| {
@@ -560,14 +801,16 @@ fn build_bay_json(
 
     let shop_bale_json = port_id.map(|pid| build_shop_bale_json(w, store, pid));
 
-    let bay = json!({
-        "hull_id": resolved.hull.to_string(),
-        "hull_name": name_of(w, resolved.hull),
-        "mark": view.row.mark,
-        "unit": view.unit.to_string(),
-        "class": view.class_word(),
+    let unit = view.as_ref().map(|view| view.unit.clone());
+    let unit = unit.or_else(|| crate::port::hull::live_unit_id(w, hull));
+    let mut bay = json!({
+        "hull_id": hull.to_string(),
+        "hull_name": name_of(w, hull),
+        "mark": view.as_ref().map_or_else(rig_mark, |view| Some(view.row.mark.clone())),
+        "unit": unit.map(|unit| unit.to_string()),
+        "class": view.as_ref().map_or("rig", |view| view.class_word()),
         "docked": docked,
-        "standing": resolved.standing_word,
+        "standing": standing,
         "under_sale": under_sale,
         "damage_summary": damage_summary,
         "scrapped_ic": bay_record.and_then(|r| r.scrapped_ic),
@@ -576,32 +819,46 @@ fn build_bay_json(
         "active_order": active_order_json,
         "shop_bale": shop_bale_json,
     });
-    let bay = merged(bay, bay_totals(bay_state));
-    Some(merged(bay, port_of_entry(w, docked_port)))
+    bay = merged(bay, bay_totals(bay_state));
+    bay = merged(bay, port_of_entry(w, docked_port.as_ref()));
+    if !full {
+        withhold(&mut bay, &TOLD_TO_ANYBODY);
+    }
+    bay
 }
 
-/// The orders `actor` may see: open before closed, their own before those of an organization they
-/// act for, the newest first.
+/// Whose an order is to the reader: the one who booked it, and one who acts for the organization
+/// it is for.
+fn share_in_order(
+    w: &World,
+    reader: Reader,
+    requester: Option<ObjId>,
+    beneficiary: Option<&PrincipalId>,
+) -> Option<Share> {
+    if requester == Some(reader.actor) {
+        return Some(Share::Own);
+    }
+    let organization = beneficiary.filter(|who| matches!(who, PrincipalId::Organization(_)))?;
+    reader.share(w, organization)
+}
+
+/// The orders that are the reader's to follow: open before closed, by [`Share`], the newest first.
 fn orders_in_view<'a>(
     w: &World,
-    actor: ObjId,
-    contracts: &[&'a WorksContract],
+    reader: Reader,
+    contracts: &'a [WorksContract],
     include_closed: bool,
 ) -> Vec<&'a WorksContract> {
-    let mut seen: Vec<&WorksContract> = contracts
+    let mut seen: Vec<(Share, &WorksContract)> = contracts
         .iter()
-        .copied()
         .filter(|c| include_closed || c.closed.is_none())
-        .filter(|c| works::may_view(w, actor, Some(c.requester), Some(&c.beneficiary)))
+        .filter_map(|c| {
+            let share = share_in_order(w, reader, Some(c.requester), Some(&c.beneficiary))?;
+            Some((share, c))
+        })
         .collect();
-    seen.sort_by_key(|c| {
-        (
-            c.closed.is_some(),
-            c.requester != actor,
-            Reverse((c.booked_ic, c.id)),
-        )
-    });
-    seen
+    seen.sort_by_key(|(share, c)| (c.closed.is_some(), *share, Reverse((c.booked_ic, c.id))));
+    seen.into_iter().map(|(_, c)| c).collect()
 }
 
 /// Build the structured `port.industry` keyframe JSON for `actor`.
@@ -609,9 +866,10 @@ fn orders_in_view<'a>(
 fn build_port_industry_frame(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
-    actor: ObjId,
+    reader: Reader,
     params: &PortIndustryParams,
 ) -> Value {
+    let actor = reader.actor;
     let Some(store) = enabled_store(w) else {
         return disabled_frame(PORT_INDUSTRY_FEED, PORT_INDUSTRY_SCHEMA_VERSION);
     };
@@ -623,68 +881,91 @@ fn build_port_industry_frame(
         &params.sections,
     );
     let venue = frame.venue.clone();
-    let now_ic = w.world_ic_now().at;
     let actor_room = w.get(actor).and_then(|o| o.location);
 
-    let works_here = actor_room.and_then(|room| works::facility_at_room(w, room, Front::Works));
-    let yard_here = actor_room.and_then(|room| works::facility_at_room(w, room, Front::Yard));
-    let entry = works_here
-        .as_ref()
-        .or(yard_here.as_ref())
-        .map(|(entry, _)| entry.clone());
+    let desks = Desks {
+        works: works::here(w, actor, Front::Works),
+        yard: works::here(w, actor, Front::Yard),
+    };
+    let entry = [&desks.works, &desks.yard]
+        .into_iter()
+        .flatten()
+        .map(|(entry, _)| entry.clone())
+        .next();
     if entry.is_some() {
         frame.stand_at(port_of_entry(w, entry.as_ref()));
     }
-    let local_facilities: Vec<ObjId> = [&works_here, &yard_here]
-        .into_iter()
-        .flatten()
-        .map(|(_, facility)| facility.object())
-        .collect();
 
     let contracts = store.works_contracts();
-    let contracts: Vec<&WorksContract> = contracts.iter().collect();
     frame.put(
         "storage_grace_ic_days",
         json!(STORAGE_GRACE_SECS / DAY_SECS),
     );
     frame.put("max_open_contracts", json!(MAX_OPEN_CONTRACTS_PER_ACTOR));
     // An order whose own contract does not read has no row. It counts as an open one until it says
-    // that it closed.
-    let dark = works::dark_contracts(w, actor);
-    let open_dark = dark.iter().any(|(_, body)| !body.closed);
+    // that it closed, and as the reader's own until it says who booked it.
+    let dark: Vec<&DarkContract> = store
+        .works_dark()
+        .map(|(_, body)| body)
+        .filter(|body| {
+            share_in_order(w, reader, body.requester, body.beneficiary.as_ref()).is_some()
+        })
+        .collect();
+    let open_dark = dark.iter().any(|body| !body.closed);
+    let own_dark = dark
+        .iter()
+        .any(|body| !body.closed && body.requester.is_none_or(|who| who == actor));
     frame.put(
         "open_contract_count",
-        json!((!open_dark).then(|| orders_in_view(w, actor, &contracts, false).len())),
+        json!((!own_dark).then(|| works::open_orders_of(w, actor))),
     );
 
     frame.section("facilities", || {
         json!({
-            "works": works_here
+            "works": desks.works
                 .as_ref()
-                .map(|(_, fac)| build_facility_json(ctx, w, store, actor, Front::Works, fac)),
-            "yard": yard_here
+                .ok()
+                .map(|desk| build_facility_json(ctx, w, store, actor, Front::Works, desk)),
+            "yard": desks.yard
                 .as_ref()
-                .map(|(_, fac)| build_facility_json(ctx, w, store, actor, Front::Yard, fac)),
+                .ok()
+                .map(|desk| build_facility_json(ctx, w, store, actor, Front::Yard, desk)),
         })
     });
     frame.section("orders", || {
         let include_closed = params.include_closed.unwrap_or(false);
-        let seen = orders_in_view(w, actor, &contracts, include_closed);
+        let seen = orders_in_view(w, reader, &contracts, include_closed);
+        // Read once for every order that waits to be collected: each read may walk all the lots.
+        let waiting = seen.iter().take(MAX_ORDERS).filter(|c| {
+            let bound = bound_order_in(ctx, c);
+            to_collect(c, bound.as_ref().map(Option::as_ref).or(Err(())))
+        });
+        let lots = ctx.map_or_else(EscrowLots::new, |hook| {
+            works::lots_of(hook, waiting.map(|c| c.escrow()))
+        });
         let list = capped(seen, MAX_ORDERS, |c| {
-            build_order_json(ctx, w, store, actor, &local_facilities, c)
+            build_order_json(ctx, w, store, actor, &desks, &lots, c)
         });
         marked(list, open_dark || (include_closed && !dark.is_empty()))
     });
     frame.section("bay", || {
-        json!(build_bay_json(
+        let ship = resolve_actor_hull(w, actor, actor_room, venue.as_ref())
+            .filter(|ship| may_view_stowage(w, actor, ship.hull));
+        let hulls = bay_hulls(
+            ctx,
             w,
             store,
-            actor,
-            now_ic,
+            reader,
             actor_room,
-            venue.as_ref(),
-            entry.as_ref(),
-        ))
+            ship.map(|ship| ship.hull),
+            params.hull_id,
+        );
+        capped(hulls, MAX_BAY_HULLS, |hull| {
+            let standing = ship
+                .filter(|ship| ship.hull == hull)
+                .map(|ship| ship.standing_word);
+            build_bay_json(ctx, w, store, actor, hull, standing, entry.as_ref())
+        })
     });
     frame.finish()
 }
@@ -949,7 +1230,8 @@ mod tests {
         }
 
         let w = &tw.engine().world;
-        let data = build_port_industry_frame(None, w, alice, &PortIndustryParams::default());
+        let reader = Reader::of(w, alice, None, "no").map_err(|_| "a reader")?;
+        let data = build_port_industry_frame(None, w, reader, &PortIndustryParams::default());
         check_eq!(data["storage_grace_ic_days"], json!(28));
         let Some(orders) = data["orders"]["rows"].as_array() else {
             return crate::test_checks::failed("missing orders");
@@ -986,7 +1268,7 @@ mod tests {
         let mut book = |id: u64, requester, closed| -> TestResult {
             let mut order = sample_contract(id, requester, ObjId(0), closed)?;
             order.booked_ic = i64::try_from(id)?;
-            // Staff act for every organization, so they see an order for one.
+            // Staff act for every organization, so they may ask for an order of one.
             order.beneficiary = PrincipalId::Organization(mush_org::OrgId(7));
             let store = tw
                 .world_mut()
@@ -1003,8 +1285,8 @@ mod tests {
         }
         book(71, staff, Some(Close::Collected))?;
         let all = json!({ "include_closed": true });
-        let frame =
-            pull(&mut tw, staff, PORT_INDUSTRY_FEED, all.clone()).ok_or("the feed answers")?;
+        let every = json!({ "include_closed": true, "include_every_organization": true });
+        let frame = pull(&mut tw, staff, PORT_INDUSTRY_FEED, every).ok_or("the feed answers")?;
         let list = &frame["orders"];
         let ids: Vec<u64> = rows(list)?
             .iter()
@@ -1014,7 +1296,14 @@ mod tests {
         check_eq!(ids, want);
         check_eq!(list["total"], json!(71));
         check_eq!(list["truncated"], json!(true));
-        check_eq!(frame["open_contract_count"], json!(70));
+        // The count is what the limit is of, however many more they are shown (B-487).
+        check_eq!(frame["open_contract_count"], json!(60));
+
+        // Staff who do not ask read their own business (B-501).
+        let frame =
+            pull(&mut tw, staff, PORT_INDUSTRY_FEED, all.clone()).ok_or("the feed answers")?;
+        check_eq!(frame["orders"]["total"], json!(61));
+        check_eq!(frame["open_contract_count"], json!(60));
 
         // Somebody else's orders are in no count.
         let frame = pull(&mut tw, bob, PORT_INDUSTRY_FEED, all).ok_or("the feed answers")?;
@@ -1034,7 +1323,7 @@ mod tests {
         let (staff, alice) = (ObjId(1), tw.spawn_player("Alice"));
         let bob = tw.spawn_player("Bob");
         let mut open = sample_contract(1, alice, ObjId(0), None)?;
-        // Staff act for every organization, so they see an order for one.
+        // Staff act for every organization, so they may ask for an order of one.
         open.beneficiary = PrincipalId::Organization(mush_org::OrgId(7));
         let closed = sample_contract(2, bob, ObjId(0), Some(Close::Seized))?;
         let mut torn = Vec::new();
@@ -1056,13 +1345,18 @@ mod tests {
         store
             .works
             .insert(4, WorksState::Present(Box::new(readable)));
-        for (reader, ask_closed, unreadable, rows, open) in [
-            (alice, false, true, 0, Value::Null),
-            (staff, false, true, 0, Value::Null),
-            (bob, false, false, 1, json!(1)),
-            (bob, true, true, 1, json!(1)),
+        for (reader, ask, unreadable, rows, open) in [
+            (alice, None, true, 0, Value::Null),
+            (staff, None, false, 0, json!(0)),
+            // It is Alice's, so it counts against no limit of theirs.
+            (staff, Some("include_every_organization"), true, 0, json!(0)),
+            (bob, None, false, 1, json!(1)),
+            (bob, Some("include_closed"), true, 1, json!(1)),
         ] {
-            let args = json!({ "include_closed": ask_closed });
+            let args: Value = ask
+                .map(|name| (name.to_owned(), json!(true)))
+                .into_iter()
+                .collect();
             let frame = pull(&mut tw, reader, PORT_INDUSTRY_FEED, args).ok_or("answers")?;
             let list = &frame["orders"];
             check_eq!(list["record_unreadable"], json!(unreadable));
@@ -1133,7 +1427,7 @@ mod tests {
                 ),
             ],
             fee_minor: 95_000,
-            contract: None,
+            contract: Some(77),
             munitions_vault: None,
             part_vault: None,
             goods: Vec::new(),
@@ -1167,7 +1461,11 @@ mod tests {
         hold_sample(
             "port_industry_bay.json",
             &frame,
-            &["/bay/active_order", "/bay/bale", "/bay/berthed"],
+            &[
+                "/bay/rows/0/active_order",
+                "/bay/rows/0/bale",
+                "/bay/rows/0/berthed",
+            ],
         )?;
         Ok(())
     }
@@ -1196,7 +1494,7 @@ mod tests {
             .filter_map(|line| line.split('|').nth(2))
             .collect();
         for kind in kinds {
-            let shown = sample["bay"]["active_order"]["jobs"]
+            let shown = sample["bay"]["rows"][0]["active_order"]["jobs"]
                 .as_array()
                 .ok_or("the jobs")?
                 .iter()
@@ -1249,6 +1547,50 @@ mod tests {
         check_eq!(word(&open, Ok(None)), Some("booked"));
         check_eq!(word(&delivered, Err(())), Some("delivered"));
         check_eq!(word(&closed, Err(())), Some("collected"));
+        Ok(())
+    }
+
+    /// **B-490**: the materials are counted in the escrow only while they are there. The work takes
+    /// them out, so an order that runs or is done was given its whole bill; and of one that is
+    /// closed, or whose work order does not read, nobody can say.
+    #[test]
+    fn a_bill_is_not_short_once_the_work_has_its_materials() -> TestResult {
+        let mut c = sample_contract(1, ObjId(7), ObjId(8), None)?;
+        check!(materials_of(&c, Ok(None)) == Materials::InEscrow);
+        check!(materials_of(&c, Err(())) == Materials::Unknown);
+        c.delivered_ic = Some(5);
+        check!(materials_of(&c, Ok(None)) == Materials::AllDelivered);
+        check!(materials_of(&c, Err(())) == Materials::AllDelivered);
+        c.closed = Some(Close::Collected);
+        check!(materials_of(&c, Ok(None)) == Materials::Unknown);
+        Ok(())
+    }
+
+    /// **B-489**: work in a carrier's bay takes twice as long, and away from port nobody is charged.
+    #[test]
+    fn a_job_in_a_carriers_bay_has_its_own_time_and_no_price() -> TestResult {
+        let tw = enabled_world();
+        let mut rec = BayHull::new(ObjId(777));
+        let mut order: BayOrder = serde_json::from_value(json!({
+            "seq": 1, "requester": 5, "right": "title", "facility": 6, "class": "workshop",
+            "jobs": [{ "job": { "job": "armor", "section": "bow" },
+                       "cost_minor": 2_500, "secs": 3_600, "points": 10 }],
+            "fee_minor": 2_500, "contract": 9, "munitions_vault": null, "unit_revision": 1,
+            "started_ic": 0, "due_ic": 3_600, "status": "open", "closed_ic": null, "note": null,
+        }))?;
+        let mut line = |order: &BayOrder| {
+            rec.order = Some(order.clone());
+            let sent = build_bay_order_json(tw.world(), &rec, 0).unwrap_or_default();
+            sent["jobs"][0].clone()
+        };
+        let docked = line(&order);
+        check_eq!(docked["duration_ic_secs"], json!(3_600));
+        check_eq!(docked["cost_minor"], json!(2_500));
+        order.class = FacilityClass::CarrierBay;
+        order.contract = None;
+        let away = line(&order);
+        check_eq!(away["duration_ic_secs"], json!(7_200));
+        check_eq!(away["cost_minor"], Value::Null);
         Ok(())
     }
 

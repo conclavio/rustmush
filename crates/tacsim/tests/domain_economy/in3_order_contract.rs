@@ -576,7 +576,7 @@ async fn in3_a_twenty_day_plant_order_at_stickney_runs_to_collection() {
     let row = &frame["orders"]["rows"][0];
     assert_eq!(row["id"], a);
     assert_eq!(row["phase"], "delivered");
-    assert!(row["blocked_text"].is_string(), "{row}");
+    assert_eq!(row["collect_blocked_text"], ORDER_DARK, "{row}");
     let out = run(&mut rig.tw, captain, &format!("+works/collect {a}"));
     assert!(out.contains(ORDER_DARK), "{out}");
     // Collecting takes the lots too, so they alone are enough to stop it.
@@ -587,7 +587,7 @@ async fn in3_a_twenty_day_plant_order_at_stickney_runs_to_collection() {
     let row = &frame["orders"]["rows"][0];
     assert_eq!(row["record_unreadable"], true, "{row}");
     assert_eq!(row["can_collect"], false);
-    assert!(row["blocked_text"].is_string(), "{row}");
+    assert_eq!(row["collect_blocked_text"], ORDER_DARK, "{row}");
     let out = run(&mut rig.tw, captain, &format!("+works/collect {a}"));
     assert!(out.contains(ORDER_DARK), "{out}");
     read_through(&mut rig, &lit.0, &lit.1);
@@ -865,6 +865,145 @@ fn may_do(rig: &mut Rig, who: ObjId, id: u64) -> Option<[bool; 3]> {
     )
 }
 
+/// Order `id`'s row in `who`'s feed, closed or not.
+fn row_of(
+    rig: &mut Rig,
+    who: ObjId,
+    id: u64,
+    args: serde_json::Value,
+) -> Option<serde_json::Value> {
+    let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let frame = crate::support::pull_feed(&mut rig.tw, who, feed, args);
+    let rows = frame["orders"]["rows"].as_array().expect("the orders");
+    rows.iter().find(|row| row["id"] == id).cloned()
+}
+
+/// `who`'s client is told that `act` is refused, in the words of the refusal that `line` meets.
+fn refused_alike(rig: &mut Rig, who: ObjId, id: u64, act: &str, line: &str) -> String {
+    let row = row_of(rig, who, id, serde_json::json!({})).expect("the order");
+    assert_eq!(row[format!("can_{act}")], false, "{row}");
+    let why = row[format!("{act}_blocked_text")]
+        .as_str()
+        .expect("a reason");
+    let said = run(&mut rig.tw, who, line);
+    assert!(said.contains(why), "{line}: {said}\nthe feed says: {why}");
+    assert!(pump(rig).is_empty(), "the refusal stages nothing");
+    why.to_owned()
+}
+
+/// **B-484, B-485, B-487, B-490, B-501: what `port.industry` says of an order is what the verbs do
+/// with it.** A captain books for the Co-op. A mate who acts for it too may bring goods and collect,
+/// and may not cancel; a clerk who does, with no ship here, is told that; staff see the order when
+/// they ask for every organization's. The bill is not short again once the work has used it up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)]
+async fn b484_a_colleague_is_told_what_they_may_do_with_an_order() {
+    let mut rig = with_the_test_recipes();
+    let (captain, captain_row) = prospector(&mut rig, "Captain", 1, "Pale Rook");
+    let (mate, mate_row) = prospector(&mut rig, "Mate", 2, "Grey Wren");
+    let _ = (mint(&mut rig, captain), mint(&mut rig, mate));
+    seed_hold(&mut rig, &mate_row, ALLOYS, 24, 9_770);
+    seed_hold(&mut rig, &mate_row, FITTINGS, 6, 9_771);
+    sail_to_stickney(
+        &mut rig,
+        &[(captain, &captain_row, 9_772), (mate, &mate_row, 9_776)],
+    );
+    let cabin = rig.tw.world().get(mate).and_then(|o| o.location);
+    let cabin = cabin.expect("the mate is aboard");
+    let clerk = rig.tw.spawn_player("Clerk");
+    let coop = port_map(&rig.tw, "ceres_port").orgs[&cid("coop")].org;
+    let counter = station_room(&rig.tw, STICKNEY, "room.p11_service");
+    for who in [captain, mate, clerk, GOD] {
+        rig.tw.world_mut().move_to(who, counter).expect("a room");
+    }
+    for who in [captain, mate, clerk] {
+        let line = format!("@org/grant #{}=#{coop} economy.account.post", who.0);
+        let granted = run(&mut rig.tw, GOD, &line);
+        assert!(!granted.contains("Permission denied"), "{granted}");
+    }
+    let line = format!("+works/order hauler_plant=org:{coop}");
+    let id = booked(&mut rig, captain, &line);
+    let deliver = format!("+works/deliver {id}=all");
+    let collect = format!("+works/collect {id}");
+    let cancel = format!("+works/cancel {id}");
+    let plain = || serde_json::json!({});
+
+    // (1) Hers to cancel, theirs to supply. The mate is not told who booked it, as no verb tells.
+    let row = row_of(&mut rig, mate, id, plain()).expect("the Co-op's order");
+    assert_eq!(row["is_requester"], false);
+    assert!(row["requester"].is_null(), "{row}");
+    assert_eq!(row["beneficiary"]["id"], coop);
+    assert_eq!(may_do(&mut rig, mate, id), Some([true, false, false]));
+    let why = refused_alike(&mut rig, mate, id, "cancel", &cancel);
+    assert!(why.contains("Only the one who booked"), "{why}");
+    let _ = refused_alike(&mut rig, mate, id, "collect", &collect);
+    // The captain's own hold is empty, and the clerk has none.
+    let why = refused_alike(&mut rig, captain, id, "deliver", &deliver);
+    assert!(why.contains("carries none"), "{why}");
+    let why = refused_alike(&mut rig, clerk, id, "deliver", &deliver);
+    assert!(why.contains("no ship's hold"), "{why}");
+    // The limit is of what each has booked.
+    for (who, open) in [(captain, 1), (mate, 0), (clerk, 0)] {
+        let frame = industry_feed(&mut rig, who);
+        assert_eq!(frame["open_contract_count"], open);
+        assert_eq!(frame["orders"]["total"], 1);
+    }
+
+    // (2) Staff read their own business, and every organization's when they ask. Nobody else may.
+    let every = || serde_json::json!({ "include_every_organization": true });
+    assert_eq!(row_of(&mut rig, GOD, id, plain()), None);
+    let row = row_of(&mut rig, GOD, id, every()).expect("every organization's");
+    assert_eq!(row["requester"]["id"], captain.to_string());
+    let refused = crate::support::query(
+        &mut rig.tw,
+        mate,
+        tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
+        every(),
+    );
+    assert!(refused.is_none(), "{refused:?}");
+
+    // (3) The mate brings the bill, and it runs. What the work took is not missing.
+    let out = typed_in(&mut rig, mate, &deliver, 0);
+    assert!(out.contains("move into order"), "{out}");
+    let filled = |row: &serde_json::Value| {
+        let bill = row["bill"].as_array().expect("the bill");
+        assert!(!bill.is_empty());
+        bill.iter()
+            .all(|line| line["delivered"] == line["required"] && line["shortfall"] == 0)
+    };
+    settle(&mut rig, 3);
+    let start = ic_now(&rig.tw);
+    assert_eq!(*order_of(&mut rig, id).state(), WorkOrderState::Running);
+    let row = row_of(&mut rig, mate, id, plain()).expect("it runs");
+    assert!(filled(&row), "{row}");
+    let _ = refused_alike(&mut rig, mate, id, "deliver", &deliver);
+    to_day(&mut rig, start, 20.5);
+    settle(&mut rig, 4);
+    assert_eq!(hold_pool(&mut rig.tw, mush_economy::VaultId(id), ALLOYS), 0);
+    let row = row_of(&mut rig, mate, id, plain()).expect("it is done");
+    assert_eq!(row["phase"], "delivered");
+    assert!(filled(&row), "{row}");
+
+    // (4) Either may collect, with a hold docked here that is not cleared to sail.
+    assert_eq!(may_do(&mut rig, captain, id), Some([false, true, false]));
+    assert_eq!(may_do(&mut rig, mate, id), Some([false, true, false]));
+    let _ = refused_alike(&mut rig, clerk, id, "collect", &collect);
+    load(&mut rig, &mate_row, 60, 40, 9_780);
+    rig.tw.world_mut().move_to(mate, cabin).expect("aboard");
+    let filed = run(&mut rig.tw, mate, "+ship/undock ceres");
+    assert!(filed.contains("Clearance filed"), "{filed}");
+    let _ = pump(&mut rig);
+    rig.tw.world_mut().move_to(mate, counter).expect("a room");
+    let _ = refused_alike(&mut rig, mate, id, "collect", &collect);
+    let out = typed_in(&mut rig, captain, &collect, 2);
+    assert!(out.contains("move into your hold"), "{out}");
+    let closed = serde_json::json!({ "include_closed": true });
+    let row = row_of(&mut rig, captain, id, closed).expect("it is closed");
+    assert_eq!(row["closed"], "collected");
+    assert!(row["bill"][0]["delivered"].is_null(), "{row}");
+    assert!(row["bill"][0]["shortfall"].is_null(), "{row}");
+}
+
 /// Put these industry and inventory families in place of the world's. Through another
 /// composition's the engine refuses every read, as it does of a damaged record, and with the
 /// world's own back it reads the records again.
@@ -1065,7 +1204,8 @@ async fn b552_an_order_that_does_not_read_is_neither_short_nor_closed() {
     assert_eq!(order["bill"][1]["shortfall"], 6);
     assert_eq!(order["can_deliver"], true);
     assert_eq!(order["can_cancel"], true);
-    assert_eq!(order["blocked_text"], null);
+    assert_eq!(order["deliver_blocked_text"], null);
+    assert_eq!(order["cancel_blocked_text"], null);
     assert_eq!(before["facilities"]["works"]["free_slots"], 2);
 
     // (1) The escrow does not read. What is delivered is not 0, and nothing more is taken.
@@ -1088,7 +1228,9 @@ async fn b552_an_order_that_does_not_read_is_neither_short_nor_closed() {
     for flag in ["can_deliver", "can_collect", "can_cancel"] {
         assert_eq!(order[flag], false, "{flag}");
     }
-    assert!(order["blocked_text"].is_string(), "{order}");
+    for act in ["deliver", "collect", "cancel"] {
+        assert_eq!(order[format!("{act}_blocked_text")], ORDER_DARK, "{act}");
+    }
     for verb in [
         format!("+works/deliver {id}={FITTINGS} 6"),
         format!("+works/deliver {id}=all"),
@@ -1114,7 +1256,10 @@ async fn b552_an_order_that_does_not_read_is_neither_short_nor_closed() {
     let order = &seen["orders"]["rows"][0];
     assert_eq!(order["record_unreadable"], true, "{order}");
     assert_eq!(order["phase"], null);
-    assert_eq!(order["bill"][0]["delivered"], 24, "the escrow reads");
+    assert_eq!(
+        order["bill"][0]["delivered"], null,
+        "the work may have used them up"
+    );
     assert_eq!(order["can_cancel"], false);
     for verb in ["deliver", "buy", "cancel", "collect"] {
         let line = match verb {
