@@ -734,6 +734,15 @@ impl SpaceShipState {
         crits
     }
 
+    /// [`Self::recorded_crits`] as the `space.cockpit` feed names them.
+    #[must_use]
+    pub fn damaged_subsystems(&self) -> Vec<&'static str> {
+        self.recorded_crits()
+            .into_iter()
+            .map(SubsystemCrit::slug)
+            .collect()
+    }
+
     /// Whether point-defense mount `id` is out of action, or in action only by a patch.
     #[must_use]
     pub fn pdc_stripped(&self, id: &str) -> bool {
@@ -3557,6 +3566,11 @@ impl LocalSpaceBubble {
 
     /// Build a `space.cockpit` feed JSON keyframe from `observer_ship_id`'s bridge canopy,
     /// ready for `mush_pixel::space_cockpit::SpaceCockpitPicture`.
+    ///
+    /// `crits` holds the faults `+helm/repair` takes, so outside a bubble it is empty.
+    /// `damaged_subsystems` holds every crit she carries, in a bubble or out of one, and
+    /// `bubble_active` says whether `+helm/repair`, `+helm/coolant` and `+tac/decoy` work at
+    /// all (review 53a B-215, B-220).
     #[must_use]
     pub fn cockpit_feed(&self, observer_ship_id: &str) -> Value {
         let Some(obs) = self.ships.get(observer_ship_id) else {
@@ -3635,6 +3649,14 @@ impl LocalSpaceBubble {
         };
 
         let crits_json: Vec<&'static str> = obs.crits.iter().map(|c| c.slug()).collect();
+        let patches_json: Vec<Value> = obs
+            .patches
+            .iter()
+            .filter(|patch| !patch.struck)
+            .map(|patch| {
+                json!({ "subsystem": patch.crit.slug(), "remaining_ms": patch.remaining_ms })
+            })
+            .collect();
 
         json!({
             "callsign": obs.callsign,
@@ -3652,7 +3674,10 @@ impl LocalSpaceBubble {
             "hull_status": obs.status.feed_word(),
             "pdc_mode": if obs.pdc_auto { "AUTO" } else { "MAN" },
             "emcon": obs.emcon.code_str(),
+            "bubble_active": true,
             "crits": crits_json,
+            "damaged_subsystems": obs.damaged_subsystems(),
+            "patches": patches_json,
             "decoys_remaining": obs.decoys_remaining,
             "active_decoy_ms": obs.active_decoy_ms,
             "bodies": bodies_json,

@@ -1312,6 +1312,9 @@ fn build_tier1_space_panel_payloads_with_context(
             "max_drones": max_drones,
             "free_drone_slots": free_drone_slots,
             "frontier_bloom_heat": cs.frontier_bloom_heat,
+            // B-215: the bloom as the canopy's gauges scale it. It is not hull heat, and
+            // `+helm/coolant` does nothing for it.
+            "bloom_permille": cs.frontier_bloom_heat.saturating_mul(10).min(1_000),
             "hold_capacity_t": hold_capacity_t,
             "matched_rock": cs.matched_rock.map(|c| c.to_string()),
             "approaching_rock": cs.approaching_rock.map(|c| c.to_string()),
@@ -1390,12 +1393,6 @@ fn build_tier1_space_panel_payloads_with_context(
         .checked_div(max_hp)
         .map_or(100, |pct| i64::from(pct).clamp(0, 100));
     let tier1_dv_mps = tier1_ship.delta_v_mps;
-    let mut heat_permille = tier1_ship.heat_permille;
-    if let Some(cs) = book.and_then(|b| b.cluster_sessions.get(&hull))
-        && cs.frontier_bloom_heat > 0
-    {
-        heat_permille = heat_permille.max(cs.frontier_bloom_heat.saturating_mul(10).min(1_000));
-    }
     let thrust_permille = if let Some(ff) = book.and_then(|b| b.free_flight_for_hull(hull)) {
         accel_vec_thrust_permille(ff.thrust_mmps2, super::view::drive_mmps2(&tier1_ship))
     } else if book
@@ -1417,14 +1414,19 @@ fn build_tier1_space_panel_payloads_with_context(
         "prograde_pitch_deg": f64::from(cam_pitch_deg),
         "delta_v_mps": tier1_dv_mps,
         "propellant_kg": tier1_ship.propellant_kg,
-        "heat_permille": heat_permille,
+        "heat_permille": tier1_ship.heat_permille,
         "thrust_permille": thrust_permille,
         "hull_pct": hull_pct,
         "disabled": tier1_ship.status.is_disabled(),
         "hull_status": tier1_ship.status.feed_word(),
         "pdc_mode": "AUTO",
         "emcon": "STD",
+        // B-220: `crits` stays empty out here, because a client offers `+helm/repair` for each
+        // one and the server takes it only in a bubble. Her real damage has its own field.
+        "bubble_active": false,
         "crits": [],
+        "damaged_subsystems": tier1_ship.damaged_subsystems(),
+        "patches": [],
         "decoys_remaining": tier1_ship.decoys_remaining,
         "active_decoy_ms": tier1_ship.active_decoy_ms,
         "bodies": bodies_json,
@@ -8793,6 +8795,35 @@ mod space_engineering_tests {
         check_eq!(feed["decoys_remaining"], serde_json::json!(2));
         check_eq!(feed["active_decoy_ms"], serde_json::json!(0));
         check_eq!(feed["crits"], serde_json::json!(["radiator", "pdc"]));
+        check_eq!(
+            feed["damaged_subsystems"],
+            serde_json::json!(["radiator", "pdc"])
+        );
+        check_eq!(feed["bubble_active"], serde_json::json!(true));
+        check_eq!(feed["patches"], serde_json::json!([]));
+
+        // Q-53-12: a patch in hand leaves its crit in force; one that holds takes it out of
+        // `crits` and leaves it on the list of her damage.
+        let mut bubble = active.bubble.clone();
+        bubble.order_patch("hull.dray", SubsystemCrit::PdcOffline)?;
+        let _ = bubble.step_wall_ms_at(10_000, 1_000);
+        let feed = bubble.cockpit_feed("hull.dray");
+        check_eq!(feed["crits"], serde_json::json!(["radiator", "pdc"]));
+        check_eq!(
+            feed["patches"],
+            serde_json::json!([{ "subsystem": "pdc", "remaining_ms": 20_000 }])
+        );
+        let _ = bubble.step_wall_ms_at(20_000, 1_000);
+        let feed = bubble.cockpit_feed("hull.dray");
+        check_eq!(feed["crits"], serde_json::json!(["radiator"]));
+        check_eq!(
+            feed["damaged_subsystems"],
+            serde_json::json!(["radiator", "pdc"])
+        );
+        check_eq!(
+            feed["patches"],
+            serde_json::json!([{ "subsystem": "pdc", "remaining_ms": 0 }])
+        );
         Ok(())
     }
 
@@ -8934,7 +8965,7 @@ mod space_engineering_tests {
                     active_laser: None,
                     active_drones: Vec::new(),
                     drone_things: std::collections::BTreeMap::new(),
-                    frontier_bloom_heat: 18,
+                    frontier_bloom_heat: 90,
                     claim_jump_flagged: true,
                     last_ic_s: 0,
                     last_activity_ic_s: 0,
@@ -8952,9 +8983,13 @@ mod space_engineering_tests {
         check_eq!(mining["is_prospector"], serde_json::json!(false));
         check_eq!(mining["max_drones"], serde_json::json!(4));
         check_eq!(mining["free_drone_slots"], serde_json::json!(4));
-        check_eq!(mining["frontier_bloom_heat"], serde_json::json!(18));
+        check_eq!(mining["frontier_bloom_heat"], serde_json::json!(90));
         check_eq!(mining["matched_rock"], serde_json::json!("A"));
         check!(mining["hold_capacity_t"].as_u64().unwrap_or(0) > 0);
+        // B-215: five cycles of bloom are not hull heat, and there is no bubble to vent in.
+        check_eq!(mining["bloom_permille"], serde_json::json!(900));
+        check_eq!(cockpit["heat_permille"], serde_json::json!(0));
+        check_eq!(cockpit["bubble_active"], serde_json::json!(false));
         Ok(())
     }
 }
