@@ -278,6 +278,23 @@ pub(crate) struct BoardPage {
     pub(crate) next: Option<ListingId>,
 }
 
+/// One page of the live listings the actor may read from where they stand (Q-53-10,
+/// [`api::visible_from`]): of a venue they read through its gate's remote view, only those they
+/// deal in.
+pub(crate) fn visible_here(
+    ctx: &Ctx<'_>,
+    filter: Option<&MarketFilter>,
+    rows: usize,
+    after: Option<ListingId>,
+) -> api::MarketPage {
+    let mut remote: std::collections::BTreeMap<MarketId, bool> = std::collections::BTreeMap::new();
+    api::visible_from(ctx.w, ctx.actor, filter, rows, after, &mut |venue| {
+        *remote
+            .entry(venue.clone())
+            .or_insert_with(|| remote_board(ctx, venue, None).is_some())
+    })
+}
+
 /// Read one [`BoardPage`] of at most `rows` listings.
 ///
 /// Doc 18 §4.3 (cut IC7): with no filter, a composition's presence gate names the venue of the
@@ -299,19 +316,7 @@ pub(crate) fn board_page(
         }
         _ => Vec::new(),
     };
-    let mut remote: std::collections::BTreeMap<MarketId, bool> = std::collections::BTreeMap::new();
-    let page = api::visible_from(
-        ctx.w,
-        ctx.actor,
-        filter.as_ref(),
-        rows,
-        after,
-        &mut |venue| {
-            *remote
-                .entry(venue.clone())
-                .or_insert_with(|| remote_board(ctx, venue, None).is_some())
-        },
-    );
+    let page = visible_here(ctx, filter.as_ref(), rows, after);
     let shown: Vec<crate::record::Listing> = ctx
         .w
         .module_state::<MarketStore>()

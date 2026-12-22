@@ -384,6 +384,43 @@ fn b041_another_ports_board_is_read_through_the_bulletin() {
     );
 }
 
+/// **B-041: `+market/buy` tells no live price from outside the port** (Q-53-10). Aboard a docked
+/// ship, which is no port's room, it finds nothing by name or by number, whatever the amount; in
+/// the port it answers each.
+#[test]
+fn b041_buy_aboard_ship_tells_no_live_price() {
+    let mut rig = stocked();
+    let (pilot, _) = captain(&mut rig, "Asker", 100, "Curious Tern");
+    mint(&mut rig, pilot, 10_000_000);
+    let ask = listed_at(&rig, "ceres")
+        .into_iter()
+        .find(|l| l.catalog.code == METALS && !l.source.is_wanted())
+        .expect("an ask for metals");
+    let asks = [
+        "+market/buy metals".to_owned(),
+        "+market/buy metals 99999999".to_owned(),
+        format!("+market/buy #{}=1 go max=1", ask.id.0),
+    ];
+    let told = ["How much?", "the most one has is", "Price moved"];
+
+    exchange(&mut rig, pilot);
+    for (typed, told) in asks.iter().zip(told) {
+        let said = run(&mut rig.tw, pilot, typed);
+        assert!(said.contains(told), "{typed}: {said}");
+    }
+
+    crate::driving_rig::board(&mut rig, pilot);
+    for typed in &asks {
+        let said = run(&mut rig.tw, pilot, typed);
+        assert!(!said.contains("cr"), "{typed}: {said}");
+        for told in told {
+            assert!(!said.contains(told), "{typed}: {said}");
+        }
+    }
+    let said = run(&mut rig.tw, pilot, &asks[0]);
+    assert!(said.contains("Nothing is for sale here."), "{said}");
+}
+
 /// The live public listings at `venue`, oldest first.
 fn listed_at(rig: &Rig, venue: &str) -> Vec<mush_market::Listing> {
     let store = rig.tw.world().module_state::<mush_market::MarketStore>();
