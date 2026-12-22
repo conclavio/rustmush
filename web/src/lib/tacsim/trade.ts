@@ -1327,6 +1327,35 @@ export function getOwnedQuantity(
   return total;
 }
 
+type HeldUnits = Pick<CargoLine, "good" | "qty" | "movableQty">;
+
+/** A part is held as its own lot and never loose (the server's `PART_PREFIX`). */
+export function isPartGood(good: string): boolean {
+  return canonicalCargoGoodSlug(good).startsWith("tacsim.part.");
+}
+
+/** What a delivery can take of a cargo line: its loose units, or every part. Never a sealed lot. */
+export function deliverableUnits(line: HeldUnits): number {
+  return isPartGood(line.good) ? line.qty : (line.movableQty ?? 0);
+}
+
+/** What one sale can take of a cargo line: its loose units, or one part, for parts sell one at a time. */
+export function sellableUnits(line: HeldUnits): number {
+  return Math.min(deliverableUnits(line), isPartGood(line.good) ? 1 : Number.POSITIVE_INFINITY);
+}
+
+/** What one sale can take of a good from `stowage`. */
+export function getSellableQuantity(
+  stowage: Pick<StowageSnapshot, "cargoLines" | "supplyLines">,
+  goodId: string,
+  itemName = "",
+): number {
+  const want = canonicalCargoGoodSlug(goodId) || canonicalCargoGoodSlug(itemName);
+  return [...(stowage.cargoLines ?? []), ...(stowage.supplyLines ?? [])]
+    .filter((line) => (canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label)) === want)
+    .reduce((sum, line) => sum + sellableUnits(line), 0);
+}
+
 /**
  * The open locker in the shape of a hold, so that a sale from it is sized and priced by the same
  * code. The Co-op's share falls on a chartered hold, never on the locker.
@@ -1459,18 +1488,15 @@ export function getBulletinQuotesForGood(
   });
 }
 
+/** The port whose bid pays the most for `qty` units: for one unit, the highest bid. */
 export function getBestBulletinBid(
   trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
   goodId: string | null | undefined,
   excludeCurrentPort = true,
+  qty = 1,
 ): PortBulletinQuote | null {
   const quotes = getBulletinQuotesForGood(trade, goodId);
-  for (const q of quotes) {
-    if (q.bestBidMinor === null || q.bestBidMinor <= 0 || q.bidQty <= 0) continue;
-    if (excludeCurrentPort && q.isCurrentPort) continue;
-    return q;
-  }
-  return null;
+  return bestPaying(excludeCurrentPort ? quotes.filter((q) => !q.isCurrentPort) : quotes, qty, quotedBid);
 }
 
 /**
@@ -1847,7 +1873,7 @@ export function computeSellableCargoOffers(
   const cargoLines = stowage.cargoLines ?? [];
   if (bids.length === 0 || cargoLines.length === 0) return [];
 
-  const heldBySlug = new Map<string, { qty: number; unit: string }>();
+  const heldBySlug = new Map<string, { qty: number; sellable: number; unit: string }>();
   for (const line of cargoLines) {
     const qty = Math.floor(line.qty);
     if (!Number.isFinite(qty) || qty <= 0) continue;
@@ -1856,6 +1882,7 @@ export function computeSellableCargoOffers(
     const prev = heldBySlug.get(slug);
     heldBySlug.set(slug, {
       qty: (prev?.qty ?? 0) + qty,
+      sellable: (prev?.sellable ?? 0) + sellableUnits(line),
       unit: prev?.unit || line.unit || "t",
     });
   }
@@ -1871,7 +1898,7 @@ export function computeSellableCargoOffers(
     const held = heldBySlug.get(slug);
     if (!held || held.qty <= 0) continue;
 
-    const sellQty = Math.min(held.qty, Math.floor(bid.quantity));
+    const sellQty = Math.min(held.sellable, Math.floor(bid.quantity));
     if (sellQty <= 0) continue;
     const grossMinor = sellQty * bid.unitPriceMinor;
     const candidate: SellableCargoOffer = {
@@ -3578,7 +3605,7 @@ export function computeAskTradePreview(
   let bestRemotePortName: string | null = null;
   // Review B-44: Only show remote resale profit backed by live Daily Bulletin bids; never fall back to hard-coded bids.
   void venue;
-  const bestRemote = getBestBulletinBid(trade, row.goodId, true);
+  const bestRemote = getBestBulletinBid(trade, row.goodId, true, safeQty);
   if (bestRemote && bestRemote.bestBidMinor !== null && bestRemote.bestBidMinor > row.unitPriceMinor && row.unitPriceMinor > 0) {
     bestRemoteBidMinor = bestRemote.bestBidMinor;
     bestRemotePortName = bestRemote.portName;
@@ -3664,13 +3691,13 @@ export interface CargoPortfolioSummary {
   bestPort: BestDestinationCargoPayout | null;
 }
 
-/** The best bulletin bid for a line: what it pays, and the units it takes at that price. */
+/** The bulletin bid that pays the most for a line: what it pays, and the units it takes at that price. */
 function cargoLineBestSale(
   item: CargoLine,
   trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
 ): { soldQty: number; valueMinor: number } {
   if (!item || item.qty <= 0) return { soldQty: 0, valueMinor: 0 };
-  const best = getBestBulletinBid(trade, item.good, false);
+  const best = getBestBulletinBid(trade, item.good, false, item.qty);
   if (best && best.bestBidMinor !== null) {
     const soldQty = Math.min(item.qty, best.bidQty);
     return { soldQty, valueMinor: best.bestBidMinor * soldQty };
@@ -3812,12 +3839,14 @@ export interface WashFamilyOreMarketQuote {
 /**
  * Wave LY: Resolves the highest public port bid (preferring live Daily Port Bulletins,
  * falling back to corridor reference bids) and estimated full-hold payout for a Ground Chart
- * mineral wash family (`carbon`, `metals`, `volatiles`, `strategic`).
+ * mineral wash family (`carbon`, `metals`, `volatiles`, `strategic`). The port is the one that pays
+ * the most for `loadTonnes`: the free hold, or 100 t without one.
  */
 export function resolveWashFamilyOreMarket(
   family: string | null | undefined,
   trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
   stowage: StowageSnapshot | null | undefined,
+  loadTonnes?: number,
 ): WashFamilyOreMarketQuote | null {
   const fam = (family ?? "").trim().toLowerCase();
   if (!fam) return null;
@@ -3855,7 +3884,11 @@ export function resolveWashFamilyOreMarket(
   let bestBidQty = 0;
   let bestPortLabel = fallbackPort;
   let isLiveBulletin = false;
-  const bestQuote = getBestBulletinBid(trade, oreSlug, false);
+  const maxT = stowage && stowage.cargoMaxKg > 0 ? Math.round(stowage.cargoMaxKg / 1000) : 0;
+  const usedT = stowage ? Math.floor(Math.max(0, stowage.cargoKg) / 1000) : 0;
+  const freeHoldTonnes = Math.max(0, maxT - usedT);
+  const load = loadTonnes ?? (maxT > 0 ? Math.max(1, freeHoldTonnes) : 100);
+  const bestQuote = getBestBulletinBid(trade, oreSlug, false, load);
   if (bestQuote && bestQuote.bestBidMinor !== null && bestQuote.bestBidMinor > 0) {
     bestBidMinor = bestQuote.bestBidMinor;
     bestBidQty = bestQuote.bidQty !== null && bestQuote.bidQty > 0 ? bestQuote.bidQty : 0;
@@ -3863,9 +3896,6 @@ export function resolveWashFamilyOreMarket(
     isLiveBulletin = true;
   }
 
-  const maxT = stowage && stowage.cargoMaxKg > 0 ? Math.round(stowage.cargoMaxKg / 1000) : 0;
-  const usedT = stowage ? Math.floor(Math.max(0, stowage.cargoKg) / 1000) : 0;
-  const freeHoldTonnes = Math.max(0, maxT - usedT);
   const sellableTonnes = bestBidQty > 0 ? Math.min(freeHoldTonnes, bestBidQty) : freeHoldTonnes;
   const estFullHoldMinor = sellableTonnes > 0 ? bestBidMinor * sellableTonnes : 0;
 
@@ -4401,10 +4431,11 @@ export function computeBulletinSpreadMatrix(params: {
           }
         }
 
+        // By what the load earns: one high bid for a unit or two never hides the port that takes the rest.
         const better =
           !best ||
-          unitSpreadMinor > best.unitSpreadMinor ||
-          (unitSpreadMinor === best.unitSpreadMinor && estLoadProfitMinor > best.estLoadProfitMinor) ||
+          estLoadProfitMinor > best.estLoadProfitMinor ||
+          (estLoadProfitMinor === best.estLoadProfitMinor && unitSpreadMinor > best.unitSpreadMinor) ||
           (unitSpreadMinor === best.unitSpreadMinor &&
             estLoadProfitMinor === best.estLoadProfitMinor &&
             isBuyHere &&
@@ -4706,37 +4737,29 @@ function resolveWorksInputUnitMinor(
   return WORKS_INPUT_REF_MINOR[slug] ?? 0;
 }
 
+/** The bid that pays the most for `qty` units of `slug`: a port's in the bulletin, else one here. */
 function resolveWorksOutputBestSell(
   slug: string,
   trade: Pick<PortTradeSnapshot, "bids" | "marketBulletins" | "venueId"> | null | undefined,
+  qty: number,
 ): { minor: number; qty: number; portName: string; isLiveBulletin: boolean } | null {
   const quotes =
     trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
-  let bestBulletin: { minor: number; qty: number; portName: string } | null = null;
-  for (const q of quotes ?? []) {
-    if (!q || q.bestBidMinor === null || q.bestBidMinor <= 0 || q.bidQty <= 0) continue;
-    if (!bestBulletin || q.bestBidMinor > bestBulletin.minor) {
-      bestBulletin = { minor: q.bestBidMinor, qty: q.bidQty, portName: q.portName || q.portId || q.venue };
-    }
-  }
-  if (bestBulletin) {
-    return { ...bestBulletin, isLiveBulletin: true };
+  const best = bestPaying(quotes ?? [], qty, quotedBid);
+  if (best) {
+    const { unitMinor, qty: bidQty } = quotedBid(best);
+    return { minor: unitMinor, qty: bidQty, portName: best.portName || best.portId || best.venue, isLiveBulletin: true };
   }
 
-  let bestLocalBid = 0;
-  let bestLocalQty = 0;
-  for (const row of trade?.bids ?? []) {
-    if (!row || row.side !== "bid" || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
-    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
-    if (g === slug && row.unitPriceMinor > bestLocalBid) {
-      bestLocalBid = row.unitPriceMinor;
-      bestLocalQty = row.quantity;
-    }
-  }
-  if (bestLocalBid > 0) {
+  const localBids = (trade?.bids ?? []).filter(
+    (row) =>
+      row.side === "bid" && (canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName)) === slug,
+  );
+  const bestLocal = bestPaying(localBids, qty, (row) => ({ unitMinor: row.unitPriceMinor, qty: row.quantity }));
+  if (bestLocal) {
     return {
-      minor: bestLocalBid,
-      qty: bestLocalQty,
+      minor: bestLocal.unitPriceMinor,
+      qty: bestLocal.quantity,
       portName: trade?.venueId ? titleCaseGoodSlug(trade.venueId) : "Local Port",
       isLiveBulletin: false,
     };
@@ -4808,11 +4831,12 @@ export function evaluateWorksRecipeMargin(
   if (outMatch) {
     const outQty = Number(outMatch[1]);
     const outSlug = canonicalCargoGoodSlug(outMatch[2]!) || outMatch[2]!.toLowerCase();
-    const outSell = outQty > 0 ? resolveWorksOutputBestSell(outSlug, trade) : null;
+    const outSell = outQty > 0 ? resolveWorksOutputBestSell(outSlug, trade, outQty) : null;
     if (outSell) {
       outputValueMinor = Math.min(outQty, outSell.qty) * outSell.minor;
-      maxBatchOutputValueMinor =
-        maxCraftableBatches > 0 ? Math.min(outQty * maxCraftableBatches, outSell.qty) * outSell.minor : 0;
+      const maxOutQty = outQty * maxCraftableBatches;
+      const maxSell = maxOutQty > 0 ? resolveWorksOutputBestSell(outSlug, trade, maxOutQty) : null;
+      maxBatchOutputValueMinor = maxSell ? Math.min(maxOutQty, maxSell.qty) * maxSell.minor : 0;
       hasOutputValuation = true;
       bestSellPortName = outSell.portName;
       isLiveBulletin = outSell.isLiveBulletin;
@@ -4881,8 +4905,11 @@ export function evaluateOreRefiningChains(
     heldBySlug.set(slug, (heldBySlug.get(slug) ?? 0) + line.qty);
   }
 
-  const sellOf = (slug: string): { minor: number; qty: number; portName: string; isLiveBulletin: boolean } => {
-    const live = resolveWorksOutputBestSell(slug, trade);
+  const sellOf = (
+    slug: string,
+    tonnes: number,
+  ): { minor: number; qty: number; portName: string; isLiveBulletin: boolean } => {
+    const live = resolveWorksOutputBestSell(slug, trade, tonnes);
     if (live) return live;
     return {
       minor: resolveWorksInputUnitMinor(slug, trade),
@@ -4930,7 +4957,7 @@ export function evaluateOreRefiningChains(
   ];
 
   return defs.map((d) => {
-    const rawQuote = sellOf(d.oreSlug);
+    const rawQuote = sellOf(d.oreSlug, d.batchOreTonnes);
     const rawBatchMinor = Math.round(Math.min(d.batchOreTonnes, rawQuote.qty) * rawQuote.minor);
     const rawStage: OreRefiningChainStage = {
       stageLabel: "Raw Ore",
@@ -4945,7 +4972,7 @@ export function evaluateOreRefiningChains(
     const stages: OreRefiningChainStage[] = [rawStage];
     let bestStage = rawStage;
     for (const step of d.downstream) {
-      const q = sellOf(step.goodSlug);
+      const q = sellOf(step.goodSlug, step.yieldTonnes);
       const val = Math.round(Math.min(step.yieldTonnes, q.qty) * q.minor);
       const st: OreRefiningChainStage = {
         stageLabel: step.stageLabel,
@@ -5207,9 +5234,8 @@ export function evaluateOrbitalOreHoldReturn(
     const quotes =
       trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
     if (!trade?.marketBulletins?.byGood) return fallbackRefMinor * qty;
-    let best = 0;
-    for (const q of quotes ?? []) best = Math.max(best, (q.bestBidMinor ?? 0) * Math.min(qty, q.bidQty));
-    return best;
+    const best = bestPaying(quotes ?? [], qty, quotedBid);
+    return best ? priceFromBook([quotedBid(best)], qty).totalMinor : 0;
   };
 
   for (const [slug, qty] of oreQty.entries()) {
@@ -5346,15 +5372,15 @@ export function evaluatePortLockerValuation(
     let unitBidMinor = 0;
     let bestPortName = "";
     let bidQtyCap = 0;
-    const liveQ = getBestBulletinBid(trade, slug, false);
+    const liveQ = getBestBulletinBid(trade, slug, false, item.qty);
     if (liveQ && liveQ.bestBidMinor !== null && liveQ.bestBidMinor > 0 && liveQ.bidQty > 0) {
       unitBidMinor = liveQ.bestBidMinor;
       bestPortName = liveQ.portName || liveQ.portId || liveQ.venue;
       bidQtyCap = liveQ.bidQty;
     } else {
-      let outSell = resolveWorksOutputBestSell(slug, trade);
+      let outSell = resolveWorksOutputBestSell(slug, trade, item.qty);
       if (!outSell) {
-        const oreQ = resolveWashFamilyOreMarket(slug, trade ?? null, null);
+        const oreQ = resolveWashFamilyOreMarket(slug, trade ?? null, null, item.qty);
         if (oreQ && oreQ.bestBidMinor > 0) {
           outSell = {
             minor: oreQ.bestBidMinor,
@@ -5932,6 +5958,44 @@ export function priceFromBook(
   return { filledQty, totalMinor };
 }
 
+/** How many units `budgetMinor` pays for, from `levels`, cheapest first. */
+export function unitsWithinBudget(levels: readonly PricedUnits[], budgetMinor: number): number {
+  let leftMinor = budgetMinor;
+  let units = 0;
+  for (const level of levels) {
+    const take = Math.min(Math.max(0, level.qty), Math.max(0, Math.floor(leftMinor / level.unitMinor)));
+    units += take;
+    leftMinor -= take * level.unitMinor;
+  }
+  return units;
+}
+
+/**
+ * The offer that pays the most for `qty` units, no more of them at its price than it wants: a high
+ * price for a unit or two never hides the port that takes them all. The first of equals wins.
+ */
+export function bestPaying<T>(
+  offers: readonly T[],
+  qty: number,
+  priced: (offer: T) => PricedUnits,
+): T | null {
+  let best: T | null = null;
+  let bestMinor = 0;
+  for (const offer of offers) {
+    const { totalMinor } = priceFromBook([priced(offer)], qty);
+    if (totalMinor > bestMinor) {
+      best = offer;
+      bestMinor = totalMinor;
+    }
+  }
+  return best;
+}
+
+/** A bulletin row's best bid, and the units wanted at it. */
+export function quotedBid(quote: Pick<PortBulletinQuote, "bestBidMinor" | "bidQty">): PricedUnits {
+  return { unitMinor: quote.bestBidMinor ?? 0, qty: quote.bidQty };
+}
+
 function resolveOrderPortAsk(
   portId: string,
   slug: string,
@@ -5954,6 +6018,7 @@ function resolveOrderPortBid(
   portId: string,
   slug: string,
   trade: Pick<PortTradeSnapshot, "bids" | "marketBulletins" | "venueId"> | null | undefined,
+  qty: number,
 ): PricedUnits {
   const canon = resolveCanonicalVenuePortId(portId);
   if (canon) {
@@ -5965,7 +6030,7 @@ function resolveOrderPortBid(
       if (qp === canon) return { unitMinor: q.bestBidMinor, qty: q.bidQty };
     }
   }
-  const sell = resolveWorksOutputBestSell(slug, trade);
+  const sell = resolveWorksOutputBestSell(slug, trade, qty);
   return { unitMinor: sell?.minor ?? 0, qty: sell?.qty ?? 0 };
 }
 
@@ -6102,7 +6167,7 @@ export function evaluateSailingPlanPnl(
         plannedBought.set(slug, (plannedBought.get(slug) ?? 0) + boughtQty);
       }
     } else if (action === "sell") {
-      const bid = resolveOrderPortBid(simPort, slug, trade);
+      const bid = resolveOrderPortBid(simPort, slug, trade, qty);
       if (bid.unitMinor > 0) {
         sellLegs++;
         const cur = plannedBought.get(slug);
@@ -6338,7 +6403,7 @@ export function evaluateExchangeHoldLiquidation(
       totalCostBasisMinor += matchedQty * unitCost;
     }
     if (o.bid.unitPriceMinor > 0) {
-      const otherBid = getBestBulletinBid(trade, slug, true);
+      const otherBid = getBestBulletinBid(trade, slug, true, o.sellQty);
       if (
         otherBid &&
         typeof otherBid.bestBidMinor === "number" &&
@@ -6971,8 +7036,8 @@ export function evaluateCargoRefiningOpportunity(
   const refinedOutputQty = lots * spec.ratioOut;
   const needsMoreForLot = convertibleInputQty <= 0 ? spec.ratioIn - Math.floor(quantity) : 0;
 
-  const rawQ = trade ? getBestBulletinBid(trade, slug, false) : null;
-  const refQ = trade ? getBestBulletinBid(trade, spec.outputSlug, false) : null;
+  const rawQ = trade ? getBestBulletinBid(trade, slug, false, Math.max(1, convertibleInputQty)) : null;
+  const refQ = trade ? getBestBulletinBid(trade, spec.outputSlug, false, Math.max(1, refinedOutputQty)) : null;
   const rawBid = rawQ && rawQ.bestBidMinor !== null && rawQ.bestBidMinor > 0 ? rawQ.bestBidMinor : 0;
   const refBid = refQ && refQ.bestBidMinor !== null && refQ.bestBidMinor > 0 ? refQ.bestBidMinor : 0;
 
@@ -7045,6 +7110,7 @@ export function evaluateHistoryLiveBookContext(
   let liveAskQty = 0;
   let liveBidMinor = 0;
   let liveBidQty = 0;
+  const askLevels: PricedUnits[] = [];
   const bidLevels: PricedUnits[] = [];
 
   for (const row of trade?.asks ?? []) {
@@ -7052,6 +7118,7 @@ export function evaluateHistoryLiveBookContext(
     const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
     if (g !== slug) continue;
     liveAskQty += row.quantity;
+    askLevels.push({ unitMinor: row.unitPriceMinor, qty: row.quantity });
     if (liveAskMinor === 0 || row.unitPriceMinor < liveAskMinor) {
       liveAskMinor = row.unitPriceMinor;
     }
@@ -7066,6 +7133,7 @@ export function evaluateHistoryLiveBookContext(
       liveBidMinor = row.unitPriceMinor;
     }
   }
+  askLevels.sort((a, b) => a.unitMinor - b.unitMinor);
   bidLevels.sort((a, b) => b.unitMinor - a.unitMinor);
 
   if (liveAskMinor === 0 || liveBidMinor === 0) {
@@ -7082,6 +7150,7 @@ export function evaluateHistoryLiveBookContext(
       if (liveAskMinor === 0 && q.bestAskMinor !== null && q.bestAskMinor > 0 && q.askQty > 0) {
         liveAskMinor = q.bestAskMinor;
         liveAskQty = Math.max(liveAskQty, q.askQty);
+        askLevels.push({ unitMinor: q.bestAskMinor, qty: q.askQty });
       }
       if (liveBidMinor === 0 && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
         liveBidMinor = q.bestBidMinor;
@@ -7115,12 +7184,7 @@ export function evaluateHistoryLiveBookContext(
       ? ((liveBidMinor / 100 - bidAvgMajor) / bidAvgMajor) * 100
       : null;
 
-  let affordableBuyUnits = 0;
-  const creditsMinor = trade?.creditsMinor ?? 0;
-  if (liveAskMinor > 0 && creditsMinor > 0) {
-    const byCredits = Math.floor(creditsMinor / liveAskMinor);
-    affordableBuyUnits = liveAskQty > 0 ? Math.min(liveAskQty, byCredits) : byCredits;
-  }
+  const affordableBuyUnits = unitsWithinBudget(askLevels, trade?.creditsMinor ?? 0);
 
   const remoteSpreadVsAskMinor =
     liveAskMinor > 0 && bestRemoteBidMinor > liveAskMinor ? bestRemoteBidMinor - liveAskMinor : 0;
@@ -7363,7 +7427,7 @@ export function evaluateHaulPostReadiness(
     if (!lot || lot.qty <= 0) continue;
     const g = canonicalCargoGoodSlug(lot.good || lot.label);
     if (g === slug) {
-      lockerQty += lot.qty;
+      lockerQty += deliverableUnits(lot);
       if (lotRefMinor <= 0 && typeof lot.referenceMinor === "number" && lot.referenceMinor > 0) {
         lotRefMinor = lot.referenceMinor;
       }
@@ -7706,13 +7770,14 @@ export function evaluateSailingOrderLegPreview(
     const effQty = qtyMode === "fill" && isConsumable ? maxFit : cleanReq;
     const unitBuyMinor = localAskMinor > 0 ? localAskMinor : limitMinor > 0 ? limitMinor : refMinor;
     // Past the end of the book, a unit is reckoned at the dearest price on it.
-    const costMinor = (qty: number): number => {
-      const { filledQty, totalMinor } = priceFromBook(askLevels, qty);
-      return totalMinor + (qty - filledQty) * (askLevels.at(-1)?.unitMinor ?? unitBuyMinor);
-    };
+    const book: readonly PricedUnits[] = [
+      ...askLevels,
+      { unitMinor: askLevels.at(-1)?.unitMinor ?? unitBuyMinor, qty: Number.MAX_SAFE_INTEGER },
+    ];
+    const costMinor = (qty: number): number => priceFromBook(book, qty).totalMinor;
     const estSpendMinor = effQty > 0 ? costMinor(effQty) : 0;
     const hasKnownBalance = Number.isFinite(creditsMinor) && creditsMinor >= 0;
-    const affordable = unitBuyMinor > 0 && hasKnownBalance ? Math.floor(creditsMinor / unitBuyMinor) : 0;
+    const affordable = unitBuyMinor > 0 && hasKnownBalance ? unitsWithinBudget(book, creditsMinor) : 0;
     const exceedsCapacity = qtyMode !== "fill" && effQty > maxFit;
     // Review B-199: 0 credits is broke (cannot afford non-zero spend), NOT unknown.
     const shortCredits = hasKnownBalance && estSpendMinor > creditsMinor;

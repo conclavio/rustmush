@@ -3,7 +3,17 @@
 
 import { isValidSurfacePlanAddress } from "../quarry";
 import type { QuestRefitHoldReadiness } from "../stores/quests.svelte";
-import { formatOneClickSellCommand, formatVaultMoveCommand, priceFromBook, type PricedUnits } from "./trade";
+import {
+  bestPaying,
+  deliverableUnits,
+  formatOneClickSellCommand,
+  formatVaultMoveCommand,
+  priceFromBook,
+  quotedBid,
+  resolveCanonicalVenuePortId,
+  sellableUnits,
+  type PricedUnits,
+} from "./trade";
 
 export interface EconomyGoodOption {
   code: string;
@@ -2247,41 +2257,6 @@ export interface IndustryHoldDeliveryAction {
   command: string;
 }
 
-export function resolveIndustryOrderHoldDelivery(
-  order: ParsedIndustryOrderCard,
-  cargoLines: readonly { good: string; label?: string; qty: number }[] | null | undefined,
-): IndustryHoldDeliveryAction | null {
-  if (order.phase !== "needs_bill" || !order.shortfalls || order.shortfalls.length === 0 || !cargoLines) {
-    return null;
-  }
-  const heldBySlug = new Map<string, number>();
-  for (const line of cargoLines) {
-    if (!line || line.qty <= 0) continue;
-    const slug = (line.good ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
-    if (!slug) continue;
-    heldBySlug.set(slug, (heldBySlug.get(slug) ?? 0) + line.qty);
-  }
-  const prefix = order.facility === "yard" ? "+yard" : "+works";
-  for (const sf of order.shortfalls) {
-    const held = heldBySlug.get(sf.goodSlug) ?? 0;
-    if (held > 0) {
-      const deliverQty = Math.min(sf.requiredQty, held);
-      const label =
-        deliverQty >= sf.requiredQty
-          ? `Deliver ${deliverQty} ${sf.goodSlug}`
-          : `Deliver ${deliverQty}/${sf.requiredQty} ${sf.goodSlug}`;
-      return {
-        goodSlug: sf.goodSlug,
-        deliverQty,
-        requiredQty: sf.requiredQty,
-        label,
-        command: `${prefix}/deliver ${order.orderId}=${sf.goodSlug} ${deliverQty}`,
-      };
-    }
-  }
-  return null;
-}
-
 export interface IndustryOrderBillAudit {
   deliveries: IndustryHoldDeliveryAction[];
   deliverAllLabel: string | null;
@@ -2317,10 +2292,11 @@ export function isIndustryOrderCancelPastHalf(order: ParsedIndustryOrderCard): b
  * Wave NU / Review B-178, B-180: Audits an active Works/Shipyard order for multi-input hold deliveries,
  * live local ask buy-in cost (strictly pricing `shortfalls[0]` capped by ask `available_qty` for `+works/buy`),
  * hold savings, credit affordability, and the server's past-half / delivering cancel cutoff.
+ * `deskLines` is the stock that a delivery takes from (`deskStockLines`).
  */
 export function auditIndustryOrder(
   order: ParsedIndustryOrderCard,
-  cargoLines: readonly { good: string; label?: string; qty: number }[] | null | undefined,
+  deskLines: readonly TradeAnalyzerCargoLike[] | null | undefined,
   asks: readonly { goodId?: string; good?: string; goodCode?: string; unitPriceMinor?: number; quantity?: number; availableQty?: number; qty?: number }[] | null | undefined,
   availableCreditsMinor: number | null | undefined,
   hasKnownBalanceOverride?: boolean,
@@ -2333,15 +2309,7 @@ export function auditIndustryOrder(
   const isCancelPastHalf = isIndustryOrderCancelPastHalf(order);
 
   if (order.phase === "needs_bill" && order.shortfalls && order.shortfalls.length > 0) {
-    const heldBySlug = new Map<string, number>();
-    if (cargoLines) {
-      for (const line of cargoLines) {
-        if (!line || line.qty <= 0) continue;
-        const slug = (line.good ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
-        if (!slug) continue;
-        heldBySlug.set(slug, (heldBySlug.get(slug) ?? 0) + line.qty);
-      }
-    }
+    const heldBySlug = unitsByGood(deskLines, deliverableUnits);
 
     const asksBySlug = new Map<string, Array<{ price: number; qty: number }>>();
     if (asks) {
@@ -13442,6 +13410,8 @@ export interface TradeAnalyzerListingLike {
   quantity: number;
   unitPriceMinor: number;
   funded?: boolean;
+  /** A player's own bid takes goods from a locker; a port house's takes them from a docked hold only. */
+  isPersonal?: boolean;
 }
 
 export interface TradeAnalyzerBulletinQuoteLike {
@@ -13460,6 +13430,7 @@ export interface TradeAnalyzerBulletinQuoteLike {
 export interface TradeAnalyzerCargoLike {
   good: string;
   qty: number;
+  /** The loose units: 0 for a part and for a sealed lot. */
   movableQty?: number;
   unitMassKg?: number;
   unitVolumeL?: number;
@@ -13470,6 +13441,9 @@ export interface TradeAnalyzerSnapshotLike {
   portName?: string | null;
   hullId?: string | null;
   hullClass?: string | null;
+  hullDocked?: boolean;
+  /** The port entry where the ship is docked, such as `ceres_port`. */
+  hullPort?: string | null;
   creditsMinor?: number;
   /** False until the server has sent a balance: `creditsMinor` then says nothing. */
   hasCreditBalance?: boolean;
@@ -13594,28 +13568,49 @@ function normalizeGoodSlug(raw: string | null | undefined): string {
     .replace(/[\s-]+/g, "_");
 }
 
-function addQuantities(map: Map<string, number>, lines: readonly TradeAnalyzerCargoLike[] | undefined): void {
+/** The units of each good in `lines`, counted by `unitsOf`. */
+function unitsByGood(
+  lines: readonly TradeAnalyzerCargoLike[] | null | undefined,
+  unitsOf: (line: TradeAnalyzerCargoLike) => number,
+): Map<string, number> {
+  const map = new Map<string, number>();
   for (const row of lines ?? []) {
     const slug = normalizeGoodSlug(row.good);
-    const q = Math.max(0, Math.trunc(row.qty || 0));
+    const q = Math.max(0, Math.trunc(unitsOf(row) || 0));
     if (!slug || q <= 0) continue;
     map.set(slug, (map.get(slug) ?? 0) + q);
   }
-}
-
-/** What the docked hold carries: the only stock that a sale or a delivery takes on its own. */
-function collectHoldQuantities(trade: TradeAnalyzerSnapshotLike | null | undefined): Map<string, number> {
-  const map = new Map<string, number>();
-  addQuantities(map, trade?.stowage?.cargoLines);
-  addQuantities(map, trade?.stowage?.supplyLines);
   return map;
 }
 
-/** What the player has at this port, in the hold and in the locker. */
+function holdLines(trade: TradeAnalyzerSnapshotLike | null | undefined): readonly TradeAnalyzerCargoLike[] {
+  return [...(trade?.stowage?.cargoLines ?? []), ...(trade?.stowage?.supplyLines ?? [])];
+}
+
+function lockerLines(trade: TradeAnalyzerSnapshotLike | null | undefined): readonly TradeAnalyzerCargoLike[] {
+  return trade?.locker?.open ? (trade.locker.items ?? []) : [];
+}
+
+/** What the player owns, sealed lots included, in the hold and in the locker. */
 function collectStowedQuantities(trade: TradeAnalyzerSnapshotLike | null | undefined): Map<string, number> {
-  const map = collectHoldQuantities(trade);
-  if (trade?.locker?.open) addQuantities(map, trade.locker.items);
-  return map;
+  return unitsByGood([...holdLines(trade), ...lockerLines(trade)], (line) => line.qty);
+}
+
+function shipDockedHere(trade: TradeAnalyzerSnapshotLike | null | undefined): boolean {
+  return (
+    Boolean(trade?.hullDocked) &&
+    resolveCanonicalVenuePortId(trade?.hullPort) === resolveCanonicalVenuePortId(trade?.venueId)
+  );
+}
+
+/**
+ * The stock that a sale or a delivery takes from when its command names none, as the server picks it
+ * (`PortVenueGate::endpoint_for`): the hold of the ship docked at this port, else the open locker.
+ */
+export function deskStockLines(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): readonly TradeAnalyzerCargoLike[] {
+  return shipDockedHere(trade) ? holdLines(trade) : lockerLines(trade);
 }
 
 /** The player's credits, or null while the server has sent no balance. Zero is a balance. */
@@ -13630,7 +13625,7 @@ function affordableUnits(creditsMinor: number | null, unitMinor: number): number
   return Math.floor(creditsMinor / unitMinor);
 }
 
-/** Up to `wantQty` of a good from the locker to the hold, or null when none of it can move. */
+/** Up to `wantQty` of a good from the locker to the hold docked here, or null when none of it can move. */
 function lockerToHoldMove(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   goodSlug: string,
@@ -13640,7 +13635,7 @@ function lockerToHoldMove(
   const row = locker?.open
     ? locker.items?.find((r) => normalizeGoodSlug(r.good) === normalizeGoodSlug(goodSlug))
     : undefined;
-  if (!stowage || !row) return null;
+  if (!stowage || !row || !shipDockedHere(trade)) return null;
   const roomFor = (max: number | undefined, used: number | undefined, unit: number | undefined): number =>
     max && unit && unit > 0 ? Math.floor(Math.max(0, max - (used ?? 0)) / unit) : Number.POSITIVE_INFINITY;
   const qty = Math.min(
@@ -13663,6 +13658,44 @@ function localBidLevels(
     .filter((b) => b.funded !== false && b.unitPriceMinor > 0 && normalizeGoodSlug(b.goodId) === target)
     .map((b) => ({ unitMinor: b.unitPriceMinor, qty: Math.max(0, Math.trunc(b.quantity)) }))
     .sort((a, b) => b.unitMinor - a.unitMinor);
+}
+
+interface LocalSale {
+  /** From the hold docked here. */
+  sellQty: number;
+  sellCommand: string | null;
+  /** From the locker by name, into what the hold leaves of a player's own bid. */
+  lockerSellQty: number;
+  sellLockerCommand: string | null;
+  /** To the hold, for a port house's bid: it takes no goods from a locker. */
+  loadQty: number;
+  loadCommand: string | null;
+}
+
+/** What the player can sell of a good into `bid` now, and where the server takes it from. */
+function planLocalSale(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  goodSlug: string,
+  bid: TradeAnalyzerListingLike | null,
+): LocalSale {
+  const listingId = bid?.listingId ?? 0;
+  const wanted = bid && listingId > 0 ? Math.max(0, Math.trunc(bid.quantity)) : 0;
+  const sellable = (lines: readonly TradeAnalyzerCargoLike[]): number =>
+    unitsByGood(lines, sellableUnits).get(goodSlug) ?? 0;
+  const sellQty = shipDockedHere(trade) ? Math.min(sellable(holdLines(trade)), wanted) : 0;
+  const lockerVaultId = trade?.locker?.vaultId ?? null;
+  const lockerSellQty =
+    bid?.isPersonal && lockerVaultId !== null ? Math.min(sellable(lockerLines(trade)), wanted - sellQty) : 0;
+  const load = bid && !bid.isPersonal ? lockerToHoldMove(trade, goodSlug, wanted - sellQty) : null;
+  return {
+    sellQty,
+    sellCommand: sellQty > 0 ? formatOneClickSellCommand(listingId, sellQty) : null,
+    lockerSellQty,
+    sellLockerCommand:
+      lockerSellQty > 0 ? formatOneClickSellCommand(listingId, lockerSellQty, false, lockerVaultId) : null,
+    loadQty: load?.qty ?? 0,
+    loadCommand: load?.command ?? null,
+  };
 }
 
 interface PortSale {
@@ -15857,7 +15890,7 @@ export interface CargoLiquidationRow {
   localBidListingId: number | null;
   localBidUnitMinor: number | null;
   localBidQty: number;
-  /** What `sellLocalCommand` sells: from the hold, into the best bid. */
+  /** What `sellLocalCommand` sells: from the hold docked here, into the best bid. */
   localSellQty: number;
   localValueMinor: number;
   /** Units, hold and locker together, that no bid at this port wants. */
@@ -15879,9 +15912,12 @@ export interface CargoLiquidationRow {
   bestActionLabel: string;
   bestValueMinor: number;
   sellLocalCommand: string | null;
-  /** What `sellLockerCommand` sells: from the locker, into what the hold leaves of the best bid. */
+  /** What `sellLockerCommand` sells: from the locker, into a player's own bid. */
   lockerSellQty: number;
   sellLockerCommand: string | null;
+  /** What `loadLockerCommand` moves to the hold, to sell it from there into a port house's bid. */
+  loadLockerQty: number;
+  loadLockerCommand: string | null;
   plotHaulCommand: string | null;
   refineQuoteCommand: string | null;
 }
@@ -15971,29 +16007,19 @@ export function buildCargoLiquidationPlan(
       bestLocalBid?.listingId && bestLocalBid.listingId > 0 ? bestLocalBid.listingId : null;
     const localBidUnitMinor = bestLocalBid ? bestLocalBid.unitPriceMinor : null;
     const localBidQty = bestLocalBid ? Math.max(0, Math.trunc(bestLocalBid.quantity)) : 0;
-    const localSellQty = Math.min(holdQty, localBidQty);
-    const lockerSellQty = Math.min(lockerQty, localBidQty - localSellQty);
+    const sale = planLocalSale(trade, slug, bestLocalBid);
     const localLevels = localBidLevels(trade, slug);
     const { filledQty: localSoldQty, totalMinor: localValueMinor } = priceFromBook(localLevels, totalQty);
 
     // Best remote port bid from published bulletins
-    let remoteBestPortId: string | null = null;
-    let remoteBestPortName: string | null = null;
-    let remoteBestBidMinor: number | null = null;
-    let remoteValueMinor: number | null = null;
-    let remoteUnsoldQty = 0;
-    const bQuotes = trade?.marketBulletins?.byGood?.[slug] ?? [];
-    for (const q of bQuotes) {
-      if (q.isCurrentPort || q.bestBidMinor === null || q.bestBidMinor <= 0) continue;
-      const soldQty = Math.min(totalQty, q.bidQty);
-      if (remoteValueMinor === null || q.bestBidMinor * soldQty > remoteValueMinor) {
-        remoteValueMinor = q.bestBidMinor * soldQty;
-        remoteUnsoldQty = totalQty - soldQty;
-        remoteBestBidMinor = q.bestBidMinor;
-        remoteBestPortId = normalizeCorridorHubId(q.portId || q.venue || q.portName);
-        remoteBestPortName = q.portName || q.portId || q.venue;
-      }
-    }
+    const remoteQuotes = (trade?.marketBulletins?.byGood?.[slug] ?? []).filter((q) => !q.isCurrentPort);
+    const remote = bestPaying(remoteQuotes, totalQty, quotedBid);
+    const remoteSoldQty = remote ? Math.min(totalQty, remote.bidQty) : 0;
+    const remoteBestBidMinor = remote?.bestBidMinor ?? null;
+    const remoteValueMinor = remoteBestBidMinor !== null ? remoteBestBidMinor * remoteSoldQty : null;
+    const remoteUnsoldQty = remote ? totalQty - remoteSoldQty : 0;
+    const remoteBestPortId = remote ? normalizeCorridorHubId(remote.portId || remote.venue || remote.portName) : null;
+    const remoteBestPortName = remote ? remote.portName || remote.portId || remote.venue : null;
     const haulUpliftMinor =
       remoteValueMinor !== null && localBidUnitMinor !== null
         ? remoteValueMinor - localValueMinor
@@ -16045,15 +16071,6 @@ export function buildCargoLiquidationPlan(
             ? "Sell Local"
             : "No Local Bid";
 
-    const sellLocalCommand =
-      localBidListingId !== null && localSellQty > 0
-        ? formatOneClickSellCommand(localBidListingId, localSellQty)
-        : null;
-    const lockerVaultId = trade?.locker?.vaultId ?? null;
-    const sellLockerCommand =
-      localBidListingId !== null && lockerSellQty > 0 && lockerVaultId !== null
-        ? formatOneClickSellCommand(localBidListingId, lockerSellQty, false, lockerVaultId)
-        : null;
     const plotHaulCommand =
       remoteBestPortId && CORRIDOR_VENUE_WORD_SET.has(remoteBestPortId)
         ? `+ship/plan ${remoteBestPortId}`
@@ -16073,7 +16090,7 @@ export function buildCargoLiquidationPlan(
       localBidListingId,
       localBidUnitMinor,
       localBidQty,
-      localSellQty,
+      localSellQty: sale.sellQty,
       localValueMinor,
       localUnsoldQty: totalQty - localSoldQty,
       remoteBestPortId,
@@ -16091,9 +16108,11 @@ export function buildCargoLiquidationPlan(
       bestAction,
       bestActionLabel,
       bestValueMinor,
-      sellLocalCommand,
-      lockerSellQty,
-      sellLockerCommand,
+      sellLocalCommand: sale.sellCommand,
+      lockerSellQty: sale.lockerSellQty,
+      sellLockerCommand: sale.sellLockerCommand,
+      loadLockerQty: sale.loadQty,
+      loadLockerCommand: sale.loadCommand,
       plotHaulCommand,
       refineQuoteCommand,
     });
@@ -16235,9 +16254,10 @@ export interface IndustryQueueOrderSummary {
   recipe: string;
   quantity: number;
   phase: ParsedIndustryOrderCard["phase"];
-  canDeliverFromHold: boolean;
+  /** Whether the stock that a delivery takes from has some of the bill (`deskStockLines`). */
+  canDeliverHeld: boolean;
   deliverCommand: string | null;
-  /** Bill goods in the locker: a delivery takes them only once they are in the hold. */
+  /** With a ship docked here, bill goods in the locker can be delivered only once they are in its hold. */
   loadFromLockerCommand: string | null;
   buyCommand: string;
   collectCommand: string;
@@ -16268,7 +16288,8 @@ export function buildIndustryQueueTracker(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): IndustryQueueTrackerPlan {
   const stowed = collectStowedQuantities(trade);
-  const held = collectHoldQuantities(trade);
+  const held = unitsByGood(deskStockLines(trade), deliverableUnits);
+  const loadable = unitsByGood(shipDockedHere(trade) ? lockerLines(trade) : [], (line) => line.movableQty ?? 0);
   const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
   const activeOrders = (orders ?? []).filter((o) => o.phase !== "closed");
 
@@ -16284,6 +16305,7 @@ export function buildIndustryQueueTracker(
 
   const neededByGood = new Map<string, number>();
   const orderSummaries: IndustryQueueOrderSummary[] = [];
+  let firstBuy: ParsedIndustryOrderCard | null = null;
 
   for (const ord of activeOrders) {
     if (ord.phase === "ready") readyCount += 1;
@@ -16294,6 +16316,7 @@ export function buildIndustryQueueTracker(
     let deliverableLines = 0;
     let firstDeliverCmd: string | null = null;
     let loadFromLockerCommand: string | null = null;
+    let goodsCoverBill = (ord.shortfalls ?? []).length > 0;
     const prefix = ord.facility === "yard" ? "+yard" : "+works";
 
     if (ord.phase === "needs_bill") {
@@ -16304,6 +16327,7 @@ export function buildIndustryQueueTracker(
         neededByGood.set(slug, (neededByGood.get(slug) ?? 0) + req);
         const have = held.get(slug) ?? 0;
         if (have < req) loadFromLockerCommand ??= lockerToHoldMove(trade, slug, req - have)?.command ?? null;
+        if (have + (loadable.get(slug) ?? 0) < req) goodsCoverBill = false;
         if (have > 0) {
           deliverableLines += 1;
           if (!firstDeliverCmd) {
@@ -16313,8 +16337,9 @@ export function buildIndustryQueueTracker(
       }
     }
 
-    const canDeliverFromHold = deliverableLines > 0;
-    if (canDeliverFromHold) deliverableOrderCount += 1;
+    const canDeliverHeld = deliverableLines > 0;
+    if (canDeliverHeld) deliverableOrderCount += 1;
+    if (ord.phase === "needs_bill" && ord.buyCommand && !goodsCoverBill) firstBuy ??= ord;
     const deliverCommand =
       deliverableLines >= 2 ? `${prefix}/deliver ${ord.orderId}=all` : firstDeliverCmd;
 
@@ -16324,7 +16349,7 @@ export function buildIndustryQueueTracker(
       recipe: ord.recipe,
       quantity: ord.quantity,
       phase: ord.phase,
-      canDeliverFromHold,
+      canDeliverHeld,
       deliverCommand,
       loadFromLockerCommand,
       buyCommand: ord.buyCommand,
@@ -16332,11 +16357,11 @@ export function buildIndustryQueueTracker(
     });
   }
 
-  // Pick single highest-leverage next action: Collect > Deliver from Hold > Load from Locker > Buy Bill
+  // Pick single highest-leverage next action: Collect > Deliver Held > Load from Locker > Buy Bill, which
+  // is never the advice for an order whose goods the player already has.
   const firstReady = orderSummaries.find((o) => o.phase === "ready" && o.collectCommand);
-  const firstDeliver = orderSummaries.find((o) => o.canDeliverFromHold && o.deliverCommand);
+  const firstDeliver = orderSummaries.find((o) => o.canDeliverHeld && o.deliverCommand);
   const firstLoad = orderSummaries.find((o) => o.loadFromLockerCommand);
-  const firstBuy = orderSummaries.find((o) => o.phase === "needs_bill" && o.buyCommand);
   if (firstReady) {
     priorityActionLabel = `Collect #${firstReady.orderId} (${firstReady.recipe})`;
     priorityActionCommand = firstReady.collectCommand;
@@ -17834,9 +17859,12 @@ export interface HistoryPriceSignalPlan {
   buyDipQuoteCommand: string | null;
   recommendedSellQty: number;
   sellPeakCommand: string | null;
-  /** The locker's part of the same bid. A sale takes from the hold unless it names the locker. */
+  /** The locker's part of the same bid, when it is a player's own. */
   lockerSellQty: number;
   sellLockerCommand: string | null;
+  /** The locker's part of a port house's bid, which buys from the hold only. */
+  loadLockerQty: number;
+  loadLockerCommand: string | null;
   depthCommand: string | null;
   refreshHistoryCommand: string | null;
   quickScanGoods: HistoryQuickScanGood[];
@@ -17892,6 +17920,8 @@ export function buildHistoryPriceSignalAdvisor(
       sellPeakCommand: null,
       lockerSellQty: 0,
       sellLockerCommand: null,
+      loadLockerQty: 0,
+      loadLockerCommand: null,
       depthCommand: null,
       refreshHistoryCommand: quickScanGoods[0]?.historyCommand ?? "+market/history tacsim:metals",
       quickScanGoods,
@@ -17900,7 +17930,6 @@ export function buildHistoryPriceSignalAdvisor(
 
   const goodLabel = history.goodLabel.trim();
   const goodId = normalizeGoodSlug(goodLabel);
-  const heldQty = collectHoldQuantities(trade).get(goodId) ?? 0;
   const stowedQty = collectStowedQuantities(trade).get(goodId) ?? 0;
 
   let liveAskMinor: number | null = null;
@@ -17917,15 +17946,13 @@ export function buildHistoryPriceSignalAdvisor(
   }
 
   let liveBidMinor: number | null = null;
-  let liveBidListingId: number | null = null;
-  let liveBidQty = 0;
+  let liveBid: TradeAnalyzerListingLike | null = null;
   for (const row of trade?.bids ?? []) {
     if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0 || row.funded === false) continue;
     if (normalizeGoodSlug(row.goodId || row.itemName) !== goodId) continue;
     if (liveBidMinor === null || row.unitPriceMinor > liveBidMinor) {
       liveBidMinor = Math.trunc(row.unitPriceMinor);
-      liveBidListingId = typeof row.listingId === "number" && row.listingId > 0 ? Math.trunc(row.listingId) : null;
-      liveBidQty = Math.trunc(row.quantity);
+      liveBid = row;
     }
   }
 
@@ -17978,9 +18005,7 @@ export function buildHistoryPriceSignalAdvisor(
     liveAskListingId !== null && liveAskMinor !== null
       ? Math.min(10, liveAskQty, freeMassT, affordableUnits(knownCreditsMinor(trade), liveAskMinor))
       : 0;
-  const recommendedSellQty = liveBidListingId !== null ? Math.min(heldQty, liveBidQty) : 0;
-  const lockerSellQty =
-    liveBidListingId !== null ? Math.min(stowedQty - heldQty, liveBidQty - recommendedSellQty) : 0;
+  const sale = planLocalSale(trade, goodId, liveBid);
 
   const isBuyDip = liveAskVsAvgPct !== null && liveAskVsAvgPct <= -10;
   const isSellPeak = liveBidVsAvgPct !== null && liveBidVsAvgPct >= 10;
@@ -17993,10 +18018,12 @@ export function buildHistoryPriceSignalAdvisor(
     verdict = "sell_peak";
     verdictLabel = `Sell Peak (+${liveBidVsAvgPct}%)`;
     advisoryNote =
-      recommendedSellQty > 0
-        ? `Live bid sits +${liveBidVsAvgPct}% above ${rows.length}w avg — strong window to offload ${recommendedSellQty} unit(s) from the hold.`
-        : lockerSellQty > 0
-        ? `Live bid sits +${liveBidVsAvgPct}% above ${rows.length}w avg — sell ${lockerSellQty} unit(s) from the locker.`
+      sale.sellQty > 0
+        ? `Live bid sits +${liveBidVsAvgPct}% above ${rows.length}w avg — strong window to offload ${sale.sellQty} unit(s) from the hold.`
+        : sale.lockerSellQty > 0
+        ? `Live bid sits +${liveBidVsAvgPct}% above ${rows.length}w avg — sell ${sale.lockerSellQty} unit(s) from the locker.`
+        : sale.loadQty > 0
+        ? `Live bid sits +${liveBidVsAvgPct}% above ${rows.length}w avg — load ${sale.loadQty} unit(s) from the locker into the hold, then sell them.`
         : `Live bid sits +${liveBidVsAvgPct}% above ${rows.length}w avg — bring stock here to lock in elevated bids.`;
   } else if (isBuyDip) {
     verdict = "buy_dip";
@@ -18028,16 +18055,12 @@ export function buildHistoryPriceSignalAdvisor(
       liveAskListingId !== null && recommendedBuyQty > 0
         ? `+market/quote ${liveAskListingId}=${recommendedBuyQty}`
         : null,
-    recommendedSellQty,
-    sellPeakCommand:
-      liveBidListingId !== null && recommendedSellQty > 0
-        ? formatOneClickSellCommand(liveBidListingId, recommendedSellQty)
-        : null,
-    lockerSellQty,
-    sellLockerCommand:
-      liveBidListingId !== null && lockerSellQty > 0 && trade?.locker?.vaultId
-        ? formatOneClickSellCommand(liveBidListingId, lockerSellQty, false, trade.locker.vaultId)
-        : null,
+    recommendedSellQty: sale.sellQty,
+    sellPeakCommand: sale.sellCommand,
+    lockerSellQty: sale.lockerSellQty,
+    sellLockerCommand: sale.sellLockerCommand,
+    loadLockerQty: sale.loadQty,
+    loadLockerCommand: sale.loadCommand,
     depthCommand: `+market/depth tacsim:${goodId}`,
     refreshHistoryCommand: `+market/history tacsim:${goodId}`,
     quickScanGoods,
@@ -21100,41 +21123,26 @@ function resolveGoodAskMinorWithRef(
   return best ?? WAVE_PL_GOOD_REF_MINOR[slug] ?? 10_000;
 }
 
+/** The one bid that pays the most for `qty` units, here or at another port, else the catalog's price. */
 function resolveGoodBestBidMinorWithRef(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   slug: string,
+  qty: number,
 ): { bidMinor: number; bidQty: number; portName: string; isLive: boolean } {
-  let best: number | null = null;
-  let bidQty = Number.POSITIVE_INFINITY;
-  let portName = trade?.portName?.trim() || trade?.venueId?.trim() || "Local";
-  let isLive = false;
-  for (const b of trade?.bids ?? []) {
-    if (b.funded === false) continue;
-    const s = (b.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
-    if (s === slug && b.unitPriceMinor > 0) {
-      if (best === null || b.unitPriceMinor > best) {
-        best = b.unitPriceMinor;
-        bidQty = b.quantity;
-        isLive = true;
-      }
-    }
-  }
-  const bq = trade?.marketBulletins?.byGood?.[slug] ?? [];
-  for (const q of bq) {
-    if (typeof q.bestBidMinor === "number" && q.bestBidMinor > 0) {
-      if (best === null || q.bestBidMinor > best) {
-        best = q.bestBidMinor;
-        bidQty = q.bidQty;
-        portName = (q.portName || q.portId || "").trim() || portName;
-        isLive = true;
-      }
-    }
-  }
+  const here = trade?.portName?.trim() || trade?.venueId?.trim() || "Local";
+  const offers = [
+    ...localBidLevels(trade, slug).map((level) => ({ ...level, portName: here })),
+    ...(trade?.marketBulletins?.byGood?.[slug] ?? []).map((q) => ({
+      ...quotedBid(q),
+      portName: (q.portName || q.portId || "").trim() || here,
+    })),
+  ];
+  const best = bestPaying(offers, qty, (offer) => offer);
   return {
-    bidMinor: best ?? WAVE_PL_GOOD_REF_MINOR[slug] ?? 10_000,
-    bidQty,
-    portName: isLive ? portName : "Reference",
-    isLive,
+    bidMinor: best?.unitMinor ?? WAVE_PL_GOOD_REF_MINOR[slug] ?? 10_000,
+    bidQty: best?.qty ?? Number.POSITIVE_INFINITY,
+    portName: best?.portName ?? "Reference",
+    isLive: best !== null,
   };
 }
 
@@ -21297,7 +21305,7 @@ export function buildWorkshopThroughputOptimizer(
       craftable = Math.min(craftable, Math.floor(have / Math.max(1, ing.qty)));
     }
     const stowedCraftableBatches = Number.isFinite(craftable) ? Math.max(0, craftable) : 0;
-    const outBid = resolveGoodBestBidMinorWithRef(trade, r.outputGood);
+    const outBid = resolveGoodBestBidMinorWithRef(trade, r.outputGood, r.outputQty);
     const outputValueMinor = outBid.bidMinor * Math.min(r.outputQty, outBid.bidQty);
     const netMarginMinor = outputValueMinor - inputCostMinor;
     const netMinorPerWorkUnit = Math.round(netMarginMinor / Math.max(1, r.workUnits));
@@ -21717,7 +21725,7 @@ export function buildRigBatteryEndurancePlanner(
   const rows: RigBatteryEnduranceRow[] = [];
 
   for (const ore of RIG_ENDURANCE_ORES) {
-    const bidInfo = resolveGoodBestBidMinorWithRef(trade, ore.slug);
+    const bidInfo = resolveGoodBestBidMinorWithRef(trade, ore.slug, ore.hopperCapT);
     for (const r of RIG_RICHNESS_YIELDS) {
       const cyclesToFill = Math.ceil(ore.hopperCapT / r.yieldT);
       const drillEnergyCu = cyclesToFill * RIG_DRILL_CYCLE_CU;
@@ -21812,7 +21820,7 @@ export function buildRelayManufacturingAdvisor(
   const alloysAskMinor = resolveGoodAskMinorWithRef(trade, "structural_alloys");
   const rawBoards = resolveGoodAskMinorWithRef(trade, "instrument_boards");
   const boardsAskMinor = rawBoards === 10_000 ? 90_000 : rawBoards;
-  const blankBid = resolveGoodBestBidMinorWithRef(trade, "relay_blank");
+  const blankBid = resolveGoodBestBidMinorWithRef(trade, "relay_blank", 1);
   const relayBlankMarketMinor = blankBid.isLive ? blankBid.bidMinor : 200_000;
 
   const blankCraftInputMinor = 2 * alloysAskMinor + boardsAskMinor;
@@ -22867,7 +22875,7 @@ export function buildVendorOreIntakeSaturationAdvisor(
     let worksRefinedPerOre = 0;
     let refinePremPerOre = 0;
     if (spec.worksRecipeId && spec.worksOrePerBatch > 0) {
-      const outBid = resolveGoodBestBidMinorWithRef(trade, spec.worksOutputGood);
+      const outBid = resolveGoodBestBidMinorWithRef(trade, spec.worksOutputGood, spec.worksOutPerBatch);
       worksRefinedPerOre = Math.floor(
         (outBid.bidMinor * Math.min(spec.worksOutPerBatch, outBid.bidQty)) / spec.worksOrePerBatch,
       );
@@ -23348,7 +23356,7 @@ export function buildOrbitalClusterMiningPlanner(
   const laserIcMinutesToFill = Math.ceil((laserCyclesToFill * ORBITAL_LASER_CYCLE_SECS) / 60); // 22 min
 
   const rows: OrbitalClusterMiningRow[] = WAVE_PR_ORBITAL_CLUSTERS.map((spec) => {
-    const { bidMinor, bidQty } = resolveGoodBestBidMinorWithRef(trade, spec.bestOreSlug);
+    const { bidMinor, bidQty } = resolveGoodBestBidMinorWithRef(trade, spec.bestOreSlug, ORBITAL_DRAY_P_HOLD_TONNES);
     const fullHoldGrossMinor = Math.min(ORBITAL_DRAY_P_HOLD_TONNES, bidQty) * bidMinor;
     const creditsPerIcHourMinor = Math.floor((fullHoldGrossMinor * 60) / Math.max(1, laserIcMinutesToFill));
     const heatClaimed = ORBITAL_LASER_BASE_HEAT;
@@ -23769,13 +23777,16 @@ export function buildNpcHaulerCompetitionAdvisor(
     let bestAsk: { portId: string; portName: string; unitMinor: number; qty: number } | null = null;
     let bestBid: { portId: string; portName: string; unitMinor: number; qty: number } | null = null;
     let bestSpread = 0;
+    let lotTonnes = 0;
 
     for (const a of asks) {
       for (const b of bids) {
         if (a.portId === b.portId) continue;
         const sp = b.unitMinor - a.unitMinor;
-        if (sp > bestSpread) {
+        const lot = Math.min(VESTA_HAULER_LOT_TONNES, a.qty, b.qty);
+        if (sp * lot > bestSpread * lotTonnes) {
           bestSpread = sp;
+          lotTonnes = lot;
           bestAsk = a;
           bestBid = b;
         }
@@ -23784,7 +23795,6 @@ export function buildNpcHaulerCompetitionAdvisor(
     if (!bestAsk || !bestBid || bestSpread <= 0) continue;
 
     const grossMarginPermille = Math.floor((bestSpread * 1000) / bestAsk.unitMinor);
-    const lotTonnes = Math.min(VESTA_HAULER_LOT_TONNES, bestAsk.qty, bestBid.qty);
     const lotProfitMinor = bestSpread * lotTonnes;
     const isVesta = VESTA_HAULER_GOODS.has(slug);
 
@@ -27774,17 +27784,28 @@ const WAVE_QD_WEAPON_MOUNTS: readonly WeaponMountCraftDef[] = [
 /** A port's bid for each kind of part takes this many, then one more an IC day. */
 const PART_BUYBACK_CAP = 4;
 
-/** What this port pays for a batch of parts now: into its live bids, or at the list bid. */
+/**
+ * What this port pays for a batch of parts now, into the bids that it can still pay. A bid that is
+ * filled or unfunded stays on the board and buys nothing. The list bid stands in only for a part with
+ * no bid on the board that has been read.
+ */
 function portPartSale(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   partId: string,
   listBidMinor: number,
   outputQty: number,
 ): { buybackUnitMinor: number; sellableQty: number; batchBuybackMinor: number } {
-  const live = localBidLevels(trade, partId);
-  const levels = live.length > 0 ? live : [{ unitMinor: listBidMinor, qty: PART_BUYBACK_CAP }];
+  const posted = (trade?.bids ?? [])
+    .filter((b) => b.unitPriceMinor > 0 && normalizeGoodSlug(b.goodId) === normalizeGoodSlug(partId))
+    .map((b) => b.unitPriceMinor);
+  const levels =
+    posted.length > 0 ? localBidLevels(trade, partId) : [{ unitMinor: listBidMinor, qty: PART_BUYBACK_CAP }];
   const { filledQty, totalMinor } = priceFromBook(levels, outputQty);
-  return { buybackUnitMinor: levels[0]!.unitMinor, sellableQty: filledQty, batchBuybackMinor: totalMinor };
+  return {
+    buybackUnitMinor: levels[0]?.unitMinor ?? Math.max(...posted),
+    sellableQty: filledQty,
+    batchBuybackMinor: totalMinor,
+  };
 }
 
 export interface WeaponMountCraftRow {

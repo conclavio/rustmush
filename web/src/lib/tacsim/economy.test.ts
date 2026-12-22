@@ -3979,6 +3979,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave OV: computes cargo portfolio liquidation vs haul vs refine and Port Locker rent break-even", () => {
     const trade = {
       venueId: "ceres",
+      hullDocked: true,
+      hullPort: "ceres_port",
       portName: "Ceres Freeport",
       creditsMinor: 100_000,
       bids: [
@@ -3990,8 +3992,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         cargoKg: 30_000,
         cargoMaxKg: 100_000,
         cargoLines: [
-          { good: "metal_ore", qty: 20 },
-          { good: "volatiles", qty: 10 },
+          { good: "metal_ore", qty: 20, movableQty: 20 },
+          { good: "volatiles", qty: 10, movableQty: 10 },
         ],
       },
       locker: {
@@ -4003,7 +4005,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         rateMinor: 1_000, // 10cr/day for 10t
         arrearsMinor: 0,
         items: [
-          { good: "metals", qty: 10 },
+          { good: "metals", qty: 10, movableQty: 10 },
         ],
       },
       marketBulletins: {
@@ -4117,6 +4119,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const trade = {
       venueId: "ceres",
+      hullDocked: true,
+      hullPort: "ceres_port",
       portName: "Ceres Freeport",
       creditsMinor: 300_000,
       asks: [
@@ -4133,8 +4137,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         cargoKg: 2_000,
         cargoMaxKg: 100_000,
         cargoLines: [
-          { good: "structural_alloys", qty: 2 },
-          { good: "industrial_parts", qty: 1 },
+          { good: "structural_alloys", qty: 2, movableQty: 2 },
+          { good: "industrial_parts", qty: 1, movableQty: 1 },
         ],
       },
     };
@@ -4394,6 +4398,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave PA: discovers 3-port triangle trade loops net of fuel/provisions/share and scores 24-week mean-reversion signals", () => {
     const trade = {
       venueId: "ceres",
+      hullDocked: true,
+      hullPort: "ceres_port",
       portName: "Ceres Freeport",
       creditsMinor: 5_000_000, // 50,000cr
       asks: [
@@ -4409,7 +4415,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         cargoMaxKg: 100_000,
         cargoL: 0,
         cargoMaxL: 120_000,
-        cargoLines: [{ good: "instrument_boards", qty: 10 }],
+        cargoLines: [{ good: "instrument_boards", qty: 10, movableQty: 10 }],
       },
       marketBulletins: {
         byGood: {
@@ -4892,12 +4898,14 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave PH: ranks system-wide commodity spreads with volume caps and audits industrial supply-chain bottlenecks", () => {
     const trade = {
       venueId: "ceres",
+      hullDocked: true,
+      hullPort: "ceres_port",
       creditsMinor: 100_000, // 1,000.00cr
       stowage: {
         vaultId: 201,
         cargoMaxKg: 60_000, // 60t
         cargoMaxL: 80_000, // 80 m3 -> industrial_parts (2,300 L/t) caps at 34t!
-        cargoLines: [{ good: "metals", qty: 10 }],
+        cargoLines: [{ good: "metals", qty: 10, movableQty: 10 }],
       },
       locker: {
         open: true,

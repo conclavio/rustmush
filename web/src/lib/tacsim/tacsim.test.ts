@@ -4678,7 +4678,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           tank_limit_kg: 80000,
           stores_days: 3,
           stores_limit_days: 120,
-          items: [{ good: "tacsim:metals", label: "Metal Concentrate", qty: 60 }],
+          items: [{ good: "tacsim:metals", label: "Metal Concentrate", qty: 60, movable_qty: 60 }],
         },
       },
     });
@@ -5404,7 +5404,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           tank_limit_kg: 80000,
           stores_days: 0,
           stores_limit_days: 120,
-          items: [{ good: "metals", label: "Metals", qty: 5 }],
+          items: [{ good: "metals", label: "Metals", qty: 5, movable_qty: 5 }],
         },
       },
     });
@@ -6027,9 +6027,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       provisionsCrewDays: 10,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "metals", label: "metal concentrate", qty: 30, unit: "t", massKg: 30000 },
-        { good: "volatiles", label: "water ice", qty: 10, unit: "t", massKg: 10000 },
-        { good: "propellant", label: "reaction mass", qty: 40, unit: "t", massKg: 40000 },
+        { good: "metals", label: "metal concentrate", qty: 30, movableQty: 30, unit: "t", massKg: 30000 },
+        { good: "volatiles", label: "water ice", qty: 10, movableQty: 10, unit: "t", massKg: 10000 },
+        { good: "propellant", label: "reaction mass", qty: 40, movableQty: 40, unit: "t", massKg: 40000 },
       ],
     };
     const offers = computeSellableCargoOffers(bids, stowage);
@@ -6125,8 +6125,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           stores_days: 10,
           stores_limit_days: 120,
           items: [
-            { good: "metals", label: "metal concentrate", qty: 30, unit: "t", mass_kg: 30000 },
-            { good: "volatiles", label: "water ice", qty: 10, unit: "t", mass_kg: 10000 },
+            { good: "metals", label: "metal concentrate", qty: 30, movable_qty: 30, unit: "t", mass_kg: 30000 },
+            { good: "volatiles", label: "water ice", qty: 10, movable_qty: 10, unit: "t", mass_kg: 10000 },
           ],
         },
       },
@@ -6688,7 +6688,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const bestBid = pickBestFundedVendorBid(bids, {
       ...stowageLowFuel,
       cargoKg: 30_000,
-      cargoLines: [{ good: "metal_concentrate", label: "Metal Concentrate", qty: 30, unit: "t", massKg: 30_000 }],
+      cargoLines: [{ good: "metal_concentrate", label: "Metal Concentrate", qty: 30, movableQty: 30, unit: "t", massKg: 30_000 }],
     });
     expect(bestBid?.bid.listingId).toBe(501);
     expect(bestBid?.qty).toBe(30);
@@ -6870,7 +6870,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           tank_limit_kg: 80_000,
           stores_days: 10,
           stores_limit_days: 120,
-          items: [{ good: "metal_concentrate", label: "Metal Concentrate", qty: 30, unit: "t", mass_kg: 30_000 }],
+          items: [{ good: "metal_concentrate", label: "Metal Concentrate", qty: 30, movable_qty: 30, unit: "t", mass_kg: 30_000 }],
         },
       },
     });
@@ -7146,7 +7146,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           tank_limit_kg: 80_000,
           stores_days: 10,
           stores_limit_days: 120,
-          items: [{ good: "metals", label: "Metals", qty: 20, unit: "t", mass_kg: 20_000 }],
+          items: [{ good: "metals", label: "Metals", qty: 20, movable_qty: 20, unit: "t", mass_kg: 20_000 }],
         },
       },
     });

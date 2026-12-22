@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  auditIndustryOrder,
   buildCargoLiquidationPlan,
   buildDebtSolvencyPlan,
   buildGroundWeaponMountCraftAdvisor,
@@ -14,8 +15,11 @@ import {
   buildJobAndTradeStackPlan,
   buildLockerEconomicsAdvisor,
   buildNetWorthAllocationAdvisor,
+  buildNpcHaulerCompetitionAdvisor,
   buildOptimalCargoMixPlan,
+  buildOrbitalClusterMiningPlanner,
   buildRoundTripCircuitPlan,
+  deskStockLines,
   formatEscortAcceptCommand,
   formatEscortPostByModeCommand,
   formatHaulAcceptCommand,
@@ -32,11 +36,16 @@ import {
   computeBidProfitPreview,
   computeBulletinSpreadMatrix,
   computeCargoPortfolioSummary,
+  computeSellableCargoOffers,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   estimateDestinationCargoNetPnl,
+  evaluateGroundChartSites,
+  evaluateHaulPostReadiness,
+  evaluateHistoryLiveBookContext,
   evaluateSailingOrderLegPreview,
   evaluateSailingPlanPnl,
+  evaluateWorksRecipeMargin,
   formatCargoNetPnl,
   matchesExchangeSearchAndFilter,
   planPortLockerBulkMoves,
@@ -69,6 +78,12 @@ function frameWith(hold: Json[], locker: Json[] = []): Json {
     items: locker.map((over) => ({ ...row, ...over })),
   };
   return frame;
+}
+
+/** The first bid that the server's frame lists, which is a port house's, with other values. */
+function bidRow(over: Json): Json {
+  const listings = serverFrame()["listings"] as Json[];
+  return { ...listings.find((row) => row["side"] === "bid" && row["is_personal"] === false)!, ...over };
 }
 
 const UNKNOWN: Json = {
@@ -189,51 +204,147 @@ describe("a best price covers only the units at it (B-041)", () => {
     expect(leg.estTotalMinor).toBe(100 + 69 * 45_000);
     expect(leg.estTripProfitMinor).toBe(60 * 52_000 - (100 + 59 * 45_000));
   });
+
+  it("counts what the credits buy down the asks, not at the cheapest price", () => {
+    const ask = decode(serverFrame()).asks[0]!;
+    const poor = {
+      ...trade,
+      creditsMinor: 1_000_000,
+      asks: [
+        { ...ask, goodId: "structural_alloys", unitPriceMinor: 45_000, quantity: 7_000 },
+        { ...ask, goodId: "structural_alloys", unitPriceMinor: 100, quantity: 1 },
+      ],
+    };
+    const leg = evaluateSailingOrderLegPreview(
+      "buy", "structural_alloys", "count", 50, null, "stickney", poor, poor.stowage,
+    )!;
+    expect(leg).toMatchObject({ affordableQty: 23, shortCredits: true, recommendedClampQty: 23 });
+    expect(evaluateHistoryLiveBookContext("structural_alloys", null, null, poor, poor.stowage)).toMatchObject({
+      liveAskQty: 7_001,
+      affordableBuyUnits: 23,
+    });
+  });
+
+  describe("and one high bid for a unit never hides the port that takes the rest", () => {
+    const cargo = frameWith([{ good: "structural_alloys", qty: 50, movable_qty: 50 }]);
+    cargo["market_bulletins"] = {
+      by_good: {
+        structural_alloys: [
+          quote("titan", { best_bid_minor: 77_000, best_bid_qty: 1, bid_qty: 721 }),
+          quote("ceres", { best_bid_minor: 52_000, best_bid_qty: 400, bid_qty: 400, best_ask_minor: 20_000, best_ask_qty: 90 }),
+          quote("stickney", { best_bid_minor: 51_000, best_bid_qty: 400, bid_qty: 400 }),
+        ],
+      },
+    };
+    const held = decode(cargo);
+
+    it("in the value of the hold and of a works batch", () => {
+      expect(computeCargoPortfolioSummary(held, held.stowage).estimatedBestMarketValueMinor).toBe(50 * 52_000);
+      const recipe = { id: "structural_alloys", inputsSummary: "5 metals", outputSummary: "4 structural_alloys" };
+      expect(evaluateWorksRecipeMargin(recipe, held, held.stowage)).toMatchObject({
+        outputValueMinor: 4 * 52_000,
+        bestSellPortName: "ceres",
+      });
+    });
+
+    it("in the spreads", () => {
+      const [row] = computeBulletinSpreadMatrix({ marketBulletins: held.marketBulletins });
+      expect(row).toMatchObject({ sellPortId: "stickney", bookDepthQty: 90, estLoadProfitMinor: 90 * 31_000 });
+      const lane = buildNpcHaulerCompetitionAdvisor(held).rows.find((r) => r.goodSlug === "structural_alloys")!;
+      expect(lane).toMatchObject({ destPortId: "stickney", lotProfitMinor: lane.lotTonnes * 31_000 });
+      expect(lane.lotTonnes).toBeGreaterThan(1);
+    });
+
+    it("on the ground chart and the cluster planner, against the server's own bulletin", () => {
+      const real = decode(serverFrame());
+      const { bestOverall } = evaluateGroundChartSites(
+        [{ letter: "A", best: "carbon, rich", best_line: "", passage: "", here: false } as never],
+        "carbon",
+        real,
+        real.stowage,
+      );
+      // Stickney pays 60 cr for 20 t of carbon ore, and Ligeia Terminal 55 cr for 120 t.
+      expect(bestOverall).toMatchObject({ bestPortLabel: "Ligeia Terminal", estHoldGrossMinor: 100 * 5_500 });
+      const small = { ...real, marketBulletins: held.marketBulletins };
+      small.marketBulletins!.byGood["metal_ore"] = small.marketBulletins!.byGood["structural_alloys"]!;
+      const row = buildOrbitalClusterMiningPlanner(small).rows.find((r) => r.bestOreSlug === "metal_ore")!;
+      expect(row.fullHoldGrossMinor).toBeGreaterThan(77_000);
+    });
+  });
 });
 
-describe("sales and deliveries take from the hold (B-042)", () => {
-  const bids = [{ listingId: 134, goodId: "metals", quantity: 9, unitPriceMinor: 20_000, funded: true }];
-  const trade = (hold: number, locker: number): TradeAnalyzerSnapshotLike => ({
-    venueId: "ceres",
-    bids,
-    stowage: {
-      vaultId: 41,
-      cargoKg: 0,
-      cargoMaxKg: 100_000,
-      cargoL: 0,
-      cargoMaxL: 120_000,
-      cargoLines: hold > 0 ? [{ good: "metals", qty: hold }] : [],
-    },
-    locker: {
-      open: true,
-      vaultId: 77,
-      items: [{ good: "metals", qty: locker, movableQty: locker, unitMassKg: 1_000, unitVolumeL: 400 }],
-    },
-  });
+describe("sales and deliveries take from where the server takes them (B-042)", () => {
+  const PLANT = "tacsim.part.plant.light_mk1";
+  const HOUSE = { id: 134, good: "metals", available_qty: 9, unit_price_minor: 20_000 };
+  const PLAYER = { ...HOUSE, is_personal: true };
 
-  it("sells the hold's stock, and the locker's only by name", () => {
-    expect(buildCargoLiquidationPlan(trade(0, 5)).rows[0]).toMatchObject({
-      sellLocalCommand: null,
-      sellLockerCommand: "+market/sell 134=5 from=77",
-    });
-    expect(buildCargoLiquidationPlan(trade(2, 5)).rows[0]).toMatchObject({
-      sellLocalCommand: "+market/sell 134=2",
-      sellLockerCommand: "+market/sell 134=5 from=77",
-    });
+  /** `hold` and `locker` are lots in the shape of the server's rows, and `bid` is one of its bids. */
+  function desk(hold: Json[], locker: Json[], bid: Json, ship: Json | null = {}): PortTradeSnapshot {
+    const frame = frameWith(hold, locker);
+    frame["listings"] = [bidRow(bid)];
+    frame["ship"] = ship && { ...(frame["ship"] as Json), ...ship };
+    return decode(frame);
+  }
+  const metals = (qty: number, loose = qty): Json[] => (qty > 0 ? [{ good: "metals", qty, movable_qty: loose }] : []);
+  const signal = (trade: PortTradeSnapshot) => {
     const week = { week: "w1", askMajor: null, bidMajor: 1 };
-    const signal = buildHistoryPriceSignalAdvisor(
+    return buildHistoryPriceSignalAdvisor(
       { goodLabel: "metals", rowsNewestFirst: [week, week], askAvgMajor: null, bidAvgMajor: 100 } as never,
-      trade(2, 5),
+      trade,
     );
-    expect(signal).toMatchObject({
-      sellPeakCommand: "+market/sell 134=2",
-      sellLockerCommand: "+market/sell 134=5 from=77",
+  };
+
+  it("loads the locker's goods for a port house, which buys from a docked hold only", () => {
+    const trade = desk(metals(0), metals(5), HOUSE);
+    const load = `@inv/move 77/metals:5=${trade.stowage.vaultId}`;
+    expect(buildCargoLiquidationPlan(trade).rows[0]).toMatchObject({
+      sellLocalCommand: null,
+      sellLockerCommand: null,
+      loadLockerQty: 5,
+      loadLockerCommand: load,
+    });
+    expect(signal(trade)).toMatchObject({ sellPeakCommand: null, sellLockerCommand: null, loadLockerCommand: load });
+    expect(signal(trade).advisoryNote).toContain("load 5 unit(s) from the locker into the hold, then sell them");
+
+    const both = desk(metals(6), metals(5), HOUSE);
+    expect(buildCargoLiquidationPlan(both).rows[0]).toMatchObject({
+      sellLocalCommand: "+market/sell 134=6",
+      loadLockerQty: 3,
     });
   });
 
-  it("delivers what the hold carries, and offers to load the rest", () => {
-    const order = {
-      orderId: "12",
+  it("names the locker as the source for a player's own bid", () => {
+    const trade = desk(metals(2), metals(5), PLAYER);
+    const sale = {
+      sellLockerCommand: "+market/sell 134=5 from=77",
+      loadLockerCommand: null,
+    };
+    expect(buildCargoLiquidationPlan(trade).rows[0]).toMatchObject({ sellLocalCommand: "+market/sell 134=2", ...sale });
+    expect(signal(trade)).toMatchObject({ sellPeakCommand: "+market/sell 134=2", ...sale });
+  });
+
+  it("sells loose goods and one part at a time, and no sealed lot", () => {
+    const sealed = desk(metals(7, 5), [], HOUSE);
+    expect(buildCargoLiquidationPlan(sealed).rows[0]!.sellLocalCommand).toBe("+market/sell 134=5");
+    expect(signal(sealed).sellPeakCommand).toBe("+market/sell 134=5");
+    expect(computeSellableCargoOffers(sealed.bids, sealed.stowage)[0]).toMatchObject({ sellQty: 5, sellAll: false });
+    const parts = desk([{ good: PLANT, qty: 4, movable_qty: 0 }], [], { ...HOUSE, good: PLANT });
+    expect(buildCargoLiquidationPlan(parts).rows[0]!.sellLocalCommand).toBe("+market/sell 134=1");
+    expect(computeSellableCargoOffers(parts.bids, parts.stowage)[0]).toMatchObject({ sellQty: 1, sellAll: false });
+  });
+
+  it("sells nothing from the hold of a ship that is not here", () => {
+    for (const ship of [{ docked: false, port: null }, { docked: true, port: "stickney_port" }]) {
+      expect(buildCargoLiquidationPlan(desk(metals(5), metals(5), HOUSE, ship)).rows[0]).toMatchObject({
+        sellLocalCommand: null,
+        loadLockerCommand: null,
+      });
+    }
+  });
+
+  describe("a delivery", () => {
+    const order = (goodSlug: string, requiredQty: number, orderId = "12") => ({
+      orderId,
       facility: "works" as const,
       recipe: "structural_alloys",
       quantity: 1,
@@ -241,22 +352,59 @@ describe("sales and deliveries take from the hold (B-042)", () => {
       phase: "needs_bill" as const,
       progressDone: null,
       progressTotal: null,
-      buyCommand: "+works/buy 12",
-      collectCommand: "+works/collect 12",
-      cancelCommand: "+works/cancel 12",
-      shortfalls: [{ goodSlug: "metals", requiredQty: 5 }],
-    };
-    const none = buildIndustryQueueTracker([order], trade(0, 5));
-    expect(none.orders[0]).toMatchObject({
-      canDeliverFromHold: false,
-      deliverCommand: null,
-      loadFromLockerCommand: "@inv/move 77/metals:5=41",
+      buyCommand: `+works/buy ${orderId}`,
+      collectCommand: `+works/collect ${orderId}`,
+      cancelCommand: `+works/cancel ${orderId}`,
+      shortfalls: [{ goodSlug, requiredQty }],
     });
-    expect(none.priorityActionCommand).toBe("@inv/move 77/metals:5=41");
-    const some = buildIndustryQueueTracker([order], trade(2, 5));
-    expect(some.orders[0]).toMatchObject({
-      deliverCommand: "+works/deliver 12=metals 2",
-      loadFromLockerCommand: "@inv/move 77/metals:3=41",
+    const track = (trade: PortTradeSnapshot, good = "metals", qty = 5) =>
+      buildIndustryQueueTracker([order(good, qty)], trade);
+
+    it("takes from the docked hold, and the locker's goods are loaded first", () => {
+      const none = desk(metals(0), metals(5), HOUSE);
+      const load = `@inv/move 77/metals:5=${none.stowage.vaultId}`;
+      expect(track(none).orders[0]).toMatchObject({ canDeliverHeld: false, deliverCommand: null, loadFromLockerCommand: load });
+      expect(track(none).priorityActionCommand).toBe(load);
+      expect(track(desk(metals(2), metals(5), HOUSE)).orders[0]).toMatchObject({
+        deliverCommand: "+works/deliver 12=metals 2",
+        loadFromLockerCommand: `@inv/move 77/metals:3=${none.stowage.vaultId}`,
+      });
+    });
+
+    it("takes from the open locker when no ship is docked here", () => {
+      const away = [null, { docked: false, port: null }, { docked: true, port: "stickney_port" }];
+      for (const ship of away) {
+        const trade = desk(ship ? metals(3) : [], metals(5), HOUSE, ship);
+        expect(track(trade)).toMatchObject({ priorityActionCommand: "+works/deliver 12=metals 5" });
+        expect(track(trade).orders[0]!.loadFromLockerCommand).toBeNull();
+        expect(auditIndustryOrder(order("metals", 5), deskStockLines(trade), [], 0).deliverAllCommands).toEqual([
+          "+works/deliver 12=metals 5",
+        ]);
+      }
+    });
+
+    it("takes loose goods and whole parts, and no sealed lot", () => {
+      const trade = desk([...metals(7, 3), { good: PLANT, qty: 2, movable_qty: 0 }], [], HOUSE);
+      expect(track(trade).orders[0]!.deliverCommand).toBe("+works/deliver 12=metals 3");
+      expect(track(trade, PLANT, 2).orders[0]!.deliverCommand).toBe(`+works/deliver 12=${PLANT} 2`);
+    });
+
+    it("never advises to buy what the locker has, even when the hold is full", () => {
+      const full = desk(metals(0), metals(5), HOUSE);
+      full.stowage.cargoKg = full.stowage.cargoMaxKg;
+      expect(track(full).priorityActionCommand).toBeNull();
+      expect(buildIndustryQueueTracker([order("metals", 5), order("volatiles", 1, "13")], full).priorityActionCommand).toBe(
+        "+works/buy 13",
+      );
+    });
+  });
+
+  it("a haul ships the locker's loose goods, not its sealed lots", () => {
+    const trade = desk(metals(9), metals(10, 5), HOUSE);
+    expect(evaluateHaulPostReadiness(10, "metals", "luna", 100, trade, trade.stowage)).toMatchObject({
+      lockerQty: 5,
+      isReady: false,
+      quickFixCommand: `@inv/move ${trade.stowage.vaultId}/metals:5=77`,
     });
   });
 });
@@ -348,11 +496,25 @@ describe("an option that is not one word (B-061)", () => {
 });
 
 it("a works batch is worth what the port buys of it (B-072)", () => {
-  const mg = (quantity: number) =>
-    buildGroundWeaponMountCraftAdvisor({
-      bids: [{ listingId: 1, goodId: "tacsim.part.weapon.mg_coax", quantity, unitPriceMinor: 150_000, funded: true }],
-    });
+  // The server's own row: a filled bid stays on the board, unfunded.
+  const mg = (available: number) => {
+    const frame = serverFrame();
+    frame["listings"] = [
+      bidRow({
+        id: 9,
+        good: "tacsim.part.weapon.mg_coax",
+        unit_price_minor: 150_000,
+        available_qty: available,
+        funded: available > 0,
+      }),
+    ];
+    return buildGroundWeaponMountCraftAdvisor(decode(frame));
+  };
   const row = (quantity: number) => mg(quantity).rows.find((r) => r.recipeId === "mount_mg")!;
+  expect(row(0)).toMatchObject({ buybackUnitMinor: 150_000, sellableQty: 0, batchBuybackMinor: 0 });
+  expect(mg(0).bestProfitPerWuRecipeId).not.toBe("mount_mg");
+  const unread = buildGroundWeaponMountCraftAdvisor({ bids: [] }).rows.find((r) => r.recipeId === "mount_mg")!;
+  expect(unread).toMatchObject({ sellableQty: 4, batchBuybackMinor: 600_000 });
   expect(row(4)).toMatchObject({ outputQty: 10, sellableQty: 4, batchBuybackMinor: 600_000 });
   expect(row(1)).toMatchObject({ sellableQty: 1, batchBuybackMinor: 150_000 });
   expect(mg(1).bestProfitPerWuRecipeId).not.toBe("mount_mg");
@@ -385,12 +547,14 @@ describe("what the cargo is worth", () => {
   it("walks down the bids and names what stays unsold (B-085)", () => {
     const plan = buildCargoLiquidationPlan({
       venueId: "ceres",
+      hullDocked: true,
+      hullPort: "ceres_port",
       bids: [
         { listingId: 2, goodId: "strategic_ore", quantity: 8, unitPriceMinor: 50_000, funded: true },
         { listingId: 1, goodId: "strategic_ore", quantity: 12, unitPriceMinor: 60_000, funded: true },
         { listingId: 3, goodId: "strategic_ore", quantity: 80, unitPriceMinor: 90_000, funded: false },
       ],
-      stowage: { cargoLines: [{ good: "strategic_ore", qty: 100 }] },
+      stowage: { cargoLines: [{ good: "strategic_ore", qty: 100, movableQty: 100 }] },
       marketBulletins: {
         byGood: {
           strategic_ore: [

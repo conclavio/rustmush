@@ -98,6 +98,7 @@ import {
   emptyPortTradeSnapshot,
   formatOneClickAtomicBuyCommand,
   formatOneClickSellCommand,
+  isPartGood,
   parseGoodsJson,
   PORT_TRADE_FEED,
   resolvePendingQuoteFromFeed,
@@ -2713,7 +2714,9 @@ export class TacsimPortStore {
     sellAll = false,
     fromVaultId?: number | null,
   ): void {
-    const cmd = formatOneClickSellCommand(row.listingId, qty, sellAll, fromVaultId);
+    // Parts sell one at a time: the server refuses a count of them, and `=all` of two or more.
+    const part = isPartGood(row.goodId);
+    const cmd = formatOneClickSellCommand(row.listingId, part ? 1 : qty, sellAll && !part, fromVaultId);
     this.#pushModalLine(`> ${cmd}`);
     tacsimAudio.playMarketFillChime();
     this.#hooks.sendCommand(cmd);

@@ -54,18 +54,44 @@ describe("a sale from the locker (B-092)", () => {
   };
   const profit = (): string => document.querySelector(".bid-rev")?.closest(".lrow")?.querySelector(".pnl-pill")?.textContent ?? "";
 
-  it("is sized and priced by the locker's stock, and a sale from the hold by the hold's", async () => {
-    const { sell } = open("trade");
+  const personal = (frame: Json): void => {
+    (frame["listings"] as Json[])[0]!["is_personal"] = true;
+  };
+
+  it("is sized and priced by the locker's loose stock, and a sale from the hold by the hold's", async () => {
+    const { sell } = open("trade", personal);
     await max();
-    await fireEvent.click(screen.getByRole("button", { name: "Sell 5" }));
-    expect(sell).toHaveBeenLastCalledWith(expect.objectContaining({ listingId: 134 }), 5, false, null);
+    await fireEvent.click(screen.getByRole("button", { name: "Sell 2" }));
+    expect(sell).toHaveBeenLastCalledWith(expect.objectContaining({ listingId: 134 }), 2, false, null);
     expect(profit()).toBe("Cost unknown");
 
     await fireEvent.click(screen.getByRole("button", { name: "From Locker (#77)" }));
     await max();
-    await fireEvent.click(screen.getByRole("button", { name: "Sell 12 (Locker)" }));
-    expect(sell).toHaveBeenLastCalledWith(expect.objectContaining({ listingId: 134 }), 12, false, 77);
-    expect(profit()).toBe("Est. +1,200.00 Cr profit");
+    await fireEvent.click(screen.getByRole("button", { name: "Sell 9 (Locker)" }));
+    expect(sell).toHaveBeenLastCalledWith(expect.objectContaining({ listingId: 134 }), 9, false, 77);
+    expect(profit()).toBe("Est. +828.00 Cr profit");
+  });
+
+  it("is not offered to a port house, which buys from a docked hold only", async () => {
+    open("trade");
+    await fireEvent.click(screen.getByRole("button", { name: "From Locker (#77)" }));
+    const button = screen.getByRole("button", { name: "Hold Only" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toContain("A port house buys only from a hold docked here");
+    expect((screen.getByRole("button", { name: "Max sell quantity for metal concentrate" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "From Hold" }));
+    expect((screen.getByRole("button", { name: "Sell 1" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("has a button in the locker desk for a player's own bid alone", async () => {
+    open("inventory");
+    await fireEvent.click(screen.getByRole("button", { name: /^Port Locker/ }));
+    expect(screen.queryByRole("button", { name: "Sell Locker" })).toBeNull();
+    cleanup();
+    const { sell } = open("inventory", personal);
+    await fireEvent.click(screen.getByRole("button", { name: /^Port Locker/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Sell Locker" }));
+    expect(sell).toHaveBeenLastCalledWith(expect.objectContaining({ listingId: 134 }), 9, true, 77);
   });
 
   it("never offers the bid's whole quantity from an empty hold", async () => {
@@ -89,6 +115,28 @@ it("the locker desk moves loose goods and leaves parts and sealed lots (B-223)",
   await fireEvent.click(within(deck).getByRole("button", { name: "Store 2 →" }));
   expect(onCmd).toHaveBeenLastCalledWith(expect.stringMatching(/^@inv\/move \d+\/metals:2=77$/));
   await fireEvent.click(within(deck).getByRole("button", { name: "← Load 9" }));
+  expect(onCmd).toHaveBeenLastCalledWith(expect.stringMatching(/^@inv\/move 77\/metals:9=\d+$/));
+});
+
+it("a part sells one at a time, whatever button is pressed", () => {
+  const app = new GameApp();
+  const sent = vi.spyOn(app, "submit").mockReturnValue(undefined as never);
+  const row = { listingId: 14, goodId: "tacsim.part.plant.light_mk1" } as never;
+  app.tacsim.sellListing(row, 3, true);
+  app.tacsim.sellListing(row, 3);
+  const sales = sent.mock.calls.map(([line]) => line).filter((line) => line.startsWith("+market/sell"));
+  expect(sales).toEqual(["+market/sell 14=1", "+market/sell 14=1"]);
+});
+
+it("the advisor loads the locker's goods for a port house with one press (B-042)", async () => {
+  const { onCmd } = open("trade", (frame) => {
+    ((frame["ship"] as Json)["stowage"] as Json)["items"] = [];
+  });
+  await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
+  const card = screen.getByLabelText("cargo portfolio liquidation advisor");
+  expect(within(card).queryByRole("button", { name: /Sell/ })?.textContent?.trim()).toBe("Load ×9 to Sell");
+  await fireEvent.click(within(card).getByRole("button", { name: "Load ×9 to Sell" }));
   expect(onCmd).toHaveBeenLastCalledWith(expect.stringMatching(/^@inv\/move 77\/metals:9=\d+$/));
 });
 
