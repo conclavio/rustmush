@@ -33,7 +33,6 @@ import {
   type PowerPlantPresetId,
 } from "./ballistics-power-studio";
 import {
-  applyBatchWithRegressionHeal,
   evaluateBatchSafetyGuard,
   previewBatchBundle,
   previewBatchMacro,
@@ -42,16 +41,12 @@ import {
   analyzeCastPackReleaseGate,
   analyzeCastTokenAndLoreBudget,
   auditCatalogCastCoverage,
-  healCastPackFull,
-  healCastPackHygieneAndBudget,
 } from "./cast-pack-audit";
 import {
   analyzeCharterCoverageAndYield,
   analyzeCharterPackReadiness,
   auditCatalogCharterPortfolio,
   auditCharterContracts,
-  healCharterPackFull,
-  seedMissingCharterCoverage,
 } from "./charter-contract-audit";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
 import {
@@ -66,12 +61,10 @@ import {
 import {
   auditCorridorArbitrageStability,
   computeCorridorArbitrage,
-  stabilizeCorridorArbitrage,
 } from "./corridor-arbitrage";
 import {
   analyzeCorridorServiceReadiness,
   auditCorridorNetwork,
-  healCorridorNetworkServices,
 } from "./corridor-network-audit";
 import {
   buildFleetTradeAssignmentMatrix,
@@ -148,8 +141,6 @@ import {
   analyzeIndustryPackReadiness,
   analyzeSupplyChainBottlenecks,
   auditIndustryPack,
-  autoBalanceAllRecipeWorkUnits,
-  healIndustryPackFull,
   stampIndustryRecipePreset,
   type IndustryRecipePresetId,
 } from "./industry-facility-audit";
@@ -194,7 +185,7 @@ import {
   simulateQuestCampaign,
 } from "./npc-dialogue-sim";
 import { createQuestFromTemplate, extractQuestModels } from "./quest-editor";
-import { auditQuestGiverWorkload, rebalanceQuestGiverWorkload } from "./quest-npc-graph";
+import { auditQuestGiverWorkload } from "./quest-npc-graph";
 import {
   analyzeQuestPackCampaignReadiness,
   auditCatalogQuestCoverage,
@@ -247,7 +238,7 @@ import {
   suggestPrMetadata,
 } from "./pr-readiness";
 import {
-  cloneAndHealDocumentWithNewSlug,
+  cloneWithFreshEntryIds,
   cloneDocumentWithNewSlug,
   cloneVariantFamilyBatch,
   parseVariantFamilySpecs,
@@ -284,7 +275,6 @@ import {
 import {
   analyzeRegionBiomeReadiness,
   auditCatalogRegionAtlas,
-  healRegionBiomePack,
 } from "./region-biome-audit";
 import {
   buildNewArenaDraft,
@@ -380,9 +370,7 @@ import {
 import {
   analyzePortStorefrontEconomics,
   analyzePortStorefrontReadiness,
-  healPortStorefrontFull,
   simulatePortSolvencyStress,
-  stabilizePortSolvency,
   stampStorefrontVendorPreset,
   type StorefrontVendorPresetId,
 } from "./storefront-economics";
@@ -399,7 +387,6 @@ import {
   buildSupplyChainGraph,
   expandSupplyChainBom,
   formatSupplyChainResilienceMarkdown,
-  rebalanceUnderwaterRecipes,
 } from "./supply-chain-graph";
 import {
   planLiveWorldDriftSync,
@@ -484,8 +471,26 @@ const FIXTURE_PATH = path.resolve(
   "../../../../crates/tacsim/tests/support/studio_twin_parity.json",
 );
 
+/**
+ * The audits that Q-53-20 and Q-53-21 changed. Their expectations are laid over the shared fixture,
+ * and "(removed)" stands for a field that an audit no longer has.
+ */
+const HEALER_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_healer_parity.json");
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const FIXTURE = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")) as any;
+function layFixture(base: any, over: any): any {
+  const isObject = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
+  if (over === "(removed)") return undefined;
+  if (!isObject(base) || !isObject(over)) return over;
+  const out = { ...base };
+  for (const [key, value] of Object.entries(over)) out[key] = layFixture(base[key], value);
+  return out;
+}
+
+const FIXTURE = layFixture(
+  JSON.parse(readFileSync(FIXTURE_PATH, "utf8")),
+  JSON.parse(readFileSync(HEALER_FIXTURE_PATH, "utf8")),
+);
 
 function toGoodEntry(g: Record<string, unknown>): GoodCatalogEntry {
   return {
@@ -1470,7 +1475,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     let sfPort: Record<string, unknown> = {
       venue: "Pallas Outpost",
       area: "neighborhood.pallas_outpost",
-      orgs: [],
+      refinery: { operator: "alloy_foundry" },
+      orgs: [{ id: "alloy_foundry", name: "Alloy Foundry", capital_major: 600000, faction: "freeport" }],
       vendors: [],
     };
     for (const pid of sfSec.presets as StorefrontVendorPresetId[]) {
@@ -1680,14 +1686,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(bnBefore.worstBottleneckCommodity).toBe(indSec.expectedBottleneckHeal.beforeWorstCommodity);
     expect(bnBefore.balancedChainScore).toBe(indSec.expectedBottleneckHeal.beforeChainScore);
     expect(bnBefore.intermediates[0]?.coveragePct).toBe(indSec.expectedBottleneckHeal.beforeMetalsCoveragePct);
-
-    const balRes = autoBalanceAllRecipeWorkUnits(bnPack, indGoods, 120);
-    expect(balRes.adjustedCount).toBe(indSec.expectedBottleneckHeal.adjustedCount);
-    expect(balRes.nextMedianCrPerHour).toBe(indSec.expectedBottleneckHeal.nextMedianCrPerHour);
-    const bnAfter = analyzeSupplyChainBottlenecks(balRes.doc);
-    expect(bnAfter.bottleneckCount).toBe(indSec.expectedBottleneckHeal.afterBottleneckCount);
-    expect(bnAfter.balancedChainScore).toBe(indSec.expectedBottleneckHeal.afterChainScore);
-    expect(bnAfter.intermediates[0]?.coveragePct).toBe(indSec.expectedBottleneckHeal.afterMetalsCoveragePct);
 
     // Workshop Tariff Presets, Fleet Refit Estimator & Cab Auto-Assign (engine #34)
     const wkSec = FIXTURE.workshopTariffPresetsAndRefitEstimator;
@@ -3766,22 +3764,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(sbBomBefore.totalChainWorkUnits).toBe(sbSec.beforeFix.totalChainWorkUnits);
     expect(sbBomBefore.endToEndCrPerHour).toBe(sbSec.beforeFix.endToEndCrPerHour);
 
-    const sbFix = rebalanceUnderwaterRecipes(sbDoc, sbGoods, 25);
-    expect(sbFix.fixedRecipeIds).toEqual(sbSec.afterFix.fixedRecipeIds);
-    const sbGraphAfter = buildSupplyChainGraph(sbFix.doc, sbGoods);
-    expect(sbGraphAfter.underwaterRecipeIds).toHaveLength(sbSec.afterFix.underwaterCount);
-    const fixedAlloyOut = (
-      sbFix.doc as { entries: { "rec.alloy": { def: { outputs: Array<{ units: number }> } } } }
-    ).entries["rec.alloy"].def.outputs[0]!.units;
-    expect(fixedAlloyOut).toBe(sbSec.afterFix.alloyOutUnitsAfter);
-    const sbBomAfter = expandSupplyChainBom(sbGraphAfter, "fittings", 1);
-    expect(sbBomAfter.rawFeedstock[0]?.units).toBe(sbSec.afterFix.rawOreUnits);
-    expect(sbBomAfter.totalRawCostCr).toBe(sbSec.afterFix.totalRawCostCr);
-    expect(sbBomAfter.endToEndMarginCr).toBe(sbSec.afterFix.endToEndMarginCr);
-    expect(sbBomAfter.endToEndMarginPct).toBe(sbSec.afterFix.endToEndMarginPct);
-    expect(sbBomAfter.totalChainWorkUnits).toBe(sbSec.afterFix.totalChainWorkUnits);
-    expect(sbBomAfter.endToEndCrPerHour).toBe(sbSec.afterFix.endToEndCrPerHour);
-
     // Frontier Raider Campaign Escalation Curve & Director Pacing Tuner (engine #58)
     const rcSec = FIXTURE.raiderCampaignEscalationAndTuner;
     const rcDoc: JsonValue = {
@@ -3962,29 +3944,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(ccBefore.charterReadinessScore).toBe(ccSec.beforeSeed.charterReadinessScore);
     expect(ccBefore.readinessGrade).toBe(ccSec.beforeSeed.readinessGrade);
 
-    const ccSeeded = seedMissingCharterCoverage(ccDoc);
-    expect(ccSeeded.seededCrewDuties).toEqual(ccSec.afterSeed.seededCrewDuties);
-    expect(ccSeeded.seededReturnRoutes).toEqual(ccSec.afterSeed.seededReturnRoutes);
-    expect(ccSeeded.totalSeeded).toBe(ccSec.afterSeed.totalSeeded);
-    expect(seedMissingCharterCoverage(ccSeeded.doc).totalSeeded).toBe(ccSec.afterSeed.secondSeedTotal);
-
-    const ccAfter = analyzeCharterCoverageAndYield(ccSeeded.doc);
-    expect(ccAfter.crewCount).toBe(ccSec.afterSeed.crewCount);
-    expect(ccAfter.passengerCount).toBe(ccSec.afterSeed.passengerCount);
-    expect(ccAfter.coveredDutyCount).toBe(ccSec.afterSeed.coveredDutyCount);
-    expect(ccAfter.dutyCoveragePct).toBe(ccSec.afterSeed.dutyCoveragePct);
-    expect(ccAfter.distinctDirectedRouteCount).toBe(ccSec.afterSeed.distinctDirectedRouteCount);
-    expect(ccAfter.returnCoveragePct).toBe(ccSec.afterSeed.returnCoveragePct);
-    expect(ccAfter.totalOpeningFarePoolCr).toBe(ccSec.afterSeed.totalOpeningFarePoolCr);
-    expect(ccAfter.totalMaxFarePoolCr).toBe(ccSec.afterSeed.totalMaxFarePoolCr);
-    expect(ccAfter.totalFundingPoolCr).toBe(ccSec.afterSeed.totalFundingPoolCr);
-    expect(ccAfter.avgOpeningFareCr).toBe(ccSec.afterSeed.avgOpeningFareCr);
-    expect(ccAfter.avgMaxFareCr).toBe(ccSec.afterSeed.avgMaxFareCr);
-    expect(ccAfter.avgHeadroomPct).toBe(ccSec.afterSeed.avgHeadroomPct);
-    expect(ccAfter.charterReadinessScore).toBe(ccSec.afterSeed.charterReadinessScore);
-    expect(ccAfter.readinessGrade).toBe(ccSec.afterSeed.readinessGrade);
-    expect(auditCharterContracts(ccSeeded.doc).findings).toHaveLength(0);
-
     // Unit Matchup Matrix & Fleet Round-Robin Tournament Simulator (Milestone Engine #60)
     const umSec = FIXTURE.unitMatchupMatrixAndFleetTournament;
     const umLt = buildBenchmarkOpponentModel("line_tank");
@@ -4143,23 +4102,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(stabBefore.solvencyHealthScore).toBe(stabSec.beforeScore);
       expect(stabBefore.vendors[0]?.minCashCr).toBe(stabSec.thinMinCashBefore);
 
-      const stabRes = stabilizePortSolvency(stabPort, [], 30, 100, 20);
-      expect(stabRes.vendorsStabilized).toBe(stabSec.vendorsStabilized);
-      expect(stabRes.restockBidsAdded).toBe(stabSec.restockBidsAdded);
-      expect(stabRes.capitalTopUpsApplied).toBe(stabSec.capitalTopUpsApplied);
-      expect(stabRes.totalCapitalInjectedCr).toBe(stabSec.totalCapitalInjectedCr);
-      expect(stabRes.afterScore).toBe(stabSec.afterScore);
-
-      const stabAfter = simulatePortSolvencyStress(stabRes.nextDef, [], 30, 100);
-      expect(stabAfter.healthyVendorCount).toBe(stabSec.afterHealthy);
-      expect(stabAfter.totalNetDailyCashflowCr).toBe(stabSec.afterNetDailyCashflowCr);
-      expect(stabAfter.totalProjectedEndingCapitalCr).toBe(stabSec.afterEndingCapitalCr);
-      expect(stabAfter.vendors[0]?.projectedEndingCapitalCr).toBe(stabSec.thinEndingAfter);
-      expect(stabAfter.vendors[1]?.projectedEndingCapitalCr).toBe(stabSec.chandleryEndingAfter);
-      expect(analyzePortStorefrontEconomics(stabRes.nextDef, []).samePortArbitrageGoods).toHaveLength(0);
-      expect(stabilizePortSolvency(stabRes.nextDef, [], 30, 100, 20).vendorsStabilized).toBe(
-        stabSec.secondRunVendorsStabilized,
-      );
     }
 
     // Rhai Mind Script Call-Graph Reachability, Memory Hygiene & Dead-Function Pruner (engine #63)
@@ -4706,26 +4648,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(csBefore.readinessScore).toBe(csSec.beforeHeal.readinessScore);
       expect(csBefore.readinessGrade).toBe(csSec.beforeHeal.readinessGrade);
 
-      const csHeal = healCorridorNetworkServices(dirtyLaneDoc);
-      expect(csHeal.healed).toBe(true);
-      expect(csHeal.asymmetricFixed).toBe(csSec.afterHeal.asymmetricFixed);
-      expect(csHeal.returnRoutesAdded).toBe(csSec.afterHeal.returnRoutesAdded);
-      expect(csHeal.essentialSuppliesAdded).toBe(csSec.afterHeal.essentialSuppliesAdded);
-      expect(csHeal.hubsRecapitalized).toBe(csSec.afterHeal.hubsRecapitalized);
-
-      const csAfter = analyzeCorridorServiceReadiness(csHeal.doc);
-      const csAuditAfter = auditCorridorNetwork(csHeal.doc);
-      expect(csAfter.routeCount).toBe(csSec.afterHeal.routeCount);
-      expect(csAfter.bidirectionalPairs).toBe(csSec.afterHeal.bidirectionalPairs);
-      expect(csAfter.routeSymmetryPct).toBe(csSec.afterHeal.routeSymmetryPct);
-      expect(csAfter.fuelCoveragePct).toBe(csSec.afterHeal.fuelCoveragePct);
-      expect(csAfter.provisionsCoveragePct).toBe(csSec.afterHeal.provisionsCoveragePct);
-      expect(csAfter.networkErrorCount).toBe(csSec.afterHeal.networkErrorCount);
-      expect(csAuditAfter.stronglyConnected).toBe(csSec.afterHeal.stronglyConnected);
-      expect(csAuditAfter.totalCorridorCapitalCr).toBe(csSec.afterHeal.totalCorridorCapitalCr);
-      expect(csAfter.readinessScore).toBe(csSec.afterHeal.readinessScore);
-      expect(csAfter.readinessGrade).toBe(csSec.afterHeal.readinessGrade);
-      expect(healCorridorNetworkServices(csHeal.doc).healed).toBe(csSec.afterHeal.secondRunHealed);
     }
 
     // Cast Pack Token Budget, Lore Hygiene & 1-Click Ops Readiness Healer (engine #69)
@@ -4839,36 +4761,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(cpBefore.opsReadinessScore).toBe(cpSec.beforeHeal.opsReadinessScore);
       expect(cpBefore.opsReadinessGrade).toBe(cpSec.beforeHeal.opsReadinessGrade);
 
-      const cpHeal = healCastPackHygieneAndBudget(
-        dirtyCastDoc,
-        extractNpcModels(dirtyCastDoc),
-        extractLorePools(dirtyCastDoc),
-        null,
-        cpCap,
-      );
-      expect(cpHeal.healed).toBe(true);
-      expect(cpHeal.commandsFixed).toBe(cpSec.afterHeal.commandsFixed);
-      expect(cpHeal.fallbacksAdded).toBe(cpSec.afterHeal.fallbacksAdded);
-      expect(cpHeal.danglingTagsPruned).toBe(cpSec.afterHeal.danglingTagsPruned);
-      expect(cpHeal.orphanPoolsBound).toBe(cpSec.afterHeal.orphanPoolsBound);
-      expect(cpHeal.tokenBudgetsScaled).toBe(cpSec.afterHeal.tokenBudgetsScaled);
-
-      const npcsAfter = extractNpcModels(cpHeal.doc);
-      const poolsAfter = extractLorePools(cpHeal.doc);
-      expect(npcsAfter.find((n) => n.entryId === "npc.captain")?.dailyTokens).toBe(cpSec.afterHeal.captainTokensAfter);
-      expect(npcsAfter.find((n) => n.entryId === "npc.broker")?.dailyTokens).toBe(cpSec.afterHeal.brokerTokensAfter);
-      expect(npcsAfter.find((n) => n.entryId === "npc.porter")?.dailyTokens).toBe(cpSec.afterHeal.porterTokensAfter);
-
-      const cpAfter = analyzeCastTokenAndLoreBudget(npcsAfter, poolsAfter, null, cpCap);
-      expect(cpAfter.totalDailyTokens).toBe(cpSec.afterHeal.totalDailyTokensAfter);
-      expect(cpAfter.budgetUtilizationPct).toBe(cpSec.afterHeal.budgetUtilizationPctAfter);
-      expect(cpAfter.fallbackCoveragePct).toBe(cpSec.afterHeal.fallbackCoveragePctAfter);
-      expect(cpAfter.loreCoveragePct).toBe(cpSec.afterHeal.loreCoveragePctAfter);
-      expect(cpAfter.opsReadinessScore).toBe(cpSec.afterHeal.opsReadinessScoreAfter);
-      expect(cpAfter.opsReadinessGrade).toBe(cpSec.afterHeal.opsReadinessGradeAfter);
-      expect(
-        healCastPackHygieneAndBudget(cpHeal.doc, npcsAfter, poolsAfter, null, cpCap).healed,
-      ).toBe(cpSec.afterHeal.secondRunHealed);
     }
 
     // Pack Release-Wave Planner, Diamond Conflict & Multi-Pack Cycle-Breaker (engine #70)
@@ -5344,12 +5236,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const qpHeal = healQuestPackIntegrity(dirtyQuestDoc, qpCat, qpPackId);
       expect(qpHeal.healed).toBe(true);
       expect(qpHeal.questsTouched).toBe(qpSec.afterHeal.questsTouched);
-      expect(qpHeal.structuralFixes).toBe(qpSec.afterHeal.structuralFixes);
-      expect(qpHeal.refsRepaired).toBe(qpSec.afterHeal.refsRepaired);
-      expect(qpHeal.proseClamped).toBe(qpSec.afterHeal.proseClamped);
-      expect(qpHeal.prereqsRepaired).toBe(qpSec.afterHeal.prereqsRepaired);
-      expect(qpHeal.cyclesBroken).toBe(qpSec.afterHeal.cyclesBroken);
-      expect(qpHeal.giversRebalanced).toBe(qpSec.afterHeal.giversRebalanced);
       expect(qpHeal.totalFixes).toBe(qpSec.afterHeal.totalFixes);
 
       const qpAfter = analyzeQuestPackCampaignReadiness(
@@ -8185,45 +8071,9 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(iscBefore.outlierCount).toBe(iscSec.brokenBefore.outlierCount);
       expect(iscBefore.totalErrors).toBe(iscSec.brokenBefore.totalErrors);
       expect(iscBefore.totalWarnings).toBe(iscSec.brokenBefore.totalWarnings);
-      expect(iscBefore.autoFixableCount).toBe(iscSec.brokenBefore.autoFixableCount);
       expect(iscBefore.readinessScore).toBe(iscSec.brokenBefore.readinessScore);
       expect(iscBefore.grade).toBe(iscSec.brokenBefore.grade);
       expect(iscBefore.readyForRelease).toBe(iscSec.brokenBefore.readyForRelease);
-
-      const iscHeal = healIndustryPackFull(iscBrokenDoc, iscGoods, 120, 25);
-      expect(iscHeal.changed).toBe(iscSec.brokenAfter.changed);
-      expect(iscHeal.stampedStarterChain).toBe(iscSec.brokenAfter.stampedStarterChain);
-      expect(iscHeal.seededRecipesCount).toBe(iscSec.brokenAfter.seededRecipesCount);
-      expect(iscHeal.structuralFixCount).toBe(iscSec.brokenAfter.structuralFixCount);
-      expect(iscHeal.schemaFixCount).toBe(iscSec.brokenAfter.schemaFixCount);
-      expect(iscHeal.underwaterFixedCount).toBe(iscSec.brokenAfter.underwaterFixedCount);
-      expect(iscHeal.convergenceFixCount).toBe(iscSec.brokenAfter.convergenceFixCount);
-      expect(iscHeal.totalFixes).toBe(iscSec.brokenAfter.totalFixes);
-
-      const iscAfter = analyzeIndustryPackReadiness(iscHeal.doc, iscGoods);
-      expect(iscAfter.recipeCount).toBe(iscSec.brokenAfter.recipeCountAfter);
-      expect(iscAfter.facilityCount).toBe(iscSec.brokenAfter.facilityCountAfter);
-      expect(iscAfter.edgeCount).toBe(iscSec.brokenAfter.edgeCountAfter);
-      expect(iscAfter.intermediateCount).toBe(iscSec.brokenAfter.intermediateCountAfter);
-      expect(iscAfter.bottleneckCount).toBe(iscSec.brokenAfter.bottleneckCountAfter);
-      expect(iscAfter.underwaterCount).toBe(iscSec.brokenAfter.underwaterCountAfter);
-      expect(iscAfter.outlierCount).toBe(iscSec.brokenAfter.outlierCountAfter);
-      expect(iscAfter.maxChainDepth).toBe(iscSec.brokenAfter.maxChainDepthAfter);
-      expect(iscAfter.totalErrors).toBe(iscSec.brokenAfter.totalErrorsAfter);
-      expect(iscAfter.totalWarnings).toBe(iscSec.brokenAfter.totalWarningsAfter);
-      expect(iscAfter.autoFixableCount).toBe(iscSec.brokenAfter.autoFixableCountAfter);
-      expect(iscAfter.readinessScore).toBe(iscSec.brokenAfter.readinessScoreAfter);
-      expect(iscAfter.grade).toBe(iscSec.brokenAfter.gradeAfter);
-      expect(iscAfter.readyForRelease).toBe(iscSec.brokenAfter.readyForReleaseAfter);
-      const iscHealedEntries = (
-        iscHeal.doc as {
-          entries: Record<string, { def: { work_units: number; outputs: Array<{ units: number }> } }>;
-        }
-      ).entries;
-      expect(iscHealedEntries.underwater_job?.def.outputs[0]?.units).toBe(iscSec.brokenAfter.underwaterOutUnitsAfter);
-      expect(iscHealedEntries.underwater_job?.def.work_units).toBe(iscSec.brokenAfter.underwaterWorkUnitsAfter);
-      expect(iscHealedEntries.exploit_job?.def.work_units).toBe(iscSec.brokenAfter.exploitWorkUnitsAfter);
-      expect(healIndustryPackFull(iscHeal.doc, iscGoods, 120, 25).changed).toBe(iscSec.brokenAfter.secondRunChanged);
 
       // Empty pack bootstrap
       const iscEmptyDoc: JsonValue = {
@@ -8234,24 +8084,9 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(iscEB.recipeCount).toBe(iscSec.emptyBefore.recipeCount);
       expect(iscEB.totalErrors).toBe(iscSec.emptyBefore.totalErrors);
       expect(iscEB.totalWarnings).toBe(iscSec.emptyBefore.totalWarnings);
-      expect(iscEB.autoFixableCount).toBe(iscSec.emptyBefore.autoFixableCount);
       expect(iscEB.readinessScore).toBe(iscSec.emptyBefore.readinessScore);
       expect(iscEB.grade).toBe(iscSec.emptyBefore.grade);
       expect(iscEB.readyForRelease).toBe(iscSec.emptyBefore.readyForRelease);
-
-      const iscEH = healIndustryPackFull(iscEmptyDoc, iscGoods, 120, 25);
-      expect(iscEH.changed).toBe(iscSec.emptyAfter.changed);
-      expect(iscEH.stampedStarterChain).toBe(iscSec.emptyAfter.stampedStarterChain);
-      expect(iscEH.seededRecipesCount).toBe(iscSec.emptyAfter.seededRecipesCount);
-      expect(iscEH.totalFixes).toBe(iscSec.emptyAfter.totalFixes);
-      const iscEA = analyzeIndustryPackReadiness(iscEH.doc, iscGoods);
-      expect(iscEA.recipeCount).toBe(iscSec.emptyAfter.recipeCountAfter);
-      expect(iscEA.maxChainDepth).toBe(iscSec.emptyAfter.maxChainDepthAfter);
-      expect(iscEA.bottleneckCount).toBe(iscSec.emptyAfter.bottleneckCountAfter);
-      expect(iscEA.readinessScore).toBe(iscSec.emptyAfter.readinessScoreAfter);
-      expect(iscEA.grade).toBe(iscSec.emptyAfter.gradeAfter);
-      expect(iscEA.readyForRelease).toBe(iscSec.emptyAfter.readyForReleaseAfter);
-      expect(healIndustryPackFull(iscEH.doc, iscGoods, 120, 25).changed).toBe(iscSec.emptyAfter.secondRunChanged);
 
       // Multi-hop BOM cycle detection
       const iscCycleDoc: JsonValue = {
@@ -8282,7 +8117,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const iscCycleRep = analyzeIndustryPackReadiness(iscCycleDoc, iscGoods);
       expect(iscCycleRep.bomCycleCommodities).toEqual(iscSec.cyclePack.bomCycleCommodities);
       expect(iscCycleRep.totalErrors).toBe(iscSec.cyclePack.totalErrors);
-      expect(iscCycleRep.autoFixableCount).toBe(iscSec.cyclePack.autoFixableCount);
       expect(iscCycleRep.readyForRelease).toBe(iscSec.cyclePack.readyForRelease);
     }
 
@@ -8340,41 +8174,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(ccrBefore.grade).toBe(ccrSec.brokenBefore.grade);
       expect(ccrBefore.readyForRelease).toBe(ccrSec.brokenBefore.readyForRelease);
 
-      const ccrHeal = healCharterPackFull(ccrBrokenDoc, ccrPorts);
-      expect(ccrHeal.changed).toBe(ccrSec.brokenAfter.changed);
-      expect(ccrHeal.bootstrappedContractsCount).toBe(ccrSec.brokenAfter.bootstrappedContractsCount);
-      expect(ccrHeal.synthesizedNpcCount).toBe(ccrSec.brokenAfter.synthesizedNpcCount);
-      expect(ccrHeal.reboundPortCount).toBe(ccrSec.brokenAfter.reboundPortCount);
-      expect(ccrHeal.repairedContractCount).toBe(ccrSec.brokenAfter.repairedContractCount);
-      expect(ccrHeal.expandedFlatFareCount).toBe(ccrSec.brokenAfter.expandedFlatFareCount);
-      expect(ccrHeal.seededCoverageCount).toBe(ccrSec.brokenAfter.seededCoverageCount);
-      expect(ccrHeal.totalActions).toBe(ccrSec.brokenAfter.totalActions);
-
-      const ccrAfter = analyzeCharterPackReadiness(ccrHeal.doc, ccrPorts);
-      expect(ccrAfter.crewCount).toBe(ccrSec.brokenAfter.crewCountAfter);
-      expect(ccrAfter.passengerCount).toBe(ccrSec.brokenAfter.passengerCountAfter);
-      expect(ccrAfter.coveredDutyCount).toBe(ccrSec.brokenAfter.coveredDutyCountAfter);
-      expect(ccrAfter.dutyCoveragePct).toBe(ccrSec.brokenAfter.dutyCoveragePctAfter);
-      expect(ccrAfter.returnCoveragePct).toBe(ccrSec.brokenAfter.returnCoveragePctAfter);
-      expect(ccrAfter.avgHeadroomPct).toBe(ccrSec.brokenAfter.avgHeadroomPctAfter);
-      expect(ccrAfter.flatFareCount).toBe(ccrSec.brokenAfter.flatFareCountAfter);
-      expect(ccrAfter.orphanNpcCount).toBe(ccrSec.brokenAfter.orphanNpcCountAfter);
-      expect(ccrAfter.unknownPortCount).toBe(ccrSec.brokenAfter.unknownPortCountAfter);
-      expect(ccrAfter.totalErrors).toBe(ccrSec.brokenAfter.totalErrorsAfter);
-      expect(ccrAfter.totalWarnings).toBe(ccrSec.brokenAfter.totalWarningsAfter);
-      expect(ccrAfter.autoFixableCount).toBe(ccrSec.brokenAfter.autoFixableCountAfter);
-      expect(ccrAfter.readinessScore).toBe(ccrSec.brokenAfter.readinessScoreAfter);
-      expect(ccrAfter.grade).toBe(ccrSec.brokenAfter.gradeAfter);
-      expect(ccrAfter.readyForRelease).toBe(ccrSec.brokenAfter.readyForReleaseAfter);
-      const ccrNadiaDef = (
-        ccrHeal.doc as {
-          entries: Record<string, { def: { max_fare_minor: number; funding_minor: number } }>;
-        }
-      ).entries["passenger.nadia"]?.def;
-      expect(ccrNadiaDef?.max_fare_minor).toBe(ccrSec.brokenAfter.nadiaMaxFareAfter);
-      expect(ccrNadiaDef?.funding_minor).toBe(ccrSec.brokenAfter.nadiaFundingAfter);
-      expect(healCharterPackFull(ccrHeal.doc, ccrPorts).changed).toBe(ccrSec.brokenAfter.secondRunChanged);
-
       // Empty pack bootstrap
       const ccrEmptyDoc: JsonValue = {
         manifest: { id: "tacsim.charters.empty", version: 1, kind: "campaign_seed" },
@@ -8389,20 +8188,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(ccrEB.grade).toBe(ccrSec.emptyBefore.grade);
       expect(ccrEB.readyForRelease).toBe(ccrSec.emptyBefore.readyForRelease);
 
-      const ccrEH = healCharterPackFull(ccrEmptyDoc, ccrPorts);
-      expect(ccrEH.changed).toBe(ccrSec.emptyAfter.changed);
-      expect(ccrEH.bootstrappedContractsCount).toBe(ccrSec.emptyAfter.bootstrappedContractsCount);
-      expect(ccrEH.seededCoverageCount).toBe(ccrSec.emptyAfter.seededCoverageCount);
-      expect(ccrEH.totalActions).toBe(ccrSec.emptyAfter.totalActions);
-      const ccrEA = analyzeCharterPackReadiness(ccrEH.doc, ccrPorts);
-      expect(ccrEA.crewCount).toBe(ccrSec.emptyAfter.crewCountAfter);
-      expect(ccrEA.passengerCount).toBe(ccrSec.emptyAfter.passengerCountAfter);
-      expect(ccrEA.dutyCoveragePct).toBe(ccrSec.emptyAfter.dutyCoveragePctAfter);
-      expect(ccrEA.returnCoveragePct).toBe(ccrSec.emptyAfter.returnCoveragePctAfter);
-      expect(ccrEA.readinessScore).toBe(ccrSec.emptyAfter.readinessScoreAfter);
-      expect(ccrEA.grade).toBe(ccrSec.emptyAfter.gradeAfter);
-      expect(ccrEA.readyForRelease).toBe(ccrSec.emptyAfter.readyForReleaseAfter);
-      expect(healCharterPackFull(ccrEH.doc, ccrPorts).changed).toBe(ccrSec.emptyAfter.secondRunChanged);
     }
 
     // Unified Relay Service & Proving Conduct Readiness Scorecard & 2-Format Healer (engine #97)
@@ -8615,37 +8400,9 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sfrB.stockoutVendorCount).toBe(sfrSec.brokenBefore.stockoutVendorCount);
       expect(sfrB.totalErrors).toBe(sfrSec.brokenBefore.totalErrors);
       expect(sfrB.totalWarnings).toBe(sfrSec.brokenBefore.totalWarnings);
-      expect(sfrB.autoFixableCount).toBe(sfrSec.brokenBefore.autoFixableCount);
       expect(sfrB.readinessScore).toBe(sfrSec.brokenBefore.readinessScore);
       expect(sfrB.grade).toBe(sfrSec.brokenBefore.grade);
       expect(sfrB.readyForRelease).toBe(sfrSec.brokenBefore.readyForRelease);
-
-      const sfrH = healPortStorefrontFull(sfrBrokenPort, sfrGoods, "broken_port", 30, 100);
-      expect(sfrH.changed).toBe(sfrSec.brokenAfter.changed);
-      expect(sfrH.bootstrappedVendor).toBe(sfrSec.brokenAfter.bootstrappedVendor);
-      expect(sfrH.synthesizedOrgsCount).toBe(sfrSec.brokenAfter.synthesizedOrgsCount);
-      expect(sfrH.repairedMillsCount).toBe(sfrSec.brokenAfter.repairedMillsCount);
-      expect(sfrH.repairedQuotesAndStockCount).toBe(sfrSec.brokenAfter.repairedQuotesAndStockCount);
-      expect(sfrH.stabilizedVendorsCount).toBe(sfrSec.brokenAfter.stabilizedVendorsCount);
-      expect(sfrH.restockBidsCount).toBe(sfrSec.brokenAfter.restockBidsCount);
-      expect(sfrH.capitalTopUpsCount).toBe(sfrSec.brokenAfter.capitalTopUpsCount);
-      expect(sfrH.totalCapitalInjectedCr).toBe(sfrSec.brokenAfter.totalCapitalInjectedCr);
-      expect(sfrH.totalActions).toBe(sfrSec.brokenAfter.totalActions);
-      expect(sfrH.afterReadiness.vendorCount).toBe(sfrSec.brokenAfter.vendorCountAfter);
-      expect(sfrH.afterReadiness.arbitrageLoopCount).toBe(sfrSec.brokenAfter.arbitrageLoopCountAfter);
-      expect(sfrH.afterReadiness.unpricedQuoteCount).toBe(sfrSec.brokenAfter.unpricedQuoteCountAfter);
-      expect(sfrH.afterReadiness.unstockedAskCount).toBe(sfrSec.brokenAfter.unstockedAskCountAfter);
-      expect(sfrH.afterReadiness.invalidMillCount).toBe(sfrSec.brokenAfter.invalidMillCountAfter);
-      expect(sfrH.afterReadiness.unprofitableMillCount).toBe(sfrSec.brokenAfter.unprofitableMillCountAfter);
-      expect(sfrH.afterReadiness.insolventVendorCount).toBe(sfrSec.brokenAfter.insolventVendorCountAfter);
-      expect(sfrH.afterReadiness.stockoutVendorCount).toBe(sfrSec.brokenAfter.stockoutVendorCountAfter);
-      expect(sfrH.afterReadiness.totalErrors).toBe(sfrSec.brokenAfter.totalErrorsAfter);
-      expect(sfrH.afterReadiness.totalWarnings).toBe(sfrSec.brokenAfter.totalWarningsAfter);
-      expect(sfrH.afterReadiness.autoFixableCount).toBe(sfrSec.brokenAfter.autoFixableCountAfter);
-      expect(sfrH.afterReadiness.readinessScore).toBe(sfrSec.brokenAfter.readinessScoreAfter);
-      expect(sfrH.afterReadiness.grade).toBe(sfrSec.brokenAfter.gradeAfter);
-      expect(sfrH.afterReadiness.readyForRelease).toBe(sfrSec.brokenAfter.readyForReleaseAfter);
-      expect(healPortStorefrontFull(sfrH.nextDef, sfrGoods, "broken_port", 30, 100).changed).toBe(sfrSec.brokenAfter.secondRunChanged);
 
       const sfrEmptyPort: Record<string, unknown> = {
         venue: "New Outpost",
@@ -8657,20 +8414,10 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sfrEB.vendorCount).toBe(sfrSec.emptyBefore.vendorCount);
       expect(sfrEB.totalErrors).toBe(sfrSec.emptyBefore.totalErrors);
       expect(sfrEB.totalWarnings).toBe(sfrSec.emptyBefore.totalWarnings);
-      expect(sfrEB.autoFixableCount).toBe(sfrSec.emptyBefore.autoFixableCount);
       expect(sfrEB.readinessScore).toBe(sfrSec.emptyBefore.readinessScore);
       expect(sfrEB.grade).toBe(sfrSec.emptyBefore.grade);
       expect(sfrEB.readyForRelease).toBe(sfrSec.emptyBefore.readyForRelease);
 
-      const sfrEH = healPortStorefrontFull(sfrEmptyPort, sfrGoods, "new_outpost", 30, 50);
-      expect(sfrEH.changed).toBe(sfrSec.emptyAfter.changed);
-      expect(sfrEH.bootstrappedVendor).toBe(sfrSec.emptyAfter.bootstrappedVendor);
-      expect(sfrEH.totalActions).toBe(sfrSec.emptyAfter.totalActions);
-      expect(sfrEH.afterReadiness.vendorCount).toBe(sfrSec.emptyAfter.vendorCountAfter);
-      expect(sfrEH.afterReadiness.readinessScore).toBe(sfrSec.emptyAfter.readinessScoreAfter);
-      expect(sfrEH.afterReadiness.grade).toBe(sfrSec.emptyAfter.gradeAfter);
-      expect(sfrEH.afterReadiness.readyForRelease).toBe(sfrSec.emptyAfter.readyForReleaseAfter);
-      expect(healPortStorefrontFull(sfrEH.nextDef, sfrGoods, "new_outpost", 30, 50).changed).toBe(sfrSec.emptyAfter.secondRunChanged);
     }
 
     // Unified Station Release Gate Scorecard & 5-Stage Full Healer (engine #99)
@@ -9377,21 +9124,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(crgGb.pillars.map((p) => p.score)).toEqual(crgSec.gateBefore.pillarScores);
       expect(crgGb.nextPriorityAction).toBe(crgSec.gateBefore.nextPriorityAction);
 
-      const crgGh = healCastPackFull(crgCastDoc, crgCat, 3000);
-      expect(crgGh.changed).toBe(crgSec.gateAfter.changed);
-      expect(crgGh.placementRepaired).toBe(crgSec.gateAfter.placementRepaired);
-      expect(crgGh.profilesEnriched).toBe(crgSec.gateAfter.profilesEnriched);
-      expect(crgGh.lorePoolsSeeded).toBe(crgSec.gateAfter.lorePoolsSeeded);
-      expect(crgGh.hygieneActions).toBe(crgSec.gateAfter.hygieneActions);
-      expect(crgGh.totalActions).toBe(crgSec.gateAfter.totalActions);
-      expect(crgGh.afterReadiness.readinessScore).toBe(crgSec.gateAfter.readinessScoreAfter);
-      expect(crgGh.afterReadiness.grade).toBe(crgSec.gateAfter.gradeAfter);
-      expect(crgGh.afterReadiness.readyForRelease).toBe(crgSec.gateAfter.readyForReleaseAfter);
-      expect(crgGh.afterReadiness.errorCount).toBe(crgSec.gateAfter.errorCountAfter);
-      expect(crgGh.afterReadiness.warningCount).toBe(crgSec.gateAfter.warningCountAfter);
-      expect(crgGh.afterReadiness.autoFixableCount).toBe(crgSec.gateAfter.autoFixableCountAfter);
-      expect(healCastPackFull(crgGh.doc, crgCat, 3000).changed).toBe(crgSec.gateAfter.secondRunChanged);
-
       const crgStaged: WorkspaceQualityFileInput[] = [
         { id: "tacsim.cast.ceres_broken", repoPath: "crates/tacsim/content/cast/ceres_broken.json", currentDoc: crgCastDoc },
         { id: "tacsim.relay.broken", repoPath: "crates/tacsim/content/relays/luna_ceres.json", currentDoc: crgRelayDoc },
@@ -9602,11 +9334,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const wrpRes = runWorkspaceReleasePipeline(wrpFiles, null, wrpPacks);
       expect(wrpRes.changed).toBe(wrpSec.pipeline.changed);
-      expect(wrpRes.qualityActionsCount).toBe(wrpSec.pipeline.qualityActionsCount);
-      expect(wrpRes.prepActionsCount).toBe(wrpSec.pipeline.prepActionsCount);
       expect(wrpRes.totalActions).toBe(wrpSec.pipeline.totalActions);
       expect(wrpRes.files.length).toBe(wrpSec.pipeline.finalFileCount);
-      expect(wrpRes.healedFileIds).toEqual(wrpSec.pipeline.healedFileIds);
       expect(wrpRes.updatedDocs.map((u) => u.id)).toEqual(wrpSec.pipeline.updatedDocIds);
       expect(wrpRes.prunedIds).toEqual(wrpSec.pipeline.prunedIds);
       expect(wrpRes.snapshotsEnabledIds).toEqual(wrpSec.pipeline.snapshotsEnabledIds);
@@ -9614,17 +9343,14 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(wrpRes.pinsSyncedCount).toBe(wrpSec.pipeline.pinsSyncedCount);
       expect(wrpRes.qualityScoreBefore).toBe(wrpSec.pipeline.qualityScoreBefore);
       expect(wrpRes.qualityScoreAfter).toBe(wrpSec.pipeline.qualityScoreAfter);
-      expect(wrpRes.qualityGradeBefore).toBe(wrpSec.pipeline.qualityGradeBefore);
-      expect(wrpRes.qualityGradeAfter).toBe(wrpSec.pipeline.qualityGradeAfter);
       expect(wrpRes.prepScoreBefore).toBe(wrpSec.pipeline.prepScoreBefore);
       expect(wrpRes.prepScoreAfter).toBe(wrpSec.pipeline.prepScoreAfter);
       expect(wrpRes.regressionsBefore).toBe(wrpSec.pipeline.regressionsBefore);
       expect(wrpRes.regressionsAfter).toBe(wrpSec.pipeline.regressionsAfter);
-      expect(wrpRes.readyForPr).toBe(wrpSec.pipeline.readyForPr);
       expect(wrpRes.suggestedTitle).toBe(wrpSec.pipeline.suggestedTitle);
       expect(wrpRes.suggestedBranchSlug).toBe(wrpSec.pipeline.suggestedBranchSlug);
-      expect(wrpRes.composedPrBody.includes("### Content Studio Quality Gate (30 Domains)")).toBe(wrpSec.pipeline.hasQualitySectionInBody);
-      expect(wrpRes.composedPrBody.includes("Quality Delta vs. Baseline:")).toBe(wrpSec.pipeline.hasDeltaLineInBody);
+      expect(wrpRes.composedPrBody.includes("### Content Studio advice (30 domains)")).toBe(wrpSec.pipeline.hasQualitySectionInBody);
+      expect(wrpRes.composedPrBody.includes("Change since the baseline:")).toBe(wrpSec.pipeline.hasDeltaLineInBody);
 
       expect(wrpRes.deltaAfter.totalFiles).toBe(wrpSec.deltaAfter.totalFiles);
       expect(wrpRes.deltaAfter.comparedFiles).toBe(wrpSec.deltaAfter.comparedFiles);
@@ -9836,7 +9562,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const bsgPB = previewBatchMacro(bsgStaged, { kind: "scale_goods_prices", deltaPct: 300, filterText: "metal_ore" });
       const bsgGB = evaluateBatchSafetyGuard(bsgStaged, bsgPB.affectedFiles, null);
-      const bsgHB = applyBatchWithRegressionHeal(bsgStaged, bsgPB.affectedFiles, null);
       expect(bsgGB.safetyVerdict).toBe(bsgSec.blockedScenario.safetyVerdict);
       expect(bsgGB.scoreBefore).toBe(bsgSec.blockedScenario.scoreBefore);
       expect(bsgGB.scoreAfter).toBe(bsgSec.blockedScenario.scoreAfter);
@@ -9846,17 +9571,9 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(bsgGB.newErrorsCount).toBe(bsgSec.blockedScenario.newErrorsCount);
       expect(bsgGB.blockedFileIds).toEqual(bsgSec.blockedScenario.blockedFileIds);
       expect(bsgGB.regressedFileIds).toEqual(bsgSec.blockedScenario.regressedFileIds);
-      expect(bsgGB.autoHealAvailable).toBe(bsgSec.blockedScenario.autoHealAvailable);
-      expect(bsgHB.healActionsCount).toBe(bsgSec.blockedScenario.healActionsCount);
-      expect(bsgHB.healedFileIds).toEqual(bsgSec.blockedScenario.healedFileIds);
-      expect(bsgHB.resolvedRegressionsCount).toBe(bsgSec.blockedScenario.resolvedRegressionsCount);
-      expect(bsgHB.safetyAfterHeal.safetyVerdict).toBe(bsgSec.blockedScenario.afterHealVerdict);
-      expect(bsgHB.safetyAfterHeal.scoreAfter).toBe(bsgSec.blockedScenario.afterHealScore);
-      expect(bsgHB.safetyAfterHeal.gradeAfter).toBe(bsgSec.blockedScenario.afterHealGrade);
 
       const bsgPC = previewBatchMacro(bsgStaged, { kind: "scale_port_org_capital", deltaPct: -90, filterText: "" });
       const bsgGC = evaluateBatchSafetyGuard(bsgStaged, bsgPC.affectedFiles, null);
-      const bsgHC = applyBatchWithRegressionHeal(bsgStaged, bsgPC.affectedFiles, null);
       expect(bsgGC.safetyVerdict).toBe(bsgSec.cautionScenario.safetyVerdict);
       expect(bsgGC.scoreBefore).toBe(bsgSec.cautionScenario.scoreBefore);
       expect(bsgGC.scoreAfter).toBe(bsgSec.cautionScenario.scoreAfter);
@@ -9865,13 +9582,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(bsgGC.gradeAfter).toBe(bsgSec.cautionScenario.gradeAfter);
       expect(bsgGC.newWarningsCount).toBe(bsgSec.cautionScenario.newWarningsCount);
       expect(bsgGC.regressedFileIds).toEqual(bsgSec.cautionScenario.regressedFileIds);
-      expect(bsgGC.autoHealAvailable).toBe(bsgSec.cautionScenario.autoHealAvailable);
-      expect(bsgHC.healActionsCount).toBe(bsgSec.cautionScenario.healActionsCount);
-      expect(bsgHC.healedFileIds).toEqual(bsgSec.cautionScenario.healedFileIds);
-      expect(bsgHC.resolvedRegressionsCount).toBe(bsgSec.cautionScenario.resolvedRegressionsCount);
-      expect(bsgHC.safetyAfterHeal.safetyVerdict).toBe(bsgSec.cautionScenario.afterHealVerdict);
-      expect(bsgHC.safetyAfterHeal.scoreAfter).toBe(bsgSec.cautionScenario.afterHealScore);
-      expect(bsgHC.safetyAfterHeal.gradeAfter).toBe(bsgSec.cautionScenario.afterHealGrade);
 
       const bsgPS = previewBatchMacro(bsgStaged, { kind: "scale_goods_prices", deltaPct: 10, filterText: "industrial_parts" });
       const bsgGS = evaluateBatchSafetyGuard(bsgStaged, bsgPS.affectedFiles, null);
@@ -9888,28 +9598,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const rbgBrokenBefore = analyzeRegionBiomeReadiness(rbgSec.brokenRegionDoc);
       expect(rbgBrokenBefore).toEqual(rbgSec.expectedBrokenBefore);
 
-      const rbgBrokenHeal = healRegionBiomePack(rbgSec.brokenRegionDoc);
-      const rbgBrokenHeal2 = healRegionBiomePack(rbgBrokenHeal.doc);
-      expect(rbgBrokenHeal.changed).toBe(rbgSec.expectedBrokenHeal.changed);
-      expect(rbgBrokenHeal.synthesizedRegions).toBe(rbgSec.expectedBrokenHeal.synthesizedRegions);
-      expect(rbgBrokenHeal.repairedRegions).toBe(rbgSec.expectedBrokenHeal.repairedRegions);
-      expect(rbgBrokenHeal.repairedThemes).toBe(rbgSec.expectedBrokenHeal.repairedThemes);
-      expect(rbgBrokenHeal.repairedLocalities).toBe(rbgSec.expectedBrokenHeal.repairedLocalities);
-      expect(rbgBrokenHeal.totalActions).toBe(rbgSec.expectedBrokenHeal.totalActions);
-      expect(rbgBrokenHeal.afterReadiness).toEqual(rbgSec.expectedBrokenHeal.afterReadiness);
-      expect(rbgBrokenHeal.summary).toBe(rbgSec.expectedBrokenHeal.summary);
-      expect(rbgBrokenHeal2.changed).toBe(rbgSec.expectedBrokenHeal.idempotentSecondChanged);
-
       const rbgEmptyBefore = analyzeRegionBiomeReadiness(rbgSec.emptyRegionDoc);
       expect(rbgEmptyBefore).toEqual(rbgSec.expectedEmptyBefore);
-      const rbgEmptyHeal = healRegionBiomePack(rbgSec.emptyRegionDoc);
-      const rbgEmptyHeal2 = healRegionBiomePack(rbgEmptyHeal.doc);
-      expect(rbgEmptyHeal.changed).toBe(rbgSec.expectedEmptyHeal.changed);
-      expect(rbgEmptyHeal.synthesizedRegions).toBe(rbgSec.expectedEmptyHeal.synthesizedRegions);
-      expect(rbgEmptyHeal.totalActions).toBe(rbgSec.expectedEmptyHeal.totalActions);
-      expect(rbgEmptyHeal.afterReadiness).toEqual(rbgSec.expectedEmptyHeal.afterReadiness);
-      expect(rbgEmptyHeal.summary).toBe(rbgSec.expectedEmptyHeal.summary);
-      expect(rbgEmptyHeal2.changed).toBe(rbgSec.expectedEmptyHeal.idempotentSecondChanged);
 
       const rbgWiz = buildNewStationDraft({
         slug: "vesta_outpost",
@@ -10047,7 +9737,16 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     // Pack Cloner Post-Clone Verification, Slug-Leak Scrubber & Auto-Heal (engine #109)
     {
       const pcvSec = FIXTURE.packClonerVerificationAndAutoHeal;
-      const pcvSt = cloneAndHealDocumentWithNewSlug(
+      const pcvProject = (c: ReturnType<typeof cloneWithFreshEntryIds>) => ({
+        entryIds: Object.keys((c.result.primary.doc as { entries: object }).entries),
+        renamedEntryCount: c.renamedEntryCount,
+        integrityScore: c.verification.integrityScore,
+        collidingEntryIds: c.verification.collidingEntryIds,
+        leakedSlugPaths: c.verification.leakedSlugPaths,
+        readyToStage: c.verification.readyToStage,
+        summary: c.verification.summary,
+      });
+      const pcvSt = cloneWithFreshEntryIds(
         pcvSec.srcStationDoc,
         "neighborhood.ceres_dock",
         "atlas/neighborhood.ceres_dock.json",
@@ -10056,22 +9755,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         null,
         [],
       );
-      expect(pcvSt.beforeVerification.grade).toBe(pcvSec.expectedStation.before.grade);
-      expect(pcvSt.beforeVerification.integrityScore).toBe(pcvSec.expectedStation.before.integrityScore);
-      expect(pcvSt.beforeVerification.collidingEntryIds).toEqual(pcvSec.expectedStation.before.collidingEntryIds);
-      expect(pcvSt.beforeVerification.leakedSlugPaths).toEqual(pcvSec.expectedStation.before.leakedSlugPaths);
-      expect(pcvSt.afterVerification.grade).toBe(pcvSec.expectedStation.after.grade);
-      expect(pcvSt.afterVerification.integrityScore).toBe(pcvSec.expectedStation.after.integrityScore);
-      expect(pcvSt.afterVerification.collidingEntryIds).toEqual(pcvSec.expectedStation.after.collidingEntryIds);
-      expect(pcvSt.afterVerification.leakedSlugPaths).toEqual(pcvSec.expectedStation.after.leakedSlugPaths);
-      expect(pcvSt.afterVerification.readyToStage).toBe(pcvSec.expectedStation.after.readyToStage);
-      expect(pcvSt.scrubbedSlugLeaks).toBe(pcvSec.expectedStation.scrubbedSlugLeaks);
-      expect(pcvSt.remappedCollisions).toBe(pcvSec.expectedStation.remappedCollisions);
-      expect(pcvSt.domainHealActions).toBe(pcvSec.expectedStation.domainHealActions);
-      expect(pcvSt.totalFixes).toBe(pcvSec.expectedStation.totalFixes);
-      expect(pcvSt.summary).toBe(pcvSec.expectedStation.summary);
-
-      const pcvReg = cloneAndHealDocumentWithNewSlug(
+      expect(pcvProject(pcvSt)).toEqual(pcvSec.expectedStationClone);
+      const pcvReg = cloneWithFreshEntryIds(
         pcvSec.brokenRegionDoc,
         "region.old_crater",
         "atlas/region.old_crater.json",
@@ -10080,16 +9765,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         null,
         [],
       );
-      expect(pcvReg.beforeVerification.grade).toBe(pcvSec.expectedRegion.before.grade);
-      expect(pcvReg.beforeVerification.integrityScore).toBe(pcvSec.expectedRegion.before.integrityScore);
-      expect(pcvReg.afterVerification.grade).toBe(pcvSec.expectedRegion.after.grade);
-      expect(pcvReg.afterVerification.integrityScore).toBe(pcvSec.expectedRegion.after.integrityScore);
-      expect(pcvReg.afterVerification.readyToStage).toBe(pcvSec.expectedRegion.after.readyToStage);
-      expect(pcvReg.scrubbedSlugLeaks).toBe(pcvSec.expectedRegion.scrubbedSlugLeaks);
-      expect(pcvReg.remappedCollisions).toBe(pcvSec.expectedRegion.remappedCollisions);
-      expect(pcvReg.domainHealActions).toBe(pcvSec.expectedRegion.domainHealActions);
-      expect(pcvReg.totalFixes).toBe(pcvSec.expectedRegion.totalFixes);
-      expect(pcvReg.summary).toBe(pcvSec.expectedRegion.summary);
+      expect(pcvProject(pcvReg)).toEqual(pcvSec.expectedRegionClone);
 
       const pcvColDraft = cloneDocumentWithNewSlug(
         pcvSec.brokenRegionDoc,
@@ -10108,7 +9784,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(pcvColVer.packIdCollision).toBe(pcvSec.expectedCollision.packIdCollision);
       expect(pcvColVer.readyToStage).toBe(pcvSec.expectedCollision.readyToStage);
-      expect(pcvColVer.grade).toBe(pcvSec.expectedCollision.grade);
       expect(pcvColVer.integrityScore).toBe(pcvSec.expectedCollision.integrityScore);
       expect(pcvColVer.summary).toBe(pcvSec.expectedCollision.summary);
     }
@@ -10361,16 +10036,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const casBefore = auditCorridorArbitrageStability(casSec.brokenDoc);
       expect(casBefore).toEqual(casSec.expectedBefore);
 
-      const casStab1 = stabilizeCorridorArbitrage(casSec.brokenDoc);
-      const casStab2 = stabilizeCorridorArbitrage(casStab1.doc);
-      expect(casStab1.changed).toBe(casSec.expectedStabilize1.changed);
-      expect(casStab1.fixesApplied).toBe(casSec.expectedStabilize1.fixesApplied);
-      expect(casStab1.adjustedPrices).toBe(casSec.expectedStabilize1.adjustedPrices);
-      expect(casStab1.seededIntakes).toBe(casSec.expectedStabilize1.seededIntakes);
-      expect(casStab1.repairedMiningBlocks).toBe(casSec.expectedStabilize1.repairedMiningBlocks);
-      expect(casStab1.actions.length).toBe(casSec.expectedStabilize1.actionsCount);
-      expect(casStab1.afterReport).toEqual(casSec.expectedStabilize1.afterReport);
-      expect(casStab2.changed).toBe(casSec.expectedStabilize2Changed);
     }
 
     // Combat Unit Matchup Parity Gate & 1-Click Counter-Tuner (engine #115)
@@ -10524,7 +10189,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           networkFindingCount: net.findings.length,
           serviceReadinessScore: svc.readinessScore,
           serviceReadinessGrade: svc.readinessGrade,
-          serviceNeedsHealing: svc.needsHealing,
           arbitrageScore: arb.score,
           arbitrageGrade: arb.grade,
           arbitrageReady: arb.ready,
@@ -10532,7 +10196,12 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           arbitrageMaxMarginPctObserved: arb.maxMarginPctObserved,
           arbitrageFindingCount: arb.findings.length,
           arbitrageSummary: arb.summary,
-        }).toEqual(tc.expected);
+        }).toEqual({
+          ...tc.expected,
+          // The shared fixture still has the letter and the heal flag that Q-53-20 and Q-53-21 took out.
+          arbitrageSummary: String(tc.expected.arbitrageSummary).replace(/^Grade \w \((\d+%)\)/, "Advice score $1"),
+          serviceNeedsHealing: undefined,
+        });
       }
     }
 
@@ -10706,19 +10375,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(gwBefore).toEqual(gwSec.expectedBefore);
 
-      const gwReb1 = rebalanceQuestGiverWorkload(
-        gwSec.overloadedDoc,
-        gwSec.catalog,
-        gwSec.maxQuestsPerGiver,
-      );
-      const gwReb2 = rebalanceQuestGiverWorkload(gwReb1.doc, gwSec.catalog, gwSec.maxQuestsPerGiver);
-      expect({
-        changed: gwReb1.changed,
-        reassignedCount: gwReb1.reassignedCount,
-        moves: gwReb1.moves,
-        afterReport: gwReb1.afterReport,
-      }).toEqual(gwSec.expectedRebalance1);
-      expect(gwReb2.changed).toBe(gwSec.expectedRebalance2Changed);
     }
 
     // Visual Frontier Raider Encounter Pack Creation Wizard (engine #127)
@@ -10840,10 +10496,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         readyCount: b.readyCount,
         blockedCount: b.blockedCount,
         duplicateTargetCount: b.duplicateTargetCount,
-        totalFixesApplied: b.totalFixesApplied,
         lowestIntegrityScore: b.lowestIntegrityScore,
         averageIntegrityScore: b.averageIntegrityScore,
-        batchGrade: b.batchGrade,
         allReadyToStage: b.allReadyToStage,
         combinedPrimaryId: b.combinedWizardResult?.primary.id ?? "",
         combinedCompanionIds: (b.combinedWizardResult?.companions ?? []).map((c) => c.id),
@@ -10858,8 +10512,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           packIdCollision: v.packIdCollision,
           readyToStage: v.readyToStage,
           integrityScore: v.integrityScore,
-          grade: v.grade,
-          totalFixes: v.totalFixes,
+          renamedEntryCount: v.renamedEntryCount,
           errorCount: v.errorCount,
           warningCount: v.warningCount,
           summary: v.summary,

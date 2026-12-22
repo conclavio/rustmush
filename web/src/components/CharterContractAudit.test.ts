@@ -7,7 +7,7 @@ import type { JsonValue } from "$lib/proto";
 import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
 
 describe("NpcStudio Crew Offer & Passenger Charter Contract Audit (PR 54)", () => {
-  it("parses shipped crew_offer and passenger fare-band entries, flags inverted/unfunded fares, and repairs on click", async () => {
+  it("parses shipped crew_offer and passenger fare-band entries, and flags inverted/unfunded fares, which the author must settle", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.passengers.ceres", version: 1, kind: "campaign_seed" },
       entries: {
@@ -55,18 +55,10 @@ describe("NpcStudio Crew Offer & Passenger Charter Contract Audit (PR 54)", () =
     await fireEvent.click(
       getByRole("button", { name: /Repair Charter Contracts/i }),
     );
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = (onChange.mock.calls[0]?.[0] ?? {}) as Record<
-      string,
-      Record<string, Record<string, Record<string, unknown>>>
-    >;
-    const pDef = updated.entries?.["passenger.nadia"]?.def;
-    expect(pDef?.destination).toBe("stickney");
-    expect(pDef?.max_fare_minor).toBe(50000);
-    expect(pDef?.funding_minor).toBe(50000);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("renders unified Charter Readiness bar and runs 1-click full charter healer", async () => {
+  it("shows the charter bar and offers no full heal", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.charters.ui_heal", version: 1, kind: "campaign_seed" },
       entries: {
@@ -109,7 +101,7 @@ describe("NpcStudio Crew Offer & Passenger Charter Contract Audit (PR 54)", () =
         { id: "stickney", venue: "stickney", location: "stickney", area: "mars", rooms: {}, orgs: [], vendors: [] },
       ],
     };
-    const { getByTestId } = render(NpcStudio, {
+    const { getByTestId, queryByTestId } = render(NpcStudio, {
       props: {
         documentJson: doc,
         catalog: cat,
@@ -122,15 +114,8 @@ describe("NpcStudio Crew Offer & Passenger Charter Contract Audit (PR 54)", () =
 
     const bar = getByTestId("charter-readiness-bar");
     expect(bar.textContent).toContain("Charter Readiness:");
-    const healBtn = getByTestId("charter-heal-full-btn");
-    await fireEvent.click(healBtn);
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = onChange.mock.calls[0]?.[0] as {
-      entries: Record<string, { kind: string; def: Record<string, unknown> }>;
-    };
-    expect(updated.entries["npc.missing_pilot"]?.kind).toBe("npc");
-    expect(updated.entries["passenger.nadia"]?.def.max_fare_minor).toBe(60000);
-    expect(updated.entries["passenger.nadia"]?.def.funding_minor).toBe(60000);
+    expect(bar.textContent).toContain("Review 7 charter audit finding(s).");
+    expect(queryByTestId("charter-heal-full-btn")).toBeNull();
   });
 
   it("renders multi-pack Charter Portfolio Matrix bar across staged outbound/return passenger packs and copies Markdown", async () => {

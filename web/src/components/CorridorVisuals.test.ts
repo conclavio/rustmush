@@ -336,7 +336,7 @@ describe("CorridorStudio.svelte visuals", () => {
     expect(Object.keys(updated.entries.network.def.pairs)).toHaveLength(8);
   });
 
-  it("renders the live arbitrage stability gate and auto-stabilizes intra-port loops in 1 click", async () => {
+  it("shows the spread advice with no letter and no button that changes prices", async () => {
     const onChange = vi.fn();
     const exploitableDoc = {
       manifest: { id: "tacsim.lane.ui_arb_test", version: 1 },
@@ -382,11 +382,7 @@ describe("CorridorStudio.svelte visuals", () => {
     const card = screen.getByTestId("corridor-arbitrage-stability");
     expect(card.textContent).toContain("INTRA_PORT_ARBITRAGE_LOOP");
 
-    await fireEvent.click(screen.getByTestId("corridor-stabilize-arbitrage-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const fixed = onChange.mock.calls[0]![0] as {
-      entries: { ceres_port: { def: { vendors: Array<{ bids: Array<{ price_major: number }> }> } } };
-    };
-    expect(fixed.entries.ceres_port.def.vendors[0]!.bids[0]!.price_major).toBe(190);
+    expect(card.textContent).not.toMatch(/Grade|ready/i);
+    expect(card.querySelector("button")).toBeNull();
   });
 });

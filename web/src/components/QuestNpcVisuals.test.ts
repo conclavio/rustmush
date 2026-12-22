@@ -504,7 +504,7 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     );
   });
 
-  it("displays Charter Duty Coverage & Return Symmetry in NpcStudio and seeds missing duties/returns in one click", async () => {
+  it("displays Charter Duty Coverage & Return Symmetry in NpcStudio", async () => {
     const catalog = emptyCatalog();
     let doc: JsonValue = {
       manifest: { id: "tacsim.charters.ceres_mix", version: 1, kind: "campaign_seed" },
@@ -565,23 +565,6 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     expect(yieldBar.textContent).toContain("70% (Grade C)");
     expect(yieldBar.textContent).toContain("Duty Coverage 2/4 (50%)");
     expect(yieldBar.textContent).toContain("Return Symmetry 0%");
-
-    await fireEvent.click(screen.getByRole("button", { name: "Seed Missing Duties & Returns" }));
-    await rerender({
-      documentJson: doc,
-      catalog,
-      rpc: null,
-      onChange: (next) => {
-        doc = next;
-      },
-      onStatus: vi.fn(),
-      onError: vi.fn(),
-    });
-
-    const yieldAfter = screen.getByTestId("charter-coverage-yield");
-    expect(yieldAfter.textContent).toContain("100% (Grade A)");
-    expect(yieldAfter.textContent).toContain("Duty Coverage 4/4 (100%)");
-    expect(yieldAfter.textContent).toContain("Return Symmetry 100%");
   });
 
   it("renders Catalog Cast Coverage Matrix strip inside NpcStudio (PR 253)", () => {
@@ -723,7 +706,7 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     });
 
     const bar = screen.getByTestId("catalog-quest-coverage-bar");
-    expect(bar.textContent).toContain("Quest Suite Grade");
+    expect(bar.textContent).toContain("Quest suite advice score");
     expect(bar.textContent).toContain("1/2 ports (50%)");
     expect(bar.textContent).toContain("Missing pillars: trade, field_industry, survey");
   });

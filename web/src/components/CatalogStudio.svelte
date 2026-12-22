@@ -48,15 +48,10 @@
     expandSupplyChainBom,
     isGoodsTableDoc,
     isRecipePackDoc,
-    rebalanceUnderwaterRecipes,
   } from "$lib/content/supply-chain-graph";
   import {
     INDUSTRY_RECIPE_PRESETS,
     analyzeIndustryPackReadiness,
-    autoBalanceAllRecipeWorkUnits,
-    healIndustryPackFull,
-    rebalanceRecipeWorkUnits,
-    repairIndustryPack,
     stampIndustryRecipePreset,
   } from "$lib/content/industry-facility-audit";
   import {
@@ -2969,24 +2964,10 @@
               {@const activeBom = supplyGraph && activePrimaryOut ? expandSupplyChainBom(supplyGraph, activePrimaryOut, 1) : null}
               <div class="readiness-strip" data-testid="industry-readiness-bar">
                 <span>
-                  Industry Readiness:
-                  <strong>Grade {indReadiness.grade} ({indReadiness.readinessScore}%)</strong>
+                  Industry advice score:
+                  <strong>{indReadiness.readinessScore}%</strong>
                   · {indReadiness.recipeCount} recipes · {indReadiness.facilityCount} facilities · depth {indReadiness.maxChainDepth} · {indReadiness.totalErrors} err / {indReadiness.totalWarnings} warn
                 </span>
-                {#if documentJson && indReadiness.autoFixableCount > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    data-testid="industry-heal-full-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const res = healIndustryPackFull(documentJson, goodsCatalog, 120, 25);
-                      if (res.changed) onChange(res.doc);
-                    }}
-                  >
-                    Heal Industry Pack ({indReadiness.autoFixableCount})
-                  </button>
-                {/if}
               </div>
               <div class="calc-box" aria-label="Industry facility and margin balance audit">
                 <div class="calc-head">
@@ -3002,7 +2983,7 @@
                     <div class="calc-head" data-testid="catalog-economy-network-bar">
                       <span>
                         <strong>
-                          Multi-Pack Economy Network: Grade {catalogEconomyNetwork.grade} ({catalogEconomyNetwork.networkScore}%)
+                          Multi-pack economy network: advice score {catalogEconomyNetwork.networkScore}%
                         </strong>
                         · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth} · {catalogEconomyNetwork.chokepointCount} chokepoint(s)
                       </span>
@@ -3018,70 +2999,6 @@
                         <span data-testid="economy-network-copy-note">{economyNetworkCopyNote}</span>
                       {/if}
                     </div>
-                  {/if}
-                  {#if supplyGraph && supplyGraph.underwaterRecipeIds.length > 0}
-                    <button
-                      type="button"
-                      class="mini-btn"
-                      data-testid="fix-underwater-recipes-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const res = rebalanceUnderwaterRecipes(documentJson, goodsCatalog, 25);
-                        if (res.fixedRecipeCount > 0) onChange(res.doc);
-                      }}
-                    >
-                      Fix Underwater Recipes ({supplyGraph.underwaterRecipeIds.length})
-                    </button>
-                  {/if}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const res = autoBalanceAllRecipeWorkUnits(
-                        documentJson,
-                        goodsCatalog,
-                        120,
-                      );
-                      if (res.adjustedCount > 0) onChange(res.doc);
-                    }}
-                  >
-                    Balance All (120 cr/hr)
-                  </button>
-                  {#if indAudit.findings.some((f) => f.recipeId === activeRuleEntry.id && f.code === "CR_PER_HOUR_OUTLIER")}
-                    <button
-                      type="button"
-                      class="mini-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const { updated } = rebalanceRecipeWorkUnits(
-                          documentJson,
-                          activeRuleEntry.id,
-                          goodsCatalog,
-                          120,
-                        );
-                        onChange(updated);
-                      }}
-                    >
-                      Rebalance Work Units (120 cr/hr)
-                    </button>
-                  {/if}
-                  {#if indAudit.findings.some((f) => f.code === "NON_POSITIVE_WORK_UNITS" || f.code === "DUPLICATE_RECIPE_IO" || f.code === "INVALID_OUTPUT_LOTS" || f.code === "MISSING_FACILITY_REQ" || f.code === "CR_PER_HOUR_OUTLIER")}
-                    <button
-                      type="button"
-                      class="mini-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const { doc: healed, fixedCount } = repairIndustryPack(
-                          documentJson,
-                          goodsCatalog,
-                          120,
-                        );
-                        if (fixedCount > 0) onChange(healed);
-                      }}
-                    >
-                      Heal Industry Pack
-                    </button>
                   {/if}
                 </div>
                 <div class="mind-chip-row" aria-label="Industry recipe archetype presets">
@@ -3863,7 +3780,7 @@
                 <div class="calc-head" data-testid="catalog-economy-network-bar">
                   <span>
                     <strong>
-                      Multi-Pack Economy Network: Grade {catalogEconomyNetwork.grade} ({catalogEconomyNetwork.networkScore}%)
+                      Multi-pack economy network: advice score {catalogEconomyNetwork.networkScore}%
                     </strong>
                     · {catalogEconomyNetwork.totalGoods} goods × {catalogEconomyNetwork.totalRecipes} recipes ({catalogEconomyNetwork.standardRecipeCount} mfg / {catalogEconomyNetwork.hullKitRecipeCount} hull) · Depth {catalogEconomyNetwork.maxChainDepth}
                   </span>
