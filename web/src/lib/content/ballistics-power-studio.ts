@@ -529,7 +529,24 @@ export function evaluateReferenceEngagements(
   });
 }
 
-/** Bring a resolution table within `ResolutionDef::check`: p_min/p_max, hit_curve knots and error_terms. */
+/** Put each number of a hit curve in range. `null` when the curve is still too short or out of order:
+ * nothing says which of its points is wrong, so that mend is the author's. */
+function mendHitCurve(raw: unknown): Array<[number, number]> | null {
+  if (!Array.isArray(raw) || raw.length < 2) return null;
+  const points: Array<[number, number]> = [];
+  for (const pt of raw) {
+    if (!Array.isArray(pt) || pt.length !== 2) return null;
+    const x = Math.max(0, Math.round(Number(pt[0]) || 0));
+    const p = Math.max(0, Math.min(1000, Math.round(Number(pt[1]) || 0)));
+    const prev = points[points.length - 1];
+    if (prev && (x <= prev[0] || p < prev[1])) return null;
+    points.push([x, p]);
+  }
+  return points;
+}
+
+/** Bring a resolution table within `ResolutionDef::check`: p_min/p_max, the numbers of hit_curve and
+ * error_terms. A curve that is too short or out of order stays as written. */
 export function normalizeResolutionCurve(
   def: Record<string, unknown>,
 ): { patch: Record<string, unknown>; fixedCount: number } {
@@ -539,49 +556,14 @@ export function normalizeResolutionCurve(
   let pMax = Math.round(Number(def.p_max ?? 950));
   const origPMin = pMin;
   const origPMax = pMax;
-  if (!Number.isFinite(pMin) || pMin < 0 || pMin > 1000) pMin = Math.max(0, Math.min(990, pMin || 10));
-  if (!Number.isFinite(pMax) || pMax < pMin || pMax > 1000) {
-    pMax = Math.min(1000, Math.max(pMin + 10, pMax || 950));
-    if (pMax <= pMin) {
-      pMin = Math.max(0, pMax - 10);
-    }
-  }
+  const inRange = (v: number): boolean => v >= 0 && v <= 1000;
+  if (!inRange(pMin)) pMin = inRange(pMax) ? Math.min(10, pMax) : 10;
+  if (!inRange(pMax) || pMax < pMin) pMax = Math.min(1000, Math.max(pMin + 10, pMax || 950));
   if (pMin !== origPMin) fixedCount++;
   if (pMax !== origPMax) fixedCount++;
 
-  const rawCurve = Array.isArray(def.hit_curve) ? def.hit_curve : [];
-  const parsed: Array<[number, number]> = rawCurve
-    .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2)
-    .map(([x, p]) => [Math.max(0, Math.round(Number(x) || 0)), Math.max(0, Math.min(1000, Math.round(Number(p) || 0)))]);
-
-  let normalized: Array<[number, number]>;
-  if (parsed.length < 2) {
-    normalized = [
-      [0, 0],
-      [1000, 350],
-      [16000, 980],
-    ];
-    fixedCount++;
-  } else {
-    const sorted = [...parsed].sort((a, b) => a[0] - b[0]);
-    normalized = [];
-    for (let i = 0; i < sorted.length; i++) {
-      let [x, p] = sorted[i]!;
-      if (i > 0) {
-        const prev = normalized[i - 1]!;
-        if (x <= prev[0]) x = prev[0] + 1;
-        if (p < prev[1]) p = prev[1];
-      }
-      normalized.push([x, p]);
-    }
-    const changed =
-      normalized.length !== rawCurve.length ||
-      normalized.some(([x, p], idx) => {
-        const orig = rawCurve[idx];
-        return !Array.isArray(orig) || Number(orig[0]) !== x || Number(orig[1]) !== p;
-      });
-    if (changed) fixedCount++;
-  }
+  const curve = mendHitCurve(def.hit_curve);
+  if (curve && JSON.stringify(curve) !== JSON.stringify(def.hit_curve)) fixedCount++;
 
   const rawEt = isRecord(def.error_terms) ? def.error_terms : {};
   const fixedEt: Record<string, number> = {};
@@ -601,7 +583,7 @@ export function normalizeResolutionCurve(
     patch: {
       p_min: pMin,
       p_max: pMax,
-      hit_curve: normalized,
+      ...(curve ? { hit_curve: curve } : {}),
       error_terms: mergeErrorTerms(rawEt, fixedEt),
     },
     fixedCount,
@@ -882,7 +864,7 @@ export interface BallisticsPowerReadinessFinding {
 const HEALABLE_FINDINGS: ReadonlySet<string> = new Set([
   "RESOLUTION_MISSING_LABEL",
   "RESOLUTION_BOUNDS_INVALID",
-  "RESOLUTION_CURVE_INVALID",
+  "RESOLUTION_CURVE_OUT_OF_RANGE",
   "RESOLUTION_ERROR_TERM_INVALID",
   "AMMO_MISSING_LABEL",
   "AMMO_MISSING_PENETRATION_CLASS",
@@ -1036,12 +1018,15 @@ export function analyzeBallisticsPowerPackReadiness(
         penalty += 15;
       }
       if (resolutionHasCurveIssue(res)) {
+        const mends = mendHitCurve(def.hit_curve) !== null;
         findings.push({
-          code: "RESOLUTION_CURVE_INVALID",
+          code: mends ? "RESOLUTION_CURVE_OUT_OF_RANGE" : "RESOLUTION_CURVE_INVALID",
           severity: "error",
           kind,
           entryId: id,
-          message: `Resolution "${id}" hit_curve must have >= 2 strictly increasing monotonic knots.`,
+          message: mends
+            ? `Resolution "${id}" hit_curve has a number out of range (x >= 0, chance 0..1000).`
+            : `Resolution "${id}" hit_curve must have >= 2 strictly increasing monotonic knots.`,
         });
         penalty += 16;
       }
@@ -1320,10 +1305,7 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
       if (needsNorm) {
         const norm = normalizeResolutionCurve(def);
         if (norm.fixedCount > 0) {
-          def.p_min = norm.patch.p_min;
-          def.p_max = norm.patch.p_max;
-          def.hit_curve = norm.patch.hit_curve;
-          def.error_terms = norm.patch.error_terms;
+          Object.assign(def, norm.patch);
           repairedResolutions += norm.fixedCount;
         }
       }

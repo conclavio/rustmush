@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { healArenaGraphAndSpawns } from "./arena-route-audit";
-import { healBallisticsPowerPack } from "./ballistics-power-studio";
+import { analyzeBallisticsPowerPackReadiness, healBallisticsPowerPack } from "./ballistics-power-studio";
 import { syncAllPackCommands } from "./cast-pack-audit";
 import { repairProvingScenarios, repairRaidersEncounter } from "./encounter-studio";
 import { normalizeGoodsPriceTiers, repairInvalidGoodMeasures } from "./goods-catalog-audit";
@@ -328,6 +328,12 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       ["resolution.json", "entries.tacsim.resolution.stock.def.p_max", (d) => {
         d.entries["tacsim.resolution.stock"].def.p_max = 1200;
       }],
+      ["resolution.json", "entries.tacsim.resolution.stock.def.p_min", (d) => {
+        d.entries["tacsim.resolution.stock"].def.p_min = 1200;
+      }],
+      ["resolution.json", "entries.tacsim.resolution.stock.def.hit_curve[0][1]", (d) => {
+        d.entries["tacsim.resolution.stock"].def.hit_curve[0][1] = -5;
+      }],
     ];
     for (const [repoPath, where, change] of breaks) {
       const file = shipped(repoPath) as any;
@@ -335,6 +341,30 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
       const [healed] = healWorkspaceStagedPacks([file], LIVE).healedFiles;
       const paths = computeSemanticDiff(file.currentDoc, healed?.nextDoc ?? null, Infinity).changes.map((c) => c.path);
       expect(paths, repoPath).toEqual([where]);
+    }
+  });
+
+  it("Heal All leaves a hit curve that is out of order or too short to the author", () => {
+    const edits: Array<(curve: any[]) => void> = [
+      (curve) => { curve[1][1] = 500; },
+      (curve) => { curve[2][0] = 50; },
+      (curve) => { curve[1][1] = 1500; },
+      (curve) => { curve.length = 1; },
+    ];
+    for (const change of edits) {
+      const file = shipped("resolution.json") as any;
+      const { def } = file.currentDoc.entries["tacsim.resolution.stock"];
+      change(def.hit_curve);
+      const report = analyzeBallisticsPowerPackReadiness(file.currentDoc);
+      expect([report.totalErrors, report.autoFixableCount]).toEqual([1, 0]);
+      expect(healWorkspaceStagedPacks([file], LIVE).healedFiles).toEqual([]);
+
+      // A second fault that has a mend does not take the curve along.
+      const curve = structuredClone(def.hit_curve);
+      def.p_max = 1200;
+      const [healed] = healWorkspaceStagedPacks([file], LIVE).healedFiles as any[];
+      const after = healed.nextDoc.entries["tacsim.resolution.stock"].def;
+      expect([after.p_max, after.hit_curve]).toEqual([1000, curve]);
     }
   });
   /* eslint-enable @typescript-eslint/no-explicit-any */

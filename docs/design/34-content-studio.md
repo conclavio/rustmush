@@ -33,7 +33,8 @@
 >   [doc 53](53-clients-and-studio-retrospective.md)). The web shows each change first. The author accepts
 >   the changes. One Undo takes them all back, as it does for every batch edit.
 >   - It mends quests, and packs of resolution tables, rounds, cores and plants. It finds nothing to change in
->     the shipped content.
+>     the shipped content. A hit curve that is too short or out of order stays as written, because nothing says
+>     which of its points is wrong.
 >   - **Gap:** guns, ship fits, space mounts, sensors, units and hulls are not in it. The heals of guns, fits and
 >     mounts put a stock name or stock figures in place of one that the server does not know. The other three also
 >     change legal values. Each kind comes back when its heal changes only what the server refuses.

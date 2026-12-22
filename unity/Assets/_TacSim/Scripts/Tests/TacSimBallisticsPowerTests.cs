@@ -105,9 +105,11 @@ namespace TacSim.Tests
             view.Refresh(brokenRes, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
             Assert.GreaterOrEqual(view.LastResolutionAnalysis.Warnings.Count, 2);
             int resFixes = view.TriggerNormalizeResolutionCurve();
-            Assert.GreaterOrEqual(resFixes, 3);
+            Assert.AreEqual(5, resFixes); // p_max and the four weights, three of them missing.
             view.Refresh(committed, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
-            Assert.AreEqual(0, view.LastResolutionAnalysis.Warnings.Count);
+            // The curve is out of order, so that mend is the author's.
+            Assert.AreEqual(1, view.LastResolutionAnalysis.Warnings.Count);
+            StringAssert.Contains("hit_curve", view.LastResolutionAnalysis.Warnings[0]);
             var refs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(view.LastResolutionAnalysis);
             Assert.AreEqual(6, refs.Count);
 

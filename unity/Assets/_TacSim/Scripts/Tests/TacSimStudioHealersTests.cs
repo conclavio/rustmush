@@ -238,6 +238,8 @@ namespace TacSim.Tests
                 ("cores/cores.json", d => d["entries"]["tacsim.core.line"]["def"], "class", JsonNode.FromString("IV")),
                 ("plants/plants.json", d => d["entries"]["tacsim.plant.light_mk1"]["def"], "mass_kg", JsonNode.FromLong(0)),
                 ("resolution.json", d => d["entries"]["tacsim.resolution.stock"]["def"], "p_max", JsonNode.FromLong(1200)),
+                ("resolution.json", d => d["entries"]["tacsim.resolution.stock"]["def"], "p_min", JsonNode.FromLong(1200)),
+                ("resolution.json", d => d["entries"]["tacsim.resolution.stock"]["def"], "hit_curve", JsonNode.Parse("[[0, -5], [1000, 350]]")),
             };
             foreach (var (repoPath, holder, key, bad) in breaks)
             {
@@ -249,6 +251,34 @@ namespace TacSim.Tests
                 Assert.AreNotEqual(bad.ToJson(), holder(healed[0].NextDoc)[key].ToJson(), repoPath);
                 holder(healed[0].NextDoc)[key] = bad;
                 Assert.AreEqual(broken, healed[0].NextDoc.ToPrettyJson(), repoPath);
+            }
+        }
+
+        [Test]
+        public void HealAll_LeavesAHitCurveThatIsOutOfOrderOrTooShortToTheAuthor()
+        {
+            var live = Live(ReadContent("tacsim", "content"));
+            foreach (string curve in new[]
+            {
+                "[[0,0],[250,500],[500,150],[1000,350]]",
+                "[[0,0],[250,50],[50,150],[1000,350]]",
+                "[[0,0],[250,1500],[500,150],[1000,350]]",
+                "[[0,0]]",
+            })
+            {
+                var file = Find(ReadContent("tacsim", "content"), "resolution.json");
+                var def = file.CurrentDoc["entries"]["tacsim.resolution.stock"]["def"];
+                def["hit_curve"] = JsonNode.Parse(curve);
+                var report = TacSimBallisticsPowerModel.AnalyzePackReadiness(file.CurrentDoc);
+                Assert.AreEqual((1, 0), (report.TotalErrors, report.AutoFixableCount), curve);
+                CollectionAssert.IsEmpty(TacSimWorkspaceQualityRollupModel.HealStagedPacks(new[] { file }, live).HealedFiles, curve);
+
+                // A second fault that has a mend does not take the curve along.
+                def["p_max"] = JsonNode.FromLong(1200);
+                var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(new[] { file }, live).HealedFiles;
+                Assert.AreEqual(1, healed.Count, curve);
+                var after = healed[0].NextDoc["entries"]["tacsim.resolution.stock"]["def"];
+                Assert.AreEqual((1000, curve), (after.Int("p_max", -1), after["hit_curve"].ToJson()));
             }
         }
 
