@@ -893,9 +893,10 @@ fn fleet_row(rig: &mut Rig, reader: ObjId, hull: ObjId) -> (Value, Value) {
         &mut rig.tw,
         reader,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
-        json!({ "hull_id": hull.0, "include_completed_passengers": true }),
+        // As a frame writes the id (B-511).
+        json!({ "hull_id": hull.to_string(), "include_completed_passengers": true }),
     );
-    let rows = frame["hulls"].as_array().expect("hull rows");
+    let rows = frame["hulls"]["rows"].as_array().expect("hull rows");
     assert_eq!(rows.len(), 1, "the reader may see the hull: {frame}");
     (rows[0].clone(), frame)
 }
@@ -928,17 +929,28 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
     assert_eq!(own["voyage"]["departed"], Value::Null, "she has arrived");
     assert_eq!(own["orders_plan"]["author_id"], json!(captain.to_string()));
     assert_eq!(
-        own["orders_plan"]["steps"].as_array().map(Vec::len),
+        own["orders_plan"]["steps"]["rows"].as_array().map(Vec::len),
         Some(1)
     );
-    assert_eq!(frame["passengers"][0]["contract_id"], json!(contract));
+    let fare = &frame["passengers"]["rows"][0];
+    assert_eq!(fare["contract_id"], json!(contract));
+    // A port has the same three names wherever the feed sends one.
+    let stickney = json!([own["port"], own["venue"], own["port_name"]]);
+    assert_eq!(stickney[0], "stickney_port", "{own}");
+    let from = &fare["from"];
+    assert_eq!(
+        json!([from["port"], from["venue"], from["port_name"]]),
+        stickney
+    );
+    let deadline = &fare["deadline_ic"];
+    assert!(deadline.is_i64(), "{fare}");
 
     let (seen, frame) = fleet_row(&mut rig, mate, hull);
     assert_eq!(seen["voyage"]["departed"], Value::Null, "nor for the mate");
     assert_eq!(seen["orders_plan"], Value::Null, "the plan is its author's");
     assert_eq!(
         frame["passengers"],
-        json!([]),
+        json!({ "rows": [], "total": 0, "truncated": false }),
         "the fares are the captain's"
     );
 
@@ -960,13 +972,16 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
     }
     let (own, _) = fleet_row(&mut rig, captain, hull);
     let filed = &own["voyage"]["pending"];
-    assert_eq!(filed["order_id"], own["orders_plan"]["steps"][0]["id"]);
-    assert!(filed["order_id"].is_u64(), "the plan filed it: {filed}");
+    assert_eq!(
+        filed["step_id"],
+        own["orders_plan"]["steps"]["rows"][0]["id"]
+    );
+    assert!(filed["step_id"].is_u64(), "the plan filed it: {filed}");
     assert_eq!(filed["attempt"], json!(1));
     let (seen, _) = fleet_row(&mut rig, mate, hull);
     let shown = &seen["voyage"]["pending"];
     assert_eq!(shown["filed_ic"], filed["filed_ic"], "the clearance shows");
-    assert_eq!(shown["order_id"], Value::Null, "nothing says a plan did it");
+    assert_eq!(shown["step_id"], Value::Null, "nothing says a plan did it");
     assert_eq!(shown["attempt"], Value::Null);
 
     // Under way, the passage is a live fact and both read it.
@@ -981,5 +996,10 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
         let departed = &row["voyage"]["departed"];
         assert_eq!(departed["pilot_id"], json!(captain.to_string()));
         assert_eq!(departed["depart_ic"], json!(ticket.plan.depart_ic));
+        assert_eq!(departed["from"]["port"], "stickney_port", "{departed}");
+        assert_eq!(departed["to"]["port"], "ceres_port", "{departed}");
+        let passage = &row["voyage"]["passage"];
+        assert!(passage["remaining_utc_secs"].is_u64(), "{passage}");
+        assert_eq!(passage["from_port_name"], departed["from"]["port_name"]);
     }
 }

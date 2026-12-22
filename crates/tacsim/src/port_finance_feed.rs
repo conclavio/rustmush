@@ -13,6 +13,7 @@
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
 //! it until they explicitly query `port.finance`.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -20,23 +21,23 @@ use mush_core::module::{ModError, Registrar};
 use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::{
     Account, AccountId, AccountStatus, Amount, ContractState, EconomicContract, EconomicVisibility,
-    EconomyStore, InstrumentId, Obligation, ObligationStatus,
+    EconomySnapshot, EconomyStore, InstrumentId, Obligation, ObligationStatus,
 };
-use mush_market::{HISTORY_PERIODS, MarketId, MarketStore, PriceSeries, PriceSide};
+use mush_market::{HISTORY_PERIODS, MarketId, MarketStore, PERIOD_IC_SECS, PriceSeries, PriceSide};
 use mush_org::PrincipalId;
-use mush_proto::{OutputEvent, PanelFrameKind, RichText};
+use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use smol_str::SmolStr;
 
-use crate::client_sync::{
-    check_keyframe_size, decode_closed_params, format_price, resolve_actor_venue,
-};
+use crate::client_sync::{decode_closed_params, format_price};
 use crate::economy::CREDIT;
 use crate::port::board::money;
-use crate::port::coop::{Enrolment, EnrolmentStatus, port_name, share_words};
+use crate::port::coop::{Enrolment, EnrolmentStatus, share_words};
 use crate::port::credit::own_account;
-use crate::port::market::port_of_venue;
+use crate::port_feed_wire::{
+    FeedFrame, Sections, capped, deadline_json, disabled_frame, enabled_store, merged, panel_reply,
+    port_of_entry,
+};
 use crate::store::TacsimStore;
 
 /// Pulled panel feed returning live credit accounts, Co-op statement, obligations,
@@ -46,18 +47,25 @@ pub const PORT_FINANCE_FEED: &str = "port.finance";
 /// Schema version for `port.finance`.
 pub const PORT_FINANCE_SCHEMA_VERSION: u32 = 1;
 
-/// Maximum outbound keyframe byte size for `port.finance`.
-const MAX_FINANCE_KEYFRAME_BYTES: usize = 128 * 1024;
+/// The sections a client may ask for by name.
+const SECTIONS: [&str; 7] = [
+    "credit",
+    "accounts",
+    "coop",
+    "obligations",
+    "contracts",
+    "market_history",
+    "order_depth",
+];
 /// Maximum visible accounts included in one frame.
 const MAX_ACCOUNTS: usize = 32;
 /// Maximum obligations included in one frame.
 const MAX_OBLIGATIONS: usize = 48;
 /// Maximum contracts included in one frame.
 const MAX_CONTRACTS: usize = 48;
-/// Maximum 24-week price history series included when no `good` filter is set.
-const MAX_HISTORY_SERIES: usize = 24;
-/// Maximum distinct goods in order-book depth when no `good` filter is set.
-const MAX_DEPTH_GOODS: usize = 24;
+/// Maximum goods in the price history, and in the order book. Twice what the largest shipped port
+/// prices, so that no port has goods a client cannot learn of (B-491).
+const MAX_GOODS: usize = 64;
 /// Maximum price tiers per side (ask/bid) for one good in order-book depth.
 const MAX_DEPTH_TIERS_PER_SIDE: usize = 12;
 /// Maximum UTF-8 bytes in the optional `good` query filter.
@@ -70,6 +78,8 @@ struct PortFinanceParams {
     good: Option<String>,
     #[serde(default)]
     include_terminal_contracts: Option<bool>,
+    #[serde(default)]
+    sections: Sections,
 }
 
 /// Register the `port.finance` pulled panel feed and query handler.
@@ -99,24 +109,11 @@ fn validate_good_filter(raw: Option<String>, err_msg: &str) -> Result<Option<Str
 impl QueryHandler for PortFinanceQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
         const BAD_QUERY: &str = "Invalid port finance query.";
-        let parsed: PortFinanceParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
-        let good_filter = validate_good_filter(parsed.good, BAD_QUERY)?;
-        let data = build_port_finance_frame(
-            w,
-            actor,
-            good_filter.as_deref(),
-            parsed.include_terminal_contracts.unwrap_or(false),
-        );
-        check_keyframe_size(
-            &data,
-            MAX_FINANCE_KEYFRAME_BYTES,
-            "Port finance payload too large.",
-        )?;
-        Ok(OutputEvent::Panel {
-            feed: SmolStr::new_static(PORT_FINANCE_FEED),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        })
+        let mut parsed: PortFinanceParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+        parsed.sections.check(&SECTIONS, BAD_QUERY)?;
+        parsed.good = validate_good_filter(parsed.good.take(), BAD_QUERY)?;
+        let data = build_port_finance_frame(w, actor, &parsed);
+        panel_reply(PORT_FINANCE_FEED, data, "Port finance payload too large.")
     }
 
     fn query_with_context(
@@ -160,10 +157,12 @@ fn visibility_label(vis: &EconomicVisibility) -> &'static str {
     }
 }
 
-fn obligation_status_fields(status: &ObligationStatus) -> (&'static str, u8, Option<i64>) {
+fn obligation_status_fields(status: &ObligationStatus) -> (&'static str, u8, Option<Value>) {
     match status {
         ObligationStatus::Active => ("active", 0, None),
-        ObligationStatus::Grace { missed, deadline } => ("grace", *missed, Some(deadline.at)),
+        ObligationStatus::Grace { missed, deadline } => {
+            ("grace", *missed, Some(deadline_json(*deadline)))
+        }
         ObligationStatus::Delinquent => ("delinquent", 0, None),
         ObligationStatus::Suspended { .. } => ("suspended", 0, None),
         ObligationStatus::Satisfied => ("satisfied", 0, None),
@@ -207,45 +206,45 @@ fn build_account_json(w: &World, actor: ObjId, account: &Account) -> Value {
     })
 }
 
-fn build_accounts_and_credit(w: &World, actor: ObjId) -> (Option<Value>, Vec<Value>, i64) {
-    let primary = own_account(w, actor);
-    let primary_available_minor = primary
-        .and_then(Account::available)
-        .map_or(0, |a| a.minor().max(0));
-    let credit_json = primary.map(|a| build_account_json(w, actor, a));
-
-    let Some(economy) = w.module_state::<EconomyStore>() else {
-        return (credit_json, Vec::new(), primary_available_minor);
-    };
-    let snap = economy.snapshot();
-    let self_principal = PrincipalId::Object(actor);
-
-    let mut accounts_json = Vec::new();
-    for account in snap.accounts() {
-        if accounts_json.len() >= MAX_ACCOUNTS {
-            break;
-        }
-        let is_own = account.owner == self_principal;
-        let is_org_actor_views = matches!(account.owner, PrincipalId::Organization(_))
-            && mush_economy::may_view_account(w, actor, account.id);
-        if is_own || is_org_actor_views {
-            accounts_json.push(build_account_json(w, actor, account));
-        }
-    }
-    (credit_json, accounts_json, primary_available_minor)
+/// Every account the reader may see: open before closed, their own before an organization's, then the
+/// lowest number.
+fn build_accounts_json(w: &World, actor: ObjId) -> Value {
+    let own = PrincipalId::Object(actor);
+    let mut seen: Vec<&Account> = w
+        .module_state::<EconomyStore>()
+        .into_iter()
+        .flat_map(|economy| economy.snapshot().accounts())
+        .filter(|account| {
+            account.owner == own
+                || (matches!(account.owner, PrincipalId::Organization(_))
+                    && mush_economy::may_view_account(w, actor, account.id))
+        })
+        .collect();
+    seen.sort_by_key(|account| {
+        (
+            account.status == AccountStatus::Closed,
+            account.owner != own,
+            account.id,
+        )
+    });
+    capped(seen, MAX_ACCOUNTS, |account| {
+        build_account_json(w, actor, account)
+    })
 }
 
-fn build_coop_json(w: &World, enrolment: &Enrolment, available_minor: i64) -> Value {
+fn build_coop_json(w: &World, actor: ObjId, enrolment: &Enrolment) -> Value {
+    let available_minor = own_account(w, actor)
+        .and_then(Account::available)
+        .map_or(0, |available| available.minor().max(0));
     let buyout_gap_minor = enrolment
         .buyout_minor
         .saturating_sub(available_minor)
         .max(0);
-    json!({
+    let coop = json!({
         "status": enrolment_status_label(enrolment.status),
         "hull_id": enrolment.hull.to_string(),
         "hull_name": enrolment.name.as_str(),
         "mark": enrolment.mark.as_str(),
-        "port_entry": enrolment.entry.as_str(),
         "lease_contract_id": enrolment.lease,
         "vault_id": enrolment.vault,
         "credit_account_id": enrolment.credit_account,
@@ -262,11 +261,12 @@ fn build_coop_json(w: &World, enrolment: &Enrolment, available_minor: i64) -> Va
         "margin_text": money(w, Amount::from_minor(enrolment.margin_minor)),
         "shares_minor": enrolment.shares_minor,
         "shares_text": money(w, Amount::from_minor(enrolment.shares_minor)),
-        "enrolled_at": enrolment.enrolled_at,
-        "leased_at": enrolment.leased_at,
+        "enrolled_utc": enrolment.enrolled_at,
+        "leased_utc": enrolment.leased_at,
         "buyout_contract_id": enrolment.buyout,
-        "ended_at": enrolment.ended_at,
-    })
+        "ended_utc": enrolment.ended_at,
+    });
+    merged(coop, port_of_entry(w, Some(&enrolment.entry)))
 }
 
 fn actor_acts_for_or_is(w: &World, actor: ObjId, principal: &PrincipalId) -> bool {
@@ -282,13 +282,15 @@ fn shown_account(w: &World, actor: ObjId, id: AccountId) -> Option<u64> {
     mush_economy::may_view_account(w, actor, id).then_some(id.0)
 }
 
-fn build_obligations_json(w: &World, actor: ObjId) -> Vec<Value> {
-    let Some(economy) = w.module_state::<EconomyStore>() else {
-        return Vec::new();
-    };
-    let credit_inst = InstrumentId::new(CREDIT);
-    let mut rows: Vec<&Obligation> = economy
-        .snapshot()
+/// Every live debt the reader is a party to: one of their own before an organization's, then the
+/// lowest number.
+fn obligations_in_view<'a>(
+    w: &World,
+    economy: &'a EconomySnapshot,
+    actor: ObjId,
+) -> Vec<&'a Obligation> {
+    let own = PrincipalId::Object(actor);
+    let mut seen: Vec<&Obligation> = economy
         .obligations()
         .filter(|o| {
             !matches!(
@@ -298,39 +300,49 @@ fn build_obligations_json(w: &World, actor: ObjId) -> Vec<Value> {
                 || actor_acts_for_or_is(w, actor, &o.creditor))
         })
         .collect();
-    rows.sort_by_key(|o| o.id.0);
-
-    rows.into_iter()
-        .take(MAX_OBLIGATIONS)
-        .map(|o| {
-            let role = if actor_acts_for_or_is(w, actor, &o.debtor) {
-                "debtor"
-            } else {
-                "creditor"
-            };
-            let (status, grace_missed, grace_deadline_at) = obligation_status_fields(&o.status);
-            json!({
-                "id": o.id.0,
-                "role": role,
-                "status": status,
-                "amount_minor": o.amount.minor(),
-                "amount_text": format_price(w, credit_inst.as_ref(), o.amount),
-                "debit_account_id": shown_account(w, actor, o.debit_account),
-                "credit_account_id": shown_account(w, actor, o.credit_account),
-                "grace_missed": grace_missed,
-                "grace_deadline_at": grace_deadline_at,
-            })
-        })
-        .collect()
+    seen.sort_by_key(|o| (o.debtor != own && o.creditor != own, o.id.0));
+    seen
 }
 
-fn build_contracts_json(w: &World, actor: ObjId, include_terminal: bool) -> Vec<Value> {
-    let Some(economy) = w.module_state::<EconomyStore>() else {
-        return Vec::new();
-    };
+fn build_obligations_json(w: &World, actor: ObjId) -> Value {
+    let credit_inst = InstrumentId::new(CREDIT);
+    let seen = w
+        .module_state::<EconomyStore>()
+        .map_or_else(Vec::new, |economy| {
+            obligations_in_view(w, economy.snapshot(), actor)
+        });
+    capped(seen, MAX_OBLIGATIONS, |o| {
+        let role = if actor_acts_for_or_is(w, actor, &o.debtor) {
+            "debtor"
+        } else {
+            "creditor"
+        };
+        let (status, grace_missed, grace_deadline) = obligation_status_fields(&o.status);
+        json!({
+            "id": o.id.0,
+            "role": role,
+            "status": status,
+            "amount_minor": o.amount.minor(),
+            "amount_text": format_price(w, credit_inst.as_ref(), o.amount),
+            "debit_account_id": shown_account(w, actor, o.debit_account),
+            "credit_account_id": shown_account(w, actor, o.credit_account),
+            "grace_missed": grace_missed,
+            "grace_deadline": grace_deadline,
+        })
+    })
+}
+
+/// Every contract the reader is a party to: live before finished, one of their own before an
+/// organization's, the newest first.
+fn contracts_in_view<'a>(
+    w: &World,
+    economy: &'a EconomySnapshot,
+    actor: ObjId,
+    include_terminal: bool,
+) -> Vec<&'a EconomicContract> {
+    let own = PrincipalId::Object(actor);
     let is_staff = mush_atlas::is_staff(w, actor);
-    let mut rows: Vec<&EconomicContract> = economy
-        .snapshot()
+    let mut seen: Vec<&EconomicContract> = economy
         .contracts()
         .filter(|c| {
             if !include_terminal && c.state.is_terminal() {
@@ -345,27 +357,38 @@ fn build_contracts_json(w: &World, actor: ObjId, include_terminal: bool) -> Vec<
                 .any(|p| actor_acts_for_or_is(w, actor, p))
         })
         .collect();
-    rows.sort_by_key(|c| std::cmp::Reverse(c.id.0));
+    seen.sort_by_key(|c| {
+        (
+            c.state.is_terminal(),
+            !c.consent.parties.contains(&own),
+            Reverse(c.id.0),
+        )
+    });
+    seen
+}
 
-    rows.into_iter()
-        .take(MAX_CONTRACTS)
-        .map(|c| {
-            let conditions_satisfied = c.satisfied.iter().filter(|s| s.is_some()).count();
-            json!({
-                "id": c.id.0,
-                "name": c.name.as_str(),
-                "state": contract_state_label(&c.state),
-                "is_terminal": c.state.is_terminal(),
-                "visibility": visibility_label(&c.consent.visibility),
-                "accepted_count": c.acceptances.len(),
-                "party_count": c.consent.parties.len(),
-                "conditions_total": c.consent.conditions.len(),
-                "conditions_satisfied": conditions_satisfied,
-                "escrow_hold_count": c.escrow.len(),
-                "deadline_at": c.consent.deadline.map(|d| d.at),
-            })
+fn build_contracts_json(w: &World, actor: ObjId, include_terminal: bool) -> Value {
+    let seen = w
+        .module_state::<EconomyStore>()
+        .map_or_else(Vec::new, |economy| {
+            contracts_in_view(w, economy.snapshot(), actor, include_terminal)
+        });
+    capped(seen, MAX_CONTRACTS, |c| {
+        let conditions_satisfied = c.satisfied.iter().filter(|s| s.is_some()).count();
+        json!({
+            "id": c.id.0,
+            "name": c.name.as_str(),
+            "state": contract_state_label(&c.state),
+            "is_terminal": c.state.is_terminal(),
+            "visibility": visibility_label(&c.consent.visibility),
+            "accepted_count": c.acceptances.len(),
+            "party_count": c.consent.parties.len(),
+            "conditions_total": c.consent.conditions.len(),
+            "conditions_satisfied": conditions_satisfied,
+            "escrow_hold_count": c.escrow.len(),
+            "deadline": c.consent.deadline.map(deadline_json),
         })
-        .collect()
+    })
 }
 
 fn series_side_delta(series: &PriceSeries, side: PriceSide) -> Option<i64> {
@@ -383,24 +406,16 @@ fn build_market_history_json(
     store: &TacsimStore,
     venue: Option<&MarketId>,
     good_filter: Option<&str>,
-) -> Vec<Value> {
-    let Some(venue) = venue else {
-        return Vec::new();
-    };
-    let Some(market_store) = w.module_state::<MarketStore>() else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for series in market_store.history_for_venue(venue) {
+) -> Value {
+    let seen: Vec<&PriceSeries> = w
+        .module_state::<MarketStore>()
+        .zip(venue)
+        .into_iter()
+        .flat_map(|(market_store, venue)| market_store.history_for_venue(venue))
+        .filter(|series| good_filter.is_none_or(|wanted| series.catalog.code == wanted))
+        .collect();
+    capped(seen, MAX_GOODS, |series| {
         let code = series.catalog.code.as_str();
-        if let Some(wanted) = good_filter
-            && code != wanted
-        {
-            continue;
-        }
-        if out.len() >= MAX_HISTORY_SERIES {
-            break;
-        }
         let latest_ask = series.latest(PriceSide::Ask);
         let latest_bid = series.latest(PriceSide::Bid);
         let periods: Vec<Value> = series
@@ -408,7 +423,7 @@ fn build_market_history_json(
             .iter()
             .map(|p| {
                 json!({
-                    "period": p.period,
+                    "start_ic": p.period.saturating_mul(PERIOD_IC_SECS),
                     "ask_minor": p.ask.map(|a| a.price.minor()),
                     "ask_factor_permille": p.ask.map(|a| a.factor_permille),
                     "bid_minor": p.bid.map(|b| b.price.minor()),
@@ -416,7 +431,7 @@ fn build_market_history_json(
                 })
             })
             .collect();
-        out.push(json!({
+        json!({
             "venue": series.venue.as_str(),
             "good": code,
             "good_label": good_label(store, code),
@@ -428,9 +443,8 @@ fn build_market_history_json(
             "ask_delta_minor": series_side_delta(series, PriceSide::Ask),
             "bid_delta_minor": series_side_delta(series, PriceSide::Bid),
             "periods": periods,
-        }));
-    }
-    out
+        })
+    })
 }
 
 #[derive(Default)]
@@ -453,18 +467,16 @@ fn build_order_depth_json(
     actor: ObjId,
     venue: Option<&MarketId>,
     good_filter: Option<&str>,
-) -> Vec<Value> {
-    let Some(venue) = venue else {
-        return Vec::new();
-    };
-    let Some(market_store) = w.module_state::<MarketStore>() else {
-        return Vec::new();
-    };
+) -> Value {
     let now_utc = w.now();
     let mut books: BTreeMap<String, GoodDepthBook> = BTreeMap::new();
 
-    for l in market_store.live_listings() {
-        if &l.market != venue || l.quantity == 0 || mush_market::listing_lapsed(l, now_utc) {
+    let listings = w
+        .module_state::<MarketStore>()
+        .into_iter()
+        .flat_map(MarketStore::live_listings);
+    for l in listings {
+        if Some(&l.market) != venue || l.quantity == 0 || mush_market::listing_lapsed(l, now_utc) {
             continue;
         }
         if !mush_market::may_view_listing(w, actor, l) {
@@ -499,52 +511,40 @@ fn build_order_depth_json(
         }
     }
 
-    let mut out = Vec::new();
-    for (code, book) in books.into_iter().take(MAX_DEPTH_GOODS) {
+    capped(books.into_iter().collect(), MAX_GOODS, |(code, book)| {
+        let best_ask_minor = book.asks.keys().next().copied();
+        let best_bid_minor = book.bids.keys().next_back().copied();
         let mut ask_cum: u64 = 0;
-        let asks: Vec<Value> = book
-            .asks
-            .into_iter()
-            .take(MAX_DEPTH_TIERS_PER_SIDE)
-            .map(|(unit_minor, tier)| {
-                ask_cum = ask_cum.saturating_add(tier.qty);
-                json!({
-                    "unit_price_minor": unit_minor,
-                    "price_text": tier.price_text,
-                    "qty": tier.qty,
-                    "cumulative_qty": ask_cum,
-                    "listing_count": tier.listing_count,
-                })
+        let asks: Vec<(i64, DepthTier)> = book.asks.into_iter().collect();
+        let asks = capped(asks, MAX_DEPTH_TIERS_PER_SIDE, |(unit_minor, tier)| {
+            ask_cum = ask_cum.saturating_add(tier.qty);
+            json!({
+                "unit_price_minor": unit_minor,
+                "price_text": tier.price_text,
+                "qty": tier.qty,
+                "cumulative_qty": ask_cum,
+                "listing_count": tier.listing_count,
             })
-            .collect();
+        });
 
         let mut bid_cum: u64 = 0;
-        let bids: Vec<Value> = book
-            .bids
-            .into_iter()
-            .rev()
-            .take(MAX_DEPTH_TIERS_PER_SIDE)
-            .map(|(unit_minor, tier)| {
-                bid_cum = bid_cum.saturating_add(tier.qty);
-                json!({
-                    "unit_price_minor": unit_minor,
-                    "price_text": tier.price_text,
-                    "qty": tier.qty,
-                    "funded_qty": tier.funded_qty,
-                    "cumulative_qty": bid_cum,
-                    "listing_count": tier.listing_count,
-                })
+        let bids: Vec<(i64, DepthTier)> = book.bids.into_iter().rev().collect();
+        let bids = capped(bids, MAX_DEPTH_TIERS_PER_SIDE, |(unit_minor, tier)| {
+            bid_cum = bid_cum.saturating_add(tier.qty);
+            json!({
+                "unit_price_minor": unit_minor,
+                "price_text": tier.price_text,
+                "qty": tier.qty,
+                "funded_qty": tier.funded_qty,
+                "cumulative_qty": bid_cum,
+                "listing_count": tier.listing_count,
             })
-            .collect();
+        });
 
-        let best_ask_minor = asks.first().and_then(|v| v["unit_price_minor"].as_i64());
-        let best_bid_minor = bids.first().and_then(|v| v["unit_price_minor"].as_i64());
-        let spread_minor = match (best_ask_minor, best_bid_minor) {
-            (Some(a), Some(b)) => Some(a.saturating_sub(b)),
-            _ => None,
-        };
-
-        out.push(json!({
+        let spread_minor = best_ask_minor
+            .zip(best_bid_minor)
+            .map(|(ask, bid)| ask.saturating_sub(bid));
+        json!({
             "good": code.as_str(),
             "good_label": good_label(store, &code),
             "best_ask_minor": best_ask_minor,
@@ -552,67 +552,51 @@ fn build_order_depth_json(
             "spread_minor": spread_minor,
             "asks": asks,
             "bids": bids,
-        }));
-    }
-    out
+        })
+    })
 }
 
 /// Build the structured `port.finance` keyframe JSON for `actor`.
 #[must_use]
-pub fn build_port_finance_frame(
-    w: &World,
-    actor: ObjId,
-    good_filter: Option<&str>,
-    include_terminal_contracts: bool,
-) -> Value {
-    let Some(store) = w.module_state::<TacsimStore>() else {
-        return json!({
-            "schema": { "id": PORT_FINANCE_FEED, "version": PORT_FINANCE_SCHEMA_VERSION },
-            "enabled": false,
-        });
+fn build_port_finance_frame(w: &World, actor: ObjId, params: &PortFinanceParams) -> Value {
+    let Some(store) = enabled_store(w) else {
+        return disabled_frame(PORT_FINANCE_FEED, PORT_FINANCE_SCHEMA_VERSION);
     };
-    if !store.enabled() {
-        return json!({
-            "schema": { "id": PORT_FINANCE_FEED, "version": PORT_FINANCE_SCHEMA_VERSION },
-            "enabled": false,
-        });
-    }
+    let mut frame = FeedFrame::open(
+        w,
+        actor,
+        PORT_FINANCE_FEED,
+        PORT_FINANCE_SCHEMA_VERSION,
+        &params.sections,
+    );
+    let venue = frame.venue.clone();
+    let good = params.good.as_deref();
+    frame.put("history_window_periods", json!(HISTORY_PERIODS));
+    frame.put("history_period_ic_secs", json!(PERIOD_IC_SECS));
+    frame.put("good_filter", json!(good));
 
-    let now_ic = w.world_ic_now().at;
-    let now_utc = w.now();
-    let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
-    let venue_port_label = venue
-        .as_ref()
-        .and_then(|v| port_of_venue(w, v))
-        .map(|(def, _)| port_name(def));
-
-    let (credit_json, accounts_json, primary_available_minor) = build_accounts_and_credit(w, actor);
-    let coop_json = store
-        .enrolment_of(actor)
-        .map(|e| build_coop_json(w, e, primary_available_minor));
-    let obligations_json = build_obligations_json(w, actor);
-    let contracts_json = build_contracts_json(w, actor, include_terminal_contracts);
-    let market_history_json = build_market_history_json(w, store, venue.as_ref(), good_filter);
-    let order_depth_json = build_order_depth_json(w, store, actor, venue.as_ref(), good_filter);
-
-    json!({
-        "schema": { "id": PORT_FINANCE_FEED, "version": PORT_FINANCE_SCHEMA_VERSION },
-        "enabled": true,
-        "venue": venue.as_ref().map(MarketId::as_str),
-        "port_name": venue_port_label,
-        "aboard_docked_port": aboard_docked_port,
-        "now_ic": now_ic,
-        "now_utc": now_utc,
-        "history_window_periods": HISTORY_PERIODS,
-        "good_filter": good_filter,
-        "credit": credit_json,
-        "accounts": accounts_json,
-        "coop": coop_json,
-        "obligations": obligations_json,
-        "contracts": contracts_json,
-        "market_history": market_history_json,
-        "order_depth": order_depth_json,
-    })
+    frame.section("credit", || {
+        json!(own_account(w, actor).map(|account| build_account_json(w, actor, account)))
+    });
+    frame.section("accounts", || build_accounts_json(w, actor));
+    frame.section("coop", || {
+        json!(
+            store
+                .enrolment_of(actor)
+                .map(|e| build_coop_json(w, actor, e))
+        )
+    });
+    frame.section("obligations", || build_obligations_json(w, actor));
+    frame.section("contracts", || {
+        build_contracts_json(w, actor, params.include_terminal_contracts.unwrap_or(false))
+    });
+    frame.section("market_history", || {
+        build_market_history_json(w, store, venue.as_ref(), good)
+    });
+    frame.section("order_depth", || {
+        build_order_depth_json(w, store, actor, venue.as_ref(), good)
+    });
+    frame.finish()
 }
 
 #[cfg(test)]
@@ -622,6 +606,11 @@ mod tests {
     use mush_core::{AccountId as GatewayAccountId, Flags, ObjKind};
     use mush_economy::CatalogRef;
     use mush_market::{PricePeriod, SidePoint};
+    use mush_proto::PanelFrameKind;
+    use smol_str::SmolStr;
+    use std::collections::BTreeSet;
+
+    use crate::port_feed_wire::test_rig::{name_faults, rows, wired_world};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -733,7 +722,7 @@ mod tests {
         }
 
         let w = &tw.engine().world;
-        let alice_frame = build_port_finance_frame(w, alice, None, false);
+        let alice_frame = build_port_finance_frame(w, alice, &PortFinanceParams::default());
         check_eq!(alice_frame["enabled"], json!(true));
         check_eq!(alice_frame["history_window_periods"], json!(24));
         check_eq!(alice_frame["coop"]["status"], json!("active"));
@@ -744,9 +733,232 @@ mod tests {
         check_eq!(alice_frame["coop"]["sales"], json!(4));
         check_eq!(alice_frame["coop"]["shares_minor"], json!(200_000));
 
+        check_eq!(alice_frame["coop"]["port"], json!("ceres_port"));
+        check_eq!(alice_frame["coop"]["enrolled_utc"], json!(1_000));
+        check_eq!(name_faults(&alice_frame), Vec::<String>::new());
+
         // Bob must never see Alice's enrollment.
-        let bob_frame = build_port_finance_frame(w, bob, None, false);
+        let bob_frame = build_port_finance_frame(w, bob, &PortFinanceParams::default());
         check_eq!(bob_frame["coop"], Value::Null);
+        Ok(())
+    }
+
+    /// **B-491**: no shipped port prices more goods than the lists carry.
+    #[test]
+    fn the_goods_caps_are_above_the_largest_shipped_port() -> TestResult {
+        fn goods(v: &Value, into: &mut BTreeSet<String>) {
+            match v {
+                Value::Array(items) => items.iter().for_each(|item| goods(item, into)),
+                Value::Object(fields) => {
+                    into.extend(
+                        fields
+                            .get("good")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                    );
+                    fields.values().for_each(|field| goods(field, into));
+                }
+                _ => {}
+            }
+        }
+        let lane: Value = serde_json::from_str(crate::definitions::content::LANE_JSON)?;
+        let entries = lane["entries"].as_object().ok_or("the lane's entries")?;
+        let largest = entries
+            .values()
+            .filter(|entry| entry["kind"] == "port")
+            .map(|entry| {
+                let mut found = BTreeSet::new();
+                goods(entry, &mut found);
+                found.len()
+            })
+            .max()
+            .unwrap_or(0);
+        check!(largest >= 29, "Stickney prices 29 goods, not {largest}");
+        check!(largest < MAX_GOODS, "{largest} goods against {MAX_GOODS}");
+        Ok(())
+    }
+
+    const GUILD: PrincipalId = PrincipalId::Organization(mush_org::OrgId(7));
+
+    /// **B-553**: an account of the reader's own goes before an organization's, and a closed one last.
+    #[test]
+    fn the_readers_own_open_accounts_come_first() -> TestResult {
+        let mut tw = wired_world();
+        let staff = ObjId(1);
+        let own = PrincipalId::Object(staff);
+        let mut out = mush_core::Outbox::new();
+        let engine = tw.engine_mut();
+        let mut ctx = mush_core::Ctx {
+            w: &mut engine.world,
+            actor: staff,
+            switches: Default::default(),
+            args: Default::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some("tacsim".into()),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        let instrument = InstrumentId::new(CREDIT).ok_or("the credit")?;
+        for (id, owner, status) in [
+            (901, own.clone(), AccountStatus::Closed),
+            (902, GUILD, AccountStatus::Active),
+            (903, own.clone(), AccountStatus::Active),
+            (904, own.clone(), AccountStatus::Active),
+        ] {
+            let account = Account {
+                id: AccountId(id),
+                owner,
+                instrument: instrument.clone(),
+                scope: None,
+                name: SmolStr::new("purse"),
+                status,
+                posted_balance: Amount::ZERO,
+                held_amount: Amount::ZERO,
+                last_hold_seq: 0,
+                credit: mush_economy::CreditPolicy::forbid(),
+                last_journal_seq: 0,
+                revision: 1,
+                approval: None,
+            };
+            check!(mush_economy::open_account(&mut ctx, account));
+        }
+        let list = build_accounts_json(tw.world(), staff);
+        let ids: Vec<&Value> = rows(&list)?
+            .iter()
+            .map(|row| &row["id"])
+            .filter(|id| id.as_u64().is_some_and(|id| id > 900))
+            .collect();
+        check_eq!(ids, [&json!(903), &json!(904), &json!(902), &json!(901)]);
+        check_eq!(rows(&list)?.last().map(|row| &row["id"]), Some(&json!(901)));
+        Ok(())
+    }
+
+    /// **B-553**: a live contract goes before a finished one, the reader's own before an
+    /// organization's, and the newest first. Their own debts go before an organization's too.
+    #[test]
+    fn the_readers_own_live_business_comes_first() -> TestResult {
+        let tw = enabled_world();
+        let staff = ObjId(1);
+        let own = PrincipalId::Object(staff);
+        let mut economy = EconomySnapshot::default();
+        for (id, party, state) in [
+            (1, own.clone(), ContractState::Active),
+            (2, own.clone(), ContractState::Active),
+            (3, GUILD, ContractState::Active),
+            (4, own.clone(), ContractState::Cancelled),
+        ] {
+            economy.put_contract(contract_of(id, party, state));
+        }
+        let ids = |finished| -> Vec<u64> {
+            contracts_in_view(tw.world(), &economy, staff, finished)
+                .iter()
+                .map(|c| c.id.0)
+                .collect()
+        };
+        check_eq!(ids(true), [2, 1, 3, 4]);
+        check_eq!(ids(false), [2, 1, 3]);
+
+        for (id, debtor) in [(1, GUILD), (2, own.clone())] {
+            economy.put_obligation(debt_of(id, debtor));
+        }
+        let debts: Vec<u64> = obligations_in_view(tw.world(), &economy, staff)
+            .iter()
+            .map(|o| o.id.0)
+            .collect();
+        check_eq!(debts, [2, 1]);
+        Ok(())
+    }
+
+    fn contract_of(id: u64, party: PrincipalId, state: ContractState) -> EconomicContract {
+        let consent = mush_economy::ConsentSurface {
+            fact_consent: None,
+            managed: None,
+            parties: vec![party.clone()],
+            terms: mush_economy::ContractTerms {
+                consideration: Vec::new(),
+                deliverables: Vec::new(),
+                split: Vec::new(),
+                remainder_to: AccountId(1),
+                on_expiry: mush_economy::Expiry::Refund,
+                outcomes: Vec::new(),
+            },
+            conditions: Vec::new(),
+            deadline: None,
+            visibility: EconomicVisibility::Parties,
+            scope: None,
+            adjudicator: None,
+            evidence: Vec::new(),
+        };
+        EconomicContract {
+            id: mush_economy::ContractId(id),
+            issuer: party.clone(),
+            name: SmolStr::new("a job"),
+            consent_hash: mush_economy::consent_hash(&party, &consent),
+            consent,
+            acceptances: Vec::new(),
+            satisfied: Vec::new(),
+            escrow: Vec::new(),
+            state,
+            settle_attempts: 0,
+            created_at: 100,
+            amendments: 0,
+            generation_started_at: 100,
+            disputed_at: None,
+            canon_published: None,
+            roster_locked: true,
+            deposits: Vec::new(),
+            agreements: Vec::new(),
+            pending: None,
+            roles: mush_economy::ContractRoles::default(),
+            real_deadline_extension_secs: 0,
+            paused_real_remaining_secs: None,
+            revision: 1,
+        }
+    }
+
+    fn debt_of(id: u64, debtor: PrincipalId) -> Obligation {
+        Obligation {
+            id: mush_economy::ObligationId(id),
+            debtor,
+            creditor: PrincipalId::Object(ObjId(999)),
+            debit_account: AccountId(1),
+            credit_account: AccountId(2),
+            amount: Amount::from_minor(1_000),
+            schedule: mush_economy::EconomicSchedule::new(
+                mush_economy::EconomicClock::WorldIc,
+                100,
+                None,
+                mush_economy::MAX_CATCH_UP_CAP,
+            ),
+            grace: mush_economy::GracePolicy::new(mush_economy::PLAYER_OWED_MIN_GRACE),
+            status: ObligationStatus::Active,
+            minted_by: None,
+            periods_settled: 0,
+            history: Vec::new(),
+            missed_total: 0,
+            settled_total: 0,
+            service_terms: None,
+            forgiven_total: 0,
+            suspensions: BTreeSet::new(),
+            notify_on_success: false,
+            cause: mush_economy::ObligationCause::Ruleset {
+                namespace: SmolStr::new("test"),
+            },
+            arrears: None,
+            revision: 1,
+        }
+    }
+
+    #[test]
+    fn a_debt_in_grace_says_which_clock_its_deadline_is_on() -> TestResult {
+        let grace = ObligationStatus::Grace {
+            missed: 2,
+            deadline: mush_economy::EconomicDeadline::real(500),
+        };
+        check_eq!(
+            obligation_status_fields(&grace),
+            ("grace", 2, Some(json!({ "clock": "utc", "at": 500 })))
+        );
         Ok(())
     }
 

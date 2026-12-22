@@ -10,6 +10,7 @@
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
 //! it until they explicitly query `port.industry`.
 
+use std::cmp::Reverse;
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
@@ -17,20 +18,22 @@ use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::Amount;
 use mush_industry::{FacilityRecord, WorkOrder, WorkOrderId, WorkOrderState};
 use mush_org::PrincipalId;
-use mush_proto::{OutputEvent, PanelFrameKind, RichText};
+use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use smol_str::SmolStr;
 
-use crate::client_sync::{check_keyframe_size, decode_closed_params, resolve_actor_venue};
-use crate::port::bay_work::{self, BayHullState, OrderStatus};
+use crate::client_sync::decode_closed_params;
+use crate::port::bay_work::{self, BayHullState, BayJob, OrderStatus};
 use crate::port::board::money;
-use crate::port::coop::{name_of, port_name};
-use crate::port::market::port_of_venue;
+use crate::port::coop::name_of;
 use crate::port::ship::{Berth, berth_of, hull_view, may_view_stowage, resolve_actor_hull};
 use crate::port::works::{
     self, Close, DAY_SECS, Front, MAX_OPEN_CONTRACTS_PER_ACTOR, STORAGE_GRACE_SECS, WorksContract,
     YARD_HEAVY_CAPABILITY,
+};
+use crate::port_feed_wire::{
+    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, merged, panel_reply,
+    port_of_entry,
 };
 use crate::store::TacsimStore;
 
@@ -41,18 +44,18 @@ pub const PORT_INDUSTRY_FEED: &str = "port.industry";
 /// Schema version for `port.industry`.
 pub const PORT_INDUSTRY_SCHEMA_VERSION: u32 = 1;
 
-/// Maximum outbound keyframe byte size for `port.industry`.
-const MAX_INDUSTRY_KEYFRAME_BYTES: usize = 128 * 1024;
-/// Maximum open contracts included in one frame.
-const MAX_OPEN_ORDERS: usize = 64;
-/// Maximum recent closed contracts included when `include_closed` is requested.
-const MAX_CLOSED_ORDERS: usize = 16;
+/// The sections a client may ask for by name.
+const SECTIONS: [&str; 3] = ["facilities", "orders", "bay"];
+/// Maximum contracts included in one frame.
+const MAX_ORDERS: usize = 64;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PortIndustryParams {
     #[serde(default)]
     include_closed: Option<bool>,
+    #[serde(default)]
+    sections: Sections,
 }
 
 /// Register the `port.industry` pulled panel feed and query handler.
@@ -68,22 +71,22 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
 
 struct PortIndustryQuery;
 
+fn answer(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    params: &Value,
+) -> Result<OutputEvent, RichText> {
+    const BAD_QUERY: &str = "Invalid port industry query.";
+    let parsed: PortIndustryParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+    parsed.sections.check(&SECTIONS, BAD_QUERY)?;
+    let data = build_port_industry_frame(ctx, w, actor, &parsed);
+    panel_reply(PORT_INDUSTRY_FEED, data, "Port industry payload too large.")
+}
+
 impl QueryHandler for PortIndustryQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port industry query.";
-        let parsed: PortIndustryParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
-        let data =
-            build_port_industry_frame(None, w, actor, parsed.include_closed.unwrap_or(false));
-        check_keyframe_size(
-            &data,
-            MAX_INDUSTRY_KEYFRAME_BYTES,
-            "Port industry payload too large.",
-        )?;
-        Ok(OutputEvent::Panel {
-            feed: SmolStr::new_static(PORT_INDUSTRY_FEED),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        })
+        answer(None, w, actor, params)
     }
 
     fn query_with_context(
@@ -92,25 +95,7 @@ impl QueryHandler for PortIndustryQuery {
         actor: ObjId,
         params: &Value,
     ) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port industry query.";
-        let parsed: PortIndustryParams =
-            decode_closed_params(context.world(), actor, params, BAD_QUERY)?;
-        let data = build_port_industry_frame(
-            Some(context),
-            context.world(),
-            actor,
-            parsed.include_closed.unwrap_or(false),
-        );
-        check_keyframe_size(
-            &data,
-            MAX_INDUSTRY_KEYFRAME_BYTES,
-            "Port industry payload too large.",
-        )?;
-        Ok(OutputEvent::Panel {
-            feed: SmolStr::new_static(PORT_INDUSTRY_FEED),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        })
+        answer(Some(context), context.world(), actor, params)
     }
 }
 
@@ -193,7 +178,7 @@ fn build_facility_json(
             })
             .collect();
         recipes.push(json!({
-            "id": recipe.id().as_str(),
+            "recipe": recipe.id().as_str(),
             "pack": recipe.pack().as_str(),
             "version": recipe.version(),
             "work_units": units,
@@ -223,8 +208,8 @@ fn build_facility_json(
         "booking_fee_text": booking_fee_text,
         "daily_cost_minor": daily_cost_minor,
         "daily_cost_text": daily_cost_text,
-        "storage_grace_days": STORAGE_GRACE_SECS / DAY_SECS,
-        "recipes": recipes,
+        "storage_grace_ic_days": STORAGE_GRACE_SECS / DAY_SECS,
+        "recipes": capped(recipes, NO_CAP, |recipe| recipe),
     })
 }
 
@@ -353,12 +338,9 @@ fn build_order_json(
         ("booked", "booked".to_owned(), 0, c.work_units)
     };
 
-    let storage_grace_remaining_secs = c.delivered_ic.map(|del_ic| {
-        del_ic
-            .saturating_add(STORAGE_GRACE_SECS)
-            .saturating_sub(now_ic)
-            .max(0)
-    });
+    let grace_ends_ic = c
+        .delivered_ic
+        .map(|delivered| delivered.saturating_add(STORAGE_GRACE_SECS));
     let at_current_port = local_facilities.contains(&c.facility);
     let settling = c.owed.is_some();
     let is_requester = c.requester == actor;
@@ -407,13 +389,46 @@ fn build_order_json(
         "progress_units": progress_units,
         "total_units": total_units,
         "delivered_ic": c.delivered_ic,
-        "storage_days": c.storage_days,
-        "storage_grace_remaining_secs": storage_grace_remaining_secs,
+        "storage_charged_ic_days": c.storage_days,
+        "storage_grace_remaining_ic_secs": grace_ends_ic.map(|ends| ends.saturating_sub(now_ic).max(0)),
+        // Storage is charged by the whole day, so the first charge falls a day after the grace.
+        "first_storage_charge_ic": grace_ends_ic.map(|ends| ends.saturating_add(DAY_SECS)),
         "settling": settling,
         "can_deliver": can_deliver,
         "can_collect": can_collect,
         "can_cancel": can_cancel,
         "bill": bill_json,
+    })
+}
+
+/// A bay job as its record has it, with the feed's names for its kind and its lot.
+fn build_bay_job_json(job: &BayJob) -> Value {
+    let mut fields = json!(job);
+    if let Some(fields) = fields.as_object_mut() {
+        for (stored, sent) in [("job", "kind"), ("lot", "lot_id")] {
+            if let Some(value) = fields.remove(stored) {
+                fields.insert(sent.to_owned(), value);
+            }
+        }
+    }
+    fields
+}
+
+/// What the bays have ever done to a hull. A hull with no record has had nothing done; of one whose
+/// record does not read nobody knows, so 0 would be false.
+fn bay_counts(state: Option<&BayHullState>) -> Value {
+    let record = match state {
+        Some(BayHullState::Unreadable) => None,
+        Some(BayHullState::Present(rec)) => {
+            Some((rec.orders, rec.repaired_kg, rec.scrapped_kg, rec.loaded_kg))
+        }
+        None => Some((0, 0, 0, 0)),
+    };
+    json!({
+        "orders_total": record.map(|(orders, _, _, _)| orders),
+        "repaired_kg": record.map(|(_, repaired, _, _)| repaired),
+        "scrapped_kg": record.map(|(_, _, scrapped, _)| scrapped),
+        "loaded_kg": record.map(|(_, _, _, loaded)| loaded),
     })
 }
 
@@ -434,7 +449,7 @@ fn build_bay_json(
     }
     let view = hull_view(w, resolved.hull)?;
     let (docked, docked_port) = match berth_of(w, resolved.hull) {
-        Berth::Docked { map, .. } => (true, Some(map.entry.to_string())),
+        Berth::Docked { map, .. } => (true, Some(&map.entry)),
         Berth::UnderWay | Berth::Elsewhere => (false, None),
     };
     let under_sale = bay_work::under_sale(w, resolved.hull);
@@ -473,11 +488,11 @@ fn build_bay_json(
                 .iter()
                 .map(|j| {
                     json!({
-                        "job": j.job,
+                        "job": build_bay_job_json(&j.job),
                         "needs_facility": j.job.needs().word(),
                         "cost_minor": j.cost_minor,
                         "part_minor": j.part_minor,
-                        "secs": j.secs,
+                        "duration_ic_secs": j.secs,
                         "points": j.points,
                     })
                 })
@@ -514,147 +529,138 @@ fn build_bay_json(
 
     let shop_bale_json = port_id.and_then(|pid| {
         store.shop_bale(pid).map(|sb| {
-            json!({
-                "port": sb.port.as_str(),
+            let bale = json!({
                 "alloys_kg": sb.kg.alloys_kg,
                 "fittings_kg": sb.kg.fittings_kg,
                 "pending": sb.pending.is_some(),
-            })
+            });
+            merged(bale, port_of_entry(w, Some(&sb.port)))
         })
     });
 
-    Some(json!({
+    let bay = json!({
         "hull_id": resolved.hull.to_string(),
         "hull_name": name_of(w, resolved.hull),
         "mark": view.row.mark,
         "unit": view.unit.to_string(),
         "class": view.class_word(),
         "docked": docked,
-        "port": docked_port,
         "standing": resolved.standing_word,
         "under_sale": under_sale,
         "damage_summary": damage_summary,
         "record_unreadable": record_unreadable,
         "scrapped_ic": bay_record.and_then(|r| r.scrapped_ic),
-        "orders_total": bay_record.map_or(0, |r| r.orders),
         "settling": bay_record.is_some_and(|r| r.owed.is_some()),
-        "repaired_kg": bay_record.map_or(0, |r| r.repaired_kg),
-        "scrapped_kg": bay_record.map_or(0, |r| r.scrapped_kg),
-        "loaded_kg": bay_record.map_or(0, |r| r.loaded_kg),
         "bale": bale_json,
         "berthed": berthed_json,
         "active_order": active_order_json,
         "shop_bale": shop_bale_json,
-    }))
+    });
+    let bay = merged(bay, bay_counts(store.bay_hull(resolved.hull)));
+    Some(merged(bay, port_of_entry(w, docked_port)))
+}
+
+/// The orders `actor` may see: open before closed, their own before those of an organization they
+/// act for, the newest first.
+fn orders_in_view<'a>(
+    w: &World,
+    actor: ObjId,
+    contracts: &[&'a WorksContract],
+    include_closed: bool,
+) -> Vec<&'a WorksContract> {
+    let mut seen: Vec<&WorksContract> = contracts
+        .iter()
+        .copied()
+        .filter(|c| include_closed || c.closed.is_none())
+        .filter(|c| actor_may_view_contract(w, actor, c))
+        .collect();
+    seen.sort_by_key(|c| {
+        (
+            c.closed.is_some(),
+            c.requester != actor,
+            Reverse((c.booked_ic, c.id)),
+        )
+    });
+    seen
 }
 
 /// Build the structured `port.industry` keyframe JSON for `actor`.
 #[must_use]
-pub fn build_port_industry_frame(
+fn build_port_industry_frame(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     actor: ObjId,
-    include_closed: bool,
+    params: &PortIndustryParams,
 ) -> Value {
-    let Some(store) = w.module_state::<TacsimStore>() else {
-        return json!({
-            "schema": { "id": PORT_INDUSTRY_FEED, "version": PORT_INDUSTRY_SCHEMA_VERSION },
-            "enabled": false,
-        });
+    let Some(store) = enabled_store(w) else {
+        return disabled_frame(PORT_INDUSTRY_FEED, PORT_INDUSTRY_SCHEMA_VERSION);
     };
-    if !store.enabled() {
-        return json!({
-            "schema": { "id": PORT_INDUSTRY_FEED, "version": PORT_INDUSTRY_SCHEMA_VERSION },
-            "enabled": false,
-        });
-    }
-
+    let mut frame = FeedFrame::open(
+        w,
+        actor,
+        PORT_INDUSTRY_FEED,
+        PORT_INDUSTRY_SCHEMA_VERSION,
+        &params.sections,
+    );
+    let venue = frame.venue.clone();
     let now_ic = w.world_ic_now().at;
     let actor_room = w.get(actor).and_then(|o| o.location);
-    let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
-    let venue_port_label = venue
-        .as_ref()
-        .and_then(|v| port_of_venue(w, v))
-        .map(|(def, _)| port_name(def));
 
     let works_here = actor_room.and_then(|room| works::facility_at_room(w, room, Front::Works));
     let yard_here = actor_room.and_then(|room| works::facility_at_room(w, room, Front::Yard));
-    let port_id = works_here
+    let entry = works_here
         .as_ref()
-        .map(|(entry, _)| entry.clone())
-        .or_else(|| yard_here.as_ref().map(|(entry, _)| entry.clone()));
-
-    let mut local_facilities = Vec::new();
-    let works_json = works_here.as_ref().map(|(_, fac)| {
-        local_facilities.push(fac.object());
-        build_facility_json(ctx, w, store, actor, Front::Works, fac)
-    });
-    let yard_json = yard_here.as_ref().map(|(_, fac)| {
-        local_facilities.push(fac.object());
-        build_facility_json(ctx, w, store, actor, Front::Yard, fac)
-    });
-
-    let all_contracts = store.works_contracts();
-    let mut open_contracts: Vec<&WorksContract> = all_contracts
-        .iter()
-        .filter(|c| c.closed.is_none() && actor_may_view_contract(w, actor, c))
-        .collect();
-    open_contracts.sort_by_key(|c| (c.booked_ic, c.id));
-    let open_count = open_contracts.len();
-
-    let mut orders_json: Vec<Value> = open_contracts
-        .into_iter()
-        .take(MAX_OPEN_ORDERS)
-        .map(|c| build_order_json(ctx, w, store, actor, now_ic, &local_facilities, c))
-        .collect();
-
-    if include_closed {
-        let mut closed_contracts: Vec<&WorksContract> = all_contracts
-            .iter()
-            .filter(|c| c.closed.is_some() && actor_may_view_contract(w, actor, c))
-            .collect();
-        closed_contracts.sort_by_key(|a| std::cmp::Reverse((a.booked_ic, a.id)));
-        for c in closed_contracts.into_iter().take(MAX_CLOSED_ORDERS) {
-            orders_json.push(build_order_json(
-                ctx,
-                w,
-                store,
-                actor,
-                now_ic,
-                &local_facilities,
-                c,
-            ));
-        }
+        .or(yard_here.as_ref())
+        .map(|(entry, _)| entry.clone());
+    if entry.is_some() {
+        frame.stand_at(port_of_entry(w, entry.as_ref()));
     }
+    let local_facilities: Vec<ObjId> = [&works_here, &yard_here]
+        .into_iter()
+        .flatten()
+        .map(|(_, facility)| facility.object())
+        .collect();
 
-    let bay_json = build_bay_json(
-        w,
-        store,
-        actor,
-        now_ic,
-        actor_room,
-        venue.as_ref(),
-        port_id.as_ref(),
+    let contracts = store.works_contracts();
+    let contracts: Vec<&WorksContract> = contracts.iter().collect();
+    frame.put(
+        "storage_grace_ic_days",
+        json!(STORAGE_GRACE_SECS / DAY_SECS),
+    );
+    frame.put("max_open_contracts", json!(MAX_OPEN_CONTRACTS_PER_ACTOR));
+    frame.put(
+        "open_contract_count",
+        json!(orders_in_view(w, actor, &contracts, false).len()),
     );
 
-    json!({
-        "schema": { "id": PORT_INDUSTRY_FEED, "version": PORT_INDUSTRY_SCHEMA_VERSION },
-        "enabled": true,
-        "venue": venue.as_ref().map(mush_market::MarketId::as_str),
-        "port_id": port_id.as_ref().map(CanonicalId::as_str),
-        "port_name": venue_port_label,
-        "aboard_docked_port": aboard_docked_port,
-        "now_ic": now_ic,
-        "storage_grace_days": STORAGE_GRACE_SECS / DAY_SECS,
-        "max_open_contracts": MAX_OPEN_CONTRACTS_PER_ACTOR,
-        "open_contract_count": open_count,
-        "facilities": {
-            "works": works_json,
-            "yard": yard_json,
-        },
-        "orders": orders_json,
-        "bay": bay_json,
-    })
+    frame.section("facilities", || {
+        json!({
+            "works": works_here
+                .as_ref()
+                .map(|(_, fac)| build_facility_json(ctx, w, store, actor, Front::Works, fac)),
+            "yard": yard_here
+                .as_ref()
+                .map(|(_, fac)| build_facility_json(ctx, w, store, actor, Front::Yard, fac)),
+        })
+    });
+    frame.section("orders", || {
+        let seen = orders_in_view(w, actor, &contracts, params.include_closed.unwrap_or(false));
+        capped(seen, MAX_ORDERS, |c| {
+            build_order_json(ctx, w, store, actor, now_ic, &local_facilities, c)
+        })
+    });
+    frame.section("bay", || {
+        json!(build_bay_json(
+            w,
+            store,
+            actor,
+            now_ic,
+            actor_room,
+            venue.as_ref(),
+            entry.as_ref(),
+        ))
+    });
+    frame.finish()
 }
 
 #[cfg(test)]
@@ -662,7 +668,9 @@ mod tests {
     use super::*;
     use crate::port::bay_work::{Bale, BayHull, BayJob, BayOrder, FacilityClass, QuotedJob, Right};
     use crate::port::works::{Goods, WorksState};
+    use crate::port_feed_wire::test_rig::{name_faults, rows};
     use mush_core::{Flags, ObjKind};
+    use mush_proto::PanelFrameKind;
     use mush_tactics::unit::SectionId;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -801,7 +809,7 @@ mod tests {
         };
         check_eq!(alice_default["enabled"], json!(true));
         check_eq!(alice_default["open_contract_count"], json!(1));
-        let Some(orders) = alice_default["orders"].as_array() else {
+        let Some(orders) = alice_default["orders"]["rows"].as_array() else {
             return crate::test_checks::failed("missing orders array");
         };
         check_eq!(orders.len(), 1);
@@ -827,7 +835,7 @@ mod tests {
         else {
             return crate::test_checks::failed("expected alice include_closed panel");
         };
-        let Some(all_orders) = alice_all["orders"].as_array() else {
+        let Some(all_orders) = alice_all["orders"]["rows"].as_array() else {
             return crate::test_checks::failed("missing all_orders array");
         };
         check_eq!(all_orders.len(), 2);
@@ -843,7 +851,7 @@ mod tests {
         else {
             return crate::test_checks::failed("expected bob panel");
         };
-        let Some(bob_orders) = bob_data["orders"].as_array() else {
+        let Some(bob_orders) = bob_data["orders"]["rows"].as_array() else {
             return crate::test_checks::failed("missing bob_orders array");
         };
         check_eq!(bob_orders.len(), 1);
@@ -914,9 +922,9 @@ mod tests {
         }
 
         let w = &tw.engine().world;
-        let data = build_port_industry_frame(None, w, alice, false);
-        check_eq!(data["storage_grace_days"], json!(28));
-        let Some(orders) = data["orders"].as_array() else {
+        let data = build_port_industry_frame(None, w, alice, &PortIndustryParams::default());
+        check_eq!(data["storage_grace_ic_days"], json!(28));
+        let Some(orders) = data["orders"]["rows"].as_array() else {
             return crate::test_checks::failed("missing orders");
         };
         check_eq!(orders.len(), 1);
@@ -924,12 +932,99 @@ mod tests {
             orders.first().map(|v| &v["phase"]),
             Some(&json!("delivered"))
         );
-        check_eq!(orders.first().map(|v| &v["storage_days"]), Some(&json!(1)));
+        check_eq!(
+            orders.first().map(|v| &v["storage_charged_ic_days"]),
+            Some(&json!(1))
+        );
         let grace = orders
             .first()
-            .and_then(|v| v["storage_grace_remaining_secs"].as_i64())
+            .and_then(|v| v["storage_grace_remaining_ic_secs"].as_i64())
             .unwrap_or(-1);
         check!(grace > 0);
+        // The 28 days, and the one that is charged when it is over.
+        check_eq!(
+            orders.first().map(|v| &v["first_storage_charge_ic"]),
+            Some(&json!(1_000 + 29 * DAY_SECS))
+        );
+        check_eq!(name_faults(&data), Vec::<String>::new());
+        Ok(())
+    }
+
+    /// **B-553**: past the cap the oldest open order goes, never a new one, an open one before a
+    /// closed one, or the reader's own before an organization's. The frame says how many there are.
+    #[test]
+    fn a_cut_order_list_keeps_the_readers_newest_open_orders() -> TestResult {
+        let mut tw = enabled_world();
+        let (staff, bob) = (ObjId(1), tw.spawn_player("Bob"));
+        let mut book = |id: u64, requester, closed| -> TestResult {
+            let mut order = sample_contract(id, requester, ObjId(0), closed)?;
+            order.booked_ic = i64::try_from(id)?;
+            // Staff act for every organization, so they see an order for one.
+            order.beneficiary = PrincipalId::Organization(mush_org::OrgId(7));
+            let store = tw
+                .world_mut()
+                .module_state_mut::<TacsimStore>()
+                .ok_or("the store")?;
+            store.works.insert(id, WorksState::Present(Box::new(order)));
+            Ok(())
+        };
+        for id in 1..=60 {
+            book(id, staff, None)?;
+        }
+        for id in 61..=70 {
+            book(id, bob, None)?;
+        }
+        book(71, staff, Some(Close::Collected))?;
+        let w = &tw.engine().world;
+        let all = PortIndustryParams {
+            include_closed: Some(true),
+            ..Default::default()
+        };
+        let frame = build_port_industry_frame(None, w, staff, &all);
+        let list = &frame["orders"];
+        let ids: Vec<u64> = rows(list)?
+            .iter()
+            .filter_map(|r| r["id"].as_u64())
+            .collect();
+        let want: Vec<u64> = (1..=60).rev().chain((67..=70).rev()).collect();
+        check_eq!(ids, want);
+        check_eq!(list["total"], json!(71));
+        check_eq!(list["truncated"], json!(true));
+        check_eq!(frame["open_contract_count"], json!(70));
+
+        // Somebody else's orders are in no count.
+        let frame = build_port_industry_frame(None, w, bob, &all);
+        check_eq!(frame["orders"]["total"], json!(10));
+        check_eq!(frame["orders"]["truncated"], json!(false));
+        Ok(())
+    }
+
+    #[test]
+    fn a_bay_record_that_does_not_read_has_no_counts() -> TestResult {
+        let mut record = BayHull::new(ObjId(777));
+        record.orders = 3;
+        for (state, total, repaired) in [
+            (None, json!(0), json!(0)),
+            (Some(BayHullState::Present(record)), json!(3), json!(0)),
+            (Some(BayHullState::Unreadable), Value::Null, Value::Null),
+        ] {
+            let counts = bay_counts(state.as_ref());
+            check_eq!(counts["orders_total"], total);
+            check_eq!(counts["repaired_kg"], repaired);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_bay_job_names_its_kind_and_its_lot() -> TestResult {
+        let part = BayJob::Replace {
+            component: mush_tactics::unit::ComponentId::new("drive")?,
+            lot: Some(mush_inventory::LotId(9)),
+        };
+        check_eq!(
+            build_bay_job_json(&part),
+            json!({ "kind": "replace", "component": "drive", "lot_id": 9 })
+        );
         Ok(())
     }
 }

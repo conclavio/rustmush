@@ -3391,7 +3391,7 @@ fn b497_a_debt_names_only_the_accounts_its_reader_may_view() {
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
         serde_json::json!({}),
     );
-    let row = frame["obligations"]
+    let row = frame["obligations"]["rows"]
         .as_array()
         .and_then(|rows| {
             rows.iter()
@@ -3406,4 +3406,23 @@ fn b497_a_debt_names_only_the_accounts_its_reader_may_view() {
         "the Trust's account #{} is not the pilot's to read",
         trusts.0
     );
+}
+
+/// **B-491: the order book is whole at a shipped port.** Ceres prices 27 goods and the list stopped
+/// at 24, so water ice, the last by its code, never had a row.
+#[test]
+fn b491_the_order_book_has_every_good_ceres_prices() {
+    let (mut rig, who) = enrolled();
+    let frame = crate::support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        serde_json::json!({ "sections": ["order_depth"] }),
+    );
+    let book = &frame["order_depth"];
+    let rows = book["rows"].as_array().expect("the order book");
+    let last = rows.last().map(|row| &row["good_label"]);
+    assert_eq!(last, Some(&serde_json::json!("water ice")), "{book}");
+    assert_eq!(book["total"], serde_json::json!(rows.len()));
+    assert_eq!(book["truncated"], false);
 }

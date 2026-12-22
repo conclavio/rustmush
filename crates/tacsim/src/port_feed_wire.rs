@@ -1,0 +1,605 @@
+//! **The wire rules the five port feeds share** (doc 53a, batch F3): `port.industry`,
+//! `port.finance`, `port.fleet`, `port.operations` and `port.network`.
+//!
+//! `docs/interface/08-panel-feeds.md` states the rules for a client author. A shape that more than
+//! one feed sends is made here, so that the page stays true of all five.
+
+use mush_core::{CanonicalId, ObjId, World};
+use mush_economy::{EconomicClock, EconomicDeadline};
+use mush_market::MarketId;
+use mush_org::{MembershipStatus, OrgId, OrgStore, PrincipalId};
+use mush_proto::{OutputEvent, PanelFrameKind, RichText};
+use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value, json};
+use smol_str::SmolStr;
+
+use crate::client_sync::resolve_actor_venue;
+use crate::port::coop::port_name;
+use crate::port::def::PortDef;
+use crate::port::market::ports;
+use crate::store::TacsimStore;
+use crate::surface::retrieval::principal_name;
+
+/// The most bytes one frame may take, as `port.trade` has it.
+pub(crate) const MAX_FEED_FRAME_BYTES: usize = 128 * 1024;
+/// The most bytes sent of a text that has no short limit of its own.
+pub(crate) const MAX_PREVIEW_BYTES: usize = 512;
+/// The cap of a list that is cut only when its frame is too large.
+pub(crate) const NO_CAP: usize = usize::MAX;
+
+/// **The sections a client asked for**: all of them when it named none.
+#[derive(Debug, Default, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct Sections(Option<Vec<String>>);
+
+impl Sections {
+    fn asks(&self, name: &str) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|names| names.iter().any(|asked| asked == name))
+    }
+
+    /// Refuse a name the feed does not have, as an unknown parameter is refused: a client that
+    /// misspells a section would otherwise read its absence as an answer.
+    pub(crate) fn check(&self, known: &[&str], err_msg: &str) -> Result<(), RichText> {
+        let unknown = self
+            .0
+            .iter()
+            .flatten()
+            .any(|name| !known.contains(&name.as_str()));
+        if unknown {
+            return Err(RichText::plain(err_msg));
+        }
+        Ok(())
+    }
+}
+
+/// Read an object id in either form: `"#901"`, as every frame writes it, or the bare number.
+pub(crate) fn object_id<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ObjId>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Form {
+        Number(u32),
+        Text(String),
+    }
+    match Option::<Form>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(Form::Number(id)) => Ok(Some(ObjId(id))),
+        Some(Form::Text(text)) => text.parse().map(Some).map_err(serde::de::Error::custom),
+    }
+}
+
+/// The store of a world that runs the game, else none.
+pub(crate) fn enabled_store(w: &World) -> Option<&TacsimStore> {
+    w.module_state::<TacsimStore>()
+        .filter(|store| store.enabled())
+}
+
+/// All a client reads where the game is switched off.
+pub(crate) fn disabled_frame(feed: &str, version: u32) -> Value {
+    json!({ "schema": { "id": feed, "version": version }, "enabled": false })
+}
+
+/// **One frame being built**: the header every feed sends, then the sections asked for.
+pub(crate) struct FeedFrame<'a> {
+    data: Map<String, Value>,
+    sections: &'a Sections,
+    /// The market the reader stands in.
+    pub(crate) venue: Option<MarketId>,
+}
+
+impl<'a> FeedFrame<'a> {
+    pub(crate) fn open(
+        w: &World,
+        actor: ObjId,
+        feed: &str,
+        version: u32,
+        sections: &'a Sections,
+    ) -> Self {
+        let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
+        let mut frame = Self {
+            data: Map::new(),
+            sections,
+            venue,
+        };
+        frame.put("schema", json!({ "id": feed, "version": version }));
+        frame.put("enabled", json!(true));
+        frame.put("now_ic", json!(w.world_ic_now().at));
+        frame.put("now_utc", json!(w.now()));
+        let here = port_of_venue_word(w, frame.venue.as_ref().map(MarketId::as_str));
+        frame.stand_at(here);
+        frame.put("aboard_docked_port_name", json!(aboard_docked_port));
+        frame
+    }
+
+    /// Put a header value, sent whatever sections are asked for.
+    pub(crate) fn put(&mut self, name: &str, value: Value) {
+        self.data.insert(name.to_owned(), value);
+    }
+
+    /// Name the port the reader stands in.
+    pub(crate) fn stand_at(&mut self, port: Value) {
+        if let Value::Object(fields) = port {
+            self.data.extend(fields);
+        }
+    }
+
+    /// Add a section when the client asked for it. One nobody asked for is not built.
+    pub(crate) fn section(&mut self, name: &str, build: impl FnOnce() -> Value) {
+        if self.sections.asks(name) {
+            self.put(name, build());
+        }
+    }
+
+    pub(crate) fn finish(self) -> Value {
+        Value::Object(self.data)
+    }
+}
+
+/// Send `data`, with its longest lists cut if it is too large. `err_msg` is for a frame that is too
+/// large with every list empty.
+pub(crate) fn panel_reply(
+    feed: &'static str,
+    mut data: Value,
+    err_msg: &str,
+) -> Result<OutputEvent, RichText> {
+    if !fit_frame(&mut data, MAX_FEED_FRAME_BYTES) {
+        return Err(RichText::plain(err_msg));
+    }
+    Ok(OutputEvent::Panel {
+        feed: SmolStr::new_static(feed),
+        kind: PanelFrameKind::Keyframe,
+        data,
+    })
+}
+
+/// **The one shape of a list that can be cut**: at most `cap` rows, how many there are, and whether
+/// rows are missing. `items` are only what the reader may see, or the total would tell of the rest,
+/// and stand in order of need, because a cut takes the last.
+pub(crate) fn capped<T>(items: Vec<T>, cap: usize, row: impl FnMut(T) -> Value) -> Value {
+    let total = items.len();
+    let rows: Vec<Value> = items.into_iter().take(cap).map(row).collect();
+    json!({ "total": total, "truncated": rows.len() < total, "rows": rows })
+}
+
+/// The start of `text`, cut at a character boundary, and whether it was cut.
+pub(crate) fn preview(text: &str) -> (&str, bool) {
+    let end = text.floor_char_boundary(MAX_PREVIEW_BYTES);
+    (text.get(..end).unwrap_or_default(), end < text.len())
+}
+
+fn encoded_len(v: &Value) -> usize {
+    serde_json::to_vec(v).map_or(usize::MAX, |bytes| bytes.len())
+}
+
+/// Cut the longest list, then the next longest, until `data` fits `max` bytes. False when nothing
+/// is left to cut.
+fn fit_frame(data: &mut Value, max: usize) -> bool {
+    loop {
+        let over = encoded_len(data).saturating_sub(max);
+        if over == 0 {
+            return true;
+        }
+        let mut longest = None;
+        measure(data, &mut String::new(), &mut longest);
+        let Some(list) = longest.and_then(|(_, at)| data.pointer_mut(&at)) else {
+            return false;
+        };
+        let mut freed = 0_usize;
+        if let Some(rows) = list.get_mut("rows").and_then(Value::as_array_mut) {
+            while freed < over
+                && let Some(row) = rows.pop()
+            {
+                freed = freed.saturating_add(encoded_len(&row)).saturating_add(1);
+            }
+        }
+        if let Some(truncated) = list.get_mut("truncated") {
+            *truncated = Value::Bool(true);
+        }
+    }
+}
+
+/// The bytes of `v`, and in `longest` the [`capped`] list with the most of its own. A list inside a
+/// row counts for itself and not for the list around it, so that a long log is cut before the ship
+/// it belongs to.
+fn measure(v: &Value, at: &mut String, longest: &mut Option<(usize, String)>) -> usize {
+    let mut child = |key: &str, v: &Value, at: &mut String| {
+        let end = at.len();
+        at.push('/');
+        at.push_str(key);
+        let bytes = measure(v, at, longest);
+        at.truncate(end);
+        bytes.saturating_add(1)
+    };
+    match v {
+        Value::Array(items) => {
+            let mut bytes = 0_usize;
+            for (n, item) in items.iter().enumerate() {
+                bytes = bytes.saturating_add(child(&n.to_string(), item, at));
+            }
+            bytes
+        }
+        Value::Object(fields) => {
+            if let (Some(rows @ Value::Array(items)), Some(Value::Bool(_))) =
+                (fields.get("rows"), fields.get("truncated"))
+            {
+                let bytes = child("rows", rows, at);
+                if !items.is_empty() && longest.as_ref().is_none_or(|(most, _)| bytes >= *most) {
+                    *longest = Some((bytes, at.clone()));
+                }
+                return 0;
+            }
+            let mut bytes = 0_usize;
+            for (key, field) in fields {
+                bytes = bytes
+                    .saturating_add(key.len().saturating_add(3))
+                    .saturating_add(child(key, field, at));
+            }
+            bytes
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => encoded_len(v),
+    }
+}
+
+/// `base` with the fields of `more`.
+pub(crate) fn merged(mut base: Value, more: Value) -> Value {
+    if let (Value::Object(base), Value::Object(more)) = (&mut base, more) {
+        base.extend(more);
+    }
+    base
+}
+
+/// **The three keys that name a port**: `port`, its entry in the lane pack, as `port.trade` sends
+/// it; `venue`, its market's word, which the commands take; and `port_name`, for people.
+fn port_fields(port: Option<(&CanonicalId, &PortDef)>, venue: Option<&str>) -> Value {
+    let venue = port.map_or(venue, |(_, def)| Some(def.venue.as_str()));
+    json!({
+        "port": port.map(|(entry, _)| entry.as_str()),
+        "venue": venue.filter(|word| !word.is_empty()),
+        "port_name": port.map(|(_, def)| port_name(def)),
+    })
+}
+
+/// The port whose market's word is `venue`: all null for none. A destination in open space has a
+/// word and a name and no port.
+pub(crate) fn port_of_venue_word(w: &World, venue: Option<&str>) -> Value {
+    let ports = ports(w);
+    let known = ports.iter().find(|(_, def, _)| {
+        venue.is_some_and(|word| !word.is_empty() && def.venue.as_str() == word)
+    });
+    let fields = port_fields(known.map(|(entry, def, _)| (entry, *def)), venue);
+    match venue.and_then(|word| CanonicalId::new(word).ok()) {
+        Some(word) if known.is_none() => {
+            let name = crate::port::voyage::venue_name(w, &word);
+            merged(fields, json!({ "port_name": name }))
+        }
+        _ => fields,
+    }
+}
+
+/// The port whose lane entry is `entry`: all null for none.
+pub(crate) fn port_of_entry(w: &World, entry: Option<&CanonicalId>) -> Value {
+    let ports = ports(w);
+    let known = ports.iter().find(|(id, _, _)| Some(id) == entry);
+    let fields = port_fields(known.map(|(id, def, _)| (id, *def)), None);
+    merged(fields, json!({ "port": entry.map(CanonicalId::as_str) }))
+}
+
+/// **A deadline that can be on any clock**, with the clock it is on.
+pub(crate) fn deadline_json(deadline: EconomicDeadline) -> Value {
+    let clock = match deadline.clock {
+        EconomicClock::RealUtc => "utc",
+        EconomicClock::WorldIc => "ic",
+        EconomicClock::Manual => "manual",
+        EconomicClock::Cadence(_) => "cadence",
+    };
+    json!({ "clock": clock, "at": deadline.at })
+}
+
+/// **A person, an organization or the game itself**, where a field can hold any of them.
+pub(crate) fn principal_json(w: &World, principal: &PrincipalId) -> Value {
+    match principal {
+        PrincipalId::Object(id) => {
+            json!({ "kind": "object", "id": id.to_string(), "name": principal_name(w, principal) })
+        }
+        PrincipalId::Organization(id) => {
+            json!({ "kind": "organization", "id": id.0, "name": principal_name(w, principal) })
+        }
+        PrincipalId::System(word) => {
+            json!({ "kind": "system", "id": Value::Null, "name": word.to_string() })
+        }
+    }
+}
+
+/// Whether `actor` is an active member of `org`.
+pub(crate) fn is_active_member(w: &World, actor: ObjId, org: OrgId) -> bool {
+    w.module_state::<OrgStore>()
+        .and_then(|store| store.state().membership(org, actor))
+        .is_some_and(|m| m.status == MembershipStatus::Active)
+}
+
+/// What the five feeds' own tests share.
+#[cfg(test)]
+pub(crate) mod test_rig {
+    use super::*;
+    use mush_testkit::TestWorld;
+
+    /// The composed game, so the typed families a pulled feed reads are registered.
+    pub(crate) fn wired_world() -> TestWorld {
+        let (mut modules, inventory) = crate::composition::domain_modules_with_tacsim();
+        modules.push(crate::composition::tacsim_module_wired(
+            crate::config::TacsimConfig {
+                enabled: true,
+                ..Default::default()
+            },
+            false,
+            inventory,
+        ));
+        TestWorld::with_modules(modules)
+    }
+
+    /// Put the shipped lane in force, so that its ports have their names.
+    pub(crate) fn stage_lane(w: &mut World) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::definitions::content::{LANE_JSON, LANE_PACK};
+        let pack = crate::pack::load_pack(LANE_JSON)?;
+        let (lane, version) = (CanonicalId::new(LANE_PACK)?, pack.manifest().version());
+        let store = w
+            .module_state_mut::<TacsimStore>()
+            .ok_or("tacsim is composed")?;
+        store.stage_pack(crate::LoadedPack {
+            source: "<test lane>".to_owned(),
+            pack,
+        })?;
+        store.seeded_keys.insert((lane.clone(), version));
+        store.applied.insert(lane, version);
+        Ok(())
+    }
+
+    /// `feed` as `actor`'s client pulls it, or nothing when the query is refused.
+    pub(crate) fn pull(
+        tw: &mut TestWorld,
+        actor: ObjId,
+        feed: &'static str,
+        args: Value,
+    ) -> Option<Value> {
+        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+        tw.engine_mut().step(
+            mush_core::Inbound::Query {
+                conn: 1,
+                actor,
+                id: 1,
+                name: SmolStr::new_static(feed),
+                args,
+            },
+            &mut out,
+            &mut fx,
+        );
+        out.events().iter().find_map(|(_, event)| match event {
+            OutputEvent::Reply { event, .. } => match event.as_ref() {
+                OutputEvent::Panel { data, .. } => Some(data.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// Commit one typed record, as an authoritative action would.
+    pub(crate) fn commit<K, V>(
+        tw: &mut TestWorld,
+        family: &mush_core::StateFamilyHandle<K, V>,
+        key: &K,
+        value: V,
+    ) -> Result<(), Box<dyn std::error::Error>>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        let engine = tw.engine_mut();
+        let prepared = {
+            let mut txn = engine.action_transaction(family)?;
+            if txn.get(family, key)?.is_some() {
+                txn.replace(family, key, value)?;
+            } else {
+                txn.insert(family, key, value)?;
+            }
+            txn.prepare()?
+        };
+        let (_, install) = prepared.into_parts();
+        engine.install_prepared_action(install)?;
+        Ok(())
+    }
+
+    /// The rows of a capped list. Anything else, a bare array included, reads as no list.
+    pub(crate) fn rows(list: &Value) -> Result<&Vec<Value>, String> {
+        match (&list["rows"], &list["total"], &list["truncated"]) {
+            (Value::Array(rows), Value::Number(_), Value::Bool(_)) => Ok(rows),
+            _ => Err(format!("not a capped list: {list}")),
+        }
+    }
+
+    /// Where `frame` breaks the naming rules of `docs/interface/08-panel-feeds.md`.
+    pub(crate) fn name_faults(frame: &Value) -> Vec<String> {
+        let mut faults = Vec::new();
+        find_faults(frame, "", &mut faults);
+        faults
+    }
+
+    fn is_object_id(v: &Value) -> bool {
+        v.as_str().is_some_and(|text| text.parse::<ObjId>().is_ok())
+    }
+
+    fn find_faults(v: &Value, at: &str, faults: &mut Vec<String>) {
+        match v {
+            Value::Array(items) => {
+                for item in items {
+                    find_faults(item, at, faults);
+                }
+            }
+            Value::Object(fields) => {
+                for (key, value) in fields {
+                    let at = format!("{at}.{key}");
+                    let whole = value.is_null() || value.is_i64() || value.is_u64();
+                    let ends = |tails: &[&str]| tails.iter().any(|tail| key.ends_with(tail));
+                    let good = if key == "at" {
+                        fields.contains_key("clock")
+                    } else if at == ".schema.id" || value.is_boolean() {
+                        true
+                    } else if key == "id" || ends(&["_id"]) {
+                        whole || is_object_id(value)
+                    } else if ends(&["_secs"]) {
+                        whole && ends(&["_ic_secs", "_utc_secs"])
+                    } else if ends(&["_ic", "_utc", "_minor"]) {
+                        whole
+                    } else if ends(&["_days"]) {
+                        // Crew-days are provisions, not a time.
+                        whole && ends(&["ic_days", "crew_days"])
+                    } else if matches!(key.as_str(), "port" | "venue" | "port_name") {
+                        // A price series names only its market.
+                        fields.contains_key("port") == fields.contains_key("port_name")
+                    } else {
+                        !ends(&["_at", "_s", "_major", "_port", "_entry", "_venue"])
+                            && !matches!(key.as_str(), "since" | "ts" | "utc" | "ic" | "secs")
+                    };
+                    if !good {
+                        faults.push(format!("{at} = {value}"));
+                    }
+                    find_faults(value, &at, faults);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_rig::{name_faults, pull, wired_world};
+    use super::*;
+    use std::collections::BTreeSet;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// A frame of two lists, the first with a list of its own inside its one row.
+    fn sample() -> Value {
+        let text = |n: usize| json!({ "text": "x".repeat(n) });
+        json!({
+            "enabled": true,
+            "ships": capped(vec![1], NO_CAP, |_| json!({
+                "name": "Salt Moth",
+                "log": capped(vec![100; 40], NO_CAP, text),
+            })),
+            "jobs": capped(vec![100; 5], NO_CAP, text),
+        })
+    }
+
+    /// **B-554**: a frame that is too large loses the last rows of its longest list, says so, and
+    /// keeps the rest. A log inside a ship's row is cut before the ship.
+    #[test]
+    fn an_oversized_frame_loses_the_end_of_its_longest_list() -> TestResult {
+        let whole = sample();
+        let mut cut = whole.clone();
+        check!(fit_frame(&mut cut, encoded_len(&whole)));
+        check_eq!(cut, whole);
+
+        let max = encoded_len(&whole) - 1_000;
+        check!(fit_frame(&mut cut, max));
+        check!(encoded_len(&cut) <= max);
+        let log = &cut["ships"]["rows"][0]["log"];
+        let kept = log["rows"].as_array().map_or(0, Vec::len);
+        check!((25..40).contains(&kept), "{kept} log rows kept");
+        check_eq!(log["total"], json!(40));
+        check_eq!(log["truncated"], json!(true));
+        check_eq!(cut["ships"]["truncated"], json!(false));
+        check_eq!(cut["jobs"], whole["jobs"]);
+
+        // Then the next longest, and at last nothing is left to cut.
+        check!(fit_frame(&mut cut, 700));
+        check_eq!(cut["ships"]["rows"][0]["log"]["rows"], json!([]));
+        check_eq!(cut["jobs"]["truncated"], json!(true));
+        check!(!fit_frame(&mut cut, 50));
+        Ok(())
+    }
+
+    #[test]
+    fn a_long_text_is_cut_between_characters_and_says_so() -> TestResult {
+        let short = "a".repeat(MAX_PREVIEW_BYTES);
+        check_eq!(preview(&short), (short.as_str(), false));
+        // Three bytes each, and the limit falls inside one.
+        let long = "\u{2014}".repeat(MAX_PREVIEW_BYTES);
+        let (text, cut) = preview(&long);
+        check!(cut);
+        check_eq!(text.len(), MAX_PREVIEW_BYTES / 3 * 3);
+        Ok(())
+    }
+
+    /// **B-498**: the clock goes with the number, whichever clock it is.
+    #[test]
+    fn a_deadline_says_its_clock() -> TestResult {
+        for (clock, word) in [
+            (EconomicClock::RealUtc, "utc"),
+            (EconomicClock::WorldIc, "ic"),
+            (EconomicClock::Manual, "manual"),
+            (
+                EconomicClock::Cadence(mush_economy::CadenceId(3)),
+                "cadence",
+            ),
+        ] {
+            check_eq!(
+                deadline_json(EconomicDeadline { clock, at: 7 }),
+                json!({ "clock": word, "at": 7 })
+            );
+        }
+        Ok(())
+    }
+
+    /// The five feeds by the live path. Each sends every section by default, one alone when asked,
+    /// none for an empty list, and refuses a name it does not have.
+    #[test]
+    fn a_client_can_ask_for_named_sections_only() -> TestResult {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        for (feed, sections) in [
+            ("port.industry", "facilities orders bay"),
+            (
+                "port.finance",
+                "credit accounts coop obligations contracts market_history order_depth",
+            ),
+            ("port.fleet", "hulls passengers crew_status"),
+            (
+                "port.operations",
+                "license rigs claims salvage active_fields jobs",
+            ),
+            (
+                "port.network",
+                "relays envelopes factions my_memberships regions stances",
+            ),
+        ] {
+            let mut keys = |args: Value| -> Result<BTreeSet<String>, String> {
+                let frame = pull(&mut tw, alice, feed, args).ok_or(format!("{feed} answers"))?;
+                let faults = name_faults(&frame);
+                if !faults.is_empty() {
+                    return Err(format!("{feed}: {faults:?}"));
+                }
+                let fields = frame.as_object().ok_or("an object")?;
+                Ok(fields.keys().cloned().collect())
+            };
+            let named: BTreeSet<String> = sections.split_whitespace().map(str::to_owned).collect();
+            let header = keys(json!({ "sections": [] }))?;
+            for always in ["schema", "enabled", "now_ic", "now_utc", "port", "venue"] {
+                check!(header.contains(always), "{feed} sends {always}");
+            }
+            check!(header.is_disjoint(&named), "{feed}: {header:?}");
+            let all: BTreeSet<String> = header.union(&named).cloned().collect();
+            check_eq!((feed, keys(json!({}))?), (feed, all));
+            for name in &named {
+                let mut one = header.clone();
+                one.insert(name.clone());
+                check_eq!((feed, keys(json!({ "sections": [name] }))?), (feed, one));
+            }
+            check!(keys(json!({ "sections": ["no_such_section"] })).is_err());
+        }
+        Ok(())
+    }
+}

@@ -5956,11 +5956,11 @@ fn install_registry(rig: &mut Rig, mut registry: RelayRegistry) {
     mush_sim::relay::install(&mut ctx, registry).unwrap();
 }
 fn network_pair(relays: &serde_json::Value, id: &str) -> Option<serde_json::Value> {
-    relays["pairs"]
+    relays["pairs"]["rows"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["id"] == id)
+        .find(|p| p["pair"] == id)
         .cloned()
 }
 /// B-522: a right to use a private link is not a right to know of it.
@@ -5982,7 +5982,10 @@ async fn port_network_does_not_name_a_link_its_user_may_not_know_of() {
         &format!("+relay/access independent/{bob}=discover,use"),
     );
     let seen = network_relays(&mut rig, bob);
-    assert_eq!(seen["private_grants"][0]["pair"], "independent", "{seen}");
+    assert_eq!(
+        seen["private_grants"]["rows"][0]["pair"], "independent",
+        "{seen}"
+    );
     assert!(network_pair(&seen, "independent").is_some(), "{seen}");
 }
 /// B-522: a grant outlives its link, and a removed link is not listed.
@@ -6072,7 +6075,7 @@ async fn port_network_does_not_tell_a_sender_what_became_of_the_recipient() {
         rig.run(bob, &format!("+order {hand}=Hold"));
         let id = rig.last_envelope().id();
         let row = |rig: &mut Rig| {
-            network_frame(rig, bob)["envelopes"]
+            network_frame(rig, bob)["envelopes"]["rows"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -6121,7 +6124,7 @@ async fn port_network_gives_faction_numbers_only_to_staff() {
     rig.run(GOD, "@faction/create Shaded Lamp");
     rig.run(GOD, "@faction/set Shaded Lamp=hidden:yes");
     let named = |frame: &serde_json::Value, name: &str| {
-        let rows = frame["factions"].as_array().unwrap();
+        let rows = frame["factions"]["rows"].as_array().unwrap();
         rows.iter().find(|row| row["name"] == name).cloned()
     };
     let player = network_frame(&mut rig, bob);

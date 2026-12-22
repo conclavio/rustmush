@@ -16,35 +16,36 @@
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
 //! it until they explicitly query `port.fleet`.
 
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
-use mush_core::{HookReadContext, ObjId, QueryHandler, World};
+use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::Amount;
 use mush_org::PrincipalId;
-use mush_proto::{OutputEvent, PanelFrameKind, RichText};
+use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use smol_str::SmolStr;
 
-use crate::client_sync::{check_keyframe_size, decode_closed_params, resolve_actor_venue};
+use crate::client_sync::decode_closed_params;
 use crate::field::crew::{self, CrewCondition, CrewLocation, CrewRecord, Hold};
+use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{arrears_of, berth_namespace};
 use crate::port::board::money;
-use crate::port::coop::{name_of, port_name, trade_hulls};
+use crate::port::coop::{name_of, trade_hulls};
 use crate::port::families::PortHandles;
-use crate::port::market::port_of_venue;
-use crate::port::orders::{self, OrderState, OrdersState, PlanState};
-use crate::port::passenger::{
-    self,
-    store::{Booking, BookingKey, Phase as PassengerPhase},
-};
+use crate::port::orders::{self, OrderState, OrdersState, PlanState, What};
+use crate::port::passenger::store::{Booking, BookingKey, Phase as PassengerPhase};
 use crate::port::ship::{
-    Berth, berth_of, damage_line, hull_view, may_view_stowage, resolve_actor_hull,
+    Berth, HullView, berth_of, damage_line, hull_view, may_view_stowage, resolve_actor_hull,
     standing_for_hull, status_line,
 };
 use crate::port::voyage::{self, VoyageState};
+use crate::port::when::NotBefore;
+use crate::port_feed_wire::{
+    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, merged, object_id,
+    panel_reply, port_of_entry, port_of_venue_word,
+};
 use crate::store::TacsimStore;
 
 /// Pulled panel feed returning live authorized hulls, voyage/clearance status,
@@ -54,8 +55,8 @@ pub const PORT_FLEET_FEED: &str = "port.fleet";
 /// Schema version for `port.fleet`.
 pub const PORT_FLEET_SCHEMA_VERSION: u32 = 1;
 
-/// Maximum outbound keyframe byte size for `port.fleet`.
-const MAX_FLEET_KEYFRAME_BYTES: usize = 128 * 1024;
+/// The sections a client may ask for by name.
+const SECTIONS: [&str; 3] = ["hulls", "passengers", "crew_status"];
 /// Maximum authorized hulls included in one frame.
 const MAX_FLEET_HULLS: usize = 16;
 /// Maximum recent sailing-plan log lines returned per hull.
@@ -66,12 +67,14 @@ const MAX_PASSENGER_BOOKINGS: usize = 32;
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PortFleetParams {
-    #[serde(default)]
-    hull_id: Option<u32>,
+    #[serde(default, deserialize_with = "object_id")]
+    hull_id: Option<ObjId>,
     #[serde(default)]
     include_completed_orders: Option<bool>,
     #[serde(default)]
     include_completed_passengers: Option<bool>,
+    #[serde(default)]
+    sections: Sections,
 }
 
 /// Register the `port.fleet` pulled panel feed and query handler.
@@ -87,21 +90,22 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
 
 struct PortFleetQuery;
 
+fn answer(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    params: &Value,
+) -> Result<OutputEvent, RichText> {
+    const BAD_QUERY: &str = "Invalid port fleet query.";
+    let parsed: PortFleetParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+    parsed.sections.check(&SECTIONS, BAD_QUERY)?;
+    let data = build_port_fleet_frame(ctx, w, actor, &parsed);
+    panel_reply(PORT_FLEET_FEED, data, "Port fleet payload too large.")
+}
+
 impl QueryHandler for PortFleetQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port fleet query.";
-        let parsed: PortFleetParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
-        let data = build_port_fleet_frame(None, w, actor, &parsed);
-        check_keyframe_size(
-            &data,
-            MAX_FLEET_KEYFRAME_BYTES,
-            "Port fleet payload too large.",
-        )?;
-        Ok(OutputEvent::Panel {
-            feed: SmolStr::new_static(PORT_FLEET_FEED),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        })
+        answer(None, w, actor, params)
     }
 
     fn query_with_context(
@@ -110,20 +114,7 @@ impl QueryHandler for PortFleetQuery {
         actor: ObjId,
         params: &Value,
     ) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port fleet query.";
-        let parsed: PortFleetParams =
-            decode_closed_params(context.world(), actor, params, BAD_QUERY)?;
-        let data = build_port_fleet_frame(Some(context), context.world(), actor, &parsed);
-        check_keyframe_size(
-            &data,
-            MAX_FLEET_KEYFRAME_BYTES,
-            "Port fleet payload too large.",
-        )?;
-        Ok(OutputEvent::Panel {
-            feed: SmolStr::new_static(PORT_FLEET_FEED),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        })
+        answer(Some(context), context.world(), actor, params)
     }
 }
 
@@ -169,8 +160,28 @@ fn condition_label(cond: CrewCondition) -> &'static str {
     }
 }
 
+/// The passage `port.trade` sends, with its times and its ports under this feed's names. Clients
+/// read the other spelling there, so the shared object keeps it.
+fn build_passage_json(w: &World, hull: ObjId) -> Option<Value> {
+    let mut passage = voyage::passage_summary_json(w, hull)?;
+    if let Some(fields) = passage.as_object_mut() {
+        for (shared, sent) in [
+            ("origin", "from_port_name"),
+            ("destination", "to_port_name"),
+            ("eta_ic_days", "eta_ic_days_text"),
+            ("eta_real_seconds", "remaining_utc_secs"),
+            ("eta_utc", "eta_text"),
+        ] {
+            if let Some(value) = fields.remove(shared) {
+                fields.insert(sent.to_owned(), value);
+            }
+        }
+    }
+    Some(passage)
+}
+
 fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) -> Value {
-    let passage = voyage::passage_summary_json(w, hull);
+    let passage = build_passage_json(w, hull);
     let (record_unreadable, voyage_doc) = match store.voyage_state(hull) {
         VoyageState::Absent => (false, None),
         VoyageState::Unreadable => (true, None),
@@ -185,13 +196,12 @@ fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) 
             json!({
                 "seq": p.seq,
                 "pilot_id": p.pilot.to_string(),
-                "to_venue": p.to_venue.as_str(),
-                "to_port_name": voyage::venue_name(w, &p.to_venue),
+                "to": port_of_venue_word(w, Some(p.to_venue.as_str())),
                 "occupants": p.occupants,
                 "payload_kg": p.payload_kg,
                 "filed_ic": p.filed_ic,
-                "filed_at": p.filed_at,
-                "order_id": p.order.filter(|_| own),
+                "filed_utc": p.filed_at,
+                "step_id": p.order.filter(|_| own),
                 "attempt": own.then_some(p.attempt),
                 "carried_rig_count": p.carried.len(),
                 "left_behind_count": p.left_behind.len(),
@@ -199,7 +209,7 @@ fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) 
                     "route": p.plan.route.as_str(),
                     "law": p.plan.law.as_str(),
                     "depart_ic": p.plan.depart_ic,
-                    "total_s": p.plan.total_s,
+                    "total_ic_secs": p.plan.total_s,
                     "burn_t": p.plan.burn_t,
                     "crew_days": p.plan.crew_days,
                     "landed_crew_days": p.plan.landed_crew_days,
@@ -217,9 +227,8 @@ fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) 
                 "seq": d.seq,
                 "pilot_id": d.pilot.to_string(),
                 "depart_ic": d.depart_ic,
-                "from_port": d.from.as_str(),
-                "to_venue": d.to_venue.as_str(),
-                "to_port_name": voyage::venue_name(w, &d.to_venue),
+                "from": port_of_entry(w, Some(&d.from)),
+                "to": port_of_venue_word(w, Some(d.to_venue.as_str())),
                 "burn_t": d.burn_t,
                 "crew_days": d.crew_days,
             })
@@ -229,10 +238,75 @@ fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) 
     json!({
         "passage": passage,
         "record_unreadable": record_unreadable,
-        "last_seq": voyage_doc.map_or(0, |v| v.last_seq),
+        "last_seq": (!record_unreadable).then(|| voyage_doc.map_or(0, |v| v.last_seq)),
         "pending": pending_json,
         "departed": departed_json,
     })
+}
+
+/// What one step of a plan does. The stored form keeps whole credits and bare object numbers, so the
+/// step is written out here in the feed's own.
+fn build_step_what_json(w: &World, what: &What) -> Value {
+    let unit_price = |major: Option<u64>| major.and_then(|m| minor_of(m, credit_scale(w)));
+    match what {
+        What::Buy {
+            good,
+            qty,
+            max_major,
+            on_short,
+        } => json!({
+            "kind": "buy",
+            "good": good.as_str(),
+            "qty": qty,
+            "max_unit_price_minor": unit_price(*max_major),
+            "on_short": on_short,
+        }),
+        What::Sell {
+            good,
+            qty,
+            min_major,
+            on_short,
+        } => json!({
+            "kind": "sell",
+            "good": good.as_str(),
+            "qty": qty,
+            "min_unit_price_minor": unit_price(*min_major),
+            "on_short": on_short,
+        }),
+        What::Depart {
+            to,
+            not_before,
+            not_after_s,
+            on_fail,
+            crew,
+            throttle_permille,
+            via,
+        } => {
+            let (when, not_before_utc, daily_utc_time) = match not_before {
+                NotBefore::Now => ("now", None, None),
+                NotBefore::Utc(at) => ("at", Some(at), None),
+                NotBefore::UtcDaily(hhmm) => ("daily", None, Some(hhmm)),
+            };
+            json!({
+                "kind": "depart",
+                "to": port_of_venue_word(w, Some(to.as_str())),
+                "when": when,
+                "not_before_utc": not_before_utc,
+                "daily_utc_text": daily_utc_time,
+                "window_utc_secs": not_after_s,
+                "on_fail": on_fail,
+                "crew_ids": crew.iter().map(ObjId::to_string).collect::<Vec<_>>(),
+                "throttle_permille": throttle_permille,
+                "via": via.as_ref().map(CanonicalId::as_str),
+            })
+        }
+        What::Stop => json!({ "kind": "stop" }),
+        What::AwaitTv { slot, until_ic_h } => json!({
+            "kind": "await_tv",
+            "slot": slot,
+            "wait_ic_secs": i64::from(*until_ic_h).saturating_mul(3_600),
+        }),
+    }
 }
 
 /// The hull's sailing plan as `+ship/orders` reads it to `actor`: only its author may read it, so
@@ -255,44 +329,41 @@ fn build_orders_plan_json(
     };
 
     let goods = store.goods();
-    let steps: Vec<Value> = doc
+    let steps = doc
         .orders
         .iter()
         .filter(|step| include_completed || order_is_unfinished(step.state))
-        .map(|step| {
-            let summary = goods.map(|g| orders::order_summary(w, g, &step.what));
-            json!({
-                "id": step.id,
-                "state": order_state_label(step.state),
-                "attempt": step.attempt,
-                "refusals": step.refusals,
-                "retry_at": step.retry_at,
-                "awaited_ic": step.awaited,
-                "summary": summary,
-                "what": step.what,
-            })
-        })
         .collect();
+    let steps = capped(steps, NO_CAP, |step| {
+        let summary = goods.map(|g| orders::order_summary(w, g, &step.what));
+        json!({
+            "id": step.id,
+            "state": order_state_label(step.state),
+            "attempt": step.attempt,
+            "refusals": step.refusals,
+            "retry_utc": step.retry_at,
+            "awaited_ic": step.awaited,
+            "summary": summary,
+            "what": build_step_what_json(w, &step.what),
+        })
+    });
 
-    let recent_log: Vec<Value> = doc
-        .log
-        .iter()
-        .rev()
-        .take(MAX_RECENT_ORDER_LOGS)
-        .rev()
-        .map(|line| {
+    let recent_log = capped(
+        doc.log.iter().rev().collect(),
+        MAX_RECENT_ORDER_LOGS,
+        |line| {
             json!({
-                "utc": line.utc,
-                "ic": line.ic,
-                "order": line.order,
+                "at_utc": line.utc,
+                "at_ic": line.ic,
+                "step_id": line.order,
                 "text": line.text.as_str(),
             })
-        })
-        .collect();
+        },
+    );
 
     let hold_json = doc.hold.as_ref().map(|h| {
         json!({
-            "order": h.order,
+            "step_id": h.order,
             "reason": h.reason.as_str(),
             "since_utc": h.since,
             "retry": h.retry,
@@ -301,7 +372,7 @@ fn build_orders_plan_json(
 
     let inflight_json = doc.inflight.as_ref().map(|inf| {
         json!({
-            "order": inf.order,
+            "step_id": inf.order,
             "attempt": inf.attempt,
             "staged_utc": inf.staged_utc,
             "issued_ic": inf.issued_ic,
@@ -320,9 +391,9 @@ fn build_orders_plan_json(
         "author_id": doc.author.to_string(),
         "rev": doc.rev,
         "state": plan_state_label(doc.state),
-        "cursor": doc.cursor,
-        "next_id": doc.next_id,
-        "departs_at_utc": orders::departs_at(w, hull),
+        "cursor_step_id": doc.cursor,
+        "next_step_id": doc.next_id,
+        "departs_utc": orders::departs_at(w, hull),
         "total_step_count": doc.orders.len(),
         "unfinished_step_count": doc.orders.iter().filter(|s| order_is_unfinished(s.state)).count(),
         "hold": hold_json,
@@ -369,10 +440,8 @@ fn build_passenger_json(w: &World, now_ic: i64, b: &Booking) -> Value {
         "captain_id": b.captain.to_string(),
         "hull_id": b.hull.to_string(),
         "hull_name": name_of(w, b.hull),
-        "origin": b.origin.as_str(),
-        "origin_name": passenger::port_title(w, &b.origin),
-        "destination": b.destination.as_str(),
-        "destination_name": passenger::port_title(w, &b.destination),
+        "from": port_of_venue_word(w, Some(b.origin.as_str())),
+        "to": port_of_venue_word(w, Some(b.destination.as_str())),
         "fare_minor": b.fare_minor,
         "fare_text": money(w, Amount::from_minor(b.fare_minor)),
         "phase": passenger_phase_label(b.phase),
@@ -387,6 +456,8 @@ fn build_passenger_json(w: &World, now_ic: i64, b: &Booking) -> Value {
 }
 
 fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
+    // The crew book names a port by its market's word.
+    let at_port = |port: &str, fields: Value| merged(fields, port_of_venue_word(w, Some(port)));
     let location_json = match &rec.location {
         CrewLocation::Unit { unit } => json!({
             "kind": "unit",
@@ -404,10 +475,7 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
             "unit_id": unit.to_string(),
             "unit_name": name_of(w, *unit),
         }),
-        CrewLocation::Port { port } => json!({
-            "kind": "port",
-            "port": port.as_str(),
-        }),
+        CrewLocation::Port { port } => at_port(port, json!({ "kind": "port" })),
         CrewLocation::Captured {
             carrier,
             captor,
@@ -422,13 +490,15 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
             port,
             release_due_ic,
             charge,
-        } => json!({
-            "kind": "processing",
-            "port": port.as_str(),
-            "release_due_ic": release_due_ic,
-            "remaining_ic_secs": release_due_ic.saturating_sub(now_ic).max(0),
-            "charge_obligation_id": charge.map(|o| o.0),
-        }),
+        } => at_port(
+            port,
+            json!({
+                "kind": "processing",
+                "release_due_ic": release_due_ic,
+                "remaining_ic_secs": release_due_ic.saturating_sub(now_ic).max(0),
+                "charge_obligation_id": charge.map(|o| o.0),
+            }),
+        ),
     };
 
     let hold_json = rec.hold().map(|h| match h {
@@ -442,33 +512,35 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
         Hold::Processing {
             port,
             release_due_ic,
-        } => json!({
-            "kind": "processing",
-            "port": port.as_str(),
-            "release_due_ic": release_due_ic,
-            "remaining_ic_secs": release_due_ic.saturating_sub(now_ic).max(0),
-        }),
+        } => at_port(
+            &port,
+            json!({
+                "kind": "processing",
+                "release_due_ic": release_due_ic,
+                "remaining_ic_secs": release_due_ic.saturating_sub(now_ic).max(0),
+            }),
+        ),
     });
 
     let treatment_json = rec.treatment.as_ref().map(|t| {
-        json!({
-            "port": t.port.as_str(),
+        let treatment = json!({
             "started_ic": t.started_ic,
             "due_ic": t.due_ic,
             "remaining_ic_secs": t.due_ic.saturating_sub(now_ic).max(0),
             "medical": t.medical,
-        })
+        });
+        at_port(&t.port, treatment)
     });
 
     let extraction_json = rec.extraction.as_ref().map(|ex| {
-        json!({
-            "port": ex.port.as_str(),
+        let extraction = json!({
             "requested_ic": ex.requested_ic,
             "due_ic": ex.due_ic,
             "remaining_ic_secs": ex.due_ic.saturating_sub(now_ic).max(0),
             "abandoned": ex.abandoned,
             "forced": ex.forced,
-        })
+        });
+        at_port(&ex.port, extraction)
     });
 
     json!({
@@ -484,35 +556,82 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
     })
 }
 
-fn collect_authorized_hulls(
+/// The hulls the reader may see, the one they are aboard first: the one asked for alone when they
+/// named one.
+fn hulls_in_view(
     w: &World,
     actor: ObjId,
-    active_hull: Option<ObjId>,
-    requested_hull: Option<ObjId>,
-) -> Vec<ObjId> {
-    let mut seen = BTreeSet::new();
-    let mut ordered = Vec::new();
-    if let Some(h) = requested_hull {
-        if may_view_stowage(w, actor, h) {
-            ordered.push(h);
+    active: Option<ObjId>,
+    requested: Option<ObjId>,
+) -> Vec<(ObjId, HullView<'_>)> {
+    let mut hulls: Vec<ObjId> = match requested {
+        Some(hull) => vec![hull],
+        None => {
+            let others = trade_hulls(w, actor);
+            let others = others.into_iter().filter(|hull| Some(*hull) != active);
+            active.into_iter().chain(others).collect()
         }
-        return ordered;
-    }
-    if let Some(h) = active_hull
-        && may_view_stowage(w, actor, h)
-        && seen.insert(h)
-    {
-        ordered.push(h);
-    }
-    for h in trade_hulls(w, actor) {
-        if ordered.len() >= MAX_FLEET_HULLS {
-            break;
+    };
+    hulls.retain(|hull| may_view_stowage(w, actor, *hull));
+    hulls
+        .into_iter()
+        .filter_map(|hull| Some((hull, hull_view(w, hull)?)))
+        .collect()
+}
+
+fn build_hull_json(
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    active: Option<ObjId>,
+    (hull, view): (ObjId, HullView<'_>),
+    include_completed_orders: bool,
+) -> Value {
+    let (docked_port, berth_arrears_minor) = match berth_of(w, hull) {
+        Berth::Docked { map, .. } => {
+            let ns = berth_namespace(map.entry.as_str(), hull);
+            let arrears = arrears_of(w, &PrincipalId::Object(actor), &ns);
+            (Some(&map.entry), arrears)
         }
-        if may_view_stowage(w, actor, h) && seen.insert(h) {
-            ordered.push(h);
-        }
-    }
-    ordered
+        Berth::UnderWay | Berth::Elsewhere => (None, 0),
+    };
+    let row = json!({
+        "hull_id": hull.to_string(),
+        "hull_name": name_of(w, hull),
+        "mark": view.row.mark,
+        "unit": view.unit.to_string(),
+        "class": view.class_word(),
+        "standing": standing_for_hull(w, actor, hull).standing_word,
+        "is_active": active == Some(hull),
+        "docked": docked_port.is_some(),
+        "berth_arrears_minor": berth_arrears_minor,
+        "berth_arrears_text": money(w, Amount::from_minor(berth_arrears_minor)),
+        "status_line": status_line(w, &view),
+        "damage_summary": damage_line(w, hull),
+        "voyage": build_voyage_json(w, store, actor, hull),
+        "orders_plan": build_orders_plan_json(w, store, actor, hull, include_completed_orders),
+    });
+    merged(row, port_of_entry(w, docked_port))
+}
+
+/// The captain's own agreements, as `+passage` lists them: crew aboard and her next captain do not
+/// read the fares (B-507). Live before finished, the newest first.
+fn build_passengers_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    now_ic: i64,
+    include_completed: bool,
+) -> Value {
+    let live = |b: &Booking| matches!(b.phase, PassengerPhase::Booked | PassengerPhase::Aboard);
+    let mut seen: Vec<Booking> = read_passenger_bookings(ctx, w)
+        .into_iter()
+        .filter(|b| b.captain == actor && (include_completed || live(b)))
+        .collect();
+    seen.sort_by_key(|b| (!live(b), Reverse(b.id)));
+    capped(seen, MAX_PASSENGER_BOOKINGS, |b| {
+        build_passenger_json(w, now_ic, &b)
+    })
 }
 
 /// Build the structured `port.fleet` keyframe JSON for `actor`.
@@ -523,114 +642,48 @@ fn build_port_fleet_frame(
     actor: ObjId,
     params: &PortFleetParams,
 ) -> Value {
-    let Some(store) = w.module_state::<TacsimStore>() else {
-        return json!({
-            "schema": { "id": PORT_FLEET_FEED, "version": PORT_FLEET_SCHEMA_VERSION },
-            "enabled": false,
-        });
+    let Some(store) = enabled_store(w) else {
+        return disabled_frame(PORT_FLEET_FEED, PORT_FLEET_SCHEMA_VERSION);
     };
-    if !store.enabled() {
-        return json!({
-            "schema": { "id": PORT_FLEET_FEED, "version": PORT_FLEET_SCHEMA_VERSION },
-            "enabled": false,
-        });
-    }
-
+    let mut frame = FeedFrame::open(
+        w,
+        actor,
+        PORT_FLEET_FEED,
+        PORT_FLEET_SCHEMA_VERSION,
+        &params.sections,
+    );
     let now_ic = w.world_ic_now().at;
-    let now_utc = w.now();
     let actor_room = w.get(actor).and_then(|o| o.location);
-    let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
-    let venue_port_label = venue
-        .as_ref()
-        .and_then(|v| port_of_venue(w, v))
-        .map(|(def, _)| port_name(def));
+    let active = resolve_actor_hull(w, actor, actor_room, frame.venue.as_ref()).map(|r| r.hull);
+    frame.put("active_hull_id", json!(active.map(|h| h.to_string())));
 
-    let active_resolved = resolve_actor_hull(w, actor, actor_room, venue.as_ref());
-    let active_hull_id = active_resolved.as_ref().map(|r| r.hull);
-    let requested_hull = params.hull_id.map(ObjId);
-    let authorized_hulls = collect_authorized_hulls(w, actor, active_hull_id, requested_hull);
-    let include_completed_orders = params.include_completed_orders.unwrap_or(false);
-    let include_completed_passengers = params.include_completed_passengers.unwrap_or(false);
-
-    let actor_principal = PrincipalId::Object(actor);
-    let mut hulls_json = Vec::with_capacity(authorized_hulls.len());
-    for &hull in &authorized_hulls {
-        let Some(view) = hull_view(w, hull) else {
-            continue;
-        };
-        let standing = standing_for_hull(w, actor, hull);
-        let (docked, port_entry, docked_port_name, berth_arrears_minor) = match berth_of(w, hull) {
-            Berth::Docked { map, def } => {
-                let ns = berth_namespace(map.entry.as_str(), hull);
-                let arrears = arrears_of(w, &actor_principal, &ns);
-                (
-                    true,
-                    Some(map.entry.to_string()),
-                    Some(port_name(def)),
-                    arrears,
-                )
-            }
-            Berth::UnderWay | Berth::Elsewhere => (false, None, None, 0),
-        };
-        hulls_json.push(json!({
-            "hull_id": hull.to_string(),
-            "hull_name": name_of(w, hull),
-            "mark": view.row.mark,
-            "unit": view.unit.to_string(),
-            "class": view.class_word(),
-            "standing": standing.standing_word,
-            "is_active": active_hull_id == Some(hull),
-            "docked": docked,
-            "port_entry": port_entry,
-            "port_name": docked_port_name,
-            "berth_arrears_minor": berth_arrears_minor,
-            "berth_arrears_text": money(w, Amount::from_minor(berth_arrears_minor)),
-            "status_line": status_line(w, &view),
-            "damage_summary": damage_line(w, hull),
-            "voyage": build_voyage_json(w, store, actor, hull),
-            "orders_plan": build_orders_plan_json(w, store, actor, hull, include_completed_orders),
-        }));
-    }
-
-    let mut passengers_json: Vec<Value> = read_passenger_bookings(ctx, w)
-        .into_iter()
-        // The captain's own agreements, as `+passage` lists them: crew aboard and her next captain
-        // do not read the fares (B-507).
-        .filter(|b| b.captain == actor)
-        .filter(|b| {
-            include_completed_passengers
-                || matches!(b.phase, PassengerPhase::Booked | PassengerPhase::Aboard)
+    frame.section("hulls", || {
+        let seen = hulls_in_view(w, actor, active, params.hull_id);
+        let completed = params.include_completed_orders.unwrap_or(false);
+        capped(seen, MAX_FLEET_HULLS, |hull| {
+            build_hull_json(w, store, actor, active, hull, completed)
         })
-        .take(MAX_PASSENGER_BOOKINGS)
-        .map(|b| build_passenger_json(w, now_ic, &b))
-        .collect();
-    passengers_json.sort_by_key(|v| v["id"].as_u64().unwrap_or(0));
-
-    let crew_status_json =
-        crew::crew_of(w, actor).map(|rec| build_crew_status_json(w, now_ic, rec));
-
-    json!({
-        "schema": { "id": PORT_FLEET_FEED, "version": PORT_FLEET_SCHEMA_VERSION },
-        "enabled": true,
-        "venue": venue.as_ref().map(mush_market::MarketId::as_str),
-        "port_name": venue_port_label,
-        "aboard_docked_port": aboard_docked_port,
-        "now_ic": now_ic,
-        "now_utc": now_utc,
-        "active_hull_id": active_hull_id.map(|h| h.to_string()),
-        "hulls": hulls_json,
-        "passengers": passengers_json,
-        "crew_status": crew_status_json,
-    })
+    });
+    frame.section("passengers", || {
+        let completed = params.include_completed_passengers.unwrap_or(false);
+        build_passengers_json(ctx, w, actor, now_ic, completed)
+    });
+    frame.section("crew_status", || {
+        json!(crew::crew_of(w, actor).map(|rec| build_crew_status_json(w, now_ic, rec)))
+    });
+    frame.finish()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::field::crew::{CREW_FORMAT, CrewBook, Treatment};
-    use crate::port::orders::{HoldNote, LogLine, OnShort, Order, Orders, What};
-    use crate::port::when::NotBefore;
-    use mush_core::{CanonicalId, Flags, ObjKind};
+    use crate::port::orders::{HoldNote, LogLine, OnShort, Order, Orders};
+    use crate::port::passenger;
+    use crate::port_feed_wire::test_rig::{self, name_faults, rows, stage_lane, wired_world};
+    use mush_core::{Flags, ObjKind};
+    use mush_proto::PanelFrameKind;
+    use smol_str::SmolStr;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -703,6 +756,7 @@ mod tests {
     #[test]
     fn isolates_crew_status_and_projects_medical_treatment_countdown() -> TestResult {
         let mut tw = enabled_world();
+        stage_lane(tw.world_mut())?;
         let alice = tw.spawn_player("Alice");
         let bob = tw.spawn_player("Bob");
 
@@ -739,6 +793,13 @@ mod tests {
                 json!(true)
             );
         }
+
+        // The crew book has the market's word; the frame gives the port its three names.
+        let treatment = &alice_frame["crew_status"]["treatment"];
+        check_eq!(treatment["port"], json!("ceres_port"));
+        check_eq!(treatment["venue"], json!("ceres"));
+        check!(treatment["port_name"].is_string(), "{treatment}");
+        check_eq!(name_faults(&alice_frame), Vec::<String>::new());
 
         // Bob must never see Alice's crew/medical record.
         let bob_frame = build_port_fleet_frame(None, w, bob, &PortFleetParams::default());
@@ -822,16 +883,191 @@ mod tests {
         check_eq!(active_only["state"], json!("held"));
         check_eq!(active_only["total_step_count"], json!(2));
         check_eq!(active_only["unfinished_step_count"], json!(1));
-        check_eq!(active_only["steps"].as_array().map(Vec::len), Some(1));
         check_eq!(
-            active_only["recent_log"].as_array().map(Vec::len),
+            active_only["steps"]["rows"].as_array().map(Vec::len),
+            Some(1)
+        );
+        check_eq!(
+            active_only["recent_log"]["rows"].as_array().map(Vec::len),
             Some(MAX_RECENT_ORDER_LOGS)
         );
         check_eq!(active_only["hold"]["reason"], json!("Hold full."));
+        check_eq!(active_only["hold"]["step_id"], json!(2));
+        // The newest lines, the last one first, and how many there are.
+        let log = &active_only["recent_log"];
+        check_eq!(log["rows"][0]["text"], json!("step 12"));
+        check_eq!(log["total"], json!(12));
+        check_eq!(log["truncated"], json!(true));
+        check_eq!(name_faults(&active_only), Vec::<String>::new());
 
         let with_done = build_orders_plan_json(w, store, alice, hull, true)
             .ok_or("missing full orders plan")?;
-        check_eq!(with_done["steps"].as_array().map(Vec::len), Some(2));
+        check_eq!(with_done["steps"]["rows"].as_array().map(Vec::len), Some(2));
+        Ok(())
+    }
+
+    /// **B-556**: a step's prices are in minor units, its crew are object ids, and its times say
+    /// their clock.
+    #[test]
+    fn a_step_is_written_by_the_wire_rules() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let _ = tw.spawn_player("Alice");
+        let w = &tw.engine().world;
+        let buy = build_step_what_json(
+            w,
+            &What::Buy {
+                good: CanonicalId::new("metals")?,
+                qty: orders::Qty::Fill,
+                max_major: Some(40),
+                on_short: OnShort::Partial,
+            },
+        );
+        let scale = 10_u64.pow(u32::from(credit_scale(w)));
+        check_eq!(buy["max_unit_price_minor"], json!(40 * scale));
+        check_eq!(buy["qty"], json!("fill"));
+        let depart = build_step_what_json(
+            w,
+            &What::Depart {
+                to: CanonicalId::new("stickney")?,
+                not_before: NotBefore::Utc(900),
+                not_after_s: Some(3_600),
+                on_fail: OnShort::Hold,
+                crew: vec![ObjId(12)],
+                throttle_permille: None,
+                via: None,
+            },
+        );
+        check_eq!(depart["crew_ids"], json!(["#12"]));
+        check_eq!(depart["to"]["port"], json!("stickney_port"));
+        check_eq!(depart["to"]["venue"], json!("stickney"));
+        check_eq!(depart["not_before_utc"], json!(900));
+        check_eq!(depart["window_utc_secs"], json!(3_600));
+        let wait = What::AwaitTv {
+            slot: Some(1),
+            until_ic_h: 2,
+        };
+        let wait = build_step_what_json(w, &wait);
+        check_eq!(wait["wait_ic_secs"], json!(7_200));
+        for step in [buy, depart, wait] {
+            check_eq!(name_faults(&step), Vec::<String>::new());
+        }
+        Ok(())
+    }
+
+    /// **B-511**: an object id is taken as a frame writes it, or as a bare number.
+    #[test]
+    fn a_hull_is_asked_for_by_the_id_a_frame_sends() -> TestResult {
+        for asked in [json!("#901"), json!(901)] {
+            let params: PortFleetParams = serde_json::from_value(json!({ "hull_id": asked }))?;
+            check_eq!(params.hull_id, Some(ObjId(901)));
+        }
+        for bad in [json!("901"), json!("#x"), json!(-1), json!([901])] {
+            let refused = serde_json::from_value::<PortFleetParams>(json!({ "hull_id": bad }));
+            check!(refused.is_err(), "{refused:?}");
+        }
+        let none: PortFleetParams = serde_json::from_value(json!({ "hull_id": null }))?;
+        check_eq!(none.hull_id, None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_voyage_record_that_does_not_read_has_no_last_sequence() -> TestResult {
+        let hull = ObjId(888);
+        for (state, unreadable, last) in [
+            (VoyageState::Absent, false, json!(0)),
+            (VoyageState::Unreadable, true, Value::Null),
+        ] {
+            let mut tw = enabled_world();
+            let alice = tw.spawn_player("Alice");
+            if matches!(state, VoyageState::Unreadable)
+                && let Some(store) = tw.world_mut().module_state_mut::<TacsimStore>()
+            {
+                store.voyage_keys.insert(voyage::voyage_key(hull));
+            }
+            let w = &tw.engine().world;
+            let store = enabled_store(w).ok_or("the store")?;
+            let row = build_voyage_json(w, store, alice, hull);
+            check_eq!(row["record_unreadable"], json!(unreadable));
+            check_eq!(row["last_seq"], last);
+        }
+        Ok(())
+    }
+
+    /// **B-553**: past the cap a finished booking goes before a live one, and an old one before a new
+    /// one. Another captain's are in no count.
+    #[test]
+    fn a_cut_passenger_list_keeps_the_live_bookings() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let families = tw
+            .world()
+            .module_state::<PortHandles>()
+            .ok_or("port handles")?
+            .families
+            .clone();
+        let mut index = passenger::store::BookingIndex::default();
+        for id in 1..=41_u64 {
+            let npc = 9_000 + u32::try_from(id)?;
+            let done = id > 30 && id <= 40;
+            index.current.insert(npc, id);
+            let booking = Booking {
+                schema: 1,
+                id,
+                revision: 1,
+                npc: ObjId(npc),
+                captain: if id == 41 { bob } else { alice },
+                hull: ObjId(901),
+                traveller_key: "leila".to_owned(),
+                origin: "ceres".to_owned(),
+                destination: "stickney".to_owned(),
+                purse: 1,
+                payee: 2,
+                fare_minor: 100,
+                accepted_ic: 10,
+                deadline_ic: 5_000,
+                contract: id,
+                phase: if done {
+                    PassengerPhase::Delivered
+                } else {
+                    PassengerPhase::Booked
+                },
+                journey: done.then(|| passenger::store::JourneyProof {
+                    route: "ceres_stickney".to_owned(),
+                    departed_ic: 11,
+                    arrival_ic: 19,
+                }),
+                delivered: done.then_some(passenger::store::OutcomeStamp {
+                    at_ic: 20,
+                    at_utc: 20,
+                }),
+                cancelled: None,
+            };
+            test_rig::commit(&mut tw, &families.passengers, &BookingKey(id), booking)?;
+        }
+        test_rig::commit(&mut tw, &families.passenger_index, &0, index)?;
+
+        let mut pull = |args| test_rig::pull(&mut tw, alice, PORT_FLEET_FEED, args);
+        let live = pull(json!({})).ok_or("the feed answers")?;
+        check_eq!(live["passengers"]["total"], json!(30));
+        check_eq!(live["passengers"]["truncated"], json!(false));
+        check_eq!(
+            live["passengers"]["rows"][0]["from"]["port"],
+            json!("ceres_port")
+        );
+        check_eq!(name_faults(&live), Vec::<String>::new());
+        let all = pull(json!({ "include_completed_passengers": true })).ok_or("answers")?;
+        let list = &all["passengers"];
+        let ids: Vec<u64> = rows(list)?
+            .iter()
+            .filter_map(|r| r["id"].as_u64())
+            .collect();
+        let want: Vec<u64> = (1..=30).rev().chain([40, 39]).collect();
+        check_eq!(ids, want);
+        check_eq!(list["total"], json!(40));
+        check_eq!(list["truncated"], json!(true));
         Ok(())
     }
 }
