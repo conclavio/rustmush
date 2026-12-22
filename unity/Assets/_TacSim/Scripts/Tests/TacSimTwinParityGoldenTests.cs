@@ -482,6 +482,17 @@ namespace TacSim.Tests
             };
             giverNpc.Interfaces.Add("quest");
             qCat.Npcs.Add(giverNpc);
+            qCat.Npcs.Add(new StudioNpcCatalogEntry
+            {
+                PackId = "tacsim.passengers.stickney",
+                EntryId = "npc.stickney_traveler",
+                Name = "Traveler",
+                RoomPack = "neighborhood.stickney_yards",
+                Room = "room.s01_dock",
+                Role = "passenger",
+                Origin = "stickney",
+                Destination = "ceres",
+            });
             qCat.Goods.Add(new StudioGoodEntry { Id = "water", Label = "Water", GoodClass = "trade" });
 
             var qBase = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.quests.twin_pack"",""version"":1,""requires"":[]},""entries"":{}}");

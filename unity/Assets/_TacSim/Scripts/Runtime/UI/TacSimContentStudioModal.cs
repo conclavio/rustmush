@@ -2997,11 +2997,15 @@ namespace TacSim.UI
 
                 case "assisted":
                 {
-                    if (!string.Equals(req.TargetId, SelectedDocumentId, StringComparison.Ordinal) ||
-                        !ApplyAssistPatch(req.AssistFamily, req.AssistEntryId, result["patch"]))
+                    bool? applied = string.Equals(req.TargetId, SelectedDocumentId, StringComparison.Ordinal)
+                        ? ApplyAssistPatch(req.AssistFamily, req.AssistEntryId, result["patch"])
+                        : null;
+                    if (applied != true)
                     {
                         StatusMessage = string.Empty;
-                        ErrorMessage = $"The Content Assist draft for {req.AssistEntryId} in {req.TargetId} came after that was closed, so it was dropped. Ask again.";
+                        ErrorMessage = applied == null
+                            ? $"The Content Assist draft for {req.AssistEntryId} in {req.TargetId} came after that was closed, so it was dropped. Ask again."
+                            : $"The Content Assist draft for {req.AssistEntryId} held nothing that this editor can use. Nothing was changed.";
                         break;
                     }
                     string modelName = result.Str("model", "llm");
@@ -3077,26 +3081,25 @@ namespace TacSim.UI
         }
 
         // Apply a draft to the entry it was asked for, which the author may have left for another.
-        // Returns whether that entry is still there.
-        private bool ApplyAssistPatch(string family, string entryId, JsonNode patch)
+        // Returns whether it held anything to apply, or null when that entry is no longer there.
+        private bool? ApplyAssistPatch(string family, string entryId, JsonNode patch)
         {
-            if (ActiveDocument == null || patch == null || !patch.IsObject) return false;
+            if (ActiveDocument == null) return null;
+            if (patch == null || !patch.IsObject) return false;
             if (string.Equals(family, "npc", StringComparison.Ordinal))
             {
                 var npcs = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
                 var target = npcs.Find(n => string.Equals(n.EntryId, entryId, StringComparison.Ordinal));
-                if (target == null) return false;
-                if (patch.ContainsKey("name")) target.Name = patch.Str("name", target.Name);
-                if (patch.ContainsKey("persona")) target.Persona = patch.Str("persona", target.Persona);
-                if (patch.ContainsKey("background")) target.Background = patch.Str("background", target.Background);
-                if (patch.ContainsKey("speech_style")) target.SpeechStyle = patch.Str("speech_style", target.SpeechStyle);
+                if (target == null) return null;
+                if (!TacSimContentStudioModel.ApplyAssistPatchToNpc(target, patch)) return false;
                 ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, target));
             }
             else if (string.Equals(family, "quest", StringComparison.Ordinal))
             {
                 var quests = TacSimContentStudioModel.ExtractQuestModels(ActiveDocument);
                 var target = quests.Find(q => string.Equals(q.EntryId, entryId, StringComparison.Ordinal));
-                if (target == null) return false;
+                if (target == null) return null;
+                if (!patch.ContainsKey("title") && !patch.ContainsKey("introduction") && !patch.ContainsKey("completion")) return false;
                 if (patch.ContainsKey("title")) target.Title = patch.Str("title", target.Title);
                 if (patch.ContainsKey("introduction")) target.Introduction = patch.Str("introduction", target.Introduction);
                 if (patch.ContainsKey("completion")) target.Completion = patch.Str("completion", target.Completion);
@@ -3396,6 +3399,8 @@ namespace TacSim.UI
                     var quest = FindSelectedQuest(quests);
                     if (quest == null) return;
                     quest.Title = a.Trim();
+                    if (quest.Npc != b.Trim())
+                        quest.NpcPack = TacSimContentStudioModel.QuestPackOfNpc(Catalog, b.Trim(), quest.NpcPack);
                     quest.Npc = b.Trim();
                     quest.Destination = c.Trim();
                     quest.Introduction = body;

@@ -585,8 +585,6 @@ namespace TacSim.UI
                 Schema = 1,
                 Npc = entryId,
                 Port = "ceres",
-                FeeMinor = 45000,
-                DailyWageMinor = 2200,
                 EntryKey = "crew." + slug,
                 EntryKind = "crew_offer",
                 MissionScope = "subordinate_operator",
@@ -604,13 +602,9 @@ namespace TacSim.UI
                 Npc = entryId,
                 Origin = "ceres",
                 Destination = "stickney",
-                FareMinor = 48000,
                 OpeningFareMinor = 48000,
                 MaxFareMinor = 62000,
                 FundingMinor = 75000,
-                DeadlineDays = 14,
-                Opening = "Need a clean cabin to Stickney Yards before the settlement window closes.",
-                Settled = "Prompt arrival and fair ledger, Captain.",
                 EntryKey = "passenger." + slug,
             };
         }

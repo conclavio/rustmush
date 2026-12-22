@@ -50,7 +50,8 @@
 >   The only lock is the one on the ID of an entry that the world already holds.
 > - **A quest has twelve kinds of objective, not eight (§3.2).** The four new ones are
 >   `market_purchase`, `market_sale`, `ship_refit` and `surface_mine`.
-> - **`CrewDuty` has a fourth duty, `technician` (D-34-4).** The web form still offers three.
+> - **`CrewDuty` has a fourth duty, `technician` (D-34-4).** The web form offers all four. The assist
+>   filter of the server still drops it from a draft.
 > - **The digest pins moved (D-34-6).** They are in `crates/tacsim/tests/domain_arena/content.rs`
 >   (`DIGESTS`), `domain_economy/stations.rs` and `domain_economy/sites.rs`.
 > - **The counts have grown.**

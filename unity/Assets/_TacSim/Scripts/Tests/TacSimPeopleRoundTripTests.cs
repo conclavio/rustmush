@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.UI;
+
+namespace TacSim.Tests
+{
+    /// <summary>The people and quest editors change the edited field and nothing else.</summary>
+    [TestFixture]
+    public sealed class TacSimPeopleRoundTripTests
+    {
+        private const string Freeport = "neighborhood.ceres_freeport";
+
+        private static Dictionary<string, JsonNode> ShippedPacks()
+        {
+            var packs = new Dictionary<string, JsonNode>();
+            foreach (string dir in new[] { "cast", "crew", "passengers", "quests" })
+            {
+                foreach (string file in Directory.GetFiles(Path.Combine(TacSimStationTestGround.ContentDir(), dir), "*.json"))
+                {
+                    string name = dir + "/" + Path.GetFileName(file);
+                    packs.Add(name, TacSimStationTestGround.Shipped(name));
+                }
+            }
+            Assert.Greater(packs.Count, 14);
+            return packs;
+        }
+
+        /// <summary>Each entry of `doc` written back as the editor reads it, after the edits.</summary>
+        private static JsonNode WriteBack(JsonNode doc, Action<StudioNpcModel> editNpc = null, Action<StudioQuestModel> editQuest = null)
+        {
+            foreach (var npc in TacSimContentStudioModel.ExtractNpcModels(doc))
+            {
+                editNpc?.Invoke(npc);
+                doc = TacSimContentStudioModel.ApplyNpcModelToDoc(doc, npc);
+            }
+            foreach (var quest in TacSimContentStudioModel.ExtractQuestModels(doc))
+            {
+                editQuest?.Invoke(quest);
+                doc = TacSimContentStudioModel.ApplyQuestModelToDoc(doc, quest);
+            }
+            return doc;
+        }
+
+        private static JsonNode PersonDoc(string slug, string termsKind, string terms) => JsonNode.Parse($@"{{
+            ""manifest"":{{""id"":""tacsim.people.test"",""version"":1,""requires"":[]}},
+            ""entries"":{{
+                ""npc.{slug}"":{{""kind"":""npc"",""def"":{{""name"":""One"",""room"":""room.c10_slack_line"",""room_pack"":""{Freeport}"",""tier"":""minor"",""profile"":{{}}}}}},
+                ""{termsKind}.{slug}"":{{""kind"":""{(termsKind == "crew" ? "crew_offer" : termsKind)}"",""def"":{{""npc"":""npc.{slug}"",{terms}}}}}
+            }}}}");
+
+        private static StudioNpcModel Person(JsonNode doc) => TacSimContentStudioModel.ExtractNpcModels(doc)[0];
+
+        [Test]
+        public void ShippedPacks_ComeBackUnchangedWhenNothingWasEdited()
+        {
+            foreach (var pack in ShippedPacks())
+                Assert.AreEqual(pack.Value.ToPrettyJson(), WriteBack(pack.Value).ToPrettyJson(), pack.Key);
+        }
+
+        [Test]
+        public void ShippedPacks_KeepEveryFieldThatTheEditorDoesNotKnow()
+        {
+            foreach (var pack in ShippedPacks())
+            {
+                foreach (var kv in pack.Value["entries"].AsObject())
+                {
+                    var def = kv.Value["def"];
+                    def["later_field"] = JsonNode.Parse(@"{""kept"":[1,2]}");
+                    if (def["profile"].IsObject) def["profile"]["later_field"] = JsonNode.FromString("kept");
+                    foreach (string list in new[] { "checkpoints", "lore" })
+                        for (int i = 0; i < def[list].Count; i++) def[list][i]["later_field"] = JsonNode.FromString("kept");
+                }
+                var expected = pack.Value.Clone();
+                foreach (var kv in expected["entries"].AsObject())
+                {
+                    var def = kv.Value["def"];
+                    if (kv.Value.Str("kind") == "npc") def["name"] = JsonNode.FromString("Edited");
+                    if (kv.Value.Str("kind") != "quest") continue;
+                    def["title"] = JsonNode.FromString("Edited");
+                    def["checkpoints"][0]["title"] = JsonNode.FromString("Edited step");
+                }
+                var edited = WriteBack(pack.Value, npc => npc.Name = "Edited", quest =>
+                {
+                    quest.Title = "Edited";
+                    quest.Checkpoints[0].Title = "Edited step";
+                });
+                Assert.AreEqual(expected.ToPrettyJson(), edited.ToPrettyJson(), pack.Key);
+            }
+        }
+
+        [Test]
+        public void ACopyKeepsTheFieldsThatTheEditorDoesNotKnow()
+        {
+            var cast = TacSimStationTestGround.Shipped("cast/ceres_freeport.json");
+            var npc = Person(cast);
+            cast["entries"][npc.EntryId]["def"]["later_field"] = JsonNode.FromString("kept");
+            var copied = TacSimContentStudioModel.DuplicateNpcInDoc(cast, npc, out string npcCopy);
+            Assert.AreNotEqual(npc.EntryId, npcCopy);
+            Assert.AreEqual("kept", copied["entries"][npcCopy]["def"].Str("later_field"));
+
+            var quests = TacSimStationTestGround.Shipped("quests/guided_onboarding.json");
+            foreach (var quest in TacSimContentStudioModel.ExtractQuestModels(quests))
+            {
+                var doc = TacSimContentStudioModel.DuplicateQuestInDoc(quests, quest, out string questCopy);
+                Assert.AreEqual(
+                    quests["entries"][quest.EntryId]["def"]["checkpoints"].ToPrettyJson(),
+                    doc["entries"][questCopy]["def"]["checkpoints"].ToPrettyJson());
+            }
+        }
+
+        [Test]
+        public void EditedFare_ReachesTheThreeFieldsThatTheServerReads()
+        {
+            var doc = PersonDoc("rider", "passenger", @"""origin"":""ceres"",""destination"":""stickney"",""opening_fare_minor"":30000,""max_fare_minor"":50000,""funding_minor"":50000");
+            string Save(JsonNode from, Action<StudioPassengerTerms> edit)
+            {
+                var npc = Person(from);
+                edit(npc.PassengerTerms);
+                var def = TacSimContentStudioModel.ApplyNpcModelToDoc(from, npc)["entries"]["passenger.rider"]["def"];
+                Assert.AreEqual(6, def.AsObject().Count, def.ToJson());
+                return $"{def.Long("opening_fare_minor", 0)} {def.Long("max_fare_minor", 0)} {def.Long("funding_minor", 0)}";
+            }
+            Assert.AreEqual("40000 50000 50000", Save(doc, t => t.OpeningFareMinor = 40000));
+            Assert.AreEqual("30000 60000 60000", Save(doc, t => t.MaxFareMinor = 60000));
+            Assert.AreEqual("70000 70000 70000", Save(doc, t => t.OpeningFareMinor = 70000));
+
+            // One fare and a deadline is the old format of the studio, which the server refuses.
+            var old = PersonDoc("rider", "passenger", @"""origin"":""ceres"",""destination"":""stickney"",""fare_minor"":35000,""deadline_days"":14");
+            Assert.AreEqual("35000 35000 35000", Save(old, _ => { }));
+        }
+
+        [Test]
+        public void CrewDuties_StayWhenAnotherFieldIsEdited()
+        {
+            const string terms = @"""terms"":{""schema"":1,""port"":""ceres"",""mission_scope"":""subordinate_operator"",""duties"":[""technician"",""later_duty""]}";
+            var doc = PersonDoc("tech", "crew", terms);
+            var npc = Person(doc);
+            CollectionAssert.AreEqual(new[] { "technician", "later_duty" }, npc.CrewTerms.Duties);
+            CollectionAssert.Contains(TacSimContentStudioModel.ValidCrewDuties, "technician");
+            npc.Name = "Edited";
+            var saved = TacSimContentStudioModel.ApplyNpcModelToDoc(doc, npc);
+            Assert.AreEqual(doc["entries"]["crew.tech"].ToPrettyJson(), saved["entries"]["crew.tech"].ToPrettyJson());
+
+            // An offer without a duty is the author's to mend: no duty is made up for it.
+            var none = PersonDoc("tech", "crew", @"""terms"":{""schema"":1,""port"":""ceres"",""mission_scope"":""subordinate_operator"",""duties"":[]}");
+            Assert.AreEqual(none["entries"].ToPrettyJson(), WriteBack(none)["entries"].ToPrettyJson());
+        }
+
+        [Test]
+        public void QuestWithoutGiverPackOrPrerequisite_IsReadAsTheServerReadsIt()
+        {
+            var doc = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.quests.own"",""version"":2,""requires"":[]},""entries"":{""quest.own"":{""kind"":""quest"",""def"":{
+                ""npc"":""npc.own"",""title"":""Own"",""destination"":""stickney"",""introduction"":""a"",""completion"":""b"",""checkpoints"":[]}}}}");
+            StudioQuestModel Quest() => TacSimContentStudioModel.ExtractQuestModels(doc)[0];
+            Assert.AreEqual("tacsim.quests.own", Quest().NpcPack);
+            Assert.AreEqual("paid_passage", Quest().PrerequisiteKind);
+
+            var edited = Quest();
+            edited.Title = "Edited";
+            var expected = doc.Clone();
+            expected["entries"]["quest.own"]["def"]["title"] = JsonNode.FromString("Edited");
+            Assert.AreEqual(expected.ToPrettyJson(), TacSimContentStudioModel.ApplyQuestModelToDoc(doc, edited).ToPrettyJson());
+
+            var opened = Quest();
+            opened.PrerequisiteKind = "open";
+            Assert.AreEqual("open", TacSimContentStudioModel.ApplyQuestModelToDoc(doc, opened)["entries"]["quest.own"]["def"].Str("prerequisite"));
+        }
+
+        [Test]
+        public void QuestGiver_FromTheCatalogBringsTheirPack()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            catalog.Npcs.Add(new StudioNpcCatalogEntry { PackId = "tacsim.cast.ceres_freeport", EntryId = "npc.oduya", RoomPack = Freeport });
+            catalog.Npcs.Add(new StudioNpcCatalogEntry { PackId = "tacsim.quests.own", EntryId = "npc.own", RoomPack = Freeport });
+            Assert.AreEqual(Freeport, TacSimContentStudioModel.QuestPackOfNpc(catalog, "npc.oduya", "old"));
+            Assert.AreEqual("tacsim.quests.own", TacSimContentStudioModel.QuestPackOfNpc(catalog, "npc.own", "old"));
+            Assert.AreEqual("old", TacSimContentStudioModel.QuestPackOfNpc(catalog, "npc.unlisted", "old"));
+        }
+
+        private static StudioNpcCatalogEntry Traveler(string packId, string entryId, string origin, string destination) => new StudioNpcCatalogEntry
+        {
+            PackId = packId, EntryId = entryId, Name = entryId, RoomPack = "neighborhood.stickney_yards", Room = "room.p06_canteen",
+            Role = "passenger", Origin = origin, Destination = destination,
+        };
+
+        [Test]
+        public void PassengerCharter_NeedsATravelerWhoseRouteTheCatalogGives()
+        {
+            const string pack = "tacsim.quests.test";
+            var doc = JsonNode.Parse($@"{{""manifest"":{{""id"":""{pack}"",""version"":1,""requires"":[]}},""entries"":{{}}}}");
+            var catalog = ContentStudioCatalog.Empty();
+            // One without a route, and one of the quest's own pack: the server takes a traveler only from a dependency.
+            catalog.Npcs.Add(Traveler("tacsim.passengers.ceres", "npc.nadia", "", ""));
+            catalog.Npcs.Add(Traveler(pack, "npc.own", "ceres", "stickney"));
+            StringAssert.Contains("no traveler", TacSimContentStudioModel.QuestTemplateProblem("passenger_charter", pack, catalog));
+            Assert.IsNull(TacSimContentStudioModel.QuestTemplateProblem("station_inspection", pack, catalog));
+            var same = TacSimContentStudioModel.CreateQuestFromTemplate(doc, "passenger_charter", pack, catalog, out var none, null);
+            Assert.IsNull(none);
+            Assert.AreEqual(doc.ToJson(), same.ToJson());
+
+            catalog.Npcs.Add(Traveler("tacsim.passengers.stickney", "npc.leila", "stickney", "ceres"));
+            var made = TacSimContentStudioModel.CreateQuestFromTemplate(doc, "passenger_charter", pack, catalog, out var quest, null);
+            Assert.AreEqual("room.p06_canteen", quest.Checkpoints[0].RoomEntry);
+            Assert.AreEqual("npc.leila", quest.Checkpoints[0].Objective.Npc);
+            var passage = quest.Checkpoints[1].Objective;
+            Assert.AreEqual("paid_passage npc.leila tacsim.passengers.stickney stickney ceres",
+                $"{passage.Kind} {passage.Npc} {passage.NpcPack} {passage.Origin} {passage.Destination}");
+            StringAssert.Contains("tacsim.passengers.stickney", made["manifest"]["requires"].ToJson());
+        }
+
+        [Test]
+        public void AutoWire_GivesAPaidPassageATravelerAndTheirRoute()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            catalog.Npcs.Add(new StudioNpcCatalogEntry { PackId = "tacsim.cast.ceres_freeport", EntryId = "npc.akintola", RoomPack = Freeport, Room = "room.c05_registry", Role = "station" });
+            catalog.Npcs.Add(Traveler("tacsim.passengers.stickney", "npc.leila", "stickney", "ceres"));
+            catalog.Npcs.Add(Traveler("tacsim.passengers.ceres", "npc.nadia", "", ""));
+            string Wire(string npc)
+            {
+                var quest = new StudioQuestModel { EntryId = "quest.a", Npc = "npc.akintola", NpcPack = Freeport };
+                var goal = new StudioQuestObjective { Kind = "paid_passage", Npc = npc, NpcPack = "old", Origin = "ceres", Destination = "stickney" };
+                quest.Checkpoints.Add(new StudioQuestCheckpoint { Id = "step_1", RoomPack = Freeport, RoomEntry = "room.c05_registry", Objective = goal });
+                TacSimContentStudioModel.AutoWireQuestCheckpoints(quest, catalog);
+                return $"{goal.Npc} {goal.NpcPack} {goal.Origin} {goal.Destination}";
+            }
+            Assert.AreEqual("npc.leila tacsim.passengers.stickney stickney ceres", Wire("npc.akintola"));
+            Assert.AreEqual("npc.leila tacsim.passengers.stickney stickney ceres", Wire("npc.leila"));
+            // The catalog does not give this route, so the author's own text stays.
+            Assert.AreEqual("npc.nadia old ceres stickney", Wire("npc.nadia"));
+        }
+
+        [Test]
+        public void Catalog_ReadsTheRouteOfATraveler()
+        {
+            var catalog = ContentStudioCatalog.Parse(JsonNode.Parse(@"{""npcs"":[{""pack_id"":""p"",""entry_id"":""npc.a"",""role"":""passenger"",""origin"":""stickney"",""destination"":""ceres""}]}"));
+            Assert.AreEqual("stickney ceres", $"{catalog.Npcs[0].Origin} {catalog.Npcs[0].Destination}");
+        }
+
+        /// <summary>What the server's assist sends for a whole NPC (`content_studio.rs`).</summary>
+        internal const string FullDraft = @"{""slug"":""ito"",""name"":""Ito"",""room_pack"":""neighborhood.stickney_yards"",""room"":""room.p10_shift_board"",""tier"":""supporting"",
+            ""profile"":{""persona"":""Counts bolts twice."",""background"":""Yard hand."",""speech_style"":""Short."",""goals"":[""Keep the rig running""],""knows"":[""Cradle 4""],
+            ""does_not_know"":[""The ledger""],""fallback"":[""Later.""],""watch"":[""hull""],""interfaces"":[""hire""],""command_refs"":[""+crew""]},
+            ""terms"":{""schema"":1,""port"":""stickney"",""mission_scope"":""subordinate_operator"",""duties"":[""mining""]}}";
+
+        [Test]
+        public void Assist_ReadsAWholeDraftFromWhereTheServerPutsIt()
+        {
+            var crew = new StudioNpcModel { Name = "One", Role = "crew", CrewTerms = new StudioCrewTerms() };
+            Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(crew, JsonNode.Parse(FullDraft)));
+            Assert.AreEqual("Ito|neighborhood.stickney_yards|room.p10_shift_board|minor|Counts bolts twice.|Yard hand.|Short.",
+                string.Join("|", crew.Name, crew.RoomPack, crew.Room, crew.Tier, crew.Persona, crew.Background, crew.SpeechStyle));
+            Assert.AreEqual("Keep the rig running|Cradle 4|The ledger|Later.|hull|hire|+crew|mining|stickney",
+                string.Join("|", crew.Goals[0], crew.Knows[0], crew.DoesNotKnow[0], crew.Fallback[0], crew.Watch[0],
+                    crew.Interfaces[0], crew.CommandRefs[0], crew.CrewTerms.Duties[0], crew.CrewTerms.Port));
+
+            // A person who is not for hire takes the texts, and no command or contract of a crew hand.
+            var station = new StudioNpcModel { Name = "Two" };
+            station.CommandRefs.Add("+quest");
+            Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(FullDraft)));
+            Assert.AreEqual("Counts bolts twice.", station.Persona);
+            CollectionAssert.AreEqual(new[] { "+quest" }, station.CommandRefs);
+            Assert.IsNull(station.CrewTerms);
+
+            Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(@"{""goals"":[""Next""]}")));
+            CollectionAssert.AreEqual(new[] { "Next" }, station.Goals);
+            Assert.IsFalse(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(@"{""note"":""sorry""}")));
+        }
+    }
+}

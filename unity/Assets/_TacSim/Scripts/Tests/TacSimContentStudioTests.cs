@@ -1124,6 +1124,27 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B204_AnAssistDraftReportsSuccessOnlyWhenItChangedTheEntry()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                string Ask(string patch)
+                {
+                    modal.SelectEntry("npc.kessler");
+                    ulong assist = modal.RequestAssist("npc", "full", "b", JsonNode.NewObject());
+                    Reply(ws, assist, $@"{{""status"":""assisted"",""model"":""m"",""prompt_hash"":""0011223344"",""patch"":{patch}}}");
+                    return modal.ActiveDocument["entries"]["npc.kessler"]["def"]["profile"].Str("persona");
+                }
+                Assert.AreEqual("Counts bolts twice.", Ask(TacSimPeopleRoundTripTests.FullDraft));
+                StringAssert.Contains("applied", modal.StatusMessage);
+
+                Assert.AreEqual("Counts bolts twice.", Ask(@"{""note"":""sorry""}"));
+                StringAssert.DoesNotContain("applied", modal.StatusMessage);
+                StringAssert.Contains("Nothing was changed", modal.ErrorMessage);
+            });
+        }
+
+        [Test]
         public void B048_ARequestWithoutAnAnswerIsReported()
         {
             string Pack(string id, int version, string requires) =>
