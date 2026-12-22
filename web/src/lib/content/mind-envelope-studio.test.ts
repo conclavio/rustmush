@@ -3,19 +3,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
-  addEnvelopePreset,
   analyzeDoctrineManifest,
   analyzeMindEnvelope,
   analyzeMindSuiteReadiness,
   auditDoctrineTriad,
   auditMindDoctrineFleetMatrix,
-  clampAndSyncEnvelopePresets,
   healMindSuite,
-  repairDoctrineManifest,
+  isHouseMindPath,
   sha256HexUtf8,
-  syncManifestToTriad,
-  updateEnvelopePresetValue,
-  updateEnvelopeWidgetField,
 } from "./mind-envelope-studio";
 
 const SAMPLE_ENVELOPE: JsonValue = {
@@ -76,7 +71,7 @@ const SAMPLE_ENVELOPE: JsonValue = {
 };
 
 describe("mind-envelope-studio", () => {
-  it("parses slider/choice/toggle widgets, flags out-of-range presets & drift, and repairs them", () => {
+  it("parses slider/choice/toggle widgets, and flags out-of-range presets & drift", () => {
     const clean = analyzeMindEnvelope(SAMPLE_ENVELOPE);
     expect(clean.score).toBe(100);
     expect(clean.presetNames).toEqual(["Drill", "Guard"]);
@@ -97,26 +92,9 @@ describe("mind-envelope-studio", () => {
     expect(audited.findings.some((f) => f.code === "PRESET_OUT_OF_RANGE")).toBe(true);
     expect(audited.findings.some((f) => f.code === "PRESET_INVALID_CHOICE")).toBe(true);
     expect(audited.findings.some((f) => f.code === "PRESET_PROFILE_DRIFT")).toBe(true);
-
-    const { updated, fixedCount } = clampAndSyncEnvelopePresets(
-      broken as unknown as JsonValue,
-    );
-    expect(fixedCount).toBeGreaterThanOrEqual(3);
-    const after = analyzeMindEnvelope(updated);
-    expect(after.score).toBe(100);
-    expect(after.presets.Drill?.band_permille).toBe(1000);
-    expect(after.presets.Drill?.stance).toBe("hold");
   });
 
-  it("updates preset values, widget bounds, adds presets, and analyzes house manifests", () => {
-    let doc = updateEnvelopePresetValue(SAMPLE_ENVELOPE, "Drill", "band_permille", 750);
-    doc = updateEnvelopeWidgetField(doc, "march", "band_permille", { max: 950 });
-    doc = addEnvelopePreset(doc, "Patrol");
-    const rep = analyzeMindEnvelope(doc);
-    expect(rep.presetNames).toContain("Patrol");
-    expect(rep.presets.Drill?.band_permille).toBe(750);
-    expect(rep.fields[0]?.max).toBe(950);
-
+  it("analyzes house manifests", () => {
     const houseManifest: JsonValue = {
       name: "Coprates Drill",
       content_id: "territorial_force.coprates_drill",
@@ -137,7 +115,7 @@ describe("mind-envelope-studio", () => {
     expect(mRep.functions).toContain("think");
   });
 
-  it("repairs inverted slider bounds, invalid step/defaults, off-step values, and broken doctrine manifests", () => {
+  it("flags inverted slider bounds, invalid step/defaults, off-step values, and broken doctrine manifests", () => {
     const brokenSchema: JsonValue = {
       schema: {
         sections: [
@@ -183,15 +161,6 @@ describe("mind-envelope-studio", () => {
     expect(before.findings.some((f) => f.code === "CHOICE_DEFAULT_INVALID")).toBe(true);
     expect(before.findings.some((f) => f.code === "PRESET_PROFILE_DRIFT")).toBe(true);
 
-    const { updated, fixedCount } = clampAndSyncEnvelopePresets(brokenSchema);
-    expect(fixedCount).toBeGreaterThanOrEqual(5);
-    const after = analyzeMindEnvelope(updated);
-    expect(after.score).toBe(100);
-    expect(after.fields[0]?.min).toBe(500);
-    expect(after.fields[0]?.max).toBe(1000);
-    expect(after.fields[0]?.step).toBe(1);
-    expect(after.fields[1]?.defaultValue).toBe("escort");
-
     // Float-safe step check: 0.3 with min=0, step=0.1 must not false-positive
     const floatEnv: JsonValue = {
       schema: {
@@ -215,7 +184,6 @@ describe("mind-envelope-studio", () => {
     };
     expect(analyzeMindEnvelope(floatEnv).findings).toHaveLength(0);
 
-    // Doctrine manifest normalizer
     const brokenManifest: JsonValue = {
       name: "Broken Drill",
       content_id: "territorial_force.broken",
@@ -227,17 +195,9 @@ describe("mind-envelope-studio", () => {
     };
     const mBefore = analyzeDoctrineManifest(brokenManifest);
     expect(mBefore.warnings.length).toBeGreaterThanOrEqual(4);
-    const { updated: fixedMan, fixedCount: manFixes } = repairDoctrineManifest(brokenManifest);
-    expect(manFixes).toBe(4);
-    const mAfter = analyzeDoctrineManifest(fixedMan);
-    expect(mAfter.opsCeiling).toBe(3000);
-    expect(mAfter.functions).toContain("think");
-    expect(mAfter.sourceShaValid).toBe(true);
-    expect(mAfter.envelopeShaValid).toBe(true);
-    expect(mAfter.warnings).toHaveLength(0);
   });
 
-  it("enforces schema.rs uniqueness/scale/missing-field/profile-cap checks and audits + syncs full doctrine triads", () => {
+  it("enforces schema.rs uniqueness/scale/missing-field/profile-cap checks and audits full doctrine triads", () => {
     const schemaViolations: JsonValue = {
       schema: {
         sections: [
@@ -293,38 +253,7 @@ describe("mind-envelope-studio", () => {
     expect(rep.findings.some((f) => f.code === "CASE_COLLISION_CARD_NAME")).toBe(true);
     expect(rep.findings.some((f) => f.code === "PROFILE_COUNT_EXCEEDS_CLASS")).toBe(true);
 
-    // Repair fixes invalid scale, duplicate choices, and backfills missing preset fields
-    const singleSecBroken: JsonValue = {
-      schema: {
-        sections: [
-          {
-            id: "s1",
-            label: "S1",
-            station: "helm",
-            fields: [
-              {
-                id: "band",
-                label: "Band",
-                widget: { kind: "slider", min: 0, max: 100, step: 10, default: 50, scale: 3 },
-              },
-              {
-                id: "mode",
-                label: "Mode",
-                widget: { kind: "choice", choices: ["hold", "hold", "orbit"], default: "hold" },
-              },
-            ],
-          },
-        ],
-      },
-      presets: { Drill: { band: 50 } },
-      declared_class: "I",
-    };
-    const { updated: repairedEnv } = clampAndSyncEnvelopePresets(singleSecBroken);
-    const cleanRep = analyzeMindEnvelope(repairedEnv);
-    expect(cleanRep.score).toBe(100);
-    expect(cleanRep.presets.Drill?.mode).toBe("hold");
-
-    // Cross-document triad audit + 1-click manifest sync
+    // Cross-document triad audit
     const script = [
       "fn helper(v) { hold(); }",
       "fn think(v, c) {",
@@ -355,17 +284,10 @@ describe("mind-envelope-studio", () => {
     expect(triadBefore.findings.some((f) => f.code === "TRIAD_ABI_MISMATCH")).toBe(true);
     expect(triadBefore.findings.some((f) => f.code === "SOURCE_BYTES_DRIFT")).toBe(true);
 
-    const { updated: syncedMan, fixedCount } = syncManifestToTriad(script, SAMPLE_ENVELOPE, driftedManifest);
-    expect(fixedCount).toBe(5);
-    const cleanScript = script.replace("let ghost = c.get(\"undeclared_param\");", "let ghost = 1;");
-    const { updated: syncedClean } = syncManifestToTriad(cleanScript, SAMPLE_ENVELOPE, syncedMan);
-    const triadAfter = auditDoctrineTriad(cleanScript, SAMPLE_ENVELOPE, syncedClean);
-    expect(triadAfter.score).toBe(100);
-    expect(triadAfter.findings).toEqual([]);
   });
 
-  it("snaps off-step slider max/default and deduplicates functions + strips empty memory_keys even when think is missing", () => {
-    const offStepEnv: JsonValue = {
+  it("flags an off-step slider maximum", () => {
+    const env: JsonValue = {
       schema: {
         sections: [
           {
@@ -385,31 +307,10 @@ describe("mind-envelope-studio", () => {
       presets: { P: { range_m: 105 } },
       declared_class: "I",
     };
-    expect(analyzeMindEnvelope(offStepEnv).findings.some((f) => f.code === "SLIDER_MAX_OFF_STEP")).toBe(true);
-    const { updated: snappedEnv, fixedCount: envFixes } = clampAndSyncEnvelopePresets(offStepEnv);
-    expect(envFixes).toBeGreaterThanOrEqual(3);
-    const afterEnv = analyzeMindEnvelope(snappedEnv);
-    expect(afterEnv.score).toBe(100);
-    expect(afterEnv.fields[0]?.max).toBe(100);
-    expect(afterEnv.fields[0]?.defaultValue).toBe(30);
-
-    const dupMissingThink: JsonValue = {
-      name: "Dup Manifest",
-      content_id: "house.dup",
-      declared_class: "I",
-      ops_ceiling: 1500,
-      functions: ["helper", "helper"],
-      memory_keys: ["goal", "", "goal"],
-    };
-    const { updated: fixedMan, fixedCount: mFixes } = repairDoctrineManifest(dupMissingThink);
-    expect(mFixes).toBeGreaterThanOrEqual(3);
-    const mRep = analyzeDoctrineManifest(fixedMan);
-    expect(mRep.functions).toEqual(["helper", "think"]);
-    expect(mRep.memoryKeys).toEqual(["goal"]);
-    expect(mRep.warnings).toEqual([]);
+    expect(analyzeMindEnvelope(env).findings.some((f) => f.code === "SLIDER_MAX_OFF_STEP")).toBe(true);
   });
 
-  it("detects and recomputes stale source_sha256 and envelope_sha256 digests in doctrine triads (B-127)", () => {
+  it("detects stale source_sha256 and envelope_sha256 digests in doctrine triads (B-127)", () => {
     expect(sha256HexUtf8("")).toBe(
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     );
@@ -434,11 +335,12 @@ describe("mind-envelope-studio", () => {
     expect(before.findings.some((f) => f.code === "SOURCE_SHA256_MISMATCH")).toBe(true);
     expect(before.findings.some((f) => f.code === "ENVELOPE_SHA256_MISMATCH")).toBe(true);
 
-    const { updated, fixedCount } = syncManifestToTriad(script, SAMPLE_ENVELOPE, pinnedManifest);
-    expect(fixedCount).toBe(2);
-    const after = auditDoctrineTriad(script, SAMPLE_ENVELOPE, updated);
+    const after = auditDoctrineTriad(script, SAMPLE_ENVELOPE, {
+      ...(pinnedManifest as Record<string, JsonValue>),
+      source_sha256: sha256HexUtf8(script),
+      envelope_sha256: sha256HexUtf8(`${JSON.stringify(SAMPLE_ENVELOPE, null, 2)}\n`),
+    });
     expect(after.findings).toEqual([]);
-    expect(after.score).toBe(100);
   });
 
   it("verifies all shipped TacSim mind envelopes, manifests, and Rhai scripts pass Mind Suite readiness", () => {
@@ -494,9 +396,9 @@ describe("mind-envelope-studio", () => {
     expect(rhaiCount).toBeGreaterThanOrEqual(10);
   });
 
-  it("synthesizes Standard preset on presetless envelope and trims D-UM-25/30 manifest overflows", () => {
-    const emptyPresetsEnv: JsonValue = {
-      declared_class: "II",
+  it("never heals a house mind's controls or manifest, and keeps a script's dead helpers", () => {
+    const envelope: JsonValue = {
+      declared_class: "IV",
       schema: {
         sections: [
           {
@@ -504,36 +406,43 @@ describe("mind-envelope-studio", () => {
             label: "Helm",
             station: "helm",
             fields: [
-              { id: "band_m", label: "Band", widget: { kind: "slider", min: 100, max: 500, step: 50, default: 300 } },
+              { id: "band_m", label: "Band", widget: { kind: "slider", min: 100, max: 500, step: 50, default: 999 } },
             ],
           },
         ],
       },
       presets: {},
     };
-    const eHeal = healMindSuite(emptyPresetsEnv, "mind_envelope");
-    expect(eHeal.changed).toBe(true);
-    expect(eHeal.synthesizedItems).toBe(1);
-    expect(eHeal.afterReadiness.presetCount).toBe(1);
-    expect(eHeal.afterReadiness.readinessScore).toBe(100);
-    expect(healMindSuite(eHeal.doc, "mind_envelope").changed).toBe(false);
-
-    const overflowManifest: JsonValue = {
-      name: "Overflow Doctrine",
+    const manifest: JsonValue = {
+      name: "",
       content_id: "house.overflow",
       declared_class: "0",
-      ops_ceiling: 1500,
-      functions: [...Array.from({ length: 34 }, (_, i) => `fn_${i}`), "think"],
-      memory_keys: Array.from({ length: 20 }, (_, i) => `k_${i}`),
+      ops_ceiling: 9000,
+      source_sha256: "A".repeat(64),
+      functions: ["helper", "helper"],
     };
-    const mHeal = healMindSuite(overflowManifest, "mind_manifest");
-    expect(mHeal.changed).toBe(true);
-    expect(mHeal.prunedOrTrimmedItems).toBe(7); // 3 excess fns + 4 excess mem keys (Class 0 cap = 16)
-    expect(mHeal.afterReadiness.readinessScore).toBe(100);
-    const afterFns = (mHeal.doc as { functions: string[] }).functions;
-    expect(afterFns).toHaveLength(32);
-    expect(afterFns).toContain("think");
-    expect(healMindSuite(mHeal.doc, "mind_manifest").changed).toBe(false);
+    for (const [doc, kind] of [
+      [envelope, "mind_envelope"],
+      [manifest, "mind_manifest"],
+    ] as const) {
+      const before = analyzeMindSuiteReadiness(doc, kind);
+      expect(before.totalErrors).toBeGreaterThan(0);
+      expect(before.autoFixableCount).toBe(0);
+      const heal = healMindSuite(doc, kind);
+      expect(heal.changed).toBe(false);
+      expect(heal.doc).toBe(doc);
+    }
+
+    const source = "fn spare(v) { hold(); }\nfn think(v, c) { hold(); }\n";
+    const script: JsonValue = { kind: "mind_script", repo_path: "minds/a.rhai", source };
+    expect(analyzeMindSuiteReadiness(script, "mind_script").findings.map((f) => f.code)).toContain("DEAD_FUNCTION");
+    expect(healMindSuite(script, "mind_script").changed).toBe(false);
+  });
+
+  it("knows a house or acceptance mind by its path", () => {
+    expect(isHouseMindPath("minds/house/safe_conduct.rhai")).toBe(true);
+    expect(isHouseMindPath("minds\\acceptance\\field_pilot.rhai")).toBe(true);
+    expect(isHouseMindPath("minds/standard.rhai")).toBe(false);
   });
 
   it("audits all 4 live shipped Mind doctrine triads in crates/tacsim/content/minds/ with canonical ABI alignment", () => {

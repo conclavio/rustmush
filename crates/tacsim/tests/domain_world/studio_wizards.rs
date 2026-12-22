@@ -20,7 +20,7 @@ use mush_testkit::TestWorld;
 use serde_json::Value;
 use tacsim::TacsimConfig;
 
-fn golden(path: &std::path::Path) -> Value {
+pub(super) fn golden(path: &std::path::Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).expect("a golden file"))
         .expect("a golden file is JSON")
 }
@@ -30,7 +30,7 @@ fn support_dir() -> PathBuf {
 }
 
 /// A world with every shipped pack applied, and a member of staff on it.
-fn world() -> (TestWorld, ObjId) {
+pub(super) fn world() -> (TestWorld, ObjId) {
     use tacsim::composition as comp;
 
     let (mut mods, inventory) = comp::domain_modules_with_economy(
@@ -57,7 +57,11 @@ fn world() -> (TestWorld, ObjId) {
 }
 
 /// Send one studio request on the staff member's own connection.
-fn ask(tw: &mut TestWorld, staff: ObjId, request: ContentStudioRequest) -> ContentStudioResponse {
+pub(super) fn ask(
+    tw: &mut TestWorld,
+    staff: ObjId,
+    request: ContentStudioRequest,
+) -> ContentStudioResponse {
     const CONN: u64 = 9_001;
     let mut out = Outbox::new();
     let mut fx = Effects::new();
@@ -97,7 +101,7 @@ fn ask(tw: &mut TestWorld, staff: ObjId, request: ContentStudioRequest) -> Conte
 
 /// The content that the client sends for one file of a golden. A file that patches a shipped pack
 /// adds to the pack as the studio reads it, as both clients do.
-fn content(tw: &mut TestWorld, staff: ObjId, file: &Value) -> Value {
+pub(super) fn content(tw: &mut TestWorld, staff: ObjId, file: &Value) -> Value {
     if let Some(doc) = file.get("doc") {
         return doc.clone();
     }
