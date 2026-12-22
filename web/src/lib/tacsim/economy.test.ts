@@ -10,6 +10,8 @@ import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
 import Game from "../../components/Game.svelte";
+// The deck fetches its windows when one first opens: here they are loaded with the file.
+import "../../components/TacsimPortModals.svelte";
 import { GameApp } from "../game.svelte";
 import type { Envelope, OutputEvent } from "../proto";
 import type { WebSocketLike } from "../ws";
@@ -644,7 +646,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     await tick();
 
     await fireEvent.click(screen.getByRole("button", { name: "Port Exchange" }));
-    await tick();
+    await vi.dynamicImportSettled();
 
     // Preserves single `"command input"` invariant across all Doc 48 inputs!
     expect(screen.getAllByRole("textbox", { name: "command input" })).toHaveLength(1);

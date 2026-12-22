@@ -30,7 +30,7 @@
   import QuestDialogModal from "./QuestDialogModal.svelte";
   import RequestModal from "./RequestModal.svelte";
   import LlmPanel from "./LlmPanel.svelte";
-  import MindWorkshop from "./MindWorkshop.svelte";
+  import LazyPanel from "./LazyPanel.svelte";
   import MindReadout from "./MindReadout.svelte";
   import MailPanel from "./MailPanel.svelte";
   import RollsPanel from "./RollsPanel.svelte";
@@ -184,7 +184,13 @@
 </script>
 
 <svelte:window onkeydown={onKeydown} />
-<MindWorkshop minds={app.minds} prefill={line => app.focusComposer(line)} />
+<LazyPanel
+  name="the mind workshop"
+  load={() => import("./MindWorkshop.svelte")}
+  props={{ minds: app.minds, prefill: (line: string) => app.focusComposer(line) }}
+  open={app.minds.open}
+  onClose={() => (app.minds.open = false)}
+/>
 <MindReadout {app} />
 
 <div class="game">

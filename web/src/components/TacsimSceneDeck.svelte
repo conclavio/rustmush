@@ -140,7 +140,7 @@
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
   import PictureView from "./PictureView.svelte";
   import TacsimMinimap from "./TacsimMinimap.svelte";
-  import TacsimPortModals from "./TacsimPortModals.svelte";
+  import LazyPanel from "./LazyPanel.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import ContextActionBar, {
@@ -5818,7 +5818,14 @@
     ariaLabel="unified context action bar"
   />
 
-  <TacsimPortModals {app} {onCmd} onSilentCmd={(cmd) => app.submitUiQuery(cmd)} />
+  <!-- The trade desk, the sailing plan and the other windows over the scene. -->
+  <LazyPanel
+    name="this window"
+    load={() => import("./TacsimPortModals.svelte")}
+    props={{ app, onCmd, onSilentCmd: (cmd: string) => app.submitUiQuery(cmd) }}
+    open={app.tacsim.activeModal !== null}
+    onClose={() => app.tacsim.closeModal()}
+  />
 {/if}
 
 <style>
