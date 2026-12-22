@@ -9855,11 +9855,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(torpAlert.textContent).toContain("12.0 km");
     expect(torpAlert.textContent).toContain("In PDC Range (1)");
 
-    // Wave BQ: Overshoot Risk intercept advisory with 1-click Match Velocity guidance
+    // Wave BQ: Overshoot Risk intercept advisory. B-007: it offers no button, because the
+    // server refuses every guidance mode inside a bubble
     const interceptAdv = screen.getByLabelText("space intercept maneuver advisory");
     expect(interceptAdv.textContent).toContain("Overshoot Risk (+150 m/s)");
-    await fireEvent.click(screen.getByRole("button", { name: "Match Velocity" }));
-    expect(sent).toContain("+helm/guidance match");
+    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
 
     // Wave BR: Stealth EMCON in combat warns and offers 1-click Combat Sensors switch
     app.tacsim.observeSpaceCockpit({
@@ -11151,7 +11151,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_gi", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 12, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
       ],
     });
-    // Past reach + high closing overshoot + 0 m/s dV -> Close Intercept & Match Velocity both disabled
+    // Past reach + high closing overshoot: advice with no button (B-007), whatever the dV
     app.tacsim.observeSpaceCockpit({
       seated: true,
       hull_pct: 92,
@@ -11170,12 +11170,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
 
-    const closeBtn = screen.getByRole("button", { name: "Close Intercept" }) as HTMLButtonElement;
-    expect(closeBtn.disabled).toBe(true);
-    expect(closeBtn.getAttribute("data-dry-dv")).toBe("true");
-    const matchBtn = screen.getByRole("button", { name: "Match Velocity" }) as HTMLButtonElement;
-    expect(matchBtn.disabled).toBe(true);
-    expect(matchBtn.getAttribute("data-dry-dv")).toBe("true");
+    expect(screen.getByLabelText("space weapon firing solution").textContent).toBe("Past Reach · Close Range");
+    expect(screen.getByLabelText("space intercept maneuver advisory").textContent).toContain("Overshoot Risk");
+    expect(screen.queryByRole("button", { name: "Close Intercept" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
 
     // Defense-only laser advisory Switch Offense (+tac/pdc offense) stays enabled even at 0 m/s dV
     app.tacsim.observeSpaceCockpit({
@@ -11243,19 +11241,23 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const cutBtn = screen.getByRole("button", { name: "Cut Thrust (0%)" }) as HTMLButtonElement;
     expect(cutBtn.disabled).toBe(true);
 
-    // Direct naval impact sets impact pulse and displays hitmarker
-    app.tacsim.observeSys("Slug impact on Corsair — 180 hull damage.");
+    // B-117: an approach to a wreck is an order, not a hit, and flashes nothing
+    app.tacsim.observeSys(
+      "Braking approach ordered toward disabled derelict `Hulk` (#42) (burned 12 kg reaction mass; standing order `thrust` rev 3).",
+    );
     await tick();
-    expect(app.tacsim.lastSpaceCombatPulse?.kind).toBe("impact");
-    expect(app.tacsim.lastSpaceCombatPulse?.isKill).toBe(false);
+    expect(app.tacsim.lastSpaceCombatPulse).toBeNull();
+    expect(screen.queryByLabelText("space naval impact hitmarker")).toBeNull();
+
+    // An impact pulse displays the hitmarker
+    app.tacsim.lastSpaceCombatPulse = { seq: 101, kind: "impact", isKill: false };
+    await tick();
     const hitEl = screen.getByLabelText("space naval impact hitmarker");
     expect(hitEl.getAttribute("data-hitmarker")).toBe("hit");
 
     // Kill/disabled naval impact upgrades hitmarker to kill
-    app.tacsim.observeSys("Torpedo impact on Corsair — hull disabled and derelict.");
+    app.tacsim.lastSpaceCombatPulse = { seq: 102, kind: "impact", isKill: true };
     await tick();
-    expect(app.tacsim.lastSpaceCombatPulse?.kind).toBe("impact");
-    expect(app.tacsim.lastSpaceCombatPulse?.isKill).toBe(true);
     expect(screen.getByLabelText("space naval impact hitmarker").getAttribute("data-hitmarker")).toBe("kill");
 
     deck.unmount();

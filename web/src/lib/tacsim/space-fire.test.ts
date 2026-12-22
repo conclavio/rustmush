@@ -35,6 +35,7 @@ import {
   evaluateSpaceEmconAdvisory,
   evaluateSpaceEngagementSolution,
   evaluateSpaceEngineeringState,
+  dockingSecondsLeftAtMost,
   evaluateSpaceInterceptAdvisory,
   evaluateSpaceShipVitals,
   extractOrbitalClusterRocks,
@@ -798,8 +799,6 @@ describe("space-fire combat tactics", () => {
     ).toEqual({
       kind: "past_reach",
       label: "Past Reach · Close Range",
-      actionLabel: "Close Intercept",
-      actionCommand: "+helm/guidance intercept",
     });
 
     // Wave BK: Space bubble tactical force tally
@@ -859,7 +858,8 @@ describe("space-fire combat tactics", () => {
     expect(mergedPdc.nearestInboundKm).toBe(12);
     expect(mergedPdc.imminent).toBe(true);
 
-    // Wave BQ: Space range-rate intercept maneuver & weak-band advisory
+    // Wave BQ: Space range-rate intercept maneuver & weak-band advisory. B-007: a lock means a
+    // bubble, where the server refuses every `+helm/guidance` mode, so none of it is a button.
     const lockRear = decodeSpaceFireFeed({
       fire: {
         lock_id: "raider_1",
@@ -870,14 +870,10 @@ describe("space-fire combat tactics", () => {
     expect(evaluateSpaceInterceptAdvisory(lockRear, 210)).toEqual({
       kind: "overshoot",
       label: "Overshoot Risk (+210 m/s)",
-      actionLabel: "Match Velocity",
-      actionCommand: "+helm/guidance match",
     });
     expect(evaluateSpaceInterceptAdvisory(lockRear, -65)).toEqual({
       kind: "opening",
       label: "Target Opening (-65 m/s)",
-      actionLabel: "Chase Intercept",
-      actionCommand: "+helm/guidance intercept",
     });
     expect(evaluateSpaceInterceptAdvisory(lockRear, 10)).toEqual({
       kind: "weak_band",
@@ -1087,19 +1083,24 @@ describe("space-fire combat tactics", () => {
     expect(rvBlip?.vxPx).not.toBeNull();
     expect(rvBlip?.vyPx).not.toBeNull();
 
-    // Wave CD: Live Space engagement tally scorecard (`1 Fired · 1 Salvo · 1 Hit · 1 PDC`)
+    // Wave CD: Live Space engagement tally scorecard (`1 Fired · 1 Salvo`). B-117: toggling point defense
+    // and approaching a wreck are orders, not results, and count for nothing.
     const evts = [
       parseSpaceCombatEvent("Laser battery fired on `raider_1` (1 combat event(s)).", 1)!,
       parseSpaceCombatEvent("Launched torpedo salvo (x2) at `raider_1`.", 2)!,
-      parseSpaceCombatEvent("Torpedo impact registered on `raider_1`.", 3)!,
-      parseSpaceCombatEvent("PDC auto-intercept destroyed incoming warhead.", 4)!,
+      parseSpaceCombatEvent("PDC auto-intercept enabled.", 3)!,
+      parseSpaceCombatEvent("PDC auto-intercept disabled.", 4)!,
     ];
+    expect(
+      parseSpaceCombatEvent(
+        "Braking approach ordered toward disabled derelict `Hulk` (#42) (burned 12 kg reaction mass; standing order `thrust` rev 3).",
+        5,
+      ),
+    ).toBeNull();
     expect(summarizeSpaceCombatEvents(evts)).toEqual({
       fired: 1,
       salvos: 1,
-      impacts: 1,
-      pdcIntercepts: 1,
-      summary: "1 Fired · 1 Salvo · 1 Hit · 1 PDC",
+      summary: "1 Fired · 1 Salvo",
     });
     expect(summarizeSpaceCombatEvents([])).toBeNull();
 
@@ -1209,13 +1210,13 @@ describe("space-fire combat tactics", () => {
     expect(
       formatSpaceEngagementReport(
         "Ceres Orbit",
-        { fired: 2, salvos: 1, impacts: 1, pdcIntercepts: 1, summary: "2 Fired · 1 Salvo · 1 Hit · 1 PDC" },
+        { fired: 2, salvos: 1, summary: "2 Fired · 1 Salvo" },
         [
-          { tag: "Rail", summary: "Slug hit Corsair" },
-          { tag: "PDC", summary: "Intercepted torp" },
+          { tag: "Rail", summary: "Railgun fired at Corsair" },
+          { tag: "PDC", summary: "PDC auto-intercept enabled." },
         ],
       ),
-    ).toBe("Naval Engagement (Ceres Orbit) · 2 Fired · 1 Salvo · 1 Hit · 1 PDC | [Rail] Slug hit Corsair; [PDC] Intercepted torp");
+    ).toBe("Naval Engagement (Ceres Orbit) · 2 Fired · 1 Salvo | [Rail] Railgun fired at Corsair; [PDC] PDC auto-intercept enabled.");
 
     // Wave CR: Space 3D ecliptic vertical altitude delta (`▲8.0k` / `▼4.5k`) on holotank & radar plot
     expect(formatAltitudeDeltaBadge(8)).toBe("▲8.0k");
@@ -2193,7 +2194,7 @@ describe("space-fire combat tactics", () => {
     expect(allyAhead?.spinalOnBore).toBe(false);
   });
 
-  it("Wave HY: evaluateDockingTelemetry computes remainingSec, collarScrapeBounce, negative-range guard, and root dampeners_on", () => {
+  it("Wave HY: evaluateDockingTelemetry computes collarScrapeBounce, negative-range guard, and root dampeners_on", () => {
     const bounce = evaluateDockingTelemetry({
       target_label: "Stickney Cradle 02",
       dx_mm: 400,
@@ -2201,13 +2202,10 @@ describe("space-fire combat tactics", () => {
       dz_mm: 0,
       vz_mmps: 300,
       dampeners_on: false,
-      max_frames: 1800,
-      frames_stepped: 1500,
     });
     expect(bounce).not.toBeNull();
     expect(bounce!.targetLabel).toBe("Stickney Cradle 02");
     expect(bounce!.dampenersOn).toBe(false);
-    expect(bounce!.remainingSec).toBe(5);
     expect(bounce!.collarScrapeBounce).toBe(true);
 
     const negRange = evaluateDockingTelemetry({
@@ -2217,7 +2215,12 @@ describe("space-fire combat tactics", () => {
       vz_mmps: 300,
     });
     expect(negRange?.rangeOk).toBe(false);
-    expect(negRange?.remainingSec).toBeNull();
+  });
+
+  it("B-118: the docking countdown runs on the wall from the first sight of the session", () => {
+    expect(dockingSecondsLeftAtMost(10_000, 10_000)).toBe(60);
+    expect(dockingSecondsLeftAtMost(10_000, 52_500)).toBe(18);
+    expect(dockingSecondsLeftAtMost(10_000, 500_000)).toBe(0);
   });
 
   it("Wave ID: evaluateSpaceCenterReticle uses Aligned Hulk/Ally and Hulk/Ally off-angle labels on non-threat locks", () => {
@@ -2397,7 +2400,7 @@ describe("space-fire combat tactics", () => {
     expect(plot!.blips.find((b) => b.id === "foe_ih")?.kind).toBe("hostile");
   });
 
-  it("Wave IJ: parseSpaceCombatEvent ignores salvage tow lines mentioning disabled derelict while preserving real kill impacts", () => {
+  it("Wave IJ: parseSpaceCombatEvent ignores salvage tow lines mentioning disabled derelict", () => {
     expect(
       parseSpaceCombatEvent(
         "[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).",
@@ -2407,9 +2410,6 @@ describe("space-fire combat tactics", () => {
     expect(
       parseSpaceCombatEvent("[SALVAGE] Tow line and collar clamp released from derelict #42.", 2),
     ).toBeNull();
-    expect(
-      parseSpaceCombatEvent("Torpedo impact registered on `raider_ij` — hull disabled (derelict).", 3),
-    ).toMatchObject({ kind: "impact", tag: "Impact", targetId: "raider_ij" });
   });
 
   it("Wave IV: decodeSpaceFireFeed, extractOrbitalHolotankSummary, and computeOrbitalRadarPlot classify disabled/derelict:true ships as derelicts", () => {
@@ -2845,6 +2845,36 @@ describe("space-fire combat tactics", () => {
     expect(collar?.rangeM).toBeGreaterThan(2000);
     expect(collar?.rangeM).toBeLessThan(3000);
 
+    // B-005: the server stops naming the approached rock in the step that slows her for the match
+    // (`mining.rs`: 600 m off, 1.2 m/s). The panel and `h` must be there then.
+    const rockA = { x_km: 1.2, y_km: 0.3, z_km: 0, vx_kms: 0.002, vy_kms: 0.001, vz_kms: 0 };
+    const arrivedHolo = {
+      ...clusterHoloRaw,
+      contacts: (clusterHoloRaw["contacts"] as Record<string, unknown>[]).map((c) =>
+        c["you"] === true
+          ? { ...c, ...rockA, x_km: rockA.x_km + 0.6, vx_kms: rockA.vx_kms + 0.0012 }
+          : c,
+      ),
+    };
+    expect(clusterSnap.mining?.approachingRock).toBeNull();
+    const arrived = computeOrbitalMiningCollarState(clusterSnap, arrivedHolo);
+    expect(arrived).toMatchObject({
+      rockId: "A",
+      rangeM: 600,
+      relSpeedMps: 1.2,
+      inEnvelope: true,
+      matched: false,
+      primaryActionCmd: "+helm/match A",
+    });
+    expect(resolveSpaceBridgeHotkey("h", clusterSnap, 1, null, false, false, arrived)?.commands).toEqual([
+      "+helm/match A",
+    ]);
+    // A matched rock is not matched again, and with every rock out of range there is no panel.
+    expect(
+      resolveSpaceBridgeHotkey("h", clusterSnap, 1, null, false, false, { rockId: "A", matched: true }),
+    ).toBeNull();
+    expect(computeOrbitalMiningCollarState(clusterSnap, clusterHoloRaw)).toBeNull();
+
     // 3. Live 60 Hz 6-DOF docking: `space_docking.json`
     const dockingRaw = readSpaceFixture("space_docking.json");
     expect("frames_stepped" in dockingRaw).toBe(false);
@@ -2858,7 +2888,6 @@ describe("space-fire combat tactics", () => {
     expect(dockTel?.dampenersOn).toBe(true);
     expect(dockTel?.dzMm).toBe(2100);
     expect(dockTel?.dxMm).toBe(-420);
-    expect(dockTel?.remainingSec).toBe(60);
   });
 
   it("Review B-167/B-168: Tier-1 cockpit without fire preserves disabled/hullStatus and sets hasFireBlock=false", () => {

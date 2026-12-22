@@ -1296,18 +1296,30 @@ export interface OrbitalMiningCollarState {
   reservesTonnes?: Record<string, number> | null;
 }
 
+/** The server's velocity-match range, meters (`MAX_MINING_MATCH_RANGE_M` in `mining.rs`). */
+const MINING_MATCH_RANGE_M = 2_000;
+
 /**
  * Wave D (P4): Computes live Orbital Asteroid Mining Collar Reticle telemetry
  * (`<= 2,000 m` & `< 5 m/s` envelope) from `space.cockpit` mining state and optional
  * `space.holotank` rock range/speed coordinates.
+ *
+ * The server stops naming the approached rock in the step that ends the approach, so with no rock
+ * named the nearest one in match range stands in for it (B-005).
  */
 export function computeOrbitalMiningCollarState(
   spaceFire: SpaceFireSnapshot,
   holotankData?: unknown,
 ): OrbitalMiningCollarState | null {
   const mining = spaceFire.mining;
+  if (!mining) return null;
   const activeRock =
-    mining?.matchedRock ?? mining?.laserRock ?? mining?.approachingRock ?? null;
+    mining.matchedRock ??
+    mining.laserRock ??
+    mining.approachingRock ??
+    extractOrbitalClusterRocks(spaceFire, holotankData).find(
+      (r) => r.rangeM !== null && r.rangeM <= MINING_MATCH_RANGE_M,
+    )?.rockId;
   if (!activeRock) return null;
 
   const rockId = activeRock.trim().toUpperCase();
@@ -1454,7 +1466,7 @@ export function computeOrbitalMiningCollarState(
   const laserActive = anyLaserActive && activeLaserRock === rockId;
   const activeDrones = mining?.activeDrones ?? 0;
 
-  const inRange = matched || (rangeM !== null && rangeM <= 2000);
+  const inRange = matched || (rangeM !== null && rangeM <= MINING_MATCH_RANGE_M);
   const speedOk = matched || relSpeedMps === null || relSpeedMps < 5;
   const inEnvelope = inRange && speedOk;
   // Review B-141: Show ETA to 2,000 m collar outside envelope, or to 600 m standoff while actively approaching inside 2,000 m.
@@ -2393,6 +2405,10 @@ function truncateEventText(text: string, maxLen = 58): string {
 /**
  * Parses authoritative `tacsim.space` combat, weapon, PDC, lock, and bridge
  * Sys lines into structured engagement ticker events for the Bridge Flight Visor.
+ *
+ * No line makes an `impact`: the server says nothing when a round or a torpedo lands, and the
+ * words that once stood for it were in orders ("Braking approach ordered toward disabled
+ * derelict"). Hits wait for the server's typed rows (B-117, Q-53-16).
  */
 export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombatEvent | null {
   const line = rawLine.trim();
@@ -2432,7 +2448,6 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
   }
   if (
     low.includes("pdc auto-intercept") ||
-    low.includes("intercepted torpedo") ||
     low.includes("point defense") ||
     low.includes("point-defense")
   ) {
@@ -2461,24 +2476,6 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       kind: "lock",
       tone: "info",
       tag: "Lock",
-      summary: truncateEventText(line),
-      targetId,
-    };
-  }
-  const isSalvageTowLine =
-    low.startsWith("[salvage]") || low.includes("tow line") || low.includes("collar clamp");
-  if (
-    !isSalvageTowLine &&
-    (low.includes("disabled derelict") ||
-      low.includes("hull disabled") ||
-      low.includes("torpedo impact") ||
-      low.includes("slug impact"))
-  ) {
-    return {
-      seq,
-      kind: "impact",
-      tone: "hit",
-      tag: "Impact",
       summary: truncateEventText(line),
       targetId,
     };
@@ -2532,6 +2529,20 @@ export function getActivePicketAlert(
   return null;
 }
 
+/** How long the server lets one docking approach run, wall seconds
+ * (`DOCKING_SESSION_TIMEOUT_WALL_S` in `crates/tacsim/src/space/docking.rs`). */
+export const DOCKING_SESSION_TIMEOUT_S = 60;
+
+/**
+ * The most seconds a docking approach can have left, counted from when this client first saw it.
+ * The feed carries no start time, so a page opened partway through reads high, and the display
+ * says "at most" (B-118).
+ */
+export function dockingSecondsLeftAtMost(firstSeenMs: number, nowMs: number): number {
+  const spent = Math.max(0, Math.floor((nowMs - firstSeenMs) / 1_000));
+  return Math.max(0, DOCKING_SESSION_TIMEOUT_S - spent);
+}
+
 export interface DockingHudTelemetry {
   targetLabel: string;
   dxMm: number;
@@ -2555,7 +2566,6 @@ export interface DockingHudTelemetry {
   greenCount: number;
   allGreen: boolean;
   touchdownEtaS: number | null;
-  remainingSec: number | null;
   coachHint: string;
 }
 
@@ -2645,21 +2655,6 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
   const touchdownEtaS =
     vzMmps > 20 && dzMm > 0 ? Number((dzMm / vzMmps).toFixed(1)) : null;
 
-  const rawMaxFrames =
-    typeof root["max_frames"] === "number" && Number.isFinite(root["max_frames"]) && root["max_frames"] > 0
-      ? Math.min(3600, Math.round(root["max_frames"]))
-      : null;
-  const rawStepped =
-    typeof root["frames_stepped"] === "number" && Number.isFinite(root["frames_stepped"])
-      ? Math.max(0, Math.round(root["frames_stepped"]))
-      : typeof root["frames"] === "number" && Number.isFinite(root["frames"])
-        ? Math.max(0, Math.round(root["frames"]))
-        : null;
-  const remainingSec =
-    rawMaxFrames !== null || rawStepped !== null
-      ? Number((Math.max(0, (rawMaxFrames ?? 3600) - (rawStepped ?? 0)) / 60).toFixed(1))
-      : null;
-
   const coachHint = closureDanger
     ? "Brake Closure (F)"
     : !lateralOk
@@ -2697,7 +2692,6 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
     greenCount,
     allGreen,
     touchdownEtaS,
-    remainingSec,
     coachHint,
   };
 }
@@ -3216,6 +3210,7 @@ export function resolveSpaceBridgeHotkey(
   aimOrLeadCmd?: string | null,
   lockedIsNonThreat = false,
   dockingActive = false,
+  collar?: Pick<OrbitalMiningCollarState, "rockId" | "matched"> | null,
 ): SpaceBridgeHotkeyAction | null {
   if (isSpaceHullDisabled(snap)) {
     return null;
@@ -3267,7 +3262,9 @@ export function resolveSpaceBridgeHotkey(
   }
   if (low === "h") {
     // Review B-09: Server `+helm/match` accepts only asteroid pockets A/B/C inside a cluster.
-    const rockId = (snap.mining?.approachingRock ?? "").trim().toUpperCase();
+    // B-005: with no approach under way, the key matches the rock the collar panel shows.
+    const collarRock = collar && !collar.matched ? collar.rockId : "";
+    const rockId = (snap.mining?.approachingRock ?? collarRock).trim().toUpperCase();
     if (dockingActive || dryDv || !/^[ABC]$/.test(rockId)) return null;
     return { commands: [`+helm/match ${rockId}`], isTactical: false };
   }
@@ -3448,8 +3445,6 @@ export function evaluateSpaceEngagementSolution(
       : {
           kind: "past_reach",
           label: "Past Reach · Close Range",
-          actionLabel: "Close Intercept",
-          actionCommand: "+helm/guidance intercept",
         };
   }
   if (hasEmpty) {
@@ -3529,6 +3524,10 @@ export interface SpaceInterceptAdvisory {
  * Evaluates live range-rate and 5-band strike-aspect tactical advice against the active
  * space target lock: warns on close-range overshoot (`>= 150 m/s` within `15 km`), warns
  * when target is opening (`<= -25 m/s`), or highlights exposed `rear` / `top` weak hull bands.
+ *
+ * The advice carries no order. A lock exists only inside a bubble, and the server refuses every
+ * `+helm/guidance` mode there, so the closing and the matching are the pilot's own work until the
+ * server steers them (B-007, Q-53-15).
  */
 export function evaluateSpaceInterceptAdvisory(
   snap: SpaceFireSnapshot,
@@ -3549,8 +3548,6 @@ export function evaluateSpaceInterceptAdvisory(
     return {
       kind: "overshoot",
       label: `Overshoot Risk (+${Math.round(lockedClosingMps)} m/s)`,
-      actionLabel: "Match Velocity",
-      actionCommand: "+helm/guidance match",
     };
   }
   if (
@@ -3561,8 +3558,6 @@ export function evaluateSpaceInterceptAdvisory(
     return {
       kind: "opening",
       label: `Target Opening (${Math.round(lockedClosingMps)} m/s)`,
-      actionLabel: "Chase Intercept",
-      actionCommand: "+helm/guidance intercept",
     };
   }
   if (!lockedIsNonThreat) {
@@ -4118,25 +4113,18 @@ export function computeOrbitalRadarPlot(
   };
 }
 
+/** What the crew fired. What landed and what point defense stopped are not counted, because the
+ * server does not say (B-117): typed rows will (Q-53-16). */
 export interface SpaceCombatTally {
   fired: number;
   salvos: number;
-  impacts: number;
-  pdcIntercepts: number;
   summary: string;
 }
 
-export function formatSpaceCombatTallySummary(
-  fired: number,
-  salvos: number,
-  impacts: number,
-  pdcIntercepts: number,
-): string {
+export function formatSpaceCombatTallySummary(fired: number, salvos: number): string {
   const parts: string[] = [];
   if (fired > 0) parts.push(`${fired} Fired`);
   if (salvos > 0) parts.push(`${salvos} ${salvos === 1 ? "Salvo" : "Salvos"}`);
-  if (impacts > 0) parts.push(`${impacts} ${impacts === 1 ? "Hit" : "Hits"}`);
-  if (pdcIntercepts > 0) parts.push(`${pdcIntercepts} PDC`);
   return parts.join(" · ");
 }
 
@@ -4151,21 +4139,15 @@ export function accumulateSpaceCombatTally(
   if (!ev) return prev ?? null;
   let fired = prev?.fired ?? 0;
   let salvos = prev?.salvos ?? 0;
-  let impacts = prev?.impacts ?? 0;
-  let pdcIntercepts = prev?.pdcIntercepts ?? 0;
   if (ev.kind === "beam" || ev.kind === "railgun") fired += 1;
   else if (ev.kind === "torpedo") salvos += 1;
-  else if (ev.kind === "impact") impacts += 1;
-  else if (ev.kind === "pdc") pdcIntercepts += 1;
   else return prev ?? null;
-  const summary = formatSpaceCombatTallySummary(fired, salvos, impacts, pdcIntercepts);
-  if (!summary) return null;
-  return { fired, salvos, impacts, pdcIntercepts, summary };
+  return { fired, salvos, summary: formatSpaceCombatTallySummary(fired, salvos) };
 }
 
 /**
  * Aggregates live naval engagement telemetry (`spaceCombatEvents`) into a compact
- * duel scorecard (`2 Fired · 1 Salvo · 1 Hit · 1 PDC`).
+ * duel scorecard (`2 Fired · 1 Salvo`).
  */
 export function summarizeSpaceCombatEvents(
   events: readonly SpaceCombatEvent[] | null | undefined,

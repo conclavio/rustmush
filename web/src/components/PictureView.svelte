@@ -99,6 +99,7 @@
   import { tacsimAudio } from "$lib/tacsim/audio";
   import {
     decodeSpaceFireFeed,
+    dockingSecondsLeftAtMost,
     evaluateDockingTelemetry,
     extractOrbitalHolotankSummary,
     isSpaceDockingActive,
@@ -175,6 +176,26 @@
     if (dockData === null) {
       submittedDockingSessionId = null;
     }
+  });
+
+  const dockSessionId = $derived.by((): string | null => {
+    const id = (app.picture.spaceDockingData as { session_id?: unknown } | null)?.session_id;
+    return typeof id === "string" ? id : null;
+  });
+  /** The most seconds the server can still give this docking approach, on the wall's clock. */
+  let dockSecondsLeft = $state<number | null>(null);
+  $effect(() => {
+    if (dockSessionId === null) {
+      dockSecondsLeft = null;
+      return;
+    }
+    const firstSeen = Date.now();
+    const count = (): void => {
+      dockSecondsLeft = dockingSecondsLeftAtMost(firstSeen, Date.now());
+    };
+    count();
+    const timer = setInterval(count, 1_000);
+    return () => clearInterval(timer);
   });
 
   const PICTURE_WIDTH_KEY = "rustmush.pictureWidth";
@@ -1682,11 +1703,9 @@
             >ETA {dockingHud.touchdownEtaS.toFixed(1)}s</span
           >
         {/if}
-        {#if dockingHud.remainingSec !== null}
-          <span
-            class="dock-metric"
-            class:danger={dockingHud.remainingSec <= 10}
-            aria-label="docking tape remaining">{dockingHud.remainingSec.toFixed(1)}s left</span
+        {#if dockSecondsLeft !== null}
+          <span class="dock-metric" class:danger={dockSecondsLeft <= 10} aria-label="docking time remaining"
+            >At most {dockSecondsLeft}s left</span
           >
         {/if}
         <span
