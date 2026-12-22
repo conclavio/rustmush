@@ -3929,19 +3929,23 @@ export class GameApp {
 
   // -- mail ---------------------------------------------------------------
 
-  /** Switch the panel (and the server-side current folder) to `name`. */
+  /** The server drops an open void offer at any command, so the offer closes here with it. */
+  #sendMailLine(line: string): void {
+    if (this.client.sendLine(line)) this.tacsim.closeVoidOffer();
+  }
+
+  /** Switch the panel (and the server-side current folder, which a typed `@mail <n>` counts in) to `name`. */
   mailSwitchFolder(name: string): void {
-    // `@mail <n>` ordinals resolve against the server-side current folder,
-    // so the panel switches it first (mush-mail/src/query.rs).
-    this.client.sendLine(`@mail/folder ${name}`);
+    this.#sendMailLine(`@mail/folder ${name}`);
     this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: name } });
   }
 
-  /** Open one message: the body renders in scrollback (classic), then the
-   * panel refreshes so the read-marker shows. */
-  mailOpen(index: number): void {
-    this.scrollback.pushText("ev-echo", `> @mail ${index}`);
-    this.client.sendLine(`@mail ${index}`);
+  /** Open one message by its id, which holds whatever folder the server has selected: the body
+   * renders in scrollback (classic), then the panel refreshes so the read-marker shows. */
+  mailOpen(id: number): void {
+    const line = `@mail id:${id}`;
+    this.scrollback.pushText("ev-echo", `> ${line}`);
+    this.#sendMailLine(line);
     setTimeout(() => {
       this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: this.mail.folder } });
     }, 400);
@@ -3953,7 +3957,7 @@ export class GameApp {
     const clean = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
     const line = `@mail/quick ${clean(to)}=${clean(subject)}/${clean(body)}`;
     this.scrollback.pushText("ev-echo", `> ${line}`);
-    this.client.sendLine(line);
+    this.#sendMailLine(line);
     setTimeout(() => {
       this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: this.mail.folder } });
     }, 400);

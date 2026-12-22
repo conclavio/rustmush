@@ -98,7 +98,7 @@ export class NotificationStore {
       severity: "info",
       category: "mail",
       text: [{ text: `New mail from ${from}: ${subject}`, tag: null }],
-      action: { label: "Open", prefill: `@mail ${mailId}` },
+      action: { label: "Open", prefill: `@mail id:${mailId}` },
       ts,
     });
   }

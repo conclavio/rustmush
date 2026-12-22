@@ -1,11 +1,9 @@
 <script lang="ts">
   // Mail panel: folder dropdown + message list from the `mail.list`
-  // keyframe. Opening a message submits `@mail <n>` (the body renders in
+  // keyframe. Opening a message submits `@mail id:<id>` (the body renders in
   // scrollback, classic-style) and refreshes the list; compose is the
   // one-shot `@mail/quick` modal — the full multi-line compose remains a
   // terminal flow.
-  import { onMount } from "svelte";
-
   import type { GameApp } from "$lib/game.svelte";
   import { fmtClock } from "$lib/render";
 
@@ -14,9 +12,6 @@
   let { app }: { app: GameApp } = $props();
 
   let composing = $state(false);
-
-  // The server counts `@mail <n>` in its own current folder, which it keeps from the last session.
-  onMount(() => app.mailSwitchFolder(app.mail.folder));
 </script>
 
 <div class="mail">
@@ -47,8 +42,8 @@
           type="button"
           class="entry"
           class:unread={e.status !== "read"}
-          onclick={() => app.mailOpen(e.index)}
-          title={`@mail ${e.index}`}
+          onclick={() => app.mailOpen(e.id)}
+          title={`@mail id:${e.id}`}
         >
           <span class="from">
             {#if e.status === "urgent"}<span class="urgent" title="urgent">!</span>{/if}
