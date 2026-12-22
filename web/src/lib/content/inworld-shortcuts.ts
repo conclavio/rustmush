@@ -2,6 +2,7 @@
 // shortcuts (matching the player's current room, occupants/NPCs, and units
 // against the live Content Studio catalog).
 import type { RoomView } from "../proto";
+import { resolveLanePackId } from "./global-search";
 import type { CatalogData, StudioSubTab } from "./store";
 
 export interface StudioJumpTarget {
@@ -260,16 +261,7 @@ export function resolveInworldEditContext(
         p.location.trim().toLowerCase() === slugLower,
     );
     if (matchedPort) {
-      const corridorPacks = catalog.packs
-        .filter(
-          (p) =>
-            !p.retired &&
-            (p.family === "corridor" ||
-              p.repo_path.startsWith("lane/") ||
-              p.id.startsWith("tacsim.lane.")),
-        )
-        .sort((a, b) => cmpOrdinalInworld(a.id, b.id));
-      const corridorPackId = corridorPacks[0]?.id ?? "tacsim.lane.ceres_phobos";
+      const corridorPackId = resolveLanePackId(catalog);
       portTarget = {
         entityKind: "port",
         tab: "corridor",

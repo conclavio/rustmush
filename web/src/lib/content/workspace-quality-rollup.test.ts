@@ -23,18 +23,40 @@ import {
 } from "./workspace-quality-rollup";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 
+/** A 300 m square hull: the ground the station here stands on. */
+const HULL = [[0, 0], [300, 0], [300, 300], [0, 300]];
+
 function makeMixedBrokenWorkspace(): WorkspaceQualityFileInput[] {
   return [
     {
       id: "neighborhood.broken_hub",
       repoPath: "atlas/neighborhood.broken_hub.json",
       currentDoc: {
-        manifest: { id: "neighborhood.broken_hub", version: 1, kind: "neighborhood" },
+        manifest: {
+          id: "neighborhood.broken_hub",
+          version: 1,
+          kind: "neighborhood",
+          requires: [{ id: "region.broken_hub", version: 1 }],
+        },
         entries: {
-          neighborhood: { kind: "neighborhood", def: { name: "Broken Hub", region: "sol", setting: "station" } },
+          neighborhood: {
+            kind: "neighborhood",
+            def: {
+              name: "Broken Hub",
+              region: "region.broken_hub",
+              locality: "locality.broken_hub",
+              setting: "station",
+              footprint: HULL,
+              room_budget: { target: 4, maximum: 8 },
+            },
+          },
+          "site.hub": {
+            kind: "site",
+            def: { name: "Hub", site_kind: "site.transit", footprint: HULL },
+          },
           "structure.hub": {
             kind: "structure",
-            def: { name: "Hub", floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
+            def: { site: "site.hub", footprint: HULL, floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
           },
           "room.dock": {
             kind: "room",

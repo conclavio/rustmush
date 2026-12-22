@@ -296,20 +296,7 @@ namespace TacSim.UI
                 }
                 if (matchedPort != null)
                 {
-                    var corrPacks = new List<StudioPackSummary>();
-                    for (int i = 0; i < catalog.Packs.Count; i++)
-                    {
-                        var pk = catalog.Packs[i];
-                        if (pk.Retired) continue;
-                        if (pk.Family == "corridor" ||
-                            pk.RepoPath.StartsWith("lane/", StringComparison.Ordinal) ||
-                            pk.Id.StartsWith("tacsim.lane.", StringComparison.Ordinal))
-                        {
-                            corrPacks.Add(pk);
-                        }
-                    }
-                    corrPacks.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
-                    string corrPackId = corrPacks.Count > 0 ? corrPacks[0].Id : "tacsim.lane.ceres_phobos";
+                    string corrPackId = TacSimGlobalSearchModel.ResolveLanePackId(catalog);
                     ctx.PortTarget = new StudioInworldJumpItem
                     {
                         EntityKind = "port",
