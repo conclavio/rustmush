@@ -63,6 +63,8 @@ mod s9_corridor;
 mod sky;
 #[path = "domain_world/studio_wizards.rs"]
 mod studio_wizards;
+#[path = "domain_world/studio_presets.rs"]
+mod studio_presets;
 #[path = "domain_world/vehicles.rs"]
 mod vehicles;
 #[path = "domain_world/voyage.rs"]

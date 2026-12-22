@@ -394,20 +394,40 @@ namespace TacSim.UI
             return list;
         }
 
-        public static JsonNode CycleClaimBlockTenure(JsonNode doc, string portId, string blockId)
+        /// <summary>The orgs of the lane, one of which a held block names.</summary>
+        public static List<string> ClaimHolders(JsonNode doc)
         {
-            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(portId) || string.IsNullOrEmpty(blockId)) return doc;
+            var orgs = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var entry in doc["entries"].AsObject() ?? new Dictionary<string, JsonNode>())
+                foreach (var org in entry.Value["def"]["orgs"].AsArray() ?? new List<JsonNode>())
+                    if (!string.IsNullOrEmpty(org.Str("id"))) orgs.Add(org.Str("id"));
+            return new List<string>(orgs);
+        }
+
+        /// <summary>
+        /// Set who may work a block, by the loader's rules (SiteDef::check): a held block names its holder
+        /// and no other block does, and a filed paper stands only over an open block.
+        /// </summary>
+        public static JsonNode SetClaimBlockTenure(
+            JsonNode doc, string portId, string blockId, string tenure, string holder, out string refusal)
+        {
+            refusal = null;
+            bool held = tenure == "held";
+            var blockNow = doc["entries"][portId]["def"]["site"]["blocks"][blockId];
+            if (held == string.IsNullOrEmpty(holder))
+                refusal = $"Block {blockId}: a held block names its holder, and only a held block does.";
+            else if (tenure != "open" && blockNow["paper"].IsObject)
+                refusal = $"Block {blockId} stays open: the paper {blockNow["paper"].Str("contract", string.Empty)} is filed over it. Take the paper off first.";
+            if (refusal != null) return doc;
+
             var clone = doc.Clone();
-            var entry = clone["entries"][portId];
-            if (!entry.IsObject || !entry["def"].IsObject || !entry["def"]["site"].IsObject) return clone;
-            var site = entry["def"]["site"];
-            string defTenure = site["tenure"].IsObject ? site["tenure"].Str("default", "open") : "open";
+            var site = clone["entries"][portId]["def"]["site"];
             if (!site["blocks"].IsObject) site["blocks"] = JsonNode.NewObject();
             if (!site["blocks"][blockId].IsObject) site["blocks"][blockId] = JsonNode.NewObject();
-            var blk = site["blocks"][blockId];
-            string cur = blk.Str("tenure", defTenure);
-            string next = cur == "open" ? "commons" : (cur == "commons" ? "held" : "open");
-            blk["tenure"] = JsonNode.FromString(next);
+            var block = site["blocks"][blockId];
+            block["tenure"] = JsonNode.FromString(tenure);
+            if (held) block["holder"] = JsonNode.FromString(holder);
+            else block.RemoveKey("holder");
             return clone;
         }
 

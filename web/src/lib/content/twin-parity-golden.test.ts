@@ -73,13 +73,7 @@ import {
   auditCorridorNetwork,
   healCorridorNetworkServices,
 } from "./corridor-network-audit";
-import {
-  buildFleetTradeAssignmentMatrix,
-  planCorridorTradeLoops,
-  seedBackhaulReturnLeg,
-  simulateCorridorVoyages,
-  upsertCorridorTradeLeg,
-} from "./corridor-voyage-sim";
+import { upsertCorridorTradeLeg } from "./corridor-voyage-sim";
 import {
   addProvingScenarioFromPreset,
   addRaiderWaveFromPreset,
@@ -658,8 +652,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(arb[0]!.routeDays).toBeGreaterThanOrEqual(FIXTURE.corridorEconomy.expected.routeDaysMin);
     expect(arb[0]!.routeDays).toBeLessThanOrEqual(FIXTURE.corridorEconomy.expected.routeDaysMax);
 
-    const voy = simulateCorridorVoyages(laneDoc, goods, "dray");
-    expect(voy.bestLeg?.unitsLoaded).toBe(FIXTURE.corridorEconomy.expected.bestLegUnitsLoaded);
   });
 
   it("matches exact NPC prompt assembly, public-only lore filtering, and out-of-scope heading", () => {
@@ -956,59 +948,18 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(created.model.checkpoints[0]!.roomEntry, `tpl=${tpl.id}`).toBe("room.s01_dock");
     }
 
-    // Corridor voyage sensitivity & quick trade leg upsert parity
-    const cvs = FIXTURE.corridorVoyageSensitivity;
-    const sensGoods: GoodCatalogEntry[] = [
-      {
-        id: "metals",
-        label: "Metals",
-        family: null,
-        class: "trade",
-        ledger_unit: "t",
-        quote_unit: "t",
-        stowage: "stow.bulk",
-        measures: { "si.mass_kg": 1000, "si.volume_l": 1000 },
-        reference_major: 100,
-      },
-      {
-        id: "water",
-        label: "Water",
-        family: null,
-        class: "trade",
-        ledger_unit: "t",
-        quote_unit: "t",
-        stowage: "stow.bulk",
-        measures: { "si.mass_kg": 1000, "si.volume_l": 1000 },
-        reference_major: 30,
-      },
-    ];
-    const sensRep = simulateCorridorVoyages(cvs.doc as JsonValue, sensGoods, "dray", {
-      holdFillPct: cvs.holdFillPct,
-      fuelCostMultiplier: cvs.fuelCostMultiplier,
-    });
-    expect(sensRep.bestLeg?.unitsLoaded).toBe(cvs.expected.unitsLoaded);
-    expect(sensRep.bestLeg?.operatingCostCr).toBe(cvs.expected.operatingCostCr);
-    expect(sensRep.bestLeg?.netProfitCr).toBe(cvs.expected.netProfitCr);
-    expect(sensRep.bestLeg?.capitalRequiredCr).toBe(cvs.expected.capitalRequiredCr);
-    expect(sensRep.bestLeg?.roiPct).toBe(cvs.expected.roiPct);
-    expect(sensRep.bestLeg?.breakEvenFillPct).toBe(cvs.expected.breakEvenFillPct);
-
-    const legRes = upsertCorridorTradeLeg(cvs.doc as JsonValue, {
+    // Quick trade leg parity
+    const leg = FIXTURE.corridorTradeLeg;
+    const legRes = upsertCorridorTradeLeg(leg.doc as JsonValue, {
       buyPortId: "ceres_port",
       sellPortId: "stickney_port",
       goodId: "water",
-      askCr: 30,
-      bidCr: 90,
+      askCr: 30.4,
+      bidCr: 90.5,
       stockQty: 120,
       bidIntake: 75,
     });
-    expect(legRes.applied).toBe(true);
-    const afterRep = simulateCorridorVoyages(legRes.doc, sensGoods, "dray", {
-      holdFillPct: cvs.holdFillPct,
-      fuelCostMultiplier: cvs.fuelCostMultiplier,
-    });
-    expect(afterRep.legs).toHaveLength(cvs.expected.afterUpsertLegCount);
-    expect(afterRep.profitableLegCount).toBe(cvs.expected.afterUpsertProfitableCount);
+    expect(legRes.doc).toEqual(leg.after);
 
     // Look studio archetype stamps, semantic symmetry, and mirror L->R repair parity
     for (const st of FIXTURE.lookDollStampsAndSymmetry.stamps as Array<{
@@ -2744,127 +2695,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(campAfter.criticalPathMinutes).toBe(qcSec.afterQualify.criticalPathMinutes);
     expect(campAfter.effectiveCampaignMinutes).toBe(qcSec.afterQualify.effectiveCampaignMinutes);
 
-    // Corridor Multi-Hop Round-Trip & Triangular Trade Loop Optimizer + Backhaul Seeder (engine #48)
-    const clSec = FIXTURE.corridorMultiHopTradeLoops;
-    const loopGoods: Array<Pick<GoodCatalogEntry, "id" | "label" | "measures"> & { stowage: string }> = [
-      { id: "metals", label: "Metals", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
-      { id: "electronics", label: "Electronics", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
-      { id: "fuel_cells", label: "Fuel Cells", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
-      { id: "machinery", label: "Machinery", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
-      { id: "polymers", label: "Polymers", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
-      { id: "industrial_parts", label: "Industrial Parts", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
-    ];
-    const loopCorridorDoc: JsonValue = {
-      manifest: { id: "tacsim.lane.loop_test", version: 1 },
-      entries: {
-        ceres_port: {
-          kind: "port",
-          def: {
-            venue: "Ceres Freeport",
-            location: "ceres",
-            vendors: [
-              {
-                asks: [
-                  { good: "metals", price_major: 200 },
-                  { good: "fuel_cells", price_major: 100 },
-                  { good: "polymers", price_major: 120 },
-                ],
-                stock: [
-                  { good: "metals", qty: 200 },
-                  { good: "fuel_cells", qty: 200 },
-                  { good: "polymers", qty: 200 },
-                ],
-                bids: [{ good: "electronics", price_major: 400, intake: 200 }],
-              },
-            ],
-          },
-        },
-        mars_port: {
-          kind: "port",
-          def: {
-            venue: "Mars Orbital",
-            location: "mars",
-            vendors: [
-              {
-                asks: [{ good: "electronics", price_major: 300 }],
-                stock: [{ good: "electronics", qty: 200 }],
-                bids: [
-                  { good: "metals", price_major: 280, intake: 200 },
-                  { good: "machinery", price_major: 310, intake: 200 },
-                ],
-              },
-            ],
-          },
-        },
-        stickney_port: {
-          kind: "port",
-          def: {
-            venue: "Stickney Yards",
-            location: "stickney",
-            vendors: [
-              {
-                asks: [{ good: "machinery", price_major: 220 }],
-                stock: [{ good: "machinery", qty: 200 }],
-                bids: [{ good: "fuel_cells", price_major: 170, intake: 200 }],
-              },
-            ],
-          },
-        },
-        vesta_port: {
-          kind: "port",
-          def: {
-            venue: "Vesta Depot",
-            location: "vesta",
-            vendors: [
-              {
-                asks: [],
-                stock: [],
-                bids: [{ good: "polymers", price_major: 200, intake: 200 }],
-              },
-            ],
-          },
-        },
-        "route.cm": { kind: "route", def: { from: "ceres", to: "mars", duration_days: 4, hazard: 2 } },
-        "route.mc": { kind: "route", def: { from: "mars", to: "ceres", duration_days: 4, hazard: 2 } },
-        "route.cs": { kind: "route", def: { from: "ceres", to: "stickney", duration_days: 4, hazard: 2 } },
-        "route.sc": { kind: "route", def: { from: "stickney", to: "ceres", duration_days: 4, hazard: 2 } },
-        "route.sm": { kind: "route", def: { from: "stickney", to: "mars", duration_days: 4, hazard: 2 } },
-        "route.ms": { kind: "route", def: { from: "mars", to: "stickney", duration_days: 4, hazard: 2 } },
-        "route.cv": { kind: "route", def: { from: "ceres", to: "vesta", duration_days: 4, hazard: 2 } },
-        "route.vc": { kind: "route", def: { from: "vesta", to: "ceres", duration_days: 4, hazard: 2 } },
-      },
-    };
-    const vBefore = simulateCorridorVoyages(loopCorridorDoc, loopGoods, "dray");
-    const lBefore = planCorridorTradeLoops(vBefore);
-    expect(lBefore.roundTripCount).toBe(clSec.beforeSeed.roundTripCount);
-    expect(lBefore.triangularLoopCount).toBe(clSec.beforeSeed.triangularLoopCount);
-    expect(lBefore.deadheadRoutes).toHaveLength(clSec.beforeSeed.deadheadCount);
-    expect(lBefore.twoWayBalanceScore).toBe(clSec.beforeSeed.twoWayBalanceScore);
-    expect(lBefore.bestLoop?.kind).toBe(clSec.beforeSeed.bestLoopKind);
-    expect(lBefore.bestLoop?.portIds).toEqual(clSec.beforeSeed.bestLoopPorts);
-    expect(lBefore.bestLoop?.totalDays).toBe(clSec.beforeSeed.bestLoopTotalDays);
-    expect(lBefore.bestLoop?.totalNetProfitCr).toBe(clSec.beforeSeed.bestLoopTotalNetCr);
-    expect(lBefore.bestLoop?.loopNetPerDayCr).toBe(clSec.beforeSeed.bestLoopNetPerDayCr);
-    expect(lBefore.bestLoop?.riskAdjustedPerDayCr).toBe(clSec.beforeSeed.bestLoopRiskAdjPerDayCr);
-    expect(lBefore.bestLoop?.peakCapitalRequiredCr).toBe(clSec.beforeSeed.bestLoopPeakCapitalCr);
-    const tri = lBefore.loops.find((l) => l.kind === "triangular");
-    expect(tri?.totalDays).toBe(clSec.beforeSeed.triangularTotalDays);
-    expect(tri?.totalNetProfitCr).toBe(clSec.beforeSeed.triangularTotalNetCr);
-    expect(tri?.loopNetPerDayCr).toBe(clSec.beforeSeed.triangularNetPerDayCr);
-    expect(tri?.riskAdjustedPerDayCr).toBe(clSec.beforeSeed.triangularRiskAdjPerDayCr);
-    expect(lBefore.deadheadRoutes[0]?.leg.buyPortId).toBe(clSec.beforeSeed.deadheadBuyPort);
-    expect(lBefore.deadheadRoutes[0]?.leg.sellPortId).toBe(clSec.beforeSeed.deadheadSellPort);
-    expect(lBefore.deadheadRoutes[0]?.deadheadRoundTripNetCr).toBe(clSec.beforeSeed.deadheadRoundTripNetCr);
-    expect(lBefore.deadheadRoutes[0]?.deadheadNetPerDayCr).toBe(clSec.beforeSeed.deadheadNetPerDayCr);
-
-    const seeded = seedBackhaulReturnLeg(loopCorridorDoc, lBefore.deadheadRoutes[0]!, "industrial_parts", 180, 35);
-    expect(seeded.applied).toBe(true);
-    const lAfter = planCorridorTradeLoops(simulateCorridorVoyages(seeded.doc, loopGoods, "dray"));
-    expect(lAfter.roundTripCount).toBe(clSec.afterSeed.roundTripCount);
-    expect(lAfter.triangularLoopCount).toBe(clSec.afterSeed.triangularLoopCount);
-    expect(lAfter.deadheadRoutes).toHaveLength(clSec.afterSeed.deadheadCount);
-    expect(lAfter.twoWayBalanceScore).toBe(clSec.afterSeed.twoWayBalanceScore);
-
     // Arena Match Fairness & Hold-Mode Contestation Window Simulator + Auto-Balancer (engine #49)
     const afSec = FIXTURE.arenaMatchFairnessAndContestation;
     const skewedArenaDoc: JsonValue = {
@@ -4167,7 +3997,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const cgSec = FIXTURE.mindScriptCallGraphAndPruner;
       const cgDirty = [
         "fn helper_live(v) {",
-        "    return best_hostile(v);",
+        "    return contact(v, 1);",
         "}",
         "",
         "fn dead_legacy_scan(v) {",
@@ -7328,8 +7158,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(obhHeal.repairedOrbitsAndPeriods).toBe(obhSec.afterHeal.repairedOrbitsAndPeriods);
       expect(obhHeal.repairedElements).toBe(obhSec.afterHeal.repairedElements);
       expect(obhHeal.repairedMetadata).toBe(obhSec.afterHeal.repairedMetadata);
-      expect(obhHeal.synthesizedPresets).toBe(obhSec.afterHeal.synthesizedPresets);
-      expect(obhHeal.filledCoverageGaps).toBe(obhSec.afterHeal.filledCoverageGaps);
       expect(obhHeal.totalChanges).toBe(obhSec.afterHeal.totalChanges);
 
       const obhAfter = obhHeal.afterReadiness;
@@ -7769,7 +7597,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         kind: "mind_script",
         repo_path: "minds/broken.rhai",
         source: [
-          "fn helper_live(v) { return best_hostile(v); }",
+          "fn helper_live(v) { return contact(v, 1); }",
           "fn dead_legacy(v) { return range_to(v, 0); }",
           "/* unclosed note",
         ].join("\n"),
@@ -10814,20 +10642,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const clcSec = FIXTURE.catalogLookCoveragePlanner;
       expect(auditCatalogLookCoverage(clcSec.healthyCatalog)).toEqual(clcSec.expectedHealthy);
       expect(auditCatalogLookCoverage(clcSec.gappedCatalog)).toEqual(clcSec.expectedGapped);
-    }
-
-    // Multi-Hull Fleet Trade-Route Convoy Assignment & Profitability Matrix (engine #131)
-    {
-      const fcmSec = FIXTURE.fleetTradeAssignmentMatrix;
-      expect(buildFleetTradeAssignmentMatrix(fcmSec.diverseDoc, fcmSec.goods)).toEqual(
-        fcmSec.expectedDiverse,
-      );
-      expect(
-        buildFleetTradeAssignmentMatrix(fcmSec.narrowDoc, fcmSec.goods, {
-          holdFillPct: 80,
-          fuelCostMultiplier: 1.25,
-        }),
-      ).toEqual(fcmSec.expectedNarrow);
     }
 
     // Variant Family Batch Cloner & Multi-Tier Spec Generator (engine #132)

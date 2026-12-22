@@ -28,10 +28,10 @@ namespace TacSim.Tests
             return string.Empty;
         }
 
-        private static JsonNode Read(params string[] parts) =>
+        internal static JsonNode Read(params string[] parts) =>
             JsonNode.Parse(File.ReadAllText(Path.Combine(TacsimDir(), Path.Combine(parts))));
 
-        private static void AssertSame(JsonNode expected, JsonNode actual, string at)
+        internal static void AssertSame(JsonNode expected, JsonNode actual, string at)
         {
             if (expected.IsNumber && actual.IsNumber)
             {
@@ -58,7 +58,7 @@ namespace TacSim.Tests
         }
 
         /// <summary>What the golden says the whole file is: its document, its script, or a shipped pack and additions.</summary>
-        private static JsonNode Whole(JsonNode file)
+        internal static JsonNode Whole(JsonNode file)
         {
             if (!file.ContainsKey("adds")) return file["doc"];
             var parts = new List<string> { "content" };

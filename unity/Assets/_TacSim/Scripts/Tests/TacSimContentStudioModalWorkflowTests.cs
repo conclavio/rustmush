@@ -640,7 +640,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorView_VoyageSensitivityAndTradeLegBuilder_MatchWebParity()
+        public void CorridorView_TradeLegBuilder_MatchWebParity()
         {
             var host = new GameObject("CorridorSensitivityHost");
             try
@@ -661,16 +661,6 @@ namespace TacSim.Tests
 
                 view.Refresh(laneDoc, "ceres_port", cat);
                 view.SetMode(CorridorVisualMode.Arbitrage);
-                view.SetVoyageSensitivity(60, 1.5);
-                Assert.IsNotNull(view.LastVoyageReport);
-                Assert.AreEqual(60, view.LastVoyageReport.HoldFillPct);
-                Assert.AreEqual(1.5, view.LastVoyageReport.FuelCostMultiplier, 0.001);
-                Assert.AreEqual(1200, view.LastVoyageReport.BestLeg.NetProfitCr);
-                Assert.AreEqual(20.0, view.LastVoyageReport.BestLeg.RoiPct, 0.01);
-                Assert.AreEqual(48, view.LastVoyageReport.BestLeg.BreakEvenFillPct.Value);
-                StringAssert.Contains("Fill 60%", view.TelemetryText);
-                StringAssert.Contains("Fuel 1.5x", view.TelemetryText);
-
                 Assert.IsTrue(view.TriggerUpsertTradeLeg("ceres_port", "stickney_port", "water", 30.0, 90.0));
                 Assert.IsNotNull(committed);
                 Assert.AreEqual(2, committed["entries"]["ceres_port"]["def"]["vendors"][0]["asks"].Count);
@@ -1763,54 +1753,6 @@ namespace TacSim.Tests
                 view.Refresh(ContentStudioTab.Quests, "tacsim.quests.ceres_arc", committed, "quest.intro", ContentStudioCatalog.Empty());
                 Assert.AreEqual(100, view.LastQuestCampaignReport.CampaignHealthScore);
                 Assert.AreEqual(0, view.LastQuestCampaignReport.UnqualifiedPrereqIds.Count);
-            }
-            finally
-            {
-                Object.DestroyImmediate(host);
-            }
-        }
-
-        [Test]
-        public void CorridorView_MultiHopTradeLoopPlannerAndBackhaulSeeder_ClosesDeadhead()
-        {
-            var host = new GameObject("CorridorLoopsHost");
-            try
-            {
-                JsonNode committed = null;
-                var view = new TacSimCorridorView(host.transform, null, (d, _) => committed = d, _ => { }, () => { });
-                var doc = JsonNode.Parse(@"{
-                    ""manifest"": { ""id"": ""tacsim.lane.ui_loop"", ""version"": 1 },
-                    ""entries"": {
-                        ""ceres_port"": {
-                            ""kind"": ""port"",
-                            ""def"": {
-                                ""venue"": ""Ceres Freeport"", ""location"": ""ceres"",
-                                ""vendors"": [{ ""asks"": [{ ""good"": ""metals"", ""price_major"": 200 }], ""stock"": [{ ""good"": ""metals"", ""qty"": 200 }], ""bids"": [] }]
-                            }
-                        },
-                        ""stickney_port"": {
-                            ""kind"": ""port"",
-                            ""def"": {
-                                ""venue"": ""Stickney Yards"", ""location"": ""stickney"",
-                                ""vendors"": [{ ""asks"": [], ""stock"": [], ""bids"": [{ ""good"": ""metals"", ""price_major"": 280, ""intake"": 200 }] }]
-                            }
-                        },
-                        ""route.cs"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""stickney"", ""duration_days"": 4, ""hazard"": 2 } },
-                        ""route.sc"": { ""kind"": ""route"", ""def"": { ""from"": ""stickney"", ""to"": ""ceres"", ""duration_days"": 4, ""hazard"": 2 } }
-                    }
-                }");
-                view.Refresh(doc, "ceres_port", ContentStudioCatalog.Empty());
-                view.SetMode(CorridorVisualMode.Arbitrage);
-                Assert.IsNotNull(view.LastTradeLoopReport);
-                Assert.AreEqual(0, view.LastTradeLoopReport.TwoWayBalanceScore);
-                Assert.AreEqual(1, view.LastTradeLoopReport.DeadheadRoutes.Count);
-
-                Assert.IsTrue(view.TriggerSeedBestBackhaulLeg("industrial_parts", 180.0, 35.0));
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "ceres_port", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastTradeLoopReport.TwoWayBalanceScore);
-                Assert.AreEqual(1, view.LastTradeLoopReport.RoundTripCount);
-                Assert.AreEqual(0, view.LastTradeLoopReport.DeadheadRoutes.Count);
             }
             finally
             {

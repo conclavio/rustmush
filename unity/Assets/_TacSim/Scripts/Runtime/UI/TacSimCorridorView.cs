@@ -41,12 +41,11 @@ namespace TacSim.UI
         private JsonNode _doc;
         private string _selectedEntryId = string.Empty;
         private ContentStudioCatalog _catalog;
+        // The block that waits for the author to pick its holder; empty while the tiles are the blocks.
+        private string _holderBlock = string.Empty;
 
         public GameObject Root => _root;
         public CorridorVisualMode ActiveMode { get; private set; } = CorridorVisualMode.Map;
-        public string SelectedVoyageHullId { get; private set; } = "dray";
-        public int VoyageHoldFillPct { get; private set; } = 100;
-        public double VoyageFuelCostMultiplier { get; private set; } = 1.0;
         public int SolvencyHorizonDays { get; private set; } = 30;
         public int SolvencyDemandFillPct { get; private set; } = 50;
         public int ActiveTileCount { get; private set; }
@@ -66,9 +65,6 @@ namespace TacSim.UI
         public TacSimStorefrontEconomicsModel.StudioPortSolvencyReport LastSolvencyStress { get; private set; }
         public TacSimStorefrontEconomicsModel.StudioPortSolvencyStabilizationReport LastSolvencyStabilization { get; private set; }
         public TacSimStorefrontEconomicsModel.StudioPortStorefrontReadinessReport LastStorefrontReadiness { get; private set; }
-        public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
-        public StudioCorridorTradeLoopReport LastTradeLoopReport { get; private set; }
-        public StudioFleetTradeAssignmentMatrix LastFleetTradeMatrix { get; private set; }
         public TacSimCorridorArbitrageModel.StudioCorridorArbitrageStabilityReport LastArbitrageStability { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
         public TacSimCorridorNetworkAuditModel.StudioCorridorServiceReadinessReport LastServiceReadiness { get; private set; }
@@ -100,20 +96,8 @@ namespace TacSim.UI
         public void SetMode(CorridorVisualMode mode)
         {
             ActiveMode = mode;
+            _holderBlock = string.Empty;
             RenderCurrentMode();
-        }
-
-        public void SetVoyageHull(string hullId)
-        {
-            SelectedVoyageHullId = string.IsNullOrEmpty(hullId) ? "dray" : hullId;
-            if (ActiveMode == CorridorVisualMode.Arbitrage) RenderCurrentMode();
-        }
-
-        public void SetVoyageSensitivity(int holdFillPct, double fuelCostMultiplier)
-        {
-            VoyageHoldFillPct = Math.Max(10, Math.Min(100, holdFillPct));
-            VoyageFuelCostMultiplier = Math.Round(Math.Max(0.25, Math.Min(4.0, fuelCostMultiplier)), 2, MidpointRounding.AwayFromZero);
-            if (ActiveMode == CorridorVisualMode.Arbitrage) RenderCurrentMode();
         }
 
         public bool TriggerUpsertTradeLeg(
@@ -123,27 +107,19 @@ namespace TacSim.UI
             double askCr,
             double bidCr,
             int stockQty = 100,
-            int bidIntake = 80)
+            int bidIntake = 80,
+            string buyVendorOrg = null,
+            string sellVendorOrg = null)
         {
             if (_doc == null) return false;
             var next = TacSimCorridorVoyageModel.UpsertCorridorTradeLeg(
-                _doc, buyPortId, sellPortId, goodId, askCr, bidCr, out bool applied, stockQty, bidIntake);
-            if (!applied) return false;
-            _onCommitDoc?.Invoke(next, $"Balanced trade leg {goodId}: {buyPortId} ({askCr:0.##} cr) -> {sellPortId} ({bidCr:0.##} cr).");
-            return true;
-        }
-
-        public bool TriggerSeedBestBackhaulLeg(string goodId = "industrial_parts", double baseAskCr = 180.0, double targetMarginPct = 35.0)
-        {
-            if (_doc == null) return false;
-            var voyage = LastVoyageReport ?? TacSimCorridorVoyageModel.Simulate(
-                _doc, _catalog?.Goods, SelectedVoyageHullId, VoyageHoldFillPct, VoyageFuelCostMultiplier);
-            var loops = TacSimCorridorVoyageModel.PlanTradeLoops(voyage);
-            if (loops.DeadheadRoutes.Count == 0) return false;
-            var top = loops.DeadheadRoutes[0];
-            var next = TacSimCorridorVoyageModel.SeedBackhaulReturnLeg(_doc, top, out bool applied, goodId, baseAskCr, targetMarginPct);
-            if (!applied) return false;
-            _onCommitDoc?.Invoke(next, $"Seeded backhaul leg {goodId}: {top.Leg.SellPortId} -> {top.Leg.BuyPortId}.");
+                _doc, buyPortId, sellPortId, goodId, askCr, bidCr, out string refusal, stockQty, bidIntake, buyVendorOrg, sellVendorOrg);
+            if (refusal != null)
+            {
+                _detailText.text = refusal;
+                return false;
+            }
+            _onCommitDoc?.Invoke(next, $"Set trade leg {goodId}: {buyPortId} -> {sellPortId}.");
             return true;
         }
 
@@ -152,6 +128,7 @@ namespace TacSim.UI
             _doc = doc;
             _selectedEntryId = selectedEntryId ?? string.Empty;
             _catalog = catalog ?? ContentStudioCatalog.Empty();
+            _holderBlock = string.Empty;
             RenderCurrentMode();
         }
 
@@ -160,8 +137,39 @@ namespace TacSim.UI
             if (_doc == null || string.IsNullOrEmpty(blockId)) return;
             string portId = ResolveMiningSitePortId();
             if (string.IsNullOrEmpty(portId)) return;
-            var next = TacSimCorridorArbitrageModel.CycleClaimBlockTenure(_doc, portId, blockId);
-            _onCommitDoc?.Invoke(next, $"Cycled claim block {blockId} tenure on {portId}.");
+            string tenure = TacSimCorridorArbitrageModel.ExtractClaimBlocks(_doc["entries"][portId]["def"])
+                .Find(b => b.Id == blockId)?.Tenure;
+            if (tenure == "commons")
+            {
+                _holderBlock = blockId;
+                RenderCurrentMode();
+                return;
+            }
+            SetClaimBlock(blockId, tenure == "held" ? "open" : "commons", null);
+        }
+
+        /// <summary>The org that holds the block that waits for one; no org leaves the block as it is.</summary>
+        public void PickClaimHolder(string orgId)
+        {
+            string blockId = _holderBlock;
+            _holderBlock = string.Empty;
+            if (!string.IsNullOrEmpty(orgId) && blockId.Length > 0) SetClaimBlock(blockId, "held", orgId);
+            else RenderCurrentMode();
+        }
+
+        private void SetClaimBlock(string blockId, string tenure, string holder)
+        {
+            string portId = ResolveMiningSitePortId();
+            var next = TacSimCorridorArbitrageModel.SetClaimBlockTenure(_doc, portId, blockId, tenure, holder, out string refusal);
+            if (refusal != null)
+            {
+                RenderCurrentMode();
+                _detailText.text = refusal;
+                return;
+            }
+            _onCommitDoc?.Invoke(next, holder == null
+                ? $"Set claim block {blockId} of {portId} to {tenure}."
+                : $"Set claim block {blockId} of {portId} to held by {holder}.");
         }
 
         public void TriggerFixPortInvertedSpreads()
@@ -723,7 +731,7 @@ namespace TacSim.UI
                 : null;
             _headerText.text = $"Outer Bodies Orbital Ephemeris  ({report.PlanetCount} planets, {report.MoonCount} moons, {report.ClusterCount} clusters)";
             var tel = new StringBuilder();
-            tel.Append($"Bodies: {report.Bodies.Count}  |  Frontier Clusters: {report.FrontierClusterCount}  |  Health: {LastOuterBodiesAudit.HealthScore}%  |  Readiness: Grade {LastOuterBodiesReadiness.ReadinessGrade} ({LastOuterBodiesReadiness.ReadinessScore}%, {LastOuterBodiesReadiness.CoveredOreFamilies.Count}/4 ores, {LastOuterBodiesReadiness.CoveredSpectralClasses.Count}/3 spectrals)");
+            tel.Append($"Bodies: {report.Bodies.Count}  |  Frontier Clusters: {report.FrontierClusterCount}  |  Errors: {LastOuterBodiesAudit.ErrorCount}  |  Advice score: {LastOuterBodiesReadiness.ReadinessScore}% ({LastOuterBodiesReadiness.CoveredOreFamilies.Count}/4 ores, {LastOuterBodiesReadiness.CoveredSpectralClasses.Count}/3 spectrals)");
             if (LastOuterTransferMatrix != null)
             {
                 tel.Append($"  |  Reachable: {LastOuterTransferMatrix.WithinDrayTankCount}/{LastOuterTransferMatrix.TotalDestinations} on 80t tank");
@@ -771,21 +779,12 @@ namespace TacSim.UI
                     : "All outer body ephemeris tables and cluster ore profiles passed checks.");
         }
 
-        public StudioOuterBodiesRepairReport TriggerRepairOuterBodies()
-        {
-            if (_doc == null) return new StudioOuterBodiesRepairReport();
-            var next = TacSimOuterBodiesModel.RepairMetadata(_doc, out var report);
-            if (report.FixedCount > 0)
-                _onCommitDoc?.Invoke(next, $"Normalized {report.FixedCount} outer body ephemeris / cluster field(s).");
-            return report;
-        }
-
         public StudioOuterBodiesHealResult TriggerHealOuterBodiesPack()
         {
             if (_doc == null) return new StudioOuterBodiesHealResult();
             var next = TacSimOuterBodiesModel.HealOuterBodiesPack(_doc, out var result);
             if (result.TotalChanges > 0)
-                _onCommitDoc?.Invoke(next, $"Healed outer bodies pack ({result.TotalChanges} repair(s): Grade {result.BeforeReadiness.ReadinessGrade} -> {result.AfterReadiness.ReadinessGrade}).");
+                _onCommitDoc?.Invoke(next, $"Healed outer bodies pack ({result.TotalChanges} change(s)).");
             return result;
         }
 
@@ -912,32 +911,16 @@ namespace TacSim.UI
         {
             var rows = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(_doc, _catalog.Goods);
             LastArbitrageStability = TacSimCorridorArbitrageModel.AuditArbitrageStability(_doc, _catalog.Goods);
-            LastVoyageReport = TacSimCorridorVoyageModel.Simulate(
-                _doc,
-                _catalog.Goods,
-                SelectedVoyageHullId,
-                VoyageHoldFillPct,
-                VoyageFuelCostMultiplier);
-            LastTradeLoopReport = TacSimCorridorVoyageModel.PlanTradeLoops(LastVoyageReport);
-            LastFleetTradeMatrix = TacSimCorridorVoyageModel.BuildFleetTradeAssignmentMatrix(
-                _doc,
-                _catalog.Goods,
-                VoyageHoldFillPct,
-                VoyageFuelCostMultiplier);
             int loops = LastArbitrageStability != null ? LastArbitrageStability.IntraPortLoopCount : 0;
 
             string stabTag = LastArbitrageStability != null
                 ? $" | Stability {LastArbitrageStability.Grade} ({LastArbitrageStability.Score}%)"
                 : string.Empty;
-            _headerText.text = $"Cross-Port Trade Arbitrage Matrix  ({rows.Count} priced commodities | Hull: {LastVoyageReport.HullLabel}{stabTag})";
-            string mismatchNote = LastVoyageReport.IncompatibleLegCount > 0
-                ? $" | Hold mismatches: {LastVoyageReport.IncompatibleLegCount}"
-                : string.Empty;
-            string sensNote = $" | Fill {LastVoyageReport.HoldFillPct}% | Fuel {LastVoyageReport.FuelCostMultiplier:0.0}x | Profitable {LastVoyageReport.ProfitableLegCount}/{LastVoyageReport.Legs.Count} | Loops: {LastTradeLoopReport.RoundTripCount} RT, {LastTradeLoopReport.TriangularLoopCount} Tri (2-Way {LastTradeLoopReport.TwoWayBalanceScore}%)";
+            _headerText.text = $"Cross-Port Trade Arbitrage Matrix  ({rows.Count} priced commodities{stabTag})";
             _telemetryText.text = loops > 0
-                ? $"WARNING: {loops} same-port arbitrage loop(s) detected! Check vendor ask/bid spreads.{mismatchNote}{sensNote}"
+                ? $"WARNING: {loops} same-port arbitrage loop(s) detected! Check vendor ask/bid spreads."
                 : rows.Count > 0
-                    ? $"Top Route: {rows[0].GoodLabel} ({rows[0].BuyVenue} -> {rows[0].SellVenue}) +{rows[0].FullHoldProfitCr} cr / {rows[0].HoldShipLabel}{mismatchNote}{sensNote}"
+                    ? $"Top Route: {rows[0].GoodLabel} ({rows[0].BuyVenue} -> {rows[0].SellVenue}) +{rows[0].FullHoldProfitCr} cr / {rows[0].HoldShipLabel}"
                     : "No overlapping vendor asks and bids in this corridor document.";
 
             int count = Math.Min(rows.Count, 8);
@@ -982,6 +965,12 @@ namespace TacSim.UI
                 return;
             }
 
+            if (_holderBlock.Length > 0)
+            {
+                RenderHolderPicker();
+                return;
+            }
+
             var portDef = _doc["entries"][portId]["def"];
             var blocks = TacSimCorridorArbitrageModel.ExtractClaimBlocks(portDef);
             int openCnt = 0, comCnt = 0, heldCnt = 0;
@@ -1019,6 +1008,32 @@ namespace TacSim.UI
             }
 
             _detailText.text = "Click any block A-P above to cycle tenure (open -> commons -> held) and stage to Workspace.";
+        }
+
+        /// <summary>One tile for each org of the lane, and a last one that leaves the block as it is.</summary>
+        private void RenderHolderPicker()
+        {
+            var holders = TacSimCorridorArbitrageModel.ClaimHolders(_doc);
+            holders.Add(string.Empty);
+            _headerText.text = $"Who holds block {_holderBlock}?";
+            _telemetryText.text = "A held block names its holder, one of the lane's organizations.";
+            _detailText.text = "Click the holder, or Cancel to leave the block as it is.";
+            EnsureTiles(holders.Count);
+            ActiveTileCount = holders.Count;
+            int cols = 5;
+            float h = 1f / ((holders.Count + cols - 1) / cols);
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                bool vis = i < holders.Count;
+                _tiles[i].gameObject.SetActive(vis);
+                if (!vis) continue;
+                float x0 = (i % cols) / (float)cols;
+                float y1 = 1f - (i / cols) * h;
+                SetRect(_tiles[i].GetComponent<RectTransform>(), new Vector2(x0, Math.Max(0f, y1 - h)), new Vector2(x0 + 1f / cols, y1), new Vector2(3f, 3f), new Vector2(-3f, -3f));
+                _tileKeys[i] = holders[i];
+                _tileImages[i].color = new Color(0.42f, 0.30f, 0.10f);
+                _tileLabels[i].text = holders[i].Length > 0 ? holders[i] : "Cancel";
+            }
         }
 
         private void BuildUi()
@@ -1068,7 +1083,9 @@ namespace TacSim.UI
         {
             if (idx < 0 || idx >= _tileKeys.Count) return;
             string key = _tileKeys[idx];
-            if (ActiveMode == CorridorVisualMode.Claims)
+            if (ActiveMode == CorridorVisualMode.Claims && _holderBlock.Length > 0)
+                PickClaimHolder(key);
+            else if (ActiveMode == CorridorVisualMode.Claims)
                 CycleClaimBlock(key);
             else
                 _onSelectEntry?.Invoke(key);

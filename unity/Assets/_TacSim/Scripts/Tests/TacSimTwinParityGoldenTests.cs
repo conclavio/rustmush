@@ -179,9 +179,6 @@ namespace TacSim.Tests
             Assert.AreEqual(corrExp.Long("fullHoldProfitCr", 0L), arb[0].FullHoldProfitCr);
             Assert.GreaterOrEqual(arb[0].RouteDays, corrExp.Double("routeDaysMin", 0.0));
             Assert.LessOrEqual(arb[0].RouteDays, corrExp.Double("routeDaysMax", 100.0));
-
-            var voy = TacSimCorridorVoyageModel.Simulate(laneDoc, corrGoods, "dray");
-            Assert.AreEqual(corrExp.Int("bestLegUnitsLoaded", 0), voy.BestLeg.UnitsLoaded);
         }
 
         [Test]
@@ -485,39 +482,12 @@ namespace TacSim.Tests
                 Assert.AreEqual("room.s01_dock", qm.Checkpoints[0].RoomEntry, $"tpl={tid}");
             }
 
-            // Corridor voyage sensitivity & quick trade leg upsert parity
-            var cvs = fx["corridorVoyageSensitivity"];
-            var cvsExp = cvs["expected"];
-            var sensGoods = new List<StudioGoodEntry>
-            {
-                new StudioGoodEntry { Id = "metals", Label = "Metals", Stowage = "stow.bulk" },
-                new StudioGoodEntry { Id = "water", Label = "Water", Stowage = "stow.bulk" },
-            };
-            var sensRep = TacSimCorridorVoyageModel.Simulate(
-                cvs["doc"],
-                sensGoods,
-                "dray",
-                cvs.Int("holdFillPct", 100),
-                cvs.Double("fuelCostMultiplier", 1.0));
-            Assert.IsNotNull(sensRep.BestLeg);
-            Assert.AreEqual(cvsExp.Int("unitsLoaded", 0), sensRep.BestLeg.UnitsLoaded);
-            Assert.AreEqual(cvsExp.Int("operatingCostCr", 0), sensRep.BestLeg.OperatingCostCr);
-            Assert.AreEqual(cvsExp.Int("netProfitCr", 0), sensRep.BestLeg.NetProfitCr);
-            Assert.AreEqual(cvsExp.Int("capitalRequiredCr", 0), sensRep.BestLeg.CapitalRequiredCr);
-            Assert.AreEqual(cvsExp.Double("roiPct", 0.0), sensRep.BestLeg.RoiPct, 0.01);
-            Assert.AreEqual(cvsExp.Int("breakEvenFillPct", 0), sensRep.BestLeg.BreakEvenFillPct.Value);
-
-            var upsertedDoc = TacSimCorridorVoyageModel.UpsertCorridorTradeLeg(
-                cvs["doc"], "ceres_port", "stickney_port", "water", 30.0, 90.0, out bool legApplied, 120, 75);
-            Assert.IsTrue(legApplied);
-            var afterRep = TacSimCorridorVoyageModel.Simulate(
-                upsertedDoc,
-                sensGoods,
-                "dray",
-                cvs.Int("holdFillPct", 100),
-                cvs.Double("fuelCostMultiplier", 1.0));
-            Assert.AreEqual(cvsExp.Int("afterUpsertLegCount", 0), afterRep.Legs.Count);
-            Assert.AreEqual(cvsExp.Int("afterUpsertProfitableCount", 0), afterRep.ProfitableLegCount);
+            // Quick trade leg parity
+            var leg = fx["corridorTradeLeg"];
+            var legDoc = TacSimCorridorVoyageModel.UpsertCorridorTradeLeg(
+                leg["doc"], "ceres_port", "stickney_port", "water", 30.4, 90.5, out string legRefusal, 120, 75);
+            Assert.IsNull(legRefusal);
+            TacSimContentWizardGoldenTests.AssertSame(leg["after"], legDoc, "corridorTradeLeg");
 
             // Look studio archetype stamps, semantic symmetry, and mirror L->R repair parity
             var stampsArr = fx["lookDollStampsAndSymmetry"]["stamps"].AsArray();
@@ -2132,122 +2102,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA.Double("effectiveCampaignMinutes", -1), campAfter.EffectiveCampaignMinutes, 0.01);
             }
 
-            // Corridor Multi-Hop Round-Trip & Triangular Trade Loop Optimizer + Backhaul Seeder (engine #48)
-            {
-                var clSec = fx["corridorMultiHopTradeLoops"];
-                StudioGoodEntry MakeBulk(string id, string label)
-                {
-                    var g = new StudioGoodEntry { Id = id, Label = label, Stowage = "stow.bulk" };
-                    g.Measures["si.mass_kg"] = 1000.0;
-                    g.Measures["si.volume_l"] = 1000.0;
-                    return g;
-                }
-                var loopGoods = new List<StudioGoodEntry>
-                {
-                    MakeBulk("metals", "Metals"),
-                    MakeBulk("electronics", "Electronics"),
-                    MakeBulk("fuel_cells", "Fuel Cells"),
-                    MakeBulk("machinery", "Machinery"),
-                    MakeBulk("polymers", "Polymers"),
-                    MakeBulk("industrial_parts", "Industrial Parts"),
-                };
-                var loopDoc = JsonNode.Parse(@"{
-                    ""manifest"": { ""id"": ""tacsim.lane.loop_test"", ""version"": 1 },
-                    ""entries"": {
-                        ""ceres_port"": {
-                            ""kind"": ""port"",
-                            ""def"": {
-                                ""venue"": ""Ceres Freeport"", ""location"": ""ceres"",
-                                ""vendors"": [{
-                                    ""asks"": [{ ""good"": ""metals"", ""price_major"": 200 }, { ""good"": ""fuel_cells"", ""price_major"": 100 }, { ""good"": ""polymers"", ""price_major"": 120 }],
-                                    ""stock"": [{ ""good"": ""metals"", ""qty"": 200 }, { ""good"": ""fuel_cells"", ""qty"": 200 }, { ""good"": ""polymers"", ""qty"": 200 }],
-                                    ""bids"": [{ ""good"": ""electronics"", ""price_major"": 400, ""intake"": 200 }]
-                                }]
-                            }
-                        },
-                        ""mars_port"": {
-                            ""kind"": ""port"",
-                            ""def"": {
-                                ""venue"": ""Mars Orbital"", ""location"": ""mars"",
-                                ""vendors"": [{
-                                    ""asks"": [{ ""good"": ""electronics"", ""price_major"": 300 }],
-                                    ""stock"": [{ ""good"": ""electronics"", ""qty"": 200 }],
-                                    ""bids"": [{ ""good"": ""metals"", ""price_major"": 280, ""intake"": 200 }, { ""good"": ""machinery"", ""price_major"": 310, ""intake"": 200 }]
-                                }]
-                            }
-                        },
-                        ""stickney_port"": {
-                            ""kind"": ""port"",
-                            ""def"": {
-                                ""venue"": ""Stickney Yards"", ""location"": ""stickney"",
-                                ""vendors"": [{
-                                    ""asks"": [{ ""good"": ""machinery"", ""price_major"": 220 }],
-                                    ""stock"": [{ ""good"": ""machinery"", ""qty"": 200 }],
-                                    ""bids"": [{ ""good"": ""fuel_cells"", ""price_major"": 170, ""intake"": 200 }]
-                                }]
-                            }
-                        },
-                        ""vesta_port"": {
-                            ""kind"": ""port"",
-                            ""def"": {
-                                ""venue"": ""Vesta Depot"", ""location"": ""vesta"",
-                                ""vendors"": [{
-                                    ""asks"": [], ""stock"": [],
-                                    ""bids"": [{ ""good"": ""polymers"", ""price_major"": 200, ""intake"": 200 }]
-                                }]
-                            }
-                        },
-                        ""route.cm"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""mars"", ""duration_days"": 4, ""hazard"": 2 } },
-                        ""route.mc"": { ""kind"": ""route"", ""def"": { ""from"": ""mars"", ""to"": ""ceres"", ""duration_days"": 4, ""hazard"": 2 } },
-                        ""route.cs"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""stickney"", ""duration_days"": 4, ""hazard"": 2 } },
-                        ""route.sc"": { ""kind"": ""route"", ""def"": { ""from"": ""stickney"", ""to"": ""ceres"", ""duration_days"": 4, ""hazard"": 2 } },
-                        ""route.sm"": { ""kind"": ""route"", ""def"": { ""from"": ""stickney"", ""to"": ""mars"", ""duration_days"": 4, ""hazard"": 2 } },
-                        ""route.ms"": { ""kind"": ""route"", ""def"": { ""from"": ""mars"", ""to"": ""stickney"", ""duration_days"": 4, ""hazard"": 2 } },
-                        ""route.cv"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""vesta"", ""duration_days"": 4, ""hazard"": 2 } },
-                        ""route.vc"": { ""kind"": ""route"", ""def"": { ""from"": ""vesta"", ""to"": ""ceres"", ""duration_days"": 4, ""hazard"": 2 } }
-                    }
-                }");
-                var vBefore = TacSimCorridorVoyageModel.Simulate(loopDoc, loopGoods, "dray");
-                var lBefore = TacSimCorridorVoyageModel.PlanTradeLoops(vBefore);
-                var expB = clSec["beforeSeed"];
-                Assert.AreEqual(expB.Int("roundTripCount", -1), lBefore.RoundTripCount);
-                Assert.AreEqual(expB.Int("triangularLoopCount", -1), lBefore.TriangularLoopCount);
-                Assert.AreEqual(expB.Int("deadheadCount", -1), lBefore.DeadheadRoutes.Count);
-                Assert.AreEqual(expB.Int("twoWayBalanceScore", -1), lBefore.TwoWayBalanceScore);
-                Assert.IsNotNull(lBefore.BestLoop);
-                Assert.AreEqual(expB.Str("bestLoopKind", ""), lBefore.BestLoop.Kind);
-                var expPorts = expB["bestLoopPorts"].AsArray();
-                Assert.AreEqual(expPorts.Count, lBefore.BestLoop.PortIds.Count);
-                for (int i = 0; i < expPorts.Count; i++)
-                    Assert.AreEqual(expPorts[i].AsString(""), lBefore.BestLoop.PortIds[i]);
-                Assert.AreEqual(expB.Double("bestLoopTotalDays", -1), lBefore.BestLoop.TotalDays, 0.01);
-                Assert.AreEqual(expB.Int("bestLoopTotalNetCr", -1), lBefore.BestLoop.TotalNetProfitCr);
-                Assert.AreEqual(expB.Int("bestLoopNetPerDayCr", -1), lBefore.BestLoop.LoopNetPerDayCr);
-                Assert.AreEqual(expB.Int("bestLoopRiskAdjPerDayCr", -1), lBefore.BestLoop.RiskAdjustedPerDayCr);
-                Assert.AreEqual(expB.Int("bestLoopPeakCapitalCr", -1), lBefore.BestLoop.PeakCapitalRequiredCr);
-                var tri = lBefore.Loops.Find(l => l.Kind == "triangular");
-                Assert.IsNotNull(tri);
-                Assert.AreEqual(expB.Double("triangularTotalDays", -1), tri.TotalDays, 0.01);
-                Assert.AreEqual(expB.Int("triangularTotalNetCr", -1), tri.TotalNetProfitCr);
-                Assert.AreEqual(expB.Int("triangularNetPerDayCr", -1), tri.LoopNetPerDayCr);
-                Assert.AreEqual(expB.Int("triangularRiskAdjPerDayCr", -1), tri.RiskAdjustedPerDayCr);
-                Assert.AreEqual(expB.Str("deadheadBuyPort", ""), lBefore.DeadheadRoutes[0].Leg.BuyPortId);
-                Assert.AreEqual(expB.Str("deadheadSellPort", ""), lBefore.DeadheadRoutes[0].Leg.SellPortId);
-                Assert.AreEqual(expB.Int("deadheadRoundTripNetCr", -1), lBefore.DeadheadRoutes[0].DeadheadRoundTripNetCr);
-                Assert.AreEqual(expB.Int("deadheadNetPerDayCr", -1), lBefore.DeadheadRoutes[0].DeadheadNetPerDayCr);
-
-                var seededDoc = TacSimCorridorVoyageModel.SeedBackhaulReturnLeg(
-                    loopDoc, lBefore.DeadheadRoutes[0], out bool seededOk, "industrial_parts", 180.0, 35.0);
-                Assert.IsTrue(seededOk);
-                var lAfter = TacSimCorridorVoyageModel.PlanTradeLoops(
-                    TacSimCorridorVoyageModel.Simulate(seededDoc, loopGoods, "dray"));
-                var expA = clSec["afterSeed"];
-                Assert.AreEqual(expA.Int("roundTripCount", -1), lAfter.RoundTripCount);
-                Assert.AreEqual(expA.Int("triangularLoopCount", -1), lAfter.TriangularLoopCount);
-                Assert.AreEqual(expA.Int("deadheadCount", -1), lAfter.DeadheadRoutes.Count);
-                Assert.AreEqual(expA.Int("twoWayBalanceScore", -1), lAfter.TwoWayBalanceScore);
-            }
-
             // Arena Match Fairness & Hold-Mode Contestation Window Simulator + Auto-Balancer (engine #49)
             {
                 var afSec = fx["arenaMatchFairnessAndContestation"];
@@ -3314,7 +3168,7 @@ namespace TacSim.Tests
                 string cgDirty = string.Join("\n", new[]
                 {
                     "fn helper_live(v) {",
-                    "    return best_hostile(v);",
+                    "    return contact(v, 1);",
                     "}",
                     "",
                     "fn dead_legacy_scan(v) {",
@@ -6082,8 +5936,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(obhA.Int("repairedOrbitsAndPeriods", -1), obhHeal.RepairedOrbitsAndPeriods);
                 Assert.AreEqual(obhA.Int("repairedElements", -1), obhHeal.RepairedElements);
                 Assert.AreEqual(obhA.Int("repairedMetadata", -1), obhHeal.RepairedMetadata);
-                Assert.AreEqual(obhA.Int("synthesizedPresets", -1), obhHeal.SynthesizedPresets);
-                Assert.AreEqual(obhA.Int("filledCoverageGaps", -1), obhHeal.FilledCoverageGaps);
                 Assert.AreEqual(obhA.Int("totalChanges", -1), obhHeal.TotalChanges);
 
                 var obhAfter = obhHeal.AfterReadiness;
@@ -6541,7 +6393,7 @@ namespace TacSim.Tests
                 msrScriptDoc["repo_path"] = JsonNode.FromString("minds/broken.rhai");
                 msrScriptDoc["source"] = JsonNode.FromString(string.Join("\n", new[]
                 {
-                    "fn helper_live(v) { return best_hostile(v); }",
+                    "fn helper_live(v) { return contact(v, 1); }",
                     "fn dead_legacy(v) { return range_to(v, 0); }",
                     "/* unclosed note",
                 }));
@@ -10212,92 +10064,6 @@ namespace TacSim.Tests
                 AssertClcReport(
                     clcSec["expectedGapped"],
                     TacSimLookStudioModel.AuditCatalogLookCoverage(ContentStudioCatalog.Parse(clcSec["gappedCatalog"])));
-            }
-
-            // Multi-Hull Fleet Trade-Route Convoy Assignment & Profitability Matrix (engine #131)
-            {
-                var fcmSec = fx["fleetTradeAssignmentMatrix"];
-                var fcmGoods = new List<StudioGoodEntry>();
-                var fcmGoodsArr = fcmSec["goods"].AsArray();
-                for (int gi = 0; gi < fcmGoodsArr.Count; gi++)
-                {
-                    var gn = fcmGoodsArr[gi];
-                    var ge = new StudioGoodEntry
-                    {
-                        Id = gn.Str("id", ""),
-                        Label = gn.Str("label", ""),
-                        Stowage = gn.Str("stowage", ""),
-                    };
-                    var mObj = gn["measures"];
-                    if (mObj != null && mObj.IsObject)
-                    {
-                        foreach (var kv in mObj.AsObject())
-                            ge.Measures[kv.Key] = kv.Value.AsDouble(0.0);
-                    }
-                    fcmGoods.Add(ge);
-                }
-
-                void AssertFcmMatrix(JsonNode expFcm, StudioFleetTradeAssignmentMatrix actFcm)
-                {
-                    Assert.AreEqual(expFcm.Int("holdFillPct", -1), actFcm.HoldFillPct);
-                    Assert.AreEqual(expFcm.Double("fuelCostMultiplier", -1.0), actFcm.FuelCostMultiplier, 0.001);
-                    Assert.AreEqual(expFcm.Int("totalAssignedLegs", -1), actFcm.TotalAssignedLegs);
-                    Assert.AreEqual(expFcm.Int("activeHullCount", -1), actFcm.ActiveHullCount);
-                    Assert.AreEqual(expFcm.Str("dominantHullId", ""), actFcm.DominantHullId);
-                    Assert.AreEqual(expFcm.Int("dominantHullSharePct", -1), actFcm.DominantHullSharePct);
-                    Assert.AreEqual(expFcm.Int("combinedConvoyDailyNetCr", -1), actFcm.CombinedConvoyDailyNetCr);
-                    Assert.AreEqual(expFcm.Int("hullDiversityScore", -1), actFcm.HullDiversityScore);
-                    Assert.AreEqual(expFcm.Str("grade", ""), actFcm.Grade);
-                    Assert.AreEqual(expFcm.Str("summary", ""), actFcm.Summary);
-                    Assert.AreEqual(expFcm.Str("markdownMatrix", ""), actFcm.MarkdownMatrix);
-
-                    var expObs = expFcm["obsoleteHullIds"].AsArray();
-                    Assert.AreEqual(expObs.Count, actFcm.ObsoleteHullIds.Count);
-                    for (int oi = 0; oi < expObs.Count; oi++)
-                        Assert.AreEqual(expObs[oi].AsString(""), actFcm.ObsoleteHullIds[oi]);
-
-                    var expRows = expFcm["hullRows"].AsArray();
-                    Assert.AreEqual(expRows.Count, actFcm.HullRows.Count);
-                    for (int ri = 0; ri < expRows.Count; ri++)
-                    {
-                        var er = expRows[ri];
-                        var ar = actFcm.HullRows[ri];
-                        Assert.AreEqual(er.Str("hullId", ""), ar.HullId);
-                        Assert.AreEqual(er.Str("hullLabel", ""), ar.HullLabel);
-                        Assert.AreEqual(er.Int("profitableLegCount", -1), ar.ProfitableLegCount);
-                        Assert.AreEqual(er.Int("incompatibleLegCount", -1), ar.IncompatibleLegCount);
-                        Assert.AreEqual(er.Int("medianNetPerDayCr", -1), ar.MedianNetPerDayCr);
-                        Assert.AreEqual(er.Str("bestLegGoodId", ""), ar.BestLegGoodId);
-                        Assert.AreEqual(er.Int("bestLegNetPerDayCr", -1), ar.BestLegNetPerDayCr);
-                        Assert.AreEqual(er.Int("bestLegRiskAdjPerDayCr", -1), ar.BestLegRiskAdjPerDayCr);
-                        Assert.AreEqual(er.Int("bestLoopNetPerDayCr", -1), ar.BestLoopNetPerDayCr);
-                        Assert.AreEqual(er.Int("wonLegCount", -1), ar.WonLegCount);
-                        Assert.AreEqual(er.Bool("obsolete", false), ar.Obsolete);
-                    }
-
-                    var expAsgn = expFcm["assignments"].AsArray();
-                    Assert.AreEqual(expAsgn.Count, actFcm.Assignments.Count);
-                    for (int ai = 0; ai < expAsgn.Count; ai++)
-                    {
-                        var ea = expAsgn[ai];
-                        var aa = actFcm.Assignments[ai];
-                        Assert.AreEqual(ea.Str("goodId", ""), aa.GoodId);
-                        Assert.AreEqual(ea.Str("buyPortId", ""), aa.BuyPortId);
-                        Assert.AreEqual(ea.Str("sellPortId", ""), aa.SellPortId);
-                        Assert.AreEqual(ea.Str("recommendedHullId", ""), aa.RecommendedHullId);
-                        Assert.AreEqual(ea.Int("bestRiskAdjPerDayCr", -1), aa.BestRiskAdjPerDayCr);
-                        Assert.AreEqual(ea.Int("bestNetPerDayCr", -1), aa.BestNetPerDayCr);
-                        Assert.AreEqual(ea.Str("runnerUpHullId", ""), aa.RunnerUpHullId);
-                        Assert.AreEqual(ea.Int("advantagePct", -1), aa.AdvantagePct);
-                    }
-                }
-
-                AssertFcmMatrix(
-                    fcmSec["expectedDiverse"],
-                    TacSimCorridorVoyageModel.BuildFleetTradeAssignmentMatrix(fcmSec["diverseDoc"], fcmGoods));
-                AssertFcmMatrix(
-                    fcmSec["expectedNarrow"],
-                    TacSimCorridorVoyageModel.BuildFleetTradeAssignmentMatrix(fcmSec["narrowDoc"], fcmGoods, 80, 1.25));
             }
 
             // Variant Family Batch Cloner & Multi-Tier Spec Generator (engine #132)
