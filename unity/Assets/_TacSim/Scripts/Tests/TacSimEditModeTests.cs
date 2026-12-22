@@ -28759,9 +28759,6 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 StringAssert.Contains("OPENING (-80m/s)", hud.Overlays.SpaceLockSummaryText);
-                emittedSpaceCmds.Clear();
-                Assert.IsTrue(hud.Overlays.ClickSpaceInterceptActionForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/guidance intercept" }, emittedSpaceCmds);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -28961,7 +28958,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("HEADING 225 QUIET", evadeHdg);
                 Assert.AreEqual("SPEED 72 QUIET", evadeSpd);
 
-                // Wave BY: Bingo Delta-V danger escalation (< 35 m/s) & Past Reach Close Intercept flag
+                // Wave BY: Bingo Delta-V danger escalation (< 35 m/s) & Past Reach badge
                 var bingoAlerts = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(
                     hasHullVitals: true, hullPct: 90, heatPermille: 200, deltaVMps: 20, mounts: null);
                 Assert.AreEqual(1, bingoAlerts.Count);
@@ -28971,7 +28968,7 @@ namespace TacSim.Tests
                 var pastReachSol = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(
                     new[] { new TacSim.Space.SpaceMountTelemetry { Id = "laser_1", Family = "laser", State = "past_reach", Mode = "offense" } },
                     hasLock: true, lockId: "raider_bx");
-                Assert.IsTrue(pastReachSol.NeedsCloseIntercept);
+                Assert.AreEqual("past_reach", pastReachSol.Kind);
 
                 // Wave BZ: Shortest reload countdowns (Ground + Space) & Unity 1-click Space tactical advisory action button
                 string bzSpaceBadge = TacSim.Space.TacSimSpaceCombatTactics.FormatCombatReadinessBadge(new[]
@@ -29002,9 +28999,9 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
-                Assert.AreEqual("INTERCEPT", hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
-                Assert.IsTrue(hud.Overlays.ClickSpaceAdvisoryActionForTests());
-                CollectionAssert.Contains(emittedSpaceCmds, "+helm/guidance intercept");
+                emittedSpaceCmds.Clear();
+                hud.Overlays.ClickSpaceAdvisoryActionForTests();
+                CollectionAssert.IsEmpty(emittedSpaceCmds, "The server refuses a guidance mode in a bubble, so none is offered");
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -30672,8 +30669,8 @@ namespace TacSim.Tests
                     Assert.IsTrue(hud.Overlays.ClickSpaceEvadeStbdForTests());
                     CollectionAssert.Contains(enCmds, "+helm/heading 45,20");
                     CollectionAssert.Contains(enCmds, "+helm/heading 45,0");
-                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,-1000,0,0");
-                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,0,-1000,0");
+                    CollectionAssert.Contains(enCmds, "+helm/thrust 0", "A ship at rest has nothing to brake");
+                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,-707,707,0", "Starboard of yaw 45");
                 }
                 finally
                 {
@@ -34250,7 +34247,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.ClickSpaceAdvisoryActionForTests());
                 Assert.AreEqual("+helm/thrust 0", cmds[cmds.Count - 1]);
 
-                // 2. Past-reach INTERCEPT advisory disables when propellant is exhausted (0 dV)
+                // 2. Past reach offers no order: the server refuses a guidance mode in a bubble
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""thrust_permille"": 0, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
@@ -34260,8 +34257,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.AreEqual("INTERCEPT", overlays.SpaceAdvisoryButtonLabelSnapshot);
-                Assert.IsFalse(overlays.IsSpaceAdvisoryInteractable, "INTERCEPT advisory must disable at 0 dV");
+                Assert.AreEqual(string.Empty, overlays.SpaceAdvisoryButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsSpaceAdvisoryInteractable);
 
                 // 3. Space combat engagement log surfaces 1-click LOCK button for newest filtered event with valid TargetId
                 overlays.ClearSpaceCombatLogForTests();
@@ -38638,17 +38635,17 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"), "INTERCEPT must disable at 0 dV");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("run_picket"), "RUN PICKET must disable at 0 dV");
 
-                // 2. With propellant & active throttle but no lock/rock, torch presets enable while INTERCEPT/MATCH stay guarded
+                // 2. With propellant & active throttle but no bubble, the torch presets and the guidance modes enable
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 400, ""thrust_permille"": 350, ""emcon"": ""standard""
                 }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("0%"), "0% button must enable while burning");
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("70%"), "70% button must enable with propellant");
-                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"), "INTERCEPT must stay disabled without a locked target");
-                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"), "MATCH must stay disabled without a lock or selected rock");
+                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
+                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
 
-                // Locking a target unlocks INTERCEPT and MATCH
+                // In a bubble the server refuses every guidance mode, locked target or not
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_iy"",
                     ""contacts"": [
@@ -38657,8 +38654,8 @@ namespace TacSim.Tests
                     ]
                 }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
-                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
-                Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
+                Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
 
                 // 3. Active 6-DOF docking switches helm Dock button to ABORT DOCK and powers 4 interactive docking HUD buttons (even while KeyboardSuspended is true)
                 coord.SpaceStage.StartDockingFromFeed(JsonNode.Parse(@"{

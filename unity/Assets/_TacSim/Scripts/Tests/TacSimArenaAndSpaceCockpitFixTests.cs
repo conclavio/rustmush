@@ -89,6 +89,32 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B123_OnlyAnIncomingTorpedoRaisesTheAlarm()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var onPanel = typeof(TacSimGameCoordinator).GetMethod("HandleServerPanelUpdated", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(onPanel);
+            void Holotank(string torpedoes) => onPanel.Invoke(coord, new object[]
+            {
+                "space.holotank",
+                JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
+                    { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                    { ""id"": ""raider"", ""relation"": ""hostile"", ""x_km"": 40, ""y_km"": 0, ""z_km"": 0 } ],
+                    ""torpedoes"": [" + torpedoes + "] }")
+            });
+            const string own = @"{ ""id"": ""t1"", ""friendly"": true, ""x_km"": 5, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 30 }";
+            const string hostile = @"{ ""id"": ""t2"", ""x_km"": 30, ""y_km"": 0, ""z_km"": 0, ""tti_s"": 20 }";
+
+            Holotank(own);
+            Assert.AreEqual(1, coord.SpaceStage.OutboundTorpedoCount);
+            StringAssert.DoesNotContain("INCOMING", coord.Hud.FloatingCallouts.LastShownText);
+
+            Holotank(own + "," + hostile);
+            Assert.AreEqual("INCOMING TORPEDO (1)", coord.Hud.FloatingCallouts.LastShownText);
+        }
+
+        [Test]
         public void B134_RuleTermsAreReadWhereTheServerPutsThem()
         {
             var arena = _root.AddComponent<OocArenaController>();
@@ -162,6 +188,77 @@ namespace TacSim.Tests
             arena.ApplyLiveCockpitFrame(JsonNode.Parse(Frame(30)));
             Assert.AreEqual(50, arena.State.ArmorFrontPct, "30 of 80 on the hull and 20 of 20 on the turret");
             Assert.AreEqual("FRONT 50", hit, "A hit on the hull front must reach the alert although the turret front is whole");
+        }
+
+        [TestCase(0f, 0f, 1, 0, 0, "1000,0,0")]
+        [TestCase(90f, 0f, 1, 0, 0, "0,1000,0")]
+        [TestCase(180f, 0f, 0, 1, 0, "0,-1000,0")]
+        [TestCase(0f, 0f, 0, 1, 0, "0,1000,0")]
+        [TestCase(90f, 0f, 0, 1, 0, "-1000,0,0")]
+        [TestCase(90f, 30f, 1, 0, 0, "0,866,500")]
+        [TestCase(0f, 30f, 0, 0, 1, "-500,0,866")]
+        public void B006_ABurnInAFightFollowsTheShipsNose(float yaw, float pitch, int ahead, int starboard, int up, string axis)
+        {
+            Assert.AreEqual("+helm/thrust 500," + axis,
+                TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(ahead * 5, starboard * 5, up * 5, 10, false, yaw, pitch));
+        }
+
+        private SpaceFlightController SpaceFight(string emcon = "standard")
+        {
+            var space = _root.AddComponent<SpaceFlightController>();
+            space.BuildSpaceStage(null);
+            // The ship drifts along +x at 200 m/s with its nose on yaw 90.
+            space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
+                { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.2, ""vy_kms"": 0, ""vz_kms"": 0 },
+                { ""id"": ""raider"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.7, ""vy_kms"": 0, ""vz_kms"": 0 } ] }"));
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""thrust_permille"": 100,
+                ""yaw_deg"": 90, ""pitch_deg"": 0, ""emcon"": """ + emcon + @""",
+                ""fire"": { ""lock_id"": ""raider"", ""lock"": { ""id"": ""raider"", ""label"": ""Raider"", ""range_m"": 20000, ""facet"": ""front"" },
+                    ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""past_reach"", ""ready_in_ms"": 0, ""mode"": ""offense"" }] } }"));
+            Assert.IsTrue(space.IsInActiveSpaceBubble());
+            return space;
+        }
+
+        [Test]
+        public void B006_TheEvadeAndBrakeButtonsPushTheWayTheirLabelsSay()
+        {
+            var hud = BuildHud(null, SpaceFight());
+            var sent = new List<string>();
+            hud.Overlays.OnCommandRequested += sent.Add;
+            Assert.IsTrue(hud.Overlays.ClickSpaceEvadeStbdForTests());
+            Assert.IsTrue(hud.Overlays.ClickSpaceEvadeUpForTests());
+            Assert.IsTrue(hud.Overlays.ClickSpaceBrakeBurnForTests());
+            CollectionAssert.AreEqual(new[] { "+helm/thrust 500,-1000,0,0", "+helm/thrust 500,0,0,1000", "+helm/thrust 500,-1000,0,0" }, sent);
+            Assert.AreEqual("+helm/thrust 0", TacSimSpaceCombatTactics.BuildBubbleBrakeCommand(Vector3.zero), "A ship at rest has nothing to brake");
+        }
+
+        [Test]
+        public void B007_NoGuidanceOrderIsOfferedInABubble()
+        {
+            var space = SpaceFight("combat");
+            var hud = BuildHud(null, space);
+            var sent = new List<string>();
+            hud.Overlays.OnCommandRequested += sent.Add;
+            hud.Overlays.SetHelmSeatedVisible(true);
+            hud.Overlays.RefreshSpaceFireCard();
+            StringAssert.Contains("PAST REACH", hud.Overlays.SpaceLockSummaryText);
+            StringAssert.Contains("OPENING", hud.Overlays.SpaceLockSummaryText);
+            Assert.AreEqual(string.Empty, hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
+            Assert.IsFalse(hud.Overlays.ClickSpaceAdvisoryActionForTests());
+            CollectionAssert.IsEmpty(sent);
+
+            hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+            foreach (string key in new[] { "prograde", "retro", "intercept", "match" })
+                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests(key), key);
+            StringAssert.Contains("NO GUIDANCE IN BUBBLE", hud.HelmStatusSnapshot);
+
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));
+            space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""refused"": true }"));
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500 }"));
+            hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+            foreach (string key in new[] { "prograde", "retro", "intercept", "match" })
+                Assert.IsTrue(hud.GetHelmOpsButtonInteractableForTests(key), key);
+            StringAssert.DoesNotContain("NO GUIDANCE", hud.HelmStatusSnapshot);
         }
     }
 }

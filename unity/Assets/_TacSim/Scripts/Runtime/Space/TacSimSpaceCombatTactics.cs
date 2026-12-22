@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using TacSim.Net;
+using UnityEngine;
 
 namespace TacSim.Space
 {
@@ -114,22 +115,49 @@ namespace TacSim.Space
         /// <summary>
         /// Review B-06: Server refuses `+helm/burn` inside an active space bubble; use directional
         /// `+helm/thrust 500,<dx>,<dy>,<dz>` in bubble combat and `+helm/burn` in decoupled free flight.
+        /// The push is given along the ship's own nose, starboard side and top. The server reads the thrust
+        /// line along the axes of the map, so in a bubble the push is turned by the ship's yaw and pitch
+        /// first (roll is not counted). The free-flight feeds carry no heading of the hull, so a burn there
+        /// is sent as it was given.
         /// </summary>
         public static string BuildSpaceManeuverBurnCommand(
-            int axMps2,
-            int ayMps2,
-            int azMps2,
+            int aheadMps2,
+            int starboardMps2,
+            int upMps2,
             int durationIcSec = 10,
-            bool inFreeFlight = false)
+            bool inFreeFlight = false,
+            float shipYawDeg = 0f,
+            float shipPitchDeg = 0f)
         {
             if (inFreeFlight)
-                return BuildCombatBurnCommand(axMps2, ayMps2, azMps2, durationIcSec);
-            double mag = Math.Sqrt((double)axMps2 * axMps2 + (double)ayMps2 * ayMps2 + (double)azMps2 * azMps2);
+                return BuildCombatBurnCommand(aheadMps2, starboardMps2, upMps2, durationIcSec);
+            // The same axes as the server's select_facet_for_attack (space/bubble.rs): starboard is +y at yaw 0.
+            double cy = Math.Cos(shipYawDeg * Math.PI / 180.0), sy = Math.Sin(shipYawDeg * Math.PI / 180.0);
+            double cp = Math.Cos(shipPitchDeg * Math.PI / 180.0), sp = Math.Sin(shipPitchDeg * Math.PI / 180.0);
+            double level = aheadMps2 * cp - upMps2 * sp;
+            return FormatHalfThrustAlong(
+                level * cy - starboardMps2 * sy,
+                level * sy + starboardMps2 * cy,
+                aheadMps2 * sp + upMps2 * cp);
+        }
+
+        /// <summary>
+        /// Half thrust against the ship's own velocity in the bubble, or thrust off when the ship is at rest.
+        /// `ownVelocityUnityMps` is `SpaceFlightController.OwnVelocityUnityMps` (map x is its z, y its x, z its y).
+        /// </summary>
+        public static string BuildBubbleBrakeCommand(Vector3 ownVelocityUnityMps) =>
+            ownVelocityUnityMps.magnitude < 1f
+                ? "+helm/thrust 0"
+                : FormatHalfThrustAlong(-ownVelocityUnityMps.z, -ownVelocityUnityMps.x, -ownVelocityUnityMps.y);
+
+        private static string FormatHalfThrustAlong(double x, double y, double z)
+        {
+            double mag = Math.Sqrt(x * x + y * y + z * z);
             if (mag < 1e-6)
                 return "+helm/thrust 0";
-            int dx = Math.Max(-1000, Math.Min(1000, (int)Math.Round(axMps2 * 1000.0 / mag)));
-            int dy = Math.Max(-1000, Math.Min(1000, (int)Math.Round(ayMps2 * 1000.0 / mag)));
-            int dz = Math.Max(-1000, Math.Min(1000, (int)Math.Round(azMps2 * 1000.0 / mag)));
+            int dx = (int)Math.Round(x * 1000.0 / mag);
+            int dy = (int)Math.Round(y * 1000.0 / mag);
+            int dz = (int)Math.Round(z * 1000.0 / mag);
             return $"+helm/thrust 500,{dx},{dy},{dz}";
         }
 
@@ -1065,7 +1093,6 @@ namespace TacSim.Space
             public string Kind;
             public string RichBadge;
             public bool NeedsOffenseSwitch;
-            public bool NeedsCloseIntercept;
         }
 
         public static SpaceEngagementSolutionResult EvaluateSpaceEngagementSolution(
@@ -1141,7 +1168,7 @@ namespace TacSim.Space
             if (hasTooHot)
                 return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "thermal_hold", RichBadge = "<color=#FF9955><b>THERMAL HOLD</b></color>" };
             if (hasPastReach)
-                return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "past_reach", RichBadge = "<color=#FFCC55><b>PAST REACH — CLOSE</b></color>", NeedsCloseIntercept = true };
+                return lockedIsNonThreat ? res : new SpaceEngagementSolutionResult { Valid = true, Kind = "past_reach", RichBadge = "<color=#FFCC55><b>PAST REACH — CLOSE</b></color>" };
             if (hasEmpty)
                 return new SpaceEngagementSolutionResult { Valid = true, Kind = "ordnance_dry", RichBadge = "<color=#FF7766><b>ORDNANCE DRY</b></color>" };
             if (hasDown)
@@ -1191,9 +1218,12 @@ namespace TacSim.Space
             public bool Valid;
             public string Kind;
             public string RichBadge;
-            public string ActionCommand;
         }
 
+        /// <summary>
+        /// Badges only. The orders that would answer them (`+helm/guidance match` and `intercept`) work in
+        /// free flight alone, and a lock exists only in a bubble, so no button is offered.
+        /// </summary>
         public static SpaceInterceptAdvisoryResult EvaluateSpaceInterceptAdvisory(
             bool hasLock,
             long rangeM,
@@ -1202,7 +1232,7 @@ namespace TacSim.Space
             int closingMps,
             bool lockedIsNonThreat = false)
         {
-            var res = new SpaceInterceptAdvisoryResult { Kind = string.Empty, RichBadge = string.Empty, ActionCommand = string.Empty };
+            var res = new SpaceInterceptAdvisoryResult { Kind = string.Empty, RichBadge = string.Empty };
             if (!hasLock) return res;
 
             if (hasClosingSpeed && closingMps >= 150 && rangeM > 0 && rangeM <= 15000)
@@ -1211,8 +1241,7 @@ namespace TacSim.Space
                 {
                     Valid = true,
                     Kind = "overshoot",
-                    RichBadge = $"<color=#FF9955><b>OVERSHOOT (+{closingMps}m/s)</b></color>",
-                    ActionCommand = "+helm/guidance match"
+                    RichBadge = $"<color=#FF9955><b>OVERSHOOT (+{closingMps}m/s)</b></color>"
                 };
             }
             if (hasClosingSpeed && closingMps <= -25)
@@ -1221,8 +1250,7 @@ namespace TacSim.Space
                 {
                     Valid = true,
                     Kind = "opening",
-                    RichBadge = $"<color=#FFCC55><b>OPENING ({closingMps}m/s)</b></color>",
-                    ActionCommand = "+helm/guidance intercept"
+                    RichBadge = $"<color=#FFCC55><b>OPENING ({closingMps}m/s)</b></color>"
                 };
             }
             if (!lockedIsNonThreat)
@@ -1234,8 +1262,7 @@ namespace TacSim.Space
                     {
                         Valid = true,
                         Kind = "weak_band",
-                        RichBadge = $"<color=#66FFAA><b>WEAK BAND: {f.ToUpperInvariant()}</b></color>",
-                        ActionCommand = string.Empty
+                        RichBadge = $"<color=#66FFAA><b>WEAK BAND: {f.ToUpperInvariant()}</b></color>"
                     };
                 }
             }
@@ -1325,8 +1352,7 @@ namespace TacSim.Space
 
         public static SpaceTacticalAdvisoryAction ResolveSpaceTacticalAdvisoryAction(
             SpaceEmconAdvisoryResult emconAdv,
-            SpaceEngagementSolutionResult solution,
-            SpaceInterceptAdvisoryResult interceptAdv)
+            SpaceEngagementSolutionResult solution)
         {
             if (emconAdv.Valid && emconAdv.Kind == "sensors_cold" && !string.IsNullOrEmpty(emconAdv.ActionCommand))
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "EMCON COMBAT", Command = emconAdv.ActionCommand };
@@ -1334,12 +1360,6 @@ namespace TacSim.Space
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "LASER OFFENSE", Command = "+tac/pdc offense" };
             if (solution.Valid && solution.Kind == "thermal_hold")
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "CUT THRUST", Command = "+helm/thrust 0" };
-            if (interceptAdv.Valid && interceptAdv.Kind == "overshoot" && !string.IsNullOrEmpty(interceptAdv.ActionCommand))
-                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "MATCH VEL", Command = interceptAdv.ActionCommand };
-            if (interceptAdv.Valid && interceptAdv.Kind == "opening" && !string.IsNullOrEmpty(interceptAdv.ActionCommand))
-                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "INTERCEPT", Command = interceptAdv.ActionCommand };
-            if (solution.Valid && solution.NeedsCloseIntercept)
-                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "INTERCEPT", Command = "+helm/guidance intercept" };
             if (emconAdv.Valid && emconAdv.Kind == "hot_signature" && !string.IsNullOrEmpty(emconAdv.ActionCommand))
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "EMCON STD", Command = emconAdv.ActionCommand };
             return new SpaceTacticalAdvisoryAction { ButtonLabel = string.Empty, Command = string.Empty };

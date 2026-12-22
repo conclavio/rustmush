@@ -1219,16 +1219,21 @@ namespace TacSim.UI
         private bool IsSpaceInDecoupledFreeFlight() =>
             _spaceDecoupled && (_space == null || !_space.IsInActiveSpaceBubble());
 
+        /// <summary>The burn line for a push along the ship's own nose, starboard side and top.</summary>
+        private string SpaceManeuverBurn(int ahead, int starboard, int up) =>
+            TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(ahead, starboard, up, 10, IsSpaceInDecoupledFreeFlight(),
+                _space != null ? _space.ShipYawDeg : 0f, _space != null ? _space.ShipPitchDeg : 0f);
+
         public bool ClickSpaceEvadeUpForTests()
         {
             if (_space == null) return false;
-            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 0, 5, 10, IsSpaceInDecoupledFreeFlight()));
+            OnCommandRequested?.Invoke(SpaceManeuverBurn(0, 0, 5));
             return true;
         }
         public bool ClickSpaceEvadeDownForTests()
         {
             if (_space == null) return false;
-            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 0, -5, 10, IsSpaceInDecoupledFreeFlight()));
+            OnCommandRequested?.Invoke(SpaceManeuverBurn(0, 0, -5));
             return true;
         }
         public bool ClickSpacePitchDownForTests()
@@ -1250,13 +1255,15 @@ namespace TacSim.UI
         public bool ClickSpaceBrakeBurnForTests()
         {
             if (_space == null) return false;
-            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(-5, 0, 0, 10, IsSpaceInDecoupledFreeFlight()));
+            OnCommandRequested?.Invoke(IsSpaceInDecoupledFreeFlight()
+                ? SpaceManeuverBurn(-5, 0, 0)
+                : TacSimSpaceCombatTactics.BuildBubbleBrakeCommand(_space.OwnVelocityUnityMps));
             return true;
         }
         public bool ClickSpaceEvadeStbdForTests()
         {
             if (_space == null) return false;
-            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, -5, 0, 10, IsSpaceInDecoupledFreeFlight()));
+            OnCommandRequested?.Invoke(SpaceManeuverBurn(0, 5, 0));
             return true;
         }
 
@@ -1270,7 +1277,7 @@ namespace TacSim.UI
         {
             if (_spaceTorpedoAlertBar == null || !_spaceTorpedoAlertBar.activeSelf) return false;
             if (_spaceTorpEvadeBtn != null && !_spaceTorpEvadeBtn.interactable) return false;
-            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 5, 0, 10, IsSpaceInDecoupledFreeFlight()));
+            OnCommandRequested?.Invoke(SpaceManeuverBurn(0, -5, 0));
             return true;
         }
         public bool ClickTowNearestDerelictForTests()
@@ -1391,19 +1398,6 @@ namespace TacSim.UI
                 return true;
             }
             return false;
-        }
-        public bool ClickSpaceInterceptActionForTests()
-        {
-            if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
-            bool hasLock = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
-            long rangeM = _space.ActiveLock != null ? _space.ActiveLock.RangeM : 0L;
-            string facet = _space.ActiveLock != null ? _space.ActiveLock.Facet : string.Empty;
-            bool hasClose = _space.TryGetLockedContactClosingSpeedMps(out int closeMps);
-            bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
-            var adv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock, rangeM, facet, hasClose, closeMps, lockNonThreat);
-            if (!adv.Valid || string.IsNullOrEmpty(adv.ActionCommand)) return false;
-            OnCommandRequested?.Invoke(adv.ActionCommand);
-            return true;
         }
         public bool ClickSpaceEmconAdvisoryForTests()
         {
@@ -4568,7 +4562,7 @@ namespace TacSim.UI
             SetRect(torpAutoBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 0f), new Vector2(0.82f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
             var torpAutoLbl = torpAutoBtn.GetComponentInChildren<Text>();
             if (torpAutoLbl != null) torpAutoLbl.fontSize = 8;
-            var torpEvadeBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "EVADE", new Color(0.46f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 5, 0, 10, IsSpaceInDecoupledFreeFlight())));
+            var torpEvadeBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "EVADE", new Color(0.46f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke(SpaceManeuverBurn(0, -5, 0)));
             _spaceTorpEvadeBtn = torpEvadeBtn;
             SetRect(torpEvadeBtn.GetComponent<RectTransform>(), new Vector2(0.82f, 0f), new Vector2(1f, 1f), new Vector2(2f, 2f), new Vector2(-4f, -2f));
             var torpEvadeLbl = torpEvadeBtn.GetComponentInChildren<Text>();
@@ -4683,12 +4677,12 @@ namespace TacSim.UI
             }));
             _spaceAttitudeBtns.Add(AddSpaceManeuverBtn("PIT -10", new Color(0.16f, 0.30f, 0.44f), () => ClickSpacePitchDownForTests()));
             _spaceAttitudeBtns.Add(AddSpaceManeuverBtn("PIT +10", new Color(0.16f, 0.30f, 0.44f), () => ClickSpacePitchUpForTests()));
-            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(5, 0, 0, 10, IsSpaceInDecoupledFreeFlight()))));
+            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(SpaceManeuverBurn(5, 0, 0))));
             _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("BRK -5", new Color(0.42f, 0.24f, 0.16f), () => ClickSpaceBrakeBurnForTests()));
             _spaceManeuverCutThrustBtn = AddSpaceManeuverBtn("CUT 0%", new Color(0.46f, 0.20f, 0.18f), () => ClickSpaceCutThrustForTests());
             _spaceManeuverCutThrustBg = _spaceManeuverCutThrustBtn.GetComponent<Image>();
             _spaceManeuverCutThrustLabel = _spaceManeuverCutThrustBtn.GetComponentInChildren<Text>();
-            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 5, 0, 10, IsSpaceInDecoupledFreeFlight()))));
+            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(SpaceManeuverBurn(0, -5, 0))));
             _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVD STB", new Color(0.36f, 0.28f, 0.14f), () => ClickSpaceEvadeStbdForTests()));
             _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVADE UP", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeUpForTests()));
             _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVADE DN", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeDownForTests()));
@@ -5242,17 +5236,13 @@ namespace TacSim.UI
             bool dockingActiveEarly = _space.IsDockingActive;
             if (_spaceAdvisoryBtn != null)
             {
-                var advAct = TacSimSpaceCombatTactics.ResolveSpaceTacticalAdvisoryAction(activeEmconAdv, activeSol, activeInterceptAdv);
+                var advAct = TacSimSpaceCombatTactics.ResolveSpaceTacticalAdvisoryAction(activeEmconAdv, activeSol);
                 _boundSpaceAdvisoryCmd = advAct.Valid ? advAct.Command : string.Empty;
                 _spaceAdvisoryBtn.gameObject.SetActive(advAct.Valid);
-                bool advNeedsDv = advAct.Valid &&
-                    (advAct.Command.StartsWith("+helm/guidance", StringComparison.Ordinal) ||
-                     advAct.Command.StartsWith("+helm/approach", StringComparison.Ordinal) ||
-                     advAct.Command.StartsWith("+helm/match", StringComparison.Ordinal));
                 bool advCutIdle = advAct.Valid &&
                     string.Equals(advAct.Command, "+helm/thrust 0", StringComparison.Ordinal) &&
                     _space.ThrottlePermille <= 0;
-                _spaceAdvisoryBtn.interactable = !hullWrecked && advAct.Valid && !(advNeedsDv && (!hasBurnDv || dockingActiveEarly)) && !advCutIdle;
+                _spaceAdvisoryBtn.interactable = !hullWrecked && advAct.Valid && !advCutIdle;
                 if (advAct.Valid && _spaceAdvisoryLabel != null)
                     _spaceAdvisoryLabel.text = advAct.ButtonLabel;
             }

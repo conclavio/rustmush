@@ -6972,14 +6972,14 @@ namespace TacSim.Core
                     break;
                 case "space.holotank":
                 {
-                    int prevTorps = SpaceStage.LiveTorpedoCount;
+                    int prevTorps = SpaceStage.IncomingTorpedoCount;
                     ShipInterior.PopulateHoloBlips(data);
                     SpaceStage.ApplyHolotankFeed(data);
-                    if (SpaceStage.LiveTorpedoCount > prevTorps)
+                    if (SpaceStage.IncomingTorpedoCount > prevTorps)
                     {
                         Audio?.PlayRedAlertKlaxon();
                         Hud?.FloatingCallouts?.ShowCallout(
-                            $"INCOMING TORPEDO ({SpaceStage.LiveTorpedoCount})",
+                            $"INCOMING TORPEDO ({SpaceStage.IncomingTorpedoCount})",
                             new Color(1f, 0.30f, 0.22f, 1f),
                             2.2f);
                     }
