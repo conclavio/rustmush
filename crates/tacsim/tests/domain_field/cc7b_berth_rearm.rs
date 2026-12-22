@@ -126,12 +126,16 @@ fn available(rig: &Rig, who: ObjId) -> i64 {
 /// The labour of `rounds` at the workshop where `hull` stands: the tariff's per-round cost at
 /// the operator's multiplier, as the quote prices it.
 fn labour(rig: &Rig, hull: ObjId, rounds: u64) -> u64 {
+    rounds * tariff(rig, hull).cost_per_ammo_round
+}
+
+/// The workshop's tariff where `hull` stands, at its operator's multiplier.
+fn tariff(rig: &Rig, hull: ObjId) -> mush_tactics::field_ops::WorkshopFacilityTariff {
     let facility = tacsim::port::bay_work::facility_of(rig.tw.world(), hull).expect("a facility");
-    let tariff = tacsim::definitions::workshop::workshop_tariff()
+    tacsim::definitions::workshop::workshop_tariff()
         .expect("the tariff")
         .with_multiplier_permille(facility.multiplier_permille)
-        .expect("the multiplier");
-    rounds * tariff.cost_per_ammo_round
+        .expect("the multiplier")
 }
 
 /// The price of one unit of `good` from the stores, minor: its catalogue reference.
@@ -332,8 +336,8 @@ async fn cc7b_a_rearm_her_hold_and_the_stores_cannot_cover_is_refused() {
     assert_eq!(held(&rig, hull)["pdc_dorsal"].left, stow - 1_500);
 }
 
-/// A crit on record (`tacsim.space.subsystems`): her dorsal rotary stripped, as a check-in from
-/// a bubble writes it.
+/// Crits on record (`tacsim.space.subsystems`): her drive, her sensors and her dorsal rotary, as
+/// a check-in from a bubble writes them.
 fn crit_record(u: &mush_tactics::TacticalUnit) -> mush_tactics::UnitMutationOp {
     let schema = u
         .capabilities()
@@ -344,7 +348,11 @@ fn crit_record(u: &mush_tactics::TacticalUnit) -> mush_tactics::UnitMutationOp {
         key: crits_key(),
         rules: mush_core::RulesValue::new(
             schema,
-            serde_json::json!({ "crits": [], "stripped_pdcs": ["pdc_dorsal"], "slow_pct": 100 }),
+            serde_json::json!({
+                "crits": ["DriveDegraded", "PdcOffline", "SensorDegraded"],
+                "stripped_pdcs": ["pdc_dorsal"],
+                "slow_pct": 100,
+            }),
         )
         .expect("the record"),
     }
@@ -370,9 +378,11 @@ fn sink(rig: &Rig, hull: ObjId) -> Option<(i64, i64)> {
 
 /// **48e review rounds:G4 and G5: a repair clears her crits and her radiator; a rearm does not.**
 /// A rearm-only order loads rounds and leaves the crit record and the heat sink as they were,
-/// where it once healed the radiator for the labor of a few rounds (G5). An armour repair clears
-/// the crits, where the work once revoked them on its own copy of the hull and never wrote it
-/// (G4).
+/// where it once healed the radiator for the labor of a few rounds (G5). A repair writes what it
+/// clears, where the work once revoked the record on its own copy of the hull and never wrote it
+/// (G4). Her point defense and sensors each wait for their own job, which the quote prices: an
+/// armour repair once cleared them for nothing, and a hull with no other damage could not have
+/// them mended at all (review 53a B-219).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn rounds_g4_g5_a_repair_clears_her_crits_and_a_rearm_does_not() {
     let mut rig = stocked();
@@ -445,9 +455,17 @@ async fn rounds_g4_g5_a_repair_clears_her_crits_and_a_rearm_does_not() {
     let _ = to_ic(&mut rig, order.due_ic + 60);
     let _ = to_ic(&mut rig, order.due_ic + 600);
     assert_eq!(order_of(&rig, hull).status, OrderStatus::Done);
-    assert!(
-        unit(&rig, hull).capability(&crits_key()).is_none(),
-        "the repair cleared her crits"
+    let left = unit(&rig, hull)
+        .capability(&crits_key())
+        .map(|record| record.data().clone());
+    assert_eq!(
+        left,
+        Some(serde_json::json!({
+            "crits": ["PdcOffline", "SensorDegraded"],
+            "stripped_pdcs": ["pdc_dorsal"],
+            "slow_pct": 100,
+        })),
+        "the repair cleared the crits that have no job of their own"
     );
     if hot.is_some() {
         assert_eq!(
@@ -456,6 +474,27 @@ async fn rounds_g4_g5_a_repair_clears_her_crits_and_a_rearm_does_not() {
             "and her radiator"
         );
     }
+
+    let quoted = run(&mut rig.tw, pilot, &format!("+bay #{}", hull.0));
+    assert!(
+        quoted.contains("mend pdc ") && quoted.contains("mend sensor "),
+        "{quoted}"
+    );
+    let taken = run(&mut rig.tw, pilot, &format!("+bay/order #{}=mend", hull.0));
+    assert!(taken.contains("taken in the workshop"), "{taken}");
+    let order = order_of(&rig, hull);
+    assert_eq!(
+        u64::try_from(order.fee_minor).expect("a fee"),
+        2 * tariff(&rig, hull).cost_repair_component,
+        "each is billed as a part's repair"
+    );
+    let _ = to_ic(&mut rig, order.due_ic + 60);
+    let _ = to_ic(&mut rig, order.due_ic + 600);
+    assert_eq!(order_of(&rig, hull).status, OrderStatus::Done);
+    assert!(
+        unit(&rig, hull).capability(&crits_key()).is_none(),
+        "her record is clear"
+    );
 }
 
 /// **48e review rounds:G1 and G13: an order canceled after its draw landed gives the rounds back;

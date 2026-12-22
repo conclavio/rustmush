@@ -98,7 +98,7 @@ pub const HELM_HELP: &str = "\
                                       Initiate, step, or verify a 60 fps 6-DOF docking approach (`D-35-14`).
 +helm/tow [<derelict_id> | release]   Attach a salvage tow line to a hard-docked derelict, or let her go (`D-35-12`).
 +helm/repair [<radiator|drive|pdc|sensor>]
-                                      Damage-control repair of an active subsystem critical hit (`damage_control`).
+                                      Patch a damaged subsystem for the fight: 30 s of work, stopped by a new hit there (`damage_control`).
 +helm/coolant                         Emergency coolant blowdown: spend 250 kg reaction mass to dump 450 permille heat.";
 
 /// The asteroid field mining command verb (`+mine`, `SF.R5`, `D-35-13`).
@@ -1312,6 +1312,9 @@ fn build_tier1_space_panel_payloads_with_context(
             "max_drones": max_drones,
             "free_drone_slots": free_drone_slots,
             "frontier_bloom_heat": cs.frontier_bloom_heat,
+            // B-215: the bloom as the canopy's gauges scale it. It is not hull heat, and
+            // `+helm/coolant` does nothing for it.
+            "bloom_permille": cs.frontier_bloom_heat.saturating_mul(10).min(1_000),
             "hold_capacity_t": hold_capacity_t,
             "matched_rock": cs.matched_rock.map(|c| c.to_string()),
             "approaching_rock": cs.approaching_rock.map(|c| c.to_string()),
@@ -1390,12 +1393,6 @@ fn build_tier1_space_panel_payloads_with_context(
         .checked_div(max_hp)
         .map_or(100, |pct| i64::from(pct).clamp(0, 100));
     let tier1_dv_mps = tier1_ship.delta_v_mps;
-    let mut heat_permille = tier1_ship.heat_permille;
-    if let Some(cs) = book.and_then(|b| b.cluster_sessions.get(&hull))
-        && cs.frontier_bloom_heat > 0
-    {
-        heat_permille = heat_permille.max(cs.frontier_bloom_heat.saturating_mul(10).min(1_000));
-    }
     let thrust_permille = if let Some(ff) = book.and_then(|b| b.free_flight_for_hull(hull)) {
         accel_vec_thrust_permille(ff.thrust_mmps2, super::view::drive_mmps2(&tier1_ship))
     } else if book
@@ -1417,14 +1414,19 @@ fn build_tier1_space_panel_payloads_with_context(
         "prograde_pitch_deg": f64::from(cam_pitch_deg),
         "delta_v_mps": tier1_dv_mps,
         "propellant_kg": tier1_ship.propellant_kg,
-        "heat_permille": heat_permille,
+        "heat_permille": tier1_ship.heat_permille,
         "thrust_permille": thrust_permille,
         "hull_pct": hull_pct,
         "disabled": tier1_ship.status.is_disabled(),
         "hull_status": tier1_ship.status.feed_word(),
         "pdc_mode": "AUTO",
         "emcon": "STD",
+        // B-220: `crits` stays empty out here, because a client offers `+helm/repair` for each
+        // one and the server takes it only in a bubble. Her real damage has its own field.
+        "bubble_active": false,
         "crits": [],
+        "damaged_subsystems": tier1_ship.damaged_subsystems(),
+        "patches": [],
         "decoys_remaining": tier1_ship.decoys_remaining,
         "active_decoy_ms": tier1_ship.active_decoy_ms,
         "bodies": bodies_json,
@@ -7316,11 +7318,12 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// Damage-control repair of an active subsystem critical hit (`+helm/repair`, `SF.15`, `D-35-1`).
+/// Damage control's patch on an active subsystem critical hit (`+helm/repair`, `SF.15`, `D-35-1`;
+/// Q-53-12). Asking for one already in hand reads how it stands.
 fn helm_repair(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, Some("damage_control"))?;
     let raw = ctx.args.raw().trim();
-    let (ship_id, crit) = {
+    let (ship_id, crit, ordered) = {
         let Some(active) = ctx
             .w
             .module_state::<SpaceBubbleBook>()
@@ -7338,16 +7341,27 @@ fn helm_repair(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             ));
         }
         let target = if raw.is_empty() {
-            let Some(&first) = ship.crits.first() else {
+            let waiting = ship
+                .crits
+                .iter()
+                .find(|crit| !patch_in_hand(ship, **crit))
+                .or_else(|| ship.crits.first());
+            let Some(&next) = waiting else {
                 return Err(CmdError::msg(
                     "No damaged subsystems require damage-control repair.",
                 ));
             };
-            first
+            next
         } else {
             let parsed = SubsystemCrit::parse(raw).ok_or_else(|| {
                 CmdError::msg("Usage: +helm/repair [<radiator|drive|pdc|sensor>]")
             })?;
+            if ship.patches.iter().any(|p| p.crit == parsed && p.holds()) {
+                return Err(CmdError::msg(format!(
+                    "The patch on the {} already holds for this fight.",
+                    parsed.label()
+                )));
+            }
             if !ship.crits.contains(&parsed) {
                 return Err(CmdError::msg(format!(
                     "Subsystem `{}` is not damaged.",
@@ -7356,33 +7370,83 @@ fn helm_repair(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             }
             parsed
         };
-        (ship_id, target)
+        (ship_id, target, patch_in_hand(ship, target))
     };
 
-    let cmd = BubbleInputCommand::RepairCrit { ship_id, crit };
-    let events = apply_bubble_command(ctx.w, hull, cmd.clone());
-    let _ = super::tick::submit_bubble_input(ctx, hull, "repair", Some(cmd));
-    let repaired = events
-        .iter()
-        .any(|e| matches!(e, super::bubble::SpaceCombatEvent::SubsystemRepaired { .. }));
-    if !repaired {
+    if !ordered {
+        let cmd = BubbleInputCommand::RepairCrit {
+            ship_id: ship_id.clone(),
+            crit,
+        };
+        let _ = apply_bubble_command(ctx.w, hull, cmd.clone());
+        let _ = super::tick::submit_bubble_input(ctx, hull, "repair", Some(cmd));
+    }
+    let Some(line) = ctx
+        .w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|b| b.active_for_hull(hull))
+        .and_then(|active| active.bubble.ships.get(&ship_id))
+        .and_then(|ship| patch_line(ship, crit))
+    else {
         return Err(CmdError::msg(format!(
-            "Damage-control repair of {} did not complete.",
+            "Damage control could not start on the {}.",
             crit.label()
         )));
-    }
+    };
 
-    ctx.out.sys_to_actor(
-        ctx.actor,
-        "tacsim.space",
-        format!(
-            "Damage control restored {} (`{}`).",
-            crit.label(),
-            crit.slug()
-        ),
-    );
+    ctx.out.sys_to_actor(ctx.actor, "tacsim.space", line);
     push_space_panels(ctx, hull);
     Ok(())
+}
+
+/// What a step's event tells the crew of the ship it names about her patches (Q-53-12): that one
+/// took hold, or that a new hit undid one.
+pub(crate) fn patch_news(event: &super::bubble::SpaceCombatEvent) -> Option<(&str, String)> {
+    match event {
+        super::bubble::SpaceCombatEvent::SubsystemPatched { ship_id, crit } => Some((
+            ship_id,
+            format!(
+                "[DAMAGE CONTROL] The patch on the {} holds for this fight. The damage stays on her record until a bay repairs it.",
+                crit.label()
+            ),
+        )),
+        super::bubble::SpaceCombatEvent::SubsystemPatchLost { ship_id, crit } => Some((
+            ship_id,
+            format!(
+                "[DAMAGE CONTROL] A new hit on the {} has undone the patch there.",
+                crit.label()
+            ),
+        )),
+        _ => None,
+    }
+}
+
+/// Whether damage control has a patch on `crit` in hand or waiting its turn.
+fn patch_in_hand(ship: &SpaceShipState, crit: SubsystemCrit) -> bool {
+    ship.patches.iter().any(|p| p.crit == crit && p.in_hand())
+}
+
+/// How the patch on `crit` stands, for the crew member who asked: the seconds left, or the work
+/// it waits behind. `None` when none is in hand.
+fn patch_line(ship: &SpaceShipState, crit: SubsystemCrit) -> Option<String> {
+    let mut queue = ship.patches.iter().filter(|p| p.in_hand());
+    let working = queue.next()?;
+    if working.crit == crit {
+        return Some(format!(
+            "Damage control is patching the {} (`{}`): {} s left. A new hit there stops the work.",
+            crit.label(),
+            crit.slug(),
+            working.remaining_ms.div_ceil(1_000)
+        ));
+    }
+    queue.find(|p| p.crit == crit)?;
+    Some(format!(
+        "Damage control will patch the {} (`{}`) in its turn. It is working on the {} now: {} s left.",
+        crit.label(),
+        crit.slug(),
+        working.crit.label(),
+        working.remaining_ms.div_ceil(1_000)
+    ))
 }
 
 /// Emergency open-cycle coolant blowdown (`+helm/coolant`, `SF.15`, `D-35-1`):
@@ -8731,36 +8795,89 @@ mod space_engineering_tests {
         check_eq!(feed["decoys_remaining"], serde_json::json!(2));
         check_eq!(feed["active_decoy_ms"], serde_json::json!(0));
         check_eq!(feed["crits"], serde_json::json!(["radiator", "pdc"]));
+        check_eq!(
+            feed["damaged_subsystems"],
+            serde_json::json!(["radiator", "pdc"])
+        );
+        check_eq!(feed["bubble_active"], serde_json::json!(true));
+        check_eq!(feed["patches"], serde_json::json!([]));
+
+        // Q-53-12: a patch in hand leaves its crit in force; one that holds takes it out of
+        // `crits` and leaves it on the list of her damage.
+        let mut bubble = active.bubble.clone();
+        bubble.order_patch("hull.dray", SubsystemCrit::PdcOffline)?;
+        let _ = bubble.step_wall_ms_at(10_000, 1_000);
+        let feed = bubble.cockpit_feed("hull.dray");
+        check_eq!(feed["crits"], serde_json::json!(["radiator", "pdc"]));
+        check_eq!(
+            feed["patches"],
+            serde_json::json!([{ "subsystem": "pdc", "remaining_ms": 20_000 }])
+        );
+        let _ = bubble.step_wall_ms_at(20_000, 1_000);
+        let feed = bubble.cockpit_feed("hull.dray");
+        check_eq!(feed["crits"], serde_json::json!(["radiator"]));
+        check_eq!(
+            feed["damaged_subsystems"],
+            serde_json::json!(["radiator", "pdc"])
+        );
+        check_eq!(
+            feed["patches"],
+            serde_json::json!([{ "subsystem": "pdc", "remaining_ms": 0 }])
+        );
         Ok(())
     }
 
     #[test]
-    fn helm_repair_restores_named_and_default_crits_and_respects_seat_permissions() -> TestResult {
+    fn helm_repair_patches_named_and_default_crits_and_respects_seat_permissions() -> TestResult {
         // Helm station lacks `damage_control` -> refused.
         let (mut tw_helm, _hull, helm_actor) = setup_active_bubble_world("helm")?;
         let denied = tw_helm.run(helm_actor, "+helm/repair pdc");
         check!(has_cmd_error(&denied));
 
-        // Engineering station holds `damage_control` -> repairs named pdc (restoring PDC mounts) and then default radiator.
+        // Engineering holds `damage_control`: the named pdc first, then the radiator by default.
         let (mut tw, hull, eng) = setup_active_bubble_world("engineering")?;
-        let out_pdc = tw.exec_ok(eng, "+helm/repair pdc");
-        check!(sys_contains(&out_pdc, "point defense"));
-        {
-            let ship = &tw
+        let ship = |tw: &mush_testkit::TestWorld| -> Result<SpaceShipState, &'static str> {
+            Ok(tw
                 .world()
                 .module_state::<SpaceBubbleBook>()
                 .and_then(|b| b.active_for_hull(hull))
                 .ok_or("missing bubble")?
                 .bubble
-                .ships["hull.dray"];
-            check_eq!(ship.crits, vec![SubsystemCrit::RadiatorDamaged]);
-            check!(ship.pdcs.iter().all(|p| p.operational));
-        }
-
-        // Default arg repairs remaining first crit (`radiator`).
+                .ships["hull.dray"]
+                .clone())
+        };
+        let step = |tw: &mut mush_testkit::TestWorld, ms: u32| {
+            tw.world_mut()
+                .module_state_mut::<SpaceBubbleBook>()
+                .and_then(|b| b.active_for_hull_mut(hull))
+                .map(|active| active.bubble.step_wall_ms_at(ms, 1_000).events)
+                .unwrap_or_default()
+        };
+        let out_pdc = tw.exec_ok(eng, "+helm/repair pdc");
+        check!(sys_contains(&out_pdc, "patching the point defense"));
+        check!(sys_contains(&out_pdc, "30 s left"));
         let out_rad = tw.exec_ok(eng, "+helm/repair");
-        check!(sys_contains(&out_rad, "radiator"));
+        check!(sys_contains(
+            &out_rad,
+            "will patch the radiator (`radiator`) in its turn"
+        ));
+        // B-219: nothing is mended at once.
+        check_eq!(ship(&tw)?.crits.len(), 2);
+        // Asking again reads how the work stands and starts nothing.
+        let _ = step(&mut tw, 10_000);
+        let again = tw.exec_ok(eng, "+helm/repair pdc");
+        check!(sys_contains(&again, "20 s left"));
+        check_eq!(ship(&tw)?.patches.len(), 2);
 
+        let events = step(&mut tw, 20_000);
+        let news: Vec<_> = events.iter().filter_map(patch_news).collect();
+        check_eq!(news.len(), 1);
+        check!(news[0].0 == "hull.dray" && news[0].1.contains("point defense holds"));
+        check_eq!(ship(&tw)?.crits, vec![SubsystemCrit::RadiatorDamaged]);
+        check!(ship(&tw)?.pdcs.iter().all(|p| p.operational));
+        check!(has_cmd_error(&tw.run(eng, "+helm/repair pdc")));
+
+        let _ = step(&mut tw, 30_000);
         // No crits left -> refused with error.
         let none_left = tw.run(eng, "+helm/repair");
         check!(has_cmd_error(&none_left));
@@ -8848,7 +8965,7 @@ mod space_engineering_tests {
                     active_laser: None,
                     active_drones: Vec::new(),
                     drone_things: std::collections::BTreeMap::new(),
-                    frontier_bloom_heat: 18,
+                    frontier_bloom_heat: 90,
                     claim_jump_flagged: true,
                     last_ic_s: 0,
                     last_activity_ic_s: 0,
@@ -8866,9 +8983,13 @@ mod space_engineering_tests {
         check_eq!(mining["is_prospector"], serde_json::json!(false));
         check_eq!(mining["max_drones"], serde_json::json!(4));
         check_eq!(mining["free_drone_slots"], serde_json::json!(4));
-        check_eq!(mining["frontier_bloom_heat"], serde_json::json!(18));
+        check_eq!(mining["frontier_bloom_heat"], serde_json::json!(90));
         check_eq!(mining["matched_rock"], serde_json::json!("A"));
         check!(mining["hold_capacity_t"].as_u64().unwrap_or(0) > 0);
+        // B-215: five cycles of bloom are not hull heat, and there is no bubble to vent in.
+        check_eq!(mining["bloom_permille"], serde_json::json!(900));
+        check_eq!(cockpit["heat_permille"], serde_json::json!(0));
+        check_eq!(cockpit["bubble_active"], serde_json::json!(false));
         Ok(())
     }
 }
