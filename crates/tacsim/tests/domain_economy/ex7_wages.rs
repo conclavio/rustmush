@@ -54,6 +54,27 @@ pub(crate) fn broke(rig: &mut Rig, who: ObjId) {
     assert_eq!(balance(rig, account), 0);
 }
 
+/// The `#` marks `viewer`'s quest panel puts over people for hire where they stand.
+fn hire_marks(rig: &mut Rig, viewer: ObjId) -> Vec<String> {
+    let panel =
+        crate::support::pull_feed(&mut rig.tw, viewer, "tacsim.quests", serde_json::json!({}));
+    panel["room_markers"]
+        .as_array()
+        .expect("the room's marks")
+        .iter()
+        .filter(|mark| mark["marker"] == "crew_hire")
+        .map(|mark| {
+            assert!(
+                mark["quest_title"]
+                    .as_str()
+                    .is_some_and(|line| line.starts_with("Available for crew (")),
+                "{mark}"
+            );
+            mark["npc_id"].as_str().expect("whose mark").to_owned()
+        })
+        .collect()
+}
+
 /// An IC day at 24:1, real seconds.
 pub(crate) const IC_DAY_REAL: i64 = 3_600;
 /// The shipped rating, a unit operator.
@@ -297,6 +318,42 @@ fn ex7_a_player_lists_themselves_for_crew_hire_on_the_board() {
         run(&mut rig.tw, who, "+sortie/unavailable").contains("You are not listed for crew hire."),
         "nothing left to withdraw"
     );
+}
+
+/// **Review 53a B-222: the `#` mark is `+sortie/crew`'s own answer.** A person for hire has it for
+/// everyone in the room; once hired, though they still stand there, nobody sees it and the list
+/// leaves them out.
+#[test]
+fn ex7_a_hired_hand_loses_the_mark_over_them() {
+    let mut rig = stocked();
+    let who = employer(&mut rig, "Employer", 1, "Salt Moth");
+    mint(&mut rig, who, 100_000);
+    let other = employer(&mut rig, "Rival", 2, "Red Moth");
+    let mendes = npc(&rig, MENDES);
+    let room = rig
+        .tw
+        .world()
+        .get(mendes)
+        .and_then(|o| o.location)
+        .expect("Mendes stands in the Slack Line");
+    for captain in [who, other] {
+        teleport(&mut rig.tw, captain, room);
+        let marks = hire_marks(&mut rig, captain);
+        assert!(marks.contains(&format!("#{}", mendes.0)), "{marks:?}");
+    }
+
+    hire(&mut rig, who, mendes);
+    assert_eq!(
+        rig.tw.world().get(mendes).and_then(|o| o.location),
+        Some(room),
+        "Mendes has not boarded yet"
+    );
+    for captain in [who, other] {
+        let marks = hire_marks(&mut rig, captain);
+        assert!(!marks.contains(&format!("#{}", mendes.0)), "{marks:?}");
+        let offers = run(&mut rig.tw, captain, "+sortie/crew");
+        assert!(!offers.contains(MENDES), "{offers}");
+    }
 }
 
 /// **The short accept**: `+sortie/hire #<npc>` hires at the terms `+sortie/crew` last showed this
