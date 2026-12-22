@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
+import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
 
 function makeApp(
@@ -69,6 +70,10 @@ function makeApp(
     },
   } as unknown as GameApp;
 }
+
+afterEach(() => {
+  featureSwitches.tradeLoops = false;
+});
 
 describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", () => {
   it("renders live empty-hold readiness inside Co-op Desk for Step 5 refit", () => {
@@ -210,9 +215,10 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     });
     render(TacsimPortModals, { props: { app: readyApp, onCmd: vi.fn() } });
     const readyStrip = screen.getByLabelText("sailing pre-flight readiness");
-    expect(readyStrip.textContent).toContain("[PRE-FLIGHT OK]");
-    expect(readyStrip.textContent).toContain("✓ Propellant 14 t");
-    expect(readyStrip.textContent).toContain("✓ Stores 10 d");
+    expect(readyStrip.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(readyStrip.classList.contains("ready")).toBe(false);
+    expect(readyStrip.textContent).toContain("Propellant 14 t");
+    expect(readyStrip.textContent).toContain("Stores 10 d");
     expect(readyStrip.textContent).toContain("✓ metals 5/5");
   });
 
@@ -249,7 +255,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(banner.textContent).toContain("DESTINATION: STICKNEY YARDS");
     expect(banner.textContent).toContain("Next Guided (4/7): Return Load");
     expect(offStationApp.tacsim.selectedDestination).toBe("stickney");
-    expect(screen.getByLabelText("sailing pre-flight readiness").textContent).toContain("[PRE-FLIGHT OK]");
+    expect(screen.getByLabelText("sailing pre-flight readiness").textContent).toContain("[RUN +SHIP/PLAN]");
     await fireEvent.click(screen.getByRole("button", { name: /File Sailing Plan/i }));
     expect(onCmd).toHaveBeenCalledWith("+ship/plan stickney");
     first.unmount();
@@ -2328,7 +2334,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(blockedApp.tacsim.closeModal).toHaveBeenCalled();
     v1.unmount();
 
-    // 2. Docked at Ceres Freeport with fuel & stores stocked -> [PRE-FLIGHT OK] + Plan: Freeport Commons
+    // 2. Docked at Ceres Freeport with fuel & stores stocked -> [RUN +SHIP/PLAN] + Plan: Freeport Commons
     const onCmdStocked = vi.fn();
     const stockedApp = makeApp(quests, "rig", {
       cargoKg: 0,
@@ -2349,7 +2355,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const v2 = render(TacsimPortModals, { props: { app: stockedApp, onCmd: onCmdStocked } });
     const b2 = screen.getByRole("status", { name: "active quest rig bay guidance" });
-    expect(b2.textContent).toContain("[PRE-FLIGHT OK] Step 6/7");
+    expect(b2.textContent).toContain("[RUN +SHIP/PLAN] Step 6/7");
     const strip2 = screen.getByLabelText("rig bay pre-flight readiness");
     expect(strip2.textContent).toContain("Sail to a Ceres landing site before launching rig");
     await fireEvent.click(screen.getByRole("button", { name: /Plan: Freeport Commons/i }));
@@ -2435,7 +2441,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(dryApp.tacsim.activeModal).toBe("trade");
     v1.unmount();
 
-    // 2. Provisions stocked (10d) -> [PRE-FLIGHT OK] & Open Exchange button hidden
+    // 2. Provisions stocked (10d) -> [RUN +SHIP/PLAN] & Open Exchange button hidden
     const okApp = makeApp(quests, "rig", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -2458,7 +2464,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const v2 = render(TacsimPortModals, { props: { app: okApp, onCmd: vi.fn() } });
     const status2 = screen.getByRole("status", { name: "npc quest status" });
-    expect(status2.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(status2.textContent).toContain("[RUN +SHIP/PLAN]");
     expect(status2.textContent).not.toContain("Restock provisions");
     expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
     v2.unmount();
@@ -4270,6 +4276,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   });
 
   it("Wave I: queues full multi-leg arbitrage loop from Exchange and custom +ship/order legs from Sailing Plan builder", async () => {
+    featureSwitches.tradeLoops = true;
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const onSilentCmd = vi.fn();
@@ -4403,10 +4410,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Fit to Hull" }));
     expect(onCmd).toHaveBeenCalledWith("+core/fit #412=#99 go");
     onCmd.mockClear();
+    // CL.0 (B-453): the first click asks the server for the terms, so its price is on screen.
     await fireEvent.click(within(corePanel).getByRole("button", { name: "Accept Offer" }));
-    expect(onCmd).not.toHaveBeenCalled();
+    expect(onCmd.mock.calls).toEqual([["+core/accept #510"]]);
     await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Accept Offer" }));
-    expect(onCmd).toHaveBeenCalledWith("+core/accept #510=go");
+    expect(onCmd.mock.calls).toEqual([["+core/accept #510"], ["+core/accept #510=go"]]);
     r1.unmount();
 
     // 2. Co-op Desk renders Credit Line & Prospecting License standing badges + 1-click actions
@@ -5605,21 +5613,24 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       },
     };
 
-    // 1. Loaded ship: One-Way Only (+40t RT), Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
+    // 1. Loaded ship: Round trip short (+40t), Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
     const r1 = render(TacsimPortModals, { props: { app, onCmd } });
     const summary = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(summary.textContent).toContain("One-Way Only (+40t RT)");
+    expect(summary.textContent).toContain("Round trip short (+40t)");
     expect(summary.textContent).toContain("Est. ~3000cr (+1000cr net)");
     expect(summary.textContent).toContain("Burn ~600cr → Net Trip +400cr");
     r1.unmount();
 
-    // 2. Empty hold with 100t fuel: Round-Trip Fuel OK (100t) + 1-click Load 5t Metal Concentrate CTA
+    // 2. Empty hold with 100t fuel: nothing is cleared + 1-click Load 5t Metal Concentrate CTA
     app.tacsim.trade.stowage.cargoKg = 0;
     app.tacsim.trade.stowage.cargoLines = [];
     app.tacsim.trade.stowage.propellantKg = 100_000;
     const r2 = render(TacsimPortModals, { props: { app, onCmd } });
     const summary2 = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(summary2.textContent).toContain("Round-Trip Fuel OK (100t)");
+    expect(summary2.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(summary2.textContent).toContain("Empty hull: Fuel 100/50t");
+    expect(summary2.textContent).not.toMatch(/\bOK\b|READY|Round trip/);
+    expect(summary2.classList.contains("ready")).toBe(false);
     const emptyPrompt = screen.getByLabelText("empty hold outbound trade prompt");
     expect(emptyPrompt.textContent).toContain("Metal Concentrate");
     expect(emptyPrompt.textContent).toContain("+100cr/t, est. +500cr for 5t");
@@ -6062,6 +6073,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   });
 
   it("Wave ML: Filed Sailing Plan shows multi-leg P/L forecast and guarded 1-click Queue Top Loop from Daily Bulletins", async () => {
+    featureSwitches.tradeLoops = true;
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "sailing", {
@@ -6245,6 +6257,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   });
 
   it("Wave MP: Multi-Port Bulletin Spread Matrix finds two-leg Round-Trip Trade Loops (A -> B -> A) and queues both legs", async () => {
+    // Trade loops ship switched off (53a B-002); this keeps the finder working for unit CL.7.
+    featureSwitches.tradeLoops = true;
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade", {
@@ -6321,6 +6335,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   });
 
   it("Wave MV: Sailing Plan shows Destination Top Bids, Best Backhaul to origin, and guarded Queue Backhaul CTA", async () => {
+    featureSwitches.tradeLoops = true;
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "sailing");
@@ -7422,6 +7437,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r1.unmount();
 
     // 2. B-64: Round-trip loop starting at another port disables Queue Round-Trip button
+    featureSwitches.tradeLoops = true;
     const app2 = makeApp(quests, "trade");
     app2.tacsim.trade = {
       ...app2.tacsim.trade,
@@ -7969,6 +7985,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   });
 
   it("Wave NY: multi-venue History/Jobs with raw ores & munitions, Remote Quote, and route+refining-adjusted Spread Matrix with Load Plan", async () => {
+    featureSwitches.tradeLoops = true;
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade", {

@@ -7,6 +7,7 @@
     buildGuidedTourRoadmap,
     evaluateCheckpointLiveBadge,
     evaluateSailingPreflightReadiness,
+    preflightTag,
     extractActiveSurfaceMiningStatus,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
@@ -101,7 +102,7 @@
     return false;
   }
   const nextOfferRestockNeed = $derived(
-    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready && !aboardAshoreBlocked
+    nextOffer && nextOfferPreflight && !nextOfferPreflight.stocked && !aboardAshoreBlocked
       ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
       : null,
   );
@@ -418,7 +419,7 @@
                 liveStowage,
               )}
         {@const activeRestock =
-          activePreflight && !activePreflight.ready && !aboardAshoreBlocked
+          activePreflight && !activePreflight.stocked && !aboardAshoreBlocked
             ? resolveOriginPortRestockNeed([selectedActive], selectedActive.key, liveStowage, currentPort)
             : null}
         <div class="qbody">
@@ -518,30 +519,30 @@
               activeRoute && activeRoute.needStoresD > 0
                 ? activePreflight.provisionsDays >= activeRoute.needStoresD
                 : activePreflight.provisionsOk}
-            {@const activeReady = activePreflight.ready && activeFuelOk && activeProvOk}
-            <div class="prep-strip" class:ready={activeReady} aria-label="quest sailing preflight">
+            {@const activeStocked = activePreflight.stocked && activeFuelOk && activeProvOk}
+            <div class="prep-strip" aria-label="quest sailing preflight">
               <span class="prep-tag">
-                {activeReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+                {preflightTag(activeStocked)}
               </span>
-              <span class:ok={activeFuelOk}>
+              <span>
                 {#if activeRoute && activeRoute.needFuelT > 0}
                   {activeFuelOk
-                    ? `✓ Propellant ${activePreflight.propellantTonnes}/${activeRoute.needFuelT}t`
+                    ? `Propellant ${activePreflight.propellantTonnes}/${activeRoute.needFuelT}t`
                     : `✗ Propellant ${activePreflight.propellantTonnes}/${activeRoute.needFuelT}t (+${activeRoute.needFuelT - activePreflight.propellantTonnes}t)`}
                 {:else}
                   {activePreflight.propellantOk
-                    ? `✓ Propellant ${activePreflight.propellantTonnes}t`
+                    ? `Propellant ${activePreflight.propellantTonnes}t`
                     : "✗ Propellant 0t"}
                 {/if}
               </span>
-              <span class:ok={activeProvOk}>
+              <span>
                 {#if activeRoute && activeRoute.needStoresD > 0}
                   {activeProvOk
-                    ? `✓ Provisions ${activePreflight.provisionsDays}/${activeRoute.needStoresD}d`
+                    ? `Provisions ${activePreflight.provisionsDays}/${activeRoute.needStoresD}d`
                     : `✗ Provisions ${activePreflight.provisionsDays}/${activeRoute.needStoresD}d (+${activeRoute.needStoresD - activePreflight.provisionsDays}d)`}
                 {:else}
                   {activePreflight.provisionsOk
-                    ? `✓ Provisions ${activePreflight.provisionsDays}d`
+                    ? `Provisions ${activePreflight.provisionsDays}d`
                     : "✗ Provisions 0d"}
                 {/if}
               </span>
@@ -795,12 +796,11 @@
                 {#if nextOfferPreflight && nextOfferDest}
                   <div
                     class="hold-box"
-                    class:ready={nextOfferPreflight.ready}
                     aria-label="next guided sailing preflight"
                   >
-                    <strong>{nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
-                    {nextOfferPreflight.propellantOk ? " ✓" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
-                    {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+                    <strong>{preflightTag(nextOfferPreflight.stocked)}</strong>
+                    {nextOfferPreflight.propellantOk ? "" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
+                    {nextOfferPreflight.provisionsOk ? "" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
                   </div>
                 {/if}
                 {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked) || q.available.length > 0}
@@ -912,7 +912,7 @@
                       liveStowage,
                     )}
               {@const itemRestock =
-                itemPreflight && !itemPreflight.ready && !aboardAshoreBlocked
+                itemPreflight && !itemPreflight.stocked && !aboardAshoreBlocked
                   ? resolveOriginPortRestockNeed([item], item.key, liveStowage, currentPort)
                   : null}
               <article class="qcard" class:tracked={q.trackedQuest?.key === item.key}>
@@ -998,30 +998,30 @@
                     itemRoute && itemRoute.needStoresD > 0
                       ? itemPreflight.provisionsDays >= itemRoute.needStoresD
                       : itemPreflight.provisionsOk}
-                  {@const itemReady = itemPreflight.ready && itemFuelOk && itemProvOk}
-                  <div class="prep-strip" class:ready={itemReady} aria-label="quest sailing preflight">
+                  {@const itemStocked = itemPreflight.stocked && itemFuelOk && itemProvOk}
+                  <div class="prep-strip" aria-label="quest sailing preflight">
                     <span class="prep-tag">
-                      {itemReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+                      {preflightTag(itemStocked)}
                     </span>
-                    <span class:ok={itemFuelOk}>
+                    <span>
                       {#if itemRoute && itemRoute.needFuelT > 0}
                         {itemFuelOk
-                          ? `✓ Propellant ${itemPreflight.propellantTonnes}/${itemRoute.needFuelT}t`
+                          ? `Propellant ${itemPreflight.propellantTonnes}/${itemRoute.needFuelT}t`
                           : `✗ Propellant ${itemPreflight.propellantTonnes}/${itemRoute.needFuelT}t (+${itemRoute.needFuelT - itemPreflight.propellantTonnes}t)`}
                       {:else}
                         {itemPreflight.propellantOk
-                          ? `✓ Propellant ${itemPreflight.propellantTonnes}t`
+                          ? `Propellant ${itemPreflight.propellantTonnes}t`
                           : "✗ Propellant 0t"}
                       {/if}
                     </span>
-                    <span class:ok={itemProvOk}>
+                    <span>
                       {#if itemRoute && itemRoute.needStoresD > 0}
                         {itemProvOk
-                          ? `✓ Provisions ${itemPreflight.provisionsDays}/${itemRoute.needStoresD}d`
+                          ? `Provisions ${itemPreflight.provisionsDays}/${itemRoute.needStoresD}d`
                           : `✗ Provisions ${itemPreflight.provisionsDays}/${itemRoute.needStoresD}d (+${itemRoute.needStoresD - itemPreflight.provisionsDays}d)`}
                       {:else}
                         {itemPreflight.provisionsOk
-                          ? `✓ Provisions ${itemPreflight.provisionsDays}d`
+                          ? `Provisions ${itemPreflight.provisionsDays}d`
                           : "✗ Provisions 0d"}
                       {/if}
                     </span>
@@ -1143,12 +1143,11 @@
               {#if nextOfferPreflight && nextOfferDest}
                 <div
                   class="hold-box"
-                  class:ready={nextOfferPreflight.ready}
                   aria-label="next guided sailing preflight"
                 >
-                  <strong>{nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
-                  {nextOfferPreflight.propellantOk ? " ✓" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
-                  {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+                  <strong>{preflightTag(nextOfferPreflight.stocked)}</strong>
+                  {nextOfferPreflight.propellantOk ? "" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
+                  {nextOfferPreflight.provisionsOk ? "" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
                 </div>
               {/if}
               {#if (nextOfferDest && !aboardSailBlocked) || (nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad && !aboardAshoreBlocked) || q.available.length > 0}

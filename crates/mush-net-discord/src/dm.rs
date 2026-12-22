@@ -276,8 +276,19 @@ pub fn escape_md(s: &str) -> String {
     out
 }
 
+/// The tag that says what kind of system line this is. The marks on a player's
+/// words and on an offered command say who wrote them, so they are passed over;
+/// a line of nothing else is an ordinary `system` line.
 fn first_tag(text: &RichText) -> Option<&str> {
-    text.0.first().and_then(|s| s.tag.as_deref())
+    match text.0.iter().find(|s| {
+        !matches!(
+            s.tag.as_deref(),
+            Some(mush_proto::PLAYER_TEXT_TAG | mush_proto::OFFER_TAG)
+        )
+    }) {
+        Some(span) => span.tag.as_deref(),
+        None => text.0.first().map(|_| "system"),
+    }
 }
 
 /// One narrative event as a line; `own` when the actor is the followed
@@ -1106,6 +1117,24 @@ mod tests {
             Rendered::Drop,
             "an unlisted Sys tag is dropped"
         );
+        // CL.0: the marks on a mail's body, a note or an offered command do not
+        // hide the line, and do not let a dropped kind through.
+        for (text, shown) in [
+            (RichText::with_player_text("system", "", "body", ""), true),
+            (RichText::with_offers("system", "+core", &["+core"]), true),
+            (
+                RichText::with_player_text("weather", "", "body", "."),
+                false,
+            ),
+        ] {
+            let plain = text.to_plain_text();
+            let want = if shown {
+                Rendered::Line(plain.clone())
+            } else {
+                Rendered::Drop
+            };
+            assert_eq!(render(&OutputEvent::Sys(text), &state), want, "{plain}");
+        }
         // A notice without an action is a priority line; with one it carries
         // a reply button whose prefill stays server-side of Discord.
         let plain_notice = OutputEvent::Notice {

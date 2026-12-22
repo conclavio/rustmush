@@ -143,7 +143,7 @@ pub fn traverse_exit(
     let from = w.get(actor).and_then(|o| o.location);
 
     if let Some(fail) = exit_lock_refusal(w, actor, exit) {
-        out.error(actor, fail);
+        out.cmd_error(actor, fail);
         if let Some(fr) = from
             && let Some(of) = attr_text(w, exit, "ofail")
         {
@@ -180,7 +180,7 @@ pub fn traverse_exit(
         out.to_room_from(fr, vec![actor], actor, narrative_emit(text));
     }
     if let Some(s) = attr_text(w, exit, "succ") {
-        out.info(actor, s);
+        out.player_text_to_actor(actor, "system", "", &s, "");
     }
     let arrive = attr_text(w, exit, "odrop")
         .map_or_else(|| " has arrived.".to_string(), |m| format!(" {m}"));
@@ -203,7 +203,7 @@ pub fn traverse_exit(
 /// The exit's `Basic` lock, refusing `actor`: its `fail` text (`You can't go
 /// that way.` when the exit has none). `None` when there is no lock or it
 /// passes.
-fn exit_lock_refusal(w: &World, actor: ObjId, exit: ObjId) -> Option<String> {
+fn exit_lock_refusal(w: &World, actor: ObjId, exit: ObjId) -> Option<CmdError> {
     let allowed = match exit_lock_allows_with(&mut PlainRead::new(w), actor, exit) {
         Ok(allowed) => allowed,
         Err(never) => match never {},
@@ -211,7 +211,10 @@ fn exit_lock_refusal(w: &World, actor: ObjId, exit: ObjId) -> Option<String> {
     if allowed {
         return None;
     }
-    Some(attr_text(w, exit, "fail").unwrap_or_else(|| "You can't go that way.".to_string()))
+    Some(match attr_text(w, exit, "fail") {
+        Some(theirs) => CmdError::PlayerText(theirs),
+        None => CmdError::msg("You can't go that way."),
+    })
 }
 
 /// Basic-lock policy shared with inert admission. A missing object or unset
@@ -272,7 +275,7 @@ pub fn authorize_traversal(
     if let Some(exit) = exit
         && let Some(fail) = exit_lock_refusal(w, actor, exit)
     {
-        return Err(TraversalRefusal::Locked(fail));
+        return Err(TraversalRefusal::Locked(fail.to_string()));
     }
     check_move_attempt(reg, w, actor, exit, dest, lens).map_err(TraversalRefusal::Vetoed)
 }

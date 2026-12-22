@@ -2318,8 +2318,13 @@ fn observed_then_sale(duplicate_actor: bool) {
 #[test]
 fn ic14_the_sale_names_its_remedy() {
     let mut r = rig();
-    let said = ok(&mut r.tw, r.pat, &format!("+market/sell {}=20", r.bid));
+    let events = r.tw.run(r.pat, &format!("+market/sell {}=20", r.bid));
+    let said = r.tw.seen_by(&events, r.pat).join("\n");
     let q = last_sale(&r.tw, r.pat);
+    assert_eq!(
+        mush_testkit::offered(&events),
+        [format!("+market/accept {}", q.id.0)]
+    );
     let remedy = mush_market::SELL_REMEDY.replace("{quote}", &q.id.0.to_string());
     assert_eq!(
         remedy,

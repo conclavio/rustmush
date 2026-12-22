@@ -127,6 +127,99 @@ describe("the shell's one command box (16b cut B.1, `B-08`)", () => {
   });
 });
 
+describe("a chat chip only fills the input line (Q-53-6)", () => {
+  const lines = (ws: FakeSocket): string[] =>
+    ws.sent
+      .map((raw) => JSON.parse(raw) as { t: string; d?: unknown })
+      .filter((msg) => msg.t === "line")
+      .map((msg) => msg.d as string);
+
+  async function offer(ws: FakeSocket, command: string, seq: number): Promise<void> {
+    ws.deliver({ t: "sys", d: [{ text: command, tag: "offer" }] } as OutputEvent, seq);
+    await tick();
+  }
+  const bar = () => screen.queryByRole("region", { name: "actionable chat offers" });
+  const box = () => commandBox() as HTMLTextAreaElement;
+  async function clickChip(label: RegExp): Promise<void> {
+    await fireEvent.click(within(bar()!).getByRole("button", { name: label }));
+    await tick();
+  }
+
+  it.each([
+    ["+market/accept #42", /Accept Quote #42/, "+market/accept 42"],
+    ["+sortie/hire #802", /Hire Crew/, "+sortie/hire #802"],
+    ["+passage/board #801", /Aboard/, "+passage/board #801"],
+    ["+core/accept #99", /Review Core/, "+core/accept #99"],
+  ])("%s waits in the focused box until Enter sends it", async (marked, label, command) => {
+    const { ws } = await mountGame();
+    await offer(ws, marked, 1);
+    ws.sent.length = 0;
+    await clickChip(label);
+    expect(box().value).toBe(command);
+    expect(document.activeElement).toBe(box());
+    expect(lines(ws)).toEqual([]);
+    expect(bar(), "the chip stays until its command is sent").not.toBeNull();
+
+    await fireEvent.keyDown(box(), { key: "Enter" });
+    await tick();
+    expect(lines(ws)).toEqual([command]);
+    expect(bar()).toBeNull();
+  });
+
+  it("keeps the line that was there one ArrowUp away, as it would have been sent", async () => {
+    const { ws } = await mountGame();
+    await offer(ws, "+market/accept #42", 1);
+    await fireEvent.click(screen.getByRole("radio", { name: "say" }));
+    await fireEvent.input(box(), { target: { value: "hold on a moment" } });
+    ws.sent.length = 0;
+    await clickChip(/Accept Quote/);
+    await clickChip(/Accept Quote/);
+    expect(box().value).toBe("+market/accept 42");
+    await fireEvent.keyDown(box(), { key: "ArrowUp" });
+    expect(box().value).toBe("say hold on a moment");
+    await fireEvent.keyDown(box(), { key: "ArrowDown" });
+    expect(box().value).toBe("+market/accept 42");
+    // The sticky mode is off, or the offer would be spoken aloud.
+    await fireEvent.keyDown(box(), { key: "Enter" });
+    expect(lines(ws)).toEqual(["+market/accept 42"]);
+  });
+
+  it("keeps a line that ArrowUp had set aside", async () => {
+    const { ws } = await mountGame();
+    await offer(ws, "+market/accept #42", 1);
+    await fireEvent.input(box(), { target: { value: "look" } });
+    await fireEvent.keyDown(box(), { key: "Enter" });
+    await fireEvent.input(box(), { target: { value: "hold on" } });
+    await fireEvent.keyDown(box(), { key: "ArrowUp" });
+    expect(box().value).toBe("look");
+    await clickChip(/Accept Quote/);
+    await fireEvent.keyDown(box(), { key: "ArrowUp" });
+    await fireEvent.keyDown(box(), { key: "ArrowUp" });
+    expect(box().value).toBe("hold on");
+  });
+
+  it("leaves a hidden prompt alone", async () => {
+    const { ws } = await mountGame();
+    await offer(ws, "+market/accept #42", 1);
+    ws.deliver({ t: "prompt", d: { mode: "masked", text: null } } as OutputEvent, 2);
+    await tick();
+    const hidden = screen.getByLabelText<HTMLInputElement>("command input (hidden)");
+    await fireEvent.input(hidden, { target: { value: "hunter2" } });
+    await clickChip(/Accept Quote/);
+    expect(hidden.value).toBe("hunter2");
+    expect(bar()).not.toBeNull();
+  });
+
+  it("keeps the chip when the line could not be sent", async () => {
+    const { app, ws } = await mountGame();
+    await offer(ws, "+market/accept #42", 1);
+    ws.readyState = 3;
+    app.submit("+market/accept 42");
+    await tick();
+    expect(bar()).not.toBeNull();
+  });
+});
+
 describe("the unit tab's badge counts only rows the panel can open", () => {
   it("is nothing until the server answers, then the ring's length", async () => {
     const { app } = await mountGame();

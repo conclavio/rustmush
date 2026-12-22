@@ -766,7 +766,12 @@ fn command(ctx: &mut Ctx<'_>, shown: &Mutex<ShownQuestOffers>) -> Result<(), Cmd
         _ => Err(HELP.into()),
     }
     .map_err(CmdError::msg)?;
-    ctx.out.info(ctx.actor, text);
+    // Only an offer prints these as whole lines, each with the token it was made with.
+    let offered: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("+quest/accept #") || l.starts_with("+quest/decline #"))
+        .collect();
+    ctx.out.offer_to_actor(ctx.actor, "system", &text, &offered);
     Ok(())
 }
 

@@ -452,7 +452,17 @@ fn command(ctx: &mut Ctx<'_>, shown: &Mutex<ShownPassageQuotes>) -> Result<(), C
         _ => Err(HELP.into()),
     };
     let line = result.map_err(CmdError::msg)?;
-    ctx.out.info(ctx.actor, line);
+    // The commands this line offers; the rest of it can hold a ship's name, which a player wrote.
+    let offered: Vec<String> = match selected.first().copied() {
+        Some("offer") => line
+            .lines()
+            .filter(|l| l.starts_with("+passage/accept #"))
+            .map(str::to_owned)
+            .collect(),
+        Some("accept") => vec![format!("+passage/board #{}", npc.0)],
+        _ => Vec::new(),
+    };
+    ctx.out.offer_to_actor(ctx.actor, "system", &line, &offered);
     Ok(())
 }
 
