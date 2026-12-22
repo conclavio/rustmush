@@ -5,7 +5,6 @@
   import type { CatalogData } from "$lib/content/store";
   import type { ComponentDocShape } from "$lib/content/catalog-editor";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
-  import HealPreview from "./HealPreview.svelte";
   import {
     PICKET_ENGAGEMENT_PRESETS,
     RAIDER_WAVE_PRESETS,
@@ -39,6 +38,7 @@
     updateRaiderParty,
     updateScenarioSpawnCell,
   } from "$lib/content/encounter-studio";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -61,7 +61,6 @@
   let newUnitId = $state<string>("tacsim.unit.line_tank");
   let newUnitName = $state<string>("Raider Three");
   let portfolioCopyNote = $state<string>("");
-  let showHeal = $state(false);
 
   const DIGEST_LABELS: Record<PicketDigestState, string> = {
     match: "Digest matches",
@@ -155,7 +154,6 @@
     }
     portfolioCopyNote = "Generated Encounter Matrix (.md)";
   }
-
 </script>
 
 <div class="enc-studio">
@@ -179,27 +177,16 @@
           {/if}
         </span>
         {#if suiteReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="fix-btn"
+          <HealButton
             data-testid="encounter-suite-heal-btn"
-            onclick={() => (showHeal = true)}
+            doc={documentJson}
+            heal={() => healEncounterSuite(documentJson, suiteKind, catalog, doctrineSources).doc}
+            onAccept={onChange}
           >
             Heal Encounter Suite ({suiteReadiness.autoFixableCount})
-          </button>
+          </HealButton>
         {/if}
       </div>
-      {#if showHeal && suiteReadiness.autoFixableCount > 0}
-        {@const healed = healEncounterSuite(documentJson, suiteKind, catalog, doctrineSources).doc}
-        <HealPreview
-          files={[{ id: suiteKind, before: documentJson, after: healed }]}
-          onAccept={() => {
-            showHeal = false;
-            onChange(healed);
-          }}
-          onCancel={() => (showHeal = false)}
-        />
-      {/if}
     </div>
   {/if}
   {#if portfolioMatrix.totalPacks > 0}

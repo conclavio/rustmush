@@ -9,7 +9,6 @@ import {
   auditCatalogRelayHardwareEcosystem,
   classifyRelayHardwarePackRole,
   hardenRelayRedundancy,
-  healGovernedHardwarePack,
   isRelayHardwareEcosystemPackDoc,
   mutateDieChainLine,
   repairGovernedHardware,
@@ -145,7 +144,7 @@ describe("hardware-relay-studio", () => {
     expect(report.warnings.some((w) => w.includes("single point of failure"))).toBe(true);
   });
 
-  it("repairs inverted governed hardware quotas/margins/duplicates and detects relay self-loops and multi-node articulation SPOFs", () => {
+  it("repairs governed hardware out of its bounds, leaves inverted quotas and prices, and detects relay self-loops and multi-node articulation SPOFs", () => {
     const brokenHw = {
       entries: {
         "tacsim.hardware.catalogue": {
@@ -172,18 +171,18 @@ describe("hardware-relay-studio", () => {
     const badCat = analyzeGovernedHardware(brokenHw.entries["tacsim.hardware.catalogue"].def, SAMPLE_GOODS);
     expect(badCat.warnings.length).toBeGreaterThanOrEqual(4);
 
-    const { doc: fixedCat, fixedCount: c1 } = repairGovernedHardware(brokenHw, "tacsim.hardware.catalogue", SAMPLE_GOODS);
-    expect(c1).toBeGreaterThanOrEqual(4);
+    const { doc: fixedCat, fixedCount: c1 } = repairGovernedHardware(brokenHw, "tacsim.hardware.catalogue");
+    expect(c1).toBe(3); // the permille, the zero quota and the good named twice
     const postCat = analyzeGovernedHardware(
       (fixedCat as typeof brokenHw).entries["tacsim.hardware.catalogue"].def,
       SAMPLE_GOODS,
     );
-    expect(postCat.warnings).toEqual([]);
+    expect(postCat.tiers.map((t) => [t.coreMinor, t.monthlyDies])).toEqual([[50_000, 1], [40_000, 8], [30_000, 16]]);
+    expect(postCat.tiers[0]!.dieChain).toMatchObject([{ good: "instrument_boards", units: 2 }]);
 
-    const { doc: fixedRec, fixedCount: c2 } = repairGovernedHardware(fixedCat, "core_refit", SAMPLE_GOODS);
+    const { doc: fixedRec, fixedCount: c2 } = repairGovernedHardware(fixedCat, "core_refit");
     expect(c2).toBe(1);
-    const postRec = analyzeHardwareRecipe((fixedRec as typeof brokenHw).entries.core_refit.def);
-    expect(postRec.warnings).toEqual([]);
+    expect((fixedRec as typeof brokenHw).entries.core_refit.def.work_units).toEqual([4, 2, 1]);
 
     // Chain A - B - C - D has TWO articulation points (B and C), plus a self-loop pair
     const chainRelay = {
@@ -223,7 +222,7 @@ describe("hardware-relay-studio", () => {
             integration_permille: 100,
             monthly_dies: [64, 16, 4],
             die_chain: [
-              [{ good: "instrument_boards", units: 0 }, { good: "", units: 2 }],
+              [{ good: "instrument_boards", units: 0 }],
             ],
           },
         },
@@ -234,7 +233,7 @@ describe("hardware-relay-studio", () => {
     expect(before.warnings.some((w) => w.includes("negative"))).toBe(true);
     expect(before.warnings.some((w) => w.includes("non-positive units"))).toBe(true);
 
-    const { doc: repaired, fixedCount } = repairGovernedHardware(doc, "tacsim.hardware.catalogue", SAMPLE_GOODS);
+    const { doc: repaired, fixedCount } = repairGovernedHardware(doc, "tacsim.hardware.catalogue");
     expect(fixedCount).toBeGreaterThanOrEqual(4);
     const after = analyzeGovernedHardware(
       (repaired as typeof doc).entries["tacsim.hardware.catalogue"].def,
@@ -260,7 +259,7 @@ describe("hardware-relay-studio", () => {
         },
       },
     };
-    const repaired = repairGovernedHardware(malformedHw, "tacsim.hardware.catalogue", SAMPLE_GOODS);
+    const repaired = repairGovernedHardware(malformedHw, "tacsim.hardware.catalogue");
     expect(repaired.fixedCount).toBeGreaterThanOrEqual(2);
     const rep = analyzeGovernedHardware(
       (repaired.doc as typeof malformedHw).entries["tacsim.hardware.catalogue"].def,
@@ -325,7 +324,7 @@ describe("hardware-relay-studio", () => {
     expect(relayOver.warnings.some((w) => w.includes("1000000"))).toBe(true);
   });
 
-  it("scores shipped governed_hardware.json 100% Grade A and heals empty/duplicate packs in 1 click", () => {
+  it("scores shipped governed_hardware.json 100% Grade A", () => {
     const hwPath = path.resolve(
       process.cwd(),
       "..",
@@ -354,20 +353,6 @@ describe("hardware-relay-studio", () => {
     expect(shippedReady.readyForRelease).toBe(true);
     expect(shippedReady.autoFixableCount).toBe(0);
     expect(shippedReady.coveredProcesses).toEqual(["integrate", "refit", "ungovern"]);
-    expect(healGovernedHardwarePack(shippedHw, shippedGoodsRaw.goods).changed).toBe(false);
-
-    // Empty pack synthesizes Concord Standard catalogue + all 3 governance recipes
-    const emptyDoc = {
-      manifest: { id: "tacsim.pack.governed_hardware", version: 1, kind: "rules_definition" },
-      entries: {},
-    };
-    const healedEmpty = healGovernedHardwarePack(emptyDoc, SAMPLE_GOODS);
-    expect(healedEmpty.synthesizedCatalogue).toBe(1);
-    expect(healedEmpty.synthesizedRecipes).toBe(3);
-    expect(healedEmpty.afterReadiness.readinessScore).toBe(100);
-    expect(healedEmpty.afterReadiness.grade).toBe("A");
-    expect(healedEmpty.afterReadiness.readyForRelease).toBe(true);
-    expect(healGovernedHardwarePack(healedEmpty.doc, SAMPLE_GOODS).changed).toBe(false);
   });
 
   it("cross-audits all shipped relay, service, manufacture, hardware, and 8 station packs (and hits 100% after redundancy hardening)", () => {

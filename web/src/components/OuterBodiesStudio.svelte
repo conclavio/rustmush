@@ -3,7 +3,6 @@
   // Brachistochrone Flip-Burn & Tsiolkovsky Transit Planner, Optimal Launch Window,
   // the server's orbit rules with a heal for what they refuse, and Cluster Ore Editor.
   import type { JsonValue } from "../lib/proto";
-  import HealPreview from "./HealPreview.svelte";
   import {
     KNOWN_ORE_FAMILIES,
     KNOWN_OUTER_KINDS,
@@ -29,6 +28,7 @@
     type EphemerisBodySummary,
     type OuterBodyPresetId,
   } from "../lib/content/outer-bodies-studio";
+  import HealButton from "./HealButton.svelte";
 
   let {
     doc,
@@ -196,9 +196,6 @@
     );
   }
 
-  let showHeal = $state(false);
-  const healed = $derived(showHeal ? healOuterBodiesPack(doc).doc : null);
-
   function handleAddBody() {
     removeError = "";
     const res = addOuterBody(doc, {
@@ -289,25 +286,14 @@
         </span>
       {/if}
       {#if readiness.autoFixableCount > 0}
-        <button
-          type="button"
-          class="repair-btn"
+        <HealButton
           data-testid="outer-bodies-heal-btn"
-          onclick={() => (showHeal = true)}
+          {doc}
+          heal={() => healOuterBodiesPack(doc).doc}
+          onAccept={onChange}
         >
           Heal Outer Bodies Pack ({readiness.autoFixableCount})
-        </button>
-      {/if}
-      {#if healed}
-        <HealPreview
-          files={[{ id: "outer_bodies", before: doc, after: healed }]}
-          onAccept={() => {
-            const next = healed;
-            showHeal = false;
-            onChange(next);
-          }}
-          onCancel={() => (showHeal = false)}
-        />
+        </HealButton>
       {/if}
     </div>
 
@@ -817,7 +803,6 @@
     border: 1px solid rgba(248, 113, 113, 0.35);
     color: #fecaca;
   }
-  .repair-btn,
   .jump-btn {
     padding: 2px 8px;
     border-radius: 4px;

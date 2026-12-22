@@ -709,20 +709,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public StudioLookVisualHealResult TriggerHealLookVisuals()
-        {
-            if (_activeDoc == null) return null;
-            var res = TacSimLookSilhouetteAuditModel.HealVisualQuality(_activeDoc, _catalog != null ? _catalog.Models : null);
-            if (res == null || !res.Changed) return res;
-            _activeDoc = res.Doc;
-            _look = TacSimLookStudioModel.Parse(res.Doc);
-            _sheet = TacSimSpriteSheetModel.Parse(res.Doc);
-            RebuildGrid();
-            RenderSummary();
-            _onMutateDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
         private void Commit(string message)
         {
             if (_look == null) return;

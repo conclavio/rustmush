@@ -65,7 +65,6 @@
     syncWorkspaceCrossPackRefs,
   } from "$lib/content/staged-catalog-overlay";
   import {
-    applyBatchWithRegressionHeal,
     BATCH_BUNDLE_PRESETS,
     BATCH_DELTA_PRESETS,
     BATCH_MACRO_OPTIONS,
@@ -77,6 +76,7 @@
     previewBatchMacro,
   } from "$lib/content/batch-rebalance";
   import type { CatalogData, PackSummary } from "$lib/content/store";
+  import HealPreview from "./HealPreview.svelte";
   import PackDependencyDagPanel from "./PackDependencyDagPanel.svelte";
   import type { JsonValue } from "$lib/proto";
 
@@ -202,17 +202,32 @@
     onStatus?.(res.summary);
   }
 
-  function applyWorkspaceQualityHeal(): void {
-    if (!onApplyBatchEdits || stagedFiles.length === 0) return;
-    const res = healWorkspaceStagedPacks(stagedFiles, catalog);
-    if (!res.healed) {
-      localNotice = res.summary;
-      return;
+  let healPreviewOpen = $state<boolean>(false);
+  const pendingHeal = $derived(healPreviewOpen ? healWorkspaceStagedPacks(stagedFiles, catalog) : null);
+  const pendingHealFiles = $derived(
+    (pendingHeal?.healedFiles ?? []).map((f) => ({
+      id: f.id,
+      before: stagedFiles.find((s) => s.id === f.id)?.currentDoc ?? null,
+      after: f.nextDoc,
+    })),
+  );
+
+  function showWorkspaceHeal(): void {
+    healPreviewOpen = true;
+    if (pendingHeal && !pendingHeal.healed) {
+      localNotice = pendingHeal.summary;
+      healPreviewOpen = false;
     }
+  }
+
+  function acceptWorkspaceHeal(): void {
+    const res = pendingHeal;
+    if (!onApplyBatchEdits || !res?.healed) return;
     if (onApplyBatchEdits(
       res.healedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       res.summary,
     ) === false) return;
+    healPreviewOpen = false;
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
@@ -287,17 +302,6 @@
     localNotice = `Applied balance bundle: ${bundlePreview.summary}`;
   }
 
-  function applyBatchBundleWithHeal(): void {
-    if (!bundlePreview || bundlePreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
-    const res = applyBatchWithRegressionHeal(stagedFiles, bundlePreview.affectedFiles, catalog);
-    if (onApplyBatchEdits(
-      res.finalUpdates.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
-      res.summary,
-    ) === false) return;
-    localNotice = res.summary;
-    onStatus?.(res.summary);
-  }
-
   function applyBatchPreview(): void {
     if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
     if (onApplyBatchEdits(
@@ -305,17 +309,6 @@
       batchPreview.summary,
     ) === false) return;
     localNotice = `Applied batch macro: ${batchPreview.summary}`;
-  }
-
-  function applyBatchPreviewWithHeal(): void {
-    if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
-    const res = applyBatchWithRegressionHeal(stagedFiles, batchPreview.affectedFiles, catalog);
-    if (onApplyBatchEdits(
-      res.finalUpdates.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
-      res.summary,
-    ) === false) return;
-    localNotice = res.summary;
-    onStatus?.(res.summary);
   }
 
   async function copyBatchPreview(): Promise<void> {
@@ -893,26 +886,26 @@
           data-testid="workspace-quality-pill"
           onclick={() => (showQualityRollup = !showQualityRollup)}
         >
-          Quality {qualityRollup.overallGrade} ({qualityRollup.overallScore}% · {qualityRollup.passingFiles}/{qualityRollup.auditedFiles} ready{#if qualityDelta.hasRegressions} · {qualityDelta.regressedCount} regr{:else if qualityDelta.comparedFiles > 0} · {qualityDelta.netScoreDelta >= 0 ? `+${qualityDelta.netScoreDelta}` : qualityDelta.netScoreDelta}Δ{/if})
+          Advice {qualityRollup.overallScore}% ({qualityRollup.passingFiles}/{qualityRollup.auditedFiles} passing{#if qualityDelta.hasRegressions} · {qualityDelta.regressedCount} regr{:else if qualityDelta.comparedFiles > 0} · {qualityDelta.netScoreDelta >= 0 ? `+${qualityDelta.netScoreDelta}` : qualityDelta.netScoreDelta}Δ{/if})
         </button>
         {#if qualityRollup.healableFiles > 0 && onApplyBatchEdits}
           <button
             type="button"
             class="primary-btn"
             data-testid="workspace-heal-all-btn"
-            onclick={applyWorkspaceQualityHeal}
+            onclick={showWorkspaceHeal}
           >
-            Heal All Packs ({qualityRollup.healableFiles})
+            Show Heals ({qualityRollup.healableFiles})
           </button>
         {/if}
-        {#if (qualityRollup.healableFiles > 0 || releasePrep.needsAutoPrep) && onApplyBatchEdits}
+        {#if releasePrep.needsAutoPrep && onApplyBatchEdits}
           <button
             type="button"
             class="primary-btn"
             data-testid="workspace-release-pipeline-btn"
             onclick={applyFullReleasePipeline}
           >
-            Heal &amp; Prepare PR
+            Prepare PR
           </button>
         {/if}
         {#if crossPackAudit.totalLinksChecked > 0}
@@ -987,14 +980,22 @@
     <div class="ws-banner ok">{localNotice}</div>
   {/if}
 
+  {#if pendingHeal?.healed}
+    <HealPreview
+      files={pendingHealFiles}
+      onAccept={acceptWorkspaceHeal}
+      onCancel={() => (healPreviewOpen = false)}
+    />
+  {/if}
+
   {#if executiveCatalogMatrix.evaluatedDomainCount > 0}
     <div class="batch-box" data-testid="workspace-executive-matrix-bar" aria-label="Executive multi-domain catalog matrix">
       <div class="ws-toolbar">
         <strong>
-          Executive Catalog Matrix: Grade {executiveCatalogMatrix.grade} ({executiveCatalogMatrix.executiveScore}%)
+          Executive Catalog Matrix: advice score {executiveCatalogMatrix.executiveScore}%
         </strong>
         <span>
-          {executiveCatalogMatrix.evaluatedDomainCount}/{executiveCatalogMatrix.totalSupportedDomains} domains · {executiveCatalogMatrix.passingDomainCount} ready · {executiveCatalogMatrix.warningDomainCount} warn · {executiveCatalogMatrix.blockedDomainCount} blocked · {executiveCatalogMatrix.totalErrors}e/{executiveCatalogMatrix.totalWarnings}w
+          {executiveCatalogMatrix.evaluatedDomainCount}/{executiveCatalogMatrix.totalSupportedDomains} domains · {executiveCatalogMatrix.passingDomainCount} clear · {executiveCatalogMatrix.warningDomainCount} warn · {executiveCatalogMatrix.blockedDomainCount} need work · {executiveCatalogMatrix.totalErrors}e/{executiveCatalogMatrix.totalWarnings}w
         </span>
         <div class="ws-actions">
           <button
@@ -1030,7 +1031,7 @@
             class:warn={dom.status !== "ready"}
             data-testid="executive-domain-chip"
           >
-            {dom.label}: {dom.grade} ({dom.score}% · {dom.errorCount}e/{dom.warningCount}w)
+            {dom.label}: {dom.score}% ( {dom.errorCount}e/{dom.warningCount}w)
           </span>
         {/each}
       </div>
@@ -1066,23 +1067,23 @@
           <div class="ws-toolbar">
             <span>
               <strong>Remediation Plan ({executiveCatalogMatrix.remediationPlan.length}):</strong>
-              {executiveCatalogMatrix.autoHealableActionCount} auto-healable · {executiveCatalogMatrix.manualActionCount} manual
+              {executiveCatalogMatrix.autoHealableActionCount} for Heal All · {executiveCatalogMatrix.manualActionCount} manual
             </span>
             {#if executiveCatalogMatrix.autoHealableActionCount > 0 && onApplyBatchEdits}
               <button
                 type="button"
                 class="mini-auto-btn"
                 data-testid="executive-remediation-heal-btn"
-                onclick={applyWorkspaceQualityHeal}
+                onclick={showWorkspaceHeal}
               >
-                Run Auto-Heal ({executiveCatalogMatrix.autoHealableActionCount})
+                Show Heals ({executiveCatalogMatrix.autoHealableActionCount})
               </button>
             {/if}
           </div>
           {#each executiveCatalogMatrix.remediationPlan.slice(0, 5) as act, idx (`${act.domainId}-${act.targetId}-${act.code}-${idx}`)}
             <div class="batch-preview-row" data-testid="executive-remediation-row">
               <span class="badge" class:warn={act.priority === "critical"}>{act.priority}</span>
-              <span class="badge" class:ok={act.autoHealable}>{act.autoHealable ? "auto-heal" : "manual"}</span>
+              <span class="badge" class:ok={act.autoHealable}>{act.autoHealable ? "Heal All" : "manual"}</span>
               <span>[{act.domainLabel}]</span>
               <span>{act.recommendedStep}</span>
             </div>
@@ -1300,17 +1301,17 @@
     <div class="batch-box" data-testid="workspace-quality-drawer" aria-label="Cross-workspace multi-pack content quality rollup">
       <div class="ws-toolbar">
         <strong>
-          Content Quality Rollup: Grade {qualityRollup.overallGrade} ({qualityRollup.overallScore}% · {qualityRollup.readyForRelease ? "Ready for PR" : `${qualityRollup.blockedFiles} Blocked`}) · {qualityRollup.auditedFiles} audited · {qualityRollup.totalErrors} err · {qualityRollup.totalWarnings} warn{#if qualityDelta.comparedFiles > 0} · Delta {qualityDelta.netScoreDelta >= 0 ? `+${qualityDelta.netScoreDelta}` : qualityDelta.netScoreDelta} ({qualityDelta.improvedCount} improved, {qualityDelta.regressedCount} regressed){/if}
+          Content advice score {qualityRollup.overallScore}%. The server's check decides. {qualityRollup.blockedFiles} to look at · {qualityRollup.auditedFiles} audited · {qualityRollup.totalErrors} err · {qualityRollup.totalWarnings} warn{#if qualityDelta.comparedFiles > 0} · Delta {qualityDelta.netScoreDelta >= 0 ? `+${qualityDelta.netScoreDelta}` : qualityDelta.netScoreDelta} ({qualityDelta.improvedCount} improved, {qualityDelta.regressedCount} regressed){/if}
         </strong>
         <div class="ws-actions">
-          {#if (qualityRollup.healableFiles > 0 || releasePrep.needsAutoPrep) && onApplyBatchEdits}
+          {#if releasePrep.needsAutoPrep && onApplyBatchEdits}
             <button
               type="button"
               class="primary-btn"
               data-testid="workspace-drawer-release-pipeline-btn"
               onclick={applyFullReleasePipeline}
             >
-              Heal &amp; Prepare PR
+              Prepare PR
             </button>
           {/if}
           {#if qualityRollup.healableFiles > 0 && onApplyBatchEdits}
@@ -1318,9 +1319,9 @@
               type="button"
               class="primary-btn"
               data-testid="workspace-drawer-heal-all-btn"
-              onclick={applyWorkspaceQualityHeal}
+              onclick={showWorkspaceHeal}
             >
-              Heal All Staged Packs ({qualityRollup.healableFiles})
+              Show Heals ({qualityRollup.healableFiles})
             </button>
           {/if}
           <button
@@ -1343,7 +1344,7 @@
               {row.id}
             </button>
             <span>[{row.domain}]</span>
-            <strong>Grade {row.grade} ({row.readinessScore}%)</strong>
+            <strong>{row.supported ? `${row.readinessScore}%` : "Not audited"}</strong>
             {#if deltaRow && deltaRow.supported && deltaRow.hasBaseline}
               <span data-testid={`workspace-delta-${row.id}`}>
                 {deltaRow.baselineScore}% -&gt; {deltaRow.currentScore}% ({deltaRow.scoreDelta >= 0 ? `+${deltaRow.scoreDelta}` : deltaRow.scoreDelta} {deltaRow.trend})
@@ -1351,7 +1352,6 @@
             {:else if deltaRow && deltaRow.supported && !deltaRow.hasBaseline}
               <span data-testid={`workspace-delta-${row.id}`}>New ({deltaRow.currentScore}%)</span>
             {/if}
-            <span>{row.supported ? (row.readyForRelease ? "Ready" : "Blocked") : "Generic"}</span>
             <span>{row.errorCount}e / {row.warningCount}w</span>
             <span>{row.nextAction}</span>
           </div>
@@ -1519,16 +1519,6 @@
               <span>
                 <strong>Safety Guard [{batchSafetyGuard.safetyVerdict}]:</strong> {batchSafetyGuard.summary}
               </span>
-              {#if batchSafetyGuard.autoHealAvailable && batchSafetyGuard.safetyVerdict !== "safe"}
-                <button
-                  type="button"
-                  class="primary-btn"
-                  data-testid="batch-apply-heal-btn"
-                  onclick={applyBatchPreviewWithHeal}
-                >
-                  Apply &amp; Auto-Heal Regressions
-                </button>
-              {/if}
             </div>
           {/if}
           {#if batchPreview.affectedFiles.length > 0}
@@ -1572,16 +1562,6 @@
             >
               Apply Bundle to Workspace
             </button>
-            {#if bundleSafetyGuard && bundleSafetyGuard.autoHealAvailable && bundleSafetyGuard.safetyVerdict !== "safe"}
-              <button
-                type="button"
-                class="primary-btn"
-                data-testid="bundle-apply-heal-btn"
-                onclick={applyBatchBundleWithHeal}
-              >
-                Apply Bundle &amp; Auto-Heal
-              </button>
-            {/if}
           </div>
           {#if bundleSafetyGuard}
             <div class="batch-summary" data-testid="bundle-safety-guard-banner">

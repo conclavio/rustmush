@@ -872,7 +872,6 @@ describe("ContentStudio.svelte", () => {
   });
 
   it("B-048: no prune of unchanged files drops half-typed raw JSON", async () => {
-    // The healer changes no document of this kind, so that "Heal & Prepare PR" prunes it too.
     const doc: JsonValue = { ...(CREW_DOC as Record<string, JsonValue>), kind: "mind_script" };
     const client = new FakeStudioClient();
     client.autoRespond = answerReads({ ...SAMPLE_DOCS, "tacsim.crew.ceres": ["crew/ceres.json", doc] });
@@ -885,13 +884,39 @@ describe("ContentStudio.svelte", () => {
     await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
     const before = globalThis.localStorage.getItem(AUTOSAVE_KEY);
     expect(before).toContain("new_entry");
-    for (const name of [/^Prune Unchanged/, /^Auto-Fix Ready Issues/, /^Prepare PR Workspace/, /^Heal & Prepare PR/]) {
+    for (const name of [/^Prune Unchanged/, /^Auto-Fix Ready Issues/, /^Prepare PR Workspace/, /^Prepare PR$/]) {
       await fireEvent.click(screen.getAllByRole("button", { name })[0]!);
       expect(globalThis.localStorage.getItem(AUTOSAVE_KEY), String(name)).toBe(before);
       expect(screen.getByRole("alert").textContent).toContain("raw JSON that does not parse yet");
     }
     await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
     await waitFor(() => expect(rawEditor().value).toBe(half));
+  });
+
+  it("Heal All shows its change, applies it when accepted, and one press takes it back (Q-53-21)", async () => {
+    const quest = (prerequisite: JsonValue): JsonValue => ({
+      kind: "quest",
+      def: { npc: "npc.a", title: "A", introduction: "B", completion: "C", destination: "ceres", prerequisite, checkpoints: [] },
+    });
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.crew.ceres", version: 1, kind: "campaign_seed", requires: [] },
+      entries: { "quest.one": quest("open"), "quest.two": quest({ completed: { quest: "quest.one" } }) },
+    };
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads({ ...SAMPLE_DOCS, "tacsim.crew.ceres": ["crew/ceres.json", doc] });
+    await openRawCrew(client);
+    await fireEvent.input(rawEditor(), { target: { value: `${JSON.stringify(doc, null, 2)}\n` } });
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+
+    await fireEvent.click(screen.getByTestId("workspace-heal-all-btn"));
+    expect(screen.getByTestId("heal-preview").textContent).toContain("tacsim.crew.ceres/quest.one");
+    expect(stagedInStorage()[0]!.currentDoc).toEqual(doc);
+
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
+    expect(JSON.stringify(stagedInStorage()[0]!.currentDoc)).toContain("tacsim.crew.ceres/quest.one");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(stagedInStorage()[0]!.currentDoc).toEqual(doc);
   });
 
   it("B-047: a publish from the map brings its cascade, and one without a check does not sign", async () => {

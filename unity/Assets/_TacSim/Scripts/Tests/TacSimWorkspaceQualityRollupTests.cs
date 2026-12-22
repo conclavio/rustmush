@@ -137,29 +137,35 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AggregatesRollupAndHealsAllStagedPacksIdempotently()
+        public void AggregatesRollupAndHealsThePacksWhoseHealerKeepsTheRuleOnce()
         {
             var files = MakeMixedBrokenWorkspace();
+            files.Add(new StagedContentFile
+            {
+                Id = "tacsim.quests.chain", RepoPath = "quests/chain.json",
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.quests.chain"" }, ""entries"": {
+                    ""quest.a"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.x"", ""title"": ""A"", ""prerequisite"": ""open"", ""checkpoints"": [] } },
+                    ""quest.b"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.x"", ""title"": ""B"", ""prerequisite"": { ""completed"": { ""quest"": ""quest.a"" } }, ""checkpoints"": [] } } } }"),
+            });
             var before = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, null);
-            Assert.AreEqual(5, before.TotalFiles);
-            Assert.AreEqual(4, before.AuditedFiles);
+            Assert.AreEqual(6, before.TotalFiles);
+            Assert.AreEqual(5, before.AuditedFiles);
             Assert.AreEqual(1, before.UnsupportedFiles);
-            Assert.AreEqual(4, before.BlockedFiles);
+            Assert.AreEqual(5, before.BlockedFiles);
             Assert.AreEqual(0, before.PassingFiles);
-            Assert.AreEqual(4, before.HealableFiles);
+            // The healers of the other three would also change legal fields, so Heal All leaves those packs alone.
+            Assert.AreEqual(2, before.HealableFiles);
             Assert.IsFalse(before.ReadyForRelease);
             Assert.That(before.MarkdownSummary, Does.Contain("## Workspace Content Quality Rollup"));
 
             var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(files, null);
             Assert.IsTrue(healed.Healed);
-            Assert.AreEqual(4, healed.HealedFilesCount);
-            Assert.Greater(healed.TotalActions, 10);
-            Assert.AreEqual(0, healed.ReportAfter.BlockedFiles);
-            Assert.AreEqual(4, healed.ReportAfter.PassingFiles);
-            Assert.AreEqual(0, healed.ReportAfter.TotalErrors);
-            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
-            Assert.AreEqual("A", healed.ReportAfter.OverallGrade);
-            Assert.GreaterOrEqual(healed.ReportAfter.OverallScore, 90);
+            CollectionAssert.AreEqual(new[] { "tacsim.quests.chain", "tacsim.relays.service" }, healed.HealedFiles.ConvertAll(f => f.Id));
+            Assert.AreEqual(6, healed.TotalActions);
+            Assert.AreEqual("tacsim.quests.chain/quest.a",
+                healed.HealedFiles[0].NextDoc["entries"]["quest.b"]["def"]["prerequisite"]["completed"].Str("quest"));
+            Assert.AreEqual(1, healed.ReportAfter.PassingFiles);
+            StringAssert.DoesNotMatch("Grade|[Rr]eady|Blocked", healed.Summary + healed.ReportAfter.MarkdownSummary);
 
             var updatedById = new Dictionary<string, JsonNode>();
             for (int i = 0; i < healed.HealedFiles.Count; i++)
@@ -181,7 +187,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzeAndHealRollup_CoversCastAndRelayNetworkDomains_Idempotently()
+        public void AnalyzeAndHealRollup_CoversCastAndRelayNetworkDomainsAndLeavesBothAlone()
         {
             var cat = ContentStudioCatalog.Empty();
             var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4, LatchedVersion = 4 };
@@ -240,31 +246,34 @@ namespace TacSim.Tests
             Assert.IsFalse(before.ReadyForRelease);
 
             var heal = TacSimWorkspaceQualityRollupModel.HealStagedPacks(files, cat);
-            Assert.IsTrue(heal.Healed);
-            Assert.AreEqual(2, heal.HealedFilesCount);
-            Assert.IsTrue(heal.ReportAfter.ReadyForRelease);
-            Assert.AreEqual("A", heal.ReportAfter.OverallGrade);
-            Assert.AreEqual(0, heal.ReportAfter.TotalErrors);
-
-            var nextMap = new Dictionary<string, JsonNode>(System.StringComparer.Ordinal);
-            for (int i = 0; i < heal.HealedFiles.Count; i++)
-                nextMap[heal.HealedFiles[i].Id] = heal.HealedFiles[i].NextDoc;
-            var nextFiles = new List<StagedContentFile>(files.Count);
-            for (int i = 0; i < files.Count; i++)
-            {
-                var f = files[i];
-                nextFiles.Add(new StagedContentFile
-                {
-                    Id = f.Id,
-                    RepoPath = f.RepoPath,
-                    CurrentDoc = nextMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc,
-                });
-            }
-            Assert.IsFalse(TacSimWorkspaceQualityRollupModel.HealStagedPacks(nextFiles, cat).Healed);
+            Assert.IsFalse(heal.Healed);
+            Assert.AreEqual(0, before.HealableFiles);
         }
 
         [Test]
-        public void AnalyzeQualityDelta_And_RunWorkspaceReleasePipeline_EliminatesRegressionsPrunesAndEmbedsPrBody()
+        public void ARowWithErrorsAndNothingToHeal_NamesItsFirstError()
+        {
+            var lane = JsonNode.Parse(System.IO.File.ReadAllText(TacSimStudioHealersTests.ContentPath("lane/ceres_phobos.json")));
+            var files = new[] { new StagedContentFile { Id = "tacsim.lane", RepoPath = "lane/ceres_phobos.json", CurrentDoc = lane } };
+            Assert.AreEqual(0, TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, null).Rows[0].ErrorCount);
+            lane["entries"]["ceres_aitken"]["def"]["to"] = JsonNode.FromString("nowhere");
+            var row = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, null).Rows[0];
+            Assert.Greater(row.ErrorCount, 0);
+            Assert.AreEqual("Route 'ceres_aitken' destination 'nowhere' not found.", row.NextAction);
+
+            var quest = new[]
+            {
+                new StagedContentFile
+                {
+                    Id = "tacsim.quests.a", RepoPath = "quests/a.json",
+                    CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.quests.a"" }, ""entries"": { ""quest.a"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.x"", ""title"": ""A"", ""prerequisite"": ""open"", ""checkpoints"": [] } } } }"),
+                },
+            };
+            Assert.AreEqual("Quest 'A' has 0 checkpoints.", TacSimWorkspaceQualityRollupModel.AnalyzeRollup(quest, null).Rows[0].NextAction);
+        }
+
+        [Test]
+        public void AnalyzeQualityDelta_And_RunWorkspaceReleasePipeline_PrunesAndEmbedsPrBodyAndHealsNothing()
         {
             string cleanDrillJson = @"{
                 ""version"": 1,
@@ -310,13 +319,10 @@ namespace TacSim.Tests
             Assert.IsTrue(pipe.Changed);
             Assert.AreEqual(1, pipe.PrunedIds.Count);
             Assert.AreEqual("tacsim.tool.unchanged", pipe.PrunedIds[0]);
-            Assert.AreEqual(1, pipe.HealedFileIds.Count);
-            Assert.AreEqual("tacsim.tool.drill_core_mk1", pipe.HealedFileIds[0]);
             Assert.AreEqual(1, pipe.RegressionsBefore);
-            Assert.AreEqual(0, pipe.RegressionsAfter);
-            Assert.IsTrue(pipe.ReadyForPr);
-            StringAssert.Contains("### Content Studio Quality Gate (30 Domains)", pipe.ComposedPrBody);
-            StringAssert.Contains("Quality Delta vs. Baseline:", pipe.ComposedPrBody);
+            Assert.AreEqual(1, pipe.RegressionsAfter);
+            StringAssert.Contains("### Content Studio advice (30 domains)", pipe.ComposedPrBody);
+            StringAssert.Contains("Change since the baseline:", pipe.ComposedPrBody);
 
             var second = TacSimWorkspaceQualityRollupModel.RunWorkspaceReleasePipeline(pipe.Files, null, null);
             Assert.IsFalse(second.Changed);
@@ -477,7 +483,7 @@ namespace TacSim.Tests
 
             // A clone or a batch hands over one file and names the rest: the doctrine among them counts too.
             var beside = TacSimWorkspaceQualityRollupModel.HealStagedPacks(
-                new[] { castFile }, null, new[] { staged[1].CurrentDoc });
+                new[] { castFile }, null, new[] { staged[1] });
             Assert.AreEqual(1, beside.HealedFilesCount);
             Assert.AreEqual(0, beside.ReportAfter.TotalErrors);
         }

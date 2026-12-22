@@ -353,8 +353,8 @@ export function auditHullLayupPack(
 
 /**
  * Put back in bounds the recipe figures that `PinnedRecipe::new` and `RecipeLine::new` refuse
- * (crates/mush-industry/src/workorder.rs): a line of no units, a line that names no good, and a recipe of
- * no work. Bills, build times and yard tiers stay as authored.
+ * (crates/mush-industry/src/workorder.rs): a line of no units, and a recipe of no work. Bills, build times and
+ * yard tiers stay as authored, and so does a line that names no good: only the author knows which it was.
  */
 function mendHullRecipes(
   doc: JsonValue,
@@ -371,14 +371,9 @@ function mendHullRecipes(
     if (String(entry?.kind ?? "") !== "recipe" || !def || !isHullRecipeEntry(def)) continue;
 
     for (const side of ["inputs", "outputs"]) {
-      const lines = Array.isArray(def[side]) ? (def[side] as unknown[]) : [];
-      const named = lines.filter((line) => String(asRecord(line)?.commodity ?? "").trim());
-      if (named.length > 0 && named.length < lines.length) {
-        def[side] = named;
-        fixedCount += lines.length - named.length;
-      }
-      for (const raw of named) {
-        const line = asRecord(raw)!;
+      for (const raw of Array.isArray(def[side]) ? (def[side] as unknown[]) : []) {
+        const line = asRecord(raw);
+        if (!line || !String(line.commodity ?? "").trim()) continue;
         const units = Number(line.units ?? 0);
         if (!Number.isFinite(units) || units <= 0) {
           line.units = 1;

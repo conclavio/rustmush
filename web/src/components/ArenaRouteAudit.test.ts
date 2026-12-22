@@ -53,6 +53,7 @@ describe("ArenaStudio Dijkstra Road Timing & Graph Healer", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: /Heal Waypoint Graph & Spawns/i }),
     );
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0]?.[0] as Record<string, Record<string, Record<string, Record<string, unknown>>>>;
     const def = updated.entries?.["tacsim.arena.mars_canyon"]?.def;
@@ -60,7 +61,7 @@ describe("ArenaStudio Dijkstra Road Timing & Graph Healer", () => {
     expect(tanks[0]?.x).toBe(15);
     const wp = def?.waypoints as Record<string, unknown>;
     const edges = wp?.edges as Array<[string, string]>;
-    expect(edges.length).toBe(2);
-    expect(edges.some(([a, b]) => (a === "xroads" && b === "muster_blue") || (a === "muster_blue" && b === "xroads"))).toBe(true);
+    // No road is invented, and the edge to an unknown waypoint is for the author.
+    expect(edges).toEqual([["muster_red", "xroads"], ["xroads", "ghost"]]);
   });
 });

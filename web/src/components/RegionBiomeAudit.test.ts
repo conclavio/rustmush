@@ -4,10 +4,7 @@ import path from "node:path";
 import { fireEvent, render } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../lib/proto";
-import {
-  auditRegionBiome,
-  normalizeRegionBiomeBounds,
-} from "../lib/content/station-prose-linter";
+import { auditRegionBiome } from "../lib/content/station-prose-linter";
 import RegionBiomePanel from "./RegionBiomePanel.svelte";
 import CorridorStudio from "./CorridorStudio.svelte";
 
@@ -44,7 +41,7 @@ describe("Atlas Region Biome Packs & Theme Auditor (PR 62)", () => {
     expect(kirkwoodAudit.biomeScore).toBe(100);
   });
 
-  it("flags invalid extent/surface/relief/theme guardrails and repairs them in one click in RegionBiomePanel", async () => {
+  it("flags invalid extent, surface, relief and theme guardrails, with no button that rewrites them", async () => {
     const brokenDef: Record<string, unknown> = {
       name: "Broken Ridge",
       kind: "surface",
@@ -72,27 +69,15 @@ describe("Atlas Region Biome Packs & Theme Auditor (PR 62)", () => {
     expect(initialAudit.errorCount).toBeGreaterThanOrEqual(2);
     expect(initialAudit.warningCount).toBeGreaterThanOrEqual(2);
 
-    let patched: Record<string, unknown> | null = null;
-    const { getByTestId, getByRole } = render(RegionBiomePanel, {
+    const { getByTestId, queryByRole } = render(RegionBiomePanel, {
       props: {
         def: brokenDef,
-        onChangeDef: (nextDef) => {
-          patched = nextDef;
-        },
+        onChangeDef: () => {},
       },
     });
 
     expect(getByTestId("region-biome-audit").textContent).toContain("INVALID_EXTENT");
-    await fireEvent.click(getByRole("button", { name: /Normalize Biome & Theme Bounds/i }));
-    expect(patched).not.toBeNull();
-
-    const healedAudit = auditRegionBiome(patched!);
-    expect(healedAudit.errorCount).toBe(0);
-    expect(healedAudit.warningCount).toBe(0);
-    expect(healedAudit.biomeScore).toBe(100);
-
-    const direct = normalizeRegionBiomeBounds(brokenDef);
-    expect(direct.fixedCount).toBeGreaterThanOrEqual(6);
+    expect(queryByRole("button", { name: /Normalize/i })).toBeNull();
   });
 
   it("mounts RegionBiomePanel directly when CorridorStudio opens a shipped region pack", () => {
