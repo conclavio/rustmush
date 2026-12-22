@@ -24,7 +24,7 @@ function makeApp(
     propellantMaxKg: 80_000,
     provisionsCrewDays: 0,
     provisionsMaxCrewDays: 120,
-    cargoLines: [] as Array<{ good: string; label: string; qty: number; unit: string; massKg: number }>,
+    cargoLines: [] as Array<{ good: string; label: string; qty: number; movableQty?: number; unit: string; massKg: number }>,
   },
 ): GameApp {
   // Reactive, as in the real store: a desk that opens another dialog runs every effect on it.
@@ -4263,7 +4263,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsCrewDays: 20,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "metals", label: "Metal Concentrate", qty: 5, unit: "t", massKg: 5_000 },
+        { good: "metals", label: "Metal Concentrate", qty: 5, movableQty: 5, unit: "t", massKg: 5_000 },
       ],
     } as never);
     app.tacsim.trade.locker = {
@@ -4279,7 +4279,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       arrearsMinor: 0,
       arrearsText: "0.00cr",
       items: [
-        { good: "structural_alloys", label: "Structural Alloys", qty: 3, unit: "t", massKg: 3_000 },
+        { good: "structural_alloys", label: "Structural Alloys", qty: 3, movableQty: 3, unit: "t", massKg: 3_000 },
       ],
     };
 
@@ -6592,8 +6592,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsCrewDays: 30,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "metal_ore", label: "Metal Ore", qty: 10, unit: "t", massKg: 10_000 },
-        { good: "carbon_ore", label: "Carbon Ore", qty: 6, unit: "t", massKg: 6_000 },
+        { good: "metal_ore", label: "Metal Ore", qty: 10, movableQty: 10, unit: "t", massKg: 10_000 },
+        { good: "carbon_ore", label: "Carbon Ore", qty: 6, movableQty: 6, unit: "t", massKg: 6_000 },
       ],
     });
     app.tacsim.trade.stowage.vaultId = 401;
@@ -6611,8 +6611,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       arrearsMinor: 0,
       arrearsText: "0.00cr",
       items: [
-        { good: "metals", label: "Metal Concentrate", qty: 5, unit: "t", massKg: 5_000, volumeL: 1_500 },
-        { good: "volatiles", label: "Volatiles", qty: 3, unit: "t", massKg: 3_000, volumeL: 2_500 },
+        { good: "metals", label: "Metal Concentrate", qty: 5, movableQty: 5, unit: "t", massKg: 5_000, volumeL: 1_500 },
+        { good: "volatiles", label: "Volatiles", qty: 3, movableQty: 3, unit: "t", massKg: 3_000, volumeL: 2_500 },
       ],
     };
 
@@ -6995,7 +6995,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsCrewDays: 40,
       provisionsMaxCrewDays: 120,
       cargoLines: [
-        { good: "volatiles", label: "Volatiles", qty: 10, unit: "t", massKg: 10_000 },
+        { good: "volatiles", label: "Volatiles", qty: 10, movableQty: 10, unit: "t", massKg: 10_000 },
       ],
     });
     app.tacsim.trade.stowage.vaultId = 101;

@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+// The trade windows, driven by a frame that the server writes (review 53a).
+
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { flushSync } from "svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import TacsimPortModals from "./TacsimPortModals.svelte";
+import { GameApp } from "$lib/game.svelte";
+import { decodePortTradeFeed, emptyPortTradeSnapshot } from "$lib/tacsim/trade";
+
+type Json = Record<string, unknown>;
+
+/** The hold holds 5 t of metals (2 t loose) and a part; the locker holds 12 t of metals (9 t loose). */
+function open(modal: "trade" | "inventory", change: (frame: Json) => void = () => {}) {
+  const frame = JSON.parse(
+    readFileSync(resolve(__dirname, "../lib/fixtures/port/port_trade.json"), "utf-8"),
+  ) as Json;
+  const stowage = (frame["ship"] as Json)["stowage"] as Json;
+  const metals = (stowage["items"] as Json[])[0]!;
+  const unknown = { avg_cost_minor: null, avg_cost_text: null, total_cost_minor: null, total_cost_text: null, cost_source: "unknown" };
+  stowage["charter_locked"] = false;
+  stowage["items"] = [
+    { ...metals, qty: 5, movable_qty: 2, ...unknown },
+    { ...metals, good: "tacsim.part.plant.light_mk1", label: "light plant", qty: 1, movable_qty: 0, ...unknown },
+  ];
+  frame["locker"] = {
+    ...(frame["locker"] as Json),
+    open: true,
+    vault_id: 77,
+    items: [{ ...metals, qty: 12, movable_qty: 9, avg_cost_minor: 10_000, avg_cost_text: "100.00cr", total_cost_minor: 120_000 }],
+  };
+  const bid = (frame["listings"] as Json[]).find((row) => row["side"] === "bid")!;
+  frame["listings"] = [
+    { ...bid, id: 134, good: "metals", good_label: "metal concentrate", available_qty: 40, unit_price_minor: 20_000, price_text: "200.00cr" },
+  ];
+  change(frame);
+  const onCmd = vi.fn();
+  const app = new GameApp();
+  app.tacsim.trade = decodePortTradeFeed(frame, new Map(), emptyPortTradeSnapshot());
+  app.tacsim.activeModal = modal;
+  const sell = vi.spyOn(app.tacsim, "sellListing").mockReturnValue(undefined as never);
+  render(TacsimPortModals, { props: { app, onCmd } });
+  return { onCmd, sell };
+}
+
+afterEach(cleanup);
+
+describe("a sale from the locker (B-092)", () => {
+  const max = async (): Promise<void> => {
+    await fireEvent.click(screen.getByRole("button", { name: "Max sell quantity for metal concentrate" }));
+  };
+  const profit = (): string => document.querySelector(".bid-rev")?.closest(".lrow")?.querySelector(".pnl-pill")?.textContent ?? "";
+
+  it("is sized and priced by the locker's stock, and a sale from the hold by the hold's", async () => {
+    const { sell } = open("trade");
+    await max();
+    await fireEvent.click(screen.getByRole("button", { name: "Sell 5" }));
+    expect(sell).toHaveBeenLastCalledWith(expect.objectContaining({ listingId: 134 }), 5, false, null);
+    expect(profit()).toBe("Cost unknown");
+
+    await fireEvent.click(screen.getByRole("button", { name: "From Locker (#77)" }));
+    await max();
+    await fireEvent.click(screen.getByRole("button", { name: "Sell 12 (Locker)" }));
+    expect(sell).toHaveBeenLastCalledWith(expect.objectContaining({ listingId: 134 }), 12, false, 77);
+    expect(profit()).toBe("Est. +1,200.00 Cr profit");
+  });
+
+  it("never offers the bid's whole quantity from an empty hold", async () => {
+    open("trade", (frame) => {
+      ((frame["ship"] as Json)["stowage"] as Json)["items"] = [];
+    });
+    expect(screen.getByRole("button", { name: "Sell 1" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Max sell quantity for metal concentrate" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Increase sell quantity for metal concentrate" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+it("the locker desk moves loose goods and leaves parts and sealed lots (B-223)", async () => {
+  const { onCmd } = open("inventory");
+  await fireEvent.click(screen.getByRole("button", { name: /^Port Locker/ }));
+  const deck = screen.getByLabelText("ship hold and port locker transfer");
+  await fireEvent.click(within(deck).getByRole("button", { name: "All" }));
+  const part = within(deck).getByRole("button", { name: "Store 0 →" }) as HTMLButtonElement;
+  expect(part.disabled).toBe(true);
+  expect(part.title).toContain("sealed lots");
+  await fireEvent.click(within(deck).getByRole("button", { name: "Store 2 →" }));
+  expect(onCmd).toHaveBeenLastCalledWith(expect.stringMatching(/^@inv\/move \d+\/metals:2=77$/));
+  await fireEvent.click(within(deck).getByRole("button", { name: "← Load 9" }));
+  expect(onCmd).toHaveBeenLastCalledWith(expect.stringMatching(/^@inv\/move 77\/metals:9=\d+$/));
+});
+
+it("the inventory says that a cost is unknown (B-040)", () => {
+  open("inventory");
+  expect(document.querySelector(".inv-paid-tag")?.textContent).toBe("Cost unknown");
+  expect(document.querySelector(".pnl-pill")).toBeNull();
+  expect(screen.getByLabelText("cargo portfolio valuation").textContent).toContain("Cost unknown for 2 of 2");
+});
+
+describe("the buy bid form", () => {
+  const bidBox = async (): Promise<HTMLElement> => {
+    await fireEvent.click(screen.getByRole("button", { name: "Post Bid" }));
+    return screen.getByLabelText("post player buy bid composer");
+  };
+
+  it("takes a zero balance for no money (B-043)", async () => {
+    open("trade", (frame) => {
+      Object.assign(frame, { balance_minor: 0, balance_text: "0.00cr" });
+    });
+    const button = within(await bidBox()).getByRole("button", { name: "Insufficient Credits" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it("receives into the locker alone, and into nothing without one (B-096)", async () => {
+    open("trade");
+    let box = await bidBox();
+    expect(box.textContent).not.toContain("Ship Hold");
+    expect(box.textContent).toContain("into=77");
+    cleanup();
+    open("trade", (frame) => {
+      frame["locker"] = { ...(frame["locker"] as Json), open: false, vault_id: null, items: [] };
+    });
+    box = await bidBox();
+    expect(box.textContent).toContain("Open a port locker here first");
+    expect((within(box).getByRole("button", { name: "Post Buy Bid" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+it("a haul for an organization that is not one word is not posted as the player's own (B-061)", async () => {
+  const { onCmd } = open("trade");
+  await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+  onCmd.mockClear();
+  const org = screen.getByLabelText("haul post as organization");
+  await fireEvent.input(org, { target: { value: "Vesta Carrying" } });
+  flushSync();
+  const post = screen.getByRole("button", { name: /^Post Haul/ }) as HTMLButtonElement;
+  expect(post.disabled).toBe(true);
+  expect(screen.getByRole("alert").textContent).toContain("As org takes one word");
+  await fireEvent.input(org, { target: { value: "org:vcc" } });
+  flushSync();
+  await fireEvent.click(post);
+  expect(onCmd).toHaveBeenCalledWith(expect.stringMatching(/ as=org:vcc go$/));
+});

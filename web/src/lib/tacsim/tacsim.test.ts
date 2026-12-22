@@ -5868,7 +5868,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
               port_name: "Stickney Yards",
               best_bid_minor: 28000,
               best_bid_text: "280.00cr",
-              bid_qty: 40,
+              best_bid_qty: 40,
               is_current_port: false,
             },
           ],
@@ -6305,7 +6305,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~9900cr at Stickney Yards");
+    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~9900cr (cost unknown) at Stickney Yards");
 
     const resupplyBtn = screen.getByRole("button", { name: /Step Ashore to Resupply \(\+ship\/leave\)/i });
     await fireEvent.click(resupplyBtn);
@@ -9692,7 +9692,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
               port_name: "Stickney Yards",
               best_bid_minor: 35_000,
               best_bid_text: "350.00cr",
-              bid_qty: 100,
+              best_bid_qty: 100,
               is_current_port: false,
             },
           ],
@@ -16014,10 +16014,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 150, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 150, is_current_port: false },
           ],
           carbon_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", best_bid_qty: 300, is_current_port: false },
           ],
         },
       },
@@ -16136,12 +16136,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 85_000, best_bid_text: "850.00cr", bid_qty: 200, is_current_port: false },
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 60_000, best_bid_text: "600.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 85_000, best_bid_text: "850.00cr", best_bid_qty: 200, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 60_000, best_bid_text: "600.00cr", best_bid_qty: 200, is_current_port: false },
           ],
           metal_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 6_000, best_bid_text: "60.00cr", bid_qty: 200, is_current_port: false },
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 7_000, best_bid_text: "70.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 6_000, best_bid_text: "60.00cr", best_bid_qty: 200, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 7_000, best_bid_text: "70.00cr", best_bid_qty: 200, is_current_port: false },
           ],
         },
       },
@@ -16251,10 +16251,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
           ],
           carbon_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_500, best_bid_text: "65.00cr", best_bid_qty: 300, is_current_port: false },
           ],
         },
       },
@@ -16391,10 +16391,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
           ],
           metal_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_000, best_bid_text: "60.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_000, best_bid_text: "60.00cr", best_bid_qty: 300, is_current_port: false },
           ],
         },
       },
@@ -16511,13 +16511,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           metal_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_000, best_bid_text: "60.00cr", bid_qty: 400, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 6_000, best_bid_text: "60.00cr", best_bid_qty: 400, is_current_port: false },
           ],
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
           ],
           ice_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 4_000, best_bid_text: "40.00cr", bid_qty: 500, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 4_000, best_bid_text: "40.00cr", best_bid_qty: 500, is_current_port: false },
           ],
         },
       },
@@ -16642,12 +16642,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 60_000, best_bid_text: "600.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 60_000, best_bid_text: "600.00cr", best_bid_qty: 200, is_current_port: false },
           ],
           ice_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 5_000, best_bid_text: "50.00cr", bid_qty: 300, is_current_port: false },
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 2_000, best_bid_text: "20.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 5_000, best_bid_text: "50.00cr", best_bid_qty: 300, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 2_000, best_bid_text: "20.00cr", best_bid_qty: 300, is_current_port: false },
           ],
         },
       },
@@ -16786,10 +16786,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         cadence: "daily",
         by_good: {
           metal_ore: [
-            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 12_000, best_bid_text: "120.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 12_000, best_bid_text: "120.00cr", best_bid_qty: 300, is_current_port: false },
           ],
           strategic_ore: [
-            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", best_bid_qty: 200, is_current_port: false },
           ],
         },
       },
@@ -17006,7 +17006,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
               port_name: "Stickney Yards",
               best_bid_minor: 82_000,
               best_bid_text: "820.00cr",
-              bid_qty: 200,
+              best_bid_qty: 200,
               is_current_port: false,
             },
           ],

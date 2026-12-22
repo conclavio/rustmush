@@ -156,6 +156,8 @@ export interface CargoLine {
   good: string;
   label: string;
   qty: number;
+  /** What one `@inv/move` can take: 0 for a part and for a sealed lot. */
+  movableQty?: number;
   unit: string;
   massKg: number;
   category?: string;
@@ -169,6 +171,7 @@ export interface CargoLine {
   avgCostText?: string | null;
   totalCostMinor?: number | null;
   totalCostText?: string | null;
+  /** `purchased`, `mixed`, `mined` or `unknown`. With `unknown` the costs are null. */
   costSource?: string;
   isSupply?: boolean;
 }
@@ -1760,7 +1763,7 @@ export function parseStowageItem(
         : null;
   const avgCostText = asStr(ln["avg_cost_text"]) || null;
   const totalCostText = asStr(ln["total_cost_text"]) || null;
-  const costSource = asStr(ln["cost_source"], "");
+  const costSource = asStr(ln["cost_source"], "unknown");
   const category = asStr(ln["category"], "");
   const stowage = asStr(ln["stowage"], meta?.stowage ?? (isSupply ? "stow.supply" : "stow.bulk"));
   const referenceMinor = Math.round(
@@ -1771,6 +1774,7 @@ export function parseStowageItem(
     good,
     label: asStr(ln["label"], meta?.label ?? good),
     qty,
+    movableQty: Math.max(0, Math.trunc(asNum(ln["movable_qty"], 0))),
     unit: asStr(ln["unit"], meta?.ledgerUnit ?? "t"),
     massKg,
     ...(category ? { category } : {}),
@@ -1784,7 +1788,7 @@ export function parseStowageItem(
     avgCostText,
     totalCostMinor,
     totalCostText,
-    ...(costSource ? { costSource } : {}),
+    costSource,
     isSupply,
   };
 }
