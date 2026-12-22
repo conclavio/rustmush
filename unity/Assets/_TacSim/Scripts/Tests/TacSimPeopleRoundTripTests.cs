@@ -243,30 +243,38 @@ namespace TacSim.Tests
         internal const string FullDraft = @"{""slug"":""ito"",""name"":""Ito"",""room_pack"":""neighborhood.stickney_yards"",""room"":""room.p10_shift_board"",""tier"":""supporting"",
             ""profile"":{""persona"":""Counts bolts twice."",""background"":""Yard hand."",""speech_style"":""Short."",""goals"":[""Keep the rig running""],""knows"":[""Cradle 4""],
             ""does_not_know"":[""The ledger""],""fallback"":[""Later.""],""watch"":[""hull""],""interfaces"":[""hire""],""command_refs"":[""+crew""]},
-            ""terms"":{""schema"":1,""port"":""stickney"",""mission_scope"":""subordinate_operator"",""duties"":[""mining""]}}";
+            ""terms"":{""schema"":1,""port"":""stickney_port"",""mission_scope"":""subordinate_operator"",""duties"":[""recovery""]}}";
 
         [Test]
         public void Assist_ReadsAWholeDraftFromWhereTheServerPutsIt()
         {
+            var catalog = ContentStudioCatalog.Empty();
+            catalog.Ports.Add(new StudioPortEntry { Id = "stickney_port", Venue = "stickney" });
             var crew = new StudioNpcModel { Name = "One", Role = "crew", CrewTerms = new StudioCrewTerms() };
-            Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(crew, JsonNode.Parse(FullDraft)));
+            crew.CrewTerms.Duties.Clear();
+            crew.CrewTerms.Duties.AddRange(new[] { "technician", "later_duty" });
+            // A port that the catalog does not list changes nothing.
+            Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(crew, JsonNode.Parse(FullDraft), ContentStudioCatalog.Empty()));
+            Assert.AreEqual("ceres", crew.CrewTerms.Port);
+            Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(crew, JsonNode.Parse(FullDraft), catalog));
             Assert.AreEqual("Ito|neighborhood.stickney_yards|room.p10_shift_board|minor|Counts bolts twice.|Yard hand.|Short.",
                 string.Join("|", crew.Name, crew.RoomPack, crew.Room, crew.Tier, crew.Persona, crew.Background, crew.SpeechStyle));
-            Assert.AreEqual("Keep the rig running|Cradle 4|The ledger|Later.|hull|hire|+crew|mining|stickney",
+            Assert.AreEqual("Keep the rig running|Cradle 4|The ledger|Later.|hull|hire|+crew|technician|stickney",
                 string.Join("|", crew.Goals[0], crew.Knows[0], crew.DoesNotKnow[0], crew.Fallback[0], crew.Watch[0],
                     crew.Interfaces[0], crew.CommandRefs[0], crew.CrewTerms.Duties[0], crew.CrewTerms.Port));
+            Assert.AreEqual(2, crew.CrewTerms.Duties.Count);
 
             // A person who is not for hire takes the texts, and no command or contract of a crew hand.
             var station = new StudioNpcModel { Name = "Two" };
             station.CommandRefs.Add("+quest");
-            Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(FullDraft)));
+            Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(FullDraft), catalog));
             Assert.AreEqual("Counts bolts twice.", station.Persona);
             CollectionAssert.AreEqual(new[] { "+quest" }, station.CommandRefs);
             Assert.IsNull(station.CrewTerms);
 
-            Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(@"{""goals"":[""Next""]}")));
+            Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(@"{""goals"":[""Next""]}"), catalog));
             CollectionAssert.AreEqual(new[] { "Next" }, station.Goals);
-            Assert.IsFalse(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(@"{""note"":""sorry""}")));
+            Assert.IsFalse(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(@"{""note"":""sorry""}"), catalog));
         }
     }
 }

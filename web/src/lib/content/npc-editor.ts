@@ -552,12 +552,14 @@ const ASSIST_LISTS = {
 /**
  * Merge an LLM Assist `patch` response into an `NpcEditorModel` (`scope: "full"` or a single field).
  * The server puts one field at the top of the patch, and the prose of a full draft under `profile`.
- * Returns `model` itself when the patch holds nothing that it takes.
+ * Returns `model` itself when the patch holds nothing that it takes. A crew hand without `crewTerms`
+ * is a new one and takes the duties of the draft, and any other keeps the duties that they have.
  */
 export function applyAssistPatchToNpc(
   model: NpcEditorModel,
   scope: string,
   patch: JsonValue,
+  ports: CatalogData["ports"],
 ): NpcEditorModel {
   const p = asRecord(patch);
   const profile = asRecord(p.profile);
@@ -585,25 +587,30 @@ export function applyAssistPatchToNpc(
 
     // Each draft has the terms and commands of a person for hire, also one for a person who is not.
     const terms = asRecord(p.terms);
+    // The server names a port by its entry id, and the terms hold its venue.
+    const venue = (port: unknown): string | undefined =>
+      ports.find((known) => known.id === port || known.venue === port)?.venue;
     if (model.role === "crew") {
       if (Array.isArray(profile.interfaces)) edit.interfaces = asStringArray(profile.interfaces);
       if (Array.isArray(profile.command_refs)) edit.commandRefs = asStringArray(profile.command_refs);
-      const crew = model.crewTerms ?? newCrewTerms(model.entryId);
-      const duties = asStringArray(terms.duties).filter((d) => CREW_DUTIES.includes(d));
-      if (typeof terms.port === "string" || duties.length > 0) {
+      const port = venue(terms.port);
+      if (model.crewTerms) {
+        if (port) edit.crewTerms = { ...model.crewTerms, port };
+      } else if (Object.keys(edit).length > 0) {
+        const fresh = newCrewTerms(model.entryId);
+        const duties = asStringArray(terms.duties).filter((d) => CREW_DUTIES.includes(d));
         edit.crewTerms = {
-          ...crew,
-          port: typeof terms.port === "string" ? terms.port : crew.port,
-          duties: duties.length > 0 ? duties : crew.duties,
+          ...fresh,
+          port: port ?? fresh.port,
+          duties: duties.length > 0 ? duties : fresh.duties,
         };
       }
     } else if (model.role === "passenger" && typeof terms.opening_fare_minor === "number") {
       const passenger = model.passengerTerms ?? newPassengerTerms(model.entryId);
       edit.passengerTerms = {
         ...passenger,
-        origin: typeof terms.origin === "string" ? terms.origin : passenger.origin,
-        destination:
-          typeof terms.destination === "string" ? terms.destination : passenger.destination,
+        origin: venue(terms.origin) ?? passenger.origin,
+        destination: venue(terms.destination) ?? passenger.destination,
         opening_fare_minor: terms.opening_fare_minor,
         max_fare_minor: finiteNum(terms.max_fare_minor) ?? passenger.max_fare_minor,
         funding_minor: finiteNum(terms.funding_minor) ?? passenger.funding_minor,

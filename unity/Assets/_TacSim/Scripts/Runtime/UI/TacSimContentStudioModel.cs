@@ -2087,9 +2087,10 @@ namespace TacSim.UI
 
         /// <summary>
         /// Put the draft of the server's assist into an NPC. A draft of a whole NPC has its texts under
-        /// `profile`, and one of a single field has it at the top. Returns whether anything was taken.
+        /// `profile`, and one of a single field has it at the top. The duties of a crew hand stay, because every
+        /// draft names some. Returns whether anything was taken.
         /// </summary>
-        public static bool ApplyAssistPatchToNpc(StudioNpcModel npc, JsonNode patch)
+        public static bool ApplyAssistPatchToNpc(StudioNpcModel npc, JsonNode patch, ContentStudioCatalog catalog)
         {
             bool any = false;
             var profile = patch["profile"];
@@ -2130,15 +2131,13 @@ namespace TacSim.UI
             {
                 Items("interfaces", npc.Interfaces);
                 Items("command_refs", npc.CommandRefs);
-                npc.CrewTerms.Port = Text(patch["terms"], "port", npc.CrewTerms.Port);
-                var duties = new List<string>();
-                ContentStudioCatalog.ReadStringList(patch["terms"]["duties"], duties);
-                duties.RemoveAll(d => Array.IndexOf(ValidCrewDuties, d) < 0);
-                if (duties.Count > 0)
+                // The server names a port by its entry id, and the terms hold its venue.
+                string named = patch["terms"].Str("port");
+                var port = catalog?.Ports.Find(p => p.Id == named || p.Venue == named);
+                if (port != null && port.Venue.Length > 0)
                 {
                     any = true;
-                    npc.CrewTerms.Duties.Clear();
-                    npc.CrewTerms.Duties.AddRange(duties);
+                    npc.CrewTerms.Port = port.Venue;
                 }
             }
             return any;

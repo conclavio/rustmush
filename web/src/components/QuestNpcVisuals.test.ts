@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
+import { tick } from "svelte";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import QuestStudio from "./QuestStudio.svelte";
 import NpcStudio from "./NpcStudio.svelte";
@@ -97,8 +98,10 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     };
     const reply = vi.fn();
     const [onStatus, onError] = [vi.fn(), vi.fn()];
+    const catalog = emptyCatalog();
+    catalog.ports = [{ id: "stickney_port", venue: "stickney", location: "stickney", area: "", rooms: {}, orgs: [], vendors: [] }];
     const props = {
-      catalog: emptyCatalog(),
+      catalog,
       rpc: { request: reply } as never,
       onChange: (next: JsonValue) => void (doc = next as typeof doc),
       onStatus,
@@ -116,6 +119,16 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     await fireEvent.change(view.getByLabelText(/^Opening Fare Minor/), { target: { value: "42000" } });
     expect(doc.entries["passenger.rider"].def).toMatchObject({ opening_fare_minor: 42_000, max_fare_minor: 50_000 });
 
+    // The highest fare is never below the opening one, and the field shows what the pack holds.
+    await view.rerender({ ...props, documentJson: doc });
+    const highest = view.getByLabelText(/^Highest Fare Minor/) as HTMLInputElement;
+    await fireEvent.change(highest, { target: { value: "40000" } });
+    await view.rerender({ ...props, documentJson: doc });
+    expect(doc.entries["passenger.rider"].def.max_fare_minor).toBe(42_000);
+    await fireEvent.change(highest, { target: { value: "41000" } });
+    await tick();
+    expect(highest.value).toBe("42000");
+
     // A draft with nothing in it is an error, and one with something is not.
     const answer = async (patch: JsonValue): Promise<void> => {
       reply.mockResolvedValueOnce({ status: "assisted", patch, model: "m", prompt_hash: "0".repeat(16) });
@@ -126,11 +139,21 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     await answer({ note: "sorry" });
     expect(onError).toHaveBeenCalledWith(expect.stringContaining("Nothing was changed"));
     expect(onStatus).not.toHaveBeenCalled();
-    await answer({ slug: "ito", name: "Ito", profile: { persona: "Counts bolts twice." }, terms: { port: "stickney", duties: ["mining"] } });
+    const draft = { slug: "ito", name: "Ito", profile: { persona: "Counts bolts twice." }, terms: { port: "stickney_port", duties: ["mining"] } };
+    await answer(draft);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Assisted"));
     expect(doc.entries).toMatchObject({
       "npc.ito": { def: { name: "Ito", profile: { persona: "Counts bolts twice." } } },
       "crew.ito": { def: { terms: { port: "stickney", duties: ["mining"] } } },
+    });
+
+    // The server's draft without a model has one slug for everybody, and a second one is another person.
+    await view.rerender({ ...props, documentJson: doc });
+    await answer({ ...draft, name: "Second" });
+    expect(doc.entries).toMatchObject({
+      "npc.ito": { def: { name: "Ito" } },
+      "npc.ito_1": { def: { name: "Second" } },
+      "crew.ito_1": { def: { npc: "npc.ito_1" } },
     });
   });
 

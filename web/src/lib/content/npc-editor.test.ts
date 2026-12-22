@@ -86,6 +86,11 @@ function passengerDoc(terms: Record<string, number>) {
 }
 
 /** What the server's assist sends for a whole NPC (`content_studio.rs`). */
+/** The ports as the server's catalog lists them. */
+const PORTS = ["ceres", "stickney"].map((venue) => ({
+  id: `${venue}_port`, venue, location: venue, area: "", rooms: {}, orgs: [], vendors: [],
+}));
+
 const FULL_DRAFT = {
   slug: "ito",
   name: "Ito",
@@ -104,7 +109,7 @@ const FULL_DRAFT = {
     interfaces: ["hire"],
     command_refs: ["+crew"],
   },
-  terms: { schema: 1, port: "stickney", mission_scope: "subordinate_operator", duties: ["mining"] },
+  terms: { schema: 1, port: "stickney_port", mission_scope: "subordinate_operator", duties: ["mining"] },
 };
 
 describe("npc-editor (Cut CS.1)", () => {
@@ -193,7 +198,7 @@ describe("npc-editor (Cut CS.1)", () => {
 
   it("reads a whole draft from where the server puts it, and says when it held nothing", () => {
     const [crew] = extractNpcModels(SAMPLE_CREW_DOC);
-    const drafted = applyAssistPatchToNpc(crew!, "full", FULL_DRAFT);
+    const drafted = applyAssistPatchToNpc(crew!, "full", FULL_DRAFT, PORTS);
     expect(drafted).toMatchObject({
       name: "Ito",
       roomPack: "neighborhood.stickney_yards",
@@ -207,20 +212,30 @@ describe("npc-editor (Cut CS.1)", () => {
       doesNotKnow: ["The ledger"],
       fallback: ["Later."],
       watch: ["hull"],
-      crewTerms: { port: "stickney", duties: ["mining"] },
+      crewTerms: { port: "stickney", duties: ["recovery"] },
     });
 
+    // A technician stays one, a new hand takes the duties of the draft, and an unknown port changes nothing.
+    const terms = { ...newCrewTerms(crew!.entryId), duties: ["technician", "later_duty"] };
+    const technician = applyAssistPatchToNpc({ ...crew!, crewTerms: terms }, "full", FULL_DRAFT, PORTS);
+    expect(technician.crewTerms).toEqual({ ...terms, port: "stickney" });
+    expect(applyAssistPatchToNpc({ ...crew!, crewTerms: null }, "full", FULL_DRAFT, PORTS).crewTerms).toMatchObject({
+      port: "stickney",
+      duties: ["mining"],
+    });
+    expect(applyAssistPatchToNpc({ ...crew!, crewTerms: terms }, "full", FULL_DRAFT, []).crewTerms).toEqual(terms);
+
     const station = { ...crew!, role: "station" as const, crewTerms: null, interfaces: ["quest"], commandRefs: ["+quest"] };
-    expect(applyAssistPatchToNpc(station, "full", FULL_DRAFT)).toMatchObject({
+    expect(applyAssistPatchToNpc(station, "full", FULL_DRAFT, PORTS)).toMatchObject({
       persona: "Counts bolts twice.",
       crewTerms: null,
       interfaces: ["quest"],
       commandRefs: ["+quest"],
     });
 
-    expect(applyAssistPatchToNpc(crew!, "goals", { goals: ["One"] }).goals).toEqual(["One"]);
-    expect(applyAssistPatchToNpc(crew!, "full", { note: "sorry" })).toBe(crew);
-    expect(applyAssistPatchToNpc(crew!, "persona", { goals: ["One"] })).toBe(crew);
+    expect(applyAssistPatchToNpc(crew!, "goals", { goals: ["One"] }, PORTS).goals).toEqual(["One"]);
+    expect(applyAssistPatchToNpc(crew!, "full", { note: "sorry" }, PORTS)).toBe(crew);
+    expect(applyAssistPatchToNpc(crew!, "persona", { goals: ["One"] }, PORTS)).toBe(crew);
   });
 
   it("extracts paired crew NPCs and lore pools from a pack document", () => {
@@ -296,7 +311,7 @@ describe("npc-editor (Cut CS.1)", () => {
     const [npc] = extractNpcModels(SAMPLE_CREW_DOC);
     const regen = applyAssistPatchToNpc(npc!, "persona", {
       persona: "Updated veteran hull inspector persona.",
-    });
+    }, PORTS);
     expect(regen.persona).toBe("Updated veteran hull inspector persona.");
     expect(regen.background).toBe("Freeport hull tech");
 

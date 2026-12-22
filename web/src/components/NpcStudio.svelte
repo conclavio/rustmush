@@ -1,7 +1,7 @@
 <script lang="ts">
   // Cut CS.1 — NPC Studio (Station Cast, Crew, Passengers, and Lore Pools)
   // (doc 34 §3, D-34-3, D-34-4, D-34-8, D-34-9).
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
@@ -327,6 +327,21 @@
     { key: "funding_minor", label: "Funds Minor (≥ Highest Fare)" },
   ] as const;
 
+  /** The pack may hold a higher fare than the author typed, so the field shows the stored one. */
+  async function commitFare(
+    npc: NpcEditorModel,
+    key: (typeof FARE_FIELDS)[number]["key"],
+    input: HTMLInputElement,
+  ): Promise<void> {
+    commitNpc({
+      ...npc,
+      passengerTerms: { ...npc.passengerTerms!, [key]: Number(input.value) || 1 },
+    });
+    await tick();
+    const stored = npcOf(npc.entryId)?.passengerTerms?.[key];
+    if (stored !== undefined) input.value = String(stored);
+  }
+
   function switchNpcRole(
     npc: NpcEditorModel,
     nextRole: "station" | "crew" | "passenger",
@@ -425,10 +440,12 @@
       let base = target;
       if (!base) {
         const patchObj = res.patch as Record<string, unknown>;
-        const slug =
+        let slug =
           typeof patchObj.slug === "string"
             ? patchObj.slug
             : `assisted_${npcs.length + 1}`;
+        // A draft of a new NPC never writes over one that is there.
+        if (npcOf(`npc.${slug}`)) slug = nextUniqueEntryId(documentJson, "npc", slug).slug;
         base = {
           slug,
           entryId: `npc.${slug}`,
@@ -452,11 +469,11 @@
           tags: ["corridor_trade"],
           lore: [],
           role: "crew",
-          crewTerms: newCrewTerms(`npc.${slug}`),
+          crewTerms: null,
           passengerTerms: null,
         };
       }
-      const drafted = applyAssistPatchToNpc(base, target ? scope : "full", res.patch);
+      const drafted = applyAssistPatchToNpc(base, target ? scope : "full", res.patch, catalog.ports);
       if (drafted === base) {
         onError(`The ${scope} draft held nothing that this editor can use. Nothing was changed.`);
         return;
@@ -1312,14 +1329,7 @@
                     min="1"
                     max="100000000"
                     value={pterms[fare.key]}
-                    onchange={(e) =>
-                      commitNpc({
-                        ...activeNpc,
-                        passengerTerms: {
-                          ...pterms,
-                          [fare.key]: Number((e.currentTarget as HTMLInputElement).value) || 1,
-                        },
-                      })}
+                    onchange={(e) => void commitFare(activeNpc, fare.key, e.currentTarget)}
                   />
                 </label>
               {/each}

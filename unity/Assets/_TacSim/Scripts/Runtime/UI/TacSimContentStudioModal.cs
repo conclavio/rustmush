@@ -3091,7 +3091,7 @@ namespace TacSim.UI
                 var npcs = TacSimContentStudioModel.ExtractNpcModels(ActiveDocument);
                 var target = npcs.Find(n => string.Equals(n.EntryId, entryId, StringComparison.Ordinal));
                 if (target == null) return null;
-                if (!TacSimContentStudioModel.ApplyAssistPatchToNpc(target, patch)) return false;
+                if (!TacSimContentStudioModel.ApplyAssistPatchToNpc(target, patch, Catalog)) return false;
                 ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, target));
             }
             else if (string.Equals(family, "quest", StringComparison.Ordinal))
