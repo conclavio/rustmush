@@ -10649,6 +10649,13 @@ fn sfr20_one_damage_table_and_canonical_drives_sub_1mps2_kinematics_pdc_checkin_
             let _ = run(&mut rig_combat.tw, pilot_c, "+helm/heading 180 0");
             let _ = run(&mut rig_combat.tw, pilot_c, "+tac/beam Interdictor Picket");
             let _ = run(&mut rig_combat.tw, pilot_c, "+damage/vent");
+            // Review 53a B-219 (Q-53-12): her crew patches the mount, 30 real seconds of work,
+            // while the fire falls astern. This fight is over before that.
+            let asked = run(&mut rig_combat.tw, pilot_c, "+helm/repair pdc");
+            assert!(
+                asked.contains("patching the point defense") && asked.contains("30 s left"),
+                "{asked}"
+            );
             turned = true;
         } else if turned && drive < 250 {
             rear_split = true;
@@ -10658,6 +10665,26 @@ fn sfr20_one_damage_table_and_canonical_drives_sub_1mps2_kinematics_pdc_checkin_
     assert!(
         turned && rear_split,
         "the interdictor's fire stripped a mount from the bow and then reached her drive from astern"
+    );
+    // She asks for her drive next, with the fire still coming from astern: the next hit there
+    // undoes that patch, and her crew hears it.
+    let asked = run(&mut rig_combat.tw, pilot_c, "+helm/repair drive");
+    assert!(
+        asked.contains("will patch the main drive (`drive`) in its turn"),
+        "{asked}"
+    );
+    let mut news = String::new();
+    for _ in 0..12 {
+        let (heard, submits) = one_second(&mut rig_combat, pilot_c);
+        land_quietly(&mut rig_combat, &submits);
+        news.push_str(&heard);
+        if news.contains("DAMAGE CONTROL") {
+            break;
+        }
+    }
+    assert!(
+        news.contains("[DAMAGE CONTROL] A new hit on the main drive has undone the patch there."),
+        "{news}"
     );
     let _ = heave_to_until_stood_down(&mut rig_combat, pilot_c, hull_c);
     assert!(

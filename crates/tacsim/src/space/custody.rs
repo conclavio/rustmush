@@ -849,6 +849,8 @@ pub fn build_space_damage_mutation_plan(
             }
         );
 
+    // Q-53-12: a patch lasts for the fight, so her record holds the crits under the patches too.
+    let crits = ship.recorded_crits();
     let mut ops = Vec::new();
 
     for (sec_id, sec_state) in &ship.sections {
@@ -930,7 +932,7 @@ pub fn build_space_damage_mutation_plan(
                 }
             }
         }
-        if ship.crits.contains(&SubsystemCrit::RadiatorDamaged)
+        if crits.contains(&SubsystemCrit::RadiatorDamaged)
             && let Ok(sink_cell) = CellId::new(HEAT_SINK_CELL)
         {
             let sink_addr = CellAddr::Section {
@@ -951,8 +953,8 @@ pub fn build_space_damage_mutation_plan(
     }
 
     // 5. Subsystem crit -> surviving `power` component condition (`D-35-1`).
-    let has_power_crit = ship.crits.contains(&SubsystemCrit::DriveDegraded)
-        || ship.crits.contains(&SubsystemCrit::RadiatorDamaged);
+    let has_power_crit = crits.contains(&SubsystemCrit::DriveDegraded)
+        || crits.contains(&SubsystemCrit::RadiatorDamaged);
     if has_power_crit
         && let Ok(power_id) = ComponentId::new("power")
         && let Some(before_comp) = before.component(&power_id)
@@ -982,11 +984,10 @@ pub fn build_space_damage_mutation_plan(
     let stripped_pdcs: Vec<String> = ship
         .pdcs
         .iter()
-        .filter(|p| !p.operational)
+        .filter(|p| ship.pdc_stripped(&p.id))
         .map(|p| p.id.clone())
         .collect();
-    let has_subsystem_state =
-        !ship.crits.is_empty() || !stripped_pdcs.is_empty() || ship.slow_pct < 100;
+    let has_subsystem_state = !crits.is_empty() || !stripped_pdcs.is_empty() || ship.slow_pct < 100;
     let subsys_key = mush_tactics::CapabilityKey {
         id: mush_tactics::CapabilityId::new(SPACE_SUBSYSTEMS_CAPABILITY)
             .map_err(FieldOpsError::Unit)?,
@@ -1003,7 +1004,7 @@ pub fn build_space_damage_mutation_plan(
         let rules = mush_core::RulesValue::new(
             cap_schema,
             serde_json::json!({
-                "crits": ship.crits,
+                "crits": crits,
                 "stripped_pdcs": stripped_pdcs,
                 "slow_pct": ship.slow_pct,
             }),
