@@ -2496,7 +2496,8 @@ impl PixelView {
                         self.orders.push("FIRE FREE".to_string());
                         self.weapons_free = true;
                     }
-                    self.orders.push("FIRE ALL WHEN odds >= 60 AND target = best_hostile".to_string());
+                    self.orders
+                        .push("FIRE ALL WHEN odds >= 60 AND target = best_hostile".to_string());
                 }
             }
             Key::Char('y') if !self.ground_wrecked => {
@@ -4364,7 +4365,10 @@ mod tests {
         v.key(Key::Char('F'), t0);
         assert_eq!(
             v.take_orders(),
-            ["LOCK nearest WHEN nolock", "FIRE ALL WHEN odds >= 60 AND target = best_hostile"]
+            [
+                "LOCK nearest WHEN nolock",
+                "FIRE ALL WHEN odds >= 60 AND target = best_hostile"
+            ]
         );
         // And again before a frame shows the armings: `l` has no slot to
         // name; `F`'s blanket `OFF` reaches the arming still in flight.
@@ -4385,7 +4389,10 @@ mod tests {
         v.key(Key::Char('F'), t0);
         assert_eq!(
             v.take_orders(),
-            ["MIND RULE 5 OFF", "FIRE ALL WHEN odds >= 60 AND target = best_hostile"]
+            [
+                "MIND RULE 5 OFF",
+                "FIRE ALL WHEN odds >= 60 AND target = best_hostile"
+            ]
         );
         // A frame without `rules` leaves the flips standing.
         let mut bare = next.clone();
@@ -4693,7 +4700,10 @@ mod tests {
         );
         v.key(Key::Char('l'), t0);
         v.key(Key::Char('F'), t0);
-        assert_eq!(v.take_orders(), ["FIRE ALL WHEN odds >= 60 AND target = best_hostile"]);
+        assert_eq!(
+            v.take_orders(),
+            ["FIRE ALL WHEN odds >= 60 AND target = best_hostile"]
+        );
 
         // `y` and `N` send detachment WILCO and NEGATIVE directly.
         v.key(Key::Char('y'), t0);
