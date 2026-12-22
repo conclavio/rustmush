@@ -133,6 +133,55 @@ describe("NpcStudio Crew Offer & Passenger Charter Contract Audit (PR 54)", () =
     expect(updated.entries["passenger.nadia"]?.def.funding_minor).toBe(60000);
   });
 
+  it("writes a port's venue word from Quick Move and from the passenger port lists", async () => {
+    const port = (id: string, venue: string, area: string) => ({
+      id, venue, location: area, area: `neighborhood.${area}`, rooms: {}, orgs: [], vendors: [],
+    });
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.passengers.ceres", version: 1, kind: "campaign_seed", requires: [] },
+      entries: {
+        "npc.nadia": {
+          kind: "npc",
+          def: { name: "Nadia", room_pack: "neighborhood.ceres_freeport", room: "room.c10_slack_line", tier: "minor", profile: {} },
+        },
+        "passenger.nadia": {
+          kind: "passenger",
+          def: { npc: "npc.nadia", origin: "ceres", destination: "stickney", opening_fare_minor: 1, max_fare_minor: 1, funding_minor: 1 },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    const { getByLabelText } = render(NpcStudio, {
+      props: {
+        documentJson: doc,
+        catalog: {
+          ...emptyCatalog(),
+          ports: [
+            port("ceres_port", "ceres", "ceres_freeport"),
+            port("stickney_port", "stickney", "stickney_yards"),
+            port("luna_port", "luna", "aitken_highport"),
+          ],
+        },
+        rpc: null,
+        onChange,
+        onStatus: vi.fn(),
+        onError: vi.fn(),
+      },
+    });
+    const pick = async (label: RegExp, text: RegExp): Promise<unknown> => {
+      const list = getByLabelText(label) as HTMLSelectElement;
+      const value = [...list.options].find((option) => text.test(option.text))!.value;
+      await fireEvent.change(list, { target: { value } });
+      const { origin, destination } = (onChange.mock.lastCall![0] as {
+        entries: Record<string, { def: Record<string, unknown> }>;
+      }).entries["passenger.nadia"]!.def;
+      return [origin, destination];
+    };
+    expect(await pick(/^Quick Move to Corridor Port/, /stickney_port/)).toEqual(["stickney", "ceres"]);
+    expect(await pick(/^Origin Port/, /luna_port/)).toEqual(["luna", "stickney"]);
+    expect(await pick(/^Destination Port/, /luna_port/)).toEqual(["ceres", "luna"]);
+  });
+
   it("renders multi-pack Charter Portfolio Matrix bar across staged outbound/return passenger packs and copies Markdown", async () => {
     const outDoc: JsonValue = {
       manifest: { id: "tacsim.passengers.ceres", version: 1, kind: "campaign_seed" },
