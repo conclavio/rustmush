@@ -18803,9 +18803,9 @@ mod tests {
             frame["locker"]["vault_id"] = 77.into();
             let quotes = json!([
                 { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport",
-                  "best_ask_minor": 18_000, "ask_qty": 25, "is_current_port": true },
+                  "best_ask_minor": 18_000, "best_ask_qty": 25, "is_current_port": true },
                 { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards",
-                  "best_bid_minor": 26_000, "bid_qty": 20, "is_current_port": false }
+                  "best_bid_minor": 26_000, "best_bid_qty": 20, "is_current_port": false }
             ]);
             let by_good: serde_json::Map<String, Value> = goods
                 .iter()
