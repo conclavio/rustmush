@@ -2955,9 +2955,25 @@ fn status_lines(
     let rigs = rigs_in_bay(w, &view);
     let unlisted: Vec<&RigInBay> = rigs.iter().filter(|rig| rig.slot == 0).collect();
     let max = u8::try_from(bay.slot.maximum_items).unwrap_or(u8::MAX);
-    // Doc 20 cut SM.3b: a slot past the bay's names no rig (the switches run to
+    // Slots no live record names, in order: the first `unlisted.len()` are filled by
+    // the unlisted rigs, the rest are empty.
+    let mut free: Vec<u8> = (1..=max)
+        .filter(|n| !records.iter().any(|record| record.slot == *n))
+        .collect();
+    // An owned rig left on a site keeps her slot, so one stowed after her can be numbered past the
+    // bay's. She has her line too, and in the bay she fills one of its slots.
+    let past = |record: &&TvLease| record.slot > max && rigs.iter().any(|rig| rig.tv == record.tv);
+    free.truncate(
+        free.len()
+            .saturating_sub(records.iter().filter(past).count()),
+    );
+    let mut slots: Vec<u8> = records.iter().map(|record| record.slot).collect();
+    slots.extend(&free);
+    slots.sort_unstable();
+    slots.dedup();
+    // Doc 20 cut SM.3b: any other slot past the bay's names no rig (the switches run to
     // `MAX_BAY_ITEMS`, the bay may hold fewer).
-    if let Some(n) = only.filter(|n| *n > max) {
+    if let Some(n) = only.filter(|n| !slots.contains(n)) {
         return Err(NO_RIG
             .replace("{n}", &n.to_string())
             .replace("{name}", &name));
@@ -2969,14 +2985,9 @@ fn status_lines(
     // Doc 20 cut SM.4a (the brief's reviewer finding F5): each site's composite is peeked at
     // most once for the whole status.
     let mut peeks = crate::surface::Peeks::default();
-    // Slots no live record names, in order: the first `unlisted.len()` are filled by
-    // the unlisted rigs, the rest are empty.
-    let free: Vec<u8> = (1..=max)
-        .filter(|n| !records.iter().any(|record| record.slot == *n))
-        .collect();
     let filled_unlisted: Vec<u8> = free.iter().copied().take(unlisted.len()).collect();
     let mut lines = Vec::new();
-    for n in 1..=max {
+    for n in slots {
         if only.is_some_and(|want| want != n) {
             continue;
         }

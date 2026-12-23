@@ -12,7 +12,8 @@ it does exactly that. `+tv/1 scan` is a preview; `+tv/1 scan go` is the scan.
 
 **The slot rule.** A Dray-P carries up to two rigs, one in each bay slot, and
 the slot number is the rig's name: `+tv/2 scan` names rig 2. Without a number
-an act addresses the rig you named last, or your only rig.
+an act addresses the rig you named last, or your only rig. A rig you own and
+leave on a site keeps its number, so one you stow after that may be rig 3.
 
 Landing is at the Registry's lettered sites this phase: Freeport Commons, Kerwan
 Floor, Ahuna Flank, Juling Shadow and Occator Rim on Ceres, and Rheasilvia

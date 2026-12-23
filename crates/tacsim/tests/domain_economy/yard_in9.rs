@@ -959,6 +959,156 @@ async fn in9_urvara_the_yard_built_escort_boards_launches_and_is_recovered() {
     ground_leg(&crate::grounds_rig::URVARA_REACH).await;
 }
 
+/// **B-512**: a captain with three escorts and a Dray-P with two bay slots. One escort is left on
+/// Ahuna Flank and the other two are stowed, so there are more rigs than slots and `+tv` has a
+/// line and a number for each, the feed's. Staff bring the one from the site home beside a rig
+/// that the register has before her, each has the number she had, and the recovery finishes.
+/// Berthed in a workshop she has none, and the bay takes a lease.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)]
+async fn b512_each_owned_rig_has_a_slot_wherever_she_is() {
+    let mut rig = crate::driving_rig::stocked_tuned(crate::field_host_rig::tune);
+    let captain = free_captain(&mut rig, "Builder", 1);
+    let floor = open_yard(&mut rig);
+    let kit = ["tacsim.part.plant.hauler_mk1"];
+    let dray = build(&mut rig, captain, "dray_p", (163, 55), &kit, 9_800)
+        .object()
+        .expect("the Dray-P");
+    let parts = [
+        "tacsim.part.weapon.cannon_105",
+        "tacsim.part.weapon.mg_coax",
+        "tacsim.part.sensor.visual_mk1",
+        "tacsim.part.plant.vehicle_mk1",
+        LINE_MODULE,
+    ];
+    let [first, second, third] = [9_810, 9_820, 9_830].map(|lot| {
+        build(&mut rig, captain, "tv_escort", (3, 1), &parts, lot)
+            .object()
+            .expect("an escort")
+    });
+    assert!(first < second && second < third, "the register's order");
+    let stow = |rig: &mut Rig, tv: ObjId| {
+        let out = typed_in(rig, captain, &format!("+bay/stow #{}=#{}", tv.0, dray.0), 1);
+        assert!(out.contains("is stowed in the"), "{out}");
+    };
+    let berth = |rig: &mut Rig, tv: ObjId| {
+        let out = typed_in(rig, captain, &format!("+bay/berth #{}", tv.0), 1);
+        assert!(out.contains("berthed in the workshop"), "{out}");
+    };
+    // The slot of each rig in the feed, and that `+tv` and `+tv/<slot>` print her under it.
+    let slots = |rig: &mut Rig, want: &[(u8, ObjId)]| {
+        let frame = crate::support::pull_feed(
+            &mut rig.tw,
+            captain,
+            tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+            serde_json::json!({ "sections": ["rigs"] }),
+        );
+        let list = frame["rigs"]["rows"].as_array().expect("the rigs");
+        let shown: Vec<_> = list
+            .iter()
+            .map(|row| (&row["slot"], &row["tv_id"]))
+            .collect();
+        let named: Vec<_> = want
+            .iter()
+            .map(|(n, tv)| (serde_json::json!(n), serde_json::json!(tv.to_string())))
+            .collect();
+        assert_eq!(
+            shown,
+            named.iter().map(|(n, tv)| (n, tv)).collect::<Vec<_>>()
+        );
+        let all = run(&mut rig.tw, captain, "+tv");
+        for (row, (n, _)) in list.iter().zip(want) {
+            let line = format!("Rig {n}: {}", row["mark"].as_str().expect("a mark"));
+            assert!(all.contains(&line), "`+tv` prints {line}: {all}");
+            let one = run(&mut rig.tw, captain, &format!("+tv/{n}"));
+            assert!(one.contains(&line), "`+tv/{n}` prints {line}: {one}");
+        }
+        all
+    };
+
+    // The second alone goes to the site, launches from slot 1, and is left there.
+    stow(&mut rig, second);
+    let row = tacsim::port::owned::ship_row(rig.tw.world(), dray)
+        .cloned()
+        .expect("the Dray-P's row");
+    crate::driving_rig::load(&mut rig, &row, 80, 120, 9_840);
+    let board = |rig: &mut Rig| {
+        let gallery = station_room(&rig.tw, STICKNEY, "room.p01_berth_gallery");
+        teleport(&mut rig.tw, captain, gallery);
+        let out = run(&mut rig.tw, captain, "+ship/board");
+        assert!(out.contains("You cycle the lock into the "), "{out}");
+    };
+    let ashore = |rig: &mut Rig, room: ObjId| {
+        let out = run(&mut rig.tw, captain, "+ship/leave");
+        assert!(out.contains("cycle the lock out"), "{out}");
+        teleport(&mut rig.tw, captain, room);
+    };
+    board(&mut rig);
+    let ground = &crate::grounds_rig::AHUNA_FLANK;
+    let site = format!("+ship/undock {}", ground.venue);
+    let _ = crate::driving_rig::open_site(&mut rig, ground.entry);
+    sail(&mut rig, captain, dray, "+ship/undock ceres", "ceres_port");
+    sail(&mut rig, captain, dray, &site, ground.entry);
+    crate::driving_rig::warm(&mut rig);
+    let _ = crate::driving_rig::act_go(&mut rig, captain, "+tv/1 launch go");
+    let _ = crate::driving_rig::finish(&mut rig, second, captain);
+    let away = "+ship/undock ceres leave=1";
+    sail(&mut rig, captain, dray, away, "ceres_port");
+    crate::driving_rig::load(&mut rig, &row, 60, 80, 9_850);
+    sail(
+        &mut rig,
+        captain,
+        dray,
+        "+ship/undock stickney leave=1",
+        STICKNEY,
+    );
+
+    // The other two fill the bay.
+    ashore(&mut rig, floor);
+    stow(&mut rig, first);
+    stow(&mut rig, third);
+    let all = slots(&mut rig, &[(1, second), (2, first), (3, third)]);
+    assert!(!all.contains(": empty"), "the bay is full: {all}");
+    let none = run(&mut rig.tw, captain, "+tv/4");
+    assert!(none.contains("There is no rig 4"), "{none}");
+    // A staff act on each writes the number she has now in her record: the third's, and then the
+    // first's when she is stowed after the third.
+    let staff = crate::site_record_rig::staff_member(&mut rig);
+    let act = |rig: &mut Rig, word: &str, tv: ObjId| {
+        let _ = go(rig, staff, &format!("@tacsim/tv {word} #{}", tv.0));
+        settle(rig, 3);
+        let receipt = crate::driving_rig::record_of(&mut rig.tw, tv)
+            .and_then(|record| record.recovery)
+            .expect("the staff's receipt");
+        assert!(!receipt.pending, "it finishes: {receipt:?}");
+    };
+    berth(&mut rig, first);
+    act(&mut rig, "close", third);
+    stow(&mut rig, first);
+    act(&mut rig, "close", first);
+    slots(&mut rig, &[(1, second), (2, third), (3, first)]);
+    berth(&mut rig, third);
+
+    // Staff bring her home to the Dray-P at Ceres, and the recovery finishes.
+    board(&mut rig);
+    sail(&mut rig, captain, dray, away, "ceres_port");
+    act(&mut rig, "home", second);
+    let all = slots(&mut rig, &[(1, second), (3, first)]);
+    assert!(!all.contains(": empty"), "the bay is full: {all}");
+
+    // In the workshop she is no rig of the ship's, and her slot is free.
+    let dock = station_room(&rig.tw, "ceres_port", "room.c14_dockmaster");
+    ashore(&mut rig, dock);
+    berth(&mut rig, second);
+    let all = slots(&mut rig, &[(3, first)]);
+    let empty = all.matches(": empty").count();
+    assert_eq!(empty, 1, "one of the two slots is free: {all}");
+    let _ = run(&mut rig.tw, captain, "+license/buy go");
+    crate::driving_rig::lease_one(&mut rig, captain);
+    let leased = crate::driving_rig::rigs_of(&rig.tw, captain);
+    slots(&mut rig, &[(1, leased[0]), (3, first)]);
+}
+
 /// **Doc 39 cut IN.9b — the class templates at the yard**: a line tank and a scout car, simulator
 /// designs that author no cab, are built at Stickney by their templates (`armour_cab`) and stand
 /// on the floor with a cab and a kit locker. Each keeps its field-ops mass: the line tank's

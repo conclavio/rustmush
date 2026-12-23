@@ -134,6 +134,9 @@ These rules are for `port.operations`.
   organization's when they act for it, and it is listed while it rides in or works from a ship that is
   theirs to run. It has no lease, so `lease_id`, `status`, the term, the fee, the deposit and the rest
   of what a lease has are null. A rig that somebody else leased into the reader's ship is not listed.
+- **`slot` of a rig** is the number that `+tv/<slot>` takes. A rig held by title keeps the slot that it
+  launched from while it is out, so one that is stowed after it can have a number past the bay's own
+  slots. In a workshop it has no slot, and it is not listed until it is in a ship again.
 - **`custody`** has a row for each salvaged hull that `+salvage` lists for the reader. `roles` says why,
   with any of `"custodian"` (they hold her), `"title"` (they answer for the title she had),
   `"landholder"` (she lay on their block) and `"evidence"` (they hold evidence of the recovery). It is
