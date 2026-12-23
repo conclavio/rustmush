@@ -55,7 +55,7 @@ namespace TacSim.Tests
 
         private static readonly string[] JobBoardEchoLines =
         {
-            "Haul: 20 t alloys to Stickney Yards. Pays 4,000.00cr, bond 500.00cr.",
+            "Haul: carry 20 structural alloy stock to Stickney Yards. Pays 4,000.00cr, bond 500.00cr.",
             "10 IC days; posted by Ceres Exchange. Take it: +haul/accept #501",
             "Haul: 30 t ice to Luna Aitken. Pays 5,000.00cr, bond 500.00cr.",
             "14 IC days; posted by Ceres Exchange. Take it: +haul/accept #502"

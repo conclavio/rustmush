@@ -85,6 +85,19 @@ describe("the bay desk", () => {
     expect(onCmd.mock.calls).toEqual([["+bay/order #77=unjam"]]);
   });
 
+  it("says nothing of what the player can pay before a balance is read (B-271)", async () => {
+    const { app } = await openDesk([HEAD, "  unjam machine_gun                       15.00cr  0h30", ALL]);
+    await fireEvent.click(button(/^All \(1 /));
+    const summary = screen.getByLabelText("selected repair budget summary");
+    expect(app.tacsim.trade.hasCreditBalance).toBe(false);
+    expect(summary.textContent).toContain("1 job(s)");
+    expect(summary.textContent).not.toMatch(/Short|Fits credits/);
+    expect(summary.classList.contains("warn")).toBe(false);
+    app.tacsim.trade = { ...app.tacsim.trade, creditsMinor: 1_000, hasCreditBalance: true };
+    flushSync();
+    expect(summary.textContent).toContain("Short 5cr");
+  });
+
   it("offers no kind of work from a reply that has no quote (B-071)", async () => {
     for (const reply of ["Phoenix is towed out of her carrier's bay and berthed in the workshop.", "Order 5 taken in the workshop: armor hull. 120.00cr is held until the work is done, in 4h00 IC time."]) {
       await openDesk([reply]);

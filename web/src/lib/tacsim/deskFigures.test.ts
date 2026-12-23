@@ -8,13 +8,16 @@ import { describe, expect, it } from "vitest";
 import {
   buildBidVsAskNetProceedsAdvisor,
   buildCorridorPassengerDirectoryAdvisor,
+  buildFuelBunkeringAdvisor,
   buildGovernedCoreDieChainAdvisor,
   buildHullResaleReadinessAdvisor,
+  buildJobAndTradeStackPlan,
   buildModuleCraftVsBuyAdvisor,
   buildOrbitalClusterMiningPlanner,
   buildPolityCustomsDutyAdvisor,
   buildProcessMillFeedstockAdvisor,
   buildRelayTrunkCoverageAtlas,
+  buildSupplyChainBottleneckAdvisor,
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildWorkshopLaborScheduleAdvisor,
   buildWorkshopLaborTariffSchedule,
@@ -22,10 +25,11 @@ import {
   evaluateAndRankJobBoardCards,
   parseBayLines,
   parseCoopStatementLines,
+  parseIndustryOrderLines,
   parseJobBoardLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
-import { personalListingFeeMinor } from "./trade";
+import { decodePortTradeFeed, emptyPortTradeSnapshot, personalListingFeeMinor } from "./trade";
 
 const read = (path: string): string => readFileSync(resolve(__dirname, "../../../../crates/tacsim", path), "utf8");
 const content = <T>(path: string): T => JSON.parse(read(`content/${path}`)) as T;
@@ -332,5 +336,63 @@ describe("the orbital mining card", () => {
     expect(card(0).bestStrategicCluster).toMatchObject({ bidTakesTonnes: null, fullHoldGrossMinor: 0 });
     expect(card(0).advisoryNote).toContain("no bid in view, reference price 600cr/t");
     expect(card(0, "tacsim.unit.dray").advisoryNote).toContain("(reference price 600cr/t)");
+  });
+});
+
+describe("the supply card", () => {
+  const need = (...lines: string[]): number =>
+    buildSupplyChainBottleneckAdvisor({ venueId: "ceres" }, parseIndustryOrderLines(["The works here: 4 slots, 1 free.", ...lines]))
+      .materials.find((row) => row.goodSlug === "metals")?.requiredQty ?? 0;
+  const QUOTE = "structural_alloys x4: bill 20 metals; 1.5 IC days (36 work units); fee 50.00cr; booking fee 5.00cr.";
+
+  it("counts the bill of a quote once when an order waits for the same goods (B-255)", () => {
+    expect(need(QUOTE)).toBe(20);
+    expect(need("  Order 21: structural_alloys x4, booked, short 20 metals.", QUOTE)).toBe(20);
+    expect(need("  Order 21: fittings x1, booked, short 20 metals.", QUOTE)).toBe(40);
+  });
+});
+
+describe("the cargo mix beside a haul", () => {
+  const stack = (goodId: string, cargoMaxL: number, qty = 20) => {
+    const good = GOODS.find((g) => g.id === goodId)!;
+    return buildJobAndTradeStackPlan(
+      parseJobBoardLines([
+        `Haul: carry ${qty} ${good.label} to Stickney Yards (duty 40.00cr at Kirkwood). Pays 900.00cr, bond 10.00cr.`,
+        "  due today; posted by Station. Take it: +haul/accept 7",
+      ]),
+      { venueId: "ceres", creditsMinor: 10_000_000, stowage: { cargoKg: 0, cargoMaxKg: 100_000, cargoL: 0, cargoMaxL } },
+      "stickney",
+    );
+  };
+
+  it("leaves the haul its own mass and its own volume (B-258)", () => {
+    for (const id of ["metals", "volatiles"]) {
+      const { measures } = GOODS.find((g) => g.id === id)!;
+      const plan = stack(id, 120_000);
+      expect(plan.reservedJobMassKg, id).toBe(20 * measures["si.mass_kg"]!);
+      expect(plan.remainingCargoMix.freeVolumeL, id).toBe(120_000 - 20 * measures["si.volume_l"]!);
+      expect(plan.remainingCargoMix.freeMassKg, id).toBe(80_000);
+    }
+  });
+
+  it("stacks no haul that cubes out, or whose size is not known (B-258)", () => {
+    expect(stack("volatiles", 27_999).matchedJobCount).toBe(0);
+    expect(stack("volatiles", 28_000).matchedJobCount).toBe(1);
+    expect(stack("tacsim.hull_kit.dray", 120_000, 1).matchedJobCount).toBe(0);
+    // Fuel goes to the tank.
+    expect(stack("propellant", 120_000).remainingCargoMix.freeVolumeL).toBe(120_000);
+  });
+});
+
+describe("the fuel card", () => {
+  it("offers nothing to a player with no ship (B-276)", () => {
+    const frame = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/port/port_trade.json"), "utf8")) as Record<string, unknown>;
+    const ask = { id: 9, side: "ask", good: "propellant", good_label: "reaction mass", available_qty: 90, unit_price_minor: 4_000, funded: true };
+    const card = (ship: unknown) =>
+      buildFuelBunkeringAdvisor(decodePortTradeFeed({ ...frame, venue: "ceres", listings: [ask], ship }, new Map(), emptyPortTradeSnapshot()));
+    expect(card(null)).toMatchObject({ verdict: "no_ship", verdictLabel: "No Ship Here", fuelMissingT: 0, buyFuelCommand: null, buyStoresCommand: null });
+    expect(card(frame["ship"]).verdict).not.toBe("no_ship");
+    // Before the first frame the ship is not known to be missing.
+    expect(buildFuelBunkeringAdvisor(emptyPortTradeSnapshot()).verdict).not.toBe("no_ship");
   });
 });

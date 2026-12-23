@@ -16827,6 +16827,7 @@ export interface StackedDestinationJob {
   payMinor: number;
   bondMinor: number;
   reservedMassKg: number;
+  reservedVolumeL: number;
   primaryLabel: string;
   primaryCommand: string;
 }
@@ -16905,6 +16906,7 @@ export function buildOptimalCargoMixPlan(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   destPortId?: string | null,
   reservedMassKg = 0,
+  reservedVolumeL = 0,
   reservedCreditsMinor = 0,
 ): OptimalCargoMixPlan {
   const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
@@ -16919,7 +16921,7 @@ export function buildOptimalCargoMixPlan(
   const freeMassT = Math.floor(freeMassKg / 1_000);
   const freeVolumeL = Math.max(
     0,
-    Math.trunc((trade?.stowage?.cargoMaxL ?? 120_000) - (trade?.stowage?.cargoL ?? 0) - Math.max(0, reservedMassKg)),
+    Math.trunc((trade?.stowage?.cargoMaxL ?? 120_000) - (trade?.stowage?.cargoL ?? 0) - Math.max(0, reservedVolumeL)),
   );
   const creditsMinor = knownCreditsMinor(trade);
   const spendableMinor =
@@ -17053,7 +17055,18 @@ export function buildOptimalCargoMixPlan(
   };
 }
 
-const JOB_HAUL_TONNES_RE = /\b(\d+)\s*t\b/i;
+/** What a haul takes of the hold, or null when the size of its good is not known (53a B-258). */
+function haulHoldLoad(
+  subject: string,
+  goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
+): { massKg: number; volumeL: number } | null {
+  const carried = HAUL_CARRY_SUBJECT_RE.exec(subject);
+  const { massKg, volumeL, stowage } = resolveHaulGoodSpec(carried?.[2] ?? "", goodsById);
+  if (!carried || massKg <= 0 || volumeL <= 0) return null;
+  // Fuel goes to the tank and provisions to the stores.
+  if (stowage === "stow.propellant" || stowage === "stow.provisions") return { massKg: 0, volumeL: 0 };
+  return { massKg: Number(carried[1]) * massKg, volumeL: Number(carried[1]) * volumeL };
+}
 
 function jobMatchesDestinationHub(subject: string, destHub: string): boolean {
   return lastVenueIn(subject)?.id === destHub;
@@ -17063,13 +17076,13 @@ export function buildJobAndTradeStackPlan(
   jobs: readonly ParsedJobBoardCard[] | null | undefined,
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   destPortId?: string | null,
+  goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
 ): JobAndTradeStackPlan {
   const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
   const rawDest = normalizeCorridorHubId(destPortId);
   const destHub = rawDest && rawDest !== originHub ? rawDest : originHub === "ceres" ? "stickney" : "ceres";
   const destPortName = PREFLIGHT_DEST_LABELS[destHub] ?? destHub;
 
-  const freeMassKg = Math.max(0, Math.trunc((trade?.stowage?.cargoMaxKg ?? 100_000) - (trade?.stowage?.cargoKg ?? 0)));
   const creditsMinor = knownCreditsMinor(trade);
 
   const matching: StackedDestinationJob[] = [];
@@ -17078,8 +17091,8 @@ export function buildJobAndTradeStackPlan(
     if (!jobMatchesDestinationHub(j.subject, destHub)) continue;
     const payMinor = parseBayQuoteCreditsMinor(j.payText);
     const bondMinor = j.bondText ? parseBayQuoteCreditsMinor(j.bondText) : 0;
-    const tMatch = JOB_HAUL_TONNES_RE.exec(j.subject);
-    const reservedMassKg = j.kind.toLowerCase() === "haul" && tMatch ? (Number.parseInt(tMatch[1]!, 10) || 0) * 1_000 : 0;
+    const load = j.kind.toLowerCase() === "haul" ? haulHoldLoad(j.subject, goodsById) : { massKg: 0, volumeL: 0 };
+    if (!load) continue;
     matching.push({
       key: j.id || `${j.kind}_${i}`,
       kind: j.kind,
@@ -17087,7 +17100,8 @@ export function buildJobAndTradeStackPlan(
       payText: j.payText,
       payMinor,
       bondMinor,
-      reservedMassKg,
+      reservedMassKg: load.massKg,
+      reservedVolumeL: load.volumeL,
       primaryLabel: j.primaryLabel,
       primaryCommand: j.primaryCommand || j.takeCommand,
     });
@@ -17096,24 +17110,27 @@ export function buildJobAndTradeStackPlan(
   matching.sort((a, b) => b.payMinor - a.payMinor);
 
   const stackedJobs: StackedDestinationJob[] = [];
-  let remMassKg = freeMassKg;
+  let { freeKg: remMassKg, freeVolumeLiters: remVolumeL } = freeHold(trade ?? {});
   let remCredits = creditsMinor ?? Number.POSITIVE_INFINITY;
   let guaranteedJobPayMinor = 0;
   let reservedJobMassKg = 0;
+  let reservedJobVolumeL = 0;
   let reservedJobBondMinor = 0;
 
   for (const job of matching) {
-    if (job.reservedMassKg > remMassKg) continue;
+    if (job.reservedMassKg > remMassKg || job.reservedVolumeL > remVolumeL) continue;
     if (job.bondMinor > remCredits) continue;
     stackedJobs.push(job);
     remMassKg -= job.reservedMassKg;
+    remVolumeL -= job.reservedVolumeL;
     remCredits -= job.bondMinor;
     guaranteedJobPayMinor += job.payMinor;
     reservedJobMassKg += job.reservedMassKg;
+    reservedJobVolumeL += job.reservedVolumeL;
     reservedJobBondMinor += job.bondMinor;
   }
 
-  const remainingCargoMix = buildOptimalCargoMixPlan(trade, destHub, reservedJobMassKg, reservedJobBondMinor);
+  const remainingCargoMix = buildOptimalCargoMixPlan(trade, destHub, reservedJobMassKg, reservedJobVolumeL, reservedJobBondMinor);
   return {
     destPortId: destHub,
     destPortName,
@@ -19642,7 +19659,12 @@ export function buildSupplyChainBottleneckAdvisor(
     }
   };
 
-  if (industryBoard?.latestQuote?.billItems?.length) {
+  // An order that waits for the quoted goods has their bill already (53a B-255).
+  const quoted = industryBoard?.latestQuote;
+  const ordered = industryBoard?.orders?.some(
+    (ord) => ord.phase === "needs_bill" && ord.recipe === quoted?.recipe && ord.facility === quoted?.facility,
+  );
+  if (industryBoard?.latestQuote?.billItems?.length && !ordered) {
     const qLabel = `${industryBoard.latestQuote.facility === "yard" ? "Yard" : "Works"} quote: ${industryBoard.latestQuote.recipe}`;
     for (const item of industryBoard.latestQuote.billItems) {
       addDemand(item.goodSlug, item.requiredQty, qLabel);
@@ -21372,6 +21394,7 @@ export function buildModuleCraftVsBuyAdvisor(
 }
 
 export type FuelBunkeringVerdict =
+  | "no_ship"
   | "tanks_full"
   | "stores_short"
   | "not_sold_here"
@@ -21437,6 +21460,26 @@ function askAtThisPort(trade: TradeAnalyzerSnapshotLike | null | undefined, slug
 export function buildFuelBunkeringAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): FuelBunkeringPlan {
+  // A frame with no ship has no limits at all, and there is nothing to fill (53a B-276).
+  const hold = trade?.stowage;
+  if (trade && !trade.hullId && hold?.propellantMaxKg === 0 && hold.provisionsMaxCrewDays === 0) {
+    return {
+      fuelCurrentT: 0,
+      fuelMaxT: 0,
+      fuelMissingT: 0,
+      storesCurrentDays: 0,
+      storesMaxDays: 0,
+      storesMissingDays: 0,
+      localFuelMarkupPct: 0,
+      fuelFillSavingsMinor: 0,
+      verdict: "no_ship",
+      verdictLabel: "No Ship Here",
+      advisoryNote: "No ship of yours is here, so there is no tank to fill.",
+      buyFuelCommand: null,
+      buyStoresCommand: null,
+      planCheapestFuelPortCommand: null,
+    };
+  }
   const fuelMaxT = Math.max(
     1,
     Math.floor((trade?.stowage?.propellantMaxKg ?? 80_000) / 1_000),

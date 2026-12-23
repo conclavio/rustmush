@@ -5,6 +5,7 @@ using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
 using TacSim.World;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -244,6 +245,105 @@ namespace TacSim.Tests
             Assert.AreEqual(("hull_known", false, "No ship of yours is here."), (none.Gates[0].GateId, none.Gates[0].Passed, none.Gates[0].Detail), "B-281");
             StringAssert.DoesNotContain("#<hull>", none.AdvisoryNote);
             Assert.AreEqual("Ready to List", TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(Trade()).StatusLabel);
+        }
+
+        [Test]
+        public void AQuoteIsNotCountedBesideTheOrderThatWaitsForItsGoods()
+        {
+            int Need(string order)
+            {
+                var plan = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(
+                    Trade(),
+                    TacSimEconomyParsers.ParseIndustryOrderLines(new[] { "The works here: 4 slots, 1 free.", order }, out _),
+                    TacSimEconomyParsers.ParseIndustryQuoteLine(
+                        "structural_alloys x4: bill 20 metals; 1.5 IC days (36 work units); fee 50.00cr; booking fee 5.00cr."));
+                return plan.Materials.Single(row => row.GoodSlug == "metals").RequiredQty;
+            }
+            Assert.AreEqual(20, Need(""), "B-255");
+            Assert.AreEqual(20, Need("  Order 21: structural_alloys x4, booked, short 20 metals."), "B-255");
+            Assert.AreEqual(40, Need("  Order 21: fittings x1, booked, short 20 metals."), "B-255");
+        }
+
+        private static JobAndTradeStackPlan Stack(string goodId, int limitLiters, int qty = 20)
+        {
+            string label = Content("market/goods.json")["goods"].AsArray().Single(g => g.Str("id") == goodId).Str("label");
+            var trade = new TacSimTradeAndShipState();
+            trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{
+                ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""ceres"", ""balance_minor"": 10000000, ""balance_text"": ""1.00cr"", ""listings"": [],
+                ""ship"": {{ ""hull_id"": ""#91"", ""docked"": true, ""port"": ""ceres_port"", ""stowage"": {{
+                    ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": {limitLiters}, ""items"": [], ""supplies"": [] }} }}
+            }}"));
+            return TacSimEconomyParsers.BuildJobAndTradeStackPlan(
+                TacSimEconomyParsers.ParseJobBoardLines(new[]
+                {
+                    $"Haul: carry {qty} {label} to Stickney Yards (duty 40.00cr at Kirkwood). Pays 900.00cr, bond 10.00cr.",
+                    "  due today; posted by Station. Take it: +haul/accept 7"
+                }), trade, "stickney");
+        }
+
+        [Test]
+        public void AHaulKeepsItsOwnMassAndItsOwnVolumeOfTheHold()
+        {
+            foreach (string id in new[] { "metals", "volatiles" })
+            {
+                var measures = Content("market/goods.json")["goods"].AsArray().Single(g => g.Str("id") == id)["measures"];
+                var plan = Stack(id, 120000);
+                Assert.AreEqual(20L * measures.Long("si.mass_kg"), plan.ReservedJobMassKg, $"B-258: {id}");
+                Assert.AreEqual(120000L - 20L * measures.Long("si.volume_l"), plan.RemainingCargoMix.FreeVolumeL, $"B-258: {id}");
+                Assert.AreEqual(80000L, plan.RemainingCargoMix.FreeMassKg, $"B-258: {id}");
+            }
+            Assert.AreEqual((0, 1), (Stack("volatiles", 27999).MatchedJobCount, Stack("volatiles", 28000).MatchedJobCount), "B-258");
+            Assert.AreEqual(0, Stack("tacsim.hull_kit.dray", 120000, 1).MatchedJobCount, "B-258: no size is made up");
+            Assert.AreEqual(120000L, Stack("propellant", 120000).RemainingCargoMix.FreeVolumeL, "B-258: fuel goes to the tank");
+        }
+
+        [Test]
+        public void NothingIsOfferedToAPlayerWithNoShip()
+        {
+            string listings = Listing(1, "ask", "propellant", 90, 4000L) + "," + Listing(2, "ask", "metals", 90, 20000L);
+            const string bulletins = @"""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"",
+                ""best_bid_minor"": 28000, ""best_bid_qty"": 500, ""is_current_port"": false }]";
+            var none = Trade(listings: listings, bulletins: bulletins, ship: false);
+            var fuel = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(none);
+            Assert.AreEqual(("no_ship", "No Ship Here", 0, "", ""), (fuel.Verdict, fuel.VerdictLabel, fuel.FuelMissingT, fuel.BuyFuelCommand, fuel.BuyStoresCommand), "B-276");
+            Assert.IsEmpty(TacSimEconomyParsers.BuildOptimalCargoMixPlan(none, "stickney").Allocations, "B-276");
+            Assert.IsEmpty(TacSimEconomyParsers.BuildRoundTripCircuitPlan(none), "B-276");
+
+            var aboard = Trade(listings: listings, bulletins: bulletins);
+            Assert.AreNotEqual("no_ship", TacSimEconomyParsers.BuildFuelBunkeringAdvisor(aboard).Verdict);
+            Assert.IsNotEmpty(TacSimEconomyParsers.BuildOptimalCargoMixPlan(aboard, "stickney").Allocations);
+            // Before the first frame the ship is not known to be missing.
+            Assert.IsFalse(new TacSimTradeAndShipState().HasNoShip, "B-276");
+        }
+
+        [Test]
+        public void TheTriageSaysNothingOfThePlayersMoneyBeforeABalanceIsRead()
+        {
+            string Summary(string balance)
+            {
+                var root = new GameObject("DeskFiguresRoot");
+                try
+                {
+                    var hud = root.AddComponent<TacSimHudController>();
+                    hud.BuildHud();
+                    hud.BindTradeState(Trade(balance: balance));
+                    hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
+                    {
+                        "Phoenix (#77) stands in a workshop.", "Condition: operational.", "armor hull  400.00cr  2h00", "all  400.00cr  2h00"
+                    });
+                    Assert.IsTrue(hud.EconomyPanels.TriggerBayTriagePresetForTests("all"));
+                    return hud.EconomyPanels.BayTriageBudgetSnapshot;
+                }
+                finally
+                {
+                    Object.DestroyImmediate(root);
+                }
+            }
+            string unread = Summary("");
+            StringAssert.StartsWith("Selected: 1 job(s)", unread);
+            StringAssert.DoesNotContain("Short", unread, "B-271");
+            StringAssert.DoesNotContain("Fits credits", unread, "B-271");
+            StringAssert.Contains("Short 390cr", Summary(@"""balance_minor"": 1000, ""balance_text"": ""10.00cr"","));
         }
 
         private static BidVsAskNetProceedsRow BidVsAsk(bool charter, int hold, int locker) =>

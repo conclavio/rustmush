@@ -12786,9 +12786,14 @@ namespace TacSim.UI
         public const string PassageNotKnown =
             "The days, the fuel and the stores of the passage are not known here, so this is no profit yet. +ship/plan prints them for each leg.";
 
-        /// <summary>The whole hold and the part of it that is free, by mass and by volume.</summary>
+        /// <summary>
+        /// The whole hold and the part of it that is free, by mass and by volume. A Dray's hold stands in for a ship whose
+        /// limits are not read, and there is none with no ship (53a B-276).
+        /// </summary>
         private static (long MaxKg, long MaxL, long FreeKg, long FreeL) HoldRoom(TacSimTradeAndShipState trade)
         {
+            if (trade == null) return (100000L, 120000L, 100000L, 120000L);
+            if (trade.HasNoShip) return (0L, 0L, 0L, 0L);
             long maxKg = trade.HoldMassLimitKg > 0L
                 ? trade.HoldMassLimitKg
                 : (trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
@@ -13368,13 +13373,9 @@ namespace TacSim.UI
             ParsedClaimsPortfolio miningClaims = null)
         {
             var stowed = CollectStowedQuantities(trade);
-            long maxKg = trade != null && trade.HoldMassLimitKg > 0L
-                ? trade.HoldMassLimitKg
-                : (trade != null && trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
-            int fullMassT = Math.Max(1, (int)(maxKg / 1000L));
-            long fullVolL = trade != null && trade.HoldVolumeLimitL > 0L
-                ? trade.HoldVolumeLimitL
-                : (trade != null && trade.HoldVolumeLimitM3 > 0f ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 120000L);
+            var hold = HoldRoom(trade);
+            int fullMassT = Math.Max(1, (int)(hold.MaxKg / 1000L));
+            long fullVolL = hold.MaxL;
 
             var plan = new MiningYieldAdvisorPlan();
             long totalStowedVal = 0L;
@@ -14170,9 +14171,7 @@ namespace TacSim.UI
 
             var stowed = CollectStowedQuantities(trade);
             long? creditsMinor = KnownCreditsMinor(trade);
-            long maxKg = trade.HoldMassLimitKg > 0L ? trade.HoldMassLimitKg : (trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
-            long usedKg = trade.HoldMassKg > 0L ? trade.HoldMassKg : trade.HoldMassTonnes * 1000L;
-            int freeMassT = Math.Max(1, (int)(Math.Max(1000L, maxKg - usedKg) / 1000L));
+            int freeMassT = Math.Max(1, (int)(HoldRoom(trade).FreeKg / 1000L));
 
             var askByGood = new Dictionary<string, (long LowestMinor, int TotalQty, string Label)>(StringComparer.OrdinalIgnoreCase);
             var bidByGood = new Dictionary<string, (long HighestMinor, int TotalQty, string Label)>(StringComparer.OrdinalIgnoreCase);
@@ -14487,6 +14486,7 @@ namespace TacSim.UI
             TacSimTradeAndShipState trade,
             string destPortId = null,
             long reservedMassKg = 0L,
+            long reservedVolumeL = 0L,
             long reservedCreditsMinor = 0L)
         {
             string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade?.ActiveVenue) ? trade.ActiveVenue : trade?.ShipDockedPort);
@@ -14497,22 +14497,10 @@ namespace TacSim.UI
                 : (originHub == "ceres" ? "stickney" : "ceres");
             string destName = PreflightDestLabels.TryGetValue(destHub, out string lbl) ? lbl : destHub;
 
-            long maxKg = (trade != null && trade.HoldMassLimitKg > 0L)
-                ? trade.HoldMassLimitKg
-                : (trade != null && trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
-            long usedKg = (trade != null && trade.HoldMassKg > 0L)
-                ? trade.HoldMassKg
-                : (trade != null ? trade.HoldMassTonnes * 1000L : 0L);
-            long freeMassKg = Math.Max(0L, maxKg - usedKg - Math.Max(0L, reservedMassKg));
+            var hold = HoldRoom(trade);
+            long freeMassKg = Math.Max(0L, hold.FreeKg - Math.Max(0L, reservedMassKg));
             int freeMassT = (int)(freeMassKg / 1000L);
-
-            long maxVolL = (trade != null && trade.HoldVolumeLimitL > 0L)
-                ? trade.HoldVolumeLimitL
-                : (trade != null && trade.HoldVolumeLimitM3 > 0f ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 120000L);
-            long usedVolL = (trade != null && trade.HoldVolumeL > 0L)
-                ? trade.HoldVolumeL
-                : (trade != null ? (long)Math.Round(trade.HoldVolumeM3 * 1000f) : 0L);
-            long freeVolL = Math.Max(0L, maxVolL - usedVolL - Math.Max(0L, reservedMassKg));
+            long freeVolL = Math.Max(0L, hold.FreeL - Math.Max(0L, reservedVolumeL));
             long? creditsMinor = KnownCreditsMinor(trade);
             long availCredits = creditsMinor.HasValue
                 ? Math.Max(0L, creditsMinor.Value - Math.Max(0L, reservedCreditsMinor))
@@ -14662,7 +14650,17 @@ namespace TacSim.UI
             return plan;
         }
 
-        private static readonly Regex RxJobHaulTonnes = new Regex(@"\b(\d+)\s*t\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        /// <summary>What a haul takes of the hold, or null when the size of its good is not known (53a B-258).</summary>
+        private static (long MassKg, long VolumeL)? HaulHoldLoad(TacSimTradeAndShipState trade, string subject)
+        {
+            var carried = RxHaulCarrySubject.Match(subject ?? string.Empty);
+            var spec = ResolveHaulGoodSpec(carried.Groups[2].Value, null, good => GoodSpecIn(trade, good));
+            if (!int.TryParse(carried.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int units)
+                || spec.massKg <= 0.0 || spec.volumeL <= 0.0) return null;
+            // Fuel goes to the tank and provisions to the stores.
+            if (spec.stowage == "stow.propellant" || spec.stowage == "stow.provisions") return (0L, 0L);
+            return ((long)(units * spec.massKg), (long)(units * spec.volumeL));
+        }
 
         private static bool JobMatchesDestinationHub(string subject, string destHub)
         {
@@ -14682,13 +14680,6 @@ namespace TacSim.UI
                 : (originHub == "ceres" ? "stickney" : "ceres");
             string destName = PreflightDestLabels.TryGetValue(destHub, out string lbl) ? lbl : destHub;
 
-            long maxKg = (trade != null && trade.HoldMassLimitKg > 0L)
-                ? trade.HoldMassLimitKg
-                : (trade != null && trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
-            long usedKg = (trade != null && trade.HoldMassKg > 0L)
-                ? trade.HoldMassKg
-                : (trade != null ? trade.HoldMassTonnes * 1000L : 0L);
-            long freeMassKg = Math.Max(0L, maxKg - usedKg);
             var matching = new List<StackedDestinationJob>();
             if (jobs != null)
             {
@@ -14698,13 +14689,8 @@ namespace TacSim.UI
                     if (j == null || !JobMatchesDestinationHub(j.Subject, destHub)) continue;
                     long payMinor = ParseBayQuoteCreditsMinor(j.PayText);
                     long bondMinor = !string.IsNullOrEmpty(j.BondText) ? ParseBayQuoteCreditsMinor(j.BondText) : 0L;
-                    long resKg = 0L;
-                    if (string.Equals(j.Kind, "haul", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var tm = RxJobHaulTonnes.Match(j.Subject ?? string.Empty);
-                        if (tm.Success && int.TryParse(tm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int t))
-                            resKg = t * 1000L;
-                    }
+                    var load = string.Equals(j.Kind, "haul", StringComparison.OrdinalIgnoreCase) ? HaulHoldLoad(trade, j.Subject) : (0L, 0L);
+                    if (!load.HasValue) continue;
                     string cmd = !string.IsNullOrEmpty(j.PrimaryCommand) ? j.PrimaryCommand : j.TakeCommand;
                     matching.Add(new StackedDestinationJob
                     {
@@ -14714,7 +14700,8 @@ namespace TacSim.UI
                         PayText = j.PayText,
                         PayMinor = payMinor,
                         BondMinor = bondMinor,
-                        ReservedMassKg = resKg,
+                        ReservedMassKg = load.Value.MassKg,
+                        ReservedVolumeL = load.Value.VolumeL,
                         PrimaryLabel = j.PrimaryLabel,
                         PrimaryCommand = cmd
                     });
@@ -14729,23 +14716,26 @@ namespace TacSim.UI
                 RefreshJobsCommand = "+market/jobs"
             };
 
-            long remMassKg = freeMassKg;
+            var (_, _, remMassKg, remVolumeL) = HoldRoom(trade);
+            long reservedVolumeL = 0L;
             long remCred = KnownCreditsMinor(trade) ?? long.MaxValue;
             for (int i = 0; i < matching.Count; i++)
             {
                 var job = matching[i];
-                if (job.ReservedMassKg > remMassKg) continue;
+                if (job.ReservedMassKg > remMassKg || job.ReservedVolumeL > remVolumeL) continue;
                 if (job.BondMinor > remCred) continue;
                 plan.StackedJobs.Add(job);
                 remMassKg -= job.ReservedMassKg;
+                remVolumeL -= job.ReservedVolumeL;
                 remCred -= job.BondMinor;
                 plan.GuaranteedJobPayMinor += job.PayMinor;
                 plan.ReservedJobMassKg += job.ReservedMassKg;
+                reservedVolumeL += job.ReservedVolumeL;
                 plan.ReservedJobBondMinor += job.BondMinor;
             }
 
             plan.MatchedJobCount = plan.StackedJobs.Count;
-            plan.RemainingCargoMix = BuildOptimalCargoMixPlan(trade, destHub, plan.ReservedJobMassKg, plan.ReservedJobBondMinor);
+            plan.RemainingCargoMix = BuildOptimalCargoMixPlan(trade, destHub, plan.ReservedJobMassKg, reservedVolumeL, plan.ReservedJobBondMinor);
             plan.SpeculativeCargoProfitMinor = plan.RemainingCargoMix.TotalExpectedProfitMinor;
             plan.CombinedVoyageGrossMinor = plan.GuaranteedJobPayMinor + plan.SpeculativeCargoProfitMinor;
             return plan;
@@ -15414,13 +15404,7 @@ namespace TacSim.UI
                     : 50;
             }
 
-            long maxKg = (trade != null && trade.HoldMassLimitKg > 0L)
-                ? trade.HoldMassLimitKg
-                : (trade != null && trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
-            long usedKg = (trade != null && trade.HoldMassKg > 0L)
-                ? trade.HoldMassKg
-                : (trade != null ? trade.HoldMassTonnes * 1000L : 0L);
-            int freeMassT = Math.Max(1, (int)(Math.Max(1000L, maxKg - usedKg) / 1000L));
+            int freeMassT = Math.Max(1, (int)(HoldRoom(trade).FreeKg / 1000L));
             int recBuyQty = liveAskListingId.HasValue
                 ? Math.Min(10, Math.Min(liveAskQty, Math.Min(freeMassT, AffordableUnits(KnownCreditsMinor(trade), liveAskMinor.Value))))
                 : 0;
@@ -15728,21 +15712,9 @@ namespace TacSim.UI
             ParsedExtractionDesk extractionDesk = null,
             ParsedAutonomyAndCaptivesDesk autonomyDesk = null)
         {
-            long maxKg = (trade != null && trade.HoldMassLimitKg > 0L)
-                ? trade.HoldMassLimitKg
-                : (trade != null && trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
-            long usedKg = (trade != null && trade.HoldMassKg > 0L)
-                ? trade.HoldMassKg
-                : (trade != null ? trade.HoldMassTonnes * 1000L : 0L);
-            int freeMassT = Math.Max(1, (int)(Math.Max(1000L, maxKg - usedKg) / 1000L));
-
-            long maxVolL = (trade != null && trade.HoldVolumeLimitL > 0L)
-                ? trade.HoldVolumeLimitL
-                : (trade != null && trade.HoldVolumeLimitM3 > 0f ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 120000L);
-            long usedVolL = (trade != null && trade.HoldVolumeL > 0L)
-                ? trade.HoldVolumeL
-                : (trade != null ? (long)Math.Round(trade.HoldVolumeM3 * 1000f) : 0L);
-            long freeVolL = Math.Max(1000L, maxVolL - usedVolL);
+            var hold = HoldRoom(trade);
+            int freeMassT = Math.Max(1, (int)(hold.FreeKg / 1000L));
+            long freeVolL = Math.Max(1000L, hold.FreeL);
 
             var plan = new MiningRigCyclePlannerPlan
             {
@@ -16851,7 +16823,11 @@ namespace TacSim.UI
                 if (!list.Contains(source)) list.Add(source);
             }
 
-            if (latestQuote?.BillItems != null)
+            // An order that waits for the quoted goods has their bill already (53a B-255).
+            bool ordered = false;
+            foreach (var ord in orders ?? Array.Empty<ParsedIndustryOrderCard>())
+                ordered |= latestQuote != null && ord.Phase == IndustryOrderPhase.NeedsBill && ord.Recipe == latestQuote.Recipe && ord.IsYard == latestQuote.IsYard;
+            if (latestQuote?.BillItems != null && !ordered)
             {
                 string qLabel = $"{(latestQuote.IsYard ? "Yard" : "Works")} quote: {latestQuote.Recipe}";
                 for (int i = 0; i < latestQuote.BillItems.Count; i++)
@@ -18430,6 +18406,17 @@ namespace TacSim.UI
 
         public static FuelBunkeringPlan BuildFuelBunkeringAdvisor(TacSimTradeAndShipState trade)
         {
+            if (trade != null && trade.HasNoShip)
+            {
+                return new FuelBunkeringPlan
+                {
+                    FuelMaxT = 0,
+                    StoresMaxDays = 0,
+                    Verdict = "no_ship",
+                    VerdictLabel = "No Ship Here",
+                    AdvisoryNote = "No ship of yours is here, so there is no tank to fill."
+                };
+            }
             int fuelMaxT = (trade != null && trade.TankLimitTonnes > 0) ? trade.TankLimitTonnes : 80;
             int fuelCurT = trade != null ? Math.Max(0, Math.Min(fuelMaxT, trade.TankTonnes)) : 0;
             int fuelMissT = Math.Max(0, fuelMaxT - fuelCurT);
@@ -25522,6 +25509,7 @@ namespace TacSim.UI
         public long PayMinor;
         public long BondMinor;
         public long ReservedMassKg;
+        public long ReservedVolumeL;
         public string PrimaryLabel = "Accept";
         public string PrimaryCommand = string.Empty;
     }

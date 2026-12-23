@@ -1439,6 +1439,8 @@
     rankCorridorTradeOpportunities(app.tacsim.trade, 6, app.tacsim.goodsById),
   );
   const leavesOut = (order: { leftOut: string }): string => (order.leftOut ? ` · leaves out ${order.leftOut}` : "");
+  /** Until a balance is read, the triage says nothing of what the player can pay (53a B-271). */
+  const bayBalanceKnown = $derived(app.tacsim.trade.hasCreditBalance !== false);
   const liveBayTriagePlan = $derived(
     buildBayTriagePlan(
       parsedBayReport,
@@ -1526,6 +1528,7 @@
       parsedJobCards,
       app.tacsim.trade,
       preflightDestDraft || liveRoundTripCircuits[0]?.destPortId || "stickney",
+      app.tacsim.goodsById,
     ),
   );
   const liveOptimalCargoMix = $derived(
@@ -13948,14 +13951,14 @@
                     {#if liveBayTriagePlan.selected.jobCount > 0}
                       <div
                         class="bay-alert"
-                        class:warn={!liveBayTriagePlan.selected.affordable || liveBayTriagePlan.selected.missingStorePartsCount > 0 || liveBayTriagePlan.selected.laterStorePartsCount > 0}
+                        class:warn={(bayBalanceKnown && !liveBayTriagePlan.selected.affordable) || liveBayTriagePlan.selected.missingStorePartsCount > 0 || liveBayTriagePlan.selected.laterStorePartsCount > 0}
                         aria-label="selected repair budget summary"
                       >
                         <strong>Selected Triage:</strong> {liveBayTriagePlan.selected.jobCount} job(s) · Est.{" "}
                         {liveBayTriagePlan.selected.estimatedCostText} · {liveBayTriagePlan.selected.estimatedTimeText}
-                        {#if liveBayTriagePlan.selected.affordable}
+                        {#if bayBalanceKnown && liveBayTriagePlan.selected.affordable}
                           {" "}· Fits credits
-                        {:else}
+                        {:else if bayBalanceKnown}
                           {" "}· Short {formatMinorCreditsCompact(liveBayTriagePlan.selected.shortfallMinor)}
                         {/if}
                         {#if liveBayTriagePlan.selected.missingStorePartsCount > 0}

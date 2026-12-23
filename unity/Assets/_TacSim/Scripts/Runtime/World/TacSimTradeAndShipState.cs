@@ -630,6 +630,8 @@ namespace TacSim.World
 
         // Live hull capacity gauges
         public bool HasAuthoritativeStowage { get; private set; }
+        /// <summary>The last frame had no ship, so there is no hold and no tank (53a B-276). Before a frame the limits are a Dray's.</summary>
+        public bool HasNoShip => !HasAuthoritativeStowage && string.IsNullOrEmpty(ShipHullId) && HoldMassLimitTonnes == 0 && TankLimitTonnes == 0;
         public long HoldMassKg { get; private set; }
         public long HoldMassLimitKg { get; private set; }
         public long HoldVolumeL { get; private set; }

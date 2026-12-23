@@ -9702,7 +9702,10 @@ namespace TacSim.UI
                         var sp = LatestBayTriagePlan.Selected;
                         if (sp.JobCount > 0)
                         {
-                            string budgetNote = sp.Affordable ? "Fits credits" : $"Short {TacSimEconomyParsers.FormatMinorCreditsCompact(sp.ShortfallMinor)}";
+                            // Until a balance is read, nothing is said of what the player can pay (53a B-271).
+                            string budgetNote = tradeForIndustry == null || !tradeForIndustry.HasCreditBalance
+                                ? string.Empty
+                                : sp.Affordable ? " · Fits credits" : $" · Short {TacSimEconomyParsers.FormatMinorCreditsCompact(sp.ShortfallMinor)}";
                             string missNote = sp.MissingStorePartsCount > 0 ? $" · {sp.MissingStorePartsCount} NO_PART" : string.Empty;
                             if (sp.LaterStorePartsCount > 0) missNote += $" · 1 store part an order, {sp.LaterStorePartsCount} after it";
                             // The picks of a preset: say what it did not pick.
@@ -9712,7 +9715,7 @@ namespace TacSim.UI
                                 missNote += $" · {pre.Label} leaves out {pre.LeftOut}";
                                 break;
                             }
-                            BayTriageBudgetSnapshot = $"Selected: {sp.JobCount} job(s) · Est. {sp.EstimatedCostText} · {sp.EstimatedTimeText} · {budgetNote}{missNote}";
+                            BayTriageBudgetSnapshot = $"Selected: {sp.JobCount} job(s) · Est. {sp.EstimatedCostText} · {sp.EstimatedTimeText}{budgetNote}{missNote}";
                         }
                         else
                         {
