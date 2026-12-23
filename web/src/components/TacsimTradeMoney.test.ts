@@ -233,3 +233,28 @@ it("a haul for an organization that is not one word is not posted as the player'
   await fireEvent.click(post);
   expect(onCmd).toHaveBeenCalledWith(expect.stringMatching(/ as=org:vcc go$/));
 });
+
+describe("a price that only the server has (B-065, B-073, B-074, B-086)", () => {
+  it("is not claimed by the works list, the value chains or the advisor cards", async () => {
+    open("trade", (frame) => {
+      const metals = (frame["listings"] as Json[])[0]!;
+      const items = ((frame["ship"] as Json)["stowage"] as Json)["items"] as Json[];
+      const held = (good: string, qty: number): Json => ({ ...items[0]!, good, label: good, qty, movable_qty: qty });
+      ((frame["ship"] as Json)["stowage"] as Json)["items"] = [held("metal_ore", 20), held("structural_alloys", 5), held("industrial_parts", 5)];
+      frame["listings"] = [metals, { ...metals, id: 135, side: "ask", good: "metal_ore", good_label: "metal ore", unit_price_minor: 3_000 }];
+      frame["balance_minor"] = 900_000_000;
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+    expect(screen.getByLabelText("refining margin for metals").textContent).toMatch(/\+[\d,.]+ Cr before works fee/);
+    expect(screen.getByLabelText("ore refining chains").textContent).toContain("before works fee");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
+    const margins = screen.getByLabelText("refining margin comparison");
+    expect(margins.textContent).toContain("Quote Works Fee");
+    await fireEvent.change(screen.getByLabelText("Procurement recipe"), { target: { value: "tv_escort" } });
+    const plan = screen.getByLabelText("active bom procurement plan").textContent!;
+    expect(plan).toContain("100% of Bulk Materials Stowed");
+    expect(plan).toContain("without the hull's parts and the yard fee");
+    expect(document.body.textContent).not.toMatch(/Smelt Profit|Craft Cheaper|Refine First|All materials stowed|value-add|\d+ profitable|Hull Affordable|Pair Funded/);
+  });
+});

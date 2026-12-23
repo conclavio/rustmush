@@ -452,12 +452,12 @@ namespace TacSim.Tests
             Assert.AreEqual((10, 4, 600000L), (four.OutputQty, four.SellableQty, four.BatchBuybackMinor));
             var none = Plan(0).Rows.Single(r => r.RecipeId == "mount_mg");
             Assert.AreEqual((150000L, 0, 0L), (none.BuybackUnitMinor, none.SellableQty, none.BatchBuybackMinor), "a filled bid buys nothing");
-            Assert.AreNotEqual("mount_mg", Plan(0).BestProfitPerWuRecipeId);
+            Assert.AreNotEqual("mount_mg", Plan(0).TopPerWuRecipeId);
             var unread = TacSimEconomyParsers.BuildGroundWeaponMountCraftAdvisor(Trade()).Rows.Single(r => r.RecipeId == "mount_mg");
             Assert.AreEqual((4, 600000L), (unread.SellableQty, unread.BatchBuybackMinor));
             var one = Plan(1).Rows.Single(r => r.RecipeId == "mount_mg");
             Assert.AreEqual((1, 150000L), (one.SellableQty, one.BatchBuybackMinor));
-            Assert.AreNotEqual("mount_mg", Plan(1).BestProfitPerWuRecipeId);
+            Assert.AreNotEqual("mount_mg", Plan(1).TopPerWuRecipeId);
             StringAssert.Contains("a port buys up to 4, refills 1 per IC day", Plan(4).AdvisoryNote);
         }
 
