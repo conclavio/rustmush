@@ -440,7 +440,10 @@ impl IndustrySurfaceExt for mush_industry::IndustryModule {
     }
 }
 
-fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
+/// Who hears of what the economy does. The server's own root takes this list whole and adds housing's,
+/// so one that is added here is heard there too.
+#[must_use]
+pub fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
     vec![
         Arc::new(self::econ_canon::CanonEvidenceBridge),
         Arc::new(self::econ_inbox::OrgInbox),

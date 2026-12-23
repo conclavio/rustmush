@@ -433,6 +433,8 @@ typed rows, 32 at most.
 - **The hint of `captives` goes out only when a row of the list is another one.** That a captive has asked for
   extraction is written in the same record, and nobody tells the captor of it.
 - **The hint of `passengers` has two sources:** the booking's own record, and the contract that holds and pays the fare.
+  The second is an observer of the economy. Add one to `domain_econ_observers` in `T/composition/mod.rs`: the server
+  takes that list whole.
 
 ### 3.9 CL.26 — `port.operations`, and the quarry's frames
 
