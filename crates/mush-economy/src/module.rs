@@ -2798,7 +2798,7 @@ impl mush_core::behavior::DestroyGate for EconomicDestroyGate {
         };
         let mut reasons: Vec<String> = Vec::new();
         for id in crate::api::subtree(w, target) {
-            reasons.extend(economic_holds(w, store, id));
+            reasons.extend(economic_holds(store, id));
         }
         if reasons.is_empty() {
             return Ok(());
@@ -2815,8 +2815,12 @@ impl mush_core::behavior::DestroyGate for EconomicDestroyGate {
 }
 
 /// Every reason `id` may not be destroyed: its own title, a vault it backs, and
-/// the accounts/titles it holds as a principal (§15.3's gates).
-fn economic_holds(w: &mush_core::World, store: &EconomyStore, id: ObjId) -> Vec<String> {
+/// the accounts, titles and vaults it holds as a principal (§15.3's gates).
+///
+/// A gate sees only the world, never the goods in a vault, so a vault that is not closed is
+/// reason enough, frozen or not: `@vault/close` sees them, and is the way past it (doc 53c
+/// §3.19).
+fn economic_holds(store: &EconomyStore, id: ObjId) -> Vec<String> {
     use crate::record::{AccountStatus, AssetLifecycle, CustodyRef, VaultStatus};
     let mut out = Vec::new();
     let snap = store.snapshot();
@@ -2834,18 +2838,10 @@ fn economic_holds(w: &mush_core::World, store: &EconomyStore, id: ObjId) -> Vec<
         };
         match v.status {
             VaultStatus::Active => out.push(format!("#{} backs active vault #{}", id.0, v.id)),
-            VaultStatus::Frozen => {
-                let held = crate::custody::resolve(&store.providers, w, &v.backing, None)
-                    .ok()
-                    .and_then(|p| p.contents(w, &v.backing))
-                    .is_none_or(|c| !c.is_empty());
-                if held {
-                    out.push(format!(
-                        "#{} backs frozen vault #{}, which still holds things",
-                        id.0, v.id
-                    ));
-                }
-            }
+            VaultStatus::Frozen => out.push(format!(
+                "#{} backs frozen vault #{}, which is not closed",
+                id.0, v.id
+            )),
             VaultStatus::Closed => {}
         }
     }
@@ -2867,6 +2863,18 @@ fn economic_holds(w: &mush_core::World, store: &EconomyStore, id: ObjId) -> Vec<
         .collect();
     if !titled.is_empty() {
         out.push(format!("#{} holds title to {}", id.0, titled.join(", ")));
+    }
+    let vaults: Vec<String> = snap
+        .vaults_of(&principal)
+        .filter(|v| v.status != VaultStatus::Closed)
+        .map(|v| format!("#{}", v.id))
+        .collect();
+    if !vaults.is_empty() {
+        out.push(format!(
+            "#{} owns vaults not closed: {}",
+            id.0,
+            vaults.join(", ")
+        ));
     }
     out
 }

@@ -1751,6 +1751,48 @@ fn cl48_a_vault_closes_only_when_nothing_is_in_it_and_nothing_needs_it() {
     assert_eq!(status(&tw, plain), VaultStatus::Closed);
 }
 
+/// **Doc 53c §3.19: the same blindness in `@destroy`.** The gate cannot see goods, so it took a
+/// frozen vault for an empty one, and it never asked whether a person owns a vault. A vault that is
+/// not closed now keeps both its container and its owner, and `@vault/close` is the way past it.
+#[test]
+fn cl48_a_vault_that_is_not_closed_keeps_its_container_and_its_owner() {
+    let (mut tw, _p) = boot();
+    let pat = tw.spawn_player("Pat");
+    let chest = thing(&mut tw, "chest");
+    ok(
+        &mut tw,
+        GOD,
+        &format!(
+            "@vault/create chest=container:#{} owner=#{}",
+            chest.0, pat.0
+        ),
+    );
+    let id = snap(&tw).vaults().last().expect("the vault").id;
+    let gone = |tw: &TestWorld, what: ObjId| {
+        tw.world()
+            .get(what)
+            .is_none_or(|o| o.flags.contains(mush_core::Flags::GOING))
+    };
+
+    ok(&mut tw, GOD, &format!("@vault/freeze {id}"));
+    let said = err(&mut tw, GOD, &format!("@destroy #{}", chest.0));
+    assert!(
+        said.contains(&format!("backs frozen vault #{id}")),
+        "{said}"
+    );
+    let said = err(&mut tw, GOD, &format!("@destroy #{}", pat.0));
+    assert!(
+        said.contains(&format!("vaults not closed: #{id}")),
+        "{said}"
+    );
+    assert!(!gone(&tw, chest) && !gone(&tw, pat));
+
+    ok(&mut tw, GOD, &format!("@vault/close {id}"));
+    ok(&mut tw, GOD, &format!("@destroy #{}", chest.0));
+    ok(&mut tw, GOD, &format!("@destroy #{}", pat.0));
+    assert!(gone(&tw, chest) && gone(&tw, pat));
+}
+
 #[test]
 fn an_org_wallet_opens_only_on_a_live_scope_of_its_own_org() {
     let (mut tw, probe) = boot();
