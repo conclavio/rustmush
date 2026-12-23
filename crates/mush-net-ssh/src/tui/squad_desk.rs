@@ -1,6 +1,6 @@
 //! **Squad & Operations Desk Modal** (Waves P, Q, S, U & V parity for the SSH TUI).
 //!
-//! Provides a tabbed, Kitty-safe modal (`Alt+s` or Command Palette) covering:
+//! Provides a tabbed, Kitty-safe modal (`Ctrl+B` or Command Palette) covering:
 //! - Party & Squadron (`+party`, `+party/create`, `+party/invite`, `+party/accept`, `+party/leave`, `+party/role`)
 //! - Hull Black Box, Customs Law & Character Notes (`+hull/box`, `+law`, `+law/report`, `+notes`, `+note`)
 //! - Quarters, Guests, Control Billets & Corridor Relay (`+home`, `+guest`, `+seat/list`, `+focus`, `+relay`, `+relay/outbox`, `+relay/receipts`)

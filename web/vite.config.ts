@@ -24,6 +24,8 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     sourcemap: true,
+    // Which script loads which: `scripts/login-size.mjs` reads it to hold the budget of the login page.
+    manifest: true,
     rollupOptions: {
       output: {
         manualChunks(id) {

@@ -226,8 +226,8 @@ namespace TacSim.Tests
             ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""credits_minor"": 5000000,
             ""market_bulletins"": { ""by_good"": {
                 ""metals"": [
-                    { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""ask_qty"": 25, ""is_current_port"": true },
-                    { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""bid_qty"": 25, ""is_current_port"": false }
+                    { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_qty"": 25, ""is_current_port"": true },
+                    { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_qty"": 25, ""is_current_port"": false }
                 ] } },
             ""ship"": { ""hull_id"": ""#99"", ""hull_name"": """ + hull + @""", ""docked"": true,
                 ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000,

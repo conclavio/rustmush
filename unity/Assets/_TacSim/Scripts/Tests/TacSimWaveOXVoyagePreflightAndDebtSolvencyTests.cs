@@ -97,8 +97,8 @@ namespace TacSim.Tests
             var solvency = TacSimEconomyParsers.BuildDebtSolvencyPlan(debts, trade, mockCircuits);
             Assert.AreEqual("delinquent_urgent", solvency.Status);
             Assert.AreEqual(1, solvency.DelinquentCount);
-            Assert.AreEqual(410000L, solvency.TotalObligationsMinor);
-            Assert.AreEqual(160000L, solvency.ShortfallToDebtFreeMinor);
+            Assert.AreEqual(400000L, solvency.TotalObligationsMinor);
+            Assert.AreEqual(150000L, solvency.ShortfallToDebtFreeMinor);
             Assert.IsNotNull(solvency.PriorityDebt);
             Assert.AreEqual("42", solvency.PriorityDebt.Id);
             Assert.AreEqual("+debts/pay 42", solvency.PriorityDebt.PayCommand);

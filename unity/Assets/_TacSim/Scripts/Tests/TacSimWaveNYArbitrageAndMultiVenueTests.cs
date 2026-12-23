@@ -52,15 +52,15 @@ namespace TacSim.Tests
                     ""cadence"": ""daily"",
                     ""by_good"": {
                         ""metals"": [
-                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""ask_qty"": 20, ""is_current_port"": true },
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""bid_qty"": 20 }
+                            { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_qty"": 20, ""is_current_port"": true },
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_qty"": 20 }
                         ],
                         ""structural_alloys"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 52000, ""bid_qty"": 50 }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 52000, ""best_bid_qty"": 50 }
                         ],
                         ""industrial_parts"": [
-                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""ask_qty"": 15 },
-                            { ""venue"": ""deimos"", ""port_id"": ""deimos"", ""port_name"": ""Voltaire Anchorage"", ""best_bid_minor"": 52000, ""bid_qty"": 15 }
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_ask_minor"": 40000, ""best_ask_qty"": 15 },
+                            { ""venue"": ""deimos"", ""port_id"": ""deimos"", ""port_name"": ""Voltaire Anchorage"", ""best_bid_minor"": 52000, ""best_bid_qty"": 15 }
                         ]
                     }
                 }

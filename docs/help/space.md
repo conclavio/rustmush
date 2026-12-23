@@ -173,6 +173,7 @@ h                match speed with the rock the key line names
 y                approach that rock, or the derelict you have locked
 v                the next view
 , . = -          turn and zoom the holotank
+PgUp, PgDn       scroll the comms, and back to the newest line
 Esc, q           close the picture
 ```
 

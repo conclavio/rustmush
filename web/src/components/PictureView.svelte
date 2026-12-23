@@ -55,7 +55,7 @@
   // already holds — the gateway is never asked and draws nothing.
   import type { CockpitFrame } from "$lib/cockpit";
   import type { GameApp } from "$lib/game.svelte";
-  import { isTextField } from "$lib/keys";
+  import { dialogIsOpen, isTextField } from "$lib/keys";
   import {
     DEFAULT_MAX_SPEED_KPH,
     DEFAULT_REVERSE_KPH,
@@ -1117,12 +1117,7 @@
 
   function onWindowKeyDown(ev: KeyboardEvent): void {
     if (ev.defaultPrevented || ev.isComposing) return;
-    if (
-      typeof document !== "undefined" &&
-      document.querySelector('[role="dialog"], .tac-backdrop') !== null
-    ) {
-      return;
-    }
+    if (dialogIsOpen()) return;
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (app.picture.spaceMode !== null) {
       const skey = spacePictureKey(ev.key, app.picture.spaceMode);
