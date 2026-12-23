@@ -103,3 +103,37 @@ describe("QuestStudio pack audit and heal", () => {
     expect(queryByTestId("quest-rebalance-givers-btn")).toBeNull();
   });
 });
+
+describe("QuestStudio route selects (B-461)", () => {
+  it("sets a trade step's origin and destination by venue word", async () => {
+    const doc = JSON.parse(JSON.stringify(SAMPLE_QUEST_PACK));
+    doc.entries["quest.broken_room"].def.checkpoints[0].objective = {
+      kind: "trade",
+      origin: "stickney",
+      destination: "ceres",
+      commodity: "industrial_parts",
+      quantity: 1,
+    };
+    const catalog = emptyCatalog();
+    for (const venue of ["ceres", "stickney"]) {
+      catalog.ports.push({ id: `port.${venue}`, venue, rooms: {}, orgs: [], vendors: [] } as unknown as (typeof catalog.ports)[number]);
+    }
+    const onChange = vi.fn();
+    const props = {
+      packId: "tacsim.quests.sample",
+      latchedVersion: 1,
+      documentJson: doc as JsonValue,
+      catalog,
+      rpc: null,
+      onChange,
+      onStatus: vi.fn(),
+      onError: vi.fn(),
+    };
+    const { getByLabelText, rerender } = render(QuestStudio, { props });
+    await fireEvent.change(getByLabelText("Route origin"), { target: { value: "ceres" } });
+    await rerender({ ...props, documentJson: onChange.mock.lastCall![0] as JsonValue });
+    await fireEvent.change(getByLabelText("Route destination"), { target: { value: "stickney" } });
+    const objective = (onChange.mock.lastCall![0] as typeof doc).entries["quest.broken_room"].def.checkpoints[0].objective;
+    expect([objective.origin, objective.destination]).toEqual(["ceres", "stickney"]);
+  });
+});
