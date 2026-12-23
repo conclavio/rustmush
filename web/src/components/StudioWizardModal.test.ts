@@ -436,4 +436,39 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.companions).toHaveLength(2);
     expect(res.summary).toContain("Class III, 4500 ops, 4 presets, 3 files");
   });
+
+  it("B-388: opens for the room, port or unit that it is given", async () => {
+    const catalog = sampleCatalog();
+    catalog.stations[0]!.rooms.push({ id: "room.phobos_berth", name: "Berth", zone: "public", tags: [], details: [] });
+    const place = {
+      label: "", reason: "", stationPackId: "neighborhood.phobos_station", stationSlug: "phobos_station",
+      roomId: "room.phobos_berth", portId: "phobos_port", unitId: "",
+    };
+    const value = (label: string | RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
+    const props = { catalog, onGenerate: vi.fn(), onClose: vi.fn() };
+    const shop = render(StudioWizardModal, { ...props, initialDomain: "storefront", place: { ...place, domain: "storefront" } });
+    expect(value("Station Slug")).toBe("phobos_station");
+    expect(document.querySelector<HTMLInputElement>('[list="wiz-port-ids"]')!.value).toBe("phobos_port");
+    expect(document.querySelector<HTMLInputElement>('[list="wiz-room-ids"]')!.value).toBe("room.phobos_berth");
+    shop.unmount();
+    render(StudioWizardModal, {
+      ...props, initialDomain: "look", place: { ...place, domain: "look", unitId: "tacsim.unit.strider_mk2" },
+    });
+    expect(value("Prefill from Catalog Unit")).toBe("tacsim.unit.strider_mk2");
+  });
+
+  it("B-405: a look for an unarmed unit has no mounts, also after an armed unit was chosen", async () => {
+    const catalog = sampleCatalog();
+    catalog.units.push({ ...catalog.units[0]!, unit_id: "tacsim.unit.hauler", label: "Hauler", class: "ship", sections: ["hull"], weapon_count: 0, weapon_slots: [] });
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, { initialDomain: "look", catalog, onGenerate, onClose: vi.fn() });
+    const picker = screen.getByLabelText("Prefill from Catalog Unit") as HTMLSelectElement;
+    await fireEvent.change(picker, { target: { value: "tacsim.unit.strider_mk2" } });
+    await fireEvent.change(picker, { target: { value: "tacsim.unit.hauler" } });
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    const doc = onGenerate.mock.calls[0]![0].primary.doc;
+    expect(doc.weapons).toBeUndefined();
+    expect(JSON.stringify(doc.sprites)).toContain('"front"');
+    expect(JSON.stringify(doc.sprites)).not.toContain("muzzles");
+  });
 });

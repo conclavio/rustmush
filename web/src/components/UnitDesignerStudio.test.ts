@@ -275,6 +275,28 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
     await settle();
     expect(exportButton().hasAttribute("disabled")).toBe(false);
   });
+
+  it("B-459: another check keeps the pull request title that was typed", async () => {
+    localStorage.clear();
+    const { app } = fakeApp({ status: "checked", refusals: [], pack: { manifest: { id: "tacsim.pack.new_design" }, entries: {} } });
+    render(UnitDesignerStudio, { props: { app } });
+    const check = async (): Promise<void> => {
+      await fireEvent.click(screen.getByRole("button", { name: "Check on server" }));
+      await tick();
+      await new Promise((r) => setTimeout(r, 0));
+      await tick();
+    };
+    await check();
+    await fireEvent.click(screen.getByRole("button", { name: "Source-Tree PR" }));
+    const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+    expect(field("PR branch slug").value).toBe("unit-design-new-design");
+    await fireEvent.input(field("PR title"), { target: { value: "A faster scout" } });
+    await fireEvent.change(field("Unit id"), { target: { value: "fast_scout" } });
+    await check();
+    expect(field("PR title").value).toBe("A faster scout");
+    // A default that nobody touched follows the design.
+    expect(field("PR branch slug").value).toBe("unit-design-fast-scout");
+  });
 });
 
 /** JSON as the server hashes it; a text that is none stays as it is. */

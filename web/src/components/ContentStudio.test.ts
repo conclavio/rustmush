@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import { computeSha256Hex, formatBaselineForHash } from "$lib/content/workspace-pr";
+import {
+  buildStagedPrFiles,
+  computeSha256Hex,
+  formatBaselineForHash,
+  type StagedWorkspaceFile,
+} from "$lib/content/workspace-pr";
 import ContentStudio from "./ContentStudio.svelte";
 import type { ContentStudioRequest, ContentStudioResponse, JsonValue } from "$lib/proto";
 import type { GameApp } from "$lib/game.svelte";
@@ -1149,5 +1154,102 @@ describe("ContentStudio.svelte", () => {
     expect(staged.map((f) => [f.id, f.checked]).sort()).toEqual([["a_top", true], ["mid", true], ["z_root", true]]);
     const top = staged.find((f) => f.id === "a_top")!.currentDoc as { manifest: { version: number; requires: unknown } };
     expect(top.manifest).toMatchObject({ version: 6, requires: [{ id: "mid", version: 2 }] });
+  });
+
+  /** Check the open crew pack. The answer names one dependent, and refuses the pack if `refusal` is given. */
+  async function checkCrew(client: FakeStudioClient, refusal?: string): Promise<void> {
+    await fireEvent.click(screen.getByRole("button", { name: "Check & Sign" }));
+    const sent = lastInvoke(client, "check");
+    const dependent = { manifest: { id: "tacsim.dep", version: 3, requires: [] }, entries: {} };
+    client.reply(sent.id, {
+      status: "checked", id: "tacsim.crew.ceres", repo_path: "crew/ceres.json", refusals: refusal ? [refusal] : [],
+      pack: (sent.request as { content: JsonValue }).content, digest: "1".repeat(64),
+      cascade: [{ id: "tacsim.dep", repo_path: "cast/dep.json", version: 3, digest: "2".repeat(64), pack: dependent, baseline: dependent }],
+    } as unknown as ContentStudioResponse);
+    await waitFor(() => expect(screen.getByText(/Cascade notice/)).toBeTruthy());
+  }
+  const checkPill = () => document.querySelector("[data-check-status]")!.getAttribute("data-check-status");
+
+  it("B-382: a staged pack opens without the cascade notice and the status of the pack before it", async () => {
+    const client = await openTwoStaged();
+    await checkCrew(client);
+    expect(screen.getByText(/^Signed crew\/ceres\.json/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("tab", { name: /Ships & Units/ }));
+    await waitFor(() => expect(rawEditor().value).toContain("tacsim.pack.corvette"));
+    expect(screen.queryByText(/Cascade notice/)).toBeNull();
+    expect(screen.queryByText(/^Signed/)).toBeNull();
+  });
+
+  it("B-386: a pack that is reverted, generated or changed in a batch shows no check of its older text", async () => {
+    const noCheckShown = (pill: string): void => {
+      expect(checkPill()).toBe(pill);
+      expect(screen.queryByText(/Canonical SHA-256/)).toBeNull();
+      expect(screen.queryByText(/Cascade notice/)).toBeNull();
+      expect(screen.queryByText("no such room")).toBeNull();
+    };
+    const checkEdited = async (): Promise<void> => {
+      globalThis.localStorage.clear();
+      const client = new FakeStudioClient();
+      client.autoRespond = answerReads(SAMPLE_DOCS);
+      await openRawCrew(client);
+      await fireEvent.input(rawEditor(), { target: { value: crewNamed("Kessler Two") } });
+      await checkCrew(client, "no such room");
+      expect(checkPill()).toBe("refused");
+      expect(screen.getByText(/Canonical SHA-256/)).toBeTruthy();
+    };
+    await checkEdited();
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    // The dependent is listed first.
+    await fireEvent.click(screen.getAllByRole("button", { name: "Revert" })[1]!);
+    noCheckShown("clean");
+    cleanup();
+
+    await checkEdited();
+    await fireEvent.click(screen.getByRole("button", { name: "New Content Wizard" }));
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    noCheckShown("unchecked");
+    cleanup();
+
+    await checkEdited();
+    await renameKessler();
+    noCheckShown("unchecked");
+  });
+
+  it("B-387: a reconciled version collision keeps the old version as a -vN copy, and Undo drops it", async () => {
+    const catalog = JSON.parse(JSON.stringify(SAMPLE_CATALOG)) as { audit: { drift: JsonValue[] } };
+    catalog.audit.drift.push({
+      pack_id: "tacsim.crew.ceres", repo_path: "crew/ceres.json", shipped_version: 1, live_version: 2, status: "version_drift",
+    });
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS, catalog as unknown as JsonValue);
+    await openRawCrew(client);
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Varga") } });
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    await fireEvent.click(screen.getByTestId("reconcile-drift-btn"));
+    const paths = () => buildStagedPrFiles(stagedInStorage() as unknown as StagedWorkspaceFile[]).map((f) => f.path.split("/").pop());
+    expect(stagedInStorage()[0]!.currentDoc).toMatchObject({ manifest: { version: 3 } });
+    expect(paths()).toEqual(["ceres.json", "ceres-v1.json"]);
+    expect((screen.getByLabelText(/keep historical/) as HTMLInputElement).checked).toBe(true);
+    await fireEvent.click(undo());
+    expect(paths()).toEqual(["ceres.json"]);
+  });
+
+  it("B-388: a quick-create button opens the wizard for its own room, also while another one is open", async () => {
+    const room = (id: string, name: string) => ({ id, name, zone: "public", tags: [], details: ["price board"] });
+    const catalog = {
+      ...(SAMPLE_CATALOG as Record<string, JsonValue>),
+      stations: [
+        { pack_id: "neighborhood.aaa", name: "Aaa", version: 1, latched_version: null, rooms: [room("room.a", "Room A")] },
+        { pack_id: "neighborhood.vesta", name: "Vesta", version: 1, latched_version: null, rooms: [room("room.v1", "Dock"), room("room.v2", "Mess")] },
+      ],
+    } as JsonValue;
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS, catalog);
+    const app = { client, roomView: { name: "Mess", contents: [], ambient: {} } } as unknown as GameApp;
+    render(ContentStudio, { props: { app } });
+    await fireEvent.click(await screen.findByRole("button", { name: "New Content Wizard" }));
+    await fireEvent.click(await screen.findByTestId("inworld-quick-create-quest"));
+    expect((screen.getByLabelText("Checkpoint Room ID") as HTMLInputElement).value).toBe("room.v2");
+    expect(document.querySelector<HTMLInputElement>('[list="wiz-quest-station-packs"]')!.value).toBe("neighborhood.vesta");
   });
 });
