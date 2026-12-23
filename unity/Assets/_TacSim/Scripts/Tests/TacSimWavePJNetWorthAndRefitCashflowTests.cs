@@ -51,7 +51,8 @@ namespace TacSim.Tests
         public void BuildNetWorthAllocationAdvisor_ComputesNetWorthWithoutDoubleCountingLockerAndFlagsIdleCapital()
         {
             var trade = BuildTradeWithCash(500000L); // 5,000cr cash
-            var cargoLiq = new CargoLiquidationPlan { TotalLocalValueMinor = 900000L }; // 9,000cr hold+locker
+            var cargoLiq = new CargoLiquidationPlan(); // 3t in the hold and 6t in the locker, worth 9,000cr together
+            cargoLiq.Rows.Add(new CargoLiquidationRow { GoodId = "metals", HoldQty = 3, LockerQty = 6, TotalQty = 9, BestValueMinor = 900000L });
             var locker = new LockerEconomicsAdvisor { IsOpen = true, TotalLockerValueMinor = 600000L };
             var book = new PersonalOrderBookAdvisorPlan
             {

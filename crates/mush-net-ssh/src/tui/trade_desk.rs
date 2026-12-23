@@ -109,6 +109,8 @@ pub struct StowageItemDetail {
     pub unit: String,
     pub stowage: String,
     pub qty: i64,
+    /// What one `@inv/move` can take: 0 for a part and for a sealed lot.
+    pub movable_qty: i64,
     pub unit_mass_kg: i64,
     pub unit_volume_l: i64,
     pub total_mass_kg: i64,
@@ -122,6 +124,17 @@ pub struct StowageItemDetail {
 }
 
 impl StowageItemDetail {
+    /// What one unit cost its owner: 0 when they mined it, `None` when the server does not know.
+    /// An unknown cost gives no profit.
+    #[must_use]
+    pub fn unit_cost_minor(&self) -> Option<i64> {
+        match self.cost_source.as_str() {
+            "mined" => Some(0),
+            "unknown" => None,
+            _ => self.avg_cost_minor,
+        }
+    }
+
     /// Decode one item object from `ship.stowage.items`, `ship.stowage.supplies`, or `locker.items`.
     #[must_use]
     pub fn decode(v: &Value) -> Option<Self> {
@@ -169,6 +182,7 @@ impl StowageItemDetail {
                 .map(sanitize)
                 .unwrap_or_else(|| "stow.bulk".to_string()),
             qty,
+            movable_qty: obj.get("movable_qty").and_then(Value::as_i64).unwrap_or(0),
             unit_mass_kg: obj.get("unit_mass_kg").and_then(Value::as_i64).unwrap_or(0),
             unit_volume_l: obj
                 .get("unit_volume_l")
@@ -283,9 +297,11 @@ pub struct BulletinQuoteRow {
     pub port_name: String,
     pub best_bid_minor: Option<i64>,
     pub best_bid_text: Option<String>,
+    /// Units wanted at `best_bid_minor`, not at every price.
     pub bid_qty: i64,
     pub best_ask_minor: Option<i64>,
     pub best_ask_text: Option<String>,
+    /// Units on offer at `best_ask_minor`, not at every price.
     pub ask_qty: i64,
     pub is_current_port: bool,
 }
@@ -334,13 +350,19 @@ impl MarketBulletinState {
                             .get("best_bid_text")
                             .and_then(Value::as_str)
                             .map(sanitize),
-                        bid_qty: qobj.get("bid_qty").and_then(Value::as_i64).unwrap_or(0),
+                        bid_qty: qobj
+                            .get("best_bid_qty")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
                         best_ask_minor: qobj.get("best_ask_minor").and_then(Value::as_i64),
                         best_ask_text: qobj
                             .get("best_ask_text")
                             .and_then(Value::as_str)
                             .map(sanitize),
-                        ask_qty: qobj.get("ask_qty").and_then(Value::as_i64).unwrap_or(0),
+                        ask_qty: qobj
+                            .get("best_ask_qty")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
                         is_current_port: qobj
                             .get("is_current_port")
                             .and_then(Value::as_bool)
@@ -536,7 +558,7 @@ pub fn evaluate_bid_profit_loss(
 ) -> Option<BidProfitLoss> {
     let item = held_item?;
     let qty = sell_qty.max(1);
-    if item.cost_source.eq_ignore_ascii_case("mined") {
+    if item.cost_source == "mined" {
         let total = bid_price_minor.saturating_mul(qty);
         return Some(BidProfitLoss {
             profit_per_unit_minor: bid_price_minor,
@@ -546,7 +568,7 @@ pub fn evaluate_bid_profit_loss(
             badge_text: format!("Mined +{}", format_minor_credits(total)),
         });
     }
-    let avg = item.avg_cost_minor?;
+    let avg = item.unit_cost_minor()?;
     let delta_unit = bid_price_minor.saturating_sub(avg);
     let total = delta_unit.saturating_mul(qty);
     let badge_text = if delta_unit > 0 {
@@ -663,6 +685,19 @@ pub fn compute_arbitrage_opportunities(
         let Some(buy_minor) = buy_q.best_ask_minor else {
             continue;
         };
+        let avail_at = |q: &BulletinQuoteRow| buy_q.ask_qty.min(q.bid_qty).max(1);
+        let est_profit = |q: &BulletinQuoteRow| {
+            let avail = avail_at(q);
+            let afford = if credits_minor > 0 {
+                (credits_minor / buy_minor.max(1)).clamp(1, avail)
+            } else {
+                avail.min(10)
+            };
+            let bid = q.best_bid_minor.unwrap_or(0);
+            bid.saturating_sub(buy_minor).saturating_mul(afford)
+        };
+        // Review 53a B-041: by what the load earns, so that one high bid for a unit or two never
+        // hides the port that takes the rest.
         let best_sell = quotes
             .iter()
             .filter(|q| {
@@ -670,7 +705,7 @@ pub fn compute_arbitrage_opportunities(
                     && q.best_bid_minor.is_some_and(|b| b > buy_minor)
                     && q.bid_qty > 0
             })
-            .max_by_key(|q| q.best_bid_minor.unwrap_or(0));
+            .max_by_key(|q| (est_profit(q), q.best_bid_minor));
         let Some(sell_q) = best_sell else {
             continue;
         };
@@ -679,12 +714,6 @@ pub fn compute_arbitrage_opportunities(
         };
         let spread_minor = sell_minor.saturating_sub(buy_minor);
         let spread_pct = (spread_minor.saturating_mul(100)) / buy_minor.max(1);
-        let avail_qty = buy_q.ask_qty.min(sell_q.bid_qty).max(1);
-        let afford = if credits_minor > 0 {
-            (credits_minor / buy_minor.max(1)).clamp(1, avail_qty)
-        } else {
-            avail_qty.min(10)
-        };
         opps.push(ArbitrageOpportunity {
             good: good.clone(),
             buy_port_id: buy_q.port_id.clone(),
@@ -695,8 +724,8 @@ pub fn compute_arbitrage_opportunities(
             sell_minor,
             spread_minor,
             spread_pct,
-            avail_qty,
-            est_profit_minor: spread_minor.saturating_mul(afford),
+            avail_qty: avail_at(sell_q),
+            est_profit_minor: est_profit(sell_q),
         });
     }
     opps.sort_by(|a, b| {
@@ -1349,9 +1378,9 @@ mod tests {
                         "port_id": "ceres",
                         "port_name": "Ceres Freeport",
                         "best_ask_minor": 18000,
-                        "ask_qty": 25,
+                        "best_ask_qty": 25,
                         "best_bid_minor": 16000,
-                        "bid_qty": 20,
+                        "best_bid_qty": 20,
                         "is_current_port": true
                     },
                     {
@@ -1359,7 +1388,7 @@ mod tests {
                         "port_id": "stickney",
                         "port_name": "Stickney Yards",
                         "best_bid_minor": 24000,
-                        "bid_qty": 15,
+                        "best_bid_qty": 15,
                         "is_current_port": false
                     }
                 ],
@@ -1369,7 +1398,7 @@ mod tests {
                         "port_id": "ceres",
                         "port_name": "Ceres Freeport",
                         "best_bid_minor": 4000,
-                        "bid_qty": 40,
+                        "best_bid_qty": 40,
                         "is_current_port": true
                     },
                     {
@@ -1377,7 +1406,7 @@ mod tests {
                         "port_id": "stickney",
                         "port_name": "Stickney Yards",
                         "best_bid_minor": 5500,
-                        "bid_qty": 40,
+                        "best_bid_qty": 40,
                         "is_current_port": false
                     }
                 ]
@@ -1412,6 +1441,71 @@ mod tests {
         assert_eq!(best.0, "stickney");
         assert_eq!(best.2, 55_000);
         assert_eq!(best.3, 15_000);
+    }
+
+    /// Review 53a B-041: one unit at 1 credit beside 7,000 at 450 prices one unit, not the stock.
+    #[test]
+    fn a_best_price_covers_only_the_units_offered_at_it() {
+        let bulletins = MarketBulletinState::decode(&json!({
+            "by_good": {
+                "structural_alloys": [
+                    { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 100, "best_ask_qty": 1, "ask_qty": 7001, "is_current_port": true },
+                    { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 52_000, "best_bid_qty": 3, "bid_qty": 90, "is_current_port": false }
+                ]
+            }
+        }))
+        .expect("bulletins");
+        let opps = compute_arbitrage_opportunities(&bulletins, Some("ceres"), 10_000_000, 5);
+        assert_eq!((opps[0].avail_qty, opps[0].est_profit_minor), (1, 51_900));
+        let hold = [StowageItemDetail {
+            good: "structural_alloys".into(),
+            qty: 50,
+            ..Default::default()
+        }];
+        assert_eq!(
+            estimate_hold_payout_at_port(&hold, &bulletins, "stickney"),
+            Some(3 * 52_000)
+        );
+    }
+
+    /// Review 53a B-041: one unit wanted at 770 does not hide the 720 wanted at 760.
+    #[test]
+    fn one_high_bid_for_a_unit_never_hides_the_port_that_takes_the_rest() {
+        let bulletins = MarketBulletinState::decode(&json!({
+            "by_good": {
+                "structural_alloys": [
+                    { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 45_000, "best_ask_qty": 900, "is_current_port": true },
+                    { "venue": "luna", "port_id": "luna", "port_name": "Aitken Highport", "best_bid_minor": 77_000, "best_bid_qty": 1, "is_current_port": false },
+                    { "venue": "titan", "port_id": "titan", "port_name": "Ligeia Terminal", "best_bid_minor": 76_000, "best_bid_qty": 720, "is_current_port": false }
+                ]
+            }
+        }))
+        .expect("bulletins");
+        let opps = compute_arbitrage_opportunities(&bulletins, Some("ceres"), 4_500_000, 5);
+        assert_eq!(opps[0].sell_port_id, "titan");
+        assert_eq!(
+            (opps[0].avail_qty, opps[0].est_profit_minor),
+            (720, 100 * 31_000)
+        );
+    }
+
+    /// Review 53a B-040: the server knows no cost, so there is no profit, whatever the good is.
+    #[test]
+    fn an_unknown_cost_gives_no_profit() {
+        let decode = |source: &str, cost: Value| {
+            StowageItemDetail::decode(&json!({
+                "good": "metal_ore", "stowage": "stow.ore", "qty": 8, "movable_qty": 6,
+                "avg_cost_minor": cost, "cost_source": source,
+            }))
+            .expect("a row")
+        };
+        let unknown = decode("unknown", Value::Null);
+        assert_eq!(unknown.movable_qty, 6);
+        assert_eq!(unknown.unit_cost_minor(), None);
+        assert!(evaluate_bid_profit_loss(5_000, 3, Some(&unknown)).is_none());
+        let mined = decode("mined", json!(0));
+        let pl = evaluate_bid_profit_loss(5_000, 3, Some(&mined)).expect("mined");
+        assert_eq!(pl.total_profit_minor, 15_000);
     }
 
     #[test]
@@ -1495,11 +1589,11 @@ mod tests {
         let bulletins = MarketBulletinState::decode(&json!({
             "by_good": {
                 "tacsim.part.core.line": [
-                    { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres", "best_ask_minor": 1000, "ask_qty": 5, "is_current_port": true },
-                    { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney", "best_bid_minor": 9000, "bid_qty": 5, "is_current_port": false }
+                    { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres", "best_ask_minor": 1000, "best_ask_qty": 5, "is_current_port": true },
+                    { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney", "best_bid_minor": 9000, "best_bid_qty": 5, "is_current_port": false }
                 ],
                 "metal_ore": [
-                    { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney", "best_bid_minor": 5000, "bid_qty": 10, "is_current_port": false }
+                    { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney", "best_bid_minor": 5000, "best_bid_qty": 10, "is_current_port": false }
                 ]
             }
         }))

@@ -3469,6 +3469,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave OV: computes cargo portfolio liquidation vs haul vs refine and Port Locker rent break-even", () => {
     const trade = {
       venueId: "ceres",
+      hullDocked: true,
+      hullPort: "ceres_port",
       portName: "Ceres Freeport",
       creditsMinor: 100_000,
       bids: [
@@ -3480,8 +3482,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         cargoKg: 30_000,
         cargoMaxKg: 100_000,
         cargoLines: [
-          { good: "metal_ore", qty: 20 },
-          { good: "volatiles", qty: 10 },
+          { good: "metal_ore", qty: 20, movableQty: 20 },
+          { good: "volatiles", qty: 10, movableQty: 10 },
         ],
       },
       locker: {
@@ -3493,7 +3495,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         rateMinor: 1_000, // 10cr/day for 10t
         arrearsMinor: 0,
         items: [
-          { good: "metals", qty: 10 },
+          { good: "metals", qty: 10, movableQty: 10 },
         ],
       },
       marketBulletins: {
@@ -3525,7 +3527,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(metRow?.bestAction).toBe("haul_remote");
     expect(metRow?.haulUpliftMinor).toBe(80_000);
     expect(metRow?.plotHaulCommand).toBe("+ship/plan stickney");
-    expect(metRow?.sellLocalCommand).toBe("+market/sell 1102=10");
+    expect(metRow?.sellLocalCommand).toBeNull(); // a sale takes from the hold, and all 10t are in the locker
 
     // volatiles (10t in hold): local 1100cr > Stickney 900cr -> sell_local!
     const volRow = liq.rows.find((r) => r.goodId === "volatiles");
@@ -3607,6 +3609,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const trade = {
       venueId: "ceres",
+      hullDocked: true,
+      hullPort: "ceres_port",
       portName: "Ceres Freeport",
       creditsMinor: 300_000,
       asks: [
@@ -3623,8 +3627,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         cargoKg: 2_000,
         cargoMaxKg: 100_000,
         cargoLines: [
-          { good: "structural_alloys", qty: 2 },
-          { good: "industrial_parts", qty: 1 },
+          { good: "structural_alloys", qty: 2, movableQty: 2 },
+          { good: "industrial_parts", qty: 1, movableQty: 1 },
         ],
       },
     };
@@ -3717,7 +3721,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fueled.status).toBe("plan_required");
     expect(fueled.statusLabel).toBe("Run +ship/plan");
 
-    // Debt solvency plan: delinquent debt #42 (3,000cr) + normal debt #19 (1,000cr) + 100cr locker arrears = 4,100cr total vs 2,500cr cash -> delinquent_urgent!
+    // Debt solvency plan: delinquent debt #42 (3,000cr) + normal debt #19 (1,000cr) = 4,000cr total vs 2,500cr cash: the list holds the locker's rent -> delinquent_urgent!
     const debts = [
       { id: "19", amountText: "1,000.00cr", creditor: "Ceres Port", state: "due" as const, payCommand: "+debts/pay 19" },
       { id: "42", amountText: "3,000.00cr", creditor: "Co-op Trust", state: "delinquent" as const, payCommand: "+debts/pay 42" },
@@ -3751,12 +3755,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const solvency = buildDebtSolvencyPlan(debts, trade, [mockCircuit]);
     expect(solvency.status).toBe("delinquent_urgent");
     expect(solvency.delinquentCount).toBe(1);
-    expect(solvency.totalObligationsMinor).toBe(410_000);
-    expect(solvency.shortfallToDebtFreeMinor).toBe(160_000);
+    expect(solvency.totalObligationsMinor).toBe(400_000);
+    expect(solvency.shortfallToDebtFreeMinor).toBe(150_000);
     // Delinquent #42 MUST sort first!
     expect(solvency.priorityDebt?.id).toBe("42");
     expect(solvency.priorityDebt?.payCommand).toBe("+debts/pay 42");
-    // 160,000 / 80,000 = 2 trips * 24d = 48 IC days
+    // 150,000 / 80,000 -> 2 trips * 24d = 48 IC days
     expect(solvency.tripsToDebtFree).toBe(2);
     expect(solvency.estIcDaysToDebtFree).toBe(48);
   });
@@ -3884,6 +3888,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave PA: discovers 3-port triangle trade loops net of fuel/provisions/share and scores 24-week mean-reversion signals", () => {
     const trade = {
       venueId: "ceres",
+      hullDocked: true,
+      hullPort: "ceres_port",
       portName: "Ceres Freeport",
       creditsMinor: 5_000_000, // 50,000cr
       asks: [
@@ -3899,7 +3905,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         cargoMaxKg: 100_000,
         cargoL: 0,
         cargoMaxL: 120_000,
-        cargoLines: [{ good: "instrument_boards", qty: 10 }],
+        cargoLines: [{ good: "instrument_boards", qty: 10, movableQty: 10 }],
       },
       marketBulletins: {
         byGood: {
@@ -4382,17 +4388,19 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave PH: ranks system-wide commodity spreads with volume caps and audits industrial supply-chain bottlenecks", () => {
     const trade = {
       venueId: "ceres",
+      hullDocked: true,
+      hullPort: "ceres_port",
       creditsMinor: 100_000, // 1,000.00cr
       stowage: {
         vaultId: 201,
         cargoMaxKg: 60_000, // 60t
         cargoMaxL: 80_000, // 80 m3 -> industrial_parts (2,300 L/t) caps at 34t!
-        cargoLines: [{ good: "metals", qty: 10 }],
+        cargoLines: [{ good: "metals", qty: 10, movableQty: 10 }],
       },
       locker: {
         open: true,
         vaultId: 501,
-        items: [{ good: "volatiles", qty: 6 }],
+        items: [{ good: "volatiles", qty: 6, movableQty: 6 }],
       },
       asks: [
         { listingId: 11, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 5 },
@@ -4559,9 +4567,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   });
 
   it("Wave PJ: computes full net-worth capital allocation without double-counting locker and sequences priority bay repairs by cashflow", () => {
+    // 3t in the hold and 6t in the locker, against a bid of 1,000cr for all 9t: 9,000cr combined
+    const cargo = buildCargoLiquidationPlan({
+      bids: [{ listingId: 1, goodId: "metals", quantity: 9, unitPriceMinor: 100_000, funded: true }],
+      stowage: { cargoLines: [{ good: "metals", qty: 3 }] },
+      locker: { open: true, items: [{ good: "metals", qty: 6 }] },
+    });
     const nw = buildNetWorthAllocationAdvisor(
       { creditsMinor: 500_000 }, // 5,000cr cash
-      { totalLocalValueMinor: 900_000, totalBestStrategyValueMinor: 1_000_000, totalUnrealizedUpliftMinor: 100_000, rows: [] }, // 9,000cr hold+locker combined
+      cargo,
       {
         isOpen: true, massKg: 6000, massLimitKg: 20000, volumeL: 8000, volumeLimitL: 40000,
         utilizationPct: 30, bindingConstraint: "Mass", startedTonnes: 6, dailyRentMinor: 600,
@@ -5097,7 +5111,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(orb.bestStrategicCluster?.heatPerCycleClaimed).toBe(6);
     expect(orb.bestStrategicCluster?.heatPerCycleUnclaimed).toBe(24);
     expect(orb.bestStrategicCluster?.laserCyclesToFill).toBe(22);
-    expect(orb.bestStrategicCluster?.fullHoldGrossMinor).toBe(5_160_000); // 86 * 60,000
+    expect(orb.bestStrategicCluster?.fullHoldGrossMinor).toBe(720_000); // the bid wants 12 of 86: 12 * 60,000
     expect(orb.topAutopilotCommand).toBe("+helm/autopilot kirkwood_gap_3_1");
     expect(orb.mineStatusCommand).toBe("+mine");
     expect(orb.minePingCommand).toBe("+mine/ping");
@@ -5794,9 +5808,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const mg = mounts.rows.find((r) => r.recipeId === "mount_mg")!;
     expect(mg.bomCostMinor).toBe(40_000); // 1 industrial_part = 400cr
-    expect(mg.batchBuybackMinor).toBe(1_500_000); // 10 * 1,500cr = 15,000cr
-    expect(mg.batchNetProfitMinor).toBe(1_460_000); // +14,600cr
-    expect(mg.profitPerWuMinor).toBe(60_833); // ~608.33cr/WU
+    expect(mg.sellableQty).toBe(4); // the port buys 4 of the 10
+    expect(mg.batchBuybackMinor).toBe(600_000); // 4 * 1,500cr = 6,000cr
+    expect(mg.batchNetProfitMinor).toBe(560_000); // +5,600cr
+    expect(mg.profitPerWuMinor).toBe(23_333); // ~233.33cr/WU
 
     const laser = mounts.rows.find((r) => r.recipeId === "mount_laser")!;
     expect(laser.bomCostMinor).toBe(250_000); // 2*400 + 2*400 + 900 = 2,500cr
@@ -5855,9 +5870,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const light = plants.rows.find((r) => r.recipeId === "plant_light")!;
     expect(light.bomCostMinor).toBe(44_500); // 400 + 45 = 445cr
-    expect(light.batchBuybackMinor).toBe(1_500_000); // 5 * 3,000cr = 15,000cr
-    expect(light.batchNetProfitMinor).toBe(1_455_500); // +14,555cr
-    expect(light.profitPerWuMinor).toBe(24_258); // ~242.58cr/WU
+    expect(light.sellableQty).toBe(4); // the port buys 4 of the 5
+    expect(light.batchBuybackMinor).toBe(1_200_000); // 4 * 3,000cr = 12,000cr
+    expect(light.batchNetProfitMinor).toBe(1_155_500); // +11,555cr
+    expect(light.profitPerWuMinor).toBe(19_258); // ~192.58cr/WU
 
     const hauler = plants.rows.find((r) => r.recipeId === "plant_hauler")!;
     expect(hauler.bomCostMinor).toBe(1_329_000); // 25*40k + 8*40k + 2*4.5k = 13,290cr
