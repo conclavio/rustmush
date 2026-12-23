@@ -686,6 +686,13 @@ namespace TacSim.Tests
             StringAssert.Contains("(paused by the facilitator)", World.SceneRosterSnapshot);
             Assert.AreEqual("NEXT TURN|RESUME|REWIND|END SCENE", SceneActs(), "nobody leaves a scene that they are not in");
 
+            // Nothing of it is pushed to them, so the window asks after each act.
+            _server.Frames["scenes"] = Scene();
+            Press("RESUME");
+            _server.Pass(AnsweredMs);
+            StringAssert.StartsWith("NEXT TURN|PAUSE|", SceneActs());
+            _server.Asked.Clear();
+
             // Nobody tells them that they are out of it: the room shows none, and the window asks.
             _server.Frames["scenes"] = JsonNode.Null;
             Look(atTheScene: false);
@@ -709,6 +716,7 @@ namespace TacSim.Tests
             _server.Frames["scenes"] = JsonNode.Null;
             _server.Panel("scenes", "keyframe", Scene("closed"));
             _server.Pass(AnsweredMs);
+            Assert.IsTrue(World.ActiveScene?.IsOver, "it came while the window was asking, and the answer is that there is none");
             // The answers come after the end, one push for each.
             var closed = Scene("closed");
             closed["consent"] = JsonNode.Parse(@"{""end"":{""agree"":1}}");

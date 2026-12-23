@@ -538,6 +538,13 @@ namespace TacSim.UI
             _answerPane.Ask(command, OnCommandRequested);
         }
 
+        /// <summary>The members of a scene are told what became of it. Staff are not, so ask.</summary>
+        private void ActOnScene(string command)
+        {
+            Act(command);
+            _sceneFeed.Refresh();
+        }
+
         public void SetActiveStage(TacSimActiveStage stage)
         {
             if (_activeStage == stage) return;
@@ -687,15 +694,15 @@ namespace TacSim.UI
             var h1 = row1.AddComponent<HorizontalLayoutGroup>();
             h1.spacing = 6f; h1.childControlWidth = true; h1.childControlHeight = true; h1.childForceExpandWidth = true;
 
-            _startBtn = CreateButton(row1.transform, "START TIMESTOP", new Color(0.14f, 0.48f, 0.40f), () => Act("+timestop"));
-            _nextTurnBtn = CreateButton(row1.transform, "NEXT TURN", new Color(0.16f, 0.42f, 0.56f), () => Act("+timestop/next"));
+            _startBtn = CreateButton(row1.transform, "START TIMESTOP", new Color(0.14f, 0.48f, 0.40f), () => ActOnScene("+timestop"));
+            _nextTurnBtn = CreateButton(row1.transform, "NEXT TURN", new Color(0.16f, 0.42f, 0.56f), () => ActOnScene("+timestop/next"));
             _pauseResumeBtn = CreateButton(row1.transform, "PAUSE", new Color(0.46f, 0.34f, 0.14f), () =>
             {
                 bool paused = _scene != null && string.Equals(_scene.Status, "paused", StringComparison.OrdinalIgnoreCase);
-                Act(paused ? "+timestop/resume" : "+timestop/pause");
+                ActOnScene(paused ? "+timestop/resume" : "+timestop/pause");
             });
             _pauseResumeLabel = _pauseResumeBtn.GetComponentInChildren<Text>();
-            _rewindBtn = CreateButton(row1.transform, "REWIND", new Color(0.32f, 0.26f, 0.46f), () => Act("+timestop/rewind"));
+            _rewindBtn = CreateButton(row1.transform, "REWIND", new Color(0.32f, 0.26f, 0.46f), () => ActOnScene("+timestop/rewind"));
 
             // Row 2: Logs, Recap & Exit
             var row2 = CreatePanel(body, "SceneActionRow2", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 4f), new Vector2(0f, 42f), Color.clear);
@@ -709,13 +716,13 @@ namespace TacSim.UI
             {
                 if (!_twice.Press("+timestop/leave", _scene?.Title ?? string.Empty, _leaveBtn, "LEAVE SCENE", "CONFIRM LEAVE"))
                     return;
-                Act("+timestop/leave");
+                ActOnScene("+timestop/leave");
             });
             _endBtn = CreateButton(row2.transform, "END SCENE", new Color(0.52f, 0.18f, 0.20f), () =>
             {
                 if (!_twice.Press("+timestop/end", _scene?.Title ?? string.Empty, _endBtn, "END SCENE", "CONFIRM END"))
                     return;
-                Act("+timestop/end");
+                ActOnScene("+timestop/end");
             });
         }
 
