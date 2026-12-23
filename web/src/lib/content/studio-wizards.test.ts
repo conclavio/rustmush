@@ -360,7 +360,6 @@ describe("studio-wizards", () => {
       const svc = analyzeCorridorServiceReadiness(draft.primary.doc);
       expect(svc.readinessScore).toBe(100);
       expect(svc.readinessGrade).toBe("A");
-      expect(svc.needsHealing).toBe(false);
 
       const arb = auditCorridorArbitrageStability(draft.primary.doc);
       expect(arb.score).toBe(100);

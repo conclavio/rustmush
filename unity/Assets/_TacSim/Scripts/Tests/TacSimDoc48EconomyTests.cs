@@ -1603,7 +1603,7 @@ namespace TacSim.Tests
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
                 {
                     "Salt Moth (#99) stands in a workshop.",
-                    "  Condition: damaged.",
+                    "  Condition: operational.",
                     "    hull_front                   damaged       40/100",
                     "      autocannon_30mm            nominal 120/200 rounds",
                     "  all                                 120.00cr  4h00",
@@ -6657,7 +6657,7 @@ namespace TacSim.Tests
             var bay = TacSimEconomyParsers.ParseBayLines(new[]
             {
                 "Salt Moth (#99) stands in a workshop.",
-                "  Condition: damaged.",
+                "  Condition: operational.",
                 "    hull_front damaged 40/100",
                 "Salt Moth (#99) — crew slot 1: Pilot"
             });

@@ -258,17 +258,26 @@ describe("outer-bodies-studio", () => {
     }
 
     const healed = healOuterBodiesPack(brokenDoc);
-    expect(auditOuterBodiesPack(healed.doc).errorCount).toBe(0);
+    // Nobody can say which body "planet_x" was meant to be, so the author mends it.
+    expect(auditOuterBodiesPack(healed.doc).findings.filter((f) => f.severity === "error").map((f) => f.code)).toEqual([
+      "UNKNOWN_PARENT",
+    ]);
+    expect(healed.afterReadiness.autoFixableCount).toBe(0);
     const cluster = defOf(healed.doc, "bad_cluster");
     expect(cluster.elements).toHaveLength(2);
     expect(cluster.epoch_ic).toBe(73794240000);
     expect(cluster.period_days).toBe(3600);
-    expect(defOf(healed.doc, "orphan_moon").parent).toBe("jupiter");
+    expect(defOf(healed.doc, "orphan_moon").parent).toBe("planet_x");
     // The loader takes any zone, ore family or spectral class, so the heal leaves the author's words.
     expect(cluster.zone).toBe("outer_rim");
     expect(cluster.ore_families).toEqual(["unobtainium"]);
     expect(cluster.spectral_classes).toEqual(["x_type"]);
     expect(healOuterBodiesPack(healed.doc).totalChanges).toBe(0);
+
+    // A moon of a moon goes to the planet of that moon.
+    const nested = addOuterBody(SHIPPED, { id: "ganymede_moonlet", outerKind: "moon", parent: "ganymede" }).doc;
+    expect(analyzeOuterBodiesReadiness(nested).autoFixableCount).toBe(1);
+    expect(defOf(healOuterBodiesPack(nested).doc, "ganymede_moonlet").parent).toBe("jupiter");
   });
 
   it("names a parent that the server does not know", () => {

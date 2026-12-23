@@ -13,8 +13,6 @@
 //! faction, its stance and one order of hers in flight. The rest is reached by commands.
 
 use super::*;
-use mush_faction::{EdgeKind, Faction, FactionEdge, FactionId, FactionMembership, FactionState};
-use mush_faction::{Stance, StanceRow, StanceSide, Visibility};
 use mush_propagation::{Envelope, EnvelopeState, PropagationStore};
 use serde_json::{Value, json};
 use tacsim::surface::claims::{BlockClaim, BlockKey, BlockTenure};
@@ -154,48 +152,18 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
         let out = say(rig, GOD, &line);
         assert!(out.contains("access policy recorded"), "{line}: {out}");
     }
-    let state = rig
-        .tw
-        .world_mut()
-        .module_state_mut::<FactionState>()
-        .expect("factions");
-    let (guild, rival) = (FactionId(9_001), FactionId(9_002));
-    let mut row = Faction::new(guild, "Dock Guild");
-    row.charter = "The crews of the crater berths.".to_owned();
-    row.aliases.push(SmolStr::new("guild"));
-    let employer = state.factions.values().find(|f| f.name == "Freeport");
-    row.edges.push(FactionEdge {
-        kind: EdgeKind::ContractedTo,
-        to: employer.expect("a shipped faction").id,
-        visibility: Visibility::Public,
-        note: String::new(),
-    });
-    state.factions.insert(guild, row);
-    state
-        .factions
-        .insert(rival, Faction::new(rival, "Night Lines"));
-    state.members.insert(
-        (captain, guild),
-        FactionMembership {
-            character: captain,
-            faction: guild,
-            title: SmolStr::new("Agent"),
-            level: 2,
-            visibility: Visibility::Public,
-            since: 100,
-        },
-    );
-    let (from, to) = (StanceSide::Faction(guild), StanceSide::Faction(rival));
-    state.stances.insert(
-        (from, to),
-        StanceRow {
-            from,
-            to,
-            stance: Stance::Hostile,
-            declared_by: captain,
-            at: 500,
-        },
-    );
+    let member = format!("@faction/add Dock Guild={captain}/level:2/vis:public/title:Agent");
+    for line in [
+        "@faction/create Dock Guild",
+        "@faction/desc Dock Guild=The crews of the crater berths.",
+        "@faction/set Dock Guild=aliases:guild",
+        "@faction/edge Dock Guild=contracted/Freeport/vis:public",
+        member.as_str(),
+        "@faction/create Night Lines",
+        "@faction/stance Dock Guild=Night Lines/hostile",
+    ] {
+        rig.tw.exec_ok(GOD, line);
+    }
     let mate = pilot(rig, "Mate", 303);
     let sent = rig.tw.world().world_ic_now();
     let order = Envelope::issue(

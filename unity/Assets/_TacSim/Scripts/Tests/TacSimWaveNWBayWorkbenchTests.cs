@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -34,7 +35,7 @@ namespace TacSim.Tests
                         ""stowage"": {
                             ""cargo_kg"": 0,
                             ""cargo_limit_kg"": 86000,
-                            ""stores_days"": 0,
+                            ""stores_days"": 30,
                             ""stores_limit_days"": 120
                         }
                     }
@@ -47,7 +48,7 @@ namespace TacSim.Tests
                 {
                     "At your risk: the claim on her is open, and a failed claim repays nothing.",
                     "Salt Moth (#99) stands in a workshop.",
-                    "Condition: damaged.",
+                    "Condition: operational.",
                     "  hull           damaged   42/100",
                     "      laser_mount  broken",
                     "      torpedo_bay  nominal   2/6 rounds",
@@ -128,13 +129,20 @@ namespace TacSim.Tests
                 // 5. Permanent Co-op Drydock card: blocked while bay report shows damage, unlocks when clear -> 2-click +coop/refit standard
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Drydock);
                 StringAssert.Contains("Current: Dray-P Prospector", hud.EconomyPanels.CoopDrydockSummarySnapshot);
-                // Clear bay damage via nominal report
+                // B-033, B-034: the server's report of a sound hull, with stores aboard
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
                 {
                     "Salt Moth (#10) stands in a workshop.",
-                    "Condition: nominal.",
+                    "  Condition: operational.",
+                    "    hull                         intact       100/100",
+                    "      drive                      intact",
                     "  Nothing needs doing."
                 });
+                Assert.IsFalse(hud.EconomyPanels.LatestBayReport.HasDamage);
+                foreach (var card in rootGo.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+                    if (card.name == "BayComp_0")
+                        Assert.Less(card.color.r, card.color.b, "an intact component is not drawn in the amber of damage");
+                Assert.IsTrue(rootGo.GetComponentsInChildren<UnityEngine.UI.Image>(true).Any(c => c.name == "BayComp_0"));
                 Assert.IsFalse(hud.EconomyPanels.IsCoopDrydockRefitInteractable(toProspector: true), "Already Dray-P so Prospector refit disabled");
                 Assert.IsTrue(hud.EconomyPanels.IsCoopDrydockRefitInteractable(toProspector: false), "Standard Dray refit unlocked when hold/stores/bay clear");
                 emitted.Clear();

@@ -30,6 +30,10 @@ namespace TacSim.UI
         private readonly Text _headerText;
         private readonly Text _summaryText;
         private readonly Transform _gridContainer;
+        private readonly Transform _paletteContainer;
+        private readonly List<(string tool, Button button)> _toolButtons = new List<(string tool, Button button)>();
+        private readonly List<(char glyph, string label, Color color, Button button)> _swatches =
+            new List<(char glyph, string label, Color color, Button button)>();
         private readonly List<GameObject> _cellNodes = new List<GameObject>();
 
         private JsonNode _activeDoc;
@@ -98,6 +102,23 @@ namespace TacSim.UI
             AddToolbarButton(barGo.transform, "Prune Legend", 0.60f, 0.79f, TriggerPruneLegend);
             AddToolbarButton(barGo.transform, "Sync Unit", 0.80f, 1.00f, TriggerSyncLookToBoundUnits);
 
+            // Paint tools, and a swatch for each glyph of the legend
+            var paletteGo = new GameObject("LookPalette");
+            paletteGo.transform.SetParent(_root.transform, false);
+            var palRt = paletteGo.AddComponent<RectTransform>();
+            palRt.anchorMin = new Vector2(0f, 1f);
+            palRt.anchorMax = new Vector2(1f, 1f);
+            palRt.offsetMin = new Vector2(0f, -84f);
+            palRt.offsetMax = new Vector2(0f, -56f);
+            _paletteContainer = paletteGo.transform;
+            string[] tools = { "paint", "fill", "eyedropper" };
+            string[] toolLabels = { "Paint", "Fill", "Eyedropper" };
+            for (int i = 0; i < tools.Length; i++)
+            {
+                string tool = tools[i];
+                _toolButtons.Add((tool, AddToolbarButton(_paletteContainer, toolLabels[i], i * 0.09f, (i + 1) * 0.09f, () => SetActiveTool(tool))));
+            }
+
             // Paper-doll canvas area
             var gridPanel = new GameObject("DollGridCanvas");
             gridPanel.transform.SetParent(_root.transform, false);
@@ -105,7 +126,7 @@ namespace TacSim.UI
             gridRt.anchorMin = new Vector2(0f, 0.34f);
             gridRt.anchorMax = new Vector2(1f, 1f);
             gridRt.offsetMin = new Vector2(0f, 6f);
-            gridRt.offsetMax = new Vector2(0f, -62f);
+            gridRt.offsetMax = new Vector2(0f, -90f);
             var gridBg = gridPanel.AddComponent<Image>();
             gridBg.color = new Color(0.03f, 0.05f, 0.08f, 0.94f);
             _gridContainer = gridPanel.transform;
@@ -145,6 +166,8 @@ namespace TacSim.UI
         public void SetActiveBrush(char glyph)
         {
             ActiveBrushGlyph = glyph;
+            if (ActiveTool == "eyedropper") ActiveTool = "paint";
+            RenderSummary();
         }
 
         public void SetActiveTool(string tool)
@@ -686,20 +709,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public StudioLookVisualHealResult TriggerHealLookVisuals()
-        {
-            if (_activeDoc == null) return null;
-            var res = TacSimLookSilhouetteAuditModel.HealVisualQuality(_activeDoc, _catalog != null ? _catalog.Models : null);
-            if (res == null || !res.Changed) return res;
-            _activeDoc = res.Doc;
-            _look = TacSimLookStudioModel.Parse(res.Doc);
-            _sheet = TacSimSpriteSheetModel.Parse(res.Doc);
-            RebuildGrid();
-            RenderSummary();
-            _onMutateDoc?.Invoke(res.Doc, res.Summary);
-            return res;
-        }
-
         private void Commit(string message)
         {
             if (_look == null) return;
@@ -710,8 +719,54 @@ namespace TacSim.UI
             _onMutateDoc?.Invoke(updated, message);
         }
 
+        private void RebuildPalette()
+        {
+            for (int i = 0; i < _swatches.Count; i++)
+                UnityEngine.Object.DestroyImmediate(_swatches[i].button.gameObject);
+            _swatches.Clear();
+            if (_look == null || _look.Doll == null) return;
+
+            var legend = _look.Doll.Legend;
+            const float left = 0.28f;
+            float width = (1f - left) / (legend.Count + 1);
+            void AddSwatch(char glyph, string label, Color color)
+            {
+                float x = left + _swatches.Count * width;
+                var button = AddToolbarButton(_paletteContainer, label, x, x + width, () => SetActiveBrush(glyph));
+                _swatches.Add((glyph, label, color, button));
+            }
+
+            AddSwatch('.', "Erase", new Color(0.30f, 0.34f, 0.40f, 1f));
+            for (int i = 0; i < legend.Count; i++)
+            {
+                // Section names do not fit on the swatches of a long legend.
+                string label = legend.Count <= 12
+                    ? $"{legend[i].Glyph} {legend[i].Section} {legend[i].Facet}".TrimEnd()
+                    : legend[i].Glyph.ToString();
+                AddSwatch(legend[i].Glyph, label, SectionPalette[i % SectionPalette.Length]);
+            }
+        }
+
+        // The tool and the brush in use are bright, and the brush is in brackets.
+        private void MarkActiveTools()
+        {
+            for (int i = 0; i < _toolButtons.Count; i++)
+                _toolButtons[i].button.GetComponent<Image>().color = _toolButtons[i].tool == ActiveTool
+                    ? new Color(0.20f, 0.52f, 0.68f, 1f)
+                    : new Color(0.14f, 0.22f, 0.32f, 0.95f);
+            for (int i = 0; i < _swatches.Count; i++)
+            {
+                var (glyph, label, color, button) = _swatches[i];
+                bool active = glyph == ActiveBrushGlyph;
+                color.a = active ? 1f : 0.55f;
+                button.GetComponent<Image>().color = color;
+                button.GetComponentInChildren<Text>().text = active ? $"[{label}]" : label;
+            }
+        }
+
         private void RebuildGrid()
         {
+            RebuildPalette();
             for (int i = 0; i < _cellNodes.Count; i++)
             {
                 if (_cellNodes[i] != null) UnityEngine.Object.DestroyImmediate(_cellNodes[i]);
@@ -778,6 +833,7 @@ namespace TacSim.UI
 
         private void RenderSummary()
         {
+            MarkActiveTools();
             if (_look == null)
             {
                 _headerText.text = "No look document loaded.";
@@ -844,7 +900,7 @@ namespace TacSim.UI
             return -1;
         }
 
-        private void AddToolbarButton(Transform parent, string label, float x0, float x1, Action onClick)
+        private Button AddToolbarButton(Transform parent, string label, float x0, float x1, Action onClick)
         {
             var go = new GameObject("Btn_" + label);
             go.transform.SetParent(parent, false);
@@ -872,6 +928,7 @@ namespace TacSim.UI
             txt.color = Color.white;
             txt.alignment = TextAnchor.MiddleCenter;
             txt.text = label;
+            return btn;
         }
     }
 }

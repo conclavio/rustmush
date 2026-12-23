@@ -19,6 +19,7 @@
     executeLiveStudioOneClickFix,
     type StudioWizardCoverageDomain,
   } from "$lib/content/studio-health-dashboard";
+  import HealPreview from "./HealPreview.svelte";
   import { UNOFFERED_WIZARDS } from "$lib/content/studio-wizards";
 
   let {
@@ -51,9 +52,23 @@
   const triageScorecard = $derived(commandCenter.scorecard);
   const dashboard = $derived(triageScorecard.dashboard);
 
-  function runOneClickCommandCenterFix(): void {
-    const res = executeLiveStudioOneClickFix(catalog, stagedFiles);
-    if (res.applied && onApplyWorkspaceFixes?.(res.updatedDocs, res.summary) === false) return;
+  let fixPreviewOpen = $state<boolean>(false);
+  const pendingFix = $derived(
+    fixPreviewOpen ? executeLiveStudioOneClickFix(catalog, stagedFiles) : null,
+  );
+
+  function showCommandCenterFix(): void {
+    fixPreviewOpen = true;
+    if (pendingFix && !pendingFix.applied) {
+      copyNotice = pendingFix.summary;
+      fixPreviewOpen = false;
+    }
+  }
+
+  function acceptCommandCenterFix(): void {
+    const res = pendingFix;
+    if (!res?.applied || onApplyWorkspaceFixes?.(res.updatedDocs, res.summary) === false) return;
+    fixPreviewOpen = false;
     copyNotice = res.summary;
   }
 
@@ -222,22 +237,33 @@
     <div class="triage-box" data-testid="studio-live-command-center">
       <div class="audit-head">
         <strong>
-          Live Workspace Command Center · Grade {commandCenter.liveGrade} ({commandCenter.liveReadinessScore}%) ·
+          Live Workspace Command Center · advice score {commandCenter.liveReadinessScore}% ·
           {commandCenter.auditedStagedCount}/{commandCenter.stagedPackCount} audited ·
           {commandCenter.regressedPackCount} regressed ·
-          Refs {commandCenter.crossPackAudit.grade}
+          {commandCenter.crossPackBrokenCount} broken reference(s)
         </strong>
         {#if commandCenter.oneClickFixAvailable && onApplyWorkspaceFixes}
           <button
             type="button"
             class="jump-btn priority-btn"
             data-testid="command-center-fix-btn"
-            onclick={runOneClickCommandCenterFix}
+            onclick={showCommandCenterFix}
           >
             {commandCenter.oneClickFixSummary}
           </button>
         {/if}
       </div>
+      {#if pendingFix?.applied}
+        <HealPreview
+          files={pendingFix.updatedDocs.map((u) => ({
+            id: u.id,
+            before: stagedFiles.find((s) => s.id === u.id)?.currentDoc ?? null,
+            after: u.nextDoc,
+          }))}
+          onAccept={acceptCommandCenterFix}
+          onCancel={() => (fixPreviewOpen = false)}
+        />
+      {/if}
       {#if commandCenter.liveHotspots.length > 0}
         <div class="triage-rows">
           {#each commandCenter.liveHotspots.slice(0, 6) as spot (spot.packId)}
@@ -355,9 +381,9 @@
                 type="button"
                 class="jump-btn priority-btn"
                 data-testid="backlog-autoheal-btn"
-                onclick={runOneClickCommandCenterFix}
+                onclick={showCommandCenterFix}
               >
-                Auto-Heal
+                Show Heals
               </button>
             {:else if item.actionKind === "open_wizard" && item.wizardDomain && !(item.wizardDomain in UNOFFERED_WIZARDS) && onLaunchWizard}
               <button

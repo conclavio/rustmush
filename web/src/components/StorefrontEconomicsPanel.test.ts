@@ -46,9 +46,9 @@ function makePortPack(): JsonValue {
 }
 
 describe("CorridorStudio StorefrontEconomicsPanel", () => {
-  it("displays storefront valuation, mill daily profit, and fixes inverted spread loops", async () => {
+  it("displays storefront valuation, mill daily profit and an exploit loop", async () => {
     const onChange = vi.fn();
-    const { getAllByText, getByRole, getByText } = render(CorridorStudio, {
+    const { getAllByText, getByText } = render(CorridorStudio, {
       props: {
         documentJson: makePortPack(),
         catalog: emptyCatalog(),
@@ -59,111 +59,84 @@ describe("CorridorStudio StorefrontEconomicsPanel", () => {
     expect(getByText(/Storefront Economics & Mill Yield/i)).toBeTruthy();
     expect(getAllByText(/\+400 cr\/day/i).length).toBeGreaterThanOrEqual(2);
     expect(getByText(/Exploit Loop: metals/i)).toBeTruthy();
-
-    await fireEvent.click(
-      getByRole("button", { name: /Fix Inverted Spreads/i }),
-    );
-    expect(onChange).toHaveBeenCalledTimes(1);
-
-    await fireEvent.click(
-      getByRole("button", { name: /Heal Storefronts/i }),
-    );
-    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
-  it("stamps a canonical storefront preset and switches 30-day solvency stress traffic load", async () => {
+  it("stamps a preset at a counter and a signatory the author picks, and switches the traffic load", async () => {
     const onChange = vi.fn();
-    const { getByLabelText, getByRole, getByText } = render(CorridorStudio, {
-      props: {
-        documentJson: makePortPack(),
-        catalog: emptyCatalog(),
-        onChange,
-      },
+    const area = "neighborhood.ceres_freeport";
+    const catalog = {
+      ...emptyCatalog(),
+      stations: [
+        {
+          pack_id: area,
+          version: 1,
+          latched_version: null,
+          rooms: [],
+          items: [
+            { id: "item.exchange_manifold", name: "Exchange Manifold", room: "room.c07_exchange" },
+            { id: "item.spare_cage", name: "Spare Cage", room: "room.c07_exchange" },
+          ],
+        },
+      ],
+      npcs: [{ entry_id: "npc.qureshi", name: "Qureshi", room_pack: area }] as never[],
+    };
+    const { getByLabelText, getByRole, getByText, getByTestId } = render(CorridorStudio, {
+      props: { documentJson: makePortPack(), catalog, onChange },
     });
 
     expect(getByText(/30d Solvency:/i)).toBeTruthy();
-
     await fireEvent.click(getByRole("button", { name: "100%" }));
     expect(getByText(/Stockout: metals d21/i)).toBeTruthy();
 
-    const presetSelect = getByLabelText(
-      /Storefront vendor archetype preset/i,
-    ) as HTMLSelectElement;
-    await fireEvent.change(presetSelect, { target: { value: "alloy_foundry" } });
-    await fireEvent.click(
-      getByRole("button", { name: /\+ Stamp Storefront/i }),
-    );
+    const stamp = getByRole("button", { name: /\+ Stamp Storefront/i }) as HTMLButtonElement;
+    expect(stamp.disabled).toBe(true);
+    const counter = getByLabelText("Counter for the new storefront") as HTMLSelectElement;
+    // The counter that already backs a vendor is not offered.
+    expect([...counter.options].map((o) => o.text)).toEqual(["Pick a counter", "Spare Cage"]);
+    await fireEvent.change(counter, { target: { value: `${area}.item.spare_cage` } });
+    await fireEvent.change(getByLabelText("Signatory for the new storefront"), {
+      target: { value: `${area}.npc.qureshi` },
+    });
+    expect(stamp.disabled).toBe(false);
 
+    // This port has no refinery, so nobody may run a foundry here.
+    const preset = getByLabelText(/Storefront vendor archetype preset/i);
+    await fireEvent.change(preset, { target: { value: "alloy_foundry" } });
+    expect(stamp.disabled).toBe(true);
+    expect(getByTestId("storefront-preset-blocker").textContent).toContain("refinery");
+
+    await fireEvent.change(preset, { target: { value: "ore_smelter" } });
+    await fireEvent.click(stamp);
     expect(onChange).toHaveBeenCalledTimes(1);
-    const nextDoc = onChange.mock.calls[0]?.[0] as {
-      entries: {
-        ceres_port: {
-          def: {
-            orgs: Array<{ id: string }>;
-            vendors: Array<{ org: string }>;
-          };
-        };
-      };
-    };
-    expect(
-      nextDoc.entries.ceres_port.def.orgs.some((o) => o.id === "alloy_foundry"),
-    ).toBe(true);
-    expect(
-      nextDoc.entries.ceres_port.def.vendors.some(
-        (v) => v.org === "alloy_foundry",
-      ),
-    ).toBe(true);
+    const vendors = onChange.mock.calls[0]![0].entries.ceres_port.def.vendors;
+    expect(vendors[1]).toMatchObject({
+      org: "ore_smelter",
+      storefront: `${area}.item.spare_cage`,
+      signatory: `${area}.npc.qureshi`,
+      agent: "ceres_port.clerk",
+    });
   });
 
-  it("stabilizes 100% traffic stockout via 1-click Stabilize Solvency button", async () => {
-    let doc: JsonValue = makePortPack();
-    const { getByRole, getByText, rerender } = render(CorridorStudio, {
-      props: {
-        documentJson: doc,
-        catalog: emptyCatalog(),
-        onChange: (next: JsonValue) => {
-          doc = next;
-        },
-      },
+  it("gives advice with no letter and no button that changes prices, stock or capital", () => {
+    const { getByTestId, queryByRole } = render(CorridorStudio, {
+      props: { documentJson: makePortPack(), catalog: emptyCatalog(), onChange: vi.fn() },
     });
-
-    await fireEvent.click(getByRole("button", { name: "100%" }));
-    expect(getByText(/Stockout: metals d21/i)).toBeTruthy();
-
-    await fireEvent.click(getByRole("button", { name: /Stabilize Solvency/i }));
-    await rerender({
-      documentJson: doc,
-      catalog: emptyCatalog(),
-      onChange: (next: JsonValue) => {
-        doc = next;
-      },
-    });
-
-    expect(getByText(/1 healthy · 0 stockout · 0 insolvent/i)).toBeTruthy();
-  });
-
-  it("renders unified Storefront Readiness bar and runs 1-click full port economy healer", async () => {
-    let doc: JsonValue = makePortPack();
-    const { getByTestId, rerender } = render(CorridorStudio, {
-      props: {
-        documentJson: doc,
-        catalog: emptyCatalog(),
-        onChange: (next: JsonValue) => {
-          doc = next;
-        },
-      },
-    });
-
     const bar = getByTestId("storefront-readiness-bar");
-    expect(bar.textContent).toContain("Storefront Readiness:");
-    await fireEvent.click(getByTestId("storefront-heal-full-btn"));
-    await rerender({
-      documentJson: doc,
-      catalog: emptyCatalog(),
-      onChange: (next: JsonValue) => {
-        doc = next;
-      },
+    expect(bar.textContent).toContain("Storefront advice:");
+    expect(bar.textContent).not.toMatch(/Grade|ready/i);
+    expect(queryByRole("button", { name: /Heal|Fix Inverted|Stabilize/i })).toBeNull();
+  });
+
+  it("shows no storefront audit at a mining site (B-186)", () => {
+    const pack = makePortPack() as { entries: { ceres_port: { def: Record<string, unknown> } } };
+    const def = pack.entries.ceres_port.def;
+    def.orgs = [];
+    def.vendors = [];
+    def.site = { name: "Kerwan" };
+    const { getByTestId, queryByTestId } = render(CorridorStudio, {
+      props: { documentJson: pack as unknown as JsonValue, catalog: emptyCatalog(), onChange: vi.fn() },
     });
-    expect(getByTestId("storefront-readiness-bar").textContent).toContain("Grade A (100%)");
+    expect(getByTestId("storefront-site-note").textContent).toContain("mining site");
+    expect(queryByTestId("storefront-readiness-bar")).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave QV: Ship Interior Compartments & Stowage Layout Atlas + Master Goods Density & Cube-Out Reference Table.
+    /// Wave QV: Ship Interior Compartments & Stowage Layout Atlas.
     /// </summary>
     public sealed class TacSimWaveQVShipInteriorsAndGoodsDensityTests
     {
@@ -57,28 +57,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MasterGoodsDensityTable_FlagsCubeOutGoodsAndSpecialStowageTraps()
-        {
-            var goods = TacSimEconomyParsers.BuildMasterGoodsDensityAndStowageTable(BuildWaveQVTradeFixture("dray"));
-            Assert.AreEqual("goods_density_table_ready", goods.Status);
-            Assert.AreEqual(45, goods.TotalCatalogGoods);
-            Assert.AreEqual(5, goods.StowageClassCount);
-            Assert.AreEqual("instrument_boards", goods.BulkiestTradeGoodId);
-            Assert.AreEqual(2550, goods.BulkiestTradeVolumeLPerT);
-            Assert.AreEqual(47, goods.BoardsDrayCubeOutT);
-            Assert.AreEqual(52, goods.FittingsDrayCubeOutT);
-            Assert.AreEqual(85, goods.VolatilesDrayCubeOutT);
-            Assert.AreEqual(11, goods.CarbonOreHopperCubeOutT);
-            Assert.AreEqual("structural_alloys", goods.DensestTradeGoodId);
-            Assert.AreEqual(300, goods.DensestTradeVolumeLPerT);
-            Assert.AreEqual(30000, goods.HaulerPlantMassKg);
-            Assert.AreEqual("stow.kit", goods.RelayBlankStowageClass);
-            Assert.AreEqual("+market", goods.CheckMarketCommand);
-            Assert.AreEqual("+market/depth tacsim:instrument_boards", goods.CheckBoardsDepthCommand);
-            Assert.AreEqual("+market/depth tacsim:structural_alloys", goods.CheckAlloysDepthCommand);
-        }
-
-        [Test]
         public void EconomyPanels_WiresWaveQVButtonsAndResetsState()
         {
             var root = new GameObject("WaveQVRoot");
@@ -96,32 +74,23 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(panels.LatestShipInteriorAndStowage);
                 Assert.AreEqual("bay_equipped_hull", panels.LatestShipInteriorAndStowage.Status);
-                Assert.IsNotNull(panels.LatestMasterGoodsDensity);
-                Assert.AreEqual("goods_density_table_ready", panels.LatestMasterGoodsDensity.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ship_interior_ship", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ship_interior_bay", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ship_interior_passage", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("goods_density_market", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("goods_density_boards", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("goods_density_alloys", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+ship",
                         "+bay ship",
-                        "+passage",
-                        "+market",
-                        "+market/depth tacsim:instrument_boards",
-                        "+market/depth tacsim:structural_alloys"
+                        "+passage"
                     },
                     emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestShipInteriorAndStowage);
-                Assert.IsNull(panels.LatestMasterGoodsDensity);
             }
             finally
             {

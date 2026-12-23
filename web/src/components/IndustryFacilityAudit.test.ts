@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from "@testing-library/svelte";
+import { render } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { JsonValue } from "$lib/proto";
 import { emptyCatalog } from "$lib/content/store";
@@ -22,7 +22,7 @@ const RECIPE_PACK: JsonValue = {
 };
 
 describe("CatalogStudio Industry Facility & Margin Audit", () => {
-  it("flags cr/hr outlier recipe and rebalances work_units in one click", async () => {
+  it("flags a cr/hr outlier recipe and offers no button that retunes it", async () => {
     const cat = emptyCatalog();
     cat.goods.push(
       {
@@ -50,7 +50,7 @@ describe("CatalogStudio Industry Facility & Margin Audit", () => {
     );
 
     const onChange = vi.fn();
-    const { getByRole, getByText } = render(CatalogStudio, {
+    const { getByText, queryByRole } = render(CatalogStudio, {
       props: {
         documentJson: RECIPE_PACK,
         catalog: cat,
@@ -61,16 +61,10 @@ describe("CatalogStudio Industry Facility & Margin Audit", () => {
     expect(getByText(/Industry Balance:/i)).toBeTruthy();
     expect(getByText(/CR_PER_HOUR_OUTLIER/i)).toBeTruthy();
 
-    await fireEvent.click(getByRole("button", { name: /Rebalance Work Units/i }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const patched = onChange.mock.calls[0]?.[0] as Record<
-      string,
-      Record<string, Record<string, Record<string, unknown>>>
-    >;
-    expect(Number(patched.entries?.fast_parts?.def?.work_units ?? 0)).toBeGreaterThan(10);
+    expect(queryByRole("button", { name: /Rebalance|Balance All|Heal Industry/i })).toBeNull();
   });
 
-  it("displays end-to-end BOM raw feedstock rollup and fixes underwater recipes in one click", async () => {
+  it("displays end-to-end BOM raw feedstock rollup of an underwater recipe pack", async () => {
     const cat = emptyCatalog();
     cat.goods.push(
       { id: "metal_ore", label: "Metal Ore", family: "ore", class: "raw", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: { "si.mass_kg": 1000 }, reference_major: 100 },
@@ -103,7 +97,7 @@ describe("CatalogStudio Industry Facility & Margin Audit", () => {
       },
     };
     const onChange = vi.fn();
-    const { getByTestId, rerender } = render(CatalogStudio, {
+    const { getByTestId, queryByTestId } = render(CatalogStudio, {
       props: { documentJson: underwaterPack, catalog: cat, onChange },
     });
 
@@ -111,14 +105,6 @@ describe("CatalogStudio Industry Facility & Margin Audit", () => {
     expect(bom.textContent).toContain("End-to-End BOM (alloys, depth 2)");
     expect(bom.textContent).toContain("4x metal_ore");
 
-    await fireEvent.click(getByTestId("fix-underwater-recipes-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const fixedDoc = onChange.mock.calls[0]![0] as {
-      entries: { "rec.alloy": { def: { outputs: Array<{ units: number }> } } };
-    };
-    expect(fixedDoc.entries["rec.alloy"].def.outputs[0]!.units).toBe(2);
-
-    await rerender({ documentJson: fixedDoc as unknown as JsonValue, catalog: cat, onChange });
-    expect(getByTestId("supply-chain-bom").textContent).toContain("2x metal_ore");
+    expect(queryByTestId("fix-underwater-recipes-btn")).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimCharterContractAuditTests
     {
         [Test]
-        public void CharterContractAudit_FlagsInvertedFareBandAndEmptyDuties_AndRepairs()
+        public void CharterContractAudit_FlagsInvertedFareBandAndEmptyDuties()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.passengers.broken"", ""version"": 1 },
@@ -31,12 +31,6 @@ namespace TacSim.Tests
             Assert.That(rep.Findings.Exists(f => f.Code == "UNFUNDED_MAX_FARE"), Is.True);
             Assert.That(rep.Findings.Exists(f => f.Code == "EMPTY_CREW_DUTIES"), Is.True);
             Assert.That(rep.Findings.Exists(f => f.Code == "MISSING_CHARTER_COMMAND"), Is.True);
-
-            var fixedDoc = TacSimCharterContractAuditModel.Repair(doc, out int fixedCount);
-            Assert.That(fixedCount, Is.GreaterThanOrEqualTo(5));
-            var after = TacSimCharterContractAuditModel.Audit(fixedDoc);
-            Assert.That(after.ErrorCount, Is.EqualTo(0));
-            Assert.That(after.WarningCount, Is.EqualTo(0));
         }
 
         [Test]
@@ -63,16 +57,7 @@ namespace TacSim.Tests
             Assert.That(rep.Findings.Exists(f => f.Code == "UNFUNDED_MAX_FARE"), Is.True);
             Assert.That(rep.Findings.Exists(f => f.Code == "INVERTED_FARE_BAND"), Is.True);
 
-            var fixedDoc = TacSimCharterContractAuditModel.Repair(doc, out int fixedCount);
-            Assert.That(fixedCount, Is.GreaterThanOrEqualTo(5));
-            var after = TacSimCharterContractAuditModel.Audit(fixedDoc);
-            Assert.That(after.ErrorCount, Is.EqualTo(0));
-            Assert.That(after.WarningCount, Is.EqualTo(0));
-            Assert.That(after.TechnicianDuties, Is.EqualTo(1));
-            Assert.That(after.CrewContracts.Count, Is.EqualTo(1));
-            Assert.That(after.PassengerContracts.Count, Is.EqualTo(2));
-
-            // Same-pack prefixed NPC references resolve cleanly in both audit and repair
+            // Same-pack prefixed NPC references resolve cleanly
             var prefDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.cast.prefixed"", ""version"": 1 },
                 ""entries"": {
@@ -83,19 +68,15 @@ namespace TacSim.Tests
             var prefRep = TacSimCharterContractAuditModel.Audit(prefDoc);
             Assert.That(prefRep.Findings.Exists(f => f.Code == "ORPHAN_CONTRACT_NPC"), Is.False);
             Assert.That(prefRep.Findings.Exists(f => f.Code == "MISSING_CHARTER_COMMAND"), Is.True);
-            var prefFixed = TacSimCharterContractAuditModel.Repair(prefDoc, out int prefFixes);
-            Assert.That(prefFixes, Is.EqualTo(1));
-            Assert.That(TacSimCharterContractAuditModel.Audit(prefFixed).Findings.Count, Is.EqualTo(0));
         }
 
         [Test]
-        public void QuestNpcView_CharterCoverageYieldAndSeeder_WorksEndToEnd()
+        public void QuestNpcView_ShowsTheCharterCoverage()
         {
             var host = new GameObject("CharterCoverageHost");
             try
             {
-                JsonNode committed = null;
-                var view = new TacSimQuestNpcView(host.transform, null, (d, _) => committed = d, _ => { }, () => { });
+                var view = new TacSimQuestNpcView(host.transform, null, (_, __) => { }, _ => { }, () => { });
                 var doc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.charters.ceres_mix"", ""version"": 1, ""kind"": ""campaign_seed"" },
                     ""entries"": {
@@ -112,15 +93,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("C", view.LastCharterCoverageYield.ReadinessGrade);
                 Assert.AreEqual(2, view.LastCharterCoverageYield.CoveredDutyCount);
                 Assert.AreEqual(0, view.LastCharterCoverageYield.ReturnCoveragePct);
-
-                Assert.AreEqual(3, view.TriggerSeedMissingCharterCoverage());
-                Assert.IsNotNull(committed);
-                view.Refresh(ContentStudioTab.Npcs, "tacsim.charters.ceres_mix", committed, "npc.ilya", ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastCharterCoverageYield.CharterReadinessScore);
-                Assert.AreEqual("A", view.LastCharterCoverageYield.ReadinessGrade);
-                Assert.AreEqual(4, view.LastCharterCoverageYield.CoveredDutyCount);
-                Assert.AreEqual(100, view.LastCharterCoverageYield.ReturnCoveragePct);
-                Assert.AreEqual(0, view.TriggerSeedMissingCharterCoverage());
             }
             finally
             {
@@ -129,13 +101,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void QuestNpcView_CharterPackReadinessAndFullHealer_SynthesizesOrphansRebindsPortsExpandsFaresAndIsIdempotent()
+        public void QuestNpcView_FindsOrphanNpcsUnknownPortsAndFlatFares()
         {
             var host = new GameObject("CharterFullHealHost");
             try
             {
-                JsonNode committed = null;
-                var view = new TacSimQuestNpcView(host.transform, null, (d, _) => committed = d, _ => { }, () => { });
+                var view = new TacSimQuestNpcView(host.transform, null, (_, __) => { }, _ => { }, () => { });
                 var cat = ContentStudioCatalog.Empty();
                 cat.Ports.Add(new StudioPortEntry { Id = "ceres", Venue = "ceres", Location = "ceres" });
                 cat.Ports.Add(new StudioPortEntry { Id = "stickney", Venue = "stickney", Location = "stickney" });
@@ -165,25 +136,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, view.LastCharterPackReadiness.FlatFareCount);
                 Assert.IsFalse(view.LastCharterPackReadiness.ReadyForRelease);
 
-                var res = view.TriggerHealCharterPackFull();
-                Assert.IsNotNull(res);
-                Assert.IsTrue(res.Changed);
-                Assert.AreEqual(1, res.SynthesizedNpcCount);
-                Assert.AreEqual(2, res.ReboundPortCount);
-                Assert.AreEqual(1, res.ExpandedFlatFareCount);
-                Assert.AreEqual(100, res.AfterScore);
-                Assert.AreEqual("A", res.AfterGrade);
-                Assert.IsNotNull(committed);
-
-                view.Refresh(ContentStudioTab.Npcs, "tacsim.charters.full_heal", committed, "npc.nadia", cat);
-                Assert.IsTrue(view.LastCharterPackReadiness.ReadyForRelease);
-                Assert.AreEqual(0, view.LastCharterPackReadiness.AutoFixableCount);
-                Assert.IsFalse(TacSimCharterContractAuditModel.HealPackFull(committed, cat.Ports).Changed);
                 Assert.IsNotNull(view.LastCatalogCharterPortfolio);
                 Assert.AreEqual(1, view.LastCatalogCharterPortfolio.TotalCharterPacks);
-                Assert.AreEqual(1, view.LastCatalogCharterPortfolio.ReadyPackCount);
-                Assert.AreEqual(100, view.LastCatalogCharterPortfolio.ReturnSymmetryPct);
-                Assert.AreEqual("A", view.LastCatalogCharterPortfolio.Grade);
 
                 var emptyPort = TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(
                     new System.Collections.Generic.List<TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput>(), cat.Ports);
@@ -197,6 +151,34 @@ namespace TacSim.Tests
             {
                 Object.DestroyImmediate(host);
             }
+        }
+
+        // B-191: a contract names a port by its venue, which the game looks up.
+        [Test]
+        public void CharterContractAudit_AsksForTheVenueWhenAContractNamesAPortByItsEntryId()
+        {
+            var ports = new[]
+            {
+                new StudioPortEntry { Id = "ceres_port", Venue = "ceres", Location = "ceres" },
+                new StudioPortEntry { Id = "stickney_port", Venue = "stickney", Location = "phobos" },
+            };
+            JsonNode Charters(string port, string destination) => JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.charters.venues"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""npc.solo"": { ""kind"": ""npc"", ""def"": { ""name"": ""Solo"", ""profile"": { ""command_refs"": [""+passage"", ""+crew""] } } },
+                    ""crew.solo"": { ""kind"": ""crew_offer"", ""def"": { ""npc"": ""npc.solo"", ""terms"": { ""schema"": 1, ""port"": ""PORT"", ""duties"": [""mining""] } } },
+                    ""passenger.solo"": { ""kind"": ""passenger"", ""def"": { ""npc"": ""npc.solo"", ""origin"": ""ceres"", ""destination"": ""DEST"", ""opening_fare_minor"": 30000, ""max_fare_minor"": 50000, ""funding_minor"": 55000 } }
+                }
+            }".Replace("PORT", port).Replace("DEST", destination));
+
+            Assert.AreEqual(0, TacSimCharterContractAuditModel.Audit(Charters("ceres", "stickney"), ports).Findings.Count);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "Crew contract 'crew.solo' port 'ceres_port' is not a venue; the game looks for 'ceres'.",
+                    "Passenger 'passenger.solo' destination 'phobos' is not a venue; the game looks for 'stickney'.",
+                },
+                TacSimCharterContractAuditModel.Audit(Charters("ceres_port", "phobos"), ports).Findings.ConvertAll(f => f.Message));
         }
     }
 }

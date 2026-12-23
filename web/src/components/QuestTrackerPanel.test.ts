@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
 import QuestTrackerPanel from "./QuestTrackerPanel.svelte";
@@ -1079,6 +1080,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
   it("shows cargo status in tracker preflight, suppresses premature preflight during Step 6 rig recovery, and hides Recover Rig prep once ore is stowed", () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_id: "#19",
@@ -1192,8 +1194,60 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     r6Ready.unmount();
   });
 
+  it("B-456: sold ore does not hide Complete, and a rig in the bay is not asked for", async () => {
+    const quests = new QuestsStore();
+    const apply = (here: boolean) =>
+      quests.applyFrame({
+        schema: 1,
+        active: [
+          {
+            key: GUIDED_TOUR_KEYS[5],
+            title: "Scan, Sound, and Mine a Landing Site",
+            turn_in_name: "Rosalind Qureshi-Mbeki",
+            ready_to_finish: true,
+            can_finish_now: here,
+            finish_cmd: "+quest/finish #31=tok6",
+            checkpoints: [{ id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: true, live_ready: true }],
+          },
+        ],
+      });
+    apply(true);
+    const onCmd = vi.fn();
+    const app = {
+      quests,
+      tacsim: {
+        isAboardShip: false,
+        view3dOpen: false,
+        physicalLocationKey: null,
+        serverStationRoomEntry: "room.c07_exchange",
+        stationPack: buildFallbackFreeport(),
+        ambient: { ownStowage: { cargoKg: 0, propellantKg: 10_000, provisionsCrewDays: 10, cargoLines: [] } },
+      },
+      focusComposer: vi.fn(),
+    } as unknown as GameApp;
+    render(QuestTrackerPanel, { props: { app, onCmd } });
+    expect(screen.queryByRole("button", { name: /^Recover Rig$/ })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: /^Complete$/ }));
+    expect(onCmd).toHaveBeenCalledWith("+quest/finish #31=tok6");
+
+    // With the giver elsewhere, the rig's own status decides. A new session has none.
+    apply(false);
+    await tick();
+    expect(screen.queryByRole("button", { name: /^Recover Rig$/ })).toBeNull();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
+    apply(false);
+    expect(await screen.findByRole("button", { name: /^Recover Rig$/ })).toBeTruthy();
+    quests.observeRigStatus({ rig: { slot: 1, state: "bay" } });
+    await tick();
+    expect(screen.queryByRole("button", { name: /^Recover Rig$/ })).toBeNull();
+    apply(false);
+    await tick();
+    expect(screen.queryByRole("button", { name: /^Recover Rig$/ })).toBeNull();
+  });
+
   it("guards QuestTrackerPanel Complete button and secondary ready-here pill against premature Step 6 turn-in", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_id: "#19",
@@ -1209,7 +1263,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and report back",
           ready_to_finish: true,
-          can_finish_now: true,
+          can_finish_now: false,
           finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
             { id: "scan_landing_site", title: "Scan", instructions: "+tv/1 scan go", checked: true, live_ready: true },
@@ -1251,7 +1305,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
         focusComposer,
       }) as unknown as GameApp;
 
-    // 1. Tracked Step 6 with can_finish_now=true & 0t ore stowed -> suppresses Complete, shows crimson Recover Rig (! + .recover)
+    // 1. Tracked Step 6 with the giver elsewhere & 0t ore stowed -> suppresses Complete, shows crimson Recover Rig (! + .recover)
     quests.track(GUIDED_TOUR_KEYS[5]!);
     const rBlocked = render(QuestTrackerPanel, { props: { app: makeApp([]), onCmd } });
     expect(screen.queryByRole("button", { name: /^Complete$/ })).toBeNull();
@@ -1272,6 +1326,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     rSecondary.unmount();
 
     // 3. Once 1t carbon_ore is stowed -> Complete button & golden turn_in ? resume
+    quests.active[0]!.canFinishNow = true;
     quests.track(GUIDED_TOUR_KEYS[5]!);
     const rReady = render(QuestTrackerPanel, {
       props: { app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]), onCmd },

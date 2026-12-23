@@ -1,22 +1,17 @@
-// Region Biome & Locality Pack Readiness Gate + 1-Click 5-Stage Healer
-// (Content Studio PR 225 — Engine #107, Domain #31).
-// Audits `atlas/region.*.json` packs for `mush-atlas` region/locality schema
+// Advice on region and locality packs (Content Studio PR 225 — Engine #107, Domain #31).
+// Reads `atlas/region.*.json` packs for `mush-atlas` region/locality schema
 // compliance, extent/footprint geometry, background relief, and TacSim 2350
-// theme prose guardrails.
+// theme prose guardrails. It changes nothing.
 import type { JsonValue } from "../proto";
 
 export type RegionBiomeGrade = "A" | "B" | "C" | "D" | "F";
 
-export const VALID_REGION_KINDS = ["surface", "orbital", "station", "system"] as const;
-export const VALID_LOCALITY_KINDS = [
-  "port",
-  "extraction",
-  "facility",
-  "outpost",
-  "settlement",
-  "depot",
-  "relay",
-] as const;
+/** The kinds that `RegionDef::region_kind` takes. */
+export const VALID_REGION_KINDS = ["surface", "orbital", "system", "interstellar"] as const;
+/** A locality's kind is any word that `check_word` takes: `lot`, `district`, `port`. */
+const LOCALITY_KIND_WORD = /^[a-z0-9_.]+$/;
+/** The resolutions that `RegionRec::validate` takes, in centimeters. */
+export const GROUND_RESOLUTIONS_CM: readonly number[] = [50, 100, 200, 500, 1000, 2500];
 
 export const CANONICAL_2350_BANNED_TERMS: readonly string[] = [
   "warp",
@@ -31,9 +26,6 @@ export const CANONICAL_2350_BANNED_TERMS: readonly string[] = [
 
 export const CANONICAL_2350_POV_RULES =
   'Present tense, no second person, no "you see"; no named NPCs in a room desc.';
-
-export const MIN_GROUND_RESOLUTION_CM = 50;
-export const MAX_GROUND_RESOLUTION_CM = 10000;
 
 export type RegionBiomeFindingCode =
   | "MISSING_REGION_ENTRY"
@@ -52,7 +44,6 @@ export interface RegionBiomeFinding {
   severity: "error" | "warning";
   code: RegionBiomeFindingCode;
   entryId: string;
-  autoFixable: boolean;
   message: string;
 }
 
@@ -64,25 +55,11 @@ export interface RegionBiomeReadinessReport {
   has2350ThemeGuardrails: boolean;
   errorCount: number;
   warningCount: number;
-  autoFixableCount: number;
   readinessScore: number;
   grade: RegionBiomeGrade;
   readyForRelease: boolean;
   findings: RegionBiomeFinding[];
   nextPriorityAction: string;
-}
-
-export interface RegionBiomeHealResult {
-  doc: JsonValue;
-  changed: boolean;
-  synthesizedRegions: number;
-  repairedRegions: number;
-  repairedThemes: number;
-  repairedLocalities: number;
-  totalActions: number;
-  beforeReadiness: RegionBiomeReadinessReport;
-  afterReadiness: RegionBiomeReadinessReport;
-  summary: string;
 }
 
 function cmpOrdinal(a: string, b: string): number {
@@ -107,16 +84,6 @@ function gradeForScore(score: number): RegionBiomeGrade {
   if (score >= 60) return "C";
   if (score >= 40) return "D";
   return "F";
-}
-
-function humanizeSlug(rawId: string, prefix: string): string {
-  const stripped = rawId.startsWith(prefix) ? rawId.slice(prefix.length) : rawId;
-  const parts = stripped
-    .split(/[_\-.]+/)
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
-  if (parts.length === 0) return "Frontier Region";
-  return parts.map((p) => p[0]!.toUpperCase() + p.slice(1)).join(" ");
 }
 
 function parseExtent(raw: unknown): [number, number, number, number] | null {
@@ -213,7 +180,6 @@ export function analyzeRegionBiomeReadiness(
       severity: "error",
       code: "MISSING_REGION_ENTRY",
       entryId: "pack",
-      autoFixable: true,
       message: "Region pack contains no region entry.",
     });
   }
@@ -226,7 +192,6 @@ export function analyzeRegionBiomeReadiness(
         severity: "error",
         code: "BLANK_REGION_NAME",
         entryId: key,
-        autoFixable: true,
         message: `Region '${key}' has a blank display name.`,
       });
     }
@@ -237,7 +202,6 @@ export function analyzeRegionBiomeReadiness(
         severity: "error",
         code: "INVALID_REGION_KIND",
         entryId: key,
-        autoFixable: true,
         message: `Region '${key}' has invalid kind '${rKind}'.`,
       });
     }
@@ -248,7 +212,6 @@ export function analyzeRegionBiomeReadiness(
         severity: "error",
         code: "INVALID_REGION_EXTENT",
         entryId: key,
-        autoFixable: true,
         message: `Region '${key}' has missing or degenerate extent bounds.`,
       });
     } else {
@@ -256,19 +219,14 @@ export function analyzeRegionBiomeReadiness(
       totalAreaM2 += (ext[2] - ext[0]) * (ext[3] - ext[1]);
     }
 
-    const resCm = def.ground_resolution_cm;
-    if (
-      typeof resCm !== "number" ||
-      !Number.isInteger(resCm) ||
-      resCm < MIN_GROUND_RESOLUTION_CM ||
-      resCm > MAX_GROUND_RESOLUTION_CM
-    ) {
+    // The server's default is 1000.
+    const resCm = def.ground_resolution_cm ?? 1000;
+    if (typeof resCm !== "number" || !GROUND_RESOLUTIONS_CM.includes(resCm)) {
       findings.push({
         severity: "error",
         code: "INVALID_GROUND_RESOLUTION",
         entryId: key,
-        autoFixable: true,
-        message: `Region '${key}' ground_resolution_cm must be an integer between ${MIN_GROUND_RESOLUTION_CM} and ${MAX_GROUND_RESOLUTION_CM}.`,
+        message: `Region '${key}' ground_resolution_cm must be one of ${GROUND_RESOLUTIONS_CM.join(", ")}.`,
       });
     }
 
@@ -281,7 +239,6 @@ export function analyzeRegionBiomeReadiness(
         severity: "warning",
         code: "MISSING_OR_INVALID_BACKGROUND",
         entryId: key,
-        autoFixable: true,
         message: `Region '${key}' is missing valid surface background relief/seed metadata.`,
       });
     }
@@ -295,7 +252,6 @@ export function analyzeRegionBiomeReadiness(
         severity: "warning",
         code: "MISSING_2350_THEME_GUARDRAILS",
         entryId: key,
-        autoFixable: true,
         message: `Region '${key}' is missing canonical TacSim 2350 theme prose guardrails.`,
       });
     }
@@ -310,19 +266,17 @@ export function analyzeRegionBiomeReadiness(
         severity: "error",
         code: "LOCALITY_BLANK_NAME",
         entryId: key,
-        autoFixable: true,
         message: `Locality '${key}' has a blank display name.`,
       });
     }
 
     const lKind = typeof def.kind === "string" ? def.kind.trim() : "";
-    if (!(VALID_LOCALITY_KINDS as readonly string[]).includes(lKind)) {
+    if (!LOCALITY_KIND_WORD.test(lKind)) {
       findings.push({
-        severity: "warning",
+        severity: "error",
         code: "LOCALITY_INVALID_KIND",
         entryId: key,
-        autoFixable: true,
-        message: `Locality '${key}' has unrecognized kind '${lKind}'.`,
+        message: `Locality '${key}' has a kind '${lKind}' that is not a lowercase word.`,
       });
     }
 
@@ -332,7 +286,6 @@ export function analyzeRegionBiomeReadiness(
         severity: "error",
         code: "LOCALITY_ORPHAN_REGION_REF",
         entryId: key,
-        autoFixable: true,
         message: `Locality '${key}' references missing region '${regRef}'.`,
       });
     }
@@ -343,7 +296,6 @@ export function analyzeRegionBiomeReadiness(
         severity: "error",
         code: "LOCALITY_INVALID_FOOTPRINT",
         entryId: key,
-        autoFixable: true,
         message: `Locality '${key}' has degenerate or out-of-extent footprint polygon.`,
       });
     }
@@ -358,7 +310,6 @@ export function analyzeRegionBiomeReadiness(
 
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warningCount = findings.filter((f) => f.severity === "warning").length;
-  const autoFixableCount = findings.filter((f) => f.autoFixable).length;
 
   const rawScore = Math.max(0, 100 - errorCount * 20 - warningCount * 8);
   const readinessScore = errorCount > 0 ? Math.min(rawScore, 74) : rawScore;
@@ -377,232 +328,11 @@ export function analyzeRegionBiomeReadiness(
     has2350ThemeGuardrails: regionIds.length > 0 && allThemesValid,
     errorCount,
     warningCount,
-    autoFixableCount,
     readinessScore,
     grade,
     readyForRelease,
     findings,
     nextPriorityAction,
-  };
-}
-
-/**
- * 1-Click 5-Stage Strictly Idempotent Region Biome & Locality Healer.
- */
-export function healRegionBiomePack(doc: JsonValue): RegionBiomeHealResult {
-  const beforeReadiness = analyzeRegionBiomeReadiness(doc);
-  const cloned = JSON.parse(JSON.stringify(doc)) as JsonValue;
-  if (beforeReadiness.autoFixableCount === 0 || !isObj(cloned)) {
-    return {
-      doc: cloned,
-      changed: false,
-      synthesizedRegions: 0,
-      repairedRegions: 0,
-      repairedThemes: 0,
-      repairedLocalities: 0,
-      totalActions: 0,
-      beforeReadiness,
-      afterReadiness: beforeReadiness,
-      summary: "Region biome pack already satisfies all schema and 2350 theme checks.",
-    };
-  }
-
-  const root = cloned as Record<string, unknown>;
-  if (!isObj(root.entries)) root.entries = {};
-  const entries = root.entries as Record<string, Record<string, unknown>>;
-
-  let synthesizedRegions = 0;
-  let repairedRegions = 0;
-  let repairedThemes = 0;
-  let repairedLocalities = 0;
-
-  // Stage 1: Synthesize missing region entry
-  const existingRegionIds = Object.keys(entries)
-    .filter((k) => isObj(entries[k]) && entries[k]!.kind === "region" && isObj(entries[k]!.def))
-    .sort(cmpOrdinal);
-  if (existingRegionIds.length === 0) {
-    const manifestId =
-      isObj(root.manifest) && typeof root.manifest.id === "string" && root.manifest.id.trim()
-        ? root.manifest.id.trim()
-        : "region.custom_frontier";
-    const regKey = manifestId.startsWith("region.") ? manifestId : `region.${manifestId}`;
-    entries[regKey] = {
-      kind: "region",
-      def: {
-        name: humanizeSlug(regKey, "region."),
-        kind: "surface",
-        body: regKey.replace(/^region\./, ""),
-        extent: [
-          [0, 0],
-          [400, 400],
-        ],
-        datum_m: 0,
-        background: {
-          surface: "regolith",
-          mix: [],
-          relief_cm: 0,
-          relief_period_cm: 1000,
-          seed: 2350,
-        },
-        ground_resolution_cm: 1000,
-        theme: {
-          name: "TacSim 2350",
-          banned: [...CANONICAL_2350_BANNED_TERMS],
-          desc_length: "medium",
-          pov_rules: CANONICAL_2350_POV_RULES,
-        },
-      },
-    };
-    existingRegionIds.push(regKey);
-    synthesizedRegions += 1;
-  }
-
-  // Stages 2 & 3: Repair region schema, bounds, background, and 2350 theme
-  const extentByRegion = new Map<string, [number, number, number, number]>();
-  for (const key of existingRegionIds) {
-    const def = entries[key]!.def as Record<string, unknown>;
-    if (typeof def.name !== "string" || !def.name.trim()) {
-      def.name = humanizeSlug(key, "region.");
-      repairedRegions += 1;
-    }
-    const rKind = typeof def.kind === "string" ? def.kind.trim() : "";
-    if (!(VALID_REGION_KINDS as readonly string[]).includes(rKind)) {
-      def.kind = "surface";
-      repairedRegions += 1;
-    }
-    let ext = parseExtent(def.extent);
-    if (!ext) {
-      ext = [0, 0, 400, 400];
-      def.extent = [
-        [0, 0],
-        [400, 400],
-      ];
-      repairedRegions += 1;
-    }
-    extentByRegion.set(key, ext);
-
-    const resCm = def.ground_resolution_cm;
-    if (
-      typeof resCm !== "number" ||
-      !Number.isInteger(resCm) ||
-      resCm < MIN_GROUND_RESOLUTION_CM ||
-      resCm > MAX_GROUND_RESOLUTION_CM
-    ) {
-      def.ground_resolution_cm = 1000;
-      repairedRegions += 1;
-    }
-
-    const bg = isObj(def.background) ? def.background : null;
-    const bgSurf = bg && typeof bg.surface === "string" ? bg.surface.trim() : "";
-    const bgPeriod = bg && typeof bg.relief_period_cm === "number" ? bg.relief_period_cm : 0;
-    const bgSeed = bg && typeof bg.seed === "number" ? bg.seed : 0;
-    if (!bg || !bgSurf || bgPeriod <= 0 || bgSeed <= 0) {
-      def.background = {
-        surface: bgSurf || "regolith",
-        mix: bg && Array.isArray(bg.mix) ? bg.mix : [],
-        relief_cm: bg && typeof bg.relief_cm === "number" ? bg.relief_cm : 0,
-        relief_period_cm: bgPeriod > 0 ? bgPeriod : 1000,
-        seed: bgSeed > 0 ? bgSeed : 2350,
-      };
-      repairedRegions += 1;
-    }
-
-    const theme = isObj(def.theme) ? def.theme : null;
-    const themeCheck = countCanonicalBannedMatches(theme);
-    if (!themeCheck.hasGuardrails) {
-      const mergedBanned: string[] = [];
-      const lowerSeen = new Set<string>();
-      if (theme && Array.isArray(theme.banned)) {
-        for (const x of theme.banned) {
-          if (typeof x !== "string") continue;
-          const s = x.trim();
-          if (!s) continue;
-          const low = s.toLowerCase();
-          if (!lowerSeen.has(low)) {
-            mergedBanned.push(s);
-            lowerSeen.add(low);
-          }
-        }
-      }
-      for (const term of CANONICAL_2350_BANNED_TERMS) {
-        if (!lowerSeen.has(term.toLowerCase())) {
-          mergedBanned.push(term);
-          lowerSeen.add(term.toLowerCase());
-        }
-      }
-      def.theme = {
-        name:
-          theme && typeof theme.name === "string" && theme.name.trim()
-            ? theme.name.trim()
-            : "TacSim 2350",
-        banned: mergedBanned,
-        desc_length:
-          theme && typeof theme.desc_length === "string" && theme.desc_length.trim()
-            ? theme.desc_length.trim()
-            : "medium",
-        pov_rules:
-          theme && typeof theme.pov_rules === "string" && theme.pov_rules.trim()
-            ? theme.pov_rules.trim()
-            : CANONICAL_2350_POV_RULES,
-      };
-      repairedThemes += 1;
-    }
-  }
-
-  // Stage 4: Repair localities (name, kind, region ref, footprint)
-  const primaryRegionId = existingRegionIds[0]!;
-  const regionIdSet = new Set(existingRegionIds);
-  const localityIds = Object.keys(entries)
-    .filter((k) => isObj(entries[k]) && entries[k]!.kind === "locality" && isObj(entries[k]!.def))
-    .sort(cmpOrdinal);
-
-  for (const key of localityIds) {
-    const def = entries[key]!.def as Record<string, unknown>;
-    if (typeof def.name !== "string" || !def.name.trim()) {
-      def.name = humanizeSlug(key, "locality.");
-      repairedLocalities += 1;
-    }
-    const lKind = typeof def.kind === "string" ? def.kind.trim() : "";
-    if (!(VALID_LOCALITY_KINDS as readonly string[]).includes(lKind)) {
-      def.kind = "port";
-      repairedLocalities += 1;
-    }
-    let regRef = typeof def.region === "string" ? def.region.trim() : "";
-    if (!regRef || !regionIdSet.has(regRef)) {
-      def.region = primaryRegionId;
-      regRef = primaryRegionId;
-      repairedLocalities += 1;
-    }
-    const boundExtent = extentByRegion.get(regRef) ?? [0, 0, 400, 400];
-    if (!isValidFootprint(def.footprint, boundExtent)) {
-      const [x0, y0, x1, y1] = boundExtent;
-      def.footprint = [
-        [x0, y0],
-        [x1, y0],
-        [x1, y1],
-        [x0, y1],
-      ];
-      repairedLocalities += 1;
-    }
-  }
-
-  const totalActions = synthesizedRegions + repairedRegions + repairedThemes + repairedLocalities;
-  const changed = totalActions > 0;
-  const afterReadiness = changed ? analyzeRegionBiomeReadiness(cloned) : beforeReadiness;
-
-  return {
-    doc: cloned,
-    changed,
-    synthesizedRegions,
-    repairedRegions,
-    repairedThemes,
-    repairedLocalities,
-    totalActions,
-    beforeReadiness,
-    afterReadiness,
-    summary: changed
-      ? `Healed region biome pack (${totalActions} action(s): Grade ${beforeReadiness.grade} ${beforeReadiness.readinessScore}% -> Grade ${afterReadiness.grade} ${afterReadiness.readinessScore}%).`
-      : "Region biome pack already satisfies all schema and 2350 theme checks.",
   };
 }
 
@@ -876,7 +606,7 @@ export function auditCatalogRegionAtlas(
           severity: "error",
           code: "REGION_PACK_NOT_READY",
           targetId: p.packId,
-          message: `Region pack '${p.packId}' (${p.primaryName}) is not release-ready (Grade ${p.grade} ${p.readinessScore}%, ${p.errorCount}e/${p.warningCount}w).`,
+          message: `Region pack '${p.packId}' (${p.primaryName}) has findings to look at (${p.errorCount}e/${p.warningCount}w).`,
         });
       }
     }
@@ -993,13 +723,13 @@ export function auditCatalogRegionAtlas(
       : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
   const grade = gradeForScore(atlasScore);
 
-  const summary = `Region Atlas Grade ${grade} (${atlasScore}%) · ${totalPacks} pack(s) · ${readyPackCount}/${totalPacks} ready · ${distinctBodies.length} body(ies) · ${distinctSurfaces.length} surface(s) · ${totalLocalities} locality(ies) · ${totalAreaKm2} km² · ${errorCount}e/${warningCount}w`;
+  const summary = `Region Atlas advice ${atlasScore}% · ${totalPacks} pack(s) · ${distinctBodies.length} body(ies) · ${distinctSurfaces.length} surface(s) · ${totalLocalities} locality(ies) · ${totalAreaKm2} km² · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Region Biome Atlas & Celestial Body Coverage Matrix",
     "",
-    `- **Score:** Grade ${grade} (${atlasScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Atlas Footprint:** ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} release-ready) · ${totalRegions} region(s) · ${totalLocalities} locality(ies) · ${totalAreaKm2} km² · avg readiness ${averageReadinessScore}%`,
+    `- **Advice score:** ${atlasScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Atlas Footprint:** ${totalPacks} pack(s) · ${totalRegions} region(s) · ${totalLocalities} locality(ies) · ${totalAreaKm2} km² · average advice score ${averageReadinessScore}%`,
     `- **Celestial Bodies:** ${distinctBodies.length} (${distinctBodies.length > 0 ? distinctBodies.join(", ") : "none"})`,
     `- **Surface Biomes:** ${distinctSurfaces.length} (${distinctSurfaces.length > 0 ? distinctSurfaces.join(", ") : "none"})`,
     `- **2350 Guardrails:** ${themeCompliantPackCount}/${totalPacks} compliant`,
@@ -1010,13 +740,13 @@ export function auditCatalogRegionAtlas(
       "",
       "### Celestial Body Coverage",
       "",
-      "| Body | Packs | Regions | Localities | Area (km²) | Surfaces | Ready |",
-      "| :--- | :---: | :---: | :---: | :---: | :--- | :---: |",
+      "| Body | Packs | Regions | Localities | Area (km²) | Surfaces |",
+      "| :--- | :---: | :---: | :---: | :---: | :--- |",
     );
     for (const b of bodySummaries) {
       const surfCol = b.surfaces.length > 0 ? b.surfaces.join(", ") : "unset";
       mdLines.push(
-        `| \`${b.body}\` | ${b.packCount} | ${b.regionCount} | ${b.localityCount} | ${b.totalAreaKm2} | ${surfCol} | ${b.readyPackCount}/${b.packCount} |`,
+        `| \`${b.body}\` | ${b.packCount} | ${b.regionCount} | ${b.localityCount} | ${b.totalAreaKm2} | ${surfCol} |`,
       );
     }
   }
@@ -1026,12 +756,12 @@ export function auditCatalogRegionAtlas(
       "",
       "### Region Packs (Weakest First)",
       "",
-      "| Pack | Body | Kind | Surface | Localities | Area (km²) | 2350 | Readiness |",
+      "| Pack | Body | Kind | Surface | Localities | Area (km²) | 2350 | Advice score |",
       "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     );
     for (const p of packs) {
       mdLines.push(
-        `| \`${p.packId}\` (${p.primaryName}) | ${p.body} | ${p.regionKind} | ${p.surface} | ${p.localityCount} | ${p.totalAreaKm2} | ${p.has2350ThemeGuardrails ? "OK" : "Gap"} | ${p.grade} (${p.readinessScore}%) |`,
+        `| \`${p.packId}\` (${p.primaryName}) | ${p.body} | ${p.regionKind} | ${p.surface} | ${p.localityCount} | ${p.totalAreaKm2} | ${p.has2350ThemeGuardrails ? "OK" : "Gap"} | ${p.readinessScore}% |`,
       );
     }
   }

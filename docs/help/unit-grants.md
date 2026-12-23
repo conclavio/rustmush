@@ -7,6 +7,9 @@ Owning its carrier or storing a unit aboard does not grant control of it.
 Use `@unitgrant/issue #unit=#character <capability>` to lend a permission.
 Capabilities are `operate_crew`, `deploy`, `command_assigned_ai`, `recover_load`,
 `maintain_refit`, and `transfer_abandon_title`. Each needs its own grant.
+On an organization's ship, `deploy` lets a member who is not an officer take her
+out, one member at a time; only an officer trades her hold. `maintain_refit` has a
+hull repaired, rearmed, refitted or stripped at a bay, but not scrapped.
 Add `delegate` to permit onward lending, `until=<UTC seconds>` to set an expiry,
 or `parent=<grant>` to lend through a permission you received. A child cannot
 outlast or broaden its parent. Without a parent selection, the command requires

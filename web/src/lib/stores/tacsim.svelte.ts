@@ -109,6 +109,7 @@ import {
   type PortTradeSnapshot,
   type TradeStateDelta,
 } from "../tacsim/trade";
+import { isHelpPage } from "../tacsim/tradeHelp";
 import {
   accumulateSpaceCombatTally,
   decodeSpaceFireFeed,
@@ -276,6 +277,14 @@ const PLAYER_TEXT_PANELS: ReadonlySet<PendingSysParserFamily> = new Set([
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
+}
+
+interface PendingSysQuery {
+  expiresAtMs: number;
+  /** Only the desk asked, so the scrollback leaves the answer out. */
+  silent: boolean;
+  /** The desk asked last. The panel shows the answer, so the strip of server lines leaves it out. */
+  deskAsked: boolean;
 }
 
 const PENDING_QUERY_WINDOW_MS = 6_000;
@@ -506,9 +515,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   }
   else if (
     head === "+core" ||
-    head.startsWith("+core/") ||
-    head === "+enduser" ||
-    head.startsWith("+enduser/")
+    head.startsWith("+core/")
   )
     out.push("coreDesk");
   else if (head === "+credit" || head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
@@ -531,7 +538,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     if (head === "+stations") out.push("sortiePlanning");
   }
   else if (head === "+record" || head.startsWith("+record/") || head === "+jobs" || head === "+job" || head.startsWith("+job/") || head === "+request") out.push("complianceAndTickets");
-  else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "accountStanding");
+  else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
   // Review B-161: Include `+intercept`/`+intercept/*`, `+orders/*` (`+orders/ack`), `+crewcall`/`+crewcall/*`.
   else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+orders" || head.startsWith("+orders/") || head === "+order" || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
   else if (head === "+scene" || head.startsWith("+scene/") || head === "+recap" || head.startsWith("+recap/") || head === "+intel" || head.startsWith("+intel/") || head === "+npc" || head.startsWith("+npc/") || head === "+timestop" || head.startsWith("+timestop/")) out.push("sceneAndNpcIntel");
@@ -594,6 +601,8 @@ export class TacsimPortStore {
   focusedNpc = $state<{ id: string; name: string; bio: string; isNpc: boolean } | null>(null);
   detailModal = $state<{ title: string; body: string } | null>(null);
   modalLog = $state<string[]>([]);
+  /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
+  helpPage = $state.raw<{ title: string; body: string } | null>(null);
   /** The latest whole `+market/history` reply (heading plus every week row). */
   marketHistoryLines = $state<string[]>([]);
   /** Latest `+market/depth` order-book ladder & 7d trade tape reply lines. */
@@ -728,8 +737,6 @@ export class TacsimPortStore {
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
   /** Review B-52: Cumulative space combat engagement tally covering the full battle beyond the 24-event ring. */
   spaceCombatTally = $state<SpaceCombatTally | null>(null);
-  /** B-116: the last word of the customs picket that holds the ship, or null. A long fight does not push it out. */
-  spacePicketAlert = $state<SpaceCombatEvent | null>(null);
   /** Wave ES: Live helm guidance mode and decoupled free-flight indicator tracked from space Sys confirmations. */
   spaceGuidanceMode = $state<string | null>(null);
   spaceDecoupled = $state(false);
@@ -786,11 +793,14 @@ export class TacsimPortStore {
   #voidOfferTimer: ReturnType<typeof setTimeout> | null = null;
   #lastAutoTradeRefreshAt = 0;
   #playerChoseBridgeInterior = false;
-  #pendingSysQueries = new Map<PendingSysParserFamily, { expiresAtMs: number; silent: boolean }>();
+  #pendingSysQueries = new Map<PendingSysParserFamily, PendingSysQuery>();
   #recentQuerySentAtMs = new Map<string, number>();
   #mailReadState: "idle" | "header" | "body" = "idle";
   #inRecapStream = false;
   #avatarCharacterKey: string | null = null;
+  /** The look last saved here or on the server. `selfAvatar` may show an edit on top of it. */
+  #savedAvatar: AvatarProfile = loadLocalAvatar();
+  #avatarEdited = false;
 
   constructor(hooks: TacsimTransportHooks) {
     this.#hooks = hooks;
@@ -922,6 +932,7 @@ export class TacsimPortStore {
     this.focusedNpc = null;
     this.detailModal = null;
     this.modalLog = [];
+    this.helpPage = null;
     this.marketHistoryLines = [];
     this.marketDepthLines = [];
     this.jobBoardLines = [];
@@ -977,7 +988,6 @@ export class TacsimPortStore {
     this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
     this.#lastOrbitalClusterId = null;
     this.spaceCombatEvents = [];
-    this.spacePicketAlert = null;
     this.spaceCombatTally = null;
     this.spaceGuidanceMode = null;
     this.spaceDecoupled = false;
@@ -1001,11 +1011,7 @@ export class TacsimPortStore {
     this.#mailReadState = "idle";
     this.#inRecapStream = false;
     // Review B-38: Never leak prior character's avatar or synced wire into the next session/character.
-    this.avatarSyncedWire = null;
-    this.remoteAvatars = {};
-    const charId = this.#hooks.selfCharacterId();
-    this.#avatarCharacterKey = charId;
-    this.selfAvatar = loadLocalAvatar(charId);
+    this.#scopeAvatars(this.#hooks.selfCharacterId());
     this.#resetPackCaches();
   }
 
@@ -1016,10 +1022,16 @@ export class TacsimPortStore {
   syncCharacterAvatarScope(): void {
     const charId = this.#hooks.selfCharacterId();
     if (charId === this.#avatarCharacterKey) return;
+    this.#scopeAvatars(charId);
+  }
+
+  #scopeAvatars(charId: string | null): void {
     this.#avatarCharacterKey = charId;
     this.avatarSyncedWire = null;
     this.remoteAvatars = {};
-    this.selfAvatar = loadLocalAvatar(charId);
+    this.#savedAvatar = loadLocalAvatar(charId);
+    this.selfAvatar = this.#savedAvatar;
+    this.#avatarEdited = false;
   }
 
   /**
@@ -1042,6 +1054,7 @@ export class TacsimPortStore {
       this.#pendingSysQueries.set(fam, {
         expiresAtMs: nowMs + PENDING_QUERY_WINDOW_MS,
         silent: keepSilent,
+        deskAsked: silent,
       });
     }
   }
@@ -1049,7 +1062,7 @@ export class TacsimPortStore {
   #pendingQueryEntry(
     fam: PendingSysParserFamily,
     nowMs: number,
-  ): { expiresAtMs: number; silent: boolean } | null {
+  ): PendingSysQuery | null {
     const entry = this.#pendingSysQueries.get(fam);
     if (!entry) return null;
     if (nowMs > entry.expiresAtMs) {
@@ -1243,11 +1256,10 @@ export class TacsimPortStore {
   #pushSpaceCombatEvent(ev: SpaceCombatEvent): void {
     // Review B-52: Accumulate full cumulative engagement tally before slicing the 24-item display ring.
     this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, ev);
-    if (ev.picketActive !== undefined) this.spacePicketAlert = ev.picketActive ? ev : null;
     // Who submits or runs hears the picket's line twice: in the room and as their own reply.
     const last = this.spaceCombatEvents.at(-1);
     const repeat =
-      ev.kind === "picket" && last?.kind === "picket" && last.summary === ev.summary && last.picketActive === ev.picketActive;
+      ev.kind === "picket" && last?.kind === "picket" && last.summary === ev.summary;
     this.spaceCombatEvents = [
       ...(repeat ? this.spaceCombatEvents.slice(0, -1) : this.spaceCombatEvents),
       ev,
@@ -1258,8 +1270,8 @@ export class TacsimPortStore {
     const plain = typeof ev.text === "string" ? ev.text : plainText(ev.text);
     const displayPlain = sanitizeChatOfferProse(plain);
     const now = Date.now();
-    // B-116: the server tells the whole hull of a contact and of the picket's hail as narration
-    // that names no actor.
+    // The server tells the whole hull of a contact and of the picket's hail as narration that names
+    // no actor.
     if (ev.kind === "emit" && !ev.actor) {
       const picket = parsePicketEvent(plain, ++this.#spaceCombatSeq);
       if (picket) this.#pushSpaceCombatEvent(picket);
@@ -1394,17 +1406,25 @@ export class TacsimPortStore {
       if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
       return { consumedBySilentQuery: false };
     }
-    const pending = (fam: PendingSysParserFamily): { silent: boolean } | null =>
+    // No desk reads a help page, and it is no line of the log.
+    if (serverLine && (this.activeModal === "trade" || this.activeModal === "sailing") && isHelpPage(line)) {
+      this.helpPage = { title: this.modalLog.at(-1) ?? "", body: trimmed };
+      this.modalLog = this.modalLog.slice(0, -1);
+      return { consumedBySilentQuery: false };
+    }
+    const pending = (fam: PendingSysParserFamily): PendingSysQuery | null =>
       serverLine || PLAYER_TEXT_PANELS.has(fam) ? this.#pendingQueryEntry(fam, now) : null;
 
     let consumedBySilentQuery = false;
+    let answersDesk = false;
     // Review B-86 / B-150: Feed server sys/error lines into the commit-paced batch queue
     // (ignoring pre-commit handler lines & "Queued.", advancing on "Done.", aborting on refusals).
     if (serverLine && trimmed.length > 0) {
       this.observeBatchServerLine(trimmed, isError);
     }
-    const markConsumed = (entry: { silent: boolean } | null): void => {
-      if (entry?.silent) consumedBySilentQuery = true;
+    const markConsumed = (entry: PendingSysQuery): void => {
+      if (entry.silent) consumedBySilentQuery = true;
+      if (entry.deskAsked) answersDesk = true;
     };
 
     const pHist = pending("marketHistory");
@@ -1769,7 +1789,7 @@ export class TacsimPortStore {
     // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
     // from unfenced voyage/tow/clamp state transitions.
     if (consumedPlayerAuthoredSys || !serverLine) {
-      if (this.activeModal !== null && trimmed.length > 0 && !consumedBySilentQuery) {
+      if (this.activeModal !== null && trimmed.length > 0 && !answersDesk) {
         this.#pushModalLine(trimmed);
       }
       return { consumedBySilentQuery };
@@ -1926,7 +1946,7 @@ export class TacsimPortStore {
         this.lastSpaceCombatPulse = { seq: spaceEv.seq, kind: spaceEv.kind, isKill };
       }
     }
-    if (this.activeModal !== null && trimmed.length > 0) {
+    if (this.activeModal !== null && trimmed.length > 0 && !answersDesk) {
       this.#pushModalLine(trimmed);
     }
     return { consumedBySilentQuery };
@@ -2483,6 +2503,7 @@ export class TacsimPortStore {
 
   closeModal(): void {
     this.activeModal = null;
+    this.helpPage = null;
   }
 
   sitAtBridgeHelm(): void {
@@ -2931,23 +2952,29 @@ export class TacsimPortStore {
   }
 
   previewSelfAvatar(profile: AvatarProfile): void {
-    const clean = clampAvatarProfile(profile);
-    this.selfAvatar = clean;
-    saveLocalAvatar(clean, this.#hooks.selfCharacterId());
+    this.selfAvatar = clampAvatarProfile(profile);
+    this.#avatarEdited = true;
+  }
+
+  /** The customizer closed: an edit that was not saved goes. */
+  discardAvatarEdits(): void {
+    this.selfAvatar = this.#savedAvatar;
+    this.#avatarEdited = false;
   }
 
   saveSelfAvatar(profile: AvatarProfile): void {
     const clean = clampAvatarProfile(profile);
     const wire = encodeAvatarSpec(clean);
-    this.selfAvatar = clean;
+    this.#savedAvatar = clean;
+    this.discardAvatarEdits();
     this.avatarSyncedWire = wire;
     saveLocalAvatar(clean, this.#hooks.selfCharacterId());
     this.#hooks.sendCommand(`+avatar/set ${wire}`);
   }
 
   resetSelfAvatar(): void {
-    const def = createDefaultAvatar("trooper_f");
-    this.selfAvatar = def;
+    this.#savedAvatar = createDefaultAvatar("trooper_f");
+    this.discardAvatarEdits();
     this.avatarSyncedWire = null;
     clearLocalAvatar(this.#hooks.selfCharacterId());
     this.#hooks.sendCommand("+avatar/reset");
@@ -2960,22 +2987,22 @@ export class TacsimPortStore {
       typeof obj["self_id"] === "string" && obj["self_id"].trim()
         ? obj["self_id"].trim()
         : this.#hooks.selfCharacterId();
-    if (selfId) {
-      this.#avatarCharacterKey = selfId;
-    }
+    if (selfId && selfId !== this.#avatarCharacterKey) this.#scopeAvatars(selfId);
+    const adoptOwn = (look: AvatarProfile | null): void => {
+      this.#savedAvatar = look ?? createDefaultAvatar("trooper_f");
+      this.avatarSyncedWire = look ? encodeAvatarSpec(look) : null;
+      if (look) saveLocalAvatar(look, selfId);
+      else clearLocalAvatar(selfId);
+      if (!this.#avatarEdited) this.selfAvatar = this.#savedAvatar;
+    };
 
     if (typeof obj["self_avatar"] === "string") {
       const parsed = parseAvatarSpec(obj["self_avatar"]);
-      if (parsed) {
-        this.selfAvatar = parsed;
-        this.avatarSyncedWire = encodeAvatarSpec(parsed);
-        saveLocalAvatar(parsed, selfId);
-      }
+      if (parsed) adoptOwn(parsed);
     } else if ("self_avatar" in obj && obj["self_avatar"] === null) {
-      // Review B-166: Server sends `"self_avatar": null` for default/reset avatars (`avatar.rs:441`).
-      this.selfAvatar = createDefaultAvatar("trooper_f");
-      this.avatarSyncedWire = null;
-      clearLocalAvatar(selfId);
+      // Every look saved here also went to the server, so none there means a reset, perhaps on
+      // another device.
+      adoptOwn(null);
     }
 
     const avatarsObj = asObj(obj["avatars"]);
@@ -2986,9 +3013,7 @@ export class TacsimPortStore {
         const parsed = parseAvatarSpec(val);
         if (!parsed) continue;
         if (selfId && id === selfId) {
-          this.selfAvatar = parsed;
-          this.avatarSyncedWire = encodeAvatarSpec(parsed);
-          saveLocalAvatar(parsed, selfId);
+          adoptOwn(parsed);
         } else {
           nextRemotes[id] = parsed;
         }
@@ -3003,16 +3028,8 @@ export class TacsimPortStore {
       for (const [id, val] of Object.entries(updatesObj)) {
         const parsed = typeof val === "string" ? parseAvatarSpec(val) : null;
         if (selfId && id === selfId) {
-          if (parsed) {
-            this.selfAvatar = parsed;
-            this.avatarSyncedWire = encodeAvatarSpec(parsed);
-            saveLocalAvatar(parsed, selfId);
-          } else {
-            // Review B-166: Server `+avatar/reset` broadcasts `updates[self] = null`.
-            this.selfAvatar = createDefaultAvatar("trooper_f");
-            this.avatarSyncedWire = null;
-            clearLocalAvatar(selfId);
-          }
+          // Review B-166: Server `+avatar/reset` broadcasts `updates[self] = null`.
+          adoptOwn(parsed);
           continue;
         }
         if (parsed) {

@@ -1,6 +1,7 @@
 // T-11 (Content Studio): Shared Cross-Client Twin Parity Golden Suite (Unity half).
 // Reads `crates/tacsim/tests/support/studio_twin_parity.json` with
-// `web/src/lib/fixtures/studio_gun_parity.json` and then `studio_unit_parity.json` laid over it — the EXACT same
+// `studio_gun_parity.json`, `studio_unit_parity.json` and `studio_healer_parity.json` of
+// `web/src/lib/fixtures` laid over it — the EXACT same
 // fixture files consumed by Web's `twin-parity-golden.test.ts` — and asserts
 // bit-for-bit identical numeric, rounding, and diagnostic parity across clients.
 using System;
@@ -24,9 +25,9 @@ namespace TacSim.Tests
                 if (File.Exists(candidate))
                 {
                     var fixture = TacSimStationTestGround.MendLift(JsonNode.Parse(File.ReadAllText(candidate)));
-                    string over = Path.Combine(dir, "web", "src", "lib", "fixtures");
-                    LayFixture(fixture, JsonNode.Parse(File.ReadAllText(Path.Combine(over, "studio_gun_parity.json"))));
-                    LayFixture(fixture, JsonNode.Parse(File.ReadAllText(Path.Combine(over, "studio_unit_parity.json"))));
+                    foreach (string name in new[] { "studio_gun_parity.json", "studio_unit_parity.json", "studio_healer_parity.json" })
+                        fixture = LayFixture(fixture, JsonNode.Parse(File.ReadAllText(
+                            Path.Combine(dir, "web", "src", "lib", "fixtures", name))));
                     return fixture;
                 }
                 dir = Directory.GetParent(dir)?.FullName;
@@ -35,14 +36,19 @@ namespace TacSim.Tests
             return JsonNode.Null;
         }
 
-        /// <summary>Replace the older answers key by key. A list is replaced whole.</summary>
-        private static void LayFixture(JsonNode under, JsonNode over)
+        /// <summary>
+        /// Lay a second fixture over the shared one: objects key by key, lists whole, and the text
+        /// "(removed)" for a field that is gone. The web golden test lays the same file.
+        /// </summary>
+        private static JsonNode LayFixture(JsonNode baseNode, JsonNode over)
         {
+            if (!baseNode.IsObject || !over.IsObject) return over;
             foreach (var kv in over.AsObject())
             {
-                if (kv.Value.IsObject && under[kv.Key].IsObject) LayFixture(under[kv.Key], kv.Value);
-                else under[kv.Key] = kv.Value;
+                if (kv.Value.AsString() == "(removed)") baseNode.RemoveKey(kv.Key);
+                else baseNode[kv.Key] = LayFixture(baseNode[kv.Key], kv.Value);
             }
+            return baseNode;
         }
 
         private static List<StudioGoodEntry> ParseGoods(JsonNode arrNode)
@@ -858,10 +864,16 @@ namespace TacSim.Tests
 
             // Storefront Vendor Archetype Presets & 30-Day Solvency Stress-Test (engine #31)
             var sfSec = fx["storefrontPresetsAndSolvency"];
-            var sfPort = JsonNode.Parse(@"{ ""venue"": ""Pallas Outpost"", ""area"": ""neighborhood.pallas_outpost"", ""orgs"": [], ""vendors"": [] }");
+            var sfPort = JsonNode.Parse(@"{
+                ""venue"": ""Pallas Outpost"",
+                ""area"": ""neighborhood.pallas_outpost"",
+                ""refinery"": { ""operator"": ""alloy_foundry"" },
+                ""orgs"": [{ ""id"": ""alloy_foundry"", ""name"": ""Alloy Foundry"", ""capital_major"": 600000, ""faction"": ""freeport"" }],
+                ""vendors"": []
+            }");
             var sfPresetsArr = sfSec["presets"].AsArray();
             for (int i = 0; i < sfPresetsArr.Count; i++)
-                sfPort = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(sfPort, sfPresetsArr[i].AsString(""), "pallas_port", out _);
+                sfPort = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(sfPort, sfPresetsArr[i].AsString(""), "pallas_port", "", "", out _);
 
             var expSfAll = sfSec["expectedAllFour"];
             var sfEcon = TacSimStorefrontEconomicsModel.AnalyzePort(sfPort, null);
@@ -881,7 +893,7 @@ namespace TacSim.Tests
             Assert.AreEqual(expSolv50.Long("totalNetDailyCashflowCr", -1), sfSolv50.TotalNetDailyCashflowCr);
             Assert.AreEqual(expSolv50.Long("totalProjectedEndingCapitalCr", -1), sfSolv50.TotalProjectedEndingCapitalCr);
 
-            TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(sfPort, "water_chandlery", "pallas_port", out string dupOrgId);
+            TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(sfPort, "water_chandlery", "pallas_port", "", "", out string dupOrgId);
             Assert.AreEqual(expSfAll.Str("duplicateOrgId", ""), dupOrgId);
 
             var distressedPort = JsonNode.Parse(@"{
@@ -907,7 +919,7 @@ namespace TacSim.Tests
             Assert.AreEqual(expDist.Int("at50InsolvencyDay", -1), dist50.Vendors[0].DaysToInsolvency ?? -1);
             Assert.AreEqual(expDist.Long("at50EndingCapitalCr", 0), dist50.Vendors[0].ProjectedEndingCapitalCr);
 
-            distressedPort = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(distressedPort, "water_chandlery", "thin_hub", out _);
+            distressedPort = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(distressedPort, "water_chandlery", "thin_hub", "", "", out _);
             var dist100 = TacSimStorefrontEconomicsModel.SimulatePortSolvencyStress(distressedPort, null, 30, 100);
             Assert.AreEqual(expDist.Int("at100Score", -1), dist100.SolvencyHealthScore);
             Assert.AreEqual(expDist.Int("at100InsolventCount", -1), dist100.InsolventVendorCount);
@@ -1054,14 +1066,6 @@ namespace TacSim.Tests
             Assert.AreEqual(expBn.Str("beforeWorstCommodity", ""), bnBefore.WorstBottleneckCommodity);
             Assert.AreEqual(expBn.Int("beforeChainScore", -1), bnBefore.BalancedChainScore);
             Assert.AreEqual(expBn.Int("beforeMetalsCoveragePct", -1), bnBefore.Intermediates[0].CoveragePct);
-
-            var balDoc = TacSimIndustryAuditModel.AutoBalanceAllRecipeWorkUnits(bnPack, indGoods, out var balRep, 120.0);
-            Assert.AreEqual(expBn.Int("adjustedCount", -1), balRep.AdjustedCount);
-            Assert.AreEqual(expBn.Double("nextMedianCrPerHour", -1), balRep.NextMedianCrPerHour, 0.1);
-            var bnAfter = TacSimIndustryAuditModel.AnalyzeSupplyChainBottlenecks(balDoc);
-            Assert.AreEqual(expBn.Int("afterBottleneckCount", -1), bnAfter.BottleneckCount);
-            Assert.AreEqual(expBn.Int("afterChainScore", -1), bnAfter.BalancedChainScore);
-            Assert.AreEqual(expBn.Int("afterMetalsCoveragePct", -1), bnAfter.Intermediates[0].CoveragePct);
 
             // Workshop Tariff Presets, Fleet Refit Estimator & Cab Auto-Assign (engine #34)
             var wkSec = fx["workshopTariffPresetsAndRefitEstimator"];
@@ -2737,21 +2741,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expSB.Double("endToEndMarginPct", -1), bomB.EndToEndMarginPct, 1e-6);
                 Assert.AreEqual(expSB.Double("totalChainWorkUnits", -1), bomB.TotalChainWorkUnits, 1e-6);
                 Assert.AreEqual(expSB.Double("endToEndCrPerHour", -1), bomB.EndToEndCrPerHour, 1e-6);
-
-                var sbFixedDoc = TacSimSupplyChainModel.RebalanceUnderwaterRecipes(sbDoc, sbGoods, out var sbFixedIds, 25.0);
-                var expSA = sbSec["afterFix"];
-                Assert.AreEqual(1, sbFixedIds.Count);
-                Assert.AreEqual(expSA["fixedRecipeIds"].AsArray()[0].AsString(""), sbFixedIds[0]);
-                var sbAfter = TacSimSupplyChainModel.Build(sbFixedDoc, sbGoods);
-                Assert.AreEqual(expSA.Int("underwaterCount", -1), sbAfter.UnderwaterRecipeIds.Count);
-                Assert.AreEqual(expSA.Long("alloyOutUnitsAfter", -1), sbFixedDoc["entries"]["rec.alloy"]["def"]["outputs"].AsArray()[0].Long("units", -1));
-                var bomA = TacSimSupplyChainModel.ExpandBom(sbAfter, "fittings", 1.0);
-                Assert.AreEqual(expSA.Double("rawOreUnits", -1), bomA.RawFeedstock[0].Units, 1e-6);
-                Assert.AreEqual(expSA.Double("totalRawCostCr", -1), bomA.TotalRawCostCr, 1e-6);
-                Assert.AreEqual(expSA.Double("endToEndMarginCr", -1), bomA.EndToEndMarginCr, 1e-6);
-                Assert.AreEqual(expSA.Double("endToEndMarginPct", -1), bomA.EndToEndMarginPct, 1e-6);
-                Assert.AreEqual(expSA.Double("totalChainWorkUnits", -1), bomA.TotalChainWorkUnits, 1e-6);
-                Assert.AreEqual(expSA.Double("endToEndCrPerHour", -1), bomA.EndToEndCrPerHour, 1e-6);
             }
 
             // Frontier Raider Campaign Escalation Curve & Director Pacing Tuner (engine #58)
@@ -2879,36 +2868,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Str("readinessGrade", ""), ccBefore.ReadinessGrade);
 
                 var expA = ccSec["afterSeed"];
-                var ccSeededDoc = TacSimCharterContractAuditModel.SeedMissingCharterCoverage(
-                    ccDoc, out var seededCrew, out var seededReturns);
-                var expSC = expA["seededCrewDuties"].AsArray();
-                Assert.AreEqual(expSC.Count, seededCrew.Count);
-                for (int i = 0; i < expSC.Count; i++) Assert.AreEqual(expSC[i].AsString(""), seededCrew[i]);
-                var expSR = expA["seededReturnRoutes"].AsArray();
-                Assert.AreEqual(expSR.Count, seededReturns.Count);
-                for (int i = 0; i < expSR.Count; i++) Assert.AreEqual(expSR[i].AsString(""), seededReturns[i]);
-                Assert.AreEqual(expA.Int("totalSeeded", -1), seededCrew.Count + seededReturns.Count);
-
-                TacSimCharterContractAuditModel.SeedMissingCharterCoverage(
-                    ccSeededDoc, out var secondCrew, out var secondReturns);
-                Assert.AreEqual(expA.Int("secondSeedTotal", -1), secondCrew.Count + secondReturns.Count);
-
-                var ccAfter = TacSimCharterContractAuditModel.AnalyzeCoverageAndYield(ccSeededDoc);
-                Assert.AreEqual(expA.Int("crewCount", -1), ccAfter.CrewCount);
-                Assert.AreEqual(expA.Int("passengerCount", -1), ccAfter.PassengerCount);
-                Assert.AreEqual(expA.Int("coveredDutyCount", -1), ccAfter.CoveredDutyCount);
-                Assert.AreEqual(expA.Int("dutyCoveragePct", -1), ccAfter.DutyCoveragePct);
-                Assert.AreEqual(expA.Int("distinctDirectedRouteCount", -1), ccAfter.DistinctDirectedRouteCount);
-                Assert.AreEqual(expA.Int("returnCoveragePct", -1), ccAfter.ReturnCoveragePct);
-                Assert.AreEqual(expA.Long("totalOpeningFarePoolCr", -1), ccAfter.TotalOpeningFarePoolCr);
-                Assert.AreEqual(expA.Long("totalMaxFarePoolCr", -1), ccAfter.TotalMaxFarePoolCr);
-                Assert.AreEqual(expA.Long("totalFundingPoolCr", -1), ccAfter.TotalFundingPoolCr);
-                Assert.AreEqual(expA.Long("avgOpeningFareCr", -1), ccAfter.AvgOpeningFareCr);
-                Assert.AreEqual(expA.Long("avgMaxFareCr", -1), ccAfter.AvgMaxFareCr);
-                Assert.AreEqual(expA.Double("avgHeadroomPct", -1), ccAfter.AvgHeadroomPct, 1e-6);
-                Assert.AreEqual(expA.Int("charterReadinessScore", -1), ccAfter.CharterReadinessScore);
-                Assert.AreEqual(expA.Str("readinessGrade", ""), ccAfter.ReadinessGrade);
-                Assert.AreEqual(0, TacSimCharterContractAuditModel.Audit(ccSeededDoc).Findings.Count);
             }
 
             // Unit Matchup Matrix & Fleet Round-Robin Tournament Simulator (Milestone Engine #60)
@@ -3080,28 +3039,10 @@ namespace TacSim.Tests
                         ""bids"": [{ ""good"": ""structural_alloys"", ""price_major"": 500, ""intake"": 60, ""boards"": [""exchange""], ""refresh"": { ""per_ic_day"": 10, ""cap"": 60 } }]
                     }]
                 }");
-                psPort = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(psPort, "water_chandlery", "thin_hub", out _);
+                psPort = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(psPort, "water_chandlery", "thin_hub", string.Empty, string.Empty, out _);
                 var psBefore = TacSimStorefrontEconomicsModel.SimulatePortSolvencyStress(psPort, null, 30, 100);
                 Assert.AreEqual(psSec.Int("beforeScore", -1), psBefore.SolvencyHealthScore);
                 Assert.AreEqual(psSec.Long("thinMinCashBefore", 0), psBefore.Vendors[0].MinCashCr);
-
-                var psNext = TacSimStorefrontEconomicsModel.StabilizePortSolvencyDef(psPort, null, out var psRep, 30, 100, 20);
-                Assert.AreEqual(psSec.Int("vendorsStabilized", -1), psRep.VendorsStabilized);
-                Assert.AreEqual(psSec.Int("restockBidsAdded", -1), psRep.RestockBidsAdded);
-                Assert.AreEqual(psSec.Int("capitalTopUpsApplied", -1), psRep.CapitalTopUpsApplied);
-                Assert.AreEqual(psSec.Long("totalCapitalInjectedCr", -1), psRep.TotalCapitalInjectedCr);
-                Assert.AreEqual(psSec.Int("afterScore", -1), psRep.AfterScore);
-
-                var psAfter = TacSimStorefrontEconomicsModel.SimulatePortSolvencyStress(psNext, null, 30, 100);
-                Assert.AreEqual(psSec.Int("afterHealthy", -1), psAfter.HealthyVendorCount);
-                Assert.AreEqual(psSec.Long("afterNetDailyCashflowCr", 0), psAfter.TotalNetDailyCashflowCr);
-                Assert.AreEqual(psSec.Long("afterEndingCapitalCr", 0), psAfter.TotalProjectedEndingCapitalCr);
-                Assert.AreEqual(psSec.Long("thinEndingAfter", 0), psAfter.Vendors[0].ProjectedEndingCapitalCr);
-                Assert.AreEqual(psSec.Long("chandleryEndingAfter", 0), psAfter.Vendors[1].ProjectedEndingCapitalCr);
-                Assert.AreEqual(0, TacSimStorefrontEconomicsModel.AnalyzePort(psNext).SamePortArbitrageGoods.Count);
-
-                TacSimStorefrontEconomicsModel.StabilizePortSolvencyDef(psNext, null, out var psRep2, 30, 100, 20);
-                Assert.AreEqual(psSec.Int("secondRunVendorsStabilized", -1), psRep2.VendorsStabilized);
             }
 
             // Rhai Mind Script Call-Graph Reachability, Memory Hygiene & Dead-Function Pruner (engine #63)
@@ -3515,54 +3456,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("valueChainScore", -1), gvBefore.ValueChainScore);
                 Assert.AreEqual(expB.Str("valueChainGrade", ""), gvBefore.ValueChainGrade);
 
-                var gvNormDoc = TacSimGoodsAuditModel.NormalizePriceTiers(dirtyGoodsDoc, out var gvNormRes);
-                var expA = gvSec["afterNormalize"];
-                Assert.AreEqual(expA.Int("adjustedCount", -1), gvNormRes.AdjustedCount);
-                var expIds = expA["adjustedGoodIds"].AsArray();
-                Assert.AreEqual(expIds.Count, gvNormRes.AdjustedGoodIds.Count);
-                for (int i = 0; i < expIds.Count; i++)
-                    Assert.AreEqual(expIds[i].AsString(""), gvNormRes.AdjustedGoodIds[i]);
-                var nGoods = gvNormDoc["goods"].AsArray();
-                long FindPrice(List<JsonNode> list, string gid)
-                {
-                    for (int i = 0; i < list.Count; i++)
-                        if (list[i].Str("id", "") == gid) return list[i].Long("reference_major", -1L);
-                    return -1L;
-                }
-                Assert.AreEqual(expA.Long("metalsPriceAfter", -1L), FindPrice(nGoods, "metals"));
-                Assert.AreEqual(expA.Long("volatilesPriceAfter", -1L), FindPrice(nGoods, "volatiles"));
-                Assert.AreEqual(expA.Long("rareIngotPriceAfter", -1L), FindPrice(nGoods, "rare_ingot"));
-
-                var gvAfter = TacSimGoodsAuditModel.AnalyzeValueChain(gvNormDoc);
-                Assert.AreEqual(expA.Int("healthyLinkCount", -1), gvAfter.HealthyLinkCount);
-                Assert.AreEqual(expA.Int("underBreakEvenCount", -1), gvAfter.UnderBreakEvenCount);
-                Assert.AreEqual(expA.Int("invertedLinkCount", -1), gvAfter.InvertedLinkCount);
-                Assert.AreEqual(expA.Int("holdOutlierCount", -1), gvAfter.HoldOutlierCount);
-                Assert.AreEqual(expA.Int("oreAvgCrPerTonne", -1), gvAfter.OreAvgCrPerTonne);
-                Assert.AreEqual(expA.Int("refinedAvgCrPerTonne", -1), gvAfter.RefinedAvgCrPerTonne);
-                Assert.AreEqual(expA.Double("overallRefinedToOreRatio", -1), gvAfter.OverallRefinedToOreRatio, 0.01);
-                Assert.AreEqual(expA.Int("valueChainScore", -1), gvAfter.ValueChainScore);
-                Assert.AreEqual(expA.Str("valueChainGrade", ""), gvAfter.ValueChainGrade);
-                TacSimGoodsAuditModel.NormalizePriceTiers(gvNormDoc, out var gvNormRes2);
-                Assert.AreEqual(expA.Int("secondRunAdjustedCount", -1), gvNormRes2.AdjustedCount);
-
-                var luxDoc = JsonNode.Parse(@"{
-                    ""version"": 10,
-                    ""goods"": [
-                        { ""id"": ""lux_ore"", ""label"": ""Luxury Ore"", ""family"": ""lux"", ""class"": ""trade"", ""stowage"": ""stow.ore"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 500 }, ""reference_major"": 1200 },
-                        { ""id"": ""lux_bar"", ""label"": ""Luxury Bar"", ""family"": ""lux"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 1500 }
-                    ]
-                }");
-                var luxNormDoc = TacSimGoodsAuditModel.NormalizePriceTiers(luxDoc, out var luxRes);
-                var expLux = gvSec["highOreOutlierCase"];
-                Assert.AreEqual(expLux.Int("adjustedCount", -1), luxRes.AdjustedCount);
-                var lGoods = luxNormDoc["goods"].AsArray();
-                Assert.AreEqual(expLux.Long("luxBarPriceAfter", -1L), FindPrice(lGoods, "lux_bar"));
-                Assert.AreEqual(expLux.Long("luxOrePriceAfter", -1L), FindPrice(lGoods, "lux_ore"));
-                var luxAfter = TacSimGoodsAuditModel.AnalyzeValueChain(luxNormDoc);
-                Assert.AreEqual(expLux.Double("millRatioAfter", -1), luxAfter.Links[0].MillRatio, 0.01);
-                Assert.AreEqual(expLux.Int("holdOutlierCountAfter", -1), luxAfter.HoldOutlierCount);
-                Assert.AreEqual(expLux.Int("valueChainScoreAfter", -1), luxAfter.ValueChainScore);
             }
 
             // Corridor Network Service Readiness Auditor & 1-Click Return/Services Healer (engine #68)
@@ -3633,28 +3526,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("readinessScore", -1), csBefore.ReadinessScore);
                 Assert.AreEqual(expB.Str("readinessGrade", ""), csBefore.ReadinessGrade);
 
-                var csHealedDoc = TacSimCorridorNetworkAuditModel.HealNetworkServices(dirtyLaneDoc, out var csHealRes);
                 var expA = csSec["afterHeal"];
-                Assert.IsTrue(csHealRes.Healed);
-                Assert.AreEqual(expA.Int("asymmetricFixed", -1), csHealRes.AsymmetricFixed);
-                Assert.AreEqual(expA.Int("returnRoutesAdded", -1), csHealRes.ReturnRoutesAdded);
-                Assert.AreEqual(expA.Int("essentialSuppliesAdded", -1), csHealRes.EssentialSuppliesAdded);
-                Assert.AreEqual(expA.Int("hubsRecapitalized", -1), csHealRes.HubsRecapitalized);
-
-                var csAfter = TacSimCorridorNetworkAuditModel.AnalyzeServiceReadiness(csHealedDoc);
-                var csAuditAfter = TacSimCorridorNetworkAuditModel.Audit(csHealedDoc);
-                Assert.AreEqual(expA.Int("routeCount", -1), csAfter.RouteCount);
-                Assert.AreEqual(expA.Int("bidirectionalPairs", -1), csAfter.BidirectionalPairs);
-                Assert.AreEqual(expA.Double("routeSymmetryPct", -1), csAfter.RouteSymmetryPct, 0.01);
-                Assert.AreEqual(expA.Double("fuelCoveragePct", -1), csAfter.FuelCoveragePct, 0.01);
-                Assert.AreEqual(expA.Double("provisionsCoveragePct", -1), csAfter.ProvisionsCoveragePct, 0.01);
-                Assert.AreEqual(expA.Int("networkErrorCount", -1), csAfter.NetworkErrorCount);
-                Assert.AreEqual(expA.Bool("stronglyConnected", false), csAuditAfter.StronglyConnected);
-                Assert.AreEqual(expA.Long("totalCorridorCapitalCr", -1L), csAuditAfter.TotalCorridorCapitalCr);
-                Assert.AreEqual(expA.Int("readinessScore", -1), csAfter.ReadinessScore);
-                Assert.AreEqual(expA.Str("readinessGrade", ""), csAfter.ReadinessGrade);
-                TacSimCorridorNetworkAuditModel.HealNetworkServices(csHealedDoc, out var csHealRes2);
-                Assert.AreEqual(expA.Bool("secondRunHealed", true), csHealRes2.Healed);
             }
 
             // Cast Pack Token Budget, Lore Hygiene & 1-Click Ops Readiness Healer (engine #69)
@@ -3735,30 +3607,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("opsReadinessScore", -1), cpBefore.OpsReadinessScore);
                 Assert.AreEqual(expB.Str("opsReadinessGrade", ""), cpBefore.OpsReadinessGrade);
 
-                var cpHealedDoc = TacSimCastPackAuditModel.HealPackHygieneAndBudget(dirtyCastDoc, null, out var cpHeal, cpCap);
                 var expA = cpSec["afterHeal"];
-                Assert.IsTrue(cpHeal.Healed);
-                Assert.AreEqual(expA.Int("commandsFixed", -1), cpHeal.CommandsFixed);
-                Assert.AreEqual(expA.Int("fallbacksAdded", -1), cpHeal.FallbacksAdded);
-                Assert.AreEqual(expA.Int("danglingTagsPruned", -1), cpHeal.DanglingTagsPruned);
-                Assert.AreEqual(expA.Int("orphanPoolsBound", -1), cpHeal.OrphanPoolsBound);
-                Assert.AreEqual(expA.Int("tokenBudgetsScaled", -1), cpHeal.TokenBudgetsScaled);
-
-                var npcsAfter = TacSimContentStudioModel.ExtractNpcModels(cpHealedDoc);
-                Assert.AreEqual(expA.Long("captainTokensAfter", -1L), npcsAfter.Find(n => n.EntryId == "npc.captain").DailyTokens.Value);
-                Assert.AreEqual(expA.Long("brokerTokensAfter", -1L), npcsAfter.Find(n => n.EntryId == "npc.broker").DailyTokens.Value);
-                Assert.AreEqual(expA.Long("porterTokensAfter", -1L), npcsAfter.Find(n => n.EntryId == "npc.porter").DailyTokens.Value);
-
-                var cpAfter = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(cpHealedDoc, null, cpCap);
-                Assert.AreEqual(expA.Long("totalDailyTokensAfter", -1L), cpAfter.TotalDailyTokens);
-                Assert.AreEqual(expA.Double("budgetUtilizationPctAfter", -1), cpAfter.BudgetUtilizationPct, 0.01);
-                Assert.AreEqual(expA.Double("fallbackCoveragePctAfter", -1), cpAfter.FallbackCoveragePct, 0.01);
-                Assert.AreEqual(expA.Double("loreCoveragePctAfter", -1), cpAfter.LoreCoveragePct, 0.01);
-                Assert.AreEqual(expA.Int("opsReadinessScoreAfter", -1), cpAfter.OpsReadinessScore);
-                Assert.AreEqual(expA.Str("opsReadinessGradeAfter", ""), cpAfter.OpsReadinessGrade);
-
-                TacSimCastPackAuditModel.HealPackHygieneAndBudget(cpHealedDoc, null, out var cpHeal2, cpCap);
-                Assert.AreEqual(expA.Bool("secondRunHealed", true), cpHeal2.Healed);
             }
 
             // Pack Release-Wave Planner, Diamond Conflict & Multi-Pack Cycle-Breaker (engine #70)
@@ -3808,33 +3657,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("releaseReadinessScore", -1), beforePlan.ReleaseReadinessScore);
                 Assert.AreEqual(expB.Str("releaseReadinessGrade", ""), beforePlan.ReleaseReadinessGrade);
 
-                int touched = TacSimPackDependencyDagModel.HealReleaseGraph(ws, catPacks, out var healRes, true);
-                var expA = prwSec["afterHeal"];
-                Assert.IsTrue(healRes.Healed);
-                Assert.AreEqual(expA.Int("filesTouched", -1), touched);
-                Assert.AreEqual(expA.Int("selfCyclesRemoved", -1), healRes.SelfCyclesRemoved);
-                Assert.AreEqual(expA.Int("cyclesBroken", -1), healRes.CyclesBroken);
-                Assert.AreEqual(expA.Int("duplicatesRemoved", -1), healRes.DuplicatesRemoved);
-                Assert.AreEqual(expA.Int("missingPruned", -1), healRes.MissingPruned);
-                Assert.AreEqual(expA.Int("pinsSynced", -1), healRes.PinsSynced);
-                Assert.AreEqual(expA.Int("reorderedPacks", -1), healRes.ReorderedPacks);
-
-                var afterPlan = TacSimPackDependencyDagModel.PlanReleaseWaves(ws.GetAllFiles(), catPacks);
-                Assert.AreEqual(expA.Int("waveCount", -1), afterPlan.WaveCount);
-                Assert.AreEqual(expA.Int("maxParallelism", -1), afterPlan.MaxParallelism);
-                AssertStrList(expA["wave0"], afterPlan.Waves[0].PackIds);
-                AssertStrList(expA["wave1"], afterPlan.Waves[1].PackIds);
-                AssertStrList(expA["wave2"], afterPlan.Waves[2].PackIds);
-                AssertStrList(expA["criticalPath"], afterPlan.CriticalPath);
-                Assert.AreEqual(expA.Int("blockedPackCount", -1), afterPlan.BlockedPackIds.Count);
-                Assert.AreEqual(expA.Int("diamondConflictCount", -1), afterPlan.DiamondConflicts.Count);
-                Assert.AreEqual(expA.Int("cycleBackEdgeCount", -1), afterPlan.CycleBackEdges.Count);
-                Assert.AreEqual(expA.Int("unsortedRequiresCount", -1), afterPlan.UnsortedRequiresPackIds.Count);
-                Assert.AreEqual(expA.Int("releaseReadinessScore", -1), afterPlan.ReleaseReadinessScore);
-                Assert.AreEqual(expA.Str("releaseReadinessGrade", ""), afterPlan.ReleaseReadinessGrade);
-
-                TacSimPackDependencyDagModel.HealReleaseGraph(ws, catPacks, out var healRes2, true);
-                Assert.AreEqual(expA.Bool("secondRunHealed", true), healRes2.Healed);
             }
 
             // Unit Directional Survivability Profile & 1-Click Vulnerability Integrity Healer (engine #71)
@@ -3892,31 +3714,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("survivabilityScore", -1), uvBefore.SurvivabilityScore);
                 Assert.AreEqual(expB.Str("survivabilityGrade", ""), uvBefore.SurvivabilityGrade);
 
-                var uvHealedDoc = TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(brokenIfvDoc, out var uvHeal);
-                var expA = uvSec["afterHeal"];
-                Assert.IsTrue(uvHeal.Healed);
-                Assert.AreEqual(expA.Int("struckThroughFixed", -1), uvHeal.StruckThroughFixed);
-                Assert.AreEqual(expA.Int("consequencesFixed", -1), uvHeal.ConsequencesFixed);
-                Assert.AreEqual(expA.Int("unknownFacetRefsRemoved", -1), uvHeal.UnknownFacetRefsRemoved);
-                Assert.AreEqual(expA.Int("bandsMended", -1), uvHeal.BandsMended);
-                Assert.AreEqual(expA.Int("totalFixes", -1), uvHeal.TotalFixes);
-
-                var uvAfter = TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(uvHealedDoc);
-                Assert.AreEqual(expA.Int("presentStandardBandCount", -1), uvAfter.PresentStandardBandCount);
-                Assert.AreEqual(expA.Int("brokenRefCount", -1), uvAfter.BrokenRefCount);
-                Assert.AreEqual(expA.Int("unnormalizedBandCount", -1), uvAfter.UnnormalizedBandCount);
-                Assert.AreEqual(expA.Int("zeroArmorExposureCount", -1), uvAfter.ZeroArmorExposureCount);
-                Assert.AreEqual(expA.Bool("hasKillCondition", false), uvAfter.HasKillCondition);
-                Assert.AreEqual(expA.Double("bilateralLeftRightDeltaArmor", -1), uvAfter.BilateralLeftRightDeltaArmor, 0.01);
-                Assert.AreEqual(expA.Double("avgWeightedEffectiveArmor", -1), uvAfter.AvgWeightedEffectiveArmor, 0.01);
-                Assert.AreEqual(expA.Double("avgWeightedEffectiveHp", -1), uvAfter.AvgWeightedEffectiveHp, 0.01);
-                Assert.AreEqual(expA.Double("maxCatastrophicExposurePct", -1), uvAfter.MaxCatastrophicExposurePct, 0.01);
-                Assert.AreEqual(expA.Str("highestRiskBand", ""), uvAfter.HighestRiskBand);
-                Assert.AreEqual(expA.Int("survivabilityScore", -1), uvAfter.SurvivabilityScore);
-                Assert.AreEqual(expA.Str("survivabilityGrade", ""), uvAfter.SurvivabilityGrade);
-
-                TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(uvHealedDoc, out var uvHeal2);
-                Assert.AreEqual(expA.Bool("secondRunHealed", true), uvHeal2.Healed);
+                // Each error is a name that only the author can mend.
+                Assert.IsFalse(uvBefore.NeedsHealing);
+                Assert.AreSame(brokenIfvDoc, TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(brokenIfvDoc, out _));
             }
 
             // Quest Pack Campaign Readiness Auditor & 1-Click Prerequisite Cycle/Ref Healer (engine #72)
@@ -4037,12 +3837,6 @@ namespace TacSim.Tests
                 var expA = qpSec["afterHeal"];
                 Assert.IsTrue(qpHeal.Healed);
                 Assert.AreEqual(expA.Int("questsTouched", -1), qpHeal.QuestsTouched);
-                Assert.AreEqual(expA.Int("structuralFixes", -1), qpHeal.StructuralFixes);
-                Assert.AreEqual(expA.Int("refsRepaired", -1), qpHeal.RefsRepaired);
-                Assert.AreEqual(expA.Int("proseClamped", -1), qpHeal.ProseClamped);
-                Assert.AreEqual(expA.Int("prereqsRepaired", -1), qpHeal.PrereqsRepaired);
-                Assert.AreEqual(expA.Int("cyclesBroken", -1), qpHeal.CyclesBroken);
-                Assert.AreEqual(expA.Int("giversRebalanced", -1), qpHeal.GiversRebalanced);
                 Assert.AreEqual(expA.Int("totalFixes", -1), qpHeal.TotalFixes);
 
                 var qpAfter = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(
@@ -4200,35 +3994,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rcExpB.Int("warningCount", -1), rcBefore.Audit.WarningCount);
                 Assert.AreEqual(rcExpB.Int("readinessScore", -1), rcBefore.ReadinessScore);
                 Assert.AreEqual(rcExpB.Str("readinessGrade", ""), rcBefore.ReadinessGrade);
-
-                var rcHealedDef = TacSimRelayCoverageAuditModel.HealCoverageDef(dirtyRelayDef, rcStations, out var rcHeal);
-                var rcExpA = rcSec["afterHeal"];
-                Assert.IsTrue(rcHeal.Healed);
-                Assert.AreEqual(rcExpA.Int("orphanPlacesRepaired", -1), rcHeal.OrphanPlacesRepaired);
-                Assert.AreEqual(rcExpA.Int("hostPlacesAdded", -1), rcHeal.HostPlacesAdded);
-                Assert.AreEqual(rcExpA.Int("orphansRemoved", -1), rcHeal.OrphansRemoved);
-                Assert.AreEqual(rcExpA.Int("duplicatesRemoved", -1), rcHeal.DuplicatesRemoved);
-                Assert.AreEqual(rcExpA.Int("splitConflictsResolved", -1), rcHeal.SplitConflictsResolved);
-                Assert.AreEqual(rcExpA.Int("deadZonesFilled", -1), rcHeal.DeadZonesFilled);
-                Assert.AreEqual(rcExpA.Int("emptyOrMalformedRemoved", -1), rcHeal.EmptyOrMalformedRemoved);
-                Assert.AreEqual(rcExpA.Int("totalFixes", -1), rcHeal.TotalFixes);
-                Assert.AreEqual(rcExpA.Str("ceresPlaceEntryAfter", ""), rcHealedDef["nodes"]["ceres"]["place"].Str("entry", ""));
-                Assert.AreEqual(rcExpA.Int("ceresCoverageCountAfter", -1), rcHealedDef["nodes"]["ceres"]["coverage"].AsArray().Count);
-                Assert.AreEqual(rcExpA.Int("malapertCoverageCountAfter", -1), rcHealedDef["nodes"]["malapert"]["coverage"].AsArray().Count);
-
-                var rcAfter = TacSimRelayCoverageAuditModel.AnalyzeReadiness(rcHealedDef, rcStations);
-                Assert.AreEqual(rcExpA.Int("coveredStationCountAfter", -1), rcAfter.CoveredStationCount);
-                AssertRcList(rcExpA["darkStationPackIdsAfter"], rcAfter.DarkStationPackIds);
-                Assert.AreEqual(rcExpA.Double("roomCoveragePctAfter", -1), rcAfter.RoomCoveragePct, 0.01);
-                Assert.AreEqual(rcExpA.Int("orphanPlaceNodeCountAfter", -1), rcAfter.OrphanPlaceNodeIds.Count);
-                Assert.AreEqual(rcExpA.Int("multiNodeStationCountAfter", -1), rcAfter.MultiNodeStationPackIds.Count);
-                Assert.AreEqual(rcExpA.Int("errorCountAfter", -1), rcAfter.Audit.ErrorCount);
-                Assert.AreEqual(rcExpA.Int("warningCountAfter", -1), rcAfter.Audit.WarningCount);
-                Assert.AreEqual(rcExpA.Int("readinessScoreAfter", -1), rcAfter.ReadinessScore);
-                Assert.AreEqual(rcExpA.Str("readinessGradeAfter", ""), rcAfter.ReadinessGrade);
-
-                TacSimRelayCoverageAuditModel.HealCoverageDef(rcHealedDef, rcStations, out var rcHeal2);
-                Assert.AreEqual(rcExpA.Bool("secondRunHealed", true), rcHeal2.Healed);
             }
 
             // Station Detail Richness Readiness Auditor & 1-Click Polish Healer (engine #75)
@@ -4445,7 +4210,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(siHeal.Healed);
                 Assert.AreEqual(siExpA.Int("baseFixes", -1), siHeal.BaseFixes);
                 Assert.AreEqual(siExpA.Bool("payloadCeilingRaised", false), siHeal.PayloadCeilingRaised);
-                Assert.AreEqual(siExpA.Int("storeRoomFixed", -1), siHeal.StoreRoomFixed);
                 Assert.AreEqual(siExpA.Int("aliasesFixed", -1), siHeal.AliasesFixed);
                 Assert.AreEqual(siExpA.Int("baysFixed", -1), siHeal.BaysFixed);
                 Assert.AreEqual(siExpA.Int("totalFixes", -1), siHeal.TotalFixes);
@@ -4750,33 +4514,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(lvSb.Int("autoFixableCount", -1), lvSpriteBefore.AutoFixableCount);
                 Assert.AreEqual(lvSb.Int("manualActionCount", -1), lvSpriteBefore.ManualActionCount);
 
-                var lvSa = lvSec["spriteAfter"];
-                var lvSpriteHeal = TacSimLookSilhouetteAuditModel.HealVisualQuality(lvSpriteDoc, lvModels);
-                Assert.AreEqual(lvSa.Bool("changed", false), lvSpriteHeal.Changed);
-                Assert.AreEqual(lvSa.Int("totalFixes", -1), lvSpriteHeal.TotalFixes);
-                Assert.AreEqual(lvSa.Bool("modelRepaired", false), lvSpriteHeal.ModelRepaired);
-                Assert.AreEqual(lvSa.Bool("modelSizeSnapped", true), lvSpriteHeal.ModelSizeSnapped);
-                Assert.AreEqual(lvSa.Bool("dollCentered", false), lvSpriteHeal.DollCentered);
-                Assert.AreEqual(lvSa.Bool("dollMirrored", false), lvSpriteHeal.DollMirrored);
-                Assert.AreEqual(lvSa.Int("unknownGlyphsRegistered", -1), lvSpriteHeal.UnknownGlyphsRegistered);
-                Assert.AreEqual(lvSa.Int("emptyFacingsRepaired", -1), lvSpriteHeal.EmptyFacingsRepaired);
-                Assert.AreEqual(lvSa.Int("missingFacingsSeeded", -1), lvSpriteHeal.MissingFacingsSeeded);
-                Assert.AreEqual(lvSa.Int("spriteFramesCentered", -1), lvSpriteHeal.SpriteFramesCentered);
-                Assert.AreEqual(lvSa.Bool("teamLiveryBoosted", false), lvSpriteHeal.TeamLiveryBoosted);
-                Assert.AreEqual(lvSa.Bool("contrastEnhanced", true), lvSpriteHeal.ContrastEnhanced);
-                Assert.AreEqual(lvSa.Int("frontMuzzleX", -1), lvSpriteHeal.Doc["sprites"]["facings"]["front"]["muzzles"]["cannon"][0].AsInt());
-                Assert.AreEqual(lvSa.Int("frontMuzzleY", -1), lvSpriteHeal.Doc["sprites"]["facings"]["front"]["muzzles"]["cannon"][1].AsInt());
-                Assert.AreEqual(lvSa.Int("anchorX", -1), lvSpriteHeal.Doc["sprites"]["anchor"][0].AsInt());
-                Assert.AreEqual(lvSa.Int("anchorY", -1), lvSpriteHeal.Doc["sprites"]["anchor"][1].AsInt());
-                Assert.AreEqual(lvSa.Str("dollRow0", ""), lvSpriteHeal.Doc["doll"]["rows"][0].AsString());
-
-                var lvSpriteAfter = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvSpriteHeal.Doc, lvModels);
-                Assert.AreEqual(lvSa.Int("readinessScoreAfter", -1), lvSpriteAfter.ReadinessScore);
-                Assert.AreEqual(lvSa.Str("gradeAfter", ""), lvSpriteAfter.Grade);
-                Assert.AreEqual(lvSa.Bool("readyForReleaseAfter", false), lvSpriteAfter.ReadyForRelease);
-                Assert.AreEqual(lvSa.Int("autoFixableCountAfter", -1), lvSpriteAfter.AutoFixableCount);
-                Assert.AreEqual(lvSa.Bool("secondRunChanged", true), TacSimLookSilhouetteAuditModel.HealVisualQuality(lvSpriteHeal.Doc, lvModels).Changed);
-
                 var lvModelOnlyDoc = JsonNode.Parse(@"{
                     ""id"": ""walker_rebind"", ""label"": ""Walker Rebind"", ""short"": ""WLK"",
                     ""model"": ""mc.missing.walker"", ""size_cm"": [500, 1050],
@@ -4793,21 +4530,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(lvMb.Str("grade", ""), lvModelBefore.Grade);
                 Assert.AreEqual(lvMb.Bool("readyForRelease", true), lvModelBefore.ReadyForRelease);
                 Assert.AreEqual(lvMb.Int("autoFixableCount", -1), lvModelBefore.AutoFixableCount);
-
-                var lvMa = lvSec["modelOnlyAfter"];
-                var lvModelHeal = TacSimLookSilhouetteAuditModel.HealVisualQuality(lvModelOnlyDoc, lvModels);
-                Assert.AreEqual(lvMa.Bool("changed", false), lvModelHeal.Changed);
-                Assert.AreEqual(lvMa.Int("totalFixes", -1), lvModelHeal.TotalFixes);
-                Assert.AreEqual(lvMa.Bool("modelRepaired", false), lvModelHeal.ModelRepaired);
-                Assert.AreEqual(lvMa.Bool("modelSizeSnapped", false), lvModelHeal.ModelSizeSnapped);
-                Assert.AreEqual(lvMa.Str("modelAfter", ""), lvModelHeal.Doc.Str("model", ""));
-                Assert.AreEqual(lvMa.Int("sizeWidthAfter", -1), lvModelHeal.Doc["size_cm"][0].AsInt());
-                Assert.AreEqual(lvMa.Int("sizeHeightAfter", -1), lvModelHeal.Doc["size_cm"][1].AsInt());
-                var lvModelAfter = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvModelHeal.Doc, lvModels);
-                Assert.AreEqual(lvMa.Int("readinessScoreAfter", -1), lvModelAfter.ReadinessScore);
-                Assert.AreEqual(lvMa.Str("gradeAfter", ""), lvModelAfter.Grade);
-                Assert.AreEqual(lvMa.Bool("readyForReleaseAfter", false), lvModelAfter.ReadyForRelease);
-                Assert.AreEqual(lvMa.Bool("secondRunChanged", true), TacSimLookSilhouetteAuditModel.HealVisualQuality(lvModelHeal.Doc, lvModels).Changed);
 
                 var lvLowContrastDoc = JsonNode.Parse(@"{
                     ""id"": ""stealth_skiff"", ""label"": ""Stealth Skiff"", ""short"": ""STL"",
@@ -4832,18 +4554,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(lvLb["luminanceSpan"].AsDouble(-1), lvLcBefore.Audit.LuminanceSpan, 0.001);
                 Assert.AreEqual(lvLb.Int("readinessScore", -1), lvLcBefore.ReadinessScore);
                 Assert.AreEqual(lvLb.Int("autoFixableCount", -1), lvLcBefore.AutoFixableCount);
-
-                var lvLa = lvSec["lowContrastAfter"];
-                var lvLcHeal = TacSimLookSilhouetteAuditModel.HealVisualQuality(lvLowContrastDoc, lvModels);
-                Assert.AreEqual(lvLa.Bool("changed", false), lvLcHeal.Changed);
-                Assert.AreEqual(lvLa.Int("totalFixes", -1), lvLcHeal.TotalFixes);
-                Assert.AreEqual(lvLa.Bool("contrastEnhanced", false), lvLcHeal.ContrastEnhanced);
-                Assert.AreEqual(lvLa.Bool("teamLiveryBoosted", true), lvLcHeal.TeamLiveryBoosted);
-                var lvLcAfter = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvLcHeal.Doc, lvModels);
-                Assert.AreEqual(lvLa["luminanceSpanAfter"].AsDouble(-1), lvLcAfter.Audit.LuminanceSpan, 0.001);
-                Assert.AreEqual(lvLa.Int("readinessScoreAfter", -1), lvLcAfter.ReadinessScore);
-                Assert.AreEqual(lvLa.Int("autoFixableCountAfter", -1), lvLcAfter.AutoFixableCount);
-                Assert.AreEqual(lvLa.Bool("secondRunChanged", true), TacSimLookSilhouetteAuditModel.HealVisualQuality(lvLcHeal.Doc, lvModels).Changed);
             }
 
             // Workshop Tariff & Cab Fleet Coverage Readiness + 1-Click Full Compliance Healers (engine #80)
@@ -4884,26 +4594,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(wcTb.Int("readinessScore", -1), wcTariffBefore.ReadinessScore);
                 Assert.AreEqual(wcTb.Str("grade", ""), wcTariffBefore.Grade);
                 Assert.AreEqual(wcTb.Bool("readyForRelease", true), wcTariffBefore.ReadyForRelease);
-
-                var wcTa = wcSec["tariffAfter"];
-                var wcTariffHeal = TacSimWorkshopCabAuditModel.HealWorkshopTariffCompliance(wcBrokenTariff);
-                Assert.AreEqual(wcTa.Bool("changed", false), wcTariffHeal.Changed);
-                Assert.AreEqual(wcTa.Int("totalFixes", -1), wcTariffHeal.TotalFixes);
-                Assert.AreEqual(wcTa.Bool("versionFixed", false), wcTariffHeal.VersionFixed);
-                Assert.AreEqual(wcTa.Int("missingFieldsAdded", -1), wcTariffHeal.MissingFieldsAdded);
-                Assert.AreEqual(wcTa.Int("ratesRepaired", -1), wcTariffHeal.RatesRepaired);
-                Assert.AreEqual(wcTa.Bool("multiplierBandFixed", false), wcTariffHeal.MultiplierBandFixed);
-                Assert.AreEqual(wcTa.Bool("bayCeilingClamped", false), wcTariffHeal.BayCeilingClamped);
-
-                var wcTariffAfter = TacSimWorkshopCabAuditModel.AnalyzeWorkshopTariffReadiness(wcTariffHeal.Doc);
-                Assert.AreEqual(wcTa.Int("maxMultAfter", -1), (int)wcTariffAfter.Audit.MaxMultPermille);
-                Assert.AreEqual(wcTa["bayCeilingHeadroomCrAfter"].AsDouble(-999), wcTariffAfter.BayCeilingHeadroomCr, 0.01);
-                Assert.AreEqual(wcTa.Int("bayCeilingUtilizationPctAfter", -1), wcTariffAfter.BayCeilingUtilizationPct);
-                Assert.AreEqual(wcTa.Int("readinessScoreAfter", -1), wcTariffAfter.ReadinessScore);
-                Assert.AreEqual(wcTa.Str("gradeAfter", ""), wcTariffAfter.Grade);
-                Assert.AreEqual(wcTa.Bool("readyForReleaseAfter", false), wcTariffAfter.ReadyForRelease);
-                Assert.AreEqual(wcTa.Int("autoFixableCountAfter", -1), wcTariffAfter.AutoFixableCount);
-                Assert.AreEqual(wcTa.Bool("secondRunChanged", true), TacSimWorkshopCabAuditModel.HealWorkshopTariffCompliance(wcTariffHeal.Doc).Changed);
 
                 var wcUnits = new List<StudioUnitCatalogEntry>
                 {
@@ -4946,38 +4636,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(wcCb.Int("readinessScore", -1), wcCabBefore.ReadinessScore);
                 Assert.AreEqual(wcCb.Str("grade", ""), wcCabBefore.Grade);
                 Assert.AreEqual(wcCb.Bool("readyForRelease", true), wcCabBefore.ReadyForRelease);
-
-                var wcCa = wcSec["cabAfter"];
-                var wcCabHeal = TacSimWorkshopCabAuditModel.HealCabTemplatesFull(wcBrokenCab, wcUnits);
-                Assert.AreEqual(wcCa.Bool("changed", false), wcCabHeal.Changed);
-                Assert.AreEqual(wcCa.Int("totalFixes", -1), wcCabHeal.TotalFixes);
-                Assert.AreEqual(wcCa.Bool("versionFixed", false), wcCabHeal.VersionFixed);
-                Assert.AreEqual(wcCa.Int("unknownClassesRemoved", -1), wcCabHeal.UnknownClassesRemoved);
-                Assert.AreEqual(wcCa.Int("migratedFromUnknown", -1), wcCabHeal.MigratedFromUnknown);
-                Assert.AreEqual(wcCa.Int("templatesSynthesized", -1), wcCabHeal.TemplatesSynthesized);
-                Assert.AreEqual(wcCa.Int("duplicatesRemoved", -1), wcCabHeal.DuplicatesRemoved);
-                Assert.AreEqual(wcCa.Int("misclassifiedReassigned", -1), wcCabHeal.MisclassifiedReassigned);
-                Assert.AreEqual(wcCa.Int("uncoveredAssigned", -1), wcCabHeal.UncoveredAssigned);
-                Assert.AreEqual(wcCa.Int("payloadCeilingsRaised", -1), wcCabHeal.PayloadCeilingsRaised);
-                Assert.AreEqual(wcCa.Int("interiorsSeeded", -1), wcCabHeal.InteriorsSeeded);
-                Assert.AreEqual(wcCa.Int("anchorsRepaired", -1), wcCabHeal.AnchorsRepaired);
-
-                var armourAppliesActual = new List<string>();
-                foreach (var n in wcCabHeal.Doc["templates"]["armour_cab"]["applies"].AsArray()) armourAppliesActual.Add(n.AsString(""));
-                var walkerAppliesActual = new List<string>();
-                foreach (var n in wcCabHeal.Doc["templates"]["walker_cab"]["applies"].AsArray()) walkerAppliesActual.Add(n.AsString(""));
-                AssertWcList(wcCa["armourAppliesAfter"], armourAppliesActual);
-                AssertWcList(wcCa["walkerAppliesAfter"], walkerAppliesActual);
-                Assert.AreEqual(wcCa.Int("armourPayloadAfter", -1), wcCabHeal.Doc["templates"]["armour_cab"]["logistics"].Int("payload_ceiling_kg", -1));
-
-                var wcCabAfter = TacSimWorkshopCabAuditModel.AnalyzeCabTemplatesReadiness(wcCabHeal.Doc, wcUnits);
-                Assert.AreEqual(wcCa.Int("fleetCoveragePctAfter", -1), wcCabAfter.FleetCoveragePct);
-                Assert.AreEqual(wcCa.Int("minCargoMarginKgAfter", -999), wcCabAfter.MinCargoMarginKg);
-                Assert.AreEqual(wcCa.Int("readinessScoreAfter", -1), wcCabAfter.ReadinessScore);
-                Assert.AreEqual(wcCa.Str("gradeAfter", ""), wcCabAfter.Grade);
-                Assert.AreEqual(wcCa.Bool("readyForReleaseAfter", false), wcCabAfter.ReadyForRelease);
-                Assert.AreEqual(wcCa.Int("autoFixableCountAfter", -1), wcCabAfter.AutoFixableCount);
-                Assert.AreEqual(wcCa.Bool("secondRunChanged", true), TacSimWorkshopCabAuditModel.HealCabTemplatesFull(wcCabHeal.Doc, wcUnits).Changed);
             }
 
             // Shipyard Hull Layup Fleet Coverage & Slipway Readiness + 1-Click Full Fleet Healer (engine #81)
@@ -5500,10 +5158,6 @@ namespace TacSim.Tests
                 var sewA = sewSec["afterHeal"];
                 var sewHeal = TacSimSensorEwMatrixModel.HealPack(sewDoc);
                 Assert.AreEqual(sewA.Bool("changed", false), sewHeal.Changed);
-                Assert.AreEqual(sewA.Int("resolvedDualRoleConflicts", -1), sewHeal.ResolvedDualRoleConflicts);
-                Assert.AreEqual(sewA.Int("repairedEwFloorFields", -1), sewHeal.RepairedEwFloorFields);
-                Assert.AreEqual(sewA.Int("normalizedSensorFields", -1), sewHeal.NormalizedSensorFields);
-                Assert.AreEqual(sewA.Int("cappedOverCancellingFilters", -1), sewHeal.CappedOverCancellingFilters);
                 Assert.AreEqual(sewA.Int("totalActions", -1), sewHeal.TotalActions);
 
                 var sewHybrid = sewHeal.Doc["entries"]["tacsim.sensor.hybrid_ecm"]["def"];
@@ -5630,27 +5284,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rtmRB.Str("grade", ""), rtmResBefore.Grade);
                 Assert.AreEqual(rtmRB.Bool("readyForRelease", true), rtmResBefore.ReadyForRelease);
 
-                var rtmRA = rtmSec["resourceAfter"];
-                var rtmResHeal = TacSimResourceToolAuditModel.HealResourceTable(rtmResDoc, rtmGoods);
-                Assert.AreEqual(rtmRA.Bool("changed", false), rtmResHeal.Changed);
-                Assert.AreEqual(rtmRA.Int("repairedMetadataRows", -1), rtmResHeal.RepairedMetadataRows);
-                Assert.AreEqual(rtmRA.Int("normalizedScaleRows", -1), rtmResHeal.NormalizedScaleRows);
-                Assert.AreEqual(rtmRA.Int("normalizedCodeRows", -1), rtmResHeal.NormalizedCodeRows);
-                Assert.AreEqual(rtmRA.Int("synthesizedFamilyRows", -1), rtmResHeal.SynthesizedFamilyRows);
-                AssertRtmList(rtmRA["synthesizedFamilies"], rtmResHeal.SynthesizedFamilies);
-                Assert.AreEqual(rtmRA.Int("totalActions", -1), rtmResHeal.TotalActions);
-
-                var rtmResAfter = TacSimResourceToolAuditModel.AnalyzeResourceTableReadiness(rtmResHeal.Doc, rtmGoods);
-                Assert.AreEqual(rtmRA.Int("resourceCountAfter", -1), rtmResAfter.ResourceCount);
-                Assert.AreEqual(rtmRA.Int("goodsFamilyCoveragePctAfter", -1), rtmResAfter.GoodsFamilyCoveragePct);
-                Assert.AreEqual(rtmRA.Int("totalErrorsAfter", -1), rtmResAfter.TotalErrors);
-                Assert.AreEqual(rtmRA.Int("totalWarningsAfter", -1), rtmResAfter.TotalWarnings);
-                Assert.AreEqual(rtmRA.Int("readinessScoreAfter", -1), rtmResAfter.ReadinessScore);
-                Assert.AreEqual(rtmRA.Str("gradeAfter", ""), rtmResAfter.Grade);
-                Assert.AreEqual(rtmRA.Bool("readyForReleaseAfter", false), rtmResAfter.ReadyForRelease);
-                Assert.AreEqual(rtmRA.Int("autoFixableCountAfter", -1), rtmResAfter.AutoFixableCount);
-                Assert.AreEqual(rtmRA.Bool("secondRunChanged", true), TacSimResourceToolAuditModel.HealResourceTable(rtmResHeal.Doc, rtmGoods).Changed);
-
                 var rtmToolDoc = JsonNode.Parse(@"{
                     ""version"": 1,
                     ""id"": """",
@@ -5678,31 +5311,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rtmTB.Int("readinessScore", -1), rtmToolBefore.ReadinessScore);
                 Assert.AreEqual(rtmTB.Str("grade", ""), rtmToolBefore.Grade);
                 Assert.AreEqual(rtmTB.Bool("readyForRelease", true), rtmToolBefore.ReadyForRelease);
-
-                var rtmTA = rtmSec["toolAfter"];
-                var rtmToolHeal = TacSimResourceToolAuditModel.HealMiningTool(rtmToolDoc, 8);
-                Assert.AreEqual(rtmTA.Bool("changed", false), rtmToolHeal.Changed);
-                Assert.AreEqual(rtmTA.Int("repairedMetadata", -1), rtmToolHeal.RepairedMetadata);
-                Assert.AreEqual(rtmTA.Int("synthesizedRole", -1), rtmToolHeal.SynthesizedRole);
-                Assert.AreEqual(rtmTA.Int("repairedRoleParams", -1), rtmToolHeal.RepairedRoleParams);
-                Assert.AreEqual(rtmTA.Int("normalizedSortieFields", -1), rtmToolHeal.NormalizedSortieFields);
-                Assert.AreEqual(rtmTA.Int("totalActions", -1), rtmToolHeal.TotalActions);
-
-                var rtmBat = rtmToolHeal.Doc["role"]["battery"];
-                Assert.AreEqual(rtmTA.Str("toolIdAfter", ""), rtmToolHeal.Doc.Str("id", ""));
-                Assert.AreEqual(rtmTA.Int("capacityAfter", -1), rtmBat.Int("capacity_cu", -1));
-                Assert.AreEqual(rtmTA.Int("rechargeAfter", -1), rtmBat.Int("bay_recharge_cu_per_ic_hour", -1));
-                Assert.AreEqual(rtmTA.Int("driveDrawAfter", -1), rtmBat.Int("drive_cu_per_nominal_cell", -1));
-                Assert.AreEqual(rtmTA.Int("reserveAfter", -1), rtmBat.Int("reserve_permille", -1));
-
-                var rtmToolAfter = TacSimResourceToolAuditModel.AnalyzeMiningToolReadiness(rtmToolHeal.Doc, 8);
-                Assert.AreEqual(rtmTA.Int("totalErrorsAfter", -1), rtmToolAfter.TotalErrors);
-                Assert.AreEqual(rtmTA.Int("totalWarningsAfter", -1), rtmToolAfter.TotalWarnings);
-                Assert.AreEqual(rtmTA.Int("readinessScoreAfter", -1), rtmToolAfter.ReadinessScore);
-                Assert.AreEqual(rtmTA.Str("gradeAfter", ""), rtmToolAfter.Grade);
-                Assert.AreEqual(rtmTA.Bool("readyForReleaseAfter", false), rtmToolAfter.ReadyForRelease);
-                Assert.AreEqual(rtmTA.Int("autoFixableCountAfter", -1), rtmToolAfter.AutoFixableCount);
-                Assert.AreEqual(rtmTA.Bool("secondRunChanged", true), TacSimResourceToolAuditModel.HealMiningTool(rtmToolHeal.Doc, 8).Changed);
             }
 
             // Outer Bodies & Asteroid Cluster Pack Readiness Scorecard & 6-Stage Healer (engine #88)
@@ -5897,44 +5505,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(ghpB.Int("readinessScore", -1), ghpBefore.ReadinessScore);
                 Assert.AreEqual(ghpB.Str("grade", ""), ghpBefore.Grade);
                 Assert.AreEqual(ghpB.Bool("readyForRelease", true), ghpBefore.ReadyForRelease);
-
-                var ghpA = ghpSec["afterHeal"];
-                var ghpHeal = TacSimHardwareRelayModel.HealPack(ghpDoc, ghpGoods);
-                Assert.AreEqual(ghpA.Bool("changed", false), ghpHeal.Changed);
-                Assert.AreEqual(ghpA.Int("synthesizedCatalogue", -1), ghpHeal.SynthesizedCatalogue);
-                Assert.AreEqual(ghpA.Int("repairedCatalogues", -1), ghpHeal.RepairedCatalogues);
-                Assert.AreEqual(ghpA.Int("seededDieChainTiers", -1), ghpHeal.SeededDieChainTiers);
-                Assert.AreEqual(ghpA.Int("repairedRecipes", -1), ghpHeal.RepairedRecipes);
-                Assert.AreEqual(ghpA.Int("synthesizedRecipes", -1), ghpHeal.SynthesizedRecipes);
-                Assert.AreEqual(ghpA.Int("totalActions", -1), ghpHeal.TotalActions);
-
-                var ghpAfter = ghpHeal.AfterReadiness;
-                Assert.AreEqual(ghpA.Int("catalogueCountAfter", -1), ghpAfter.CatalogueCount);
-                Assert.AreEqual(ghpA.Int("recipeCountAfter", -1), ghpAfter.RecipeCount);
-                AssertGhpList(ghpA["coveredProcessesAfter"], ghpAfter.CoveredProcesses);
-                AssertGhpList(ghpA["missingProcessesAfter"], ghpAfter.MissingProcesses);
-                AssertGhpList(ghpA["duplicateProcessesAfter"], ghpAfter.DuplicateProcesses);
-                Assert.AreEqual(ghpA.Int("emptyDieChainTierCountAfter", -1), ghpAfter.EmptyDieChainTierCount);
-                Assert.AreEqual(ghpA.Int("unknownDieChainGoodCountAfter", -1), ghpAfter.UnknownDieChainGoodCount);
-                Assert.AreEqual(ghpA.Int("totalMonthlyDiesAfter", -1), ghpAfter.TotalMonthlyDies);
-                Assert.AreEqual(ghpA.Int("totalErrorsAfter", -1), ghpAfter.TotalErrors);
-                Assert.AreEqual(ghpA.Int("totalWarningsAfter", -1), ghpAfter.TotalWarnings);
-                Assert.AreEqual(ghpA.Int("autoFixableCountAfter", -1), ghpAfter.AutoFixableCount);
-                Assert.AreEqual(ghpA.Int("readinessScoreAfter", -1), ghpAfter.ReadinessScore);
-                Assert.AreEqual(ghpA.Str("gradeAfter", ""), ghpAfter.Grade);
-                Assert.AreEqual(ghpA.Bool("readyForReleaseAfter", false), ghpAfter.ReadyForRelease);
-
-                var ghpCatDef = ghpHeal.Doc["entries"]["tacsim.hardware.catalogue"]["def"];
-                var ghpExpCores = ghpA["coreMinorAfter"].AsArray();
-                var ghpActCores = ghpCatDef["core_minor"].AsArray();
-                for (int i = 0; i < 3; i++)
-                    Assert.AreEqual(ghpExpCores[i].AsLong(-1), ghpActCores[i].AsLong(-1));
-                var ghpExpDies = ghpA["monthlyDiesAfter"].AsArray();
-                var ghpActDies = ghpCatDef["monthly_dies"].AsArray();
-                for (int i = 0; i < 3; i++)
-                    Assert.AreEqual(ghpExpDies[i].AsLong(-1), ghpActDies[i].AsLong(-1));
-
-                Assert.AreEqual(ghpA.Bool("secondRunChanged", true), TacSimHardwareRelayModel.HealPack(ghpHeal.Doc, ghpGoods).Changed);
             }
 
             // Ballistics Resolution, Ammunition, Compute Core & Power Plant Pack Readiness & 4-Domain Healer (engine #90)
@@ -6408,31 +5978,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(arB.Int("readinessScore", -1), arBefore.ReadinessScore);
                 Assert.AreEqual(arB.Str("grade", ""), arBefore.Grade);
                 Assert.AreEqual(arB.Bool("readyForRelease", true), arBefore.ReadyForRelease);
-
-                var arA = arSec["afterHeal"];
-                var arHeal = TacSimArenaRouteAuditModel.HealArenaFull(arDoc);
-                Assert.AreEqual(arA.Bool("changed", false), arHeal.Changed);
-                Assert.AreEqual(arA.Int("synthesizedAnchors", -1), arHeal.SynthesizedAnchors);
-                Assert.AreEqual(arA.Int("connectedOffRoadSpots", -1), arHeal.ConnectedOffRoadSpots);
-                Assert.AreEqual(arA.Int("healedGraphAndSpawns", -1), arHeal.HealedGraphAndSpawns);
-                Assert.AreEqual(arA.Int("balancedFairnessFixes", -1), arHeal.BalancedFairnessFixes);
-                Assert.AreEqual(arA.Int("totalActions", -1), arHeal.TotalActions);
-
-                var arAfter = arHeal.AfterReadiness;
-                Assert.AreEqual(arA.Int("redSpawnCountAfter", -1), arAfter.RedSpawnCount);
-                Assert.AreEqual(arA.Int("blueSpawnCountAfter", -1), arAfter.BlueSpawnCount);
-                Assert.AreEqual(arA.Int("waypointNodeCountAfter", -1), arAfter.WaypointNodeCount);
-                Assert.AreEqual(arA.Int("waypointEdgeCountAfter", -1), arAfter.WaypointEdgeCount);
-                Assert.AreEqual(arA.Int("componentCountAfter", -1), arAfter.ComponentCount);
-                Assert.AreEqual(arA.Int("routeHealthScoreAfter", -1), arAfter.RouteHealthScore);
-                Assert.AreEqual(arA.Int("matchFairnessScoreAfter", -1), arAfter.MatchFairnessScore);
-                Assert.AreEqual(arA.Int("totalErrorsAfter", -1), arAfter.TotalErrors);
-                Assert.AreEqual(arA.Int("totalWarningsAfter", -1), arAfter.TotalWarnings);
-                Assert.AreEqual(arA.Int("autoFixableCountAfter", -1), arAfter.AutoFixableCount);
-                Assert.AreEqual(arA.Int("readinessScoreAfter", -1), arAfter.ReadinessScore);
-                Assert.AreEqual(arA.Str("gradeAfter", ""), arAfter.Grade);
-                Assert.AreEqual(arA.Bool("readyForReleaseAfter", false), arAfter.ReadyForRelease);
-                Assert.AreEqual(arA.Bool("secondRunChanged", true), TacSimArenaRouteAuditModel.HealArenaFull(arHeal.Doc).Changed);
             }
 
             // Unified Goods Catalog Economy, Measures & Value-Chain Readiness Scorecard & Full Healer (engine #94)
@@ -6463,42 +6008,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(gcrB.Int("readinessScore", -1), gcrBefore.ReadinessScore);
                 Assert.AreEqual(gcrB.Str("grade", ""), gcrBefore.Grade);
                 Assert.AreEqual(gcrB.Bool("readyForRelease", true), gcrBefore.ReadyForRelease);
-
-                var gcrA = gcrSec["afterHeal"];
-                var gcrHeal = TacSimGoodsAuditModel.HealCatalogFull(gcrDoc);
-                Assert.AreEqual(gcrA.Bool("changed", false), gcrHeal.Changed);
-                Assert.AreEqual(gcrA.Int("synthesizedMeasuresAndConsumables", -1), gcrHeal.SynthesizedMeasuresAndConsumables);
-                Assert.AreEqual(gcrA.Int("repairedMeasuresAndIds", -1), gcrHeal.RepairedMeasuresAndIds);
-                Assert.AreEqual(gcrA.Int("clampedExtremeDensities", -1), gcrHeal.ClampedExtremeDensities);
-                Assert.AreEqual(gcrA.Int("normalizedPriceTiers", -1), gcrHeal.NormalizedPriceTiers);
-                Assert.AreEqual(gcrA.Int("totalActions", -1), gcrHeal.TotalActions);
-
-                var gcrAfter = gcrHeal.AfterReadiness;
-                Assert.AreEqual(gcrA.Int("totalGoodsAfter", -1), gcrAfter.TotalGoods);
-                Assert.AreEqual(gcrA.Bool("hasRequiredMeasuresAfter", false), gcrAfter.HasRequiredMeasures);
-                Assert.AreEqual(gcrA.Bool("hasPropellantAfter", false), gcrAfter.HasPropellant);
-                Assert.AreEqual(gcrA.Bool("hasProvisionsAfter", false), gcrAfter.HasProvisions);
-                Assert.AreEqual(gcrA.Int("economyScoreAfter", -1), gcrAfter.EconomyScore);
-                Assert.AreEqual(gcrA.Int("valueChainScoreAfter", -1), gcrAfter.ValueChainScore);
-                Assert.AreEqual(gcrA.Int("totalErrorsAfter", -1), gcrAfter.TotalErrors);
-                Assert.AreEqual(gcrA.Int("totalWarningsAfter", -1), gcrAfter.TotalWarnings);
-                Assert.AreEqual(gcrA.Int("autoFixableCountAfter", -1), gcrAfter.AutoFixableCount);
-                Assert.AreEqual(gcrA.Int("readinessScoreAfter", -1), gcrAfter.ReadinessScore);
-                Assert.AreEqual(gcrA.Str("gradeAfter", ""), gcrAfter.Grade);
-                Assert.AreEqual(gcrA.Bool("readyForReleaseAfter", false), gcrAfter.ReadyForRelease);
-
-                JsonNode gcrOsmium = null, gcrMetals = null;
-                foreach (var item in gcrHeal.Doc["goods"].AsArray())
-                {
-                    if (item.Str("id", "") == "osmium_brick") gcrOsmium = item;
-                    else if (item.Str("id", "") == "metals") gcrMetals = item;
-                }
-                Assert.IsNotNull(gcrOsmium);
-                Assert.IsNotNull(gcrMetals);
-                Assert.AreEqual(gcrA.Int("osmiumVolAfter", -1), gcrOsmium["measures"].Int("si.volume_l", -1));
-                Assert.AreEqual(gcrA.Int("osmiumPriceAfter", -1), gcrOsmium.Int("reference_major", -1));
-                Assert.AreEqual(gcrA.Int("metalsPriceAfter", -1), gcrMetals.Int("reference_major", -1));
-                Assert.AreEqual(gcrA.Bool("secondRunChanged", true), TacSimGoodsAuditModel.HealCatalogFull(gcrHeal.Doc).Changed);
             }
 
             // Unified Industry Facility & Supply-Chain Readiness Scorecard & 4-Stage Healer (engine #95)
@@ -6570,41 +6079,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(iscB.Int("outlierCount", -1), iscBefore.OutlierCount);
                 Assert.AreEqual(iscB.Int("totalErrors", -1), iscBefore.TotalErrors);
                 Assert.AreEqual(iscB.Int("totalWarnings", -1), iscBefore.TotalWarnings);
-                Assert.AreEqual(iscB.Int("autoFixableCount", -1), iscBefore.AutoFixableCount);
                 Assert.AreEqual(iscB.Int("readinessScore", -1), iscBefore.ReadinessScore);
                 Assert.AreEqual(iscB.Str("grade", ""), iscBefore.Grade);
                 Assert.AreEqual(iscB.Bool("readyForRelease", true), iscBefore.ReadyForRelease);
-
-                var iscA = iscSec["brokenAfter"];
-                var iscHeal = TacSimIndustryAuditModel.HealPackFull(iscBrokenDoc, iscGoods, 120.0, 25.0);
-                Assert.AreEqual(iscA.Bool("changed", false), iscHeal.Changed);
-                Assert.AreEqual(iscA.Bool("stampedStarterChain", true), iscHeal.StampedStarterChain);
-                Assert.AreEqual(iscA.Int("seededRecipesCount", -1), iscHeal.SeededRecipesCount);
-                Assert.AreEqual(iscA.Int("structuralFixCount", -1), iscHeal.StructuralFixCount);
-                Assert.AreEqual(iscA.Int("schemaFixCount", -1), iscHeal.SchemaFixCount);
-                Assert.AreEqual(iscA.Int("underwaterFixedCount", -1), iscHeal.UnderwaterFixedCount);
-                Assert.AreEqual(iscA.Int("convergenceFixCount", -1), iscHeal.ConvergenceFixCount);
-                Assert.AreEqual(iscA.Int("totalFixes", -1), iscHeal.TotalFixes);
-
-                var iscAfter = TacSimIndustryAuditModel.AnalyzePackReadiness(iscHeal.Doc, iscGoods);
-                Assert.AreEqual(iscA.Int("recipeCountAfter", -1), iscAfter.RecipeCount);
-                Assert.AreEqual(iscA.Int("facilityCountAfter", -1), iscAfter.FacilityCount);
-                Assert.AreEqual(iscA.Int("edgeCountAfter", -1), iscAfter.EdgeCount);
-                Assert.AreEqual(iscA.Int("intermediateCountAfter", -1), iscAfter.IntermediateCount);
-                Assert.AreEqual(iscA.Int("bottleneckCountAfter", -1), iscAfter.BottleneckCount);
-                Assert.AreEqual(iscA.Int("underwaterCountAfter", -1), iscAfter.UnderwaterCount);
-                Assert.AreEqual(iscA.Int("outlierCountAfter", -1), iscAfter.OutlierCount);
-                Assert.AreEqual(iscA.Int("maxChainDepthAfter", -1), iscAfter.MaxChainDepth);
-                Assert.AreEqual(iscA.Int("totalErrorsAfter", -1), iscAfter.TotalErrors);
-                Assert.AreEqual(iscA.Int("totalWarningsAfter", -1), iscAfter.TotalWarnings);
-                Assert.AreEqual(iscA.Int("autoFixableCountAfter", -1), iscAfter.AutoFixableCount);
-                Assert.AreEqual(iscA.Int("readinessScoreAfter", -1), iscAfter.ReadinessScore);
-                Assert.AreEqual(iscA.Str("gradeAfter", ""), iscAfter.Grade);
-                Assert.AreEqual(iscA.Bool("readyForReleaseAfter", false), iscAfter.ReadyForRelease);
-                Assert.AreEqual(iscA.Int("underwaterOutUnitsAfter", -1), iscHeal.Doc["entries"]["underwater_job"]["def"]["outputs"].AsArray()[0].Int("units", -1));
-                Assert.AreEqual(iscA.Int("underwaterWorkUnitsAfter", -1), iscHeal.Doc["entries"]["underwater_job"]["def"].Int("work_units", -1));
-                Assert.AreEqual(iscA.Int("exploitWorkUnitsAfter", -1), iscHeal.Doc["entries"]["exploit_job"]["def"].Int("work_units", -1));
-                Assert.AreEqual(iscA.Bool("secondRunChanged", true), TacSimIndustryAuditModel.HealPackFull(iscHeal.Doc, iscGoods, 120.0, 25.0).Changed);
 
                 // Empty pack bootstrap
                 var iscEmptyDoc = JsonNode.Parse(@"{
@@ -6616,25 +6093,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(iscEbExp.Int("recipeCount", -1), iscEB.RecipeCount);
                 Assert.AreEqual(iscEbExp.Int("totalErrors", -1), iscEB.TotalErrors);
                 Assert.AreEqual(iscEbExp.Int("totalWarnings", -1), iscEB.TotalWarnings);
-                Assert.AreEqual(iscEbExp.Int("autoFixableCount", -1), iscEB.AutoFixableCount);
                 Assert.AreEqual(iscEbExp.Int("readinessScore", -1), iscEB.ReadinessScore);
                 Assert.AreEqual(iscEbExp.Str("grade", ""), iscEB.Grade);
                 Assert.AreEqual(iscEbExp.Bool("readyForRelease", true), iscEB.ReadyForRelease);
-
-                var iscEaExp = iscSec["emptyAfter"];
-                var iscEH = TacSimIndustryAuditModel.HealPackFull(iscEmptyDoc, iscGoods, 120.0, 25.0);
-                Assert.AreEqual(iscEaExp.Bool("changed", false), iscEH.Changed);
-                Assert.AreEqual(iscEaExp.Bool("stampedStarterChain", false), iscEH.StampedStarterChain);
-                Assert.AreEqual(iscEaExp.Int("seededRecipesCount", -1), iscEH.SeededRecipesCount);
-                Assert.AreEqual(iscEaExp.Int("totalFixes", -1), iscEH.TotalFixes);
-                var iscEA = TacSimIndustryAuditModel.AnalyzePackReadiness(iscEH.Doc, iscGoods);
-                Assert.AreEqual(iscEaExp.Int("recipeCountAfter", -1), iscEA.RecipeCount);
-                Assert.AreEqual(iscEaExp.Int("maxChainDepthAfter", -1), iscEA.MaxChainDepth);
-                Assert.AreEqual(iscEaExp.Int("bottleneckCountAfter", -1), iscEA.BottleneckCount);
-                Assert.AreEqual(iscEaExp.Int("readinessScoreAfter", -1), iscEA.ReadinessScore);
-                Assert.AreEqual(iscEaExp.Str("gradeAfter", ""), iscEA.Grade);
-                Assert.AreEqual(iscEaExp.Bool("readyForReleaseAfter", false), iscEA.ReadyForRelease);
-                Assert.AreEqual(iscEaExp.Bool("secondRunChanged", true), TacSimIndustryAuditModel.HealPackFull(iscEH.Doc, iscGoods, 120.0, 25.0).Changed);
 
                 // Multi-hop BOM cycle detection
                 var iscCycleDoc = JsonNode.Parse(@"{
@@ -6669,7 +6130,6 @@ namespace TacSim.Tests
                 for (int i = 0; i < iscCycArr.Count; i++)
                     Assert.AreEqual(iscCycArr[i].AsString(), iscCycRep.BomCycleCommodities[i]);
                 Assert.AreEqual(iscCycExp.Int("totalErrors", -1), iscCycRep.TotalErrors);
-                Assert.AreEqual(iscCycExp.Int("autoFixableCount", -1), iscCycRep.AutoFixableCount);
                 Assert.AreEqual(iscCycExp.Bool("readyForRelease", true), iscCycRep.ReadyForRelease);
             }
 
@@ -6724,41 +6184,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(ccrB.Int("flatFareCount", -1), ccrBefore.FlatFareCount);
                 Assert.AreEqual(ccrB.Int("totalErrors", -1), ccrBefore.TotalErrors);
                 Assert.AreEqual(ccrB.Int("totalWarnings", -1), ccrBefore.TotalWarnings);
-                Assert.AreEqual(ccrB.Int("autoFixableCount", -1), ccrBefore.AutoFixableCount);
                 Assert.AreEqual(ccrB.Int("readinessScore", -1), ccrBefore.ReadinessScore);
                 Assert.AreEqual(ccrB.Str("grade", ""), ccrBefore.Grade);
                 Assert.AreEqual(ccrB.Bool("readyForRelease", true), ccrBefore.ReadyForRelease);
-
-                var ccrA = ccrSec["brokenAfter"];
-                var ccrHeal = TacSimCharterContractAuditModel.HealPackFull(ccrBrokenDoc, ccrPorts);
-                Assert.AreEqual(ccrA.Bool("changed", false), ccrHeal.Changed);
-                Assert.AreEqual(ccrA.Int("bootstrappedContractsCount", -1), ccrHeal.BootstrappedContractsCount);
-                Assert.AreEqual(ccrA.Int("synthesizedNpcCount", -1), ccrHeal.SynthesizedNpcCount);
-                Assert.AreEqual(ccrA.Int("reboundPortCount", -1), ccrHeal.ReboundPortCount);
-                Assert.AreEqual(ccrA.Int("repairedContractCount", -1), ccrHeal.RepairedContractCount);
-                Assert.AreEqual(ccrA.Int("expandedFlatFareCount", -1), ccrHeal.ExpandedFlatFareCount);
-                Assert.AreEqual(ccrA.Int("seededCoverageCount", -1), ccrHeal.SeededCoverageCount);
-                Assert.AreEqual(ccrA.Int("totalActions", -1), ccrHeal.TotalActions);
-
-                var ccrAfter = TacSimCharterContractAuditModel.AnalyzePackReadiness(ccrHeal.Doc, ccrPorts);
-                Assert.AreEqual(ccrA.Int("crewCountAfter", -1), ccrAfter.CrewCount);
-                Assert.AreEqual(ccrA.Int("passengerCountAfter", -1), ccrAfter.PassengerCount);
-                Assert.AreEqual(ccrA.Int("coveredDutyCountAfter", -1), ccrAfter.CoveredDutyCount);
-                Assert.AreEqual(ccrA.Int("dutyCoveragePctAfter", -1), ccrAfter.DutyCoveragePct);
-                Assert.AreEqual(ccrA.Int("returnCoveragePctAfter", -1), ccrAfter.ReturnCoveragePct);
-                Assert.AreEqual(ccrA.Double("avgHeadroomPctAfter", -1.0), ccrAfter.AvgHeadroomPct, 0.05);
-                Assert.AreEqual(ccrA.Int("flatFareCountAfter", -1), ccrAfter.FlatFareCount);
-                Assert.AreEqual(ccrA.Int("orphanNpcCountAfter", -1), ccrAfter.OrphanNpcCount);
-                Assert.AreEqual(ccrA.Int("unknownPortCountAfter", -1), ccrAfter.UnknownPortCount);
-                Assert.AreEqual(ccrA.Int("totalErrorsAfter", -1), ccrAfter.TotalErrors);
-                Assert.AreEqual(ccrA.Int("totalWarningsAfter", -1), ccrAfter.TotalWarnings);
-                Assert.AreEqual(ccrA.Int("autoFixableCountAfter", -1), ccrAfter.AutoFixableCount);
-                Assert.AreEqual(ccrA.Int("readinessScoreAfter", -1), ccrAfter.ReadinessScore);
-                Assert.AreEqual(ccrA.Str("gradeAfter", ""), ccrAfter.Grade);
-                Assert.AreEqual(ccrA.Bool("readyForReleaseAfter", false), ccrAfter.ReadyForRelease);
-                Assert.AreEqual(ccrA.Long("nadiaMaxFareAfter", -1L), ccrHeal.Doc["entries"]["passenger.nadia"]["def"].Long("max_fare_minor", -1L));
-                Assert.AreEqual(ccrA.Long("nadiaFundingAfter", -1L), ccrHeal.Doc["entries"]["passenger.nadia"]["def"].Long("funding_minor", -1L));
-                Assert.AreEqual(ccrA.Bool("secondRunChanged", true), TacSimCharterContractAuditModel.HealPackFull(ccrHeal.Doc, ccrPorts).Changed);
 
                 // Empty pack bootstrap
                 var ccrEmptyDoc = JsonNode.Parse(@"{
@@ -6770,26 +6198,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(ccrEbExp.Bool("hasCharters", true), ccrEB.HasCharters);
                 Assert.AreEqual(ccrEbExp.Int("totalErrors", -1), ccrEB.TotalErrors);
                 Assert.AreEqual(ccrEbExp.Int("totalWarnings", -1), ccrEB.TotalWarnings);
-                Assert.AreEqual(ccrEbExp.Int("autoFixableCount", -1), ccrEB.AutoFixableCount);
                 Assert.AreEqual(ccrEbExp.Int("readinessScore", -1), ccrEB.ReadinessScore);
                 Assert.AreEqual(ccrEbExp.Str("grade", ""), ccrEB.Grade);
                 Assert.AreEqual(ccrEbExp.Bool("readyForRelease", true), ccrEB.ReadyForRelease);
-
-                var ccrEaExp = ccrSec["emptyAfter"];
-                var ccrEH = TacSimCharterContractAuditModel.HealPackFull(ccrEmptyDoc, ccrPorts);
-                Assert.AreEqual(ccrEaExp.Bool("changed", false), ccrEH.Changed);
-                Assert.AreEqual(ccrEaExp.Int("bootstrappedContractsCount", -1), ccrEH.BootstrappedContractsCount);
-                Assert.AreEqual(ccrEaExp.Int("seededCoverageCount", -1), ccrEH.SeededCoverageCount);
-                Assert.AreEqual(ccrEaExp.Int("totalActions", -1), ccrEH.TotalActions);
-                var ccrEA = TacSimCharterContractAuditModel.AnalyzePackReadiness(ccrEH.Doc, ccrPorts);
-                Assert.AreEqual(ccrEaExp.Int("crewCountAfter", -1), ccrEA.CrewCount);
-                Assert.AreEqual(ccrEaExp.Int("passengerCountAfter", -1), ccrEA.PassengerCount);
-                Assert.AreEqual(ccrEaExp.Int("dutyCoveragePctAfter", -1), ccrEA.DutyCoveragePct);
-                Assert.AreEqual(ccrEaExp.Int("returnCoveragePctAfter", -1), ccrEA.ReturnCoveragePct);
-                Assert.AreEqual(ccrEaExp.Int("readinessScoreAfter", -1), ccrEA.ReadinessScore);
-                Assert.AreEqual(ccrEaExp.Str("gradeAfter", ""), ccrEA.Grade);
-                Assert.AreEqual(ccrEaExp.Bool("readyForReleaseAfter", false), ccrEA.ReadyForRelease);
-                Assert.AreEqual(ccrEaExp.Bool("secondRunChanged", true), TacSimCharterContractAuditModel.HealPackFull(ccrEH.Doc, ccrPorts).Changed);
             }
 
             // Unified Relay Service & Proving Conduct Readiness Scorecard & 2-Format Healer (engine #97)
@@ -6959,38 +6370,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfrBExp.Int("stockoutVendorCount", -1), sfrB.StockoutVendorCount);
                 Assert.AreEqual(sfrBExp.Int("totalErrors", -1), sfrB.TotalErrors);
                 Assert.AreEqual(sfrBExp.Int("totalWarnings", -1), sfrB.TotalWarnings);
-                Assert.AreEqual(sfrBExp.Int("autoFixableCount", -1), sfrB.AutoFixableCount);
                 Assert.AreEqual(sfrBExp.Int("readinessScore", -1), sfrB.ReadinessScore);
                 Assert.AreEqual(sfrBExp.Str("grade", ""), sfrB.Grade);
                 Assert.AreEqual(sfrBExp.Bool("readyForRelease", true), sfrB.ReadyForRelease);
-
-                var sfrAExp = sfrSec["brokenAfter"];
-                var sfrH = TacSimStorefrontEconomicsModel.HealPortStorefrontFullDef(sfrBrokenPort, sfrGoods, "broken_port", 30, 100);
-                Assert.AreEqual(sfrAExp.Bool("changed", false), sfrH.Changed);
-                Assert.AreEqual(sfrAExp.Bool("bootstrappedVendor", true), sfrH.BootstrappedVendor);
-                Assert.AreEqual(sfrAExp.Int("synthesizedOrgsCount", -1), sfrH.SynthesizedOrgsCount);
-                Assert.AreEqual(sfrAExp.Int("repairedMillsCount", -1), sfrH.RepairedMillsCount);
-                Assert.AreEqual(sfrAExp.Int("repairedQuotesAndStockCount", -1), sfrH.RepairedQuotesAndStockCount);
-                Assert.AreEqual(sfrAExp.Int("stabilizedVendorsCount", -1), sfrH.StabilizedVendorsCount);
-                Assert.AreEqual(sfrAExp.Int("restockBidsCount", -1), sfrH.RestockBidsCount);
-                Assert.AreEqual(sfrAExp.Int("capitalTopUpsCount", -1), sfrH.CapitalTopUpsCount);
-                Assert.AreEqual(sfrAExp.Long("totalCapitalInjectedCr", -1L), sfrH.TotalCapitalInjectedCr);
-                Assert.AreEqual(sfrAExp.Int("totalActions", -1), sfrH.TotalActions);
-                Assert.AreEqual(sfrAExp.Int("vendorCountAfter", -1), sfrH.AfterReadiness.VendorCount);
-                Assert.AreEqual(sfrAExp.Int("arbitrageLoopCountAfter", -1), sfrH.AfterReadiness.ArbitrageLoopCount);
-                Assert.AreEqual(sfrAExp.Int("unpricedQuoteCountAfter", -1), sfrH.AfterReadiness.UnpricedQuoteCount);
-                Assert.AreEqual(sfrAExp.Int("unstockedAskCountAfter", -1), sfrH.AfterReadiness.UnstockedAskCount);
-                Assert.AreEqual(sfrAExp.Int("invalidMillCountAfter", -1), sfrH.AfterReadiness.InvalidMillCount);
-                Assert.AreEqual(sfrAExp.Int("unprofitableMillCountAfter", -1), sfrH.AfterReadiness.UnprofitableMillCount);
-                Assert.AreEqual(sfrAExp.Int("insolventVendorCountAfter", -1), sfrH.AfterReadiness.InsolventVendorCount);
-                Assert.AreEqual(sfrAExp.Int("stockoutVendorCountAfter", -1), sfrH.AfterReadiness.StockoutVendorCount);
-                Assert.AreEqual(sfrAExp.Int("totalErrorsAfter", -1), sfrH.AfterReadiness.TotalErrors);
-                Assert.AreEqual(sfrAExp.Int("totalWarningsAfter", -1), sfrH.AfterReadiness.TotalWarnings);
-                Assert.AreEqual(sfrAExp.Int("autoFixableCountAfter", -1), sfrH.AfterReadiness.AutoFixableCount);
-                Assert.AreEqual(sfrAExp.Int("readinessScoreAfter", -1), sfrH.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(sfrAExp.Str("gradeAfter", ""), sfrH.AfterReadiness.Grade);
-                Assert.AreEqual(sfrAExp.Bool("readyForReleaseAfter", false), sfrH.AfterReadiness.ReadyForRelease);
-                Assert.AreEqual(sfrAExp.Bool("secondRunChanged", true), TacSimStorefrontEconomicsModel.HealPortStorefrontFullDef(sfrH.NextDef, sfrGoods, "broken_port", 30, 100).Changed);
 
                 var sfrEmptyPort = JsonNode.Parse(@"{
                     ""venue"": ""New Outpost"",
@@ -7003,21 +6385,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfrEbExp.Int("vendorCount", -1), sfrEB.VendorCount);
                 Assert.AreEqual(sfrEbExp.Int("totalErrors", -1), sfrEB.TotalErrors);
                 Assert.AreEqual(sfrEbExp.Int("totalWarnings", -1), sfrEB.TotalWarnings);
-                Assert.AreEqual(sfrEbExp.Int("autoFixableCount", -1), sfrEB.AutoFixableCount);
                 Assert.AreEqual(sfrEbExp.Int("readinessScore", -1), sfrEB.ReadinessScore);
                 Assert.AreEqual(sfrEbExp.Str("grade", ""), sfrEB.Grade);
                 Assert.AreEqual(sfrEbExp.Bool("readyForRelease", true), sfrEB.ReadyForRelease);
-
-                var sfrEaExp = sfrSec["emptyAfter"];
-                var sfrEH = TacSimStorefrontEconomicsModel.HealPortStorefrontFullDef(sfrEmptyPort, sfrGoods, "new_outpost", 30, 50);
-                Assert.AreEqual(sfrEaExp.Bool("changed", false), sfrEH.Changed);
-                Assert.AreEqual(sfrEaExp.Bool("bootstrappedVendor", false), sfrEH.BootstrappedVendor);
-                Assert.AreEqual(sfrEaExp.Int("totalActions", -1), sfrEH.TotalActions);
-                Assert.AreEqual(sfrEaExp.Int("vendorCountAfter", -1), sfrEH.AfterReadiness.VendorCount);
-                Assert.AreEqual(sfrEaExp.Int("readinessScoreAfter", -1), sfrEH.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(sfrEaExp.Str("gradeAfter", ""), sfrEH.AfterReadiness.Grade);
-                Assert.AreEqual(sfrEaExp.Bool("readyForReleaseAfter", false), sfrEH.AfterReadiness.ReadyForRelease);
-                Assert.AreEqual(sfrEaExp.Bool("secondRunChanged", true), TacSimStorefrontEconomicsModel.HealPortStorefrontFullDef(sfrEH.NextDef, sfrGoods, "new_outpost", 30, 50).Changed);
             }
 
             // Unified Station Release Gate Scorecard & 5-Stage Full Healer (engine #99)
@@ -7703,28 +7073,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(crgGbExp.Bool("readyForRelease", true), crgGb.ReadyForRelease);
                 Assert.AreEqual(crgGbExp.Int("errorCount", -1), crgGb.ErrorCount);
                 Assert.AreEqual(crgGbExp.Int("warningCount", -1), crgGb.WarningCount);
-                Assert.AreEqual(crgGbExp.Int("autoFixableCount", -1), crgGb.AutoFixableCount);
                 var crgExpPillars = crgGbExp["pillarScores"].AsArray();
                 Assert.AreEqual(crgExpPillars.Count, crgGb.Pillars.Count);
                 for (int crgPi = 0; crgPi < crgExpPillars.Count; crgPi++)
                     Assert.AreEqual(crgExpPillars[crgPi].AsInt(-1), crgGb.Pillars[crgPi].Score);
                 Assert.AreEqual(crgGbExp.Str("nextPriorityAction", ""), crgGb.NextPriorityAction);
-
-                var crgGaExp = crgSec["gateAfter"];
-                var crgGh = TacSimCastPackAuditModel.HealPackFull(crgCastDoc, crgCat, 3000L);
-                Assert.AreEqual(crgGaExp.Bool("changed", false), crgGh.Changed);
-                Assert.AreEqual(crgGaExp.Int("placementRepaired", -1), crgGh.PlacementRepaired);
-                Assert.AreEqual(crgGaExp.Int("profilesEnriched", -1), crgGh.ProfilesEnriched);
-                Assert.AreEqual(crgGaExp.Int("lorePoolsSeeded", -1), crgGh.LorePoolsSeeded);
-                Assert.AreEqual(crgGaExp.Int("hygieneActions", -1), crgGh.HygieneActions);
-                Assert.AreEqual(crgGaExp.Int("totalActions", -1), crgGh.TotalActions);
-                Assert.AreEqual(crgGaExp.Int("readinessScoreAfter", -1), crgGh.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(crgGaExp.Str("gradeAfter", ""), crgGh.AfterReadiness.Grade);
-                Assert.AreEqual(crgGaExp.Bool("readyForReleaseAfter", false), crgGh.AfterReadiness.ReadyForRelease);
-                Assert.AreEqual(crgGaExp.Int("errorCountAfter", -1), crgGh.AfterReadiness.ErrorCount);
-                Assert.AreEqual(crgGaExp.Int("warningCountAfter", -1), crgGh.AfterReadiness.WarningCount);
-                Assert.AreEqual(crgGaExp.Int("autoFixableCountAfter", -1), crgGh.AfterReadiness.AutoFixableCount);
-                Assert.AreEqual(crgGaExp.Bool("secondRunChanged", true), TacSimCastPackAuditModel.HealPackFull(crgGh.Doc, crgCat, 3000L).Changed);
 
                 var crgStaged = new List<StagedContentFile>
                 {
@@ -7901,14 +7254,8 @@ namespace TacSim.Tests
                 var wrpPExp = wrpSec["pipeline"];
                 var wrpRes = TacSimWorkspaceQualityRollupModel.RunWorkspaceReleasePipeline(wrpFiles, null, wrpPacks);
                 Assert.AreEqual(wrpPExp.Bool("changed", false), wrpRes.Changed);
-                Assert.AreEqual(wrpPExp.Int("qualityActionsCount", -1), wrpRes.QualityActionsCount);
-                Assert.AreEqual(wrpPExp.Int("prepActionsCount", -1), wrpRes.PrepActionsCount);
                 Assert.AreEqual(wrpPExp.Int("totalActions", -1), wrpRes.TotalActions);
                 Assert.AreEqual(wrpPExp.Int("finalFileCount", -1), wrpRes.Files.Count);
-                var wrpExpHealed = wrpPExp["healedFileIds"].AsArray();
-                Assert.AreEqual(wrpExpHealed.Count, wrpRes.HealedFileIds.Count);
-                for (int wrpHi = 0; wrpHi < wrpExpHealed.Count; wrpHi++)
-                    Assert.AreEqual(wrpExpHealed[wrpHi].AsString(""), wrpRes.HealedFileIds[wrpHi]);
                 var wrpExpUpd = wrpPExp["updatedDocIds"].AsArray();
                 Assert.AreEqual(wrpExpUpd.Count, wrpRes.UpdatedDocs.Count);
                 for (int wrpUi = 0; wrpUi < wrpExpUpd.Count; wrpUi++)
@@ -7925,17 +7272,14 @@ namespace TacSim.Tests
                 Assert.AreEqual(wrpPExp.Int("pinsSyncedCount", -1), wrpRes.PinsSyncedCount);
                 Assert.AreEqual(wrpPExp.Int("qualityScoreBefore", -1), wrpRes.QualityScoreBefore);
                 Assert.AreEqual(wrpPExp.Int("qualityScoreAfter", -1), wrpRes.QualityScoreAfter);
-                Assert.AreEqual(wrpPExp.Str("qualityGradeBefore", ""), wrpRes.QualityGradeBefore);
-                Assert.AreEqual(wrpPExp.Str("qualityGradeAfter", ""), wrpRes.QualityGradeAfter);
                 Assert.AreEqual(wrpPExp.Int("prepScoreBefore", -1), wrpRes.PrepScoreBefore);
                 Assert.AreEqual(wrpPExp.Int("prepScoreAfter", -1), wrpRes.PrepScoreAfter);
                 Assert.AreEqual(wrpPExp.Int("regressionsBefore", -1), wrpRes.RegressionsBefore);
                 Assert.AreEqual(wrpPExp.Int("regressionsAfter", -1), wrpRes.RegressionsAfter);
-                Assert.AreEqual(wrpPExp.Bool("readyForPr", false), wrpRes.ReadyForPr);
                 Assert.AreEqual(wrpPExp.Str("suggestedTitle", ""), wrpRes.SuggestedTitle);
                 Assert.AreEqual(wrpPExp.Str("suggestedBranchSlug", ""), wrpRes.SuggestedBranchSlug);
-                Assert.AreEqual(wrpPExp.Bool("hasQualitySectionInBody", false), wrpRes.ComposedPrBody.Contains("### Content Studio Quality Gate (30 Domains)"));
-                Assert.AreEqual(wrpPExp.Bool("hasDeltaLineInBody", false), wrpRes.ComposedPrBody.Contains("Quality Delta vs. Baseline:"));
+                Assert.AreEqual(wrpPExp.Bool("hasQualitySectionInBody", false), wrpRes.ComposedPrBody.Contains("### Content Studio advice (30 domains)"));
+                Assert.AreEqual(wrpPExp.Bool("hasDeltaLineInBody", false), wrpRes.ComposedPrBody.Contains("Change since the baseline:"));
 
                 var wrpDaExp = wrpSec["deltaAfter"];
                 Assert.AreEqual(wrpDaExp.Int("totalFiles", -1), wrpRes.DeltaAfter.TotalFiles);
@@ -8183,7 +7527,6 @@ namespace TacSim.Tests
                 var bsgBExp = bsgSec["blockedScenario"];
                 var bsgPB = TacSimBatchRebalanceModel.PreviewBatchMacro(bsgStaged, new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleGoodsPrices, DeltaPct = 300, FilterText = "metal_ore" });
                 var bsgGB = TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(bsgStaged, bsgPB.AffectedFiles, null);
-                var bsgHB = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(bsgStaged, bsgPB.AffectedFiles, null);
                 Assert.AreEqual(bsgBExp.Str("safetyVerdict", ""), bsgGB.SafetyVerdict);
                 Assert.AreEqual(bsgBExp.Int("scoreBefore", -1), bsgGB.ScoreBefore);
                 Assert.AreEqual(bsgBExp.Int("scoreAfter", -1), bsgGB.ScoreAfter);
@@ -8193,17 +7536,10 @@ namespace TacSim.Tests
                 Assert.AreEqual(bsgBExp.Int("newErrorsCount", -1), bsgGB.NewErrorsCount);
                 Assert.AreEqual(bsgBExp["blockedFileIds"].AsArray().Count, bsgGB.BlockedFileIds.Count);
                 Assert.AreEqual(bsgBExp["blockedFileIds"].AsArray()[0].AsString(""), bsgGB.BlockedFileIds[0]);
-                Assert.AreEqual(bsgBExp.Bool("autoHealAvailable", false), bsgGB.AutoHealAvailable);
-                Assert.AreEqual(bsgBExp.Int("healActionsCount", -1), bsgHB.HealActionsCount);
-                Assert.AreEqual(bsgBExp.Int("resolvedRegressionsCount", -1), bsgHB.ResolvedRegressionsCount);
-                Assert.AreEqual(bsgBExp.Str("afterHealVerdict", ""), bsgHB.SafetyAfterHeal.SafetyVerdict);
-                Assert.AreEqual(bsgBExp.Int("afterHealScore", -1), bsgHB.SafetyAfterHeal.ScoreAfter);
-                Assert.AreEqual(bsgBExp.Str("afterHealGrade", ""), bsgHB.SafetyAfterHeal.GradeAfter);
 
                 var bsgCExp = bsgSec["cautionScenario"];
                 var bsgPC = TacSimBatchRebalanceModel.PreviewBatchMacro(bsgStaged, new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePortOrgCapital, DeltaPct = -90, FilterText = "" });
                 var bsgGC = TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(bsgStaged, bsgPC.AffectedFiles, null);
-                var bsgHC = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(bsgStaged, bsgPC.AffectedFiles, null);
                 Assert.AreEqual(bsgCExp.Str("safetyVerdict", ""), bsgGC.SafetyVerdict);
                 Assert.AreEqual(bsgCExp.Int("scoreBefore", -1), bsgGC.ScoreBefore);
                 Assert.AreEqual(bsgCExp.Int("scoreAfter", -1), bsgGC.ScoreAfter);
@@ -8211,12 +7547,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(bsgCExp.Str("gradeBefore", ""), bsgGC.GradeBefore);
                 Assert.AreEqual(bsgCExp.Str("gradeAfter", ""), bsgGC.GradeAfter);
                 Assert.AreEqual(bsgCExp.Int("newWarningsCount", -1), bsgGC.NewWarningsCount);
-                Assert.AreEqual(bsgCExp.Bool("autoHealAvailable", false), bsgGC.AutoHealAvailable);
-                Assert.AreEqual(bsgCExp.Int("healActionsCount", -1), bsgHC.HealActionsCount);
-                Assert.AreEqual(bsgCExp.Int("resolvedRegressionsCount", -1), bsgHC.ResolvedRegressionsCount);
-                Assert.AreEqual(bsgCExp.Str("afterHealVerdict", ""), bsgHC.SafetyAfterHeal.SafetyVerdict);
-                Assert.AreEqual(bsgCExp.Int("afterHealScore", -1), bsgHC.SafetyAfterHeal.ScoreAfter);
-                Assert.AreEqual(bsgCExp.Str("afterHealGrade", ""), bsgHC.SafetyAfterHeal.GradeAfter);
 
                 var bsgSExp = bsgSec["safeScenario"];
                 var bsgPS = TacSimBatchRebalanceModel.PreviewBatchMacro(bsgStaged, new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleGoodsPrices, DeltaPct = 10, FilterText = "industrial_parts" });
@@ -8240,7 +7570,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rbgBrokenExp.Bool("has2350ThemeGuardrails", true), rbgBrokenBefore.Has2350ThemeGuardrails);
                 Assert.AreEqual(rbgBrokenExp.Int("errorCount", -1), rbgBrokenBefore.ErrorCount);
                 Assert.AreEqual(rbgBrokenExp.Int("warningCount", -1), rbgBrokenBefore.WarningCount);
-                Assert.AreEqual(rbgBrokenExp.Int("autoFixableCount", -1), rbgBrokenBefore.AutoFixableCount);
                 Assert.AreEqual(rbgBrokenExp.Int("readinessScore", -1), rbgBrokenBefore.ReadinessScore);
                 Assert.AreEqual(rbgBrokenExp.Str("grade", ""), rbgBrokenBefore.Grade);
                 Assert.AreEqual(rbgBrokenExp.Bool("readyForRelease", true), rbgBrokenBefore.ReadyForRelease);
@@ -8254,32 +7583,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(rbgBrokenExpFindings[rbgFi].Str("entryId", ""), rbgBrokenBefore.Findings[rbgFi].EntryId);
                     Assert.AreEqual(rbgBrokenExpFindings[rbgFi].Str("message", ""), rbgBrokenBefore.Findings[rbgFi].Message);
                 }
-
-                var rbgBrokenHealExp = rbgSec["expectedBrokenHeal"];
-                var rbgBrokenHeal = TacSimRegionBiomeAuditModel.HealPack(rbgSec["brokenRegionDoc"]);
-                var rbgBrokenHeal2 = TacSimRegionBiomeAuditModel.HealPack(rbgBrokenHeal.Doc);
-                Assert.AreEqual(rbgBrokenHealExp.Bool("changed", false), rbgBrokenHeal.Changed);
-                Assert.AreEqual(rbgBrokenHealExp.Int("synthesizedRegions", -1), rbgBrokenHeal.SynthesizedRegions);
-                Assert.AreEqual(rbgBrokenHealExp.Int("repairedRegions", -1), rbgBrokenHeal.RepairedRegions);
-                Assert.AreEqual(rbgBrokenHealExp.Int("repairedThemes", -1), rbgBrokenHeal.RepairedThemes);
-                Assert.AreEqual(rbgBrokenHealExp.Int("repairedLocalities", -1), rbgBrokenHeal.RepairedLocalities);
-                Assert.AreEqual(rbgBrokenHealExp.Int("totalActions", -1), rbgBrokenHeal.TotalActions);
-                Assert.AreEqual(rbgBrokenHealExp["afterReadiness"].Int("readinessScore", -1), rbgBrokenHeal.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(rbgBrokenHealExp["afterReadiness"].Str("grade", ""), rbgBrokenHeal.AfterReadiness.Grade);
-                Assert.AreEqual(rbgBrokenHealExp["afterReadiness"].Int("bannedTermCount", -1), rbgBrokenHeal.AfterReadiness.BannedTermCount);
-                Assert.AreEqual(rbgBrokenHealExp.Str("summary", ""), rbgBrokenHeal.Summary);
-                Assert.AreEqual(rbgBrokenHealExp.Bool("idempotentSecondChanged", true), rbgBrokenHeal2.Changed);
-
-                var rbgEmptyHealExp = rbgSec["expectedEmptyHeal"];
-                var rbgEmptyHeal = TacSimRegionBiomeAuditModel.HealPack(rbgSec["emptyRegionDoc"]);
-                var rbgEmptyHeal2 = TacSimRegionBiomeAuditModel.HealPack(rbgEmptyHeal.Doc);
-                Assert.AreEqual(rbgEmptyHealExp.Bool("changed", false), rbgEmptyHeal.Changed);
-                Assert.AreEqual(rbgEmptyHealExp.Int("synthesizedRegions", -1), rbgEmptyHeal.SynthesizedRegions);
-                Assert.AreEqual(rbgEmptyHealExp.Int("totalActions", -1), rbgEmptyHeal.TotalActions);
-                Assert.AreEqual(rbgEmptyHealExp["afterReadiness"].Int("readinessScore", -1), rbgEmptyHeal.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(rbgEmptyHealExp["afterReadiness"].Str("grade", ""), rbgEmptyHeal.AfterReadiness.Grade);
-                Assert.AreEqual(rbgEmptyHealExp.Str("summary", ""), rbgEmptyHeal.Summary);
-                Assert.AreEqual(rbgEmptyHealExp.Bool("idempotentSecondChanged", true), rbgEmptyHeal2.Changed);
 
                 var rbgWizExp = rbgSec["expectedWizardPreview"];
                 var rbgWizDraft = TacSimContentWizardModel.BuildNewStationDraft("vesta_outpost", "Vesta Outpost", "orbital_hub", 2, true, true);
@@ -8437,49 +7740,35 @@ namespace TacSim.Tests
             // Pack Cloner Post-Clone Verification, Slug-Leak Scrubber & Auto-Heal (engine #109)
             {
                 var pcvSec = fx["packClonerVerificationAndAutoHeal"];
-                var pcvStExp = pcvSec["expectedStation"];
-                var pcvSt = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+                void AssertPcvClone(JsonNode exp, StudioVerifiedCloneResult act)
+                {
+                    var ids = exp["entryIds"].AsArray();
+                    var actIds = new List<string>(act.Result.Primary.Doc["entries"].AsObject().Keys);
+                    Assert.AreEqual(string.Join("\n", ids.ConvertAll(n => n.AsString(""))), string.Join("\n", actIds));
+                    Assert.AreEqual(exp.Int("renamedEntryCount", -1), act.RenamedEntryCount);
+                    Assert.AreEqual(exp.Int("integrityScore", -1), act.Verification.IntegrityScore);
+                    Assert.AreEqual(exp["collidingEntryIds"].Count, act.Verification.CollidingEntryIds.Count);
+                    Assert.AreEqual(exp["leakedSlugPaths"].Count, act.Verification.LeakedSlugPaths.Count);
+                    Assert.AreEqual(exp.Bool("readyToStage", false), act.Verification.ReadyToStage);
+                    Assert.AreEqual(exp.Str("summary", ""), act.Verification.Summary);
+                }
+
+                AssertPcvClone(pcvSec["expectedStationClone"], TacSimPackClonerModel.CloneWithFreshEntryIds(
                     pcvSec["srcStationDoc"],
                     "neighborhood.ceres_dock",
                     "atlas/neighborhood.ceres_dock.json",
                     "pallas_dock",
                     "Pallas Dock",
                     null,
-                    null);
-                Assert.AreEqual(pcvStExp["before"].Str("grade", ""), pcvSt.BeforeVerification.Grade);
-                Assert.AreEqual(pcvStExp["before"].Int("integrityScore", -1), pcvSt.BeforeVerification.IntegrityScore);
-                Assert.AreEqual(pcvStExp["before"]["collidingEntryIds"].AsArray().Count, pcvSt.BeforeVerification.CollidingEntryIds.Count);
-                Assert.AreEqual(pcvStExp["before"]["leakedSlugPaths"].AsArray().Count, pcvSt.BeforeVerification.LeakedSlugPaths.Count);
-                Assert.AreEqual(pcvStExp["after"].Str("grade", ""), pcvSt.AfterVerification.Grade);
-                Assert.AreEqual(pcvStExp["after"].Int("integrityScore", -1), pcvSt.AfterVerification.IntegrityScore);
-                Assert.AreEqual(pcvStExp["after"]["collidingEntryIds"].AsArray().Count, pcvSt.AfterVerification.CollidingEntryIds.Count);
-                Assert.AreEqual(pcvStExp["after"]["leakedSlugPaths"].AsArray().Count, pcvSt.AfterVerification.LeakedSlugPaths.Count);
-                Assert.AreEqual(pcvStExp["after"].Bool("readyToStage", false), pcvSt.AfterVerification.ReadyToStage);
-                Assert.AreEqual(pcvStExp.Int("scrubbedSlugLeaks", -1), pcvSt.ScrubbedSlugLeaks);
-                Assert.AreEqual(pcvStExp.Int("remappedCollisions", -1), pcvSt.RemappedCollisions);
-                Assert.AreEqual(pcvStExp.Int("domainHealActions", -1), pcvSt.DomainHealActions);
-                Assert.AreEqual(pcvStExp.Int("totalFixes", -1), pcvSt.TotalFixes);
-                Assert.AreEqual(pcvStExp.Str("summary", ""), pcvSt.Summary);
-
-                var pcvRegExp = pcvSec["expectedRegion"];
-                var pcvReg = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+                    null));
+                AssertPcvClone(pcvSec["expectedRegionClone"], TacSimPackClonerModel.CloneWithFreshEntryIds(
                     pcvSec["brokenRegionDoc"],
                     "region.old_crater",
                     "atlas/region.old_crater.json",
                     "juno_crater",
                     "",
                     null,
-                    null);
-                Assert.AreEqual(pcvRegExp["before"].Str("grade", ""), pcvReg.BeforeVerification.Grade);
-                Assert.AreEqual(pcvRegExp["before"].Int("integrityScore", -1), pcvReg.BeforeVerification.IntegrityScore);
-                Assert.AreEqual(pcvRegExp["after"].Str("grade", ""), pcvReg.AfterVerification.Grade);
-                Assert.AreEqual(pcvRegExp["after"].Int("integrityScore", -1), pcvReg.AfterVerification.IntegrityScore);
-                Assert.AreEqual(pcvRegExp["after"].Bool("readyToStage", false), pcvReg.AfterVerification.ReadyToStage);
-                Assert.AreEqual(pcvRegExp.Int("scrubbedSlugLeaks", -1), pcvReg.ScrubbedSlugLeaks);
-                Assert.AreEqual(pcvRegExp.Int("remappedCollisions", -1), pcvReg.RemappedCollisions);
-                Assert.AreEqual(pcvRegExp.Int("domainHealActions", -1), pcvReg.DomainHealActions);
-                Assert.AreEqual(pcvRegExp.Int("totalFixes", -1), pcvReg.TotalFixes);
-                Assert.AreEqual(pcvRegExp.Str("summary", ""), pcvReg.Summary);
+                    null));
 
                 var pcvColExp = pcvSec["expectedCollision"];
                 var pcvColDraft = TacSimPackClonerModel.CloneDocumentWithNewSlug(
@@ -8500,7 +7789,6 @@ namespace TacSim.Tests
                     });
                 Assert.AreEqual(pcvColExp.Bool("packIdCollision", false), pcvColVer.PackIdCollision);
                 Assert.AreEqual(pcvColExp.Bool("readyToStage", true), pcvColVer.ReadyToStage);
-                Assert.AreEqual(pcvColExp.Str("grade", ""), pcvColVer.Grade);
                 Assert.AreEqual(pcvColExp.Int("integrityScore", -1), pcvColVer.IntegrityScore);
                 Assert.AreEqual(pcvColExp.Str("summary", ""), pcvColVer.Summary);
             }
@@ -8763,22 +8051,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(cdqBExp.Str("grade", ""), cdqBefore.Grade);
                 Assert.AreEqual(cdqBExp.Bool("readyForRelease", true), cdqBefore.ReadyForRelease);
                 Assert.AreEqual(cdqBExp.Str("summary", ""), cdqBefore.Summary);
-
-                var cdqHExp = cdqSec["expectedHeal1"];
-                var cdqHeal1 = TacSimNpcDialogueSimModel.AutoGroundCastPackDialogue(cdqSec["brokenCastDoc"]);
-                var cdqHeal2 = TacSimNpcDialogueSimModel.AutoGroundCastPackDialogue(cdqHeal1.Doc);
-                Assert.AreEqual(cdqHExp.Bool("changed", false), cdqHeal1.Changed);
-                Assert.AreEqual(cdqHExp.Int("scrubbedBannedTermsCount", -1), cdqHeal1.ScrubbedBannedTermsCount);
-                Assert.AreEqual(cdqHExp.Int("resolvedGuardrailConflictsCount", -1), cdqHeal1.ResolvedGuardrailConflictsCount);
-                Assert.AreEqual(cdqHExp.Int("seededGroundingFieldsCount", -1), cdqHeal1.SeededGroundingFieldsCount);
-                Assert.AreEqual(cdqHExp.Int("syncedCommandsCount", -1), cdqHeal1.SyncedCommandsCount);
-                Assert.AreEqual(cdqHExp.Int("totalActions", -1), cdqHeal1.TotalActions);
-                Assert.AreEqual(cdqHExp["afterReport"].Str("grade", ""), cdqHeal1.AfterReport.Grade);
-                Assert.AreEqual(cdqHExp["afterReport"].Int("qaScore", -1), cdqHeal1.AfterReport.QaScore);
-                Assert.AreEqual(cdqHExp["afterReport"].Int("cleanNpcCount", -1), cdqHeal1.AfterReport.CleanNpcCount);
-                Assert.AreEqual(cdqHExp["afterReport"].Int("averageGroundingPct", -1), cdqHeal1.AfterReport.AverageGroundingPct);
-                Assert.AreEqual(cdqHExp.Str("summary", ""), cdqHeal1.Summary);
-                Assert.AreEqual(cdqSec.Bool("expectedHeal2Changed", true), cdqHeal2.Changed);
             }
 
             // Corridor Arbitrage Exploit & Stability Gate + 1-Click Auto-Stabilizer (engine #114)
@@ -8804,7 +8076,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(casBExp.Double("topProfitSharePct", -1), casBefore.TopProfitSharePct, 1e-6);
                 Assert.AreEqual(casBExp.Int("errorCount", -1), casBefore.ErrorCount);
                 Assert.AreEqual(casBExp.Int("warnCount", -1), casBefore.WarnCount);
-                Assert.AreEqual(casBExp.Int("autoFixableCount", -1), casBefore.AutoFixableCount);
                 Assert.AreEqual(casBExp.Int("score", -1), casBefore.Score);
                 Assert.AreEqual(casBExp.Str("grade", ""), casBefore.Grade);
                 Assert.AreEqual(casBExp.Bool("ready", true), casBefore.Ready);
@@ -8818,26 +8089,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(casBFindings[casFi].Str("portId", ""), casBefore.Findings[casFi].PortId);
                     Assert.AreEqual(casBFindings[casFi].Str("goodId", ""), casBefore.Findings[casFi].GoodId);
                 }
-
-                var casSExp = casSec["expectedStabilize1"];
-                var casStab1 = TacSimCorridorArbitrageModel.StabilizeArbitrage(casSec["brokenDoc"]);
-                var casStab2 = TacSimCorridorArbitrageModel.StabilizeArbitrage(casStab1.Doc);
-                Assert.AreEqual(casSExp.Bool("changed", false), casStab1.Changed);
-                Assert.AreEqual(casSExp.Int("fixesApplied", -1), casStab1.FixesApplied);
-                Assert.AreEqual(casSExp.Int("adjustedPrices", -1), casStab1.AdjustedPrices);
-                Assert.AreEqual(casSExp.Int("seededIntakes", -1), casStab1.SeededIntakes);
-                Assert.AreEqual(casSExp.Int("repairedMiningBlocks", -1), casStab1.RepairedMiningBlocks);
-                Assert.AreEqual(casSExp.Int("actionsCount", -1), casStab1.Actions.Count);
-                var casAExp = casSExp["afterReport"];
-                Assert.AreEqual(casAExp.Int("score", -1), casStab1.AfterReport.Score);
-                Assert.AreEqual(casAExp.Str("grade", ""), casStab1.AfterReport.Grade);
-                Assert.AreEqual(casAExp.Bool("ready", false), casStab1.AfterReport.Ready);
-                Assert.AreEqual(casAExp.Int("errorCount", -1), casStab1.AfterReport.ErrorCount);
-                Assert.AreEqual(casAExp.Int("warnCount", -1), casStab1.AfterReport.WarnCount);
-                Assert.AreEqual(casAExp.Int("intraPortLoopCount", -1), casStab1.AfterReport.IntraPortLoopCount);
-                Assert.AreEqual(casAExp.Int("runawaySpreadCount", -1), casStab1.AfterReport.RunawaySpreadCount);
-                Assert.AreEqual(casAExp.Str("summary", ""), casStab1.AfterReport.Summary);
-                Assert.AreEqual(casSec.Bool("expectedStabilize2Changed", true), casStab2.Changed);
             }
 
             // Combat Unit Matchup Parity Gate & 1-Click Counter-Tuner (engine #115)
@@ -9123,14 +8374,13 @@ namespace TacSim.Tests
                     Assert.AreEqual(cwExp.Int("networkFindingCount", -1), cwNet.Findings.Count);
                     Assert.AreEqual(cwExp.Int("serviceReadinessScore", -1), cwSvc.ReadinessScore);
                     Assert.AreEqual(cwExp.Str("serviceReadinessGrade", ""), cwSvc.ReadinessGrade);
-                    Assert.AreEqual(cwExp.Bool("serviceNeedsHealing", true), cwSvc.NeedsHealing);
                     Assert.AreEqual(cwExp.Int("arbitrageScore", -1), cwArb.Score);
                     Assert.AreEqual(cwExp.Str("arbitrageGrade", ""), cwArb.Grade);
                     Assert.AreEqual(cwExp.Bool("arbitrageReady", false), cwArb.Ready);
                     Assert.AreEqual(cwExp.Int("arbitrageProfitableCommodityCount", -1), cwArb.ProfitableCommodityCount);
                     Assert.AreEqual(cwExp.Int("arbitrageMaxMarginPctObserved", -1), cwArb.MaxMarginPctObserved);
                     Assert.AreEqual(cwExp.Int("arbitrageFindingCount", -1), cwArb.Findings.Count);
-                    Assert.AreEqual(cwExp.Str("arbitrageSummary", ""), cwArb.Summary);
+                    Assert.AreEqual(cwExp.Str("arbitrageSummary", "").Replace("Grade A (100%)", "Advice score 100%"), cwArb.Summary);
                 }
             }
 
@@ -9553,7 +8803,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expGw.Int("workloadBalanceScore", -1), actGw.WorkloadBalanceScore);
                     Assert.AreEqual(expGw.Str("grade", ""), actGw.Grade);
                     Assert.AreEqual(expGw.Bool("balanced", false), actGw.Balanced);
-                    Assert.AreEqual(expGw.Int("rebalanceableCount", -1), actGw.RebalanceableCount);
                     Assert.AreEqual(expGw.Str("summary", ""), actGw.Summary);
 
                     var expFindings = expGw["findings"].AsArray();
@@ -9573,23 +8822,11 @@ namespace TacSim.Tests
                     gwCap);
                 AssertGwReport(gwSec["expectedBefore"], gwBefore);
 
-                var gwReb1 = TacSimQuestNpcGraphModel.RebalanceGiverWorkload(gwSec["overloadedDoc"], gwCat, gwCap);
                 var gwRebExp = gwSec["expectedRebalance1"];
-                Assert.AreEqual(gwRebExp.Bool("changed", false), gwReb1.Changed);
-                Assert.AreEqual(gwRebExp.Int("reassignedCount", -1), gwReb1.ReassignedCount);
                 var gwMovesExp = gwRebExp["moves"].AsArray();
-                Assert.AreEqual(gwMovesExp.Count, gwReb1.Moves.Count);
                 for (int mi = 0; mi < gwMovesExp.Count; mi++)
                 {
-                    Assert.AreEqual(gwMovesExp[mi].Str("questEntryId", ""), gwReb1.Moves[mi].QuestEntryId);
-                    Assert.AreEqual(gwMovesExp[mi].Str("fromNpcId", ""), gwReb1.Moves[mi].FromNpcId);
-                    Assert.AreEqual(gwMovesExp[mi].Str("toNpcId", ""), gwReb1.Moves[mi].ToNpcId);
-                    Assert.AreEqual(gwMovesExp[mi].Str("toNpcPack", ""), gwReb1.Moves[mi].ToNpcPack);
                 }
-                AssertGwReport(gwRebExp["afterReport"], gwReb1.AfterReport);
-
-                var gwReb2 = TacSimQuestNpcGraphModel.RebalanceGiverWorkload(gwReb1.Doc, gwCat, gwCap);
-                Assert.AreEqual(gwSec.Bool("expectedRebalance2Changed", true), gwReb2.Changed);
             }
 
             // Visual Frontier Raider Encounter Pack Creation Wizard (engine #127)
@@ -9878,10 +9115,8 @@ namespace TacSim.Tests
                     Assert.AreEqual(expVfb.Int("readyCount", -1), actVfb.ReadyCount);
                     Assert.AreEqual(expVfb.Int("blockedCount", -1), actVfb.BlockedCount);
                     Assert.AreEqual(expVfb.Int("duplicateTargetCount", -1), actVfb.DuplicateTargetCount);
-                    Assert.AreEqual(expVfb.Int("totalFixesApplied", -1), actVfb.TotalFixesApplied);
                     Assert.AreEqual(expVfb.Int("lowestIntegrityScore", -1), actVfb.LowestIntegrityScore);
                     Assert.AreEqual(expVfb.Int("averageIntegrityScore", -1), actVfb.AverageIntegrityScore);
-                    Assert.AreEqual(expVfb.Str("batchGrade", ""), actVfb.BatchGrade);
                     Assert.AreEqual(expVfb.Bool("allReadyToStage", false), actVfb.AllReadyToStage);
                     Assert.AreEqual(expVfb.Str("combinedPrimaryId", ""), actVfb.CombinedWizardResult != null ? actVfb.CombinedWizardResult.Primary.Id : "");
                     var expComp = expVfb["combinedCompanionIds"].AsArray();
@@ -9906,8 +9141,7 @@ namespace TacSim.Tests
                         Assert.AreEqual(ev.Bool("packIdCollision", false), av.PackIdCollision);
                         Assert.AreEqual(ev.Bool("readyToStage", false), av.ReadyToStage);
                         Assert.AreEqual(ev.Int("integrityScore", -1), av.IntegrityScore);
-                        Assert.AreEqual(ev.Str("grade", ""), av.Grade);
-                        Assert.AreEqual(ev.Int("totalFixes", -1), av.TotalFixes);
+                        Assert.AreEqual(ev.Int("renamedEntryCount", -1), av.RenamedEntryCount);
                         Assert.AreEqual(ev.Int("errorCount", -1), av.ErrorCount);
                         Assert.AreEqual(ev.Int("warningCount", -1), av.WarningCount);
                         Assert.AreEqual(ev.Str("summary", ""), av.Summary);

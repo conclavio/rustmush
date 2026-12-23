@@ -956,25 +956,25 @@ export function buildLiveStudioCommandCenter(
 
   const oneClickFixAvailable = autoFixableTotal > 0;
   const oneClickFixSummary = oneClickFixAvailable
-    ? `Fix ${autoFixableTotal} auto-healable issue(s) (${workspaceRollup.totalAutoFixable} domain heal + ${crossPackAudit.autoSyncableCount} cross-pack sync)`
+    ? `${autoFixableTotal} fix(es) to look at (${workspaceRollup.totalAutoFixable} domain heal + ${crossPackAudit.autoSyncableCount} cross-pack sync)`
     : "No automated workspace fixes pending.";
 
   const verdictLabel =
     releaseVerdict === "ship_ready"
-      ? "Ship Ready"
+      ? "No findings"
       : releaseVerdict === "auto_healable"
-        ? "Auto-Healable"
+        ? "Fixes to show"
         : releaseVerdict === "blocked"
-          ? "Blocked"
-          : "Needs Triage";
+          ? "Needs work"
+          : "Needs triage";
   const md: string[] = [
     "## Live Content Studio Command Center",
     "",
-    `- **Live Readiness:** Grade ${liveGrade} (${liveReadinessScore}%) · **Verdict:** ${verdictLabel}`,
-    `- **Workspace 31-Domain Gate:** Grade ${workspaceRollup.overallGrade} (${workspaceRollup.overallScore}% across ${auditedStagedCount}/${stagedPackCount} staged)`,
+    `- **Advice score:** ${liveReadinessScore}% · **Findings:** ${verdictLabel}`,
+    `- **Workspace advice score:** ${workspaceRollup.overallScore}% (${auditedStagedCount}/${stagedPackCount} staged)`,
     `- **Quality Delta:** ${improvedPackCount} improved · ${regressedPackCount} regressed`,
     `- **Cross-Pack Consistency:** Grade ${crossPackAudit.grade} (${crossPackAudit.consistencyScore}% · ${crossPackBrokenCount} broken link(s))`,
-    `- **1-Click Remediation:** ${oneClickFixSummary}`,
+    `- **Fixes:** ${oneClickFixSummary}`,
   ];
 
   return {
@@ -1000,9 +1000,9 @@ export function buildLiveStudioCommandCenter(
 }
 
 /**
- * 1-Click Unified Command Center Remediation: runs 31-domain batch quality heal
- * followed by cross-pack staged reference sync, and returns merged updated docs
- * along with before-vs-after Live Command Center reports.
+ * What the Command Center would fix: Heal All's changes
+ * and then the cross-pack staged reference sync, as merged documents with the reports before and
+ * after. Nothing is applied here. The caller shows the changes and asks.
  */
 export function executeLiveStudioOneClickFix(
   catalog: CatalogData | null,
@@ -1076,7 +1076,7 @@ export function executeLiveStudioOneClickFix(
     beforeReport,
     afterReport,
     summary: applied
-      ? `Command Center fixed ${updatedDocs.length} file(s) (${healRes.totalActions} domain heal + ${syncRes.linksRepaired} cross-pack sync): Grade ${beforeReport.liveGrade} ${beforeReport.liveReadinessScore}% -> Grade ${afterReport.liveGrade} ${afterReport.liveReadinessScore}%.`
+      ? `Command Center fixed ${updatedDocs.length} file(s) (${healRes.totalActions} domain heal + ${syncRes.linksRepaired} cross-pack sync): advice score ${beforeReport.liveReadinessScore}% -> ${afterReport.liveReadinessScore}%.`
       : "No automated workspace fixes needed.",
   };
 }

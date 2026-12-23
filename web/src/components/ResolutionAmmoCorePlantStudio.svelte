@@ -336,9 +336,11 @@
         {#each resolution.warnings as w, idx (idx)}
           <div class="bp-warn">Warning: {w}</div>
         {/each}
-        <button type="button" class="bp-fix-btn" onclick={handleNormalizeResolution}>
-          Normalize Hit Curve &amp; Bounds
-        </button>
+        {#if normalizeResolutionCurve(def).fixedCount > 0}
+          <button type="button" class="bp-fix-btn" onclick={handleNormalizeResolution}>
+            Normalize Hit Curve &amp; Bounds
+          </button>
+        {/if}
       </div>
     {/if}
 

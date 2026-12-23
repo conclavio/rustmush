@@ -193,9 +193,11 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_INPUT_UNITS"));
 
             var healed = TacSimHullLayupAuditModel.HealFleetPack(doc, SampleUnits(), SampleGoods());
-            Assert.AreEqual(2, healed.TotalFixes);
+            Assert.AreEqual(1, healed.TotalFixes);
+            var lines = healed.Doc["entries"]["dray"]["def"]["inputs"];
+            Assert.AreEqual((4, 1, 5), (lines.Count, lines[2].Int("units", 0), lines[3].Int("units", 0)));
             var after = TacSimHullLayupAuditModel.Audit(healed.Doc, SampleUnits(), SampleGoods());
-            Assert.AreEqual("KIT_OUTPUT_ID_MISMATCH", string.Join(",", after.Findings.ConvertAll(f => f.Code)));
+            Assert.AreEqual("KIT_OUTPUT_ID_MISMATCH,NON_POSITIVE_INPUT_UNITS", string.Join(",", after.Findings.ConvertAll(f => f.Code)));
         }
 
         [Test]
@@ -337,11 +339,11 @@ namespace TacSim.Tests
             StagedContentFile Hulls(int work) => new StagedContentFile { Id = "hulls", RepoPath = "industry/hulls-v2.json", CurrentDoc = SkiffHulls(work) };
             var unit = new StagedContentFile { Id = "skiff", RepoPath = "units/skiff.json", CurrentDoc = JsonNode.Parse(SkiffUnit) };
             var catalog = StationOnServer();
-            StudioWorkspaceFileQualityRow Row(StagedContentFile[] files, ContentStudioCatalog cat, params JsonNode[] beside) =>
+            StudioWorkspaceFileQualityRow Row(StagedContentFile[] files, ContentStudioCatalog cat, params StagedContentFile[] beside) =>
                 TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, cat, beside).Rows.Find(r => r.Id == "hulls");
 
             StringAssert.Contains("neither on the server nor staged: skiff", Row(new[] { Hulls(288) }, catalog).NextAction);
-            foreach (var row in new[] { Row(new[] { Hulls(288), unit }, catalog), Row(new[] { Hulls(288) }, catalog, unit.CurrentDoc) })
+            foreach (var row in new[] { Row(new[] { Hulls(288), unit }, catalog), Row(new[] { Hulls(288) }, catalog, unit) })
             {
                 Assert.AreEqual(0, row.ErrorCount);
                 Assert.AreEqual(0, row.WarningCount);

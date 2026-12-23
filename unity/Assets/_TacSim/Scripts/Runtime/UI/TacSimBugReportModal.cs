@@ -28,7 +28,6 @@ namespace TacSim.UI
         public const int MaxScreenshotWidthPx = 1280;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
-        public bool IsAnyInputFocused => _descriptionInput != null && _descriptionInput.isFocused;
         public string SelectedCategory { get; private set; } = "gameplay";
         public bool IncludeScreenshot { get; private set; } = true;
         public byte[] CapturedScreenshotBytes => _capturedJpegBytes;
@@ -733,7 +732,7 @@ namespace TacSim.UI
 
         private InputField CreateMultilineInput(Transform parent, string placeholder, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
         {
-            var go = new GameObject("BugDescriptionInput", typeof(RectTransform), typeof(Image), typeof(InputField));
+            var go = new GameObject("BugDescriptionInput", typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
             SetRect(go.GetComponent<RectTransform>(), aMin, aMax, oMin, oMax);
             TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.02f, 0.05f, 0.09f, 0.98f));
@@ -745,7 +744,7 @@ namespace TacSim.UI
             txt.supportRichText = false;
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 10f), new Vector2(-10f, -10f));
 
-            var input = go.GetComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             input.targetGraphic = go.GetComponent<Image>();
             input.textComponent = txt;
             input.placeholder = ph;

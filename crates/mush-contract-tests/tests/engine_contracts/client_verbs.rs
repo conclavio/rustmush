@@ -18,6 +18,8 @@
 //!    label that happens to be upper case) or a known dead end goes in
 //!    `client-verbs-allowlist.toml` with its reason; an unused row fails, so
 //!    the list cannot outlive what it excuses.
+//!    `+tv` takes its act as a first word too, so that word must be one its own
+//!    grammar (`crates/tacsim/src/port/tv.rs`) names.
 //! 2. **Every session type a client crate defines has a production
 //!    constructor.** A `pub struct *Session*` in the net crates or the pixel
 //!    crates whose name is never constructed (`Name::…`, `Name {`) in any
@@ -79,6 +81,9 @@ struct Emitted {
     /// The literal switches after the head (`+helm/dock` → `dock`); a
     /// templated one (`+tv/{n}`) ends the list.
     switches: Vec<String>,
+    /// The literal word after the head (`+tv/{n} recover go` → `recover`); empty for none, or
+    /// for a templated or placeholder one.
+    first_word: String,
     /// `<file>:<line>`.
     at: String,
 }
@@ -412,6 +417,42 @@ fn command_of(literal: &str, in_table: bool) -> Option<(String, Vec<String>)> {
     None
 }
 
+/// The first argument of a command literal, when it is a plain lower-case word. A switch past
+/// the slot (`+tv/bay in`) has named the act already, so its argument is no act word.
+fn first_word_of(literal: &str) -> String {
+    let mut words = literal.split_whitespace();
+    let head = words.next().unwrap_or_default();
+    if head
+        .split('/')
+        .skip(1)
+        .any(|part| part.starts_with(|c: char| c.is_ascii_lowercase()))
+    {
+        return String::new();
+    }
+    words
+        .next()
+        .filter(|word| word.chars().all(|c| c.is_ascii_lowercase()))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The words `+tv` takes first, read from its own grammar: the `ACT_WORDS` table, and the two
+/// boarding words that its handler sends on before it parses.
+fn tv_first_words(root: &Path) -> BTreeSet<String> {
+    let path = root.join("crates/tacsim/src/port/tv.rs");
+    let source = fs::read_to_string(&path).unwrap_or_else(|_| panic!("{}", path.display()));
+    let between = |open: &str, close: &str| -> Vec<String> {
+        let (_, rest) = source
+            .split_once(open)
+            .unwrap_or_else(|| panic!("tv.rs has no `{open}`: mend this reader"));
+        let (body, _) = rest.split_once(close).unwrap_or((rest, ""));
+        literals(body, true).into_iter().map(|l| l.text).collect()
+    };
+    let mut words: BTreeSet<String> = between("const ACT_WORDS:", "];").into_iter().collect();
+    words.extend(between("matches!(ctx.args.raw().trim(),", ")"));
+    words
+}
+
 fn client_files(root: &Path) -> Vec<std::path::PathBuf> {
     let mut files = scan::files(&root.join(CLIENT_DIRS[0]), &["rs"], &["target"]);
     files.extend(
@@ -466,6 +507,7 @@ fn emitted(root: &Path) -> Vec<Emitted> {
                 out.push(Emitted {
                     head,
                     switches,
+                    first_word: first_word_of(&lit.text),
                     at: format!("{relative}:{}", lit.line),
                 });
             }
@@ -522,6 +564,12 @@ fn every_command_a_client_emits_is_a_registered_verb() {
         );
     }
 
+    let tv_words = tv_first_words(&root);
+    assert!(
+        tv_words.contains("recover") && tv_words.contains("board"),
+        "the reader of the +tv grammar found {tv_words:?}: it is broken, not the clients"
+    );
+
     let mut unknown: Vec<String> = Vec::new();
     let mut used: BTreeSet<(String, String)> = BTreeSet::new();
     for command in &commands {
@@ -541,6 +589,15 @@ fn every_command_a_client_emits_is_a_registered_verb() {
                 continue;
             }
         };
+        if head == "+tv"
+            && !command.first_word.is_empty()
+            && !tv_words.contains(&command.first_word)
+        {
+            unknown.push(format!(
+                "{}: `+tv` takes no first word `{}`",
+                command.at, command.first_word
+            ));
+        }
         for switch in &command.switches {
             let known_switch = spec.switches.iter().any(|s| s.eq_ignore_ascii_case(switch))
                 || spec
@@ -668,6 +725,10 @@ fn the_command_scan_reads_heads_switches_and_tables() {
     assert_eq!(command_of("look", true), Some(("look".into(), vec![])));
     assert_eq!(command_of("Fire at will", true), None);
     assert_eq!(command_of("+", false), None);
+    assert_eq!(first_word_of("+tv/{slot} status"), "status");
+    assert_eq!(first_word_of("+tv/{slot} {act} go"), "");
+    assert_eq!(first_word_of("+tv/{slot}"), "");
+    assert_eq!(first_word_of("+tv/bay in"), "");
     let source = "let a = \"FIRE HOLD\"; // \"DOCK X\"\n// \"SCAN\"\nRun(\"look\")\n";
     let found: Vec<String> = literals(source, true).into_iter().map(|l| l.text).collect();
     assert_eq!(found, ["FIRE HOLD", "look"]);

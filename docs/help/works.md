@@ -80,4 +80,6 @@ spend the organization's treasury orders a hull for it: the organization's yard
 agent is funded with the price, buys the bill here, and she is handed over docked
 here, titled to the organization, in the IC days the yard names.
 
+Repairs, fitting, stripping and scrap are the workshop's: `help bay`.
+
 See also: `help ports`, `help ships`, `help exchange`, `help hardware`.

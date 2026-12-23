@@ -51,6 +51,7 @@ describe("CorridorStudio Station Relay Coverage Cross-Checker", () => {
     expect(box.textContent).toContain("UNCOVERED_STATION_ROOM");
 
     await fireEvent.click(screen.getByRole("button", { name: "Sync Station Relay Coverage" }));
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
     const entries = updated.entries as Record<string, Record<string, unknown>>;
@@ -64,7 +65,7 @@ describe("CorridorStudio Station Relay Coverage Cross-Checker", () => {
     ]);
   });
 
-  it("displays readiness bar with orphan host/dark station telemetry and heals via Heal Relay Coverage", async () => {
+  it("displays orphan hosts and dark stations and offers no full heal", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.relay.luna_ceres", version: 46, kind: "campaign_seed" },
       entries: {
@@ -115,24 +116,6 @@ describe("CorridorStudio Station Relay Coverage Cross-Checker", () => {
     expect(bar.textContent).toContain("Orphan Hosts: ceres");
     expect(bar.textContent).toContain("Dark Stations: neighborhood.vesta_outpost");
 
-    await fireEvent.click(screen.getByTestId("relay-heal-coverage-btn"));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const updated = onChange.mock.calls[0]?.[0] as {
-      entries: {
-        network: {
-          def: {
-            nodes: {
-              ceres: { place: { entry: string }; coverage: Array<{ entry: string }> };
-            };
-          };
-        };
-      };
-    };
-    expect(updated.entries.network.def.nodes.ceres.place.entry).toBe("room.c15_maintenance");
-    expect(updated.entries.network.def.nodes.ceres.coverage.map((c) => c.entry)).toEqual([
-      "room.c01_berth_gallery",
-      "room.c03_arrivals",
-      "room.c15_maintenance",
-    ]);
+    expect(screen.queryByTestId("relay-heal-coverage-btn")).toBeNull();
   });
 });

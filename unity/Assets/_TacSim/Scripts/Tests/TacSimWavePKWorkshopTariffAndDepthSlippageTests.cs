@@ -37,7 +37,7 @@ namespace TacSim.Tests
         private static readonly string[] HighMarkupBayLines =
         {
             "Phoenix (#77) stands in a workshop.",
-            "Condition: damaged.",
+            "Condition: operational.",
             "hull  damaged  60/100",
             "      thruster  damaged",
             "mend hull  120.00cr  1h00",

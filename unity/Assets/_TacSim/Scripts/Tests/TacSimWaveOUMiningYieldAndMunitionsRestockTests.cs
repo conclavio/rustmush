@@ -61,7 +61,7 @@ namespace TacSim.Tests
             "deposit#0123456789abcdef - metal_ore at #42",
             "deposit#0123456789abcdef: grade band rich | reserve band deep",
             "Vanguard (#88) stands in a workshop.",
-            "Condition: damaged.",
+            "Condition: operational.",
             "hull  intact  400/400",
             "      cannon_105  intact  15/40 rounds",
             "      coax_mg  intact  1250/2000 rounds"

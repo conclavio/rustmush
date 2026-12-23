@@ -293,4 +293,14 @@ describe("quest-editor (Cut CS.2)", () => {
     const [reloaded] = extractQuestModels(saved);
     expect(reloaded?.checkpoints[0]?.objective.quantity).toBe(1);
   });
+
+  it("reads a giver without a pack as one of the quest's own pack, as the server does", () => {
+    const doc = structuredClone(SAMPLE_QUEST_DOC) as { manifest: { id: string }; entries: Record<string, { def: object }> };
+    const def = doc.entries["quest.leila_trade"]!.def as { npc_pack?: string };
+    delete def.npc_pack;
+    const [q] = extractQuestModels(doc as unknown as JsonValue);
+    expect(q!.npcPack).toBe(doc.manifest.id);
+    const saved = applyQuestModelToDoc(doc as unknown as JsonValue, q!) as typeof doc;
+    expect(saved.entries["quest.leila_trade"]!.def).not.toHaveProperty("npc_pack");
+  });
 });

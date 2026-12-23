@@ -127,6 +127,8 @@ namespace TacSim.UI
         public readonly bool SoundDone;
         public readonly bool HasMineStep;
         public readonly bool MineDone;
+        /// <summary>The ore is mined, nothing says that rig 1 is home, and the quest cannot be finished or checked here.</summary>
+        public readonly bool RecoverRig;
         public readonly string NextStepText;
 
         public QuestSurfaceMiningStatus(
@@ -139,7 +141,8 @@ namespace TacSim.UI
             bool soundDone,
             bool hasMineStep,
             bool mineDone,
-            string nextStepText)
+            string nextStepText,
+            bool? recoverRig = null)
         {
             QuestTitle = questTitle ?? string.Empty;
             TargetOreSlug = targetOreSlug ?? string.Empty;
@@ -150,6 +153,7 @@ namespace TacSim.UI
             SoundDone = soundDone;
             HasMineStep = hasMineStep;
             MineDone = mineDone;
+            RecoverRig = recoverRig ?? mineDone;
             NextStepText = nextStepText ?? string.Empty;
         }
 
@@ -159,6 +163,8 @@ namespace TacSim.UI
                 return "Prep: +license  |  +tv/lease  |  +chart/ground";
             if (!MineDone)
                 return "Prep: +chart/ground  |  Recover: +tv/1 recover go";
+            if (!RecoverRig)
+                return NextStepText;
             return $"Recover: +tv/1 recover go (unload {TargetOreSlug} into hold)";
         }
     }
@@ -166,20 +172,31 @@ namespace TacSim.UI
     public readonly struct QuestRefitHoldReadiness
     {
         public readonly bool CargoEmpty;
-        public readonly bool ProvisionsEmpty;
         public readonly int CargoTonnes;
         public readonly int ProvisionsDays;
         public readonly int PropellantTonnes;
         public readonly bool Ready;
 
-        public QuestRefitHoldReadiness(bool cargoEmpty, bool provisionsEmpty, int cargoTonnes, int provisionsDays, int propellantTonnes)
+        public QuestRefitHoldReadiness(bool cargoEmpty, int cargoTonnes, int provisionsDays, int propellantTonnes)
         {
             CargoEmpty = cargoEmpty;
-            ProvisionsEmpty = provisionsEmpty;
             CargoTonnes = Mathf.Max(0, cargoTonnes);
             ProvisionsDays = Mathf.Max(0, provisionsDays);
             PropellantTonnes = Mathf.Max(0, propellantTonnes);
             Ready = cargoEmpty;
+        }
+
+        /// <summary>The one reading of the hold for a refit. The tank and the stores stay aboard.</summary>
+        public static QuestRefitHoldReadiness Of(TacSimTradeAndShipState trade)
+        {
+            bool hasCargoLots = false;
+            foreach (var lot in trade.CargoLots)
+                hasCargoLots |= lot != null && lot.Quantity > 0;
+            return new QuestRefitHoldReadiness(
+                trade.HoldMassKg <= 0L && trade.HoldMassTonnes <= 0 && !hasCargoLots,
+                trade.HoldMassTonnes,
+                trade.StoresCrewDays,
+                trade.TankTonnes);
         }
     }
 
@@ -426,6 +443,28 @@ namespace TacSim.UI
             }
         }
 
+        private bool _rigOut;
+
+        /// <summary>
+        /// Reads where rig 1, which the recover command names, is from a `tv.status` frame. The server sends one
+        /// only when a rig changes, so until then no rig is asked for.
+        /// </summary>
+        public void ObserveRigStatus(JsonNode frame)
+        {
+            if (frame == null || !frame.IsObject || frame["rig"].Int("slot", 0) != 1) return;
+            string state = frame["rig"].Str("state", string.Empty);
+            _rigOut = state.Length > 0 && state != "bay";
+            MarkRigOut(LatestPanel);
+            SyncStructuredTrackerCard();
+        }
+
+        private void MarkRigOut(MushQuestsPanel panel)
+        {
+            if (panel == null) return;
+            foreach (var q in panel.Active)
+                if (q != null) q.RigOut = _rigOut;
+        }
+
         private bool IsAboardHullWrecked => _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
         private bool IsAboardDockingActive => _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
         private bool IsAboardUnderWay => _boundTradeState != null && _boundTradeState.HasActiveVoyage;
@@ -651,19 +690,6 @@ namespace TacSim.UI
             return false;
         }
 
-        private bool IsBlockedStep6TurnInMarker(MushNpcQuestMarker m)
-        {
-            if (m == null || !HasActiveStep6RigRecovery(out var q)) return false;
-            if (!string.IsNullOrEmpty(m.QuestKey))
-            {
-                return string.Equals(m.QuestKey, q.Key, StringComparison.OrdinalIgnoreCase) ||
-                       m.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0;
-            }
-            return (string.IsNullOrEmpty(q.TurnInId) && string.IsNullOrEmpty(q.TurnInName))
-                || (!string.IsNullOrEmpty(q.TurnInId) && string.Equals(m.NpcId, q.TurnInId, StringComparison.OrdinalIgnoreCase))
-                || (!string.IsNullOrEmpty(q.TurnInName) && string.Equals(m.NpcName, q.TurnInName, StringComparison.OrdinalIgnoreCase));
-        }
-
         public bool TryGetTopRoomQuestAction(
             out string symbol,
             out string npcName,
@@ -685,8 +711,7 @@ namespace TacSim.UI
             for (int i = 0; i < panel.RoomMarkers.Count; i++)
             {
                 var m = panel.RoomMarkers[i];
-                if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) &&
-                    !IsBlockedStep6TurnInMarker(m))
+                if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase))
                 {
                     symbol = "?";
                     npcName = m.NpcName ?? string.Empty;
@@ -778,7 +803,6 @@ namespace TacSim.UI
                 var m = panel.RoomMarkers[i];
                 if (m == null) continue;
                 bool isTurnIn = string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
-                if (isTurnIn && IsBlockedStep6TurnInMarker(m)) continue;
                 if (isTurnIn ||
                     string.Equals(m.Marker, "available", StringComparison.OrdinalIgnoreCase))
                 {
@@ -880,23 +904,7 @@ namespace TacSim.UI
             {
                 return false;
             }
-            bool hasCargoLots = false;
-            for (int i = 0; i < trade.CargoLots.Count; i++)
-            {
-                if (trade.CargoLots[i] != null && trade.CargoLots[i].Quantity > 0)
-                {
-                    hasCargoLots = true;
-                    break;
-                }
-            }
-            bool cargoEmpty = trade.HoldMassTonnes <= 0 && !hasCargoLots;
-            bool provisionsEmpty = trade.StoresCrewDays <= 0;
-            readiness = new QuestRefitHoldReadiness(
-                cargoEmpty,
-                provisionsEmpty,
-                trade.HoldMassTonnes,
-                trade.StoresCrewDays,
-                trade.TankTonnes);
+            readiness = QuestRefitHoldReadiness.Of(trade);
             return true;
         }
 
@@ -1033,7 +1041,7 @@ namespace TacSim.UI
                 {
                     summary = $"[ORE HOLD READY] {oreLabel}: {oreCur}/1 t";
                 }
-                else if (qm.MineDone)
+                else if (qm.RecoverRig)
                 {
                     summary = $"[RECOVER RIG FIRST] {oreLabel}: {oreCur}/1 t (run +tv/1 recover go)";
                 }
@@ -1823,6 +1831,7 @@ namespace TacSim.UI
         {
             if (panel == null) return;
             LatestPanel = panel;
+            MarkRigOut(panel);
             _twice.Disarm();
 
             // Detect genuine server-side quest transitions after initial login hydration
@@ -2455,7 +2464,8 @@ namespace TacSim.UI
                     soundDone,
                     hasMine,
                     mineDone,
-                    q.NextStep);
+                    q.NextStep,
+                    mineDone && !q.CanFinishNow && !q.CanCheckNow && q.RigOut);
                 return true;
             }
             return false;
@@ -3145,6 +3155,7 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
+            _rigOut = false;
             for (int i = 0; i < _tabLines.Length; i++)
             {
                 _tabLines[i].Clear();
@@ -4203,7 +4214,7 @@ namespace TacSim.UI
                 command = "+tv/1 mine go";
                 return true;
             }
-            if (TryGetSurfaceMiningStatusForQuest(active, out var miningStatus) && miningStatus.MineDone)
+            if (TryGetSurfaceMiningStatusForQuest(active, out var miningStatus) && miningStatus.RecoverRig)
             {
                 label = "Recover Rig";
                 command = "+tv/1 recover go";
@@ -4254,7 +4265,7 @@ namespace TacSim.UI
             bool hasHull = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId);
             if (hasHull &&
                 TryGetSurfaceMiningStatusForQuest(active, out var qmGuard) &&
-                qmGuard.MineDone &&
+                qmGuard.RecoverRig &&
                 _boundTradeState.GetHoldCommodityQuantity(qmGuard.TargetOreSlug) < 1)
             {
                 label = "Recover Rig";

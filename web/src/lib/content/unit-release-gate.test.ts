@@ -105,13 +105,10 @@ function makeBrokenGroundTankDoc(): JsonValue {
   };
 }
 
-/** The count of faults that only the schema check sees. No heal invents hit bands or silhouettes. */
-function onlySchemaErrors(report: ReturnType<typeof analyzeUnitReleaseGate>): number {
-  const errors = report.findings.filter((f) => f.severity === "error");
-  expect(errors.map((f) => f.code)).toEqual(["SCHEMA_ERROR"]);
-  expect(errors[0]!.message).toContain("facet hit-attribution band");
+/** The errors that no heal mends: a lost name, an unreached room, and the hit bands that are not there. */
+function errorsLeft(report: ReturnType<typeof analyzeUnitReleaseGate>): string[] {
   expect(report.readyForRelease).toBe(false);
-  return errors[0]!.count;
+  return report.findings.filter((f) => f.severity === "error").map((f) => `${f.code} ${f.count}`);
 }
 
 describe("unit-release-gate (Engine #101)", () => {
@@ -132,10 +129,10 @@ describe("unit-release-gate (Engine #101)", () => {
     const healed = healUnitReleaseGateFull(doc, "inner_corridor");
     expect(healed.healed).toBe(true);
     expect(healed.loadoutFixes).toBeGreaterThan(0);
-    expect(healed.survivabilityFixes).toBeGreaterThan(0);
+    expect(healed.survivabilityFixes).toBe(0);
     expect(healed.flightFixes).toBeGreaterThan(0);
     expect(healed.interiorFixes).toBeGreaterThan(0);
-    expect(onlySchemaErrors(healed.reportAfter)).toBe(3);
+    expect(errorsLeft(healed.reportAfter)).toEqual(["SCHEMA_ERROR 2", "SURVIVABILITY_ERROR 1", "INTERIOR_ERROR 1"]);
 
     // Strictly idempotent on second run
     const second = healUnitReleaseGateFull(healed.doc, "inner_corridor");
@@ -143,7 +140,7 @@ describe("unit-release-gate (Engine #101)", () => {
     expect(second.totalActions).toBe(0);
   });
 
-  it("mends a ground unit's rack and references once, and keeps the gate shut on the bands it has not", () => {
+  it("mends a ground unit's rack once, and keeps the gate shut on a lost name and the bands it has not", () => {
     const doc = makeBrokenGroundTankDoc();
     const before = analyzeUnitReleaseGate(doc);
     expect(before.hasUnit).toBe(true);
@@ -155,10 +152,10 @@ describe("unit-release-gate (Engine #101)", () => {
     const healed = healUnitReleaseGateFull(doc);
     expect(healed.healed).toBe(true);
     expect(healed.loadoutFixes).toBeGreaterThan(0);
-    expect(healed.survivabilityFixes).toBeGreaterThan(0);
+    expect(healed.survivabilityFixes).toBe(0);
     expect(healed.flightFixes).toBe(0);
     expect(healed.interiorFixes).toBe(0);
-    expect(onlySchemaErrors(healed.reportAfter)).toBe(2);
+    expect(errorsLeft(healed.reportAfter)).toEqual(["SCHEMA_ERROR 2", "SURVIVABILITY_ERROR 1"]);
 
     expect(healUnitReleaseGateFull(healed.doc).healed).toBe(false);
   });

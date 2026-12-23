@@ -577,17 +577,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, view.LastGoodsValueChain.HoldOutlierCount);
                 Assert.AreEqual(63, view.LastGoodsValueChain.ValueChainScore);
 
-                var res = view.TriggerNormalizeGoodsPriceTiers();
-                Assert.AreEqual(2, res.AdjustedCount);
-                Assert.AreEqual(100, res.ScoreAfter);
-                Assert.IsNotNull(lastDoc);
-
-                view.Refresh(lastDoc, "metals", MakeCatalog());
-                Assert.AreEqual(0, view.LastGoodsValueChain.InvertedLinkCount);
-                Assert.AreEqual(0, view.LastGoodsValueChain.HoldOutlierCount);
-                Assert.AreEqual(100, view.LastGoodsValueChain.ValueChainScore);
-                Assert.AreEqual("A", view.LastGoodsValueChain.ValueChainGrade);
-                Assert.AreEqual(0, view.TriggerNormalizeGoodsPriceTiers().AdjustedCount);
+                // The server takes these prices, so the audit is advice and no repair retunes them.
+                Assert.IsNull(lastDoc);
             }
             finally
             {

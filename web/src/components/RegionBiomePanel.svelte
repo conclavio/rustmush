@@ -12,7 +12,6 @@
     analyzeRegionBiome,
     auditRegionBiome,
     findBannedTermsInText,
-    normalizeRegionBiomeBounds,
     patchRegionBackground,
     patchRegionTheme,
   } from "$lib/content/station-prose-linter";
@@ -95,13 +94,6 @@
     atlasCopyNote = "Generated Atlas Matrix (.md)";
   }
 
-  function handleNormalizeBounds(): void {
-    const res = normalizeRegionBiomeBounds(def);
-    if (res.fixedCount > 0) {
-      onChangeDef(res.def);
-    }
-  }
-
   function addBanned(): void {
     const clean = newBannedTerm.trim();
     if (!clean || region.bannedTerms.includes(clean)) return;
@@ -127,14 +119,9 @@
   <div class="biome-audit" class:warn={audit.findings.length > 0} data-testid="region-biome-audit">
     <div class="region-head">
       <span>
-        Biome &amp; Theme Health: <strong>{audit.biomeScore}%</strong>
+        Biome &amp; Theme advice: <strong>{audit.biomeScore}%</strong>
         ({audit.errorCount} errors, {audit.warningCount} warnings · Relief grade: {audit.reliefGradePct}% · Body: {region.body || "unset"})
       </span>
-      {#if audit.findings.length > 0}
-        <button type="button" class="fix-btn" onclick={handleNormalizeBounds}>
-          Normalize Biome &amp; Theme Bounds
-        </button>
-      {/if}
     </div>
     {#if audit.findings.length > 0}
       <ul class="audit-list">
@@ -148,7 +135,7 @@
   <div class="biome-audit" class:warn={atlasReport.errorCount > 0 || atlasReport.warningCount > 0} data-testid="region-atlas-matrix-bar">
     <div class="region-head">
       <span>
-        Region Atlas: <strong>Grade {atlasReport.grade} ({atlasReport.atlasScore}%)</strong>
+        Region Atlas: <strong>advice {atlasReport.atlasScore}%</strong>
         ({atlasReport.totalPacks} pack(s) · {atlasReport.distinctBodies.length} body(ies) · {atlasReport.distinctSurfaces.length} surface(s) · {atlasReport.totalLocalities} locality(ies) · {atlasReport.totalAreaKm2} km²)
       </span>
       <button

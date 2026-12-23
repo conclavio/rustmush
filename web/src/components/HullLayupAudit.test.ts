@@ -204,6 +204,8 @@ describe("CatalogStudio Shipyard Hull Layup Parity", () => {
     });
     expect(screen.getByTestId("hull-layup-readiness-bar").textContent).toContain("1 orphan hull(s)");
     await fireEvent.click(screen.getByTestId("hull-heal-fleet-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     const updated = onChange.mock.calls[0]?.[0] as { entries: Record<string, { def: Record<string, unknown> }> };
     expect(updated.entries.ghost).toEqual(recipe("ghost", 48));
     expect(updated.entries.skiff).toEqual(recipe("skiff", 48));
