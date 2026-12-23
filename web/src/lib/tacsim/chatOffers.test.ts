@@ -13,7 +13,7 @@ import {
   parseJobBoardLines,
   parseMindMarketLines,
   parsePersonalMarketLines,
-  parseRecoveryAndContactsLines,
+  parseContactsAndTrafficLines,
 } from "./economy";
 
 class FakeSocket {
@@ -199,7 +199,7 @@ describe("CL.0: the text fence", () => {
     expect(JSON.stringify(app.tacsim.travelSeatsOrders)).toContain("Hold here");
     app.submit("@prop/envelopes me");
     deliver(sys(wrote("Hold here", '#7 rev 1 Delivered hops 1/8 age 4s from Ann  "', '"')));
-    const { envelopes } = parseRecoveryAndContactsLines(app.tacsim.recoveryAndContactsLines);
+    const { envelopes } = parseContactsAndTrafficLines(app.tacsim.contactsAndTrafficLines);
     expect(envelopes.map((e) => [e.payload, e.ackCommand])).toEqual([
       ["Hold here", "+orders/ack 7"],
     ]);

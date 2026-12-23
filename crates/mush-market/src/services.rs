@@ -20,8 +20,7 @@ use crate::record::{MAX_SERVICES_SHOWN, Service, ServiceKind, ServiceTerm};
 /// **The board seam** (doc 48 cut EX.5): what a composition's hosts answer for a venue's open
 /// services. Read-only; a host answers from its own records and never writes.
 pub trait ServiceBoard: Send + Sync {
-    /// The open services `venue`'s board shows, in the host's order, at most
-    /// [`MAX_SERVICES_SHOWN`] (the market truncates a longer answer).
+    /// Every open service on `venue`'s board, in the host's order. Whoever shows them cuts them.
     fn services(&self, w: &World, venue: &MarketId) -> Vec<Service>;
 }
 
@@ -55,9 +54,9 @@ pub const TERM_DAILY: &str = "paid by the IC day";
 /// More than the board shows.
 pub const JOBS_MORE: &str = "(More are posted than one board shows.)";
 
-/// **The open services on `venue`'s board** (doc 48 cut EX.5): the composition's board, at most
-/// [`MAX_SERVICES_SHOWN`], filtered to `kind` when one is named. Empty when no board is
-/// composed.
+/// **The open services on `venue`'s board** (doc 48 cut EX.5): all of the composition's board,
+/// filtered to `kind` when one is named. A reader shows [`MAX_SERVICES_SHOWN`] of them. Empty when
+/// no board is composed.
 #[must_use]
 pub fn services_at(w: &World, venue: &MarketId, kind: Option<ServiceKind>) -> Vec<Service> {
     let Some(board) = crate::module::service_board(w) else {
@@ -67,8 +66,18 @@ pub fn services_at(w: &World, venue: &MarketId, kind: Option<ServiceKind>) -> Ve
         .services(w, venue)
         .into_iter()
         .filter(|s| &s.venue == venue && kind.is_none_or(|k| s.kind == k))
-        .take(MAX_SERVICES_SHOWN + 1)
         .collect()
+}
+
+/// **Whose board a player reads** (Q-53-33): the venue they name, else the one they stand in. `None`
+/// is no board. `+market/jobs` and the panel that shows it both ask this.
+///
+/// The owner has not ruled yet, so this is the default that doc 53c proposes, any port's board. For
+/// the other answer, only the port that they stand in, make it
+/// `here.filter(|here| asked.is_none_or(|asked| asked == *here))`.
+#[must_use]
+pub fn board_to_read(asked: Option<MarketId>, here: Option<MarketId>) -> Option<MarketId> {
+    asked.or(here)
 }
 
 /// The term, in the board's words.
@@ -130,10 +139,8 @@ pub(crate) fn jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             return Err(CmdError::msg(JOBS_USAGE));
         }
     }
-    let venue = match venue.or_else(|| crate::commands::gate_venue(ctx)) {
-        Some(v) => v,
-        None => return Err(CmdError::msg(JOBS_NO_VENUE)),
-    };
+    let venue = board_to_read(venue, crate::commands::gate_venue(ctx))
+        .ok_or_else(|| CmdError::msg(JOBS_NO_VENUE))?;
     let services = services_at(ctx.w, &venue, kind);
     let actor = ctx.actor;
     if services.is_empty() {

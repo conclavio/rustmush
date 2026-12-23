@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimSceneAndNpcIntelTests
     {
         [Test]
-        public void ParsesSceneRecapIntelRelationshipAndLore()
+        public void ParsesSceneAndIntel()
         {
             var state = new TacSimSceneAndNpcIntelState();
             Assert.IsTrue(state.IngestOutput(
@@ -28,13 +28,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, state.Snapshot.ConsentLines.Count);
 
             Assert.IsTrue(state.IngestOutput(
-                "Recap of Docking Bay Confrontation (scene #42) — as you witnessed it:\n" +
-                "  (… 4 earlier event(s) are in the archive: +recap/archive …)\n" +
-                "  Elena Vance said, \"Hold the clamps.\""));
-            Assert.IsTrue(state.Snapshot.RecapHasOlderArchive);
-            Assert.AreEqual(1, state.Snapshot.RecapLines.Count);
-
-            Assert.IsTrue(state.IngestOutput(
                 "Your intel log — 2 records, newest first:\n" +
                 "    3m ago  Dante [arrival] in Exchange Hall: arrived from West Airlock  (Maren)  [to Free Traders]\n" +
                 "   12m ago  Rook [speech]: mentioned Stickney ore  (Dockhand)"));
@@ -42,25 +35,6 @@ namespace TacSim.Tests
             Assert.AreEqual("Dante", state.Snapshot.IntelRecords[0].Subject);
             Assert.AreEqual("Exchange Hall", state.Snapshot.IntelRecords[0].Room);
             Assert.AreEqual("Free Traders", state.Snapshot.IntelRecords[0].FactionPool);
-
-            state.PrepareRelationshipQuery("Ilse Oduya-Brandt");
-            Assert.IsTrue(state.IngestOutput(
-                "Your relationship with this NPC:\n" +
-                "Familiarity: known.\n" +
-                "Trust: guarded.\n" +
-                "Disposition: warm.\n" +
-                "Public standing with Ceres Registry: respected. Use +standing for details.\n" +
-                "Personal feelings and public reputation are separate; neither grants permissions."));
-            Assert.IsTrue(state.Snapshot.Relationship.HasData);
-            Assert.AreEqual("known", state.Snapshot.Relationship.Familiarity);
-            Assert.AreEqual("guarded", state.Snapshot.Relationship.Trust);
-            Assert.AreEqual("warm", state.Snapshot.Relationship.Disposition);
-            Assert.AreEqual("Ceres Registry", state.Snapshot.Relationship.FactionName);
-            Assert.AreEqual("respected", state.Snapshot.Relationship.FactionStandingBand);
-
-            state.PrepareLoreQuery("Ilse Oduya-Brandt", "ceres charter");
-            Assert.IsTrue(state.IngestOutput("ceres charter: Founded after the third belt compact."));
-            Assert.AreEqual(1, state.Snapshot.LoreLines.Count);
         }
 
         [Test]
@@ -82,17 +56,17 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+timestop/who"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+timestop"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+timestop/next"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+recap"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+recap/archive 0"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+recap"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+recap/archive 0"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+intel"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+intel Dante"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+intel/clear"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+npc/relationship Ilse"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+npc/lore Ilse=charter"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+npc/relationship Ilse"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+npc/lore Ilse=charter"));
         }
 
         [Test]
-        public void SceneIntelModalTab5RendersIntelRelationshipAndLore()
+        public void SceneIntelModalTab5RendersIntelAndAsksForRelationshipAndLore()
         {
             var host = new GameObject("WaveTModalHost");
             try
@@ -104,24 +78,19 @@ namespace TacSim.Tests
                 modal.SetOpen(true);
                 modal.SelectTab(SceneIntelTab.NpcIntel);
 
-                Assert.IsTrue(modal.QueryNpcRelationshipForTests("Ilse"));
                 modal.IngestServerOutput(
                     "Your intel log — 1 record, newest first:\n" +
-                    "    2m ago  Dante [arrival] in Exchange Hall: arrived  (Maren)\n" +
-                    "Your relationship with this NPC:\n" +
-                    "Familiarity: known.\n" +
-                    "Trust: high.\n" +
-                    "Disposition: warm.",
+                    "    2m ago  Dante [arrival] in Exchange Hall: arrived  (Maren)",
                     null);
-
                 Assert.IsTrue(modal.IntelLogSnapshot.Contains("Dante"));
-                Assert.IsTrue(modal.NpcRelationshipSnapshot.Contains("high"));
+
+                sent.Clear();
+                Assert.IsTrue(modal.QueryNpcRelationshipForTests("Ilse"));
+                Assert.AreEqual("+npc/relationship Ilse", sent[0]);
 
                 sent.Clear();
                 Assert.IsTrue(modal.QueryNpcLoreForTests("Ilse", "ceres charter"));
                 Assert.AreEqual("+npc/lore Ilse=ceres charter", sent[0]);
-                modal.IngestServerOutput("ceres charter: Freeport treaty rules.", null);
-                Assert.IsTrue(modal.NpcLoreSnapshot.Contains("Freeport treaty rules."));
             }
             finally
             {

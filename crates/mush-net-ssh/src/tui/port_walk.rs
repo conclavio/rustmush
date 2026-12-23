@@ -871,7 +871,7 @@ const DOC48_JOB_ACTIONS: [(&str, &str); 9] = [
     ("Arrears & Obligations", "+debts"),
 ];
 
-const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 10] = [
+const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 9] = [
     ("Port Works & Orders", "+works"),
     ("Shipyard Queue & Orders", "+yard"),
     (
@@ -887,7 +887,6 @@ const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 10] = [
     ("Quote 30mm AP Munitions", "+works/quote ap_30"),
     ("Quote Dray Hull Build", "+yard/quote dray"),
     ("Core Fitting Counter", "+core"),
-    ("Titled Facilities List", "@facility/list"),
 ];
 
 /// Per-connection spatial walk + port services state.

@@ -6865,6 +6865,8 @@ fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                         crate::field::crew::hand_over(ctx, hull);
                         super::tick::deliver_active_tow_at_port(ctx, hull, &now);
                         super::tick::deliver_own_retrieval_at_port(ctx, hull);
+                        // Out of free flight she was still under way when the arrival was told.
+                        crate::services::haul::on_docked(ctx.w, hull);
                         let line = format!(
                             "[DOCKING] Hard dock and magnetic collar seal confirmed at {port_name} on frame {} (dz={} mm, vz={} mm/s, spent {} kg RCS propellant; berth transitioned to `Berth::Docked`).",
                             report.frames_replayed,

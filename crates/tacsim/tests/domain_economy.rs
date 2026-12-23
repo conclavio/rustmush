@@ -155,6 +155,8 @@ mod pl8_parts_market;
 mod plans;
 #[path = "domain_economy/plumbing.rs"]
 mod plumbing;
+#[path = "domain_economy/port_feed_gates_jobs.rs"]
+mod port_feed_gates_jobs;
 #[path = "domain_economy/port_feed_gates_law.rs"]
 mod port_feed_gates_law;
 #[path = "domain_economy/port_feed_rules.rs"]

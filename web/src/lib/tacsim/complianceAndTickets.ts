@@ -1,6 +1,6 @@
 /**
  * Wave R: Pure state folders, parsers, and safe command builders for:
- * - Legal Record, Restrictions & Registry Impounds (`+record`)
+ * - The fines in the Legal Record (`+record`): the window shows the record as it came, with a button for each fine
  * - Class III End-User Registry Registration (`+enduser`, `+enduser/apply [go]`)
  * - Player Support Tickets & Requests (`+jobs`, `+job <#>`, `+request`, `+job/comment`)
  */
@@ -16,11 +16,6 @@ export interface LegalRestrictionEntry {
   polity: string;
   detail: string;
   unpaidFineIds: string[];
-}
-
-export interface LegalStandingLossEntry {
-  polity: string;
-  score: number;
 }
 
 export type EndUserRegistryStatus = "unknown" | "closed" | "unlisted" | "registered" | "suspended";
@@ -57,18 +52,13 @@ export type ComplianceStreamMode =
   | "none"
   | "offenses"
   | "restrictions"
-  | "standing_lost"
   | "jobs_table"
   | "job_detail"
   | "job_comments";
 
 export interface ComplianceAndTicketsState {
-  hasRecordData: boolean;
   offenses: LegalOffenseEntry[];
   restrictions: LegalRestrictionEntry[];
-  standingLosses: LegalStandingLossEntry[];
-  impoundedHulls: string[];
-  recordNotice: string;
   endUserStatus: EndUserRegistryStatus;
   endUserAccountId: string;
   endUserFeeText: string;
@@ -82,12 +72,8 @@ export interface ComplianceAndTicketsState {
 
 export function emptyComplianceAndTicketsState(): ComplianceAndTicketsState {
   return {
-    hasRecordData: false,
     offenses: [],
     restrictions: [],
-    standingLosses: [],
-    impoundedHulls: [],
-    recordNotice: "",
     endUserStatus: "unknown",
     endUserAccountId: "",
     endUserFeeText: "",
@@ -104,8 +90,6 @@ const POLITY_DETAIL_RE = /^([^:]{2,64}):\s*(.+)$/;
 // Review B-187 (B-46 twin): Only extract `#<id>` inside fine clauses, never ship/hull dbrefs elsewhere on the line.
 const FINE_CLAUSE_RE = /\bfines?\b[^.;]*/gi;
 const FINE_ID_RE = /#(\d+)/g;
-const STANDING_LOSS_RE = /^([^:]{2,64}):\s*(-?\d+)\.?$/;
-const IMPOUNDED_HULL_RE = /^The Registry holds the core fitted on the\s+(.+?)\s+impounded\.$/i;
 const ENDUSER_UNLISTED_RE =
   /^The Registry does not list you as a Class III end user\.\s+\+enduser\/apply registers you:\s*([^,]+),/i;
 const ENDUSER_LISTED_RE =
@@ -152,12 +136,8 @@ export function buildTicketCommentCommand(jobId: string, rawComment: string): st
 export function prepareFreshRecord(state: ComplianceAndTicketsState): ComplianceAndTicketsState {
   return {
     ...state,
-    hasRecordData: false,
     offenses: [],
     restrictions: [],
-    standingLosses: [],
-    impoundedHulls: [],
-    recordNotice: "",
   };
 }
 
@@ -171,62 +151,28 @@ function foldSingleLine(
 
   if (trimmed === "No offense is proven against you.") {
     return {
-      next: {
-        ...state,
-        hasRecordData: true,
-        offenses: [],
-        standingLosses: [],
-        impoundedHulls: [],
-        recordNotice: trimmed,
-        stream: "none",
-      },
+      next: { ...state, offenses: [], stream: "none" },
       changed: true,
     };
   }
   if (trimmed === "Proven offenses:") {
     return {
-      next: {
-        ...state,
-        hasRecordData: true,
-        offenses: [],
-        standingLosses: [],
-        impoundedHulls: [],
-        recordNotice: "",
-        stream: "offenses",
-      },
+      next: { ...state, offenses: [], stream: "offenses" },
       changed: true,
     };
   }
   if (trimmed === "No restriction is in force.") {
     return {
-      next: { ...state, hasRecordData: true, restrictions: [], stream: "none" },
+      next: { ...state, restrictions: [], stream: "none" },
       changed: true,
     };
   }
   if (trimmed === "Restrictions in force:") {
     return {
-      next: { ...state, hasRecordData: true, restrictions: [], stream: "restrictions" },
+      next: { ...state, restrictions: [], stream: "restrictions" },
       changed: true,
     };
   }
-  if (trimmed.startsWith("Your standing where an offense is proven")) {
-    return {
-      next: { ...state, hasRecordData: true, standingLosses: [], stream: "standing_lost" },
-      changed: true,
-    };
-  }
-  const imp = IMPOUNDED_HULL_RE.exec(trimmed);
-  if (imp) {
-    const hull = (imp[1] ?? "").trim();
-    const impoundedHulls = state.impoundedHulls.includes(hull)
-      ? state.impoundedHulls
-      : [...state.impoundedHulls, hull];
-    return {
-      next: { ...state, hasRecordData: true, impoundedHulls, stream: "none" },
-      changed: true,
-    };
-  }
-
   if (trimmed === "The Registry takes no end-user registrations on this world.") {
     return {
       next: {
@@ -378,25 +324,6 @@ function foldSingleLine(
       };
     }
 
-    case "standing_lost": {
-      if (!indented) return { next: { ...state, stream: "none" }, changed: false };
-      const sm = STANDING_LOSS_RE.exec(trimmed);
-      if (!sm) return { next: state, changed: false };
-      return {
-        next: {
-          ...state,
-          standingLosses: [
-            ...state.standingLosses,
-            {
-              polity: (sm[1] ?? "").trim(),
-              score: Number.parseInt(sm[2] ?? "0", 10) || 0,
-            },
-          ],
-        },
-        changed: true,
-      };
-    }
-
     case "jobs_table": {
       if (trimmed.startsWith("Showing ")) {
         // Review B-185: Consume `+jobs` pagination footer so silent refreshes don't leak it to scrollback.
@@ -514,8 +441,8 @@ function foldSingleLine(
 export function foldComplianceAndTicketsOutput(
   current: ComplianceAndTicketsState,
   rawBlock: string,
-): ComplianceAndTicketsState | null {
-  if (!rawBlock || !rawBlock.trim()) return null;
+): { next: ComplianceAndTicketsState; changed: boolean } {
+  if (!rawBlock || !rawBlock.trim()) return { next: current, changed: false };
   let state = current;
   let anyChanged = false;
   for (const line of rawBlock.replace(/\r\n/g, "\n").split("\n")) {
@@ -523,5 +450,5 @@ export function foldComplianceAndTicketsOutput(
     state = res.next;
     if (res.changed) anyChanged = true;
   }
-  return anyChanged ? state : null;
+  return { next: state, changed: anyChanged };
 }

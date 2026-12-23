@@ -80,24 +80,20 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void BuildActiveContractPortfolioAdvisor_FlagsUnescortedHaulsOnInterdictedCorridor()
+        public void BuildActiveContractPortfolioAdvisor_CountsTheContractsByKind()
         {
             var contracts = TacSimEconomyParsers.ParseActiveContractsLines(ActiveHaulLines);
-            var corridor = TacSimEconomyParsers.ParseCorridorAtlasAndClockLines(CorridorInterdictedLines);
-            var plan = TacSimEconomyParsers.BuildActiveContractPortfolioAdvisor(contracts, corridor);
+            var plan = TacSimEconomyParsers.BuildActiveContractPortfolioAdvisor(contracts);
 
             Assert.AreEqual(1, plan.TotalActiveCount);
             Assert.AreEqual(1, plan.HaulCount);
             Assert.AreEqual(0, plan.EscortCount);
-            Assert.IsTrue(plan.CorridorInterdicted);
-            Assert.IsTrue(plan.UnescortedHaulRisk);
-            Assert.AreEqual("unescorted_interdicted", plan.Status);
+            Assert.AreEqual("active_commitments", plan.Status);
             Assert.AreEqual("+market/jobs escort", plan.FindEscortsCommand);
-            Assert.AreEqual("@corridor/rules ceres_stickney", plan.InspectCorridorRulesCommand);
         }
 
         [Test]
-        public void EconomyPanels_WavePEAdvisorEmitsMindRenewalConfirmGuardAndContractRiskActions()
+        public void EconomyPanels_WavePEAdvisorEmitsMindRenewalConfirmGuardAndContractActions()
         {
             var root = new GameObject("WavePERoot");
             try
@@ -111,15 +107,13 @@ namespace TacSim.Tests
 
                 var panels = hud.EconomyPanels;
                 panels.IngestTabEchoLines(TradeTerminalTab.Jobs, ActiveHaulLines);
-                var combinedInd = new List<string>(MindRenewalLines);
-                combinedInd.AddRange(CorridorInterdictedLines);
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, combinedInd);
+                panels.IngestTabEchoLines(TradeTerminalTab.Industry, MindRenewalLines);
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestMindLicenseEconomics);
                 Assert.AreEqual("renewal_urgent", panels.LatestMindLicenseEconomics.Status);
                 Assert.IsNotNull(panels.LatestActiveContractPortfolio);
-                Assert.IsTrue(panels.LatestActiveContractPortfolio.UnescortedHaulRisk);
+                Assert.AreEqual(1, panels.LatestActiveContractPortfolio.HaulCount);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mind_econ_holdings", string.Empty));
                 Assert.AreEqual("+minds/holdings", emitted[emitted.Count - 1]);
@@ -136,9 +130,6 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("contract_port_find_escort", string.Empty));
                 Assert.AreEqual("+market/jobs escort", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("contract_port_rules", string.Empty));
-                Assert.AreEqual("@corridor/rules ceres_stickney", emitted[emitted.Count - 1]);
             }
             finally
             {

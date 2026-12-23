@@ -12,7 +12,6 @@ import {
   buildCargoDensityCubeOutOptimizer,
   buildCargoLiquidationPlan,
   buildDrayPBayPairingPlanner,
-  buildFacilityWorkOrderRouter,
   buildFleetBayReadinessAdvisor,
   buildGroundMunitionsRefitAdvisor,
   buildGroundWeaponMountCraftAdvisor,
@@ -44,10 +43,7 @@ import {
   buildVoyagePreflightChecklist,
   buildWorkshopThroughputOptimizer,
   foldBayLines,
-  foldRecoveryAndContactsLines,
   parseBayLines,
-  parseFacilityWorkOrderLines,
-  parseRecoveryAndContactsLines,
   parseSalvageDeskLines,
   shipUnitKey,
   SHIPPED_REFIT_PARTS,
@@ -151,7 +147,7 @@ describe("the bay report", () => {
         buildQuotedBayOrder(bay, ["rearm"]),
         buildMunitionsRestockPlan(null, bay, "#7").bayRearmCommand,
         buildVoyagePreflightChecklist(null, "stickney", bay, "#7").rearmBayCommand,
-        buildFleetBayReadinessAdvisor(null, bay, null, null, "#7").rearmBayCommand,
+        buildFleetBayReadinessAdvisor(null, bay, null, "#7").rearmBayCommand,
       ];
     };
     const doll = [stands("Phoenix", 90, WORKSHOP), "  Condition: operational.", "    hull                         intact       100/100"];
@@ -242,58 +238,6 @@ describe("the strip or repair card (B-059, B-067)", () => {
     // The figures decide for a wreck too: she is no reason to call a cheap repair dear.
     const cheap = parseBayLines([[facilities[0], "  Condition: wreck.", ...guns.map((s) => `      ${s}  intact`), armor("2,400.00cr")].join("\n")]);
     expect(buildBayStripVsRepairPlan(cheap, null).verdict).toBe("repair");
-  });
-});
-
-describe("the work-order desk (B-078)", () => {
-  const WORKORDER = rust("mush-industry/src/workorder.rs");
-  const PROVIDER = rust("mush-industry/src/provider.rs");
-  const states = [...one(WORKORDER, /pub enum WorkOrderState \{([\s\S]*?)\n\}/).matchAll(/^ {4}([A-Z][A-Za-z]+)( \{)?/gm)].map((m) =>
-    // `@wo/list` prints the state as Rust writes it, with the fields that some carry.
-    m[2] ? `${m[1]} { cause: TimelineChanged }` : m[1]!,
-  );
-  const names = (source: string) => [...source.matchAll(/WorkOrderState::([A-Za-z]+)/g)].map((m) => m[1]!).sort();
-  const desk = (state: string) => parseFacilityWorkOrderLines([`wo#1111222233334444: ${state} at facility #43, quantity 2.`]);
-  const where = (rule: (row: ReturnType<typeof desk>["workOrders"][number]) => boolean) =>
-    states.filter((state) => rule(desk(state).workOrders[0]!)).map((state) => state.split(" ")[0]!).sort();
-
-  it("delivers, cancels and closes an order as the server does", () => {
-    expect(states.length).toBe(9);
-    const deliver = PROVIDER.slice(PROVIDER.indexOf("fn wo_deliver("));
-    expect(where((row) => row.isDeliverable)).toEqual(names(one(deliver, /match order\.state\(\) \{\s*([^=]+)=> \{\}/)));
-    const terminal = names(one(WORKORDER, /fn is_terminal[\s\S]*?matches!\(([\s\S]*?)\)\s*\}/));
-    expect(where((row) => row.isTerminal)).toEqual(terminal);
-    const done = names(one(PROVIDER, /fn cancel_cutoff\([^{]*\{\s*if \*order\.state\(\) == ([^{]+)\{/));
-    expect(where((row) => !row.isCancelable)).toEqual([...terminal, ...done].sort());
-    expect(where((row) => row.isDraft)).toEqual(["Draft"]);
-    expect(where((row) => row.isInterrupted)).toEqual(["Interrupted"]);
-  });
-
-  it("puts a finished order's delivery first, and not one that still runs", () => {
-    expect(buildFacilityWorkOrderRouter(desk("AwaitingDelivery")).priorityActionCommand).toBe("@wo/deliver wo#1111222233334444");
-    for (const state of ["Running", "Ready", "Completed { commit: 1 }"])
-      expect(buildFacilityWorkOrderRouter(desk(state)).priorityActionCommand, state).toBeNull();
-  });
-});
-
-describe("the recovery desk (B-066)", () => {
-  it("reads each refusal as the server words it, and starts again at each status", () => {
-    const body = one(rust("mush-campaign/src/recovery.rs"), /pub const fn public\(self\)[^{]*\{([\s\S]*?)\n {4}\}/);
-    const refusals = [...body.matchAll(/"([^"]+)"/g)].map((m) => m[1]!).filter((line) => !line.startsWith("Recovery is not enabled"));
-    expect(refusals).toHaveLength(3);
-    const status = "Recovery: 0 waiting, 1 loaners out, tiers [scout].";
-    const eligible = "You are eligible (0 accessible operational assets).";
-    for (const refusal of refusals) {
-      let lines: string[] = [];
-      for (const line of [status, eligible, status, refusal]) {
-        const next = foldRecoveryAndContactsLines(lines, line);
-        expect(next, line).not.toBeNull();
-        lines = next!;
-      }
-      expect(parseRecoveryAndContactsLines(lines)).toMatchObject({ eligible: false, eligibilityText: refusal, accessibleAssets: null });
-    }
-    expect(parseRecoveryAndContactsLines([status, eligible, status])).toMatchObject({ eligible: null, eligibilityText: null });
-    expect(parseRecoveryAndContactsLines([status, refusals[0]!, status, eligible])).toMatchObject({ eligible: true, eligibilityText: eligible });
   });
 });
 

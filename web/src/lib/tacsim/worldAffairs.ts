@@ -1,6 +1,7 @@
 /**
  * Wave O: Pure state folders, parsers, and safe command builders for Corridor World Affairs
- * (`+factions`, `+faction <name>`, `+standing`, `+clocks`, `+territory`, `+operation`, `+chronicle`).
+ * (`+factions`, `+faction <name>`, `+standing`, `+territory`, `+operation`). The clocks and the chronicle are only
+ * read, so the window shows the server's words.
  */
 
 export interface WorldFactionEntry {
@@ -69,30 +70,18 @@ export interface OperationSnapshot {
   pastOperations: string[];
 }
 
-export interface ChronicleEventEntry {
-  summary: string;
-  entities: string[];
-  retconned: boolean;
-}
-
 export type WorldCaptureStream =
   | "none"
   | "factions"
-  | "clocks"
   | "territory"
-  | "chronicle"
   | "operation"
   | "dossier"
   | "receipts";
 
 export interface WorldAffairsState {
   factions: WorldFactionEntry[];
-  clocks: WorldClockEntry[];
   territories: TerritoryRegionEntry[];
   operation: OperationSnapshot;
-  chronicle: ChronicleEventEntry[];
-  chronicleArchivePage: number | null;
-  chronicleNotice: string;
   selectedFactionName: string;
   selectedFactionDossierLines: string[];
   selectedFactionReceipts: StandingCauseReceipt[];
@@ -122,12 +111,8 @@ export function emptyOperationSnapshot(): OperationSnapshot {
 export function emptyWorldAffairsState(): WorldAffairsState {
   return {
     factions: [],
-    clocks: [],
     territories: [],
     operation: emptyOperationSnapshot(),
-    chronicle: [],
-    chronicleArchivePage: null,
-    chronicleNotice: "",
     selectedFactionName: "",
     selectedFactionDossierLines: [],
     selectedFactionReceipts: [],
@@ -140,7 +125,6 @@ const FACTION_LIST_RE =
   /^(.+?)(?:\s+\[HIDDEN\])?\s+\((\d+)\s+known\s+members?\)(?:\s+[—-]\s+you\s+are\s+(.+))?$/i;
 const STANDING_ROW_RE = /^([^:]{2,72}):\s*([A-Za-z][A-Za-z -]{1,30})\s*\(([+-]?\d+)\)\.?$/;
 const STANDING_RECEIPT_RE = /^([+-]\d+):\s*(.+?)\s+\[([^\]]+)\](\s+\(voided\))?$/i;
-const CLOCK_ROW_RE = /^(.+?)\s+\[(\d+)\/(\d+)\]\s+[—-]\s+(.+)$/;
 const TERRITORY_ROW_RE = /^(.+?)\s+[—-]\s+(.+)$/;
 const TERRITORY_MAP_RE = /\s+\[map:\s*([^\]]+)\]\s*$/i;
 // Review B-16: `since_date()` contains a comma (e.g. "March 1, 2350", `mush-faction/src/data.rs:521-524`).
@@ -154,8 +138,6 @@ const OP_HAUL_RE =
   /^Haul\s+(\d+)\s+for\s+the\s+Freeport:\s*(.+?);\s*pays\s+(.+?)\.\s*Take\s+it\s+at\s+([^:]+):/i;
 const OP_ESCORT_RE =
   /^Escort\s+(\d+)\s+for\s+the\s+Freeport:\s*(.+?);\s*pays\s+(.+?)\.\s*Take\s+it\s+at\s+([^:]+):/i;
-const CHRONICLE_ARCHIVE_RE = /^Previously,\s+in\s+the\s+chronicle\s+\(archive\s+page\s+(\d+)\):/i;
-const CHRONICLE_ENTITIES_RE = /\s+\[([^\]]+)\]\s*$/;
 const SAFE_FACTION_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 .,'&_-]{0,63}$/;
 
 export function sanitizeFactionName(raw: string): string {
@@ -277,64 +259,11 @@ function foldSingleWorldAffairsLine(
     return { next: { ...state, captureStream: "none", factions: [] }, changed: true };
   }
 
-  if (trimmed === "Faction clocks you know of:") {
-    return { next: { ...state, captureStream: "clocks", clocks: [] }, changed: true };
-  }
-  if (trimmed === "You know of no active faction clocks.") {
-    return { next: { ...state, captureStream: "none", clocks: [] }, changed: true };
-  }
-
   if (trimmed === "Territory:") {
     return { next: { ...state, captureStream: "territory", territories: [] }, changed: true };
   }
   if (trimmed === "No territory is mapped.") {
     return { next: { ...state, captureStream: "none", territories: [] }, changed: true };
-  }
-
-  if (trimmed === "Previously, in the chronicle:") {
-    return {
-      next: {
-        ...state,
-        captureStream: "chronicle",
-        chronicle: [],
-        chronicleArchivePage: null,
-        chronicleNotice: "",
-      },
-      changed: true,
-    };
-  }
-  const archMatch = CHRONICLE_ARCHIVE_RE.exec(trimmed);
-  if (archMatch) {
-    const page = Number.parseInt(archMatch[1] ?? "0", 10);
-    return {
-      next: {
-        ...state,
-        captureStream: "chronicle",
-        chronicle: [],
-        chronicleArchivePage: Number.isFinite(page) ? page : 0,
-        chronicleNotice: "",
-      },
-      changed: true,
-    };
-  }
-  if (trimmed === "The chronicle is empty so far.") {
-    return {
-      next: {
-        ...state,
-        captureStream: "none",
-        chronicle: [],
-        chronicleArchivePage: null,
-        chronicleNotice: trimmed,
-      },
-      changed: true,
-    };
-  }
-  if (
-    trimmed.startsWith("Nothing of the chronicle is archived yet") ||
-    trimmed === "No such archive page." ||
-    trimmed.startsWith("Reading archive page ")
-  ) {
-    return { next: { ...state, chronicleNotice: trimmed }, changed: true };
   }
 
   const opActive = OP_ACTIVE_RE.exec(trimmed);
@@ -417,22 +346,6 @@ function foldSingleWorldAffairsLine(
       return { next: { ...state, factions }, changed: true };
     }
 
-    case "clocks": {
-      if (!indented) return { next: { ...state, captureStream: "none" }, changed: false };
-      const m = CLOCK_ROW_RE.exec(trimmed);
-      if (!m) return { next: state, changed: false };
-      const filled = Number.parseInt(m[2] ?? "0", 10) || 0;
-      const segments = Math.max(1, Number.parseInt(m[3] ?? "1", 10) || 1);
-      const entry: WorldClockEntry = {
-        title: (m[1] ?? "").trim(),
-        filled,
-        segments,
-        faction: (m[4] ?? "").trim(),
-        completed: filled >= segments,
-      };
-      return { next: { ...state, clocks: [...state.clocks, entry] }, changed: true };
-    }
-
     case "territory": {
       if (!indented) return { next: { ...state, captureStream: "none" }, changed: false };
       const m = TERRITORY_ROW_RE.exec(trimmed);
@@ -472,36 +385,6 @@ function foldSingleWorldAffairsLine(
       }
       const region: TerritoryRegionEntry = { name, isUnclaimed, mapFootprint, holdings };
       return { next: { ...state, territories: [...state.territories, region] }, changed: true };
-    }
-
-    case "chronicle": {
-      if (!indented) return { next: { ...state, captureStream: "none" }, changed: false };
-      if (trimmed.toLowerCase().startsWith("(nothing you may see")) {
-        return { next: { ...state, chronicleNotice: trimmed }, changed: true };
-      }
-      let body = trimmed;
-      let retconned = false;
-      if (body.toLowerCase().endsWith("(retconned)")) {
-        retconned = true;
-        body = body.slice(0, body.length - "(retconned)".length).trim();
-      }
-      let entities: string[] = [];
-      const em = CHRONICLE_ENTITIES_RE.exec(body);
-      if (em) {
-        entities = (em[1] ?? "")
-          .split(",")
-          .map((e) => e.trim())
-          .filter(Boolean);
-        body = body.slice(0, em.index).trim();
-      }
-      if (!body) return { next: state, changed: false };
-      return {
-        next: {
-          ...state,
-          chronicle: [...state.chronicle, { summary: body, entities, retconned }],
-        },
-        changed: true,
-      };
     }
 
     case "dossier": {
@@ -693,8 +576,8 @@ function foldSingleWorldAffairsLine(
 export function foldWorldAffairsOutput(
   current: WorldAffairsState,
   rawBlock: string,
-): WorldAffairsState | null {
-  if (!rawBlock || !rawBlock.trim()) return null;
+): { next: WorldAffairsState; changed: boolean } {
+  if (!rawBlock || !rawBlock.trim()) return { next: current, changed: false };
   let state = current;
   let anyChanged = false;
   for (const line of rawBlock.replace(/\r\n/g, "\n").split("\n")) {
@@ -702,5 +585,5 @@ export function foldWorldAffairsOutput(
     state = res.next;
     if (res.changed) anyChanged = true;
   }
-  return anyChanged ? state : null;
+  return { next: state, changed: anyChanged };
 }
