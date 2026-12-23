@@ -50,7 +50,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::definitions::GoodsTable;
 use crate::ephemeris::AU_KM;
-use crate::pack::{PackEntry, RulesPack};
+use crate::pack::{PackEntry, RouteEntry, RulesPack};
 use crate::sky::{PosKm, Sky};
 
 pub use crate::definitions::logistics::DriveLaw;
@@ -874,6 +874,16 @@ pub(crate) fn plan_passage_with_rev(
     };
     plan.check().map_err(|_| PlanError::Overflow)?;
     Ok(plan)
+}
+
+/// Whether `plan` calls at the places of `route`, in order and on the same bodies.
+pub(crate) fn follows(pack: &RulesPack, route: &RouteEntry, plan: &PassagePlan) -> bool {
+    route.legs.len() == plan.legs.len()
+        && route.legs.iter().zip(&plan.legs).all(|(authored, frozen)| {
+            authored.to == frozen.to
+                && matches!(pack.entry(&authored.to), Some(PackEntry::Location(location))
+                    if location.body.as_ref() == Some(&frozen.body))
+        })
 }
 
 /// Whether a listed route calls at `via` before its destination.

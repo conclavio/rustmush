@@ -258,6 +258,10 @@ namespace TacSim.Tests
             var healed = TacSimEncounterStudioModel.HealEncounterSuite(cast, "picket_cast", null, sources);
             Assert.AreEqual(1, healed.TotalActions);
             Assert.AreEqual("unchecked match unchecked", States(healed.Doc, sources));
+            // The digest is over the file that the pull request writes, whose last line ends.
+            var typed = new Dictionary<string, string> { ["belt_raider"] = "fn think(v, c) { hold(); }" };
+            Assert.AreEqual("unchecked match unchecked", States(healed.Doc, typed));
+            Assert.AreEqual(0, TacSimEncounterStudioModel.HealEncounterSuite(healed.Doc, "picket_cast", null, typed).TotalActions);
 
             var capitals = Put(cast, "corvette.doctrine_sha256", $"\"{cast["corvette"].Str("doctrine_sha256").ToUpperInvariant()}\"");
             Assert.AreEqual("INVALID_DOCTRINE_SHA256", Codes(TacSimEncounterStudioModel.AuditPicketCast(capitals)));

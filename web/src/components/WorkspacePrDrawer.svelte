@@ -15,9 +15,11 @@
     buildCombinedUnifiedDiff,
     buildNewPackRegistrationSummary,
     buildOfflinePrBundle,
+    OFFLINE_WHOLE_FILES_NOTE,
     buildPreflightPrFilesAsync,
     buildStagedPrFiles,
     computeUnifiedDiff,
+    describePrResult,
     fetchContentRepoStatus,
     filterStagedFiles,
     filterUnifiedDiffLines,
@@ -658,7 +660,8 @@
     if (res.data.has_conflicts) {
       localError = `Upstream drift detected against ${res.data.base_branch} @ ${res.data.base_sha}. Reload or reconcile drifted files before opening PR.`;
     } else if (res.data.has_errors) {
-      localError = `Preflight rejected one or more files against ${res.data.base_branch}.`;
+      const refused = res.data.files.find((f) => f.status === "invalid");
+      localError = `Preflight refused ${refused?.path}: ${refused?.detail}`;
     } else {
       localNotice = `Preflight clean against ${res.data.base_branch} @ ${res.data.base_sha} (${res.data.studio_branches.length} open studio branch(es)).`;
     }
@@ -692,7 +695,7 @@
     if (res.data.base_branch) baseBranch = res.data.base_branch;
     localNotice = res.data.enabled
       ? `Source tree connected (${res.data.base_branch} @ ${res.data.head_sha ?? "HEAD"}, push=${res.data.push_enabled ? "on" : "local-branch"}).`
-      : "Server source-tree PR coordinator is disabled; use Offline PR Bundle below.";
+      : `Server source-tree PR coordinator is disabled; use Download PR Bundle. ${OFFLINE_WHOLE_FILES_NOTE}`;
   }
 
   async function runPrSubmission(dryRun: boolean): Promise<void> {
@@ -710,7 +713,7 @@
     if (!dryRun && !confirmPrArmed) {
       confirmPrArmed = true;
       localError = "";
-      localNotice = `Ready to commit ${stagedFiles.length} signed file(s) to content-studio/${branchSlug} against ${baseBranch}. Click Confirm Create Branch & Open PR to proceed.`;
+      localNotice = `Ready to commit ${stagedFiles.length} signed file(s) to a new content-studio/${branchSlug} branch against ${baseBranch}. Click Confirm Create Branch & Open PR to proceed.`;
       return;
     }
     confirmPrArmed = false;
@@ -737,9 +740,7 @@
     prResponse = res.data;
     localNotice = dryRun
       ? `Dry-run diff generated (${res.data.files_changed.length} file(s) changed on ${res.data.base_branch}).`
-      : res.data.pr_url
-        ? `Opened PR on ${res.data.branch}: ${res.data.pr_url}`
-        : `Committed ${res.data.files_changed.length} file(s) to branch ${res.data.branch} (${res.data.commit_sha?.slice(0, 8)}).`;
+      : describePrResult(res.data);
     onStatus?.(localNotice);
   }
 
@@ -759,7 +760,7 @@
     a.download = "content-studio-pr-bundle.json";
     a.click();
     URL.revokeObjectURL(url);
-    localNotice = `Downloaded content-studio-pr-bundle.json (${files.length} file(s)).`;
+    localNotice = `Downloaded content-studio-pr-bundle.json (${files.length} file(s)). ${OFFLINE_WHOLE_FILES_NOTE}`;
   }
 
   async function copyApplyCommands(): Promise<void> {
@@ -775,7 +776,7 @@
       try {
         await navigator.clipboard.writeText(applyScript);
         localError = "";
-        localNotice = "Copied git branch + gh pr create commands to clipboard.";
+        localNotice = `Copied git branch + gh pr create commands to clipboard. ${OFFLINE_WHOLE_FILES_NOTE}`;
       } catch (err) {
         localError =
           err instanceof Error
@@ -1183,7 +1184,7 @@
           onclick={() =>
             void copyTextToClipboard(
               releaseDossier.offlineApplyScript,
-              "Copied Offline Apply Script (.mjs) to clipboard.",
+              `Copied Offline Apply Script (.mjs) to clipboard. ${OFFLINE_WHOLE_FILES_NOTE}`,
             )}
         >
           Copy Offline Apply Script (.mjs)
@@ -2019,7 +2020,12 @@
             Changed ({prResponse.files_changed.length}): {prResponse.files_changed.join(", ")}
           </div>
         {/if}
-        <div class="muted">Next command: <code>{prResponse.next_command}</code></div>
+        {#each prResponse.notes ?? [] as note (note)}
+          <div class="muted">{note}</div>
+        {/each}
+        {#if prResponse.next_command}
+          <div class="muted">Next command: <code>{prResponse.next_command}</code></div>
+        {/if}
         {#if prResponse.diff}
           <div class="readiness-head">
             <strong>

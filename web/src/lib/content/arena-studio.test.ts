@@ -1,8 +1,12 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
+  ARENA_SCENARIO_PRESETS,
   addArenaWaypointNode,
   analyzeArenaPack,
+  applyArenaScenarioPreset,
   mirrorRedToBlueSpawns,
   moveArenaKeySpot,
   updateArenaHoldMode,
@@ -145,5 +149,20 @@ describe("arena-studio", () => {
     });
     const rep = analyzeArenaPack(raw as unknown as JsonValue)!;
     expect(rep.diagnostics.some((d) => d.code === "SPOT_NAME_INVALID")).toBe(true);
+  });
+
+  it("builds every scenario preset from modes and units that the server loads (B-017)", () => {
+    const units = path.resolve(__dirname, "../../../../crates/tacsim/content/units");
+    const shipped = fs.readdirSync(units).map((name) => `tacsim.unit.${name.replace(/\.json$/, "")}`);
+    for (const preset of ARENA_SCENARIO_PRESETS) {
+      const doc = applyArenaScenarioPreset(makeSampleArena(), preset.id) as {
+        entries: Record<string, { def: { modes: { mode: string }[]; tanks: { unit: string }[] } }>;
+      };
+      const def = doc.entries["tacsim.arena.proving_ground"]!.def;
+      // The server knows one mode, and an arena declares each mode once.
+      expect(def.modes.map((m) => m.mode), preset.id).toEqual(["hold"]);
+      expect(def.tanks.length).toBeGreaterThan(0);
+      for (const tank of def.tanks) expect(shipped, preset.id).toContain(tank.unit);
+    }
   });
 });

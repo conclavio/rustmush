@@ -61,6 +61,21 @@ namespace TacSim.Tests
             Assert.IsTrue(prResp.Pushed);
             Assert.AreEqual("https://github.com/conclavio/rustmush/pull/9999", prResp.PrUrl);
             Assert.AreEqual(1, prResp.FilesChanged.Count);
+            Assert.That(prResp.Describe(), Does.StartWith("Opened PR on content-studio/dray-mk2"));
+
+            // 53a, B-225: a push whose pull request could not be opened is neither a success nor a failure.
+            var pushedOnly = ContentPrResponse.Parse(JsonNode.Parse(@"{
+                ""ok"": true,
+                ""branch"": ""content-studio/dray-mk2-1a2b3c4d"",
+                ""files_changed"": [""crates/tacsim/content/units/dray.json""],
+                ""pushed"": true,
+                ""pr_url"": null,
+                ""pr_error"": ""gh pr create timed out after 60s"",
+                ""next_command"": ""gh pr create --base 'main'"",
+                ""notes"": [""`crates/tacsim/content/units/dray.json` is written whole""]
+            }"));
+            foreach (string part in new[] { "Pushed 1 file(s)", "timed out after 60s", "Next: gh pr create", "is written whole" })
+                Assert.That(pushedOnly.Describe(), Does.Contain(part));
 
             var status = ContentRepoStatus.Parse(JsonNode.Parse(@"{
                 ""enabled"": true,
@@ -198,16 +213,17 @@ namespace TacSim.Tests
                 unitPackBaseline: unitPack,
                 lookBaseline: null,
                 out string regSnippet);
-            Assert.AreEqual("unit-line-tank-mk2", pairedReq.Str("branch_slug"));
+            Assert.AreEqual("unit-design-line-tank-mk2", pairedReq.Str("branch_slug"));
             Assert.AreEqual(true, pairedReq.Bool("dry_run"));
             Assert.AreEqual(2, pairedReq["files"].Count);
-            Assert.AreEqual("crates/tacsim/content/units/line_tank_mk2.json", pairedReq["files"][0].Str("path"));
-            Assert.AreEqual("crates/mush-pixel/looks/line_tank_mk2.json", pairedReq["files"][1].Str("path"));
+            // 53a, B-163: the file name says "design", so it is never a shipped unit's or look's.
+            Assert.AreEqual("crates/tacsim/content/units/design_line_tank_mk2.json", pairedReq["files"][0].Str("path"));
+            Assert.AreEqual("crates/mush-pixel/looks/design_line_tank_mk2.json", pairedReq["files"][1].Str("path"));
             // The server refuses a file that is on the base branch and has no baseline.
             Assert.AreEqual(pairedReq["files"][0].Str("content"), pairedReq["files"][0].Str("baseline_content"));
             Assert.IsFalse(pairedReq["files"][1].ContainsKey("baseline_content"));
             Assert.That(regSnippet, Does.Contain("tacsim.pack.line_tank_mk2"));
-            Assert.That(regSnippet, Does.Contain("units/line_tank_mk2.json"));
+            Assert.That(regSnippet, Does.Contain("units/design_line_tank_mk2.json"));
         }
 
         [Test]
@@ -448,6 +464,49 @@ namespace TacSim.Tests
 
             Assert.IsTrue(ws.MarkChecked("a", "units/a.json", PackDoc("a", 2, "", "second"), "new", null, null, ws.RevisionOf("a")));
             Assert.IsTrue(ws.Get("a").IsChecked);
+        }
+
+        [Test]
+        public void APublishThatRaisesTheVersionTakesTheSignatureAway()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("a", "atlas/a.json", PackDoc("a", 4, ""), PackDoc("a", 4, "", "edited"));
+            ws.MarkChecked("a", "atlas/a.json", PackDoc("a", 4, "", "edited"), "four", null, null, ws.RevisionOf("a"));
+            Assert.IsTrue(ws.MarkPublished("a", PackDoc("a", 4, "", "edited"), ws.RevisionOf("a")));
+            Assert.IsTrue(ws.Get("a").IsChecked, "the text that was checked is the text that is live");
+
+            Assert.IsTrue(ws.MarkPublished("a", PackDoc("a", 5, "", "edited"), ws.RevisionOf("a")));
+            var staged = ws.Get("a");
+            Assert.AreEqual(5, staged.CurrentDoc["manifest"].Int("version"));
+            Assert.IsFalse(staged.IsChecked);
+            Assert.AreEqual(string.Empty, staged.Digest);
+            Assert.IsTrue(staged.IsPublished);
+        }
+
+        [Test]
+        public void B415_AnExportedBundlePassesItsOwnVerifier()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("tacsim.pack.dray", "units/dray.json", PackDoc("tacsim.pack.dray", 1, ""), PackDoc("tacsim.pack.dray", 2, "", "new"));
+            string bundle = TacSimContentPrCoordinator.BuildOfflineBundleJson(ws, " Dray: Mk 2 ", "t", "b", "main");
+            var node = JsonNode.Parse(bundle);
+            Assert.AreEqual("content-studio/dray-mk-2", node.Str("branch"));
+            Assert.IsFalse(node.ContainsKey("branch_slug") || node.ContainsKey("dry_run"));
+            var verified = TacSimContentPrCoordinator.ParseAndVerifyOfflinePrBundle(bundle);
+            Assert.IsFalse(verified.Verification.Findings.Exists(f => f.Code == "NONSTANDARD_BRANCH_PREFIX"));
+        }
+
+        [TestCase("0.000063129", "0.000063129")]
+        [TestCase("-0.0000062695", "-0.0000062695")]
+        [TestCase("1.5e-7", "1.5e-7")]
+        [TestCase("2e22", "2e+22")]
+        [TestCase("123456789012345680000.0", "123456789012345680000")]
+        [TestCase("-0.0", "0")]
+        [TestCase("10.5", "10.5")]
+        public void B418_ANumberIsWrittenAsJavaScriptWritesIt(string json, string expected)
+        {
+            Assert.AreEqual(expected, JsonNode.Parse(json).ToJson());
+            Assert.AreEqual(expected, JsonNode.Parse(json).ToPrettyJson());
         }
     }
 }

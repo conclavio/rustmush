@@ -188,12 +188,17 @@ namespace TacSim.Tests
                 ""envelope_sha256"": ""ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"",
                 ""functions"": [""think""], ""memory_keys"": []
             }}");
-            var staleTriad = TacSimMindEnvelopeModel.AuditDoctrineTriad(pinnedScript, offStepEnv, pinnedMan);
+            string envText = offStepEnv.ToPrettyJson() + "\n";
+            var staleTriad = TacSimMindEnvelopeModel.AuditDoctrineTriad(pinnedScript, offStepEnv, pinnedMan, envText);
             Assert.IsTrue(staleTriad.Findings.Exists(f => f.Code == "SOURCE_SHA256_MISMATCH"));
             Assert.IsTrue(staleTriad.Findings.Exists(f => f.Code == "ENVELOPE_SHA256_MISMATCH"));
+            // B-377: the parsed document alone does not say what the file's digest is.
+            Assert.IsFalse(TacSimMindEnvelopeModel.AuditDoctrineTriad(pinnedScript, offStepEnv, pinnedMan).Findings.Exists(f => f.Code == "ENVELOPE_SHA256_MISMATCH"));
             pinnedMan["source_sha256"] = JsonNode.FromString(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(pinnedScript));
-            pinnedMan["envelope_sha256"] = JsonNode.FromString(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(offStepEnv.ToPrettyJson() + "\n"));
-            Assert.AreEqual(0, TacSimMindEnvelopeModel.AuditDoctrineTriad(pinnedScript, offStepEnv, pinnedMan).Findings.Count);
+            pinnedMan["envelope_sha256"] = JsonNode.FromString(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(envText));
+            Assert.AreEqual(0, TacSimMindEnvelopeModel.AuditDoctrineTriad(pinnedScript, offStepEnv, pinnedMan, envText).Findings.Count);
+            // The pins are over the file that the pull request writes, whose last line ends.
+            Assert.AreEqual(0, TacSimMindEnvelopeModel.AuditDoctrineTriad(pinnedScript.TrimEnd(), offStepEnv, pinnedMan, envText).Findings.Count);
         }
 
         [Test]

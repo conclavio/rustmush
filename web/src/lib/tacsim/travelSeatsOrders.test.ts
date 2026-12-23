@@ -75,6 +75,26 @@ describe("travelSeatsOrders (Wave S)", () => {
     expect(state.pendingInterceptTarget).toBe("");
   });
 
+  it("B-341: a seat that the player accepted stays theirs in the next list", () => {
+    let state = emptyTravelSeatsOrdersState();
+    const fold = (text: string) => (state = foldTravelSeatsOrdersOutput(state, text).next);
+    const list = (taken: string) =>
+      fold(
+        `Seats offered to you:\n  seat4 — operation op12, station \`helm\`${taken}\n  seat7 — operation op12, station \`sensors\` (taken)`,
+      );
+    const mine = () => state.seats.map((s) => s.isAcceptedByMe);
+    list("");
+    fold("You accept seat seat4 on operation op12. It is dormant: `+seat/activate op12/seat4` when you are ready to drive it.");
+    list(" (taken)");
+    expect(mine()).toEqual([true, false]);
+    list(" (taken)");
+    expect(mine()).toEqual([true, false]);
+    // The seat was given back, and then someone else took it.
+    list("");
+    list(" (taken)");
+    expect(mine()).toEqual([false, false]);
+  });
+
   it("folds +seat/* lifecycle and +orders envelopes and standing orders", () => {
     let state = emptyTravelSeatsOrdersState();
     state = foldTravelSeatsOrdersOutput(

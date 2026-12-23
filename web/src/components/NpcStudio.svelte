@@ -17,6 +17,7 @@
     type LorePoolEditorModel,
     newCrewTerms,
     newPassengerTerms,
+    venueOfStation,
     nextUniqueEntryId,
     NPC_BOUNDS,
     type NpcEditorModel,
@@ -38,6 +39,7 @@
     probeNpcDialogue,
     runCastPackDialogueQa,
     runNpcDialogueBattery,
+    defaultRoomOf,
     syncRecommendedCommands,
   } from "$lib/content/npc-dialogue-sim";
   import {
@@ -187,7 +189,7 @@
   function commitNpc(updated: NpcEditorModel): void {
     if (!documentJson) return;
     selectedEntryId = updated.entryId;
-    onChange(applyNpcModelToDoc(documentJson, updated));
+    onChange(applyNpcModelToDoc(documentJson, updated, catalog.packs));
   }
 
   function commitLorePool(updated: LorePoolEditorModel): void {
@@ -198,13 +200,15 @@
 
   function addNewNpc(role: "station" | "crew" | "passenger" = "crew"): void {
     const { slug, entryId } = nextUniqueEntryId(documentJson, "npc", "new_npc");
+    const at = defaultRoomOf(documentJson, catalog.stations);
+    const port = venueOfStation(catalog.ports, at.roomPack);
     const model: NpcEditorModel = {
       slug,
       entryId,
       name: "New Corridor Specialist",
       tier: "minor",
-      roomPack: "neighborhood.ceres_freeport",
-      room: "room.c10_slack_line",
+      roomPack: at.roomPack,
+      room: at.room,
       enabled: true,
       cooldownS: null,
       dailyTokens: null,
@@ -234,19 +238,22 @@
       tags: ["corridor_trade", "port_ceres"],
       lore: [],
       role,
-      crewTerms: role === "crew" ? newCrewTerms(entryId) : null,
-      passengerTerms: role === "passenger" ? newPassengerTerms(entryId) : null,
+      crewTerms: role === "crew" ? newCrewTerms(entryId, port) : null,
+      passengerTerms: role === "passenger" ? newPassengerTerms(entryId, port) : null,
     };
     commitNpc(model);
   }
 
   function addNpcFromPreset(): void {
     if (!documentJson) return;
+    const at = activeNpc ?? defaultRoomOf(documentJson, catalog.stations);
     const res = createNpcFromRolePreset(
       documentJson,
       selectedPresetId,
-      activeNpc?.roomPack,
-      activeNpc?.room,
+      at.roomPack,
+      at.room,
+      catalog.packs,
+      catalog.ports,
     );
     roleFilter = "all";
     selectedEntryId = res.entryId;
@@ -333,8 +340,9 @@
     nextRole: "station" | "crew" | "passenger",
   ): void {
     const next: NpcEditorModel = { ...npc, role: nextRole };
+    const port = venueOfStation(catalog.ports, npc.roomPack);
     if (nextRole === "crew") {
-      next.crewTerms = next.crewTerms ?? newCrewTerms(next.entryId);
+      next.crewTerms = next.crewTerms ?? newCrewTerms(next.entryId, port);
       if (!next.interfaces.includes("hire")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "passenger"), "hire"];
       }
@@ -342,7 +350,7 @@
         next.commandRefs = ["+crew"];
       }
     } else if (nextRole === "passenger") {
-      next.passengerTerms = next.passengerTerms ?? newPassengerTerms(next.entryId);
+      next.passengerTerms = next.passengerTerms ?? newPassengerTerms(next.entryId, port);
       if (!next.interfaces.includes("passenger")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "hire"), "passenger"];
       }
@@ -432,13 +440,14 @@
             : `assisted_${npcs.length + 1}`;
         // A draft of a new NPC never writes over one that is there.
         if (npcOf(`npc.${slug}`)) slug = nextUniqueEntryId(documentJson, "npc", slug).slug;
+        const at = defaultRoomOf(documentJson, catalog.stations);
         base = {
           slug,
           entryId: `npc.${slug}`,
           name: slug,
           tier: "minor",
-          roomPack: "neighborhood.ceres_freeport",
-          room: "room.c10_slack_line",
+          roomPack: at.roomPack,
+          room: at.room,
           enabled: true,
           cooldownS: null,
           dailyTokens: null,
@@ -466,7 +475,7 @@
       }
       if (target) {
         // The author may be on another NPC of this pack by now, and stays there.
-        onChange(applyNpcModelToDoc(documentJson!, drafted));
+        onChange(applyNpcModelToDoc(documentJson!, drafted, catalog.packs));
       } else {
         commitNpc(drafted);
       }
@@ -1176,7 +1185,7 @@
                     })}
                 >
                   {#each catalog.ports as port (port.id)}
-                    <option value={port.id}>{port.venue} ({port.id})</option>
+                    <option value={port.venue}>{port.venue} ({port.id})</option>
                   {/each}
                 </select>
               </label>
@@ -1194,7 +1203,7 @@
                     })}
                 >
                   {#each catalog.ports as port (port.id)}
-                    <option value={port.id}>{port.venue} ({port.id})</option>
+                    <option value={port.venue}>{port.venue} ({port.id})</option>
                   {/each}
                 </select>
               </label>

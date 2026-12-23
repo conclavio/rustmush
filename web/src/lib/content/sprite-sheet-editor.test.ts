@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import {
   addMovingFrame,
+  applySpriteMaterialLivery,
   applySpriteSheetToDoc,
   auditSpriteMuzzlesAgainstUnits,
   buildStarterSpriteSheet,
@@ -17,6 +19,8 @@ import {
   setSpriteAnchor,
   setSpriteMuzzle,
   shiftSpriteFrame,
+  SPRITE_LIVERY_SCHEMES,
+  type SpriteSheetModel,
   syncSpriteMuzzlesToUnits,
   upgradeToEightFacings,
   validateSpriteSheet,
@@ -206,5 +210,41 @@ describe("sprite-sheet-editor", () => {
     const paddedPaint = paintSpritePixel(repaired, { kind: "still", facing: "front" }, 5, 10, "g", false);
     expect(paddedPaint.facings.front!.still).toHaveLength(14);
     expect(paddedPaint.facings.front!.still[10]![5]).toBe("g");
+  });
+
+  it("B-408: a repair keeps the pixels and the entry of a glyph whose material it does not know", () => {
+    const doc = applySpriteSheetToDoc(null, buildStarterSpriteSheet("vehicle", "cannon")) as {
+      sprites: { palette: Record<string, string>; anchor: number[] };
+    };
+    doc.sprites.palette.t = "chrome";
+    const sheet = parseSpriteSheet(doc as unknown as JsonValue)!;
+    const issues = validateSpriteSheet(sheet);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.message).toContain('"t" has the unknown material "chrome"');
+    expect(repairSpriteSheet(sheet).fixedCount).toBe(0);
+
+    doc.sprites.anchor = [99, 99];
+    const { sheet: repaired, fixedCount } = repairSpriteSheet(parseSpriteSheet(doc as unknown as JsonValue)!);
+    expect(fixedCount).toBe(1);
+    expect(applySpriteSheetToDoc(null, repaired)).toEqual({ sprites: { ...doc.sprites, anchor: [15, 13] } });
+  });
+
+  it("B-408: a livery changes nothing on a second press, and leaves an author's own materials to Standard Hull", () => {
+    const stock = buildStarterSpriteSheet("vehicle", "cannon");
+    for (const own of [{}, { t: "team-dark", m: "steel-dark", x: "steel-dark", y: "rubber", z: "team" }]) {
+      const palette = [...stock.palette.filter((e) => !(e.glyph in own)), ...Object.entries(own).map(([glyph, material]) => ({ glyph, material }))];
+      for (const { id } of SPRITE_LIVERY_SCHEMES) {
+        const once = applySpriteMaterialLivery({ ...stock, palette } as SpriteSheetModel, id);
+        expect(applySpriteMaterialLivery(once.sheet, id).changedEntries, id).toBe(0);
+      }
+    }
+    // Back to the stock materials from any livery, and from one livery to another as from the stock.
+    const hiVis = applySpriteMaterialLivery(stock, "high_vis_industrial").sheet;
+    expect(applySpriteMaterialLivery(hiVis, "standard_hull").sheet.palette).toEqual(stock.palette);
+    expect(applySpriteMaterialLivery(hiVis, "faction_parade").sheet.palette)
+      .toEqual(applySpriteMaterialLivery(stock, "faction_parade").sheet.palette);
+
+    const tracks = { ...stock, palette: [{ glyph: "t", material: "rubber" }, { glyph: "s", material: "lamp" }] } as SpriteSheetModel;
+    expect(applySpriteMaterialLivery(tracks, "standard_hull").changedEntries).toBe(0);
   });
 });

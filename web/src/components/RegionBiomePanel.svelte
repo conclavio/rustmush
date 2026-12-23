@@ -11,6 +11,7 @@
   import {
     analyzeRegionBiome,
     auditRegionBiome,
+    VALID_REGION_SURFACES,
     findBannedTermsInText,
     patchRegionBackground,
     patchRegionTheme,
@@ -178,24 +179,9 @@
             patchRegionBackground(def, { surface: (e.currentTarget as HTMLSelectElement).value }),
           )}
       >
-        <option value="regolith">regolith</option>
-        <option value="rock">rock</option>
-        <option value="ice">ice</option>
-        <option value="sand">sand</option>
-        <option value="ground">ground</option>
-        <option value="rubble">rubble</option>
-        <option value="paved">paved</option>
-        <option value="road">road</option>
-        <option value="floor">floor</option>
-        <option value="platform">platform</option>
-        <option value="grass">grass</option>
-        <option value="woods_light">woods_light</option>
-        <option value="woods_heavy">woods_heavy</option>
-        <option value="water">water</option>
-        <option value="water_deep">water_deep</option>
-        <option value="wall">wall</option>
-        <option value="door">door</option>
-        <option value="void">void</option>
+        {#each VALID_REGION_SURFACES as surface (surface)}
+          <option value={surface}>{surface}</option>
+        {/each}
       </select>
     </label>
     <label class="r-field">

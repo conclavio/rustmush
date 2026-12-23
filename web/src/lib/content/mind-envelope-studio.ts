@@ -1,6 +1,7 @@
 // Visual Mind Envelope UI Schema, Preset Tuning Deck & House Doctrine Manifest
 // analyzer/editor (Content Studio PR 38).
 import type { JsonValue } from "../proto";
+import { formatStagedFileContent } from "./workspace-pr";
 import {
   MIND_SANDBOX_MAX_FUNCTIONS,
   MIND_SANDBOX_MAX_MEMORY_KEY_CHARS,
@@ -20,6 +21,14 @@ const SHA256_K = new Uint32Array([
   0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
+
+/**
+ * The text that a pull request writes for a script. A pin holds the digest of this text, and the
+ * server's Check compares the two.
+ */
+export function mindScriptFileText(source: string): string {
+  return source === "" ? "" : formatStagedFileContent("script.rhai", source);
+}
 
 /** Pure synchronous SHA-256 hex digest over UTF-8 bytes, matching `mush_roll::source_digest`. */
 export function sha256HexUtf8(text: string): string {
@@ -827,6 +836,9 @@ export function analyzeDoctrineManifest(
 /**
  * Cross-document integrity audit across a mind doctrine triad:
  * `.rhai` source script + `.envelope.json` UI schema + `.manifest.json` metadata.
+ *
+ * `envelope_sha256` is over the bytes of the envelope file, which its parsed document does not give
+ * back. So it is compared only when `envelopeRawText` is given. The server compares it at every check.
  */
 export function auditDoctrineTriad(
   scriptSource: string,
@@ -834,7 +846,8 @@ export function auditDoctrineTriad(
   manifestDoc: JsonValue | null,
   envelopeRawText?: string,
 ): DoctrineTriadReport {
-  const script = analyzeMindScript(scriptSource);
+  const scriptText = mindScriptFileText(scriptSource);
+  const script = analyzeMindScript(scriptText);
   const env = analyzeMindEnvelope(envelopeDoc);
   const man = analyzeDoctrineManifest(manifestDoc);
   const findings: DoctrineTriadFinding[] = [];
@@ -902,7 +915,7 @@ export function auditDoctrineTriad(
       });
     }
     if (man.sourceSha256 && scriptSource.length > 0) {
-      const expectedSrcSha = sha256HexUtf8(scriptSource);
+      const expectedSrcSha = sha256HexUtf8(scriptText);
       if (man.sourceSha256 !== expectedSrcSha) {
         findings.push({
           severity: "error",
@@ -912,9 +925,8 @@ export function auditDoctrineTriad(
         });
       }
     }
-    if (man.envelopeSha256 && hasEnvelope) {
-      const envText = envelopeRawText ?? `${JSON.stringify(envelopeDoc, null, 2)}\n`;
-      const expectedEnvSha = sha256HexUtf8(envText);
+    if (man.envelopeSha256 && envelopeRawText !== undefined) {
+      const expectedEnvSha = sha256HexUtf8(envelopeRawText);
       if (man.envelopeSha256 !== expectedEnvSha) {
         findings.push({
           severity: "error",

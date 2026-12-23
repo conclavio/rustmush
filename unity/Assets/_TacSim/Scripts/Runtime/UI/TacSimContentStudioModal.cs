@@ -311,6 +311,7 @@ namespace TacSim.UI
         private Button _unstageBtn;
         private Text _unstageBtnLabel;
         private Button _checkAllBtn;
+        private Button _preflightBtn;
         // The press that the next one confirms: the button, the file and its edit count.
         private string _dropAsked = string.Empty;
         private Button _wizardBtn;
@@ -329,6 +330,7 @@ namespace TacSim.UI
         private string _prBaseUrl = "http://127.0.0.1:8080";
         private bool _prBaseUrlExplicit;
         private bool _prSubmitInFlight;
+        private bool _preflightInFlight;
         private bool _prConfirmArmed;
         private string _latestReadTargetId = string.Empty;
         private string _workspacePrSlug = string.Empty;
@@ -650,6 +652,7 @@ namespace TacSim.UI
         {
             if (string.IsNullOrWhiteSpace(SelectedDocumentId)) return;
             Workspace.SetPreserveHistorical(SelectedDocumentId, preserve);
+            InvalidateWorkspacePrState();
             RefreshAllViews();
         }
 
@@ -825,6 +828,8 @@ namespace TacSim.UI
             _unstageBtn.gameObject.SetActive(here);
             _checkAllBtn.gameObject.SetActive(here);
             _checkAllBtn.interactable = Workspace.Count > 0;
+            _preflightBtn.gameObject.SetActive(here);
+            _preflightBtn.interactable = Workspace.Count > 0 && !_preflightInFlight;
             var staged = here ? Workspace.Get(SelectedEntryId) : null;
             string file = staged != null ? $"|{staged.Id}|{Workspace.RevisionOf(staged.Id)}" : string.Empty;
             if (staged == null || !_dropAsked.EndsWith(file, StringComparison.Ordinal)) _dropAsked = string.Empty;
@@ -2189,6 +2194,7 @@ namespace TacSim.UI
                 RefreshBanner();
                 return false;
             }
+            InvalidateWorkspacePrState();
             if (!string.IsNullOrEmpty(SelectedDocumentId))
             {
                 var restored = Workspace.Get(SelectedDocumentId);
@@ -2240,7 +2246,7 @@ namespace TacSim.UI
                 case "look": return "A look for a vehicle, with starter sprites.";
                 case "component": return "A gun.";
                 case "arena": return "A crossroads ground with a spot to hold.";
-                case "mind": return "A picket's script, its controls and its manifest. They go out by pull request only.";
+                case "mind": return "A picket's script, its controls and its manifest. Publish the manifest last.";
                 case "storefront": return "A shop that sells structural alloys at the first port with rooms. It changes that station, its cast and the trade lane.";
                 default: return string.Empty;
             }
@@ -2655,6 +2661,33 @@ namespace TacSim.UI
             return sent;
         }
 
+        /// <summary>Sends a preflight and gives its answer. A test puts its own in here.</summary>
+        public Func<string, string, JsonNode, Task<ContentPrPreflightResponse>> SendPreflight = TacSimContentPrCoordinator.RunPreflightAsync;
+
+        /// <summary>Compare the staged files with the base branch, with the token of the pull request form.</summary>
+        private async void PreflightWorkspace()
+        {
+            if (_preflightInFlight) return;
+            _preflightInFlight = true;
+            ErrorMessage = string.Empty;
+            StatusMessage = $"Comparing {Workspace.Count} file(s) with the base branch...";
+            RefreshBanner();
+            RefreshWorkspaceFileButtons();
+            try
+            {
+                await RunWorkspacePreflightAsync(_workspacePrToken.Trim());
+            }
+            catch (Exception ex)
+            {
+                ErrorMessage = "Preflight failed: " + ex.Message;
+            }
+            finally
+            {
+                _preflightInFlight = false;
+                RefreshAllViews();
+            }
+        }
+
         public async Task<ContentPrPreflightResponse> RunWorkspacePreflightAsync(string bearerToken, string baseBranch = "main")
         {
             string baseUrl = PrBaseUrl;
@@ -2665,8 +2698,9 @@ namespace TacSim.UI
                 return new ContentPrPreflightResponse { Ok = false, Error = endpointErr };
             }
             var payload = TacSimContentPrCoordinator.BuildPreflightRequestPayload(Workspace, baseBranch);
-            var resp = await TacSimContentPrCoordinator.RunPreflightAsync(baseUrl, bearerToken, payload);
-            TakePreflightResponse(resp);
+            var resp = await SendPreflight(baseUrl, bearerToken, payload);
+            if (BuildPreflightPayload(baseBranch).ToJson() == payload.ToJson()) TakePreflightResponse(resp);
+            else ErrorMessage = "The workspace changed during the preflight, so its answer is out of date. Run it again.";
             return resp;
         }
 
@@ -2684,7 +2718,8 @@ namespace TacSim.UI
             else if (resp.HasConflicts)
             {
                 _driftedFiles.AddRange(resp.Files.FindAll(f => f.Status == "upstream_drift"));
-                ErrorMessage = $"Upstream drift detected against {resp.BaseBranch} @ {resp.BaseSha}. {CompareWithBaseHint}";
+                string paths = string.Join(", ", _driftedFiles.ConvertAll(f => f.Path));
+                ErrorMessage = $"Upstream drift detected against {resp.BaseBranch} @ {resp.BaseSha}: {paths}. {CompareWithBaseHint}";
             }
             else if (!resp.Ok)
             {
@@ -3086,6 +3121,8 @@ namespace TacSim.UI
                     }
 
                     bool isStaged = Workspace.Get(checkedId) != null;
+                    // The signed text, the raised pins and a new dependent were in no preflight.
+                    if (isStaged) InvalidateWorkspacePrState();
                     bool isActive = string.Equals(checkedId, SelectedDocumentId, StringComparison.Ordinal);
                     if (isActive)
                     {
@@ -3125,6 +3162,7 @@ namespace TacSim.UI
                     string pubId = result.Str("id", req.TargetId);
                     JsonNode pubPack = result["pack"].IsObject ? result["pack"].Clone() : null;
                     bool kept = pubPack != null && !Workspace.MarkPublished(pubId, pubPack, req.Revision);
+                    if (pubPack != null && Workspace.Get(pubId) != null) InvalidateWorkspacePrState();
 
                     // B-72: only update active editor fields when publish reply matches the selected document.
                     if (string.Equals(pubId, SelectedDocumentId, StringComparison.Ordinal))
@@ -3132,7 +3170,10 @@ namespace TacSim.UI
                         _refusals.Clear();
                         _refusals.AddRange(pubRefusals);
                         if (pubPack != null && !kept)
+                        {
                             ActiveDocument = pubPack.Clone();
+                            ComputedDigest = Workspace.Get(pubId)?.Digest ?? string.Empty;
+                        }
                         if (_refusals.Count > 0)
                         {
                             ErrorMessage = $"Publish refused: {_refusals[0]}";
@@ -3245,7 +3286,7 @@ namespace TacSim.UI
                 var target = npcs.Find(n => string.Equals(n.EntryId, entryId, StringComparison.Ordinal));
                 if (target == null) return null;
                 if (!TacSimContentStudioModel.ApplyAssistPatchToNpc(target, patch, Catalog)) return false;
-                ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, target));
+                ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, target, Catalog));
             }
             else if (string.Equals(family, "quest", StringComparison.Ordinal))
             {
@@ -3256,7 +3297,7 @@ namespace TacSim.UI
                 if (patch.ContainsKey("title")) target.Title = patch.Str("title", target.Title);
                 if (patch.ContainsKey("introduction")) target.Introduction = patch.Str("introduction", target.Introduction);
                 if (patch.ContainsKey("completion")) target.Completion = patch.Str("completion", target.Completion);
-                ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, target));
+                ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, target, Catalog));
             }
             return true;
         }
@@ -3473,7 +3514,7 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(token))
                     {
                         GUIUtility.systemCopyBuffer = BuildCurrentPrBundleJson(slug, prTitle);
-                        StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. Provide PR token in Field C to submit to {PrBaseUrl}/api/content-studio/pr.";
+                        StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. It holds each edited file whole, in the studio's layout, so its diff is larger than the edit. Provide PR token in Field C to submit to {PrBaseUrl}/api/content-studio/pr.";
                         RefreshBanner();
                         return;
                     }
@@ -3529,7 +3570,7 @@ namespace TacSim.UI
                         return;
                     }
                     SelectedEntryId = npc.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc, Catalog));
                     StatusMessage = $"Updated NPC {npc.Name} ({npc.EntryId}).";
                     RefreshBanner();
                     break;
@@ -3547,7 +3588,7 @@ namespace TacSim.UI
                     quest.Destination = c.Trim();
                     quest.Introduction = body;
                     SelectedEntryId = quest.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest, Catalog));
                     StatusMessage = $"Updated Quest {quest.Title} ({quest.EntryId}).";
                     RefreshBanner();
                     break;
@@ -3657,9 +3698,7 @@ namespace TacSim.UI
                 ErrorMessage = string.Empty;
                 LastPrBranch = resp.Branch;
                 LastPrUrl = resp.PrUrl;
-                StatusMessage = !string.IsNullOrEmpty(resp.PrUrl)
-                    ? $"Opened PR on {resp.Branch}: {resp.PrUrl}"
-                    : $"Committed {resp.FilesChanged.Count} file(s) to branch {resp.Branch} ({resp.CommitSha}).";
+                StatusMessage = resp.Describe();
             }
         }
 
@@ -3698,14 +3737,15 @@ namespace TacSim.UI
                 {
                     string entryId = TacSimContentStudioModel.NextUniqueEntryId(ActiveDocument, "npc", "specialist");
                     string slug = entryId.StartsWith("npc.", StringComparison.Ordinal) ? entryId.Substring(4) : entryId;
+                    var at = TacSimContentStudioModel.DefaultRoomOf(ActiveDocument, Catalog);
                     var npc = new StudioNpcModel
                     {
                         Slug = slug,
                         EntryId = entryId,
                         Name = "New Corridor Specialist",
                         Tier = "minor",
-                        RoomPack = "neighborhood.ceres_freeport",
-                        Room = "room.c10_slack_line",
+                        RoomPack = at.roomPack,
+                        Room = at.room,
                         Persona = "Practical corridor hand with steady nerves and clean logbooks.",
                         Background = "Worked Freeport drydocks and Belt hauler maintenance watches.",
                         SpeechStyle = "Clipped, direct, and unhurried.",
@@ -3718,7 +3758,7 @@ namespace TacSim.UI
                     npc.Tags.Add("corridor_trade");
                     npc.Tags.Add("port_ceres");
                     SelectedEntryId = npc.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc, Catalog));
                     StatusMessage = $"Added NPC {npc.EntryId}.";
                     break;
                 }
@@ -3726,12 +3766,14 @@ namespace TacSim.UI
                 case ContentStudioTab.Quests:
                 {
                     string entryId = TacSimContentStudioModel.NextUniqueEntryId(ActiveDocument, "quest", "quest");
+                    var at = TacSimContentStudioModel.DefaultRoomOf(ActiveDocument, Catalog);
+                    // With no giver: the author picks one.
                     var quest = new StudioQuestModel
                     {
                         EntryId = entryId,
                         Title = "New Corridor Invitation",
-                        Npc = "npc.oduya",
-                        NpcPack = "neighborhood.ceres_freeport",
+                        Npc = string.Empty,
+                        NpcPack = string.Empty,
                         Destination = "ceres",
                         Introduction = "If this piece of corridor work suits your schedule, bring the record back to my desk.",
                         Completion = "The captain completed the work and returned to account for it.",
@@ -3739,14 +3781,14 @@ namespace TacSim.UI
                     quest.Checkpoints.Add(new StudioQuestCheckpoint
                     {
                         Id = "step_1",
-                        Title = "Check the Registry desk",
-                        RoomPack = "neighborhood.ceres_freeport",
-                        RoomEntry = "room.c05_registry",
-                        Detail = "hull registry board",
-                        Instructions = "Visit the Registry desk and verify your standing.",
+                        Title = "Checkpoint 1",
+                        RoomPack = at.roomPack,
+                        RoomEntry = at.room,
+                        Detail = at.detail,
+                        Instructions = "Complete this step and run +quest/check here.",
                     });
                     SelectedEntryId = quest.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest, Catalog));
                     StatusMessage = $"Added Quest {quest.EntryId}.";
                     break;
                 }
@@ -3966,6 +4008,8 @@ namespace TacSim.UI
             _unstageBtnLabel = _unstageBtn.GetComponentInChildren<Text>();
             _checkAllBtn = CreateButton(_structuredPanel.transform, "Check & Sign All", new Color(0.16f, 0.34f, 0.44f), () => RequestCheckAllStaged());
             SetRect(_checkAllBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.30f, 0.095f), Vector2.zero, Vector2.zero);
+            _preflightBtn = CreateButton(_structuredPanel.transform, "Preflight", new Color(0.16f, 0.34f, 0.44f), PreflightWorkspace);
+            SetRect(_preflightBtn.GetComponent<RectTransform>(), new Vector2(0.315f, 0f), new Vector2(0.525f, 0.095f), Vector2.zero, Vector2.zero);
 
             // Raw JSON panel
             _rawJsonPanel = CreatePanel(rightPane.transform, "RawJsonPanel", Vector2.zero, Vector2.one, new Vector2(10f, 10f), new Vector2(-10f, -10f), Color.clear);

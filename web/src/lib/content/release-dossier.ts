@@ -6,7 +6,9 @@
 // Notes Markdown, and self-contained offline Node.js apply script.
 import type { CatalogData, PackSummary } from "./store";
 import {
+  OFFLINE_TEXT_OF_JS,
   buildStagedPrFiles,
+  historicalPrFile,
   type PreflightContentPrResponse,
   type StagedWorkspaceFile,
 } from "./workspace-pr";
@@ -65,7 +67,6 @@ export interface WorkspaceReleaseDossier {
 }
 
 const UTF8_ENC = new TextEncoder();
-const HISTORICAL_SNAP_RE = /-v\d+\.json$/i;
 
 function cmpOrdinalDossier(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -159,6 +160,9 @@ function buildOfflineApplyScript(
     '  return hash.toString(16).padStart(8, "0");',
     "}",
     "",
+    "// A file that repeats the values of one in this checkout takes its text.",
+    OFFLINE_TEXT_OF_JS,
+    "",
     "for (const f of FILES) {",
     "  const actual = fnv1a32Hex(f.content);",
     "  if (actual !== f.fnv1a32) {",
@@ -166,8 +170,9 @@ function buildOfflineApplyScript(
     "  }",
     "  const abs = path.resolve(process.cwd(), f.path);",
     "  fs.mkdirSync(path.dirname(abs), { recursive: true });",
-    '  fs.writeFileSync(abs, f.content, "utf8");',
-    "  console.log(`Wrote ${f.path} (${enc.encode(f.content).length} B, fnv1a32=${actual})`);",
+    "  const text = textOf(f);",
+    '  fs.writeFileSync(abs, text, "utf8");',
+    "  console.log(`Wrote ${f.path} (${enc.encode(text).length} B, fnv1a32=${fnv1a32Hex(text)})`);",
     "}",
     'console.log(`Applied ${FILES.length} file(s) for branch "${BRANCH_SLUG}" (${TITLE}).`);',
   ];
@@ -211,6 +216,8 @@ export function buildWorkspaceReleaseDossier(
   const suggestedTitle = opts?.title?.trim() || suggested.title;
   const suggestedBranchSlug = opts?.branchSlug?.trim() || suggested.branchSlug;
 
+  // Not by the name: a live pack may be called `recipes-v2.json`.
+  const keptCopies = new Set(sortedStaged.map((f) => historicalPrFile(f)?.path));
   const rawWire = buildStagedPrFiles(sortedStaged)
     .map((wf) => {
       const content = canonicalizeWireContent(wf.path, wf.content);
@@ -219,7 +226,7 @@ export function buildWorkspaceReleaseDossier(
         content,
         bytes: UTF8_ENC.encode(content).length,
         fnv1a32: computeFnv1a32Hex(content),
-        isHistoricalSnapshot: HISTORICAL_SNAP_RE.test(wf.path),
+        isHistoricalSnapshot: keptCopies.has(wf.path),
       };
     })
     .sort((a, b) => cmpOrdinalDossier(a.path, b.path));

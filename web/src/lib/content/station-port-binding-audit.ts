@@ -4,6 +4,7 @@
 import type { JsonValue } from "../proto";
 import type { CatalogData, PortCatalogEntry } from "./store";
 import {
+  addStationExit,
   extractStationBlueprint,
   findStationSpot,
   roomBudgetProblem,
@@ -282,17 +283,37 @@ export function repairStationPortBindings(
     return { doc, fixedCount: 0 };
   }
 
-  const cloned = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(cloned.entries);
+  let cloned = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  let entries = asRecord(cloned.entries);
   if (!entries) return { doc, fixedCount: 0 };
 
   let fixedCount = 0;
   const defaultDeck = blueprint.decks[1]?.index ?? blueprint.decks[0]?.index ?? 1;
   const freightDeck = blueprint.decks.some((d) => d.index === 0) ? 0 : defaultDeck;
+  // The room that the audit measures from: with another one, the finding would stay.
   let anchorRoomId =
     report.roles.find((r) => r.role === "arrivals" && r.exists)?.roomId ??
-    blueprint.rooms[0]?.id ??
+    (report.galleryExists ? report.galleryRoomId : blueprint.rooms[0]?.id) ??
     "";
+
+  /** An earlier way of this repair may have joined the room already. */
+  function reachedFromAnchor(roomId: string): boolean {
+    const cur = extractStationBlueprint(cloned as JsonValue)!;
+    return computeReachableRooms(cur, anchorRoomId).has(roomId);
+  }
+
+  /** A way from the anchor room. Between two decks it climbs, at a place that the atlas can read. */
+  function linkFromAnchor(roomId: string, label: string): void {
+    const slug = roomId.replace(/^room\./, "");
+    const { doc: linked } = addStationExit(cloned as JsonValue, {
+      from: anchorRoomId,
+      to: roomId,
+      forwardName: `${label} <${slug.slice(0, 2).toUpperCase()}>;${slug}`,
+      reverseName: "Back <OUT>;out",
+    });
+    cloned = linked as Record<string, unknown>;
+    entries = asRecord(cloned.entries);
+  }
 
   function scaffoldRoom(roomId: string, role: string, isGallery: boolean): void {
     if (entries![roomId]) return;
@@ -335,18 +356,7 @@ export function repairStationPortBindings(
     if (!anchorRoomId) {
       anchorRoomId = roomId;
     } else if (anchorRoomId !== roomId) {
-      const slug = roomId.replace(/^room\./, "");
-      const exitId = `exit.auto_${slug}`;
-      if (!entries![exitId]) {
-        const exDef: Record<string, unknown> = {
-          from: anchorRoomId,
-          to: roomId,
-          names: [`${label} <${slug.slice(0, 2).toUpperCase()}>;${slug}`, "Back <OUT>;out"],
-          portal: { mode: "door" },
-        };
-        if (isStaff) exDef.lock = "staff";
-        entries![exitId] = { kind: "exit", def: exDef };
-      }
+      linkFromAnchor(roomId, label);
     }
   }
 
@@ -384,21 +394,9 @@ export function repairStationPortBindings(
   for (const row of report.roles) {
     if (!row.exists) {
       scaffoldRoom(row.roomId, row.role, row.roomId === report.galleryRoomId);
-    } else if (!row.reachable && !row.isStaffOnly && anchorRoomId && anchorRoomId !== row.roomId) {
-      const slug = row.roomId.replace(/^room\./, "");
-      const exitId = `exit.link_${slug}`;
-      if (!entries[exitId]) {
-        entries[exitId] = {
-          kind: "exit",
-          def: {
-            from: anchorRoomId,
-            to: row.roomId,
-            names: [`${titleCaseRole(row.role)} <${slug.slice(0, 2).toUpperCase()}>;${slug}`, "Back <OUT>;out"],
-            portal: { mode: "door" },
-          },
-        };
-        fixedCount++;
-      }
+    } else if (!row.reachable && !row.isStaffOnly && anchorRoomId && !reachedFromAnchor(row.roomId)) {
+      linkFromAnchor(row.roomId, titleCaseRole(row.role));
+      fixedCount++;
     }
   }
 
@@ -671,10 +669,10 @@ export function optimizeStationPortAccess(
   // Stage 1: scaffold missing gallery/role rooms, tag dock marker, link unreachable public roles.
   const baseRes = repairStationPortBindings(doc, blueprint, catalog);
   const baseBindingFixes = baseRes.fixedCount;
-  const cloned = JSON.parse(
+  let cloned = JSON.parse(
     JSON.stringify(baseBindingFixes > 0 ? baseRes.doc : doc),
   ) as Record<string, unknown>;
-  const entries = asRecord(cloned.entries);
+  let entries = asRecord(cloned.entries);
   if (!entries) return noop("Station document has no entries object.");
 
   let extraDockMarkersStripped = 0;
@@ -705,19 +703,13 @@ export function optimizeStationPortAccess(
     const gRoom = galleryId ? roomById.get(galleryId) : undefined;
     const aRoom = arrivalsId ? roomById.get(arrivalsId) : undefined;
     if (gRoom && aRoom && galleryId !== arrivalsId) {
-      let exitId = "exit.auto_berth_access";
-      let suffix = 2;
-      while (entries[exitId]) exitId = `exit.auto_berth_access_${suffix++}`;
-      const mode = gRoom.floorIndex !== aRoom.floorIndex ? "stair" : "door";
-      entries[exitId] = {
-        kind: "exit",
-        def: {
-          from: galleryId,
-          to: arrivalsId,
-          names: [`${aRoom.name};arrivals`, `${gRoom.name};berth`],
-          portal: { mode },
-        },
-      };
+      cloned = addStationExit(cloned as JsonValue, {
+        from: galleryId,
+        to: arrivalsId,
+        forwardName: `${aRoom.name};arrivals`,
+        reverseName: `${gRoom.name};berth`,
+      }).doc as Record<string, unknown>;
+      entries = asRecord(cloned.entries)!;
       galleryLinksAdded++;
     }
   }

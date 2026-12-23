@@ -269,6 +269,7 @@ namespace TacSim.Tests
             JsonNode Hardware(JsonNode d) => TacSimHardwareRelayModel.RepairGovernedHardware(d, "tacsim.hardware.catalogue", out _);
             JsonNode Tool(JsonNode d) => TacSimResourceToolAuditModel.NormalizeToolSortieParams(d, out _);
             JsonNode Codes(JsonNode d) => TacSimResourceToolAuditModel.NormalizeResourceCodes(d, out _);
+            JsonNode Station(JsonNode d) => TacSimStationReleaseGateModel.HealStationFull(d, null).Doc;
 
             var edits = new List<(string repoPath, Func<JsonNode, JsonNode> heal, Action<JsonNode> change)>
             {
@@ -336,6 +337,9 @@ namespace TacSim.Tests
                 ("tools/battery_mk1.json", Tool, d => d["role"]["battery"]["bay_recharge_cu_per_ic_hour"] = N(10000)),
                 ("resources.json", Codes, d => d["resources"][0]["code"] = S("ALLOYS")),
                 ("resources.json", Codes, d => d["resources"][0]["code"] = d["resources"][1]["code"].Clone()),
+                ("atlas/neighborhood.ceres_freeport.json", Station, d => d["entries"]["exit.c05_c16"]["def"]["to"] = S("room.c16_authorty")),
+                ("atlas/neighborhood.ceres_freeport.json", Station, d => d["entries"]["exit.c05_c16"]["def"]["to"] = S("limbo")),
+                ("atlas/neighborhood.ceres_freeport.json", Station, d => d["entries"]["exit.c05_c16"]["def"]["to"] = S("neighborhood.ceres_freeport.room.c16_authority")),
             };
             for (int i = 0; i < edits.Count; i++)
             {

@@ -144,6 +144,15 @@ namespace TacSim.Tests
             Assert.AreEqual("weapons/plasma_test.json", fallbackComp.Primary.RepoPath);
             Assert.AreEqual("weapon", fallbackComp.Primary.Doc["entries"]["tacsim.weapon.plasma_test"].Str("kind", string.Empty));
 
+            // B-405: an empty list of mounts is an unarmed unit, and only a missing list falls back.
+            foreach (var slots in new[] { null, new string[0] })
+            {
+                var bare = TacSimContentWizardModel.BuildNewLookDraft("hauler", "Hauler", weaponSlots: slots).Primary.Doc;
+                var mounts = slots == null ? new[] { "primary_weapon" } : slots;
+                CollectionAssert.AreEqual(mounts, TacSimLookStudioModel.Parse(bare).Weapons.Keys);
+                CollectionAssert.AreEqual(mounts, TacSimSpriteSheetModel.Parse(bare).Facings["front"].Muzzles.Keys);
+            }
+
             // New Unit Look Wizard parity across vehicle, walker, drone
             string[] lookKinds = { "vehicle", "walker", "drone" };
             for (int k = 0; k < lookKinds.Length; k++)

@@ -880,7 +880,7 @@
         app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort,
       );
       if (dockedPort) {
-        const localPayout = estimateDestinationCargoPayout(dockedPort, liveStowage);
+        const localPayout = estimateDestinationCargoPayout(dockedPort, liveStowage, app.tacsim.trade.marketBulletins);
         if (localPayout && localPayout.estGrossMinor > 0) {
           dockedLocalCargoSellCr = Math.floor(localPayout.estGrossMinor / 100);
         } else if (!needsOriginRestock && !stepAshoreReason) {
@@ -1400,7 +1400,7 @@
     const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
     const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
     const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
-    const cargoPayout = estimateDestinationCargoPayout(destPort, liveStowage);
+    const cargoPayout = estimateDestinationCargoPayout(destPort, liveStowage, app.tacsim.trade.marketBulletins);
     const holdEmpty = Boolean(
       (liveStowage.cargoKg ?? 0) <= 0 && !cargoPayout && !questMining,
     );
@@ -1432,7 +1432,7 @@
       : inferStationPortFromRoomEntry(currentStationRoomEntry) ??
         normalizePortVenueTarget(app.tacsim.trade?.venueId ?? app.tacsim.ambient?.port);
     if (curPort && (curPort === "ceres" || curPort === "stickney")) {
-      const localPayout = estimateDestinationCargoPayout(curPort, liveStowage);
+      const localPayout = estimateDestinationCargoPayout(curPort, liveStowage, app.tacsim.trade.marketBulletins);
       if (localPayout && localPayout.estGrossMinor > 0) {
         const cr = Math.floor(localPayout.estGrossMinor / 100);
         return {

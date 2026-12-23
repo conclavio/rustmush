@@ -1125,8 +1125,9 @@ namespace TacSim.UI
                     ("blue_staging", "muster_blue"),
                 };
                 spots = new[] { ("North Pass", midX, northY), ("South Pass", midX, southY) };
-                modes = new[] { ("hold_north", "North Pass", 5, 90000), ("hold_south", "South Pass", 5, 90000) };
-                teamUnits = new[] { "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.walker_med", "tacsim.unit.scout_mk1" };
+                // An arena declares each mode once, so one of the two passes is the one to hold.
+                modes = new[] { ("hold", "North Pass", 5, 90000) };
+                teamUnits = new[] { "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.biped_mk2", "tacsim.unit.scout_mk1" };
             }
             else if (string.Equals(presetId, "citadel_siege", StringComparison.Ordinal))
             {
@@ -1155,7 +1156,7 @@ namespace TacSim.UI
                 };
                 spots = new[] { ("Citadel Plaza", midX, midY), ("North Flank", midX, northY), ("South Flank", midX, southY) };
                 modes = new[] { ("hold", "Citadel Plaza", 8, 180000) };
-                teamUnits = new[] { "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.walker_med", "tacsim.unit.scout_mk1" };
+                teamUnits = new[] { "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.biped_mk2", "tacsim.unit.scout_mk1" };
             }
             else if (string.Equals(presetId, "recon_skirmish", StringComparison.Ordinal))
             {
@@ -1178,7 +1179,7 @@ namespace TacSim.UI
                 };
                 spots = new[] { ("Center Relay", midX, midY), ("Alpha Dish", midX, northY), ("Beta Dish", midX, southY) };
                 modes = new[] { ("hold", "Center Relay", 5, 60000) };
-                teamUnits = new[] { "tacsim.unit.scout_mk1", "tacsim.unit.light_tank" };
+                teamUnits = new[] { "tacsim.unit.scout_mk1", "tacsim.unit.scout_mk1" };
             }
             else
             {

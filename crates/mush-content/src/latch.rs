@@ -387,6 +387,15 @@ impl Latches {
         self.applied.insert(applied.pack.clone(), applied);
     }
 
+    /// The version of `pack` that is applied here, when it is newer than `version`.
+    #[must_use]
+    pub fn newer_than(&self, pack: &CanonicalId, version: u32) -> Option<u32> {
+        self.applied(pack)
+            .filter(|latch| !latch.is_retired())
+            .map(Applied::version)
+            .filter(|applied| *applied > version)
+    }
+
     /// The applied, un-retired packs as [`crate::check_requires`] wants them.
     #[must_use]
     pub fn loaded(&self) -> BTreeMap<(CanonicalId, u32), LoadedPack> {

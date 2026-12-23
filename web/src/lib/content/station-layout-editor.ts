@@ -100,6 +100,11 @@ export function isCrossPackRoomRef(ref: string, currentPackId: string): boolean 
   return trimmed.includes(".room.");
 }
 
+/** True when an exit endpoint is a place that has no room in this pack: Limbo, or a room of another pack. */
+export function isOutsideRoomRef(ref: string, currentPackId: string): boolean {
+  return ref.trim() === "limbo" || isCrossPackRoomRef(ref, currentPackId);
+}
+
 export interface StationValidationIssue {
   severity: "error" | "warning";
   code: string;
@@ -839,20 +844,9 @@ export function validateStationBlueprint(
         focusId: ex.id,
       });
     }
-    if (ex.from === "limbo") {
-      if (!roomById.has(ex.to)) {
-        issues.push({
-          severity: "error",
-          code: "dangling_exit",
-          message: `Exit ${ex.id} from limbo targets unknown room ${ex.to}.`,
-          focusId: ex.id,
-        });
-      } else {
-        limboEntry = ex.to;
-      }
-      continue;
-    }
-    if (ex.from === ex.to) {
+    const from = localEntryRef(ex.from, blueprint.packId);
+    const to = localEntryRef(ex.to, blueprint.packId);
+    if (from === to) {
       issues.push({
         severity: "error",
         code: "self_loop_exit",
@@ -861,29 +855,24 @@ export function validateStationBlueprint(
       });
       continue;
     }
-    const hasFrom = roomById.has(ex.from);
-    const hasTo = roomById.has(ex.to);
-    const fromCrossPack = !hasFrom && isCrossPackRoomRef(ex.from, blueprint.packId);
-    const toCrossPack = !hasTo && isCrossPackRoomRef(ex.to, blueprint.packId);
-    if (fromCrossPack && hasTo) {
-      if (!limboEntry) limboEntry = ex.to;
-      continue;
-    }
-    if (toCrossPack && hasFrom) {
-      if (!limboEntry) limboEntry = ex.from;
+    const hasFrom = roomById.has(from);
+    const hasTo = roomById.has(to);
+    if (hasFrom !== hasTo && isOutsideRoomRef(hasFrom ? to : from, blueprint.packId)) {
+      if (from === "limbo" || !limboEntry) limboEntry = hasFrom ? from : to;
       continue;
     }
     if (!hasFrom || !hasTo) {
+      const missing = hasFrom || isOutsideRoomRef(from, blueprint.packId) ? ex.to : ex.from;
       issues.push({
         severity: "error",
         code: "dangling_exit",
-        message: `Exit ${ex.id} links ${ex.from} -> ${ex.to}, but ${!hasFrom ? ex.from : ex.to} does not exist.`,
+        message: `Exit ${ex.id} links ${ex.from} -> ${ex.to}, but ${missing} does not exist.`,
         focusId: ex.id,
       });
       continue;
     }
-    const fromRoom = roomById.get(ex.from)!;
-    const toRoom = roomById.get(ex.to)!;
+    const fromRoom = roomById.get(from)!;
+    const toRoom = roomById.get(to)!;
     if (!ex.hasPortalAt) {
       if (!sameSurface(fromRoom, toRoom)) {
         issues.push({
@@ -906,8 +895,8 @@ export function validateStationBlueprint(
         });
       }
     }
-    adj.get(ex.from)?.add(ex.to);
-    adj.get(ex.to)?.add(ex.from);
+    adj.get(from)?.add(to);
+    adj.get(to)?.add(from);
   }
 
   // BFS connectivity from dock room / limbo target / first room

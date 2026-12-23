@@ -243,6 +243,7 @@ namespace TacSim.UI
                 if (blueprint.Decks[i].Index == 0) { freightDeck = 0; break; }
             }
 
+            // The room that the audit measures from: with another one, the finding would stay.
             string anchorRoomId = string.Empty;
             for (int i = 0; i < rep.Roles.Count; i++)
             {
@@ -252,8 +253,22 @@ namespace TacSim.UI
                     break;
                 }
             }
+            if (string.IsNullOrEmpty(anchorRoomId) && rep.GalleryExists)
+                anchorRoomId = rep.GalleryRoomId;
             if (string.IsNullOrEmpty(anchorRoomId) && blueprint.Rooms.Count > 0)
                 anchorRoomId = blueprint.Rooms[0].Id;
+
+            // An earlier way of this repair may have joined the room already.
+            bool ReachedFromAnchor(string roomId) =>
+                ComputeReachable(TacSimStationLayoutModel.ParseBlueprint(cloned), anchorRoomId).Contains(roomId);
+
+            // A way from the anchor room. Between two decks it climbs, at a place that the atlas can read.
+            void LinkFromAnchor(string roomId, string label)
+            {
+                string slug = roomId.StartsWith("room.", StringComparison.Ordinal) ? roomId.Substring(5) : roomId;
+                cloned = TacSimStationLayoutModel.AddExit(cloned, anchorRoomId, roomId, out _, forwardName: $"{label};{slug}", reverseName: "Back;out");
+                entriesObj = cloned["entries"].AsObject();
+            }
 
             void ScaffoldRoom(string roomId, string role, bool isGallery)
             {
@@ -323,28 +338,7 @@ namespace TacSim.UI
                 }
                 else if (anchorRoomId != roomId)
                 {
-                    string slug = roomId.StartsWith("room.", StringComparison.Ordinal) ? roomId.Substring(5) : roomId;
-                    string exitId = "exit.auto_" + slug;
-                    if (!entriesObj.ContainsKey(exitId))
-                    {
-                        var exDef = JsonNode.NewObject();
-                        var exObj = exDef.AsObject();
-                        exObj["from"] = JsonNode.FromString(anchorRoomId);
-                        exObj["to"] = JsonNode.FromString(roomId);
-                        var names = JsonNode.NewArray();
-                        names.AsArray().Add(JsonNode.FromString($"{label};{slug}"));
-                        names.AsArray().Add(JsonNode.FromString("Back;out"));
-                        exObj["names"] = names;
-                        var portal = JsonNode.NewObject();
-                        portal.AsObject()["mode"] = JsonNode.FromString("door");
-                        exObj["portal"] = portal;
-                        if (isStaff) exObj["lock"] = JsonNode.FromString("staff");
-
-                        var exEntry = JsonNode.NewObject();
-                        exEntry.AsObject()["kind"] = JsonNode.FromString("exit");
-                        exEntry.AsObject()["def"] = exDef;
-                        entriesObj[exitId] = exEntry;
-                    }
+                    LinkFromAnchor(roomId, label);
                 }
             }
 
@@ -408,29 +402,10 @@ namespace TacSim.UI
                 {
                     ScaffoldRoom(row.RoomId, row.Role, row.RoomId == rep.GalleryRoomId);
                 }
-                else if (!row.Reachable && !row.IsStaffOnly && !string.IsNullOrEmpty(anchorRoomId) && anchorRoomId != row.RoomId)
+                else if (!row.Reachable && !row.IsStaffOnly && !string.IsNullOrEmpty(anchorRoomId) && !ReachedFromAnchor(row.RoomId))
                 {
-                    string slug = row.RoomId.StartsWith("room.", StringComparison.Ordinal) ? row.RoomId.Substring(5) : row.RoomId;
-                    string exitId = "exit.link_" + slug;
-                    if (!entriesObj.ContainsKey(exitId))
-                    {
-                        var exDef = JsonNode.NewObject();
-                        var exObj = exDef.AsObject();
-                        exObj["from"] = JsonNode.FromString(anchorRoomId);
-                        exObj["to"] = JsonNode.FromString(row.RoomId);
-                        var names = JsonNode.NewArray();
-                        names.AsArray().Add(JsonNode.FromString($"{TitleCase(row.Role)};{slug}"));
-                        names.AsArray().Add(JsonNode.FromString("Back;out"));
-                        exObj["names"] = names;
-                        var portal = JsonNode.NewObject();
-                        portal.AsObject()["mode"] = JsonNode.FromString("door");
-                        exObj["portal"] = portal;
-                        var exEntry = JsonNode.NewObject();
-                        exEntry.AsObject()["kind"] = JsonNode.FromString("exit");
-                        exEntry.AsObject()["def"] = exDef;
-                        entriesObj[exitId] = exEntry;
-                        count++;
-                    }
+                    LinkFromAnchor(row.RoomId, TitleCase(row.Role));
+                    count++;
                 }
             }
 
@@ -770,26 +745,8 @@ namespace TacSim.UI
                 }
                 if (gRoom != null && aRoom != null && galleryId != arrivalsId)
                 {
-                    string exitId = "exit.auto_berth_access";
-                    int suffix = 2;
-                    while (entriesObj.ContainsKey(exitId)) exitId = $"exit.auto_berth_access_{suffix++}";
-                    string mode = gRoom.FloorIndex != aRoom.FloorIndex ? "stair" : "door";
-
-                    var exDef = JsonNode.NewObject();
-                    var exObj = exDef.AsObject();
-                    exObj["from"] = JsonNode.FromString(galleryId);
-                    exObj["to"] = JsonNode.FromString(arrivalsId);
-                    var names = JsonNode.NewArray();
-                    names.AsArray().Add(JsonNode.FromString($"{aRoom.Name};arrivals"));
-                    names.AsArray().Add(JsonNode.FromString($"{gRoom.Name};berth"));
-                    exObj["names"] = names;
-                    var portal = JsonNode.NewObject();
-                    portal.AsObject()["mode"] = JsonNode.FromString(mode);
-                    exObj["portal"] = portal;
-                    var exEntry = JsonNode.NewObject();
-                    exEntry.AsObject()["kind"] = JsonNode.FromString("exit");
-                    exEntry.AsObject()["def"] = exDef;
-                    entriesObj[exitId] = exEntry;
+                    cloned = TacSimStationLayoutModel.AddExit(cloned, galleryId, arrivalsId, out _, forwardName: $"{aRoom.Name};arrivals", reverseName: $"{gRoom.Name};berth");
+                    entriesObj = cloned["entries"].AsObject();
                     result.GalleryLinksAdded++;
                 }
             }

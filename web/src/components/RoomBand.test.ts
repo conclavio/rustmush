@@ -578,6 +578,25 @@ describe("room band exit buttons submit safe goto commands", () => {
     expect(openLog).toHaveBeenCalledWith("completed");
     first.unmount();
 
+    // B-340: a passenger or a hand for hire in the room is no quest, so the next step still shows.
+    const marked = (marker: string, symbol: string) =>
+      ({
+        ...betweenApp,
+        quests: {
+          ...betweenApp.quests,
+          roomMarkers: [{ npcId: "#31", npcName: "Leila", marker, symbol, questKey: "", questTitle: "", category: "service", questCount: 1 }],
+        },
+      }) as unknown as GameApp;
+    for (const [marker, symbol, shown] of [
+      ["passenger", "$", true],
+      ["crew_hire", "#", true],
+      ["available", "!", false],
+    ] as const) {
+      const room = render(RoomBand, { props: { app: marked(marker, symbol), onCmd: vi.fn() } });
+      expect(screen.queryByRole("button", { name: "next guided quest step" }) !== null, marker).toBe(shown);
+      room.unmount();
+    }
+
     const masterApp = {
       ...betweenApp,
       quests: {

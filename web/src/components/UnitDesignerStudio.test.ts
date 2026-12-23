@@ -171,8 +171,8 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
       token: "secret-tok",
       dryRun: true,
       paths: [
-        "crates/tacsim/content/units/new_design.json",
-        "crates/mush-pixel/looks/new_design.json",
+        "crates/tacsim/content/units/design_new_design.json",
+        "crates/mush-pixel/looks/design_new_design.json",
       ],
     });
     expect(screen.getByText(/Server Git Diff/)).toBeTruthy();
@@ -274,6 +274,35 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Check on server" }));
     await settle();
     expect(exportButton().hasAttribute("disabled")).toBe(false);
+  });
+
+  it("B-459: another check keeps the pull request title that was typed", async () => {
+    localStorage.clear();
+    const { app } = fakeApp({ status: "checked", refusals: [], pack: { manifest: { id: "tacsim.pack.new_design" }, entries: {} } });
+    render(UnitDesignerStudio, { props: { app } });
+    const check = async (): Promise<void> => {
+      await fireEvent.click(screen.getByRole("button", { name: "Check on server" }));
+      await tick();
+      await new Promise((r) => setTimeout(r, 0));
+      await tick();
+    };
+    await check();
+    await fireEvent.click(screen.getByRole("button", { name: "Source-Tree PR" }));
+    const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+    expect(field("PR branch slug").value).toBe("unit-design-new-design");
+    await fireEvent.input(field("PR title"), { target: { value: "A faster scout" } });
+    await fireEvent.change(field("Unit id"), { target: { value: "fast_scout" } });
+    await check();
+    expect(field("PR title").value).toBe("A faster scout");
+    // A default that nobody touched follows the design.
+    expect(field("PR branch slug").value).toBe("unit-design-fast-scout");
+
+    // The text was about that design, so the next one starts with its own.
+    await fireEvent.input(field("Design name"), { target: { value: "Second design" } });
+    await fireEvent.click(screen.getByRole("button", { name: "New from template" }));
+    await check();
+    expect(field("PR title").value).toContain("Second design");
+    expect(field("PR branch slug").value).toBe("unit-design-second-design");
   });
 });
 

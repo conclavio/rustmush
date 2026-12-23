@@ -459,6 +459,17 @@ namespace TacSim.UI
             return rep;
         }
 
+        /// <summary>
+        /// The text that a pull request writes for a script. A pin holds the digest of this text, and the
+        /// server's Check compares the two.
+        /// </summary>
+        public static string ScriptFileText(string source)
+        {
+            return string.IsNullOrEmpty(source)
+                ? string.Empty
+                : TacSimContentPrCoordinator.FormatStagedFileContent("script.rhai", JsonNode.FromString(source));
+        }
+
         public static string ComputeSha256HexUtf8(string text)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(text ?? string.Empty);
@@ -472,13 +483,18 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>
+        /// `envelope_sha256` is over the bytes of the envelope file, which its parsed document does not give
+        /// back. So it is compared only when `envelopeRawText` is given. The server compares it at every check.
+        /// </summary>
         public static StudioDoctrineTriadReport AuditDoctrineTriad(
             string scriptSource,
             JsonNode envelopeDoc,
             JsonNode manifestDoc,
             string envelopeRawText = null)
         {
-            var script = TacSimMindScriptModel.Analyze(scriptSource ?? string.Empty);
+            scriptSource = ScriptFileText(scriptSource);
+            var script = TacSimMindScriptModel.Analyze(scriptSource);
             var env = AnalyzeEnvelope(envelopeDoc);
             var man = AnalyzeDoctrineManifest(manifestDoc);
 
@@ -538,10 +554,9 @@ namespace TacSim.UI
                     if (!string.Equals(man.SourceSha256, expectedSrc, StringComparison.Ordinal))
                         AddTriadFinding(rep, "error", "SOURCE_SHA256_MISMATCH", string.Empty, $"Manifest source_sha256 differs from script SHA-256 ({expectedSrc.Substring(0, 12)}...); launch registration rejects stale digests.");
                 }
-                if (!string.IsNullOrEmpty(man.EnvelopeSha256) && hasEnvelope)
+                if (!string.IsNullOrEmpty(man.EnvelopeSha256) && envelopeRawText != null)
                 {
-                    string envText = envelopeRawText ?? (envelopeDoc.ToPrettyJson() + "\n");
-                    string expectedEnv = ComputeSha256HexUtf8(envText);
+                    string expectedEnv = ComputeSha256HexUtf8(envelopeRawText);
                     if (!string.Equals(man.EnvelopeSha256, expectedEnv, StringComparison.Ordinal))
                         AddTriadFinding(rep, "error", "ENVELOPE_SHA256_MISMATCH", string.Empty, $"Manifest envelope_sha256 differs from envelope SHA-256 ({expectedEnv.Substring(0, 12)}...); launch registration rejects stale digests.");
                 }

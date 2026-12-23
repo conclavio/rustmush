@@ -331,16 +331,19 @@ describe("mind-envelope-studio", () => {
       functions: ["think"],
       memory_keys: [],
     };
-    const before = auditDoctrineTriad(script, SAMPLE_ENVELOPE, pinnedManifest);
+    const envelopeText = `${JSON.stringify(SAMPLE_ENVELOPE, null, 2)}\n`;
+    const before = auditDoctrineTriad(script, SAMPLE_ENVELOPE, pinnedManifest, envelopeText);
     expect(before.findings.some((f) => f.code === "SOURCE_SHA256_MISMATCH")).toBe(true);
     expect(before.findings.some((f) => f.code === "ENVELOPE_SHA256_MISMATCH")).toBe(true);
 
-    const after = auditDoctrineTriad(script, SAMPLE_ENVELOPE, {
+    const right: JsonValue = {
       ...(pinnedManifest as Record<string, JsonValue>),
       source_sha256: sha256HexUtf8(script),
-      envelope_sha256: sha256HexUtf8(`${JSON.stringify(SAMPLE_ENVELOPE, null, 2)}\n`),
-    });
-    expect(after.findings).toEqual([]);
+      envelope_sha256: sha256HexUtf8(envelopeText),
+    };
+    expect(auditDoctrineTriad(script, SAMPLE_ENVELOPE, right, envelopeText).findings).toEqual([]);
+    // The pins are over the file that the pull request writes, whose last line ends.
+    expect(auditDoctrineTriad(script.trimEnd(), SAMPLE_ENVELOPE, right, envelopeText).findings).toEqual([]);
   });
 
   it("verifies all shipped TacSim mind envelopes, manifests, and Rhai scripts pass Mind Suite readiness", () => {
@@ -475,5 +478,18 @@ describe("mind-envelope-studio", () => {
     expect(empty.fleetScore).toBe(0);
     expect(empty.grade).toBe("F");
     expect(empty.findings[0]?.code).toBe("EMPTY_MIND_FLEET");
+  });
+
+  it("B-377: compares the envelope digest with the file's text, and not without it", () => {
+    const base = path.resolve(__dirname, "../../../../crates/tacsim/content/minds/house/meridiani_field");
+    const manifestDoc = JSON.parse(readFileSync(`${base}.manifest.json`, "utf-8")) as JsonValue;
+    const envelopeRawText = readFileSync(`${base}.envelope.json`, "utf-8");
+    // The server sends the document with its keys in another order than the file has them.
+    const envelopeDoc = Object.fromEntries(Object.entries(JSON.parse(envelopeRawText) as Record<string, JsonValue>).reverse());
+    const errors = (text?: string): number =>
+      auditMindDoctrineFleetMatrix([{ id: "m", manifestDoc, envelopeDoc, envelopeRawText: text }]).errorCount;
+    // The executive matrix of the workspace has the parsed document only.
+    expect(errors()).toBe(errors(envelopeRawText));
+    expect(errors(`${envelopeRawText} `)).toBe(errors() + 1);
   });
 });
