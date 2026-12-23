@@ -32,10 +32,11 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use axum::Json;
 use axum::extract::{FromRequest, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use axum::{Json, RequestExt as _};
+use futures::StreamExt as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -58,6 +59,9 @@ const LOCAL_GIT_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Timeout for network-bound subprocesses (`git fetch`, `git push`, `gh pr create`).
 const REMOTE_CMD_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long the body of a refused request may still arrive.
+const REFUSED_BODY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Maximum files accepted in a single PR submission.
 const MAX_PR_FILES: usize = 32;
@@ -317,8 +321,13 @@ impl<T: DeserializeOwned> FromRequest<AppState> for Authorized<T> {
     type Rejection = Response;
 
     async fn from_request(request: Request, state: &AppState) -> Result<Self, Response> {
-        let repo_dir = authorize_request(state, request.headers())
-            .map_err(|(status, msg)| err_json(status, msg))?;
+        let repo_dir = match authorize_request(state, request.headers()) {
+            Ok(repo_dir) => repo_dir,
+            Err((status, msg)) => {
+                discard_body(request);
+                return Err(err_json(status, msg));
+            }
+        };
         let read = Json::<T>::from_request(request, state);
         let read = match state.config.request_timeout_ms {
             0 => read.await,
@@ -334,6 +343,15 @@ impl<T: DeserializeOwned> FromRequest<AppState> for Authorized<T> {
         let Json(req) = read.map_err(IntoResponse::into_response)?;
         Ok(Self { repo_dir, req })
     }
+}
+
+/// Read what still arrives of a refused request, and keep none of it. The server closes a connection whose
+/// body nobody reads, and a client that is still sending then loses the answer.
+fn discard_body(request: Request) {
+    let mut body = request.with_limited_body().into_body().into_data_stream();
+    tokio::spawn(tokio::time::timeout(REFUSED_BODY_TIMEOUT, async move {
+        while let Some(Ok(_)) = body.next().await {}
+    }));
 }
 
 /// Refuse staged `.json` or `.rhai` content that cannot be read. The digest of a pack is for
@@ -820,11 +838,17 @@ pub(crate) async fn submit_content_pr(
         }
     };
 
+    // What is refused from here on is refused by the commit that may be old.
+    let with_base_age = |msg: &str| match &base_stale {
+        Some(age) => format!("{msg} {age}"),
+        None => msg.to_owned(),
+    };
+
     let base_texts = read_base_texts(&repo_dir, &base_sha, &req.files).await;
     // A file takes every value that its author sent, so an author who started from an older copy
     // would take back whatever changed there since. A dry run is held to the same rule: it must
     // not promise a pull request that the real run refuses.
-    if let Err(refusal) = refuse_stale_files(
+    if let Err(mut refusal) = refuse_stale_files(
         &repo_dir,
         &base_branch,
         &base_sha,
@@ -834,13 +858,14 @@ pub(crate) async fn submit_content_pr(
     )
     .await
     {
+        refusal.message = with_base_age(&refusal.message);
         return refusal.into_response();
     }
     if let Some(msg) = first_pack_refusal(&req.files, &paths, &base_texts) {
-        return err_json(StatusCode::BAD_REQUEST, &msg);
+        return err_json(StatusCode::BAD_REQUEST, &with_base_age(&msg));
     }
     let (texts, mut notes) = texts_to_write(&req.files, &paths, &base_texts);
-    notes.extend(base_stale);
+    notes.extend(base_stale.clone());
     let validated_files: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
     let submitted = validated_files
         .iter()
@@ -854,10 +879,10 @@ pub(crate) async fn submit_content_pr(
                 .collect();
             return err_json(
                 StatusCode::BAD_REQUEST,
-                &format!("Refused: {}", lines.join(" ")),
+                &with_base_age(&format!("Refused: {}", lines.join(" "))),
             );
         }
-        Err(err) => return err_json(StatusCode::BAD_REQUEST, &err),
+        Err(err) => return err_json(StatusCode::BAD_REQUEST, &with_base_age(&err)),
     }
 
     // Provision a unique sequence + cryptographic random suffix for the isolated worktree (B-146).
@@ -949,7 +974,7 @@ pub(crate) async fn submit_content_pr(
 
     match task_result {
         Ok(Ok(resp)) => (StatusCode::OK, Json(resp)).into_response(),
-        Ok(Err((status, msg))) => err_json(status, &msg),
+        Ok(Err((status, msg))) => err_json(status, &with_base_age(&msg)),
         Err(join_err) => err_json(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("Content Studio PR task terminated unexpectedly: {join_err}"),

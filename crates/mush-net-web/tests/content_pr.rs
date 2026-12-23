@@ -1786,6 +1786,74 @@ async fn content_pr_says_that_the_base_may_be_old_when_the_fetch_fails() {
             .is_some_and(|note| note.contains("its commit may be old")),
         "{reply}"
     );
+
+    // What the old commit refuses may be right on origin.
+    let edit = |baseline: &str, content: &str| {
+        json!({ "files": [{
+            "path": "units/dray.json", "baseline_content": baseline, "content": content
+        }] })
+    };
+    let newer = pretty(&json!({ "label": "Dray of a newer build" }));
+    for (request, status) in [
+        (edit(&newer, "{}"), StatusCode::CONFLICT),
+        (edit(DRAY_ON_MAIN, DRAY_ON_MAIN), StatusCode::BAD_REQUEST),
+    ] {
+        let (got, reply) = post(&format!("{url}/pr"), &request).await;
+        assert_eq!(got, status, "{reply}");
+        assert!(
+            reply["error"]
+                .as_str()
+                .is_some_and(|error| error.contains("its commit may be old")),
+            "{reply}"
+        );
+    }
+}
+
+/// 53a, B-435: a client that is still sending a large body gets the text of the refusal.
+#[tokio::test]
+async fn content_pr_refusal_reaches_a_client_that_sends_a_large_body() {
+    let repo = TempGitRepo::create();
+    let on = studio_server(&repo, false).await;
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    let addr = spawn_server(Arc::new(MockWebHooks::new()), cfg).await;
+    let off = format!("http://{addr}/api/content-studio");
+    let body = json!({ "files": [], "body": "x".repeat(3 * 1024 * 1024) }).to_string();
+
+    for (url, status, error) in [
+        (
+            &on,
+            StatusCode::UNAUTHORIZED,
+            "Invalid Content Studio PR token.",
+        ),
+        (
+            &off,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "is not enabled on this server.",
+        ),
+    ] {
+        for route in ["pr", "preflight"] {
+            // One connection may be lucky.
+            for _ in 0..4 {
+                let resp = reqwest::Client::new()
+                    .post(format!("{url}/{route}"))
+                    .bearer_auth("wrong")
+                    .header("content-type", "application/json")
+                    .body(body.clone())
+                    .send()
+                    .await
+                    .expect("an answer and no reset");
+                assert_eq!(resp.status(), status);
+                let reply: Value = resp.json().await.expect("reply");
+                assert!(
+                    reply["error"]
+                        .as_str()
+                        .is_some_and(|text| text.ends_with(error)),
+                    "{reply}"
+                );
+            }
+        }
+    }
 }
 
 /// 53a, B-435: a request with a bad token is refused before its body is read, and a body that does not

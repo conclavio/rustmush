@@ -3719,7 +3719,8 @@ checkout directly; preflight and `/pr` first fetch the base branch and the studi
 there is one.
 
 The token is checked before the body is read, and a body that takes longer than `[web] request_timeout_ms` (30
-seconds) is refused. When the server stops in the middle of a `/pr` request, the temporary worktree stays
+seconds) is refused. The body of a request that is refused for its token is read and dropped, so that the client
+gets the answer. When the server stops in the middle of a `/pr` request, the temporary worktree stays
 behind. The next start removes the worktrees of this kind that belong to the checkout and whose process is gone.
 
 | Route | What it does |
@@ -3735,7 +3736,7 @@ so there the request is refused too; `git fetch --unshallow` mends the checkout.
 
 **A base branch that could not be fetched is named.** The request goes on with the last commit that the checkout
 knows, which may be old. The reply says so with the error of `git fetch`: preflight in `base_stale`, which both
-clients show, and `/pr` in `notes`. The log has a warning.
+clients show, and `/pr` in `notes`, or at the end of `error` when it refuses. The log has a warning.
 
 **The studio branches** that preflight lists are those in the checkout and those on `origin`, without the ones
 that are merged into the base branch.
