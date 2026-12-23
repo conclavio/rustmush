@@ -69,6 +69,7 @@
   import { loadPictureHd, savePictureHd } from "$lib/picture";
   import { TERRAIN_COLOURS } from "$lib/stores/map.svelte";
   import { dialogIsOpen, isInteractiveControl } from "$lib/keys";
+  import { copyText } from "./copyText";
 
   let { app }: { app: GameApp } = $props();
 
@@ -261,13 +262,7 @@
   let copiedAar = $state(false);
 
   async function copyReplayAar(): Promise<void> {
-    if (!doc) return;
-    const summary = formatReplayAfterActionReport(doc);
-    try {
-      await navigator.clipboard?.writeText(summary);
-    } catch {
-      // Clipboard may be unavailable in restricted contexts; still surface feedback cleanly.
-    }
+    if (!doc || !(await copyText(formatReplayAfterActionReport(doc)))) return;
     copiedAar = true;
     setTimeout(() => {
       copiedAar = false;

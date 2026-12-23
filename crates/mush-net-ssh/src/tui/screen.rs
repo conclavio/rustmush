@@ -70,9 +70,8 @@ pub const JUMP_KEYS: [char; 2] = ['g', 'G'];
 /// list by its first word.
 ///
 /// Three were bound first — `look`, `inventory`, `+contacts` — and the rest are
-/// reserved for the screens a ruleset declares. `+roll/last` is no verb of the
-/// server: it stays listed only while the web's dice screen binds it. Look-back
-/// LB-16 took two off it: `@mail <n>` MARKS THE MESSAGE READ (`mush-mail`)
+/// reserved for the screens a ruleset declares. Look-back LB-16 took two off
+/// it: `@mail <n>` MARKS THE MESSAGE READ (`mush-mail`)
 /// and `+orders` writes work orders, so neither belonged on a list whose
 /// whole promise is that a bare key mutates nothing. The list is one of two
 /// hand-kept copies (`web/src/lib/stores/screens.svelte.ts` is the other);
@@ -100,7 +99,6 @@ pub const RUN_ALLOWLIST: &[&str] = &[
     "+actions",
     "+scene",
     "+recap",
-    "+roll/last",
     "help",
     "view",
     "contacts",
