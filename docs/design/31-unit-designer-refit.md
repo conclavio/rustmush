@@ -1,5 +1,11 @@
 # 31. The unit designer and the refit bay
 
+> **Note, 2026-12-23: the designer is part of the Content Studio now** (Q-53-24, cut CS.10a,
+> [doc 53 §7.1](53-clients-and-studio-retrospective.md#71-the-units)). `UnitDesignerStudio.svelte` and its
+> tab are deleted. A design starts in Ships & Units from the open unit, with `New Design from This Unit`, and its
+> look is edited in Looks & Dolls, which has the preview and the look check of §6. Publish and the registry work as
+> written here (D-31-9). Export and the pull request are those of the studio's workspace.
+
 **Draft 0.7 — 2026-10-30, UD.4 split; UD.4a built; refit families found by mount.** The owner
 ruled refit families match by mount, not by renamed slot ids (D-31-14 amended). UD.4a is the
 engine; UD.4b is the authoritative bay order (the IC custody participant does not yet close a

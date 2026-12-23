@@ -873,12 +873,12 @@ the lane goes from 3,438 lines to 22,545.
 | People, crew, passengers, lore | `NpcStudio.svelte` | working; crew duties lack Technician (`npc-editor.ts:9`) | doc 34 §3.1 |
 | Quests, all 12 objective kinds | `QuestStudio.svelte` | working | doc 34 §3.2, which lists 8 |
 | Station rooms, exits, features, port rooms | `StationLayoutStudio.svelte` | partly: opening the tab can discard staged cast and lane edits (`:346`) | nowhere; doc 34:17 leaves layout to room drafts |
-| Units and ships | `ShipUnitStudio.svelte` | partly: a second editor beside the Unit Designer; its healer damages terrain vehicles | nowhere; doc 34:14 names one owner |
+| Units and ships | `ShipUnitStudio.svelte` | partly: a second editor beside the Unit Designer (one since CS.10a, §7.1); its healer damages terrain vehicles | nowhere; doc 34:14 names one owner |
 | Component packs, goods, tools, cab templates, tariff | `CatalogStudio.svelte` | working for files; live for packs and goods only | doc 34 §3.3, in part |
 | Corridor: ports, vendors, routes, industry | `CorridorStudio.svelte` | working by hand; bid tools drop `refresh` fields | doc 34 §3.4 |
 | Outer bodies, region backgrounds | `OuterBodiesStudio.svelte`, `RegionBiomePanel` | working | nowhere |
 | Relay service, conduct, scenarios, raiders, pickets | `RelayServiceAndConductStudio.svelte`, `EncounterStudio.svelte` | files only; Publish has no effect in play | nowhere; doc 34:23 rules the first three hand-edited |
-| Arenas | `ArenaStudio.svelte` | partly: a live definition does not change | nowhere; doc 34:13 gives arenas to the Terrain and Arena Studio |
+| Arenas | `ArenaStudio.svelte` (`MapEditorStudio.svelte` since CS.10a) | partly: a live definition does not change | nowhere; doc 34:13 gives arenas to the Terrain and Arena Studio |
 | House minds: envelope, manifest, script | `MindEnvelopeStudio.svelte` | broken: an edited envelope cannot pass Check with its manifest | nowhere; doc 34:15 gives minds to the Mind Workshop |
 | Looks, dolls, sprite sheets | `LookStudio.svelte` | working; no shipped look has a sprite sheet | nowhere |
 | Pull request coordinator | `content_pr.rs` | off by default | nowhere |
@@ -1793,7 +1793,7 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CS.7** | The workspace stops losing work (53a §2, batch 4) | `StationLayoutStudio.svelte`; `station-layout-editor.ts`; `workspace-pr.ts`; `ContentStudio.svelte` | — | An edit in one tab survives every other tab, a reload and a slow reply |
 | **CS.8** | Check judges the set; Publish says what it did | `content_studio.rs`, split into registry, audit, check and publish; `crates/tacsim/src/field/raiders.rs`; the studio types in `invoke.rs` | Q-53-20, Q-53-21, Q-53-22; CS.6 | A station the atlas command would refuse is refused at Check. An edited mind passes with its manifest. Each document's Publish names one of four outcomes, and a test reads the running game back. Healers change only what Q-53-21 allows, and show it first. No input panics |
 | **CS.9** | The way to the repository | `content_pr.rs` or its successor; `workspace-pr.ts`; `docs/ops.md` | Q-53-23, Q-53-25; CS.7 | A one-price edit gives a one-line diff. A stale base is refused. The change names its author. A studio pull request passes the tests with no Rust edit |
-| **CS.10** | One editor for each kind, and a Unity studio that can reach all it holds | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor on each client. Every Unity studio method is reached from its window or deleted. A control is added only once the fault behind it is mended (53a §1) |
+| **CS.10** | One editor for each kind, and a Unity studio that can reach all it holds | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor on each client. Every Unity studio method is reached from its window or deleted. A control is added only once the fault behind it is mended (53a §1). **The web half (CS.10a) was built 2026-12-23:** the table below the units says which editor stays |
 | **CL.5** | Rules text goes home | `docs/help/`; then `economy.ts`, `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`, `TacSimEconomyPanels.cs` | Q-53-3, Q-53-4; CL.2 | Every card has a row in the sorting list. No builder ignores all its arguments. A help link opens the right page on both clients |
 | **CL.6** | Generated reference data, and golden files that Rust reads | a new Rust test and JSON file; the tables in `economy.ts`, `trade.ts` and `TacSimEconomyParsers.cs` | Q-53-5; CL.5 | Changing a goods row fails CI until the file is written again |
 | **CL.7** | Server figures for passages, and a plan filed whole | `client_sync.rs`; `port/chart_panel.rs`; `port/orders.rs`; the planners | Q-53-1, Q-53-8; CL.5 | The clients hold no route table. The preflight agrees with the departure check for every destination. The autopilot returns |
@@ -1806,6 +1806,30 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests. `look` shows the server's line above the player's own section |
 | **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB. **Built 2026-12-22 and 2026-12-23** (B-135): the budget counts minified bytes, the stricter reading of 5 MB, and the login page loads 2.49 MB. The studios, the windows over the scene with their parsers and planners (`economy.ts`, `tradePlans.ts`), and the mind workshop load when they are opened. The gateway gzips the client's files, and the Caddy file compresses. `long-files.toml` lists the 22 files above 10,000 lines, tests included |
 | **CL.16** | One score for a match | `crates/tacsim/src/match_/replay.rs`; each client's replay and tally code | Q-53-19; CL.2 | One recorded match gives the same shots, hits and kills on all three clients, and the tally survives a reload |
+
+**Which editor a file has on the web (CS.10a, by Q-53-24).** "Check" is the server's in every row, unless it
+says otherwise.
+
+| Files | Editors before | Only the first could | Only the second could | Checked by | Now |
+|---|---|---|---|---|---|
+| Units, `units/*.json` | Unit Designer; Ships & Units | start a design with its look and keep it in the world's registry (D-31-9); change the part in a mount; set a design's version | open every shipped and staged pack; class, mounts, heat, hit tables, drive, stowage, interior; the workspace and its pull request | both: the pack loader and the fielded catalog | **Ships & Units.** The three moved there. The designer is deleted, with its own draft, Undo, comparison, test hit and pull request form, which the studio has |
+| Looks, `mush-pixel/looks/*.json` | the designer's look pane; Looks & Dolls | draw the model from any side; compare the look with its units by the game's own rules | open every shipped look; paint the doll, bind units, size, sprites | the first: the picture module, in the browser. The second: the look's parser and its model's name | **Looks & Dolls,** with the picture and that comparison. It keeps a field that it does not know, which it dropped before |
+| Arenas, `arenas/*.json` | `ArenaStudio.svelte` in Components & Goods; Terrain & Arena Studio, inside a ground draft | open the arena's own file; spots, roads and spawns by name and number, the units, the presets, the advice on roads and fairness, a hold over ten minutes | the ground, the entry zones, the label; all by hand on the map; preview | the first: the pack loader. The second: `ground::check`, when it is staged | **Terrain & Arena Studio.** It opens the arena's file from where the old editor was, with the workspace, Check and Publish of the Content Studio. The controls moved into a panel beside the map, for a draft too. The old editor and its map are deleted |
+| Ground drafts, `ground/*.draft.json` | Terrain & Arena Studio | | | `ground::check` | as it was |
+| Minds | Content Studio, `minds/**`; Mind Workshop, a player's own minds in the world's store | | | the sandbox compiler; the `mind` service | both stay: they share no file. A house mind is read only in the studio until its set can be signed as one |
+| Cast and lane | People, and Corridor; the Stations map | everything else in the two files | the people and the stalls of a room, on the map | the pack loader and the appliers | both stay: the map works on the same staged file, and is no editor of the rest |
+
+Every other kind had one editor and keeps it: stations, quests, people, components, goods, tools, tariff, cabs, hulls and
+recipes, relays, regions, outer bodies, raiders, scenarios and pickets. The raw JSON box opens them all.
+`sky/golden.json` is written by scripts.
+
+- **An arena that ships is built from its draft.** A test compares `arenas/<id>.json` with what
+  `ground-pack build` makes of `ground/<id>.draft.json`. So an edit of the arena's file alone fails in a pull request. The
+  studio says so, and its Export Draft writes the draft with the same edit. **Gap:** the workspace does not carry drafts,
+  so the author puts that file into the checkout by hand.
+- **A design goes to the registry, any other unit to the studio's shelf.** Publish does the first when the id starts with
+  `tacsim.unit.design.`. It checks the look first, because the registry keeps a look as it is sent.
+- **Unity** keeps its own editors. Its half of this unit is still open.
 
 ### 7.2 Waves and chains
 
