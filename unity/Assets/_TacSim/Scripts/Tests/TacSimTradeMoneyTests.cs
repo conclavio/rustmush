@@ -569,7 +569,10 @@ namespace TacSim.Tests
             StringAssert.Contains("Open a Port Locker here first", panels.BidEscrowHintSnapshot);
             Assert.IsFalse(panels.TriggerPersonalBidSubmitForTests());
 
-            // The locker opens while the bid is on the screen.
+            // The locker opens while the bid is on the screen. The server says so and pushes no frame, so
+            // the client asks for one.
+            Assert.IsTrue(trade.IngestServerLine("Your locker at ceres is open. Goods you buy here with no hold docked go into it.", 1f, out var next));
+            CollectionAssert.AreEqual(new[] { "ui:refresh_trade" }, next);
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""Ceres Freeport"",
                 ""balance_minor"": 2500000, ""balance_text"": ""25000.00cr"", ""listings"": [],
                 ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 77, ""items"": [] } }"));
