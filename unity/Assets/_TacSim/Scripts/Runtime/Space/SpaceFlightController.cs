@@ -266,6 +266,14 @@ namespace TacSim.Space
         public string FlightMode { get; private set; } = string.Empty;
         /// <summary>The derelict on the tow line, as `#42`.</summary>
         public string ActiveTowTargetId { get; private set; } = string.Empty;
+        /// <summary>The same derelict's id among the contacts, which is another word. Empty when none of them is hers.</summary>
+        public string TowedContactId { get; private set; } = string.Empty;
+        /// <summary>The contact in the collar, by its id. `+helm/tow` takes no other (B-30).</summary>
+        public string ClampedContactId { get; private set; } = string.Empty;
+        public bool IsTowedContact(string contactId) => TowedContactId.Length > 0 && TowedContactId == contactId;
+        /// <summary>Whether `+helm/tow` can put this contact on the line now.</summary>
+        public bool CanTowContact(string contactId) =>
+            ClampedContactId.Length > 0 && ClampedContactId == contactId && ActiveTowTargetId.Length == 0;
         /// <summary>The guidance mode, by the word `+helm/guidance` takes. Empty out of free flight.</summary>
         public string GuidanceMode { get; private set; } = string.Empty;
         /// <summary>The place the ship flies to by itself.</summary>
@@ -500,24 +508,6 @@ namespace TacSim.Space
                     continue;
                 if (string.Equals(b.Id, lockId, StringComparison.OrdinalIgnoreCase))
                     return !b.IsDerelict && !b.IsFriendly && !b.IsHostile;
-            }
-            return false;
-        }
-
-        public bool IsLockedContactKnownNonDerelict()
-        {
-            string lockId = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
-                ? ActiveLock.ShipId
-                : LockedContactId;
-            if (string.IsNullOrEmpty(lockId))
-                return false;
-            for (int i = 0; i < _radarBlips.Count; i++)
-            {
-                var b = _radarBlips[i];
-                if (b.IsRock || b.IsTorpedo || string.IsNullOrEmpty(b.Id))
-                    continue;
-                if (string.Equals(b.Id, lockId, StringComparison.OrdinalIgnoreCase))
-                    return !b.IsDerelict;
             }
             return false;
         }
@@ -3872,8 +3862,14 @@ namespace TacSim.Space
             BridgeSeatAssigned = seated && bridge.Bool("assigned", false);
             GuidanceMode = seated ? bridge.Str("guidance", string.Empty) : string.Empty;
             AutopilotDestination = seated ? bridge.Str("autopilot", string.Empty) : string.Empty;
-            var tow = cockpit?["tow"];
-            ActiveTowTargetId = tow != null && tow.IsObject ? tow.Str("hull_id", string.Empty) : string.Empty;
+            string HullWord(string key, string word)
+            {
+                var hull = cockpit?[key];
+                return hull != null && hull.IsObject ? hull.Str(word, string.Empty) : string.Empty;
+            }
+            ActiveTowTargetId = HullWord("tow", "hull_id");
+            TowedContactId = HullWord("tow", "contact_id");
+            ClampedContactId = HullWord("clamp", "contact_id");
         }
 
         private void ClearBubbleAndPicketState()

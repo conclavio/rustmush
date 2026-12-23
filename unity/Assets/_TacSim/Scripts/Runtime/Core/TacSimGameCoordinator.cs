@@ -2691,13 +2691,7 @@ namespace TacSim.Core
                         bool safeMatchToken = MushProtocol.TryValidateSafeCommandToken(lk.ShipId, out string safeMatchId, maxLen: 48);
                         bool spaceBeamsBlocked = TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts).IsBlocked;
                         bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
-                        string activeTowId = SpaceStage.ActiveTowTargetId;
-                        bool lockedIsTowed = lockedIsDerelict &&
-                            !string.IsNullOrEmpty(activeTowId) &&
-                            string.Equals(
-                                TacSimSpaceCombatTactics.NormalizeSpaceHullToken(activeTowId),
-                                TacSimSpaceCombatTactics.NormalizeSpaceHullToken(lk.ShipId),
-                                StringComparison.OrdinalIgnoreCase);
+                        bool lockedIsTowed = lockedIsDerelict && SpaceStage.IsTowedContact(lk.ShipId);
                         string tgtCrest = lockedIsDerelict ? "HULK" : (lockedIsFriendly ? "ALLY" : (lockedIsNeutral ? "NEUT" : "LOCK"));
                         Color tgtCrestCol = lockedIsDerelict
                             ? new Color(0.14f, 0.56f, 0.42f, 0.96f)
@@ -2734,7 +2728,7 @@ namespace TacSim.Core
                                 ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/hail {safeMatchId}" : "+tac/hail"))
                                 : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/beam {safeMatchId}" : "+tac/beam")));
                         bool spaceAct1Ok = !spaceWrecked && (lockedIsDerelict
-                            ? (lockedIsTowed || string.IsNullOrEmpty(activeTowId))
+                            ? (lockedIsTowed || SpaceStage.CanTowContact(lk.ShipId))
                             : ((lockedIsFriendly || lockedIsNeutral) || !spaceBeamsBlocked));
                         Hud.UnitFrames.SetTarget(
                             tgtCrest,

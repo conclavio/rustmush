@@ -28750,6 +28750,9 @@ namespace TacSim.Tests
                 Assert.AreEqual("TOW", hud.TacticalOverview.FirstRowActionLabelForTests);
                 string towedId = string.Empty;
                 hud.TacticalOverview.OnSpaceDerelictTowClicked += id => towedId = id;
+                hud.TacticalOverview.ClickRowSecondaryByIndex(0);
+                Assert.AreEqual(string.Empty, towedId, "Nothing is in the collar");
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#55"", ""name"": ""Freighter Hulk"", ""contact_id"": ""hulk_7"" } }"));
                 Assert.IsTrue(hud.TacticalOverview.ClickRowSecondaryByIndex(0));
                 Assert.AreEqual("hulk_7", towedId);
 
@@ -33224,7 +33227,8 @@ namespace TacSim.Tests
                     ""fire"": {
                         ""lock"": { ""id"": ""hulk_gk"", ""label"": ""Drift Hulk"", ""range_m"": 4000, ""facet"": ""front"" },
                         ""mounts"": [{ ""id"": ""laser_gk"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""defense"" }]
-                    }
+                    },
+                    ""clamp"": { ""hull_id"": ""#55"", ""name"": ""Drift Hulk"", ""contact_id"": ""hulk_gk"" }
                 }"));
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
                 Assert.AreEqual("HULK", coord.Hud.UnitFrames.TargetCrestText);
@@ -34185,7 +34189,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("TOW", coord.Hud.UnitFrames.TargetAction1Label);
 
                 // Engage tow line -> Target UnitFrame transitions from TOW to RELEASE
-                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#812"", ""name"": ""Hulk"" } }"));
+                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#812"", ""name"": ""Hulk"", ""contact_id"": ""812"" } }"));
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
                 Assert.AreEqual("TOWING HULK", coord.Hud.UnitFrames.TargetBarText);
                 Assert.AreEqual("RELEASE", coord.Hud.UnitFrames.TargetAction1Label);
@@ -35706,14 +35710,17 @@ namespace TacSim.Tests
                     ""fire"": { ""lock_id"": ""raider_hq"", ""lock"": { ""id"": ""raider_hq"", ""label"": ""Corsair"", ""range_m"": 20000 }, ""mounts"": [] }
                 }"));
                 overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceTowInteractable, "The server tows only the derelict in the collar (B-30)");
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_hq"" } }"));
+                overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(overlays.IsSpaceTowInteractable);
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_hq"" }, ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_hq"" } }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(overlays.IsSpaceTowInteractable, "TOW must disable while a salvage tow line is already attached");
                 Assert.IsTrue(overlays.IsSpaceRelTowInteractable);
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": null }"));
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": null, ""clamp"": null }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsTrue(overlays.IsSpaceTowInteractable, "TOW must re-enable after tow line is released");
+                Assert.IsFalse(overlays.IsSpaceTowInteractable, "The release opens the collar too");
 
                 overlays.ClearSpaceCombatLogForTests();
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_hq`.", out var ev));
@@ -36636,11 +36643,14 @@ namespace TacSim.Tests
                 StringAssert.Contains("[LOCK HULK]", overview.GetRowLabelSnapshotForTests(0));
                 var hulkBg = overview.GetRowBgColorForTests(0);
                 Assert.Greater(hulkBg.g, hulkBg.r, "Locked derelict overview row bg must be emerald, not crimson");
-                Assert.IsTrue(overview.GetRowSecondaryInteractableForTests(0));
                 Assert.AreEqual("TOW", overview.GetRowSecondaryLabelSnapshotForTests(0));
+                Assert.IsFalse(overview.GetRowSecondaryInteractableForTests(0), "Nothing is in the collar");
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""ship.42"" } }"));
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                Assert.IsTrue(overview.GetRowSecondaryInteractableForTests(0));
 
                 // Active tow disables derelict TOW button, tags [TOWED]/TOWED, and swaps Command Palette to Release Salvage Tow
-                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""ship.42"" }, ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""ship.42"" } }"));
                 Assert.AreEqual("#42", space.ActiveTowTargetId);
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 StringAssert.Contains("[TOWED]", overview.GetRowLabelSnapshotForTests(0));
@@ -37737,7 +37747,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hostileTitles.Contains("Claim Bridge Station: Tactical"));
                 Assert.IsFalse(hostileTitles.Contains("Vacate Bridge Station"));
 
-                // 2. Switching lock to known derelict restores Attach Salvage Tow, and positive dV re-enables rowTac RUN PICKET
+                // 2. A lock on the derelict in the collar offers Attach Salvage Tow, and positive dV re-enables rowTac RUN PICKET
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 240,
                     ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
@@ -37745,7 +37755,8 @@ namespace TacSim.Tests
                         ""lock_id"": ""hulk_in"",
                         ""lock"": { ""id"": ""hulk_in"", ""label"": ""Drifter"", ""range_m"": 18000, ""facet"": ""front"" },
                         ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""defense"", ""state"": ""ready"" } ]
-                    }
+                    },
+                    ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_in"" }
                 }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(overlays.IsSpaceRowTacRunPicketInteractable, "rowTac RUN PICKET must re-enable with positive dV");
@@ -37789,6 +37800,31 @@ namespace TacSim.Tests
                 Assert.AreEqual("none", space.ActiveBridgeSeat);
                 Assert.AreEqual("SEAT", overlays.SpaceBridgeSeatButtonLabelSnapshot);
                 Assert.IsFalse(overlays.IsSpaceVacateSeatInteractable);
+
+                // CL.8: the palette offers the orders of the station and no other. The web's twin is in
+                // `cockpitTwins.test.ts`.
+                string[] moves = { "Approach Locked: Drifter", "Dock with Drifter", "Attach Salvage Tow: Drifter", "Align Prograde [O]" };
+                string[] senses = { "Lock Corsair [12.0 km · HOSTILE]", "Clear Target Lock (Drifter)", "Tactical Sensor Scan [R]", "Cycle EMCON to COMBAT" };
+                string[] fires = { "PDC Manual Mode [P]", "Laser Offense Mode" };
+                foreach (var (seat, moving, sensing, firing) in new[]
+                {
+                    ("null", false, false, false),
+                    (@"{ ""seat"": ""helm"" }", true, false, false),
+                    (@"{ ""seat"": ""ew"" }", false, true, false),
+                    (@"{ ""seat"": ""tactical"" }", false, true, true),
+                    (@"{ ""seat"": ""command"" }", true, true, true),
+                })
+                {
+                    space.ApplyBridgeState(JsonNode.Parse(
+                        @"{ ""bridge"": " + seat + @", ""clamp"": { ""hull_id"": ""#42"", ""name"": ""Drifter"", ""contact_id"": ""hulk_in"" } }"));
+                    pal.SetOpen(false);
+                    pal.SetOpen(true);
+                    pal.SetQuery(string.Empty);
+                    var titles = pal.GetFilteredTitlesSnapshot();
+                    foreach (var (offered, group) in new[] { (moving, moves), (sensing, senses), (firing, fires) })
+                        foreach (string title in group)
+                            Assert.AreEqual(offered, titles.Contains(title), $"{seat}: {title}");
+                }
             }
             finally
             {
@@ -38025,7 +38061,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.ClickSpaceTowButtonForTests());
                 Assert.AreEqual(0, cmds.Count);
 
-                // 2. Hostile locked WITH a derelict in bubble -> TOW targets derelict, never the hostile
+                // 2. Hostile locked with a derelict in the collar -> TOW targets the derelict, never the hostile
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_iq"",
                     ""contacts"": [
@@ -38035,11 +38071,15 @@ namespace TacSim.Tests
                     ]
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.IsTrue(overlays.IsSpaceTowInteractable, "Presence of derelict in bubble must enable TOW even while hostile is locked");
+                Assert.IsFalse(overlays.IsSpaceTowInteractable, "A derelict that is not in the collar takes no line");
+                Assert.IsFalse(overlays.ClickSpaceTowButtonForTests());
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""clamp"": { ""hull_id"": ""#55"", ""name"": ""Drifter"", ""contact_id"": ""hulk_iq"" } }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceTowInteractable, "The derelict in the collar enables TOW even while a hostile is locked");
                 cmds.Clear();
                 Assert.IsTrue(overlays.ClickSpaceTowButtonForTests());
                 CollectionAssert.AreEqual(new[] { "+helm/tow hulk_iq" }, cmds,
-                    "TOW must target nearest derelict instead of locked hostile");
+                    "TOW must target the derelict in the collar instead of the locked hostile");
 
                 // 3. Naval Beam, Railgun & Torpedo VFX still fire forward cleanly when target has no spawned 3D contact mesh
                 space.ResetSessionState();
@@ -41448,7 +41488,8 @@ namespace TacSim.Tests
                             { ""id"": ""torp_1"", ""family"": ""tubes"", ""state"": ""ready"", ""ready_in_ms"": 0, ""rounds"": 4, ""rounds_max"": 6, ""damage_at_lock"": 40 },
                             { ""id"": ""pdc_1"", ""family"": ""point_defence"", ""mode"": ""defense"", ""state"": ""ready"", ""ready_in_ms"": 0, ""rounds"": 200, ""rounds_max"": 200 }
                         ]
-                    }
+                    },
+                    ""clamp"": { ""hull_id"": ""#55"", ""name"": ""Drift Hulk"", ""contact_id"": ""hulk_ke"" }
                 }"));
                 overlays.UpdateOrbitalTargetReadout("A", "raider_ke1", matchedRockId: "A", rockRangeMeters: 400.0, rockRelSpeedMps: 0.1);
 

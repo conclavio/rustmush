@@ -162,20 +162,6 @@ namespace TacSim.Space
         }
 
         /// <summary>
-        /// Review B-196 / B-31: Normalizes tow/contact hull identifiers (`#42`, `hull.42`, `ship.42`)
-        /// so server prose refs match holotank contact IDs.
-        /// </summary>
-        public static string NormalizeSpaceHullToken(string raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            string s = raw.Trim();
-            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
-            else if (s.StartsWith("hull.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
-            else if (s.StartsWith("ship.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
-            return s.Trim().ToLowerInvariant();
-        }
-
-        /// <summary>
         /// Review B-196 / B-30: Mirrors `BridgeRole::channel_names` in `crates/tacsim/src/space/commands.rs`.
         /// The station `none` controls nothing. Before a frame says which one the player holds, all are open.
         /// </summary>

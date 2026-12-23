@@ -223,8 +223,6 @@ namespace TacSim.Tests
 
                 // B-196: B-31 hull.<N> normalization
                 Assert.AreEqual("+helm/tow #42", TacSimSpaceCombatTactics.BuildSalvageTowCommand("hull.42", release: false));
-                Assert.AreEqual("42", TacSimSpaceCombatTactics.NormalizeSpaceHullToken("hull.42"));
-                Assert.AreEqual("42", TacSimSpaceCombatTactics.NormalizeSpaceHullToken("#42"));
 
                 // B-196: B-30 BridgeSeatHasChannel permissions
                 Assert.IsTrue(TacSimSpaceCombatTactics.BridgeSeatHasChannel("helm", "movement"));

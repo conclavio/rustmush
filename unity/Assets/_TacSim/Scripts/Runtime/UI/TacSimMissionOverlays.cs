@@ -1143,38 +1143,19 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(dId, release: false));
             return true;
         }
-        private bool TryResolveSpaceTowTargetId(out string targetId)
-        {
-            targetId = string.Empty;
-            if (_space == null) return false;
-            string lockId = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)
-                ? _space.ActiveLock.ShipId
-                : _space.LockedContactId;
-            if (!string.IsNullOrEmpty(lockId) && !_space.IsLockedContactKnownNonDerelict())
-            {
-                targetId = lockId;
-                return true;
-            }
-            if (_space.TryGetNearestDerelictContact(out string dId, out _, out _) && !string.IsNullOrEmpty(dId))
-            {
-                targetId = dId;
-                return true;
-            }
-            return false;
-        }
+        /// <summary>The server puts only the derelict in the collar on the line (B-30).</summary>
+        private bool CanAttachSpaceTow => _space != null && _space.CanTowContact(_space.ClampedContactId);
         private void HandleSpaceTowButtonClick()
         {
-            if (!string.IsNullOrEmpty(SpaceTowTarget)) return;
-            if (!TryResolveSpaceTowTargetId(out string targetId)) return;
-            string cmd = TacSimSpaceCombatTactics.BuildSalvageTowCommand(targetId, release: false);
+            if (!CanAttachSpaceTow) return;
+            string cmd = TacSimSpaceCombatTactics.BuildSalvageTowCommand(_space.ClampedContactId, release: false);
             if (!string.IsNullOrEmpty(cmd))
                 OnCommandRequested?.Invoke(cmd);
         }
         public bool ClickSpaceTowButtonForTests()
         {
             if (_spaceTowBtn != null && !_spaceTowBtn.interactable) return false;
-            if (!string.IsNullOrEmpty(SpaceTowTarget)) return false;
-            if (!TryResolveSpaceTowTargetId(out _)) return false;
+            if (!CanAttachSpaceTow) return false;
             HandleSpaceTowButtonClick();
             return true;
         }
@@ -5744,8 +5725,7 @@ namespace TacSim.UI
             if (_spaceDockBtn != null) _spaceDockBtn.interactable = dockingActive || (!hullWrecked && !spaceDocked && seatCanMove && hasManeuverTarget && hasBurnDv);
             if (_spaceDockLabel != null) _spaceDockLabel.text = dockingActive ? "ABORT DOCK" : "DOCK TGT";
             if (_spaceDockBg != null) _spaceDockBg.color = dockingActive ? new Color(0.68f, 0.20f, 0.18f) : new Color(0.16f, 0.36f, 0.52f);
-            bool hasTowTarget = TryResolveSpaceTowTargetId(out _);
-            if (_spaceTowBtn != null) _spaceTowBtn.interactable = !hullWrecked && !dockingActive && !spaceDocked && seatCanMove && hasTowTarget && string.IsNullOrEmpty(SpaceTowTarget);
+            if (_spaceTowBtn != null) _spaceTowBtn.interactable = !hullWrecked && !dockingActive && !spaceDocked && seatCanMove && CanAttachSpaceTow;
             if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = !hullWrecked && seatCanMove && !string.IsNullOrEmpty(SpaceTowTarget);
             if (_spaceScanSlotBtn != null) _spaceScanSlotBtn.interactable = !hullWrecked && seatCanSensors;
             if (_spaceEmconToggleBtn != null) _spaceEmconToggleBtn.interactable = !hullWrecked && seatCanSensors;
