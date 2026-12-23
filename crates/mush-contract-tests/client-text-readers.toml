@@ -198,7 +198,6 @@ activeRoster = { functions = ["ParseActiveCrewAndPassages", "ParseDailyCrewWageM
 autonomyAndCaptives = { functions = ["ParseAutonomyAndCaptivesLines", "TryReadRigPosture"], units = ["CL.38b"] }
 bayReport = { functions = ["ParseBayLines", "ParseBayQuoteCreditsMinor", "ParseBayQuoteMinutes"], units = ["CL.35"] }
 campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["CL.55a", "CL.55b"] }
-contactsAndTraffic = { functions = ["ParseContactsAndTrafficLines", "EnvelopeRowWithoutPayload"], units = ["CL.40"] }
 coopStatement = { functions = ["ParseCoopStatementLines"], units = ["CL.39"] }
 coreDesk = { functions = ["ParseCoreLines"], units = ["CL.36"] }
 debts = { functions = ["ParseDebtLines"], units = ["CL.31"] }
@@ -234,22 +233,19 @@ marketHistory = { functions = ["Ingest", "ParseMarketHistoryLines"], units = ["C
 "the way in to the trade tabs" = { functions = ["IngestEchoLines", "IngestTabEchoLines"], units = ["CL.41"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimWorldAffairsParser.cs"]
-worldAffairs = { functions = ["IngestOutput"], units = ["CL.40", "CL.60"] }
+worldAffairs = { functions = ["IngestOutput"], units = ["CL.60"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimComplianceAndTicketsParser.cs"]
-complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.40"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSceneAndNpcIntelParser.cs"]
-sceneAndNpcIntel = { functions = ["IngestOutput"], units = ["CL.40"] }
+complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.40b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSquadAndLogParser.cs"]
-squadAndLog = { functions = ["IngestOutput"], units = ["CL.38a", "CL.40"] }
+squadAndLog = { functions = ["IngestOutput"], units = ["CL.38a", "CL.40b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimQuartersAndRelayParser.cs"]
-quartersAndRelay = { functions = ["IngestOutput"], units = ["CL.38a", "CL.40", "CL.56"] }
+quartersAndRelay = { functions = ["IngestOutput"], units = ["CL.38a", "CL.56"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimTravelSeatsOrdersParser.cs"]
-travelSeatsOrders = { functions = ["IngestOutput"], units = ["CL.40", "CL.57a", "CL.57b", "CL.58"] }
+travelSeatsOrders = { functions = ["IngestOutput"], units = ["CL.57a", "CL.57b", "CL.58"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimRelayFoundryAndMusterParser.cs"]
 relayFoundryAndMuster = { functions = ["IngestOutput"], units = ["CL.58", "CL.59"] }
@@ -261,7 +257,6 @@ fieldAndRigs = { functions = ["IngestOutput", "IsUnsolicitedFieldPushLine"], uni
 worldgenBuilder = { functions = ["IngestOutput"], units = ["CL.61"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSceneAndIntelModal.cs"]
-"the detail of a contact" = { functions = ["IngestServerOutputScoped"], units = ["CL.40"] }
 "the way in to the World window's readers" = { functions = ["IngestServerOutput", "IngestServerOutputScoped"], units = ["CL.62"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSocialAndMailModal.cs"]
@@ -339,10 +334,7 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
   "@account/list", "@account/show", "@contract/list", "@contract/show", "@econ/approvals", "@econ/history",
   "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
 ]
-"CL.40" = [
-  "@prop/envelopes", "+contact", "+contacts", "+faction", "+factions", "+intel", "+job", "+jobs", "+law",
-  "+notes", "+orders", "+relay", "+scene", "+standing", "+territory", "+timestop/who",
-]
+"CL.40b" = ["+law", "+notes"]
 "CL.53" = ["@journey", "@journey/plan", "@journey/show"]
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
