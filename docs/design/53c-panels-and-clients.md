@@ -928,6 +928,14 @@ box is sent. Asking does not mark it as read. The client still sends `@mail id:<
 
 **Test:** `crates/mush-mail/tests/mail.rs`: a letter of somebody else, and one that stays unread.
 
+**Built, with these differences:**
+- One file more: `web_bridge.rs` in `crates/mush-gateway/src/`. Neither request of a web or Unity client could carry the
+  `message_id`. `MailList` has only a folder, and a subscribe to `mail` dropped its `params`. It passes them on now, as
+  for every other feed, so CL.62 asks with a subscribe. The terminal could send any parameter already.
+- `message` is null for a letter that is not in the reader's box, and absent when none was asked for.
+- `from` and each of `to` are `id` and `name`, as `from` is in `entries`.
+- `letter` in `data.rs` decides who may read a letter, for the query and for `@mail <n>`.
+
 ## 4. How a client learns of a change
 
 **One signal for every panel: `panel.changed`.** The data stays asked for. The signal says only which sections

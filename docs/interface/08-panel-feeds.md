@@ -69,8 +69,8 @@ Rust structs, so a set of types would be a second copy that nothing compares wit
 sample files are the contract.
 
 The feeds that clients already read are older than this page and do not follow all of it.
-[The last section](#porttrade) says where `port.trade`, the nearest of them, differs, and [the one
-before it](#scenes) is about two keys of `scenes`. The others are not covered here.
+[The last section](#porttrade) says where `port.trade`, the nearest of them, differs. [`mail`](#mail)
+and [`scenes`](#scenes) have a section about a few keys each. The others are not covered here.
 
 ## Asking
 
@@ -721,6 +721,28 @@ them.
 
 A frame that is too large even with every list empty is refused with one line, such as
 `Port fleet payload too large.`
+
+## mail
+
+`mail` lists one folder of the player's own box. The parameter `folder` names it, and it is the inbox
+without one. A second parameter, `message_id`, takes the `id` of a row in `entries`, and the frame then
+has `message` beside the list:
+
+| Key | Value |
+| --- | --- |
+| `id` | The number of the letter |
+| `from`, `to` | A person as `{ "id": "#12", "name": "Ann" }`, and a whole array of them. `name` is `"(vanished)"` when they are gone from the game |
+| `sent_utc` | When it was sent |
+| `subject`, `body` | Whole. They are the sender's words, as [`player_text`](#money-and-text) is |
+| `reply_to` | The number of the letter that this one answers, or null |
+| `delivery_text` | To the sender: what they know of each copy. Null for everybody else, and for a notice that the game put in the box at once |
+
+- **`message` is null when the letter is not in the player's box**, whether somebody else has it or
+  nobody does. That holds for staff too, and for a letter that is still on its way. Any folder counts,
+  also one that is not listed in the same frame, and the trash.
+- **`message` is absent when no `message_id` was sent.**
+- **Asking does not mark the letter as read.** Send `@mail id:<id>` when the player opens it.
+- Ask with `PanelSubscribe`. The older `MailList` request takes only a folder.
 
 ## scenes
 
