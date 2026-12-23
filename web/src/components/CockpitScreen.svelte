@@ -324,9 +324,20 @@
   const compactOddsFloorPct = $derived(computeCompactOddsFloorPct(frame?.odds_floor_permille));
   const powerNotOnline = $derived(isGroundPowerNotOnline(frame?.power));
   const powerStarting = $derived((frame?.power ?? "").trim().toLowerCase() === "starting");
-  const steeringBlocked = $derived(frame === null || frame.wreck || powerNotOnline);
   const motionBlocked = $derived(
     frame === null || frame.wreck || frame.immobile || powerNotOnline,
+  );
+  /** Why the hull can neither drive nor turn, for the title of a blocked button. */
+  const motionBlockedTitle = $derived(
+    frame?.wreck
+      ? "Vehicle destroyed"
+      : powerStarting
+        ? "Reactor starting"
+        : powerNotOnline
+          ? "Reactor offline — click Startup"
+          : frame?.immobile
+            ? "Drivetrain disabled"
+            : null,
   );
   const objectiveTelemetry = $derived(
     evaluateObjectiveTelemetry(frame, ground?.cell_cm ?? 1000),
@@ -361,9 +372,6 @@
       frame.motor.outcome === null &&
       Boolean(frame.motor.goal),
   );
-  const isDriveHoldLive = $derived(
-    isMotorDriveLive && frame?.motor?.goal?.trim().toLowerCase() === "hold",
-  );
   const isInterceptingLockedTarget = $derived.by(() => {
     if (!isMotorDriveLive || !lockedDossier?.cell || !frame?.motor) return false;
     const [tx, ty] = lockedDossier.cell;
@@ -385,6 +393,12 @@
         goalTrim.toLowerCase() === frame.objective.letter.trim().toLowerCase(),
     );
   });
+  /** The drive's goal is a cell, so a named spot is compared by its cell. */
+  function isDrivingToSpot(letter: string): boolean {
+    const cell = ground?.spots.find((s) => s.letter.toUpperCase() === letter.toUpperCase())?.cell;
+    const goal = isMotorDriveLive ? frame?.motor?.goalCell : null;
+    return cell != null && goal != null && goal[0] === cell[0] && goal[1] === cell[1];
+  }
   const activeTargetManeuverAspect = $derived.by<
     "face" | "flank_l" | "flank_r" | "break" | null
   >(() => {
@@ -423,9 +437,11 @@
     const delta = ((((targetDeg - frame.heading_deg) % 360) + 540) % 360) - 180;
     return Math.abs(delta) <= 12;
   });
+  // A hull with a pilot has no standing `order`: the leader's order to it is in the
+  // detachment block, as `HOLD` or `ADVANCE 14,18`.
   const activeSquadOrderObjective = $derived(
-    frame !== null && !frame.wreck && frame.order?.objective
-      ? frame.order.objective.trim().toLowerCase()
+    frame !== null && !frame.wreck
+      ? (frame.detachment?.my_order?.objective.trim().toLowerCase().split(/\s+/, 1)[0] ?? null)
       : null,
   );
   const activeGroundStance = $derived.by<"ambush" | "assault" | null>(() => {
@@ -513,7 +529,7 @@
   }
 
   function steerHeading(deg: number): void {
-    if (steeringBlocked) return;
+    if (motionBlocked) return;
     const norm = ((Math.round(deg) % 360) + 360) % 360;
     app.helm(`HEADING ${norm} QUIET`);
   }
@@ -563,7 +579,7 @@
   }
 
   function faceLockedTarget(): void {
-    if (!lockedDossier || steeringBlocked) return;
+    if (!lockedDossier || motionBlocked) return;
     app.helm(`HEADING ${lockedDossier.bearingDeg} QUIET`);
   }
 
@@ -1653,8 +1669,7 @@
                   (legendContact.reads_dead === true || isFriendlyGroundContact(legendContact))}{@const isLegendActive =
                   item.cmd !== null &&
                   ((item.kind === "spot" &&
-                    isMotorDriveLive &&
-                    frame.motor?.goal?.trim().toUpperCase() === item.cmd.slice(6).toUpperCase()) ||
+                    isDrivingToSpot(item.cmd.slice(6))) ||
                     (item.kind === "contact" &&
                       !frame.wreck &&
                       Boolean(frame.lock_designator) &&
@@ -1998,83 +2013,63 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!steeringBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
-                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
-                title={frame.wreck
-                  ? "Vehicle destroyed"
-                  : powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : lockedDossier.readsDead
-                      ? "Target destroyed"
-                      : `HEADING ${lockedDossier.bearingDeg} QUIET`}
-                disabled={steeringBlocked || lockedDossier.readsDead}
+                class:active={!motionBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
+                aria-pressed={!motionBlocked && !lockedDossier.readsDead && isFacingLockedTarget}
+                title={motionBlockedTitle ??
+                  (lockedDossier.readsDead
+                    ? "Target destroyed"
+                    : `HEADING ${lockedDossier.bearingDeg} QUIET`)}
+                disabled={motionBlocked || lockedDossier.readsDead}
                 onclick={faceLockedTarget}>Face Target</button
               >
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
-                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
-                title={frame.wreck
-                  ? "Vehicle destroyed"
-                  : powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : lockedTargetFriendly
-                      ? "Friendly target locked — maneuver blocked"
-                      : lockedTargetNeutral
-                        ? "Neutral target locked — maneuver blocked"
-                        : lockedDossier.readsDead
-                          ? "Target destroyed"
-                          : `HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`}
-                disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
+                class:active={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
+                aria-pressed={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_l"}
+                title={motionBlockedTitle ??
+                  (lockedTargetFriendly
+                    ? "Friendly target locked — maneuver blocked"
+                    : lockedTargetNeutral
+                      ? "Neutral target locked — maneuver blocked"
+                      : lockedDossier.readsDead
+                        ? "Target destroyed"
+                        : `HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`)}
+                disabled={motionBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`)}
                 >Flank L</button
               >
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
-                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
-                title={frame.wreck
-                  ? "Vehicle destroyed"
-                  : powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : lockedTargetFriendly
-                      ? "Friendly target locked — maneuver blocked"
-                      : lockedTargetNeutral
-                        ? "Neutral target locked — maneuver blocked"
-                        : lockedDossier.readsDead
-                          ? "Target destroyed"
-                          : `HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`}
-                disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
+                class:active={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
+                aria-pressed={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "flank_r"}
+                title={motionBlockedTitle ??
+                  (lockedTargetFriendly
+                    ? "Friendly target locked — maneuver blocked"
+                    : lockedTargetNeutral
+                      ? "Neutral target locked — maneuver blocked"
+                      : lockedDossier.readsDead
+                        ? "Target destroyed"
+                        : `HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`)}
+                disabled={motionBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`)}
                 >Flank R</button
               >
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
-                aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
-                title={frame.wreck
-                  ? "Vehicle destroyed"
-                  : powerNotOnline
-                    ? powerStarting
-                      ? "Reactor starting"
-                      : "Reactor offline — click Startup"
-                    : lockedTargetFriendly
-                      ? "Friendly target locked — maneuver blocked"
-                      : lockedTargetNeutral
-                        ? "Neutral target locked — maneuver blocked"
-                        : lockedDossier.readsDead
-                          ? "Target destroyed"
-                          : `HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`}
-                disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
+                class:active={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
+                aria-pressed={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && activeTargetManeuverAspect === "break"}
+                title={motionBlockedTitle ??
+                  (lockedTargetFriendly
+                    ? "Friendly target locked — maneuver blocked"
+                    : lockedTargetNeutral
+                      ? "Neutral target locked — maneuver blocked"
+                      : lockedDossier.readsDead
+                        ? "Target destroyed"
+                        : `HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`)}
+                disabled={motionBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`)}
                 >Break</button
               >
@@ -2110,22 +2105,17 @@
                 <button
                   type="button"
                   class="inline-btn"
-                  class:active={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
-                  aria-pressed={!steeringBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
-                  title={frame.wreck
-                    ? "Vehicle destroyed"
-                    : powerNotOnline
-                      ? powerStarting
-                        ? "Reactor starting"
-                        : "Reactor offline — click Startup"
-                      : lockedTargetFriendly
-                        ? "Friendly target locked — maneuver blocked"
-                        : lockedTargetNeutral
-                          ? "Neutral target locked — maneuver blocked"
-                          : lockedDossier.readsDead
-                            ? "Target destroyed"
-                            : `HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg + 360) % 360} QUIET`}
-                  disabled={steeringBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
+                  class:active={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
+                  aria-pressed={!motionBlocked && !lockedDossier.readsDead && !lockedTargetNonHostile && isArmorAngledToTarget}
+                  title={motionBlockedTitle ??
+                    (lockedTargetFriendly
+                      ? "Friendly target locked — maneuver blocked"
+                      : lockedTargetNeutral
+                        ? "Neutral target locked — maneuver blocked"
+                        : lockedDossier.readsDead
+                          ? "Target destroyed"
+                          : `HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg + 360) % 360} QUIET`)}
+                  disabled={motionBlocked || lockedDossier.readsDead || lockedTargetNonHostile}
                   onclick={() =>
                     app.helm(
                       `HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg! + 360) % 360} QUIET`,
@@ -2508,12 +2498,8 @@
           <button
             type="button"
             class="inline-btn face-threat-btn"
-            disabled={steeringBlocked}
-            title={powerNotOnline
-              ? powerStarting
-                ? "Reactor starting"
-                : "Reactor offline — click Startup"
-              : `HEADING ${closestThreat.bearingDeg} QUIET`}
+            disabled={motionBlocked}
+            title={motionBlockedTitle ?? `HEADING ${closestThreat.bearingDeg} QUIET`}
             aria-label="turn front armor toward closest threat"
             onclick={() => app.helm(`HEADING ${closestThreat.bearingDeg} QUIET`)}
             >Face {closestThreat.designator}</button
@@ -2762,7 +2748,7 @@
                 { label: "W", aria: "Heading West", deg: 270 },
               ] as card (card.deg)}
                 {@const isHdgActive =
-                  !steeringBlocked &&
+                  !motionBlocked &&
                   Math.abs(((((frame.heading_deg - card.deg) % 360) + 540) % 360) - 180) <= 15}
                 <button
                   type="button"
@@ -2770,8 +2756,8 @@
                   class:active={isHdgActive}
                   aria-pressed={isHdgActive}
                   aria-label={card.aria}
-                  title={`HEADING ${card.deg} QUIET`}
-                  disabled={steeringBlocked}
+                  title={motionBlockedTitle ?? `HEADING ${card.deg} QUIET`}
+                  disabled={motionBlocked}
                   onclick={() => steerHeading(card.deg)}>{card.label}</button
                 >
               {/each}
@@ -2779,8 +2765,6 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!motionBlocked && isDriveHoldLive}
-                aria-pressed={!motionBlocked && isDriveHoldLive}
                 title="DRIVE HOLD"
                 disabled={motionBlocked}
                 onclick={() => app.helm("DRIVE HOLD")}>Drive Hold</button
@@ -2788,9 +2772,9 @@
               <button
                 type="button"
                 class="inline-btn"
-                class:active={!frame.wreck && isMotorDriveLive && !isDriveHoldLive}
-                aria-pressed={!frame.wreck && isMotorDriveLive && !isDriveHoldLive}
-                data-driving={!frame.wreck && isMotorDriveLive ? "true" : "false"}
+                class:active={isMotorDriveLive}
+                aria-pressed={isMotorDriveLive}
+                data-driving={isMotorDriveLive ? "true" : "false"}
                 title={frame.wreck ? "Vehicle destroyed" : "DRIVE OFF"}
                 disabled={frame.wreck}
                 onclick={() => app.helm("DRIVE OFF")}>Drive Off</button

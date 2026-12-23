@@ -11703,7 +11703,7 @@ namespace TacSim.UI
                 _dockAssistBtn.GetComponent<Image>().color = (!dockHullWrecked && assistOn)
                     ? new Color(0.18f, 0.56f, 0.68f)
                     : new Color(0.16f, 0.30f, 0.42f);
-            if (_dockAbortBtn != null) _dockAbortBtn.interactable = true;
+            if (_dockAbortBtn != null) _dockAbortBtn.interactable = _boundSpaceStage == null || !_boundSpaceStage.IsDockingTapeWithServer;
         }
 
         private GameObject CreatePanel(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax, Color bg)

@@ -5030,8 +5030,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: /Turnaround All/i })).toBeNull();
     rWreck.unmount();
 
-    // 2. Active docking via spaceMode="docking" blocks Inventory turnaround controls
-    const rDock = render(TacsimPortModals, { props: { app: makeInvApp({ hullPct: 90, spaceMode: "docking" }), onCmd } });
+    // 2. A live docking frame blocks Inventory turnaround controls
+    const rDock = render(TacsimPortModals, { props: { app: makeInvApp({ hullPct: 90, spaceMode: "docking", spaceDockingData: { active: true } }), onCmd } });
     expect(screen.getByLabelText("docked turnaround bar").textContent).toContain("Docking Active — turnaround unavailable");
     expect(screen.queryByRole("button", { name: /Top Up Fuel/i })).toBeNull();
     rDock.unmount();
@@ -5051,7 +5051,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: /Top Up Fuel/i })).toBeNull();
     rWay.unmount();
 
-    // 5. Sailing Plan respects spaceMode="docking" and hides Step Ashore (+ship/leave) while docking
+    // 5. Sailing Plan respects a live docking frame and hides Step Ashore (+ship/leave) while docking
     quests.applyFrame({
       schema: 1,
       active: [
@@ -5079,7 +5079,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     sailDockApp.tacsim.isAboardShip = true;
     (sailDockApp as unknown as { picture?: { spaceMode?: string; spaceDockingData?: unknown } }).picture = {
       spaceMode: "docking",
-      spaceDockingData: null,
+      spaceDockingData: { active: true },
     };
     const rSailDock = render(TacsimPortModals, { props: { app: sailDockApp, onCmd } });
     expect((screen.getByRole("button", { name: "Docking Active" }) as HTMLButtonElement).disabled).toBe(true);

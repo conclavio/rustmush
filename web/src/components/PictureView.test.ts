@@ -951,17 +951,34 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(picture.spaceMode).toBe("holotank");
     expect(setKind).toHaveBeenLastCalledWith(KIND_HOLOTANK);
 
-    // Cycle space views with `v`: holotank -> space_cockpit -> docking.
+    // Cycle space views with `v`: holotank -> space_cockpit, and back while nothing docks (B-346).
     await fireEvent.keyDown(frame, { key: "v" });
     await tick();
     await frameTime();
     expect(picture.spaceMode).toBe("space_cockpit");
     expect(setKind).toHaveBeenLastCalledWith(KIND_SPACE_COCKPIT);
-
+    const dockCamera = screen.getByRole("button", { name: "6-DOF Dock" }) as HTMLButtonElement;
+    expect(dockCamera.disabled).toBe(true);
+    expect(dockCamera.title).toBe("No docking under way");
     await fireEvent.keyDown(frame, { key: "v" });
+    expect(picture.spaceMode).toBe("holotank");
+
+    // A docking frame turns the picture to its camera, and `v` then comes round to it again.
+    picture.observeSpaceCockpit({ seated: true, hull_pct: 90 });
+    picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.sf18.1",
+      target_label: "Ceres Bay 2",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 1800, vz_mmps: 100 },
+    });
+    await tick();
+    expect(dockCamera.disabled).toBe(false);
+    for (const camera of ["holotank", "space_cockpit", "docking"]) {
+      await fireEvent.keyDown(frame, { key: "v" });
+      expect(picture.spaceMode).toBe(camera);
+    }
     await tick();
     await frameTime();
-    expect(picture.spaceMode).toBe("docking");
     expect(setKind).toHaveBeenLastCalledWith(KIND_DOCKING);
 
     // Non-colliding 6-DOF docking keyboard orders and toolbar buttons (`D-35-16`).
@@ -2182,7 +2199,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(imm.helm).not.toHaveBeenCalled();
     imm.unmount();
 
-    // 4. Space weapons: closed/inactive docking payload no longer blocks z/x/c in space_cockpit, while docking spaceMode blocks even without payload
+    // 4. Space weapons: closed/inactive docking payload no longer blocks z/x/c in space_cockpit, while a live docking frame does
     const sp = mount(fixtureFrame());
     await settle();
     sp.picture.observeSpaceCockpit({
@@ -2203,8 +2220,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm).toHaveBeenCalledWith("+tac/beam");
 
     sp.helm.mockClear();
-    sp.picture.spaceDockingData = null;
-    sp.picture.spaceMode = "docking";
+    sp.picture.spaceDockingData = { active: true, session_id: "dock.ku.1" };
     await tick();
     await fireEvent.keyDown(sp.frame, { key: "z" });
     expect(sp.helm).not.toHaveBeenCalledWith("+tac/beam");

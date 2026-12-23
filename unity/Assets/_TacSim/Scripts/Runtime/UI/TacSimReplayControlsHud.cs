@@ -38,6 +38,8 @@ namespace TacSim.UI
         public event Action OnFocusUnitChanged;
 
         private const int MaxRosterRows = 24;
+        private const float RosterRowHeight = 22f;
+        private const float RosterRowSpacing = 3f;
         private const int MaxTimelineMarkers = 32;
         private const int MaxClickableEventRows = 6;
 
@@ -127,6 +129,8 @@ namespace TacSim.UI
         private Button _eventFilterBtn;
         private Text _eventFilterBtnLabel;
         private readonly List<PooledUnitRow> _rosterPool = new List<PooledUnitRow>(MaxRosterRows);
+        private ScrollRect _rosterScroll;
+        private int _rosterFocusInView = -1;
         private readonly List<PooledEventRow> _eventRowPool = new List<PooledEventRow>(MaxClickableEventRows);
         private readonly List<ReplayFeedEntry> _feedScratch = new List<ReplayFeedEntry>(24);
         private readonly List<(RectTransform rect, Image img)> _timelineMarkers = new List<(RectTransform, Image)>(MaxTimelineMarkers);
@@ -321,9 +325,21 @@ namespace TacSim.UI
             }
             UpdateTeamFilterPillVisuals();
 
-            var rosterArea = CreatePanel(sideCard.transform, "ReplayRosterRows", new Vector2(0f, 0.36f), new Vector2(1f, 1f), new Vector2(8f, 6f), new Vector2(-8f, -30f), Color.clear);
+            // About ten rows fit, and a 12v12 has 24, so the rows scroll inside a mask.
+            var rosterViewport = CreatePanel(sideCard.transform, "ReplayRosterViewport", new Vector2(0f, 0.36f), new Vector2(1f, 1f), new Vector2(8f, 6f), new Vector2(-8f, -30f), Color.clear);
+            rosterViewport.AddComponent<RectMask2D>();
+            var rosterArea = CreatePanel(rosterViewport.transform, "ReplayRosterRows", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Color.clear);
+            var rosterContent = rosterArea.GetComponent<RectTransform>();
+            rosterContent.pivot = new Vector2(0.5f, 1f);
+            _rosterScroll = rosterViewport.AddComponent<ScrollRect>();
+            _rosterScroll.viewport = rosterViewport.GetComponent<RectTransform>();
+            _rosterScroll.content = rosterContent;
+            _rosterScroll.horizontal = false;
+            _rosterScroll.movementType = ScrollRect.MovementType.Clamped;
+            _rosterScroll.scrollSensitivity = 28f;
+            _rosterFocusInView = -1;
             var vlg = rosterArea.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 3f;
+            vlg.spacing = RosterRowSpacing;
             vlg.childControlWidth = true;
             vlg.childControlHeight = false;
             vlg.childForceExpandWidth = true;
@@ -341,7 +357,7 @@ namespace TacSim.UI
                         RefreshView();
                     }
                 });
-                btn.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 22f);
+                btn.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, RosterRowHeight);
                 var lbl = btn.GetComponentInChildren<Text>();
                 if (lbl != null)
                 {
@@ -926,6 +942,21 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>Sizes the scrolled list to its rows, and brings the followed unit's row into view when the
+        /// player turns to another unit. Between those the list stays where the player scrolled it.</summary>
+        private void FitRosterScroll(int shown, int focusRow, int focusUnit)
+        {
+            float pitch = RosterRowHeight + RosterRowSpacing;
+            var content = _rosterScroll.content;
+            content.sizeDelta = new Vector2(content.sizeDelta.x, shown * pitch);
+            if (focusUnit == _rosterFocusInView) return;
+            _rosterFocusInView = focusUnit;
+            if (focusRow < 0) return;
+            float top = focusRow * pitch;
+            float lowest = Mathf.Max(0f, top + pitch - _rosterScroll.viewport.rect.height);
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, Mathf.Clamp(content.anchoredPosition.y, lowest, top));
+        }
+
         private void RefreshRosterRows(
             ArenaReplayDocument doc,
             ArenaReplaySampledFrame frame,
@@ -936,6 +967,7 @@ namespace TacSim.UI
             int[] unitKills)
         {
             int shown = 0;
+            int focusRow = -1;
             int total = doc != null ? doc.Roster.Count : 0;
             int redCount = 0;
             int blueCount = 0;
@@ -961,6 +993,7 @@ namespace TacSim.UI
 
                 var slot = _rosterPool[shown++];
                 bool focused = i == _arena.ReplayFocusUnitIndex;
+                if (focused) focusRow = shown - 1;
                 bool wrecked = frame != null && i < frame.IsWrecked.Length && frame.IsWrecked[i];
                 ArenaReplayUnitPose? pose = frame != null && i < frame.Units.Length ? frame.Units[i] : null;
 
@@ -1004,6 +1037,7 @@ namespace TacSim.UI
             {
                 if (_rosterPool[i].Root.activeSelf) _rosterPool[i].Root.SetActive(false);
             }
+            if (_rosterScroll != null) FitRosterScroll(shown, focusRow, _arena != null ? _arena.ReplayFocusUnitIndex : -1);
         }
 
         private void HideAllClickableEventRows()

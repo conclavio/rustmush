@@ -66,25 +66,16 @@
     pixelModule,
     type ReplayCameraMode,
   } from "$lib/pixel/local";
+  import { loadPictureHd, savePictureHd } from "$lib/picture";
   import { TERRAIN_COLOURS } from "$lib/stores/map.svelte";
   import { isInteractiveControl } from "$lib/keys";
-
-  const HD_STORAGE_KEY = "rustmush.pictureHd";
-
-  function loadHdPref(): boolean {
-    try {
-      return typeof localStorage !== "undefined" && localStorage.getItem(HD_STORAGE_KEY) === "1";
-    } catch {
-      return false;
-    }
-  }
 
   let { app }: { app: GameApp } = $props();
 
   let camera = $state<ReplayCameraMode>("overview");
   let zoomPermille = $state(1000);
   let lookMdeg = $state(0);
-  let hdMode = $state<boolean>(loadHdPref());
+  let hdMode = $state(loadPictureHd(false));
   let localReplay = $state<LocalReplayPicture | null>(null);
 
   const activeW = $derived(hdMode ? FRAME_W_HD : FRAME_W);
@@ -92,13 +83,7 @@
 
   function toggleHd(): void {
     hdMode = !hdMode;
-    try {
-      if (typeof localStorage !== "undefined") {
-        localStorage.setItem(HD_STORAGE_KEY, hdMode ? "1" : "0");
-      }
-    } catch {
-      // Ignore storage quota / privacy errors.
-    }
+    savePictureHd(hdMode);
     localReplay?.forget();
   }
 

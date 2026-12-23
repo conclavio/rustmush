@@ -4798,7 +4798,9 @@ one command.
   (Unity; before the period) Skirmish, the default mode, has no hold objective. The live map never
   sets the hold spot, so it stays at a hard-coded B. A bare `order all advance` also goes to B.
   **Fix:** Take the hold spot from the cockpit frame's objective, and draw no hold ring when that
-  objective is null. Remove the B default.
+  objective is null. Remove the B default. **Left:** A replay of a hold match draws the zone of
+  its arena, but staff who watch a running match see none, because `arena.observer` names neither the
+  mode nor the objective.
   [TacSimTerrainDecoder.cs:116](../../unity/Assets/_TacSim/Scripts/Runtime/World/TacSimTerrainDecoder.cs#L116),
   [OocArenaController.cs:1773](../../unity/Assets/_TacSim/Scripts/Runtime/Arena/OocArenaController.cs#L1773)
 - **B-469. Recover Rig buttons always address rig 1, whichever rig is out.** (web, Unity; before the
