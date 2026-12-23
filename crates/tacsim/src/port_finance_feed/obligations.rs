@@ -346,6 +346,25 @@ pub(super) mod tests {
             ),
             (6, other.clone(), contract(1_001), never),
             (7, other.clone(), contract(1_001), never),
+            // Charges that repeat and are out of the due pool (§1.3).
+            (
+                8,
+                other.clone(),
+                ruleset("tacsim.locker.ceres_port.12"),
+                daily(EconomicClock::WorldIc, 9_000, day),
+            ),
+            (
+                9,
+                other.clone(),
+                contract(1_001),
+                daily(EconomicClock::WorldIc, 9_000, day),
+            ),
+            (
+                10,
+                other.clone(),
+                contract(1_001),
+                daily(EconomicClock::WorldIc, 9_000, day),
+            ),
         ]
         .into_iter()
         .map(|(id, creditor, cause, schedule)| Obligation {
@@ -355,11 +374,20 @@ pub(super) mod tests {
             debit_account: AccountId(1_001),
             credit_account: AccountId(1_002),
             // The release fee was missed, which leaves it no date.
-            status: if id == 5 {
-                ObligationStatus::Delinquent
-            } else {
-                ObligationStatus::Active
+            status: match id {
+                5 | 8 | 9 => ObligationStatus::Delinquent,
+                10 => ObligationStatus::Suspended {
+                    reason: mush_economy::SuspendReason::Staff {
+                        reason: SmolStr::new("a check"),
+                    },
+                },
+                _ => ObligationStatus::Active,
             },
+            arrears: (id == 8).then(|| mush_economy::Arrears {
+                namespace: SmolStr::new("tacsim.locker.ceres_port.12"),
+                debt: None,
+                accrued: Amount::ZERO,
+            }),
             missed_total: u32::from(id == 5),
             forgiven_total: u32::from(id == 7),
             ..debt_of(id, own.clone())
@@ -388,6 +416,8 @@ pub(super) mod tests {
                 "#{id} is taken from your account when it falls due."
             ))
         };
+        let waits = "#8 was missed too often. It is taken again once your account covers it.";
+        let stopped = |id: u64| format!("#{id} is stopped, and nothing is taken for it now.");
         for (id, told) in [
             (
                 1,
@@ -422,6 +452,18 @@ pub(super) mod tests {
                 7,
                 json!([bobs, "contract", null, false, null, null, 0, not_one(7)]),
             ),
+            (
+                8,
+                json!([bobs, "locker", null, true, 86_400, null, 0, waits]),
+            ),
+            (
+                9,
+                json!([bobs, "contract", null, true, 86_400, null, 0, stopped(9)]),
+            ),
+            (
+                10,
+                json!([bobs, "contract", null, true, 86_400, null, 0, stopped(10)]),
+            ),
         ] {
             let row = hers.get(&id).ok_or(format!("debt {id}"))?;
             let said: Vec<&Value> = [
@@ -443,7 +485,7 @@ pub(super) mod tests {
             check_eq!((id, &row["is_personal"]), (id, &json!(true)));
             check_eq!((id, &row["organization_id"]), (id, &Value::Null));
         }
-        check_eq!(hers.len(), 6);
+        check_eq!(hers.len(), 9);
 
         // The one who is owed reads who owes it where a contract between them says so.
         let his = debts(bob)?;

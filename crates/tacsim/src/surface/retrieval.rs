@@ -1372,6 +1372,11 @@ pub const DEBT_PAID: &str = "Debt #{id} paid: {amount} to {creditor}.";
 pub const NO_SUCH_DEBT: &str = "You owe no debt #{id}; +debts lists yours.";
 /// A charge of theirs that repeats, which nobody pays by hand.
 pub const CHARGE_REPEATS: &str = "#{id} is taken from your account when it falls due.";
+/// One that went unpaid past its grace, and comes back by itself.
+pub const CHARGE_WAITS: &str =
+    "#{id} was missed too often. It is taken again once your account covers it.";
+/// One that is out of the due pool until somebody puts it back.
+pub const CHARGE_STOPPED: &str = "#{id} is stopped, and nothing is taken for it now.";
 /// The account cannot cover it: `{amount}`.
 pub const DEBT_SHORT: &str = "Your account cannot cover {amount}; nothing was paid.";
 /// `+debts`' usage.
@@ -1426,11 +1431,24 @@ fn debt_cause(o: &mush_economy::Obligation) -> Option<mush_economy::DebtCause<'_
     }
 }
 
-/// Whether `id` is a charge of `who`'s that repeats and is taken when it falls due.
-fn is_taken_when_due(w: &World, who: &PrincipalId, id: u64) -> bool {
-    w.module_state::<EconomyStore>()
-        .and_then(|store| store.snapshot().obligation(mush_economy::ObligationId(id)))
-        .is_some_and(|o| &o.debtor == who && o.schedule.cadence.is_some() && o.status.in_due_pool())
+/// What becomes of `id` when it is a live charge of `who`'s that repeats. A missed one of the class
+/// with arrears is put back by the economy when it can be paid (`mush_economy`'s sweep).
+fn charge_line(w: &World, who: &PrincipalId, id: u64) -> Option<&'static str> {
+    use mush_economy::ObligationStatus::{
+        Active, Cancelled, Delinquent, Grace, Satisfied, Suspended,
+    };
+    let store = w.module_state::<EconomyStore>()?;
+    let id = mush_economy::ObligationId(id);
+    let o = store.snapshot().obligation(id)?;
+    if &o.debtor != who || o.schedule.cadence.is_none() {
+        return None;
+    }
+    match o.status {
+        Active | Grace { .. } => Some(CHARGE_REPEATS),
+        Delinquent if o.arrears.is_some() && o.holders().is_empty() => Some(CHARGE_WAITS),
+        Delinquent | Suspended { .. } => Some(CHARGE_STOPPED),
+        Satisfied | Cancelled => None,
+    }
 }
 
 /// **What `+debts/pay <id>` checks before it pays**: that `id` is one of `owed`, what `who` owes
@@ -1447,11 +1465,7 @@ pub(crate) fn payable<'a>(
         .find(|o| o.id.0 == id)
         .and_then(|o| Some((o, debt_cause(o)?)))
         .ok_or_else(|| {
-            let line = if is_taken_when_due(w, who, id) {
-                CHARGE_REPEATS
-            } else {
-                NO_SUCH_DEBT
-            };
+            let line = charge_line(w, who, id).unwrap_or(NO_SUCH_DEBT);
             line.replace("{id}", &id.to_string())
         })?;
     let covered = w
