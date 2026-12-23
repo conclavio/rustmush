@@ -106,6 +106,17 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ATradeQueryStillWaitingHidesNoLineOfTheAnswer()
+        {
+            var world = _coord.Hud.SceneIntelModal;
+            world.SetOpen(true);
+            _coord.ExecutePlayerCommand("+works");
+            Press(world, "READ CLOCKS");
+            Server("Faction clocks you know of:", "  Concession Review [5/6] — Martian Republic");
+            StringAssert.Contains("Concession Review", world.ClocksSnapshot);
+        }
+
+        [Test]
         public void ARecapIsShownAndNothingIsReadFromIt()
         {
             var world = _coord.Hud.SceneIntelModal;

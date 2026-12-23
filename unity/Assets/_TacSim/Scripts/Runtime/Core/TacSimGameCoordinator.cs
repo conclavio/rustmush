@@ -6719,6 +6719,8 @@ namespace TacSim.Core
                 }
             }
 
+            // The guess below hides more than a window's own answers, so a reading pane does not go by it.
+            bool answersWindow = consumedBySilentQuery;
             // Review B-163: Also suppress silent Trade Terminal modal query echoes (e.g. `+works`,
             // `+yard`, `+market/jobs`, `+market/orders`, `+debts`, `+bay`, `+core`) while a silent
             // `tradeMarket` query is pending and the modal is open, without hiding unrelated room notices.
@@ -6756,7 +6758,7 @@ namespace TacSim.Core
                     playerText: consumedByPlayerAuthored,
                     serverOffers: serverOffers,
                     tabLine: serverLine ? null : TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(plainLine),
-                    ownQuery: suppressCommsSpam);
+                    ownQuery: answersWindow && suppressCommsSpam);
 
             // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
