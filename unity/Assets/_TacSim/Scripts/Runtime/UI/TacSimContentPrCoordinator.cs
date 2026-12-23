@@ -66,7 +66,7 @@ namespace TacSim.UI
         public string NextCommand = string.Empty;
         public string Error = string.Empty;
         public readonly List<string> FilesChanged = new List<string>();
-        /// <summary>Where a file differs from what was sent, or is written whole.</summary>
+        /// <summary>Where a file differs from what was sent, or is written whole, and why <see cref="BaseSha"/> may be old.</summary>
         public readonly List<string> Notes = new List<string>();
         /// <summary>With a refusal: the files whose base branch text is not the one the edit started from.</summary>
         public readonly List<ContentPrPreflightFileReport> DriftedFiles = new List<ContentPrPreflightFileReport>();
@@ -160,6 +160,8 @@ namespace TacSim.UI
         public bool Ok;
         public string BaseBranch = "main";
         public string BaseSha = string.Empty;
+        /// <summary>Why <see cref="BaseSha"/> may be old: the server could not fetch the base branch.</summary>
+        public string BaseStale = string.Empty;
         public bool HasConflicts;
         public bool HasErrors;
         public string Error = string.Empty;
@@ -183,6 +185,7 @@ namespace TacSim.UI
             r.Ok = node.Bool("ok", false);
             r.BaseBranch = node.Str("base_branch", "main");
             r.BaseSha = node.Str("base_sha", string.Empty);
+            r.BaseStale = node.Str("base_stale", string.Empty);
             r.HasConflicts = node.Bool("has_conflicts", false);
             r.HasErrors = node.Bool("has_errors", false);
             ContentPrPreflightFileReport.ReadList(node["files"], r.Files);

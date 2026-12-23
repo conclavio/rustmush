@@ -69,6 +69,9 @@ const MAX_FILE_BYTES: usize = 1024 * 1024;
 /// Maximum unified diff bytes returned in an HTTP response (256 KiB).
 const MAX_DIFF_RESPONSE_BYTES: usize = 256 * 1024;
 
+/// The most studio branches that an answer lists.
+const MAX_STUDIO_BRANCHES: usize = 24;
+
 /// Allowed repository-relative path prefixes for Content Studio edits.
 const ALLOWED_PREFIXES: [&str; 2] = ["crates/tacsim/content/", "crates/mush-pixel/looks/"];
 
@@ -79,6 +82,10 @@ static NEXT_WORKTREE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// The start of a worktree folder's name. The id of the process that made it comes next.
 const WORKTREE_PREFIX: &str = "rustmush-cs-pr-";
+
+/// Brings the studio branches of `origin` here, for a fetch that also names the base branch.
+const STUDIO_BRANCHES_REFSPEC: &str =
+    "+refs/heads/content-studio/*:refs/remotes/origin/content-studio/*";
 
 #[derive(Deserialize)]
 pub(crate) struct SubmitContentPrReq {
@@ -99,6 +106,7 @@ pub(crate) struct SubmitContentPrReq {
 struct RepoStatusResp {
     enabled: bool,
     base_branch: String,
+    /// The commit of `base_branch`, and not the one that is checked out.
     head_sha: Option<String>,
     push_enabled: bool,
     gh_available: bool,
@@ -125,7 +133,8 @@ struct SubmitContentPrResp {
     pr_error: Option<String>,
     /// What is left to do by hand; empty once the pull request is open.
     next_command: String,
-    /// Where a file differs from what the author sent, or is written whole.
+    /// Where a file differs from what the author sent, or is written whole, and why `base_sha` may
+    /// be old.
     notes: Vec<String>,
 }
 
@@ -198,6 +207,8 @@ struct PreflightContentPrResp {
     ok: bool,
     base_branch: String,
     base_sha: String,
+    /// Why `base_sha` may be old, for the client to show.
+    base_stale: Option<String>,
     has_conflicts: bool,
     has_errors: bool,
     files: Vec<PreflightFileReport>,
@@ -590,27 +601,44 @@ async fn run_git(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
     run_git_with_timeout(repo_dir, args, LOCAL_GIT_TIMEOUT).await
 }
 
-/// Resolve `base_branch` to a commit SHA, performing a best-effort remote fetch
-/// when an `origin` remote is configured and preferring `refs/remotes/origin/<base>`
-/// over a stale local branch (B-112). Never silently falls back to `HEAD`.
-async fn resolve_base_branch_sha(repo_dir: &Path, base_branch: &str) -> Result<String, String> {
+/// The commit of `base_branch`: that of `origin` as the last fetch left it, or else the local
+/// branch's (B-112). Never `HEAD`.
+async fn known_base_sha(repo_dir: &Path, base_branch: &str) -> Result<String, String> {
+    let remote_spec = format!("refs/remotes/origin/{base_branch}^{{commit}}");
+    if let Ok(sha) = run_git(repo_dir, &["rev-parse", "--verify", &remote_spec]).await {
+        return Ok(sha);
+    }
+    let local_spec = format!("{base_branch}^{{commit}}");
+    run_git(repo_dir, &["rev-parse", "--verify", &local_spec]).await
+}
+
+/// Fetch the base branch and the studio branches from `origin`, if there is one, and give the
+/// [`known_base_sha`]. When the fetch fails, the second value tells the author that it may be old.
+async fn fetch_base_sha(
+    repo_dir: &Path,
+    base_branch: &str,
+) -> Result<(String, Option<String>), String> {
+    let mut stale = None;
     if run_git(repo_dir, &["remote", "get-url", "origin"])
         .await
         .is_ok()
     {
-        let _ = run_git_with_timeout(
-            repo_dir,
-            &["fetch", "--no-tags", "origin", base_branch],
-            REMOTE_CMD_TIMEOUT,
-        )
-        .await;
-        let remote_spec = format!("refs/remotes/origin/{base_branch}^{{commit}}");
-        if let Ok(sha) = run_git(repo_dir, &["rev-parse", "--verify", &remote_spec]).await {
-            return Ok(sha);
+        let fetch = [
+            "fetch",
+            "--no-tags",
+            "--prune",
+            "origin",
+            base_branch,
+            STUDIO_BRANCHES_REFSPEC,
+        ];
+        if let Err(err) = run_git_with_timeout(repo_dir, &fetch, REMOTE_CMD_TIMEOUT).await {
+            tracing::warn!(%base_branch, %err, "content-studio: the base branch may be old");
+            stale = Some(format!(
+                "The server could not fetch `{base_branch}` from origin, so its commit may be old: {err}"
+            ));
         }
     }
-    let local_spec = format!("{base_branch}^{{commit}}");
-    run_git(repo_dir, &["rev-parse", "--verify", &local_spec]).await
+    Ok((known_base_sha(repo_dir, base_branch).await?, stale))
 }
 
 async fn gh_is_available(repo_dir: &Path) -> bool {
@@ -726,26 +754,15 @@ pub(crate) async fn repo_status(State(state): State<AppState>, headers: HeaderMa
     };
 
     let base_branch = state.config.content_studio_pr_base_branch.clone();
-    let head_sha = run_git(&repo_dir, &["rev-parse", "--short", "HEAD"])
-        .await
-        .ok();
-    let branches_out = run_git(
-        &repo_dir,
-        &[
-            "for-each-ref",
-            "--format=%(refname:short)",
-            "refs/heads/content-studio/*",
-        ],
-    )
-    .await
-    .unwrap_or_default();
-    let open_studio_branches: Vec<String> = branches_out
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .take(32)
-        .map(str::to_owned)
-        .collect();
+    // No fetch here: this answer must come at once, also when `origin` does not.
+    let base_sha = known_base_sha(&repo_dir, &base_branch).await.ok();
+    let open_studio_branches = match &base_sha {
+        Some(sha) => list_studio_branch_summaries(&repo_dir, sha).await,
+        None => Vec::new(),
+    }
+    .into_iter()
+    .map(|summary| summary.branch)
+    .collect();
     let gh_available = gh_is_available(&repo_dir).await;
 
     (
@@ -753,7 +770,7 @@ pub(crate) async fn repo_status(State(state): State<AppState>, headers: HeaderMa
         Json(RepoStatusResp {
             enabled: true,
             base_branch,
-            head_sha,
+            head_sha: base_sha.as_deref().map(short_sha),
             push_enabled: state.config.content_studio_pr_push,
             gh_available,
             allowlist,
@@ -793,8 +810,8 @@ pub(crate) async fn submit_content_pr(
         Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
     };
 
-    let base_sha = match resolve_base_branch_sha(&repo_dir, &base_branch).await {
-        Ok(sha) => sha,
+    let (base_sha, base_stale) = match fetch_base_sha(&repo_dir, &base_branch).await {
+        Ok(found) => found,
         Err(err) => {
             return err_json(
                 StatusCode::BAD_REQUEST,
@@ -822,7 +839,8 @@ pub(crate) async fn submit_content_pr(
     if let Some(msg) = first_pack_refusal(&req.files, &paths, &base_texts) {
         return err_json(StatusCode::BAD_REQUEST, &msg);
     }
-    let (texts, notes) = texts_to_write(&req.files, &paths, &base_texts);
+    let (texts, mut notes) = texts_to_write(&req.files, &paths, &base_texts);
+    notes.extend(base_stale);
     let validated_files: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
     let submitted = validated_files
         .iter()
@@ -1421,28 +1439,45 @@ async fn read_git_blob_at(
     }
 }
 
+/// A commit as the clients show it.
+fn short_sha(sha: &str) -> String {
+    sha.get(..12).unwrap_or(sha).to_owned()
+}
+
+/// The studio branches that are not merged into the base, the newest first: those here, and those of
+/// `origin` as the last fetch left them. A pushed branch is only there.
 async fn list_studio_branch_summaries(repo_dir: &Path, base_sha: &str) -> Vec<StudioBranchSummary> {
     let raw = run_git(
         repo_dir,
         &[
             "for-each-ref",
             "--sort=-committerdate",
-            "--format=%(refname:short)\t%(objectname:short)\t%(subject)",
-            "refs/heads/content-studio/*",
+            "--no-merged",
+            base_sha,
+            "--format=%(refname:lstrip=2)\t%(objectname:short)\t%(subject)",
+            "refs/heads/content-studio/",
+            "refs/remotes/origin/content-studio/",
         ],
     )
     .await
     .unwrap_or_default();
 
-    let mut out = Vec::new();
-    for line in raw.lines().take(24) {
+    let mut out: Vec<StudioBranchSummary> = Vec::new();
+    for line in raw.lines() {
         let mut parts = line.splitn(3, '\t');
-        let Some(branch) = parts.next().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(name) = parts.next().filter(|s| !s.is_empty()) else {
             continue;
         };
+        let branch = name.strip_prefix("origin/").unwrap_or(name);
+        if out.iter().any(|known| known.branch == branch) {
+            continue;
+        }
+        if out.len() == MAX_STUDIO_BRANCHES {
+            break;
+        }
         let short_sha = parts.next().map_or(String::new(), |s| s.trim().to_owned());
         let subject = parts.next().map_or(String::new(), |s| s.trim().to_owned());
-        let range = format!("{base_sha}..{branch}");
+        let range = format!("{base_sha}..{short_sha}");
         let ahead_of_base = run_git(repo_dir, &["rev-list", "--count", &range])
             .await
             .ok()
@@ -1884,8 +1919,8 @@ pub(crate) async fn preflight_content_pr(
 
     // B-112: resolve base branch via remote/local ref and always return 400 if
     // missing instead of silently comparing against HEAD.
-    let base_sha = match resolve_base_branch_sha(&repo_dir, &base_branch).await {
-        Ok(sha) => sha,
+    let (base_sha, base_stale) = match fetch_base_sha(&repo_dir, &base_branch).await {
+        Ok(found) => found,
         Err(err) => {
             return err_json(
                 StatusCode::BAD_REQUEST,
@@ -1957,7 +1992,7 @@ pub(crate) async fn preflight_content_pr(
     }
 
     let studio_branches = list_studio_branch_summaries(&repo_dir, &base_sha).await;
-    let short_base = base_sha.get(..12).unwrap_or(&base_sha).to_owned();
+    let short_base = short_sha(&base_sha);
 
     (
         StatusCode::OK,
@@ -1965,6 +2000,7 @@ pub(crate) async fn preflight_content_pr(
             ok: !has_errors && !has_conflicts,
             base_branch,
             base_sha: short_base,
+            base_stale,
             has_conflicts,
             has_errors,
             files: reports,

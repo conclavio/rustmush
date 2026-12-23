@@ -665,6 +665,10 @@
     } else {
       localNotice = `Preflight clean against ${res.data.base_branch} @ ${res.data.base_sha} (${res.data.studio_branches.length} open studio branch(es)).`;
     }
+    if (res.data.base_stale) {
+      if (localError) localError += ` ${res.data.base_stale}`;
+      else localNotice += ` ${res.data.base_stale}`;
+    }
     onStatus?.(localNotice || localError);
   }
 

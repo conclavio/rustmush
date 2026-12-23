@@ -1361,6 +1361,33 @@ async fn post(url: &str, body: &Value) -> (StatusCode, Value) {
     (status, resp.json().await.expect("reply"))
 }
 
+async fn repo_status(url: &str) -> Value {
+    let resp = reqwest::Client::new()
+        .get(format!("{url}/repo-status"))
+        .bearer_auth(TEST_TOKEN_7)
+        .send()
+        .await
+        .expect("repo-status");
+    assert_eq!(resp.status(), StatusCode::OK);
+    resp.json().await.expect("reply")
+}
+
+/// A preflight of a new label for the dray, which is clean while `main` has the old one.
+async fn clean_preflight(url: &str) -> Value {
+    let (status, reply) = post(
+        &format!("{url}/preflight"),
+        &json!({ "files": [{
+            "path": "units/dray.json",
+            "baseline_content": DRAY_ON_MAIN,
+            "content": pretty(&json!({ "label": "Dray II" }))
+        }] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    assert_eq!(reply["ok"], json!(true), "{reply}");
+    reply
+}
+
 /// Give `repo` an `origin` that has its `main`: a folder, which is the answer.
 fn add_origin(repo: &TempGitRepo) -> PathBuf {
     let origin = repo.dir.join(".git/test-origin.git");
@@ -1677,6 +1704,90 @@ async fn content_pr_pushes_twice_under_one_name_and_reports_a_missing_pull_reque
     );
 }
 
+/// 53a, B-433: a pushed branch is only on origin, and its pull request is open until the branch is merged
+/// or deleted there.
+#[tokio::test]
+async fn content_pr_lists_the_studio_branches_of_origin_until_they_are_merged_or_deleted() {
+    let repo = TempGitRepo::create();
+    let origin = add_origin(&repo);
+    let url = studio_server(&repo, true).await;
+    let mut pushed = Vec::new();
+    for slug in ["first", "second"] {
+        let (status, reply) = post(
+            &format!("{url}/pr"),
+            &json!({ "branch_slug": slug, "files": [{
+                "path": format!("units/{slug}.json"),
+                "content": pretty(&json!({ "label": slug }))
+            }] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        assert_eq!(reply["pushed"], json!(true));
+        pushed.push(reply["branch"].as_str().expect("branch").to_owned());
+    }
+    // Another server pushed this one, so the checkout has never seen it.
+    let elsewhere = "content-studio/elsewhere".to_owned();
+    run_git(&origin, &["branch", &elsewhere, &pushed[0]]);
+
+    let listed = |reply: &Value| -> Vec<String> {
+        let mut names: Vec<String> = reply["studio_branches"]
+            .as_array()
+            .expect("studio_branches")
+            .iter()
+            .map(|branch| {
+                assert_eq!(branch["ahead_of_base"], json!(1), "{branch}");
+                branch["branch"].as_str().expect("name").to_owned()
+            })
+            .collect();
+        names.sort();
+        names
+    };
+    let open = vec![elsewhere.clone(), pushed[0].clone(), pushed[1].clone()];
+    assert_eq!(listed(&clean_preflight(&url).await), open);
+    let mut on_status: Vec<String> =
+        serde_json::from_value(repo_status(&url).await["open_studio_branches"].clone())
+            .expect("names");
+    on_status.sort();
+    assert_eq!(on_status, open);
+
+    // The first is merged and its branch stays; the last is closed and its branch goes.
+    run_git(&origin, &["branch", "-f", "main", &pushed[0]]);
+    run_git(&origin, &["branch", "-D", &pushed[1]]);
+    assert_eq!(listed(&clean_preflight(&url).await), Vec::<String>::new());
+    assert_eq!(repo_status(&url).await["open_studio_branches"], json!([]));
+}
+
+/// 53a, B-434: a comparison with a base branch that could not be fetched says that it may be old.
+#[tokio::test]
+async fn content_pr_says_that_the_base_may_be_old_when_the_fetch_fails() {
+    let repo = TempGitRepo::create();
+    let origin = add_origin(&repo);
+    let url = studio_server(&repo, false).await;
+    assert_eq!(clean_preflight(&url).await["base_stale"], Value::Null);
+
+    std::fs::rename(&origin, origin.with_extension("gone")).expect("take origin away");
+    let reply = clean_preflight(&url).await;
+    let said = reply["base_stale"].as_str().expect("a reason");
+    assert!(
+        said.starts_with(
+            "The server could not fetch `main` from origin, so its commit may be old: "
+        ),
+        "{said}"
+    );
+    let (status, reply) = post(
+        &format!("{url}/pr"),
+        &json!({ "dry_run": true, "files": [{ "path": "units/new.json", "content": "{}" }] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    assert!(
+        reply["notes"][0]
+            .as_str()
+            .is_some_and(|note| note.contains("its commit may be old")),
+        "{reply}"
+    );
+}
+
 /// 53a, B-435: a request with a bad token is refused before its body is read, and a body that does not
 /// come is not waited for.
 #[tokio::test]
@@ -1707,6 +1818,25 @@ async fn content_pr_checks_the_token_before_the_body_and_ends_a_slow_body() {
             );
         }
     }
+}
+
+/// 53a, B-436: the status names the commit of the base branch, whatever the checkout has checked out.
+#[tokio::test]
+async fn content_pr_status_names_the_commit_of_the_base_branch() {
+    let repo = TempGitRepo::create();
+    let url = studio_server(&repo, false).await;
+    let old_main = run_git(&repo.dir, &["rev-parse", "main"]);
+    run_git(&repo.dir, &["checkout", "-b", "work"]);
+    commit_file(&repo, "units/work.json", "{}\n");
+    assert_eq!(repo_status(&url).await["head_sha"], json!(old_main[..12]));
+
+    // Origin's main is ahead of the local one.
+    add_origin(&repo);
+    run_git(&repo.dir, &["push", "origin", "work:main"]);
+    commit_file(&repo, "units/more_work.json", "{}\n");
+    let new_main = run_git(&repo.dir, &["rev-parse", "origin/main"]);
+    assert_ne!(new_main, old_main);
+    assert_eq!(repo_status(&url).await["head_sha"], json!(new_main[..12]));
 }
 
 /// 53a, B-437: a start removes the worktree that a stopped server left. The module's own test says which

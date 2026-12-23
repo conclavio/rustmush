@@ -2730,6 +2730,11 @@ namespace TacSim.UI
             {
                 StatusMessage = $"Preflight clean against {resp.BaseBranch} @ {resp.BaseSha}.";
             }
+            if (answered && !string.IsNullOrEmpty(resp.BaseStale))
+            {
+                if (ErrorMessage.Length > 0) ErrorMessage += " " + resp.BaseStale;
+                else StatusMessage += " " + resp.BaseStale;
+            }
             RefreshBanner();
         }
 

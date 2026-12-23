@@ -131,7 +131,7 @@ export interface SubmitContentPrResponse {
   pr_error?: string | null;
   /** What is left to do by hand; empty once the pull request is open. */
   next_command: string;
-  /** Where a file differs from what was sent, or is written whole. */
+  /** Where a file differs from what was sent, or is written whole, and why `base_sha` may be old. */
   notes?: string[];
 }
 
@@ -185,6 +185,8 @@ export interface PreflightContentPrResponse {
   ok: boolean;
   base_branch: string;
   base_sha: string;
+  /** Why `base_sha` may be old: the server could not fetch the base branch. */
+  base_stale?: string | null;
   has_conflicts: boolean;
   has_errors: boolean;
   files: PreflightFileReport[];

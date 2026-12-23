@@ -490,6 +490,13 @@ export function evaluatePrReadiness(
       status: "block",
       detail: `Upstream drift or error detected against ${preflight.base_branch} @ ${preflight.base_sha}.`,
     });
+  } else if (preflight.base_stale) {
+    gates.push({
+      id: "preflight",
+      label: "Source Drift",
+      status: "warn",
+      detail: `Clean against ${preflight.base_branch} @ ${preflight.base_sha}. ${preflight.base_stale}`,
+    });
   } else {
     gates.push({
       id: "preflight",

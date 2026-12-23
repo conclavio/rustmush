@@ -335,6 +335,10 @@ namespace TacSim.UI
             {
                 AddGate(report, "preflight", "Source Drift", "block", $"Upstream drift or error detected against {preflight.BaseBranch} @ {preflight.BaseSha}.");
             }
+            else if (!string.IsNullOrEmpty(preflight.BaseStale))
+            {
+                AddGate(report, "preflight", "Source Drift", "warn", $"Clean against {preflight.BaseBranch} @ {preflight.BaseSha}. {preflight.BaseStale}");
+            }
             else
             {
                 AddGate(report, "preflight", "Source Drift", "pass", $"Clean against {preflight.BaseBranch} @ {preflight.BaseSha}.");
