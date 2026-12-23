@@ -185,14 +185,19 @@ On the World Affairs desk:
 
 - **Factions**: every faction you know of, with your standing. Enter on one
   shows its members, and why you stand with it as you do. A member reads who
-  speaks for it too, and an officer its pools (`help faction`).
+  speaks for it too, and an officer its pools (`help faction`). The end of a
+  long charter and the faction's accounts are in `+faction <name>`, which
+  **Read Charter & Accounts** puts in the box.
 - **Clocks & Map**: who holds which territory, since when, and who contests it.
 - **Compliance**: what you owe, fines too, and the tickets that you opened or
   that are assigned to you. Enter on a debt pays it. Enter on a ticket shows
-  every comment, yours and theirs. Staff find the rest of the queues they work
+  every comment, yours and theirs, in the order in which they were written.
+  `+job/comment <number>=<text>` answers it until it is closed. Staff find the rest of the queues they work
   under **Read Queues** (`+jobs`).
 - **Scene & Intel**: the scene you are in, whose turn it is and how its votes
-  stand, and what your informants told you.
+  stand (`help timestop`), and what your informants told you. A scene that is
+  over stays until another begins, so that you can read who agreed to its end.
+  Staff see the scene of the room they stand in.
 
 On the Squad desk, **Quarters & Relay** has the relays you know of and what a
 message costs (`help relay`), and **Travel & Cmd** the orders and reports you

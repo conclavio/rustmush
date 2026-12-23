@@ -42,6 +42,9 @@ it is about:
 one, and holds two invitations. `the_clients_sample_matches_the_live_frame` in
 `crates/mush-party/tests/e6a_party.rs` holds it to the server in the same way.
 
+`port_trade.json` is the sample of [`port.trade`](#porttrade), and answers a request that names no section, which
+this older feed answers whole. A test in `crates/tacsim/tests/domain_economy/coop.rs` holds it to the server.
+
 Three older feeds have samples there too, each held by a test beside its feed:
 
 | File | Shows | Test |
@@ -785,7 +788,8 @@ has no `params` and no sections.
 
 - **The answer is the scene that the reader is in.** Staff who are in none get the scene of the room they
   stand in, because they can end it, and nothing of that one is pushed to them: ask again after an act.
-  Everybody else gets null.
+  Everybody else gets null. To keep it right for staff, ask again when `ambient.scene` of their room names
+  another scene, or none.
 - **A scene that is over** is pushed with the `status` `"closed"`, and again with each answer that comes
   late, but only to somebody who is in no other scene by then. An answer never has it.
 
