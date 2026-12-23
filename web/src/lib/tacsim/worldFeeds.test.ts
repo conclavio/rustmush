@@ -8,15 +8,19 @@ import {
   contactCards,
   cutLine,
   dossier,
+  emptyLine,
   envelopeCards,
   factionCards,
   fineCards,
+  finesNote,
   holdingLines,
   intelCards,
+  isInScene,
   regionCards,
   relayCards,
   sceneCard,
   sceneIsOver,
+  speaksForLine,
   stanceLines,
   tariffLine,
   ticketCards,
@@ -41,6 +45,7 @@ describe("factions", () => {
     expect(cards[1]).toMatchObject({ name: "Belt Carriers' Cooperative", title: "" });
     // The titles come in a section of their own, and may not be there yet.
     expect(factionCards(network["factions"], null)[0]!.title).toBe("Member");
+    expect(factionCards(one(named, { is_member: undefined }), null)[0]!.title).toBe("Member: unknown");
     expect(factionCards(one(named, { is_hidden: true, standing: null }), null)[0]).toMatchObject({
       isHidden: true,
       standing: null,
@@ -75,8 +80,16 @@ describe("factions", () => {
   });
 
   it("says unknown for what is not there, never none", () => {
-    const old = dossier(one(named, { members: undefined, voices: undefined, resources: undefined, standing: undefined }), null)!;
-    expect(old.lines.slice(3)).toEqual(["Known members: unknown", "Voice of the faction: unknown", "Resource: unknown"]);
+    const missing = { charter: undefined, members: undefined, voices: undefined, resources: undefined, standing: undefined };
+    const old = dossier(one(named, missing), null)!;
+    expect(old.lines.slice(1)).toEqual([
+      "Charter: unknown",
+      "Contracted to Freeport.",
+      "Known members: unknown",
+      "Voice of the faction: unknown",
+      "Resource: unknown",
+    ]);
+    expect(dossier(one(named, { members: null, voices: null, resources: null }), null)!.lines).toHaveLength(3);
     expect(old.standing).toMatchObject({ band: "unknown", score: null });
     expect(old.receipts).toBeNull();
     expect(dossier({ rows: [] }, null)).toBeNull();
@@ -84,7 +97,8 @@ describe("factions", () => {
 
   it("tells a covert member that they are", () => {
     const covert = one(network["my_memberships"], { visibility: "covert", title: "" });
-    expect(dossier(named, covert)!.lines.at(-1)).toBe("Your membership: level 2  (covert — only you and staff know)");
+    expect(dossier(named, null)!.membership).toBe("");
+    expect(dossier(named, covert)!.membership).toBe("Your membership: level 2  (covert — only you and staff know)");
   });
 
   it("lists what a faction holds, and each stance from its side", () => {
@@ -106,9 +120,16 @@ describe("factions", () => {
       ],
     };
     expect(stanceLines("A", stances)).toEqual([
-      "Stance toward B: Hostile (mutual).",
-      "Stance toward C: Allied (unreciprocated).",
-      "D stands Hostile toward it.",
+      "Stance toward B: hostile (mutual).",
+      "Stance toward C: allied (unreciprocated).",
+      "D stands hostile toward it.",
+    ]);
+    // What is looked up in a list that the server cut can be missing from it.
+    expect(stanceLines("Z", { ...stances, truncated: true })).toEqual([
+      "The game did not send every stance, so there can be more.",
+    ]);
+    expect(holdingLines("Z", { rows: [], truncated: true })).toEqual([
+      "The game did not send every region, so it can hold more.",
     ]);
   });
 });
@@ -117,6 +138,8 @@ it("keeps apart a region that nobody holds and one whose holder is unknown", () 
   const card = (values: Row) => regionCards(one(network["regions"], values))[0]!;
   expect(card({ control: [] })).toMatchObject({ holds: [], contested: false });
   expect(card({ control: undefined }).holds).toBeNull();
+  const [hold] = (first(network["regions"])["control"] as Row[]);
+  expect(card({ control: [{ ...hold, contested_by: undefined }] })).toMatchObject({ holds: [{ contestedBy: null }], contested: false });
   expect(card({ footprint: null }).footprint).toBe("");
   expect(card({ footprint: undefined }).footprint).toBe("Map: unknown");
 });
@@ -124,17 +147,35 @@ it("keeps apart a region that nobody holds and one whose holder is unknown", () 
 it("prices a relay only from what the server sent", () => {
   const relays = network["relays"] as Row;
   expect(tariffLine({ ...relays, tariff: undefined })).toBe("Retail tariff: unknown");
+  expect(tariffLine({ ...relays, tariff: {} })).toMatch(/^Paid purchases: unknown\. /);
   const [pair] = (relays["pairs"] as { rows: Row[] }).rows;
   const cards = relayCards({ pairs: { rows: [{ ...pair, service_class: null, service: "suspended", schedule: undefined }] } });
   expect(cards[0]).toMatchObject({ service: "Suspended", serviceClass: "unavailable" });
   expect(cards[0]!.title).toContain("schedule vunknown");
+  expect(cards[0]!.notes).toEqual(["operator.berth Throttled: an unpaid berth (IC 292505)."]);
+  const notes = (can_use: unknown) => relayCards({ pairs: { rows: [{ ...pair, can_use, service_text: null }] } })[0]!.notes;
+  expect([true, false, undefined].map(notes)).toEqual([
+    [], ["You cannot send over this link."], ["Whether you can send over this link: unknown"],
+  ]);
+});
+
+it("names the organization that the reader sends for, and why they may not", () => {
+  expect(speaksForLine(network["relays"])).toBe("");
+  expect(speaksForLine({})).toBe("You speak for: unknown");
+  const { representation } = sample("port_network_operator.json")["relays"] as { representation: Row };
+  expect(speaksForLine({ representation })).toBe("You speak for Malapert Exchange.");
+  const lost = { ...representation, organization_name: null, valid: false, blocked_text: "You may not speak for it." };
+  expect(speaksForLine({ representation: lost })).toBe("You speak for an organization. You may not speak for it.");
 });
 
 it("gives an age by the clock of the answer, and acknowledges only what came in and waits", () => {
   const cards = (values: Row, frame: Row = { ...network, now_ic: 292_517 + 7_500 }) =>
     envelopeCards(one(network["envelopes"], values), frame)[0]!;
-  expect(cards({}).age).toBe("2h05m");
+  expect(cards({}).age).toBe("2h05m (IC)");
   expect(cards({}, {}).age).toBe("unknown");
+  // Staff alone read who gets an order that somebody sent.
+  expect(cards({ direction: "outgoing", recipient_name: "Kira" }).to).toBe("Kira");
+  expect(cards({}).to).toBe("");
   expect(cards({ issuer_name: "Kira" }).from).toBe("Kira");
   expect(cards({}).acknowledge).toEqual({ offered: true, disabled: false, reason: null });
   expect(cards({ state: "acknowledged" }).acknowledge).toBeNull();
@@ -164,25 +205,35 @@ describe("tickets", () => {
     expect(ticketCards(one(list, { status: "in_progress", assignee_name: "God" }))[0]).toMatchObject({
       status: "In progress",
       assignee: "God",
+      isClosed: false,
     });
+    expect(ticketCards(one(list, { status: "denied" }))[0]).toMatchObject({ assignee: "(none)", isClosed: true });
+    expect(ticketCards(one(list, { status: undefined }))[0]).toMatchObject({ status: "Unknown", isClosed: false });
   });
 });
 
-it("takes the fines and the charges that the reader owes, and says whose they are", () => {
+it("takes the fines and the charges that the reader owes and can pay by hand", () => {
   const debts = sample("port_finance.json")["obligations"];
   const fines = (values: Row) => fineCards(one(debts, values));
   expect(fines({})).toEqual([]);
-  expect(fines({ cause: "fine", role: "creditor" })).toEqual([]);
-  expect(fines({ cause: "fine" })[0]).toMatchObject({
+  const fine = { cause: "fine", repeats: false };
+  expect(fines({ ...fine, role: "creditor" })).toEqual([]);
+  expect(fines({ ...fine, is_personal: false, organization_name: "Dock Union" })).toEqual([]);
+  // What repeats is taken from the account by itself.
+  expect(fines({ cause: "charge" })).toEqual([]);
+  expect(fines(fine)[0]).toMatchObject({
     kind: "Fine",
     amount: "5.00cr",
-    owedBy: "",
     pay: { disabled: true, reason: "You owe no debt #51; +debts lists yours." },
   });
-  expect(fines({ cause: "charge", is_personal: false, organization_name: "Dock Union" })[0]).toMatchObject({
+  expect(fines({ ...fine, cause: "charge", can_pay: true, amount_text: undefined })[0]).toMatchObject({
     kind: "Charge",
-    owedBy: "Dock Union",
+    pay: { disabled: true, reason: "The server did not say how much it is." },
   });
+  expect(finesNote(debts)).toBe("You owe no fine and no charge.");
+  expect(finesNote(one(debts, fine))).toBe("");
+  expect(finesNote({ rows: [], truncated: true })).toBe("The game did not send every debt, so there can be more.");
+  expect(finesNote({})).toBe("What is in this list is unknown.");
 });
 
 describe("the scene", () => {
@@ -206,8 +257,13 @@ describe("the scene", () => {
     const paused = (reason: unknown) =>
       sceneCard({ ...scene, status: "paused", nudge_after_s: null, pause_reason: reason }).notes;
     expect(paused("facilitator")).toEqual(["(paused by the facilitator)"]);
-    expect(paused(undefined)).toEqual(["(paused: unknown)"]);
+    expect(paused(undefined)).toEqual(["(why it is paused: unknown)"]);
+    const watched = { ...scene, nudge_after_s: null, observers: [{ id: "#9", name: "Eve" }, { id: "#10", name: "Zed" }] };
+    expect(sceneCard(watched).notes).toEqual(["Observers: Eve, Zed"]);
     expect(sceneIsOver(scene)).toBe(false);
+    expect([isInScene(scene, "#4"), isInScene(scene, "#7"), isInScene({ ...scene, observers: [{ id: "#7" }] }, "#7")]).toEqual([
+      true, false, true,
+    ]);
     expect(sceneIsOver({ ...scene, status: "closed" })).toBe(true);
   });
 });
@@ -227,4 +283,6 @@ it("says what a cut list leaves out", () => {
   expect(cutLine({ rows: [{}], total: 4, truncated: true })).toBe("3 more not shown.");
   expect(cutLine({ rows: [{}], truncated: true })).toBe("There are more, which are not shown.");
   expect(cutLine({ rows: [{}], total: 1, truncated: false })).toBe("");
+  expect(emptyLine({ rows: [] }, "None.")).toBe("None.");
+  expect(emptyLine({}, "None.")).toBe("What is in this list is unknown.");
 });

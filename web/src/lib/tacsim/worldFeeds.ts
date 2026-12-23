@@ -45,6 +45,10 @@ export function cutLine(list: unknown): string {
   return asRow(list)["truncated"] === true ? "There are more, which are not shown." : "";
 }
 
+/** What stands for the rows of a list without any: `empty`, or that the server did not say what is in it. */
+export const emptyLine = (list: unknown, empty: string): string =>
+  listOf(list) === null ? "What is in this list is unknown." : empty;
+
 /** How many rows the server cut from a list. */
 function leftOut(list: unknown): number {
   const { total, truncated } = asRow(list);
@@ -67,6 +71,12 @@ function capital(word: string): string {
 /** How long ago `at` was. Both are seconds on one clock. */
 function since(now: unknown, at: unknown): string {
   return typeof now === "number" && typeof at === "number" ? fmtDuration(now - at) : UNKNOWN;
+}
+
+/** The same by the IC clock, which runs faster than the player's own. */
+function icAge(now: unknown, at: unknown): string {
+  const age = since(now, at);
+  return age === UNKNOWN ? age : `${age} (IC)`;
 }
 
 // ---- Factions -----------------------------------------------------------------------------------
@@ -104,7 +114,7 @@ function standingOf(value: unknown): Standing | null {
 
 export interface FactionCard {
   name: string;
-  /** The reader's title in it, and "" for somebody who is no member. */
+  /** The reader's title in it, "" for somebody who is no member, and "Member: unknown". */
   title: string;
   /** Only staff are told. */
   isHidden: boolean;
@@ -116,7 +126,12 @@ export function factionCards(factions: unknown, memberships: unknown): FactionCa
   const mine = rowsOf(memberships);
   return rowsOf(factions).map((faction) => ({
     name: said(faction["name"]),
-    title: faction["is_member"] === true ? said(membershipIn(mine, faction["name"])?.["title"] ?? "", "Member") : "",
+    title:
+      faction["is_member"] === undefined
+        ? `Member: ${UNKNOWN}`
+        : faction["is_member"] === true
+          ? said(membershipIn(mine, faction["name"])?.["title"] ?? "", "Member")
+          : "",
     isHidden: faction["is_hidden"] === true,
     standing: standingOf(faction["standing"]),
   }));
@@ -139,6 +154,8 @@ export interface Dossier {
    * it, and the end of a long charter. The first line is its name.
    */
   lines: string[];
+  /** The reader's own place in it, and "" for somebody who is no member. It stands below what the faction holds. */
+  membership: string;
   /** Why the reader stands as they do. Null when the server did not say. */
   receipts: Receipt[] | null;
 }
@@ -150,28 +167,24 @@ export function dossier(factions: unknown, memberships: unknown): Dossier | null
   const aliases = names(faction["aliases"]);
   const lines = [`${said(faction["name"])}${aliases.length > 0 ? `  (also known as ${aliases.join(", ")})` : ""}`];
   const charter = said(faction["charter"]);
-  if (charter) lines.push(faction["charter_truncated"] === true ? `${charter}…` : charter);
+  if (faction["charter"] === undefined) lines.push(`Charter: ${UNKNOWN}`);
+  else if (charter) lines.push(faction["charter_truncated"] === true ? `${charter}…` : charter);
   for (const edge of rowsOf(faction["edges"])) {
     lines.push(`${capital(said(edge["kind"]))} ${said(edge["to_faction_name"])}.`);
   }
-  lines.push(...memberLines(faction["members"]));
   // Null is for somebody who may not know them.
+  lines.push(...memberLines(faction["members"]));
   if (faction["voices"] === undefined) lines.push(`Voice of the faction: ${UNKNOWN}`);
   for (const voice of names(faction["voices"])) lines.push(`Voice of the faction: ${voice}`);
   if (faction["resources"] === undefined) lines.push(`Resource: ${UNKNOWN}`);
   for (const pool of rowsOf(faction["resources"])) {
     lines.push(`Resource: ${said(pool["kind"])} = ${said(pool["amount"])}`);
   }
-  const mine = membershipIn(rowsOf(memberships), faction["name"]);
-  if (mine) {
-    const title = said(mine["title"]);
-    const covert = mine["visibility"] === "covert" ? "  (covert — only you and staff know)" : "";
-    lines.push(`Your membership: level ${said(mine["level"])}${title ? `, ${title}` : ""}${covert}`);
-  }
   const receipts = listOf(asRow(faction["standing"])["receipts"]);
   return {
     standing: standingOf(faction["standing"]),
     lines,
+    membership: membershipLine(membershipIn(rowsOf(memberships), faction["name"])),
     receipts:
       receipts?.map((receipt) => ({
         delta: numberIn(receipt["delta"]),
@@ -182,10 +195,17 @@ export function dossier(factions: unknown, memberships: unknown): Dossier | null
   };
 }
 
+function membershipLine(mine: Row | undefined): string {
+  if (!mine) return "";
+  const title = said(mine["title"]);
+  const covert = mine["visibility"] === "covert" ? "  (covert — only you and staff know)" : "";
+  return `Your membership: level ${said(mine["level"])}${title ? `, ${title}` : ""}${covert}`;
+}
+
 function memberLines(members: unknown): string[] {
   const rows = listOf(members);
+  if (members === null || rows?.length === 0) return [];
   if (rows === null) return [`Known members: ${UNKNOWN}`];
-  if (rows.length === 0) return [];
   const lines = rows.map((member) => {
     const title = said(member["title"]);
     // Only officers and staff read a level.
@@ -198,12 +218,15 @@ function memberLines(members: unknown): string[] {
 
 /** What the faction holds, from the regions. */
 export function holdingLines(faction: string, regions: unknown): string[] {
-  return rowsOf(regions).flatMap((region) =>
+  const holds = rowsOf(regions).flatMap((region) =>
     rowsOf(region["control"])
       .filter((hold) => hold["faction_name"] === faction)
       .map((hold) => `Holds ${said(region["name"])} (${said(hold["kind"])}).`),
   );
+  return isCut(regions) ? [...holds, "The game did not send every region, so it can hold more."] : holds;
 }
+
+const isCut = (list: unknown): boolean => asRow(list)["truncated"] === true;
 
 /** The faction's stances and those toward it, each pair of equal ones once. */
 export function stanceLines(faction: string, stances: unknown): string[] {
@@ -214,7 +237,7 @@ export function stanceLines(faction: string, stances: unknown): string[] {
   };
   const sameSide = (a: unknown, b: unknown): boolean =>
     asRow(a)["kind"] === asRow(b)["kind"] && asRow(a)["name"] === asRow(b)["name"];
-  return rows.flatMap((stance) => {
+  const lines = rows.flatMap((stance) => {
     const mine = named(stance["from"]);
     if (!mine && !named(stance["to"])) return [];
     const mutual = rows.some(
@@ -224,12 +247,13 @@ export function stanceLines(faction: string, stances: unknown): string[] {
         sameSide(other["to"], stance["from"]),
     );
     if (!mine && mutual) return [];
-    const word = capital(said(stance["stance"]));
+    const word = said(stance["stance"]);
     const suffix = mutual ? " (mutual)" : stance["stance"] === "allied" ? " (unreciprocated)" : "";
     return mine
       ? [`Stance toward ${said(asRow(stance["to"])["name"])}: ${word}${suffix}.`]
       : [`${said(asRow(stance["from"])["name"])} stands ${word} toward it${suffix}.`];
   });
+  return isCut(stances) ? [...lines, "The game did not send every stance, so there can be more."] : lines;
 }
 
 // ---- Territory ----------------------------------------------------------------------------------
@@ -238,7 +262,8 @@ export interface Hold {
   holder: string;
   kind: string;
   since: string;
-  contestedBy: string[];
+  /** Null when the server did not say. */
+  contestedBy: string[] | null;
 }
 
 export interface RegionCard {
@@ -257,12 +282,12 @@ export function regionCards(regions: unknown): RegionCard[] {
         holder: said(hold["faction_name"]),
         kind: said(hold["kind"]),
         since: said(hold["since_date_text"]),
-        contestedBy: rowsOf(hold["contested_by"]).map((rival) => said(rival["faction_name"])),
+        contestedBy: listOf(hold["contested_by"])?.map((rival) => said(rival["faction_name"])) ?? null,
       })) ?? null;
     return {
       name: said(region["name"]),
       holds,
-      contested: holds?.some((hold) => hold.contestedBy.length > 0) ?? false,
+      contested: holds?.some((hold) => (hold.contestedBy?.length ?? 0) > 0) ?? false,
       footprint: footprintLine(region["footprint"]),
     };
   });
@@ -291,16 +316,32 @@ export function tariffLine(relays: unknown): string {
   if (tariff === null) return "No paid service composed; operator grants only, no payment charged.";
   const price = asRow(tariff);
   const closed =
-    price["is_on_sale"] === false ? "Exchange charter capitalization pending; paid purchases unavailable. " : "";
+    price["is_on_sale"] === false
+      ? "Exchange charter capitalization pending; paid purchases unavailable. "
+      : price["is_on_sale"] === true
+        ? ""
+        : `Paid purchases: ${UNKNOWN}. `;
   return (
     `${closed}Retail tariff: Standard ${said(price["standard_text"])} / Priority ${said(price["priority_text"])} ` +
     `per ${said(price["unit_bytes"])}-byte unit per recipient copy. New traffic defaults to free Deferred.`
   );
 }
 
+/** The organization that the reader sends for, and why nothing goes out when they may not. "" for nobody. */
+export function speaksForLine(relays: unknown): string {
+  const { representation } = asRow(relays);
+  if (representation === null) return "";
+  if (representation === undefined) return `You speak for: ${UNKNOWN}`;
+  const chosen = asRow(representation);
+  const line = `You speak for ${said(chosen["organization_name"], "an organization")}.`;
+  return chosen["valid"] === false ? `${line} ${said(chosen["blocked_text"], UNKNOWN)}` : line;
+}
+
 export interface RelayCard {
   /** The link and its schedule. */
   title: string;
+  /** That the reader cannot send over it, and why the service is less than full. */
+  notes: string[];
   service: string;
   serviceClass: string;
   state: string;
@@ -311,6 +352,14 @@ export const relayPairs = (relays: unknown): unknown => asRow(relays)["pairs"];
 export function relayCards(relays: unknown): RelayCard[] {
   return rowsOf(relayPairs(relays)).map((pair) => ({
     title: `${said(pair["pair"])}: ${scheduleLine(pair["schedule"])}`,
+    notes: [
+      pair["can_use"] === true
+        ? ""
+        : pair["can_use"] === false
+          ? "You cannot send over this link."
+          : `Whether you can send over this link: ${UNKNOWN}`,
+      typeof pair["service_text"] === "string" ? pair["service_text"] : "",
+    ].filter((note) => note !== ""),
     service: capital(said(pair["service"], "unavailable")),
     serviceClass: said(pair["service_class"], "unavailable"),
     state: capital(said(pair["state"])),
@@ -323,10 +372,12 @@ function scheduleLine(value: unknown): string {
   const start = numberIn(schedule["window_start_ic_secs"]);
   const length = numberIn(schedule["window_duration_ic_secs"]);
   const end = start === null || length === null ? UNKNOWN : String(start + length);
+  const open = schedule["window_open"];
+  const now = open === true ? "open" : open === false ? "closed" : UNKNOWN;
   return (
     `schedule v${of("revision")}; Standard admission ${of("standard_delay_ic_secs")} IC seconds once per operator; ` +
     `Deferred admission ${of("deferred_min_ic_secs")}, window ${of("window_start_ic_secs")}..${end} / ` +
-    `${of("window_period_ic_secs")}; aging ${of("aging_ic_secs")}; maximum ${of("max_bytes")} bytes; ` +
+    `${of("window_period_ic_secs")}, now ${now}; aging ${of("aging_ic_secs")}; maximum ${of("max_bytes")} bytes; ` +
     `rate ${of("rate")} units/IC second; burst ${of("burst")} units.`
   );
 }
@@ -338,6 +389,9 @@ export interface EnvelopeCard {
   title: string;
   state: string;
   from: string;
+  /** Who gets what the reader sent. Only staff are told, and "" is for everybody else. */
+  to: string;
+  /** By the IC clock. */
   age: string;
   /** The words of an order, or the contact that a report hands over. */
   words: string;
@@ -358,7 +412,8 @@ export function envelopeCards(envelopes: unknown, frame: Row): EnvelopeCard[] {
       title: `${way} #${id} · Rev ${said(envelope["revision"])}`,
       state: capital(said(envelope["state"])),
       from: said(envelope["issuer_name"], "an unidentified sender"),
-      age: since(frame["now_ic"], envelope["issued_ic"]),
+      to: incoming || envelope["recipient_name"] === undefined ? "" : said(envelope["recipient_name"]),
+      age: icAge(frame["now_ic"], envelope["issued_ic"]),
       words:
         envelope["kind"] === "report"
           ? `Reports contact ${said(envelope["contact"]).slice(0, 12)}`
@@ -377,6 +432,8 @@ export interface TicketCard {
   status: string;
   opener: string;
   assignee: string;
+  /** The server takes no comment on it. False when its status is not there: then the server says it. */
+  isClosed: boolean;
 }
 
 function ticketCard(ticket: Row): TicketCard {
@@ -386,7 +443,8 @@ function ticketCard(ticket: Row): TicketCard {
     queue: said(ticket["queue"]),
     status: capital(said(ticket["status"])),
     opener: said(ticket["opener_name"]),
-    assignee: said(ticket["assignee_name"], "Unassigned"),
+    assignee: said(ticket["assignee_name"], "(none)"),
+    isClosed: ticket["status"] === "resolved" || ticket["status"] === "denied",
   };
 }
 
@@ -438,15 +496,31 @@ export interface FineCard {
   /** What the feed calls it: an inspection's is a fine. A port's own comes as a charge, as a duty does. */
   kind: "Fine" | "Charge";
   amount: string;
-  /** The organization that owes it, and "" for the reader's own. */
-  owedBy: string;
   pay: GateButton;
 }
 
-/** The fines among the debts, and the charges, because the feed does not tell a port's fine from those. */
+/** What stands under the fines of a list of debts, or "": that there are none, or that the server cut the list. */
+export function finesNote(obligations: unknown): string {
+  if (listOf(obligations) === null || isCut(obligations)) {
+    return emptyLine(obligations, "The game did not send every debt, so there can be more.");
+  }
+  return fineCards(obligations).length === 0 ? "You owe no fine and no charge." : "";
+}
+
+/**
+ * The fines among the reader's own debts, and the charges, because the feed does not tell a port's fine
+ * from those. A charge that repeats is taken from the account by itself, so nobody pays it here. What an
+ * organization owes is in the treasury.
+ */
 export function fineCards(obligations: unknown): FineCard[] {
   return rowsOf(obligations)
-    .filter((debt) => debt["role"] === "debtor" && (debt["cause"] === "fine" || debt["cause"] === "charge"))
+    .filter(
+      (debt) =>
+        debt["role"] === "debtor" &&
+        debt["is_personal"] !== false &&
+        debt["repeats"] !== true &&
+        (debt["cause"] === "fine" || debt["cause"] === "charge"),
+    )
     .map((debt) => {
       const amount = said(debt["amount_text"]);
       const pay = gateButton(debt, "can_pay");
@@ -454,9 +528,11 @@ export function fineCards(obligations: unknown): FineCard[] {
         id: said(debt["id"]),
         kind: debt["cause"] === "fine" ? "Fine" : "Charge",
         amount,
-        owedBy: debt["is_personal"] === false ? said(debt["organization_name"], "an organization") : "",
         // Nobody pays what they were not told (Q-53-7).
-        pay: amount === UNKNOWN ? { ...pay, disabled: true } : pay,
+        pay:
+          amount === UNKNOWN
+            ? { ...pay, disabled: true, reason: pay.reason ?? "The server did not say how much it is." }
+            : pay,
       };
     });
 }
@@ -468,7 +544,7 @@ export interface SceneCard {
   status: string;
   paused: boolean;
   turn: string;
-  /** Why it is paused and what is asked of the one whose turn it is. */
+  /** Why it is paused, what is asked of the one whose turn it is, and who watches. */
   notes: string[];
   participants: { name: string; isCurrentTurn: boolean }[];
   /** How many gave which answer, and for the facilitator who did. */
@@ -478,6 +554,13 @@ export interface SceneCard {
 /** The last frame of a scene goes to everybody who was in it, and then there is none to act in. */
 export const sceneIsOver = (scene: unknown): boolean => asRow(scene)["status"] === "closed";
 
+/** Whether `character` is in it. Staff get the scene of their room too, and nobody leaves one that they are not in. */
+export function isInScene(scene: unknown, character: string | null): boolean {
+  const { participants, observers } = asRow(scene);
+  if (participants === undefined) return true;
+  return [...rowsOf(participants), ...rowsOf(observers)].some((who) => who["id"] === character);
+}
+
 /**
  * What somebody reads who is in no scene. `glance` is the scene that the room shows to everybody who
  * looks, and `last` is the reader's own that is over.
@@ -485,8 +568,8 @@ export const sceneIsOver = (scene: unknown): boolean => asRow(scene)["status"] =
 export function noSceneLine(glance: unknown, last: unknown): string {
   const id = asRow(glance)["id"];
   return id === undefined || id === asRow(last)["id"]
-    ? "No active timestop scene in this room. Freeze the room into structured turn order to coordinate a scene."
-    : "A scene ran in this room when you last looked, and you are not in it.";
+    ? "You are not in a scene. Start Timestop freezes the room into a turn order."
+    : "You are not in the scene of this room. The room showed it when you last looked, and it can be over by now.";
 }
 
 export function sceneCard(scene: unknown): SceneCard {
@@ -504,12 +587,14 @@ export function sceneCard(scene: unknown): SceneCard {
   } else if (frame["pause_reason"] === "facilitator") {
     notes.push("(paused by the facilitator)");
   } else if (status === "paused") {
-    notes.push(`(paused: ${UNKNOWN})`);
+    notes.push(`(why it is paused: ${UNKNOWN})`);
   }
   const nudge = numberIn(frame["nudge_after_s"]);
   if (nudge !== null) {
     notes.push(`Nudge: the current actor is asked to pass or hold after ${Math.floor(nudge / 60)} min on their turn.`);
   }
+  const watching = rowsOf(frame["observers"]).map((who) => said(who["name"]));
+  if (watching.length > 0) notes.push(`Observers: ${watching.join(", ")}`);
   return {
     title: `${said(frame["title"], "Active Scene")} (#${said(frame["id"])})`,
     status: capital(status),

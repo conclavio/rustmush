@@ -462,6 +462,7 @@
     contactCards,
     CONTACTS_FEED,
     cutLine,
+    emptyLine,
     envelopeCards,
     EVERY_ENVELOPE,
     NETWORK_FEED,
@@ -8487,7 +8488,7 @@
                       </div>
                       {#if cutLine(contacts)}<p class="muted">{cutLine(contacts)}</p>{/if}
                     {:else}
-                      <p class="muted">You hold no sensor contacts on this platform.</p>
+                      <p class="muted">{emptyLine(contacts, "You hold no contacts.")}</p>
                     {/if}
                   {/snippet}
                 </PortSection>
@@ -8505,7 +8506,7 @@
                             <div class="order-card-head">
                               <strong>{env.title}</strong>
                               <span class="badge">{env.state}</span>
-                              <span class="muted">{env.age} · from {env.from}</span>
+                              <span class="muted">{env.age} · from {env.from}{env.to ? ` to ${env.to}` : ""}</span>
                               {#if env.acknowledge?.offered}
                                 <button
                                   type="button"
@@ -8524,7 +8525,7 @@
                       </div>
                       {#if cutLine(envelopes)}<p class="muted">{cutLine(envelopes)}</p>{/if}
                     {:else}
-                      <p class="muted">No propagation traffic envelopes visible.</p>
+                      <p class="muted">{emptyLine(envelopes, "No traffic.")}</p>
                     {/if}
                   {/snippet}
                 </PortSection>

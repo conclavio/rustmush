@@ -456,7 +456,7 @@ describe("TacsimWorldModal on the feeds", () => {
       "Voice of the faction: Old Marrow",
       "Resource: influence.docks = 4",
       "Your membership: level 2, Agent",
-      "Stance toward Night Lines: Hostile.",
+      "Stance toward Night Lines: hostile.",
       "+6 A haul delivered. haul:4001",
     ]) {
       expect(body()).toContain(line);
@@ -499,7 +499,7 @@ describe("TacsimWorldModal on the feeds", () => {
   });
 
   it("pays a fine from its gate, on the second press, and then reads the debts again", async () => {
-    const row = { id: 44, cause: "fine", amount_text: "500.00cr", can_pay: true, pay_blocked_text: null };
+    const row = { id: 44, cause: "fine", repeats: false, amount_text: "500.00cr", can_pay: true, pay_blocked_text: null };
     changeRow("port.finance", "obligations", row);
     await open(/Record & Tickets/);
     await press("Pay Fine #44 (500.00cr)");
@@ -520,7 +520,8 @@ describe("TacsimWorldModal on the feeds", () => {
   it("lists no berth fee among the fines, and pays nothing whose amount it was not told", async () => {
     await open(/Record & Tickets/);
     expect(buttons().filter((name) => name.startsWith("Pay"))).toEqual([]);
-    changeRow("port.finance", "obligations", { cause: "charge", can_pay: true, amount_text: undefined });
+    expect(body()).toContain("You owe no fine and no charge.");
+    changeRow("port.finance", "obligations", { cause: "charge", repeats: false, can_pay: true, amount_text: undefined });
     await press("Refresh");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Pay Charge #51 (unknown)" }).disabled).toBe(true);
   });
@@ -532,13 +533,53 @@ describe("TacsimWorldModal on the feeds", () => {
     expect(body()).toContain("Ticket #1 [REQ] — Rig lamp");
     expect(body()).toContain("#1 Digger 30s ago The mast lamp is out. #2 God 12s ago Swap it at the Ceres yard.");
     server.asked.length = 0;
-    await fireEvent.input(screen.getByLabelText("Ticket comment reply"), { target: { value: "Done, thank you" } });
-    await press("Reply");
+    await fireEvent.input(box(), { target: { value: "Done, thank you" } });
+    // It goes out once, and stays in the box until the thread has it.
+    await press("Reply", 0);
+    expect(box().value).toBe("Done, thank you");
+    await fireEvent.click(reply());
     expect(server.commands).toEqual(["+job/comment #1=Done, thank you"]);
+    ticket().comments.rows.push({ who_name: "Ann", at_utc: 5_122, text: "Done, thank you" });
+    await pass();
     expect(asked()).toEqual([
       { sections: ["tickets"], include_closed_tickets: true },
       { sections: ["tickets"], ticket_id: 1 },
     ]);
+    expect(box().value).toBe("");
+  });
+
+  const box = () => screen.getByLabelText<HTMLInputElement>("Ticket comment reply");
+  const reply = () => screen.getByRole<HTMLButtonElement>("button", { name: "Reply" });
+  const ticket = () =>
+    (server.named["ticket_id"]!["tickets"] as { rows: { status: string; comments: { rows: object[] } }[] }).rows[0]!;
+
+  it("keeps the words of a reply that was refused, and offers none on a closed ticket", async () => {
+    await open(/Record & Tickets/);
+    await press(/^#1 Rig lamp/);
+    await fireEvent.input(box(), { target: { value: "It broke again" } });
+    // Staff close it while the thread is on the screen, and no hint says so.
+    ticket().status = "resolved";
+    await press("Reply");
+    expect(body()).toContain("This ticket is closed and takes no reply. File a new request if you need more.");
+    expect(box().value).toBe("It broke again");
+    expect(reply().disabled).toBe(true);
+    // Words for one ticket do not go to another, and a closed one has no box for new ones.
+    changeRow("port.operations", "tickets", { id: 2 });
+    await press("Refresh");
+    await press(/^#2 Rig lamp/);
+    expect(screen.queryByLabelText("Ticket comment reply")).toBeNull();
+  });
+
+  it("lets a reply go out again when nobody told what became of it", async () => {
+    await open(/Record & Tickets/);
+    await press(/^#1 Rig lamp/);
+    await fireEvent.input(box(), { target: { value: "Thank you" } });
+    server.silent = true;
+    await press("Reply", GATHER_MS + ANSWER_MS);
+    expect(reply().disabled).toBe(true);
+    await pass(ANSWER_MS);
+    expect(reply().disabled).toBe(false);
+    expect(box().value).toBe("Thank you");
   });
 
   it("shows the facilitator who gave which consent, and a participant only the counts", async () => {
@@ -564,6 +605,11 @@ describe("TacsimWorldModal on the feeds", () => {
   it("acts on the scene, asks for it again, and says when there is none", async () => {
     await open(/Scene & Recap/);
     server.asked.length = 0;
+    // Staff have the scene of the room where they stand. They drive it, and are not in it to leave it.
+    expect(buttons()).not.toContain("Leave");
+    server.app.session.character = { id: "#4", name: "Ann" };
+    await tick();
+    expect(buttons()).toContain("Leave");
     await press("Next Turn");
     expect(server.commands).toEqual(["+timestop/next"]);
     expect(server.asked).toEqual([{ feed: "scenes", params: {} }]);
@@ -574,7 +620,7 @@ describe("TacsimWorldModal on the feeds", () => {
     expect(server.commands.at(-1)).toBe("+timestop/end");
     await pass();
     expect(buttons()).toContain("Start Timestop");
-    expect(body()).toContain("No active timestop scene in this room.");
+    expect(body()).toContain("You are not in a scene. Start Timestop freezes the room into a turn order.");
   });
 
   it("shows the facilitator who agreed with the end of a scene, and nothing to do in it", async () => {
@@ -592,7 +638,7 @@ describe("TacsimWorldModal on the feeds", () => {
     server.deliver("panel", { feed: "scenes", kind: "keyframe", data });
     await press("Refresh");
     expect(body()).toContain("Timestop in The Tap Room (#0) Closed Turn Order");
-    expect(body()).toContain("end: 1 agree Ann — agree (round 1) No active timestop scene in this room.");
+    expect(body()).toContain("end: 1 agree Ann — agree (round 1) You are not in a scene.");
     expect(body()).not.toContain("'s turn.");
     expect(buttons()).toContain("Start Timestop");
     for (const act of ["Next Turn", "Pause", "Rewind", "Leave", "End Scene"]) expect(buttons()).not.toContain(act);
@@ -602,8 +648,8 @@ describe("TacsimWorldModal on the feeds", () => {
     server.frames["scenes"] = null;
     lookAtTheScene();
     await open(/Scene & Recap/);
-    expect(body()).toContain("A scene ran in this room when you last looked, and you are not in it.");
-    expect(body()).not.toContain("No active timestop scene");
+    expect(body()).toContain("You are not in the scene of this room. The room showed it when you last looked");
+    expect(body()).not.toContain("You are not in a scene.");
   });
 
   it("reads the intel log, narrows it, and clears the player's own on the second press", async () => {

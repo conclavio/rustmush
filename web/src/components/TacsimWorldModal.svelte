@@ -8,7 +8,7 @@
   import PortSection from "./PortSection.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
-  import { WHOLE, type FeedParams, type Shown } from "$lib/stores/portFeeds.svelte";
+  import { WHOLE, type FeedParams, type SectionView, type Shown } from "$lib/stores/portFeeds.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import {
     buildEndUserApplyCommand,
@@ -36,13 +36,16 @@
   import {
     cutLine,
     dossier,
+    emptyLine,
     EVERY_TICKET,
     factionCards,
     fineCards,
     FINANCE_FEED,
+    finesNote,
     holdingLines,
     INTEL_FEED,
     intelCards,
+    isInScene,
     NETWORK_FEED,
     noSceneLine,
     OPERATIONS_FEED,
@@ -266,11 +269,44 @@
     reqBody = "";
   }
 
+  /** One box serves every ticket: words for the last one must not go to this one. */
+  function selectTicket(id: string): void {
+    if (id !== selectedTicket) {
+      replyBody = "";
+      replySent = null;
+    }
+    selectedTicket = id;
+  }
+
+  const thread = $derived(app.portFeeds.view(OPERATIONS_FEED, "tickets", ofTicket));
+  /**
+   * What went out from the reply box. It stays there until the thread has it, because the server can refuse
+   * it: no hint says that somebody closed the ticket meanwhile.
+   */
+  let replySent = $state.raw<string | null>(null);
+  /** The trouble of the thread as the reply went out. A later one means that nobody knows what became of it. */
+  let troubleBefore: unknown = null;
+  const troubleOf = (view: SectionView): unknown =>
+    view.state === "data" ? view.trouble : view.state === "no_answer" || view.state === "refused" ? view : null;
+  const replyIsOut = $derived(replySent !== null);
+  $effect(() => {
+    if (replySent === null) return;
+    if (thread.state === "data" && !thread.old) {
+      const taken = ticketThread(thread.data, thread.frame)?.comments?.some(({ text }) => text === replySent);
+      if (taken && replyBody.trim() === replySent) replyBody = "";
+      replySent = null;
+    } else {
+      const trouble = troubleOf(thread);
+      if (trouble !== null && trouble !== troubleBefore) replySent = null;
+    }
+  });
+
   function submitTicketReply(): void {
     const cmd = buildTicketCommentCommand(selectedTicket, replyBody);
-    if (!cmd) return;
+    if (!cmd || replyIsOut) return;
     act(cmd, OPERATIONS_FEED, "tickets");
-    replyBody = "";
+    troubleBefore = troubleOf(thread);
+    replySent = replyBody.trim();
   }
 
   function endUserLabel(status: EndUserRegistryStatus): string {
@@ -442,9 +478,11 @@
         <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("rewind")}>
           Rewind
         </button>
-        <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("leave")}>
-          {twice.armed(buildTimestopCommand("leave"), SCENE_ENDS.leave) ? "Confirm Leave?" : "Leave"}
-        </button>
+        {#if isInScene(scene, app.session.character?.id ?? null)}
+          <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("leave")}>
+            {twice.armed(buildTimestopCommand("leave"), SCENE_ENDS.leave) ? "Confirm Leave?" : "Leave"}
+          </button>
+        {/if}
         <button type="button" class="wm-btn-close" onclick={() => runTimestop("end")}>
           {twice.armed(buildTimestopCommand("end"), SCENE_ENDS.end) ? "Confirm End Scene?" : "End Scene"}
         </button>
@@ -563,7 +601,7 @@
             {#snippet children(factions)}
               {@const cards = factionCards(factions, memberships)}
               {#if cards.length === 0}
-                <div class="wm-empty">No factions are known.</div>
+                <div class="wm-empty">{emptyLine(factions, "No factions are known.")}</div>
               {:else}
                 <div class="wm-card-list">
                   {#each cards as fac, i (i)}
@@ -627,38 +665,40 @@
                   <PortSection view={app.portFeeds.view(NETWORK_FEED, "regions")} onRefresh={refreshFeeds}>
                     {#snippet children(regions)}
                       {@render told(holdingLines(selectedFaction, regions), false)}
-                      {@render cut(regions)}
                     {/snippet}
                   </PortSection>
+                  {#if one.membership}{@render told([one.membership], false)}{/if}
                   <PortSection view={app.portFeeds.view(NETWORK_FEED, "stances")} onRefresh={refreshFeeds}>
                     {#snippet children(stances)}
                       {@render told(stanceLines(selectedFaction, stances), false)}
-                      {@render cut(stances)}
                     {/snippet}
                   </PortSection>
 
-                  <div class="wm-subhead">Standing Cause Receipts</div>
-                  {#if one.receipts === null}
-                    <div class="wm-empty compact">{UNKNOWN}</div>
-                  {:else if one.receipts.length === 0}
-                    <div class="wm-empty compact">
-                      No recorded standing receipts yet for {selectedFaction}.
-                    </div>
-                  {:else}
-                    <div class="wm-receipts">
-                      {#each one.receipts as rec, i (i)}
-                        <div class="wm-receipt" class:voided={rec.voided}>
-                          <span class="wm-delta" class:pos={(rec.delta ?? 0) > 0} class:neg={(rec.delta ?? 0) < 0}>
-                            {formatSigned(rec.delta)}
-                          </span>
-                          <span class="wm-receipt-reason">{rec.reason}</span>
-                          <span class="wm-receipt-cause">{rec.cause}</span>
-                          {#if rec.voided}
-                            <span class="wm-badge muted">Voided</span>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
+                  <!-- A faction that keeps itself hidden tells nobody where they stand. -->
+                  {#if one.standing}
+                    <div class="wm-subhead">Standing Cause Receipts</div>
+                    {#if one.receipts === null}
+                      <div class="wm-empty compact">{UNKNOWN}</div>
+                    {:else if one.receipts.length === 0}
+                      <div class="wm-empty compact">
+                        No recorded standing receipts yet for {selectedFaction}.
+                      </div>
+                    {:else}
+                      <div class="wm-receipts">
+                        {#each one.receipts as rec, i (i)}
+                          <div class="wm-receipt" class:voided={rec.voided}>
+                            <span class="wm-delta" class:pos={(rec.delta ?? 0) > 0} class:neg={(rec.delta ?? 0) < 0}>
+                              {formatSigned(rec.delta)}
+                            </span>
+                            <span class="wm-receipt-reason">{rec.reason}</span>
+                            <span class="wm-receipt-cause">{rec.cause}</span>
+                            {#if rec.voided}
+                              <span class="wm-badge muted">Voided</span>
+                            {/if}
+                          </div>
+                        {/each}
+                      </div>
+                    {/if}
                   {/if}
                 {/if}
               {/snippet}
@@ -766,7 +806,7 @@
             {#snippet children(regions)}
               {@const cards = regionCards(regions)}
               {#if cards.length === 0}
-                <div class="wm-empty">No corridor territories are currently mapped.</div>
+                <div class="wm-empty">{emptyLine(regions, "No territory is mapped.")}</div>
               {:else}
                 <div class="wm-card-list">
                   {#each cards as region, i (i)}
@@ -789,9 +829,9 @@
                           <span class="wm-badge muted">{hold.kind}</span>
                           <span class="wm-hold-since">since {hold.since}</span>
                         </div>
-                        {#if hold.contestedBy.length > 0}
+                        {#if hold.contestedBy === null || hold.contestedBy.length > 0}
                           <div class="wm-hold-contest">
-                            Contested by: {hold.contestedBy.join(", ")}
+                            Contested by: {hold.contestedBy?.join(", ") ?? UNKNOWN}
                           </div>
                         {/if}
                       {/each}
@@ -829,12 +869,11 @@
                     >
                       {armed ? "Confirm Pay" : `Pay ${fine.kind}`} #{fine.id} ({fine.amount})
                     </button>
-                    {#if fine.owedBy}<span class="wm-card-sub">Owed by {fine.owedBy}.</span>{/if}
                     {#if fine.pay.reason}<span class="wm-card-sub">{fine.pay.reason}</span>{/if}
                   </div>
                 {/if}
               {/each}
-              {@render cut(obligations)}
+              {#if finesNote(obligations)}<div class="wm-card-sub">{finesNote(obligations)}</div>{/if}
             {/snippet}
           </PortSection>
 
@@ -927,7 +966,10 @@
               {@const cards = ticketCards(tickets)}
               {#if cards.length === 0}
                 <div class="wm-empty compact">
-                  You have opened no ticket, and none is assigned to you. Use the form above to file one.
+                  {emptyLine(
+                    tickets,
+                    "You have opened no ticket, and none is assigned to you. Use the form above to file one.",
+                  )}
                 </div>
               {:else}
                 <div class="wm-card-list">
@@ -936,7 +978,7 @@
                       type="button"
                       class="wm-faction-card"
                       class:selected={selectedTicket === ticket.id}
-                      onclick={() => (selectedTicket = ticket.id)}
+                      onclick={() => selectTicket(ticket.id)}
                     >
                       <div class="wm-card-top">
                         <span class="wm-card-name">#{ticket.id} {ticket.title}</span>
@@ -964,7 +1006,7 @@
           </PortSection>
 
           {#if selectedTicket}
-            <PortSection view={app.portFeeds.view(OPERATIONS_FEED, "tickets", ofTicket)} onRefresh={refreshFeeds}>
+            <PortSection view={thread} onRefresh={refreshFeeds}>
               {#snippet children(tickets, frame)}
                 {@const ticket = ticketThread(tickets, frame)}
                 {#if !ticket}
@@ -982,9 +1024,9 @@
                   </div>
 
                   {#if ticket.comments === null}
-                    <div class="wm-empty compact">{UNKNOWN}</div>
+                    <div class="wm-empty compact">Comments: {UNKNOWN}</div>
                   {:else if ticket.comments.length === 0}
-                    <div class="wm-empty compact">No comments on this ticket yet.</div>
+                    <div class="wm-empty compact">No comments.</div>
                   {:else}
                     <div class="wm-receipts">
                       {#each ticket.comments as c, i (i)}
@@ -1001,33 +1043,40 @@
                       {/each}
                     </div>
                   {/if}
+                  {#if ticket.isClosed}
+                    <div class="wm-card-sub">
+                      This ticket is closed and takes no reply. File a new request if you need more.
+                    </div>
+                  {/if}
+                  <!-- Words that the server refused stay to be read, also when the ticket was closed meanwhile. -->
+                  {#if !ticket.isClosed || replyBody}
+                    <form
+                      class="wm-reply-bar"
+                      onsubmit={(e) => {
+                        e.preventDefault();
+                        submitTicketReply();
+                      }}
+                    >
+                      <input
+                        type="text"
+                        class="wm-input"
+                        maxlength="500"
+                        placeholder={`Reply on ticket #${selectedTicket}...`}
+                        aria-label="Ticket comment reply"
+                        bind:value={replyBody}
+                      />
+                      <button
+                        type="submit"
+                        class="wm-btn-accent"
+                        disabled={ticket.isClosed || replyIsOut || !replyBody.trim()}
+                      >
+                        Reply
+                      </button>
+                    </form>
+                  {/if}
                 {/if}
               {/snippet}
             </PortSection>
-
-            <form
-              class="wm-reply-bar"
-              onsubmit={(e) => {
-                e.preventDefault();
-                submitTicketReply();
-              }}
-            >
-              <input
-                type="text"
-                class="wm-input"
-                maxlength="500"
-                placeholder={`Reply on ticket #${selectedTicket}...`}
-                aria-label="Ticket comment reply"
-                bind:value={replyBody}
-              />
-              <button
-                type="submit"
-                class="wm-btn-accent"
-                disabled={!replyBody.trim()}
-              >
-                Reply
-              </button>
-            </form>
           {/if}
         </section>
       </div>
@@ -1101,7 +1150,12 @@
               {@const cards = intelCards(intel, Date.now() / 1_000, intelSubject)}
               {#if cards.length === 0}
                 <div class="wm-empty compact">
-                  {intelSubject ? `No intel on file about ${intelSubject}.` : "No informant intel records on file yet."}
+                  {emptyLine(
+                    (intel as { records?: unknown }).records,
+                    intelSubject
+                      ? `No intel on file about ${intelSubject}.`
+                      : "You have no intel on file. Your informants report here when they have something to tell you.",
+                  )}
                 </div>
               {:else}
                 <div class="wm-card-list">

@@ -72,11 +72,13 @@
   } from "$lib/tacsim/fieldAndRigs";
   import {
     cutLine,
+    emptyLine,
     envelopeCards,
     EVERY_ENVELOPE,
     NETWORK_FEED,
     relayCards,
     relayPairs,
+    speaksForLine,
     tariffLine,
   } from "$lib/tacsim/worldFeeds";
 
@@ -822,8 +824,9 @@
           {#snippet children(relays)}
             {@const links = relayCards(relays)}
             <div class="sq-sub">{tariffLine(relays)}</div>
+            {#if speaksForLine(relays)}<div class="sq-sub">{speaksForLine(relays)}</div>{/if}
             {#if links.length === 0}
-              <div class="sq-empty">No discoverable relay links reported yet.</div>
+              <div class="sq-empty">{emptyLine(relayPairs(relays), "No public relay service.")}</div>
             {:else}
               <div class="sq-list">
                 {#each links as link, i (i)}
@@ -843,6 +846,7 @@
                       </div>
                     </div>
                     <div class="sq-sub">Link state: {link.state}</div>
+                    {#each link.notes as note, ni (ni)}<div class="sq-sub">{note}</div>{/each}
                   </div>
                 {/each}
               </div>
@@ -1345,7 +1349,7 @@
         <PortSection view={envelopeView} onRefresh={refreshFeeds}>
           {#snippet children(list)}
             {#if envelopes.length === 0}
-              <div class="sq-empty">No issued or received command envelopes yet.</div>
+              <div class="sq-empty">{emptyLine(list, "No traffic.")}</div>
             {:else}
               <div class="sq-list">
                 {#each envelopes as env, i (i)}
@@ -1363,7 +1367,7 @@
                             {env.state}
                           </span>
                         </div>
-                        <div class="sq-sub">From {env.from} · Age {env.age}</div>
+                        <div class="sq-sub">From {env.from}{env.to ? ` to ${env.to}` : ""} · Age {env.age}</div>
                         <div class="sq-sub">{env.words}</div>
                       </div>
                       {#if env.acknowledge?.offered}

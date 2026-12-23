@@ -553,8 +553,9 @@ describe("orders, relays and contacts on the feeds", () => {
       "Retail tariff: Standard 1.00cr / Priority 5.00cr per 128-byte unit per recipient copy. New traffic defaults to free Deferred.",
     );
     expect(squad()).toContain(
-      "luna_ceres: schedule v0; Standard admission 60 IC seconds once per operator; Deferred admission 7200, window 0..3600 / 86400; aging 300; maximum 1024 bytes; rate 8 units/IC second; burst 8 units. deferred Throttled Link state: Live",
+      "luna_ceres: schedule v0; Standard admission 60 IC seconds once per operator; Deferred admission 7200, window 0..3600 / 86400, now closed; aging 300; maximum 1024 bytes; rate 8 units/IC second; burst 8 units. deferred Throttled Link state: Live operator.berth Throttled: an unpaid berth (IC 292505).",
     );
+    expect(squad().split("You cannot send over this link.")).toHaveLength(2);
     const relays = server.frames["port.network"]!["relays"] as { tariff: object | null };
     relays.tariff = { ...relays.tariff, is_on_sale: false };
     await press("Refresh");
@@ -566,9 +567,9 @@ describe("orders, relays and contacts on the feeds", () => {
 
   it("acknowledges an order from its gate, and asks for the orders again", async () => {
     await open("squad", /Seats & Orders/);
-    expect(squad()).toContain('Standing Order #2 · Rev 1 Delivered From an unidentified sender · Age 0s "Load the passengers first."');
-    expect(squad()).toContain("In #3 · Rev 1 Delivered From an unidentified sender · Age 0s Reports contact d1d1d1d1d1d1");
-    expect(squad()).toContain('Out #1 · Rev 1 Transmitted From Captain · Age 0s "Hold the berth."');
+    expect(squad()).toContain('Standing Order #2 · Rev 1 Delivered From an unidentified sender · Age 0s (IC) "Load the passengers first."');
+    expect(squad()).toContain("In #3 · Rev 1 Delivered From an unidentified sender · Age 0s (IC) Reports contact d1d1d1d1d1d1");
+    expect(squad()).toContain('Out #1 · Rev 1 Transmitted From Captain · Age 0s (IC) "Hold the berth."');
     expect(screen.getByRole("button", { name: /Seats & Orders/ }).textContent).toContain("2 ack");
     // Nobody acknowledges what they sent.
     expect(acks().map((button) => button.disabled)).toEqual([false, false]);
