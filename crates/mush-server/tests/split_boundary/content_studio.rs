@@ -260,7 +260,8 @@ async fn content_studio_ipc_roundtrip_over_split_gateway_link() {
         panic!("expected Document response, got {read_resp:?}");
     };
     assert_eq!(id, "tacsim.crew.ceres");
-    assert_eq!(latched_version, Some(2));
+    let shipped = content["manifest"]["version"].as_u64().expect("a version");
+    assert_eq!(latched_version.map(u64::from), Some(shipped));
 
     // 3. Assist over the split IPC boundary
     let assist_resp = invoke_over_ipc(
@@ -287,8 +288,8 @@ async fn content_studio_ipc_roundtrip_over_split_gateway_link() {
         .to_string();
     assert!(!assisted_speech.is_empty());
 
-    // 4. Bump version to 3, relocate npc.ilya_mendes to room.c15_maintenance, and Check
-    content["manifest"]["version"] = json!(3);
+    // 4. Raise the version, relocate npc.ilya_mendes to room.c15_maintenance, and Check
+    content["manifest"]["version"] = json!(shipped + 1);
     content["entries"]["npc.ilya_mendes"]["def"]["room"] = json!("room.c15_maintenance");
     content["entries"]["npc.ilya_mendes"]["def"]["profile"]["speech_style"] =
         Value::String(assisted_speech.clone());
@@ -343,7 +344,7 @@ async fn content_studio_ipc_roundtrip_over_split_gateway_link() {
         pub_refusals.is_empty(),
         "publish refusals: {pub_refusals:?}"
     );
-    assert_eq!(version, 3);
+    assert_eq!(u64::from(version), shipped + 1);
     assert!(
         summary.contains("1 relocated"),
         "expected summary to report NPC relocation, got: {summary}"
