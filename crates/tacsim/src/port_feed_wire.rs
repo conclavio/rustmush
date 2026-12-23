@@ -34,12 +34,17 @@ pub(crate) const NO_CAP: usize = usize::MAX;
 pub(crate) struct Sections(Option<Vec<String>>);
 
 impl Sections {
-    fn asks(&self, name: &str) -> bool {
+    pub(crate) fn asks(&self, name: &str) -> bool {
         self.0.iter().flatten().any(|asked| asked == name)
     }
 
-    /// The same, or all of `known` when the list is left out.
-    #[cfg(test)]
+    /// Whether the request has no list of sections, not even an empty one.
+    pub(crate) const fn left_out(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// The same, or all of `known` when the list is left out. The clients of `port.trade` are
+    /// older than its sections, and read them all.
     pub(crate) fn or_all(self, known: &[&str]) -> Self {
         let all = || known.iter().map(|name| (*name).to_owned()).collect();
         Self(Some(self.0.unwrap_or_else(all)))
@@ -156,6 +161,15 @@ pub(crate) struct FeedFrame<'a> {
 }
 
 impl<'a> FeedFrame<'a> {
+    /// A frame with nothing in it yet, for a feed that has a header of its own.
+    pub(crate) fn empty(sections: &'a Sections, venue: Option<MarketId>) -> Self {
+        Self {
+            data: Map::new(),
+            sections,
+            venue,
+        }
+    }
+
     pub(crate) fn open(
         w: &World,
         actor: ObjId,
@@ -164,11 +178,7 @@ impl<'a> FeedFrame<'a> {
         sections: &'a Sections,
     ) -> Self {
         let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
-        let mut frame = Self {
-            data: Map::new(),
-            sections,
-            venue,
-        };
+        let mut frame = Self::empty(sections, venue);
         frame.put("schema", json!({ "id": feed, "version": version }));
         frame.put("enabled", json!(true));
         frame.put("now_ic", json!(w.world_ic_now().at));

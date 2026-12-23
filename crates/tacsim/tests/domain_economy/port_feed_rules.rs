@@ -424,3 +424,75 @@ fn an_empty_request_gets_the_header_alone() {
         assert_eq!(frame["port"], "ceres_port", "{feed}");
     }
 }
+
+/// **`port.trade` takes `sections` too** (doc 53c §3.1). Its clients are older than that, so a
+/// request without the list gets every section and no other key than before. One that has it gets the
+/// header and what it names, each just as the whole frame has it.
+#[test]
+fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
+    let mut rig = stocked();
+    let captain = captain_at_the_exchange(&mut rig);
+    let feed = tacsim::client_sync::PORT_TRADE_FEED;
+    let whole = pull(&mut rig, captain, feed, json!({}));
+    assert_eq!(
+        keys(&whole),
+        [
+            "aboard_docked_port",
+            "balance_minor",
+            "balance_text",
+            "berth",
+            "enabled",
+            "listings",
+            "locker",
+            "market_bulletins",
+            "next_after",
+            "open_quotes",
+            "port_name",
+            "schema",
+            "ship",
+            "simulator",
+            "venue",
+        ]
+    );
+    assert!(whole["ship"].is_object(), "{whole}");
+    assert!(!whole["listings"].as_array().expect("a page").is_empty());
+    let unlisted = json!({ "sections": null });
+    assert_eq!(pull(&mut rig, captain, feed, unlisted), whole);
+
+    let header = [
+        "aboard_docked_port",
+        "balance_minor",
+        "balance_text",
+        "enabled",
+        "params",
+        "port_name",
+        "schema",
+        "venue",
+    ];
+    for (section, sent) in [
+        ("", &[][..]),
+        ("listings", &["listings", "next_after"]),
+        ("open_quotes", &["open_quotes"]),
+        ("market_bulletins", &["market_bulletins"]),
+        ("ship", &["ship"]),
+        ("locker", &["locker"]),
+        ("berth", &["berth"]),
+        ("simulator", &["simulator"]),
+    ] {
+        let named: Vec<&str> = section.split_whitespace().collect();
+        let asked = json!({ "sections": named });
+        let frame = pull(&mut rig, captain, feed, asked.clone());
+        assert_eq!(frame["params"], asked);
+        let mut all = [&header[..], sent].concat();
+        all.sort_unstable();
+        assert_eq!(keys(&frame), all, "{section}");
+        for key in all.into_iter().filter(|key| *key != "params") {
+            assert_eq!(frame[key], whole[key], "{section}: {key}");
+        }
+    }
+    let unknown = json!({ "sections": ["no_such_section"] });
+    assert_eq!(
+        crate::support::query(&mut rig.tw, captain, feed, unknown),
+        None
+    );
+}

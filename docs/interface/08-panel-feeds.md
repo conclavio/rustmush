@@ -450,9 +450,12 @@ A frame that is too large even with every list empty is refused with one line, s
 
 ## port.trade
 
-`port.trade` keeps the names its clients read. It breaks these rules:
+`port.trade` keeps the names its clients read. Its sections are `listings`, `open_quotes`,
+`market_bulletins`, `ship`, `locker`, `berth` and `simulator`. It breaks these rules:
 
-- **Asking.** It has no `sections`, and no `params` in the header: every request gets all of it.
+- **Asking.** A request without `sections` gets every section, and no `params` in the header. One that
+  names some gets those and `params`, and `[]` gives the header alone. `next_after` comes with
+  `listings`.
 - **Ports.** The header has `venue` and `port_name` but no `port`, and `aboard_docked_port` is a name.
   An open quote's port is `market`, which is the `venue` word. The `port` key is `port_entry` in
   `berth` and `port_id` in a market bulletin.
