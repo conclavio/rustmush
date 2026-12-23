@@ -39,8 +39,12 @@ pub struct RecordedServer {
     pub commands: Vec<String>,
     /// Every request for a port feed.
     pub asked: Vec<PortRequest>,
+    /// The name of every query that a key sent, which is how a feed beside the port feeds is asked for.
+    pub queries: Vec<String>,
     /// What each feed answers with: a frame with every section that a request may name.
     pub frames: BTreeMap<String, Value>,
+    /// What a request answers with when it has this parameter, such as `faction`.
+    pub named: BTreeMap<&'static str, Value>,
     pub latency: Duration,
     /// Leave requests without an answer.
     pub silent: bool,
@@ -78,7 +82,12 @@ impl RecordedServer {
             app: TuiApp::new(caps),
             commands: Vec::new(),
             asked: Vec::new(),
+            queries: Vec::new(),
             frames,
+            named: BTreeMap::from([
+                ("faction", sample("port_network_faction.json")),
+                ("ticket_id", sample("port_operations_ticket.json")),
+            ]),
             latency: LATENCY,
             silent: false,
             refusal: None,
@@ -92,7 +101,10 @@ impl RecordedServer {
 
     /// Keys of the player.
     pub fn press(&mut self, keys: &[u8]) {
-        self.commands.extend(self.app.feed_input(keys).submit);
+        let result = self.app.feed_input(keys);
+        self.commands.extend(result.submit);
+        let names = result.queries.into_iter().map(|(name, _)| name);
+        self.queries.extend(names);
     }
 
     pub fn screen(&mut self) -> String {
@@ -154,7 +166,10 @@ impl RecordedServer {
 
     fn answer(&self, request: &PortRequest) -> OutputEvent {
         let feed = request.feed;
-        let Value::Object(frame) = &self.frames[feed] else {
+        let named = self.named.iter();
+        let mut named = named.filter(|(key, _)| request.params.get(**key).is_some());
+        let frame = named.next().map_or(&self.frames[feed], |(_, frame)| frame);
+        let Value::Object(frame) = frame else {
             panic!("{feed} has no frame");
         };
         let names = |params: &Value| -> Vec<String> {
