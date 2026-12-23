@@ -1365,7 +1365,7 @@
   <!-- Top Toolbar -->
   <header class="studio-header">
     <div class="studio-brand">
-      <span class="studio-badge">{fileOpen ? 'ARENA FILE' : 'GROUND.DRAFT.V1'}</span>
+      <span class="studio-badge">{fileOpen ? 'Arena file' : 'GROUND.DRAFT.V1'}</span>
       <input
         class="studio-title-input"
         type="text"
