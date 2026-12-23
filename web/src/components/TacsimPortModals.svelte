@@ -10586,7 +10586,7 @@
                       {liveFacilityRouter.availableSlots}/{liveFacilityRouter.totalSlots} Open Slots ({liveFacilityRouter.saturationPct}% Busy)
                     </span>
                     <span class="muted">
-                      Active WOs: {liveFacilityRouter.activeWorkOrderCount} (Ready {liveFacilityRouter.readyWorkOrderCount} · Draft {liveFacilityRouter.draftWorkOrderCount} · Halted {liveFacilityRouter.interruptedWorkOrderCount})
+                      Active WOs: {liveFacilityRouter.activeWorkOrderCount} (To deliver {liveFacilityRouter.readyWorkOrderCount} · Draft {liveFacilityRouter.draftWorkOrderCount} · Halted {liveFacilityRouter.interruptedWorkOrderCount})
                     </span>
                     {#if liveFacilityRouter.priorityActionCommand && liveFacilityRouter.priorityActionLabel}
                       <button
@@ -13637,7 +13637,7 @@
                             {twice.armed(wo.submitCommand) ? "Confirm Submit" : "Submit"}
                           </button>
                         {/if}
-                        {#if wo.isReadyOrCompleted}
+                        {#if wo.isDeliverable}
                           <button type="button" class="buybtn sm" onclick={() => onCmd(wo.deliverCommand)}>
                             Deliver
                           </button>
@@ -13654,7 +13654,7 @@
                             {twice.armed(formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft)) ? "Confirm Restamp" : "Restamp"}
                           </button>
                         {/if}
-                        {#if !wo.isTerminal}
+                        {#if wo.isCancelable}
                           <button
                             type="button"
                             class="sellbtn sm"

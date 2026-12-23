@@ -17988,7 +17988,7 @@ namespace TacSim.UI
                     string detailTag = (!string.IsNullOrEmpty(wo.FacilityId) ? $" @ Fac #{wo.FacilityId}" : string.Empty)
                         + (wo.Quantity.HasValue ? $" · qty {wo.Quantity.Value}" : string.Empty)
                         + (!string.IsNullOrEmpty(wo.QuoteSummary) ? $" · {wo.QuoteSummary}" : string.Empty);
-                    var wc = CreateCardRow(_industryOrderCardsRoot, $"WorkOrderCard_{wid}", wo.IsReadyOrCompleted ? new Color(0.08f, 0.28f, 0.22f, 0.95f) : new Color(0.10f, 0.19f, 0.30f, 0.95f), 40f);
+                    var wc = CreateCardRow(_industryOrderCardsRoot, $"WorkOrderCard_{wid}", wo.IsAwaitingDelivery ? new Color(0.08f, 0.28f, 0.22f, 0.95f) : new Color(0.10f, 0.19f, 0.30f, 0.95f), 40f);
                     var wl = CreateText(wc.transform,
                         $"[{wid}] {wo.State}{detailTag}",
                         10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
@@ -18009,7 +18009,7 @@ namespace TacSim.UI
                         SetRect(subBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 4f), new Vector2(-130f, -4f));
                         _woSubmitBtns[wid] = subBtn;
                     }
-                    else if (wo.IsReadyOrCompleted)
+                    else if (wo.IsDeliverable)
                     {
                         var delBtn = CreateButton(wc.transform, "DELIVER", new Color(0.14f, 0.54f, 0.38f), () => _emitCommand?.Invoke(wo.DeliverCommand));
                         SetRect(delBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 4f), new Vector2(-130f, -4f));
@@ -18031,7 +18031,7 @@ namespace TacSim.UI
                         SetRect(rstBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 4f), new Vector2(-130f, -4f));
                         _woRestampBtns[wid] = rstBtn;
                     }
-                    if (!wo.IsTerminal)
+                    if (wo.IsCancelable)
                     {
                         var canBtn = CreateConfirmButton(
                             wc.transform,
@@ -18584,6 +18584,13 @@ namespace TacSim.UI
                 if (recoveryDesk.Contacts.Count > 0) rcParts.Add($"Contacts: {recoveryDesk.Contacts.Count}");
                 if (recoveryDesk.Envelopes.Count > 0) rcParts.Add($"Envelopes: {recoveryDesk.Envelopes.Count}");
                 RecoveryAndContactsSummarySnapshot = string.Join(" | ", rcParts);
+
+                if (!string.IsNullOrEmpty(recoveryDesk.EligibilityText))
+                {
+                    var ec = CreateCardRow(_industryOrderCardsRoot, "RecoveryEligibilityCard", recoveryDesk.Eligible == true ? new Color(0.08f, 0.26f, 0.20f, 0.94f) : new Color(0.30f, 0.20f, 0.08f, 0.94f), 28f);
+                    var el = CreateText(ec.transform, recoveryDesk.EligibilityText, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(el.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
 
                 if (recoveryDesk.ActiveLoaner != null)
                 {
@@ -19289,7 +19296,7 @@ namespace TacSim.UI
                     ? $" · Best #{fwr.BestFacilityId} ({(fwr.BestFacilityMarginPermille.HasValue ? $"{fwr.BestFacilityMarginPermille.Value}‰" : "margin?")})"
                     : string.Empty;
                 var fwrc = CreateCardRow(_industryOrderCardsRoot, "FacilityRouterHeadCard", fwr.ReadyWorkOrderCount > 0 ? new Color(0.08f, 0.28f, 0.22f, 0.96f) : new Color(0.12f, 0.20f, 0.30f, 0.96f), 40f);
-                var fwrl = CreateText(fwrc.transform, $"[FACILITIES {fwr.FacilityCount}] {fwr.AvailableSlots}/{fwr.TotalSlots} free ({fwr.SaturationPct}% sat){fwrBestTxt} · Active WOs {fwr.ActiveWorkOrderCount} ({fwr.ReadyWorkOrderCount} ready)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                var fwrl = CreateText(fwrc.transform, $"[FACILITIES {fwr.FacilityCount}] {fwr.AvailableSlots}/{fwr.TotalSlots} free ({fwr.SaturationPct}% sat){fwrBestTxt} · Active WOs {fwr.ActiveWorkOrderCount} ({fwr.ReadyWorkOrderCount} to deliver)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(fwrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-334f, -2f));
                 string facRefCmd = fwr.RefreshFacilitiesCommand;
                 string rwoCmd = fwr.RefreshWorkOrdersCommand;

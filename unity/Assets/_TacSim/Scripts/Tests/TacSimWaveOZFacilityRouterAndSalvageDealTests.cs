@@ -43,7 +43,7 @@ namespace TacSim.Tests
             "Facility #42: customers public, margin 80 per mille; policy revision 2.",
             "Facility #43: 4 slots (2 available)",
             "Facility #43: customers public, margin 35 per mille; policy revision 1.",
-            "wo#1111222233334444: Ready at facility #43, quantity 2.",
+            "wo#1111222233334444: AwaitingDelivery at facility #43, quantity 2.",
             "wo#5555666677778888: Draft at facility #42, quantity 1."
         };
 

@@ -7619,7 +7619,10 @@ namespace TacSim.UI
         private static ParsedWorkOrderRow BuildWorkOrderRow(string id, string state, ParsedWorkOrderRow prev)
         {
             string clean = (state ?? string.Empty).Trim();
-            string low = clean.ToLowerInvariant();
+            // The name of a WorkOrderState in mush-industry/src/workorder.rs; some carry fields after it.
+            string name = Regex.Match(clean, "^[A-Za-z]*").Value;
+            bool awaitingDelivery = name == "AwaitingDelivery";
+            bool terminal = name == "Completed" || name == "Cancelled" || name == "Failed";
             return new ParsedWorkOrderRow
             {
                 Id = id,
@@ -7627,10 +7630,12 @@ namespace TacSim.UI
                 FacilityId = prev != null ? prev.FacilityId : string.Empty,
                 Quantity = prev != null ? prev.Quantity : (int?)null,
                 QuoteSummary = prev != null ? prev.QuoteSummary : string.Empty,
-                IsDraft = low == "draft",
-                IsInterrupted = low.StartsWith("interrupted", StringComparison.Ordinal),
-                IsReadyOrCompleted = low.StartsWith("completed", StringComparison.Ordinal) || low.StartsWith("ready", StringComparison.Ordinal) || low.StartsWith("running", StringComparison.Ordinal),
-                IsTerminal = low.StartsWith("delivered", StringComparison.Ordinal) || low.StartsWith("cancelled", StringComparison.Ordinal) || low.StartsWith("canceled", StringComparison.Ordinal) || low.StartsWith("expired", StringComparison.Ordinal),
+                IsDraft = name == "Draft",
+                IsInterrupted = name == "Interrupted",
+                IsAwaitingDelivery = awaitingDelivery,
+                IsDeliverable = awaitingDelivery || name == "Running",
+                IsCancelable = !terminal && !awaitingDelivery,
+                IsTerminal = terminal,
                 ShowCommand = $"@wo/show {id}",
                 QuoteCommand = $"@wo/quote {id}",
                 SubmitCommand = $"@wo/submit {id}",
@@ -11032,6 +11037,10 @@ namespace TacSim.UI
         private static readonly Regex RxRecoveryEligible = new Regex(
             @"^You are eligible\s+\((\d+)\s+accessible operational assets\)\.$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        /// <summary>`RecoveryRefusal::public` in mush-campaign/src/recovery.rs: why a player may have no loaner now.</summary>
+        private static readonly Regex RxRecoveryIneligible = new Regex(
+            @"^(?:You already hold a loaner on a live lease|You are inside the recovery cooldown from your last loaner|You still have operational assets you can reach and deploy)\.$",
+            RegexOptions.Compiled);
         private static readonly Regex RxRecoveryCooldown = new Regex(
             @"^Your cooldown runs to IC second\s+(-?\d+)\.$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -11063,7 +11072,7 @@ namespace TacSim.UI
             @"^(\d+)\s+older record\(s\)\s+not shown\.$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxRecoveryContactsNotice = new Regex(
-            @"^(?:Recovery is not enabled on this server\.|You have no application\.|That loss was recorded as an approved-operation loss|Tycho cover voided:|You already hold a recovery application|The recovery queue is full|You hold no loaner\.|Your outfitting stipend has not yet been covered|That lease could not be unwound yet|That loaner could not be returned\.|No such tier\.|This server declares no recovery tiers|You hold no contacts\.|\d+\s+contact\(s\):|No such contact\.|No such traffic\.|Propagation is not available on this server\.|Queued revision \d+ to .+ as envelope #\d+\.|Acknowledgement queued as envelope #\d+\.|You cannot send yourself an order\.|You still hold|You are still on cooldown|You already hold an active loaner|No covered loss)",
+            @"^(?:Recovery is not enabled on this server\.|You have no application\.|That loss was recorded as an approved-operation loss|Tycho cover voided:|You already hold a recovery application|The recovery queue is full|You hold no loaner\.|Your outfitting stipend has not yet been covered|That lease could not be unwound yet|That loaner could not be returned\.|No such tier\.|This server declares no recovery tiers|You hold no contacts\.|\d+\s+contact\(s\):|No such contact\.|No such traffic\.|Propagation is not available on this server\.|Queued revision \d+ to .+ as envelope #\d+\.|Acknowledgement queued as envelope #\d+\.|You cannot send yourself an order\.)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static ParsedRecoveryAndContactsDesk ParseRecoveryAndContactsLines(IEnumerable<string> lines)
@@ -11102,6 +11111,9 @@ namespace TacSim.UI
                         }
                         desk.LossCovered = false;
                         desk.CoverVoided = false;
+                        desk.Eligible = null;
+                        desk.AccessibleAssets = null;
+                        desk.EligibilityText = string.Empty;
                         desk.CooldownUntilIc = string.Empty;
                         continue;
                     }
@@ -11176,6 +11188,14 @@ namespace TacSim.UI
                         desk.Eligible = true;
                         int.TryParse(mElig.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int assets);
                         desk.AccessibleAssets = assets;
+                        desk.EligibilityText = s;
+                        continue;
+                    }
+
+                    if (RxRecoveryIneligible.IsMatch(s))
+                    {
+                        desk.Eligible = false;
+                        desk.AccessibleAssets = null;
                         desk.EligibilityText = s;
                         continue;
                     }
@@ -11286,15 +11306,7 @@ namespace TacSim.UI
                         continue;
                     }
 
-                    if (RxRecoveryContactsNotice.IsMatch(s))
-                    {
-                        if (Regex.IsMatch(s, @"^(?:You still hold|You are still on cooldown|You already hold an active loaner|No covered loss)", RegexOptions.IgnoreCase))
-                        {
-                            desk.Eligible = false;
-                            desk.EligibilityText = s;
-                        }
-                        desk.LatestNotice = s;
-                    }
+                    if (RxRecoveryContactsNotice.IsMatch(s)) desk.LatestNotice = s;
                 }
             }
 
@@ -14895,7 +14907,7 @@ namespace TacSim.UI
                     var wo = workOrders[i];
                     if (wo == null || wo.IsTerminal) continue;
                     plan.ActiveWorkOrderCount++;
-                    if (wo.IsReadyOrCompleted)
+                    if (wo.IsAwaitingDelivery)
                     {
                         plan.ReadyWorkOrderCount++;
                         if (readyWo == null) readyWo = wo;
@@ -38901,7 +38913,10 @@ namespace TacSim.UI
         public string QuoteSummary = string.Empty;
         public bool IsDraft;
         public bool IsInterrupted;
-        public bool IsReadyOrCompleted;
+        /// <summary>The output is made and waits. A running order may be delivered too, once its last work is done.</summary>
+        public bool IsAwaitingDelivery;
+        public bool IsDeliverable;
+        public bool IsCancelable;
         public bool IsTerminal;
         public string ShowCommand = string.Empty;
         public string QuoteCommand = string.Empty;

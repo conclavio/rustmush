@@ -2838,7 +2838,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.workOrders[0]?.facilityId).toBe("40");
     expect(desk.workOrders[0]?.quantity).toBe(5);
     expect(desk.workOrders[0]?.quoteSummary).toBe("fee 320 cr, duration 18 work units");
-    expect(desk.workOrders[1]?.isReadyOrCompleted).toBe(true);
+    expect(desk.workOrders[1]?.isTerminal).toBe(true);
     expect(desk.workOrders[2]?.isInterrupted).toBe(true);
     expect(desk.workOrdersNextAfter).toBe("wo#000000000000000b");
   });
@@ -4341,7 +4341,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "Facility #42: customers public, margin 80 per mille; policy revision 2.",
       "Facility #43: 4 slots (2 available)",
       "Facility #43: customers public, margin 35 per mille; policy revision 1.",
-      "wo#1111222233334444: Ready at facility #43, quantity 2.",
+      "wo#1111222233334444: AwaitingDelivery at facility #43, quantity 2.",
       "wo#5555666677778888: Draft at facility #42, quantity 1.",
     ]);
     const router = buildFacilityWorkOrderRouter(facDesk);

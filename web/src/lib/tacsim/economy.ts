@@ -8664,7 +8664,10 @@ export interface ParsedWorkOrderRow {
   quoteSummary: string | null;
   isDraft: boolean;
   isInterrupted: boolean;
-  isReadyOrCompleted: boolean;
+  /** The output is made and waits. A running order may be delivered too, once its last work is done. */
+  isAwaitingDelivery: boolean;
+  isDeliverable: boolean;
+  isCancelable: boolean;
   isTerminal: boolean;
   showCommand: string;
   quoteCommand: string;
@@ -8728,20 +8731,21 @@ function makeWorkOrderRow(
   prev?: ParsedWorkOrderRow,
 ): ParsedWorkOrderRow {
   const cleanState = state.trim();
-  const low = cleanState.toLowerCase();
-  const isDraft = low === "draft";
-  const isInterrupted = low.startsWith("interrupted");
-  const isTerminal = low.startsWith("delivered") || low.startsWith("cancelled") || low.startsWith("canceled") || low.startsWith("expired");
-  const isReadyOrCompleted = low.startsWith("completed") || low.startsWith("ready") || low.startsWith("running");
+  // The name of a `WorkOrderState` in `mush-industry/src/workorder.rs`; some carry fields after it.
+  const name = /^[A-Za-z]*/.exec(cleanState)![0];
+  const isAwaitingDelivery = name === "AwaitingDelivery";
+  const isTerminal = name === "Completed" || name === "Cancelled" || name === "Failed";
   return {
     id,
     state: cleanState,
     facilityId: prev?.facilityId ?? null,
     quantity: prev?.quantity ?? null,
     quoteSummary: prev?.quoteSummary ?? null,
-    isDraft,
-    isInterrupted,
-    isReadyOrCompleted,
+    isDraft: name === "Draft",
+    isInterrupted: name === "Interrupted",
+    isAwaitingDelivery,
+    isDeliverable: isAwaitingDelivery || name === "Running",
+    isCancelable: !isTerminal && !isAwaitingDelivery,
     isTerminal,
     showCommand: `@wo/show ${id}`,
     quoteCommand: `@wo/quote ${id}`,
@@ -12661,6 +12665,9 @@ const RECOVERY_ACTIVE_LOANER_RE =
 const RECOVERY_RETURNED_LAST_RE = /^Your last loaner\s+\(#(\d+)\)\s+was returned\.$/i;
 const RECOVERY_ELIGIBLE_RE =
   /^You are eligible\s+\((\d+)\s+accessible operational assets\)\.$/i;
+/** `RecoveryRefusal::public` in `mush-campaign/src/recovery.rs`: why a player may have no loaner now. */
+const RECOVERY_INELIGIBLE_RE =
+  /^(?:You already hold a loaner on a live lease|You are inside the recovery cooldown from your last loaner|You still have operational assets you can reach and deploy)\.$/;
 const RECOVERY_COOLDOWN_RE = /^Your cooldown runs to IC second\s+(-?\d+)\.$/i;
 const RECOVERY_APPLIED_RECEIPT_RE =
   /^Applied for a\s+\x60([^\x60]+)\x60\s+loaner;\s+you are\s+#(\d+)\s+in the queue\./i;
@@ -12674,7 +12681,7 @@ const PROP_ENVELOPE_ROW_RE =
 const PROP_OLDER_HIDDEN_RE = /^(\d+)\s+older record\(s\)\s+not shown\.$/i;
 
 const RECOVERY_CONTACTS_NOTICE_RE =
-  /^(?:Recovery is not enabled on this server\.|You have no application\.|That loss was recorded as an approved-operation loss|Tycho cover voided:|You already hold a recovery application|The recovery queue is full|You hold no loaner\.|Your outfitting stipend has not yet been covered|That lease could not be unwound yet|That loaner could not be returned\.|No such tier\.|This server declares no recovery tiers|You hold no contacts\.|\d+\s+contact\(s\):|No such contact\.|No such traffic\.|Propagation is not available on this server\.|Queued revision \d+ to .+ as envelope #\d+\.|Acknowledgement queued as envelope #\d+\.|You cannot send yourself an order\.|You still hold|You are still on cooldown|You already hold an active loaner|No covered loss)/i;
+  /^(?:Recovery is not enabled on this server\.|You have no application\.|That loss was recorded as an approved-operation loss|Tycho cover voided:|You already hold a recovery application|The recovery queue is full|You hold no loaner\.|Your outfitting stipend has not yet been covered|That lease could not be unwound yet|That loaner could not be returned\.|No such tier\.|This server declares no recovery tiers|You hold no contacts\.|\d+\s+contact\(s\):|No such contact\.|No such traffic\.|Propagation is not available on this server\.|Queued revision \d+ to .+ as envelope #\d+\.|Acknowledgement queued as envelope #\d+\.|You cannot send yourself an order\.)/i;
 
 export function foldRecoveryAndContactsLines(
   prev: readonly string[],
@@ -12689,6 +12696,7 @@ export function foldRecoveryAndContactsLines(
     RECOVERY_ACTIVE_LOANER_RE.test(s) ||
     RECOVERY_RETURNED_LAST_RE.test(s) ||
     RECOVERY_ELIGIBLE_RE.test(s) ||
+    RECOVERY_INELIGIBLE_RE.test(s) ||
     RECOVERY_COOLDOWN_RE.test(s) ||
     RECOVERY_APPLIED_RECEIPT_RE.test(s) ||
     RECOVERY_RETURNED_RECEIPT_RE.test(s) ||
@@ -12740,6 +12748,9 @@ export function parseRecoveryAndContactsLines(
         .filter((t) => t.length > 0);
       lossCovered = false;
       coverVoided = false;
+      eligible = null;
+      accessibleAssets = null;
+      eligibilityText = null;
       cooldownUntilIc = null;
       continue;
     }
@@ -12803,6 +12814,13 @@ export function parseRecoveryAndContactsLines(
     if (mElig) {
       eligible = true;
       accessibleAssets = Number.parseInt(mElig[1]!, 10) || 0;
+      eligibilityText = s;
+      continue;
+    }
+
+    if (RECOVERY_INELIGIBLE_RE.test(s)) {
+      eligible = false;
+      accessibleAssets = null;
       eligibilityText = s;
       continue;
     }
@@ -12892,13 +12910,7 @@ export function parseRecoveryAndContactsLines(
       continue;
     }
 
-    if (RECOVERY_CONTACTS_NOTICE_RE.test(s)) {
-      if (/^(?:You still hold|You are still on cooldown|You already hold an active loaner|No covered loss)/i.test(s)) {
-        eligible = false;
-        eligibilityText = s;
-      }
-      latestNotice = s;
-    }
+    if (RECOVERY_CONTACTS_NOTICE_RE.test(s)) latestNotice = s;
   }
 
   const contacts = [...contactMap.values()];
@@ -17249,7 +17261,7 @@ export function buildFacilityWorkOrderRouter(
   for (const wo of workOrders) {
     if (wo.isTerminal) continue;
     activeWorkOrderCount += 1;
-    if (wo.isReadyOrCompleted) {
+    if (wo.isAwaitingDelivery) {
       readyWorkOrderCount += 1;
       if (!readyWo) readyWo = wo;
     }

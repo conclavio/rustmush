@@ -59,7 +59,7 @@ namespace TacSim.Tests
             Assert.AreEqual("40", desk.WorkOrders[0].FacilityId);
             Assert.AreEqual(5, desk.WorkOrders[0].Quantity);
             Assert.AreEqual("fee 320 cr, duration 18 work units", desk.WorkOrders[0].QuoteSummary);
-            Assert.IsTrue(desk.WorkOrders[1].IsReadyOrCompleted);
+            Assert.IsTrue(desk.WorkOrders[1].IsTerminal);
             Assert.IsTrue(desk.WorkOrders[2].IsInterrupted);
             Assert.AreEqual("wo#000000000000000b", desk.WorkOrdersNextAfter);
         }
@@ -114,7 +114,7 @@ namespace TacSim.Tests
                 {
                     "Facility #40: 4 slots (2 available), owner org:3, capabilities [refine]",
                     "wo#0000000000000009: Draft",
-                    "wo#000000000000000a: Completed",
+                    "wo#000000000000000a: AwaitingDelivery",
                     "wo#000000000000000b: Interrupted { reason: \"drift\" }"
                 });
 
