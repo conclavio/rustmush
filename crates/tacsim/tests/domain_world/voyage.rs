@@ -5048,6 +5048,42 @@ fn cl8b_the_helm_is_told_ways_relative_to_the_ship() {
             assert!((along(&rig) - way).abs() < 0.001, "{mode}: {}", along(&rig));
         }
     }
+    // The frame gives her true nose and course, and the clients build the two slews of its course.
+    let bearing = |v: [i64; 3]| {
+        let (x, y, z) = (v[0] as f64, v[1] as f64, v[2] as f64);
+        let pitch = z.atan2(x.hypot(y)).to_degrees();
+        (y.atan2(x).to_degrees().rem_euclid(360.0), pitch)
+    };
+    let attitude = |rig: &mut Rig| {
+        let frame = query_space_panel(&mut rig.tw, captain, tacsim::space::SPACE_COCKPIT_FEED);
+        [
+            "yaw_deg",
+            "pitch_deg",
+            "prograde_bearing_deg",
+            "prograde_pitch_deg",
+        ]
+        .map(|key| frame[key].as_f64().expect("a number"))
+    };
+    let near = |a: f64, b: f64| (a - b + 180.0).rem_euclid(360.0) - 180.0;
+    for (mode, turn, tilt) in [("prograde", 0.0, 1.0), ("retrograde", 180.0, -1.0)] {
+        let _ = say(&mut rig, &format!("+helm/guidance {mode}"));
+        let (course, climb) = bearing(flight(&rig).vel_mps);
+        let [yaw, pitch, frame_course, frame_climb] = attitude(&mut rig);
+        for (got, want) in [
+            (frame_course, course),
+            (frame_climb, climb),
+            (yaw, course + turn),
+            (pitch, climb * tilt),
+        ] {
+            assert!(near(got, want).abs() < 0.6, "{mode}: {got} and {want}");
+        }
+    }
+    // `Flip Retro` then keeps her against her course.
+    let [_, _, course, climb] = attitude(&mut rig).map(|deg| deg.round() as i32);
+    let slew = format!("+helm/heading {},{}", (course + 180) % 360, -climb);
+    let _ = say(&mut rig, &slew);
+    let _ = say(&mut rig, "+helm/burn 1,ahead 10 force");
+    assert!(along(&rig) < -0.999, "{slew}: {}", along(&rig));
     let _ = say(&mut rig, "+helm/heading 180");
     assert!(flight(&rig).guidance.is_manual());
     let burn = say(&mut rig, "+helm/burn 1,ahead 10 force");

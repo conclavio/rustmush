@@ -1416,6 +1416,16 @@ fn build_tier1_space_panel_payloads(
     } else {
         0
     };
+    // In free flight she has a nose and a course of her own. Elsewhere the canopy faces its first body.
+    let camera = (f64::from(cam_yaw_deg), f64::from(cam_pitch_deg));
+    let ((yaw_deg, pitch_deg, roll_deg), course) = book
+        .and_then(|book| book.free_flight_for_hull(hull))
+        .map_or(((cam_yaw_deg, cam_pitch_deg, 0), camera), |flight| {
+            (
+                ship_attitude(w, hull),
+                super::bubble::vector_to_bearing_pitch(flight.vel_mps),
+            )
+        });
     let cockpit = CockpitFrame {
         callsign,
         site_id: Some(site_id),
@@ -1424,14 +1434,12 @@ fn build_tier1_space_panel_payloads(
         bridge: None,
         tow: None,
         clamp: None,
-        yaw_deg: cam_yaw_deg,
-        pitch_deg: cam_pitch_deg,
-        roll_deg: book
-            .and_then(|book| book.free_flight_for_hull(hull))
-            .map_or(0, |flight| flight.roll_deg),
+        yaw_deg,
+        pitch_deg,
+        roll_deg,
         speed_mps,
-        prograde_bearing_deg: f64::from(cam_yaw_deg),
-        prograde_pitch_deg: f64::from(cam_pitch_deg),
+        prograde_bearing_deg: course.0,
+        prograde_pitch_deg: course.1,
         delta_v_mps: tier1_ship.delta_v_mps,
         propellant_kg: tier1_ship.propellant_kg,
         heat_permille: tier1_ship.heat_permille,
@@ -4666,7 +4674,7 @@ fn ship_attitude(w: &World, hull: ObjId) -> (i32, i32, i32) {
         .unwrap_or([1, 0, 0]);
     let (yaw_deg, pitch_deg) = super::bubble::vector_to_bearing_pitch(nose);
     (
-        yaw_deg.round() as i32,
+        (yaw_deg.round() as i32).rem_euclid(360),
         pitch_deg.round() as i32,
         flight.map_or(0, |flight| flight.roll_deg),
     )
