@@ -29,9 +29,7 @@ use crate::client_sync::decode_closed_params;
 use crate::port::bay_work::{self, BayHull, BayHullState, BayJob, BayQuote, OrderStatus, Right};
 use crate::port::board::money;
 use crate::port::coop::name_of;
-use crate::port::ship::{
-    Berth, berth_of, hull_view, may_view_stowage, resolve_actor_hull, standing_for_hull,
-};
+use crate::port::ship::{Berth, Sails, berth_of, hull_view, may_view_stowage, resolve_actor_hull};
 use crate::port::works::{
     self, Close, DAY_SECS, DarkContract, Desk, EscrowLots, Front, LotLines,
     MAX_OPEN_CONTRACTS_PER_ACTOR, ORDER_DARK, STORAGE_GRACE_SECS, WorksContract,
@@ -795,7 +793,7 @@ fn build_bay_json(
     let free = crate::field::crew::held(w, actor).is_none();
     let full = crew || crate::commands::is_staff(w, actor) || (right == Some(Right::Title) && free);
     let standing = match standing {
-        None if crew => json!(standing_for_hull(w, actor, hull).standing_word),
+        None if crew => json!(Sails::of(w, actor).standing(hull).standing_word),
         None => json!(right),
         Some(word) => json!(word),
     };
