@@ -1188,7 +1188,8 @@ namespace TacSim.UI
             UnbindWsClient();
             if (_boundTradeState != null)
             {
-                _boundTradeState.OnStateChanged -= RefreshTradeTerminal;
+                _boundTradeState.OnStateChanged -= HandleBoundTradeStateChanged;
+                _boundTradeState.OnTradeDeltasDetected -= HandleBoundTradeDeltasDetected;
                 _boundTradeState = null;
             }
         }
@@ -3217,6 +3218,11 @@ namespace TacSim.UI
                     ? _boundTradeState.ShipHullId
                     : _activeHullRef,
                 () => _boundTradeState);
+            EconomyPanels.FillInputLine = line =>
+            {
+                _tradePanel.SetActive(false);
+                FillChatInput(line);
+            };
             EconomyPanels.BuildSubPanels(_tradePanel.transform);
             EconomyPanels.OnIndustryQuestTurnInDispatched += () =>
             {
@@ -4262,7 +4268,13 @@ namespace TacSim.UI
         private void HandleChatOfferClicked(int slotIdx)
         {
             if (slotIdx < 0 || slotIdx >= _activeChatOffers.Count || _chatInput == null) return;
-            string command = _activeChatOffers[slotIdx].Command;
+            FillChatInput(_activeChatOffers[slotIdx].Command);
+        }
+
+        /// <summary>Puts a command in the input line and sends nothing (Q-53-6). What was typed there goes to the history.</summary>
+        private void FillChatInput(string command)
+        {
+            if (_chatInput == null) return;
             string typed = _chatInput.text.Trim();
             if (!string.Equals(typed, command, StringComparison.Ordinal))
                 RecordCommandHistory(typed);
@@ -9890,7 +9902,7 @@ namespace TacSim.UI
                         ? $"  |  ~{sp.RouteDays:0.0}d (-{sp.EstTripCostMinor / 100.0:0}cr fuel/stores) → Net {(sp.EstNetLoadProfitMinor >= 0 ? "+" : string.Empty)}{sp.EstNetLoadProfitMinor / 100.0:0}cr ({(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100.0:0}cr/d)"
                         : string.Empty;
                     string refinePart = !string.IsNullOrEmpty(sp.RefinedProductLabel) && sp.RefinedExtraPerInputMinor > 0L
-                        ? $"  |  Refine → {MushProtocol.EscapeUnityRichText(sp.RefinedProductLabel)} (+{sp.RefinedExtraPerInputMinor / 100.0:0}cr/t)"
+                        ? $"  |  Refine → {MushProtocol.EscapeUnityRichText(sp.RefinedProductLabel)} (+{sp.RefinedExtraPerInputMinor / 100.0:0}cr/t {TacSimTradeAndShipState.BeforeWorksFee})"
                         : string.Empty;
                     string subLine = $"Buy {MushProtocol.EscapeUnityRichText(sp.BuyPortName)} @ {sp.BuyAskMinor / 100.0:0}cr → Sell {MushProtocol.EscapeUnityRichText(sp.SellPortName)} @ {sp.SellBidMinor / 100.0:0}cr{holdPart}{netPart}{refinePart}";
                     slot.TitleText.text = titleLine;
@@ -10140,8 +10152,8 @@ namespace TacSim.UI
                 }
 
                 bool hasRowOverride = _listingRowQuantities.TryGetValue(row.ListingId, out int rowStepQty) && rowStepQty > 0;
-                int desiredQty = hasRowOverride ? rowStepQty : Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
-                bool useMaxMode = !hasRowOverride && _boundTradeState.SelectedSellAll;
+                int desiredQty = row.SoldWhole ? row.Quantity : hasRowOverride ? rowStepQty : Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
+                bool useMaxMode = !row.SoldWhole && !hasRowOverride && _boundTradeState.SelectedSellAll;
                 long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
 
                 int ownedQty = Math.Max(
@@ -10226,16 +10238,17 @@ namespace TacSim.UI
                             askGuidance += "  <color=#AABBCC>[Break-even]</color>";
                     }
                 }
-                string unfundedNote = row.IsWantedBid && !row.IsFunded
+                string lotNote = row.IsWantedBid && !row.IsFunded
                     ? "  <color=#CC8877>(unfunded)</color>"
-                    : string.Empty;
-                slot.Description.text = $"{questPrefix}{badge} <b>{safeItem}</b>{measureInfo}{ownedBadge}\n<b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color> <color=#99B8CC>[{vendorClause}]</color>{askGuidance}{unfundedNote}";
+                    : row.SoldWhole ? "  <color=#FFCC66>(sold whole)</color>" : string.Empty;
+                slot.Description.text = $"{questPrefix}{badge} <b>{safeItem}</b>{measureInfo}{ownedBadge}\n<b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color> <color=#99B8CC>[{vendorClause}]</color>{askGuidance}{lotNote}";
                 if (i == 0) FirstExchangeListingTextSnapshot = slot.Description.text;
 
                 ulong capturedId = row.ListingId;
                 slot.OnDecClick = () => StepListingQuantityForTests(capturedId, -1);
                 slot.OnIncClick = () => StepListingQuantityForTests(capturedId, +1);
                 slot.OnMaxClick = () => SetListingMaxQuantityForTests(capturedId);
+                slot.DecButton.interactable = slot.IncButton.interactable = slot.MaxButton.interactable = !row.SoldWhole;
 
                 if (!row.IsWantedBid)
                 {
@@ -11097,16 +11110,16 @@ namespace TacSim.UI
             _modalNpcThinking = false;
             _modalCommandPrefix = null;
             RefreshModalOfferRow();
-            if (cancelServerRequest && _activeServerRequest != null)
-            {
-                var pending = _activeServerRequest;
-                _activeServerRequest = null;
-                OnRequestChoiceSubmitted?.Invoke(pending, "__cancel__");
-            }
-            else
-            {
-                _activeServerRequest = null;
-            }
+            if (cancelServerRequest) CancelPendingServerRequest();
+            else _activeServerRequest = null;
+        }
+
+        /// <summary>The server waits on each prompt it sends, so one that leaves the screen is answered.</summary>
+        private void CancelPendingServerRequest()
+        {
+            var pending = _activeServerRequest;
+            _activeServerRequest = null;
+            if (pending != null) OnRequestChoiceSubmitted?.Invoke(pending, "__cancel__");
         }
 
         public void ShowDetailModal(
@@ -11119,7 +11132,7 @@ namespace TacSim.UI
         {
             if (_modalPanel == null) return;
             if (_tradePanel != null) _tradePanel.SetActive(false);
-            _activeServerRequest = null;
+            CancelPendingServerRequest();
             _modalPanel.SetActive(true);
             _modalPanel.transform.SetAsLastSibling();
             _modalHeaderText.text = header;
@@ -11409,6 +11422,17 @@ namespace TacSim.UI
         }
 
         /// <summary>
+        /// The mind terminal saves by RPC, so no line of the server says it. The mind desk of the Industry tab gets
+        /// the words that `@mind/save` prints, and gives up the revision that it read before (53a B-093).
+        /// </summary>
+        public void ObserveMindSaved(long revision, string digest)
+        {
+            var lines = _tabEchoLines[TradeTerminalTab.Industry];
+            lines.Add($"Saved revision {revision} ({digest})");
+            EconomyPanels?.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+        }
+
+        /// <summary>
         /// Adds a line to the open modal's reply log. `playerText` marks words another player may have written
         /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
         /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
@@ -11543,6 +11567,10 @@ namespace TacSim.UI
 
             // `MushProtocol.ParseRequest` already escapes untrusted span text via `RenderRichTextToUnityMarkup`
             // and wraps only allowlisted `<color>`/`<b>`/`<i>` markup; preserve it without double-escaping.
+            // The same prompt sent again is drawn again: it is still open, so it is not canceled.
+            if (_activeServerRequest != null && _activeServerRequest.Id == req.Id &&
+                string.Equals(_activeServerRequest.Epoch, req.Epoch, StringComparison.Ordinal))
+                _activeServerRequest = null;
             ShowDetailModal("PORT / SYSTEM REQUEST", req.Prompt ?? string.Empty, btns);
             _activeServerRequest = req;
 

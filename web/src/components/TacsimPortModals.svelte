@@ -4,6 +4,8 @@
   // Preserves `Game.test.ts`'s single `"command input"` invariant by naming every
   // modal field distinctly.
 
+  import { untrack } from "svelte";
+
   import type { GameApp } from "$lib/game.svelte";
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
@@ -44,6 +46,7 @@
     buildBayReturnBaleCommand,
     buildBayScrapCommand,
     buildBayBulkOrder,
+    buildQuotedBayOrder,
     buildBaySelectiveOrderCommand,
     buildBayStowCommand,
     buildBayStripCommand,
@@ -100,6 +103,7 @@
     formatSailingOrderLegCommand,
     formatSalvageAskConsentCommand,
     formatSalvageAuthorizeCommand,
+    salvageAuthorityEnd,
     formatSalvageBuyCommand,
     formatSalvageClaimCommand,
     formatSalvageContestCommand,
@@ -280,6 +284,7 @@
     type OperationTermField,
     analyzeRefiningMargins,
     buildActiveContractPortfolioAdvisor,
+    bayPartsNeeded,
     buildBayRefitPartsPlan,
     buildBayStripVsRepairPlan,
     buildBayTriagePlan,
@@ -396,6 +401,9 @@
     parseSailingPlanLines,
     parseSalvageDeskLines,
     parseSortieBoardLines,
+    isPageTo,
+    PASSAGE_NOT_KNOWN,
+    planLabel,
     resolveJobCommandWithHull,
     SequentialBatchDispatcher,
     SIM_UNIT_CHASSIS,
@@ -446,6 +454,8 @@
     evaluateSailingOrderLegPreview,
     evaluateSailingPlanPnl,
     evaluateSailingTripEconomics,
+    BEFORE_WORKS_FEE,
+    BULK_MATERIALS_ONLY,
     evaluateWorksRecipeMargin,
     filterAndSortInventoryItems,
     findBestOutboundArbitrageForPort,
@@ -485,6 +495,7 @@
     suggestUniqueHullName,
     summarizeShipSimCareer,
     supportsKirkwoodViaOption,
+    venueNamed,
     type CargoLine,
     type ExchangeQuickFilter,
     type InventoryCategory,
@@ -503,9 +514,28 @@
     onSilentCmd?: (cmd: string) => void;
   } = $props();
 
+  /**
+   * Sends a read. The scrollback leaves such a reply out, and its card can be in another tab, so the dialog's own log
+   * shows the line and what the server answers (53a B-088).
+   */
   function runQuery(cmd: string): void {
     twice.disarm();
+    app.tacsim.logAsk(cmd);
     (onSilentCmd ?? sendCmd)(cmd);
+  }
+  /** Reads what the open tab shows. The tab shows the answer, so the log leaves it out. */
+  function fillTab(cmd: string): void {
+    twice.disarm();
+    (onSilentCmd ?? sendCmd)(cmd);
+  }
+
+  /** Keeps the newest line of a log in view. */
+  function followTail(node: HTMLElement, _lines: readonly string[]) {
+    const toEnd = (): void => {
+      node.scrollTop = node.scrollHeight;
+    };
+    toEnd();
+    return { update: toEnd };
   }
 
   // Q-53-7: an act that spends or ends something asks again through this one. Unit CL.11 gives the
@@ -657,7 +687,7 @@
   let mindSourceRefDraft = $state<string>("Standard");
   let mindTargetNameDraft = $state<string>("");
   let mindSaveNoteDraft = $state<string>("checkpoint");
-  let mindRevDraft = $state<string>("1");
+  let mindRevDraft = $state<string>("");
   let mindCharterDraft = $state<string>("");
   let mindFiledIdDraft = $state<string>("");
   let mindLaunchRecipeDraft = $state<MindLaunchRecipe>("meridiani");
@@ -781,7 +811,7 @@
   let salvageRetrieveFeeDraft = $state<string>("");
   let salvageAuthTargetDraft = $state<string>("");
   let salvageAuthWhoDraft = $state<string>("");
-  let salvageAuthUntilDraft = $state<string>("");
+  let salvageAuthDaysDraft = $state<string | number | null>("");
   let salvageRegistrySiteDraft = $state<string>("");
   /** A box's whole number, or null when it holds none. A number box stores a number, and null when it is empty. */
   const wholeOrNull = (draft: string | number | null): number | null => {
@@ -796,14 +826,44 @@
       true,
     ),
   );
-  const salvageAuthorizeCmd = $derived(
-    formatSalvageAuthorizeCommand(
-      salvageAuthTargetDraft,
-      salvageAuthWhoDraft,
-      wholeOrNull(salvageAuthUntilDraft),
-      true,
-    ),
-  );
+  // The server reads when an authorization ends, and the player gives how long it lasts (53a B-094). The first press
+  // reckons the end and asks for the server's preview, and the second sends that same line with `go`.
+  const salvageAuthForm = $derived(JSON.stringify([salvageAuthTargetDraft, salvageAuthWhoDraft, salvageAuthDaysDraft]));
+  let salvageAuthPressed = $state<{ form: string; cmd: string; names: string } | null>(null);
+  const salvageAuthReady = $derived(salvageAuthPressed?.form === salvageAuthForm ? salvageAuthPressed : null);
+  let salvageAuthWaitsForClock = $state(false);
+  function authorizeSalvage(): void {
+    if (salvageAuthReady && twice.armed(salvageAuthReady.cmd, salvageAuthReady.names)) {
+      sendTwice(salvageAuthReady.cmd, salvageAuthReady.names);
+      return;
+    }
+    // A block's authorization ends on the IC clock, which the sky chart gives.
+    salvageAuthWaitsForClock = Number(salvageAuthDaysDraft) > 0 && salvageAuthTargetDraft.includes("/");
+    if (salvageAuthWaitsForClock) app.refreshChart();
+    else previewSalvageAuthorize(null);
+  }
+  function previewSalvageAuthorize(icNow: number | null): void {
+    const days = Number(salvageAuthDaysDraft);
+    const nowMs = Date.now();
+    const end = days > 0 ? salvageAuthorityEnd(salvageAuthTargetDraft, days, { nowMs, icNow }) : null;
+    const line = (go: boolean): string => formatSalvageAuthorizeCommand(salvageAuthTargetDraft, salvageAuthWhoDraft, end, go);
+    const names =
+      end === null
+        ? "with no end"
+        : salvageAuthTargetDraft.includes("/")
+          ? `for ${days} IC ${days === 1 ? "day" : "days"} from now`
+          : `until ${new Date(end * 1_000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+    salvageAuthPressed = { form: salvageAuthForm, cmd: line(true), names };
+    sendTwice(line(true), names, line(false));
+  }
+  $effect(() => {
+    const clock = app.tacsim.icClock;
+    untrack(() => {
+      if (!clock || !salvageAuthWaitsForClock) return;
+      salvageAuthWaitsForClock = false;
+      previewSalvageAuthorize(clock.icNow);
+    });
+  });
   const salvageRefuseCmd = $derived(
     formatSalvageRefuseConsentCommand(salvageAuthTargetDraft, salvageAuthWhoDraft, true),
   );
@@ -827,29 +887,47 @@
 
   let lastAutoSailingPort = "";
 
+  /** The tab that the button which opens the trade dialog asked for. */
+  let wantedTradeView: TradeSubView | null = null;
+  function openTrade(view: TradeSubView = "book"): void {
+    if (app.tacsim.activeModal !== "trade") wantedTradeView = view;
+    app.tacsim.activeModal = "trade";
+    tradeSubView = view;
+  }
+
+  // What a dialog starts with. Only a change of dialog runs this: it reads the rest untracked, so that picking an
+  // item or a tab does not start the dialog again (53a B-069, B-070).
   $effect(() => {
-    if (app.tacsim.activeModal !== null) {
-      modalEl?.focus();
-    }
-    if (app.tacsim.activeModal === "coop") {
-      hullNameDraft = app.tacsim.coopSuggestedHull;
-    } else if (app.tacsim.activeModal === "npc") {
-      npcSayDraft = "";
-    } else if (app.tacsim.activeModal === "trade") {
-      tradeSubView = "book";
-      rowQtyOverrides = {};
-      exchangeSearchQuery = "";
-      exchangeQuickFilter = "all";
-      exchangeShowSpreads = false;
-      exchangeSpreadsFromHere = false;
-    } else if (app.tacsim.activeModal === "inventory") {
-      selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
-      invCategory = "all";
-      invSearchQuery = "";
-      invSortMode = "default";
-      invSubView = "hold";
-      lockerSearchQuery = "";
-    } else if (
+    if (app.tacsim.activeModal !== null) modalEl?.focus();
+  });
+  $effect(() => {
+    const opened = app.tacsim.activeModal;
+    untrack(() => {
+      if (opened === "coop") {
+        hullNameDraft = app.tacsim.coopSuggestedHull;
+      } else if (opened === "npc") {
+        npcSayDraft = "";
+      } else if (opened === "trade") {
+        tradeSubView = wantedTradeView ?? "book";
+        rowQtyOverrides = {};
+        exchangeSearchQuery = "";
+        exchangeQuickFilter = "all";
+        exchangeShowSpreads = false;
+        exchangeSpreadsFromHere = false;
+      } else if (opened === "inventory") {
+        selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
+        invCategory = "all";
+        invSearchQuery = "";
+        invSortMode = "default";
+        invSubView = "hold";
+        lockerSearchQuery = "";
+      }
+      wantedTradeView = null;
+    });
+  });
+
+  $effect(() => {
+    if (
       app.tacsim.activeModal === "sailing" &&
       questDestPort &&
       lastAutoSailingPort !== questDestPort.portId
@@ -889,11 +967,23 @@
     { id: "titan", label: "Ligeia (Titan)" },
   ];
   const priceChartGeo = $derived(buildPriceChartGeometry(parsedHistory));
+  // An average is weighed against the prices here only when it is of this port and this good.
+  const historyIsOfHere = $derived(
+    parsedHistory.rowsNewestFirst.length > 0 &&
+      app.tacsim.marketHistorySource?.goodId === historyGood &&
+      app.tacsim.marketHistorySource.venueId === app.tacsim.trade.venueId,
+  );
+  const historyTitle = $derived(
+    (parsedHistory.goodLabel ?? historyGood) +
+      (app.tacsim.marketHistorySource && app.tacsim.marketHistorySource.venueId !== app.tacsim.trade.venueId
+        ? ` at ${venueNamed(app.tacsim.marketHistorySource.venueId)?.label ?? app.tacsim.marketHistorySource.venueId}`
+        : ""),
+  );
   const historyLiveCtx = $derived(
     evaluateHistoryLiveBookContext(
       historyGood,
-      parsedHistory.rowsNewestFirst.length > 0 ? parsedHistory.askAvgMajor : null,
-      parsedHistory.rowsNewestFirst.length > 0 ? parsedHistory.bidAvgMajor : null,
+      historyIsOfHere ? parsedHistory.askAvgMajor : null,
+      historyIsOfHere ? parsedHistory.bidAvgMajor : null,
       app.tacsim.trade,
       app.tacsim.trade.stowage,
     ),
@@ -1000,21 +1090,24 @@
       return;
     }
     const disp = app.tacsim.batchDispatcher ?? localBatchDispatcher;
-    disp.enqueue(clean, sendCmd, onComplete, () => onComplete?.());
+    disp.enqueue(clean, sendCmd, onComplete, (reason, dropped) => {
+      app.tacsim.logStoppedBatch(reason, dropped);
+      onComplete?.();
+    });
   }
   const FORFEITS_ORDER = "ends the order and forfeits its booking fee and finished work";
   const FORFEITS_LISTING_FEE = "ends the listing and forfeits its fee";
   function handleWithdrawSingleListing(withdrawCmd: string): void {
     if (!twice.press(withdrawCmd, FORFEITS_LISTING_FEE)) return;
     onCmd(withdrawCmd);
-    runQuery("+market/mine");
+    fillTab("+market/mine");
   }
   const withdrawAllStaleCmds = $derived(stalePersonalListings.map((item) => item.withdrawCommand));
   function handleWithdrawAllStaleListings(): void {
     if (stalePersonalListings.length < 2) return;
     if (!twice.press(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)) return;
     // Review B-86: Pace multi-command withdrawals one per server receipt (server holds 1 pending action per actor).
-    dispatchPacedBatch(withdrawAllStaleCmds, () => runQuery("+market/mine"));
+    dispatchPacedBatch(withdrawAllStaleCmds, () => fillTab("+market/mine"));
   }
   const openQuotesAudit = $derived.by(() => {
     const openQuotes = parsedPersonalMarket.quotes.filter((q) => q.isOpen);
@@ -1048,7 +1141,7 @@
     dispatchPacedBatch(
       acceptAllQuotesCmds,
       () => {
-        runQuery("+market/orders");
+        fillTab("+market/orders");
         app.tacsim.requestPortTrade();
       },
     );
@@ -1308,12 +1401,16 @@
       parsedJourneyWorkshop.draftNames[0] ||
       "",
   );
-  const effectiveMindRev = $derived(
-    mindRevDraft.trim() ||
-      (parsedJourneyWorkshop.draftInfo?.revision &&
+  /** The saved revision that the server named for the chosen draft, or "" when it is not read yet. */
+  const readMindRev = $derived(
+    parsedJourneyWorkshop.draftInfo?.name === effectiveMindDraft &&
       parsedJourneyWorkshop.draftInfo.revision !== "unsaved"
-        ? parsedJourneyWorkshop.draftInfo.revision
-        : "1"),
+      ? parsedJourneyWorkshop.draftInfo.revision
+      : "",
+  );
+  const effectiveMindRev = $derived(mindRevDraft.trim() || readMindRev);
+  const mindRevTitle = $derived(
+    effectiveMindRev ? undefined : "Read the draft's info, or give its saved revision",
   );
   const parsedRecoveryContacts = $derived(
     parseRecoveryAndContactsLines(app.tacsim.recoveryAndContactsLines ?? []),
@@ -1340,7 +1437,9 @@
       "",
   );
   const liveRefiningMargins = $derived(analyzeRefiningMargins(app.tacsim.trade));
-  const liveCorridorTradeOpps = $derived(rankCorridorTradeOpportunities(app.tacsim.trade, 6));
+  const liveCorridorTradeOpps = $derived(
+    rankCorridorTradeOpportunities(app.tacsim.trade, 6, app.tacsim.goodsById),
+  );
   const leavesOut = (order: { leftOut: string }): string => (order.leftOut ? ` · leaves out ${order.leftOut}` : "");
   const liveBayTriagePlan = $derived(
     buildBayTriagePlan(
@@ -1364,13 +1463,12 @@
       ? buildRoundTripCircuitPlan(
           app.tacsim.trade,
           parsedCoopStatement,
-          1 + (parsedActiveRoster.crew?.length ?? 0),
           5,
         )
       : [],
   );
   const liveCoopBuyoutForecast = $derived(
-    buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade, liveRoundTripCircuits),
+    buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade),
   );
   const liveBayRefitParts = $derived(
     buildBayRefitPartsPlan(
@@ -1380,6 +1478,7 @@
       8,
     ),
   );
+  const bayPartsUnnamed = $derived(bayPartsNeeded(parsedBayReport, app.tacsim.trade).unnamed);
   const liveBayStripVsRepair = $derived(
     buildBayStripVsRepairPlan(
       parsedBayReport,
@@ -1422,7 +1521,6 @@
     buildDebtSolvencyPlan(
       parsedDebtLedger.settledEmpty || parsedDebtLedger.debts.length > 0 ? parsedDebtLedger.debts : null,
       app.tacsim.trade,
-      liveRoundTripCircuits,
     ),
   );
   const liveJobAndTradeStack = $derived(
@@ -1449,16 +1547,20 @@
       ? buildTriangleTradeLoopPlan(
           app.tacsim.trade,
           parsedCoopStatement,
-          1 + (parsedActiveRoster.crew?.length ?? 0),
           4,
         )
       : [],
   );
   const liveHistoryPriceSignal = $derived(
-    buildHistoryPriceSignalAdvisor(parsedHistory, app.tacsim.trade),
+    buildHistoryPriceSignalAdvisor(
+      parsedHistory,
+      app.tacsim.trade,
+      app.tacsim.marketHistorySource,
+      app.tacsim.goodsById,
+    ),
   );
   const liveCrewPayrollBurn = $derived(
-    buildCrewPayrollBurnAdvisor(parsedActiveRoster, app.tacsim.trade, liveRoundTripCircuits),
+    buildCrewPayrollBurnAdvisor(parsedActiveRoster, app.tacsim.trade),
   );
   const liveCoreUpgradePlanner = $derived(
     buildCoreUpgradePlanner(parsedCoreDesk, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
@@ -1476,7 +1578,7 @@
     ),
   );
   const livePersonalOrderBook = $derived(
-    buildPersonalOrderBookAdvisor(parsedPersonalMarket, app.tacsim.trade),
+    buildPersonalOrderBookAdvisor(parsedPersonalMarket, app.tacsim.trade, app.tacsim.goodsById),
   );
   const liveFieldRepairBale = $derived(
     buildFieldRepairBalePlanner(parsedBayReport, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
@@ -1497,7 +1599,6 @@
     buildHullVariantRefitAdvisor(
       coopDrydockReadiness,
       liveMiningYieldAdvisor,
-      featureSwitches.tradeLoops ? liveRoundTripCircuits : null,
       app.tacsim.trade.hullId || "ship",
     ),
   );
@@ -2246,7 +2347,7 @@
   function fileSailingRun(cmds: readonly string[]): void {
     // Review B-171: never file part of a run because too few slots are left.
     if (cmds.length === 0 || parsedSailingPlan.remainingSlots < cmds.length) return;
-    dispatchPacedBatch(cmds, () => runQuery("+ship/orders"));
+    dispatchPacedBatch(cmds, () => fillTab("+ship/orders"));
   }
   function queueTopRoundTripLoop(): void {
     if (!topRoundTripLoop || portSailBlocked || !topRoundTripLoop.startsAtCurrentPort) return;
@@ -2264,6 +2365,7 @@
     bayTargetOverrideDraft.trim() || bayHullTarget,
   );
   const fullRepair = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget));
+  const rearmMagazines = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget, ["rearm"]).command);
   const effectiveCoreFitTarget = $derived(
     coreFitTargetDraft.trim() || effectiveBayInspectTarget,
   );
@@ -2358,7 +2460,7 @@
   const liveWorkshopTariffAudit = $derived(
     buildWorkshopTariffAuditor(
       parsedBayReport,
-      app.tacsim.trade.venueId,
+      app.tacsim.trade,
       app.tacsim.trade.hullId || "ship",
     ),
   );
@@ -2403,10 +2505,10 @@
     buildVendorOreIntakeSaturationAdvisor(app.tacsim.trade),
   );
   const liveSpaceOrdnanceReadiness = $derived(
-    buildSpaceOrdnanceReadinessAdvisor(app.tacsim.trade, app.tacsim.trade.hullClass),
+    buildSpaceOrdnanceReadinessAdvisor(app.tacsim.trade),
   );
   const liveOrbitalClusterMining = $derived(
-    buildOrbitalClusterMiningPlanner(app.tacsim.trade, app.tacsim.trade.hullClass),
+    buildOrbitalClusterMiningPlanner(app.tacsim.trade),
   );
   const liveRefitPlantAndCore = $derived(
     buildRefitPlantAndCoreBudgetAdvisor(app.tacsim.trade),
@@ -2723,6 +2825,7 @@
   }
 
   function resolveLotQty(row: PortListingRow, isBid = false): number {
+    if (row.soldWhole) return row.quantity;
     const custom = rowQtyOverrides[row.listingId];
     const limit = isBid ? bidSellLimit(row) : row.quantity;
     if (typeof custom === "number" && Number.isFinite(custom) && custom >= 1) {
@@ -2931,22 +3034,14 @@
       : app.tacsim.ambient.simSlots,
   );
 
-  /** Keeps the newest line of the answers in view. */
-  function keepEnd(strip: HTMLElement, _lines: readonly string[]): { update: () => void } {
-    const update = (): void => {
-      strip.scrollTop = strip.scrollHeight;
-    };
-    update();
-    return { update };
-  }
-</script>
+  /** Keeps the newest line of the answers in view. */</script>
 
 <svelte:window onkeydown={onWindowKeyDown} />
 
 <!-- What the server answered. Every dialog draws it, since it covers the scrollback. -->
 {#snippet serverLines()}
   {#if app.tacsim.modalLog.length > 0}
-    <div class="modal-log" aria-label="terminal output" use:keepEnd={app.tacsim.modalLog}>
+    <div class="modal-log" aria-label="terminal output" use:followTail={app.tacsim.modalLog}>
       {#each app.tacsim.modalLog as ln, idx (idx)}
         <div>{ln}</div>
       {/each}
@@ -3035,8 +3130,7 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "book"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "book";
+                openTrade();
               }}
             >
               Commodity Exchange
@@ -3046,12 +3140,11 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "history"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "history";
+                openTrade("history");
                 if (questHistoryCode) {
                   historyGood = questHistoryCode;
                 }
-                runQuery(formatMarketHistoryCommand(historyGood));
+                fillTab(formatMarketHistoryCommand(historyGood));
               }}
             >
               24-Week History
@@ -3061,9 +3154,8 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "jobs"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "jobs";
-                runQuery("+market/jobs");
+                openTrade("jobs");
+                fillTab("+market/jobs");
               }}
             >
               Jobs & Crew
@@ -3073,9 +3165,8 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "industry"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "industry";
-                runQuery("+works");
+                openTrade("industry");
+                fillTab("+works");
               }}
             >
               Works & Yard
@@ -3086,7 +3177,7 @@
               class:active={modal === "sailing"}
               onclick={() => {
                 app.tacsim.activeModal = "sailing";
-                runQuery("+ship/orders");
+                fillTab("+ship/orders");
               }}
             >
               Sailing Plan & Route
@@ -4673,7 +4764,7 @@
                               {" "}· ~{(sp.routeDays ?? 0).toFixed(1)}d ({Math.ceil(sp.estBurnTonnes ?? 0)}t fuel, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr) → Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerDayMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.netProfitPerDayMinor ?? 0) / 100)}cr/d</strong>)
                             {/if}
                             {#if sp.refinedProductLabel && (sp.refinedExtraPerInputMinor ?? 0) > 0}
-                              {" "}· <span class="ppa-pill">Refine → {sp.refinedProductLabel} (+{Math.floor((sp.refinedExtraPerInputMinor ?? 0) / 100)}cr/t)</span>
+                              {" "}· <span class="ppa-pill">Refine → {sp.refinedProductLabel} (+{Math.floor((sp.refinedExtraPerInputMinor ?? 0) / 100)}cr/t {BEFORE_WORKS_FEE})</span>
                             {/if}
                           </div>
                         </div>
@@ -4815,7 +4906,7 @@
                               {/if}
                             </strong>
                             <span class="muted">
-                              #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {fitsNow} {row.unit}{#if askPreview.exceedsHold}{" "}(Exceeds fit){/if}</span>{/if}
+                              #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if row.soldWhole}{" "}· sold whole{/if}{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {fitsNow} {row.unit}{#if askPreview.exceedsHold}{" "}(Exceeds fit){/if}</span>{/if}
                             </span>
                             {#if marginHint || (qty > 1 && askPreview.projectedProfitMinor) || askPreview.creditShortfallMinor > 0}
                               <div class="lmeta-badges">
@@ -4848,7 +4939,7 @@
                               type="button"
                               class="step-btn"
                               aria-label={`Decrease quantity for ${row.itemName}`}
-                              disabled={qty <= 1}
+                              disabled={row.soldWhole || qty <= 1}
                               onclick={() => stepRowQty(row, -1, false)}
                             >
                               -
@@ -4867,12 +4958,13 @@
                               type="button"
                               class="step-btn max"
                               aria-label={`Max quantity for ${row.itemName}`}
+                              disabled={row.soldWhole}
                               onclick={() => setRowMaxQty(row, false)}
                             >
                               Max
                             </button>
                           </div>
-                          {#if isTradeMatch && questTradeNeed?.wantsBuy && questTradeNeed.targetQuantity > 0}
+                          {#if isTradeMatch && !row.soldWhole && questTradeNeed?.wantsBuy && questTradeNeed.targetQuantity > 0}
                             {@const heldNow =
                               questTradeNeed.commoditySlug === "propellant"
                                 ? Math.floor((st.propellantKg ?? 0) / 1000)
@@ -5451,7 +5543,7 @@
                 <div class="chart-card" aria-label="24-week graphical price chart">
                   <div class="chart-head">
                     <div class="chart-title-group">
-                      <strong>{parsedHistory.goodLabel ?? historyGood} — 24-Week Price Curve</strong>
+                      <strong>{historyTitle} — 24-Week Price Curve</strong>
                       {#if parsedHistory.signalLabel}
                         <span
                           class="hist-signal {parsedHistory.signalKind}"
@@ -5470,7 +5562,7 @@
                     class="price-svg"
                     viewBox={`0 0 ${priceChartGeo.width} ${priceChartGeo.height}`}
                     role="img"
-                    aria-label={`24-week ask and bid trend for ${parsedHistory.goodLabel ?? historyGood}`}
+                    aria-label={`24-week ask and bid trend for ${historyTitle}`}
                   >
                     <line x1="12" y1="10" x2={priceChartGeo.width - 12} y2="10" class="grid-line" />
                     <line x1="12" y1={priceChartGeo.height / 2} x2={priceChartGeo.width - 12} y2={priceChartGeo.height / 2} class="grid-line" />
@@ -5501,7 +5593,7 @@
               {/if}
               <div class="spark-grid">
                 <div class="spark-card">
-                  <span class="muted">House Ask Trend ({parsedHistory.goodLabel ?? historyGood})</span>
+                  <span class="muted">House Ask Trend ({historyTitle})</span>
                   <div class="spark-line ask">{parsedHistory.askSparkline}</div>
                   <span class="muted">
                     Latest: <strong>{parsedHistory.latestAsk}</strong> · Band: {parsedHistory.askRange}
@@ -5514,7 +5606,7 @@
                   </span>
                 </div>
                 <div class="spark-card">
-                  <span class="muted">House Bid Trend ({parsedHistory.goodLabel ?? historyGood})</span>
+                  <span class="muted">House Bid Trend ({historyTitle})</span>
                   <div class="spark-line bid">{parsedHistory.bidSparkline}</div>
                   <span class="muted">
                     Latest: <strong>{parsedHistory.latestBid}</strong> · Band: {parsedHistory.bidRange}
@@ -5796,9 +5888,15 @@
                               ? overHold
                                 ? econ.holdFitText ?? "Insufficient hold space"
                                 : econ.bondFitText ?? "Insufficient credits for hauler bond"
-                              : resolvedPrimaryCmd ?? undefined}
+                              : isPageTo(job.primaryCommand)
+                                ? `Writes a page to ${job.poster} in the input line, for you to finish`
+                                : resolvedPrimaryCmd ?? undefined}
                           onclick={() => {
-                            if (canSubmitJob && resolvedPrimaryCmd) onCmd(resolvedPrimaryCmd);
+                            if (!canSubmitJob || !resolvedPrimaryCmd) return;
+                            if (isPageTo(job.primaryCommand)) {
+                              app.tacsim.closeModal();
+                              app.fillComposer(resolvedPrimaryCmd);
+                            } else onCmd(resolvedPrimaryCmd);
                           }}
                         >
                           {missingHullForJob
@@ -6254,20 +6352,25 @@
                     />
                     <input
                       type="number"
-                      min="1"
-                      step="1"
+                      min="0"
+                      step="any"
                       class="mini-input"
-                      aria-label="salvage authority until seconds"
-                      placeholder="Until sec (opt)"
-                      bind:value={salvageAuthUntilDraft}
+                      aria-label="salvage authority days"
+                      placeholder={salvageAuthTargetDraft.includes("/") ? "IC days (opt)" : "Real days (opt)"}
+                      title="How long the authorization lasts. Empty: it has no end."
+                      bind:value={salvageAuthDaysDraft}
                     />
                     <button
                       type="button"
                       class="buybtn sm"
                       disabled={!salvageAuthTargetDraft.trim() || !salvageAuthWhoDraft.trim()}
-                      onclick={() => sendTwice(salvageAuthorizeCmd)}
+                      onclick={authorizeSalvage}
                     >
-                      {twice.armed(salvageAuthorizeCmd) ? "Confirm Authorize" : "Authorize"}
+                      {salvageAuthReady && twice.armed(salvageAuthReady.cmd, salvageAuthReady.names)
+                        ? "Confirm Authorize"
+                        : salvageAuthWaitsForClock
+                          ? "Reading the Clock"
+                          : "Authorize"}
                     </button>
                     <button
                       type="button"
@@ -7013,7 +7116,9 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => onCmd(`+bay/order ${effectiveBayInspectTarget}=rearm`)}
+                disabled={!rearmMagazines}
+                title={rearmMagazines ? "Order every reload" : "No reload to order in the last bay report. Read Bay & Magazines again."}
+                onclick={() => rearmMagazines && onCmd(rearmMagazines)}
               >
                 Rearm Magazines
               </button>
@@ -7021,7 +7126,11 @@
                 type="button"
                 class="ghost sm"
                 disabled={!fullRepair.command}
-                title={fullRepair.leftOut ? `Leaves out ${fullRepair.leftOut}` : "Order all the work"}
+                title={fullRepair.leftOut
+                  ? `Leaves out ${fullRepair.leftOut}`
+                  : fullRepair.command
+                    ? "Order all the work"
+                    : "No work to order in the last bay report. Read Bay & Magazines again."}
                 onclick={() => fullRepair.command && onCmd(fullRepair.command)}
               >
                 Full Repair
@@ -8194,19 +8303,19 @@
                 {#if parsedSortiePlanning.drivingStatusText}
                   <div class="bay-alert" aria-label="active driving station lease">
                     <strong>Station Control:</strong> {parsedSortiePlanning.drivingStatusText}
-                    {#if parsedSortiePlanning.drivingUnitId && parsedSortiePlanning.drivingStation}
+                    {#if parsedSortiePlanning.drivingUnit && parsedSortiePlanning.drivingStation}
                       <button
                         type="button"
                         class="sellbtn sm"
                         onclick={() =>
                           sendTwice(
                             formatStationReleaseCommand(
-                              parsedSortiePlanning.drivingUnitId!,
+                              parsedSortiePlanning.drivingUnit!,
                               parsedSortiePlanning.drivingStation!,
                             ),
                           )}
                       >
-                        {twice.armed(formatStationReleaseCommand( parsedSortiePlanning.drivingUnitId, parsedSortiePlanning.drivingStation, ))
+                        {twice.armed(formatStationReleaseCommand( parsedSortiePlanning.drivingUnit, parsedSortiePlanning.drivingStation, ))
                           ? "Confirm Release Lease"
                           : "Release Lease"}
                       </button>
@@ -8215,7 +8324,7 @@
                         class="ghost sm"
                         onclick={() => {
                           const c = formatStationCancelCommand(
-                            parsedSortiePlanning.drivingUnitId!,
+                            parsedSortiePlanning.drivingUnit!,
                             parsedSortiePlanning.drivingStation!,
                           );
                           if (c) onCmd(c);
@@ -8841,7 +8950,13 @@
                   >
                     Import Launch Draft
                   </button>
-                  <input type="text" class="mini-input" placeholder="Rev #" bind:value={mindRevDraft} />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    aria-label="mind revision"
+                    placeholder={readMindRev ? `Rev ${readMindRev}` : "Rev #"}
+                    bind:value={mindRevDraft}
+                  />
                   <input
                     type="text"
                     class="mini-input"
@@ -8853,32 +8968,35 @@
                     type="button"
                     class="ghost sm"
                     disabled={!formatMindRateCommand(effectiveMindDraft, effectiveMindRev)}
+                    title={mindRevTitle}
                     onclick={() => {
                       const c = formatMindRateCommand(effectiveMindDraft, effectiveMindRev);
                       if (c) onCmd(c);
                     }}
                   >
-                    Rate @{effectiveMindRev}
+                    Rate{effectiveMindRev ? ` @${effectiveMindRev}` : ""}
                   </button>
                   <button
                     type="button"
                     class="buybtn sm"
                     disabled={!formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft)}
+                    title={mindRevTitle}
                     onclick={() =>
                       sendTwice(formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft))}
                   >
                     {twice.armed(formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft))
-                      ? "Confirm File Revision"
-                      : "File Revision"}
+                      ? `Confirm File Revision @${effectiveMindRev}`
+                      : `File Revision${effectiveMindRev ? ` @${effectiveMindRev}` : ""}`}
                   </button>
                   <button
                     type="button"
                     class="ghost sm"
                     disabled={!formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)}
+                    title={mindRevTitle}
                     onclick={() =>
                       sendTwice(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev))}
                   >
-                    {twice.armed(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)) ? "Confirm Update Line" : "Update Filed"}
+                    {twice.armed(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)) ? `Confirm Update Line @${effectiveMindRev}` : `Update Filed${effectiveMindRev ? ` @${effectiveMindRev}` : ""}`}
                   </button>
                   <button
                     type="button"
@@ -9662,10 +9780,10 @@
                         <strong>{rm.label}</strong>
                         <span
                           class="badge"
-                          data-tone={rm.verdict === "smelt" ? "ok" : rm.verdict === "sell_raw" ? "warn" : "neutral"}
+                          data-tone={rm.verdict === "sell_raw" ? "warn" : "neutral"}
                         >
-                          {rm.verdict === "smelt"
-                            ? "Smelt Profit"
+                          {rm.verdict === "ask_fee"
+                            ? "Quote Works Fee"
                             : rm.verdict === "sell_raw"
                               ? "Sell Raw"
                               : "No Quote"}
@@ -9690,13 +9808,13 @@
                       <div class="muted">
                         {#if rm.smeltVsRawDeltaMinor !== null}
                           Smelt vs Raw: <strong>{rm.smeltVsRawDeltaMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(rm.smeltVsRawDeltaMinor)}/batch</strong>
-                          {#if rm.valuePerWorkUnitMinor !== null} ({formatMinorCreditsCompact(rm.valuePerWorkUnitMinor)}/WU){/if}
+                          {#if rm.valuePerWorkUnitMinor !== null} ({formatMinorCreditsCompact(rm.valuePerWorkUnitMinor)}/WU){/if} {BEFORE_WORKS_FEE}
                         {:else}
                           Awaiting live market bids for raw input / output spread.
                         {/if}
                         {#if rm.bestOutputPort} · Best buyer: {rm.bestOutputPort}{/if}
                         {#if rm.buyAndSmeltDeltaMinor !== null}
-                          {" "}· Buy-Input Margin: {rm.buyAndSmeltDeltaMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(rm.buyAndSmeltDeltaMinor)}
+                          {" "}· Buy-Input Margin: {rm.buyAndSmeltDeltaMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(rm.buyAndSmeltDeltaMinor)} {BEFORE_WORKS_FEE}
                         {/if}
                       </div>
                     </div>
@@ -9760,7 +9878,7 @@
                         <strong>{pipe.label}</strong>
                         <span
                           class="badge"
-                          data-tone={pipe.bestStage === "stage2" || pipe.bestStage === "stage1" ? "ok" : pipe.bestStage === "raw" ? "warn" : "neutral"}
+                          data-tone={pipe.bestStage === "raw" ? "warn" : "neutral"}
                         >
                           {pipe.bestStageLabel}
                         </span>
@@ -9796,7 +9914,7 @@
                           ? `-${pipe.stage1VolumeSavedLiters.toLocaleString("en-US")} L volume`
                           : `+${Math.abs(pipe.stage1VolumeSavedLiters).toLocaleString("en-US")} L volume`}
                         {#if pipe.stage1DeltaVsRawMinor !== null}
-                          {" "}· vs Raw: <strong>{pipe.stage1DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage1DeltaVsRawMinor)}</strong>
+                          {" "}· vs Raw: <strong>{pipe.stage1DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage1DeltaVsRawMinor)}</strong> {BEFORE_WORKS_FEE}
                         {/if}
                         {#if pipe.stage2RecipeId && pipe.stage2Batches > 0}
                           {" "}· Stage 2 ({pipe.stage2OutputQty} t {pipe.stage2OutputGood}, {pipe.stage2TotalWorkUnits} WU total{#if pipe.stage2AuxInputNote} {pipe.stage2AuxInputNote}{/if}):
@@ -9805,7 +9923,7 @@
                             ? `-${pipe.stage2VolumeSavedLiters.toLocaleString("en-US")} L`
                             : `+${Math.abs(pipe.stage2VolumeSavedLiters).toLocaleString("en-US")} L`}
                           {#if pipe.stage2DeltaVsRawMinor !== null}
-                            {" "}· vs Raw: <strong>{pipe.stage2DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage2DeltaVsRawMinor)}</strong>
+                            {" "}· vs Raw: <strong>{pipe.stage2DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage2DeltaVsRawMinor)}</strong> {BEFORE_WORKS_FEE}
                           {/if}
                         {/if}
                       </div>
@@ -9849,7 +9967,7 @@
                         bomBatchesDraft = "1";
                       }}
                     >
-                      {topP.label} ({topP.readinessPct}%)
+                      {topP.label} ({topP.readinessPct}%{topP.isYard ? " of bulk" : ""})
                     </button>
                   {/each}
                 </div>
@@ -9860,14 +9978,14 @@
                       <strong>{liveBomProcurementPlan.label}</strong>
                       <span
                         class="badge"
-                        data-tone={liveBomProcurementPlan.allStowed ? "ok" : liveBomProcurementPlan.allLocallyBuyable && liveBomProcurementPlan.affordable ? "neutral" : "warn"}
+                        data-tone={liveBomProcurementPlan.allStowed && !liveBomProcurementPlan.isYard ? "ok" : liveBomProcurementPlan.allLocallyBuyable && liveBomProcurementPlan.affordable ? "neutral" : "warn"}
                       >
-                        {liveBomProcurementPlan.readinessPct}% Stowed
+                        {liveBomProcurementPlan.readinessPct}% {liveBomProcurementPlan.isYard ? "of Bulk Materials" : ""} Stowed
                       </span>
                       <span class="muted">
                         {liveBomProcurementPlan.totalWorkUnits} WU · {liveBomProcurementPlan.outputSummary}
                         {#if liveBomProcurementPlan.allStowed}
-                          {" "}· All materials stowed
+                          {" "}· {liveBomProcurementPlan.isYard ? "Bulk materials" : "All materials"} stowed
                         {:else if liveBomProcurementPlan.estimatedShortfallCostMinor !== null}
                           {" "}· Shortfall buy est: <strong>{formatMinorCreditsCompact(liveBomProcurementPlan.estimatedShortfallCostMinor)}</strong>
                           {#if !liveBomProcurementPlan.affordable}
@@ -9879,6 +9997,7 @@
                         {:else}
                           {" "}· Missing local ask quotes
                         {/if}
+                        {" "}({liveBomProcurementPlan.leavesOut})
                       </span>
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveBomProcurementPlan.quoteRecipeCommand)}>
                         Quote Build
@@ -9927,26 +10046,23 @@
 
                 {#if featureSwitches.tradeLoops}
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Round-Trip Net Profit Circuits (Volume, Fuel, Stores &amp; Charter Share)</h4>
+                  <h4>Round-Trip Cargo Circuits (Volume &amp; Charter Share)</h4>
                 </div>
                 {#if liveRoundTripCircuits.length > 0}
+                  <p class="muted">{PASSAGE_NOT_KNOWN}</p>
                   <div class="order-cards" aria-label="round-trip net profit circuits">
                     {#each liveRoundTripCircuits as cir (`rtcir-${cir.id}`)}
                       <div class="order-card">
                         <div class="order-card-head">
                           <strong>{cir.originPortName} ⇄ {cir.destPortName}</strong>
-                          <span
-                            class="badge"
-                            data-tone={cir.netTakeHomeMinor > 0 ? (cir.riskTier === "high" ? "warn" : "ok") : "warn"}
-                          >
-                            Net {cir.netTakeHomeMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(cir.netTakeHomeMinor)} ({formatMinorCreditsCompact(cir.netMinorPerIcDay)}/day)
+                          <span class="badge" data-tone="neutral">
+                            Cargo +{formatMinorCreditsCompact(cir.grossLoopProfitMinor)} before the passage
                           </span>
-                          <span class="muted">
-                            {cir.roundTripIcDays}d · Fuel {cir.estPropellantTonnes}t ({formatMinorCreditsCompact(cir.propellantCostMinor)}) · Stores {cir.estProvisionsCrewDays}d ({formatMinorCreditsCompact(cir.provisionsCostMinor)})
-                            {#if cir.coopShareDeductionMinor > 0}
-                              {" "}· Co-op {cir.coopSharePermille}‰ (-{formatMinorCreditsCompact(cir.coopShareDeductionMinor)})
-                            {/if}
-                          </span>
+                          {#if cir.coopShareDeductionMinor > 0}
+                            <span class="muted">
+                              Co-op {cir.coopSharePermille}‰ (-{formatMinorCreditsCompact(cir.coopShareDeductionMinor)})
+                            </span>
+                          {/if}
                           {#if cir.outbound.marketQuoteCommand}
                             <button type="button" class="ghost sm" onclick={() => runQuery(cir.outbound.marketQuoteCommand!)}>
                               Quote Out ×{cir.outbound.recommendedQty}
@@ -10016,27 +10132,22 @@
                       {/if}
                     {:else}
                       <strong>No Active Co-op Charter Loaded</strong>
-                      <span class="muted">Click Refresh Charter (+coop/statement) to calculate trips remaining to hull ownership.</span>
+                      <span class="muted">Click Refresh Charter (+coop/statement) to read what the buyout still needs.</span>
                     {/if}
                   </div>
-                  {#if liveCoopBuyoutForecast.hasCharter && liveCoopBuyoutForecast.tripsToBuyout !== null}
-                    <div class="muted">
-                      {#if liveCoopBuyoutForecast.readyForBuyout}
-                        Ready to sign buyout at the Registry &amp; Co-op desk!
-                      {:else if liveCoopBuyoutForecast.bestCircuitLabel && liveCoopBuyoutForecast.bestCircuitNetMinor !== null}
-                        At top circuit ({liveCoopBuyoutForecast.bestCircuitLabel}, +{formatMinorCreditsCompact(liveCoopBuyoutForecast.bestCircuitNetMinor)}/trip net):
-                        <strong>{liveCoopBuyoutForecast.tripsToBuyout} round trip(s)</strong>
-                        {#if liveCoopBuyoutForecast.estIcDaysToBuyout !== null}
-                          {" "}(~{liveCoopBuyoutForecast.estIcDaysToBuyout} IC days)
-                        {/if}
-                      {/if}
-                    </div>
+                  {#if liveCoopBuyoutForecast.readyForBuyout}
+                    <div class="muted">Ready to sign buyout at the Registry &amp; Co-op desk!</div>
                   {/if}
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Refit Hardware Sourcing Matrix (Stowed vs Buy Local vs Craft at Works)</h4>
                 </div>
+                {#if bayPartsUnnamed.length > 0}
+                  <p class="muted" style="margin: 0.25rem 0;">
+                    The hull in the bay also needs a part for: {bayPartsUnnamed.join(", ")}. The report does not say which one fits.
+                  </p>
+                {/if}
                 <div class="order-cards" aria-label="refit hardware sourcing matrix">
                   {#each liveBayRefitParts as rp (`refitpart-${rp.partId}`)}
                     <div class="order-card">
@@ -10044,7 +10155,7 @@
                         <strong>{rp.label}</strong>
                         <span
                           class="badge"
-                          data-tone={rp.verdict === "stowed" || rp.verdict === "craft_cheaper" ? "ok" : rp.neededByCurrentBay ? "warn" : "neutral"}
+                          data-tone={rp.verdict === "stowed" ? "ok" : rp.neededByCurrentBay ? "warn" : "neutral"}
                         >
                           {rp.verdictLabel}
                         </span>
@@ -10056,10 +10167,7 @@
                           {#if rp.localAskUnitMinor !== null}
                             {" "}· Local {formatMinorCreditsCompact(rp.localAskUnitMinor)} ({rp.localAskQty} avail)
                           {/if}
-                          {" "}· Works {rp.worksBomReadinessPct}% BOM ({rp.worksWorkUnits} WU{#if rp.worksEstimatedCostMinor !== null}, {formatMinorCreditsCompact(rp.worksEstimatedCostMinor)} buy-in{/if})
-                          {#if rp.buyVsCraftSavingsMinor !== null && rp.buyVsCraftSavingsMinor > 0}
-                            {" "}· <strong>Save {formatMinorCreditsCompact(rp.buyVsCraftSavingsMinor)} crafting</strong>
-                          {/if}
+                          {" "}· Works {rp.worksBomReadinessPct}% BOM ({rp.worksWorkUnits} WU{#if rp.worksEstimatedCostMinor !== null}, {formatMinorCreditsCompact(rp.worksEstimatedCostMinor)} buy-in {BEFORE_WORKS_FEE}{/if})
                         </span>
                         {#if rp.fitCommand}
                           <button type="button" class="buybtn sm" onclick={() => onCmd(rp.fitCommand!)}>
@@ -10119,11 +10227,14 @@
                     <div class="order-card">
                       <div class="order-card-head">
                         <strong>{ore.label}</strong>
-                        <span class="badge" data-tone={ore.recommendRefine ? "ok" : "neutral"}>
-                          {ore.recommendRefine ? "Refine Hold" : "Sell Raw"} · {formatMinorCreditsCompact(ore.bestFullHoldValueMinor)}/hold
+                        <span class="badge" data-tone="neutral">
+                          Raw {formatMinorCreditsCompact(ore.fullHoldRawValueMinor)}/hold
                         </span>
                         <span class="muted">
                           {formatMinorCreditsCompact(ore.liveBidUnitMinor)}/t ({ore.bestBuyerPort}) · Max {ore.maxFullHoldTonnes}t ({ore.volumeLPerTonne} L/t)
+                          {#if ore.fullHoldRefinedValueMinor !== null}
+                            {" "}· Refined {formatMinorCreditsCompact(ore.fullHoldRefinedValueMinor)}/hold {BEFORE_WORKS_FEE}
+                          {/if}
                           {#if ore.stowedTonnes > 0}
                             {" "}· <strong>{ore.stowedTonnes}t stowed ({formatMinorCreditsCompact(ore.stowedRawValueMinor)})</strong>
                           {/if}
@@ -10166,7 +10277,7 @@
                         <strong>{mun.label}</strong>
                         <span
                           class="badge"
-                          data-tone={mun.verdict === "stowed" || mun.verdict === "craft_cheaper" ? "ok" : mun.shortfallUnits > 0 ? "warn" : "neutral"}
+                          data-tone={mun.verdict === "stowed" ? "ok" : mun.shortfallUnits > 0 ? "warn" : "neutral"}
                         >
                           {mun.verdictLabel}
                         </span>
@@ -10214,7 +10325,7 @@
                           <strong>{cr.label}</strong>
                           <span
                             class="badge"
-                            data-tone={cr.bestAction === "refine_first" || cr.bestAction === "haul_remote" ? "ok" : cr.bestAction === "sell_local" ? "neutral" : "warn"}
+                            data-tone={cr.bestAction === "haul_remote" ? "ok" : cr.bestAction === "sell_local" ? "neutral" : "warn"}
                           >
                             {cr.bestActionLabel} · {formatMinorCreditsCompact(cr.bestValueMinor)}
                           </span>
@@ -10227,7 +10338,7 @@
                               {" "}· {cr.remoteBestPortName} {formatMinorCreditsCompact(cr.remoteValueMinor)}{#if cr.remoteUnsoldQty > 0}{" "}({cr.remoteUnsoldQty} unsold){/if}
                             {/if}
                             {#if cr.refinedValueMinor !== null}
-                              {" "}· Refined {formatMinorCreditsCompact(cr.refinedValueMinor)}
+                              {" "}· Refined {formatMinorCreditsCompact(cr.refinedValueMinor)} {BEFORE_WORKS_FEE}
                             {/if}
                           </span>
                           {#if cr.sellLocalCommand}
@@ -10495,9 +10606,7 @@
                       {#if liveDebtSolvency.lockerArrearsMinor > 0}
                         {" "}· Locker arrears {formatMinorCreditsCompact(liveDebtSolvency.lockerArrearsMinor)}
                       {/if}
-                      {#if liveDebtSolvency.tripsToDebtFree !== null && liveDebtSolvency.tripsToDebtFree > 0}
-                        {" "}· Est. <strong>{liveDebtSolvency.tripsToDebtFree} circuit(s)</strong> (~{liveDebtSolvency.estIcDaysToDebtFree ?? 0}d)
-                      {:else if liveDebtSolvency.canClearAllNow && liveDebtSolvency.totalObligationsMinor > 0}
+                      {#if liveDebtSolvency.canClearAllNow && liveDebtSolvency.totalObligationsMinor > 0}
                         {" "}· Post-pay cash {formatMinorCreditsCompact(liveDebtSolvency.postClearanceCashMinor)}
                       {/if}
                     </span>
@@ -10598,7 +10707,7 @@
                       {liveFacilityRouter.availableSlots}/{liveFacilityRouter.totalSlots} Open Slots ({liveFacilityRouter.saturationPct}% Busy)
                     </span>
                     <span class="muted">
-                      Active WOs: {liveFacilityRouter.activeWorkOrderCount} (Ready {liveFacilityRouter.readyWorkOrderCount} · Draft {liveFacilityRouter.draftWorkOrderCount} · Halted {liveFacilityRouter.interruptedWorkOrderCount})
+                      Active WOs: {liveFacilityRouter.activeWorkOrderCount} (To deliver {liveFacilityRouter.readyWorkOrderCount} · Draft {liveFacilityRouter.draftWorkOrderCount} · Halted {liveFacilityRouter.interruptedWorkOrderCount})
                     </span>
                     {#if liveFacilityRouter.priorityActionCommand && liveFacilityRouter.priorityActionLabel}
                       <button
@@ -10671,15 +10780,10 @@
                       {#each liveSalvageAdvisor.forSaleDeals as hd (`hdeal-${hd.hullRef}`)}
                         <div class="act-row muted">
                           <strong>{hd.hullName} ({hd.hullRef})</strong>
-                          <span class="badge" data-tone={hd.dealVerdict === "bargain" ? "ok" : hd.dealVerdict === "premium" ? "warn" : "neutral"}>
-                            {hd.dealLabel} · {hd.priceText}
-                          </span>
+                          <span class="badge" data-tone="neutral">{hd.priceText}</span>
                           {#if hd.estNewBuildMaterialMinor !== null}
                             <span>
-                              vs New-Build Mat. {formatMinorCreditsCompact(hd.estNewBuildMaterialMinor)}
-                              {#if hd.savingsVsNewBuildMinor !== null && hd.savingsVsNewBuildMinor > 0}
-                                {" "}(<strong>Save {formatMinorCreditsCompact(hd.savingsVsNewBuildMinor)}</strong>)
-                              {/if}
+                              A new build takes {formatMinorCreditsCompact(hd.estNewBuildMaterialMinor)} of {BULK_MATERIALS_ONLY}
                             </span>
                           {/if}
                           <button type="button" class="ghost sm" onclick={() => runQuery(hd.previewCommand)}>Preview</button>
@@ -10699,7 +10803,7 @@
                 {#if featureSwitches.tradeLoops}
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>3-Port Triangle Trade Loop Finder</h4>
-                  <span class="muted">Closed A → B → C → A circuits net of 3-leg fuel, provisions &amp; Co-op share</span>
+                  <span class="muted">Closed A → B → C → A circuits. {PASSAGE_NOT_KNOWN}</span>
                 </div>
                 {#if liveTriangleTradeLoops.length === 0}
                   <p class="muted empty">
@@ -10711,11 +10815,11 @@
                       <div class="order-card" aria-label={`triangle loop ${tri.routeLabel}`}>
                         <div class="order-card-head">
                           <strong>{tri.routeLabel}</strong>
-                          <span class="badge" data-tone={tri.netTakeHomeMinor > 0 ? "ok" : "warn"}>
-                            Net {tri.netTakeHomeMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(tri.netTakeHomeMinor)} ({formatMinorCreditsCompact(tri.netMinorPerIcDay)}/d)
+                          <span class="badge" data-tone="neutral">
+                            Cargo +{formatMinorCreditsCompact(tri.grossLoopProfitMinor)} before the passage
                           </span>
                           <span class="muted">
-                            {tri.loadedLegsCount}/3 loaded · {tri.totalIcDays}d · Fuel/Stores -{formatMinorCreditsCompact(tri.operatingCostMinor)}
+                            {tri.loadedLegsCount}/3 loaded
                             {#if tri.coopShareDeductionMinor > 0}
                               {" "}· Share -{formatMinorCreditsCompact(tri.coopShareDeductionMinor)}
                             {/if}
@@ -10861,7 +10965,7 @@
                     <strong>{liveCrewPayrollBurn.totalSoulsAboard} Aboard ({liveCrewPayrollBurn.crewCount} crew · {liveCrewPayrollBurn.activePassengerCount} pax)</strong>
                     <span
                       class="badge"
-                      data-tone={liveCrewPayrollBurn.status === "profitable" || liveCrewPayrollBurn.status === "solo" ? "ok" : liveCrewPayrollBurn.status === "bleeding" ? "warn" : "neutral"}
+                      data-tone={liveCrewPayrollBurn.status === "solo" ? "ok" : "neutral"}
                     >
                       {liveCrewPayrollBurn.statusLabel}
                     </span>
@@ -11063,7 +11167,9 @@
                 </div>
                 <div class="order-card" aria-label="fleet custody and carrier bay readiness">
                   <div class="order-card-head">
-                    <strong>Readiness {liveFleetBayReadiness.readinessScorePct}%</strong>
+                    <strong>
+                      {liveFleetBayReadiness.readinessScorePct === null ? "Readiness not known" : `Readiness ${liveFleetBayReadiness.readinessScorePct}%`}
+                    </strong>
                     <span
                       class="badge"
                       data-tone={liveFleetBayReadiness.verdict === "fleet_ready" ? "ok" : "warn"}
@@ -11127,9 +11233,13 @@
                     <strong>Active Listings: {livePersonalOrderBook.listingCount}</strong>
                     <span
                       class="badge"
-                      data-tone={livePersonalOrderBook.undercutCount > 0 ? "warn" : "ok"}
+                      data-tone={livePersonalOrderBook.undercutCount + livePersonalOrderBook.notComparedCount > 0 ? "warn" : "ok"}
                     >
-                      {livePersonalOrderBook.undercutCount > 0 ? `${livePersonalOrderBook.undercutCount} Undercut / Outbid` : "All Top of Book"}
+                      {livePersonalOrderBook.undercutCount > 0
+                        ? `${livePersonalOrderBook.undercutCount} Undercut / Outbid`
+                        : livePersonalOrderBook.notComparedCount > 0
+                          ? `${livePersonalOrderBook.notComparedCount} Not Compared`
+                          : "All Top of Book"}
                     </span>
                     <span class="muted">
                       Asks {formatMinorCreditsCompact(livePersonalOrderBook.totalAskInventoryMinor)} · Bid Escrow {formatMinorCreditsCompact(livePersonalOrderBook.totalEscrowedBidMinor)}
@@ -11409,9 +11519,6 @@
                     </span>
                     <span class="muted">
                       Mine Hold {formatMinorCreditsCompact(liveHullVariantRefit.bestMiningHoldRevenueMinor)}
-                      {#if liveHullVariantRefit.bestFreightLoopNetMinor !== null}
-                        {" "}vs Freight Loop {formatMinorCreditsCompact(liveHullVariantRefit.bestFreightLoopNetMinor)}
-                      {/if}
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHullVariantRefit.advisoryNote}</p>
@@ -11640,9 +11747,11 @@
                             {/if}
                           </span>
                           <div class="act-row">
-                            <button type="button" class="ghost sm" onclick={() => runQuery(cl.plotCommand)}>
-                              Plot
-                            </button>
+                            {#if cl.plotCommand}
+                              <button type="button" class="ghost sm" onclick={() => runQuery(cl.plotCommand)}>
+                                Plot
+                              </button>
+                            {/if}
                             {#if cl.canRenew}
                               <button
                                 type="button"
@@ -11695,7 +11804,7 @@
                     </span>
                     {#if liveLoopAutopilotSequence.orderCount > 0}
                       <span class="muted">
-                        Est +{formatMinorCreditsCompact(liveLoopAutopilotSequence.estNetProfitMinor)} ({formatMinorCreditsCompact(liveLoopAutopilotSequence.estNetPerIcDayMinor)}/d) · Leg 1 Cash {formatMinorCreditsCompact(liveLoopAutopilotSequence.leg1CapitalNeededMinor)}
+                        Cargo +{formatMinorCreditsCompact(liveLoopAutopilotSequence.grossProfitMinor)} before the passage · Leg 1 Cash {formatMinorCreditsCompact(liveLoopAutopilotSequence.leg1CapitalNeededMinor)}
                       </span>
                     {/if}
                   </div>
@@ -11851,12 +11960,12 @@
                 <div class="order-card" aria-label="shipyard hull self smelt vs buy bom advisor">
                   <div class="order-card-head">
                     <strong>Self-Smelt BOM</strong>
-                    <span class="badge" data-tone={liveHullSelfSmelt.status === "smelt_saves" ? "ok" : "neutral"}>
+                    <span class="badge" data-tone="neutral">
                       {liveHullSelfSmelt.statusLabel}
                     </span>
                     {#if liveHullSelfSmelt.bestProspectorRow}
                       <span class="muted">
-                        Prospector: {formatMinorCreditsCompact(liveHullSelfSmelt.bestProspectorRow.buyRawOreSmeltMinor)} raw vs {formatMinorCreditsCompact(liveHullSelfSmelt.bestProspectorRow.buyFinishedBomMinor)} BOM ({liveHullSelfSmelt.bestProspectorRow.prospectorTripsToMine} trips)
+                        Prospector: {formatMinorCreditsCompact(liveHullSelfSmelt.bestProspectorRow.buyRawOreSmeltMinor)} of ore {BEFORE_WORKS_FEE} vs {formatMinorCreditsCompact(liveHullSelfSmelt.bestProspectorRow.buyFinishedBomMinor)} BOM ({liveHullSelfSmelt.bestProspectorRow.prospectorTripsToMine} trips)
                       </span>
                     {/if}
                   </div>
@@ -11879,10 +11988,10 @@
                 </div>
                 <div class="order-card" aria-label="workshop recipe throughput optimizer">
                   <div class="order-card-head">
-                    <strong>Works cr/WU ({liveWorkshopThroughput.profitableCount} profitable)</strong>
+                    <strong>Works cr/WU ({liveWorkshopThroughput.aboveInputCount} above input cost)</strong>
                     <span
                       class="badge"
-                      data-tone={liveWorkshopThroughput.status === "profitable_ready" ? "ok" : liveWorkshopThroughput.status === "profitable_buy_inputs" ? "neutral" : "warn"}
+                      data-tone={liveWorkshopThroughput.status === "below_input_cost" ? "warn" : "neutral"}
                     >
                       {liveWorkshopThroughput.statusLabel}
                     </span>
@@ -11906,8 +12015,8 @@
                 </div>
                 <div class="order-card" aria-label="refit module craft vs buy margin advisor">
                   <div class="order-card-head">
-                    <strong>Part Manufacturing ({liveModuleCraftVsBuy.profitableCount}/16)</strong>
-                    <span class="badge" data-tone={liveModuleCraftVsBuy.status === "craft_ready" ? "ok" : "neutral"}>
+                    <strong>Part Manufacturing ({liveModuleCraftVsBuy.aboveInputCount}/16 above input cost)</strong>
+                    <span class="badge" data-tone="neutral">
                       {liveModuleCraftVsBuy.statusLabel}
                     </span>
                   </div>
@@ -11929,7 +12038,7 @@
                     {/if}
                     {#if liveFuelBunkering.planCheapestFuelPortCommand}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveFuelBunkering.planCheapestFuelPortCommand!)}>
-                        Plan Cheap Fuel
+                        {planLabel(liveFuelBunkering.planCheapestFuelPortCommand)}
                       </button>
                     {/if}
                   </div>
@@ -12002,7 +12111,7 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Rig Lease vs Shipyard Build Break-Even</h4>
+                  <h4>Rig Lease vs Shipyard Build</h4>
                   <div class="act-row">
                     {#if liveRigLeaseVsBuild.prospectorRow}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveRigLeaseVsBuild.prospectorRow!.leasePreviewCommand)}>
@@ -12014,10 +12123,10 @@
                     {/if}
                   </div>
                 </div>
-                <div class="order-card" aria-label="rig lease vs shipyard build break even advisor">
+                <div class="order-card" aria-label="rig lease vs shipyard build advisor">
                   <div class="order-card-head">
                     <strong>Rig CapEx vs Lease</strong>
-                    <span class="badge" data-tone={liveRigLeaseVsBuild.status === "build_beats_lease" ? "ok" : "neutral"}>
+                    <span class="badge" data-tone="neutral">
                       {liveRigLeaseVsBuild.statusLabel}
                     </span>
                   </div>
@@ -12221,7 +12330,7 @@
                     <strong>Plants &amp; Cores</strong>
                     <span
                       class="badge"
-                      data-tone={liveRefitPlantAndCore.status === "craft_ready_now" ? "ok" : "neutral"}
+                      data-tone="neutral"
                     >
                       {liveRefitPlantAndCore.statusLabel}
                     </span>
@@ -12376,12 +12485,16 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.checkChartCommand)}>
                       Chart
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.planCeresSafeCommand)}>
-                      Ceres Safe ({liveLandingTwrThrottle.ceresMinThrottlePermille}‰)
-                    </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveLandingTwrThrottle.planEcoOrbitalCommand)}>
-                      Eco 250‰
-                    </button>
+                    {#if liveLandingTwrThrottle.planCeresSafeCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.planCeresSafeCommand)}>
+                        Ceres Safe ({liveLandingTwrThrottle.ceresMinThrottlePermille}‰)
+                      </button>
+                    {/if}
+                    {#if liveLandingTwrThrottle.planEcoOrbitalCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveLandingTwrThrottle.planEcoOrbitalCommand)}>
+                        Eco 250‰
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="surface landing twr and brachistochrone throttle fuel optimizer">
@@ -12416,7 +12529,7 @@
                     <strong>Relay Tariff ROI</strong>
                     <span
                       class="badge"
-                      data-tone={liveRelayServiceTariff.status === "pair_bom_funded" ? "ok" : "neutral"}
+                      data-tone="neutral"
                     >
                       {liveRelayServiceTariff.statusLabel}
                     </span>
@@ -12489,9 +12602,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(livePortServicesRelease.checkLockerCommand)}>
                       Locker Rent
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortServicesRelease.planWorkshopPortCommand)}>
-                      {livePortServicesRelease.localPortId === "stickney" ? "Plan Ceres" : "Plan Stickney"}
-                    </button>
+                    {#if livePortServicesRelease.planWorkshopPortCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(livePortServicesRelease.planWorkshopPortCommand)}>
+                        {planLabel(livePortServicesRelease.planWorkshopPortCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="port release fee locker arrears and workshop tariff advisor">
@@ -12662,10 +12777,10 @@
                 </div>
                 <div class="order-card" aria-label="heavy recovery and salvage fleet comparison advisor">
                   <div class="order-card-head">
-                    <strong>Recovery Fleet ROI</strong>
+                    <strong>Recovery Fleet</strong>
                     <span
                       class="badge"
-                      data-tone={liveHeavyRecoveryFleet.status === "tycho_pair_funded" || liveHeavyRecoveryFleet.status === "crawler_funded" ? "ok" : liveHeavyRecoveryFleet.status === "wrecker_lease_funded" ? "warn" : "neutral"}
+                      data-tone="neutral"
                     >
                       {liveHeavyRecoveryFleet.statusLabel}
                     </span>
@@ -12682,9 +12797,11 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopLaborSchedule.quoteBayCommand)}>
                       Quote Work
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.planWorkshopCommand)}>
-                      {liveWorkshopLaborSchedule.localPortId === "stickney" ? "Plan Ceres" : "Plan Stickney"}
-                    </button>
+                    {#if liveWorkshopLaborSchedule.planWorkshopCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.planWorkshopCommand)}>
+                        {planLabel(liveWorkshopLaborSchedule.planWorkshopCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="workshop labor tariff schedule and rebuild estimator">
@@ -12736,9 +12853,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceRaiderThreat.checkTvCommand)}>
                       Rig Fleet
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceRaiderThreat.planSafeSiteCommand)}>
-                      Plan Safe Site
-                    </button>
+                    {#if liveSurfaceRaiderThreat.planSafeSiteCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceRaiderThreat.planSafeSiteCommand)}>
+                        {planLabel(liveSurfaceRaiderThreat.planSafeSiteCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="surface raider threat and raid director trigger advisor">
@@ -12787,9 +12906,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceInterdictionThreat.checkShipCommand)}>
                       Ship Fit
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceInterdictionThreat.planDirectCommand)}>
-                      Plan Direct
-                    </button>
+                    {#if liveSpaceInterdictionThreat.planDirectCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceInterdictionThreat.planDirectCommand)}>
+                        {planLabel(liveSpaceInterdictionThreat.planDirectCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="space interdiction threat and kirkwood route advisor">
@@ -12814,9 +12935,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.checkAlloysDepthCommand)}>
                       Alloys Book
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.planHeavyYardCommand)}>
-                      Plan Yard
-                    </button>
+                    {#if liveShipyardHullCommission.planHeavyYardCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.planHeavyYardCommand)}>
+                        {planLabel(liveShipyardHullCommission.planHeavyYardCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="shipyard light vs heavy hull commission scheduler">
@@ -12849,7 +12972,7 @@
                 <div class="order-card" aria-label="ground weapon mount craft vs buyback and beam refit advisor">
                   <div class="order-card-head">
                     <strong>Weapon Mount Economics</strong>
-                    <span class="badge" data-tone={liveGroundWeaponMountCraft.status === "works_profit_ready" ? "ok" : "warn"}>
+                    <span class="badge" data-tone="neutral">
                       {liveGroundWeaponMountCraft.statusLabel}
                     </span>
                   </div>
@@ -12862,9 +12985,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveInterplanetaryCorridors.checkChartCommand)}>
                       Sky Chart
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInterplanetaryCorridors.planCoreLegCommand)}>
-                      Plan Core Leg
-                    </button>
+                    {#if liveInterplanetaryCorridors.planCoreLegCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveInterplanetaryCorridors.planCoreLegCommand)}>
+                        {planLabel(liveInterplanetaryCorridors.planCoreLegCommand)}
+                      </button>
+                    {/if}
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveInterplanetaryCorridors.checkShipCommand)}>
                       Ship Stores
                     </button>
@@ -12924,7 +13049,7 @@
                 <div class="order-card" aria-label="power plant works production and refit economics advisor">
                   <div class="order-card-head">
                     <strong>Power Plant Economics</strong>
-                    <span class="badge" data-tone={livePowerPlantWorks.status === "works_plant_ready" ? "ok" : "warn"}>
+                    <span class="badge" data-tone="neutral">
                       {livePowerPlantWorks.statusLabel}
                     </span>
                   </div>
@@ -12948,7 +13073,7 @@
                 <div class="order-card" aria-label="space ordnance works production and reload cost estimator">
                   <div class="order-card-head">
                     <strong>Space Ordnance Works</strong>
-                    <span class="badge" data-tone="ok">
+                    <span class="badge" data-tone="neutral">
                       {liveSpaceOrdnanceWorks.statusLabel}
                     </span>
                   </div>
@@ -12964,9 +13089,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.checkQuestCommand)}>
                       Quest Log
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.planPassageLegCommand)}>
-                      Plan Leg
-                    </button>
+                    {#if liveCorridorPassengers.planPassageLegCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.planPassageLegCommand)}>
+                        {planLabel(liveCorridorPassengers.planPassageLegCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="corridor passenger fares and follow-up opportunity directory">
@@ -13009,9 +13136,11 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveOuterSystemArbitrage.checkMarketCommand)}>
                       Market
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.planTopRunCommand)}>
-                      Plan Top Leg
-                    </button>
+                    {#if liveOuterSystemArbitrage.planTopRunCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.planTopRunCommand)}>
+                        {planLabel(liveOuterSystemArbitrage.planTopRunCommand)}
+                      </button>
+                    {/if}
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.checkDepthBoardsCommand)}>
                       Boards Depth
                     </button>
@@ -13601,7 +13730,7 @@
                             {twice.armed(wo.submitCommand) ? "Confirm Submit" : "Submit"}
                           </button>
                         {/if}
-                        {#if wo.isReadyOrCompleted}
+                        {#if wo.isDeliverable}
                           <button type="button" class="buybtn sm" onclick={() => onCmd(wo.deliverCommand)}>
                             Deliver
                           </button>
@@ -13618,7 +13747,7 @@
                             {twice.armed(formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft)) ? "Confirm Restamp" : "Restamp"}
                           </button>
                         {/if}
-                        {#if !wo.isTerminal}
+                        {#if wo.isCancelable}
                           <button
                             type="button"
                             class="sellbtn sm"
@@ -13636,10 +13765,15 @@
             {/if}
 
             {#if parsedBayReport.hasReport}
-              {@const bayTarget = parsedBayReport.hullRef ?? effectiveBayInspectTarget}
+              <!-- The reply to an order or a berth names no hull, and then no button here acts on the default one. -->
+              {@const bayTarget = parsedBayReport.hullRef ?? ""}
               {@const selectiveBayCmd = buildBaySelectiveOrderCommand(bayTarget, selectedBayWorkTokens)}
               {@const fullService = buildBayBulkOrder(parsedBayReport, bayTarget)}
+              {@const fullServiceCmd = buildQuotedBayOrder(parsedBayReport)}
               {@const rebuildReplace = buildBayBulkOrder(parsedBayReport, bayTarget, ["rebuild", "replace"])}
+              {@const rearm = buildQuotedBayOrder(parsedBayReport, ["rearm"])}
+              {@const repairArmor = buildQuotedBayOrder(parsedBayReport, ["armor"])}
+              {@const mendUnjam = buildQuotedBayOrder(parsedBayReport, ["mend", "unjam"])}
               {@const bayBerthCmd = buildBayBerthCommand(bayTarget)}
               {@const bayStowCmd = buildBayStowCommand(
                 bayTarget,
@@ -13651,7 +13785,7 @@
               <section class="card-section bay-panel" aria-label="ship bay and ordnance status">
                 <div class="card-section-head">
                   <h3>
-                    Ship Bay &amp; Ordnance — {parsedBayReport.hullName ?? bayTarget}{#if parsedBayReport.hullRef}{" "}({parsedBayReport.hullRef}){/if}
+                    Ship Bay &amp; Ordnance{#if bayTarget}{" "}— {parsedBayReport.hullName ?? bayTarget} ({bayTarget}){/if}
                   </h3>
                   <div class="act-row">
                     {#if parsedBayReport.conditionState}
@@ -13695,7 +13829,7 @@
                 {#if parsedBayReport.activeOrderSummary}
                   <div class="bay-order-strip">
                     <span>{parsedBayReport.activeOrderSummary}</span>
-                    {#if parsedBayReport.activeOrderStatus === "open"}
+                    {#if bayTarget && parsedBayReport.activeOrderStatus === "open"}
                       <button
                         type="button"
                         class="sellbtn sm"
@@ -13970,7 +14104,7 @@
                       <strong>Strip vs Repair Hardware Appraisal</strong>
                       <span
                         class="badge"
-                        data-tone={liveBayStripVsRepair.verdict === "strip_first" ? "warn" : "ok"}
+                        data-tone={liveBayStripVsRepair.verdict === "strip_first" ? "warn" : liveBayStripVsRepair.verdict === "unknown" ? "neutral" : "ok"}
                       >
                         {liveBayStripVsRepair.verdictLabel}
                       </span>
@@ -14017,47 +14151,50 @@
                     {/if}
                   </span>
                   <div class="act-row">
-                    {#if parsedBayReport.hasShortAmmo}
+                    {#if rearm}
                       <button
                         type="button"
                         class="qbtn-gold"
-                        onclick={() => onCmd(`+bay/order ${bayTarget}=rearm`)}
+                        onclick={() => onCmd(rearm)}
                       >
                         Rearm ({bayTarget})
                       </button>
                     {/if}
-                    {#if parsedBayReport.hasDamage}
+                    {#if repairArmor}
                       <button
                         type="button"
                         class="buybtn sm"
-                        onclick={() => onCmd(`+bay/order ${bayTarget}=armor`)}
+                        onclick={() => onCmd(repairArmor)}
                       >
                         Repair Armor
                       </button>
+                    {/if}
+                    {#if mendUnjam}
                       <button
                         type="button"
                         class="ghost sm"
-                        onclick={() => onCmd(`+bay/order ${bayTarget}=mend,unjam`)}
+                        onclick={() => onCmd(mendUnjam)}
                       >
                         Mend &amp; Unjam
                       </button>
-                      {#if parsedBayReport.inWorkshop}
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          disabled={!rebuildReplace.command}
-                          title={rebuildReplace.leftOut ? `Leaves out ${rebuildReplace.leftOut}` : "Order the rebuilds and the replacements"}
-                          onclick={() => rebuildReplace.command && onCmd(rebuildReplace.command)}
-                        >
-                          Rebuild &amp; Replace
-                        </button>
-                      {/if}
+                    {/if}
+                    {#if parsedBayReport.hasDamage && parsedBayReport.inWorkshop}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        disabled={!rebuildReplace.command}
+                        title={rebuildReplace.leftOut ? `Leaves out ${rebuildReplace.leftOut}` : "Order the rebuilds and the replacements"}
+                        onclick={() => rebuildReplace.command && onCmd(rebuildReplace.command)}
+                      >
+                        Rebuild &amp; Replace
+                      </button>
                     {/if}
                     <button
                       type="button"
                       class="buybtn sm"
-                      disabled={!fullService.command}
-                      onclick={() => fullService.command && onCmd(fullService.command)}
+                      disabled={!fullServiceCmd}
+                      title={bayTarget ? "Order all the work" : "The last reply names no hull. Read Bay & Magazines again."}
+                      onclick={() => fullServiceCmd && onCmd(fullServiceCmd)}
                     >
                       {#if fullService.leftOut}
                         Full Service ({liveBayTriagePlan.fullOverhaul.estimatedCostText}{leavesOut(fullService)})
@@ -14068,7 +14205,7 @@
                     <button
                       type="button"
                       class="ghost sm"
-                      onclick={() => runQuery(`+bay ${bayTarget}`)}
+                      onclick={() => runQuery(`+bay ${bayTarget || effectiveBayInspectTarget}`)}
                     >
                       Refresh Bay
                     </button>
@@ -14751,7 +14888,7 @@
             <section class="card-section refining-chains-card" aria-label="ore refining chains">
               <div class="card-section-head">
                 <h3>Ore-to-Goods Refining Value Chains</h3>
-                <span class="muted">Compare raw ore sale vs milling &amp; alloy smelting</span>
+                <span class="muted">Compare raw ore sale vs milling &amp; alloy smelting, {BEFORE_WORKS_FEE}</span>
               </div>
               <div class="chain-grid">
                 {#each oreRefiningChains as ch (ch.oreSlug)}
@@ -14766,18 +14903,18 @@
                     </div>
                     <div class="chain-stages">
                       {#each ch.stages as st, idx (st.stageLabel)}
-                        <span class="chain-stage" class:best={st.stageLabel === ch.bestStage.stageLabel && st.upliftVsRawMinor > 0}>
+                        <span>
                           {#if idx > 0}→ {/if}{st.stageLabel}: <strong>{formatMinorCredits(st.valueMinor)}</strong>
                           {#if st.upliftVsRawMinor !== 0}
-                            <em class={st.upliftVsRawMinor > 0 ? "pos-txt" : "neg-txt"}>
+                            <span class:neg-txt={st.upliftVsRawMinor < 0}>
                               ({st.upliftVsRawMinor > 0 ? "+" : "−"}{formatMinorCredits(Math.abs(st.upliftVsRawMinor))})
-                            </em>
+                            </span>
                           {/if}
                         </span>
                       {/each}
                     </div>
                     <div class="chain-foot">
-                      <span class="muted">Best @ {ch.bestStage.bestPortName}</span>
+                      <span class="muted">Highest sale @ {ch.bestStage.bestPortName}</span>
                       <div class="chain-btns">
                         <button
                           type="button"
@@ -14877,15 +15014,15 @@
                               <span class="works-pill ready">Inputs Ready</span>
                               {#if margin.maxCraftableBatches >= 2}
                                 <span class="works-pill batch">
-                                  Hold fits {margin.maxCraftableBatches}x{#if margin.hasOutputValuation && margin.maxBatchValueAddMinor > 0}{" "}(+{formatMinorCredits(margin.maxBatchValueAddMinor)} total){/if}
+                                  Hold fits {margin.maxCraftableBatches}x{#if margin.hasOutputValuation && margin.maxBatchValueAddMinor > 0}{" "}(+{formatMinorCredits(margin.maxBatchValueAddMinor)} total {BEFORE_WORKS_FEE}){/if}
                                 </span>
                               {/if}
                             {:else if margin.holdProgressText}
                               <span class="works-pill partial">{margin.holdProgressText}</span>
                             {/if}
                             {#if margin.hasOutputValuation}
-                              <span class="works-pill {margin.valueAddMinor >= 0 ? 'pos' : 'neg'}">
-                                {margin.valueAddMinor >= 0 ? "+" : "−"}{formatMinorCredits(Math.abs(margin.valueAddMinor))} value-add
+                              <span class="works-pill {margin.valueAddMinor >= 0 ? 'batch' : 'neg'}">
+                                {margin.valueAddMinor >= 0 ? "+" : "−"}{formatMinorCredits(Math.abs(margin.valueAddMinor))} {BEFORE_WORKS_FEE}
                               </span>
                               <span class="muted">
                                 ({formatMinorCredits(margin.inputValueMinor)} in → {formatMinorCredits(margin.outputValueMinor)} @ {margin.bestSellPortName})
@@ -15079,7 +15216,7 @@
                       <button
                         type="button"
                         class="buybtn"
-                        onclick={() => (app.tacsim.activeModal = "trade")}
+                        onclick={() => openTrade()}
                       >
                         Open Exchange
                       </button>
@@ -15207,7 +15344,7 @@
                       <button
                         type="button"
                         class="qbtn-gold"
-                        onclick={() => (app.tacsim.activeModal = "trade")}
+                        onclick={() => openTrade()}
                       >
                         Open Exchange
                       </button>
@@ -15279,7 +15416,7 @@
                     <button
                       type="button"
                       class="qbtn-gold"
-                      onclick={() => (app.tacsim.activeModal = "trade")}
+                      onclick={() => openTrade()}
                     >
                       Open Exchange
                     </button>
@@ -15445,7 +15582,7 @@
                         type="button"
                         class="ghost sm"
                         onclick={() => {
-                          app.tacsim.activeModal = "trade";
+                          openTrade();
                           onCmd("+market/list");
                         }}
                       >
@@ -15499,7 +15636,7 @@
                       type="button"
                       class="qbtn-gold"
                       onclick={() => {
-                        app.tacsim.activeModal = "trade";
+                        openTrade();
                         onCmd("+market/list");
                       }}
                     >
@@ -16088,7 +16225,7 @@
                   type="button"
                   class="qbtn-gold"
                   onclick={() => {
-                    app.tacsim.activeModal = "trade";
+                    openTrade();
                     onCmd("+market/list");
                   }}
                 >
@@ -16200,7 +16337,7 @@
                 type="button"
                 class="buybtn"
                 onclick={() => {
-                  app.tacsim.activeModal = "trade";
+                  openTrade();
                   app.tacsim.requestPortTrade?.();
                 }}
               >
@@ -17328,7 +17465,7 @@
               <button
                 type="button"
                 class="qbtn-gold"
-                onclick={() => (app.tacsim.activeModal = "trade")}
+                onclick={() => openTrade()}
               >
                 Open Exchange
               </button>
@@ -17337,7 +17474,7 @@
                 <button
                   type="button"
                   class="qbtn-gold"
-                  onclick={() => (app.tacsim.activeModal = "trade")}
+                  onclick={() => openTrade()}
                 >
                   Clear Hold at Exchange
                 </button>
@@ -17365,7 +17502,7 @@
               <button
                 type="button"
                 class="qbtn-gold"
-                onclick={() => (app.tacsim.activeModal = "trade")}
+                onclick={() => openTrade()}
               >
                 Open Exchange
               </button>
@@ -17373,7 +17510,7 @@
               <button
                 type="button"
                 class="buybtn"
-                onclick={() => (app.tacsim.activeModal = "trade")}
+                onclick={() => openTrade()}
               >
                 Sell at Exchange
               </button>
@@ -18145,7 +18282,7 @@
                 <button
                   type="button"
                   class="ghost sm"
-                  onclick={() => (app.tacsim.activeModal = "trade")}
+                  onclick={() => openTrade()}
                 >
                   Open Exchange
                 </button>
@@ -18285,7 +18422,7 @@
                 <button
                   type="button"
                   class="ghost sm"
-                  onclick={() => (app.tacsim.activeModal = "trade")}
+                  onclick={() => openTrade()}
                 >
                   Open Exchange
                 </button>
@@ -18340,8 +18477,7 @@
               type="button"
               class="tbtn"
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "book";
+                openTrade();
               }}
             >
               Commodity Exchange
@@ -18458,8 +18594,7 @@
                     type="button"
                     class="turn-btn ghost-turn"
                     onclick={() => {
-                      app.tacsim.activeModal = "trade";
-                      tradeSubView = "book";
+                      openTrade();
                     }}
                   >
                     Fuel -{inventoryTurnaroundPlan.fuel.missingQty}t (Open Exchange)
@@ -18480,8 +18615,7 @@
                     type="button"
                     class="turn-btn ghost-turn"
                     onclick={() => {
-                      app.tacsim.activeModal = "trade";
-                      tradeSubView = "book";
+                      openTrade();
                     }}
                   >
                     Stores -{inventoryTurnaroundPlan.stores.missingQty}d (Open Exchange)
@@ -18518,9 +18652,8 @@
               type="button"
               class="sys-jump-btn"
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "industry";
-                runQuery("+works");
+                openTrade("industry");
+                fillTab("+works");
               }}
             >
               Works &amp; Shipyard
@@ -18529,9 +18662,8 @@
               type="button"
               class="sys-jump-btn"
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "jobs";
-                runQuery("+market/jobs");
+                openTrade("jobs");
+                fillTab("+market/jobs");
               }}
             >
               Crew Roster
@@ -18944,8 +19076,7 @@
                   type="button"
                   class="buybtn"
                   onclick={() => {
-                    app.tacsim.activeModal = "trade";
-                    tradeSubView = "book";
+                    openTrade();
                   }}
                 >
                   Open Commodity Exchange
@@ -19060,7 +19191,6 @@
                 {@const refOpp = activeItemRefining}
                 <div
                   class="inv-refining-bar"
-                  class:profit={refOpp.valueAddMinor > 0}
                   role="status"
                   aria-label="ore refining value-add advisor"
                 >
@@ -19072,12 +19202,12 @@
                       <span>
                         {refOpp.convertibleInputQty}t → <strong>{refOpp.refinedOutputQty}t {refOpp.outputLabel}</strong> (~{Math.round(refOpp.refinedSaleMinor / 100)}cr @ {refOpp.refinedBestPortName} vs ~{Math.round(refOpp.rawSaleMinor / 100)}cr raw)
                       </span>
-                      <span class="irb-delta" class:pos={refOpp.valueAddMinor > 0} class:neg={refOpp.valueAddMinor < 0}>
+                      <span class="irb-delta" class:neg={refOpp.valueAddMinor < 0}>
                         {refOpp.valueAddMinor > 0
-                          ? `+${Math.round(refOpp.valueAddMinor / 100)}cr value-add`
+                          ? `+${Math.round(refOpp.valueAddMinor / 100)}cr ${BEFORE_WORKS_FEE}`
                           : refOpp.valueAddMinor < 0
                             ? `−${Math.round(Math.abs(refOpp.valueAddMinor) / 100)}cr (Sell Raw)`
-                            : "Break-even"}
+                            : `Even ${BEFORE_WORKS_FEE}`}
                       </span>
                     {:else}
                       <span>{refOpp.convertibleInputQty}t → <strong>{refOpp.refinedOutputQty}t {refOpp.outputLabel}</strong> at Port Works</span>
@@ -19088,12 +19218,11 @@
                       type="button"
                       class="buybtn sm"
                       onclick={() => {
-                        app.tacsim.activeModal = "trade";
-                        tradeSubView = "industry";
-                        runQuery("+works");
+                        openTrade("industry");
+                        fillTab("+works");
                       }}
                     >
-                      Open Works (+{Math.round(refOpp.valueAddMinor / 100)}cr)
+                      Open Works
                     </button>
                   {/if}
                 </div>
@@ -19170,8 +19299,7 @@
                                 type="button"
                                 class="sellbtn sm"
                                 onclick={() => {
-                                  app.tacsim.activeModal = "trade";
-                                  tradeSubView = "book";
+                                  openTrade();
                                 }}
                               >
                                 Sell Here
@@ -19220,15 +19348,18 @@
         <p class="prose">{app.tacsim.detailModal.body}</p>
       {/if}
 
-      <div class="second-press-dock"><SecondPressLine {twice} /></div>
-      {@render serverLines()}
+      <!-- The cards above can be longer than the window, so what waits and what the server answered stay in view. -->
+      <div class="reply-dock">
+        <SecondPressLine {twice} />
+        {@render serverLines()}
+      </div>
     </div>
     {/if}
   </div>
 {/if}
 
 <style>
-  .second-press-dock {
+  .reply-dock {
     position: sticky;
     bottom: 0;
     z-index: 2;
@@ -21491,8 +21622,7 @@
     border-radius: 4px;
   }
 
-  .works-pill.ready,
-  .works-pill.pos {
+  .works-pill.ready {
     color: #6ee7b7;
     background: rgba(6, 78, 59, 0.48);
     border: 1px solid rgba(52, 211, 153, 0.5);
@@ -21587,18 +21717,8 @@
     font-size: 0.74rem;
   }
 
-  .chain-stage.best {
-    color: #6ee7b7;
-  }
-
-  .pos-txt {
-    color: #6ee7b7;
-    font-style: normal;
-  }
-
   .neg-txt {
     color: #fca5a5;
-    font-style: normal;
   }
 
   .chain-btns,
@@ -22925,12 +23045,6 @@
     font-size: 0.76rem;
   }
 
-  .inv-refining-bar.profit {
-    border-color: rgba(52, 211, 153, 0.58);
-    background: rgba(10, 48, 38, 0.85);
-    color: #d1fae5;
-  }
-
   .irb-copy {
     display: flex;
     flex-wrap: wrap;
@@ -22950,10 +23064,6 @@
   .irb-delta {
     font-family: var(--font-mono);
     font-weight: 800;
-  }
-
-  .irb-delta.pos {
-    color: #6ee7b7;
   }
 
   .irb-delta.neg {

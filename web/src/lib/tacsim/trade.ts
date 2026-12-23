@@ -43,6 +43,8 @@ export interface PortListingRow {
   unitPriceText: string;
   funded: boolean;
   isPersonal?: boolean;
+  /** The server sells this lot only whole (`is_exact_lot`). */
+  soldWhole?: boolean;
 }
 
 export interface OpenBuyerQuote {
@@ -421,6 +423,8 @@ export interface PortTradeSnapshot {
   hullUnit?: string | null;
   hullDocked: boolean;
   hullPort: string | null;
+  /** The venue words this port clears a ship for, from the sky chart. None while the chart is of another port. */
+  clearedVenues?: readonly string[] | null;
   voyage: PortVoyageSnapshot | null;
   berth: BerthGallerySnapshot | null;
   marketBulletins?: MarketBulletinSnapshot | null;
@@ -475,6 +479,24 @@ export const CORRIDOR_DESTINATIONS: ReadonlyArray<{ id: string; label: string; b
   // Doc 50 cut OP.1: the Isidis Concession, a ground port of the lane.
   { id: "isidis", label: "Isidis Concession", body: "Mars · port" },
 ];
+
+/**
+ * The port or site that `raw` names in full: by its venue word (`luna`), its name (`Aitken Highport`), its place
+ * in the pack (`aitken_highport`) or its port entry (`luna_port`). Two sites are called Commons and two names hold
+ * "Freeport", so a part of a name is no match (53a B-082).
+ */
+export function venueNamed(raw: string | null | undefined): (typeof CORRIDOR_DESTINATIONS)[number] | null {
+  const snake = (name: string): string => name.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const key = snake(raw ?? "").replace(/_port$/, "");
+  return CORRIDOR_DESTINATIONS.find((venue) => venue.id === key || snake(venue.label) === key) ?? null;
+}
+
+/** The port or site whose whole name stands last in `text`: where a job from the board goes, or where its work is. */
+export function lastVenueIn(text: string | null | undefined): (typeof CORRIDOR_DESTINATIONS)[number] | null {
+  const low = (text ?? "").toLowerCase();
+  const at = (venue: (typeof CORRIDOR_DESTINATIONS)[number]): number => low.lastIndexOf(venue.label.toLowerCase());
+  return CORRIDOR_DESTINATIONS.filter((venue) => at(venue) >= 0).sort((a, b) => at(b) - at(a))[0] ?? null;
+}
 
 function asObj(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v)
@@ -542,6 +564,25 @@ export function parseGoodsJson(rawJson: string): Map<string, GoodItemDef> {
     });
   }
   return out.size > 0 ? out : buildFallbackGoodsTable();
+}
+
+/**
+ * The code of the good that the server prints as `name`, or null when no good is known by it. The server prints a
+ * good's name from the goods table ("metal concentrate"), and no shipped name is its code (53a B-083).
+ */
+export function goodCodeNamed(
+  name: string | null | undefined,
+  goodsById: ReadonlyMap<string, GoodItemDef> | null | undefined,
+): string | null {
+  const key = (name ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  if (!key) return null;
+  for (const good of goodsById?.values() ?? []) {
+    const code = good.id.replace(/^tacsim:/i, "");
+    if (code.toLowerCase() === key || good.label.trim().toLowerCase() === key) return code;
+  }
+  // Until the pack with the whole table arrives, the bulk goods are known by the names above.
+  const bulk = canonicalCargoGoodSlug(name);
+  return bulk !== key.replace(/,.*$/, "").replace(/[\s-]+/g, "_") ? bulk : null;
 }
 
 export function emptyStowageSnapshot(): StowageSnapshot {
@@ -645,6 +686,7 @@ function parseListingRow(
     unitPriceText,
     funded: asBool(r["funded"], true),
     isPersonal: asBool(r["is_personal"], false),
+    soldWhole: asBool(r["is_exact_lot"], false),
   };
 }
 
@@ -2382,30 +2424,13 @@ export function computeRouteSupplyTopUps(
   const passage = matched?.loaded ?? matched?.empty ?? null;
   if (!passage) return null;
 
-  const pickCheapestAsk = (wantSlug: "propellant" | "provisions"): PortListingRow | null => {
-    let best: PortListingRow | null = null;
-    for (const ask of asks) {
-      if (ask.side !== "ask" || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
-      const slug = canonicalCargoGoodSlug(ask.goodId) || canonicalCargoGoodSlug(ask.itemName);
-      if (slug !== wantSlug) continue;
-      if (
-        !best ||
-        ask.unitPriceMinor < best.unitPriceMinor ||
-        (ask.unitPriceMinor === best.unitPriceMinor && ask.listingId < best.listingId)
-      ) {
-        best = ask;
-      }
-    }
-    return best;
-  };
-
   const destLabel = matched?.to || target;
   const items: RouteSupplyTopUpItem[] = [];
 
   const haveFuelT = Math.floor(Math.max(0, stowage.propellantKg) / 1000);
   const needFuelT = Math.ceil(passage.burn_t);
   if (needFuelT > 0 && haveFuelT < needFuelT) {
-    const fuelAsk = pickCheapestAsk("propellant");
+    const fuelAsk = pickCheapestVendorAsk(asks, "propellant");
     if (fuelAsk) {
       const res = computeSmartVendorQuickBuy(
         fuelAsk,
@@ -2437,7 +2462,7 @@ export function computeRouteSupplyTopUps(
   const haveStoresD = Math.max(0, Math.floor(stowage.provisionsCrewDays));
   const needStoresD = Math.ceil(passage.crew_days);
   if (needStoresD > 0 && haveStoresD < needStoresD) {
-    const provAsk = pickCheapestAsk("provisions");
+    const provAsk = pickCheapestVendorAsk(asks, "provisions");
     if (provAsk) {
       const res = computeSmartVendorQuickBuy(
         provAsk,
@@ -2494,7 +2519,8 @@ export interface VendorQuickBuyPlan {
 }
 
 /**
- * Wave 175: Picks the cheapest in-stock port ask for a canonical commodity slug.
+ * Wave 175: Picks the cheapest in-stock port ask for a canonical commodity slug. The caller sets the
+ * amount, so a lot that is sold only whole is passed over.
  */
 export function pickCheapestVendorAsk(
   asks: readonly PortListingRow[],
@@ -2504,7 +2530,7 @@ export function pickCheapestVendorAsk(
   if (!target || asks.length === 0) return null;
   let best: PortListingRow | null = null;
   for (const ask of asks) {
-    if (ask.side !== "ask" || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
+    if (ask.side !== "ask" || ask.soldWhole || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
     const slug = canonicalCargoGoodSlug(ask.goodId) || canonicalCargoGoodSlug(ask.itemName);
     if (slug !== target) continue;
     if (
@@ -2786,7 +2812,7 @@ export function computeBulletinArbitrageOpportunities(opts: {
         const unitMarginMinor = q.bestBidMinor - ask.unitPriceMinor;
         const capByBid = Math.min(ask.quantity, q.bidQty);
         const qty = Math.min(capByBid, fitUnits, affordUnits);
-        if (qty <= 0) continue;
+        if (qty <= 0 || (ask.soldWhole && qty < ask.quantity)) continue;
 
         const destPortId = (q.portId || q.venue || "").trim().toLowerCase() || "stickney";
         const destLabel = (q.portName || q.portId || q.venue || destPortId).trim();
@@ -4169,6 +4195,7 @@ export function findBestOutboundArbitrageForPort(params: {
       const affordable = Math.floor(creditsMinor / row.unitPriceMinor);
       loadableQty = Math.min(loadableQty, Math.max(0, affordable));
     }
+    if (row.soldWhole && loadableQty < row.quantity) continue;
     const totalCostMinor = loadableQty > 0 ? row.unitPriceMinor * loadableQty : 0;
     const estTotalProfitMinor = loadableQty > 0 ? unitSpreadMinor * loadableQty : 0;
     const better =
@@ -4443,8 +4470,8 @@ export function computeBulletinSpreadMatrix(params: {
         if (upg) {
           const prodBid = lookupBestBidAtPortOrAny(upg.productSlug, sellPortId);
           if (prodBid > 0) {
-            // Works conversion value per input tonne vs direct raw resale (conservative 5% works fee allowance)
-            const refinedGrossPerInput = Math.round((prodBid * upg.outputPerBatch * 0.95) / upg.inputPerBatch);
+            // Works conversion value per input tonne vs direct raw resale, before the works fee.
+            const refinedGrossPerInput = Math.round((prodBid * upg.outputPerBatch) / upg.inputPerBatch);
             const delta = refinedGrossPerInput - bidMinor;
             if (delta > 0) {
               refinedProductSlug = upg.productSlug;
@@ -4796,8 +4823,15 @@ function resolveWorksOutputBestSell(
 }
 
 /**
+ * What an estimate from market prices leaves out. Only the server has a works's fee and a hull's whole bill:
+ * `+works/quote` and `+yard/quote` give them.
+ */
+export const BEFORE_WORKS_FEE = "before works fee";
+export const BULK_MATERIALS_ONLY = "bulk materials only, without the hull's parts and the yard fee";
+
+/**
  * Wave ME: Evaluates Port Works recipe input market value, ship hold input readiness,
- * best cross-port output market value (preferring live Daily Bulletins), and net refining value-add.
+ * best cross-port output market value (preferring live Daily Bulletins), and refining value-add before the works fee.
  */
 export function evaluateWorksRecipeMargin(
   recipe: { id: string; inputsSummary: string; outputSummary: string },
@@ -5298,13 +5332,13 @@ export function evaluateOrbitalOreHoldReturn(
   const recommendedWorksBatches = refinedUpliftMinor > 0 ? topRecipeBatches : 0;
   const recommendedWorksSummary =
     refinedUpliftMinor > 0 && recommendedWorksRecipeId
-      ? `Mill +${Math.round(refinedUpliftMinor / 100)}cr @ Works (${recommendedWorksBatches}x ${recommendedWorksRecipeId})`
+      ? `Mill +${Math.round(refinedUpliftMinor / 100)}cr ${BEFORE_WORKS_FEE} @ Works (${recommendedWorksBatches}x ${recommendedWorksRecipeId})`
       : hasCraftableMillBatch
         ? "Sell Raw (Beats Works)"
         : null;
   const recommendedWorksCommand =
     recommendedWorksRecipeId && recommendedWorksBatches > 0
-      ? `+works/order ${recommendedWorksRecipeId} ${recommendedWorksBatches}`
+      ? `+works/quote ${recommendedWorksRecipeId} ${recommendedWorksBatches}`
       : null;
 
   return {
@@ -5942,22 +5976,7 @@ const ORDER_DEPART_PORT_RE =
  * bulletin venue id (`"stickney"`, `"luna"`, `"ceres"`, `"deimos"`, `"isidis"`, `"titan"`, etc.).
  */
 export function resolveCanonicalVenuePortId(raw: string | null | undefined): string {
-  const low = (raw ?? "").trim().toLowerCase();
-  if (!low) return "";
-  if (low === "stickney" || low.includes("stickney") || low === "phobos") return "stickney";
-  if (low === "ceres" || low.includes("ceres") || (low.includes("freeport") && !low.includes("commons"))) return "ceres";
-  if (low === "luna" || low.includes("aitken") || low.includes("luna_port")) return "luna";
-  if (low === "deimos" || low.includes("voltaire") || low.includes("deimos_port")) return "deimos";
-  if (low === "isidis" || low.includes("isidis")) return "isidis";
-  if (low === "titan" || low.includes("ligeia") || low.includes("titan_port")) return "titan";
-  if (low === "commons" || low.includes("commons")) return "commons";
-  if (low === "kerwan" || low.includes("kerwan")) return "kerwan";
-  if (low === "ahuna" || low.includes("ahuna")) return "ahuna";
-  if (low === "juling" || low.includes("juling")) return "juling";
-  if (low === "occator" || low.includes("occator")) return "occator";
-  if (low === "rheasilvia" || low.includes("rheasilvia")) return "rheasilvia";
-  if (low === "urvara" || low.includes("urvara")) return "urvara";
-  return low;
+  return venueNamed(raw)?.id ?? (raw ?? "").trim().toLowerCase();
 }
 
 /** A price, and the units that trade at it. */

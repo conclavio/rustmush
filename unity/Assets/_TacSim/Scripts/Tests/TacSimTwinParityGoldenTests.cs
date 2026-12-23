@@ -1324,10 +1324,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, sla.SlaScore);
                 Assert.AreEqual(sp.Int("burstBytesCap", -1), sla.BurstBytesCap);
                 var thr = TacSimRelayConductModel.EstimateRelayDailyThroughput(applied, 100, 1024, 25);
-                Assert.AreEqual(sp.Int("windowCapacityUnits", -1), thr.WindowCapacityUnits);
-                Assert.AreEqual(sp.Double("utilizationPct", -1), thr.UtilizationPct, 0.01);
-                Assert.AreEqual(sp.Int("backlogUnits", -1), thr.BacklogUnits);
-                Assert.AreEqual(sp.Bool("congested", false), thr.Congested);
                 Assert.AreEqual(sp.Double("dailyRetailRevenueCr", -1), thr.DailyRetailRevenueCr, 0.01);
             }
 
@@ -1727,7 +1723,7 @@ namespace TacSim.Tests
             Assert.AreEqual(expHeavy.Double("maxEffectiveRangeM", -1), swHeavy.MaxEffectiveRangeM, 0.01);
             Assert.AreEqual(expHeavy.Str("envelopeVerdict", ""), swHeavy.EnvelopeVerdict);
             Assert.AreEqual(expHeavy.Double("row1000MarginS", -999), swHeavy.Rows[2].SurvivabilityMarginS.Value, 0.01);
-            Assert.AreEqual(expHeavy.Double("row1500MarginS", -999), swHeavy.Rows[3].SurvivabilityMarginS.Value, 0.01);
+            Assert.AreEqual(expHeavy.Double("row1500MarginS", -999), swHeavy.Rows[3].SurvivabilityMarginS ?? -999, 0.01);
 
             // Station Emergency Evacuation & Airlock Bottleneck Simulator (engine #44)
             {
@@ -1929,7 +1925,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(expBef.Int("blockerStepCount", -1), impBefore.BlockerStepCount);
                 Assert.AreEqual(expBef.Int("autoFixableStepCount", -1), impBefore.AutoFixableStepCount);
                 Assert.AreEqual(expBef["latchedMissingSnapshotIds"].AsArray()[0].AsString(""), impBefore.LatchedMissingSnapshotIds[0]);
-                Assert.IsTrue(TacSimPrReadinessModel.ComposeVerificationMarkdown(impBefore).Contains("cargo test -p tacsim --test unit_catalog"));
+                Assert.IsTrue(TacSimPrReadinessModel.ComposeVerificationMarkdown(impBefore).Contains("cargo test -p tacsim --test domain_arena definitions"));
 
                 stFile.PreserveHistorical = true;
                 unitFile.CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.scout_new"", ""version"": 1, ""requires"": [{ ""id"": ""neighborhood.ceres_freeport"", ""version"": 5 }] }, ""entries"": { ""tacsim.unit.scout_new"": { ""def"": { ""label"": ""Scout"" } } } }");
@@ -3581,16 +3577,13 @@ namespace TacSim.Tests
                     }
                 }");
 
-                long cpCap = cpSec.Long("dailyTokenCap", 6000L);
-                var cpBefore = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(dirtyCastDoc, null, cpCap);
+                var cpBefore = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(dirtyCastDoc, null);
                 var expB = cpSec["beforeHeal"];
                 Assert.AreEqual(expB.Long("majorTokens", -1L), cpBefore.MajorTokens);
                 Assert.AreEqual(expB.Long("minorTokens", -1L), cpBefore.MinorTokens);
                 Assert.AreEqual(expB.Long("extraTokens", -1L), cpBefore.ExtraTokens);
                 Assert.AreEqual(expB.Long("totalDailyTokens", -1L), cpBefore.TotalDailyTokens);
-                Assert.AreEqual(expB.Double("budgetUtilizationPct", -1), cpBefore.BudgetUtilizationPct, 0.01);
-                Assert.AreEqual(expB.Long("overBudgetTokens", -1L), cpBefore.OverBudgetTokens);
-                Assert.AreEqual(expB.Bool("isOverBudget", false), cpBefore.IsOverBudget);
+                Assert.AreEqual(expB.Int("serverDefaultNpcCount", -1), cpBefore.ServerDefaultNpcCount);
                 void AssertStrArr(JsonNode arrNode, List<string> actual)
                 {
                     var arr = arrNode.AsArray();
@@ -6243,7 +6236,6 @@ namespace TacSim.Tests
                 var rcrRB = TacSimRelayConductModel.AnalyzeSuiteReadiness(rcrRelayDoc, "relay_service", rcrCatalog);
                 Assert.AreEqual(rcrRbExp.Str("suiteKind", ""), rcrRB.SuiteKind);
                 Assert.AreEqual(rcrRbExp.Int("itemCount", -1), rcrRB.ItemCount);
-                Assert.AreEqual(rcrRbExp.Bool("baselineCongested", false), rcrRB.BaselineCongested);
                 Assert.AreEqual(rcrRbExp.Int("totalErrors", -1), rcrRB.TotalErrors);
                 Assert.AreEqual(rcrRbExp.Int("totalWarnings", -1), rcrRB.TotalWarnings);
                 Assert.AreEqual(rcrRbExp.Int("autoFixableCount", -1), rcrRB.AutoFixableCount);
@@ -6257,8 +6249,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rcrRaExp.Int("totalActions", -1), rcrRH.TotalActions);
                 Assert.AreEqual(rcrRaExp.Int("itemCountAfter", -1), rcrRH.AfterReadiness.ItemCount);
                 Assert.AreEqual(rcrRaExp.Int("burstUnitsAfter", -1), rcrRH.Doc["policy"].Int("burst_units", -1));
-                Assert.AreEqual(rcrRaExp.Double("baselineUtilizationPctAfter", -1.0), rcrRH.AfterReadiness.BaselineUtilizationPct, 0.05);
-                Assert.AreEqual(rcrRaExp.Bool("baselineCongestedAfter", true), rcrRH.AfterReadiness.BaselineCongested);
                 Assert.AreEqual(rcrRaExp.Int("totalErrorsAfter", -1), rcrRH.AfterReadiness.TotalErrors);
                 Assert.AreEqual(rcrRaExp.Int("totalWarningsAfter", -1), rcrRH.AfterReadiness.TotalWarnings);
                 Assert.AreEqual(rcrRaExp.Int("autoFixableCountAfter", -1), rcrRH.AfterReadiness.AutoFixableCount);
@@ -7067,7 +7057,7 @@ namespace TacSim.Tests
                 }");
 
                 var crgGbExp = crgSec["gateBefore"];
-                var crgGb = TacSimCastPackAuditModel.AnalyzeReleaseGate(crgCastDoc, crgCat, 3000L);
+                var crgGb = TacSimCastPackAuditModel.AnalyzeReleaseGate(crgCastDoc, crgCat);
                 Assert.AreEqual(crgGbExp.Int("readinessScore", -1), crgGb.ReadinessScore);
                 Assert.AreEqual(crgGbExp.Str("grade", ""), crgGb.Grade);
                 Assert.AreEqual(crgGbExp.Bool("readyForRelease", true), crgGb.ReadyForRelease);

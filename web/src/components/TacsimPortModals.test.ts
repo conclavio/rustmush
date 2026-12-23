@@ -10,7 +10,14 @@ import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { SequentialBatchDispatcher, foldSortieBoardLines } from "$lib/tacsim/economy";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
-import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
+import {
+  buildFallbackGoodsTable,
+  computeBulletinArbitrageOpportunities,
+  decodePortTradeFeed,
+  emptyPortTradeSnapshot,
+  findBestOutboundArbitrageForPort,
+  pickCheapestVendorAsk,
+} from "$lib/tacsim/trade";
 
 function makeApp(
   quests: QuestsStore,
@@ -55,6 +62,8 @@ function makeApp(
       sortieBoardLines: [],
       pilotConditionLines: [],
       modalLog: [],
+      logAsk: vi.fn(),
+      logStoppedBatch: vi.fn(),
       focusedNpc: null,
       detailModal: null,
       ambient: { ownHullName: "Starling", hullName: "Starling", simSlots: [] },
@@ -770,6 +779,69 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(askRows[0]!.textContent).toContain("[QUEST] Metals");
     expect(bidRows[0]!.classList.contains("quest-match")).toBe(true);
     expect(bidRows[0]!.textContent).toContain("[QUEST] Metals");
+  });
+
+  it("B-473: a lot that is sold only whole is offered whole, and no plan takes a part of it", async () => {
+    const lot = { side: "ask", vendor_name: "Kira", is_personal: true, funded: true };
+    const trade = decodePortTradeFeed(
+      {
+        enabled: true,
+        venue: "ceres",
+        balance_minor: 5_000_000,
+        listings: [
+          { ...lot, id: 90, good: "metals", available_qty: 40, unit_price_minor: 1500, is_exact_lot: true },
+          { ...lot, id: 80, good: "propellant", available_qty: 40, unit_price_minor: 3000, is_exact_lot: true },
+          { ...lot, id: 65, good: "propellant", available_qty: 5000, unit_price_minor: 4000, is_exact_lot: false },
+        ],
+      },
+      new Map(),
+      emptyPortTradeSnapshot(),
+    );
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Metals Down the Corridor",
+          checkpoints: [
+            { id: "deliver_metals", title: "Buy 5t metals", instructions: "Buy 5t metals at Exchange.", checked: false, live_ready: false },
+          ],
+        },
+      ],
+    });
+    const app = makeApp(quests, "trade");
+    Object.assign(app.tacsim, { selectedQtyPreset: 10, buyListingAtomic: vi.fn() });
+    app.tacsim.trade.asks = trade.asks;
+    const { container } = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    const row = (id: number) =>
+      within([...container.querySelectorAll<HTMLElement>("section.tcol .lrow")].find((r) => r.textContent!.includes(`#${id} `))!);
+
+    expect(row(90).getByText(/40 t avail · sold whole/)).toBeTruthy();
+    for (const step of ["Decrease", "Increase", "Max"])
+      expect(row(90).getByRole<HTMLButtonElement>("button", { name: new RegExp(`^${step} quantity`) }).disabled).toBe(true);
+    expect(row(90).queryByText(/\(Quest\)/)).toBeNull();
+    await fireEvent.click(row(90).getByRole("button", { name: "Buy 40 t" }));
+    expect(app.tacsim.buyListingAtomic).toHaveBeenCalledWith(trade.asks[0], 40);
+    expect(row(65).queryByText(/sold whole/)).toBeNull();
+    expect(row(65).getByRole("button", { name: "Buy 10 t" })).toBeTruthy();
+
+    // A plan sets its own amount: the cheaper fuel is no use to it, and a run needs a bid for the whole lot.
+    expect(pickCheapestVendorAsk(trade.asks, "propellant")?.listingId).toBe(65);
+    const runs = (bidQty: number) => {
+      const bid = { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 31_000, bestBidText: null, bidQty };
+      const marketBulletins = {
+        publishedIcDay: 21, publishedIcSecs: 0, ageIcHours: 2, cadence: "daily",
+        byGood: { metals: [{ ...bid, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false }] },
+      };
+      const common = { asks: trade.asks, marketBulletins, goodsById: buildFallbackGoodsTable(), stowage: app.tacsim.trade.stowage, creditsMinor: 5_000_000 };
+      return [
+        findBestOutboundArbitrageForPort({ ...common, destPort: "stickney" })?.loadableQty,
+        computeBulletinArbitrageOpportunities({ ...common, venue: "ceres" })[0]?.qty,
+      ];
+    };
+    expect(runs(10)).toEqual([undefined, undefined]);
+    expect(runs(50)).toEqual([40, 40]);
   });
 
   it("sorts the quest destination card first in Sailing Plan, marks current port [HERE], and shows Step 6 ground expedition banner", async () => {
@@ -4415,6 +4487,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         "  Condition: operational.\n" +
         "    hull_front                   damaged       40/100\n" +
         "      autocannon_30mm            nominal 120/200 rounds\n" +
+        "  armor hull_front                    120.00cr  4h00\n" +
         "  all                                 120.00cr  4h00\n" +
         "  Order 5: workshop for 120.00cr, open, done in 3h30.",
     ];
@@ -5775,7 +5848,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
     const metalsMargin = screen.getByLabelText("refining margin for metals");
     expect(metalsMargin.textContent).toContain("Inputs Ready");
-    expect(metalsMargin.textContent).toContain("+540.00 Cr value-add");
+    expect(metalsMargin.textContent).toContain("+540.00 Cr before works fee");
     expect(metalsMargin.textContent).toContain("700.00 Cr in → 1,240.00 Cr @ Stickney Yards");
 
     const carbonMargin = screen.getByLabelText("refining margin for carbon_feedstock");
@@ -6508,7 +6581,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const refBar = screen.getByRole("status", { name: "ore refining value-add advisor" });
     expect(refBar.textContent).toContain("Refining (10:4)");
     expect(refBar.textContent).toContain("20t → 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw)");
-    expect(refBar.textContent).toContain("+680cr value-add");
+    expect(refBar.textContent).toContain("+680cr before works fee");
 
     // 2. Sell Here (1) chip filters stowed list down to Metal Ore only
     const sellHereBtn = screen.getByRole("button", { name: "Sell Here (1)" });
@@ -6518,7 +6591,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(listPane.textContent).not.toContain("Strategic Ore");
 
     // 3. Clicking Open Works (+680cr) jumps to Trade modal Works sub-view and emits +works
-    const worksBtn = within(refBar).getByRole("button", { name: "Open Works (+680cr)" });
+    const worksBtn = within(refBar).getByRole("button", { name: "Open Works" });
     await fireEvent.click(worksBtn);
     expect(app.tacsim.activeModal).toBe("trade");
     expect(onCmd).toHaveBeenCalledWith("+works");
@@ -6573,7 +6646,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     // 1. 50t metal_ore fits 5x Mill Metals batches (10t -> 4t each; +540cr/batch -> +2,700.00 Cr total)
     const metalsMargin = screen.getByLabelText("refining margin for metals");
-    expect(metalsMargin.textContent).toContain("Hold fits 5x (+2,700.00 Cr total)");
+    expect(metalsMargin.textContent).toContain("Hold fits 5x (+2,700.00 Cr total before works fee)");
 
     // 2. Quote 5x & Book 5x buttons emit +works/quote metals 5 and +works/order metals 5
     await fireEvent.click(screen.getByRole("button", { name: "Quote 5 batches of Metal ore milling" }));
@@ -6720,6 +6793,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     });
     app.tacsim.trade.creditsMinor = 100_000;
     app.tacsim.trade.venueId = "ceres";
+    (app.tacsim as { marketHistorySource?: unknown }).marketHistorySource = { goodId: "metals", venueId: "ceres" };
     app.tacsim.trade.asks = [
       {
         listingId: 701,
@@ -7731,6 +7805,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // A refusal is told by the server's own mark, whatever its words.
     app.tacsim.batchDispatcher.observeServerLine("You may fly the Lark, not trade her hold.", true);
     expect(orders()).toHaveLength(1);
+    // The dialog's log says what stopped the run and how many orders were not sent (B-089).
+    expect(app.tacsim.logStoppedBatch).toHaveBeenCalledWith("You may fly the Lark, not trade her hold.", expect.any(Number));
     expect(onCmd).toHaveBeenLastCalledWith("+ship/orders");
   });
 

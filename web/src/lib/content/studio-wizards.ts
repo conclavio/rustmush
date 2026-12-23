@@ -1165,6 +1165,7 @@ export function buildNewLookDraft(opts: {
   unitId?: string;
   shortCode?: string;
   sections?: readonly string[];
+  /** An empty list is an unarmed unit. Left out, the look gets one mount to start from. */
   weaponSlots?: readonly string[];
   spriteKind?: "vehicle" | "walker" | "drone";
   includeStarterSprites?: boolean;
@@ -1191,10 +1192,9 @@ export function buildNewLookDraft(opts: {
           ? ["body"]
           : ["hull", "turret"];
 
-  const cleanedSlots = (opts.weaponSlots ?? [])
+  const weaponSlots = (opts.weaponSlots ?? ["primary_weapon"])
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
-  const weaponSlots = cleanedSlots.length > 0 ? cleanedSlots : ["primary_weapon"];
 
   const weapons: Record<string, string> = {};
   for (const clean of weaponSlots) {
@@ -1230,8 +1230,10 @@ export function buildNewLookDraft(opts: {
 
   let doc = applyUnitLookToDoc(null, lookModel);
   if (opts.includeStarterSprites !== false) {
-    const primarySlot = weaponSlots[0]?.trim() || "primary_weapon";
-    const starterSheet = buildStarterSpriteSheet(spriteKind, primarySlot);
+    const starterSheet = buildStarterSpriteSheet(spriteKind, weaponSlots[0] ?? "primary_weapon");
+    if (weaponSlots.length === 0) {
+      for (const facing of Object.values(starterSheet.facings)) facing.muzzles = {};
+    }
     const synced = syncSpriteMuzzlesToUnits(starterSheet, weaponSlots);
     doc = applySpriteSheetToDoc(doc, synced.sheet);
   }

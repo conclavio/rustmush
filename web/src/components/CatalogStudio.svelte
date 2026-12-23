@@ -367,7 +367,7 @@
   // A hull recipe may name a unit that is staged beside it.
   const hullUnits = $derived(hullUnitsCatalog(stagedFiles, catalog));
 
-  const rulesEntries = $derived.by(() => {
+  const allRuleEntries = $derived.by(() => {
     if (shape !== "rules_pack" || !documentJson || typeof documentJson !== "object") {
       return [];
     }
@@ -376,21 +376,23 @@
         string,
         Record<string, unknown>
       >) ?? {};
+    return Object.entries(entries).map(([id, raw]) => ({
+      id,
+      kind: String(raw.kind ?? "entry"),
+      def: (raw.def ?? {}) as Record<string, unknown>,
+    }));
+  });
+
+  /** The entries that the sidebar lists. The inspector keeps its entry when an edit takes it off this list. */
+  const rulesEntries = $derived.by(() => {
     const q = searchQuery.trim().toLowerCase();
-    return Object.entries(entries)
-      .map(([id, raw]) => ({
-        id,
-        kind: String(raw.kind ?? "entry"),
-        def: (raw.def ?? {}) as Record<string, unknown>,
-      }))
-      .filter((e) => {
-        if (!q) return true;
-        return (
-          e.id.toLowerCase().includes(q) ||
-          e.kind.toLowerCase().includes(q) ||
-          String(e.def.label ?? "").toLowerCase().includes(q)
-        );
-      });
+    if (!q) return allRuleEntries;
+    return allRuleEntries.filter(
+      (e) =>
+        e.id.toLowerCase().includes(q) ||
+        e.kind.toLowerCase().includes(q) ||
+        String(e.def.label ?? "").toLowerCase().includes(q),
+    );
   });
 
   const totalRuleEntryCount = $derived.by(() => {
@@ -408,7 +410,7 @@
   });
 
   const activeRuleEntry = $derived(
-    rulesEntries.find((e) => e.id === selectedId) ?? rulesEntries[0] ?? null,
+    allRuleEntries.find((e) => e.id === selectedId) ?? rulesEntries[0] ?? null,
   );
   const supplyGraph = $derived(
     activeRuleEntry?.kind === "recipe"
@@ -529,15 +531,18 @@
     fieldOpsSuiteCopyNote = "Generated Field-Ops Suite (.md)";
   }
 
-  const goodsRows = $derived.by(() => {
+  const allGoods = $derived.by(() => {
     if (shape !== "goods_table" || !documentJson || typeof documentJson !== "object") {
       return [];
     }
     const list = (documentJson as Record<string, unknown>).goods;
-    const rows = Array.isArray(list) ? (list as Array<Record<string, unknown>>) : [];
+    return Array.isArray(list) ? (list as Array<Record<string, unknown>>) : [];
+  });
+
+  const goodsRows = $derived.by(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
+    if (!q) return allGoods;
+    return allGoods.filter(
       (g) =>
         String(g.id ?? "").toLowerCase().includes(q) ||
         String(g.label ?? "").toLowerCase().includes(q) ||
@@ -546,7 +551,7 @@
   });
 
   const activeGood = $derived(
-    goodsRows.find((g) => String(g.id) === selectedId) ?? goodsRows[0] ?? null,
+    allGoods.find((g) => String(g.id) === selectedId) ?? goodsRows[0] ?? null,
   );
 
   const resourceRows = $derived.by(() => {
@@ -579,6 +584,8 @@
 
   function patchRuleDef(entryId: string, patch: Record<string, unknown>): void {
     if (!documentJson || !activeRuleEntry) return;
+    // An entry that is open because it is the first match stays open when its label stops matching.
+    selectedId = entryId;
     onChange(
       updateRulesPackEntryDef(documentJson, entryId, {
         ...activeRuleEntry.def,
@@ -1242,20 +1249,6 @@
                       damage: Number((e.currentTarget as HTMLInputElement).value) || 1,
                     })}
                 />
-              </label>
-              <label class="field-label">
-                <span>Penetration Class (`he` | `ap` | `beam`)</span>
-                <select
-                  value={String(def.penetration_class ?? "he")}
-                  onchange={(e) =>
-                    patchRuleDef(activeRuleEntry.id, {
-                      penetration_class: (e.currentTarget as HTMLSelectElement).value,
-                    })}
-                >
-                  <option value="he">he</option>
-                  <option value="ap">ap</option>
-                  <option value="beam">beam</option>
-                </select>
               </label>
               <label class="field-label">
                 <span>Count per Load</span>
@@ -2473,7 +2466,7 @@
                   </span>
                 </div>
                 <div class="card-sub">
-                  6-DOF Damping: {fitAudit.transDampPct}% trans / {fitAudit.attitudeDampPct}% attitude / {fitAudit.rollDampPct}% roll · Rotary Endurance: {fitAudit.pdcBurstEnduranceS}s · Torpedoes: {fitAudit.torpedoSalvos} salvo(s) · Spinal: {fitAudit.spinalEnduranceS}s
+                  6-DOF Damping: {fitAudit.transDampPct}% trans / {fitAudit.attitudeDampPct}% attitude / {fitAudit.rollDampPct}% roll · Rotary Endurance: {fitAudit.pdcBurstEnduranceS}s a mount · Torpedoes: {fitAudit.torpedoSalvos} salvo(s) · Spinal: {fitAudit.spinalEnduranceS}s
                 </div>
                 {#if fitAudit.findings.length > 0}
                   <div class="mind-warns">
@@ -2871,11 +2864,11 @@
                     {/each}
                   </div>
                   <div class="card-sub" data-testid="shipyard-queue-summary">
-                    Fleet Queue ({yardQueue.standardSlipways} std / {yardQueue.heavySlipways} hvy): {yardQueue.fleetMakespanDays}d makespan ({yardQueue.fleetMakespanHours}h · Std {yardQueue.standardMakespanDays}d / Hvy {yardQueue.heavyMakespanDays}d · Bottleneck: {yardQueue.bottleneckTier}) · Total BOM: {yardQueue.totalAlloysT}t alloys + {yardQueue.totalFittingsT}t parts ({yardQueue.totalFleetBillCr.toLocaleString()} cr)
+                    Fleet Queue ({yardQueue.standardSlipways} std / {yardQueue.heavySlipways} hvy): {yardQueue.fleetMakespanDays}d makespan ({yardQueue.fleetMakespanHours}h · Std {yardQueue.standardMakespanDays}d / Hvy {yardQueue.heavyMakespanDays}d · Bottleneck: {yardQueue.bottleneckTier}) · Total BOM: {yardQueue.totalAlloysT}t alloys + {yardQueue.totalFittingsT}t parts (reference bill {yardQueue.totalFleetBillCr.toLocaleString()} cr)
                   </div>
                   {#if activeHullRow}
                     <div class="card-sub">
-                      Dry Mass: {activeHullRow.dryMassT > 0 ? `${activeHullRow.dryMassT}t` : "unmatched"} · Bulk: {activeHullRow.alloysT}t alloys / {activeHullRow.fittingsT}t parts ({activeHullRow.alloySharePct}% vs {activeHullRow.expectedSharePct}% target) · Build: {activeHullRow.buildDays}d{activeHullRow.expectedDays !== null ? ` (target ${activeHullRow.expectedDays}d)` : ""} · Yard: {activeHullRow.yardTier} · Bill: {activeHullRow.totalHullBillCr.toLocaleString()} cr ({activeHullRow.materialsCr.toLocaleString()} mat + {activeHullRow.laborAndMarginCr.toLocaleString()} yard)
+                      Dry Mass: {activeHullRow.dryMassT > 0 ? `${activeHullRow.dryMassT}t` : "unmatched"} · Bulk: {activeHullRow.alloysT}t alloys / {activeHullRow.fittingsT}t parts ({activeHullRow.alloySharePct}% vs {activeHullRow.expectedSharePct}% target) · Build: {activeHullRow.buildDays}d{activeHullRow.expectedDays !== null ? ` (target ${activeHullRow.expectedDays}d)` : ""} · Yard: {activeHullRow.yardTier} · Reference bill: {activeHullRow.totalHullBillCr.toLocaleString()} cr ({activeHullRow.materialsCr.toLocaleString()} mat + {activeHullRow.laborAndMarginCr.toLocaleString()} yard; +yard/quote tells a yard's own fee)
                     </div>
                   {/if}
                   {#if hullAudit.findings.length > 0}
@@ -3544,13 +3537,15 @@
               <input
                 type="text"
                 value={String(activeGood.label ?? "")}
-                oninput={(e) =>
-                  documentJson &&
+                oninput={(e) => {
+                  if (!documentJson) return;
+                  selectedId = String(activeGood.id);
                   onChange(
-                    updateGoodRow(documentJson, String(activeGood.id), {
+                    updateGoodRow(documentJson, selectedId, {
                       label: (e.currentTarget as HTMLInputElement).value,
                     }),
-                  )}
+                  );
+                }}
               />
             </label>
 

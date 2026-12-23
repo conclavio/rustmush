@@ -395,10 +395,7 @@ namespace TacSim.Core
                         : _intVal.ToString(CultureInfo.InvariantCulture));
                     break;
                 case JsonKind.Float:
-                    if (!IsFiniteDouble(_floatVal))
-                        sb.Append("0");
-                    else
-                        sb.Append(_floatVal.ToString("R", CultureInfo.InvariantCulture));
+                    sb.Append(IsFiniteDouble(_floatVal) ? NumberText(_floatVal) : "0");
                     break;
                 case JsonKind.String:
                     WriteEscapedString(sb, _strVal ?? string.Empty);
@@ -430,6 +427,28 @@ namespace TacSim.Core
                     sb.Append('}');
                     break;
             }
+        }
+
+        /// <summary>A number as JavaScript writes it, so that the two clients write one text for one
+        /// document: 0.000062695, where C# has 6.2695E-05.</summary>
+        private static string NumberText(double value)
+        {
+            if (value == 0.0) return "0";
+            string text = value.ToString("R", CultureInfo.InvariantCulture);
+            int e = text.IndexOf('E');
+            if (e < 0) return text;
+            string sign = value < 0 ? "-" : string.Empty;
+            string mantissa = text.Substring(sign.Length, e - sign.Length);
+            int exponent = int.Parse(text.Substring(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            double size = Math.Abs(value);
+            if (size < 1e-6 || size >= 1e21)
+                return $"{sign}{mantissa}e{(exponent < 0 ? "-" : "+")}{Math.Abs(exponent)}";
+            string digits = mantissa.Replace(".", string.Empty);
+            if (exponent < 0)
+                return $"{sign}0.{new string('0', -exponent - 1)}{digits}";
+            return sign + (digits.Length <= exponent + 1
+                ? digits.PadRight(exponent + 1, '0')
+                : digits.Substring(0, exponent + 1) + "." + digits.Substring(exponent + 1));
         }
 
         private static void WriteEscapedString(StringBuilder sb, string s)

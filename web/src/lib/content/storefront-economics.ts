@@ -6,8 +6,9 @@ export interface StorefrontMillMetrics {
   kind: string;
   ore: string;
   into: string;
+  /** The further inputs, joined for a label; `withInputs` holds each. */
   withGood: string;
-  withPerRatio: number;
+  withInputs: Array<{ good: string; perRatio: number }>;
   ratioOre: number;
   ratioProduct: number;
   yieldPct: number;
@@ -98,7 +99,9 @@ export function analyzePortStorefrontEconomics(
     const o = asObj(rawOrg);
     if (!o) continue;
     const id = asStr(o.id);
-    if (id) orgCapById.set(id, Math.max(0, asNum(o.capital_major, 0)));
+    // The capital with every raise (`PortOrgDef::capital_total`, crates/tacsim/src/port/def.rs).
+    const raised = asArr(o.raises).reduce<number>((sum, r) => sum + asNum(r, 0), 0);
+    if (id) orgCapById.set(id, Math.max(0, asNum(o.capital_major, 0) + raised));
   }
 
   // Pass 1: collect port-wide positive asks/bids so cross-vendor loops & mill inputs resolve cleanly
@@ -300,9 +303,11 @@ export function analyzePortStorefrontEconomics(
       const rawRatioProduct = asNum(ratio?.product ?? m.ratio_product, 1);
       const ratioOre = Math.max(1, rawRatioOre);
       const ratioProduct = Math.max(1, rawRatioProduct);
-      const withObj = asObj(m.with);
-      const withGood = asStr(withObj?.good);
-      const withPerRatio = withGood ? Math.max(0, asNum(withObj?.per_ratio, 1)) : 0;
+      // One further input reads as an object, several as a list (`MillDef::with`, port/def.rs).
+      const withInputs = (Array.isArray(m.with) ? m.with : [m.with])
+        .map((w) => ({ good: asStr(asObj(w)?.good), perRatio: Math.max(0, asNum(asObj(w)?.per_ratio, 1)) }))
+        .filter((w) => w.good);
+      const withGood = withInputs.map((w) => w.good).join(" + ");
       const batchT = Math.max(0, asNum(m.batch_t, 0));
       const rawPerIcDayT = asNum(m.per_ic_day_t, 0);
       const perIcDayT = Math.max(0, rawPerIcDayT);
@@ -322,13 +327,11 @@ export function analyzePortStorefrontEconomics(
       const dailyOutputT = Number(((perIcDayT * ratioProduct) / ratioOre).toFixed(2));
 
       const oreUnitCostCr = resolveInputCost(ore);
-      const withUnitCostCr = withGood ? resolveInputCost(withGood) : 0;
+      const withUnitCostCr = withInputs.reduce((sum, w) => sum + resolveInputCost(w.good), 0);
       const productUnitPriceCr = resolveOutputPrice(into);
       const inputCostPerOutput =
         (ratioOre / ratioProduct) * oreUnitCostCr +
-        (withGood && withPerRatio > 0
-          ? (withPerRatio / ratioProduct) * withUnitCostCr
-          : 0);
+        withInputs.reduce((sum, w) => sum + (w.perRatio / ratioProduct) * resolveInputCost(w.good), 0);
       const marginPerOutputCr = Number((productUnitPriceCr - inputCostPerOutput).toFixed(1));
       const dailyProfitCr = Math.round(dailyOutputT * marginPerOutputCr);
       dailyMillProfitCr += dailyProfitCr;
@@ -345,7 +348,7 @@ export function analyzePortStorefrontEconomics(
         ore,
         into,
         withGood,
-        withPerRatio,
+        withInputs,
         ratioOre,
         ratioProduct,
         yieldPct,
@@ -840,17 +843,14 @@ export function simulatePortSolvencyStress(
         const availOre = Math.max(0, stock.get(m.ore) ?? 0);
         const maxOre = Math.min(Math.floor(m.perIcDayT), availOre);
         let cycles = Math.floor(maxOre / m.ratioOre);
-        if (m.withGood && m.withPerRatio > 0) {
-          const availWith = Math.max(0, stock.get(m.withGood) ?? 0);
-          cycles = Math.min(cycles, Math.floor(availWith / m.withPerRatio));
+        const further = m.withInputs.filter((w) => w.perRatio > 0);
+        for (const w of further) {
+          cycles = Math.min(cycles, Math.floor(Math.max(0, stock.get(w.good) ?? 0) / w.perRatio));
         }
         if (cycles > 0) {
           stock.set(m.ore, availOre - cycles * m.ratioOre);
-          if (m.withGood && m.withPerRatio > 0) {
-            stock.set(
-              m.withGood,
-              (stock.get(m.withGood) ?? 0) - cycles * m.withPerRatio,
-            );
+          for (const w of further) {
+            stock.set(w.good, (stock.get(w.good) ?? 0) - cycles * w.perRatio);
           }
           stock.set(m.into, (stock.get(m.into) ?? 0) + cycles * m.ratioProduct);
         }

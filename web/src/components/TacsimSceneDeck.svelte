@@ -880,7 +880,7 @@
         app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort,
       );
       if (dockedPort) {
-        const localPayout = estimateDestinationCargoPayout(dockedPort, liveStowage);
+        const localPayout = estimateDestinationCargoPayout(dockedPort, liveStowage, app.tacsim.trade.marketBulletins);
         if (localPayout && localPayout.estGrossMinor > 0) {
           dockedLocalCargoSellCr = Math.floor(localPayout.estGrossMinor / 100);
         } else if (!needsOriginRestock && !stepAshoreReason) {
@@ -1400,7 +1400,7 @@
     const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
     const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
     const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
-    const cargoPayout = estimateDestinationCargoPayout(destPort, liveStowage);
+    const cargoPayout = estimateDestinationCargoPayout(destPort, liveStowage, app.tacsim.trade.marketBulletins);
     const holdEmpty = Boolean(
       (liveStowage.cargoKg ?? 0) <= 0 && !cargoPayout && !questMining,
     );
@@ -1432,7 +1432,7 @@
       : inferStationPortFromRoomEntry(currentStationRoomEntry) ??
         normalizePortVenueTarget(app.tacsim.trade?.venueId ?? app.tacsim.ambient?.port);
     if (curPort && (curPort === "ceres" || curPort === "stickney")) {
-      const localPayout = estimateDestinationCargoPayout(curPort, liveStowage);
+      const localPayout = estimateDestinationCargoPayout(curPort, liveStowage, app.tacsim.trade.marketBulletins);
       if (localPayout && localPayout.estGrossMinor > 0) {
         const cr = Math.floor(localPayout.estGrossMinor / 100);
         return {
@@ -3381,9 +3381,8 @@
             {#if orbitalOreReturn.recommendedWorksSummary}
               <span
                 class="or-works-bonus"
-                class:uplift={orbitalOreReturn.refinedUpliftMinor > 0}
                 title={orbitalOreReturn.recommendedWorksCommand
-                  ? `Post-dock Works milling command: ${orbitalOreReturn.recommendedWorksCommand}`
+                  ? `The works quotes its fee once docked: ${orbitalOreReturn.recommendedWorksCommand}`
                   : "Live raw ore vs Works milling comparison"}
               >
                 {orbitalOreReturn.recommendedWorksSummary}
@@ -8010,13 +8009,6 @@
     border: 1px solid rgb(148 163 184 / 48%);
     color: #cbd5e1;
     font-weight: 600;
-  }
-
-  .or-works-bonus.uplift {
-    background: rgb(6 78 59 / 82%);
-    border-color: rgb(52 211 153 / 68%);
-    color: #a7f3d0;
-    font-weight: 700;
   }
 
   .oc-drone-qty-group {

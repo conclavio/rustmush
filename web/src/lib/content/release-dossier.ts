@@ -8,6 +8,7 @@ import type { CatalogData, PackSummary } from "./store";
 import {
   OFFLINE_TEXT_OF_JS,
   buildStagedPrFiles,
+  historicalPrFile,
   type PreflightContentPrResponse,
   type StagedWorkspaceFile,
 } from "./workspace-pr";
@@ -66,7 +67,6 @@ export interface WorkspaceReleaseDossier {
 }
 
 const UTF8_ENC = new TextEncoder();
-const HISTORICAL_SNAP_RE = /-v\d+\.json$/i;
 
 function cmpOrdinalDossier(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -216,6 +216,8 @@ export function buildWorkspaceReleaseDossier(
   const suggestedTitle = opts?.title?.trim() || suggested.title;
   const suggestedBranchSlug = opts?.branchSlug?.trim() || suggested.branchSlug;
 
+  // Not by the name: a live pack may be called `recipes-v2.json`.
+  const keptCopies = new Set(sortedStaged.map((f) => historicalPrFile(f)?.path));
   const rawWire = buildStagedPrFiles(sortedStaged)
     .map((wf) => {
       const content = canonicalizeWireContent(wf.path, wf.content);
@@ -224,7 +226,7 @@ export function buildWorkspaceReleaseDossier(
         content,
         bytes: UTF8_ENC.encode(content).length,
         fnv1a32: computeFnv1a32Hex(content),
-        isHistoricalSnapshot: HISTORICAL_SNAP_RE.test(wf.path),
+        isHistoricalSnapshot: keptCopies.has(wf.path),
       };
     })
     .sort((a, b) => cmpOrdinalDossier(a.path, b.path));

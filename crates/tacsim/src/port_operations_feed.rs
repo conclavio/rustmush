@@ -3,9 +3,9 @@
 //!
 //! Pull-only panel feed for graphical and TUI clients (Web, Unity URP, SSH TUI),
 //! served exclusively over authenticated `PanelSubscribe` queries so clients can
-//! render prospecting license status, leased terrain vehicles and live surface
-//! telemetry, public block claims/tenure, strictly actor-scoped surveyed salvage
-//! and custody records, active tactical fields the actor participates in, and
+//! render prospecting license status, leased and owned terrain vehicles and live
+//! surface telemetry, public block claims/tenure, strictly actor-scoped surveyed
+//! salvage and salvage claims, active tactical fields the actor participates in, and
 //! actor-scoped support/job tickets without regex-scraping `+license`, `+tv`,
 //! `+registry`, `+salvage`, `+field`, or `+jobs`.
 //!
@@ -13,14 +13,17 @@
 //! - `SiteRecord.units`, `SiteRecord.objects`, and `SiteRecord.promoted.by` are
 //!   objective staff truth (Q-CF-28) and are NEVER projected here.
 //! - `salvage.known_salvage` includes ONLY the actor's own surveyed `KnownSalvage`
-//!   row; `salvage.custody` includes ONLY hulls held by the actor.
+//!   row; `salvage.custody` includes ONLY the hulls `+salvage` lists for the actor
+//!   (`claim_roles`), and what that command does not print goes to the custodian.
 //! - `claims` project ONLY public `BlockTenure` metadata (never pocket counts or
 //!   ore reserves).
-//! - `rigs[].telemetry` is the lessee's own: a rig's record is keyed by the rig and
+//! - `rigs` include ONLY the rigs the actor leases and those they hold the title of
+//!   (`title_views_for`), never one that somebody else leased into their ship.
+//! - `rigs[].telemetry` is the reader's own: a rig's record is keyed by the rig and
 //!   outlives a lease, so it goes only to the live lease whose lessee, or crew
-//!   working for them, wrote it. The run and the log go only while the excursion
-//!   they were written on is open. The plan goes to the lessee who filed it, as
-//!   `+tv` shows it, in the bay between trips too.
+//!   working for them, wrote it. A title is asked the same. The run and the log go
+//!   only while the excursion they were written on is open. The plan goes to the
+//!   one who filed it, as `+tv` shows it, in the bay between trips too.
 //! - `active_fields` include ONLY running fields where the actor leads a party now
 //!   (as `+field` asks it), pilots a unit, or is crew aboard an admitted
 //!   carrier. A captive, a passenger or a visitor aboard one gets nothing.
@@ -51,6 +54,7 @@ use crate::port::coop::name_of;
 use crate::port::def::BLOCK_LETTERS;
 use crate::port::families::PortHandles;
 use crate::port::licence::{self, Licence, LicenceStanding};
+use crate::port::owned::{title_views_dark, title_views_for};
 use crate::port::readiness::report_ports;
 use crate::port::ship::is_crew_of;
 use crate::port::site_map::excursion_log;
@@ -60,6 +64,7 @@ use crate::port_feed_wire::{
     merged, panel_reply, preview, principal_json, site_fields,
 };
 use crate::store::TacsimStore;
+use crate::surface::claim::{ClaimRole, claim_roles, custody_records, effective_window};
 use crate::surface::claims::{BlockKey, BlockTenure, PaperState};
 use crate::surface::excursion::{
     ExcursionId, PlanView, RigKey, RigRecord, TvRec, TvRecState, TvState,
@@ -86,8 +91,8 @@ const SECTIONS: [&str; 6] = [
     "active_fields",
     "jobs",
 ];
-/// Maximum terrain vehicle leases returned per frame.
-const MAX_RIG_LEASES: usize = 16;
+/// Maximum terrain vehicles returned per frame.
+const MAX_RIGS: usize = 16;
 /// Maximum recent rig log lines returned per rig.
 const MAX_RIG_LOG_LINES: usize = 8;
 /// Maximum public mining claims returned per frame.
@@ -173,6 +178,15 @@ fn tv_state_label(state: TvState) -> &'static str {
         TvState::Out => "out",
         TvState::Held => "held",
         TvState::Parked => "parked",
+    }
+}
+
+fn claim_role_label(role: ClaimRole) -> &'static str {
+    match role {
+        ClaimRole::Custodian => "custodian",
+        ClaimRole::Title => "title",
+        ClaimRole::Landholder => "landholder",
+        ClaimRole::Evidence => "evidence",
     }
 }
 
@@ -380,7 +394,9 @@ fn build_tv_rec_json(
     merged(telemetry, site_fields(w, rec.site.as_ref()))
 }
 
-fn build_rig_lease_json(
+/// One rig of the reader's. A rig they own comes as a view in the shape of a lease with no fee and an
+/// endless term, so everything a lease alone has is null on its row.
+fn build_rig_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     store: &TacsimStore,
@@ -388,21 +404,36 @@ fn build_rig_lease_json(
     lease: &TvLease,
     now_ic: i64,
 ) -> Value {
-    let past_term = lease.status == TvLeaseStatus::Active && now_ic >= lease.term_ends_ic;
-    let remaining_term_ic_secs = if lease.status == TvLeaseStatus::Active {
-        lease.term_ends_ic.saturating_sub(now_ic).max(0)
-    } else {
-        0
-    };
-    let telemetry = build_telemetry_json(ctx, w, store, actor, lease, now_ic);
-    json!({
-        "lease_id": lease.lease,
+    let rig = json!({
         "tv_id": lease.tv.to_string(),
         "tv_name": name_of(w, lease.tv),
         "mark": lease.mark.as_str(),
         "hull_id": lease.hull.to_string(),
         "hull_name": name_of(w, lease.hull),
         "slot": lease.slot,
+        "telemetry": build_telemetry_json(ctx, w, store, actor, lease, now_ic),
+    });
+    let mut of_lease = build_lease_json(w, lease, now_ic);
+    if lease.is_house()
+        && let Value::Object(fields) = &mut of_lease
+    {
+        fields.values_mut().for_each(|value| *value = Value::Null);
+        fields.insert("standing".to_owned(), json!("title"));
+    }
+    merged(rig, of_lease)
+}
+
+/// What a row says of the lease itself.
+fn build_lease_json(w: &World, lease: &TvLease, now_ic: i64) -> Value {
+    let past_term = lease.status == TvLeaseStatus::Active && now_ic >= lease.term_ends_ic;
+    let remaining_term_ic_secs = if lease.status == TvLeaseStatus::Active {
+        lease.term_ends_ic.saturating_sub(now_ic).max(0)
+    } else {
+        0
+    };
+    json!({
+        "standing": "lease",
+        "lease_id": lease.lease,
         "status": tv_lease_status_label(lease.status),
         "past_term": past_term,
         "fee_minor": lease.fee_minor,
@@ -418,11 +449,11 @@ fn build_rig_lease_json(
         "written_off": lease.written_off,
         "wreck_aboard_ic": lease.wreck_aboard_ic,
         "loans_issued": lease.loans_issued,
-        "telemetry": telemetry,
     })
 }
 
-/// The reader's leases: running before forfeit before returned, then by bay slot, the newest first.
+/// The rigs the reader leases or owns: running before forfeit before returned, then by bay slot, the
+/// newest first.
 fn build_rigs_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
@@ -431,8 +462,10 @@ fn build_rigs_json(
     now_ic: i64,
     include_returned: bool,
 ) -> Value {
+    let owned = title_views_for(w, actor);
     let mut leases: Vec<&TvLease> = store
         .tv_leases_of(actor)
+        .chain(&owned)
         .filter(|l| include_returned || l.status != TvLeaseStatus::Returned)
         .collect();
     leases.sort_by_key(|l| {
@@ -443,11 +476,12 @@ fn build_rigs_json(
         };
         (rank, l.slot, Reverse(l.lease))
     });
-    let list = capped(leases, MAX_RIG_LEASES, |l| {
-        build_rig_lease_json(ctx, w, store, actor, l, now_ic)
+    let list = capped(leases, MAX_RIGS, |l| {
+        build_rig_json(ctx, w, store, actor, l, now_ic)
     });
     // A lease that does not read is on this list when it still names the reader, as `+tv` has it.
-    marked(list, store.tv_lease_unreadable_for(actor))
+    let unreadable = store.tv_lease_unreadable_for(actor) || title_views_dark(w, actor);
+    marked(list, unreadable)
 }
 
 /// Whether `holder` is the reader or an organization they are an active member of.
@@ -544,23 +578,76 @@ fn build_known_salvage_json(w: &World, site: &CanonicalId, known: &KnownSalvage)
     merged(row, site_fields(w, Some(site)))
 }
 
-fn build_custody_json(w: &World, site: &CanonicalId, c: &SalvageCustody) -> Value {
+/// A salvaged hull the reader has a part in. `site` is where she was brought to, or none while she is
+/// in space. `+salvage` prints neither the ids nor the recovery, so only her custodian reads them.
+fn build_custody_json(
+    w: &World,
+    site: Option<&CanonicalId>,
+    c: &SalvageCustody,
+    roles: &[ClaimRole],
+) -> Value {
     let (claim_status, claim_contract_id) = match c.claim {
         ClaimSeam::Owed => ("owed", None),
         ClaimSeam::Filed { contract } => ("filed", Some(contract)),
     };
+    // The end is on the real clock. While an outage pauses it nobody knows when it will be.
+    let window = effective_window(w, c);
+    let paused = window.is_some_and(|(_, paused)| paused);
+    let contests = c.file.as_deref().map_or(0, |file| file.contests.len());
+    let filed = claim_contract_id.is_some();
+    let holds = roles.contains(&ClaimRole::Custodian);
     let row = json!({
+        "roles": roles.iter().copied().map(claim_role_label).collect::<Vec<_>>(),
         "hull_id": c.hull.to_string(),
         "hull_name": name_of(w, c.hull),
-        "carrier_id": c.carrier.to_string(),
+        "in_space": site.is_none(),
+        "carrier_id": holds.then(|| c.carrier.to_string()),
         "carrier_name": name_of(w, c.carrier),
-        "recovered_by_id": c.recovered_by.to_string(),
-        "recovered_ic": c.recovered_ic,
-        "left_ic": c.left_ic,
+        "recovered_by_id": holds.then(|| c.recovered_by.to_string()),
+        "recovered_ic": holds.then_some(c.recovered_ic),
+        "left_ic": c.left_ic.filter(|_| holds),
         "claim_status": claim_status,
         "claim_contract_id": claim_contract_id,
+        "claim_window_ends_utc": window.filter(|_| !paused).map(|(end, _)| end),
+        "claim_window_paused": filed.then_some(paused),
+        "claim_contest_count": filed.then_some(contests),
     });
-    merged(row, site_fields(w, Some(site)))
+    merged(row, site_fields(w, site))
+}
+
+/// The salvaged hulls the reader has a part in, as `+salvage` lists them. Those they hold come first,
+/// the last recovered at the top. The rest go by number: an order by time would tell the reader when
+/// each was recovered, which the row withholds.
+fn build_custody_list(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    site_filter: Option<&str>,
+) -> Value {
+    let reads = ctx.zip(w.module_state::<PortHandles>());
+    let records = custody_records(w, |key| {
+        let (hook, handles) = reads?;
+        hook.action_state(&handles.families.sites, key)
+            .ok()
+            .flatten()
+    });
+    let mut seen: Vec<(Option<CanonicalId>, &SalvageCustody, Vec<ClaimRole>)> = records
+        .into_iter()
+        .filter(|(site, _)| {
+            site_filter.is_none_or(|wanted| {
+                site.as_ref()
+                    .is_some_and(|site| site.as_str().eq_ignore_ascii_case(wanted))
+            })
+        })
+        .filter_map(|(site, row)| Some((site, row, claim_roles(row, actor)?)))
+        .collect();
+    seen.sort_by_key(|(_, row, _)| {
+        let held = row.holder == actor;
+        (!held, Reverse(held.then_some(row.recovered_ic)), row.hull)
+    });
+    capped(seen, MAX_CUSTODY_ROWS, |(site, row, roles)| {
+        build_custody_json(w, site.as_ref(), row, &roles)
+    })
 }
 
 fn collect_site_entries(
@@ -586,15 +673,17 @@ fn collect_site_entries(
 }
 
 /// What the sites' records hold for the reader. One record that does not read marks all three
-/// lists: any of them may be missing rows, and nobody knows which.
+/// lists: any of them may be missing rows, and nobody knows which. The hulls under tow in space are
+/// in the space state, so `custody` is marked too while that is held for repair.
 fn build_salvage_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
+    store: &TacsimStore,
     actor: ObjId,
     sites: &[CanonicalId],
+    site_filter: Option<&str>,
 ) -> Value {
     let mut known_out = Vec::new();
-    let mut custody_out = Vec::new();
     let mut promoted_out = Vec::new();
     let reads = ctx.zip(w.module_state::<PortHandles>());
     let mut unreadable = reads.is_none();
@@ -612,21 +701,13 @@ fn build_salvage_json(
                 continue;
             }
         };
-        collect_site_record_views(
-            w,
-            actor,
-            site_id,
-            rec,
-            &mut known_out,
-            &mut custody_out,
-            &mut promoted_out,
-        );
+        collect_site_record_views(w, actor, site_id, rec, &mut known_out, &mut promoted_out);
     }
 
-    custody_out.sort_by_key(|row: &Value| Reverse(row["recovered_ic"].as_i64()));
+    let custody = build_custody_list(ctx, w, actor, site_filter);
     json!({
         "known_salvage": marked(capped(known_out, NO_CAP, |row| row), unreadable),
-        "custody": marked(capped(custody_out, MAX_CUSTODY_ROWS, |row| row), unreadable),
+        "custody": marked(custody, unreadable || store.is_space_state_held()),
         "promoted_sites": marked(capped(promoted_out, NO_CAP, |row| row), unreadable),
     })
 }
@@ -637,7 +718,6 @@ fn collect_site_record_views(
     site_id: &CanonicalId,
     rec: &SiteRecord,
     known_out: &mut Vec<Value>,
-    custody_out: &mut Vec<Value>,
     promoted_out: &mut Vec<Value>,
 ) {
     // Strictly actor's own surveyed salvage memories (Q-CF-28); never expose raw
@@ -646,11 +726,6 @@ fn collect_site_record_views(
         && !known.items.is_empty()
     {
         known_out.push(build_known_salvage_json(w, site_id, known));
-    }
-
-    // Strictly hulls held in `actor`'s own custody.
-    for cust in rec.custody.iter().filter(|c| c.holder == actor) {
-        custody_out.push(build_custody_json(w, site_id, cust));
     }
 
     // Physical promotion state ONLY (never disclose `promoted.by`, which is private).
@@ -874,7 +949,9 @@ fn build_port_operations_frame(
         let lapsed = params.include_lapsed_claims.unwrap_or(false);
         build_claims_json(ctx, w, actor, now_ic, &sites, own_only, lapsed)
     });
-    frame.section("salvage", || build_salvage_json(ctx, w, actor, &sites));
+    frame.section("salvage", || {
+        build_salvage_json(ctx, w, store, actor, &sites, params.site.as_deref())
+    });
     frame.section("active_fields", || build_active_fields_json(ctx, w, actor));
     frame.section("jobs", || {
         build_jobs_json(w, actor, params.include_closed_jobs.unwrap_or(false))
@@ -889,7 +966,8 @@ mod tests {
     use crate::field::{FieldLive, FieldParty, FieldUnit, PartyKey};
     use crate::port::tv::{TV_LEASE_SCHEMA, TvLeaseState};
     use crate::port_feed_wire::test_rig::{
-        self, commit, foreign_handles, handles_mut, name_faults, rows, stage_lane, wired_world,
+        self, commit, foreign_handles, handles_mut, name_faults, port_map_at_ceres, rows,
+        stage_lane, wired_world, with_ctx, yard_rig, yard_ship,
     };
     use crate::surface::excursion::{
         ActKind, ActView, Excursion, RunView, TV_REC_SCHEMA, TvLogLine, TvPose,
@@ -1271,6 +1349,221 @@ mod tests {
         Ok(())
     }
 
+    /// Stand `tv` on a site's ground.
+    fn on_ground(tw: &mut mush_testkit::TestWorld, tv: ObjId) -> TestResult {
+        let ground = tw
+            .world_mut()
+            .create(ObjKind::Room, "Ground", ObjId(1), None)?;
+        let pose = mush_sim::data::Pose::passive(mush_sim::passive_rules_value(json!({}))?);
+        with_ctx(tw, |ctx| -> Result<(), String> {
+            let domain = mush_sim::open_passive_domain(ctx, ground, ground)?;
+            mush_sim::place(ctx, tv, domain, pose)
+        })?;
+        Ok(())
+    }
+
+    /// `tv` out on a site from `carrier`, on an excursion `who` launched from slot 1.
+    fn at_work(
+        tw: &mut mush_testkit::TestWorld,
+        tv: ObjId,
+        carrier: ObjId,
+        who: ObjId,
+    ) -> TestResult {
+        let out = rig_out(tv, carrier, who)?;
+        let mut rec = projection_out(tv, who, &out)?;
+        rec.hull = Some(carrier);
+        set_rec(tw, rec);
+        on_ground(tw, tv)?;
+        let rigs = handles_mut(tw)?.families.excursions.clone();
+        commit(tw, &rigs, &RigKey(tv), out)
+    }
+
+    /// **B-512**: a rig the reader owns has no lease record and is on the list all the same, with
+    /// nothing said of a lease. When what says where it is does not read, the list says so.
+    #[test]
+    fn a_rig_the_reader_owns_is_listed_beside_the_leased_ones() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let ship = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;
+        let owned = yard_rig(&mut tw, 2, "SYN-02", PrincipalId::Object(alice))?;
+        let leased = ObjId(50_001);
+        set_lease(
+            &mut tw,
+            lease_of(1, leased, ship, alice, TvLeaseStatus::Active),
+        );
+        // Another person's lease in her ship is not hers to read.
+        set_lease(
+            &mut tw,
+            lease_of(2, ObjId(50_002), ship, bob, TvLeaseStatus::Active),
+        );
+        at_work(&mut tw, owned, ship, alice)?;
+
+        let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+        let list = rows(&frame["rigs"])?;
+        check_eq!(frame["rigs"]["total"], json!(2));
+        let standings: Vec<Value> = list
+            .iter()
+            .map(|row| {
+                json!([
+                    row["tv_id"],
+                    row["standing"],
+                    row["status"],
+                    row["fee_minor"]
+                ])
+            })
+            .collect();
+        check_eq!(
+            standings,
+            [
+                json!([leased.to_string(), "lease", "active", 140_000]),
+                json!([owned.to_string(), "title", null, null]),
+            ]
+        );
+        let hers = &list[1];
+        check_eq!(hers["mark"], json!("SYN-02"));
+        check_eq!(hers["hull_name"], json!("Salt Moth"));
+        check_eq!(hers["telemetry"]["run"]["pocket"], json!("C117"));
+        for of_lease in ["lease_id", "deposit_text", "term_ends_ic", "past_term"] {
+            check_eq!((of_lease, &hers[of_lease]), (of_lease, &Value::Null));
+        }
+        let keys = |row: &Value| row.as_object().map(|row| row.keys().cloned().collect());
+        check_eq!(keys(hers), keys(&list[0]) as Option<Vec<String>>);
+        let others = pull(&mut tw, bob, json!({})).ok_or("the feed answers")?;
+        check_eq!(others["rigs"]["total"], json!(1));
+
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .tv_recs
+            .insert(owned.0, TvRecState::Unreadable);
+        for (reader, told, total) in [(alice, true, Value::Null), (bob, false, json!(1))] {
+            let frame = pull(&mut tw, reader, json!({})).ok_or("the feed answers")?;
+            check_eq!(rows(&frame["rigs"])?.len(), 1);
+            check_eq!(frame["rigs"]["record_unreadable"], json!(told));
+            check_eq!(frame["rigs"]["total"], total);
+        }
+        Ok(())
+    }
+
+    /// Lay a bay in `ship`.
+    fn lay_bay(
+        tw: &mut mush_testkit::TestWorld,
+        ship: ObjId,
+    ) -> Result<ObjId, Box<dyn std::error::Error>> {
+        let bay = tw
+            .world_mut()
+            .create(ObjKind::Room, "Bay", ObjId(1), None)?;
+        let store = tw.world_mut().module_state_mut::<TacsimStore>();
+        let held = store.and_then(|store| store.yard.owned.get_mut(&ship));
+        let Some(crate::port::owned::Held::Present(owned)) = held else {
+            return Err("the ship's row".into());
+        };
+        let crate::port::owned::OwnedBody::Ship(row) = &mut owned.body else {
+            return Err("a ship".into());
+        };
+        row.rooms.insert(CanonicalId::new("bay")?, bay.0);
+        let slot = mush_sim::SlotId::new("rigs").ok_or("a slot")?;
+        with_ctx(tw, |ctx| -> Result<(), String> {
+            let anchor = mush_sim::SpaceAnchor::MovingObject { host: ship };
+            crate::port::hull::declare_space(ctx, bay, anchor)?;
+            mush_sim::declare_compartment(ctx, bay, slot, Some(4))
+        })?;
+        Ok(bay)
+    }
+
+    /// Put `rig` in `bay`, from wherever she is.
+    fn stow(tw: &mut mush_testkit::TestWorld, bay: ObjId, rig: ObjId) -> TestResult {
+        let slot = mush_sim::SlotId::new("rigs");
+        with_ctx(tw, |ctx| mush_sim::place_interior(ctx, rig, bay, slot))?;
+        Ok(())
+    }
+
+    /// The slot and the rig of each row that `who` reads.
+    fn slots(
+        tw: &mut mush_testkit::TestWorld,
+        who: ObjId,
+    ) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+        let frame = pull(tw, who, json!({})).ok_or("the feed answers")?;
+        let list = rows(&frame["rigs"])?;
+        let slot = |row: &Value| json!([row["slot"], row["tv_id"]]);
+        Ok(list.iter().map(slot).collect())
+    }
+
+    /// The rows of `rigs` in those slots.
+    fn in_slots<const N: usize>(rigs: [(u8, ObjId); N]) -> Vec<Value> {
+        let slot = |(n, tv): (u8, ObjId)| json!([n, tv.to_string()]);
+        rigs.into_iter().map(slot).collect()
+    }
+
+    /// `+tv/<slot>` names a rig by the slot of its row, so no two rigs of one ship have the same: an
+    /// owned one in the bay leaves out the slot of a lease, that of an owned one that is out, and
+    /// that of the owned one before it.
+    #[test]
+    fn the_rigs_of_one_ship_have_a_slot_each() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let alice = tw.spawn_player("Alice");
+        let ship = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;
+        let mut rig = |n| yard_rig(&mut tw, n, "Rig", PrincipalId::Object(alice));
+        let (first, second, out) = (rig(2)?, rig(3)?, rig(4)?);
+        let bay = lay_bay(&mut tw, ship)?;
+        stow(&mut tw, bay, first)?;
+        stow(&mut tw, bay, second)?;
+        at_work(&mut tw, out, ship, alice)?;
+        let leased = ObjId(50_001);
+        let lease = lease_of(1, leased, ship, alice, TvLeaseStatus::Active);
+        set_lease(&mut tw, TvLease { slot: 2, ..lease });
+
+        let want = in_slots([(1, out), (2, leased), (3, first), (4, second)]);
+        check_eq!(slots(&mut tw, alice)?, want);
+        Ok(())
+    }
+
+    /// The record of a rig's last trip outlives it. She has the slot she launched from while she is
+    /// out and when she is in that bay again, whichever rig was stowed in between, and none in a
+    /// workshop, where the slot is free for another.
+    #[test]
+    fn a_rig_keeps_her_slot_until_she_is_out_of_the_ship() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let alice = tw.spawn_player("Alice");
+        let ship = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;
+        let mut rig = |n| yard_rig(&mut tw, n, "Rig", PrincipalId::Object(alice));
+        let (first, second) = (rig(2)?, rig(3)?);
+        let bay = lay_bay(&mut tw, ship)?;
+        at_work(&mut tw, second, ship, alice)?;
+        stow(&mut tw, bay, first)?;
+        let hers = in_slots([(1, second), (2, first)]);
+        check_eq!(slots(&mut tw, alice)?, hers);
+        stow(&mut tw, bay, second)?;
+        check_eq!(slots(&mut tw, alice)?, hers);
+        // The first had slot 1 herself, before the second did.
+        let mut rec = TvRec::new(first, 1);
+        rec.hull = Some(ship);
+        rec.push_log(800, "an older trip");
+        set_rec(&mut tw, rec);
+        check_eq!(slots(&mut tw, alice)?, hers);
+
+        // `+bay/berth`, which leaves her record as it is.
+        with_ctx(&mut tw, |ctx| mush_sim::unplace(ctx, second, "a berth"))?;
+        check_eq!(slots(&mut tw, alice)?, in_slots([(1, first)]));
+        let taken = crate::port::tv::live_on_hull(tw.world(), ship);
+        let taken: Vec<ObjId> = taken.iter().map(|rig| rig.tv).collect();
+        check_eq!(taken, [first]);
+        // Nor is the list dark when that record does not read.
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .tv_recs
+            .insert(second.0, TvRecState::Unreadable);
+        let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
+        check_eq!(frame["rigs"]["record_unreadable"], json!(false));
+        Ok(())
+    }
+
     /// **B-552**: a block whose tenure does not read is not open ground. It has a row that says so,
     /// also when the reader asks for their own claims, for it may be theirs.
     #[test]
@@ -1318,6 +1611,34 @@ mod tests {
                 check_eq!((name, rows(list)?.len()), (name, 0));
                 check_eq!((name, &list["record_unreadable"]), (name, &json!(dark)));
                 check_eq!((name, &list["total"]), (name, &total));
+            }
+        }
+        Ok(())
+    }
+
+    /// The hulls under tow in space are in the space state. When a document of it does not read, all
+    /// of it is held for repair and no such row is found, so `custody` says that rows may be missing.
+    #[test]
+    fn a_space_state_held_for_repair_marks_the_custody_list_alone() -> TestResult {
+        use crate::space::{load_space_kv_entry, space_custody_key};
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        for (held, total) in [(false, json!(0)), (true, Value::Null)] {
+            if held {
+                let store = tw.world_mut().module_state_mut::<TacsimStore>();
+                let key = space_custody_key(mush_sim::DomainId(1));
+                load_space_kv_entry(store.ok_or("the store")?, &key, &json!({ "format": 999 }));
+            }
+            let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
+            let salvage = &frame["salvage"];
+            check_eq!(salvage["custody"]["record_unreadable"], json!(held));
+            check_eq!(salvage["custody"]["total"], total);
+            for name in ["known_salvage", "promoted_sites"] {
+                check_eq!(
+                    (name, &salvage[name]["record_unreadable"]),
+                    (name, &json!(false))
+                );
             }
         }
         Ok(())
@@ -1734,11 +2055,11 @@ mod tests {
     }
 
     /// **B-557**: the sample of what `port_operations.json` has no example of: a rig at work under
-    /// a plan, a block with a paper over it, and a field that is running.
+    /// a plan, a rig the reader owns, a block with a paper over it, and a field that is running.
     #[test]
     fn the_field_sample_matches_the_live_frame() -> TestResult {
         let mut tw = wired_world();
-        stage_lane(tw.world_mut())?;
+        port_map_at_ceres(&mut tw)?;
         let alice = tw.spawn_player("Alice");
         let now = tw.world().world_ic_now().at;
         let carrier = tw
@@ -1759,6 +2080,10 @@ mod tests {
         set_rec(&mut tw, projection_out(tv, alice, &out)?);
         let families = handles_mut(&mut tw)?.families.clone();
         commit(&mut tw, &families.excursions, &RigKey(tv), out)?;
+        let own = PrincipalId::Object(alice);
+        let ship = yard_ship(&mut tw, 1, "Brine Lark", own.clone())?;
+        let owned = yard_rig(&mut tw, 2, "SYN-02", own)?;
+        at_work(&mut tw, owned, ship, alice)?;
 
         let site = CanonicalId::new("occator_port")?;
         let mut tenure = BlockTenure::new(site.clone(), 'C', place);
@@ -1791,6 +2116,7 @@ mod tests {
         let args = json!({ "sections": ["rigs", "claims", "active_fields"] });
         let frame = pull(&mut tw, alice, args).ok_or("the feed answers")?;
         check_eq!(name_faults(&frame), Vec::<String>::new());
+        check_eq!(frame["rigs"]["rows"][1]["standing"], json!("title"));
         crate::port_feed_wire::port_sample::hold_sample(
             "port_operations_field.json",
             &frame,
@@ -2064,40 +2390,21 @@ mod tests {
         };
 
         let w = &tw.engine().world;
-        let (mut a_known, mut a_cust, mut a_promo) = (Vec::new(), Vec::new(), Vec::new());
-        collect_site_record_views(
-            w,
-            alice,
-            &site_id,
-            &rec,
-            &mut a_known,
-            &mut a_cust,
-            &mut a_promo,
-        );
+        let (mut a_known, mut a_promo) = (Vec::new(), Vec::new());
+        collect_site_record_views(w, alice, &site_id, &rec, &mut a_known, &mut a_promo);
         check_eq!(a_known.len(), 1);
-        check_eq!(a_cust.len(), 1);
         check_eq!(a_promo.len(), 1);
         check_eq!(
-            name_faults(&json!([a_known, a_cust, a_promo])),
+            name_faults(&json!([a_known, a_promo])),
             Vec::<String>::new()
         );
         // Must NEVER include `promoted.by` (who fired or marked is private).
         check!(a_promo[0].get("by").is_none());
 
-        // Bob must see NEITHER Alice's surveyed salvage NOR Alice's custody,
-        // and NEVER the raw un-surveyed units/objects.
-        let (mut b_known, mut b_cust, mut b_promo) = (Vec::new(), Vec::new(), Vec::new());
-        collect_site_record_views(
-            w,
-            bob,
-            &site_id,
-            &rec,
-            &mut b_known,
-            &mut b_cust,
-            &mut b_promo,
-        );
+        // Bob must not see Alice's surveyed salvage, and NEVER the raw un-surveyed units/objects.
+        let (mut b_known, mut b_promo) = (Vec::new(), Vec::new());
+        collect_site_record_views(w, bob, &site_id, &rec, &mut b_known, &mut b_promo);
         check_eq!(b_known.len(), 0);
-        check_eq!(b_cust.len(), 0);
         check_eq!(b_promo.len(), 1);
 
         // The same through the engine, with more taken than one frame carries: a full record at
@@ -2135,7 +2442,25 @@ mod tests {
             check_eq!(rows(&salvage["custody"])?.len(), sent);
             check_eq!(salvage["custody"]["total"], json!(total));
             check_eq!(salvage["custody"]["truncated"], json!(total > sent));
+            check_eq!(name_faults(&frame), Vec::<String>::new());
+            let last = &salvage["custody"]["rows"][0];
+            check_eq!(last["roles"], json!(["custodian"]));
+            check_eq!(last["recovered_ic"], json!(1_131));
+            check_eq!(last["in_space"], json!(false));
+            // Nothing is filed, so there is no window to say anything of.
+            for of_claim in [
+                "contract_id",
+                "window_ends_utc",
+                "window_paused",
+                "contest_count",
+            ] {
+                check_eq!(last[format!("claim_{of_claim}")], Value::Null);
+            }
         }
+        // The `site` parameter asks of the salvage too.
+        let args = json!({ "site": "ahuna_port" });
+        let one = pull(&mut tw, alice, args).ok_or("the feed answers")?;
+        check_eq!(one["salvage"]["custody"]["total"], json!(31));
         Ok(())
     }
 

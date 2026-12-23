@@ -1512,7 +1512,9 @@ namespace TacSim.UI
                             _allEntries.Add(new PaletteEntry(
                                 "TRADE",
                                 $"Sell Cargo (~{cr}cr) at Exchange",
-                                $"{localPay.ItemSummary} — Funded bids ready at {localPay.DestinationLabel} Exchange",
+                                _trade.HasMarketBulletin
+                                    ? $"{localPay.ItemSummary} — Funded bids in the daily bulletin at {localPay.DestinationLabel} Exchange"
+                                    : $"{localPay.ItemSummary} — Reference prices at {localPay.DestinationLabel} Exchange, no bid was read",
                                 () => OnCommandRequested?.Invoke("ui:open_exchange"),
                                 $"sell cargo payday exchange market {localPay.DestinationLabel} {localPay.ItemSummary}"));
                         }

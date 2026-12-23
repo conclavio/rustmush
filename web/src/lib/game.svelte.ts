@@ -381,7 +381,8 @@ export class GameApp {
   requests = new RequestStore();
   notifications = new NotificationStore();
   minds = new MindsStore((request, progress) => this.#mindRpc!.request(request, progress),
-    (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }));
+    (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }),
+    (answer) => this.tacsim.mindSaved(answer));
   mindTrace = $state<MindTrace | null>(null);
   mindReadoutOpen = $state(false);
   #mindRpc: MindRpcClient | null = null;
@@ -399,7 +400,9 @@ export class GameApp {
               ? "port.trade"
               : feed === AVATAR_FEED
                 ? "tacsim.avatar"
-                : "tacsim.content",
+                : feed === SKY_CHART_FEED
+                  ? "chart"
+                  : "tacsim.content",
         },
         {
           t: "panel_subscribe",
@@ -1369,6 +1372,7 @@ export class GameApp {
       // The sky chart (doc 19 cut A.3b): every frame is a whole keyframe.
       if (d.kind === "keyframe") {
         this.chart.applyKeyframe(d.data);
+        if (this.chart.frame) this.tacsim.observeSkyChart(this.chart.frame);
       }
     } else if (d.feed === SPACE_HOLOTANK_FEED) {
       if (d.kind === "keyframe") {
@@ -2808,6 +2812,9 @@ export class GameApp {
       const hasQuestCmd = (c: string): boolean =>
         questItems.some((item) => item.command?.trim().toLowerCase() === c.toLowerCase());
       const activeVoy = this.tacsim.trade?.voyage;
+      // Without a bulletin the payouts below are at reference prices, and no bid was read.
+      const bulletins = this.tacsim.trade?.marketBulletins;
+      const bidsRead = Object.keys(bulletins?.byGood ?? {}).length > 0;
       if (activeVoy && (activeVoy.status === "under_way" || activeVoy.status === "departing")) {
         const isDeparting = activeVoy.status === "departing";
         const pct = Math.round(Math.max(0, Math.min(1000, activeVoy.progressPermille ?? 0)) / 10);
@@ -2819,7 +2826,7 @@ export class GameApp {
               ? `~${activeVoy.etaIcDays}d`
               : "";
         const etaPart = etaTxt ? ` · ${etaTxt}` : "";
-        const haulPay = estimateDestinationCargoPayout(activeVoy.destination, liveStowage);
+        const haulPay = estimateDestinationCargoPayout(activeVoy.destination, liveStowage, bulletins);
         const haulPart = haulPay
           ? ` · Hauling ${haulPay.itemSummary} (~${Math.round(haulPay.estGrossMinor / 100)}cr)`
           : "";
@@ -2858,7 +2865,7 @@ export class GameApp {
             : curPortRaw.includes("ceres") || curPortRaw.includes("freeport")
               ? "ceres"
               : curPortRaw;
-        const localPay = curPort ? estimateDestinationCargoPayout(curPort, liveStowage) : null;
+        const localPay = curPort ? estimateDestinationCargoPayout(curPort, liveStowage, bulletins) : null;
         if (localPay && localPay.estGrossMinor > 0) {
           const cr = Math.round(localPay.estGrossMinor / 100);
           if (this.tacsim.isAboardShip) {
@@ -2880,7 +2887,9 @@ export class GameApp {
               key: "corridor.sell_local",
               modal: "trade",
               title: `Sell Cargo (~${cr}cr) at Exchange`,
-              detail: `${localPay.itemSummary} — Funded bids ready at ${localPay.destLabel} Exchange`,
+              detail: bidsRead
+                ? `${localPay.itemSummary} — Funded bids in the daily bulletin at ${localPay.destLabel} Exchange`
+                : `${localPay.itemSummary} — Reference prices at ${localPay.destLabel} Exchange, no bid was read`,
               ready: true,
               tone: "ready",
               keywords: `sell cargo payday exchange market ${localPay.destLabel} ${localPay.itemSummary}`,
@@ -2949,7 +2958,7 @@ export class GameApp {
             } else if (!palettePlanBlocked) {
               const planCmd = `+ship/plan ${destCode}`;
               if (!hasQuestCmd(planCmd)) {
-                const destPay = estimateDestinationCargoPayout(destCode, liveStowage);
+                const destPay = estimateDestinationCargoPayout(destCode, liveStowage, bulletins);
                 const payPart = destPay
                   ? ` · Cargo ~${Math.round(destPay.estGrossMinor / 100)}cr (${destPay.itemSummary})`
                   : "";

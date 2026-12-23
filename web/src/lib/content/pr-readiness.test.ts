@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { syncStagedRequiresVersions } from "./pack-dependency-dag";
@@ -7,6 +9,7 @@ import {
   type StagedWorkspaceFile,
 } from "./workspace-pr";
 import {
+  analyzePrReleaseImpact,
   analyzeWorkspaceReleasePrep,
   buildWorkspacePrWaveStackExport,
   composeStructuredPrBody,
@@ -604,5 +607,26 @@ describe("pr-readiness", () => {
     expect(blocked.steps.filter((s) => !s.executable).map((s) => s.waveIndex)).toContain(quest.waveIndex);
     expect(blocked.bashScript).toContain("which is blocked.");
     expect(blocked.bashScript).not.toContain(`git checkout -B '${bottom.suggestedBranch}'`);
+  });
+
+  it("B-378: each test command that the notes recommend names a test that is there", () => {
+    const file = (id: string, repoPath: string): StagedWorkspaceFile => ({
+      id, repoPath, baselineDoc: null, currentDoc: { manifest: { id, version: 1 }, entries: {} }, checked: true, digest: "a", refusals: [],
+      cascade: false, latchedVersion: null, preserveHistorical: false,
+    });
+    const { recommendedCommands } = analyzePrReleaseImpact([
+      file("neighborhood.x", "atlas/neighborhood.x.json"),
+      file("tacsim.pack.x", "units/x.json"),
+      file("raiders", "field/raiders.json"),
+      file("crates/mush-pixel/looks/x.json", "crates/mush-pixel/looks/x.json"),
+      file("minds/x.rhai", "minds/x.rhai"),
+    ]);
+    expect(recommendedCommands.join("\n")).toMatch(/domain_world[^]*domain_economy[^]*domain_field[^]*definitions[^]*mush-pixel[^]*minds/);
+    const crates = path.resolve(__dirname, "../../../../crates");
+    for (const command of recommendedCommands) {
+      const [, crate, target, module] = /-p (\S+)(?: --test (\S+)(?: (\S+))?)?$/.exec(command)!;
+      expect(existsSync(path.join(crates, crate!, target ? `tests/${target}.rs` : "Cargo.toml")), command).toBe(true);
+      if (crate === "tacsim" && module) expect(existsSync(path.join(crates, crate, "tests", target!, `${module}.rs`)), command).toBe(true);
+    }
   });
 });

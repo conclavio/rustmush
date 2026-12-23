@@ -4929,7 +4929,7 @@ namespace TacSim.Tests
                     ""routes"": [
                         {
                             ""to"": ""stickney"",
-                            ""venue"": ""stickney_yards"",
+                            ""venue"": ""stickney"",
                             ""body"": ""mars"",
                             ""legs"": [ { ""from"": ""ceres"", ""to"": ""mars"" } ],
                             ""loaded"": { ""total_s"": 194400, ""burn_t"": 18.4, ""crew_days"": 4.5 },
@@ -4996,6 +4996,7 @@ namespace TacSim.Tests
                 hud.SolarMap.SetOpen(true);
                 Assert.IsTrue(hud.SolarMap.IsOpen);
                 hud.SolarMap.DispatchPlotCourse();
+                hud.SolarMap.SelectBody(hud.SolarMap.SelectedBodyId);
                 hud.SolarMap.DispatchQueueDepart();
                 Assert.Contains("+ship/plan stickney", cmds);
                 Assert.Contains("+ship/order depart stickney", cmds);
@@ -21105,6 +21106,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
                 Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+                hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("Step ashore (<b>+ship/leave</b>) to restock provisions at <b>Co-op Chandlery</b>", hud.SolarMap.DossierSnapshot);
             }
             finally
@@ -21414,6 +21416,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
                 Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+                hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("Step ashore (<b>+ship/leave</b>) to restock provisions at <b>Co-op Chandlery</b>", hud.SolarMap.DossierSnapshot);
 
                 // 3. Provisions stocked -> [RUN +SHIP/PLAN] & hides restock jump button
@@ -21432,6 +21435,7 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("Sailing", true);
                 Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
                 StringAssert.Contains("[RUN +SHIP/PLAN]", hud.SailingQuestBannerText);
+                hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("[RUN +SHIP/PLAN]", hud.SolarMap.DossierSnapshot);
             }
             finally
@@ -21942,6 +21946,7 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("Sailing", true);
                 Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
                 StringAssert.Contains("[RUN +SHIP/PLAN]", hud.SailingQuestBannerText);
+                hud.SolarMap.SetOpen(true);
                 StringAssert.Contains("[RUN +SHIP/PLAN]", hud.SolarMap.DossierSnapshot);
             }
             finally

@@ -836,6 +836,9 @@ export function analyzeDoctrineManifest(
 /**
  * Cross-document integrity audit across a mind doctrine triad:
  * `.rhai` source script + `.envelope.json` UI schema + `.manifest.json` metadata.
+ *
+ * `envelope_sha256` is over the bytes of the envelope file, which its parsed document does not give
+ * back. So it is compared only when `envelopeRawText` is given. The server compares it at every check.
  */
 export function auditDoctrineTriad(
   scriptSource: string,
@@ -922,9 +925,8 @@ export function auditDoctrineTriad(
         });
       }
     }
-    if (man.envelopeSha256 && hasEnvelope) {
-      const envText = envelopeRawText ?? `${JSON.stringify(envelopeDoc, null, 2)}\n`;
-      const expectedEnvSha = sha256HexUtf8(envText);
+    if (man.envelopeSha256 && envelopeRawText !== undefined) {
+      const expectedEnvSha = sha256HexUtf8(envelopeRawText);
       if (man.envelopeSha256 !== expectedEnvSha) {
         findings.push({
           severity: "error",

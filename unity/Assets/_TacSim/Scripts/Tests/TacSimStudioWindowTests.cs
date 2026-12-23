@@ -600,5 +600,60 @@ namespace TacSim.Tests
                 Assert.AreEqual(stale, modal.ActiveDocument["corvette"].Str("doctrine_sha256"));
             });
         }
+
+        // --- B-410 ---
+
+        [Test]
+        public void B410_PreflightIsOnTheWorkspaceTabAndItsAnswerReachesTheReadinessReport()
+        {
+            WithStudio((modal, go) =>
+            {
+                TwoStagedFiles(modal);
+                Named(go, "FieldCInput").GetComponent<InputField>().text = " token-of-this-test ";
+                bool NotRun() => modal.EvaluateWorkspacePrReadiness().Gates.Exists(g => g.Id == "preflight" && g.Status != "pass");
+                Assert.IsTrue(NotRun());
+
+                var sent = new List<(string token, JsonNode payload)>();
+                var answer = new System.Threading.Tasks.TaskCompletionSource<ContentPrPreflightResponse>();
+                modal.SendPreflight = (url, token, payload) => { sent.Add((token, payload)); return answer.Task; };
+                Press(go, "Preflight");
+                Assert.IsFalse(Find(go, "Preflight").interactable, "One at a time.");
+                Find(go, "Preflight").onClick.Invoke();
+                Assert.AreEqual(1, sent.Count);
+                Assert.AreEqual("token-of-this-test", sent[0].token);
+                Assert.AreEqual(2, sent[0].payload["files"].Count);
+
+                answer.SetResult(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
+                Assert.IsNotNull(modal.LastPreflightResult);
+                Assert.IsFalse(NotRun());
+                Assert.That(modal.StatusMessage, Does.Contain("Preflight clean"));
+                Assert.IsTrue(Find(go, "Preflight").interactable);
+
+                // An answer about a text that has changed since is dropped.
+                answer = new System.Threading.Tasks.TaskCompletionSource<ContentPrPreflightResponse>();
+                Press(go, "Preflight");
+                modal.Workspace.StageEdit("tacsim.pack.a", "sensors/a.json", Pack("tacsim.pack.a", "old"), Pack("tacsim.pack.a", "newer"));
+                modal.TakePreflightResponse(new ContentPrPreflightResponse { Error = "none yet" });
+                answer.SetResult(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
+                Assert.IsNull(modal.LastPreflightResult);
+                Assert.That(modal.ErrorMessage, Does.Contain("Run it again"));
+
+                // An answer that finds drift names the files.
+                var drift = new ContentPrPreflightResponse { HasConflicts = true, BaseSha = "abc" };
+                drift.Files.Add(new ContentPrPreflightFileReport { Path = "sensors/a.json", Status = "ok" });
+                drift.Files.Add(new ContentPrPreflightFileReport { Path = "sensors/b.json", Status = "upstream_drift" });
+                modal.TakePreflightResponse(drift);
+                Assert.That(modal.ErrorMessage, Does.Contain("main @ abc: sensors/b.json."));
+
+                // A workspace that is restored, or keeps a copy more, is not the one that was compared.
+                modal.TakePreflightResponse(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
+                Assert.IsTrue(modal.RestoreWorkspaceSnapshot(modal.ExportWorkspaceSnapshot()));
+                Assert.IsTrue(NotRun());
+                modal.TakePreflightResponse(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
+                modal.OpenPackInEditor("tacsim.pack.a");
+                modal.SetActivePreserveHistorical(true);
+                Assert.IsTrue(NotRun());
+            });
+        }
     }
 }

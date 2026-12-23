@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
-
 import ChartScreen from "./ChartScreen.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { ChartStore } from "$lib/stores/chart.svelte";
@@ -134,6 +134,64 @@ describe("ChartScreen quest destination guidance", () => {
     expect(quarry.mode).toBe("ground");
     expect(quarry.family).toBe("carbon");
     expect(switchScreen).toHaveBeenCalledWith("quarry");
+  });
+
+  it("B-338: a pick means the port itself, and ends with the trip", async () => {
+    const at = (port: string, body: string) => {
+      const raw = skyChartFixture() as {
+        chart: { vantage: { port: string; body: string }; routes: Array<{ to: string; venue: string; body: string }> };
+      };
+      // From Stickney the server lists Ceres Freeport too, after the first site on Ceres.
+      if (body !== "ceres") raw.chart.routes.push({ ...raw.chart.routes[0]!, to: "Ceres Freeport", venue: "ceres" });
+      Object.assign(raw.chart.vantage, { port, body });
+      return raw;
+    };
+    const chart = new ChartStore();
+    chart.applyKeyframe(at("Stickney Yards", "phobos"));
+    const submit = vi.fn();
+    const app = {
+      chart,
+      quests: new QuestsStore(),
+      tacsim: { selectedDestination: "stickney" },
+      focusComposer: vi.fn(),
+      submit,
+    } as unknown as GameApp;
+    const { container, rerender } = render(ChartScreen, { props: { app } });
+    const sail = (voyage: object | null) =>
+      rerender({ app: { ...app, tacsim: { ...app.tacsim, trade: { voyage } } } as unknown as GameApp });
+    const depart = () => container.querySelector<HTMLButtonElement>(".drawer-btn.depart")!;
+    const press = async (body: string) => {
+      await fireEvent.click(container.querySelector(`[data-map-body="${body}"]`)!);
+      await fireEvent.click(depart());
+    };
+
+    // Both Ahuna Flank and Ceres Freeport are on Ceres, and Ahuna Flank is listed first.
+    await press("ceres");
+    expect(submit.mock.calls).toEqual([["+ship/undock ceres"]]);
+
+    // The ship arrives, and the player asks for a new chart.
+    await sail({ destination: "ceres" });
+    expect(depart().textContent?.trim()).toBe("Under Way");
+    await sail(null);
+    chart.applyKeyframe(at("Ceres Freeport", "ceres"));
+    await tick();
+    expect(depart().textContent?.trim()).toBe("Pick a Route First");
+    // The body that the ship is at names no one port.
+    await press("ceres");
+    expect(depart().disabled).toBe(true);
+    expect(submit).toHaveBeenCalledTimes(1);
+    await press("vesta");
+    expect(submit).toHaveBeenLastCalledWith("+ship/undock rheasilvia");
+    // The chart of a player who boards can name another port, but the ship did not move.
+    chart.applyKeyframe(at("Stickney Yards", "phobos"));
+    await tick();
+    expect(depart().textContent?.trim()).toBe("Undock & Depart");
+    // After the trip a chart that names the same port as before does not bring the pick back.
+    await sail({ destination: "rheasilvia" });
+    await sail(null);
+    chart.applyKeyframe(at("Stickney Yards", "phobos"));
+    await tick();
+    expect(depart().textContent?.trim()).toBe("Pick a Route First");
   });
 
   it("sorts the quest destination passage row first and prefills +ship/plan when clicked", async () => {
@@ -810,10 +868,16 @@ describe("ChartScreen quest destination guidance", () => {
 
     const { container } = render(ChartScreen, { props: { app } });
 
+    // B-338: nobody picked a route yet, so the drawer shows one and sends no ship there.
+    const depart = () => container.querySelector<HTMLButtonElement>(".drawer-btn.depart")!;
+    expect(depart().disabled).toBe(true);
+    expect(depart().textContent?.trim()).toBe("Pick a Route First");
+
     // Click Mars on the SVG map -> focuses Stickney route in the Preflight Drawer
     const marsHit = container.querySelector('[data-map-body="mars"]') as SVGElement | null;
     expect(marsHit).not.toBeNull();
     await fireEvent.click(marsHit!);
+    expect(depart().disabled).toBe(false);
 
     const drawer = screen.getByLabelText("map route preflight drawer");
     expect(drawer.textContent).toContain("Route Preflight: Stickney Yards");
@@ -833,7 +897,7 @@ describe("ChartScreen quest destination guidance", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Plot Route" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Undock & Depart" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Low Fuel — Undock & Depart" }));
     expect(submit).toHaveBeenCalledWith("+ship/undock stickney");
   });
 

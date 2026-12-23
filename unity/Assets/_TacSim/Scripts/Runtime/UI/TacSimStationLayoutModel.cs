@@ -110,6 +110,14 @@ namespace TacSim.UI
             }
             return trimmed.Contains(".room.");
         }
+
+        /// <summary>True when an exit's end is a place that has no room in this pack: Limbo, or a room of
+        /// another pack.</summary>
+        public static bool IsOutsideRoomRef(string roomRef, string currentPackId)
+        {
+            return (roomRef ?? string.Empty).Trim() == "limbo" || IsCrossPackRoomRef(roomRef, currentPackId);
+        }
+
         public static float SnapToGrid(float value, float gridSize)
         {
             if (float.IsNaN(value) || float.IsInfinity(value)) return 0f;
@@ -632,25 +640,9 @@ namespace TacSim.UI
                         FocusId = ex.Id,
                     });
                 }
-                if (string.Equals(ex.From, "limbo", StringComparison.Ordinal))
-                {
-                    if (!roomById.ContainsKey(ex.To))
-                    {
-                        issues.Add(new StationValidationIssue
-                        {
-                            IsError = true,
-                            Code = "dangling_exit",
-                            Message = $"Limbo exit {ex.Id} targets missing room {ex.To}.",
-                            FocusId = ex.Id,
-                        });
-                    }
-                    else
-                    {
-                        limboTarget = ex.To;
-                    }
-                    continue;
-                }
-                if (string.Equals(ex.From, ex.To, StringComparison.Ordinal))
+                string from = TacSimStationAtlasRules.LocalEntryRef(ex.From, bp.PackId);
+                string to = TacSimStationAtlasRules.LocalEntryRef(ex.To, bp.PackId);
+                if (string.Equals(from, to, StringComparison.Ordinal))
                 {
                     issues.Add(new StationValidationIssue
                     {
@@ -661,33 +653,27 @@ namespace TacSim.UI
                     });
                     continue;
                 }
-                bool hasFrom = roomById.ContainsKey(ex.From);
-                bool hasTo = roomById.ContainsKey(ex.To);
-                bool fromCross = !hasFrom && IsCrossPackRoomRef(ex.From, bp.PackId);
-                bool toCross = !hasTo && IsCrossPackRoomRef(ex.To, bp.PackId);
-                if (fromCross && hasTo)
+                bool hasFrom = roomById.ContainsKey(from);
+                bool hasTo = roomById.ContainsKey(to);
+                if (hasFrom != hasTo && IsOutsideRoomRef(hasFrom ? to : from, bp.PackId))
                 {
-                    if (string.IsNullOrEmpty(limboTarget)) limboTarget = ex.To;
-                    continue;
-                }
-                if (toCross && hasFrom)
-                {
-                    if (string.IsNullOrEmpty(limboTarget)) limboTarget = ex.From;
+                    if (from == "limbo" || string.IsNullOrEmpty(limboTarget)) limboTarget = hasFrom ? from : to;
                     continue;
                 }
                 if (!hasFrom || !hasTo)
                 {
+                    string missing = hasFrom || IsOutsideRoomRef(from, bp.PackId) ? ex.To : ex.From;
                     issues.Add(new StationValidationIssue
                     {
                         IsError = true,
                         Code = "dangling_exit",
-                        Message = $"Exit {ex.Id} links {ex.From} -> {ex.To} with missing room.",
+                        Message = $"Exit {ex.Id} links {ex.From} -> {ex.To}, but {missing} does not exist.",
                         FocusId = ex.Id,
                     });
                     continue;
                 }
-                var rA = roomById[ex.From];
-                var rB = roomById[ex.To];
+                var rA = roomById[from];
+                var rB = roomById[to];
                 if (!ex.HasPortalAt)
                 {
                     if (!SameSurface(rA, rB))
@@ -713,8 +699,8 @@ namespace TacSim.UI
                         });
                     }
                 }
-                adj[ex.From].Add(ex.To);
-                adj[ex.To].Add(ex.From);
+                adj[from].Add(to);
+                adj[to].Add(from);
             }
 
             if (bp.Rooms.Count > 1)

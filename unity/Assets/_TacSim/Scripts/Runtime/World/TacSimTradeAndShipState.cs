@@ -23,6 +23,8 @@ namespace TacSim.World
         public bool IsPersonal;
         public bool IsWantedBid;
         public bool IsFunded = true;
+        /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
+        public bool SoldWhole;
     }
 
     [Serializable]
@@ -1066,6 +1068,33 @@ namespace TacSim.World
         }
 
         /// <summary>
+        /// The cheapest ask in stock for a good. The caller sets the amount, so a lot that is sold only
+        /// whole is passed over.
+        /// </summary>
+        private MarketListingRow PickCheapestAsk(string wantSlug)
+        {
+            MarketListingRow best = null;
+            for (int i = 0; i < Listings.Count; i++)
+            {
+                var row = Listings[i];
+                if (row == null || row.IsWantedBid || row.SoldWhole || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
+                    continue;
+                string slug = CanonicalCargoGoodSlug(row.GoodCode);
+                if (string.IsNullOrEmpty(slug))
+                    slug = CanonicalCargoGoodSlug(row.ItemName);
+                if (slug != wantSlug)
+                    continue;
+                if (best == null ||
+                    row.UnitPriceMinor < best.UnitPriceMinor ||
+                    (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
+                {
+                    best = row;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
         /// Wave 174: Computes exact route propellant &amp; provisions top-up recommendations against
         /// live `sky.chart` burn/crew-day requirements, picking the cheapest in-stock port ask for
         /// each consumable and flagging `CanBuyAll` when both are needed and affordable together.
@@ -1083,29 +1112,6 @@ namespace TacSim.World
             plan.DestinationLabel = string.IsNullOrWhiteSpace(destinationLabel)
                 ? "Corridor Destination"
                 : destinationLabel.Trim();
-
-            MarketListingRow PickCheapestAsk(string wantSlug)
-            {
-                MarketListingRow best = null;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
-                        continue;
-                    string slug = CanonicalCargoGoodSlug(row.GoodCode);
-                    if (string.IsNullOrEmpty(slug))
-                        slug = CanonicalCargoGoodSlug(row.ItemName);
-                    if (slug != wantSlug)
-                        continue;
-                    if (best == null ||
-                        row.UnitPriceMinor < best.UnitPriceMinor ||
-                        (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
-                    {
-                        best = row;
-                    }
-                }
-                return best;
-            }
 
             if (needFuelTonnes > 0 && TankTonnes < needFuelTonnes)
             {
@@ -1167,6 +1173,7 @@ namespace TacSim.World
         /// <summary>
         /// Wave 171: Estimates minor-unit credits to hold back for missing route fuel &amp; provisions
         /// so the 1-click corridor cargo loader never spends a new player's fuel money on cargo.
+        /// The prices are those of the asks that the top-up buys from.
         /// </summary>
         public long EstimateRouteSupplyReserveMinor(int needFuelTonnes, int needStoresDays)
         {
@@ -1176,17 +1183,7 @@ namespace TacSim.World
             {
                 int roomFuel = TankLimitTonnes > 0 ? Math.Max(0, TankLimitTonnes - TankTonnes) : missingFuel;
                 int buyFuel = Math.Min(missingFuel, roomFuel);
-                long bestFuelPrice = 0;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0) continue;
-                    string g = NormalizeGoodSlug(row.GoodCode);
-                    if (g == "propellant" && (bestFuelPrice == 0 || row.UnitPriceMinor < bestFuelPrice))
-                        bestFuelPrice = row.UnitPriceMinor;
-                }
-                if (bestFuelPrice > 0 && buyFuel > 0)
-                    reserve += bestFuelPrice * buyFuel;
+                reserve += (PickCheapestAsk("propellant")?.UnitPriceMinor ?? 0L) * buyFuel;
             }
 
             int missingStores = Math.Max(0, needStoresDays - StoresCrewDays);
@@ -1194,17 +1191,7 @@ namespace TacSim.World
             {
                 int roomStores = StoresLimitCrewDays > 0 ? Math.Max(0, StoresLimitCrewDays - StoresCrewDays) : missingStores;
                 int buyStores = Math.Min(missingStores, roomStores);
-                long bestStoresPrice = 0;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0) continue;
-                    string g = NormalizeGoodSlug(row.GoodCode);
-                    if (g == "provisions" && (bestStoresPrice == 0 || row.UnitPriceMinor < bestStoresPrice))
-                        bestStoresPrice = row.UnitPriceMinor;
-                }
-                if (bestStoresPrice > 0 && buyStores > 0)
-                    reserve += bestStoresPrice * buyStores;
+                reserve += (PickCheapestAsk("provisions")?.UnitPriceMinor ?? 0L) * buyStores;
             }
             return reserve;
         }
@@ -1260,7 +1247,7 @@ namespace TacSim.World
                             continue;
                         long unitMargin = q.BestBidMinor.Value - row.UnitPriceMinor;
                         int qty = Math.Min(row.Quantity, Math.Min(q.BidQuantity, Math.Min(fitUnits, affordUnits)));
-                        if (qty <= 0) continue;
+                        if (qty <= 0 || (row.SoldWhole && qty < row.Quantity)) continue;
                         string destId = !string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue;
                         string destLbl = !string.IsNullOrEmpty(q.PortName) ? q.PortName : FormatArrivalPortDisplayName(destId);
                         var candidate = new ProfitableCorridorLoadPlan
@@ -1363,23 +1350,87 @@ namespace TacSim.World
         /// </summary>
         public static string ResolveCanonicalVenuePortId(string raw)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            string low = raw.Trim().ToLowerInvariant();
-            if (low == "stickney" || low.Contains("stickney") || low == "phobos") return "stickney";
-            if (low == "ceres" || low.Contains("ceres_freeport") || (low.Contains("ceres") && !low.Contains("commons")) ||
-                (low.Contains("freeport") && !low.Contains("commons"))) return "ceres";
-            if (low == "luna" || low.Contains("aitken") || low.Contains("luna_port")) return "luna";
-            if (low == "deimos" || low.Contains("voltaire") || low.Contains("deimos_port")) return "deimos";
-            if (low == "isidis" || low.Contains("isidis") || low.Contains("mars_port")) return "isidis";
-            if (low == "titan" || low.Contains("ligeia") || low.Contains("titan_port")) return "titan";
-            if (low.Contains("commons")) return "commons";
-            if (low == "kerwan" || low.Contains("kerwan")) return "kerwan";
-            if (low == "ahuna" || low.Contains("ahuna")) return "ahuna";
-            if (low == "juling" || low.Contains("juling")) return "juling";
-            if (low == "occator" || low.Contains("occator")) return "occator";
-            if (low == "rheasilvia" || low.Contains("rheasilvia")) return "rheasilvia";
-            if (low == "urvara" || low.Contains("urvara")) return "urvara";
-            return low;
+            string venue = VenueNamed(raw, out _);
+            return venue.Length > 0 ? venue : (raw ?? string.Empty).Trim().ToLowerInvariant();
+        }
+
+        /// <summary>Every port and site of the lane: its venue word and its name (`content/lane/ceres_phobos.json`).</summary>
+        public static readonly IReadOnlyList<(string Id, string Label)> Venues = new[]
+        {
+            ("ceres", "Ceres Freeport"), ("stickney", "Stickney Yards"), ("luna", "Aitken Highport"),
+            ("deimos", "Voltaire Anchorage"), ("titan", "Ligeia Terminal"), ("isidis", "Isidis Concession"),
+            ("commons", "Freeport Commons"), ("kerwan", "Kerwan Floor"), ("ahuna", "Ahuna Flank"),
+            ("juling", "Juling Shadow"), ("occator", "Occator Rim"), ("rheasilvia", "Rheasilvia Commons"),
+            ("urvara", "Urvara Reach"),
+        };
+
+        /// <summary>
+        /// The port or site that `raw` names in full: by its venue word (`luna`), its name (`Aitken Highport`), its place
+        /// in the pack (`aitken_highport`) or its port entry (`luna_port`). Two sites are called Commons and two names
+        /// hold "Freeport", so a part of a name is no match (53a B-082).
+        /// </summary>
+        public static string VenueNamed(string raw, out string label)
+        {
+            string Snake(string name) => Regex.Replace((name ?? string.Empty).Trim().ToLowerInvariant(), @"[\s-]+", "_");
+            string key = Regex.Replace(Snake(raw), "_port$", string.Empty);
+            foreach (var venue in Venues)
+            {
+                if (venue.Id != key && Snake(venue.Label) != key) continue;
+                label = venue.Label;
+                return venue.Id;
+            }
+            label = string.Empty;
+            return string.Empty;
+        }
+
+        /// <summary>The port or site whose whole name stands last in `text`: where a job goes, or where its work is.</summary>
+        public static string LastVenueIn(string text, out string label)
+        {
+            string found = string.Empty;
+            label = string.Empty;
+            int last = -1;
+            foreach (var venue in Venues)
+            {
+                int at = (text ?? string.Empty).LastIndexOf(venue.Label, StringComparison.OrdinalIgnoreCase);
+                if (at <= last) continue;
+                last = at;
+                label = venue.Label;
+                found = venue.Id;
+            }
+            return found;
+        }
+
+        private string _chartPort = string.Empty;
+        private readonly List<string> _chartVenues = new List<string>();
+        private string _chartAskedFor = string.Empty;
+
+        /// <summary>The port where the ship is docked, or else the port here.</summary>
+        private string PlanningPort => VenueNamed(!string.IsNullOrEmpty(ShipDockedPort) ? ShipDockedPort : ActiveVenue, out _);
+
+        /// <summary>
+        /// Whether this port clears a ship for `venue`, as the sky chart says. It says nothing while it is of another port.
+        /// </summary>
+        public bool ClearsFor(string venue) => _chartPort.Length > 0 && _chartPort == PlanningPort && _chartVenues.Contains(venue);
+
+        /// <summary>Reads the port that the sky chart is of, and the ports that one clears for.</summary>
+        public void ObserveSkyChart(TacSim.Space.TacSimSolarChartFrame chart)
+        {
+            _chartPort = VenueNamed(chart.Vantage.Port, out _);
+            _chartVenues.Clear();
+            foreach (var route in chart.Routes) _chartVenues.Add(route.Venue);
+        }
+
+        /// <summary>
+        /// The chart is a pull feed, so an arrival asks for it again. So does another <paramref name="room"/>, for a chart that
+        /// never came or is of another port. Each port and room asks once.
+        /// </summary>
+        public bool WantsSkyChart(string room)
+        {
+            string here = PlanningPort;
+            string asking = $"{here} {room}";
+            if (here.Length == 0 || here == _chartPort || asking == _chartAskedFor) return false;
+            _chartAskedFor = asking;
+            return true;
         }
 
         /// <summary>A part is held as its own lot and never loose (the server's `PART_PREFIX`).</summary>
@@ -1697,29 +1748,6 @@ namespace TacSim.World
                 StoresMissingDays = missingStores,
                 BothSuppliesReady = missingFuel <= 0 && missingStores <= 0
             };
-
-            MarketListingRow PickCheapestAsk(string wantSlug)
-            {
-                if (Listings == null || Listings.Count == 0) return null;
-                MarketListingRow best = null;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
-                        continue;
-                    string slug = CanonicalCargoGoodSlug(row.GoodCode);
-                    if (string.IsNullOrEmpty(slug))
-                        slug = CanonicalCargoGoodSlug(row.ItemName);
-                    if (slug != wantSlug) continue;
-                    if (best == null ||
-                        row.UnitPriceMinor < best.UnitPriceMinor ||
-                        (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
-                    {
-                        best = row;
-                    }
-                }
-                return best;
-            }
 
             if (missingFuel > 0)
             {
@@ -2365,6 +2393,7 @@ namespace TacSim.World
                     int affordable = (int)Math.Min(int.MaxValue, Math.Max(0L, CreditsMinor) / askMinor);
                     loadable = Math.Min(loadable, affordable);
                 }
+                if (row.SoldWhole && loadable < row.Quantity) continue;
                 long totalCost = loadable > 0 ? askMinor * loadable : 0L;
                 long totalProfit = loadable > 0 ? unitSpread * loadable : 0L;
 
@@ -2601,7 +2630,7 @@ namespace TacSim.World
                             long prodBid = LookupBulletinBestBidMinor(upg.productSlug, normSell);
                             if (prodBid > 0L)
                             {
-                                long refinedPerInput = RoundHalfUp((prodBid * upg.outPerBatch * 0.95) / upg.inPerBatch);
+                                long refinedPerInput = RoundHalfUp(prodBid * upg.outPerBatch / (double)upg.inPerBatch);
                                 long delta = refinedPerInput - bidMinor;
                                 if (delta > 0L)
                                 {
@@ -2817,8 +2846,8 @@ namespace TacSim.World
                 long refCr = RoundHalfUp(refSale / 100.0);
                 long deltaCr = RoundHalfUp(Math.Abs(valueAdd) / 100.0);
                 string verdict = valueAdd > 0
-                    ? $"+{deltaCr}cr VALUE-ADD"
-                    : (valueAdd < 0 ? $"-{deltaCr}cr (SELL RAW)" : "BREAK-EVEN");
+                    ? $"+{deltaCr}cr {BeforeWorksFee}"
+                    : (valueAdd < 0 ? $"-{deltaCr}cr (SELL RAW)" : $"even {BeforeWorksFee}");
                 summary = $"REFINING ({ratioIn}:{ratioOut}): {convIn}t -> {outQty}t {outLabel} (~{refCr}cr @ {refPort} vs ~{rawCr}cr raw · {verdict})";
             }
             else
@@ -3701,8 +3730,13 @@ namespace TacSim.World
         }
 
         /// <summary>
+        /// What an estimate from market prices leaves out. Only the server has a works's fee: `+works/quote` gives it.
+        /// </summary>
+        public const string BeforeWorksFee = "before works fee";
+
+        /// <summary>
         /// Wave ME: Evaluates refining/milling input value, hold input readiness, best output sell
-        /// value across ports (preferring live Daily Bulletins), and net refining value-add for a
+        /// value across ports (preferring live Daily Bulletins), and refining value-add before the works fee for a
         /// canonical Port Works commodity recipe.
         /// </summary>
         public bool TryEvaluateWorksRecipeMargin(string recipeId, out WorksRecipeMarginSummary summary)
@@ -4090,14 +4124,14 @@ namespace TacSim.World
             if (refinedUpliftMinor > 0L && !string.IsNullOrEmpty(recRecipeId))
             {
                 long upliftCr = RoundHalfUp(refinedUpliftMinor / 100.0);
-                recSummary = $"Mill +{upliftCr}cr @ Works ({recBatches}x {recRecipeId})";
+                recSummary = $"Mill +{upliftCr}cr {BeforeWorksFee} @ Works ({recBatches}x {recRecipeId})";
             }
             else if (hasCraftableMillBatch)
             {
                 recSummary = "Sell Raw (Beats Works)";
             }
             string recCmd = !string.IsNullOrEmpty(recRecipeId) && recBatches > 0
-                ? $"+works/order {recRecipeId} {recBatches}"
+                ? $"+works/quote {recRecipeId} {recBatches}"
                 : string.Empty;
 
             summary = new OrbitalOreHoldReturnSummary
@@ -5977,6 +6011,8 @@ namespace TacSim.World
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
             ActiveVenue = string.Empty;
+            _chartPort = string.Empty;
+            _chartAskedFor = string.Empty;
             AboardDockedPortHint = string.Empty;
             NextAfterListingId = null;
             HasAuthoritativeStowage = false;
@@ -6327,7 +6363,8 @@ namespace TacSim.World
                         VendorName = vendor,
                         IsPersonal = l.Bool("is_personal", false),
                         IsWantedBid = isBid,
-                        IsFunded = funded
+                        IsFunded = funded,
+                        SoldWhole = l.Bool("is_exact_lot", false)
                     };
 
                     int existing = Listings.FindIndex(r => r.ListingId == id);
@@ -6818,6 +6855,26 @@ namespace TacSim.World
 
             if (notify)
                 OnStateChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// The code of the good that the server prints as <paramref name="name"/>, or null when no good is known by it. The
+        /// server prints a good's name from the goods table ("metal concentrate"), and no shipped name is its code (53a B-083).
+        /// </summary>
+        public string GoodCodeNamed(string name)
+        {
+            string key = (name ?? string.Empty).Trim();
+            if (key.StartsWith("tacsim:", StringComparison.OrdinalIgnoreCase)) key = key.Substring(7);
+            if (key.Length == 0) return null;
+            foreach (var good in GoodsCatalog ?? new List<GoodItemDef>())
+            {
+                if (string.Equals(good.Id, key, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(good.Label.Trim(), key, StringComparison.OrdinalIgnoreCase))
+                    return good.Id;
+            }
+            // Until the whole table arrives, the bulk goods are known by their names.
+            string bulk = CanonicalCargoGoodSlug(key);
+            return bulk != Regex.Replace(key.ToLowerInvariant().Split(',')[0].Trim(), @"[\s-]+", "_") ? bulk : null;
         }
 
         public GoodItemDef FindGoodByNameOrCode(string nameOrCode)

@@ -12,8 +12,9 @@ namespace TacSim.UI
         public string Kind = "mill";
         public string Ore = string.Empty;
         public string Into = string.Empty;
+        /// <summary>The further inputs, joined for a label; <see cref="WithInputs"/> holds each.</summary>
         public string WithGood = string.Empty;
-        public int WithPerRatio;
+        public List<(string good, int perRatio)> WithInputs = new List<(string good, int perRatio)>();
         public int RatioOre = 1;
         public int RatioProduct = 1;
         public double YieldPct;
@@ -100,7 +101,12 @@ namespace TacSim.UI
                 {
                     if (!orgs[i].IsObject) continue;
                     string id = orgs[i].Str("id", string.Empty);
-                    if (!string.IsNullOrEmpty(id)) orgCap[id] = Math.Max(0.0, orgs[i].Double("capital_major", 0.0));
+                    // The capital with every raise (PortOrgDef::capital_total, crates/tacsim/src/port/def.rs).
+                    double capital = orgs[i].Double("capital_major", 0.0);
+                    var raises = orgs[i]["raises"].AsArray();
+                    for (int r = 0; raises != null && r < raises.Count; r++)
+                        if (raises[r].IsNumber) capital += raises[r].AsDouble();
+                    if (!string.IsNullOrEmpty(id)) orgCap[id] = Math.Max(0.0, capital);
                 }
             }
 
@@ -320,9 +326,15 @@ namespace TacSim.UI
                             int rawRProd = ratio.IsObject ? ratio.Int("product", 1) : m.Int("ratio_product", 1);
                             int rOre = Math.Max(1, rawROre);
                             int rProd = Math.Max(1, rawRProd);
-                            var withNode = m["with"];
-                            string withGood = withNode.IsObject ? withNode.Str("good", string.Empty) : string.Empty;
-                            int withPerRatio = !string.IsNullOrEmpty(withGood) ? Math.Max(0, withNode.Int("per_ratio", 1)) : 0;
+                            // One further input reads as an object, several as a list (MillDef::with, port/def.rs).
+                            var withNodes = m["with"].AsArray() ?? new List<JsonNode> { m["with"] };
+                            var withInputs = new List<(string good, int perRatio)>();
+                            foreach (var w in withNodes)
+                            {
+                                string good = w.IsObject ? w.Str("good", string.Empty) : string.Empty;
+                                if (!string.IsNullOrEmpty(good)) withInputs.Add((good, Math.Max(0, w.Int("per_ratio", 1))));
+                            }
+                            string withGood = string.Join(" + ", withInputs.ConvertAll(w => w.good));
                             double batchT = Math.Max(0.0, m.Double("batch_t", 0.0));
                             double rawPerDay = m.Double("per_ic_day_t", 0.0);
                             double perDay = Math.Max(0.0, rawPerDay);
@@ -337,10 +349,15 @@ namespace TacSim.UI
                             double outT = Math.Round((perDay * rProd) / rOre, 2, MidpointRounding.AwayFromZero);
 
                             double oreCost = ResolveInputCost(ore);
-                            double withCost = !string.IsNullOrEmpty(withGood) ? ResolveInputCost(withGood) : 0.0;
+                            double withCost = 0.0, withPerOut = 0.0;
+                            foreach (var w in withInputs)
+                            {
+                                double unit = ResolveInputCost(w.good);
+                                withCost += unit;
+                                withPerOut += ((double)w.perRatio / rProd) * unit;
+                            }
                             double prodPrice = ResolveOutputPrice(into);
-                            double inputPerOut = ((double)rOre / rProd) * oreCost +
-                                (!string.IsNullOrEmpty(withGood) && withPerRatio > 0 ? ((double)withPerRatio / rProd) * withCost : 0.0);
+                            double inputPerOut = ((double)rOre / rProd) * oreCost + withPerOut;
                             double margin = Math.Round(prodPrice - inputPerOut, 1, MidpointRounding.AwayFromZero);
                             int dailyProfit = (int)Math.Round(outT * margin, MidpointRounding.AwayFromZero);
                             ve.DailyMillProfitCr += dailyProfit;
@@ -357,7 +374,7 @@ namespace TacSim.UI
                                 Ore = ore,
                                 Into = into,
                                 WithGood = withGood,
-                                WithPerRatio = withPerRatio,
+                                WithInputs = withInputs,
                                 RatioOre = rOre,
                                 RatioProduct = rProd,
                                 YieldPct = Math.Round((rProd / (double)rOre) * 100.0, 1, MidpointRounding.AwayFromZero),
@@ -882,19 +899,20 @@ namespace TacSim.UI
                         long availOre = Math.Max(0L, rawOre);
                         long maxOre = Math.Min((long)Math.Floor(m.PerIcDayT), availOre);
                         long cycles = maxOre / m.RatioOre;
-                        if (!string.IsNullOrEmpty(m.WithGood) && m.WithPerRatio > 0)
+                        foreach (var w in m.WithInputs)
                         {
-                            stock.TryGetValue(m.WithGood, out long rawWith);
-                            long availWith = Math.Max(0L, rawWith);
-                            cycles = Math.Min(cycles, availWith / m.WithPerRatio);
+                            if (w.perRatio <= 0) continue;
+                            stock.TryGetValue(w.good, out long rawWith);
+                            cycles = Math.Min(cycles, Math.Max(0L, rawWith) / w.perRatio);
                         }
                         if (cycles > 0L)
                         {
                             stock[m.Ore] = availOre - cycles * m.RatioOre;
-                            if (!string.IsNullOrEmpty(m.WithGood) && m.WithPerRatio > 0)
+                            foreach (var w in m.WithInputs)
                             {
-                                stock.TryGetValue(m.WithGood, out long curW);
-                                stock[m.WithGood] = curW - cycles * m.WithPerRatio;
+                                if (w.perRatio <= 0) continue;
+                                stock.TryGetValue(w.good, out long curW);
+                                stock[w.good] = curW - cycles * w.perRatio;
                             }
                             stock.TryGetValue(m.Into, out long curOut);
                             stock[m.Into] = curOut + cycles * m.RatioProduct;

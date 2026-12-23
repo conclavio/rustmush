@@ -60,7 +60,7 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -70,7 +70,7 @@ namespace TacSim.Tests
             var mods = TacSimEconomyParsers.BuildModuleCraftVsBuyAdvisor(trade);
 
             Assert.AreEqual(16, mods.Rows.Count);
-            Assert.AreEqual("craft_ready", mods.Status);
+            Assert.AreEqual("inputs_ready", mods.Status);
             Assert.IsNotNull(mods.TopCraftableNow);
             Assert.AreEqual("mount_mg", mods.TopCraftableNow.RecipeId);
             Assert.AreEqual(5, mods.TopCraftableNow.StowedCraftableBatches);
@@ -110,7 +110,7 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestModuleCraftVsBuy);
-                Assert.AreEqual("craft_ready", panels.LatestModuleCraftVsBuy.Status);
+                Assert.AreEqual("inputs_ready", panels.LatestModuleCraftVsBuy.Status);
                 Assert.IsNotNull(panels.LatestFuelBunkering);
                 Assert.AreEqual("buy_minimum_only", panels.LatestFuelBunkering.Verdict);
 

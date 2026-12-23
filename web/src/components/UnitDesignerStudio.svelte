@@ -10,6 +10,7 @@
   import {
     buildDesignPrRequest,
     buildDesignPrSummary,
+    type DesignPrSummary,
     coreComponents,
     cores,
     type Draft,
@@ -92,6 +93,8 @@
   let prBaseBranch = $state("main");
   let prTitle = $state("");
   let prBody = $state("");
+  /** The defaults that the three fields were last filled with. */
+  let prDefaults: DesignPrSummary | null = null;
   let prToken = $state("");
   let prBusy = $state(false);
   let prError = $state("");
@@ -196,7 +199,11 @@
   }
 
   function fromTemplate(): void {
-    if (template) edit(draftFrom(template, name));
+    if (!template) return;
+    edit(draftFrom(template, name));
+    // The text for the pull request was about the design before.
+    prBranchSlug = prTitle = prBody = "";
+    prDefaults = null;
   }
 
   async function check(): Promise<void> {
@@ -221,12 +228,16 @@
     prResponse = null;
     prError = "";
     prStatus = "";
-    if (answer.pack !== null && draft) {
-      const nextSummary = buildDesignPrSummary(draft, answer.pack);
-      prBranchSlug = nextSummary.defaultBranchSlug;
-      prTitle = nextSummary.defaultTitle;
-      prBody = nextSummary.defaultBody;
-    }
+    if (answer.pack !== null && draft) fillPrDefaults(buildDesignPrSummary(draft, answer.pack));
+  }
+
+  /** Fill the pull request's fields, but for the text that the author typed over an earlier default. */
+  function fillPrDefaults(next: DesignPrSummary): void {
+    const untouched = (now: string, was?: string): boolean => !now.trim() || now === was;
+    if (untouched(prBranchSlug, prDefaults?.defaultBranchSlug)) prBranchSlug = next.defaultBranchSlug;
+    if (untouched(prTitle, prDefaults?.defaultTitle)) prTitle = next.defaultTitle;
+    if (untouched(prBody, prDefaults?.defaultBody)) prBody = next.defaultBody;
+    prDefaults = next;
   }
 
   /** **Publish** (doc 31 cut UD.3): the server checks again and keeps the
@@ -268,11 +279,7 @@
 
   function togglePrPanel(): void {
     prOpen = !prOpen;
-    if (prOpen && prSummary) {
-      if (!prBranchSlug.trim()) prBranchSlug = prSummary.defaultBranchSlug;
-      if (!prTitle.trim()) prTitle = prSummary.defaultTitle;
-      if (!prBody.trim()) prBody = prSummary.defaultBody;
-    }
+    if (prOpen && prSummary) fillPrDefaults(prSummary);
   }
 
   async function submitDesignPr(dryRun: boolean): Promise<void> {

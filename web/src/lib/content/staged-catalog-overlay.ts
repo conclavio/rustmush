@@ -804,7 +804,11 @@ export function auditWorkspaceCrossPackRefs(
         if (!isObj(raw) || raw.kind !== "recipe" || !isObj(raw.def)) continue;
         const lists = [
           ...(Array.isArray(raw.def.inputs) ? raw.def.inputs : []),
-          ...(Array.isArray(raw.def.outputs) ? raw.def.outputs : []),
+          // The relay foundry's own product is no market good (`OUTPUT`, crates/tacsim/src/relay_foundry.rs).
+          ...(Array.isArray(raw.def.outputs) ? raw.def.outputs : []).filter(
+            (o) =>
+              !(packId === "tacsim.relay.manufacture" && isObj(o) && o.commodity === "relay_pair"),
+          ),
         ];
         for (const item of lists) {
           if (!isObj(item) || typeof item.commodity !== "string" || !item.commodity.trim()) continue;

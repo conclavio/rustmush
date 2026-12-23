@@ -919,16 +919,20 @@ export function analyzePrReleaseImpact(
     domainSet.has("economy") ||
     domainSet.has("encounter");
   if (hasContentPackDomain) {
-    recommendedCommands.push("cargo test -p tacsim --test content_packs");
+    recommendedCommands.push("cargo test -p tacsim --test domain_world");
+    recommendedCommands.push("cargo test -p tacsim --test domain_economy");
+  }
+  if (domainSet.has("encounter")) {
+    recommendedCommands.push("cargo test -p tacsim --test domain_field");
   }
   if (domainSet.has("unit") || domainSet.has("component")) {
-    recommendedCommands.push("cargo test -p tacsim --test unit_catalog");
+    recommendedCommands.push("cargo test -p tacsim --test domain_arena definitions");
   }
   if (domainSet.has("look")) {
     recommendedCommands.push("cargo test -p mush-pixel");
   }
   if (domainSet.has("mind")) {
-    recommendedCommands.push("cargo test -p tacsim --test minds");
+    recommendedCommands.push("cargo test -p tacsim --test domain_arena minds");
   }
   if (
     hasContentPackDomain ||

@@ -8,6 +8,7 @@ import {
   benchmarkArenaSuite,
   healArenaGraphAndSpawns,
 } from "./arena-route-audit";
+import { addArenaHoldMode, addArenaKeySpot, arenaSpotNameProblem } from "./arena-studio";
 
 describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
   it("computes balanced Dijkstra road arrival timings on a connected symmetrical arena", () => {
@@ -332,5 +333,36 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(empty.grade).toBe("F");
     expect(empty.errorCount).toBe(1);
     expect(empty.findings[0]?.code).toBe("EMPTY_ARENA_SUITE");
+  });
+});
+
+describe("arena names and modes the server refuses (B-406, B-407)", () => {
+  const doc: JsonValue = {
+    manifest: { id: "tacsim.arena.names", version: 1 },
+    entries: {
+      "tacsim.arena.names": {
+        kind: "arena",
+        def: { cols: 64, rows: 64, key_spots: [{ name: "The Ford", x: 10, y: 10 }], modes: [], tanks: [] },
+      },
+    },
+  };
+
+  it("refuses a designator, a twin in any case, and takes a plain name", () => {
+    for (const bad of ["Ridge", "Bunker", "X1", "THE FORD", "Caf\u00e9"]) {
+      expect(arenaSpotNameProblem(bad, ["The Ford"]), bad).not.toBeNull();
+      expect(addArenaKeySpot(doc, bad, 1, 1), bad).toBe(doc);
+    }
+    expect(addArenaKeySpot(doc, "North Pass", 1, 1)).not.toBe(doc);
+  });
+
+  it("adds one hold at most, and reports a second one once", () => {
+    const one = addArenaHoldMode(doc);
+    expect(addArenaHoldMode(one)).toBe(one);
+    const two = JSON.parse(JSON.stringify(one)) as { entries: Record<string, { def: { modes: unknown[] } }> };
+    const modes = two.entries["tacsim.arena.names"]!.def.modes;
+    modes.push(modes[0]);
+    const codes = analyzeArenaReadiness(two as unknown as JsonValue).findings.filter((f) => f.code === "DUPLICATE_MODE_WORD");
+    expect(codes).toHaveLength(1);
+    expect(codes[0]!.severity).toBe("error");
   });
 });

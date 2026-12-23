@@ -445,8 +445,8 @@ const FIXTURE_PATH = path.resolve(
 );
 
 /**
- * The audits that Q-53-20 and Q-53-21 changed. Their expectations are laid over the shared fixture,
- * and "(removed)" stands for a field that an audit no longer has.
+ * The audits and repairs that Q-53-20, Q-53-21 and later mends of doc 53a changed. Their
+ * expectations are laid over the shared fixture, and "(removed)" stands for a field that is gone.
  */
 const HEALER_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_healer_parity.json");
 
@@ -1872,10 +1872,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     for (const sp of relSec.servicePresets as Array<{
       id: string;
       burstBytesCap: number;
-      windowCapacityUnits: number;
-      utilizationPct: number;
-      backlogUnits: number;
-      congested: boolean;
       dailyRetailRevenueCr: number;
     }>) {
       const applied = applyRelayServicePreset(svcSeed, sp.id);
@@ -1884,10 +1880,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sla.slaScore).toBe(100);
       expect(sla.burstBytesCap).toBe(sp.burstBytesCap);
       const thr = estimateRelayDailyThroughput(applied, 100, 1024, 25);
-      expect(thr.windowCapacityUnits).toBe(sp.windowCapacityUnits);
-      expect(thr.utilizationPct).toBe(sp.utilizationPct);
-      expect(thr.backlogUnits).toBe(sp.backlogUnits);
-      expect(thr.congested).toBe(sp.congested);
       expect(thr.dailyRetailRevenueCr).toBe(sp.dailyRetailRevenueCr);
     }
 
@@ -2521,7 +2513,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(impBefore.blockerStepCount).toBe(prImpSec.beforeAutoFix.blockerStepCount);
     expect(impBefore.autoFixableStepCount).toBe(prImpSec.beforeAutoFix.autoFixableStepCount);
     expect(impBefore.latchedMissingSnapshotIds).toEqual(prImpSec.beforeAutoFix.latchedMissingSnapshotIds);
-    expect(composePrVerificationMarkdown(impBefore)).toContain("cargo test -p tacsim --test unit_catalog");
+    expect(composePrVerificationMarkdown(impBefore)).toContain("cargo test -p tacsim --test domain_arena definitions");
 
     const impAfter = analyzePrReleaseImpact(
       [
@@ -4412,20 +4404,16 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         },
       };
 
-      const cpCap = cpSec.dailyTokenCap as number;
       const cpBefore = analyzeCastTokenAndLoreBudget(
         extractNpcModels(dirtyCastDoc),
         extractLorePools(dirtyCastDoc),
         null,
-        cpCap,
       );
       expect(cpBefore.majorTokens).toBe(cpSec.beforeHeal.majorTokens);
       expect(cpBefore.minorTokens).toBe(cpSec.beforeHeal.minorTokens);
       expect(cpBefore.extraTokens).toBe(cpSec.beforeHeal.extraTokens);
       expect(cpBefore.totalDailyTokens).toBe(cpSec.beforeHeal.totalDailyTokens);
-      expect(cpBefore.budgetUtilizationPct).toBe(cpSec.beforeHeal.budgetUtilizationPct);
-      expect(cpBefore.overBudgetTokens).toBe(cpSec.beforeHeal.overBudgetTokens);
-      expect(cpBefore.isOverBudget).toBe(cpSec.beforeHeal.isOverBudget);
+      expect(cpBefore.serverDefaultNpcCount).toBe(cpSec.beforeHeal.serverDefaultNpcCount);
       expect(cpBefore.missingFallbackNpcIds).toEqual(cpSec.beforeHeal.missingFallbackNpcIds);
       expect(cpBefore.fallbackCoveragePct).toBe(cpSec.beforeHeal.fallbackCoveragePct);
       expect(cpBefore.orphanPoolTags).toEqual(cpSec.beforeHeal.orphanPoolTags);
@@ -7488,7 +7476,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const rcrRB = analyzeRelayConductSuiteReadiness(rcrRelayDoc, "relay_service", rcrCatalog);
       expect(rcrRB.suiteKind).toBe(rcrSec.relayBefore.suiteKind);
       expect(rcrRB.itemCount).toBe(rcrSec.relayBefore.itemCount);
-      expect(rcrRB.baselineCongested).toBe(rcrSec.relayBefore.baselineCongested);
       expect(rcrRB.totalErrors).toBe(rcrSec.relayBefore.totalErrors);
       expect(rcrRB.totalWarnings).toBe(rcrSec.relayBefore.totalWarnings);
       expect(rcrRB.autoFixableCount).toBe(rcrSec.relayBefore.autoFixableCount);
@@ -7501,8 +7488,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcrRH.totalActions).toBe(rcrSec.relayAfter.totalActions);
       expect(rcrRH.afterReadiness.itemCount).toBe(rcrSec.relayAfter.itemCountAfter);
       expect((rcrRH.doc as { policy: { burst_units: number } }).policy.burst_units).toBe(rcrSec.relayAfter.burstUnitsAfter);
-      expect(rcrRH.afterReadiness.baselineUtilizationPct).toBe(rcrSec.relayAfter.baselineUtilizationPctAfter);
-      expect(rcrRH.afterReadiness.baselineCongested).toBe(rcrSec.relayAfter.baselineCongestedAfter);
       expect(rcrRH.afterReadiness.totalErrors).toBe(rcrSec.relayAfter.totalErrorsAfter);
       expect(rcrRH.afterReadiness.totalWarnings).toBe(rcrSec.relayAfter.totalWarningsAfter);
       expect(rcrRH.afterReadiness.autoFixableCount).toBe(rcrSec.relayAfter.autoFixableCountAfter);
@@ -8331,7 +8316,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         },
       };
 
-      const crgGb = analyzeCastPackReleaseGate(crgCastDoc, crgCat, 3000);
+      const crgGb = analyzeCastPackReleaseGate(crgCastDoc, crgCat);
       expect(crgGb.readinessScore).toBe(crgSec.gateBefore.readinessScore);
       expect(crgGb.grade).toBe(crgSec.gateBefore.grade);
       expect(crgGb.readyForRelease).toBe(crgSec.gateBefore.readyForRelease);

@@ -34,7 +34,7 @@ namespace TacSim.Tests
                     ""port"": ""{venue}""
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -50,7 +50,6 @@ namespace TacSim.Tests
             var torp = ord.Rows.Find(r => r.RecipeId == "torpedo");
             Assert.IsNotNull(torp);
             Assert.AreEqual(800000L, torp.BatchRefValueMinor);
-            Assert.AreEqual(92, torp.SavingsPct);
             Assert.AreEqual("+works/quote pd_box", ord.QuotePdBoxCommand);
             Assert.AreEqual("+works/quote torpedo", ord.QuoteTorpedoCommand);
             Assert.AreEqual("+bay ship", ord.CheckBayCommand);

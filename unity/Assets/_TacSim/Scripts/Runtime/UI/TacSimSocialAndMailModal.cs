@@ -1148,7 +1148,7 @@ namespace TacSim.UI
                 {
                     string cmd = slot.BoundFocused
                         ? TacSimQuartersAndRelayState.BuildReleaseFocusCommand(slot.BoundProxy)
-                        : TacSimQuartersAndRelayState.BuildFocusCommand(slot.BoundUnit, slot.BoundStation);
+                        : TacSimEconomyParsers.FormatStationFocusCommand(slot.BoundUnit, slot.BoundStation);
                     if (!string.IsNullOrEmpty(cmd))
                     {
                         OnCommandRequested?.Invoke(cmd);
@@ -1179,7 +1179,15 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("+relaypair");
             });
             SetRect(_relayStockIssueBtn.GetComponent<RectTransform>(), new Vector2(0.49f, 1f), new Vector2(0.61f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
-            var fundBtn = CreateButton(relayPane.transform, "FUND FLEET", new Color(0.14f, 0.46f, 0.38f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetFundCommand()); OnCommandRequested?.Invoke("+relayfleet"); });
+            // It pledges six payments of 10,000cr from the Fleet treasury, so the button names the sum and asks first.
+            Button fundBtn = null;
+            fundBtn = CreateButton(relayPane.transform, "FUND FLEET", new Color(0.14f, 0.46f, 0.38f), () =>
+            {
+                string fund = TacSimRelayFoundryAndMusterState.BuildRelayFleetFundCommand();
+                if (!_twice.Press(fund, string.Empty, fundBtn, "FUND FLEET", "PAY 60,000cr?")) return;
+                OnCommandRequested?.Invoke(fund);
+                OnCommandRequested?.Invoke("+relayfleet");
+            });
             SetRect(fundBtn.GetComponent<RectTransform>(), new Vector2(0.62f, 1f), new Vector2(0.76f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
             var consentBtn = CreateButton(relayPane.transform, "CONSENT", new Color(0.52f, 0.36f, 0.14f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetConsentCommand()); OnCommandRequested?.Invoke("+relayfleet"); });
             SetRect(consentBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 1f), new Vector2(0.88f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
@@ -1376,6 +1384,7 @@ namespace TacSim.UI
             _musterOpInput = CreateInputField(seatPane.transform, "Op id (op12)...", new Vector2(0f, 0f), new Vector2(0.46f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
             var musterBtn = CreateButton(seatPane.transform, "MUSTER", new Color(0.14f, 0.44f, 0.50f), SubmitMusterCheck);
             SetRect(musterBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0f), new Vector2(0.73f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            _musterOpInput.onValueChanged.AddListener(_ => RefreshMusterLockButton());
             _musterLockBtn = CreateButton(seatPane.transform, "LOCK", new Color(0.50f, 0.18f, 0.20f), HandleMusterLockClicked);
             SetRect(_musterLockBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
 
@@ -1478,14 +1487,27 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke(cmd);
         }
 
+        /// <summary>The id in the box is what the player means. The operation checked last counts only for an empty box.</summary>
+        private string MusterLockOperation() => TacSimTravelSeatsOrdersState.NormalizeOperationId(
+            _musterOpInput != null && !string.IsNullOrWhiteSpace(_musterOpInput.text)
+                ? _musterOpInput.text
+                : _relayFoundryMuster.Snapshot.MusterOperationId);
+
+        private void RefreshMusterLockButton()
+        {
+            var rfm = _relayFoundryMuster.Snapshot;
+            if (_musterLockBtn != null)
+                _musterLockBtn.interactable = !rfm.RosterLocked ||
+                    MusterLockOperation() != TacSimTravelSeatsOrdersState.NormalizeOperationId(rfm.MusterOperationId);
+        }
+
         private void HandleMusterLockClicked()
         {
-            string op = !string.IsNullOrEmpty(_relayFoundryMuster.Snapshot.MusterOperationId)
-                ? _relayFoundryMuster.Snapshot.MusterOperationId
-                : (_musterOpInput != null ? _musterOpInput.text : string.Empty);
+            string op = MusterLockOperation();
             string cmd = TacSimRelayFoundryAndMusterState.BuildMusterCommand(op, lockRoster: true);
             if (string.IsNullOrEmpty(cmd)) return;
-            if (!_twice.Press(cmd, op, _musterLockBtn, "LOCK", "CONFIRM")) return;
+            string named = op.ToUpperInvariant();
+            if (!_twice.Press(cmd, named, _musterLockBtn, "LOCK", $"CONFIRM {named}")) return;
             OnCommandRequested?.Invoke(cmd);
         }
 
@@ -2394,11 +2416,7 @@ namespace TacSim.UI
                     _musterSummaryText.text = sb.ToString().TrimEnd();
                 }
             }
-            if (_musterLockBtn != null)
-            {
-                var rfm = _relayFoundryMuster.Snapshot;
-                _musterLockBtn.interactable = !rfm.RosterLocked;
-            }
+            RefreshMusterLockButton();
         }
 
         private void RefreshQuartersAndRelayUi()

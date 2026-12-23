@@ -31,6 +31,44 @@ function storeWithCalls(): { store: TacsimPortStore; calls: Call[] } {
   return { store, calls };
 }
 
+describe("further market pages (B-475)", () => {
+  const { store, calls } = storeWithCalls();
+  const page = (venue: string, next: number | null, ...ids: number[]) =>
+    store.observePortTrade({
+      enabled: true,
+      venue,
+      next_after: next,
+      listings: ids.map((id) => ({ id, side: id % 2 ? "ask" : "bid", good: "metals", available_qty: 5, unit_price_minor: 100 })),
+    });
+  const listed = () => [...store.trade.asks, ...store.trade.bids].map((r) => r.listingId).sort((a, b) => b - a);
+  const loadMore = () => {
+    store.requestPortTrade(store.trade.nextAfterId!);
+    return calls.at(-1)![1]!["after"];
+  };
+
+  it("keeps page 1 when the reply to a refresh lands before page 2, or page 2 is answered twice", () => {
+    page("ceres", 30, 51, 40, 30);
+    expect([loadMore(), loadMore()]).toEqual([30, 30]);
+    store.requestPortTrade();
+    page("ceres", 30, 61, 40, 30);
+    expect(listed()).toEqual([61, 40, 30]);
+    page("ceres", 21, 25, 21);
+    expect(listed()).toEqual([61, 40, 30, 25, 21]);
+    // A third press lands between the two answers to the first ones.
+    expect(loadMore()).toBe(21);
+    page("ceres", 21, 25, 21);
+    page("ceres", null, 11, 10);
+    expect(listed()).toEqual([61, 40, 30, 25, 21, 11, 10]);
+
+    page("ceres", 30, 61, 40, 30);
+    expect(listed()).toEqual([61, 40, 30]);
+    // Another port's list is no further page, although its ids are lower.
+    page("stickney", null, 9, 8);
+    page("stickney", null, 8);
+    expect(listed()).toEqual([8]);
+  });
+});
+
 const GOODS_JSON = readFileSync(
   resolve(__dirname, "../../../../crates/tacsim/content/market/goods.json"),
   "utf-8",

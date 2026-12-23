@@ -17,6 +17,7 @@
     type LorePoolEditorModel,
     newCrewTerms,
     newPassengerTerms,
+    venueOfStation,
     nextUniqueEntryId,
     NPC_BOUNDS,
     type NpcEditorModel,
@@ -38,10 +39,10 @@
     probeNpcDialogue,
     runCastPackDialogueQa,
     runNpcDialogueBattery,
+    defaultRoomOf,
     syncRecommendedCommands,
   } from "$lib/content/npc-dialogue-sim";
   import {
-    DEFAULT_CAST_DAILY_TOKEN_CAP,
     analyzeCastPackReleaseGate,
     analyzeCastTokenAndLoreBudget,
     auditCastPack,
@@ -91,10 +92,7 @@
   const lorePools = $derived<LorePoolEditorModel[]>(extractLorePools(documentJson));
   const networkGraph = $derived(buildNpcNetworkGraph(npcs, lorePools, catalog));
   const castAudit = $derived(auditCastPack(npcs, lorePools, catalog));
-  let castTokenCap = $state<number>(DEFAULT_CAST_DAILY_TOKEN_CAP);
-  const castReleaseGate = $derived(
-    analyzeCastPackReleaseGate(documentJson, catalog, castTokenCap),
-  );
+  const castReleaseGate = $derived(analyzeCastPackReleaseGate(documentJson, catalog));
   const catalogCastCoverage = $derived(auditCatalogCastCoverage(catalog));
   const castBudget = $derived(castReleaseGate.budget);
   const charterReadiness = $derived(
@@ -198,13 +196,15 @@
 
   function addNewNpc(role: "station" | "crew" | "passenger" = "crew"): void {
     const { slug, entryId } = nextUniqueEntryId(documentJson, "npc", "new_npc");
+    const at = defaultRoomOf(documentJson, catalog.stations);
+    const port = venueOfStation(catalog.ports, at.roomPack);
     const model: NpcEditorModel = {
       slug,
       entryId,
       name: "New Corridor Specialist",
       tier: "minor",
-      roomPack: "neighborhood.ceres_freeport",
-      room: "room.c10_slack_line",
+      roomPack: at.roomPack,
+      room: at.room,
       enabled: true,
       cooldownS: null,
       dailyTokens: null,
@@ -227,27 +227,29 @@
             : ["npc.lore"],
       commandRefs:
         role === "crew"
-          ? ["+crew"]
+          ? ["+sortie"]
           : role === "passenger"
             ? ["+passage", "+ship"]
             : [],
       tags: ["corridor_trade", "port_ceres"],
       lore: [],
       role,
-      crewTerms: role === "crew" ? newCrewTerms(entryId) : null,
-      passengerTerms: role === "passenger" ? newPassengerTerms(entryId) : null,
+      crewTerms: role === "crew" ? newCrewTerms(entryId, port) : null,
+      passengerTerms: role === "passenger" ? newPassengerTerms(entryId, port) : null,
     };
     commitNpc(model);
   }
 
   function addNpcFromPreset(): void {
     if (!documentJson) return;
+    const at = activeNpc ?? defaultRoomOf(documentJson, catalog.stations);
     const res = createNpcFromRolePreset(
       documentJson,
       selectedPresetId,
-      activeNpc?.roomPack,
-      activeNpc?.room,
+      at.roomPack,
+      at.room,
       catalog.packs,
+      catalog.ports,
     );
     roleFilter = "all";
     selectedEntryId = res.entryId;
@@ -334,16 +336,17 @@
     nextRole: "station" | "crew" | "passenger",
   ): void {
     const next: NpcEditorModel = { ...npc, role: nextRole };
+    const port = venueOfStation(catalog.ports, npc.roomPack);
     if (nextRole === "crew") {
-      next.crewTerms = next.crewTerms ?? newCrewTerms(next.entryId);
+      next.crewTerms = next.crewTerms ?? newCrewTerms(next.entryId, port);
       if (!next.interfaces.includes("hire")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "passenger"), "hire"];
       }
-      if (!next.commandRefs.includes("+crew")) {
-        next.commandRefs = ["+crew"];
+      if (!next.commandRefs.includes("+sortie")) {
+        next.commandRefs = ["+sortie"];
       }
     } else if (nextRole === "passenger") {
-      next.passengerTerms = next.passengerTerms ?? newPassengerTerms(next.entryId);
+      next.passengerTerms = next.passengerTerms ?? newPassengerTerms(next.entryId, port);
       if (!next.interfaces.includes("passenger")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "hire"), "passenger"];
       }
@@ -433,13 +436,14 @@
             : `assisted_${npcs.length + 1}`;
         // A draft of a new NPC never writes over one that is there.
         if (npcOf(`npc.${slug}`)) slug = nextUniqueEntryId(documentJson, "npc", slug).slug;
+        const at = defaultRoomOf(documentJson, catalog.stations);
         base = {
           slug,
           entryId: `npc.${slug}`,
           name: slug,
           tier: "minor",
-          roomPack: "neighborhood.ceres_freeport",
-          room: "room.c10_slack_line",
+          roomPack: at.roomPack,
+          room: at.room,
           enabled: true,
           cooldownS: null,
           dailyTokens: null,
@@ -452,7 +456,7 @@
           fallback: [],
           watch: [],
           interfaces: ["hire"],
-          commandRefs: ["+crew"],
+          commandRefs: ["+sortie"],
           tags: ["corridor_trade"],
           lore: [],
           role: "crew",
@@ -578,7 +582,7 @@
           Cast Pack Health: {castAudit.packScore}% ({castAudit.errorCount} error{castAudit.errorCount === 1 ? "" : "s"}, {castAudit.warningCount} warning{castAudit.warningCount === 1 ? "" : "s"})
         </strong>
         <span class="cast-audit-meta">
-          Tiers: {castAudit.tierCounts.major} major · {castAudit.tierCounts.minor} minor · {castAudit.tierCounts.extra} extra · ~{castAudit.totalDailyTokens} tok/day
+          Tiers: {castAudit.tierCounts.major} major · {castAudit.tierCounts.minor} minor · {castAudit.tierCounts.extra} extra 
         </span>
         {#if castAudit.driftedCommandCount > 0 && documentJson}
           <HealButton
@@ -605,7 +609,7 @@
 
       <div class="cast-audit-head" data-testid="cast-ops-budget-bar">
         <strong>
-          Upkeep advice score: {castBudget.opsReadinessScore}% · Tokens {castBudget.totalDailyTokens.toLocaleString()}/{castBudget.dailyTokenCap.toLocaleString()} ({castBudget.budgetUtilizationPct}%) · Fallbacks {castBudget.fallbackCoveragePct}% · Lore {castBudget.loreCoveragePct}%
+          Upkeep advice score: {castBudget.opsReadinessScore}% · {castBudget.totalDailyTokens.toLocaleString()} tok/day named · {castBudget.serverDefaultNpcCount} NPC(s) on the server's default · Fallbacks {castBudget.fallbackCoveragePct}% · Lore {castBudget.loreCoveragePct}%
         </strong>
       </div>
 

@@ -242,7 +242,7 @@ namespace TacSim.Tests
         /// <summary>What the server's assist sends for a whole NPC (`content_studio.rs`).</summary>
         internal const string FullDraft = @"{""slug"":""ito"",""name"":""Ito"",""room_pack"":""neighborhood.stickney_yards"",""room"":""room.p10_shift_board"",""tier"":""supporting"",
             ""profile"":{""persona"":""Counts bolts twice."",""background"":""Yard hand."",""speech_style"":""Short."",""goals"":[""Keep the rig running""],""knows"":[""Cradle 4""],
-            ""does_not_know"":[""The ledger""],""fallback"":[""Later.""],""watch"":[""hull""],""interfaces"":[""hire""],""command_refs"":[""+crew""]},
+            ""does_not_know"":[""The ledger""],""fallback"":[""Later.""],""watch"":[""hull""],""interfaces"":[""hire""],""command_refs"":[""+sortie""]},
             ""terms"":{""schema"":1,""port"":""stickney_port"",""mission_scope"":""subordinate_operator"",""duties"":[""recovery""]}}";
 
         [Test]
@@ -259,7 +259,7 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(crew, JsonNode.Parse(FullDraft), catalog));
             Assert.AreEqual("Ito|neighborhood.stickney_yards|room.p10_shift_board|minor|Counts bolts twice.|Yard hand.|Short.",
                 string.Join("|", crew.Name, crew.RoomPack, crew.Room, crew.Tier, crew.Persona, crew.Background, crew.SpeechStyle));
-            Assert.AreEqual("Keep the rig running|Cradle 4|The ledger|Later.|hull|hire|+crew|technician|stickney",
+            Assert.AreEqual("Keep the rig running|Cradle 4|The ledger|Later.|hull|hire|+sortie|technician|stickney",
                 string.Join("|", crew.Goals[0], crew.Knows[0], crew.DoesNotKnow[0], crew.Fallback[0], crew.Watch[0],
                     crew.Interfaces[0], crew.CommandRefs[0], crew.CrewTerms.Duties[0], crew.CrewTerms.Port));
             Assert.AreEqual(2, crew.CrewTerms.Duties.Count);
@@ -275,6 +275,93 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(@"{""goals"":[""Next""]}"), catalog));
             CollectionAssert.AreEqual(new[] { "Next" }, station.Goals);
             Assert.IsFalse(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(@"{""note"":""sorry""}"), catalog));
+        }
+
+        [Test]
+        public void B414_ANewEntryStartsInARoomOfTheOpenPack()
+        {
+            const string stickney = "neighborhood.stickney_yards";
+            var catalog = ContentStudioCatalog.Empty();
+            foreach (string id in new[] { Freeport, stickney })
+            {
+                var station = new StudioStationEntry { PackId = id };
+                station.Rooms.Add(new StudioRoomEntry { Id = id == Freeport ? "room.c05_registry" : "room.p01_dock" });
+                catalog.Stations.Add(station);
+            }
+            var go = new UnityEngine.GameObject("B414");
+            try
+            {
+                JsonNode latest = null;
+                var view = new TacSimQuestNpcView(go.transform, null, (d, _) => latest = d, _ => { }, () => { });
+                JsonNode Press(ContentStudioTab tab, JsonNode doc, int slot, string selected = "")
+                {
+                    view.Refresh(tab, doc["manifest"].Str("id"), doc, selected, catalog);
+                    view.TriggerQuickAction(slot);
+                    return latest;
+                }
+                var cast = TacSimStationTestGround.Shipped("cast/stickney_yards.json");
+                var people = TacSimContentStudioModel.ExtractNpcModels(cast);
+                var added = TacSimContentStudioModel.ExtractNpcModels(Press(ContentStudioTab.Npcs, cast, 1)).Find(n => !people.Exists(p => p.EntryId == n.EntryId));
+                Assert.AreEqual(stickney, added.RoomPack);
+                Assert.IsTrue(people.Exists(p => p.Room == added.Room));
+
+                // A quest pack that has nothing yet starts in the station that it requires, and with no giver.
+                var empty = JsonNode.Parse($@"{{""manifest"":{{""id"":""tacsim.quests.yard"",""version"":1,""requires"":[{{""id"":""{stickney}"",""version"":4}}]}},""entries"":{{}}}}");
+                var first = TacSimContentStudioModel.ExtractQuestModels(Press(ContentStudioTab.Quests, empty, 1))[0];
+                Assert.AreEqual(string.Empty, first.Npc);
+                Assert.AreEqual((stickney, "room.p01_dock"), (first.Checkpoints[0].RoomPack, first.Checkpoints[0].RoomEntry));
+
+                // A further step and a further quest follow the quest that is there.
+                var one = JsonNode.Parse(empty.ToJson());
+                first.Npc = "npc.yard_boss";
+                first.NpcPack = stickney;
+                first.Checkpoints[0].RoomEntry = "room.p07_slip";
+                one = TacSimContentStudioModel.ApplyQuestModelToDoc(one, first);
+                var step = TacSimContentStudioModel.ExtractQuestModels(Press(ContentStudioTab.Quests, one, 2, first.EntryId))[0].Checkpoints[1];
+                Assert.AreEqual((stickney, "room.p07_slip"), (step.RoomPack, step.RoomEntry));
+                var next = TacSimContentStudioModel.ExtractQuestModels(Press(ContentStudioTab.Quests, one, 1, first.EntryId)).Find(q => q.EntryId != first.EntryId);
+                Assert.AreEqual(("npc.yard_boss", stickney), (next.Npc, next.NpcPack));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void B414_ANewContractStartsAtThePortOfTheStationThatThePersonStandsIn()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            catalog.Ports.Add(new StudioPortEntry { Id = "ceres_port", Venue = "ceres", Area = Freeport });
+            catalog.Ports.Add(new StudioPortEntry { Id = "stickney_port", Venue = "stickney", Area = "neighborhood.stickney_yards" });
+            var go = new UnityEngine.GameObject("B414Port");
+            try
+            {
+                JsonNode latest = null;
+                var view = new TacSimQuestNpcView(go.transform, null, (d, _) => latest = d, _ => { }, () => { });
+                var cast = TacSimStationTestGround.Shipped("cast/stickney_yards.json");
+                string Contract(Action act)
+                {
+                    view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.stickney_yards", cast, Person(cast).EntryId, catalog);
+                    act();
+                    var npc = TacSimContentStudioModel.ExtractNpcModels(latest).Find(n => n.Role != "station");
+                    return npc.Role == "crew" ? npc.CrewTerms.Port : npc.PassengerTerms.Origin + " " + npc.PassengerTerms.Destination;
+                }
+                Action Preset(string id) => () => view.TriggerAddNpcFromPreset(id);
+                Action Role(int slot) => () =>
+                {
+                    view.TriggerQuickAction(2);
+                    view.TriggerQuickAction(slot);
+                };
+                Assert.AreEqual("stickney", Contract(Preset("dockyard_mechanic")));
+                Assert.AreEqual("stickney ceres", Contract(Preset("corridor_courier")));
+                Assert.AreEqual("stickney", Contract(Role(2)));
+                Assert.AreEqual("stickney ceres", Contract(Role(3)));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
         }
     }
 }

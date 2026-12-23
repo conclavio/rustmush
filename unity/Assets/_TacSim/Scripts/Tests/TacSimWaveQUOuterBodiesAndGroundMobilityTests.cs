@@ -12,7 +12,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWaveQUOuterBodiesAndGroundMobilityTests
     {
-        private static TacSimTradeAndShipState BuildWaveQUTradeFixture(string hullClass = "dray")
+        private static TacSimTradeAndShipState BuildWaveQUTradeFixture(string unit = "dray")
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{
@@ -24,7 +24,7 @@ namespace TacSim.Tests
                 ""ship"": {{
                     ""hull_id"": ""#12"",
                     ""hull_name"": ""Salt Moth"",
-                    ""hull_class"": ""{hullClass}"",
+                    ""unit"": ""tacsim.unit.{unit}"",
                     ""docked"": true,
                     ""port"": ""ceres""
                 }}

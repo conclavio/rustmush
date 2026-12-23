@@ -33,7 +33,7 @@
     stagedFiles: readonly StagedWorkspaceFile[];
     onOpenPack: (packId: string) => void;
     onApplyWorkspaceFixes?: (
-      updates: Array<{ id: string; nextDoc: JsonValue }>,
+      updates: Array<{ id: string; nextDoc: JsonValue; preserveHistorical?: boolean }>,
       summary: string,
     ) => boolean | void;
     onLaunchWizard?: (domain: StudioWizardCoverageDomain) => void;
@@ -76,7 +76,7 @@
     const res = reconcileStagedDriftVersions(report, stagedFiles);
     if (res.reconciledCount > 0 && onApplyWorkspaceFixes) {
       if (onApplyWorkspaceFixes(
-        res.updates.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
+        res.updates.map((u) => ({ id: u.id, nextDoc: u.nextDoc, preserveHistorical: u.preserveHistorical })),
         `Reconciled ${res.reconciledCount} drifted staged pack(s) (${res.afterPlan.summary}).`,
       ) === false) return;
       copyNotice = `Reconciled ${res.reconciledCount} staged drift collision(s) -> ${res.afterPlan.summary}`;

@@ -231,7 +231,7 @@ namespace TacSim.UI
         {
             var c = new ContentStudioCatalog();
             c.Interfaces.AddRange(new[] { "hire", "passenger", "quest", "help", "coop" });
-            c.CommandRefs.AddRange(new[] { "+crew", "+passage", "+ship", "+quest", "+market", "+coop" });
+            c.CommandRefs.AddRange(new[] { "+sortie", "+passage", "+ship", "+quest", "+market", "+coop" });
             return c;
         }
 
@@ -1721,6 +1721,13 @@ namespace TacSim.UI
         {
             string id = packId ?? "tacsim.pack.custom";
             string path = repoPath ?? "packs/custom.json";
+            const string looks = "crates/mush-pixel/looks/";
+            if (path.StartsWith(looks, StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal))
+            {
+                string look = path.Substring(looks.Length);
+                return "// Add this row to the list of looks in `crates/mush-pixel/src/look.rs`:\n" +
+                    $"(\"{look}\", include_str!(\"../looks/{look}\")),";
+            }
             var sb = new StringBuilder();
             for (int i = 0; i < id.Length; i++)
             {
@@ -1758,6 +1765,36 @@ namespace TacSim.UI
         }
 
         // ---- NPC & Cast ----
+
+        /// <summary>
+        /// The room that a new person or a new quest step of this pack starts in: one that the pack's own
+        /// people or quests use, else the first room of the station that the pack belongs to or requires.
+        /// The room is empty when the catalog does not know the station, and the author picks one.
+        /// </summary>
+        public static (string roomPack, string room, string detail) DefaultRoomOf(JsonNode doc, ContentStudioCatalog catalog)
+        {
+            string pack = null, room = null;
+            var npc = ExtractNpcModels(doc).Find(n => !string.IsNullOrEmpty(n.RoomPack) && !string.IsNullOrEmpty(n.Room));
+            if (npc != null) (pack, room) = (npc.RoomPack, npc.Room);
+            foreach (var quest in ExtractQuestModels(doc))
+            {
+                var step = quest.Checkpoints.Find(c => !string.IsNullOrEmpty(c.RoomPack) && !string.IsNullOrEmpty(c.RoomEntry));
+                if (pack == null && step != null) (pack, room) = (step.RoomPack, step.RoomEntry);
+            }
+            if (pack == null && doc != null && doc.IsObject)
+            {
+                var named = new List<string> { doc["manifest"].Str("id", string.Empty).Replace("tacsim.cast.", "neighborhood.") };
+                var requires = doc["manifest"]["requires"].AsArray();
+                for (int i = 0; requires != null && i < requires.Count; i++) named.Add(requires[i].Str("id", string.Empty));
+                pack = named.Find(id => id.StartsWith("neighborhood.", StringComparison.Ordinal));
+            }
+            var stations = catalog != null ? catalog.Stations : new List<StudioStationEntry>();
+            if (pack == null && stations.Count > 0) pack = stations[0].PackId;
+            var rooms = stations.Find(s => s.PackId == pack)?.Rooms;
+            var entry = rooms?.Find(r => room == null || r.Id == room);
+            string detail = entry != null && entry.Details.Count > 0 ? entry.Details[0] : string.Empty;
+            return (pack ?? string.Empty, room ?? entry?.Id ?? string.Empty, detail);
+        }
 
         public static List<StudioNpcModel> ExtractNpcModels(JsonNode doc)
         {

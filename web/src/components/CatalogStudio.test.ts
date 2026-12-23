@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import CatalogStudio from "./CatalogStudio.svelte";
@@ -624,5 +626,55 @@ describe("CatalogStudio.svelte", () => {
 
     expect(screen.queryByTestId("industry-heal-full-btn")).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("B-384: the inspector keeps its entry when a new label no longer matches the filter", async () => {
+    const labels = (doc: unknown) =>
+      Object.fromEntries(
+        Object.entries((doc as { entries: Record<string, { def: { label: string } }> }).entries).map(([id, e]) => [id, e.def.label]),
+      );
+    const gun = (label: string) => ({ kind: "weapon", def: { label, delivery: "direct", bands: [] } });
+    const type = async (doc: unknown, pick: string | null): Promise<unknown[]> => {
+      const seen: unknown[] = [];
+      let view: { rerender: (props: object) => Promise<void> } | null = null;
+      const onChange = (next: unknown) => {
+        seen.push(next);
+        void view!.rerender({ documentJson: next, onChange });
+      };
+      const shown = render(CatalogStudio, { documentJson: doc as JsonValue, onChange });
+      view = shown;
+      await fireEvent.input(screen.getByPlaceholderText(/^Filter/), { target: { value: "tank" } });
+      if (pick) await fireEvent.click(screen.getAllByRole("button", { name: new RegExp(pick) })[0]!);
+      for (const text of ["Ta", "T"]) await fireEvent.input(screen.getAllByLabelText("Label")[0]!, { target: { value: text } });
+      shown.unmount();
+      return seen;
+    };
+    const rules = { manifest: { id: "p" }, entries: { a: gun("Tank gun A"), b: gun("Tank gun B"), c: gun("Tank gun C") } };
+    // The entry that was chosen, and the first match when none was.
+    expect(labels((await type(rules, "Tank gun B")).at(-1))).toEqual({ a: "Tank gun A", b: "T", c: "Tank gun C" });
+    expect(labels((await type(rules, null)).at(-1))).toEqual({ a: "T", b: "Tank gun B", c: "Tank gun C" });
+
+    const good = (id: string, label: string) => ({ id, label, stowage: "stow.bulk", reference_major: 1, quote_unit: "t", ledger_unit: "t" });
+    const goods = { measures: [], goods: [good("a", "Tank A"), good("b", "Tank B"), good("c", "Tank C")] };
+    for (const [pick, want] of [["Tank B", ["Tank A", "T", "Tank C"]], [null, ["T", "Tank B", "Tank C"]]] as const) {
+      const last = (await type(goods, pick)).at(-1) as typeof goods;
+      expect(last.goods.map((g) => g.label)).toEqual(want);
+    }
+  });
+});
+
+describe("CatalogStudio ammunition form (B-460)", () => {
+  it("offers one penetration class control, which shows the ball class of a shipped round", () => {
+    const doc = JSON.parse(
+      readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content/ammunition/ball_762.json"), "utf8"),
+    ) as JsonValue;
+    const { getAllByLabelText } = render(CatalogStudio, {
+      documentJson: doc,
+      catalog: emptyCatalog(),
+      onChange: vi.fn(),
+    });
+    const controls = getAllByLabelText(/^Penetration Class/) as HTMLSelectElement[];
+    expect(controls).toHaveLength(1);
+    expect(controls[0]!.value).toBe("ball");
   });
 });

@@ -56,6 +56,7 @@
   import {
     resolveInworldEditContext,
     type InworldEditContext,
+    type InworldQuickCreateAction,
     type StudioJumpTarget,
   } from "$lib/content/inworld-shortcuts";
 
@@ -101,7 +102,11 @@
   let relocateNpcs = $state<string[]>([]);
   let showRawJson = $state<boolean>(false);
   let showWizard = $state<boolean>(false);
-  let wizardOverrideDomain = $state<WizardDomain | null>(null);
+  /** What the wizard starts from. A new value starts an open wizard again. */
+  let wizardStart = $state.raw<{ domain: WizardDomain | null; place: InworldQuickCreateAction | null }>({
+    domain: null,
+    place: null,
+  });
   let showGlobalSearch = $state<boolean>(false);
   let showCloneBar = $state<boolean>(false);
   let cloneSlug = $state<string>("");
@@ -285,8 +290,25 @@
     errorMessage = "";
   }
 
+  function openWizard(domain: WizardDomain | null, place: InworldQuickCreateAction | null = null): void {
+    wizardStart = { domain, place };
+    showWizard = true;
+  }
+
+  /** The open document has another text now, so what the last check said of the old one goes. */
+  function forgetCheck(): void {
+    forgetSignature();
+    refusals = [];
+  }
+
+  /** After an edit the refusals stay, because the author works through them. */
+  function forgetSignature(): void {
+    computedDigest = null;
+    cascadePacks = [];
+  }
+
   function applyBatchWorkspaceEdits(
-    updates: Array<{ id: string; nextDoc: JsonValue }>,
+    updates: Array<{ id: string; nextDoc: JsonValue; preserveHistorical?: boolean }>,
     summary: string,
   ): boolean {
     if (refuseOverRawDraft(updates.map((u) => u.id))) return false;
@@ -298,6 +320,7 @@
         id: u.id,
         before: JSON.stringify(existing.currentDoc),
         after: JSON.stringify(u.nextDoc),
+        hadCopy: u.preserveHistorical === undefined ? undefined : existing.preserveHistorical,
       });
       workspace.stageEdit(
         existing.id,
@@ -306,6 +329,7 @@
         u.nextDoc,
         existing.latchedVersion,
       );
+      if (u.preserveHistorical !== undefined) keepHistoricalCopy(u.id, u.preserveHistorical);
     }
     if (files.length > 0) {
       batchSteps.push({ files });
@@ -315,6 +339,7 @@
       if (open) {
         documentJson = JSON.parse(JSON.stringify(open.nextDoc)) as JsonValue;
         rawEditorText = `${JSON.stringify(open.nextDoc, null, 2)}\n`;
+        forgetCheck();
       }
     }
     syncWorkspaceSnapshot();
@@ -355,11 +380,12 @@
       if (!existing) continue;
       const before = JSON.parse(f.before) as JsonValue;
       workspace.stageEdit(f.id, existing.repoPath, existing.baselineDoc, before, existing.latchedVersion);
+      if (f.hadCopy !== undefined) keepHistoricalCopy(f.id, f.hadCopy);
       if (f.id === selectedPackId) {
         history.dropRedo();
         documentJson = before;
         rawEditorText = JSON.stringify(before, null, 2);
-        computedDigest = null;
+        forgetCheck();
       }
     }
     syncWorkspaceSnapshot();
@@ -404,8 +430,8 @@
   }
 
   const history = new DocumentHistory<JsonValue>();
-  /** One batch edit, with the text of each pack before and after it. */
-  type BatchStep = { files: Array<{ id: string; before: string; after: string }> };
+  /** One batch edit, with the text of each pack before and after it, and its mark for a kept copy if the edit set that. */
+  type BatchStep = { files: Array<{ id: string; before: string; after: string; hadCopy?: boolean }> };
   let batchSteps: BatchStep[] = [];
   let canUndo = $state<boolean>(false);
   let canRedo = $state<boolean>(false);
@@ -592,6 +618,7 @@
     baselineJson = primaryMeta.baselineDoc;
     documentJson = res.primary.doc;
     rawEditorText = JSON.stringify(res.primary.doc, null, 2);
+    forgetCheck();
     history.clear();
     syncHistoryFlags();
     showWizard = false;
@@ -775,6 +802,10 @@
     const reqSeq = ++loadRequestSeq;
     const staged = workspace.get(id);
     if (staged) {
+      if (staged.id !== selectedPackId) {
+        forgetCheck();
+        statusMessage = "";
+      }
       selectedPackId = staged.id;
       repoPath = staged.repoPath;
       const catPack = catalog.packs.find((p) => p.id === staged.id);
@@ -971,6 +1002,7 @@
       history.record(documentJson);
     }
     documentJson = nextDoc;
+    forgetSignature();
     rawEditorText = JSON.stringify(nextDoc, null, 2);
     errorMessage = "";
     if (selectedPackId) {
@@ -988,6 +1020,7 @@
         history.record(documentJson);
       }
       documentJson = parsed;
+      forgetSignature();
       errorMessage = "";
       if (selectedPackId) {
         workspace.setRawDraft(selectedPackId, null);
@@ -1050,7 +1083,7 @@
     if (prev !== null) {
       documentJson = prev;
       rawEditorText = JSON.stringify(prev, null, 2);
-      computedDigest = null;
+      forgetCheck();
       syncActiveDocWithWorkspace(prev);
       syncHistoryFlags();
     }
@@ -1062,7 +1095,7 @@
     if (next !== null) {
       documentJson = next;
       rawEditorText = JSON.stringify(next, null, 2);
-      computedDigest = null;
+      forgetCheck();
       syncActiveDocWithWorkspace(next);
       syncHistoryFlags();
     }
@@ -1215,6 +1248,7 @@
     const removed = workspace.revert(packId);
     syncWorkspaceSnapshot();
     if (!removed) return;
+    if (open && !workspace.get(selectedPackId)) forgetCheck();
     if (open?.baselineDoc && !workspace.get(selectedPackId)) {
       baselineJson = open.baselineDoc;
       documentJson = JSON.parse(JSON.stringify(open.baselineDoc)) as JsonValue;
@@ -1239,8 +1273,7 @@
       documentJson = JSON.parse(JSON.stringify(active.baselineDoc)) as JsonValue;
       rawEditorText = JSON.stringify(documentJson, null, 2);
     }
-    computedDigest = null;
-    refusals = [];
+    forgetCheck();
     statusMessage = "Cleared all staged workspace files.";
   }
 
@@ -1320,6 +1353,11 @@
         `Downloaded ${repoPath}. To keep the old version, copy the file of your checkout before you replace it: ` +
         `cp ${repoPath} ${snapPath} (in crates/tacsim/content)`;
     }
+  }
+
+  function keepHistoricalCopy(packId: string, keep: boolean): void {
+    workspace.setPreserveHistorical(packId, keep);
+    if (packId === selectedPackId) liveIncrementExport = keep;
   }
 
   function toggleLiveIncrementExport(checked: boolean): void {
@@ -1468,7 +1506,7 @@
         <button type="button" onclick={() => (showGlobalSearch = !showGlobalSearch)}>
           {showGlobalSearch ? "Close Search" : "Global Search (Ctrl+K)"}
         </button>
-        <button type="button" onclick={() => (showWizard = !showWizard)}>
+        <button type="button" onclick={() => (showWizard ? (showWizard = false) : openWizard(null))}>
           {showWizard ? "Close Wizard" : "New Content Wizard"}
         </button>
         <button
@@ -1564,10 +1602,7 @@
             class="shortcut-chip"
             data-testid={`inworld-quick-create-${act.domain}`}
             title={act.reason}
-            onclick={() => {
-              wizardOverrideDomain = act.domain;
-              showWizard = true;
-            }}
+            onclick={() => openWizard(act.domain, act)}
           >
             + {act.label}
           </button>
@@ -1590,31 +1625,32 @@
     />
   {/if}
   {#if showWizard}
-    <StudioWizardModal
-      {catalog}
-      {stagedFiles}
-      initialDomain={wizardOverrideDomain ??
-        (subTab === "looks"
-          ? "look"
-          : subTab === "units"
-            ? "unit"
-            : subTab === "components"
-              ? "component"
-              : subTab === "quests"
-                ? "quest"
-                : subTab === "corridor"
-                  ? "storefront"
-                  : "station")}
-      onGenerate={(res) => {
-        wizardOverrideDomain = null;
-        handleWizardGenerate(res);
-      }}
-      onSubmitStorefront={handleStorefrontBundleSubmit}
-      onClose={() => {
-        wizardOverrideDomain = null;
-        showWizard = false;
-      }}
-    />
+    {#key wizardStart}
+      <StudioWizardModal
+        {catalog}
+        {stagedFiles}
+        place={wizardStart.place}
+        initialDomain={wizardStart.domain ??
+          (subTab === "looks"
+            ? "look"
+            : subTab === "units"
+              ? "unit"
+              : subTab === "components"
+                ? "component"
+                : subTab === "quests"
+                  ? "quest"
+                  : subTab === "corridor"
+                    ? "storefront"
+                    : "station")}
+        onGenerate={(res) => {
+          handleWizardGenerate(res);
+        }}
+        onSubmitStorefront={handleStorefrontBundleSubmit}
+        onClose={() => {
+          showWizard = false;
+        }}
+      />
+    {/key}
   {/if}
   {#if showCloneBar && documentJson}
     <div class="inworld-bar" role="region" aria-label="Clone active document bar">
@@ -1788,10 +1824,7 @@
           {stagedFiles}
           onOpenPack={openPackInEditor}
           onApplyWorkspaceFixes={applyBatchWorkspaceEdits}
-          onLaunchWizard={(dom) => {
-            wizardOverrideDomain = dom;
-            showWizard = true;
-          }}
+          onLaunchWizard={(dom) => openWizard(dom)}
         />
         <WorkspacePrDrawer
           {stagedFiles}
@@ -1806,10 +1839,7 @@
           refusePrune={refuseOverRawDraft}
           onRevertAll={revertAllStagedFiles}
           onToggleHistorical={(id, preserve) => {
-            workspace.setPreserveHistorical(id, preserve);
-            if (id === selectedPackId) {
-              liveIncrementExport = preserve;
-            }
+            keepHistoricalCopy(id, preserve);
             syncWorkspaceSnapshot();
           }}
           onApplyBatchEdits={applyBatchWorkspaceEdits}

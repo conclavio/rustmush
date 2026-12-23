@@ -698,7 +698,7 @@ namespace TacSim.UI
                 _model, DuelRangeM, DuelFacet, _guns);
             LastCounterPickMatrix = TacSimCombatDuelModel.BuildUnitCounterPickMatrix(
                 _model, DuelFacet, _guns);
-            string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s{(LastDuelResult.RunsDryBeforeKill ? " (dry)" : string.Empty)}" : "n/a";
+            string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s" : LastDuelResult.RunsDryBeforeKill ? "n/a (dry)" : "n/a";
             sb.AppendLine($"Duel @ {LastDuelResult.RangeM:0}m ({LastDuelResult.TargetFacet}) vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalArmorEffectiveDps:0.##}/{LastDuelResult.TotalEffectiveDps:0.##} arm/int DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
             var notSimulated = TacSimCombatDuelModel.GunsNotSimulated(LastDuelResult);
             if (notSimulated.Count > 0)

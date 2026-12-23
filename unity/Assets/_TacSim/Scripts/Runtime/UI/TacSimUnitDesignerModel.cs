@@ -530,7 +530,8 @@ namespace TacSim.UI
             if (m.HasDrive && m.AccelMg > 0.0)
             {
                 double accelMps2 = (m.AccelMg / 1000.0) * 9.80665;
-                double seconds = 2.0 * Math.Sqrt(3.74e11 / accelMps2);
+                double distanceM = TacSimShipLogisticsRailAuditModel.CeresPhobosAu * TacSimShipLogisticsRailAuditModel.AuMeters;
+                double seconds = 2.0 * Math.Sqrt(distanceM / accelMps2);
                 r.CeresStickneyDays = seconds / 86400.0;
             }
             return r;

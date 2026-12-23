@@ -371,6 +371,32 @@ namespace TacSim.UI
                 res.ThermalStatus = "No thermal sink configured!";
             }
 
+            // The one kill time: none when the guns run dry first. Past the ceiling a gun that makes heat fires
+            // only as fast as the unit sheds it, and a gun that makes none is never refused (refuses_heat,
+            // crates/tacsim/src/arena/heat.rs).
+            if (res.RunsDryBeforeKill) res.TimeToKillS = null;
+            if (res.TimeToKillS.HasValue && res.OverheatTimeS > 0.0 && res.TimeToKillS > res.OverheatTimeS)
+            {
+                double overheatS = res.OverheatTimeS.Value;
+                double lost = 1.0 - diss / totalHeatS;
+                double effDps = res.TotalEffectiveDps;
+                double armorDps = res.TotalArmorEffectiveDps;
+                foreach (var w in res.Weapons)
+                {
+                    if (!w.InRange || w.HeatPerSec <= 0.0) continue;
+                    effDps -= w.EffectiveDps * lost;
+                    armorDps -= w.ArmorEffectiveDps * lost;
+                }
+                double armorLeft = Math.Max(0.0, res.TargetArmor - res.TotalArmorEffectiveDps * overheatS);
+                double internalsLeft = res.TargetInternals
+                    - res.TotalEffectiveDps * Math.Max(0.0, overheatS - res.TargetArmor / res.TotalArmorEffectiveDps);
+                double restS = (armorLeft > 0.0 ? armorLeft / armorDps : 0.0) + internalsLeft / effDps;
+                // With nothing left that may fire, there is no kill.
+                res.TimeToKillS = effDps > 0.005 && !double.IsInfinity(restS)
+                    ? (double?)Math.Round(overheatS + restS, 1, MidpointRounding.AwayFromZero)
+                    : null;
+            }
+
             int ownFront = FacetArmorForUnit(attacker, "front");
             int ownSide = FacetArmorForUnit(attacker, "side");
             double ownFrontWidthM = SilhouetteWidthForUnit(attacker, "front");
