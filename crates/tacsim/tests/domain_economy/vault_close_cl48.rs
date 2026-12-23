@@ -12,8 +12,8 @@
 //!   move that was asked for before the close leaves its goods where they were. A listing that sells
 //!   out of a vault is named.
 //! - An organization's storefront, and a facility's stores that belong to a person.
-//! - An order's escrow: while the bill is on its way, while it lies there, and while the order runs
-//!   with the escrow empty.
+//! - An order's escrow, while the bill is on its way and while it lies there; and a person's empty
+//!   vault that an order of theirs delivers into.
 //!
 //! The scrap vault is in `in8_mass_scrap`'s story, an organization's haul in `op3_hauls`'.
 
@@ -23,7 +23,7 @@ use mush_inventory::LotId;
 use mush_org::PrincipalId;
 use tacsim::port::vault_use::{
     CLOSE_BID, CLOSE_COMING, CLOSE_ESCROW, CLOSE_HOLD, CLOSE_LEAVING, CLOSE_LISTING, CLOSE_LOCKER,
-    CLOSE_OWED, CLOSE_STORES,
+    CLOSE_ORDER, CLOSE_OWED, CLOSE_STORES,
 };
 
 use crate::driving_rig::{
@@ -312,36 +312,56 @@ async fn cl48_an_organizations_storefront_and_a_persons_facility_keep_their_vaul
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn cl48_an_orders_escrow_stays_open_until_the_order_is_over() {
-    use crate::in3_order_contract::{
-        booked, captain_with_a_bill, contract, order_of, settle, typed_in,
-    };
+async fn cl48_an_orders_escrow_does_not_close() {
+    use crate::in3_order_contract::{booked, captain_with_a_bill, contract, pump, settle};
 
     let (mut rig, captain, _) = captain_with_a_bill();
     let id = booked(&mut rig, captain, "+works/order hauler_plant");
     let escrow = VaultId(id);
     stays_open(&mut rig, captain, escrow, CLOSE_ESCROW);
 
-    // Half the bill on its way from the hold, then in the escrow.
+    // The bill on its way from the hold, then in the escrow.
     let deliver = format!("+works/deliver {id}=structural_alloys 24");
     let out = run(&mut rig.tw, captain, &deliver);
     assert!(contract(&rig, id).owed.is_some(), "{out}");
     stays_open(&mut rig, GOD, escrow, CLOSE_OWED);
-    let _ = crate::in3_order_contract::pump(&mut rig);
+    let _ = pump(&mut rig);
     settle(&mut rig, 1);
     assert_eq!(hold_pool(&mut rig.tw, escrow, "structural_alloys"), 24);
     full(&mut rig, escrow);
-
-    // The rest, and the order runs: the works has drawn the bill, the escrow is empty, and what
-    // the order makes will come into it.
-    let _ = typed_in(&mut rig, captain, &format!("+works/deliver {id}=all"), 3);
-    let order = order_of(&mut rig, id);
-    assert_eq!(
-        order.state(),
-        &mush_industry::WorkOrderState::Running,
-        "the order runs"
-    );
-    let line = tacsim::port::vault_use::CLOSE_ORDER.replace("{order}", &order.id().to_string());
-    stays_open(&mut rig, GOD, escrow, &line);
     stays_open(&mut rig, captain, escrow, CLOSE_ESCROW);
+}
+
+/// An order of the captain's own, its bill in her hold: what it makes comes into a vault of hers
+/// that has nothing in it until then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl48_a_vault_that_an_order_delivers_into_does_not_close() {
+    use crate::in3_order_contract::{booked, captain_with_a_bill, contract, order_of, typed_in};
+
+    let (mut rig, captain, hold) = captain_with_a_bill();
+    let (_, vault) = vault_on_the_exchange(&mut rig, "coffer", captain);
+    let booking = booked(&mut rig, captain, "+works/order hauler_plant");
+    let c = contract(&rig, booking);
+    let first = order_of(&mut rig, booking).id().to_string();
+    let draft = format!(
+        "@wo/draft {}/{}/{}={} 1 {} {} {}",
+        c.pack, c.recipe, c.version, c.facility.0, c.account, hold.0, vault.0
+    );
+    let _ = typed_in(&mut rig, captain, &draft, 0);
+    let listed = run(&mut rig.tw, captain, "@wo/list");
+    let order = listed
+        .split_whitespace()
+        .filter(|word| word.starts_with("wo#"))
+        .map(|word| word.trim_end_matches(|c: char| !c.is_ascii_hexdigit()))
+        .find(|word| *word != first)
+        .unwrap_or_else(|| panic!("a second order: {listed}"))
+        .to_owned();
+    let said = typed_in(&mut rig, captain, &format!("@wo/submit {order}"), 0);
+    let line = CLOSE_ORDER.replace("{order}", &order);
+    let out = run(&mut rig.tw, captain, &format!("@vault/close {}", vault.0));
+    assert!(out.contains(&line), "{said}\n{out}");
+    assert_eq!(status(&rig, vault), VaultStatus::Active);
+
+    let _ = typed_in(&mut rig, captain, &format!("@wo/cancel {order}"), 0);
+    closes(&mut rig, captain, vault);
 }
