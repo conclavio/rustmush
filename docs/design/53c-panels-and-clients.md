@@ -464,6 +464,17 @@ Names and roles are other people's words. The page says so, as it does for `play
 **Test:** `crates/mush-party/tests/e6a_party.rs`: a member, somebody invited and a stranger each read what `+party`
 would tell them. New sample file `party.json`.
 
+**Built, with these differences:**
+- `can_kick` is on each member and not on the party. A leader cannot be kicked, and with one flag for all a client
+  would have to know that.
+- `can_uninvite` and `can_decline` are there too, because both desks have those buttons (desk 31).
+- The header carries `revisions`, since these two sections are the first that are counted. CL.19b brings it to the port
+  feeds.
+- Somebody invited is told only when their own row comes, goes or reads differently, and not of every write. Else the
+  hint would say that somebody else was invited or joined.
+- The rules for a request, the header and the list are written a second time in `panel.rs`, because neither crate can
+  use the other's. `the_party_feed_answers_by_the_rules_of_the_port_feeds` in `mush-server` holds the two together.
+
 ### 3.11 CL.28 — `port.finance`
 
 | Part | Field | Who knows it | Note |
@@ -566,7 +577,7 @@ changed for this reader.
 | `port.operations/active_fields` | a field opens, takes a party in, settles, offers a void | each party's leader, pilots and crew aboard |
 | `port.operations/open_fields` | the same | by Q-53-32 |
 | `port.network/envelopes` | an order arrives | the one who gets it, never the sender |
-| `party/parties`, `/invitations` | every write of a party | members and the invited |
+| `party/parties`, `/invitations` | `put_party` in `crates/mush-party/src/module.rs`, which every write of a party goes through | members; the invited when their own row changes |
 
 `ActionStateChanged` already carries the keys of the records that changed (`crates/mush-core/src/module.rs:1021`), so
 a module can tell whose they are. **Goods are the exception.** Their key is a hash of the place and the good

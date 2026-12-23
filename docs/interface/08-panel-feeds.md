@@ -5,6 +5,9 @@ a command: `port.industry`, `port.finance`, `port.fleet`, `port.operations` and 
 follow one set of rules, and this page is that set. The code that keeps it is
 `crates/tacsim/src/port_feed_wire.rs`.
 
+`party` follows the same rules. It sends the parties that a player is in and the invitations they
+hold, and [its own section](#parties) has the rest. The code is `crates/mush-party/src/panel.rs`.
+
 **A sample of each feed** is in `web/src/lib/fixtures/port/`: `port_industry.json`,
 `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json`. Each is the
 engine's answer to a request for every section, by a captain with real business: a work order, a
@@ -23,6 +26,10 @@ What that captain has none of is in six more files, each with only the sections 
 | `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
 | `port_operations_salvage.json` | A hull under tow in space, with a salvage claim filed on her |
 | `port_network_operator.json` | The relays to a reader who acts for the organization that operates them: `representation`, and the `endpoints` of each link |
+
+`party.json` beside them is the sample of `party`, by somebody who leads one party, is in a locked
+one, and holds two invitations. `the_clients_sample_matches_the_live_frame` in
+`crates/mush-party/tests/e6a_party.rs` holds it to the server in the same way.
 
 Some objects have a `kind`, and other keys for each one. These kinds are in no sample:
 
@@ -76,6 +83,7 @@ not covered here.
 | `port.fleet` | `hulls`, `passengers`, `crew_status` |
 | `port.operations` | `license`, `rigs`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
+| `party` | `parties`, `invitations` |
 
 Every other parameter changes only the sections named here. The other sections stay as they are.
 
@@ -120,12 +128,13 @@ which sections changed for this player:
 | `started_utc` | When the server began to count for this player. |
 | `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
 
-**No section is counted yet, so the server sends no such frame today.** When sections are, the
-header of an answer will carry the number of each section in it. The table fills up as they come:
+**Only the sections in this table are counted yet.** It fills up as more come. An answer carries the
+number of each counted section that is in it, as `revisions` in its header.
 
 | Section | Its number goes up when |
 | --- | --- |
-| none yet | |
+| `party/parties` | A party that the player is in changes in any way, or they join, leave or lose one |
+| `party/invitations` | An invitation of theirs comes or goes, its party gets another leader, or it fills up. Also when they join or leave a party, because that can change what they may accept |
 
 The rules for a client:
 
@@ -162,6 +171,7 @@ Every frame starts with the same keys, whatever sections were asked for.
 | `now_ic`, `now_utc` | The two clocks when the frame was made. |
 | `port`, `venue`, `port_name` | The port the player stands in, or three nulls. |
 | `aboard_docked_port_name` | The name of the port, when the player is aboard a ship that is docked there. |
+| `revisions` | Only in `party` yet: the number of each counted section in this answer, under the name that it has in `panel.changed`. Keep it beside the section. |
 
 **A new key or a new section does not raise the version.** Only a change to what is there does. So a
 client can be older than the server: leave a key that you do not know unread, and do not refuse the
@@ -170,7 +180,8 @@ frame for it.
 A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the ship to show first,
 and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
 `/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
-is aboard, whichever that is.
+is aboard, whichever that is. `party` has none of the four keys that name a port, and it adds
+`can_create`.
 
 ## A ship and her crew
 
@@ -246,6 +257,39 @@ These rules are for `port.network`.
 - **A covert hold** of a region is in `control` for the officers of the faction that holds it, and for
   staff. To everybody else the region looks as if there were no such hold.
 
+## Parties
+
+These rules are for `party`.
+
+- **`parties`** are the ones that the player is in. `state` is `"forming"`, or `"locked"` while the
+  party is taken on for a job. Nobody can join or leave a locked party. One that has disbanded is not
+  in the list. Staff too read only their own.
+- **`invitations`** are the ones that the player holds. A row says which party, who leads it (`from`)
+  and how long it stands. It does not say who else is in the party.
+- **A person** is `{ "id": "#12", "name": "Ann" }`. `name` is null when they are gone from the game.
+- **The `name` of a party and the `role` of a member are other people's words,** as
+  [`player_text`](#money-and-text) is. Show them as plain text and read nothing from them. A role gives
+  no rights.
+- **`expires_utc`** is when an invitation runs out. Ask again at that moment: `can_accept` is false
+  from then on, but the number of the section goes up only when the server clears the row away, about
+  a minute later.
+
+Each flag has its reason beside it, such as `invite_blocked_text`, by [the rule for all of
+them](#what-the-player-may-do). Send the party's `id` with each command, because a player can be in
+several.
+
+| Object | Flag | The command |
+| --- | --- | --- |
+| The header | `can_create` | `+party/create <name>` |
+| A row of `parties` | `can_invite` | `+party/invite <id> <who>` |
+| | `can_uninvite` | `+party/uninvite <id> <who>`, for anybody in `invited` |
+| | `can_set_role` | `+party/role <id> <who>=<label>`, for anybody in `members` |
+| | `can_disband` | `+party/disband <id>` |
+| | `can_leave` | `+party/leave <id>` |
+| A row of its `members` | `can_kick` | `+party/kick <id> <who>`, for this member |
+| A row of `invitations` | `can_accept` | `+party/accept <id>` |
+| | `can_decline` | `+party/decline <id>` |
+
 ## Null, absent and unreadable
 
 - **`null` means "not for you" or "does not apply".** The feed does not say which of the two.
@@ -295,12 +339,14 @@ starts and logs each one, or can no longer tell whose they are:
 - `port.operations`: a rig lease that no longer names its pilot, and a ticket.
 - `port.network`: a faction, a membership, a stance, who holds a region, a relay link, and an order or
   report.
+- `party`: a party, with its invitations.
 - In every feed, a port whose own map does not read, with the ships and rooms that are listed in it.
 
 ## What the player may do
 
 Each of these flags is the answer of the command's own check. When it is false, the text beside it is
-the reason, in the words of the command. All but the last are in `port.industry`:
+the reason, in the words of the command. All but the last are in `port.industry`, and [those of
+`party`](#parties) have a table of their own:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -370,8 +416,8 @@ view of another port's board.
 A field whose name is `id` or ends in `_id` holds an id, or null. The name before `_id` says of what.
 
 - **A game object** (a person, ship, room or facility) is a string with a number sign: `"#901"`.
-- **A numbered record** (a contract, account, work order, booking, ticket, lot, organization, faction
-  or region) is a JSON number: `901`.
+- **A numbered record** (a contract, account, work order, booking, ticket, lot, organization, faction,
+  region or party) is a JSON number: `901`.
 - **A code from the game's content** (a good, recipe, site, relay link or ship design) is a word:
   `"water_ice"`. Its field is named for the thing, `good` or `site`, and never ends in `_id`.
 - **A sensor contact** is a word too, 32 letters and digits long. `+contacts` shows the first 12, and
@@ -483,6 +529,7 @@ cap is cut only when the frame is too large.
 | `factions` | 64 | Own, then by name |
 | `regions` | 64 | Held by an own faction, then by name |
 | `stances` | 128 | Own, then no order to rely on |
+| `party` `parties`, `invitations` | 20 | Lowest number of the party |
 
 ## A frame that is too large
 
