@@ -532,7 +532,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ASceneThatThePlayerIsNotInSaysSo_AndItsButtonsAreOff()
+        public void ASceneThatThePlayerIsNotInSaysSo_AndOnlyLeavingItIsOff()
         {
             OpenClient();
             World.ApplyRoomSceneGlance(MushProtocol.ParseRoomView(JsonNode.Parse(@"{""id"":""#101"",""name"":""Bay 3"",""ambient"":{""scene"":" + Scene + "}}")).Scene);
@@ -547,7 +547,11 @@ namespace TacSim.Tests
             Assert.AreEqual("You are not in this scene. The room showed it when you last looked, and it can be over by now.", World.SceneRosterSnapshot);
             string[] acts = { "NEXT TURN", "RESUME", "LEAVE SCENE", "END SCENE" };
             Button[] Buttons() => _coord.Hud.GetComponentsInChildren<Button>(true).Where(b => b.gameObject.activeInHierarchy && acts.Contains(Label(b))).ToArray();
-            CollectionAssert.AreEqual(new[] { false, false, false, false }, Buttons().Select(b => b.interactable));
+            CollectionAssert.AreEqual(new[] { true, true, false, true }, Buttons().Select(b => b.interactable), "staff in the room end a scene that nobody drives");
+            Press("NEXT TURN");
+            Say("You are not in a scene.");
+            _server.Pass(0);
+            StringAssert.Contains("You are not in a scene.", World.AnswerSnapshot);
 
             // The facilitator takes them in.
             _server.Panel("scenes", "keyframe", JsonNode.Parse(Scene));

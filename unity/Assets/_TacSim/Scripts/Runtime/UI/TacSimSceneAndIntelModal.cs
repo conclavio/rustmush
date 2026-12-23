@@ -2476,11 +2476,13 @@ namespace TacSim.UI
             }
 
             bool paused = string.Equals(_scene.Status, "paused", StringComparison.OrdinalIgnoreCase);
-            if (_nextTurnBtn != null) _nextTurnBtn.interactable = !outside;
-            if (_pauseResumeBtn != null) _pauseResumeBtn.interactable = !outside;
+            // Staff in the room can drive and end a scene that they are not in, and the feed does not say who is staff. So the
+            // server answers these. It lets nobody leave a scene that they are not in.
+            if (_nextTurnBtn != null) _nextTurnBtn.interactable = true;
+            if (_pauseResumeBtn != null) _pauseResumeBtn.interactable = true;
             if (_pauseResumeLabel != null) _pauseResumeLabel.text = paused ? "RESUME" : "PAUSE";
             if (_leaveBtn != null) _leaveBtn.interactable = !outside;
-            if (_endBtn != null) _endBtn.interactable = !outside;
+            if (_endBtn != null) _endBtn.interactable = true;
         }
 
         private void RefreshContactsUi()
