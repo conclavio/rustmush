@@ -790,6 +790,8 @@ export class TacsimPortStore {
   selfAvatar = $state<AvatarProfile>(loadLocalAvatar());
   avatarSyncedWire = $state<string | null>(null);
   remoteAvatars = $state<Record<string, AvatarProfile>>({});
+  /** What people read when they look at this player: the game's line about the saved look, and the player's `own` text below it. */
+  lookParts = $state<{ line: string | null; own: string | null } | null>(null);
 
   /** Focused 3D interactable prompt (`[E] ...`). */
   focusedPrompt = $state<{ title: string; subtitle: string } | null>(null);
@@ -1066,6 +1068,7 @@ export class TacsimPortStore {
     this.#avatarCharacterKey = charId;
     this.avatarSyncedWire = null;
     this.remoteAvatars = {};
+    this.lookParts = null;
     this.#savedAvatar = loadLocalAvatar(charId);
     this.selfAvatar = this.#savedAvatar;
     this.#avatarEdited = false;
@@ -3128,6 +3131,11 @@ export class TacsimPortStore {
     this.#hooks.sendCommand("+avatar/reset");
   }
 
+  /** Saves the player's own description, on one line. The feed answers with the text as it is stored. */
+  saveSelfDescription(text: string): void {
+    this.#hooks.sendCommand(`@desc me=${text}`);
+  }
+
   observeAvatarPanel(raw: unknown): void {
     const obj = asObj(raw);
     if (!obj) return;
@@ -3136,6 +3144,15 @@ export class TacsimPortStore {
         ? obj["self_id"].trim()
         : this.#hooks.selfCharacterId();
     if (selfId && selfId !== this.#avatarCharacterKey) this.#scopeAvatars(selfId);
+    // A change brings the part that changed, and a keyframe brings both.
+    const part = (key: string, held: string | null | undefined): string | null =>
+      key in obj ? (typeof obj[key] === "string" ? obj[key] : null) : (held ?? null);
+    if ("self_line" in obj || "self_description" in obj) {
+      this.lookParts = {
+        line: part("self_line", this.lookParts?.line),
+        own: part("self_description", this.lookParts?.own),
+      };
+    }
     const adoptOwn = (look: AvatarProfile | null): void => {
       this.#savedAvatar = look ?? createDefaultAvatar("trooper_f");
       this.avatarSyncedWire = look ? encodeAvatarSpec(look) : null;
