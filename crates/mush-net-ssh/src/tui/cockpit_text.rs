@@ -467,6 +467,12 @@ pub fn draw_space_panel_full(
                 Style::default().fg(Color::LightCyan),
             ));
         }
+        if let Some(bridge) = snap.bridge.text() {
+            spans.push(Span::styled(
+                format!("  |  {bridge}"),
+                Style::default().fg(Color::Gray),
+            ));
+        }
         frame.render_widget(Paragraph::new(Line::from(spans)), top_strip);
         rest
     } else {
@@ -1696,20 +1702,65 @@ mod tests {
         assert!(text.contains(NOT_IN_A_COCKPIT), "{text}");
     }
 
+    /// The strip above the space panel, at the narrowest width.
+    fn strip(feed: Value) -> String {
+        let backend = ratatui::backend::TestBackend::new(120, 14);
+        let mut term = ratatui::Terminal::new(backend).expect("terminal");
+        term.draw(|f| draw_space_panel(f, f.area(), Some(&feed), &|_| {}))
+            .expect("draw");
+        let buf = term.backend().buffer().clone();
+        (0..120)
+            .map(|x| buf[(x, 0)].symbol().to_string())
+            .collect::<String>()
+    }
+
+    /// Doc 53 unit CL.8: the strip says what the ship is doing and which station is the player's.
+    #[test]
+    fn cl8_the_space_strip_shows_the_bridge() {
+        let flight = |mode: &str, bridge: Value, tow: Value, clamp: Value| {
+            strip(serde_json::json!({
+                "hull_pct": 100, "heat_permille": 0, "delta_v_mps": 500.0, "thrust_permille": 0,
+                "pdc_mode": "AUTO", "emcon": "STD",
+                "mode": mode, "bridge": bridge, "tow": tow, "clamp": clamp
+            }))
+        };
+        let hulk = serde_json::json!({ "hull_id": "#42", "name": "Drifter" });
+        let helm = |guidance: Value, autopilot: Value| {
+            serde_json::json!({
+                "seat": "helm", "assigned": true, "guidance": guidance, "autopilot": autopilot
+            })
+        };
+        let row = flight(
+            "free_flight",
+            helm("intercept".into(), "Ceres Halo (ceres_halo)".into()),
+            Value::Null,
+            hulk.clone(),
+        );
+        assert!(
+            row.contains(
+                "Free flight to Ceres Halo (ceres_halo) (intercept)  Seat:helm  Clamp:#42"
+            ),
+            "{row}"
+        );
+        let row = flight(
+            "passage",
+            helm(Value::Null, "Ceres Freeport".into()),
+            hulk.clone(),
+            hulk,
+        );
+        assert!(
+            row.contains("Passage to Ceres Freeport  Seat:helm  Tow:#42"),
+            "{row}"
+        );
+        // A passenger holds no station and is told of neither guidance nor autopilot.
+        let row = flight("bubble", Value::Null, Value::Null, Value::Null);
+        assert!(row.contains("In a bubble  Seat:none"), "{row}");
+    }
+
     /// B-215 and B-220: the strip shows every fault the ship carries, with a patch's time, and
     /// shows mining bloom apart from her heat.
     #[test]
     fn b220_the_space_strip_shows_the_damage_and_the_mining_bloom() {
-        let strip = |feed: Value| {
-            let backend = ratatui::backend::TestBackend::new(120, 14);
-            let mut term = ratatui::Terminal::new(backend).expect("terminal");
-            term.draw(|f| draw_space_panel(f, f.area(), Some(&feed), &|_| {}))
-                .expect("draw");
-            let buf = term.backend().buffer().clone();
-            (0..120)
-                .map(|x| buf[(x, 0)].symbol().to_string())
-                .collect::<String>()
-        };
         let row = strip(serde_json::json!({
             "hull_pct": 80, "heat_permille": 0, "emcon": "STD", "bubble_active": true,
             "crits": ["radiator", "pdc"],
