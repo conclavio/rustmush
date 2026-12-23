@@ -121,8 +121,10 @@ describe("the sample of looks (CL.14a)", () => {
         return ray.intersectObject(root, true)[0]?.object.name ?? "nothing";
       };
       const eyes = first(new THREE.Vector3(at.x + 0.048, at.y + 0.01, at.z + 2));
+      const face = first(new THREE.Vector3(at.x, at.y, at.z + 2));
       const top = first(new THREE.Vector3(at.x, at.y + 2, at.z));
       expect(eyes === "avatar_eye", `${typed}: ${eyes}`).toBe(line.includes(" eyes"));
+      expect(face === "avatar_head_skin", `${typed}: ${face}`).toBe(line.includes(" eyes"));
       expect(top === "avatar_hair_crown", `${typed}: ${top}`).toBe(line.includes(" hair"));
       expect(top === "avatar_hood", typed).toBe(line.includes("hood"));
       expect(top === "avatar_helmet", typed).toBe(line.includes("helmet"));
