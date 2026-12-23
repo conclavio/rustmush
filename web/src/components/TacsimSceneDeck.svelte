@@ -93,7 +93,6 @@
     isSpaceHullDisabled,
     nextSpaceEmconPosture,
     normalizeSpaceHullToken,
-    orbitalTargetCommand,
     pickBestBallisticFlightMs,
     pickBestReadySpaceMountId,
     pickNearestDerelictOrbitalContact,
@@ -2433,19 +2432,16 @@
       if (interactiveFocused || !onVisorOrBody || !spaceCanSensors) return;
       const currentId =
         app.tacsim.spaceFire.lockId ??
-        app.tacsim.spaceFire.mining?.approachingRock ??
-        app.tacsim.spaceFire.mining?.matchedRock ??
         lastCycledOrbitalId;
       const next = pickNextOrbitalTarget(
         app.picture.spaceHolotankData,
         currentId,
         ev.shiftKey ? -1 : 1,
-        spaceBurnDry,
       );
       if (!next) return;
       ev.preventDefault();
       lastCycledOrbitalId = next.target.id;
-      sendTacCmd(orbitalTargetCommand(next.target));
+      sendTacCmd(`+tac/lock ${next.target.id}`);
       return;
     }
     if (showTacticalStrip && !ev.repeat) {
@@ -4441,14 +4437,11 @@
                   {@const curOrbitalId =
                     app.tacsim.spaceFire.lock?.id ??
                     app.tacsim.spaceFire.lockId ??
-                    app.tacsim.spaceFire.mining?.approachingRock ??
-                    app.tacsim.spaceFire.mining?.matchedRock ??
                     lastCycledOrbitalId}
                   {@const nextOrbitalTarget = pickNextOrbitalTarget(
                     app.picture.spaceHolotankData,
                     curOrbitalId,
                     1,
-                    spaceBurnDry,
                   )}
                   {@const canCycleNextOrbital = Boolean(
                     !spaceHullWrecked &&
@@ -4456,7 +4449,7 @@
                       spaceCanSensors &&
                       nextOrbitalTarget &&
                       (nextOrbitalTarget.target.id !== curOrbitalId ||
-                        orbitalHolotankSummary.contacts.filter((c) => !c.isRock || !spaceBurnDry).length > 1),
+                        orbitalHolotankSummary.contacts.filter((c) => !c.isRock).length > 1),
                   )}
                   <button
                     type="button"
@@ -4478,11 +4471,10 @@
                         app.picture.spaceHolotankData,
                         curOrbitalId,
                         1,
-                        spaceBurnDry,
                       );
                       if (!next) return;
                       lastCycledOrbitalId = next.target.id;
-                      sendTacCmd(orbitalTargetCommand(next.target));
+                      sendTacCmd(`+tac/lock ${next.target.id}`);
                     }}>Next Target</button
                   >
                 {/if}
