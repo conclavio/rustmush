@@ -623,6 +623,9 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
     };
     let theirs = feed_rigs(captain);
     assert_eq!(theirs.len(), 2, "{theirs:?}");
+    // `+tv/<slot>` names a rig by this number, so the two have one each.
+    let slots: Vec<_> = theirs.iter().map(|row| row["slot"].clone()).collect();
+    assert_eq!(slots, [1, 2], "{theirs:?}");
     for tv in [escort, second] {
         let mut rows = theirs.iter();
         let row = rows.find(|row| row["tv_id"] == tv.to_string());
@@ -635,8 +638,12 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
     }
     assert!(feed_rigs(crewmate).is_empty(), "a crewmate has none");
     let said = run(&mut rig.tw, captain, "+tv");
-    let mark = theirs[0]["mark"].as_str().expect("a mark");
-    assert!(said.contains(mark), "`+tv` prints {mark}: {said}");
+    for row in &theirs {
+        let mark = row["mark"].as_str().expect("a mark");
+        assert!(said.contains(mark), "`+tv` prints {mark}: {said}");
+        let one = run(&mut rig.tw, captain, &format!("+tv/{}", row["slot"]));
+        assert!(one.contains(mark), "that slot is {mark}: {one}");
+    }
     let _ = ic_now(&rig.tw);
 }
 

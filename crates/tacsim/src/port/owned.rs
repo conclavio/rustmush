@@ -583,10 +583,39 @@ fn runner_of(w: &World, carrier: ObjId) -> Option<ObjId> {
     }
 }
 
+/// **The slot of a titled rig that rides `carrier`'s bay**: the lowest that no stored lease on that
+/// carrier holds and no other rig titled for `pilot` has. One of those that is out keeps the slot
+/// she launched from, and those in the bay are numbered in the order of the register.
+fn riding_slot(w: &World, tv: ObjId, carrier: ObjId, pilot: ObjId) -> u8 {
+    let mut taken: Vec<u8> = w
+        .module_state::<TacsimStore>()
+        .into_iter()
+        .flat_map(TacsimStore::tv_leases_live)
+        .filter(|record| record.hull == carrier)
+        .map(|record| record.slot)
+        .collect();
+    let mut before = 0_usize;
+    for row in rows(w).filter(|row| row.rig().is_some() && row.hull != tv) {
+        match home_of(w, row.hull) {
+            Some((on, launched)) if on == carrier && titled_for(w, row.hull, pilot) => {
+                match launched {
+                    Some(slot) => taken.push(slot),
+                    None => before += usize::from(row.hull < tv),
+                }
+            }
+            _ => {}
+        }
+    }
+    (1..=u8::MAX)
+        .filter(|slot| !taken.contains(slot))
+        .nth(before)
+        .unwrap_or(u8::MAX)
+}
+
 /// **A titled rig's view for `pilot`** (doc 39 cut IN.9, §4.13): a commissioned rig riding the
 /// bay of a carrier `pilot` has the run of, titled to `pilot` or an organization they act for —
 /// shaped like a lease with no term and no deposit (`TvLease::house_view`'s shape, its hold the
-/// carrier's), in the lowest bay slot no stored lease on that carrier holds. Never stored, so
+/// carrier's), in the slot she launched from or, in the bay, in `riding_slot`. Never stored, so
 /// `repossess` never ends it.
 #[must_use]
 pub fn title_view_for(w: &World, tv: ObjId, pilot: ObjId) -> Option<crate::port::tv::TvLease> {
@@ -602,23 +631,7 @@ pub fn title_view_for(w: &World, tv: ObjId, pilot: ObjId) -> Option<crate::port:
     }
     let view = crate::port::ship::hull_view(w, carrier)?;
     let hold = crate::port::ship::hold_vault(w, &view).map_or(0, |vault| vault.0);
-    let taken: Vec<u8> = w
-        .module_state::<TacsimStore>()
-        .map(|store| {
-            store
-                .tv_leases_live()
-                .filter(|record| record.hull == carrier)
-                .map(|record| record.slot)
-                .collect()
-        })
-        .unwrap_or_default();
-    let slot = launched.unwrap_or_else(|| {
-        let mut slot = 1u8;
-        while taken.contains(&slot) {
-            slot = slot.saturating_add(1);
-        }
-        slot
-    });
+    let slot = launched.unwrap_or_else(|| riding_slot(w, tv, carrier, pilot));
     let mut record = crate::port::tv::TvLease::house_view(tv, &rig.mark, pilot, carrier, slot);
     record.hold = hold;
     Some(record)

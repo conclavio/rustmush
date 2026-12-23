@@ -1434,6 +1434,70 @@ mod tests {
         Ok(())
     }
 
+    /// Lay a bay in `ship` and put `rigs` in it.
+    fn stow(tw: &mut mush_testkit::TestWorld, ship: ObjId, rigs: &[ObjId]) -> TestResult {
+        let staff = ObjId(1);
+        let bay = tw.world_mut().create(ObjKind::Room, "Bay", staff, None)?;
+        let store = tw.world_mut().module_state_mut::<TacsimStore>();
+        let held = store.and_then(|store| store.yard.owned.get_mut(&ship));
+        let Some(crate::port::owned::Held::Present(owned)) = held else {
+            return Err("the ship's row".into());
+        };
+        let crate::port::owned::OwnedBody::Ship(row) = &mut owned.body else {
+            return Err("a ship".into());
+        };
+        row.rooms.insert(CanonicalId::new("bay")?, bay.0);
+        let slot = mush_sim::SlotId::new("rigs").ok_or("a slot")?;
+        let mut out = mush_core::Outbox::new();
+        let engine = tw.engine_mut();
+        let mut ctx = mush_core::Ctx {
+            w: &mut engine.world,
+            actor: staff,
+            switches: Default::default(),
+            args: Default::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(crate::NS.into()),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        let anchor = mush_sim::SpaceAnchor::MovingObject { host: ship };
+        crate::port::hull::declare_space(&mut ctx, bay, anchor)?;
+        mush_sim::declare_compartment(&mut ctx, bay, slot.clone(), Some(4))
+            .map_err(|e| format!("the compartment: {e}"))?;
+        for rig in rigs {
+            mush_sim::place_interior(&mut ctx, *rig, bay, Some(slot.clone()))
+                .map_err(|e| format!("the rig: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// `+tv/<slot>` names a rig by the slot of its row, so no two rigs of one ship have the same: an
+    /// owned one in the bay leaves out the slot of a lease, that of an owned one that is out, and
+    /// that of the owned one before it.
+    #[test]
+    fn the_rigs_of_one_ship_have_a_slot_each() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let alice = tw.spawn_player("Alice");
+        let ship = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;
+        let mut rig = |n| yard_rig(&mut tw, n, "Rig", PrincipalId::Object(alice));
+        let (first, second, out) = (rig(2)?, rig(3)?, rig(4)?);
+        stow(&mut tw, ship, &[first, second])?;
+        at_work(&mut tw, out, ship, alice)?;
+        let leased = ObjId(50_001);
+        let lease = lease_of(1, leased, ship, alice, TvLeaseStatus::Active);
+        set_lease(&mut tw, TvLease { slot: 2, ..lease });
+
+        let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
+        let shown: Vec<Value> = rows(&frame["rigs"])?
+            .iter()
+            .map(|row| json!([row["slot"], row["tv_id"]]))
+            .collect();
+        let want = [(1, out), (2, leased), (3, first), (4, second)];
+        check_eq!(shown, want.map(|(n, tv)| json!([n, tv.to_string()])));
+        Ok(())
+    }
+
     /// **B-552**: a block whose tenure does not read is not open ground. It has a row that says so,
     /// also when the reader asks for their own claims, for it may be theirs.
     #[test]
