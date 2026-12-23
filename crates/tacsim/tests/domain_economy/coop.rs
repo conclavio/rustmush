@@ -3412,12 +3412,17 @@ fn finance(rig: &mut Rig, who: ObjId) -> serde_json::Value {
 
 /// Open a one-time debt of `minor` from `who` to the Trust, as a rig lease's charge is.
 fn charge(rig: &mut Rig, who: ObjId, minor: i64) -> u64 {
+    charge_due_in(rig, who, minor, 28 * 86_400)
+}
+
+/// [`charge`], due `ic_secs` from now.
+fn charge_due_in(rig: &mut Rig, who: ObjId, minor: i64, ic_secs: i64) -> u64 {
     let own = own_account(&rig.tw, who).expect("the pilot's account");
     let trusts = trust_account(&rig.tw);
     crate::support::with_ctx(&mut rig.tw, |ctx| {
         let namespace = tacsim::surface::retrieval::DEBT_NAMESPACE;
         let amount = mush_economy::Amount::from_minor(minor);
-        let due = ctx.w.world_ic_now().at + 28 * 86_400;
+        let due = ctx.w.world_ic_now().at + ic_secs;
         mush_economy::create_debt_due(ctx, (own, trusts), amount, namespace, due)
     })
     .expect("the debt")
@@ -3496,6 +3501,43 @@ fn b495_the_debts_are_those_that_the_debts_command_lists_and_pays() {
     let out = run(&mut rig.tw, who, &format!("+debts/pay {small}"));
     assert!(out.contains(&format!("Debt #{small} paid")), "{out}");
     assert_eq!(finance(&mut rig, who)["obligations"]["total"], 1);
+}
+
+/// **B-495: a charge whose date passes while it is suspended is still a debt.** It has no next
+/// date then, as the charter's placeholder rent has none, but once staff put it back `+debts` lists
+/// it and `+debts/pay` takes it, and so the feed says.
+#[test]
+fn b495_a_charge_that_was_suspended_past_its_date_is_still_a_debt() {
+    let (mut rig, who) = enrolled();
+    let debt = charge_due_in(&mut rig, who, 12_500, 60);
+    let told = |rig: &mut Rig| {
+        let frame = finance(rig, who);
+        assert_eq!(frame["obligations"]["total"], 1);
+        let row = &frame["obligations"]["rows"][0];
+        assert_eq!(row["id"], debt, "{frame}");
+        assert_eq!(row["missed_total"], 0, "{frame}");
+        let due = row["due"].is_null();
+        (row["status"].clone(), due, row["can_pay"].clone())
+    };
+    let out = run(
+        &mut rig.tw,
+        GOD,
+        &format!("@obligation/suspend {debt}=a check"),
+    );
+    assert!(out.contains("suspended"), "{out}");
+    let suspended = (serde_json::json!("suspended"), true, false.into());
+    assert_eq!(told(&mut rig), suspended);
+    sweep(&mut rig.tw, 120);
+    assert_eq!(told(&mut rig), suspended);
+
+    let _ = run(&mut rig.tw, GOD, &format!("@obligation/resume {debt}"));
+    let listed = run(&mut rig.tw, who, "+debts");
+    assert!(listed.contains(&format!("#{debt}  ")), "{listed}");
+    let owed = (serde_json::json!("active"), true, true.into());
+    assert_eq!(told(&mut rig), owed);
+    let out = run(&mut rig.tw, who, &format!("+debts/pay {debt}"));
+    assert!(out.contains(&format!("Debt #{debt} paid")), "{out}");
+    assert_eq!(finance(&mut rig, who)["obligations"]["total"], 0);
 }
 
 /// **B-496: an organization's debt is not called its officer's own.** `+debts` does not list it,

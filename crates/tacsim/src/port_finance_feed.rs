@@ -338,11 +338,11 @@ fn debt_in_view<'a>(w: &World, reader: Reader, debt: &'a Obligation) -> Option<D
     owes.into_iter().chain(due).min_by_key(|side| side.share)
 }
 
-/// Whether nothing was ever owed under `o` or will be: a charter's lease and a rig's carry a
-/// placeholder rent, set to the end of the clock (B-495). A payment that was missed has the same
-/// date, and is counted as missed.
+/// Whether nothing ever fell due under `o` or will: a charter's lease and a rig's carry a
+/// placeholder rent, set to the end of the clock (B-495). A debt whose one payment was missed, or
+/// fell due while it was suspended, has the same date and is still owed.
 fn never_falls_due(o: &Obligation) -> bool {
-    o.schedule.next_due == i64::MAX && o.missed_total == 0
+    o.schedule.next_due == i64::MAX && o.missed_total == 0 && o.forgiven_total == 0
 }
 
 /// Every live debt the reader is a party to: by [`Share`], then one that has missed a payment, then
@@ -1212,8 +1212,9 @@ mod tests {
     }
 
     /// **B-496, B-502**: a debt says whose it is, who is on the other side where a command says so,
-    /// what it is for, when it falls due and whether it repeats, and how often it was missed. One
-    /// that never falls due is no debt (B-495).
+    /// what it is for, when it falls due and whether it repeats, and how often it was missed. The
+    /// placeholder rent of a lease is no debt (B-495), and one whose date passed while it was
+    /// suspended is.
     #[test]
     fn a_debt_says_whose_it_is_what_for_and_when() -> TestResult {
         let mut tw = wired_world();
@@ -1274,6 +1275,7 @@ mod tests {
                 never,
             ),
             (6, other.clone(), contract(1_001), never),
+            (7, other.clone(), contract(1_001), never),
         ]
         .into_iter()
         .map(|(id, creditor, cause, schedule)| Obligation {
@@ -1289,6 +1291,7 @@ mod tests {
                 ObligationStatus::Active
             },
             missed_total: u32::from(id == 5),
+            forgiven_total: u32::from(id == 7),
             ..debt_of(id, own.clone())
         })
         .collect();
@@ -1349,6 +1352,10 @@ mod tests {
                 5,
                 json!([bobs, "release_fee", null, false, null, null, 1, short]),
             ),
+            (
+                7,
+                json!([bobs, "contract", null, false, null, null, 0, not_one(7)]),
+            ),
         ] {
             let row = hers.get(&id).ok_or(format!("debt {id}"))?;
             let said: Vec<&Value> = [
@@ -1369,7 +1376,7 @@ mod tests {
             check_eq!((id, &row["is_personal"]), (id, &json!(true)));
             check_eq!((id, &row["organization_id"]), (id, &Value::Null));
         }
-        check_eq!(hers.len(), 5);
+        check_eq!(hers.len(), 6);
 
         // The one who is owed reads who owes it where a contract between them says so.
         let his = debts(bob)?;
