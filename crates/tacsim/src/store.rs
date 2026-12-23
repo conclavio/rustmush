@@ -864,8 +864,8 @@ impl TacsimStore {
         self.enrolments.values()
     }
 
-    /// **Every readable order contract** (doc 39 cut IN.3), in id order, the closed ones included:
-    /// for staff and tests. What runs in the game reads the table's indexes.
+    /// **Every readable order contract** (doc 39 cut IN.3), in id order, the closed ones included.
+    /// It copies them all, so the game itself reads the indexes of the table instead.
     #[must_use]
     pub fn works_contracts(&self) -> Vec<crate::port::works::WorksContract> {
         self.works.all().cloned().collect()
