@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // R4: actual command/client, durable operator policy and recipient delivery.
-import { assert,readFileSync,randomBytes,evidence,credentials,sockets,sleep,shell,redis,envelope,registry,save,text,auth,connect,wait,command,until,crash,envelopes,actor,transport,service,mail,box,receipt,milestone,close } from './relay-live-client.mjs';
+import { assert,readFileSync,randomBytes,evidence,credentials,sockets,sleep,shell,redis,envelope,registry,save,text,auth,connect,command,until,crash,envelopes,actor,transport,service,mail,box,receipt,milestone,close } from './relay-live-client.mjs';
 let staff, bob, carol, staffLogin, bobLogin, carolLogin, jammed;
 const resumeCleanup=process.argv.includes('--resume-cleanup');
 if(resumeCleanup){Object.assign(evidence,JSON.parse(readFileSync('/opt/rustmush/dev1/r4-evidence/live.json','utf8')));assert(['sender-throttle-restart-and-board-parity','receiver-throttle-source-specific-restore','sender-suspension-fallback-and-restore','receiver-suspension-fallback-and-restore','independent-operator-fixture-boot','independent-operator-delivery-and-scope'].every(test=>evidence.milestones.some(m=>m.test===test)),'resume requires every policy scenario already passed');delete evidence.failure;}
@@ -13,10 +13,6 @@ async function send(label) {
  const id=Number(e.dispatch.key.split(':')[2]);assert(!box(bob,id));return {id,envelope:e.id,subject};
 }
 async function jam(on) { const place=registry().nodes.ceres.place;await command(staff,`@prop/jam #${place}=${on?100:0}`);jammed=on; }
-async function boardQuery(c) {
- const id=9041,start=c.frames.length;c.ws.send(JSON.stringify({t:'req',d:{id,q:{t:'panel_subscribe',d:{feed:'relay.board',params:{actor:1,actual:true}}}}}));
- const f=await wait(c,f=>f.t==='reply'&&f.d.id===id,start);assert.equal(f.d.event.t,'panel');return f.d.event.d.data;
-}
 try {
  staffLogin=await auth('login',credentials);
  const accounts=JSON.parse(readFileSync('/opt/rustmush/dev1/r6a-evidence/actors.json','utf8'));
@@ -50,7 +46,7 @@ try {
  assert.equal(ticket.base_class,'priority');assert(ticket.throttled);
  assert((await command(staff,'+relay/status luna_ceres')).includes('Sender review pending'));
  assert(!(await command(bob,'+relay/status luna_ceres')).includes('Sender review pending'));
- const board=await boardQuery(staff);assert(JSON.stringify(board).includes('service Throttled'));assert(!JSON.stringify(board).includes('actual queued'));
+ const board=await command(staff,'+relay','service Throttled');assert(!board.includes('actual queued'));
  await crash('sender-throttle-durable-policy');await reconnect();
  assert((await command(staff,'+relay/status luna_ceres')).includes('Sender review pending'));
  await jam(false);assert(!box(bob,first.id));

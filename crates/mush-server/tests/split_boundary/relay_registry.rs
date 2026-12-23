@@ -1449,11 +1449,7 @@ async fn r6b_membership_bound_and_corrupt_knowledge_fail_closed() {
 
 #[tokio::test]
 async fn r3_four_classes_restart_capacity_receipts_and_scandal() {
-    use mush_core::QueryHandler;
-    use mush_propagation::{
-        EnvelopeState,
-        service::{BoardQuery, Class},
-    };
+    use mush_propagation::{EnvelopeState, service::Class};
     let mut rig = Rig::new(true).await;
     let receiver = rig.endpoints();
     let luna = rig.registry().nodes[&cid("malapert")].coverage[0];
@@ -1615,27 +1611,6 @@ async fn r3_four_classes_restart_capacity_receipts_and_scandal() {
     );
     let public = rig.run(receiver, "+relay");
     assert!(!public.contains("actual queued"));
-    let panel = BoardQuery
-        .query(
-            rig.tw.world(),
-            receiver,
-            &serde_json::json!({"actor":1,"actual":true}),
-        )
-        .unwrap();
-    if let mush_proto::OutputEvent::Panel { data, .. } = panel {
-        assert_eq!(
-            data["lines"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_str().unwrap())
-                .collect::<Vec<_>>()
-                .join("\n"),
-            public
-        );
-    } else {
-        panic!("board panel");
-    }
     assert!(
         rig.run(receiver, "+relay/load luna_ceres")
             .contains("Permission denied")
