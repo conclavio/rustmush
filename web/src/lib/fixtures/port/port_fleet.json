@@ -4,6 +4,7 @@
   "commanded_hull_id": "#430",
   "crew_status": null,
   "enabled": true,
+  "hull_refused_text": null,
   "hulls": {
     "record_unreadable": false,
     "rows": [

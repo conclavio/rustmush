@@ -58,6 +58,9 @@ pub const PORT_FLEET_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
 const SECTIONS: [&str; 3] = ["hulls", "passengers", "crew_status"];
+/// Why there is no row for the hull a client asked for. One line, whether there is no such ship or
+/// the reader may not see her, so that a guess at a number learns nothing.
+const NO_SUCH_HULL: &str = "No ship of that number is yours to see.";
 /// Maximum authorized hulls included in one frame.
 const MAX_FLEET_HULLS: usize = 16;
 /// Maximum recent sailing-plan log lines returned per hull.
@@ -719,12 +722,14 @@ fn build_hull_json(
 }
 
 /// The captain's own agreements, as `+passage` lists them: crew aboard and her next captain do not
-/// read the fares (B-507). Live before finished, the newest first.
+/// read the fares (B-507). Those on the hull asked for alone, when the reader named one. Live before
+/// finished, the newest first.
 fn build_passengers_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     actor: ObjId,
     now_ic: i64,
+    requested: Option<ObjId>,
     include_completed: bool,
 ) -> Value {
     let live = |b: &Booking| matches!(b.phase, PassengerPhase::Booked | PassengerPhase::Aboard);
@@ -741,7 +746,8 @@ fn build_passengers_json(
     let mut seen: Vec<Booking> = book
         .into_iter()
         .flatten()
-        .filter(|b| b.captain == actor && (include_completed || live(b)))
+        .filter(|b| b.captain == actor && requested.is_none_or(|hull| b.hull == hull))
+        .filter(|b| include_completed || live(b))
         .collect();
     seen.sort_by_key(|b| (!live(b), Reverse(b.id)));
     let list = capped(seen, MAX_PASSENGER_BOOKINGS, |b| {
@@ -778,6 +784,12 @@ fn build_port_fleet_frame(
         .or(commanded);
     frame.put("active_hull_id", json!(active.map(|h| h.to_string())));
     frame.put("commanded_hull_id", json!(commanded.map(|h| h.to_string())));
+    // One whose record does not read is marked in `hulls` for whoever would have her there.
+    let refused = params.hull_id.is_some_and(|hull| {
+        hulls_in_view(w, actor, active, Some(hull)).is_empty()
+            && !owned::dark_hulls_of(w, actor).contains(&hull)
+    });
+    frame.put("hull_refused_text", json!(refused.then_some(NO_SUCH_HULL)));
 
     frame.section("hulls", || {
         let seen = hulls_in_view(w, actor, active, params.hull_id);
@@ -794,7 +806,7 @@ fn build_port_fleet_frame(
     });
     frame.section("passengers", || {
         let completed = params.include_completed_passengers.unwrap_or(false);
-        build_passengers_json(ctx, w, actor, now_ic, completed)
+        build_passengers_json(ctx, w, actor, now_ic, params.hull_id, completed)
     });
     frame.section("crew_status", || {
         json!(crew::crew_of(w, actor).map(|rec| build_crew_status_json(w, now_ic, rec)))
@@ -1107,6 +1119,15 @@ mod tests {
             let asked = json!({ "hull_id": hull.to_string() });
             let frame = test_rig::pull(&mut tw, bob, PORT_FLEET_FEED, asked).ok_or("answers")?;
             check_eq!(frame["hulls"], no_hulls);
+            check_eq!(frame["hull_refused_text"], json!(NO_SUCH_HULL));
+        }
+        // Who asks for no hull, or for one that is theirs to see, is refused nothing.
+        for (who, args) in [
+            (bob, json!({})),
+            (staff, json!({ "hull_id": own.to_string() })),
+        ] {
+            let frame = test_rig::pull(&mut tw, who, PORT_FLEET_FEED, args).ok_or("answers")?;
+            check_eq!(frame["hull_refused_text"], Value::Null);
         }
 
         let aboard = hulls.remove(4);
@@ -1128,9 +1149,11 @@ mod tests {
             let frame = test_rig::pull(&mut tw, staff, PORT_FLEET_FEED, args).ok_or("answers")?;
             check_eq!(frame["hulls"]["record_unreadable"], json!(unreadable));
             check_eq!(frame["hulls"]["total"].is_null(), unreadable);
+            check_eq!(frame["hull_refused_text"], Value::Null);
         }
         let frame = test_rig::pull(&mut tw, bob, PORT_FLEET_FEED, ask(own)).ok_or("answers")?;
         check_eq!(frame["hulls"], no_hulls);
+        check_eq!(frame["hull_refused_text"], json!(NO_SUCH_HULL));
         // Her owner still is, once taken: the ship is theirs (B-504).
         let taken = CrewLocation::Captured {
             carrier: aboard,
@@ -1894,6 +1917,11 @@ mod tests {
         check_eq!(ids, want);
         check_eq!(list["total"], json!(40));
         check_eq!(list["truncated"], json!(true));
+        // B-542: a client that asks for one ship gets the bookings on her alone.
+        for (hull, total) in [("#901", 30), ("#902", 0)] {
+            let asked = pull(json!({ "hull_id": hull })).ok_or("answers")?;
+            check_eq!((hull, &asked["passengers"]["total"]), (hull, &json!(total)));
+        }
 
         // B-552: one receipt that is gone fails the book, as it does for `+passage`. Every captain
         // is told so, and none is told whose it is or shown a shorter list as the whole.

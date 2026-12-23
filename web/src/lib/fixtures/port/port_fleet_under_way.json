@@ -3,6 +3,7 @@
   "active_hull_id": "#430",
   "commanded_hull_id": "#430",
   "enabled": true,
+  "hull_refused_text": null,
   "hulls": {
     "record_unreadable": false,
     "rows": [

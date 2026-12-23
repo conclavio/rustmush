@@ -83,7 +83,7 @@ Every other parameter changes only the sections named here. The other sections s
 | | `include_closed_accounts` | `accounts` | Adds closed accounts |
 | | `include_terminal_contracts` | `contracts` | Adds finished contracts |
 | | `include_every_organization` | `accounts`, `obligations`, `contracts` | Adds the business of every organization. Staff only |
-| `port.fleet` | `hull_id` | `hulls` | Only this hull, if the player may see it |
+| `port.fleet` | `hull_id` | `hulls`, `passengers` | Only this hull, if the player may see it, and only the passengers booked on her |
 | | `include_completed_orders` | `hulls` | Adds the finished steps of each sailing plan |
 | | `include_completed_passengers` | `passengers` | Adds finished bookings |
 | `port.operations` | `site` | `claims`, `salvage` | Only this site, by its `port` key |
@@ -111,7 +111,10 @@ Every frame starts with the same keys, whatever sections were asked for.
 A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the ship to show first,
 and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
 `/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
-is aboard, whichever that is.
+is aboard, whichever that is. `hull_refused_text` is null, or a line that says why `hulls` has no row for
+the `hull_id` that was asked for. The line is the same when there is no such ship and when the player may
+not see her. A ship whose record cannot be read is marked in `hulls` instead
+([see below](#null-absent-and-unreadable)).
 
 ## A ship and her crew
 
