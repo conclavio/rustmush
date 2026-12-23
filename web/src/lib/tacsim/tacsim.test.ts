@@ -17460,7 +17460,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.observeAvatarPanel({
       self_id: "#7",
       avatars: {
-        "#7": app.tacsim.avatarSyncedWire,
+        "#7": (await import("./avatar")).encodeAvatarSpec(customChar7),
         "#88": "v1:a=trooper_m;f=0;h=0;b=0;hc=0;ht=0;e=0;o=0;g=0;p=365a82;x=33ddff",
       },
     });
