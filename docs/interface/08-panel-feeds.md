@@ -212,7 +212,7 @@ Three places need a rule of their own:
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
   be booked by somebody else.
-  In `active_fields`, `claims`, `salvage` and `passengers` nobody can tell whose the missing row is,
+  In `active_fields`, `open_fields`, `claims`, `salvage` and `passengers` nobody can tell whose the missing row is,
   so every player gets the flag, and it does not mean that the row is theirs. While the server
   holds its records of space for repair, `custody` alone is marked, because the hulls under tow are
   missing. With `passengers` no row is sent then, because one booking that cannot be read makes the
