@@ -131,7 +131,7 @@ namespace TacSim.UI
         private GameObject _modalRoot;
         private readonly Image[] _tabImages = new Image[TabCount];
         private readonly GameObject[] _tabBodies = new GameObject[TabCount];
-        /// <summary>What the server answers to a press in this window, a refusal too.</summary>
+        /// <summary>What the server answers to <see cref="Act"/>, a refusal too.</summary>
         private TacSimReadingPane _answerPane;
 
         // Tab 0: RP Scene
@@ -620,7 +620,7 @@ namespace TacSim.UI
             {
                 _tabBodies[i] = CreatePanel(_modalRoot.transform, bodyNames[i], new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 58f), new Vector2(-18f, -86f), Color.clear);
             }
-            _answerPane = CreateReadingPane(_modalRoot.transform, "AnswerPane", Vector2.zero, new Vector2(1f, 0f), new Vector2(18f, 10f), new Vector2(-18f, 52f), "What the game answers to a press in this window shows here.");
+            _answerPane = CreateReadingPane(_modalRoot.transform, "AnswerPane", Vector2.zero, new Vector2(1f, 0f), new Vector2(18f, 10f), new Vector2(-18f, 52f), "When you act on a scene, a report, a fine, a ticket or your intel, the game's answer shows here.");
 
             BuildRpSceneTab(_tabBodies[0].transform);
             BuildSignalContactsTab(_tabBodies[1].transform);
@@ -664,7 +664,7 @@ namespace TacSim.UI
 
             _sceneRosterPane = CreateReadingPane(body, "SceneRosterCard", new Vector2(0f, 0.5f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -82f), "No participants currently in initiative order.");
 
-            _recapPane = CreateReadingPane(body, "RecapPane", new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(0f, 94f), Vector2.zero, "Press RECAP to read what your character has seen of this scene.");
+            _recapPane = CreateReadingPane(body, "RecapPane", new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(0f, 94f), Vector2.zero, "Press RECAP to read what your character has seen of this scene, or TIMELINE to read its events.");
 
             // Row 1: Turn / Lifecycle Actions (clean non-CLI labels)
             var row1 = CreatePanel(body, "SceneActionRow1", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 48f), new Vector2(0f, 86f), Color.clear);
@@ -687,7 +687,7 @@ namespace TacSim.UI
             h2.spacing = 6f; h2.childControlWidth = true; h2.childControlHeight = true; h2.childForceExpandWidth = true;
 
             CreateButton(row2.transform, "REFRESH SCENE", new Color(0.14f, 0.30f, 0.44f), _sceneFeed.Refresh);
-            CreateButton(row2.transform, "TIMELINE", new Color(0.16f, 0.34f, 0.46f), () => OnCommandRequested?.Invoke("+timestop/log"));
+            CreateButton(row2.transform, "TIMELINE", new Color(0.16f, 0.34f, 0.46f), () => Read(_recapPane, "+timestop/log"));
             CreateButton(row2.transform, "RECAP", new Color(0.18f, 0.36f, 0.42f), () => Read(_recapPane, TacSimSceneCommands.BuildRecapCommand()));
             _leaveBtn = CreateButton(row2.transform, "LEAVE SCENE", new Color(0.44f, 0.26f, 0.18f), () =>
             {
@@ -900,10 +900,11 @@ namespace TacSim.UI
         public void ShowInReadingPanes(string richLine, bool begins)
         {
             foreach (var pane in ReadingPanes) pane?.Show(richLine, begins);
+            _answerPane?.ShowLast(richLine, begins);
         }
 
         private TacSimReadingPane[] ReadingPanes =>
-            new[] { _recapPane, _clocksPane, _chroniclePane, _recordPane, _npcRelationshipPane, _npcLorePane, _answerPane };
+            new[] { _recapPane, _clocksPane, _chroniclePane, _recordPane, _npcRelationshipPane, _npcLorePane };
 
         private TacSimReadingPane CreateReadingPane(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, string intro)
         {
@@ -1633,6 +1634,8 @@ namespace TacSim.UI
             _chroniclePage = -1;
             if (_chronicleNewerBtn != null) _chronicleNewerBtn.gameObject.SetActive(false);
             foreach (var pane in ReadingPanes) pane?.Clear();
+            _answerPane?.Clear();
+            _replySent = string.Empty;
             _selectedRigSlot = 1;
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             _twice.Disarm();

@@ -1258,7 +1258,7 @@ namespace TacSim.UI
         {
             _blackBoxPane?.Show(richLine, begins);
             _relayReceiptsPane?.Show(richLine, begins);
-            _answerPane?.Show(richLine, begins);
+            _answerPane?.ShowLast(richLine, begins);
         }
 
         private void BuildTravelWatchTab(Transform parent)

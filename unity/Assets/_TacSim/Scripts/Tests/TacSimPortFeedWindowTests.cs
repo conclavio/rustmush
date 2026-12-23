@@ -339,6 +339,41 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheAnswerToAnEarlierPressIsNotTheAnswerToTheNextOne()
+        {
+            OpenClient();
+            _server.Frames["port.finance"]["obligations"]["rows"].Add(Debt(44, "charge", canPay: true));
+            Open(SceneIntelTab.RecordTickets);
+            string intro = World.AnswerSnapshot;
+            Say("The Registry does not list you as a Class III end user. +enduser/apply registers you: 500.00cr, once.");
+            Press("PAY CHARGE #44 (500.00cr)");
+            Press("CONFIRM PAY #44 (500.00cr)");
+            Say("You pay 500.00cr.");
+            _server.Pass(AnsweredMs);
+
+            // The window's own query for the register is no press of the player's.
+            _sent.Clear();
+            _coord.Hud.GetComponentsInChildren<Button>(true).Last(b => b.gameObject.activeInHierarchy && Label(b) == "REFRESH").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+enduser" }, _sent);
+            StringAssert.Contains("You pay 500.00cr.", World.AnswerSnapshot);
+
+            Press("CHECK CLASS III ELIGIBILITY");
+            Say("Your account is short of 500.00cr.");
+            _server.Pass(0);
+            Assert.AreEqual(intro, World.AnswerSnapshot);
+
+            // The strip of the Squad window goes by the same rule.
+            Open(SocialModalTab.SeatsOrders);
+            intro = Squad.AnswerSnapshot;
+            Squad.IssueOrderForTests("Phoenix", "Hold orbit");
+            Say("The link is full.");
+            _server.Pass(0);
+            StringAssert.Contains("The link is full.", Squad.AnswerSnapshot);
+            _coord.ExecutePlayerCommand("+seat/leave");
+            Assert.AreEqual(intro, Squad.AnswerSnapshot);
+        }
+
+        [Test]
         public void NothingInTheRecordMakesAButton()
         {
             OpenClient();
@@ -530,6 +565,12 @@ namespace TacSim.Tests
             Say("Only the facilitator may do that.");
             _server.Pass(0);
             StringAssert.Contains("Only the facilitator may do that.", World.AnswerSnapshot);
+
+            Press("TIMELINE");
+            CollectionAssert.AreEqual(new[] { "+timestop/next", "+timestop/log" }, _sent);
+            Say("You are not in a scene.");
+            _server.Pass(0);
+            StringAssert.Contains("You are not in a scene.", World.RecapSnapshot);
 
             _server.Silent = true;
             _server.Take("#8");
