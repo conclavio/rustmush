@@ -1483,7 +1483,7 @@ fn apply_asset_op(
             // the `TransferTitle` refuses with `Encumbered` while the buyer cannot
             // even see why. A theft report is evidence, never a way out of a deal
             // you already agreed to.
-            if snapshot.contracts().any(|c| {
+            if snapshot.live_contracts().any(|c| {
                 c.state.is_live()
                     && c.consent.terms.deliverables.iter().any(|d| match d {
                         crate::contract::Deliverable::TitleTransfer { object: o, .. }
