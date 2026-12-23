@@ -3506,7 +3506,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const metalsRow = margins.find((r) => r.recipeId === "metals");
     expect(metalsRow).toBeDefined();
     expect(metalsRow?.stowedBatches).toBe(3); // 25 hold + 5 locker = 30 metal_ore -> 3 batches of 10
-    expect(metalsRow?.verdict).toBe("smelt"); // 4 * 150cr = 600cr vs 10 * 30cr = 300cr -> +300cr/batch
+    expect(metalsRow?.verdict).toBe("ask_fee"); // 4 * 150cr = 600cr vs 10 * 30cr = 300cr -> +300cr/batch before the fee
     expect(metalsRow?.smeltVsRawDeltaMinor).toBe(30_000);
     expect(metalsRow?.quoteCommand).toBe("+works/quote metals 3");
     expect(metalsRow?.orderCommand).toBe("+works/order metals 3");
@@ -3849,13 +3849,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const thermalRow = refitParts.find((p) => p.partId === "tacsim.part.sensor.thermal_mk1");
     expect(thermalRow?.neededByCurrentBay).toBe(true);
-    expect(thermalRow?.verdict).toBe("craft_cheaper"); // 3*600 + 2*900 + 3*450 = 4,950cr < 18,000cr local ask!
-    expect(thermalRow?.buyVsCraftSavingsMinor).toBe(1_305_000);
+    expect(thermalRow?.verdict).toBe("ask_fee"); // 3*600 + 2*900 + 3*450 = 4,950cr of inputs < 18,000cr local ask
     expect(thermalRow?.marketQuoteCommand).toBe("+market/quote 902=1");
     expect(thermalRow?.worksQuoteCommand).toBe("+works/quote sight_thermal");
 
     const cannonRow = refitParts.find((p) => p.partId === "tacsim.part.weapon.cannon_105");
-    expect(cannonRow?.verdict).toBe("craft_cheaper");
+    expect(cannonRow?.verdict).toBe("ask_fee");
     expect(cannonRow?.marketQuoteCommand).toBe("+market/quote 901=1");
     expect(cannonRow?.worksQuoteCommand).toBe("+works/quote mount_105");
 
@@ -3934,8 +3933,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mining.bestOreGood).toBe("strategic_ore"); // 100t * 600cr = 60,000cr/hold
     expect(mining.bestFullHoldRevenueMinor).toBe(6_000_000);
     const metalOre = mining.ores.find((o) => o.oreGood === "metal_ore");
-    expect(metalOre?.recommendRefine).toBe(true); // 100t -> 40t metals @ 220cr = 8,800cr vs 7,000cr raw
-    expect(metalOre?.fullHoldRefinedValueMinor).toBe(880_000);
+    expect(metalOre?.fullHoldRawValueMinor).toBe(700_000);
+    expect(metalOre?.fullHoldRefinedValueMinor).toBe(880_000); // 100t -> 40t metals @ 220cr, before the fee
     expect(metalOre?.stowedTonnes).toBe(20);
     expect(metalOre?.matchingDepositCount).toBe(1);
     expect(metalOre?.topDepositGradeBand).toBe("rich");
@@ -3964,7 +3963,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(he105?.unitsNeededForBay).toBe(25);
     expect(he105?.stowedUnits).toBe(10);
     expect(he105?.shortfallUnits).toBe(15);
-    expect(he105?.verdict).toBe("craft_cheaper"); // 1 batch (40 rounds) costs 550cr inputs vs 40*150cr=6000cr ask
+    expect(he105?.verdict).toBe("ask_fee"); // 1 batch (40 rounds) costs 550cr inputs vs 40*150cr=6000cr ask
     expect(he105?.marketQuoteCommand).toBe("+market/quote 1001=15");
     expect(he105?.worksQuoteCommand).toBe("+works/quote he_105");
 
@@ -4023,9 +4022,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const liq = buildCargoLiquidationPlan(trade);
     expect(liq.rows).toHaveLength(3);
 
-    // metal_ore (20t in hold): local 20*70cr=1400cr vs refine 2 batches -> 8t metals @280cr (Stickney) = 2240cr -> refine_first!
+    // metal_ore (20t in hold): local 20*70cr=1400cr vs refine 2 batches -> 8t metals @280cr (Stickney) = 2240cr before the works fee, so it is no part of the plan
     const oreRow = liq.rows.find((r) => r.goodId === "metal_ore");
-    expect(oreRow?.bestAction).toBe("refine_first");
+    expect(oreRow?.bestAction).toBe("sell_local");
+    expect(oreRow?.bestValueMinor).toBe(140_000);
     expect(oreRow?.refineBatches).toBe(2);
     expect(oreRow?.refinedValueMinor).toBe(224_000);
     expect(oreRow?.sellLocalCommand).toBe("+market/sell 1101=20");
@@ -4382,14 +4382,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(salvage.claims[0]?.claimCommand).toBe("+salvage/claim #901");
     expect(salvage.claims[0]?.blackBoxCommand).toBe("+hull/box #901");
 
-    // Dray BOM: 163*400cr + 55*450cr = 65,200 + 24,750 = 89,950cr vs restored 50,000cr -> Bargain (+39,950cr savings!)
+    // Dray BOM: 163*400cr + 55*450cr = 65,200 + 24,750 = 89,950cr of bulk materials vs restored 50,000cr. The parts and the yard fee are not known here.
     expect(salvage.forSaleCount).toBe(2);
     expect(salvage.affordableDealCount).toBe(2);
     const drayDeal = salvage.forSaleDeals.find((d) => d.hullRef === "#950");
     expect(drayDeal?.matchedYardRecipeId).toBe("dray");
     expect(drayDeal?.estNewBuildMaterialMinor).toBe(8_995_000);
-    expect(drayDeal?.savingsVsNewBuildMinor).toBe(3_995_000);
-    expect(drayDeal?.dealVerdict).toBe("bargain");
     expect(drayDeal?.affordableNow).toBe(true);
     expect(salvage.refreshClaimsCommand).toBe("+salvage");
     expect(salvage.refreshForSaleCommand).toBe("+salvage/forsale");
@@ -5230,7 +5228,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     };
 
     const smelt = buildHullSelfSmeltAdvisor(trade);
-    expect(smelt.status).toBe("smelt_saves");
+    expect(smelt.status).toBe("ask_fee");
     expect(smelt.rows.length).toBe(8);
     // tv_prospector: 5 alloys + 2 parts -> fittings=1 (+5 alloys, 1 carbon_ore), totalAlloys=10 -> alloyBatches=3 (15 metals) -> metalsBatches=4 (40 metal_ore)
     const prosp = smelt.bestProspectorRow!;
@@ -5242,15 +5240,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(prosp.prospectorTripsToMine).toBe(5); // ceil(40/12)=4 + ceil(1/11)=1
     expect(prosp.buyFinishedBomMinor).toBe(329_000); // 5*45k + 2*52k
     expect(prosp.buyRawOreSmeltMinor).toBe(144_000); // 40*3.5k + 1*4k
-    expect(prosp.selfSmeltSavingsMinor).toBe(185_000);
-    expect(prosp.savingsPct).toBe(56);
     expect(prosp.yardQuoteCommand).toBe("+yard/quote tv_prospector");
     expect(prosp.smeltMetalsCommand).toBe("+works/quote metals 4");
-    expect(smelt.bestSavingsHull?.hullId).toBe("dray");
 
     // Workshop throughput cr/WU: metals = 10*3.5k = 35k input -> 4*21k = 84k output => +49k / 2 WU = +24,500 minor/WU!
     const wt = buildWorkshopThroughputOptimizer(trade);
-    expect(wt.status).toBe("profitable_ready");
+    expect(wt.status).toBe("inputs_ready");
     expect(wt.rows.length).toBe(12);
     expect(wt.topCraftableNow?.recipeId).toBe("metals");
     expect(wt.topCraftableNow?.stowedCraftableBatches).toBe(3);
@@ -5292,7 +5287,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const mods = buildModuleCraftVsBuyAdvisor(trade);
     expect(mods.rows.length).toBe(16);
-    expect(mods.status).toBe("craft_ready");
+    expect(mods.status).toBe("inputs_ready");
     // mount_mg: 1 industrial_parts (40k) => 10x mg_coax @ 60% buyback (150k ea = 1.5M) => +1.46M / 24 WU = +60,833 minor/WU!
     expect(mods.topCraftableNow?.recipeId).toBe("mount_mg");
     expect(mods.topCraftableNow?.stowedCraftableBatches).toBe(5);
@@ -5379,16 +5374,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const leaseVsBuild = buildRigLeaseVsBuildAdvisor(trade);
     expect(leaseVsBuild.rows.length).toBe(4);
-    expect(leaseVsBuild.status).toBe("build_beats_lease");
-    // Prospector: lease 140k + 500k deposit = 640k vs BOM 5*45k + 2*52k = 329k -> frees 311k cash!
+    // Prospector: lease 140k + 500k deposit = 640k vs 5*45k + 2*52k = 329k of bulk materials
     expect(leaseVsBuild.prospectorRow?.leaseUpfrontCashMinor).toBe(640_000);
     expect(leaseVsBuild.prospectorRow?.buildFinishedBomMinor).toBe(329_000);
-    expect(leaseVsBuild.prospectorRow?.upfrontCashSavedByBuildingMinor).toBe(311_000);
     expect(leaseVsBuild.prospectorRow?.leasePreviewCommand).toBe("+tv/lease");
     expect(leaseVsBuild.prospectorRow?.yardQuoteCommand).toBe("+yard/quote tv_prospector");
-    // Escort: lease 250k + 1.5M = 1.75M vs BOM 3*45k + 1*52k = 187k -> frees 1,563k cash!
-    expect(leaseVsBuild.bestBuildWin?.hullId).toBe("tv_escort");
-    expect(leaseVsBuild.bestBuildWin?.breakEvenTermsFinished).toBe(1);
 
     // Bid vs Personal Ask with active 25% Co-op charter (metals ref 200cr, volatiles ref 100cr):
     const coop = parseCoopStatementLines([
@@ -5569,8 +5559,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drayOrd.lines[0]!.missingUnits).toBe(5);
     expect(drayOrd.missingReloadBuyCostMinor).toBe(125_000); // 5 * 25,000
     expect(drayOrd.lines[0]!.worksBatchInputMinor).toBe(55_000); // 40k + 5k + 10k
-    expect(drayOrd.lines[0]!.worksBatchMarketValueMinor).toBe(600_000); // 24 * 25k
-    expect(drayOrd.lines[0]!.worksBatchSavingsMinor).toBe(545_000);
     expect(drayOrd.topBuyPreviewCommand).toBe("+market/buy pd_box 5");
     expect(drayOrd.topCraftQuoteCommand).toBe("+works/quote pd_box");
 
@@ -5635,7 +5623,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const plants = buildRefitPlantAndCoreBudgetAdvisor(trade);
     expect(plants.plantRows.length).toBe(4);
     expect(plants.coreTiers.length).toBe(3);
-    expect(plants.status).toBe("craft_ready_now");
+    expect(plants.status).toBe("inputs_ready");
     expect(plants.craftableNowCount).toBe(3); // light, vehicle, walker all craftable from stowed 3 alloys + 2 parts + 2 carbon!
     // plant_light: inputs 40k + 5k = 45k for 5 units (2.5M retail -> 2,455,000 savings / 60 WU = 40,916 minor/WU!)
     expect(plants.topPlantCraftRow?.recipeId).toBe("plant_light");
@@ -5841,11 +5829,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // 1. Entanglement Relay Service Tariff & Payback
     const relay = buildRelayServiceTariffAdvisor(trade);
     expect(relay.pairInputBomMinor).toBe(170_000); // 2*40k + 90k
-    expect(relay.sovereignPaybackDays).toBe(4); // ceil(170k / 50k)
-    expect(relay.priorityPaybackDays).toBe(17); // ceil(170k / 10k)
-    expect(relay.standardPaybackDays).toBe(68); // ceil(170k / 2.5k)
-    expect(relay.retailPriorityDispatchesToPayback).toBe(340); // ceil(170k / 500)
-    expect(relay.status).toBe("pair_bom_funded");
     expect(relay.relayPairCommand).toBe("+relaypair");
     expect(relay.relayStockCommand).toBe("+relaypair");
     expect(relay.relayFleetCommand).toBe("+relayfleet");
@@ -5962,7 +5945,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ammoPlan.lineTankFullLoadMarketMinor).toBe(650_000); // 40*150cr + 20*25cr = 6,500cr
     expect(ammoPlan.heavyTankFullLoadMarketMinor).toBe(1_550_000); // 6,000 + 500 + 9,000 = 15,500cr
     expect(ammoPlan.bestCraftAmmo.batchSavingsMinor).toBe(545_000); // 600k - 55k
-    expect(ammoPlan.status).toBe("works_craft_saves");
+    expect(ammoPlan.status).toBe("restock");
     expect(ammoPlan.quoteWorksCommand).toBe(`+works/quote ${ammoPlan.bestCraftAmmo.worksRecipeId}`);
     expect(ammoPlan.checkMarketCommand).toBe("+market");
     expect(ammoPlan.checkBayCommand).toBe("+bay ship");
@@ -6102,7 +6085,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // 2. Heavy Recovery & Salvage Fleet Comparison
     const recPlan = buildHeavyRecoveryFleetAdvisor({
       venueId: "ceres",
-      creditsMinor: 6_000_000, // 60,000cr -> covers Tycho Crawler BOM (100*400 + 34*400 = 53,600cr = 5.36M minor)!
+      creditsMinor: 6_000_000, // 60,000cr is more than the Crawler's bulk materials (53,600cr), and still short of her bill
       asks: [
         { listingId: 1, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 500 },
         { listingId: 2, goodId: "industrial_parts", unitPriceMinor: 40_000, quantity: 200 },
@@ -6112,10 +6095,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(recPlan.wreckerLeaseMinor).toBe(1_120_000);
     expect(recPlan.tychoCrawlerBomMinor).toBe(5_360_000);
     expect(recPlan.tychoLifterBomMinor).toBe(23_520_000); // (441 + 147) * 40k
-    expect(recPlan.fullTychoPairBomMinor).toBe(28_880_000);
-    expect(recPlan.status).toBe("crawler_funded");
-    expect(recPlan.cashCoversCrawlerBom).toBe(true);
-    expect(recPlan.cashCoversFullTychoPair).toBe(false);
+    expect(recPlan.status).toBe("wrecker_lease_funded");
     expect(recPlan.checkSalvageCommand).toBe("+salvage");
     expect(recPlan.quoteCrawlerCommand).toBe("+yard/quote tycho_crawler");
     expect(recPlan.checkTvCommand).toBe("+tv");
@@ -6270,12 +6250,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const stickneyYard = buildShipyardHullCommissionScheduler({
       venueId: "stickney",
-      creditsMinor: 30_000_000, // 300,000cr -> covers tycho_lifter (235,200cr)
+      creditsMinor: 30_000_000, // 300,000cr is more than tycho_lifter's bulk materials (235,200cr), and no verdict
     });
     expect(stickneyYard.localYardCapability).toBe("heavy");
     expect(stickneyYard.status).toBe("heavy_yard_ready");
     expect(stickneyYard.eligibleHereCount).toBe(14);
-    expect(stickneyYard.recommendedHullId).toBe("tycho_lifter");
+    expect(stickneyYard.recommendedHullId).toBe("tv_escort");
     const lifterRow = stickneyYard.rows.find((r) => r.hullId === "tycho_lifter")!;
     expect(lifterRow.bomCostMinor).toBe(23_520_000); // (441+147)*40,000 = 235,200cr
     expect(lifterRow.leadTimeDaysTenths).toBe(300); // 720 WU = 30.0d
@@ -6289,9 +6269,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       creditsMinor: 500_000, // 5,000cr
     });
     expect(mounts.rows).toHaveLength(5);
-    expect(mounts.bestProfitPerWuRecipeId).toBe("mount_mg");
-    expect(mounts.highestBatchNetRecipeId).toBe("mount_laser");
-    expect(mounts.status).toBe("works_profit_ready");
+    expect(mounts.topPerWuRecipeId).toBe("mount_mg");
+    expect(mounts.topBatchRecipeId).toBe("mount_laser");
     expect(mounts.beamArmorMultiplierPct).toBe(20);
     expect(mounts.beamInternalMultiplierPct).toBe(100);
     expect(mounts.laserHeatPerShot).toBe(20);
@@ -6301,13 +6280,13 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mg.bomCostMinor).toBe(40_000); // 1 industrial_part = 400cr
     expect(mg.sellableQty).toBe(4); // the port buys 4 of the 10
     expect(mg.batchBuybackMinor).toBe(600_000); // 4 * 1,500cr = 6,000cr
-    expect(mg.batchNetProfitMinor).toBe(560_000); // +5,600cr
-    expect(mg.profitPerWuMinor).toBe(23_333); // ~233.33cr/WU
+    expect(mg.batchOverInputsMinor).toBe(560_000); // 5,600cr before the works fee
+    expect(mg.overInputsPerWuMinor).toBe(23_333); // ~233.33cr/WU
 
     const laser = mounts.rows.find((r) => r.recipeId === "mount_laser")!;
     expect(laser.bomCostMinor).toBe(250_000); // 2*400 + 2*400 + 900 = 2,500cr
     expect(laser.batchBuybackMinor).toBe(2_160_000); // 21,600cr
-    expect(laser.batchNetProfitMinor).toBe(1_910_000); // +19,100cr
+    expect(laser.batchOverInputsMinor).toBe(1_910_000); // 19,100cr before the works fee
     expect(mounts.quoteTopMarginCommand).toBe("+works/quote mount_mg");
     expect(mounts.quoteLaserMountCommand).toBe("+works/quote mount_laser");
     expect(mounts.checkBayCommand).toBe("+bay ship");
@@ -6353,8 +6332,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(relay.stage2AdditionalBomMinor).toBe(180_000); // 2*90k = 1,800cr
     expect(relay.totalChainBomMinor).toBe(350_000); // 3,500cr total
     expect(relay.totalChainWorkUnits).toBe(168); // 7.0d
-    expect(relay.paybackDaysVsPriority).toBe(35); // 3,500 / 100
-    expect(relay.paybackDaysVsSovereign).toBe(7); // 3,500 / 500
     expect(relay.nodes).toHaveLength(5);
     expect(relay.titanHasPublicRelay).toBe(false);
     expect(relay.checkRelayPairCommand).toBe("+relaypair");
@@ -6370,20 +6347,19 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     });
     expect(plants.rows).toHaveLength(4);
     expect(plants.nonBuildablePlantCount).toBe(2);
-    expect(plants.bestProfitPerWuRecipeId).toBe("plant_light");
-    expect(plants.status).toBe("works_plant_ready");
+    expect(plants.topPerWuRecipeId).toBe("plant_light");
 
     const light = plants.rows.find((r) => r.recipeId === "plant_light")!;
     expect(light.bomCostMinor).toBe(44_500); // 400 + 45 = 445cr
     expect(light.sellableQty).toBe(4); // the port buys 4 of the 5
     expect(light.batchBuybackMinor).toBe(1_200_000); // 4 * 3,000cr = 12,000cr
-    expect(light.batchNetProfitMinor).toBe(1_155_500); // +11,555cr
-    expect(light.profitPerWuMinor).toBe(19_258); // ~192.58cr/WU
+    expect(light.batchOverInputsMinor).toBe(1_155_500); // 11,555cr before the works fee
+    expect(light.overInputsPerWuMinor).toBe(19_258); // ~192.58cr/WU
 
     const hauler = plants.rows.find((r) => r.recipeId === "plant_hauler")!;
     expect(hauler.bomCostMinor).toBe(1_329_000); // 25*40k + 8*40k + 2*4.5k = 13,290cr
-    expect(hauler.batchNetProfitMinor).toBe(471_000); // 18,000 - 13,290 = 4,710cr
-    expect(hauler.profitPerWuMinor).toBe(981); // ~9.81cr/WU
+    expect(hauler.batchOverInputsMinor).toBe(471_000); // 18,000 - 13,290 = 4,710cr before the works fee
+    expect(hauler.overInputsPerWuMinor).toBe(981); // ~9.81cr/WU
     expect(plants.quoteTopPlantCommand).toBe("+works/quote plant_light");
     expect(plants.quoteVehiclePlantCommand).toBe("+works/quote plant_vehicle");
     expect(plants.checkBayCommand).toBe("+bay ship");
@@ -6418,7 +6394,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ord.corvetteFullReloadVendorMinor).toBe(4_940_000); // 3k + 14.4k + 32k = 49,400cr
     const torp = ord.rows.find((r) => r.recipeId === "torpedo")!;
     expect(torp.batchRefValueMinor).toBe(800_000); // 2 * 4,000cr = 8,000cr
-    expect(torp.savingsPct).toBe(92); // 92.4% -> 92
     expect(ord.quotePdBoxCommand).toBe("+works/quote pd_box");
     expect(ord.quoteTorpedoCommand).toBe("+works/quote torpedo");
     expect(ord.checkBayCommand).toBe("+bay ship");
