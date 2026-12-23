@@ -9,6 +9,7 @@ import { GUIDED_TOUR_KEYS, guidedStepNumber } from "../stores/quests.svelte";
 import { tacsimAudio } from "./audio";
 import {
   AVATAR_GEAR,
+  avatarAccessories,
   avatarBangsShow,
   avatarHairShape,
   avatarHeadCover,
@@ -310,7 +311,7 @@ export function createArticulatedSuitRig(
   const visorOn = avatar ? (avatar.gear & AVATAR_GEAR.Visor) !== 0 : true;
   const backpackOn = avatar ? (avatar.gear & AVATAR_GEAR.Backpack) !== 0 : true;
   const outerLayerOn = avatar ? (avatar.gear & AVATAR_GEAR.OuterLayer) !== 0 : false;
-  const accessoriesOn = avatar ? (avatar.gear & AVATAR_GEAR.Accessories) !== 0 : false;
+  const accessories = avatar ? avatarAccessories(avatar) : [];
   const weathered = avatar ? (avatar.gear & AVATAR_GEAR.Weathered) !== 0 : false;
   const sleekFrame =
     avatar?.archetype === "astra" ||
@@ -377,6 +378,13 @@ export function createArticulatedSuitRig(
   const rightPauldron = new THREE.Mesh(new THREE.BoxGeometry(sleekFrame ? 0.12 : 0.16, 0.13, 0.22), trimMat);
   rightPauldron.position.set(pauldronX, 0.49, 0);
   torso.add(rightPauldron);
+
+  if (accessories.includes("belts")) {
+    const belts = new THREE.Mesh(new THREE.BoxGeometry(torsoW + 0.02, 0.07, sleekFrame ? 0.27 : 0.31), trimMat);
+    belts.name = "avatar_belts";
+    belts.position.set(0, 0.04, 0);
+    torso.add(belts);
+  }
 
   if (backpackOn) {
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.36, 0.14), darkMat);
@@ -514,10 +522,19 @@ export function createArticulatedSuitRig(
       head.add(bangs);
     }
 
-    if (accessoriesOn && avatar.archetype === "astra" && headCover === "none") {
+    if (accessories.includes("earrings")) {
+      for (const x of [-0.15, 0.15]) {
+        const earring = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), trimMat);
+        earring.name = "avatar_earring";
+        earring.position.set(x, 0.05, 0.03);
+        head.add(earring);
+      }
+    }
+
+    if (accessories.includes("head ornament")) {
       const ornament = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.04), visorMat);
       ornament.name = "avatar_head_accessory";
-      ornament.position.set(0, 0.26, 0.04);
+      ornament.position.set(0, 0.26, 0.09);
       head.add(ornament);
     }
   }
@@ -555,6 +572,12 @@ export function createArticulatedSuitRig(
     const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.29, 0.105), darkMat);
     forearm.position.set(0, -0.145, 0);
     elbow.add(forearm);
+    if (accessories.includes("bracers")) {
+      const bracer = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.13, 0.125), trimMat);
+      bracer.name = "avatar_bracer";
+      bracer.position.set(0, -0.19, 0);
+      elbow.add(bracer);
+    }
 
     shoulder.add(elbow);
     torso.add(shoulder);

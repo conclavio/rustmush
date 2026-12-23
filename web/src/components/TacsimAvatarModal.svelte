@@ -4,6 +4,7 @@
     ACCENT_SWATCHES,
     AVATAR_ARCHETYPES,
     AVATAR_GEAR,
+    avatarAccessories,
     avatarBangsShow,
     avatarHairShape,
     avatarHeadCover,
@@ -58,7 +59,7 @@
   const visorOn = $derived((draft.gear & AVATAR_GEAR.Visor) !== 0);
   const backpackOn = $derived((draft.gear & AVATAR_GEAR.Backpack) !== 0);
   const outerLayerOn = $derived((draft.gear & AVATAR_GEAR.OuterLayer) !== 0);
-  const accessoriesOn = $derived((draft.gear & AVATAR_GEAR.Accessories) !== 0);
+  const accessories = $derived(avatarAccessories(draft));
   const archInfo = $derived(
     AVATAR_ARCHETYPES.find((a) => a.id === draft.archetype) ?? AVATAR_ARCHETYPES[1]!,
   );
@@ -166,6 +167,13 @@
           <rect x="70" y="92" width="40" height="24" rx="6" fill={trimFill} opacity="0.72" />
           <rect x={archInfo.isFemale ? 48 : 42} y="86" width="14" height="52" rx="6" fill={suitFill} />
           <rect x={archInfo.isFemale ? 118 : 124} y="86" width="14" height="52" rx="6" fill={suitFill} />
+          {#if accessories.includes("belts")}
+            <rect class="av-belts" x={archInfo.isFemale ? 62 : 56} y="132" width={archInfo.isFemale ? 56 : 68} height="8" rx="2" fill={trimFill} />
+          {/if}
+          {#if accessories.includes("bracers")}
+            <rect class="av-bracer" x={archInfo.isFemale ? 47 : 41} y="116" width="16" height="13" rx="3" fill={trimFill} />
+            <rect class="av-bracer" x={archInfo.isFemale ? 117 : 123} y="116" width="16" height="13" rx="3" fill={trimFill} />
+          {/if}
           {#if outerLayerOn && draft.archetype === "astra"}
             <path d="M58 84 Q90 98 122 84 L118 98 Q90 110 62 98 Z" fill={accentFill} opacity="0.85" />
           {:else if outerLayerOn && (draft.archetype === "cyber_m" || draft.archetype === "cyber_f")}
@@ -192,8 +200,12 @@
               <circle cx="82" cy="56" r="3" fill={eyeFill} />
               <circle cx="98" cy="56" r="3" fill={eyeFill} />
             {/if}
-            {#if accessoriesOn && draft.archetype === "astra" && headCover === "none"}
-              <rect x="72" y="28" width="36" height="5" rx="2.5" fill={accentFill} />
+            {#if accessories.includes("earrings")}
+              <circle class="av-earring" cx="67" cy="64" r="3" fill={trimFill} />
+              <circle class="av-earring" cx="113" cy="64" r="3" fill={trimFill} />
+            {/if}
+            {#if accessories.includes("head ornament")}
+              <rect class="av-ornament" x="72" y="28" width="36" height="5" rx="2.5" fill={accentFill} />
             {/if}
           {:else}
             <circle cx="90" cy="54" r="24" fill={suitFill} stroke={accentFill} stroke-opacity="0.5" stroke-width="1.5" />

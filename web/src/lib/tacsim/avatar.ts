@@ -279,6 +279,16 @@ export function avatarHeadCover(p: AvatarProfile): "none" | "helmet" | "mask" | 
   return p.archetype === "cyber_m" || p.archetype === "cyber_f" ? "mask" : "helmet";
 }
 
+/** The small pieces that show, by the names that the game's line has for them. A helmet and a hood cover those of the head. */
+export function avatarAccessories(p: AvatarProfile): ReadonlyArray<"belts" | "bracers" | "earrings" | "head ornament"> {
+  if ((p.gear & AVATAR_GEAR.Accessories) === 0) return [];
+  if (p.archetype === "cyber_m") return ["belts", "bracers"];
+  if (p.archetype === "cyber_f") return ["belts", "earrings"];
+  if (avatarHeadCover(p) !== "none") return [];
+  if (p.archetype === "astra") return ["head ornament"];
+  return p.archetype === "trooper_f" ? ["earrings"] : [];
+}
+
 /** What hangs behind the head. */
 export function avatarHairShape(p: AvatarProfile): "short" | "back" | "long" | "ponytail" {
   if (p.archetype === "trooper_m") return p.hair === 4 || p.hair === 7 ? "back" : "short";

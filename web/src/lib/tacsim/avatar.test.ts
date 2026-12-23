@@ -134,6 +134,35 @@ describe("the sample of looks (CL.14a)", () => {
     }
   });
 
+  it("shows each small piece that the game's line names, and no other, in 3D and in the preview", () => {
+    const store = new TacsimPortStore({ hasPanel: () => true, subscribePanel: () => true, sendCommand: () => {}, selfCharacterId: () => "#10" });
+    const app = { tacsim: store } as unknown as GameApp;
+    for (const { typed, line } of LOOKS.looks) {
+      const look = parseAvatarSpec(typed)!;
+      const { root } = createArticulatedSuitRig(0, 0, look);
+      root.updateMatrixWorld(true);
+      store.selfAvatar = look;
+      const { container, unmount } = render(TacsimAvatarModal, { props: { app, onClose: vi.fn() } });
+      for (const [words, mesh, shape] of [
+        ["belts", "avatar_belts", ".av-belts"],
+        ["bracers", "avatar_bracer", ".av-bracer"],
+        ["earrings", "avatar_earring", ".av-earring"],
+        ["a head ornament", "avatar_head_accessory", ".av-ornament"],
+      ] as const) {
+        const named = line.includes(words);
+        const piece = root.getObjectByName(mesh);
+        expect(piece !== undefined, `${typed}: ${words}`).toBe(named);
+        expect(container.querySelector(shape) !== null, `${typed}: ${words}`).toBe(named);
+        if (!piece) continue;
+        // Nothing is before it, for who stands in front.
+        const at = piece.getWorldPosition(new THREE.Vector3());
+        const ray = new THREE.Raycaster(new THREE.Vector3(at.x, at.y, at.z + 2), new THREE.Vector3(0, 0, -1));
+        expect(ray.intersectObject(root, true)[0]?.object.name, typed).toBe(mesh);
+      }
+      unmount();
+    }
+  });
+
   it("shows both parts of what people read, in the window and on the sheet, and saves only the player's own", async () => {
     const sent: string[] = [];
     const store = new TacsimPortStore({
