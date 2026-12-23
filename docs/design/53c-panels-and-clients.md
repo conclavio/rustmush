@@ -472,8 +472,10 @@ would tell them. New sample file `party.json`.
   feeds.
 - Somebody invited is told only when their own row comes, goes or reads differently, and not of every write. Else the
   hint would say that somebody else was invited or joined.
-- The rules for a request, the header and the list are written a second time in `panel.rs`, because neither crate can
-  use the other's. `the_party_feed_answers_by_the_rules_of_the_port_feeds` in `mush-server` holds the two together.
+- The rules for a request, the header, the list and the size of a frame are written a second time in `panel.rs`,
+  because neither crate can use the other's. Two tests in `mush-server` hold them together,
+  `the_party_feed_answers_by_the_rules_of_the_port_feeds` and
+  `the_party_feed_cuts_its_lists_by_the_rules_of_the_port_feeds`.
 
 ### 3.11 CL.28 — `port.finance`
 

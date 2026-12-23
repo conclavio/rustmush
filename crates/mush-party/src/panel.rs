@@ -17,11 +17,12 @@
 //!
 //! ## What is copied from the port feeds
 //!
-//! The rules for a request, the header and the shape of a list are those of
-//! `crates/tacsim/src/port_feed_wire.rs`. This crate has no edge to a game crate, and `mush-core`
-//! does not have them, so they stand here a second time.
-//! `the_party_feed_answers_by_the_rules_of_the_port_feeds` in
-//! `crates/mush-server/tests/split_boundary/boot_parity.rs` puts the same requests to both.
+//! The rules for a request, the header, the shape of a list, the most bytes of a frame and the cut of
+//! its longest list to that are those of `crates/tacsim/src/port_feed_wire.rs`. This crate has no edge
+//! to a game crate, and `mush-core` does not have them, so they stand here a second time. Two tests in
+//! `crates/mush-server/tests/split_boundary/boot_parity.rs` hold both to them:
+//! `the_party_feed_answers_by_the_rules_of_the_port_feeds` and
+//! `the_party_feed_cuts_its_lists_by_the_rules_of_the_port_feeds`.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
