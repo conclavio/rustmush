@@ -55,6 +55,7 @@
     evaluateGroundChartSites,
     formatMinorCredits,
     resolveSurfaceReadingOreMarket,
+    oreSaleMinor,
     resolveWashFamilyOreMarket,
   } from "$lib/tacsim/trade";
   import { expandRows } from "$lib/stores/map.svelte";
@@ -574,7 +575,7 @@
       remToFillT > 0 && unitCapT > 0 ? Math.ceil(remToFillT / unitCapT) : 0;
     const fleetValueCr =
       siteOreMarket && siteOreMarket.bestBidMinor > 0 && fleetLoadedT > 0
-        ? Math.round((fleetLoadedT * siteOreMarket.bestBidMinor) / 100)
+        ? Math.round(oreSaleMinor(siteOreMarket, fleetLoadedT) / 100)
         : 0;
     return {
       fleetLoadedT,
@@ -876,7 +877,7 @@
     const refMarket = siteOreMarket ?? washFamilyOreMarket;
     const estFloorWorkCr =
       remainingFloorT > 0 && refMarket && refMarket.bestBidMinor > 0
-        ? Math.round((remainingFloorT * refMarket.bestBidMinor) / 100)
+        ? Math.round(oreSaleMinor(refMarket, remainingFloorT) / 100)
         : 0;
     return {
       claimCount: orderedClaims.length,

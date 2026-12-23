@@ -8,15 +8,20 @@ import { describe, expect, it } from "vitest";
 import {
   buildBidVsAskNetProceedsAdvisor,
   buildCorridorPassengerDirectoryAdvisor,
+  buildExportFaucetDemandSinkAdvisor,
   buildFuelBunkeringAdvisor,
   buildGovernedCoreDieChainAdvisor,
+  buildHeavyRecoveryFleetAdvisor,
   buildHullResaleReadinessAdvisor,
+  buildHullSelfSmeltAdvisor,
   buildJobAndTradeStackPlan,
   buildModuleCraftVsBuyAdvisor,
   buildOrbitalClusterMiningPlanner,
   buildPolityCustomsDutyAdvisor,
   buildProcessMillFeedstockAdvisor,
   buildRelayTrunkCoverageAtlas,
+  buildRigLeaseVsBuildAdvisor,
+  buildShipyardHullCommissionScheduler,
   buildSupplyChainBottleneckAdvisor,
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildWorkshopLaborScheduleAdvisor,
@@ -34,7 +39,10 @@ import {
   emptyPortTradeSnapshot,
   evaluateOrbitalOreHoldReturn,
   evaluateSailingPlanPnl,
+  oreSaleMinor,
   personalListingFeeMinor,
+  resolveSpectralOreMarket,
+  resolveWashFamilyOreMarket,
 } from "./trade";
 
 const read = (path: string): string => readFileSync(resolve(__dirname, "../../../../crates/tacsim", path), "utf8");
@@ -461,5 +469,76 @@ describe("the mill's advice on the orbital ore card", () => {
 
   it("does not mill for a bid that takes only a tonne (B-334)", () => {
     expect(advice({ metal_ore: 100 }, 1)).toMatchObject({ refinedUpliftMinor: 0, recommendedWorksCommand: null });
+  });
+});
+
+describe("one cheap listing (B-041)", () => {
+  type Trade = NonNullable<Parameters<typeof buildFuelBunkeringAdvisor>[0]>;
+  const ask = (goodId: string, quantity: number, unitPriceMinor: number) => ({ listingId: quantity, goodId, quantity, unitPriceMinor });
+  const askQuote = (port: string, bestAskMinor: number, askQty: number) => ({
+    venue: port, portId: port, portName: port, bestBidMinor: null, bidQty: 0, bestAskMinor, askQty, isCurrentPort: false,
+  });
+
+  it("does not price a whole bill of goods", () => {
+    // A tonne at 1 cr beside the house's stock at 450 cr.
+    const trade: Trade = {
+      venueId: "ceres",
+      asks: [ask("structural_alloys", 1, 100), ask("structural_alloys", 7_000, 45_000), ask("industrial_parts", 7_000, 52_000)],
+    };
+    const bill = (alloys: number, parts: number) => 100 + (alloys - 1) * 45_000 + parts * 52_000;
+    expect(buildRigLeaseVsBuildAdvisor(trade).prospectorRow!.buildFinishedBomMinor).toBe(bill(5, 2));
+    expect(buildHullSelfSmeltAdvisor(trade).bestProspectorRow!.buyFinishedBomMinor).toBe(bill(5, 2));
+    const dray = buildShipyardHullCommissionScheduler(trade).rows.find((row) => row.hullId === "dray")!;
+    expect(dray.bomCostMinor).toBe(bill(dray.alloysQty, dray.partsQty));
+    expect(buildHeavyRecoveryFleetAdvisor(trade).tychoCrawlerBomMinor).toBeGreaterThan(5_000_000);
+  });
+
+  it("goes on to the other ports, and to the reference price past what they have", () => {
+    const trade: Trade = {
+      venueId: "ceres",
+      asks: [ask("structural_alloys", 1, 100)],
+      marketBulletins: { byGood: { structural_alloys: [askQuote("stickney", 45_000, 2)], industrial_parts: [askQuote("stickney", 52_000, 9)] } },
+    };
+    const reference = GOODS.find((good) => good.id === "structural_alloys")!.reference_major * 100;
+    expect(buildRigLeaseVsBuildAdvisor(trade).prospectorRow!.buildFinishedBomMinor).toBe(100 + 2 * 45_000 + 2 * reference + 2 * 52_000);
+  });
+
+  it("does not price a day's trade", () => {
+    const quotes = { metals: [askQuote("ceres", 100, 1), askQuote("luna", 20_000, 4_000)] };
+    const mill = buildProcessMillFeedstockAdvisor({ venueId: "stickney", marketBulletins: { byGood: quotes } } as Trade);
+    const row = mill.rows.find((r) => r.id === "stickney_metals")!;
+    expect(row.sourceAskMinor).toBe(Math.round((100 + 39 * 20_000) / 40));
+    const boards = { instrument_boards: [askQuote("stickney", 100, 1), askQuote("luna", 90_000, 4_000)] };
+    const sink = buildExportFaucetDemandSinkAdvisor({ venueId: "ceres", marketBulletins: { byGood: boards } } as Trade).rows.find(
+      (r) => r.goodSlug === "instrument_boards" && r.portId === "deimos",
+    )!;
+    expect(sink.cheapestAskMinor).toBe(Math.round((100 + (sink.perIcDay - 1) * 90_000) / sink.perIcDay));
+  });
+
+  it("does not fill the tank", () => {
+    const fuel = (asks: ReturnType<typeof ask>[], elsewhere: ReturnType<typeof askQuote>[] = []) =>
+      buildFuelBunkeringAdvisor({
+        venueId: "stickney", clearedVenues: ["ceres"], asks,
+        stowage: { propellantKg: 20_000, propellantMaxKg: 80_000, provisionsCrewDays: 120, provisionsMaxCrewDays: 120 },
+        marketBulletins: { byGood: { propellant: elsewhere } },
+      } as Trade);
+    const mixed = fuel([ask("propellant", 1, 100), ask("propellant", 500, 6_000)]);
+    expect(mixed.advisoryNote).toContain("all 60t (3,541cr)");
+    // Only what is for sale here is ordered.
+    expect(fuel([ask("propellant", 5, 6_000)])).toMatchObject({ buyFuelCommand: "+market/buy propellant 5" });
+    // Another port's tonne at 1 cr is no cheaper place to fill 60 t.
+    expect(fuel([ask("propellant", 500, 6_000)], [askQuote("ceres", 100, 1)])).toMatchObject({ verdict: "bunker_now", fuelFillSavingsMinor: 0 });
+    expect(fuel([ask("propellant", 500, 6_000)], [askQuote("ceres", 4_000, 500)])).toMatchObject({ localFuelMarkupPct: 50, fuelFillSavingsMinor: 120_000 });
+  });
+
+  it("does not count more ore than the best bid takes", () => {
+    const trade = {
+      marketBulletins: { byGood: { strategic_ore: [bidQuote("stickney", 70_000, 12)], metal_ore: [bidQuote("ceres", 7_000, 240)] } },
+    } as unknown as Parameters<typeof resolveWashFamilyOreMarket>[1];
+    expect(oreSaleMinor(resolveWashFamilyOreMarket("strategic", trade, null)!, 86)).toBe(12 * 70_000);
+    expect(oreSaleMinor(resolveSpectralOreMarket("M-TYPE", trade)!, 86)).toBe(12 * 70_000);
+    expect(oreSaleMinor(resolveSpectralOreMarket("M-TYPE", trade)!, 5)).toBe(5 * 70_000);
+    // Without a bulletin there is only a reference price, which has no limit.
+    expect(oreSaleMinor(resolveSpectralOreMarket("M-TYPE", null)!, 86)).toBe(86 * 70_000);
   });
 });

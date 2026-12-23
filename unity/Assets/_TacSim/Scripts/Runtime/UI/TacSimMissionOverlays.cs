@@ -3411,7 +3411,7 @@ namespace TacSim.UI
                 if (laserYield > 0 && !string.IsNullOrEmpty(laserFam) && _tradeState != null &&
                     _tradeState.TryResolveWashFamilyOreMarket(laserFam, out var lq) && lq.BestBidMinor > 0)
                 {
-                    long estCr = (long)Math.Round((lq.BestBidMinor * laserYield) / 100.0);
+                    long estCr = (long)Math.Round((lq.BestBidMinor * Math.Min(laserYield, lq.WantedQty)) / 100.0);
                     string portPart = !string.IsNullOrEmpty(lq.BestPortLabel) ? $" @ {lq.BestPortLabel}" : string.Empty;
                     valPart = $" (~{estCr:0}cr{portPart})";
                 }
@@ -3596,7 +3596,7 @@ namespace TacSim.UI
                     spectralTxt = $" [{specVal.SpectralCode}: {specVal.CompositionSummary} · {specVal.TopOreLabel} {specVal.BestBidMinor / 100}cr/t @ {specVal.BestPortLabel}]";
                     if (!holdFull && freeT > 0 && specVal.BestBidMinor > 0)
                     {
-                        long estUpsideCr = (long)Math.Round((freeT * (double)specVal.BestBidMinor) / 100.0);
+                        long estUpsideCr = (long)Math.Round((Math.Min(freeT, specVal.WantedQty) * (double)specVal.BestBidMinor) / 100.0);
                         upsideOrAlertTxt = $" · Free Hold Upside: ~{estUpsideCr:0}cr";
                     }
                 }

@@ -17993,34 +17993,54 @@ namespace TacSim.UI
             ("dray", "Dray carrier", 163, 55, 288)
         };
 
-        private static long ResolveGoodAskMinorWithRef(TacSimTradeAndShipState trade, string slug)
+        /// <summary>
+        /// The asks for <paramref name="slug"/> at this port, cheapest first, each with its units. A ship's rooms have no
+        /// exchange, so aboard it is the bulletin's row for the port where the ship is docked.
+        /// </summary>
+        private static List<PricedUnits> AsksHere(TacSimTradeAndShipState trade, string slug)
         {
-            long? best = null;
-            if (trade?.Listings != null)
+            var levels = new List<PricedUnits>();
+            if (trade == null) return levels;
+            foreach (var row in trade.Listings)
             {
-                for (int i = 0; i < trade.Listings.Count; i++)
-                {
-                    var l = trade.Listings[i];
-                    if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
-                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
-                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
-                    if (s == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
-                }
+                if (row == null || row.IsWantedBid || row.UnitPriceMinor <= 0L || row.Quantity <= 0) continue;
+                if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) == slug)
+                    levels.Add(new PricedUnits(row.UnitPriceMinor, row.Quantity));
             }
-            if (best.HasValue) return best.Value;
-            var bq = trade != null ? trade.GetBulletinQuotesForGood(slug) : null;
-            if (bq != null)
+            levels.Sort((a, b) => a.UnitMinor.CompareTo(b.UnitMinor));
+            if (levels.Count > 0) return levels;
+            string docked = trade.ActiveVenue.Length > 0 ? string.Empty : NormalizeSpreadPortKey(trade.ShipDockedPort);
+            foreach (var q in trade.GetBulletinQuotesForGood(slug) ?? new List<PortBulletinQuote>())
             {
-                for (int i = 0; i < bq.Count; i++)
-                {
-                    if (bq[i].BestAskMinor.HasValue && bq[i].BestAskMinor.Value > 0L)
-                    {
-                        if (!best.HasValue || bq[i].BestAskMinor.Value < best.Value) best = bq[i].BestAskMinor.Value;
-                    }
-                }
+                bool here = q.IsCurrentPort || (docked.Length > 0 && NormalizeSpreadPortKey(q.PortId, q.PortName) == docked);
+                if (here && q.BestAskMinor > 0L) levels.Add(new PricedUnits(q.BestAskMinor.Value, q.AskQuantity));
             }
-            if (best.HasValue) return best.Value;
-            return GoodRefMinor[slug];
+            return levels;
+        }
+
+        /// <summary>
+        /// What <paramref name="qty"/> units cost, down the asks here, then the other ports' best asks, and past them at
+        /// the reference price (53a B-041).
+        /// </summary>
+        private static long CostOfNeed(TacSimTradeAndShipState trade, string slug, int qty)
+        {
+            var book = AsksHere(trade, slug);
+            foreach (var port in OtherPortsSelling(trade, slug)) book.Add(port.Ask);
+            book.Add(new PricedUnits(GoodRefMinor[slug], int.MaxValue));
+            return PricedUnits.PriceFromBook(book, qty, out _);
+        }
+
+        /// <summary>
+        /// What each of <paramref name="qty"/> units costs down the cheapest known asks at any port, or null when none is
+        /// known (53a B-041).
+        /// </summary>
+        private static long? SourceUnitMinor(TacSimTradeAndShipState trade, string slug, int qty)
+        {
+            var book = AsksHere(trade, slug);
+            foreach (var port in OtherPortsSelling(trade, slug)) book.Add(port.Ask);
+            book.Sort((a, b) => a.UnitMinor.CompareTo(b.UnitMinor));
+            long total = PricedUnits.PriceFromBook(book, qty, out int filled);
+            return filled > 0 ? TacSimTradeAndShipState.RoundHalfUp(total / (double)filled) : (long?)null;
         }
 
         /// <summary>
@@ -18057,10 +18077,6 @@ namespace TacSim.UI
         public static HullSelfSmeltPlan BuildHullSelfSmeltAdvisor(TacSimTradeAndShipState trade)
         {
             var plan = new HullSelfSmeltPlan();
-            long alloysPrice = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
-            long partsPrice = ResolveGoodAskMinorWithRef(trade, "industrial_parts");
-            long metalOrePrice = ResolveGoodAskMinorWithRef(trade, "metal_ore");
-            long carbonOrePrice = ResolveGoodAskMinorWithRef(trade, "carbon_ore");
 
             bool oreIsLess = false;
             HullSelfSmeltRow prospRow = null;
@@ -18079,8 +18095,8 @@ namespace TacSim.UI
                 int worksWu = fitBatches * 6 + alloyBatches * 9 + metalsBatches * 2;
                 int allWu = worksWu + sp.YardWu;
 
-                long finishedBom = sp.AlloysQty * alloysPrice + sp.PartsQty * partsPrice;
-                long rawOreSmelt = metalOreT * metalOrePrice + carbonOreT * carbonOrePrice;
+                long finishedBom = CostOfNeed(trade, "structural_alloys", sp.AlloysQty) + CostOfNeed(trade, "industrial_parts", sp.PartsQty);
+                long rawOreSmelt = CostOfNeed(trade, "metal_ore", metalOreT) + CostOfNeed(trade, "carbon_ore", carbonOreT);
 
                 var row = new HullSelfSmeltRow
                 {
@@ -18168,7 +18184,7 @@ namespace TacSim.UI
                 for (int j = 0; j < sp.Inputs.Length; j++)
                 {
                     var ing = sp.Inputs[j];
-                    inCost += ing.Qty * ResolveGoodAskMinorWithRef(trade, ing.Good);
+                    inCost += CostOfNeed(trade, ing.Good, ing.Qty);
                     int have = onHand.TryGetValue(ing.Good, out int h) ? h : 0;
                     craftable = Math.Min(craftable, have / Math.Max(1, ing.Qty));
                 }
@@ -18302,9 +18318,7 @@ namespace TacSim.UI
                 for (int j = 0; j < sp.Inputs.Length; j++)
                 {
                     var ing = sp.Inputs[j];
-                    long uAsk = ResolveGoodAskMinorWithRef(trade, ing.Good);
-                    if (ing.Good == "instrument_boards" && uAsk == 10000L) uAsk = 90000L;
-                    inCost += ing.Qty * uAsk;
+                    inCost += CostOfNeed(trade, ing.Good, ing.Qty);
                     int have = onHand.TryGetValue(ing.Good, out int h) ? h : 0;
                     craftable = Math.Min(craftable, have / Math.Max(1, ing.Qty));
                 }
@@ -18391,19 +18405,6 @@ namespace TacSim.UI
             return plan;
         }
 
-        /// <summary>
-        /// The lowest ask for <paramref name="slug"/> at this port. A ship's rooms have no exchange, so aboard it is what
-        /// the bulletin gives for the port where the ship is docked.
-        /// </summary>
-        private static long? AskAtThisPort(TacSimTradeAndShipState trade, string slug)
-        {
-            long? ask = LowestLocalAskForGood(trade, slug);
-            if (ask.HasValue || trade == null || trade.ActiveVenue.Length > 0) return ask;
-            string here = NormalizeSpreadPortKey(trade.ShipDockedPort);
-            var quoted = trade.GetBulletinQuotesForGood(slug)?.Find(q => here.Length > 0 && NormalizeSpreadPortKey(q.PortId, q.PortName) == here);
-            return quoted?.BestAskMinor > 0L ? quoted.BestAskMinor : null;
-        }
-
         public static FuelBunkeringPlan BuildFuelBunkeringAdvisor(TacSimTradeAndShipState trade)
         {
             if (trade != null && trade.HasNoShip)
@@ -18427,25 +18428,30 @@ namespace TacSim.UI
 
             // Null means that there is no price to weigh and nothing to order (53a B-075). At an exchange nobody sells it;
             // aboard, the exchange is not read.
-            long? fuelHere = AskAtThisPort(trade, "propellant");
-            long? storesHere = AskAtThisPort(trade, "provisions");
+            var fuelAsks = AsksHere(trade, "propellant");
+            var storesAsks = AsksHere(trade, "provisions");
+            // What the asks here have of the need, and what that comes to (53a B-041).
+            long fuelFillMinor = PricedUnits.PriceFromBook(fuelAsks, fuelMissT, out int fuelFillT);
+            long storesFillMinor = PricedUnits.PriceFromBook(storesAsks, storesMiss, out int storesFill);
+            long? fuelHere = fuelFillT > 0 ? TacSimTradeAndShipState.RoundHalfUp(fuelFillMinor / (double)fuelFillT)
+                : fuelAsks.Count > 0 ? fuelAsks[0].UnitMinor : (long?)null;
             bool atExchange = !string.IsNullOrEmpty(trade?.ActiveVenue);
             const string notRead = "The prices here are not read: only a port's exchange shows them.";
             var fuelElsewhere = OtherPortsSelling(trade, "propellant");
-            var cheaper = fuelHere.HasValue && fuelElsewhere.Count > 0 && fuelElsewhere[0].AskMinor < fuelHere.Value ? fuelElsewhere[0] : null;
+            var cheaper = fuelElsewhere.Find(port => port.Ask.Quantity >= fuelMissT && port.Ask.UnitMinor < fuelHere);
             int markupPct = cheaper != null
-                ? TacSimTradeAndShipState.RoundHalfUpInt(((fuelHere.Value - cheaper.AskMinor) * 100.0) / cheaper.AskMinor)
+                ? TacSimTradeAndShipState.RoundHalfUpInt(((fuelHere.Value - cheaper.Ask.UnitMinor) * 100.0) / cheaper.Ask.UnitMinor)
                 : 0;
-            long savings = cheaper != null ? fuelMissT * (fuelHere.Value - cheaper.AskMinor) : 0L;
+            long savings = cheaper != null ? fuelMissT * (fuelHere.Value - cheaper.Ask.UnitMinor) : 0L;
 
             string NotHere(string words, PortAsk port, string unit) =>
                 words + (port != null
-                    ? $" {port.PortName} asks {FormatMinorCreditsCompact(port.AskMinor)}/{unit}."
+                    ? $" {port.PortName} asks {FormatMinorCreditsCompact(port.Ask.UnitMinor)}/{unit}."
                     : " No bulletin names a port that sells it.");
             string storesNote = storesMiss == 0
                 ? string.Empty
-                : (storesHere.HasValue
-                    ? $"Stores need {storesMiss} crew-days ({FormatMinorCreditsCompact(storesMiss * storesHere.Value)})."
+                : (storesAsks.Count > 0
+                    ? $"Stores need {storesMiss} crew-days ({FormatMinorCreditsCompact(storesFillMinor)}{(storesFill < storesMiss ? $" for the {storesFill} sold here" : string.Empty)})."
                     : (atExchange
                         ? NotHere("No stores are sold here.", WhereSold(trade, OtherPortsSelling(trade, "provisions")), "day")
                         : notRead));
@@ -18453,7 +18459,7 @@ namespace TacSim.UI
             string verdict;
             string verdictLabel;
             string fuelNote;
-            int buyFuelQty = fuelHere.HasValue ? fuelMissT : 0;
+            int buyFuelQty = fuelFillT;
             var fuelPort = cheaper;
             if (fuelMissT == 0)
             {
@@ -18479,24 +18485,24 @@ namespace TacSim.UI
             {
                 verdict = "bunker_now";
                 verdictLabel = "Bunker Full Here";
-                fuelNote = $"Cheap local propellant ({FormatMinorCreditsCompact(fuelHere.Value)}/t) — top up all {fuelMissT}t ({FormatMinorCreditsCompact(fuelMissT * fuelHere.Value)}) before sailing.";
+                fuelNote = $"Cheap local propellant ({FormatMinorCreditsCompact(fuelHere.Value)}/t) — top up {(buyFuelQty < fuelMissT ? "the" : "all")} {buyFuelQty}t{(buyFuelQty < fuelMissT ? " sold here" : string.Empty)} ({FormatMinorCreditsCompact(fuelFillMinor)}) before sailing.";
             }
             else if (markupPct > 25 && CorridorVenueWordSet.Contains(cheaper.PortId))
             {
                 verdict = "buy_minimum_only";
                 verdictLabel = $"Markup +{markupPct}% — Buy Min";
-                buyFuelQty = Math.Min(fuelMissT, Math.Max(1, Math.Min(20, (int)Math.Ceiling(fuelMaxT * 0.25))));
-                fuelNote = $"Local fuel ({FormatMinorCreditsCompact(fuelHere.Value)}/t) is +{markupPct}% above {cheaper.PortName} ({FormatMinorCreditsCompact(cheaper.AskMinor)}/t) — buy {buyFuelQty}t transit minimum here and save {FormatMinorCreditsCompact(savings)} bunkering at {cheaper.PortName}.";
+                buyFuelQty = Math.Min(buyFuelQty, Math.Max(1, Math.Min(20, (int)Math.Ceiling(fuelMaxT * 0.25))));
+                fuelNote = $"Local fuel ({FormatMinorCreditsCompact(fuelHere.Value)}/t) is +{markupPct}% above {cheaper.PortName} ({FormatMinorCreditsCompact(cheaper.Ask.UnitMinor)}/t) — buy {buyFuelQty}t transit minimum here and save {FormatMinorCreditsCompact(savings)} bunkering at {cheaper.PortName}.";
             }
             else
             {
                 verdict = "fair_local";
                 verdictLabel = "Fair Fuel Price";
-                fuelNote = $"Local propellant {FormatMinorCreditsCompact(fuelHere.Value)}/t (+{markupPct}% vs {cheaper.PortName}) — fill {fuelMissT}t ({FormatMinorCreditsCompact(fuelMissT * fuelHere.Value)}).";
+                fuelNote = $"Local propellant {FormatMinorCreditsCompact(fuelHere.Value)}/t (+{markupPct}% vs {cheaper.PortName}) — fill {buyFuelQty}t ({FormatMinorCreditsCompact(fuelFillMinor)}).";
             }
 
             string buyFuel = buyFuelQty > 0 ? $"+market/buy propellant {buyFuelQty}" : string.Empty;
-            string buyStores = storesHere.HasValue && storesMiss > 0 ? $"+market/buy provisions {storesMiss}" : string.Empty;
+            string buyStores = storesFill > 0 ? $"+market/buy provisions {storesFill}" : string.Empty;
             var notes = new List<string> { fuelNote };
             if (storesNote.Length > 0 && storesNote != fuelNote) notes.Add(storesNote);
             if (!atExchange && buyFuel.Length + buyStores.Length > 0) notes.Add("The exchange that sells it is ashore.");
@@ -18523,7 +18529,7 @@ namespace TacSim.UI
         {
             public string PortId;
             public string PortName;
-            public long AskMinor;
+            public PricedUnits Ask;
         }
 
         /// <summary>The other ports whose bulletin has <paramref name="slug"/> on offer, the cheapest first.</summary>
@@ -18535,9 +18541,9 @@ namespace TacSim.UI
             {
                 string portId = NormalizeSpreadPortKey(q.PortId, q.PortName);
                 if (q.IsCurrentPort || !(q.BestAskMinor > 0L) || portId == here) continue;
-                ports.Add(new PortAsk { PortId = portId, PortName = (string.IsNullOrWhiteSpace(q.PortName) ? q.PortId : q.PortName).Trim(), AskMinor = q.BestAskMinor.Value });
+                ports.Add(new PortAsk { PortId = portId, PortName = (string.IsNullOrWhiteSpace(q.PortName) ? q.PortId : q.PortName).Trim(), Ask = new PricedUnits(q.BestAskMinor.Value, q.AskQuantity) });
             }
-            ports.Sort((a, b) => a.AskMinor.CompareTo(b.AskMinor));
+            ports.Sort((a, b) => a.Ask.UnitMinor.CompareTo(b.Ask.UnitMinor));
             return ports;
         }
 
@@ -18656,10 +18662,9 @@ namespace TacSim.UI
         /// </summary>
         private static (long AlloysAsk, long BoardsAsk, long BlankInput, long PairInput) RelayInputCosts(TacSimTradeAndShipState trade)
         {
-            long alloys = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
-            long boards = ResolveGoodAskMinorWithRef(trade, "instrument_boards");
-            long blank = 2L * alloys + boards;
-            return (alloys, boards, blank, blank + 2L * boards);
+            long Boards(int qty) => CostOfNeed(trade, "instrument_boards", qty);
+            long alloys = CostOfNeed(trade, "structural_alloys", 2);
+            return (CostOfNeed(trade, "structural_alloys", 1), Boards(1), alloys + Boards(1), alloys + Boards(3));
         }
 
         public static RelayManufacturingPlan BuildRelayManufacturingAdvisor(TacSimTradeAndShipState trade)
@@ -18750,15 +18755,13 @@ namespace TacSim.UI
         public static RigLeaseVsBuildPlan BuildRigLeaseVsBuildAdvisor(TacSimTradeAndShipState trade)
         {
             var plan = new RigLeaseVsBuildPlan();
-            long alloysPrice = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
-            long partsPrice = ResolveGoodAskMinorWithRef(trade, "industrial_parts");
             RigLeaseVsBuildRow prosp = null;
 
             for (int i = 0; i < LeasableRigSpecs.Length; i++)
             {
                 var sp = LeasableRigSpecs[i];
                 long upfront = sp.LeaseFeeMinor + sp.DepositMinor;
-                long finishedBom = sp.AlloysQty * alloysPrice + sp.PartsQty * partsPrice;
+                long finishedBom = CostOfNeed(trade, "structural_alloys", sp.AlloysQty) + CostOfNeed(trade, "industrial_parts", sp.PartsQty);
                 var row = new RigLeaseVsBuildRow
                 {
                     HullId = sp.HullId,
@@ -19767,9 +19770,7 @@ namespace TacSim.UI
             }
 
             long sharedBatchInputMinor =
-                ResolveGoodAskMinorWithRef(trade, "structural_alloys") +
-                ResolveGoodAskMinorWithRef(trade, "carbon_ore") +
-                ResolveGoodAskMinorWithRef(trade, "volatiles");
+                CostOfNeed(trade, "structural_alloys", 1) + CostOfNeed(trade, "carbon_ore", 1) + CostOfNeed(trade, "volatiles", 1);
 
             long ResolveOrdnanceAsk(string slug, long refMinor)
             {
@@ -20091,10 +20092,6 @@ namespace TacSim.UI
                 }
             }
 
-            long alloysAsk = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
-            long partsAsk = ResolveGoodAskMinorWithRef(trade, "industrial_parts");
-            long carbonAsk = ResolveGoodAskMinorWithRef(trade, "carbon_ore");
-
             int haveAlloys = stowed.TryGetValue("structural_alloys", out int ha) ? ha : 0;
             int haveParts = stowed.TryGetValue("industrial_parts", out int hp) ? hp : 0;
             int haveCarbon = stowed.TryGetValue("carbon_ore", out int hc) ? hc : 0;
@@ -20103,7 +20100,8 @@ namespace TacSim.UI
             for (int i = 0; i < WavePRPlantSpecs.Length; i++)
             {
                 var spec = WavePRPlantSpecs[i];
-                long batchInput = spec.AlloysQty * alloysAsk + spec.PartsQty * partsAsk + spec.CarbonOreQty * carbonAsk;
+                long batchInput = CostOfNeed(trade, "structural_alloys", spec.AlloysQty)
+                    + CostOfNeed(trade, "industrial_parts", spec.PartsQty) + CostOfNeed(trade, "carbon_ore", spec.CarbonOreQty);
                 long unitCraft = batchInput / spec.OutputUnits;
                 long unitSav = Math.Max(0L, spec.RetailMinor - unitCraft);
                 long batchSav = Math.Max(0L, spec.RetailMinor * spec.OutputUnits - batchInput);
@@ -20787,34 +20785,6 @@ namespace TacSim.UI
                 }
             }
 
-            long ResolveCheapestAsk(string goodSlug)
-            {
-                long? best = null;
-                if (trade?.Listings != null)
-                {
-                    for (int i = 0; i < trade.Listings.Count; i++)
-                    {
-                        var l = trade.Listings[i];
-                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
-                        string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
-                        if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
-                        if (s == goodSlug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
-                    }
-                }
-                var quotes = trade != null ? trade.GetBulletinQuotesForGood(goodSlug) : null;
-                if (quotes != null)
-                {
-                    for (int i = 0; i < quotes.Count; i++)
-                    {
-                        var q = quotes[i];
-                        if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L && (!best.HasValue || q.BestAskMinor.Value < best.Value))
-                            best = q.BestAskMinor.Value;
-                    }
-                }
-                if (best.HasValue) return best.Value;
-                return GoodRefMinor[goodSlug];
-            }
-
             PricedUnits ResolveSinkLiveBid(string portId, string goodSlug, long authoredBid)
             {
                 var quotes = trade != null ? trade.GetBulletinQuotesForGood(goodSlug) : null;
@@ -20838,7 +20808,7 @@ namespace TacSim.UI
                 totalFaucet += spec.ExportMinorPerDay;
                 var sinkBid = ResolveSinkLiveBid(spec.PortId, spec.GoodSlug, spec.AuthoredBidMinor);
                 long effBid = sinkBid.UnitMinor;
-                long cheapAsk = ResolveCheapestAsk(spec.GoodSlug);
+                long cheapAsk = SourceUnitMinor(trade, spec.GoodSlug, spec.PerIcDay) ?? GoodRefMinor[spec.GoodSlug];
                 long unitMargin = effBid - cheapAsk;
                 long dailyMargin = unitMargin > 0L ? unitMargin * spec.PerIcDay : 0L;
                 int heldQty = stowed.TryGetValue(spec.GoodSlug, out int hq) ? hq : 0;
@@ -21940,40 +21910,13 @@ namespace TacSim.UI
                 return new PricedUnits(fallbackBid, int.MaxValue);
             }
 
-            long ResolveBestAsk(string goodSlug, long fallbackAsk)
-            {
-                long? best = null;
-                if (trade?.Listings != null)
-                {
-                    for (int i = 0; i < trade.Listings.Count; i++)
-                    {
-                        var l = trade.Listings[i];
-                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
-                        string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
-                        if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
-                        if (s == goodSlug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
-                    }
-                }
-                var quotes = trade != null ? trade.GetBulletinQuotesForGood(goodSlug) : null;
-                if (quotes != null)
-                {
-                    for (int i = 0; i < quotes.Count; i++)
-                    {
-                        var q = quotes[i];
-                        if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L && (!best.HasValue || q.BestAskMinor.Value < best.Value))
-                            best = q.BestAskMinor.Value;
-                    }
-                }
-                return best ?? fallbackAsk;
-            }
-
             var plan = new ProcessMillFeedstockPlan();
             for (int i = 0; i < WavePYProcessMills.Length; i++)
             {
                 var m = WavePYProcessMills[i];
                 var millBid = ResolvePortBid(m.PortId, m.FeedstockSlug, m.AuthoredBidMinor);
                 long effBid = millBid.UnitMinor;
-                long srcAsk = ResolveBestAsk(m.FeedstockSlug, m.CheapestSourceAskMinor);
+                long srcAsk = SourceUnitMinor(trade, m.FeedstockSlug, m.RefreshPerIcDay > 0 ? m.RefreshPerIcDay : m.IntakeCap) ?? m.CheapestSourceAskMinor;
                 long spread = effBid - srcAsk;
                 long dailyVal = spread > 0L ? spread * m.RefreshPerIcDay : 0L;
                 int qty = stowed.TryGetValue(m.FeedstockSlug, out int hq) ? hq : 0;
@@ -22390,8 +22333,6 @@ namespace TacSim.UI
         public static HeavyRecoveryFleetPlan BuildHeavyRecoveryFleetAdvisor(TacSimTradeAndShipState trade)
         {
             long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
-            long alloysAsk = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
-            long partsAsk = ResolveGoodAskMinorWithRef(trade, "industrial_parts");
 
             var plan = new HeavyRecoveryFleetPlan
             {
@@ -22405,7 +22346,7 @@ namespace TacSim.UI
             for (int i = 0; i < WavePZRecoveryTiers.Length; i++)
             {
                 var t = WavePZRecoveryTiers[i];
-                long bom = t.YardAlloysQty * alloysAsk + t.YardPartsQty * partsAsk;
+                long bom = CostOfNeed(trade, "structural_alloys", t.YardAlloysQty) + CostOfNeed(trade, "industrial_parts", t.YardPartsQty);
                 var row = new RecoveryFleetTierRow
                 {
                     Id = t.Id,
@@ -22634,8 +22575,6 @@ namespace TacSim.UI
         public static GovernedCoreDieChainPlan BuildGovernedCoreDieChainAdvisor(TacSimTradeAndShipState trade)
         {
             long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
-            long boardsAsk = ResolveGoodAskMinorWithRef(trade, "instrument_boards");
-            long stratAsk = ResolveGoodAskMinorWithRef(trade, "strategic_ore");
 
             var plan = new GovernedCoreDieChainPlan
             {
@@ -22652,7 +22591,7 @@ namespace TacSim.UI
                 totalDies += c.MonthlyDies;
                 long intFee = TacSimTradeAndShipState.RoundHalfUp((c.CorePriceMinor * CoreIntegrationPermille) / 1000.0);
                 long turnkey = c.CorePriceMinor + intFee + CoreFittingMinor;
-                long dieBom = c.BoardsPerDie * boardsAsk + c.StrategicOrePerDie * stratAsk;
+                long dieBom = CostOfNeed(trade, "instrument_boards", c.BoardsPerDie) + CostOfNeed(trade, "strategic_ore", c.StrategicOrePerDie);
                 bool afford = cashMinor >= turnkey;
                 if (afford)
                 {
@@ -23072,24 +23011,6 @@ namespace TacSim.UI
             string yardCap = localPortId == "stickney" ? "heavy" : (localPortId == "ceres" ? "light" : "none");
             int yardSlots = yardCap == "none" ? 0 : 2;
 
-            long ResolveAsk(string slug, long fallback)
-            {
-                long? best = null;
-                if (trade?.Listings != null)
-                {
-                    for (int i = 0; i < trade.Listings.Count; i++)
-                    {
-                        var l = trade.Listings[i];
-                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
-                        if (NormalizeGoodSlug(l.GoodCode) == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
-                    }
-                }
-                return best ?? fallback;
-            }
-
-            long alloysAsk = ResolveAsk("structural_alloys", 40000L);
-            long partsAsk = ResolveAsk("industrial_parts", 40000L);
-
             int holdAlloys = 0;
             int holdParts = 0;
             if (trade?.CargoLots != null)
@@ -23109,8 +23030,6 @@ namespace TacSim.UI
                 LocalPortId = localPortId,
                 LocalYardCapability = yardCap,
                 LocalYardSlots = yardSlots,
-                AlloysAskMinor = alloysAsk,
-                PartsAskMinor = partsAsk,
                 HoldAlloysTonnes = holdAlloys,
                 HoldPartsTonnes = holdParts,
                 CheckAlloysDepthCommand = "+market/depth tacsim:structural_alloys",
@@ -23128,7 +23047,7 @@ namespace TacSim.UI
             for (int i = 0; i < WaveQCShipyardHulls.Length; i++)
             {
                 var h = WaveQCShipyardHulls[i];
-                long bom = h.AlloysQty * alloysAsk + h.PartsQty * partsAsk;
+                long bom = CostOfNeed(trade, "structural_alloys", h.AlloysQty) + CostOfNeed(trade, "industrial_parts", h.PartsQty);
                 bool eligible = yardCap == "heavy" || (yardCap == "light" && h.YardTier == "light");
                 var row = new ShipyardHullCommissionRow
                 {
@@ -27770,8 +27689,6 @@ namespace TacSim.UI
         public string LocalPortId = string.Empty;
         public string LocalYardCapability = "none";
         public int LocalYardSlots;
-        public long AlloysAskMinor;
-        public long PartsAskMinor;
         public long CashMinor;
         public int HoldAlloysTonnes;
         public int HoldPartsTonnes;

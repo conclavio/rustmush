@@ -394,6 +394,55 @@ namespace TacSim.Tests
             Assert.AreEqual(4200L, Extra(BidAt("titan", 28000L, 90)), "B-347");
         }
 
+        private static string AskAt(string port, long price, int qty) =>
+            $@"{{ ""venue"": ""{port}"", ""port_id"": ""{port}"", ""port_name"": ""{port}"", ""best_ask_minor"": {price}, ""best_ask_qty"": {qty}, ""is_current_port"": false }}";
+
+        [Test]
+        public void OneCheapListingDoesNotPriceAWholeBillOfGoods()
+        {
+            // A tonne at 1 cr beside the house's stock at 450 cr.
+            var trade = Trade(listings: Listing(1, "ask", "structural_alloys", 1, 100L) + ","
+                + Listing(2, "ask", "structural_alloys", 7000, 45000L) + "," + Listing(3, "ask", "industrial_parts", 7000, 52000L));
+            long Bill(int alloys, int parts) => 100L + (alloys - 1) * 45000L + parts * 52000L;
+            Assert.AreEqual(Bill(5, 2), TacSimEconomyParsers.BuildRigLeaseVsBuildAdvisor(trade).ProspectorRow.BuildFinishedBomMinor, "B-041");
+            Assert.AreEqual(Bill(5, 2), TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(trade).BestProspectorRow.BuyFinishedBomMinor, "B-041");
+            var dray = TacSimEconomyParsers.BuildShipyardHullCommissionScheduler(trade).Rows.Single(row => row.HullId == "dray");
+            Assert.AreEqual(Bill(dray.AlloysQty, dray.PartsQty), dray.BomCostMinor, "B-041");
+            Assert.Greater(TacSimEconomyParsers.BuildHeavyRecoveryFleetAdvisor(trade).TychoCrawlerBomMinor, 5000000L, "B-041");
+
+            // Past what is here come the other ports, and past them the reference price.
+            var thin = Trade(
+                listings: Listing(1, "ask", "structural_alloys", 1, 100L),
+                bulletins: $@"""structural_alloys"": [{AskAt("stickney", 45000L, 2)}], ""industrial_parts"": [{AskAt("stickney", 52000L, 9)}]");
+            long reference = Content("market/goods.json")["goods"].AsArray().Single(g => g.Str("id") == "structural_alloys").Long("reference_major") * 100L;
+            Assert.AreEqual(100L + 2L * 45000L + 2L * reference + 2L * 52000L,
+                TacSimEconomyParsers.BuildRigLeaseVsBuildAdvisor(thin).ProspectorRow.BuildFinishedBomMinor, "B-041");
+        }
+
+        [Test]
+        public void OneCheapListingDoesNotPriceADaysTradeOrFillTheTank()
+        {
+            var quotes = Trade("stickney", bulletins: $@"""metals"": [{AskAt("ceres", 100L, 1)}, {AskAt("luna", 20000L, 4000)}]");
+            var mill = TacSimEconomyParsers.BuildProcessMillFeedstockAdvisor(quotes).Rows.Single(row => row.Id == "stickney_metals");
+            Assert.AreEqual(TacSimTradeAndShipState.RoundHalfUp((100L + 39L * 20000L) / 40.0), mill.SourceAskMinor, "B-041");
+            var boards = Trade(bulletins: $@"""instrument_boards"": [{AskAt("stickney", 100L, 1)}, {AskAt("luna", 90000L, 4000)}]");
+            var sink = TacSimEconomyParsers.BuildExportFaucetDemandSinkAdvisor(boards).Rows
+                .Single(row => row.GoodSlug == "instrument_boards" && row.PortId == "deimos");
+            Assert.AreEqual(TacSimTradeAndShipState.RoundHalfUp((100L + (sink.PerIcDay - 1) * 90000L) / (double)sink.PerIcDay), sink.CheapestAskMinor, "B-041");
+
+            FuelBunkeringPlan Fuel(string listings, string elsewhere = "") => TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Trade(
+                "stickney", listings: listings, bulletins: $@"""propellant"": [{elsewhere}]",
+                stowage: @"""tank_kg"": 20000, ""tank_limit_kg"": 80000, ""stores_days"": 120, ""stores_limit_days"": 120,"));
+            string plenty = Listing(1, "ask", "propellant", 500, 6000L);
+            StringAssert.Contains("all 60t (3,541cr)", Fuel(Listing(2, "ask", "propellant", 1, 100L) + "," + plenty).AdvisoryNote, "B-041");
+            Assert.AreEqual("+market/buy propellant 5", Fuel(Listing(1, "ask", "propellant", 5, 6000L)).BuyFuelCommand, "B-041: only what is for sale");
+            // Another port's tonne at 1 cr is no cheaper place to fill 60 t.
+            var tonne = Fuel(plenty, AskAt("ceres", 100L, 1));
+            Assert.AreEqual(("bunker_now", 0L), (tonne.Verdict, tonne.FuelFillSavingsMinor), "B-041");
+            var cheaper = Fuel(plenty, AskAt("ceres", 4000L, 500));
+            Assert.AreEqual((50, 120000L), (cheaper.LocalFuelMarkupPct, cheaper.FuelFillSavingsMinor), "B-041");
+        }
+
         private static BidVsAskNetProceedsRow BidVsAsk(bool charter, int hold, int locker) =>
             TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(
                 Trade(

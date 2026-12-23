@@ -3271,6 +3271,8 @@ namespace TacSim.World
             public string TopOreSlug;
             public string TopOreLabel;
             public long BestBidMinor;
+            /// <summary>Units that sell at the bid (53a B-041).</summary>
+            public int WantedQty;
             public string BestPortLabel;
             public bool IsLiveBulletin;
         }
@@ -3565,6 +3567,7 @@ namespace TacSim.World
                 TopOreSlug = bestQuote.OreSlug,
                 TopOreLabel = bestQuote.OreLabel,
                 BestBidMinor = bestQuote.BestBidMinor,
+                WantedQty = bestQuote.WantedQty,
                 BestPortLabel = bestQuote.BestPortLabel,
                 IsLiveBulletin = bestQuote.IsLiveBulletin
             };

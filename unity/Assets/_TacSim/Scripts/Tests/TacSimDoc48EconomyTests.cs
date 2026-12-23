@@ -3503,7 +3503,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 35, ""published_ic_secs"": 3024000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 12, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
                                 { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 300, ""is_current_port"": false }
@@ -3561,13 +3561,13 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSpaceTopOreRockInteractable);
                 Assert.AreEqual("0 dV", hud.Overlays.SpaceTopOreRockButtonLabelSnapshot);
 
-                // 3. Matched on Top Ore Rock A (M-TYPE, 75t free -> ~61500cr upside), Top Ore marks ACTIVE
+                // 3. Matched on Top Ore Rock A (M-TYPE, the bid takes 12t -> ~9840cr upside), Top Ore marks ACTIVE
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.1);
-                StringAssert.Contains("Free Hold Upside: ~61500cr", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Free Hold Upside: ~9840cr", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceTopOreRockInteractable);
                 Assert.AreEqual("TOP ORE: A (ACTIVE)", hud.Overlays.SpaceTopOreRockButtonLabelSnapshot);
 
@@ -4096,7 +4096,7 @@ namespace TacSim.Tests
                                 { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 10000, ""best_bid_text"": ""100.00cr"", ""best_bid_qty"": 300, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 10000, ""best_bid_text"": ""100.00cr"", ""best_bid_qty"": 10, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -4153,7 +4153,7 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSurfaceHud();
                 Assert.IsFalse(hud.Overlays.IsSurfaceDrillInteractable);
 
-                // 3. Claims portfolio work-floor summary computes 2 held, 1 renew ready, 25t remaining floor (~2500cr @ 100cr/t carbon)
+                // 3. Claims portfolio work-floor summary computes 2 held, 1 renew ready, 25t remaining floor (~1000cr: the bid takes 10t @ 100cr/t carbon)
                 trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
                 trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
                 trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
@@ -4169,8 +4169,8 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~2500cr)", hud.GroundChart.ClaimsWorkSummarySnapshot);
-                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~2500cr)", hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~1000cr)", hud.GroundChart.ClaimsWorkSummarySnapshot);
+                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~1000cr)", hud.GroundChart.DossierTextSnapshot);
             }
             finally
             {
@@ -5672,7 +5672,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 36, ""published_ic_secs"": 3110400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 3, ""is_current_port"": false }
                             ]
                         }
                     }
@@ -5701,9 +5701,9 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, "A", 600.0, 0.1);
 
-                Assert.AreEqual("Laser: 4t Strategic elements (~3280cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalLaserTelemetrySnapshot);
+                Assert.AreEqual("Laser: 4t Strategic elements (~2460cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalLaserTelemetrySnapshot);
                 Assert.AreEqual("Wing: #1 A·Strategic, #2 A·Metals", hud.Overlays.OrbitalDroneWingSnapshot);
-                StringAssert.Contains("Laser: 4t Strategic elements (~3280cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Laser: 4t Strategic elements (~2460cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalCollarSnapshot);
                 StringAssert.Contains("Wing: #1 A·Strategic, #2 A·Metals", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceMiningLaserInteractable);
                 Assert.AreEqual("DEPLOY DRONE", hud.Overlays.OrbitalCollarPrimaryLabel);

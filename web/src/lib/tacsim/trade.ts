@@ -3881,6 +3881,14 @@ export interface WashFamilyOreMarketQuote {
   estFullHoldMinor: number;
 }
 
+/** What `tonnes` of the ore bring at the quote's bid: no more of it than the bid takes. A reference price has no limit (53a B-041). */
+export function oreSaleMinor(
+  quote: Pick<WashFamilyOreMarketQuote, "bestBidMinor" | "bestBidQty" | "isLiveBulletin">,
+  tonnes: number,
+): number {
+  return quote.bestBidMinor * (quote.isLiveBulletin ? Math.min(tonnes, quote.bestBidQty) : tonnes);
+}
+
 /**
  * Wave LY: Resolves the highest public port bid (preferring live Daily Port Bulletins,
  * falling back to corridor reference bids) and estimated full-hold payout for a Ground Chart
@@ -4656,6 +4664,7 @@ export interface SpectralOreValuation {
   topOreSlug: string;
   topOreLabel: string;
   bestBidMinor: number;
+  bestBidQty: number;
   bestPortLabel: string;
   isLiveBulletin: boolean;
 }
@@ -4707,6 +4716,7 @@ export function resolveSpectralOreMarket(
     topOreSlug: best.oreSlug,
     topOreLabel: best.oreLabel,
     bestBidMinor: best.bestBidMinor,
+    bestBidQty: best.bestBidQty,
     bestPortLabel: best.bestPortLabel,
     isLiveBulletin: best.isLiveBulletin,
   };
@@ -5627,11 +5637,10 @@ export function resolveSurfaceReadingOreMarket(
 
   const safeLoaded = Math.max(0, Math.floor(hopperLoadedTonnes || 0));
   const safeCap = Math.max(0, Math.floor(hopperCapacityTonnes || 0));
-  const wanted = base.isLiveBulletin ? base.bestBidQty : Number.POSITIVE_INFINITY;
   return {
     ...base,
-    estHopperLoadedMinor: base.bestBidMinor * Math.min(safeLoaded, wanted),
-    estFullHopperMinor: base.bestBidMinor * Math.min(safeCap, wanted),
+    estHopperLoadedMinor: oreSaleMinor(base, safeLoaded),
+    estFullHopperMinor: oreSaleMinor(base, safeCap),
   };
 }
 
@@ -6318,7 +6327,7 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
     // Review B-139: A full hold (`cargoMaxKg > 0 && freeHoldTonnes === 0`) shows 0 t free, never 100 t.
     const estHoldTonnes = hasHoldCap ? mkt.freeHoldTonnes : 100;
     const estHoldGrossMinor =
-      mkt.bestBidMinor * (mkt.isLiveBulletin ? Math.min(estHoldTonnes, mkt.bestBidQty) : estHoldTonnes);
+      oreSaleMinor(mkt, estHoldTonnes);
     const burnTonnes = parseGroundPassageBurnTonnes(s.passage);
     const roundTripFuelTonnes = burnTonnes > 0 ? burnTonnes * 2 : 0;
     const creditsPerFuelTonne =
