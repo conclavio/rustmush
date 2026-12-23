@@ -384,7 +384,8 @@ export class GameApp {
   requests = new RequestStore();
   notifications = new NotificationStore();
   minds = new MindsStore((request, progress) => this.#mindRpc!.request(request, progress),
-    (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }));
+    (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }),
+    (answer) => this.tacsim.mindSaved(answer));
   mindTrace = $state<MindTrace | null>(null);
   mindReadoutOpen = $state(false);
   #mindRpc: MindRpcClient | null = null;
@@ -402,7 +403,9 @@ export class GameApp {
               ? "port.trade"
               : feed === AVATAR_FEED
                 ? "tacsim.avatar"
-                : "tacsim.content",
+                : feed === SKY_CHART_FEED
+                  ? "chart"
+                  : "tacsim.content",
         },
         {
           t: "panel_subscribe",
@@ -413,6 +416,7 @@ export class GameApp {
     sendSilentQuery: (line) => this.submitUiQuery(line),
     selfCharacterId: () => this.session.character?.id ?? null,
     selfCharacterName: () => this.session.character?.name ?? null,
+    notice: (text) => this.#localNotice(text),
   });
   /** The sections of the port feeds that the open windows show (doc 53 unit CL.20a). */
   portFeeds = new PortFeedStore((ask, feed, params) => {
@@ -479,7 +483,7 @@ export class GameApp {
         // connection carried go with it.
         if (s !== "connected") {
           this.picture.clear();
-          this.tacsim.batchDispatcher.clear();
+          this.tacsim.logStoppedBatch("The connection was lost.", this.tacsim.batchDispatcher.clear());
         }
         if (s === "closed") {
           // A clean close never reconnects on its own: nothing will answer
@@ -539,7 +543,7 @@ export class GameApp {
         // may be reminted for something else — drop it so a stale answer is
         // never sent.
         this.requests.clear();
-        this.tacsim.batchDispatcher.clear();
+        this.tacsim.logStoppedBatch("The session started again.", this.tacsim.batchDispatcher.clear());
         // Channel tabs have the same seam: their cached backlog may now be
         // missing the same messages, but `backlogFetched` would otherwise
         // block ever re-requesting it. Clear it (applyBacklog dedups by seq,
@@ -1387,6 +1391,7 @@ export class GameApp {
       // The sky chart (doc 19 cut A.3b): every frame is a whole keyframe.
       if (d.kind === "keyframe") {
         this.chart.applyKeyframe(d.data);
+        if (this.chart.frame) this.tacsim.observeSkyChart(this.chart.frame);
       }
     } else if (d.feed === SPACE_HOLOTANK_FEED) {
       if (d.kind === "keyframe") {

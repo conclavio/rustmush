@@ -79,7 +79,7 @@
       "ax_mps2": 0,
       "ay_mps2": 0,
       "az_mps2": 0,
-      "contestable": false,
+      "contestable": null,
       "families": [
         "metals"
       ],
@@ -93,7 +93,7 @@
       "spectral": "S-TYPE",
       "tenure_expires_ic": null,
       "tenure_holder": null,
-      "tenure_kind": "open",
+      "tenure_kind": null,
       "vx_kms": 0.001,
       "vy_kms": -0.001,
       "vz_kms": 0.0,

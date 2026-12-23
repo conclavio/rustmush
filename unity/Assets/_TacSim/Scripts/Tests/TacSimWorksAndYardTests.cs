@@ -144,6 +144,7 @@ namespace TacSim.Tests
             var desk = Desk(sent, lines);
             Assert.IsNull(Find(desk, "ARMOR"), "B-071: the quote has no armor work");
             Find(desk, "REARM").onClick.Invoke();
+            Find(desk, "CONFIRM").onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+bay/order #88=rearm" }, sent.Where(c => c.StartsWith("+bay/order")));
             Assert.IsNotNull(Find(Desk(sent, lines.Append("  armor hull                            120.00cr  4h00").ToArray()), "ARMOR"));
         }

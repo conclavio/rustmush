@@ -10,6 +10,8 @@ import {
 } from "./pack-dependency-dag";
 import { computeSemanticDiff } from "./semantic-diff";
 import {
+  APPLY_BUNDLE_PROGRAM,
+  buildPreflightPrFiles,
   buildStagedPrFiles,
   formatStagedFileContent,
   fullRepoPath,
@@ -2219,10 +2221,9 @@ function escapePowerShellSingleQuote(val: string): string {
   return val.replace(/'/g, "''");
 }
 
-function base64Utf8(text: string): string {
-  let binary = "";
-  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
-  return btoa(binary);
+/** The same JSON in ASCII, since Windows PowerShell reads a script without a byte order mark as ANSI text. */
+function asciiJson(json: string): string {
+  return json.replace(/[\u0080-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 function blockedWaveNote(s: WorkspacePrWaveExportStep): string {
@@ -2232,6 +2233,12 @@ function blockedWaveNote(s: WorkspacePrWaveExportStep): string {
 }
 
 const CONTENT_PREFIX = "crates/tacsim/content";
+
+/**
+ * The second half of both scripts. A refusal stops the first half with nothing pushed, so the whole script
+ * can be run again.
+ */
+const PUBLISH_WAVES_NOTE = "# The waves are committed. Push them, and open the pull requests.";
 
 /**
  * Compiles a multi-file Content Studio staged workspace into a dependency-safe,
@@ -2260,7 +2267,7 @@ export function buildWorkspacePrWaveStackExport(
   }
 
   const steps: WorkspacePrWaveExportStep[] = [];
-  const filesOfWave = new Map<string, Array<{ path: string; content: string }>>();
+  const bundleOfWave = new Map<string, string>();
   const executableBranches = new Set([baseBranch]);
   const findings: WorkspacePrWaveStackFinding[] = [];
   let executableWaveCount = 0;
@@ -2292,8 +2299,8 @@ export function buildWorkspacePrWaveStackExport(
         executableBranches.add(w.suggestedBranch);
       }
 
-      const prFiles = buildStagedPrFiles(w.fileIds.map((fid) => fileById.get(fid)!));
-      filesOfWave.set(w.waveId, prFiles);
+      const prFiles = buildPreflightPrFiles(w.fileIds.map((fid) => fileById.get(fid)!));
+      bundleOfWave.set(w.waveId, JSON.stringify({ schema: 1, files: prFiles }));
       const sourcePaths = prFiles.map((p) => p.path);
       const commitMessage = `content(studio): ${w.suggestedTitle}`;
       const after = w.requiresWaveIds.length > 0 ? ` (after ${w.requiresWaveIds.join(", ")})` : "";
@@ -2377,7 +2384,9 @@ export function buildWorkspacePrWaveStackExport(
     "#!/usr/bin/env bash",
     "set -euo pipefail",
     `# Content Studio Stacked PR Wave Export (${totalWaves} wave(s), ${plan.totalFiles} file(s), base '${baseBranch}')`,
+    'bundle="$(mktemp)"',
   ];
+  const bashPublish: string[] = [];
   for (const s of steps) {
     const draftFlag = draftPr ? " --draft" : "";
     const addArgs = s.sourcePaths.map((sp) => `'${escapeShellSingleQuote(sp)}'`).join(" ");
@@ -2391,28 +2400,26 @@ export function buildWorkspacePrWaveStackExport(
     bashLines.push(
       `git checkout -B '${escapeShellSingleQuote(s.suggestedBranch)}' '${escapeShellSingleQuote(s.baseBranch)}'`,
     );
-    for (const { path, content } of filesOfWave.get(s.waveId)!) {
-      const target = escapeShellSingleQuote(path);
-      bashLines.push(`mkdir -p '${target.slice(0, target.lastIndexOf("/"))}'`);
-      bashLines.push(`printf '%s' '${escapeShellSingleQuote(content)}' > '${target}'`);
-    }
+    bashLines.push(`printf '%s' '${escapeShellSingleQuote(bundleOfWave.get(s.waveId)!)}' > "$bundle"`);
+    bashLines.push(`${APPLY_BUNDLE_PROGRAM} "$bundle" .`);
     bashLines.push(`git add -- ${addArgs}`);
     bashLines.push(`git commit -m '${escapeShellSingleQuote(s.commitMessage)}'`);
-    bashLines.push(
+    bashPublish.push(
       `git push -u '${escapeShellSingleQuote(remoteName)}' '${escapeShellSingleQuote(s.suggestedBranch)}'`,
-    );
-    bashLines.push("sleep 3");
-    bashLines.push(
+      "sleep 3",
       `gh pr create --base '${escapeShellSingleQuote(s.baseBranch)}' --head '${escapeShellSingleQuote(s.suggestedBranch)}' --title '${escapeShellSingleQuote(s.suggestedTitle)}' --body '${escapeShellSingleQuote(bodySummary)}'${draftFlag}`,
     );
   }
+  if (bashPublish.length > 0) bashLines.push("", PUBLISH_WAVES_NOTE, ...bashPublish);
   const bashScript = bashLines.join("\n");
 
   // Build Windows PowerShell 5.1 script (LF, using ; and $LASTEXITCODE)
   const psLines: string[] = [
     "$ErrorActionPreference = 'Stop'",
     `# Content Studio Stacked PR Wave Export (${totalWaves} wave(s), ${plan.totalFiles} file(s), base '${baseBranch}')`,
+    "$bundle = [IO.Path]::GetTempFileName()",
   ];
+  const psPublish: string[] = [];
   for (const s of steps) {
     const draftFlag = draftPr ? " --draft" : "";
     const addArgs = s.sourcePaths.map((sp) => `'${escapePowerShellSingleQuote(sp)}'`).join(", ");
@@ -2426,30 +2433,23 @@ export function buildWorkspacePrWaveStackExport(
     psLines.push(
       `git checkout -B '${escapePowerShellSingleQuote(s.suggestedBranch)}' '${escapePowerShellSingleQuote(s.baseBranch)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
-    for (const { path, content } of filesOfWave.get(s.waveId)!) {
-      const target = escapePowerShellSingleQuote(path);
-      psLines.push(
-        `[void](New-Item -ItemType Directory -Force -Path '${target.slice(0, target.lastIndexOf("/"))}')`,
-      );
-      // Base64, since Windows PowerShell reads a script without a byte order mark as ANSI text.
-      psLines.push(
-        `[IO.File]::WriteAllBytes((Join-Path $PWD '${target}'), [Convert]::FromBase64String('${base64Utf8(content)}'))`,
-      );
-    }
+    psLines.push(
+      `[IO.File]::WriteAllText($bundle, '${escapePowerShellSingleQuote(asciiJson(bundleOfWave.get(s.waveId)!))}')`,
+    );
+    psLines.push(`${APPLY_BUNDLE_PROGRAM} $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
     psLines.push(
       `git add -- ${addArgs}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
     psLines.push(
       `git commit -m '${escapePowerShellSingleQuote(s.commitMessage)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
-    psLines.push(
+    psPublish.push(
       `git push -u '${escapePowerShellSingleQuote(remoteName)}' '${escapePowerShellSingleQuote(s.suggestedBranch)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
-    );
-    psLines.push("Start-Sleep -Seconds 3");
-    psLines.push(
+      "Start-Sleep -Seconds 3",
       `gh pr create --base '${escapePowerShellSingleQuote(s.baseBranch)}' --head '${escapePowerShellSingleQuote(s.suggestedBranch)}' --title '${escapePowerShellSingleQuote(s.suggestedTitle)}' --body '${escapePowerShellSingleQuote(bodySummary)}'${draftFlag}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
   }
+  if (psPublish.length > 0) psLines.push("", PUBLISH_WAVES_NOTE, ...psPublish);
   const powershellScript = psLines.join("\n");
 
   const manifestObj = {

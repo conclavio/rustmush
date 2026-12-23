@@ -215,6 +215,8 @@ export function buildSimAiClassCommand(tier: string): string {
   return "sim ai class I";
 }
 
+/** The two lines of a preset in the order to send them: the server refuses an AI fill while the center is a
+ * range, and the mode is what ends the range (B-318). */
 export function buildSimQuickPresetCommands(
   aiCount: number,
   mode: "skirmish" | "hold",
@@ -222,7 +224,7 @@ export function buildSimQuickPresetCommands(
 ): [string, string] {
   const cap = Math.max(1, Math.min(6, Math.round(maxAi)));
   const clamped = Math.max(1, Math.min(cap, Math.round(aiCount)));
-  return [`sim ai ${clamped}`, `sim mode ${mode}`];
+  return [`sim mode ${mode}`, `sim ai ${clamped}`];
 }
 
 export function computeSimAiFillOptions(maxAi = 6): number[] {

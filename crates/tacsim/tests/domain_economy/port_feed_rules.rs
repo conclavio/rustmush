@@ -303,6 +303,22 @@ fn a_bid_counts_for_what_its_house_can_pay() {
     let spread = traded["best_ask_minor"].as_i64().map(|ask| ask - available);
     assert_eq!(traded["spread_minor"], json!(spread), "{traded}");
 
+    // The board that the clients trade from says the same of each bid.
+    for (id, buys) in [(900_001, 0), (900_002, 1), (bid.id.0, paid)] {
+        let page = pull(
+            &mut rig,
+            who,
+            tacsim::client_sync::PORT_TRADE_FEED,
+            json!({ "after": id + 1 }),
+        );
+        // The page starts at the newest listing before `after`.
+        let row = &page["listings"][0];
+        assert_eq!(row["id"], json!(id), "{row}");
+        assert_eq!(row["available_qty"], json!(buys), "{row}");
+        assert_eq!(row["wanted_qty"], json!(wanted), "{row}");
+        assert_eq!(row["funded"], json!(buys > 0), "{row}");
+    }
+
     // The daily bulletin, which the other ports read, counts them alike.
     let bulletin = tacsim::port::bulletin::build_snapshot(rig.tw.world());
     let row = bulletin

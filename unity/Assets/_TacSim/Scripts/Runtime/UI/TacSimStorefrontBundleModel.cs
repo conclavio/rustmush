@@ -634,7 +634,7 @@ namespace TacSim.UI
             rep.ReadinessScore = errs > 0 ? Math.Min(rawScore, 74) : rawScore;
             rep.Grade = GradeForScore(rep.ReadinessScore);
             rep.ClientAuditsClean = errs == 0 && rep.ReadinessScore >= 80;
-            rep.Summary = $"Storefront Grade {rep.Grade} {rep.ReadinessScore}% · Stock {inventoryValue} Cr · Bid Exposure {totalBidExposure} Cr · Coverage {coveragePct}% · {errs}e/{warns}w";
+            rep.Summary = $"Storefront {rep.ReadinessScore}% · Stock {inventoryValue} Cr · Bid Exposure {totalBidExposure} Cr · Coverage {coveragePct}% · {errs}e/{warns}w";
             return rep;
         }
 
@@ -774,7 +774,7 @@ namespace TacSim.UI
                 BeforeReport = before,
                 AfterReport = after,
                 Summary = changed
-                    ? $"Auto-tuned storefront bundle ({totalActions} action(s): Grade {before.Grade} {before.ReadinessScore}% -> Grade {after.Grade} {after.ReadinessScore}%, capital {tuned.CapitalMajor} Cr)."
+                    ? $"Auto-tuned storefront bundle ({totalActions} action(s): {before.ReadinessScore}% -> {after.ReadinessScore}%, capital {tuned.CapitalMajor} Cr)."
                     : "Storefront bundle economics and bindings are already optimal.",
             };
         }

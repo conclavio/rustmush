@@ -115,6 +115,8 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "the voyage: cleared, sealed, under way, at port" = { functions = ["observeSys"], tests = 4, units = ["CL.32"] }
 "guidance, autopilot, seat, free flight, clamp and tow" = { functions = ["observeSys"], tests = 8, units = ["CL.8"] }
 "which shot flashes" = { functions = ["observeSys"], tests = 2, units = ["CL.8"] }
+marketHistory = { functions = ["observeSys"], tests = 1, units = ["CL.31"] }
+journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
 [readers."web/src/lib/tacsim/chatOffers.ts"]
 "offer chips" = { functions = ["foldChatOffersFromLine", "sanitizeChatOfferProse"], units = ["CL.10"] }
@@ -280,9 +282,10 @@ simHistory = { functions = ["IngestSimHistoryOutput"], units = ["round 2"] }
 "a hull at a port" = { functions = ["IsHullAtPortLine"], units = ["CL.32"] }
 "the way in to the desks" = { functions = ["IngestServerLine"], units = ["CL.41"] }
 "listings, and a purchase that lands" = { functions = ["IngestServerLineScoped"], tests = 4, units = ["CL.31"] }
+"a locker that opens" = { functions = ["IngestServerLineScoped"], tests = 3, units = ["CL.31"] }
 "the voyage: cleared, sealed, under way, at port" = { functions = ["IngestServerLineScoped"], tests = 8, units = ["CL.32"] }
 "hold, tank, stores and cash" = { functions = ["IngestServerLineScoped"], tests = 9, units = ["CL.31"] }
-sailingOrders = { functions = ["IngestServerLineScoped"], tests = 24, units = ["CL.33"] }
+sailingOrders = { functions = ["IngestServerLineScoped"], tests = 26, units = ["CL.33"] }
 coopStatement = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.39"] }
 accountStanding = { functions = ["IngestServerLineScoped"], tests = 16, units = ["CL.31", "CL.39"] }
 pilotCondition = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.38b"] }

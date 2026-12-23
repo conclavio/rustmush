@@ -755,31 +755,14 @@
   },
   "workspaceCatalogExecutiveMatrix": {
     "expectedMultiDomainAllFifteen": {
-      "totalSupportedDomains": 15,
-      "totalStagedFiles": 69,
-      "evaluatedDomainCount": 15,
       "passingDomainCount": 9,
-      "warningDomainCount": 2,
       "blockedDomainCount": 4,
-      "totalErrors": 12,
-      "totalWarnings": 10,
-      "averageDomainScore": 84,
-      "lowestDomainScore": 0,
-      "executiveScore": 59,
-      "grade": "D",
-      "verdict": "BLOCKED",
+      "totalErrors": 6,
+      "averageDomainScore": 90,
+      "lowestDomainScore": 41,
+      "executiveScore": 75,
+      "grade": "B",
       "domains": [
-        {
-          "domainId": "stations_casts",
-          "label": "Stations & Cast Portfolio",
-          "packCount": 9,
-          "score": 0,
-          "grade": "F",
-          "errorCount": 7,
-          "warningCount": 0,
-          "status": "blocked",
-          "summary": "Station Portfolio Grade F (0%) · 4/4 stations (10 rooms, 1/1 hubs) · 2/8 cast placed · 7e/0w"
-        },
         {
           "domainId": "economy_supply",
           "label": "Economy & Supply Network",
@@ -812,6 +795,17 @@
           "warningCount": 0,
           "status": "blocked",
           "summary": "Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w"
+        },
+        {
+          "domainId": "stations_casts",
+          "label": "Stations & Cast Portfolio",
+          "packCount": 9,
+          "score": 85,
+          "grade": "B",
+          "errorCount": 1,
+          "warningCount": 0,
+          "status": "blocked",
+          "summary": "Station portfolio: advice score 85% · 4/4 stations clear (10 rooms, 1/1 hubs) · 2/8 cast placed (6 not checked) · 1e/0w"
         },
         {
           "domainId": "quest_campaign",
@@ -985,52 +979,52 @@
           "message": "Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json."
         },
         {
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "severity": "error",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "targetId": "npc.ilya_mendes",
-          "message": "Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+          "domainId": "charter_corridor",
+          "domainLabel": "Charter & Corridor Portfolio",
+          "severity": "warning",
+          "code": "MISSING_CREW_DUTY_COVERAGE",
+          "targetId": "technician",
+          "message": "Crew roster has zero active 'technician' duty offers across the portfolio."
         },
         {
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "severity": "error",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "targetId": "npc.leila_mensah_kovacs",
-          "message": "Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'."
+          "domainId": "economy_supply",
+          "domainLabel": "Economy & Supply Network",
+          "severity": "warning",
+          "code": "SINGLE_SOURCE_CHOKEPOINT",
+          "targetId": "structural_alloys",
+          "message": "Intermediate 'structural_alloys' feeds multiple downstream recipes via a single producer."
         },
         {
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "severity": "error",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "targetId": "npc.leila_mensah_kovacs",
-          "message": "Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'."
+          "domainId": "quest_campaign",
+          "domainLabel": "Quest Campaign & Port Coverage",
+          "severity": "warning",
+          "code": "MISSING_ACTIVITY_PILLAR",
+          "targetId": "field_industry",
+          "message": "Activity pillar 'field_industry' has zero quest objectives across the suite."
         },
         {
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "severity": "error",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "targetId": "npc.nadia_okafor_sato",
-          "message": "Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+          "domainId": "quest_campaign",
+          "domainLabel": "Quest Campaign & Port Coverage",
+          "severity": "warning",
+          "code": "MISSING_ACTIVITY_PILLAR",
+          "targetId": "survey",
+          "message": "Activity pillar 'survey' has zero quest objectives across the suite."
         },
         {
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "severity": "error",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "targetId": "npc.rook_adeyemi",
-          "message": "Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+          "domainId": "quest_campaign",
+          "domainLabel": "Quest Campaign & Port Coverage",
+          "severity": "warning",
+          "code": "MISSING_ACTIVITY_PILLAR",
+          "targetId": "trade",
+          "message": "Activity pillar 'trade' has zero quest objectives across the suite."
         },
         {
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "severity": "error",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "targetId": "npc.sana_okonkwo",
-          "message": "Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+          "domainId": "relay_hardware",
+          "domainLabel": "Relay & Hardware Ecosystem",
+          "severity": "warning",
+          "code": "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD",
+          "targetId": "hardware/governed_hardware.json",
+          "message": "Governed hardware pack 'hardware/governed_hardware.json' references 6 unknown die-chain feedstock good(s)."
         }
       ],
       "remediationPlan": [
@@ -1089,51 +1083,6 @@
           "recommendedStep": "Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID)."
         },
         {
-          "priority": "critical",
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "targetId": "npc.ilya_mendes",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.ilya_mendes': Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
-        },
-        {
-          "priority": "critical",
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "targetId": "npc.leila_mensah_kovacs",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.leila_mensah_kovacs': Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'."
-        },
-        {
-          "priority": "critical",
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "targetId": "npc.nadia_okafor_sato",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.nadia_okafor_sato': Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
-        },
-        {
-          "priority": "critical",
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "targetId": "npc.rook_adeyemi",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.rook_adeyemi': Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
-        },
-        {
-          "priority": "critical",
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "targetId": "npc.sana_okonkwo",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.sana_okonkwo': Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
-        },
-        {
           "priority": "medium",
           "domainId": "charter_corridor",
           "domainLabel": "Charter & Corridor Portfolio",
@@ -1168,12 +1117,57 @@
           "code": "MISSING_ACTIVITY_PILLAR",
           "autoHealable": false,
           "recommendedStep": "Author or stage missing Quest Campaign & Port Coverage coverage for 'survey' (MISSING_ACTIVITY_PILLAR)."
+        },
+        {
+          "priority": "medium",
+          "domainId": "quest_campaign",
+          "domainLabel": "Quest Campaign & Port Coverage",
+          "targetId": "trade",
+          "code": "MISSING_ACTIVITY_PILLAR",
+          "autoHealable": false,
+          "recommendedStep": "Author or stage missing Quest Campaign & Port Coverage coverage for 'trade' (MISSING_ACTIVITY_PILLAR)."
+        },
+        {
+          "priority": "high",
+          "domainId": "relay_hardware",
+          "domainLabel": "Relay & Hardware Ecosystem",
+          "targetId": "hardware/governed_hardware.json",
+          "code": "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'hardware/governed_hardware.json': Governed hardware pack 'hardware/governed_hardware.json' references 6 unknown die-chain feedstock good(s)."
+        },
+        {
+          "priority": "high",
+          "domainId": "relay_hardware",
+          "domainLabel": "Relay & Hardware Ecosystem",
+          "targetId": "relays/manufacture-v1.json:instrument_boards",
+          "code": "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'relays/manufacture-v1.json:instrument_boards': Relay manufacture recipe 'private_pair' (relays/manufacture-v1.json) references unknown feedstock commodity 'instrument_boards'."
+        },
+        {
+          "priority": "high",
+          "domainId": "relay_hardware",
+          "domainLabel": "Relay & Hardware Ecosystem",
+          "targetId": "relays/manufacture-v1.json:relay_blank",
+          "code": "HARDWARE_FEEDSTOCK_UNKNOWN_GOOD",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'relays/manufacture-v1.json:relay_blank': Relay manufacture recipe 'private_pair' (relays/manufacture-v1.json) references unknown feedstock commodity 'relay_blank'."
+        },
+        {
+          "priority": "high",
+          "domainId": "relay_hardware",
+          "domainLabel": "Relay & Hardware Ecosystem",
+          "targetId": "malapert",
+          "code": "RELAY_NETWORK_SPOF",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Relay & Hardware Ecosystem finding RELAY_NETWORK_SPOF on 'malapert': Relay pack 'relays/luna_ceres.json' has single-point-of-failure hub 'malapert' (failover resilience 0%)."
         }
       ],
       "autoHealableActionCount": 0,
       "manualActionCount": 15,
-      "summary": "Executive Catalog Matrix: advice score 59% (Needs work) — 15/15 domains (9 clear, 2 warn, 4 need work · 12e/10w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** Needs work (advice score 59%). The server's check decides.\n- **Domains Evaluated:** 15/15 (9 clear, 2 warn, 4 need work) across 69 staged pack(s)\n- **Cross-Pack Findings:** 12 error(s), 10 warning(s)\n- **Score Profile:** average 84%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Stations & Cast Portfolio | 9 | 0% | Needs work | 7e/0w | Station Portfolio Grade F (0%) · 4/4 stations (10 rooms, 1/1 hubs) · 2/8 cast placed · 7e/0w |\n| Economy & Supply Network | 4 | 41% | Needs work | 3e/1w | Economy network: advice score 41% · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Relay & Hardware Ecosystem | 5 | 59% | Needs work | 1e/5w | Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | Needs work | 1e/0w | Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Quest Campaign & Port Coverage | 3 | 82% | Warn | 0e/3w | Open and staged packs only. Quest suite advice score 82% · 3 pack(s) · 3 quest(s) · 0/0 ports (100%) · 1/4 pillars · depth 1 · 0e/3w |\n| Charter & Corridor Portfolio | 4 | 95% | Warn | 0e/1w | Charter portfolio: advice score 95% · 4/4 packs without errors (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Tactical Arena Playlist | 3 | 100% | Clear | 0e/0w | Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Encounters & Proving Suite | 3 | 100% | Clear | 0e/0w | Encounter portfolio advice score 100% · 3 pack(s) · 3/3 with no fault found · 3/3 pillars · 2 raider(s) · 3 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w |\n| Ground Support & Power Suite | 7 | 100% | Clear | 0e/0w | Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | Clear | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Mind Doctrines & ABI Fleet | 3 | 100% | Clear | 0e/0w | Mind fleet advice score 100% · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 100% · 0e/0w |\n| Region & Biome Atlas | 3 | 100% | Clear | 0e/0w | Region Atlas advice 100% · 3 pack(s) · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | Clear | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | Clear | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | Clear | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.ilya_mendes`):** Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.nadia_okafor_sato`):** Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.rook_adeyemi`):** Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.sana_okonkwo`):** Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n\n### Prioritized Remediation Plan (15 action(s): 0 for Heal All, 15 manual)\n\n- **[critical · manual] `economy_supply` (`instrument_boards`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'instrument_boards': Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_blank`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_blank': Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_pair`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_pair': Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[critical · manual] `field_ops` (`resources.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources.json': Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[critical · manual] `relay_hardware` (`hardware/governed_hardware.json`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_PACK_NOT_READY on 'hardware/governed_hardware.json': Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID).\n- **[critical · manual] `stations_casts` (`npc.ilya_mendes`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.ilya_mendes': Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.leila_mensah_kovacs': Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[critical · manual] `stations_casts` (`npc.nadia_okafor_sato`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.nadia_okafor_sato': Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.rook_adeyemi`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.rook_adeyemi': Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.sana_okonkwo`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.sana_okonkwo': Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[medium · manual] `charter_corridor` (`technician`):** Author or stage missing Charter & Corridor Portfolio coverage for 'technician' (MISSING_CREW_DUTY_COVERAGE).\n- **[high · manual] `economy_supply` (`structural_alloys`):** Resolve cross-pack Economy & Supply Network finding SINGLE_SOURCE_CHOKEPOINT on 'structural_alloys': Intermediate 'structural_alloys' feeds multiple downstream recipes via a single producer.\n- **[medium · manual] `quest_campaign` (`field_industry`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'field_industry' (MISSING_ACTIVITY_PILLAR).\n- **[medium · manual] `quest_campaign` (`survey`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'survey' (MISSING_ACTIVITY_PILLAR)."
+      "summary": "Executive Catalog Matrix: advice score 75% (Needs work) — 15/15 domains (9 clear, 2 warn, 4 need work · 6e/10w).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** Needs work (advice score 75%). The server's check decides.\n- **Domains Evaluated:** 15/15 (9 clear, 2 warn, 4 need work) across 69 staged pack(s)\n- **Cross-Pack Findings:** 6 error(s), 10 warning(s)\n- **Score Profile:** average 90%, lowest 41%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Economy & Supply Network | 4 | 41% | Needs work | 3e/1w | Economy network: advice score 41% · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Relay & Hardware Ecosystem | 5 | 59% | Needs work | 1e/5w | Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | Needs work | 1e/0w | Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Stations & Cast Portfolio | 9 | 85% | Needs work | 1e/0w | Station portfolio: advice score 85% · 4/4 stations clear (10 rooms, 1/1 hubs) · 2/8 cast placed (6 not checked) · 1e/0w |\n| Quest Campaign & Port Coverage | 3 | 82% | Warn | 0e/3w | Open and staged packs only. Quest suite advice score 82% · 3 pack(s) · 3 quest(s) · 0/0 ports (100%) · 1/4 pillars · depth 1 · 0e/3w |\n| Charter & Corridor Portfolio | 4 | 95% | Warn | 0e/1w | Charter portfolio: advice score 95% · 4/4 packs without errors (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Tactical Arena Playlist | 3 | 100% | Clear | 0e/0w | Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Encounters & Proving Suite | 3 | 100% | Clear | 0e/0w | Encounter portfolio advice score 100% · 3 pack(s) · 3/3 with no fault found · 3/3 pillars · 2 raider(s) · 3 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w |\n| Ground Support & Power Suite | 7 | 100% | Clear | 0e/0w | Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | Clear | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Mind Doctrines & ABI Fleet | 3 | 100% | Clear | 0e/0w | Mind fleet advice score 100% · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 100% · 0e/0w |\n| Region & Biome Atlas | 3 | 100% | Clear | 0e/0w | Region Atlas advice 100% · 3 pack(s) · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | Clear | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | Clear | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | Clear | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[warning] `charter_corridor` / `MISSING_CREW_DUTY_COVERAGE` (`technician`):** Crew roster has zero active 'technician' duty offers across the portfolio.\n- **[warning] `economy_supply` / `SINGLE_SOURCE_CHOKEPOINT` (`structural_alloys`):** Intermediate 'structural_alloys' feeds multiple downstream recipes via a single producer.\n- **[warning] `quest_campaign` / `MISSING_ACTIVITY_PILLAR` (`field_industry`):** Activity pillar 'field_industry' has zero quest objectives across the suite.\n- **[warning] `quest_campaign` / `MISSING_ACTIVITY_PILLAR` (`survey`):** Activity pillar 'survey' has zero quest objectives across the suite.\n- **[warning] `quest_campaign` / `MISSING_ACTIVITY_PILLAR` (`trade`):** Activity pillar 'trade' has zero quest objectives across the suite.\n- **[warning] `relay_hardware` / `HARDWARE_FEEDSTOCK_UNKNOWN_GOOD` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' references 6 unknown die-chain feedstock good(s).\n\n### Prioritized Remediation Plan (15 action(s): 0 for Heal All, 15 manual)\n\n- **[critical · manual] `economy_supply` (`instrument_boards`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'instrument_boards': Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_blank`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_blank': Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_pair`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_pair': Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[critical · manual] `field_ops` (`resources.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources.json': Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[critical · manual] `relay_hardware` (`hardware/governed_hardware.json`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_PACK_NOT_READY on 'hardware/governed_hardware.json': Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID).\n- **[medium · manual] `charter_corridor` (`technician`):** Author or stage missing Charter & Corridor Portfolio coverage for 'technician' (MISSING_CREW_DUTY_COVERAGE).\n- **[high · manual] `economy_supply` (`structural_alloys`):** Resolve cross-pack Economy & Supply Network finding SINGLE_SOURCE_CHOKEPOINT on 'structural_alloys': Intermediate 'structural_alloys' feeds multiple downstream recipes via a single producer.\n- **[medium · manual] `quest_campaign` (`field_industry`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'field_industry' (MISSING_ACTIVITY_PILLAR).\n- **[medium · manual] `quest_campaign` (`survey`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'survey' (MISSING_ACTIVITY_PILLAR).\n- **[medium · manual] `quest_campaign` (`trade`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'trade' (MISSING_ACTIVITY_PILLAR).\n- **[high · manual] `relay_hardware` (`hardware/governed_hardware.json`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'hardware/governed_hardware.json': Governed hardware pack 'hardware/governed_hardware.json' references 6 unknown die-chain feedstock good(s).\n- **[high · manual] `relay_hardware` (`relays/manufacture-v1.json:instrument_boards`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'relays/manufacture-v1.json:instrument_boards': Relay manufacture recipe 'private_pair' (relays/manufacture-v1.json) references unknown feedstock commodity 'instrument_boards'.\n- **[high · manual] `relay_hardware` (`relays/manufacture-v1.json:relay_blank`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'relays/manufacture-v1.json:relay_blank': Relay manufacture recipe 'private_pair' (relays/manufacture-v1.json) references unknown feedstock commodity 'relay_blank'.\n- **[high · manual] `relay_hardware` (`malapert`):** Resolve cross-pack Relay & Hardware Ecosystem finding RELAY_NETWORK_SPOF on 'malapert': Relay pack 'relays/luna_ceres.json' has single-point-of-failure hub 'malapert' (failover resilience 0%)."
     },
     "expectedCleanReady": {
       "summary": "Executive Catalog Matrix: advice score 100% (No findings) — 4/15 domains (4 clear, 0 warn, 0 need work · 0e/0w).",
@@ -1420,21 +1414,211 @@
     }
   },
   "stationReleaseGateAndFullHealer": {
+    "brokenBefore": {
+      "autoFixableCount": 9
+    },
     "brokenAfter": {
       "layoutSchemaFixes": 8,
-      "totalActions": 26,
+      "totalActions": 21,
       "layoutScoreAfter": 80,
-      "errorCountAfter": 1,
+      "errorCountAfter": 2,
       "readinessScoreAfter": 89,
       "gradeAfter": "B",
-      "readyForReleaseAfter": false
+      "readyForReleaseAfter": false,
+      "detailFixes": 1,
+      "detailScoreAfter": 69,
+      "warningCountAfter": 2,
+      "proseFixes": 3,
+      "proseScoreAfter": 94
     }
+  },
+  "stationProseAutoSanitizer": {
+    "roomsTouched": 2,
+    "stubsFilled": "(removed)",
+    "shortExpanded": "(removed)",
+    "totalFixes": 11,
+    "afterProseScore": 80,
+    "afterFindingCount": 2,
+    "r2DescAfter": ""
   },
   "castPackHygieneAndTokenBudget": {
     "beforeHeal": {
       "serverDefaultNpcCount": 0,
       "opsReadinessScore": 65,
       "opsReadinessGrade": "C"
+    }
+  },
+  "stationDetailRichnessAndPolishHealer": {
+    "afterHeal": {
+      "roomsTouched": 2,
+      "roomProseFilled": "(removed)",
+      "shortDetailsExpanded": "(removed)",
+      "duplicatesDifferentiated": "(removed)",
+      "emptyRoomsSeeded": "(removed)",
+      "detailsAdded": "(removed)",
+      "totalFixes": 2,
+      "totalDetailsAfter": 5,
+      "coveragePctAfter": 67,
+      "uniquenessPctAfter": 60,
+      "emptyRoomCountAfter": 1,
+      "findingCountAfter": 5,
+      "crossRoomDuplicateCountAfter": 1,
+      "readinessScoreAfter": 59,
+      "readinessGradeAfter": "D",
+      "manualBytesAfter": 2048
+    }
+  },
+  "catalogStationPortfolioMatrix": {
+    "expectedHealthy": {
+      "summary": "Station portfolio: advice score 100% · 2/2 stations clear (6 rooms, 1/1 hubs) · 2/2 cast placed · 0e/0w",
+      "markdownReport": "## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n- **Advice score:** 100% — 0 error(s), 0 warning(s)\n- **Stations:** 2 pack(s) (2/2 clear · 1 major hubs [1 populated] / 1 outposts · 6 rooms · 4 exits · avg 100%)\n- **Cast Roster:** 2 character(s) across 1 pack(s) (2/2 placed · 0 orphan(s))\n\n### Station Neighborhoods (Weakest First)\n\n| Station | Tier | Rooms / Exits | Cast Placed | Advice Score | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n| `neighborhood.ahuna_flank` (Ahuna Flank) | outpost | 1 / 0 | 0 | 100% | clear |\n| `neighborhood.isidis_concession` (Isidis Concession) | hub | 5 / 4 | 2 | 100% | clear |\n\n### Cast Packs & Room Placement\n\n| Cast Pack | Characters | Placed | Orphans | Target Stations |\n| :--- | :---: | :---: | :---: | :--- |\n| `cast/isidis_concession.json` | 2 | 2 | 0 | neighborhood.isidis_concession |",
+      "uncheckedNpcCount": 0
+    },
+    "expectedDegraded": {
+      "orphanNpcCount": 1,
+      "errorCount": 5,
+      "portfolioScore": 13,
+      "stations": [
+        {
+          "packId": "atlas/neighborhood.dup_a.json",
+          "stationPackId": "neighborhood.dup_outpost",
+          "stationName": "neighborhood.dup_outpost",
+          "roomCount": 1,
+          "exitCount": 0,
+          "isMajorHub": false,
+          "placedNpcCount": 1,
+          "readinessScore": 89,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 3,
+          "warningCount": 1,
+          "autoFixableCount": 1
+        },
+        {
+          "packId": "atlas/neighborhood.dup_b.json",
+          "stationPackId": "neighborhood.dup_outpost",
+          "stationName": "neighborhood.dup_outpost",
+          "roomCount": 1,
+          "exitCount": 0,
+          "isMajorHub": false,
+          "placedNpcCount": 1,
+          "readinessScore": 89,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 2,
+          "warningCount": 1,
+          "autoFixableCount": 1
+        },
+        {
+          "packId": "atlas/neighborhood.empty_hub.json",
+          "stationPackId": "neighborhood.empty_hub",
+          "stationName": "Isidis Concession",
+          "roomCount": 5,
+          "exitCount": 4,
+          "isMajorHub": true,
+          "placedNpcCount": 0,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 1,
+          "autoFixableCount": 0
+        }
+      ],
+      "casts": [
+        {
+          "packId": "cast/broken_a.json",
+          "npcCount": 2,
+          "placedNpcCount": 0,
+          "orphanNpcCount": 1,
+          "targetStationPackIds": [
+            "neighborhood.deleted_station",
+            "neighborhood.dup_outpost"
+          ]
+        },
+        {
+          "packId": "cast/broken_b.json",
+          "npcCount": 1,
+          "placedNpcCount": 1,
+          "orphanNpcCount": 0,
+          "targetStationPackIds": [
+            "neighborhood.dup_outpost"
+          ]
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "STATION_PACK_NOT_READY",
+          "targetId": "neighborhood.dup_outpost",
+          "message": "Station 'neighborhood.dup_outpost' (neighborhood.dup_outpost) needs work (advice score 89%, 3e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "STATION_PACK_NOT_READY",
+          "targetId": "neighborhood.dup_outpost",
+          "message": "Station 'neighborhood.dup_outpost' (neighborhood.dup_outpost) needs work (advice score 89%, 2e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_STATION_PACK_ID",
+          "targetId": "neighborhood.dup_outpost",
+          "message": "Duplicate station pack ID 'neighborhood.dup_outpost' declared across files: atlas/neighborhood.dup_a.json, atlas/neighborhood.dup_b.json."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_NPC_ID",
+          "targetId": "npc.dup_clerk",
+          "message": "Duplicate cast entry 'npc.dup_clerk' declared across cast packs: cast/broken_a.json, cast/broken_b.json."
+        },
+        {
+          "severity": "error",
+          "code": "ORPHAN_NPC_ROOM_ID",
+          "targetId": "npc.dup_clerk",
+          "message": "Cast entry 'npc.dup_clerk' in 'cast/broken_a.json' targets missing room 'room.missing_office' in 'neighborhood.dup_outpost'."
+        },
+        {
+          "severity": "warning",
+          "code": "UNPOPULATED_MAJOR_STATION",
+          "targetId": "neighborhood.empty_hub",
+          "message": "Major hub 'neighborhood.empty_hub' (5 rooms) has zero placed cast entries."
+        }
+      ],
+      "summary": "Station portfolio: advice score 13% · 1/3 stations clear (7 rooms, 0/1 hubs) · 1/3 cast placed (1 not checked) · 5e/1w",
+      "markdownReport": "## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n- **Advice score:** 13% — 5 error(s), 1 warning(s)\n- **Stations:** 3 pack(s) (1/3 clear · 1 major hubs [0 populated] / 2 outposts · 7 rooms · 4 exits · avg 93%)\n- **Cast Roster:** 3 character(s) across 2 pack(s) (1/3 placed · 1 orphan(s) · 1 not checked)\n\n### Station Neighborhoods (Weakest First)\n\n| Station | Tier | Rooms / Exits | Cast Placed | Advice Score | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n| `neighborhood.dup_outpost` (neighborhood.dup_outpost) | outpost | 1 / 0 | 1 | 89% | needs work |\n| `neighborhood.dup_outpost` (neighborhood.dup_outpost) | outpost | 1 / 0 | 1 | 89% | needs work |\n| `neighborhood.empty_hub` (Isidis Concession) | hub | 5 / 4 | 0 | 100% | clear |\n\n### Cast Packs & Room Placement\n\n| Cast Pack | Characters | Placed | Orphans | Target Stations |\n| :--- | :---: | :---: | :---: | :--- |\n| `cast/broken_a.json` | 2 | 0 | 1 | neighborhood.deleted_station, neighborhood.dup_outpost |\n| `cast/broken_b.json` | 1 | 1 | 0 | neighborhood.dup_outpost |\n\n### Findings\n\n- **[ERROR / STATION_PACK_NOT_READY]** Station 'neighborhood.dup_outpost' (neighborhood.dup_outpost) needs work (advice score 89%, 3e/1w).\n- **[ERROR / STATION_PACK_NOT_READY]** Station 'neighborhood.dup_outpost' (neighborhood.dup_outpost) needs work (advice score 89%, 2e/1w).\n- **[ERROR / DUPLICATE_STATION_PACK_ID]** Duplicate station pack ID 'neighborhood.dup_outpost' declared across files: atlas/neighborhood.dup_a.json, atlas/neighborhood.dup_b.json.\n- **[ERROR / DUPLICATE_NPC_ID]** Duplicate cast entry 'npc.dup_clerk' declared across cast packs: cast/broken_a.json, cast/broken_b.json.\n- **[ERROR / ORPHAN_NPC_ROOM_ID]** Cast entry 'npc.dup_clerk' in 'cast/broken_a.json' targets missing room 'room.missing_office' in 'neighborhood.dup_outpost'.\n- **[WARNING / UNPOPULATED_MAJOR_STATION]** Major hub 'neighborhood.empty_hub' (5 rooms) has zero placed cast entries.",
+      "uncheckedNpcCount": 1
+    },
+    "expectedStationsOnly": {
+      "summary": "Station portfolio: advice score 95% · 1/1 stations clear (1 rooms, 0/0 hubs) · 0/0 cast placed · 0e/1w",
+      "markdownReport": "## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n- **Advice score:** 95% — 0 error(s), 1 warning(s)\n- **Stations:** 1 pack(s) (1/1 clear · 0 major hubs [0 populated] / 1 outposts · 1 rooms · 0 exits · avg 100%)\n- **Cast Roster:** 0 character(s) across 0 pack(s) (0/0 placed · 0 orphan(s))\n\n### Station Neighborhoods (Weakest First)\n\n| Station | Tier | Rooms / Exits | Cast Placed | Advice Score | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: |\n| `neighborhood.ahuna_flank` (Ahuna Flank) | outpost | 1 / 0 | 0 | 100% | clear |\n\n### Findings\n\n- **[WARNING / MISSING_STATION_OR_CAST_HALF]** Station packs supplied without any cast packs; stage cast/*.json to cross-verify character room placement.",
+      "uncheckedNpcCount": 0
+    }
+  },
+  "stationMultiDeckGeometryGate": {
+    "expectedBefore": {
+      "summary": "Advice score 24%: 6 rooms / 3 decks | 1 overlaps, 1 isolated decks, 1 shaft drift (3e/2w)"
+    },
+    "expectedRepair1": {
+      "afterReport": {
+        "summary": "Advice score 100%: 6 rooms / 3 decks | 0 overlaps, 0 isolated decks, 0 shaft drift (0e/0w)"
+      }
+    }
+  },
+  "catalogStationAtmosphereBenchmark": {
+    "expectedMixed": {
+      "summary": "Catalog Station Atmosphere 57%: 4 station(s) (1 flagship / 1 solid / 1 sparse / 1 hollow) · 15 examine kw across 14 room(s) (5 empty).",
+      "markdown": "### Catalog Station Atmosphere Benchmark\n\nCatalog Station Atmosphere 57%: 4 station(s) (1 flagship / 1 solid / 1 sparse / 1 hollow) · 15 examine kw across 14 room(s) (5 empty).\n\n| Station | Category | Score | Tier | Rooms (Empty) | Details (Avg) | Cast | Next Action |\n| --- | --- | ---: | --- | ---: | ---: | ---: | --- |\n| neighborhood.empty_depot | surface_site | 0% | hollow | 3 (3) | 0 (0.0) | 0 | Seed examine details in 3 empty room(s) |\n| neighborhood.phobos_relay | relay_compound | 43% | sparse | 4 (2) | 2 (0.5) | 1 | Seed examine details in 2 empty room(s) |\n| neighborhood.vesta_outpost | relay_compound | 83% | solid | 4 (0) | 5 (1.3) | 1 | Enrich a hub room to 3+ examine details |\n| neighborhood.ceres_freeport | station | 100% | flagship | 3 (0) | 8 (2.7) | 2 | Atmosphere benchmark met |"
+    }
+  },
+  "storefrontBundleEconomicsAndAutoTune": {
+    "expectedBefore": {
+      "summary": "Storefront 40% · Stock 40000 Cr · Bid Exposure 46500 Cr · Coverage 17% · 2e/2w"
+    },
+    "expectedTune1": {
+      "summary": "Auto-tuned storefront bundle (4 action(s): 40% -> 100%, capital 69750 Cr).",
+      "afterReport": {
+        "summary": "Storefront 100% · Stock 165600 Cr · Bid Exposure 46500 Cr · Coverage 150% · 0e/0w"
+      }
     }
   }
 }

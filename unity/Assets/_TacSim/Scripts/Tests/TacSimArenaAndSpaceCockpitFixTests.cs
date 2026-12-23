@@ -422,9 +422,13 @@ namespace TacSim.Tests
             Assert.IsFalse(overlays.IsSpaceCritRepairInteractable);
             Assert.IsFalse(overlays.TryTriggerSpaceCoolant() || overlays.TryTriggerSpaceDecoy() || overlays.TryTriggerSpaceCritRepair("drive"));
             CollectionAssert.IsEmpty(sent);
+            StringAssert.Contains("COOLANT, DECOY: COMBAT BUBBLE ONLY", overlays.SpaceEngineeringSummarySnapshot);
+            Assert.AreEqual("COOLANT", OverlayButton(overlays, "_spaceCoolantBtn").GetComponentInChildren<Text>().text);
             foreach (string bubble in new[] { @", ""bubble_active"": true", "" })
             {
                 Frame(bubble);
+                StringAssert.DoesNotContain("BUBBLE ONLY", overlays.SpaceEngineeringSummarySnapshot);
+                Assert.AreEqual("BLOWDOWN!", OverlayButton(overlays, "_spaceCoolantBtn").GetComponentInChildren<Text>().text);
                 Assert.IsTrue(overlays.IsSpaceCoolantInteractable && overlays.IsSpaceDecoyInteractable && overlays.IsSpaceCritRepairInteractable, bubble);
             }
         }
@@ -655,6 +659,27 @@ namespace TacSim.Tests
             AssertGuidance(coord.Hud, true, null);
         }
 
+        [Test]
+        public void B007_TheCockpitFrameSaysWhetherTheShipFliesFree()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var onPanel = typeof(TacSimGameCoordinator).GetMethod("HandleServerPanelUpdated", BindingFlags.Instance | BindingFlags.NonPublic);
+            void Cockpit(bool free) => onPanel.Invoke(coord, new object[]
+            {
+                "space.cockpit",
+                JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""free_flight"": " + (free ? "true" : "false") + " }")
+            });
+
+            // No line was read: the client came back after a reconnect, or somebody else gave the order.
+            Cockpit(true);
+            AssertGuidance(coord.Hud, true, null);
+            Assert.AreEqual("DECOUPLED", coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
+            Cockpit(false);
+            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+            Assert.AreEqual("DECOUPLE", coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void B007_ADockByHandEndsFreeFlight(bool ownDock)
@@ -792,6 +817,33 @@ namespace TacSim.Tests
             hud.CommandPalette.SetOpen(true);
             hud.CommandPalette.SetQuery(query);
             return hud.CommandPalette.GetFilteredSubtitlesSnapshot();
+        }
+
+        [Test]
+        public void B314_TabInAMiningClusterOrdersNoBurnForARock()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var space = coord.SpaceStage;
+            coord.Player.IsSeatedAtHelm = true;
+            coord.SyncStageDirectorForTests(isAboardShip: true);
+            var sent = new List<string>();
+            coord.OnCommandDispatched += sent.Add;
+            string cluster = WebFixture("space", "space_cluster_holotank.json");
+            space.ApplyHolotankFeed(JsonNode.Parse(cluster));
+            space.ApplyCockpitFeed(JsonNode.Parse(
+                WebFixture("space", "space_cluster_cockpit.json").Replace(@"""matched_rock"": null", @"""matched_rock"": ""A""")));
+            Assert.IsTrue(space.IsVelocityMatchedToRock("A"));
+
+            sent.Clear();
+            coord.CycleTargetForTest(1);
+            coord.CycleTargetForTest(-1);
+            Assert.IsEmpty(sent, "A burn for another rock costs 12 m/s and drops the match");
+
+            space.ApplyHolotankFeed(JsonNode.Parse(cluster.Replace(@"""contacts"": [", @"""contacts"": [ { ""id"": ""raider_b314"", ""kind"": ""ship"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 },")));
+            coord.CycleTargetForTest(1);
+            coord.CycleTargetForTest(1);
+            CollectionAssert.AreEqual(new[] { "+tac/lock raider_b314", "+tac/lock raider_b314" }, sent);
         }
 
         [Test]

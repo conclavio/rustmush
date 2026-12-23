@@ -70,8 +70,9 @@ namespace TacSim.Tests
             Assert.AreEqual("atlas/region.vesta_outpost.json", defaultStation.Companions[1].RepoPath);
 
             // B-202: the preview is advice, and never says that a pack is ready.
-            StringAssert.StartsWith(
-                "Advice only, not checked by the server",
+            // It gives a score and counts, with no letter.
+            StringAssert.IsMatch(
+                @"^Advice only, not checked by the server: Quality \d+% \(3/3 audited, \d+ err, \d+ warn\) · Refs \d+%$",
                 TacSimContentWizardModel.PreviewDraftQuality(defaultStation, null).Summary);
 
             // All 6 Unit & Ship archetypes pass hardpoint, logistics rail, and ship interior auditors at 100%

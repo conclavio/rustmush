@@ -265,6 +265,7 @@ namespace TacSim.UI
         public ComplianceAndTicketsSnapshot ComplianceState => _compliance.Snapshot;
         public SceneAndNpcIntelSnapshot SceneNpcIntelState => _sceneNpcIntel.Snapshot;
         public FieldAndRigsSnapshot FieldRigsState => _fieldRigs.Snapshot;
+        public void NoteRigsAsked(string command) => _fieldRigs.Asked(command);
         public WorldgenBuilderSnapshot SiteBuilderState => _siteBuilder.Snapshot;
         public string BuildDetailSnapshot => _buildDetailText != null ? _buildDetailText.text : string.Empty;
         public bool TriggerBuildGoForTests()

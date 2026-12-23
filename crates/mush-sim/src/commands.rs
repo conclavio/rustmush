@@ -2163,10 +2163,13 @@ fn cmd_stations(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 ""
             };
             // Name the unit (the crew member knows their own billet) but never its
-            // location.
+            // location. The number goes with it: from inside a cab or a bridge the
+            // unit's name matches nothing in the room, so `+focus` and `@station`
+            // find it by number alone (53a B-080).
             lines.push(format!(
-                "  {} — `{station}` ({role}){mark}",
-                display_name(ctx.w, unit)
+                "  {} (#{}) — `{station}` ({role}){mark}",
+                display_name(ctx.w, unit),
+                unit.0
             ));
         }
     }
@@ -2943,13 +2946,13 @@ fn journey_plan(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     for l in lines {
         info(ctx, l);
     }
-    info(
-        ctx,
-        format!(
-            "Nothing was written. @journey/depart #{}={spec} commits it.",
-            carrier.0
-        ),
-    );
+    // The dry run ends as `/depart` would (53a B-242): with the game layer's own words where
+    // it refuses the route.
+    let refused = journey::carrier_hooks(ctx.w)
+        .and_then(|hooks| hooks.refuse_manual_departure(ctx.w, carrier, probe.route()));
+    let end =
+        refused.unwrap_or_else(|| format!("@journey/depart #{}={spec} commits it.", carrier.0));
+    info(ctx, format!("Nothing was written. {end}"));
     Ok(())
 }
 

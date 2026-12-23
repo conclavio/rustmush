@@ -165,7 +165,7 @@ pub struct MarketStore {
     /// visited. RAM only and never persisted (IC5's rotation idiom): a reboot starts the
     /// rotation again from the lowest id, which costs one lap and loses nothing.
     pub(crate) draw_cursor: Option<QuoteId>,
-    /// Doc 18 cut IC14 row 9 (lead ruling L4): the sales into bids whose settlement the
+    /// Doc 18 cut IC14 row 9 (lead ruling L4): the lot sales whose settlement the
     /// economy healed and never announced, stamped by this boot's
     /// `reconcile_contracts` and not yet told to the proceeds policy. RAM only and
     /// never persisted; drained at the top of the first sweep after boot (the game's

@@ -34,7 +34,7 @@ namespace TacSim.Tests
                     ""port"": ""{venue}""
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -62,9 +62,9 @@ namespace TacSim.Tests
             Assert.AreEqual("local_traveler_available", atCeres.Status);
             Assert.IsNotNull(atCeres.LocalTraveler);
             Assert.AreEqual("Nadia Okafor-Sato", atCeres.LocalTraveler.Name);
-            Assert.AreEqual(19000L, atCeres.LocalTraveler.OpeningNetMarginMinor);
-            Assert.AreEqual(39000L, atCeres.LocalTraveler.MaxNetMarginMinor);
-            Assert.AreEqual(78000L, atCeres.RoundTripMaxNetMinor);
+            Assert.AreEqual(18000L, atCeres.LocalTraveler.OpeningNetMarginMinor);
+            Assert.AreEqual(38000L, atCeres.LocalTraveler.MaxNetMarginMinor);
+            Assert.AreEqual(76000L, atCeres.RoundTripMaxNetMinor);
             Assert.AreEqual("+passage", atCeres.CheckPassageCommand);
             Assert.AreEqual("+quest", atCeres.CheckQuestCommand);
             Assert.AreEqual("+ship/plan stickney", atCeres.PlanPassageLegCommand);

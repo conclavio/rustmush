@@ -3751,10 +3751,37 @@ then merged and built. The world keeps the digest over `10`, and the file has th
 version. The boot then says that the world holds another text under the version of the shipped pack. The values
 are the same. Only the lane pack has such numbers today. The warning ends with the next version of that pack.
 
-**Without the service, files are written whole.** The bundle that a client gives out, and the scripts that
-apply it, hold what the studio sent. So a small edit makes a large diff there, in the studio's own layout. Only
-a file with the same values as one in the checkout keeps its text. The web client's scripts do that for a kept
-`-vN`, and it holds only when the checkout has the version that the author started from.
+**Without the service, a program does the same to a checkout.** While the service is off, a client gives out
+`content-studio-pr-bundle.json`: the web client as a download, the Unity client in the clipboard. It holds the
+files and a hash of the text that each edit started from. Save it at the root of a checkout, and run there:
+
+```sh
+cargo run -q -p mush-net-web --bin apply-content-bundle -- content-studio-pr-bundle.json .
+```
+
+"Copy PR Commands" in the web client gives this line with the `git` and `gh` steps around it. They are for Git
+Bash or another POSIX shell, since Windows PowerShell 5.1 cannot read them. Each run starts a new branch, so they
+can be run again after a refusal, which leaves an empty branch behind.
+
+The program keeps the rules above for what is accepted, for stale files, packs and old versions. It changes only
+the edited lines, signs the digest again, and prints the notes. When it refuses, it names the file, writes nothing
+and fails, so the steps after it do not run. To keep both a stale edit and the newer work, apply the bundle to the commit that the
+author's server was built from, and merge. A bundle can hold any number of files: the limits of 32 files and
+4 MiB in all are for a request to the service.
+
+"PR Waves" in the workspace drawer splits a large set over several branches. Its two scripts, one for bash and one
+for Windows PowerShell 5.1, call the same program once for each wave. A script first commits each wave to its
+branch, and then pushes the branches and opens the pull requests. It stops at the first wave that is refused.
+Nothing is pushed by then, so the script can be run again. When a push or a pull request fails, run the lines that
+are left by hand, since a second run makes the commits again and their push is rejected.
+
+The program runs no git, so two things differ from the service:
+- It cannot tell a deleted file from one that was never merged. So it refuses the edit of a file that is not in
+  the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle. In a script of
+  "PR Waves" the bundle is the JSON in the line above the program. A design from the
+  Unit Designer names only the texts that were sent before. So it is written as a new file, and a note says that
+  this brings the file back if it was deleted.
+- It does not look for a pin on a version that is in no file. Such a pack fails later, when it is loaded.
 
 **When a push works and the pull request fails,** the reply is still a success. `pushed` is true, `pr_error`
 says what went wrong, and `next_command` is the `gh pr create` that is left to run.
