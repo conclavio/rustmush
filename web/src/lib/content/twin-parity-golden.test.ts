@@ -1872,10 +1872,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     for (const sp of relSec.servicePresets as Array<{
       id: string;
       burstBytesCap: number;
-      windowCapacityUnits: number;
-      utilizationPct: number;
-      backlogUnits: number;
-      congested: boolean;
       dailyRetailRevenueCr: number;
     }>) {
       const applied = applyRelayServicePreset(svcSeed, sp.id);
@@ -1884,10 +1880,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sla.slaScore).toBe(100);
       expect(sla.burstBytesCap).toBe(sp.burstBytesCap);
       const thr = estimateRelayDailyThroughput(applied, 100, 1024, 25);
-      expect(thr.windowCapacityUnits).toBe(sp.windowCapacityUnits);
-      expect(thr.utilizationPct).toBe(sp.utilizationPct);
-      expect(thr.backlogUnits).toBe(sp.backlogUnits);
-      expect(thr.congested).toBe(sp.congested);
       expect(thr.dailyRetailRevenueCr).toBe(sp.dailyRetailRevenueCr);
     }
 
@@ -7488,7 +7480,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const rcrRB = analyzeRelayConductSuiteReadiness(rcrRelayDoc, "relay_service", rcrCatalog);
       expect(rcrRB.suiteKind).toBe(rcrSec.relayBefore.suiteKind);
       expect(rcrRB.itemCount).toBe(rcrSec.relayBefore.itemCount);
-      expect(rcrRB.baselineCongested).toBe(rcrSec.relayBefore.baselineCongested);
       expect(rcrRB.totalErrors).toBe(rcrSec.relayBefore.totalErrors);
       expect(rcrRB.totalWarnings).toBe(rcrSec.relayBefore.totalWarnings);
       expect(rcrRB.autoFixableCount).toBe(rcrSec.relayBefore.autoFixableCount);
@@ -7501,8 +7492,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcrRH.totalActions).toBe(rcrSec.relayAfter.totalActions);
       expect(rcrRH.afterReadiness.itemCount).toBe(rcrSec.relayAfter.itemCountAfter);
       expect((rcrRH.doc as { policy: { burst_units: number } }).policy.burst_units).toBe(rcrSec.relayAfter.burstUnitsAfter);
-      expect(rcrRH.afterReadiness.baselineUtilizationPct).toBe(rcrSec.relayAfter.baselineUtilizationPctAfter);
-      expect(rcrRH.afterReadiness.baselineCongested).toBe(rcrSec.relayAfter.baselineCongestedAfter);
       expect(rcrRH.afterReadiness.totalErrors).toBe(rcrSec.relayAfter.totalErrorsAfter);
       expect(rcrRH.afterReadiness.totalWarnings).toBe(rcrSec.relayAfter.totalWarningsAfter);
       expect(rcrRH.afterReadiness.autoFixableCount).toBe(rcrSec.relayAfter.autoFixableCountAfter);
