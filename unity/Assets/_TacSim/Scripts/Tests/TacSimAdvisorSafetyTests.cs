@@ -70,7 +70,7 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         private static TacSimHudController OpenAdvisor(GameObject root, List<string> emitted)
@@ -117,8 +117,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(on, panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
 
                     // The refit is permanent, so it is not advised against freight nobody priced.
-                    Assert.AreEqual(on, panels.LatestHullVariantRefit.BestFreightLoopNetMinor.HasValue);
-                    if (!on) Assert.AreEqual("keep", panels.LatestHullVariantRefit.RecommendedVariant);
+                    Assert.AreEqual("Not Compared", panels.LatestHullVariantRefit.RecommendationLabel);
 
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                     hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);

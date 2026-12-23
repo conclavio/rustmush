@@ -5380,12 +5380,14 @@ namespace TacSim.Tests
 
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
                 hud.EconomyPanels.SelectHistoryGoodForTests("metals");
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                hud.EconomyPanels.HistoryReply.Ask("+market/history tacsim:metals", "ceres");
+                foreach (string line in new[]
                 {
-                    "House prices of metals here, by IC week, newest first (2):",
+                    "House prices of metal concentrate here, by IC week, newest first (2):",
                     "  this IC week: ask 90.00cr, bid 85.00cr",
                     "  last IC week: ask 110.00cr, bid 105.00cr"
-                });
+                }) hud.EconomyPanels.HistoryReply.Ingest(line);
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, hud.EconomyPanels.HistoryReply.Lines);
 
                 // 1. Live book context strip compares live ask/bid vs 24w avg (avg ask = 100cr -> -10%), shows hold valuation and best remote bid
                 Assert.IsTrue(hud.EconomyPanels.IsHistoryLiveStripVisible);

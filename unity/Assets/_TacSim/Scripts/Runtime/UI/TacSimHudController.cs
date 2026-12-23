@@ -3203,6 +3203,11 @@ namespace TacSim.UI
                     ? _boundTradeState.ShipHullId
                     : _activeHullRef,
                 () => _boundTradeState);
+            EconomyPanels.FillInputLine = line =>
+            {
+                _tradePanel.SetActive(false);
+                FillChatInput(line);
+            };
             EconomyPanels.BuildSubPanels(_tradePanel.transform);
             EconomyPanels.OnIndustryQuestTurnInDispatched += () =>
             {
@@ -4180,7 +4185,13 @@ namespace TacSim.UI
         private void HandleChatOfferClicked(int slotIdx)
         {
             if (slotIdx < 0 || slotIdx >= _activeChatOffers.Count || _chatInput == null) return;
-            string command = _activeChatOffers[slotIdx].Command;
+            FillChatInput(_activeChatOffers[slotIdx].Command);
+        }
+
+        /// <summary>Puts a command in the input line and sends nothing (Q-53-6). What was typed there goes to the history.</summary>
+        private void FillChatInput(string command)
+        {
+            if (_chatInput == null) return;
             string typed = _chatInput.text.Trim();
             if (!string.Equals(typed, command, StringComparison.Ordinal))
                 RecordCommandHistory(typed);

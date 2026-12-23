@@ -30,8 +30,53 @@ namespace TacSim.UI
         /// <summary>A guard far above the server's 24-week window.</summary>
         public const int MaxLines = 64;
 
+        private static readonly Regex RxAsk = new Regex(
+            @"^\+market/history\s+(?:tacsim:)?(\S+)(?:\s+market=(\S+))?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>The answer when the server keeps no history of a good at that port (`HISTORY_NONE`).</summary>
+        private static readonly Regex RxNone = new Regex(@"^No price history is kept here for (.+) yet\.$", RegexOptions.Compiled);
+
         private readonly List<string> _lines = new List<string>();
+        private readonly List<(string GoodId, string VenueId)> _asked = new List<(string, string)>();
+        private float _askedUntil;
         private bool _capturing;
+
+        /// <summary>The good's code for the name that the server prints.</summary>
+        public Func<string, string> CodeOf { get; set; } = name => name;
+
+        /// <summary>The good and the venue of the last reply, from the question that it answers; null when not known.</summary>
+        public string GoodId { get; private set; }
+        public string VenueId { get; private set; }
+
+        /// <summary>
+        /// Notes a question to the server. The reply's heading says "here" for any port, so only the question tells the
+        /// venue (53a B-097). With no market named the server answers for the port here.
+        /// </summary>
+        public void Ask(string command, string venueHere)
+        {
+            Match asked = RxAsk.Match((command ?? string.Empty).Trim());
+            if (!asked.Success) return;
+            if (Time.unscaledTime > _askedUntil) _asked.Clear();
+            _askedUntil = Time.unscaledTime + TacSim.Core.TacSimGameCoordinator.PendingSysQueryWindowSeconds;
+            _asked.Add((asked.Groups[1].Value, (asked.Groups[2].Success ? asked.Groups[2].Value : venueHere ?? string.Empty).ToLowerInvariant()));
+        }
+
+        /// <summary>
+        /// The question about this good that the server answers now. It takes them in turn, so the ones before this one got a
+        /// refusal or no answer at all.
+        /// </summary>
+        private (string GoodId, string VenueId) Answered(string goodName)
+        {
+            string code = CodeOf(goodName);
+            int at = _asked.FindIndex(asked => string.Equals(asked.GoodId, code, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) return (null, null);
+            var answered = _asked[at];
+            _asked.RemoveRange(0, at + 1);
+            return answered;
+        }
+
+        /// <summary>Drops the questions that wait, for a new session.</summary>
+        public void ForgetAsked() => _asked.Clear();
 
         /// <summary>The last reply: its heading, then its rows, newest first; empty before any reply.</summary>
         public IReadOnlyList<string> Lines => _lines;
@@ -43,8 +88,12 @@ namespace TacSim.UI
         {
             if (string.IsNullOrWhiteSpace(rawLine)) return false;
             string plain = TacSimEconomyPanels.StripRichTags(rawLine);
-            if (TacSimEconomyPanels.RxHistoryHeader.IsMatch(plain))
+            Match heading = TacSimEconomyPanels.RxHistoryHeader.Match(plain);
+            Match none = RxNone.Match(plain);
+            if (none.Success) Answered(none.Groups[1].Value);
+            if (heading.Success)
             {
+                (GoodId, VenueId) = Answered(heading.Groups[1].Value);
                 _lines.Clear();
                 _lines.Add(rawLine);
                 _capturing = true;
@@ -65,6 +114,8 @@ namespace TacSim.UI
         {
             _lines.Clear();
             _capturing = false;
+            GoodId = null;
+            VenueId = null;
         }
     }
 
@@ -80,6 +131,9 @@ namespace TacSim.UI
     public sealed class ParsedPriceHistorySummary
     {
         public string GoodLabel;
+        /// <summary>The good's code and the venue, from the question that the reply answers; null when not known.</summary>
+        public string GoodId;
+        public string VenueId;
         public readonly List<ParsedPriceHistoryRow> RowsNewestFirst = new List<ParsedPriceHistoryRow>();
         public string AskSparkline = "—";
         public string BidSparkline = "—";
@@ -152,6 +206,8 @@ namespace TacSim.UI
 
         private readonly Font _font;
         private readonly Action<string> _emitCommand;
+        /// <summary>Puts words in the input line for the player to finish, and sends nothing.</summary>
+        public Action<string> FillInputLine { get; set; }
         private readonly Func<string> _resolveSelectedPort;
         private readonly Func<string> _resolveActiveHullRef;
         private readonly Func<string> _resolveEscortHullRef;
@@ -674,7 +730,6 @@ namespace TacSim.UI
         public RecipeProcurementPlan LatestBomProcurementPlan { get; private set; }
         public List<RecipeProcurementPlan> LatestTopProcurementPlans { get; private set; } = new List<RecipeProcurementPlan>();
         // Wave OS: Volume-Aware Round-Trip Net Profit Circuits & Co-op Charter Buyout Forecaster
-        private int _circuitCrewCount = 1;
         private readonly Dictionary<string, Button> _circuitQuoteOutBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _circuitRulesBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _circuitPlotBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
@@ -4356,15 +4411,23 @@ namespace TacSim.UI
             return string.Empty;
         }
 
-        private string ResolveEffectiveMindRev()
+        /// <summary>The saved revision that the server named for the draft in use, or nothing before it is read.</summary>
+        private string ReadMindRev()
         {
-            if (_mindRevInput != null && !string.IsNullOrWhiteSpace(_mindRevInput.text))
-                return _mindRevInput.text.Trim();
-            if (LatestJourneyWorkshop?.DraftInfo != null &&
-                !string.IsNullOrEmpty(LatestJourneyWorkshop.DraftInfo.Revision) &&
-                !string.Equals(LatestJourneyWorkshop.DraftInfo.Revision, "unsaved", StringComparison.OrdinalIgnoreCase))
-                return LatestJourneyWorkshop.DraftInfo.Revision;
-            return "1";
+            var draft = LatestJourneyWorkshop?.DraftInfo;
+            bool saved = draft != null && draft.Name == ResolveEffectiveMindDraft() &&
+                !string.Equals(draft.Revision, "unsaved", StringComparison.OrdinalIgnoreCase);
+            return saved ? draft.Revision ?? string.Empty : string.Empty;
+        }
+
+        private string ResolveEffectiveMindRev() =>
+            _mindRevInput != null && !string.IsNullOrWhiteSpace(_mindRevInput.text) ? _mindRevInput.text.Trim() : ReadMindRev();
+
+        /// <summary>The first press of a button on a saved revision: what the next one sends, or what is missing (53a B-093).</summary>
+        private void PreviewMindRevision(string command)
+        {
+            if (command.Length > 0) NotifyIndustryConfirm(command);
+            else ShowConfirmText("Nothing was sent. Name the draft and its saved revision, and for an update the filed number. The draft's info gives its revision.");
         }
 
         public void SetRecoveryContactsOpen(bool open)
@@ -4536,12 +4599,6 @@ namespace TacSim.UI
         {
             if (!string.IsNullOrWhiteSpace(recipeId)) _bomRecipeId = recipeId.Trim();
             _bomBatches = Math.Max(1, Math.Min(99, batches));
-            RebuildIndustryOrderCards(_lastIndustryEchoLines);
-        }
-
-        public void SetCircuitCrewCountForTests(int crewCount)
-        {
-            _circuitCrewCount = Math.Max(1, Math.Min(16, crewCount));
             RebuildIndustryOrderCards(_lastIndustryEchoLines);
         }
 
@@ -7706,7 +7763,6 @@ namespace TacSim.UI
             _bomShortfallQuoteBtns.Clear();
             _bomQuoteRecipeBtn = null;
             _bomOrderRecipeBtn = null;
-            _circuitCrewCount = 1;
             LatestRoundTripCircuits.Clear();
             LatestCoopBuyoutForecast = null;
             _circuitQuoteOutBtns.Clear();
@@ -10179,7 +10235,7 @@ namespace TacSim.UI
             if (_journeyLegsInput != null) _journeyLegsInput.text = string.Empty;
             if (_mindDraftInput != null) _mindDraftInput.text = string.Empty;
             if (_mindSourceInput != null) _mindSourceInput.text = "Standard";
-            if (_mindRevInput != null) _mindRevInput.text = "1";
+            if (_mindRevInput != null) _mindRevInput.text = string.Empty;
             if (_mindCharterInput != null) _mindCharterInput.text = string.Empty;
             if (_mindFiledInput != null) _mindFiledInput.text = string.Empty;
             if (_mindOpponentInput != null) _mindOpponentInput.text = "Standard/Line";
@@ -10270,6 +10326,10 @@ namespace TacSim.UI
             if (_woBeneficiaryInput != null) _woBeneficiaryInput.text = string.Empty;
             if (_woRestampPolicyInput != null) _woRestampPolicyInput.text = string.Empty;
             LatestFleetCustody = new ParsedFleetCustodyDesk();
+            _keptBay.Forget();
+            _keptMind.Forget();
+            _keptLoaner.Forget();
+            HistoryReply.ForgetAsked();
             FleetCustodySummarySnapshot = string.Empty;
             _custodyVaultCloseBtns.Clear();
             _custodyVaultWithdrawBtns.Clear();
@@ -10391,6 +10451,7 @@ namespace TacSim.UI
             _resolveActiveHullRef = resolveActiveHullRef;
             _resolveEscortHullRef = resolveEscortHullRef;
             _resolveTradeState = resolveTradeState;
+            HistoryReply.CodeOf = name => _resolveTradeState?.Invoke()?.GoodCodeNamed(name);
             _twice = new TacSimSecondPress(() => IsShown(HistoryTabBody) || IsShown(JobsTabBody) || IsShown(IndustryTabBody));
         }
 
@@ -10612,7 +10673,10 @@ namespace TacSim.UI
             }
 
             string good = !string.IsNullOrWhiteSpace(SelectedHistoryGood) ? SelectedHistoryGood : "volatiles";
-            bool historyMatches = LatestHistory != null && LatestHistory.RowsNewestFirst.Count > 0;
+            // An average is weighed against the prices here only when it is of this good and this port (53a B-097).
+            bool historyMatches = LatestHistory.RowsNewestFirst.Count > 0 &&
+                string.Equals(LatestHistory.GoodId, good, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(LatestHistory.VenueId, trade.ActiveVenue.Trim(), StringComparison.OrdinalIgnoreCase);
             double? askAvg = historyMatches ? LatestHistory.AskAverageMajor : null;
             double? bidAvg = historyMatches ? LatestHistory.BidAverageMajor : null;
 
@@ -10756,6 +10820,8 @@ namespace TacSim.UI
                 _postMatchBidBtnLbl.text = _cachedPostMatchBidCr > 0 ? $"MATCH BID ({_cachedPostMatchBidCr}cr)" : "MATCH BID";
         }
 
+        private const float AdvisorReplyHeight = 72f;
+
         private void UpdateIndustryVerticalLayout()
         {
             float y = -132f;
@@ -10831,7 +10897,9 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 104f), new Vector2(0f, y));
                 y -= 108f;
             }
-            if (_industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf)
+            // The advisor has hundreds of cards, so it takes all the height that is left, over a strip for the server's words.
+            bool advisorFills = _profitAdvisorOpen && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
+            if (_industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf && !advisorFills)
             {
                 var rt = _industryOrderCardsPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 152f), new Vector2(0f, y - 2f));
@@ -10843,8 +10911,13 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 146f), new Vector2(0f, y - 2f));
                 y -= 152f;
             }
+            if (advisorFills)
+                SetRect(_industryOrderCardsPanel.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(0f, AdvisorReplyHeight + 4f), new Vector2(0f, y - 2f));
             if (_industryViewportRect != null)
-                _industryViewportRect.offsetMax = new Vector2(0f, y - 2f);
+            {
+                if (advisorFills) SetRect(_industryViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, AdvisorReplyHeight));
+                else SetRect(_industryViewportRect, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, y - 2f));
+            }
         }
 
         private void UpdateOrderMaxButtonVisual()
@@ -11180,10 +11253,14 @@ namespace TacSim.UI
                     var parsed = ParseMarketHistoryLines(sourceLines);
                     if (parsed.RowsNewestFirst.Count > 0)
                     {
+                        parsed.GoodId = HistoryReply.GoodId;
+                        parsed.VenueId = HistoryReply.VenueId;
                         LatestHistory = parsed;
                         if (_historySparkText != null)
                         {
                             string lbl = string.IsNullOrEmpty(LatestHistory.GoodLabel) ? SelectedHistoryGood : LatestHistory.GoodLabel;
+                            if (!string.IsNullOrEmpty(LatestHistory.VenueId))
+                                lbl += " at " + TacSimEconomyParsers.VenueLabel(LatestHistory.VenueId);
                             string sigSuffix = string.Empty;
                             if (!string.IsNullOrEmpty(LatestHistory.SignalLabel))
                             {
@@ -12804,7 +12881,7 @@ namespace TacSim.UI
             _mindWorkshopListBtn = CreateButton(jmRow2, "Library", new Color(0.22f, 0.32f, 0.52f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindListCommand()));
             _mindDraftInput = CreateMiniInput(jmRow2, "Draft", string.Empty);
             _mindSourceInput = CreateMiniInput(jmRow2, "From", "Standard");
-            _mindRevInput = CreateMiniInput(jmRow2, "Rev", "1");
+            _mindRevInput = CreateMiniInput(jmRow2, "Rev", string.Empty);
             _mindCharterInput = CreateMiniInput(jmRow2, "Charter", string.Empty);
             _mindFiledInput = CreateMiniInput(jmRow2, "Filed #", string.Empty);
             _mindNewBtn = CreateButton(jmRow2, "New", new Color(0.16f, 0.44f, 0.36f), () =>
@@ -12827,14 +12904,15 @@ namespace TacSim.UI
             _mindRateBtn = CreateButton(jmRow2, "Rate", new Color(0.26f, 0.34f, 0.52f), () =>
             {
                 string cmd = TacSimEconomyParsers.FormatMindRateCommand(ResolveEffectiveMindDraft(), ResolveEffectiveMindRev());
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                if (cmd.Length > 0) _emitCommand?.Invoke(cmd);
+                else PreviewMindRevision(cmd);
             });
             _mindFileBtn = CreateConfirmButton(
                 jmRow2,
                 "File",
                 "CONFIRM FILE",
                 new Color(0.18f, 0.46f, 0.34f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatMindFileCommand(
+                onFirstClickPreview: () => PreviewMindRevision(TacSimEconomyParsers.FormatMindFileCommand(
                     ResolveEffectiveMindDraft(),
                     ResolveEffectiveMindRev(),
                     _mindCharterInput != null ? _mindCharterInput.text : string.Empty)),
@@ -12847,7 +12925,7 @@ namespace TacSim.UI
                 "Update",
                 "CONFIRM UPD",
                 new Color(0.24f, 0.40f, 0.50f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatMindUpdateCommand(
+                onFirstClickPreview: () => PreviewMindRevision(TacSimEconomyParsers.FormatMindUpdateCommand(
                     _mindFiledInput != null ? _mindFiledInput.text : string.Empty,
                     ResolveEffectiveMindDraft(),
                     ResolveEffectiveMindRev())),
@@ -13282,11 +13360,15 @@ namespace TacSim.UI
             UpdateIndustryVerticalLayout();
         }
 
+        /// <summary>Pixels a wheel notch moves a list, as in the other panels.</summary>
+        private const float ScrollSpeed = 28f;
+
         private GameObject BuildCardSection(Transform parent, string name, float yMin, float yMax, out Transform contentRoot)
         {
             var panel = CreatePanel(parent, name, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, yMin), new Vector2(0f, yMax), new Color(0.03f, 0.08f, 0.14f, 0.96f));
             panel.AddComponent<RectMask2D>();
             var sr = panel.AddComponent<ScrollRect>();
+            sr.scrollSensitivity = ScrollSpeed;
             var contentGo = new GameObject("CardsContent", typeof(RectTransform));
             contentGo.transform.SetParent(panel.transform, false);
             var crt = contentGo.GetComponent<RectTransform>();
@@ -13299,7 +13381,8 @@ namespace TacSim.UI
             vlg.spacing = 4f;
             vlg.padding = new RectOffset(4, 4, 6, 6);
             vlg.childControlWidth = true;
-            vlg.childControlHeight = false;
+            // A card's height is in its layout element, which the group reads only when it controls the height (53a B-099).
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             var csf = contentGo.AddComponent<ContentSizeFitter>();
@@ -14629,15 +14712,7 @@ namespace TacSim.UI
                 hullClass: hullClass,
                 hullUnit: hullUnit,
                 activeHullRef: activeHullRef,
-                resolveGoodSpec: trade != null
-                    ? (Func<string, (double massKg, double volumeL, string stowage)>)(g =>
-                    {
-                        var def = trade.FindGoodByNameOrCode(g);
-                        return def != null
-                            ? (def.MassKgPerUnit, def.VolumeLPerUnit, def.Stowage ?? string.Empty)
-                            : (0.0, 0.0, string.Empty);
-                    })
-                    : null);
+                resolveGoodSpec: g => TacSimEconomyParsers.GoodSpecIn(trade, g));
             int takeableCount = 0;
             for (int ti = 0; ti < rankedJobs.Count; ti++)
             {
@@ -14700,7 +14775,9 @@ namespace TacSim.UI
                 Color btnCol = takeable ? new Color(0.14f, 0.48f, 0.34f) : new Color(0.42f, 0.22f, 0.18f);
                 var btn = CreateButton(card.transform, btnLabel, btnCol, () =>
                 {
-                    if (takeable && !string.IsNullOrEmpty(capCmd)) _emitCommand?.Invoke(capCmd);
+                    if (!takeable || string.IsNullOrEmpty(capCmd)) return;
+                    if (TacSimEconomyParsers.IsPageTo(capCmd)) FillInputLine?.Invoke(capCmd);
+                    else _emitCommand?.Invoke(capCmd);
                 });
                 btn.interactable = takeable;
                 if (i == 0)
@@ -14716,6 +14793,47 @@ namespace TacSim.UI
         /// <summary>Whether an order stands at the yard or at the works, by its number, as last read or sent.</summary>
         private readonly Dictionary<string, bool> _orderIsAtYard = new Dictionary<string, bool>();
         private static readonly Regex RxOwnBuyLine = new Regex(@"^>\s*\+(yard|works)/buy\s+(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>
+        /// The last report of one kind, and when it came. Each command clears the tab's lines and the report with them, and
+        /// nothing is repaired by that (53a B-098).
+        /// </summary>
+        private sealed class KeptReport<T> where T : class
+        {
+            private bool _shown;
+            private float _readAt;
+
+            public T Report { get; private set; }
+
+            public string Age
+            {
+                get
+                {
+                    int minutes = (int)((Time.unscaledTime - _readAt) / 60f);
+                    return minutes < 1 ? "read just now" : $"read {minutes} min ago";
+                }
+            }
+
+            public void See(T report, bool hasReport)
+            {
+                if (hasReport)
+                {
+                    if (!_shown) _readAt = Time.unscaledTime;
+                    Report = report;
+                }
+                _shown = hasReport;
+            }
+
+            public void Forget()
+            {
+                Report = null;
+                _shown = false;
+            }
+        }
+
+        private readonly KeptReport<ParsedBayReport> _keptBay = new KeptReport<ParsedBayReport>();
+        private readonly KeptReport<ParsedWreckAndLedgerDesk> _keptMind = new KeptReport<ParsedWreckAndLedgerDesk>();
+        private readonly KeptReport<ParsedRecoveryAndContactsDesk> _keptLoaner = new KeptReport<ParsedRecoveryAndContactsDesk>();
 
         private void RebuildIndustryOrderCards(IReadOnlyList<string> echoLines)
         {
@@ -14754,6 +14872,8 @@ namespace TacSim.UI
             LatestExtractionDesk = extDesk;
             ExtractionDeskSummarySnapshot = string.Empty;
             LatestWreckAndLedger = wrkDesk;
+            _keptBay.See(bay, bay.HasReport);
+            _keptMind.See(wrkDesk, wrkDesk.ShipMind.State != "unknown");
             WreckAndLedgerSummarySnapshot = string.Empty;
             LatestAutonomyDesk = autoDesk;
             AutonomySummarySnapshot = string.Empty;
@@ -14764,6 +14884,7 @@ namespace TacSim.UI
             LatestSortiePlanning = sortiePlanDesk;
             SortiePlanningSummarySnapshot = string.Empty;
             LatestJourneyWorkshop = journeyMindDesk;
+            if (_mindRevInput?.placeholder is Text revHint) revHint.text = ReadMindRev().Length > 0 ? $"Rev {ReadMindRev()}" : "Rev";
             JourneyWorkshopSummarySnapshot = string.Empty;
             _journeyCommitPlannedBtn = null;
             _mindCompleteReserveFileBtn = null;
@@ -14771,6 +14892,7 @@ namespace TacSim.UI
             _mindProvingCancelBtns.Clear();
             _mindProvingForgetBtns.Clear();
             LatestRecoveryAndContacts = recoveryDesk;
+            _keptLoaner.See(recoveryDesk, recoveryDesk.WaitingCount.HasValue || recoveryDesk.ActiveLoaner != null || !string.IsNullOrEmpty(recoveryDesk.LastReturnedLoanerId));
             RecoveryAndContactsSummarySnapshot = string.Empty;
             _recoveryLoanerLeaseBtn = null;
             _recoveryLoanerReturnBtn = null;
@@ -18462,10 +18584,10 @@ namespace TacSim.UI
                     var sc = CreateCardRow(_industryOrderCardsRoot, "StationDrivingCard", new Color(0.10f, 0.24f, 0.30f, 0.95f), 38f);
                     var sl = CreateText(sc.transform, $"[STATION] {sortiePlanDesk.DrivingStatusText}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(sl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-202f, -2f));
-                    if (!string.IsNullOrEmpty(sortiePlanDesk.DrivingUnitId) && !string.IsNullOrEmpty(sortiePlanDesk.DrivingStation))
+                    if (!string.IsNullOrEmpty(sortiePlanDesk.DrivingUnit) && !string.IsNullOrEmpty(sortiePlanDesk.DrivingStation))
                     {
-                        string relCmd = TacSimEconomyParsers.FormatStationReleaseCommand(sortiePlanDesk.DrivingUnitId, sortiePlanDesk.DrivingStation);
-                        string canCmd = TacSimEconomyParsers.FormatStationCancelCommand(sortiePlanDesk.DrivingUnitId, sortiePlanDesk.DrivingStation);
+                        string relCmd = TacSimEconomyParsers.FormatStationReleaseCommand(sortiePlanDesk.DrivingUnit, sortiePlanDesk.DrivingStation);
+                        string canCmd = TacSimEconomyParsers.FormatStationCancelCommand(sortiePlanDesk.DrivingUnit, sortiePlanDesk.DrivingStation);
                         _stationDrivingReleaseBtn = CreateConfirmButton(sc.transform, "RELEASE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
                             () => NotifyIndustryConfirm(relCmd),
                             () => relCmd);
@@ -18852,7 +18974,7 @@ namespace TacSim.UI
                     ? TacSimEconomyParsers.ParseCoopStatementLines(tradeForIndustry.CoopStatementLines)
                     : null;
                 LatestRoundTripCircuits = TacSimFeatureSwitches.TradeLoops
-                    ? TacSimEconomyParsers.BuildRoundTripCircuitPlan(tradeForIndustry, parsedCoop, _circuitCrewCount, 5)
+                    ? TacSimEconomyParsers.BuildRoundTripCircuitPlan(tradeForIndustry, parsedCoop, 5)
                     : new List<RoundTripCircuitRow>();
                 for (int ci = 0; ci < LatestRoundTripCircuits.Count; ci++)
                 {
@@ -18864,9 +18986,9 @@ namespace TacSim.UI
                     string shareTxt = cir.CoopShareDeductionMinor > 0L
                         ? $" · Share -{TacSimEconomyParsers.FormatMinorCreditsCompact(cir.CoopShareDeductionMinor)}"
                         : string.Empty;
-                    var cc = CreateCardRow(_industryOrderCardsRoot, $"RoundTripCircuitCard_{cid}", cir.NetTakeHomeMinor > 0L ? new Color(0.08f, 0.24f, 0.26f, 0.96f) : new Color(0.24f, 0.16f, 0.16f, 0.96f), 42f);
+                    var cc = CreateCardRow(_industryOrderCardsRoot, $"RoundTripCircuitCard_{cid}", new Color(0.08f, 0.24f, 0.26f, 0.96f), 42f);
                     var cl = CreateText(cc.transform,
-                        $"[NET {(cir.NetTakeHomeMinor >= 0L ? "+" : string.Empty)}{TacSimEconomyParsers.FormatMinorCreditsCompact(cir.NetTakeHomeMinor)} · {cir.RoundTripIcDays}d] {cir.OriginPortName} <-> {cir.DestPortName}: Out {cir.Outbound.RecommendedQty}t {cir.Outbound.ItemLabel} ({cir.Outbound.LimitReason}){backTxt} · Fuel/Stores -{TacSimEconomyParsers.FormatMinorCreditsCompact(cir.OperatingCostMinor)}{shareTxt}",
+                        $"[CARGO +{TacSimEconomyParsers.FormatMinorCreditsCompact(cir.GrossLoopProfitMinor)}] {cir.OriginPortName} <-> {cir.DestPortName}: Out {cir.Outbound.RecommendedQty}t {cir.Outbound.ItemLabel} ({cir.Outbound.LimitReason}){backTxt}{shareTxt} · {TacSimEconomyParsers.PassageNotKnown}",
                         10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
 
@@ -18893,14 +19015,12 @@ namespace TacSim.UI
                     }
                 }
 
-                LatestCoopBuyoutForecast = TacSimEconomyParsers.BuildCoopBuyoutForecast(parsedCoop, tradeForIndustry, LatestRoundTripCircuits);
+                LatestCoopBuyoutForecast = TacSimEconomyParsers.BuildCoopBuyoutForecast(parsedCoop, tradeForIndustry);
                 var bf = LatestCoopBuyoutForecast;
                 string bfSummary = bf.HasCharter
                     ? (bf.ReadyForBuyout
                         ? $"[BUYOUT READY {bf.ProgressPct}%] {bf.HullName} ({bf.Mark}) · Cash {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.AvailableCashMinor)} / {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.BuyoutMinor)}"
-                        : bf.TripsToBuyout.HasValue
-                            ? $"[CHARTER {bf.ProgressPct}%] {bf.HullName} ({bf.Mark}) · Shortfall {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.RemainingShortfallMinor)} · Est {bf.TripsToBuyout.Value} trip(s) (~{bf.EstIcDaysToBuyout ?? 0}d)"
-                            : $"[CHARTER {bf.ProgressPct}%] {bf.HullName} ({bf.Mark}) · Shortfall {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.RemainingShortfallMinor)}")
+                        : $"[CHARTER {bf.ProgressPct}%] {bf.HullName} ({bf.Mark}) · Shortfall {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.RemainingShortfallMinor)}")
                     : "[CHARTER FORECAST] No active Co-op statement loaded — refresh +coop/statement";
                 var bfc = CreateCardRow(_industryOrderCardsRoot, "CoopBuyoutForecastCard", bf.ReadyForBuyout ? new Color(0.08f, 0.32f, 0.22f, 0.96f) : new Color(0.14f, 0.20f, 0.28f, 0.96f), 40f);
                 var bfl = CreateText(bfc.transform, bfSummary, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
@@ -19216,11 +19336,11 @@ namespace TacSim.UI
                     SetRect(_preflightPlotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-66f, 4f), new Vector2(-6f, -4f));
                 }
 
-                LatestDebtSolvency = TacSimEconomyParsers.BuildDebtSolvencyPlan(_lastParsedDebts, tradeForIndustry, LatestRoundTripCircuits);
+                LatestDebtSolvency = TacSimEconomyParsers.BuildDebtSolvencyPlan(_lastParsedDebts, tradeForIndustry);
                 var ds = LatestDebtSolvency;
-                string dsExtra = ds.TripsToDebtFree.HasValue && ds.TripsToDebtFree.Value > 0
-                    ? $" · Est. {ds.TripsToDebtFree.Value} trip(s) (~{ds.EstIcDaysToDebtFree ?? 0}d)"
-                    : (ds.CanClearAllNow && ds.TotalObligationsMinor > 0L ? $" · Post-pay {TacSimEconomyParsers.FormatMinorCreditsCompact(ds.PostClearanceCashMinor)}" : string.Empty);
+                string dsExtra = ds.CanClearAllNow && ds.TotalObligationsMinor > 0L
+                    ? $" · Post-pay {TacSimEconomyParsers.FormatMinorCreditsCompact(ds.PostClearanceCashMinor)}"
+                    : string.Empty;
                 var dsc = CreateCardRow(_industryOrderCardsRoot, "DebtSolvencyCard", (ds.Status == "debt_free" || ds.Status == "clearable_now") ? new Color(0.08f, 0.26f, 0.22f, 0.96f) : new Color(0.32f, 0.16f, 0.14f, 0.96f), 40f);
                 var dsl = CreateText(dsc.transform, $"[SOLVENCY: {ds.StatusLabel}] {ds.DebtCount} debt(s) · Total {TacSimEconomyParsers.FormatMinorCreditsCompact(ds.TotalObligationsMinor)} (Delinq {ds.DelinquentCount}){dsExtra}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(dsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-236f, -2f));
@@ -19393,7 +19513,7 @@ namespace TacSim.UI
 
                 // Wave PA: Multi-Port 3-Leg Triangle Trade Loop Finder & 24-Week Price History Mean-Reversion Signal
                 LatestTriangleTradeLoops = TacSimFeatureSwitches.TradeLoops
-                    ? TacSimEconomyParsers.BuildTriangleTradeLoopPlan(tradeForIndustry, parsedCoop, _circuitCrewCount, 4)
+                    ? TacSimEconomyParsers.BuildTriangleTradeLoopPlan(tradeForIndustry, parsedCoop, 4)
                     : new List<TriangleTradeLoopRow>();
                 for (int ti = 0; ti < LatestTriangleTradeLoops.Count; ti++)
                 {
@@ -19401,9 +19521,9 @@ namespace TacSim.UI
                     string tid = tri.Id;
                     string l2Txt = tri.Leg2 != null ? $" -> {tri.Leg2.ItemLabel}" : string.Empty;
                     string l3Txt = tri.Leg3 != null ? $" -> {tri.Leg3.ItemLabel}" : string.Empty;
-                    var tc = CreateCardRow(_industryOrderCardsRoot, $"TriangleLoopCard_{tid}", tri.NetTakeHomeMinor > 0L ? new Color(0.08f, 0.26f, 0.26f, 0.96f) : new Color(0.24f, 0.16f, 0.16f, 0.96f), 42f);
+                    var tc = CreateCardRow(_industryOrderCardsRoot, $"TriangleLoopCard_{tid}", new Color(0.08f, 0.26f, 0.26f, 0.96f), 42f);
                     var tl = CreateText(tc.transform,
-                        $"[TRIANGLE {tri.LoadedLegsCount}/3 · {(tri.NetTakeHomeMinor >= 0L ? "+" : string.Empty)}{TacSimEconomyParsers.FormatMinorCreditsCompact(tri.NetTakeHomeMinor)} · {tri.TotalIcDays}d] {tri.RouteLabel}: {tri.Leg1.ItemLabel}{l2Txt}{l3Txt}",
+                        $"[TRIANGLE {tri.LoadedLegsCount}/3 · CARGO +{TacSimEconomyParsers.FormatMinorCreditsCompact(tri.GrossLoopProfitMinor)}] {tri.RouteLabel}: {tri.Leg1.ItemLabel}{l2Txt}{l3Txt} · {TacSimEconomyParsers.PassageNotKnown}",
                         10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(tl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
                     if (!string.IsNullOrEmpty(tri.Leg1QuoteCommand))
@@ -19492,12 +19612,12 @@ namespace TacSim.UI
 
                 // Wave PB: Crew Payroll & Passage Burn Economics + Governed Core Shop Upgrade & End-User Planner
                 TacSimEconomyParsers.ParseActiveCrewAndPassages(_lastJobsEchoLines, out var cachedCrew, out var cachedPax);
-                LatestCrewPayrollBurn = TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(cachedCrew, cachedPax, tradeForIndustry, LatestRoundTripCircuits);
+                LatestCrewPayrollBurn = TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(cachedCrew, cachedPax, tradeForIndustry);
                 var cpb = LatestCrewPayrollBurn;
                 string fareTxt = cpb.PendingPassengerFareMinor > 0L
                     ? $" · Fares +{TacSimEconomyParsers.FormatMinorCreditsCompact(cpb.PendingPassengerFareMinor)}"
                     : string.Empty;
-                var cpbc = CreateCardRow(_industryOrderCardsRoot, "CrewPayrollBurnCard", cpb.Status == "bleeding" ? new Color(0.32f, 0.16f, 0.14f, 0.96f) : new Color(0.08f, 0.24f, 0.26f, 0.96f), 40f);
+                var cpbc = CreateCardRow(_industryOrderCardsRoot, "CrewPayrollBurnCard", new Color(0.08f, 0.24f, 0.26f, 0.96f), 40f);
                 var cpbl = CreateText(cpbc.transform, $"[PAYROLL: {cpb.StatusLabel}] {cpb.TotalSoulsAboard} aboard ({cpb.CrewCount}c/{cpb.ActivePassengerCount}p) · Burn {TacSimEconomyParsers.FormatMinorCreditsCompact(cpb.DailyOperatingBurnMinor)}/d · Galley {cpb.ProvisionsRunwayDays}d{fareTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(cpbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-346f, -2f));
                 string pCrewCmd = cpb.RefreshCrewCommand;
@@ -19643,10 +19763,10 @@ namespace TacSim.UI
                 }
 
                 LatestFleetBayReadiness = TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(
-                    LatestFleetCustody, bay, wrkDesk, recoveryDesk, refitHull);
+                    LatestFleetCustody, _keptBay.Report, _keptMind.Report, _keptLoaner.Report, refitHull);
                 var fbr = LatestFleetBayReadiness;
                 var fbrc = CreateCardRow(_industryOrderCardsRoot, "FleetBayReadinessCard", fbr.Verdict == "fleet_ready" ? new Color(0.08f, 0.28f, 0.22f, 0.96f) : new Color(0.32f, 0.16f, 0.14f, 0.96f), 40f);
-                var fbrl = CreateText(fbrc.transform, $"[FLEET {fbr.ReadinessScorePct}% · {fbr.VerdictLabel}] Assets {fbr.TotalAssets} ({fbr.FrozenAssetCount} frz) · Vaults {fbr.ActiveVaultCount} · {fbr.ShipMindSummary}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                var fbrl = CreateText(fbrc.transform, $"[FLEET {(fbr.ReadinessScorePct.HasValue ? $"{fbr.ReadinessScorePct}% · " : string.Empty)}{fbr.VerdictLabel}] {(fbr.BayInspected ? $"Bay {_keptBay.Age} · " : string.Empty)}Assets {fbr.TotalAssets} ({fbr.FrozenAssetCount} frz) · Vaults {fbr.ActiveVaultCount} · {fbr.ShipMindSummary}{(_keptMind.Report != null ? $" ({_keptMind.Age})" : string.Empty)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(fbrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-396f, -2f));
                 string fAssCmd = fbr.RefreshAssetsCommand;
                 string fBayCmd = fbr.InspectBayCommand;
@@ -19876,10 +19996,10 @@ namespace TacSim.UI
                 // Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor
                 var drydockReadiness = TacSimEconomyParsers.EvaluateCoopDrydockReadiness(tradeForIndustry, bay.HasReport ? bay : null);
                 LatestHullVariantRefit = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(
-                    drydockReadiness, LatestMiningYieldAdvisor, TacSimFeatureSwitches.TradeLoops ? LatestRoundTripCircuits : null, refitHull);
+                    drydockReadiness, LatestMiningYieldAdvisor, refitHull);
                 var hvr = LatestHullVariantRefit;
                 var hvrc = CreateCardRow(_industryOrderCardsRoot, "HullVariantRefitCard", hvr.AllDrydockChecksGreen ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f), 40f);
-                var hvrl = CreateText(hvrc.transform, $"[REFIT: {hvr.RecommendationLabel}] {hvr.CurrentVariant.ToUpperInvariant()} ({hvr.PassedCheckCount}/{hvr.TotalCheckCount} gates) · Mine {TacSimEconomyParsers.FormatMinorCreditsCompact(hvr.BestMiningHoldRevenueMinor)}{(hvr.BestFreightLoopNetMinor.HasValue ? $" vs Freight {TacSimEconomyParsers.FormatMinorCreditsCompact(hvr.BestFreightLoopNetMinor.Value)}" : string.Empty)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                var hvrl = CreateText(hvrc.transform, $"[REFIT: {hvr.RecommendationLabel}] {hvr.CurrentVariant.ToUpperInvariant()} ({hvr.PassedCheckCount}/{hvr.TotalCheckCount} gates) · Mine {TacSimEconomyParsers.FormatMinorCreditsCompact(hvr.BestMiningHoldRevenueMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(hvrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-284f, -2f));
                 string vrBayCmd = hvr.InspectBayCommand;
                 _variantRefitBayBtn = CreateButton(hvrc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vrBayCmd));
@@ -20019,7 +20139,7 @@ namespace TacSim.UI
                         tradeForIndustry, parsedSailing, LatestRoundTripCircuits, LatestTriangleTradeLoops, true);
                     var las = LatestLoopAutopilotSequence;
                     var lasc = CreateCardRow(_industryOrderCardsRoot, "LoopAutopilotSequencerCard", las.Status == "ready_to_queue" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (las.Status == "no_loop" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
-                    var lasl = CreateText(lasc.transform, $"[AUTOPILOT: {las.StatusLabel}] {(string.IsNullOrEmpty(las.RouteLabel) ? "Loop" : las.RouteLabel)} · Est +{TacSimEconomyParsers.FormatMinorCreditsCompact(las.EstNetProfitMinor)} · Slots {las.RemainingQueueSlots}/16", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    var lasl = CreateText(lasc.transform, $"[AUTOPILOT: {las.StatusLabel}] {(string.IsNullOrEmpty(las.RouteLabel) ? "Loop" : las.RouteLabel)} · Cargo +{TacSimEconomyParsers.FormatMinorCreditsCompact(las.GrossProfitMinor)} · Slots {las.RemainingQueueSlots}/16", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lasl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                     string lasOrdCmd = las.RefreshOrdersCommand;
                     _loopAutopilotOrdersBtn = CreateButton(lasc.transform, "ORDERS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lasOrdCmd));
@@ -20090,7 +20210,7 @@ namespace TacSim.UI
                 // Wave PK: Bay Workshop Tariff Multiplier Auditor & Order-Book Depth VWAP Slippage Calculator
                 LatestWorkshopTariffAudit = TacSimEconomyParsers.BuildWorkshopTariffAuditor(
                     bay.HasReport ? bay : null,
-                    tradeForIndustry.ActiveVenue,
+                    tradeForIndustry,
                     refitHull);
                 var wta = LatestWorkshopTariffAudit;
                 var wtac = CreateCardRow(_industryOrderCardsRoot, "WorkshopTariffAuditCard", (wta.Verdict == "bargain" || wta.Verdict == "standard") ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (wta.Verdict == "undamaged" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
@@ -20458,10 +20578,8 @@ namespace TacSim.UI
                 string lttEcoCmd = ltt.PlanEcoOrbitalCommand;
                 _landingTwrChartBtn = CreateButton(lttc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lttChCmd));
                 SetRect(_landingTwrChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-310f, 4f), new Vector2(-232f, -4f));
-                _landingTwrCeresBtn = CreateButton(lttc.transform, "CERES SAFE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lttCerCmd));
-                SetRect(_landingTwrCeresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-226f, 4f), new Vector2(-120f, -4f));
-                _landingTwrEcoBtn = CreateButton(lttc.transform, "ECO 250‰", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lttEcoCmd));
-                SetRect(_landingTwrEcoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                _landingTwrCeresBtn = CreatePlanButton(lttc.transform, "CERES SAFE", new Color(0.18f, 0.36f, 0.50f), lttCerCmd, -226f, -120f);
+                _landingTwrEcoBtn = CreatePlanButton(lttc.transform, "ECO 250‰", new Color(0.14f, 0.48f, 0.34f), lttEcoCmd, -114f, -6f);
 
                 // Wave PV: Entanglement Relay Service Tariff Economics + Passenger Cabin Berth & Provisions Margin Advisor
                 LatestRelayServiceTariff = TacSimEconomyParsers.BuildRelayServiceTariffAdvisor(tradeForIndustry);
@@ -20525,8 +20643,7 @@ namespace TacSim.UI
                 SetRect(_portSvcBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-218f, -4f));
                 _portSvcLockerBtn = CreateButton(psrc.transform, "LOCKER", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(psrLockerCmd));
                 SetRect(_portSvcLockerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-212f, 4f), new Vector2(-120f, -4f));
-                _portSvcPlanBtn = CreateButton(psrc.transform, psr.LocalPortId == "stickney" ? "CERES" : "STICKNEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(psrPlanCmd));
-                SetRect(_portSvcPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                _portSvcPlanBtn = CreatePlanButton(psrc.transform, null, new Color(0.14f, 0.48f, 0.34f), psrPlanCmd, -114f, -6f);
 
                 // Wave PX: Ground Combat Munitions Refit Cost Estimator + Co-op Charter Dormancy & Release Forfeit Guard
                 LatestGroundMunitionsRefit = TacSimEconomyParsers.BuildGroundMunitionsRefitAdvisor(tradeForIndustry);
@@ -20640,8 +20757,7 @@ namespace TacSim.UI
                 SetRect(_laborSchedBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
                 _laborSchedQuoteBtn = CreateButton(wlsc.transform, "QUOTE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wlsQuoteCmd));
                 SetRect(_laborSchedQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
-                _laborSchedPlanBtn = CreateButton(wlsc.transform, wls.LocalPortId == "stickney" ? "CERES" : "STICKNEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wlsPlanCmd));
-                SetRect(_laborSchedPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                _laborSchedPlanBtn = CreatePlanButton(wlsc.transform, null, new Color(0.18f, 0.36f, 0.50f), wlsPlanCmd, -114f, -6f);
 
                 LatestGovernedCoreDieChain = TacSimEconomyParsers.BuildGovernedCoreDieChainAdvisor(tradeForIndustry);
                 var gcd = LatestGovernedCoreDieChain;
@@ -20671,8 +20787,7 @@ namespace TacSim.UI
                 SetRect(_raiderThreatChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
                 _raiderThreatTvBtn = CreateButton(srtc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srtTvCmd));
                 SetRect(_raiderThreatTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
-                _raiderThreatSafeBtn = CreateButton(srtc.transform, "SAFE SITE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srtSafeCmd));
-                SetRect(_raiderThreatSafeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                _raiderThreatSafeBtn = CreatePlanButton(srtc.transform, "SAFE SITE", new Color(0.14f, 0.48f, 0.34f), srtSafeCmd, -114f, -6f);
 
                 LatestCoreDrillMastEnergy = TacSimEconomyParsers.BuildCoreDrillAndMastEnergyPlanner(tradeForIndustry);
                 var cdm = LatestCoreDrillMastEnergy;
@@ -20702,8 +20817,7 @@ namespace TacSim.UI
                 SetRect(_spaceThreatChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
                 _spaceThreatShipBtn = CreateButton(sitc.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sitShipCmd));
                 SetRect(_spaceThreatShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
-                _spaceThreatPlanBtn = CreateButton(sitc.transform, "DIRECT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sitPlanCmd));
-                SetRect(_spaceThreatPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                _spaceThreatPlanBtn = CreatePlanButton(sitc.transform, "DIRECT", new Color(0.14f, 0.48f, 0.34f), sitPlanCmd, -114f, -6f);
 
                 LatestShipyardHullCommission = TacSimEconomyParsers.BuildShipyardHullCommissionScheduler(tradeForIndustry);
                 var shc = LatestShipyardHullCommission;
@@ -20717,8 +20831,7 @@ namespace TacSim.UI
                 SetRect(_yardSchedQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
                 _yardSchedAlloysBtn = CreateButton(shcc.transform, "ALLOYS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shcAlloysCmd));
                 SetRect(_yardSchedAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
-                _yardSchedPlanBtn = CreateButton(shcc.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shcPlanCmd));
-                SetRect(_yardSchedPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                _yardSchedPlanBtn = CreatePlanButton(shcc.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), shcPlanCmd, -114f, -6f);
 
                 // Wave QD: Ground Weapon Mount Craft-vs-Buyback & Beam Refit Advisor + House Mind & Proving Ground Certification Planner
                 LatestGroundWeaponMountCraft = TacSimEconomyParsers.BuildGroundWeaponMountCraftAdvisor(tradeForIndustry);
@@ -20762,8 +20875,7 @@ namespace TacSim.UI
                 string icmShipCmd = icm.CheckShipCommand;
                 _corridorMatrixChartBtn = CreateButton(icmc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(icmChartCmd));
                 SetRect(_corridorMatrixChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
-                _corridorMatrixPlanBtn = CreateButton(icmc.transform, "PLAN", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(icmPlanCmd));
-                SetRect(_corridorMatrixPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _corridorMatrixPlanBtn = CreatePlanButton(icmc.transform, "PLAN", new Color(0.14f, 0.48f, 0.34f), icmPlanCmd, -210f, -120f);
                 _corridorMatrixShipBtn = CreateButton(icmc.transform, "STORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(icmShipCmd));
                 SetRect(_corridorMatrixShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
 
@@ -20841,8 +20953,7 @@ namespace TacSim.UI
                 SetRect(_passengerDirDeskBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
                 _passengerDirQuestBtn = CreateButton(cpdc.transform, "QUESTS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cpdQuestCmd));
                 SetRect(_passengerDirQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
-                _passengerDirPlanBtn = CreateButton(cpdc.transform, "PLAN", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cpdPlanCmd));
-                SetRect(_passengerDirPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                _passengerDirPlanBtn = CreatePlanButton(cpdc.transform, "PLAN", new Color(0.18f, 0.36f, 0.50f), cpdPlanCmd, -114f, -6f);
 
                 // Wave QH: Dray-P Vehicle Bay Fit & Surface Sortie Pairing Planner + Combat Hull Armor & Section Consequence Triage
                 LatestDrayPBayPairings = TacSimEconomyParsers.BuildDrayPBayPairingPlanner(tradeForIndustry);
@@ -20917,8 +21028,7 @@ namespace TacSim.UI
                 string osaBoardsCmd = osa.CheckDepthBoardsCommand;
                 _outerArbMarketBtn = CreateButton(osac.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(osaMarketCmd));
                 SetRect(_outerArbMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
-                _outerArbPlanBtn = CreateButton(osac.transform, "PLAN", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osaPlanCmd));
-                SetRect(_outerArbPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _outerArbPlanBtn = CreatePlanButton(osac.transform, "PLAN", new Color(0.18f, 0.36f, 0.50f), osaPlanCmd, -210f, -120f);
                 _outerArbBoardsBtn = CreateButton(osac.transform, "BOARDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osaBoardsCmd));
                 SetRect(_outerArbBoardsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
 
@@ -28902,6 +29012,7 @@ namespace TacSim.UI
             viewportRect = vp.GetComponent<RectTransform>();
             vp.AddComponent<RectMask2D>();
             var sr = vp.AddComponent<ScrollRect>();
+            sr.scrollSensitivity = ScrollSpeed;
 
             var txt = CreateText(vp.transform, "Ready.", 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 1f));
             txt.supportRichText = true;
@@ -29037,6 +29148,18 @@ namespace TacSim.UI
 
             var txt = CreateText(go.transform, label, 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f));
+            return btn;
+        }
+
+        /// <summary>
+        /// A button that plans a passage, or none without a command: the port here then clears no ship for a port that the
+        /// card wants. With no label it reads the port that the command names.
+        /// </summary>
+        private Button CreatePlanButton(Transform parent, string label, Color bg, string cmd, float left, float right)
+        {
+            if (string.IsNullOrEmpty(cmd)) return null;
+            var btn = CreateButton(parent, label ?? cmd.Split(' ')[1].ToUpperInvariant(), bg, () => _emitCommand?.Invoke(cmd));
+            SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(left, 4f), new Vector2(right, -4f));
             return btn;
         }
 

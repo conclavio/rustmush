@@ -50,7 +50,7 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         private static readonly string[] JobBoardEchoLines =

@@ -43,7 +43,7 @@ namespace TacSim.Tests
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse(json));
-            return trade;
+            return trade.Charted();
         }
 
         private static TacSimTradeAndShipState Trade(

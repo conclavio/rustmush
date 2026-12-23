@@ -76,7 +76,7 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         private static readonly string[] BayDamageLines =
@@ -103,7 +103,7 @@ namespace TacSim.Tests
             Assert.AreEqual(10000L, matrix.BestOpportunity.UnitSpreadMinor);
             Assert.AreEqual(20, matrix.BestOpportunity.SpreadPct);
             Assert.AreEqual(200000L, matrix.BestOpportunity.EstExecutableProfitMinor);
-            Assert.AreEqual("+ship/plan ceres", matrix.BestOpportunity.PlotSourceCommand);
+            Assert.IsEmpty(matrix.BestOpportunity.PlotSourceCommand, "The ship is at Ceres.");
             Assert.AreEqual("+ship/plan stickney", matrix.BestOpportunity.PlotSellCommand);
             Assert.AreEqual("+market/depth tacsim:industrial_parts", matrix.BestOpportunity.DepthCommand);
             StringAssert.Contains("metal_ore", matrix.CheapestOreSummary);
@@ -149,7 +149,7 @@ namespace TacSim.Tests
             Assert.AreEqual("buy_local", bySlug["structural_alloys"].CoverageStatus);
             Assert.AreEqual("+market/buy structural_alloys 4", bySlug["structural_alloys"].ActionCommand);
             Assert.AreEqual("source_remote", bySlug["carbon_feedstock"].CoverageStatus);
-            Assert.AreEqual("+ship/plan deimos", bySlug["carbon_feedstock"].ActionCommand);
+            Assert.IsEmpty(bySlug["carbon_feedstock"].ActionCommand, "Ceres clears no ship for Deimos.");
             Assert.AreEqual("mine_or_craft", bySlug["strategic_ore"].CoverageStatus);
             Assert.AreEqual("@deposit/list", bySlug["strategic_ore"].ActionCommand);
         }
@@ -182,8 +182,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("spread_matrix_depth", "industrial_parts"));
                 Assert.AreEqual("+market/depth tacsim:industrial_parts", emitted[emitted.Count - 1]);
 
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("spread_matrix_source", "industrial_parts"));
-                Assert.AreEqual("+ship/plan ceres", emitted[emitted.Count - 1]);
+                Assert.IsFalse(panels.TriggerProfitAdvisorActionForTests("spread_matrix_source", "industrial_parts"), "The ship is at Ceres.");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("supply_chain_top", string.Empty));
                 Assert.AreEqual("+market/buy structural_alloys 1", emitted[emitted.Count - 1]);

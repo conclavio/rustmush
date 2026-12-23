@@ -51,7 +51,7 @@ namespace TacSim.Tests
                     }}
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]

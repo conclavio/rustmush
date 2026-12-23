@@ -40,7 +40,7 @@ namespace TacSim.Tests
                     ""arrears_minor"": {lockerArrearsMinor}
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         [Test]
@@ -72,6 +72,7 @@ namespace TacSim.Tests
             var bayReport = TacSimEconomyParsers.ParseBayLines(new[]
             {
                 "Salt Moth (#12) stands in a workshop.",
+                "mend reactor  1,200.00cr  6h00",
                 "all  1,200.00cr  6h00"
             });
 
@@ -81,9 +82,9 @@ namespace TacSim.Tests
             Assert.AreEqual(150000L, divert.ReleaseFeeMinor);
             Assert.AreEqual(400L, divert.LockerDailyRentMinor);
             Assert.AreEqual(2800L, divert.LockerRent7dMinor);
-            Assert.AreEqual(120000L, divert.LiveRepairQuoteMinor);
-            Assert.AreEqual(100000L, divert.StickneyEquivalentRepairMinor);
-            Assert.AreEqual(20000L, divert.StickneyRepairSavingsMinor);
+            Assert.AreEqual(120000L, divert.LaborQuoteMinor);
+            Assert.AreEqual(100000L, divert.StickneyLaborMinor);
+            Assert.AreEqual(20000L, divert.StickneyLaborSavingsMinor);
             Assert.AreEqual("divert_stickney_saves", divert.Status);
             Assert.AreEqual("+bay ship", divert.CheckBayCommand);
             Assert.AreEqual("+locker", divert.CheckLockerCommand);
@@ -99,7 +100,7 @@ namespace TacSim.Tests
                 BuildWavePWTradeFixture("luna", 300000L, false, 0L, 0L, 0L));
             Assert.AreEqual("no_local_workshop", lunaPlan.Status);
             Assert.AreEqual(0, lunaPlan.LocalWorkshopBerths);
-            Assert.AreEqual("+ship/plan stickney", lunaPlan.PlanWorkshopPortCommand);
+            Assert.IsEmpty(lunaPlan.PlanWorkshopPortCommand, "Luna clears no ship for a port with a workshop at a known rate.");
         }
 
         [Test]
@@ -120,6 +121,7 @@ namespace TacSim.Tests
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
                 {
                     "Salt Moth (#12) stands in a workshop.",
+                    "mend reactor  1,200.00cr  6h00",
                     "all  1,200.00cr  6h00"
                 });
 
@@ -127,7 +129,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("ceres_full_support_ready", panels.LatestSortieCrewSupport.Status);
                 Assert.IsNotNull(panels.LatestPortServicesRelease);
                 Assert.AreEqual("divert_stickney_saves", panels.LatestPortServicesRelease.Status);
-                Assert.AreEqual(20000L, panels.LatestPortServicesRelease.StickneyRepairSavingsMinor);
+                Assert.AreEqual(20000L, panels.LatestPortServicesRelease.StickneyLaborSavingsMinor);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("sortie_crew_terms", string.Empty));
