@@ -562,15 +562,20 @@ namespace TacSim.Tests
         public void ABuyBidReceivesIntoTheLockerAlone()
         {
             var sent = new List<string>();
-            var panels = Hud(Trade(lockerOpen: false), sent).EconomyPanels;
+            var trade = Trade(lockerOpen: false);
+            var hud = Hud(trade, sent);
+            var panels = hud.EconomyPanels;
             panels.SetPersonalBidDraftForTests("metals", 1, 5m);
             StringAssert.Contains("Open a Port Locker here first", panels.BidEscrowHintSnapshot);
             Assert.IsFalse(panels.TriggerPersonalBidSubmitForTests());
-            Object.DestroyImmediate(_root);
 
-            panels = Hud(Trade(), sent).EconomyPanels;
-            panels.SetPersonalBidDraftForTests("metals", 1, 5m);
+            // The locker opens while the bid is on the screen.
+            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""Ceres Freeport"",
+                ""balance_minor"": 2500000, ""balance_text"": ""25000.00cr"", ""listings"": [],
+                ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 77, ""items"": [] } }"));
+            hud.RefreshTradeTerminal();
             StringAssert.Contains("into vault#77", panels.BidEscrowHintSnapshot);
+            Assert.IsTrue(panels.TriggerPersonalBidSubmitForTests());
             Assert.IsFalse(_root.GetComponentsInChildren<UnityEngine.UI.Text>(true).Any(t => t.text.Contains("Into: Hold")));
         }
     }

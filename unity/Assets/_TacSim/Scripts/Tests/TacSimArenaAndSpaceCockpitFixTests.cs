@@ -422,9 +422,13 @@ namespace TacSim.Tests
             Assert.IsFalse(overlays.IsSpaceCritRepairInteractable);
             Assert.IsFalse(overlays.TryTriggerSpaceCoolant() || overlays.TryTriggerSpaceDecoy() || overlays.TryTriggerSpaceCritRepair("drive"));
             CollectionAssert.IsEmpty(sent);
+            StringAssert.Contains("COOLANT, DECOY: COMBAT BUBBLE ONLY", overlays.SpaceEngineeringSummarySnapshot);
+            Assert.AreEqual("COOLANT", OverlayButton(overlays, "_spaceCoolantBtn").GetComponentInChildren<Text>().text);
             foreach (string bubble in new[] { @", ""bubble_active"": true", "" })
             {
                 Frame(bubble);
+                StringAssert.DoesNotContain("BUBBLE ONLY", overlays.SpaceEngineeringSummarySnapshot);
+                Assert.AreEqual("BLOWDOWN!", OverlayButton(overlays, "_spaceCoolantBtn").GetComponentInChildren<Text>().text);
                 Assert.IsTrue(overlays.IsSpaceCoolantInteractable && overlays.IsSpaceDecoyInteractable && overlays.IsSpaceCritRepairInteractable, bubble);
             }
         }
