@@ -20,11 +20,12 @@ use std::sync::Arc;
 use mush_core::module::{ModError, Registrar};
 use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::{
-    Account, AccountId, AccountStatus, Amount, ContractState, EconomicContract, EconomicVisibility,
-    EconomySnapshot, EconomyStore, InstrumentId, Obligation, ObligationStatus,
+    Account, AccountId, AccountStatus, Amount, ContractState, EconomicClock, EconomicContract,
+    EconomicDeadline, EconomicVisibility, EconomySnapshot, EconomyStore, InstrumentId, Obligation,
+    ObligationCause, ObligationStatus,
 };
 use mush_market::{HISTORY_PERIODS, MarketId, MarketStore, PERIOD_IC_SECS, PriceSeries, PriceSide};
-use mush_org::PrincipalId;
+use mush_org::{OrgStore, PrincipalId};
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -36,9 +37,10 @@ use crate::port::coop::{Books, Enrolment, EnrolmentStatus, account_books, share_
 use crate::port::credit::own_account;
 use crate::port_feed_wire::{
     FeedFrame, Reader, Sections, Share, capped, deadline_json, disabled_frame, enabled_store,
-    merged, panel_reply, port_of_entry,
+    merged, panel_reply, port_of_entry, principal_json,
 };
 use crate::store::TacsimStore;
+use crate::surface::retrieval::{owed, payable, principal_name};
 
 /// Pulled panel feed returning live credit accounts, Co-op statement, obligations,
 /// contracts, 24-week price history, and venue order-book depth.
@@ -66,8 +68,8 @@ const MAX_CONTRACTS: usize = 48;
 /// Maximum goods in the price history, and in the order book. Twice what the largest shipped port
 /// prices, so that no port has goods a client cannot learn of (B-491).
 const MAX_GOODS: usize = 64;
-/// Maximum price tiers per side (ask/bid) for one good in order-book depth.
-const MAX_DEPTH_TIERS_PER_SIDE: usize = 12;
+/// Maximum rows in each list of one good in order-book depth.
+const MAX_DEPTH_ROWS: usize = 12;
 /// Maximum UTF-8 bytes in the optional `good` query filter.
 const MAX_GOOD_QUERY_BYTES: usize = 64;
 
@@ -235,14 +237,23 @@ fn build_accounts_json(w: &World, reader: Reader, include_closed: bool) -> Value
     })
 }
 
+/// What the pilot still has to save for the buyout (B-499). `None` when there is nothing to save
+/// for, because it is filed or done or the charter is not in force, and when the account that would
+/// pay does not read.
+fn buyout_gap_minor(w: &World, actor: ObjId, enrolment: &Enrolment) -> Option<i64> {
+    let available = own_account(w, actor)
+        .filter(|account| account.id.0 == enrolment.credit_account)
+        .and_then(Account::available)?;
+    crate::port::recall::live(w, enrolment).then(|| {
+        enrolment
+            .buyout_minor
+            .saturating_sub(available.minor())
+            .max(0)
+    })
+}
+
 fn build_coop_json(w: &World, actor: ObjId, enrolment: &Enrolment) -> Value {
-    let available_minor = own_account(w, actor)
-        .and_then(Account::available)
-        .map_or(0, |available| available.minor().max(0));
-    let buyout_gap_minor = enrolment
-        .buyout_minor
-        .saturating_sub(available_minor)
-        .max(0);
+    let buyout_gap_minor = buyout_gap_minor(w, actor, enrolment);
     let coop = json!({
         "record_unreadable": false,
         "status": enrolment_status_label(enrolment.status),
@@ -259,7 +270,7 @@ fn build_coop_json(w: &World, actor: ObjId, enrolment: &Enrolment) -> Value {
         "buyout_minor": enrolment.buyout_minor,
         "buyout_text": money(w, Amount::from_minor(enrolment.buyout_minor)),
         "buyout_gap_minor": buyout_gap_minor,
-        "buyout_gap_text": money(w, Amount::from_minor(buyout_gap_minor)),
+        "buyout_gap_text": buyout_gap_minor.map(|gap| money(w, Amount::from_minor(gap))),
         "sales": enrolment.sales,
         "margin_minor": enrolment.margin_minor,
         "margin_text": money(w, Amount::from_minor(enrolment.margin_minor)),
@@ -279,44 +290,128 @@ fn shown_account(w: &World, actor: ObjId, id: AccountId) -> Option<u64> {
     mush_economy::may_view_account(w, actor, id).then_some(id.0)
 }
 
-/// The reader's side of a debt and their share in it. Between two that are both theirs it is the
-/// nearer one, and what is owed before what is due. `None` when the debt is not shown to them.
-fn side_of(w: &World, reader: Reader, debt: &Obligation) -> Option<(Share, &'static str)> {
-    let owes = reader
-        .share(w, &debt.debtor)
-        .map(|share| (share, 0, "debtor"));
-    let due = reader
-        .share(w, &debt.creditor)
-        .map(|share| (share, 1, "creditor"));
-    let (share, _, role) = owes.into_iter().chain(due).min()?;
-    Some((share, role))
+/// **Whose business a row is** (B-496): the reader's own, or that of the organization they act for,
+/// by its own name, which `@contract/show` gives them.
+fn whose_json(w: &World, party: &PrincipalId) -> Value {
+    let organization = match party {
+        PrincipalId::Organization(id) => Some(*id),
+        PrincipalId::Object(_) | PrincipalId::System(_) => None,
+    };
+    let name = organization.map(|id| {
+        w.module_state::<OrgStore>()
+            .and_then(|orgs| orgs.state().org(id))
+            .map_or_else(|| principal_name(w, party), |org| org.name.to_string())
+    });
+    json!({
+        "is_personal": matches!(party, PrincipalId::Object(_)),
+        "organization_id": organization.map(|id| id.0),
+        "organization_name": name,
+    })
 }
 
-/// Every live debt the reader is a party to, with their role in it: by [`Share`], then one that has
-/// missed a payment, then the newest.
+/// One debt as its reader stands to it.
+struct DebtInView<'a> {
+    share: Share,
+    /// `debtor` or `creditor`: the side of `party`.
+    role: &'static str,
+    /// The reader, or the organization they act for.
+    party: &'a PrincipalId,
+    /// The other side.
+    other: &'a PrincipalId,
+    debt: &'a Obligation,
+}
+
+/// The reader's side of a debt and their share in it. Between two that are both theirs it is the
+/// nearer one, and what is owed before what is due. `None` when the debt is not shown to them.
+fn debt_in_view<'a>(w: &World, reader: Reader, debt: &'a Obligation) -> Option<DebtInView<'a>> {
+    let side = |role, party: &'a PrincipalId, other: &'a PrincipalId| {
+        reader.share(w, party).map(|share| DebtInView {
+            share,
+            role,
+            party,
+            other,
+            debt,
+        })
+    };
+    let owes = side("debtor", &debt.debtor, &debt.creditor);
+    let due = side("creditor", &debt.creditor, &debt.debtor);
+    owes.into_iter().chain(due).min_by_key(|side| side.share)
+}
+
+/// Whether nothing ever fell due under `o` or will: a charter's lease and a rig's carry a
+/// placeholder rent, set to the end of the clock (B-495). A debt whose one payment was missed, or
+/// fell due while it was suspended, has the same date and is still owed.
+fn never_falls_due(o: &Obligation) -> bool {
+    o.schedule.next_due == i64::MAX && o.missed_total == 0 && o.forgiven_total == 0
+}
+
+/// Every live debt the reader is a party to: by [`Share`], then one that has missed a payment, then
+/// the newest.
 fn obligations_in_view<'a>(
     w: &World,
     economy: &'a EconomySnapshot,
     reader: Reader,
-) -> Vec<(&'static str, &'a Obligation)> {
-    let mut seen: Vec<(Share, &str, &Obligation)> = economy
+) -> Vec<DebtInView<'a>> {
+    let mut seen: Vec<DebtInView<'a>> = economy
         .obligations()
         .filter(|o| {
             !matches!(
                 o.status,
                 ObligationStatus::Satisfied | ObligationStatus::Cancelled
-            )
+            ) && !never_falls_due(o)
         })
-        .filter_map(|o| side_of(w, reader, o).map(|(share, role)| (share, role, o)))
+        .filter_map(|o| debt_in_view(w, reader, o))
         .collect();
-    seen.sort_by_key(|(share, _, o)| {
+    seen.sort_by_key(|row| {
         let missed = matches!(
-            o.status,
+            row.debt.status,
             ObligationStatus::Grace { .. } | ObligationStatus::Delinquent
         );
-        (*share, !missed, Reverse(o.id.0))
+        (row.share, !missed, Reverse(row.debt.id.0))
     });
-    seen.into_iter().map(|(_, role, o)| (role, o)).collect()
+    seen
+}
+
+/// Whether a command names the other side of a debt to its reader: `+debts` and the help name who
+/// levies a charge of the game's, and `@contract/show` gives the parties of a contract each other's
+/// names, unless one is hidden. `@obligation/show` says only "an account".
+fn names_the_other(w: &World, row: &DebtInView<'_>) -> bool {
+    if matches!(row.other, PrincipalId::Organization(id) if mush_market::is_hidden_org(w, *id)) {
+        return false;
+    }
+    match &row.debt.cause {
+        ObligationCause::Ruleset { .. } | ObligationCause::Sanction { .. } => row.role == "debtor",
+        ObligationCause::Contract(id) => w
+            .module_state::<EconomyStore>()
+            .and_then(|economy| economy.snapshot().contract(*id))
+            .is_some_and(|c| {
+                let parties = &c.consent.parties;
+                parties.contains(row.party) && parties.contains(row.other)
+            }),
+        ObligationCause::Staff { .. } => false,
+    }
+}
+
+/// What a debt is for, in a word.
+fn cause_word(cause: &ObligationCause) -> &'static str {
+    match cause {
+        ObligationCause::Contract(_) => "contract",
+        ObligationCause::Sanction { inspection } if inspection.starts_with("release:") => {
+            "release_fee"
+        }
+        ObligationCause::Sanction { .. } => "fine",
+        ObligationCause::Ruleset { namespace } => [
+            (crate::port::berth::BERTH_NS_PREFIX, "berth"),
+            (crate::port::berth::LOCKER_NS_PREFIX, "locker"),
+            (crate::detachment::crew::wages::WAGE_NS_PREFIX, "wage"),
+            (crate::relay_billing::OWNER, "relay"),
+            (crate::surface::retrieval::DEBT_NAMESPACE, "charge"),
+        ]
+        .into_iter()
+        .find(|(prefix, _)| namespace.starts_with(prefix))
+        .map_or("other", |(_, word)| word),
+        ObligationCause::Staff { .. } => "other",
+    }
 }
 
 fn build_obligations_json(w: &World, reader: Reader) -> Value {
@@ -327,43 +422,66 @@ fn build_obligations_json(w: &World, reader: Reader) -> Value {
         .map_or_else(Vec::new, |economy| {
             obligations_in_view(w, economy.snapshot(), reader)
         });
-    capped(seen, MAX_OBLIGATIONS, |(role, o)| {
+    let owed = owed(w, &PrincipalId::Object(actor));
+    capped(seen, MAX_OBLIGATIONS, |row| {
+        let o = row.debt;
         let (status, grace_missed, grace_deadline) = obligation_status_fields(&o.status);
-        json!({
+        let schedule = &o.schedule;
+        let due = (o.status.in_due_pool() && schedule.next_due != i64::MAX).then(|| {
+            deadline_json(EconomicDeadline {
+                clock: schedule.clock,
+                at: schedule.next_due,
+            })
+        });
+        let every = |clock| schedule.cadence.filter(|_| schedule.clock == clock);
+        let blocked = payable(w, &owed, o.id.0).err();
+        let debt = json!({
             "id": o.id.0,
-            "role": role,
+            "role": row.role,
+            "counterparty": names_the_other(w, &row).then(|| principal_json(w, row.other)),
+            "cause": cause_word(&o.cause),
             "status": status,
             "amount_minor": o.amount.minor(),
             "amount_text": format_price(w, credit_inst.as_ref(), o.amount),
             "debit_account_id": shown_account(w, actor, o.debit_account),
             "credit_account_id": shown_account(w, actor, o.credit_account),
+            "due": due,
+            "repeats": schedule.cadence.is_some(),
+            "repeat_ic_secs": every(EconomicClock::WorldIc),
+            "repeat_utc_secs": every(EconomicClock::RealUtc),
+            "missed_total": o.missed_total,
             "grace_missed": grace_missed,
             "grace_deadline": grace_deadline,
-        })
+            "can_pay": blocked.is_none(),
+            "pay_blocked_text": blocked,
+        });
+        merged(debt, whose_json(w, row.party))
     })
 }
 
-/// Every contract the reader is a party to: live before finished, then by [`Share`], the newest
-/// first.
+/// Every contract the reader is a party to, with the party they are or act for: live before
+/// finished, then by [`Share`], the newest first.
 fn contracts_in_view<'a>(
     w: &World,
     economy: &'a EconomySnapshot,
     reader: Reader,
     include_terminal: bool,
-) -> Vec<&'a EconomicContract> {
+) -> Vec<(&'a PrincipalId, &'a EconomicContract)> {
     let is_staff = mush_atlas::is_staff(w, reader.actor);
-    let mut seen: Vec<(Share, &EconomicContract)> = economy
+    let mut seen: Vec<(Share, &PrincipalId, &EconomicContract)> = economy
         .contracts()
         .filter(|c| include_terminal || !c.state.is_terminal())
         .filter(|c| is_staff || !matches!(c.consent.visibility, EconomicVisibility::Staff))
         .filter_map(|c| {
             let parties = c.consent.parties.iter();
-            let share = parties.filter_map(|p| reader.share(w, p)).min()?;
-            Some((share, c))
+            let (share, party) = parties
+                .filter_map(|p| Some((reader.share(w, p)?, p)))
+                .min_by_key(|(share, _)| *share)?;
+            Some((share, party, c))
         })
         .collect();
-    seen.sort_by_key(|(share, c)| (c.state.is_terminal(), *share, Reverse(c.id.0)));
-    seen.into_iter().map(|(_, c)| c).collect()
+    seen.sort_by_key(|(share, _, c)| (c.state.is_terminal(), *share, Reverse(c.id.0)));
+    seen.into_iter().map(|(_, party, c)| (party, c)).collect()
 }
 
 fn build_contracts_json(w: &World, reader: Reader, include_terminal: bool) -> Value {
@@ -372,9 +490,9 @@ fn build_contracts_json(w: &World, reader: Reader, include_terminal: bool) -> Va
         .map_or_else(Vec::new, |economy| {
             contracts_in_view(w, economy.snapshot(), reader, include_terminal)
         });
-    capped(seen, MAX_CONTRACTS, |c| {
+    capped(seen, MAX_CONTRACTS, |(party, c)| {
         let conditions_satisfied = c.satisfied.iter().filter(|s| s.is_some()).count();
-        json!({
+        let contract = json!({
             "id": c.id.0,
             "name": c.name.as_str(),
             "state": contract_state_label(&c.state),
@@ -386,7 +504,8 @@ fn build_contracts_json(w: &World, reader: Reader, include_terminal: bool) -> Va
             "conditions_satisfied": conditions_satisfied,
             "escrow_hold_count": c.escrow.len(),
             "deadline": c.consent.deadline.map(deadline_json),
-        })
+        });
+        merged(contract, whose_json(w, party))
     })
 }
 
@@ -446,28 +565,35 @@ fn build_market_history_json(
     })
 }
 
+/// The offers at one price.
 #[derive(Default)]
 struct DepthTier {
+    /// What can be bought, or of a bid what its buyers take and pay for now.
     qty: u64,
-    funded_qty: u64,
+    /// What a bid asks for beyond that.
+    unfunded_qty: u64,
     listing_count: u32,
     price_text: String,
 }
 
 #[derive(Default)]
 struct GoodDepthBook {
-    asks: BTreeMap<i64, DepthTier>,
+    /// By price and grade.
+    asks: BTreeMap<(i64, Option<u8>), DepthTier>,
+    /// The lots that nobody can buy a part of, by price.
+    whole_lots: Vec<(i64, Value)>,
     bids: BTreeMap<i64, DepthTier>,
 }
 
+/// **The board that everybody at `venue` reads** (B-494), so it is the same for each of them: a
+/// private or hidden offer is not in it, whoever asks. Away from every port there is no venue and
+/// nothing to read: the daily bulletin is the one remote view of a board (Q-53-10).
 fn build_order_depth_json(
     w: &World,
     store: &TacsimStore,
-    actor: ObjId,
     venue: Option<&MarketId>,
     good_filter: Option<&str>,
 ) -> Value {
-    let now_utc = w.now();
     let mut books: BTreeMap<String, GoodDepthBook> = BTreeMap::new();
 
     let listings = w
@@ -475,10 +601,7 @@ fn build_order_depth_json(
         .into_iter()
         .flat_map(MarketStore::live_listings);
     for l in listings {
-        if Some(&l.market) != venue || l.quantity == 0 || mush_market::listing_lapsed(l, now_utc) {
-            continue;
-        }
-        if !mush_market::may_view_listing(w, actor, l) {
+        if Some(&l.market) != venue || !mush_market::is_public_listing(w, l) {
             continue;
         }
         let code = l.catalog.code.as_str();
@@ -494,16 +617,28 @@ fn build_order_depth_json(
         }
         let price_text = format_price(w, summary.instrument.as_ref(), summary.price);
         let book = books.entry(code.to_owned()).or_default();
-        let tiers = if l.source.is_wanted() {
-            &mut book.bids
+        // Ungraded goods stand at 0 in a lot and at nothing in a storefront's pool.
+        let grade = l.source.lot().map(|(_, _, grade)| grade).filter(|g| *g > 0);
+        let (tier, qty) = if l.source.is_wanted() {
+            let tier = book.bids.entry(unit_minor).or_default();
+            (tier, mush_market::bid_units(w, l))
+        } else if mush_market::sells_quantity(l, 1) {
+            let tier = book.asks.entry((unit_minor, grade)).or_default();
+            (tier, l.quantity)
         } else {
-            &mut book.asks
+            let lot = json!({
+                "unit_price_minor": unit_minor,
+                "price_text": price_text,
+                "qty": l.quantity,
+                "grade": grade,
+            });
+            book.whole_lots.push((unit_minor, lot));
+            continue;
         };
-        let tier = tiers.entry(unit_minor).or_default();
-        tier.qty = tier.qty.saturating_add(l.quantity);
-        if summary.funded {
-            tier.funded_qty = tier.funded_qty.saturating_add(l.quantity);
-        }
+        tier.qty = tier.qty.saturating_add(qty);
+        tier.unfunded_qty = tier
+            .unfunded_qty
+            .saturating_add(l.quantity.saturating_sub(qty));
         tier.listing_count = tier.listing_count.saturating_add(1);
         if tier.price_text.is_empty() {
             tier.price_text = price_text;
@@ -511,30 +646,39 @@ fn build_order_depth_json(
     }
 
     capped(books.into_iter().collect(), MAX_GOODS, |(code, book)| {
-        let best_ask_minor = book.asks.keys().next().copied();
-        let best_bid_minor = book.bids.keys().next_back().copied();
+        let best_ask_minor = book.asks.keys().next().map(|(unit_minor, _)| *unit_minor);
         let mut ask_cum: u64 = 0;
-        let asks: Vec<(i64, DepthTier)> = book.asks.into_iter().collect();
-        let asks = capped(asks, MAX_DEPTH_TIERS_PER_SIDE, |(unit_minor, tier)| {
+        let asks: Vec<((i64, Option<u8>), DepthTier)> = book.asks.into_iter().collect();
+        let asks = capped(asks, MAX_DEPTH_ROWS, |((unit_minor, grade), tier)| {
             ask_cum = ask_cum.saturating_add(tier.qty);
             json!({
                 "unit_price_minor": unit_minor,
                 "price_text": tier.price_text,
+                "grade": grade,
                 "qty": tier.qty,
                 "cumulative_qty": ask_cum,
                 "listing_count": tier.listing_count,
             })
         });
+        let mut whole_lots = book.whole_lots;
+        whole_lots.sort_by_key(|(unit_minor, _)| *unit_minor);
+        let whole_lots = capped(whole_lots, MAX_DEPTH_ROWS, |(_, lot)| lot);
 
+        // A bid that buys nothing now goes last, or it could push one that does out of the list.
+        let mut bids: Vec<(i64, DepthTier)> = book.bids.into_iter().collect();
+        bids.sort_by_key(|(unit_minor, tier)| (tier.qty == 0, Reverse(*unit_minor)));
+        let best_bid_minor = bids
+            .first()
+            .filter(|(_, tier)| tier.qty > 0)
+            .map(|(unit_minor, _)| *unit_minor);
         let mut bid_cum: u64 = 0;
-        let bids: Vec<(i64, DepthTier)> = book.bids.into_iter().rev().collect();
-        let bids = capped(bids, MAX_DEPTH_TIERS_PER_SIDE, |(unit_minor, tier)| {
+        let bids = capped(bids, MAX_DEPTH_ROWS, |(unit_minor, tier)| {
             bid_cum = bid_cum.saturating_add(tier.qty);
             json!({
                 "unit_price_minor": unit_minor,
                 "price_text": tier.price_text,
-                "qty": tier.qty,
-                "funded_qty": tier.funded_qty,
+                "funded_qty": tier.qty,
+                "unfunded_qty": tier.unfunded_qty,
                 "cumulative_qty": bid_cum,
                 "listing_count": tier.listing_count,
             })
@@ -550,6 +694,7 @@ fn build_order_depth_json(
             "best_bid_minor": best_bid_minor,
             "spread_minor": spread_minor,
             "asks": asks,
+            "whole_lots": whole_lots,
             "bids": bids,
         })
     })
@@ -603,7 +748,7 @@ fn build_port_finance_frame(w: &World, reader: Reader, params: &PortFinanceParam
         build_market_history_json(w, store, venue.as_ref(), good)
     });
     frame.section("order_depth", || {
-        build_order_depth_json(w, store, actor, venue.as_ref(), good)
+        build_order_depth_json(w, store, venue.as_ref(), good)
     });
     frame.finish()
 }
@@ -702,7 +847,7 @@ mod tests {
     }
 
     #[test]
-    fn isolates_coop_enrolment_by_actor_and_computes_buyout_gap() -> TestResult {
+    fn isolates_coop_enrolment_by_actor() -> TestResult {
         let mut tw = enabled_world();
         let alice = tw.spawn_player("Alice");
         let bob = tw.spawn_player("Bob");
@@ -749,7 +894,9 @@ mod tests {
         check_eq!(alice_frame["coop"]["hull_name"], json!("Salt Moth"));
         check_eq!(alice_frame["coop"]["share_words"], json!("a quarter"));
         check_eq!(alice_frame["coop"]["buyout_minor"], json!(12_000_000));
-        check_eq!(alice_frame["coop"]["buyout_gap_minor"], json!(12_000_000));
+        // No account and no lease in force, so nobody can say what is missing (B-499).
+        check_eq!(alice_frame["coop"]["buyout_gap_minor"], Value::Null);
+        check_eq!(alice_frame["coop"]["buyout_gap_text"], Value::Null);
         check_eq!(alice_frame["coop"]["sales"], json!(4));
         check_eq!(alice_frame["coop"]["shares_minor"], json!(200_000));
 
@@ -862,7 +1009,6 @@ mod tests {
             module: Some("tacsim".into()),
             typed_state: mush_core::ModuleActionState::unavailable(),
         };
-        let instrument = InstrumentId::new(CREDIT).ok_or("the credit")?;
         for (id, owner, status) in [
             (901, own.clone(), AccountStatus::Closed),
             (902, GUILD, AccountStatus::Active),
@@ -870,19 +1016,8 @@ mod tests {
             (904, own.clone(), AccountStatus::Active),
         ] {
             let account = Account {
-                id: AccountId(id),
-                owner,
-                instrument: instrument.clone(),
-                scope: None,
-                name: SmolStr::new("purse"),
                 status,
-                posted_balance: Amount::ZERO,
-                held_amount: Amount::ZERO,
-                last_hold_seq: 0,
-                credit: mush_economy::CreditPolicy::forbid(),
-                last_journal_seq: 0,
-                revision: 1,
-                approval: None,
+                ..account_of(id, owner)?
             };
             check!(mush_economy::open_account(&mut ctx, account));
         }
@@ -930,7 +1065,7 @@ mod tests {
         let ids = |reader, finished| -> Vec<u64> {
             contracts_in_view(tw.world(), &economy, reader, finished)
                 .iter()
-                .map(|c| c.id.0)
+                .map(|(_, c)| c.id.0)
                 .collect()
         };
         check_eq!(ids(all, true), [2, 1, 3, 4]);
@@ -962,7 +1097,7 @@ mod tests {
         let debts = |reader| -> Vec<(u64, &str)> {
             obligations_in_view(tw.world(), &economy, reader)
                 .iter()
-                .map(|(role, o)| (o.id.0, *role))
+                .map(|row| (row.debt.id.0, row.role))
                 .collect()
         };
         let theirs = [
@@ -988,59 +1123,23 @@ mod tests {
         let bob = tw.spawn_player("Bob");
         let own = PrincipalId::Object(alice);
         let staff = PrincipalId::Object(ObjId(1));
-        let mut kv: Vec<(SmolStr, Value)> = Vec::new();
+        let (mut accounts, mut debts, mut jobs) = (Vec::new(), Vec::new(), Vec::new());
         for id in 1_001..=1_050 {
-            let account = Account {
-                id: AccountId(id),
-                owner: own.clone(),
-                instrument: InstrumentId::new(CREDIT).ok_or("the credit")?,
-                scope: None,
-                name: SmolStr::new("purse"),
-                status: AccountStatus::Active,
-                posted_balance: Amount::ZERO,
-                held_amount: Amount::ZERO,
-                last_hold_seq: 0,
-                credit: mush_economy::CreditPolicy::forbid(),
-                last_journal_seq: 0,
-                revision: 1,
-                approval: None,
-            };
-            let debt = Obligation {
+            accounts.push(account_of(id, own.clone())?);
+            debts.push(Obligation {
                 debit_account: AccountId(1_001),
                 credit_account: AccountId(1_002),
                 ..debt_of(id, own.clone())
-            };
-            let job = contract_of(id, own.clone(), ContractState::Active);
-            let (debt_id, job_id) = (debt.id, job.id);
-            kv.push((
-                mush_economy::account_key(account.id),
-                serde_json::to_value(&account)?,
-            ));
-            kv.push((
-                mush_economy::obligation_doc_key(debt_id),
-                serde_json::to_value(&debt)?,
-            ));
-            kv.push((
-                mush_economy::contract_key(job_id),
-                serde_json::to_value(&job)?,
-            ));
+            });
+            jobs.push(contract_of(id, own.clone(), ContractState::Active));
         }
         for (id, party) in [(1_051, own), (1_052, staff)] {
             let mut secret = contract_of(id, party, ContractState::Active);
             secret.name = SmolStr::new("an inquiry");
             secret.consent.visibility = EconomicVisibility::Staff;
-            kv.push((
-                mush_economy::contract_key(secret.id),
-                serde_json::to_value(&secret)?,
-            ));
+            jobs.push(secret);
         }
-        let boot = mush_core::ModuleBootData {
-            kv,
-            ..Default::default()
-        };
-        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
-        tw.engine_mut()
-            .module_loaded(mush_economy::NS, boot, &mut out, &mut fx)?;
+        load_economy(&mut tw, &accounts, &debts, &jobs)?;
 
         let mut pull = |who| pull(&mut tw, who, PORT_FINANCE_FEED, json!({})).ok_or("answers");
         let frame = pull(alice)?;
@@ -1061,6 +1160,261 @@ mod tests {
         }
         let staffs = pull(ObjId(1))?;
         check_eq!(staffs["contracts"]["rows"][0]["name"], json!("an inquiry"));
+        Ok(())
+    }
+
+    fn account_of(id: u64, owner: PrincipalId) -> Result<Account, &'static str> {
+        Ok(Account {
+            id: AccountId(id),
+            owner,
+            instrument: InstrumentId::new(CREDIT).ok_or("the credit")?,
+            scope: None,
+            name: SmolStr::new("purse"),
+            status: AccountStatus::Active,
+            posted_balance: Amount::ZERO,
+            held_amount: Amount::ZERO,
+            last_hold_seq: 0,
+            credit: mush_economy::CreditPolicy::forbid(),
+            last_journal_seq: 0,
+            revision: 1,
+            approval: None,
+        })
+    }
+
+    /// Load the economy's records as at a boot.
+    fn load_economy(
+        tw: &mut mush_testkit::TestWorld,
+        accounts: &[Account],
+        debts: &[Obligation],
+        contracts: &[EconomicContract],
+    ) -> TestResult {
+        let mut kv: Vec<(SmolStr, Value)> = Vec::new();
+        for account in accounts {
+            let key = mush_economy::account_key(account.id);
+            kv.push((key, serde_json::to_value(account)?));
+        }
+        for debt in debts {
+            let key = mush_economy::obligation_doc_key(debt.id);
+            kv.push((key, serde_json::to_value(debt)?));
+        }
+        for contract in contracts {
+            let key = mush_economy::contract_key(contract.id);
+            kv.push((key, serde_json::to_value(contract)?));
+        }
+        let boot = mush_core::ModuleBootData {
+            kv,
+            ..Default::default()
+        };
+        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+        tw.engine_mut()
+            .module_loaded(mush_economy::NS, boot, &mut out, &mut fx)?;
+        Ok(())
+    }
+
+    /// **B-496, B-502**: a debt says whose it is, who is on the other side where a command says so,
+    /// what it is for, when it falls due and whether it repeats, and how often it was missed. The
+    /// placeholder rent of a lease is no debt (B-495), and one whose date passed while it was
+    /// suspended is.
+    #[test]
+    fn a_debt_says_whose_it_is_what_for_and_when() -> TestResult {
+        let mut tw = wired_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let (own, other) = (PrincipalId::Object(alice), PrincipalId::Object(bob));
+        // Alice's contract with Bob, and hers with an organization that is hidden from her.
+        let contracts: Vec<EconomicContract> = [(1_001, other.clone()), (1_002, GUILD)]
+            .into_iter()
+            .map(|(id, party)| {
+                let mut job = contract_of(id, own.clone(), ContractState::Active);
+                job.consent.parties.push(party);
+                job.consent_hash = mush_economy::consent_hash(&job.issuer, &job.consent);
+                job
+            })
+            .collect();
+        let daily =
+            |clock, next_due, every| mush_economy::EconomicSchedule::new(clock, next_due, every, 1);
+        let contract = |id| ObligationCause::Contract(mush_economy::ContractId(id));
+        let ruleset = |ns: &str| ObligationCause::Ruleset {
+            namespace: SmolStr::new(ns),
+        };
+        let never = daily(EconomicClock::Manual, i64::MAX, None);
+        let day = Some(86_400);
+        let debts: Vec<Obligation> = [
+            (
+                1,
+                other.clone(),
+                contract(1_001),
+                daily(EconomicClock::WorldIc, 9_000, day),
+            ),
+            (
+                2,
+                GUILD,
+                contract(1_002),
+                daily(EconomicClock::Manual, 9_000, day),
+            ),
+            (
+                3,
+                other.clone(),
+                ObligationCause::Staff {
+                    reason: SmolStr::new("a fix"),
+                },
+                daily(EconomicClock::WorldIc, 9_000, None),
+            ),
+            (
+                4,
+                other.clone(),
+                ruleset("tacsim.berth.ceres_port.12"),
+                daily(EconomicClock::RealUtc, 9_000, day),
+            ),
+            (
+                5,
+                other.clone(),
+                ObligationCause::Sanction {
+                    inspection: SmolStr::new("release:7:100"),
+                },
+                never,
+            ),
+            (6, other.clone(), contract(1_001), never),
+            (7, other.clone(), contract(1_001), never),
+        ]
+        .into_iter()
+        .map(|(id, creditor, cause, schedule)| Obligation {
+            creditor,
+            cause,
+            schedule,
+            debit_account: AccountId(1_001),
+            credit_account: AccountId(1_002),
+            // The release fee was missed, which leaves it no date.
+            status: if id == 5 {
+                ObligationStatus::Delinquent
+            } else {
+                ObligationStatus::Active
+            },
+            missed_total: u32::from(id == 5),
+            forgiven_total: u32::from(id == 7),
+            ..debt_of(id, own.clone())
+        })
+        .collect();
+        let accounts = [account_of(1_001, own)?, account_of(1_002, other)?];
+        load_economy(&mut tw, &accounts, &debts, &contracts)?;
+
+        let mut debts = |who| -> Result<BTreeMap<u64, Value>, Box<dyn std::error::Error>> {
+            let frame = pull(&mut tw, who, PORT_FINANCE_FEED, json!({})).ok_or("answers")?;
+            check_eq!(name_faults(&frame), Vec::<String>::new());
+            Ok(rows(&frame["obligations"])?
+                .iter()
+                .filter_map(|row| Some((row["id"].as_u64()?, row.clone())))
+                .collect())
+        };
+        let hers = debts(alice)?;
+        let person =
+            |who: ObjId, name| json!({ "kind": "object", "id": who.to_string(), "name": name });
+        let bobs = person(bob, "Bob");
+        let due = |clock| json!({ "clock": clock, "at": 9_000 });
+        let short = json!("Your account cannot cover 1000; nothing was paid.");
+        let not_one = |id: u64| json!(format!("You owe no debt #{id}; +debts lists yours."));
+        for (id, told) in [
+            (
+                1,
+                json!([
+                    bobs,
+                    "contract",
+                    due("ic"),
+                    true,
+                    86_400,
+                    null,
+                    0,
+                    not_one(1)
+                ]),
+            ),
+            (
+                2,
+                json!([
+                    null,
+                    "contract",
+                    due("manual"),
+                    true,
+                    null,
+                    null,
+                    0,
+                    not_one(2)
+                ]),
+            ),
+            (
+                3,
+                json!([null, "other", due("ic"), false, null, null, 0, not_one(3)]),
+            ),
+            (
+                4,
+                json!([bobs, "berth", due("utc"), true, null, 86_400, 0, not_one(4)]),
+            ),
+            (
+                5,
+                json!([bobs, "release_fee", null, false, null, null, 1, short]),
+            ),
+            (
+                7,
+                json!([bobs, "contract", null, false, null, null, 0, not_one(7)]),
+            ),
+        ] {
+            let row = hers.get(&id).ok_or(format!("debt {id}"))?;
+            let said: Vec<&Value> = [
+                "counterparty",
+                "cause",
+                "due",
+                "repeats",
+                "repeat_ic_secs",
+                "repeat_utc_secs",
+                "missed_total",
+                "pay_blocked_text",
+            ]
+            .into_iter()
+            .map(|key| &row[key])
+            .collect();
+            check_eq!((id, json!(said)), (id, told));
+            check_eq!((id, &row["role"]), (id, &json!("debtor")));
+            check_eq!((id, &row["is_personal"]), (id, &json!(true)));
+            check_eq!((id, &row["organization_id"]), (id, &Value::Null));
+        }
+        check_eq!(hers.len(), 6);
+
+        // The one who is owed reads who owes it where a contract between them says so.
+        let his = debts(bob)?;
+        let from = |id| his.get(&id).map(|row| (&row["role"], &row["counterparty"]));
+        let creditor = json!("creditor");
+        check_eq!(from(1), Some((&creditor, &person(alice, "Alice"))));
+        check_eq!(from(4), Some((&creditor, &Value::Null)));
+        check_eq!(from(6), None);
+        Ok(())
+    }
+
+    /// **B-496**: business of an organization's says so, and by which.
+    #[test]
+    fn an_organizations_business_is_not_called_the_readers_own() -> TestResult {
+        let mut tw = wired_world();
+        let staff = ObjId(1);
+        let own = PrincipalId::Object(staff);
+        let debts = [(1, own.clone()), (2, GUILD)].map(|(id, debtor)| debt_of(id, debtor));
+        let contracts = [(1, own.clone()), (2, GUILD)]
+            .map(|(id, party)| contract_of(id, party, ContractState::Active));
+        let accounts = [account_of(1, own.clone())?, account_of(2, own)?];
+        load_economy(&mut tw, &accounts, &debts, &contracts)?;
+        let every = json!({ "include_every_organization": true });
+        let frame = pull(&mut tw, staff, PORT_FINANCE_FEED, every).ok_or("answers")?;
+        for list in ["obligations", "contracts"] {
+            let whose: Vec<Value> = rows(&frame[list])?
+                .iter()
+                .map(|row| {
+                    let keys = ["id", "is_personal", "organization_id", "organization_name"];
+                    json!(keys.map(|key| &row[key]))
+                })
+                .collect();
+            let told = [
+                json!([1, true, null, null]),
+                json!([2, false, 7, "organization 7"]),
+            ];
+            check_eq!((list, whose), (list, told.to_vec()));
+        }
         Ok(())
     }
 

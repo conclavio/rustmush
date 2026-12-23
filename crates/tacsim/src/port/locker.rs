@@ -152,17 +152,14 @@ pub fn is_locker(w: &World, endpoint: EndpointRef) -> bool {
 /// held to [`LOCKER_KG`] and [`LOCKER_L`]. `None` when the goods table does not load.
 #[must_use]
 pub fn locker_plan() -> Option<HoldPlan> {
-    let goods = crate::definitions::goods::goods_table().ok()?;
-    let digest = crate::definitions::goods::goods_digest(crate::definitions::goods::GOODS_JSON)
-        .ok()?
-        .to_hex();
+    let (digest, goods) = crate::port::market::compiled_goods()?;
     let accepts: std::collections::BTreeSet<CanonicalId> =
         goods.goods.iter().map(|g| g.stowage.clone()).collect();
     let mass = CanonicalId::new(MASS_KG).ok()?;
     let volume = CanonicalId::new(VOLUME_L).ok()?;
     Some(HoldPlan {
         v: HOLD_PLAN_VERSION,
-        goods: digest,
+        goods: digest.clone(),
         compartments: vec![PlanCompartment {
             id: CanonicalId::new("locker").ok()?,
             accepts,

@@ -28,7 +28,7 @@
 //! quote against a listing that sold out first refuses at `+market/accept` with the
 //! same deterministic refusal a stale quote gets, and nothing is charged.
 
-use mush_core::{Ctx, ObjId};
+use mush_core::{Ctx, ObjId, World};
 use mush_economy::{
     AcceptOutcome, Amount, ConsiderationSpec, ContractId, ContractRoles, ContractSpec,
     ContractState, Deliverable, EconomicClock, EconomicDeadline, EconomicVisibility, EconomyStore,
@@ -2263,9 +2263,9 @@ enum BidBuyer {
     Personal,
 }
 
-/// The bid's buyer, and whether the actor may sell into it: a house that trades; or a
-/// personal bidder who may still trade, whose bid is not the actor's own, and which, when
-/// private, names the actor (doc 48 cut EX.1a, Q-48-5).
+/// The bid's buyer, and whether the actor may sell into it: a [`trading_buyer`], whose personal
+/// bid is not the actor's own, and which, when private, names the actor (doc 48 cut EX.1a,
+/// Q-48-5).
 fn bid_buyer(ctx: &Ctx<'_>, listing: &Listing) -> Result<BidBuyer, MarketError> {
     if listing.is_personal() {
         if mush_economy::acts_for(ctx.w, ctx.actor, &listing.seller) {
@@ -2280,30 +2280,107 @@ fn bid_buyer(ctx: &Ctx<'_>, listing: &Listing) -> Result<BidBuyer, MarketError> 
         {
             return Err(MarketError::bad(crate::seller::PRIVATE_TO_OTHER));
         }
-        if !crate::seller::personal_trading(ctx.w, listing) {
+    }
+    trading_buyer(ctx.w, listing)
+}
+
+/// The bid's buyer, whoever sells into it: a house that trades, or a personal bidder who may
+/// still trade.
+fn trading_buyer(w: &World, listing: &Listing) -> Result<BidBuyer, MarketError> {
+    if listing.is_personal() {
+        if !crate::seller::personal_trading(w, listing) {
             return Err(MarketError::bad(crate::seller::BIDDER_NOT_BUYING));
         }
         return Ok(BidBuyer::Personal);
     }
-    let Some(vendor) = ctx
-        .w
+    let Some(vendor) = w
         .module_state::<MarketStore>()
         .and_then(|s| s.vendor(listing.vendor).cloned())
     else {
         return Err(MarketError::bad(NOT_BUYING));
     };
-    if !vendor.is_trading() || !crate::api::org_may_trade(ctx.w, vendor.org) {
+    if !vendor.is_trading() || !crate::api::org_may_trade(w, vendor.org) {
         return Err(MarketError::bad(NOT_BUYING));
     }
     Ok(BidBuyer::House(vendor))
 }
 
+/// Whether a personal bid's destination takes delivery now: the bidder still holds `vault`, and
+/// the gate lets it receive at the bid's market.
+fn personal_bid_receives(
+    w: &World,
+    listing: &Listing,
+    vault: mush_economy::VaultId,
+) -> Result<(), MarketError> {
+    if !crate::seller::bidder_holds_vault(w, &listing.seller, vault) {
+        return Err(MarketError::bad(crate::seller::BIDDER_NOT_BUYING));
+    }
+    if let Some(gate) = crate::module::venue_gate(w) {
+        gate.receives_at(w, &listing.market, mush_inventory::EndpointRef(vault))
+            .map_err(|r| MarketError::bad(r.line))?;
+    }
+    Ok(())
+}
+
+/// How many whole units the bid's buyer can pay for at its price: from a house's available
+/// balance, or from a personal bid's escrow (doc 48 cut EX.1a).
+fn funded_units(w: &World, listing: &Listing, bidder: &BidBuyer) -> u64 {
+    let price = listing.price.minor();
+    let funds = match bidder {
+        BidBuyer::House(vendor) => available_of(w, vendor.account),
+        BidBuyer::Personal => escrow_of(w, listing),
+    };
+    match funds {
+        Some(available) if price > 0 && available > 0 => {
+            u64::try_from(available / price).unwrap_or(0)
+        }
+        _ => 0,
+    }
+}
+
+/// **How many units a standing bid buys now, whoever sells into it** (B-492, B-493): what is
+/// still wanted, as far as the buyer can pay, and nothing when a sale into it is refused to
+/// everybody. It is [`bid_take`]'s own check without a seller. A house pays for all its bids from
+/// one account, so a sale into one of them can lower another's. A person's bid counts no more
+/// than their store holds when it is empty: what lies in it is theirs alone to know, so a sale
+/// may still be refused for room.
+#[must_use]
+pub fn bid_units(w: &World, listing: &Listing) -> u64 {
+    let Supply::Wanted {
+        vault,
+        commodity,
+        min_grade,
+    } = &listing.source
+    else {
+        return 0;
+    };
+    if *min_grade > 0
+        || crate::projection::lapsed(listing.expires.at, listing.expires.clock, w.now())
+    {
+        return 0;
+    }
+    let Ok(bidder) = trading_buyer(w, listing) else {
+        return 0;
+    };
+    let units = funded_units(w, listing, &bidder).min(listing.quantity);
+    if matches!(bidder, BidBuyer::House(_)) {
+        return units;
+    }
+    if personal_bid_receives(w, listing, *vault).is_err() {
+        return 0;
+    }
+    match personal_bid_room(w, *vault, &commodity.0, units, &mut |_| Ok(0)) {
+        Ok(()) => units,
+        Err(CapacityRefusal::Refused { fits, .. }) => fits.min(units),
+        Err(CapacityRefusal::Unreadable) => 0,
+    }
+}
+
 /// What a personal bid's escrow still holds, in minor units, or `None` when the hold is
 /// gone (doc 48 cut EX.1a).
-fn escrow_of(ctx: &Ctx<'_>, listing: &Listing) -> Option<i64> {
+fn escrow_of(w: &World, listing: &Listing) -> Option<i64> {
     let escrow = listing.escrow?;
-    ctx.w
-        .module_state::<EconomyStore>()?
+    w.module_state::<EconomyStore>()?
         .snapshot()
         .hold(escrow)
         .filter(|h| h.status.is_held())
@@ -2313,45 +2390,62 @@ fn escrow_of(ctx: &Ctx<'_>, listing: &Listing) -> Option<i64> {
 /// **Room for a personal bid's goods** (doc 48 cut EX.1a; Q-48-49): bulk goods are poured
 /// into a governed hold only from its port's own counters ([`crate::seller::BID_INTO_HOLD`];
 /// `post_bid` refuses the same, this is the belt), and the capacity pre-check a purchase
-/// into an endpoint makes ([`lot_precheck`]'s), before any money moves.
+/// into an endpoint makes ([`lot_precheck`]'s), before any money moves. `read_pool` says what
+/// lies there.
 fn personal_bid_room(
-    ctx: &Ctx<'_>,
+    w: &World,
     vault: mush_economy::VaultId,
     commodity: &mush_core::CanonicalId,
     quantity: u64,
-) -> Result<(), MarketError> {
+    read_pool: &mut dyn FnMut(&mush_core::CanonicalId) -> Result<u64, CapacityReadError>,
+) -> Result<(), CapacityRefusal> {
     let destination = mush_inventory::EndpointRef(vault);
-    if let Some(gate) = crate::module::venue_gate(ctx.w)
-        && gate.governed(ctx.w, destination)
-        && !crate::module::sells_as_lots(ctx.w, commodity)
+    if let Some(gate) = crate::module::venue_gate(w)
+        && gate.governed(w, destination)
+        && !crate::module::sells_as_lots(w, commodity)
     {
-        return Err(MarketError::bad(crate::seller::BID_INTO_HOLD));
+        return Err(CapacityRefusal::Refused {
+            fits: 0,
+            line: crate::seller::BID_INTO_HOLD.to_owned(),
+        });
     }
-    if let Some(capacity) = crate::module::capacity_provider(ctx.w)
-        && let Some(plan) = capacity.plan(ctx.w, destination)
+    if let Some(capacity) = crate::module::capacity_provider(w)
+        && let Some(plan) = capacity.plan(w, destination)
     {
         if !plan.within_bounds() {
-            return Err(MarketError::bad(CAPACITY_UNREADABLE));
+            return Err(CapacityRefusal::Unreadable);
         }
-        let mut read_pool = |c: &mush_core::CanonicalId| {
-            crate::lot::held_balance(ctx, destination, c).map_err(|()| CapacityReadError)
-        };
-        match capacity.check(&plan, commodity, quantity, &mut read_pool) {
-            Ok(()) => {}
-            Err(CapacityRefusal::Refused { line, .. }) => return Err(MarketError::bad(line)),
-            Err(CapacityRefusal::Unreadable) => {
-                return Err(MarketError::bad(CAPACITY_UNREADABLE));
-            }
-        }
+        capacity.check(&plan, commodity, quantity, read_pool)?;
     }
     Ok(())
 }
 
+/// [`personal_bid_room`] with what lies there now, for a seller.
+fn personal_bid_fits(
+    ctx: &Ctx<'_>,
+    vault: mush_economy::VaultId,
+    commodity: &mush_core::CanonicalId,
+    quantity: u64,
+) -> Result<(), CapacityRefusal> {
+    let mut read_pool = |c: &mush_core::CanonicalId| {
+        crate::lot::held_balance(ctx, mush_inventory::EndpointRef(vault), c)
+            .map_err(|()| CapacityReadError)
+    };
+    personal_bid_room(ctx.w, vault, commodity, quantity, &mut read_pool)
+}
+
+/// A sale's refusal for want of room.
+fn no_room(refusal: CapacityRefusal) -> MarketError {
+    match refusal {
+        CapacityRefusal::Refused { line, .. } => MarketError::bad(line),
+        CapacityRefusal::Unreadable => MarketError::bad(CAPACITY_UNREADABLE),
+    }
+}
+
 /// A vendor account's available balance — posted minus held, the list row's own
 /// arithmetic — or `None` when it cannot be read.
-fn available_of(ctx: &Ctx<'_>, account: mush_economy::AccountId) -> Option<i64> {
-    ctx.w
-        .module_state::<EconomyStore>()?
+fn available_of(w: &World, account: mush_economy::AccountId) -> Option<i64> {
+    w.module_state::<EconomyStore>()?
         .snapshot()
         .account(account)
         .map(|a| {
@@ -2531,15 +2625,20 @@ pub struct BidTake {
     pub held: u64,
     /// How many whole units the house can fund at the price.
     pub house_units: u64,
+    /// How many units a person's store has room for, when they do not all fit; else no bound.
+    pub room: u64,
     /// The source the sale would default to (or the one named).
     pub source: mush_inventory::EndpointRef,
 }
 
 impl BidTake {
-    /// What `=all` sells: `min(remaining, held, house_units)`.
+    /// What `=all` sells: `min(remaining, held, house_units, room)`.
     #[must_use]
     pub fn take(&self) -> u64 {
-        self.remaining.min(self.held).min(self.house_units)
+        self.remaining
+            .min(self.held)
+            .min(self.house_units)
+            .min(self.room)
     }
 }
 
@@ -2549,7 +2648,8 @@ impl BidTake {
 /// source, named or the gate's placement, held by the seller), 8 (the presence gate
 /// and the hold-only rule) and 11 (the pool less every in-flight sale), with the same
 /// refusals — so a preview never says more than a sale would — and the house's
-/// fundable units from its available funds over the price. Writes nothing.
+/// fundable units from its available funds over the price. A person's bid takes what
+/// their store has room for, and is refused as the sale would be when none fits. Writes nothing.
 ///
 /// # Errors
 ///
@@ -2616,35 +2716,18 @@ pub fn bid_take(
     let rule = house_rule(ctx, gate.as_ref(), &listing);
     let takes = |grade: u8| rule.is_none_or(|g| g.house_takes(&commodity, grade));
     let held = held_as_taken(ctx, actor, source, &commodity, &takes)?;
-    // The house's fundable units (step 10's funds, read as a count): a vendor's
-    // available balance, or a personal bid's escrow (doc 48 cut EX.1a).
     if matches!(bidder, BidBuyer::Personal) {
-        if !crate::seller::bidder_holds_vault(ctx.w, &listing.seller, vault) {
-            return Err(MarketError::bad(crate::seller::BIDDER_NOT_BUYING));
-        }
-        if let Some(gate) = gate.as_ref() {
-            gate.receives_at(ctx.w, &listing.market, mush_inventory::EndpointRef(vault))
-                .map_err(|r| MarketError::bad(r.line))?;
-        }
+        personal_bid_receives(ctx.w, &listing, vault)?;
     }
-    let price = listing.price.minor();
-    let funds = match &bidder {
-        BidBuyer::House(vendor) => available_of(ctx, vendor.account),
-        BidBuyer::Personal => escrow_of(ctx, &listing),
-    };
-    let house_units = match funds {
-        Some(available) if price > 0 && available > 0 => {
-            u64::try_from(available / price).unwrap_or(0)
-        }
-        _ => 0,
-    };
+    // Step 10's funds, read as a count.
+    let house_units = funded_units(ctx.w, &listing, &bidder);
     // The listing line's own name: the catalogue entry's, else its code.
     let name = ctx
         .w
         .module_state::<MarketStore>()
         .and_then(|s| s.entry_of(&listing.catalog).map(|e| e.name.to_string()))
         .unwrap_or_else(|| listing.catalog.code.to_string());
-    Ok(BidTake {
+    let mut take = BidTake {
         listing: listing.id,
         name,
         house: crate::seller::seller_name(ctx.w, &listing),
@@ -2652,8 +2735,17 @@ pub fn bid_take(
         remaining: listing.quantity,
         held,
         house_units,
+        room: u64::MAX,
         source,
-    })
+    };
+    if matches!(bidder, BidBuyer::Personal) {
+        match personal_bid_fits(ctx, vault, &commodity, take.take()) {
+            Ok(()) => {}
+            Err(CapacityRefusal::Refused { fits, .. }) if fits > 0 => take.room = fits,
+            Err(refusal) => return Err(no_room(refusal)),
+        }
+    }
+    Ok(take)
 }
 
 /// **The one sale-into-a-bid path** (doc 18 §4.3 "Bids that take real lots", D-18-26;
@@ -2783,7 +2875,8 @@ pub fn sell_into_bid(ctx: &mut Ctx<'_>, req: &BidSaleRequest) -> Result<BidSale,
         .ok_or_else(|| MarketError::bad(UNSETTLEABLE))?;
     match &bidder {
         BidBuyer::House(vendor) => {
-            if available_of(ctx, vendor.account).is_none_or(|available| available < gross.minor()) {
+            if available_of(ctx.w, vendor.account).is_none_or(|available| available < gross.minor())
+            {
                 return Err(MarketError::bad(UNFUNDED));
             }
         }
@@ -2799,7 +2892,7 @@ pub fn sell_into_bid(ctx: &mut Ctx<'_>, req: &BidSaleRequest) -> Result<BidSale,
                 gate.receives_at(ctx.w, &listing.market, mush_inventory::EndpointRef(vault))
                     .map_err(|r| MarketError::bad(r.line))?;
             }
-            personal_bid_room(ctx, vault, &commodity, quantity)?;
+            personal_bid_fits(ctx, vault, &commodity, quantity).map_err(no_room)?;
         }
     }
     // 11. Over-selling: the pool, less every sale from it still in flight. Doc 48 unit PL.8: the
