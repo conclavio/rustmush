@@ -165,7 +165,7 @@ namespace TacSim.Tests
                 _server.Pass(AnsweredMs);
                 string shown = string.Join("\n", _coord.Hud.GetComponentsInChildren<Text>(true).Where(t => t.gameObject.activeInHierarchy).Select(t => t.text));
                 StringAssert.Contains(TooFast, shown, tab.ToString());
-                foreach (string empty in new[] { "No propagation contacts", "You owe no fine", "No support tickets", "You have no intel", "No public factions" })
+                foreach (string empty in new[] { "No propagation contacts", "You owe no fine", "You have opened no ticket", "You have no intel", "No public factions" })
                     StringAssert.DoesNotContain(empty, shown, tab.ToString());
             }
             CollectionAssert.IsEmpty(_sent.Except(new[] { "+operation", "+enduser" }));
@@ -381,10 +381,63 @@ namespace TacSim.Tests
             _server.Asked.Clear();
             World.ReplyToTicketForTests("Thank you");
             CollectionAssert.AreEqual(new[] { "+job/comment #1=Thank you" }, _sent);
-            Say("Job 1 is closed.");
+            Say("Comment added to job 1.");
+            comments.Add(comments[0].Clone());
+            comments[3]["text"] = JsonNode.FromString("Thank you");
             _server.Pass(AnsweredMs);
-            StringAssert.Contains("Job 1 is closed.", World.AnswerSnapshot);
+            StringAssert.Contains("Comment added to job 1.", World.AnswerSnapshot);
             Assert.AreEqual(2, _server.Asked.Count, "the list and the thread");
+            Assert.AreEqual(string.Empty, Box("Reply to selected ticket...").text);
+            Assert.IsTrue(ReplyButton.interactable);
+        }
+
+        private InputField Box(string hint) =>
+            _coord.Hud.GetComponentsInChildren<InputField>(true).First(f => (f.placeholder as Text)?.text == hint);
+
+        private Button ReplyButton => _coord.Hud.GetComponentsInChildren<Button>(true).First(b => b.gameObject.activeInHierarchy && Label(b) == "REPLY");
+
+        [Test]
+        public void ARefusedReplyKeepsItsWords_AndAClosedTicketTakesNone()
+        {
+            OpenClient();
+            var ticket = _server.Frames["port.operations ticket_id"]["tickets"]["rows"][0];
+            Open(SceneIntelTab.RecordTickets);
+            World.ClickTicketRowForTests(0);
+            _server.Pass(AnsweredMs);
+            StringAssert.DoesNotContain("takes no reply", World.TicketDetailSnapshot);
+
+            // Staff close it while the thread is on the screen, and no hint says so.
+            ticket["status"] = JsonNode.FromString("resolved");
+            World.ReplyToTicketForTests("It broke again");
+            Assert.IsFalse(ReplyButton.interactable, "a second press sends nothing");
+            Say("job 1 is already closed");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { "+job/comment #1=It broke again" }, _sent);
+            StringAssert.Contains("already closed", World.AnswerSnapshot);
+            Assert.AreEqual("It broke again", Box("Reply to selected ticket...").text);
+            Assert.IsFalse(ReplyButton.interactable);
+            StringAssert.EndsWith("\n<i>This ticket is closed and takes no reply. File a new request if you need more.</i>", World.TicketDetailSnapshot);
+
+            ticket["status"] = JsonNode.FromString("denied");
+            Feeds.Refresh("port.operations", "tickets");
+            _server.Pass(AnsweredMs);
+            Assert.IsFalse(ReplyButton.interactable);
+
+            // Without a status nobody knows, so the server may say it.
+            ticket.RemoveKey("status");
+            Feeds.Refresh("port.operations", "tickets");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("Status: <b>unknown</b>", World.TicketDetailSnapshot);
+            Assert.IsTrue(ReplyButton.interactable);
+        }
+
+        [Test]
+        public void AnEmptyTicketListSaysWhoseItIs()
+        {
+            OpenClient();
+            _server.Frames["port.operations"]["tickets"] = JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}");
+            Open(SceneIntelTab.RecordTickets);
+            Assert.IsTrue(_coord.Hud.GetComponentsInChildren<Text>(true).Any(t => t.gameObject.activeInHierarchy && t.text == "You have opened no ticket, and none is assigned to you."));
         }
 
         [Test]
@@ -405,8 +458,6 @@ namespace TacSim.Tests
         {
             OpenClient();
             Open(SceneIntelTab.RecordTickets);
-            var fields = _coord.Hud.GetComponentsInChildren<InputField>(true);
-            InputField Box(string hint) => fields.First(f => (f.placeholder as Text)?.text == hint);
             Box("New request title...").text = "Berth";
             Box("Describe support request...").text = "Clamps stuck";
             Press("FILE REQ");

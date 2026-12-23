@@ -202,6 +202,8 @@ namespace TacSim.UI
         private long _selectedTicket;
         private TacSimReadingPane _threadPane;
         private InputField _ticketReplyInput;
+        /// <summary>What went out from the reply box, until the thread was read again.</summary>
+        private string _replySent = string.Empty;
         private Button _ticketReplyBtn;
 
         // Tab 5: Wave T Informant Intel Log & Private NPC Relationship/Lore (+intel, +npc/*)
@@ -1396,7 +1398,7 @@ namespace TacSim.UI
         private void InspectTicket(long id)
         {
             // One box serves every ticket: words for the last one must not go to this one.
-            if (id != _selectedTicket) _ticketReplyInput.text = string.Empty;
+            if (id != _selectedTicket) _ticketReplyInput.text = _replySent = string.Empty;
             _selectedTicket = id;
             ShowThread();
             RefreshTicketsUi();
@@ -1415,10 +1417,23 @@ namespace TacSim.UI
         {
             string cmd = TacSimComplianceAndTicketsState.BuildTicketCommentCommand(_selectedTicket.ToString(), _ticketReplyInput.text);
             if (string.IsNullOrEmpty(cmd)) return;
-            _ticketReplyInput.text = string.Empty;
+            _replySent = _ticketReplyInput.text;
             Act(cmd);
             // The list and the thread: both are the section `tickets`.
             _ticketsFeed.Refresh();
+            RefreshTicketsUi();
+        }
+
+        /// <summary>
+        /// The words of a reply stay in the box until the thread has them, because the server can refuse them: no hint says
+        /// that somebody closed the ticket meanwhile.
+        /// </summary>
+        private void SettleReply(PortSectionView thread, JsonNode ticket)
+        {
+            if (thread.Old) return;
+            bool taken = TacSimFeedWords.Rows(ticket["comments"]).Exists(c => c.Str("text") == _replySent.Trim());
+            if (taken && _ticketReplyInput.text == _replySent) _ticketReplyInput.text = string.Empty;
+            _replySent = string.Empty;
         }
 
         private void InspectFactionByName(string factionName)
@@ -2290,6 +2305,9 @@ namespace TacSim.UI
             return status == TacSimFeedWords.Unknown ? status : TacSimFeedWords.Capital(status.Replace('_', ' '));
         }
 
+        /// <summary>The server takes no comment on such a ticket. Without a status nobody knows, and the server says it.</summary>
+        private static bool IsClosed(JsonNode ticket) => ticket.Str("status") == "resolved" || ticket.Str("status") == "denied";
+
         private void RefreshTicketsUi()
         {
             if (_ticketRows == null) return;
@@ -2305,11 +2323,12 @@ namespace TacSim.UI
                 slot.Root.SetActive(true);
             }
             for (int i = rows.Count; i < _ticketRowPool.Count; i++) _ticketRowPool[i].Root.SetActive(false);
-            ShowListLine(_ticketsEmptyText, TacSimFeedWords.ListLine(view, "No support tickets or requests open."));
+            ShowListLine(_ticketsEmptyText, TacSimFeedWords.ListLine(view, "You have opened no ticket, and none is assigned to you."));
 
             var thread = _threadFeed.View("tickets");
             var ticket = _selectedTicket != 0 && thread.Data != null ? thread.Data["rows"][0] : JsonNode.Null;
-            _ticketReplyBtn.interactable = ticket.IsObject;
+            SettleReply(thread, ticket);
+            _ticketReplyBtn.interactable = ticket.IsObject && !IsClosed(ticket) && (_replySent.Length == 0 || thread.Trouble != null);
             _threadPane.Say(_selectedTicket == 0 ? NoTicketPicked : ThreadWords(thread, ticket));
         }
 
@@ -2339,6 +2358,7 @@ namespace TacSim.UI
                     lines.Add($"<i>{TacSimFeedWords.Of(ticket["comments"], "total", TacSimFeedWords.Unknown)} comments in all. The game did not send the older replies.</i>");
                 for (int i = comments.Count - 1; i > 0; i--) lines.Add(Said(comments[i]));
             }
+            if (IsClosed(ticket)) lines.Add("<i>This ticket is closed and takes no reply. File a new request if you need more.</i>");
             return string.Join("\n", lines);
         }
 
