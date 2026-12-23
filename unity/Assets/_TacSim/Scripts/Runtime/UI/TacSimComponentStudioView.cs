@@ -1974,6 +1974,8 @@ namespace TacSim.UI
             var next = TacSimArenaStudioModel.AddKeySpot(_doc, name, x, y);
             if (!ReferenceEquals(next, _doc))
                 _onCommitDoc?.Invoke(next, $"Added arena key spot '{name.Trim()}' at ({x}, {y}).");
+            else
+                _telemetryText.text = $"Key spot not added: {TacSimArenaStudioModel.NewSpotProblem(_doc, name) ?? "the arena takes no more"}.";
         }
 
         public void TriggerRemoveArenaKeySpot(string spotName)
