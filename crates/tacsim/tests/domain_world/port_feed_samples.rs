@@ -185,6 +185,32 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
     mate
 }
 
+/// Twenty of the captain's alloys posted at Stickney as one lot, which is sold only whole; the
+/// command that takes it down again.
+fn posted_lot(rig: &mut Rig, captain: ObjId, hold: mush_economy::VaultId) -> String {
+    seed_pool(rig, hold, "structural_alloys", 20, LotId(90_011));
+    let _ = say(
+        rig,
+        captain,
+        &format!("@inv/crystallize #{}/structural_alloys=20/4", hold.0),
+    );
+    let lots = say(
+        rig,
+        captain,
+        &format!("@inv/lots #{} structural_alloys", hold.0),
+    );
+    let lot = lots.lines().find_map(|line| line.trim().split_once(" — "));
+    let (lot, _) = lot.unwrap_or_else(|| panic!("the lot: {lots}"));
+    let out = say(rig, captain, &format!("+market/post {lot} price=30000"));
+    let listing = out.split_once("Listed for sale as #").map(|(_, rest)| {
+        rest.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+    });
+    let listing = listing.unwrap_or_else(|| panic!("the listing: {out}"));
+    format!("+market/withdraw {listing}")
+}
+
 /// The first row of the list at `path`, which must have one: an empty list shows a client nothing.
 fn first<'a>(frame: &'a Value, path: &str) -> &'a Value {
     let row = frame.pointer(&format!("{path}/rows/0"));
@@ -249,8 +275,15 @@ fn port_feed_samples_match_the_live_frames() {
 
     let mut pull = |feed| support::pull_feed(&mut rig.tw, captain, feed, json!({}));
     let industry = pull(tacsim::port_industry_feed::PORT_INDUSTRY_FEED);
-    let finance = pull(tacsim::port_finance_feed::PORT_FINANCE_FEED);
     let network = pull(tacsim::port_network_feed::PORT_NETWORK_FEED);
+    let withdraw = posted_lot(&mut rig, captain, hold);
+    let finance = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        json!({}),
+    );
+    let _ = say(&mut rig, captain, &withdraw);
 
     let bill = &first(&industry, "/orders")["bill"];
     let held = |line: usize| json!([bill[line]["delivered"], bill[line]["shortfall"]]);
@@ -262,8 +295,10 @@ fn port_feed_samples_match_the_live_frames() {
         let _ = first(&finance, &format!("/{list}"));
     }
     assert_eq!(finance["coop"]["status"], "active");
+    let debt = first(&finance, "/obligations");
+    assert!(debt["counterparty"].is_object() && debt["due"].is_object());
     let book = finance["order_depth"]["rows"].as_array().expect("the book");
-    for side in ["asks", "bids"] {
+    for side in ["asks", "bids", "whole_lots"] {
         let priced = |row: &Value| row[side]["total"].as_u64() > Some(0);
         assert!(book.iter().any(priced), "{side} at Stickney");
     }

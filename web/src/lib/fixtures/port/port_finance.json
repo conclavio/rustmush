@@ -3,16 +3,16 @@
   "accounts": {
     "rows": [
       {
-        "available_minor": 2415300,
-        "available_text": "24153.00cr",
+        "available_minor": 2409300,
+        "available_text": "24093.00cr",
         "held_minor": 84700,
         "held_text": "847.00cr",
         "id": 41,
         "instrument": "tacsim.credit",
         "is_personal": true,
         "name": "Captain",
-        "posted_minor": 2500000,
-        "posted_text": "25000.00cr",
+        "posted_minor": 2494000,
+        "posted_text": "24940.00cr",
         "scope_id": null,
         "status": "active"
       }
@@ -32,8 +32,11 @@
         },
         "escrow_hold_count": 1,
         "id": 12,
+        "is_personal": true,
         "is_terminal": false,
         "name": "Passenger #801 to ceres",
+        "organization_id": null,
+        "organization_name": null,
         "party_count": 2,
         "state": "active",
         "visibility": "parties"
@@ -45,8 +48,11 @@
         "deadline": null,
         "escrow_hold_count": 0,
         "id": 7,
+        "is_personal": true,
         "is_terminal": false,
         "name": "First Captain charter, FPC-D-0402",
+        "organization_id": null,
+        "organization_name": null,
         "party_count": 2,
         "state": "active",
         "visibility": "parties"
@@ -57,8 +63,8 @@
   },
   "coop": {
     "buyout_contract_id": null,
-    "buyout_gap_minor": 6584700,
-    "buyout_gap_text": "65847.00cr",
+    "buyout_gap_minor": 6590700,
+    "buyout_gap_text": "65907.00cr",
     "buyout_minor": 9000000,
     "buyout_text": "90000.00cr",
     "credit_account_id": 41,
@@ -86,16 +92,16 @@
     "venue": "ceres"
   },
   "credit": {
-    "available_minor": 2415300,
-    "available_text": "24153.00cr",
+    "available_minor": 2409300,
+    "available_text": "24093.00cr",
     "held_minor": 84700,
     "held_text": "847.00cr",
     "id": 41,
     "instrument": "tacsim.credit",
     "is_personal": true,
     "name": "Captain",
-    "posted_minor": 2500000,
-    "posted_text": "25000.00cr",
+    "posted_minor": 2494000,
+    "posted_text": "24940.00cr",
     "scope_id": null,
     "status": "active"
   },
@@ -718,34 +724,42 @@
     "total": 29,
     "truncated": false
   },
-  "now_ic": 292493,
-  "now_utc": 292493,
+  "now_ic": 292529,
+  "now_utc": 292529,
   "obligations": {
     "rows": [
       {
         "amount_minor": 500,
         "amount_text": "5.00cr",
+        "can_pay": false,
+        "cause": "berth",
+        "counterparty": {
+          "id": 23,
+          "kind": "organization",
+          "name": "Stickney Yards"
+        },
         "credit_account_id": null,
         "debit_account_id": 41,
+        "due": {
+          "at": 378791,
+          "clock": "ic"
+        },
         "grace_deadline": null,
         "grace_missed": 0,
         "id": 51,
-        "role": "debtor",
-        "status": "active"
-      },
-      {
-        "amount_minor": 1,
-        "amount_text": "0.01cr",
-        "credit_account_id": null,
-        "debit_account_id": 41,
-        "grace_deadline": null,
-        "grace_missed": 0,
-        "id": 50,
+        "is_personal": true,
+        "missed_total": 0,
+        "organization_id": null,
+        "organization_name": null,
+        "pay_blocked_text": "You owe no debt #51; +debts lists yours.",
+        "repeat_ic_secs": 86400,
+        "repeat_utc_secs": null,
+        "repeats": true,
         "role": "debtor",
         "status": "active"
       }
     ],
-    "total": 2,
+    "total": 1,
     "truncated": false
   },
   "order_depth": {
@@ -755,6 +769,7 @@
           "rows": [
             {
               "cumulative_qty": 4800,
+              "grade": null,
               "listing_count": 1,
               "price_text": "12.00cr",
               "qty": 4800,
@@ -773,13 +788,19 @@
         },
         "good": "ammo_ap_30",
         "good_label": "30 mm AP rounds",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 400,
+              "grade": null,
               "listing_count": 1,
               "price_text": "25.00cr",
               "qty": 400,
@@ -798,13 +819,19 @@
         },
         "good": "ammo_ball_762",
         "good_label": "7.62 mm ball, boxed",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 800,
+              "grade": null,
               "listing_count": 1,
               "price_text": "150.00cr",
               "qty": 800,
@@ -823,13 +850,19 @@
         },
         "good": "ammo_he_105",
         "good_label": "105 mm HE rounds",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 120,
+              "grade": null,
               "listing_count": 1,
               "price_text": "1500.00cr",
               "qty": 120,
@@ -848,7 +881,12 @@
         },
         "good": "ammo_missile",
         "good_label": "anti-armor missiles, canistered",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -865,7 +903,7 @@
               "funded_qty": 20,
               "listing_count": 1,
               "price_text": "60.00cr",
-              "qty": 20,
+              "unfunded_qty": 0,
               "unit_price_minor": 6000
             }
           ],
@@ -874,13 +912,19 @@
         },
         "good": "carbon_ore",
         "good_label": "carbon ore, run-of-mine",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 5400,
+              "grade": null,
               "listing_count": 1,
               "price_text": "520.00cr",
               "qty": 5400,
@@ -899,13 +943,19 @@
         },
         "good": "industrial_parts",
         "good_label": "yard fittings, crated",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 120,
+              "grade": null,
               "listing_count": 1,
               "price_text": "1000.00cr",
               "qty": 120,
@@ -924,7 +974,12 @@
         },
         "good": "instrument_boards",
         "good_label": "instrument boards, crated",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -941,7 +996,7 @@
               "funded_qty": 2150,
               "listing_count": 1,
               "price_text": "280.00cr",
-              "qty": 2150,
+              "unfunded_qty": 0,
               "unit_price_minor": 28000
             }
           ],
@@ -950,13 +1005,19 @@
         },
         "good": "metals",
         "good_label": "metal concentrate",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 12,
+              "grade": null,
               "listing_count": 1,
               "price_text": "250.00cr",
               "qty": 12,
@@ -975,13 +1036,19 @@
         },
         "good": "pd_box",
         "good_label": "point-defense rounds, boxed",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 5000,
+              "grade": null,
               "listing_count": 1,
               "price_text": "60.00cr",
               "qty": 5000,
@@ -1000,13 +1067,19 @@
         },
         "good": "propellant",
         "good_label": "reaction mass",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 2600,
+              "grade": null,
               "listing_count": 1,
               "price_text": "10.00cr",
               "qty": 2600,
@@ -1025,13 +1098,19 @@
         },
         "good": "provisions",
         "good_label": "voyage provisions",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 48,
+              "grade": null,
               "listing_count": 1,
               "price_text": "600.00cr",
               "qty": 48,
@@ -1050,13 +1129,19 @@
         },
         "good": "spinal_round",
         "good_label": "spinal gun rounds",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 120,
+              "grade": null,
               "listing_count": 1,
               "price_text": "850.00cr",
               "qty": 120,
@@ -1075,7 +1160,7 @@
               "funded_qty": 12,
               "listing_count": 1,
               "price_text": "700.00cr",
-              "qty": 12,
+              "unfunded_qty": 0,
               "unit_price_minor": 70000
             }
           ],
@@ -1084,13 +1169,19 @@
         },
         "good": "strategic_ore",
         "good_label": "strategic ore, run-of-mine",
-        "spread_minor": 15000
+        "spread_minor": 15000,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 6990,
+              "grade": null,
               "listing_count": 1,
               "price_text": "450.00cr",
               "qty": 6990,
@@ -1109,7 +1200,7 @@
               "funded_qty": 10,
               "listing_count": 1,
               "price_text": "449.00cr",
-              "qty": 10,
+              "unfunded_qty": 0,
               "unit_price_minor": 44900
             }
           ],
@@ -1118,7 +1209,19 @@
         },
         "good": "structural_alloys",
         "good_label": "structural alloy stock",
-        "spread_minor": 100
+        "spread_minor": 100,
+        "whole_lots": {
+          "rows": [
+            {
+              "grade": 4,
+              "price_text": "300.00cr",
+              "qty": 20,
+              "unit_price_minor": 30000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1135,7 +1238,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "18000.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 1800000
             }
           ],
@@ -1144,7 +1247,12 @@
         },
         "good": "tacsim.part.plant.hauler_mk1",
         "good_label": "hauler power plant",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1161,7 +1269,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "3000.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 300000
             }
           ],
@@ -1170,7 +1278,12 @@
         },
         "good": "tacsim.part.plant.light_mk1",
         "good_label": "light power plant",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1187,7 +1300,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "13200.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 1320000
             }
           ],
@@ -1196,7 +1309,12 @@
         },
         "good": "tacsim.part.plant.vehicle_mk1",
         "good_label": "vehicle power plant",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1213,7 +1331,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "15600.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 1560000
             }
           ],
@@ -1222,7 +1340,12 @@
         },
         "good": "tacsim.part.plant.walker_mk1",
         "good_label": "walker power plant",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1239,7 +1362,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "12000.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 1200000
             }
           ],
@@ -1248,7 +1371,12 @@
         },
         "good": "tacsim.part.sensor.eccm_mk1",
         "good_label": "counter-jamming pod, mark 1",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1265,7 +1393,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "14400.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 1440000
             }
           ],
@@ -1274,7 +1402,12 @@
         },
         "good": "tacsim.part.sensor.ecm_mk1",
         "good_label": "jamming pod, mark 1",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1291,7 +1424,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "10800.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 1080000
             }
           ],
@@ -1300,7 +1433,12 @@
         },
         "good": "tacsim.part.sensor.thermal_mk1",
         "good_label": "thermal sight, mark 1",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1317,7 +1455,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "5400.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 540000
             }
           ],
@@ -1326,7 +1464,12 @@
         },
         "good": "tacsim.part.sensor.visual_mk1",
         "good_label": "visual sight, mark 1",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1343,7 +1486,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "7200.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 720000
             }
           ],
@@ -1352,7 +1495,12 @@
         },
         "good": "tacsim.part.weapon.autocannon_30",
         "good_label": "30 mm autocannon mount",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1369,7 +1517,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "16800.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 1680000
             }
           ],
@@ -1378,7 +1526,12 @@
         },
         "good": "tacsim.part.weapon.cannon_105",
         "good_label": "105 mm cannon mount",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1395,7 +1548,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "21600.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 2160000
             }
           ],
@@ -1404,7 +1557,12 @@
         },
         "good": "tacsim.part.weapon.laser_mk1",
         "good_label": "laser mount, mark 1",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1421,7 +1579,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "1500.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 150000
             }
           ],
@@ -1430,7 +1588,12 @@
         },
         "good": "tacsim.part.weapon.mg_coax",
         "good_label": "coaxial machine gun",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1447,7 +1610,7 @@
               "funded_qty": 4,
               "listing_count": 1,
               "price_text": "10800.00cr",
-              "qty": 4,
+              "unfunded_qty": 0,
               "unit_price_minor": 1080000
             }
           ],
@@ -1456,13 +1619,19 @@
         },
         "good": "tacsim.part.weapon.missile_lr",
         "good_label": "long-range missile rack",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
           "rows": [
             {
               "cumulative_qty": 8,
+              "grade": null,
               "listing_count": 1,
               "price_text": "4000.00cr",
               "qty": 8,
@@ -1481,7 +1650,12 @@
         },
         "good": "torpedo",
         "good_label": "space torpedoes, canistered",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       },
       {
         "asks": {
@@ -1494,11 +1668,11 @@
         "bids": {
           "rows": [
             {
-              "cumulative_qty": 9600,
-              "funded_qty": 9600,
+              "cumulative_qty": 3022,
+              "funded_qty": 3022,
               "listing_count": 1,
               "price_text": "200.00cr",
-              "qty": 9600,
+              "unfunded_qty": 6578,
               "unit_price_minor": 20000
             }
           ],
@@ -1507,7 +1681,12 @@
         },
         "good": "volatiles",
         "good_label": "water ice",
-        "spread_minor": null
+        "spread_minor": null,
+        "whole_lots": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        }
       }
     ],
     "total": 29,

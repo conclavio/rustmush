@@ -232,7 +232,22 @@ impl MarketStore {
     /// contributing nothing to the numbers, and a good whose only listing had lapsed
     /// read differently from a good with none.
     pub(crate) fn publishes(&self, l: &Listing, hidden_orgs: &[mush_org::OrgId], now: i64) -> bool {
+        self.on_public_board(l, hidden_orgs, now)
+            // Doc 18 cut IC8: a standing bid is demand, not supply — it contributes
+            // nothing to band or depth and picks no default venue.
+            && !l.source.is_wanted()
+    }
+
+    /// Whether a listing, an ask or a bid, is on the board that everybody at its market reads
+    /// ([`crate::is_public_listing`]).
+    pub(crate) fn on_public_board(
+        &self,
+        l: &Listing,
+        hidden_orgs: &[mush_org::OrgId],
+        now: i64,
+    ) -> bool {
         matches!(l.visibility, MarketVisibility::Public)
+            && l.private_to.is_none()
             && is_public_seller(&l.seller, hidden_orgs)
             && l.quantity > 0
             && !lapsed(l.expires.at, l.expires.clock, now)
@@ -241,9 +256,6 @@ impl MarketStore {
             // them; this is the belt so an in-flight reload can never publish depth in
             // an undefinable good even for a moment.
             && self.entry_of(&l.catalog).is_some()
-            // Doc 18 cut IC8: a standing bid is demand, not supply — it contributes
-            // nothing to band or depth and picks no default venue.
-            && !l.source.is_wanted()
     }
 
     /// Whether a **trade-tape row** is in the public set.
