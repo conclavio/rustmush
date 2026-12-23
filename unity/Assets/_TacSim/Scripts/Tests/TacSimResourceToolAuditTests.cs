@@ -98,14 +98,12 @@ namespace TacSim.Tests
                 view.Refresh(drillDoc, "tacsim.tool.slow_drill", ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastMiningToolBenchmark);
                 Assert.AreEqual(38, view.LastMiningToolBenchmark.BenchmarkScore);
-                Assert.AreEqual("D", view.LastMiningToolBenchmark.EfficiencyGrade);
                 Assert.AreEqual(4, view.LastMiningToolBenchmark.CurrentRank);
 
                 Assert.AreEqual("drill_fast_auger", view.TriggerApplyOptimalMiningPreset());
                 Assert.IsNotNull(committed);
                 view.Refresh(committed, "tacsim.tool.slow_drill", ContentStudioCatalog.Empty());
                 Assert.AreEqual(100, view.LastMiningToolBenchmark.BenchmarkScore);
-                Assert.AreEqual("A", view.LastMiningToolBenchmark.EfficiencyGrade);
                 Assert.AreEqual(1, view.LastMiningToolBenchmark.CurrentRank);
                 Assert.AreEqual(string.Empty, view.TriggerApplyOptimalMiningPreset());
             }
@@ -134,8 +132,7 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(resDoc, string.Empty, catalog);
                 Assert.IsNotNull(view.LastResourceTableReadiness);
-                Assert.AreEqual("C", view.LastResourceTableReadiness.Grade);
-                StringAssert.Contains("Resource Readiness: Grade C", view.TelemetryText);
+                StringAssert.Contains($"Resource table advice score {view.LastResourceTableReadiness.ReadinessScore}%", view.TelemetryText);
 
                 var toolDoc = JsonNode.Parse(@"{
                     ""version"": 1,
@@ -151,8 +148,7 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(toolDoc, "tacsim.tool.bad_scan", catalog);
                 Assert.IsNotNull(view.LastMiningToolReadiness);
-                Assert.AreEqual("F", view.LastMiningToolReadiness.Grade);
-                StringAssert.Contains("Compliance: Grade F", view.TelemetryText);
+                StringAssert.Contains($"Tool advice score {view.LastMiningToolReadiness.ReadinessScore}%", view.TelemetryText);
 
                 Assert.IsNotNull(view.LastCatalogFieldOpsSuite);
                 Assert.AreEqual(1, view.LastCatalogFieldOpsSuite.TotalFieldOpsPacks);
@@ -163,7 +159,6 @@ namespace TacSim.Tests
                     new System.Collections.Generic.List<TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput>(), null, null);
                 Assert.AreEqual(0, emptySuite.TotalFieldOpsPacks);
                 Assert.AreEqual(0, emptySuite.SuiteScore);
-                Assert.AreEqual("F", emptySuite.Grade);
                 Assert.AreEqual(1, emptySuite.Findings.Count);
                 Assert.AreEqual("EMPTY_FIELD_OPS_SUITE", emptySuite.Findings[0].Code);
             }

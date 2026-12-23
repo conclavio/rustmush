@@ -328,7 +328,7 @@ describe("auditGroundWeaponDef & normalizeGroundWeaponBounds", () => {
     }
   });
 
-  it("audits all 5 shipped TacSim ground weapon packs at Grade A 100% across all 3 range brackets and both delivery types", () => {
+  it("audits all 5 shipped TacSim ground weapon packs at 100% across all 3 range brackets and both delivery types", () => {
     const weaponsDir = path.resolve(process.cwd(), "../crates/tacsim/content/weapons");
     const files = ["mg_coax.json", "autocannon_30.json", "laser_mk1.json", "cannon_105.json", "missile_lr.json"];
     const packs = files.map((file) => ({
@@ -353,16 +353,14 @@ describe("auditGroundWeaponDef & normalizeGroundWeaponBounds", () => {
     expect(arsenal.errorCount).toBe(0);
     expect(arsenal.warningCount).toBe(0);
     expect(arsenal.arsenalScore).toBe(100);
-    expect(arsenal.grade).toBe("A");
     expect(arsenal.markdownReport).toContain("## Ground Weapon Arsenal Balance & Range-Band Matrix");
     expect(arsenal.markdownReport).toContain("tacsim.weapon.laser_mk1");
   });
 
-  it("reports EMPTY_WEAPON_ARSENAL Grade F (0%) when no weapon packs are supplied", () => {
+  it("reports EMPTY_WEAPON_ARSENAL with a score of 0% when no weapon packs are supplied", () => {
     const empty = auditCatalogWeaponArsenal([{ packId: "other.json", doc: { manifest: { id: "x" }, entries: {} } }]);
     expect(empty.totalWeapons).toBe(0);
     expect(empty.arsenalScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.errorCount).toBe(1);
     expect(empty.findings[0]?.code).toBe("EMPTY_WEAPON_ARSENAL");
   });

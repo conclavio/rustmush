@@ -318,7 +318,7 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     expect(healEncounterSuite(cast, "picket_cast").doc).toBe(cast);
   });
 
-  it("verifies all three shipped TacSim encounter packs score 100% Grade A on unified suite readiness", () => {
+  it("verifies all three shipped TacSim encounter packs score 100% on unified suite readiness", () => {
     const contentRoot = path.resolve(process.cwd(), "../crates/tacsim/content");
     const cases: Array<{ rel: string; kind: "raiders_table" | "proving_scenarios" | "picket_cast" }> = [
       { rel: "field/raiders.json", kind: "raiders_table" },
@@ -331,7 +331,6 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
       expect(rep.totalErrors, `${c.rel} errors`).toBe(0);
       expect(rep.totalWarnings, `${c.rel} warnings`).toBe(0);
       expect(rep.readinessScore, `${c.rel} score`).toBe(100);
-      expect(rep.grade, `${c.rel} grade`).toBe("A");
       expect(rep.readyForRelease, `${c.rel} ready`).toBe(true);
       expect(healEncounterSuite(doc, c.kind, null).changed, `${c.rel} no-op heal`).toBe(false);
     }
@@ -386,11 +385,10 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     expect(`${portfolio.summary}\n${portfolio.markdownReport}`).not.toMatch(/Grade|\bready\b/);
   });
 
-  it("reports EMPTY_ENCOUNTER_PORTFOLIO Grade F (0%) when no encounter packs are supplied", () => {
+  it("reports EMPTY_ENCOUNTER_PORTFOLIO with a score of 0% when no encounter packs are supplied", () => {
     const empty = auditEncounterCatalogMatrix([{ packId: "other.json", doc: { hello: 1 } }], null);
     expect(empty.totalPacks).toBe(0);
     expect(empty.portfolioScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.errorCount).toBe(1);
     expect(empty.findings[0]?.code).toBe("EMPTY_ENCOUNTER_PORTFOLIO");
   });

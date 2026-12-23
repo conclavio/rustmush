@@ -3,10 +3,13 @@
   "active_hull_id": "#430",
   "commanded_hull_id": "#430",
   "enabled": true,
+  "hull_refused_text": null,
   "hulls": {
     "record_unreadable": false,
     "rows": [
       {
+        "aboard": true,
+        "berth": "under_way",
         "berth_arrears": {
           "ports": [],
           "total_minor": 0,
@@ -16,7 +19,6 @@
         "can_undock": false,
         "class": "Dray",
         "damage_summary": null,
-        "docked": false,
         "hull_id": "#430",
         "hull_name": "Passenger Moth",
         "is_active": true,
@@ -57,7 +59,7 @@
         "port": null,
         "port_name": null,
         "standing": "charter",
-        "status_line": "Aboard the Passenger Moth (FPC-D-0402), under way, leg 1 of 1, ETA 14:19 UTC.",
+        "status_line": "Passenger Moth (Dray): under way for Ceres Freeport, leg 1 of 1; arrives in 3.2 IC days, about 14:19 UTC on 1970-01-07.",
         "undock_blocked_text": "The Passenger Moth is already under way.",
         "unit": "tacsim.unit.dray",
         "venue": null,

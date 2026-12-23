@@ -597,8 +597,6 @@ export function scheduleShipyardQueue(
 // (Engine #81 / PR 199)
 // =========================================================================
 
-export type HullLayupReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface HullLayupReadinessReport {
   audit: HullLayupAuditReport;
   queue: ShipyardQueueScheduleReport;
@@ -610,7 +608,6 @@ export interface HullLayupReadinessReport {
   heavySlipwayUtilizationPct: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: HullLayupReadinessGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
 }
@@ -647,14 +644,6 @@ export function isShipyardBuildableUnit(unit: UnitCatalogEntry | null | undefine
     if (low.includes(pat)) return false;
   }
   return true;
-}
-
-function hullReadinessGrade(score: number): HullLayupReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 65) return "C";
-  if (score >= 50) return "D";
-  return "F";
 }
 
 /**
@@ -719,7 +708,6 @@ export function analyzeHullLayupReadiness(
     0,
     Math.min(100, audit.healthScore - uncoveredUnitIds.length * 10),
   );
-  const grade = hullReadinessGrade(readinessScore);
   const readyForRelease =
     audit.isHullPack &&
     audit.errorCount === 0 &&
@@ -750,7 +738,6 @@ export function analyzeHullLayupReadiness(
     heavySlipwayUtilizationPct,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction,
   };

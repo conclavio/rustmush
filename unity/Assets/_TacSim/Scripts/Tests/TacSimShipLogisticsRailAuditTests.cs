@@ -203,8 +203,7 @@ namespace TacSim.Tests
                 view.Refresh(doc, null);
                 Assert.IsNotNull(view.LastMissionEnvelope);
                 Assert.AreEqual(46, view.LastMissionEnvelope.EnduranceScore);
-                Assert.AreEqual("D", view.LastMissionEnvelope.EnduranceGrade);
-                Assert.That(view.TelemetryText, Does.Contain("Mission Envelope (inner_corridor): Grade D (46%)"));
+                Assert.That(view.TelemetryText, Does.Contain("Mission Envelope (inner_corridor): advice score 46%"));
 
                 var res = view.TriggerAutoSizeForMission();
                 Assert.IsTrue(res.Resized);
@@ -215,7 +214,6 @@ namespace TacSim.Tests
 
                 view.Refresh(committed, null);
                 Assert.AreEqual(100, view.LastMissionEnvelope.EnduranceScore);
-                Assert.AreEqual("A", view.LastMissionEnvelope.EnduranceGrade);
                 Assert.IsFalse(view.TriggerAutoSizeForMission().Resized);
 
                 view.SetMissionProfile("deep_roundtrip");
@@ -273,8 +271,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastFlightReadiness);
                 Assert.IsTrue(view.LastFlightReadiness.DryMassInvalid);
                 Assert.IsFalse(view.LastFlightReadiness.MissingDriveLaw);
-                Assert.AreEqual("F", view.LastFlightReadiness.Grade);
-                Assert.That(view.TelemetryText, Does.Contain("Flight Readiness (inner_corridor): Grade F"));
+                Assert.That(view.TelemetryText, Does.Contain($"Flight advice score (inner_corridor): {view.LastFlightReadiness.ReadinessScore}%"));
 
                 var heal = view.TriggerHealShipFlightLogistics();
                 Assert.IsTrue(heal.Changed);

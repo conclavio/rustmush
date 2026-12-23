@@ -1181,15 +1181,6 @@ namespace TacSim.UI
             return (passed, total, pct);
         }
 
-        private static string GradeForDialogueScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
-
         private static bool IsWordBoundaryChar(char ch) =>
             (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
 
@@ -1366,7 +1357,6 @@ namespace TacSim.UI
                 : 100;
             int rawScore = Math.Max(0, 100 - errs * 18 - warns * 6);
             rep.QaScore = errs > 0 ? Math.Min(rawScore, 74) : rawScore;
-            rep.Grade = GradeForDialogueScore(rep.QaScore);
             rep.ReadyForRelease = errs == 0 && rep.QaScore >= 85;
             rep.Summary = $"Cast dialogue advice score {rep.QaScore}% ({rep.CleanNpcCount}/{rep.NpcCount} clean · avg grounding {rep.AverageGroundingPct}% · {errs}e/{warns}w)";
             return rep;
@@ -1409,7 +1399,6 @@ namespace TacSim.UI
         public int WarningCount;
         public int AutoFixableCount;
         public int QaScore = 100;
-        public string Grade = "A";
         public bool ReadyForRelease = true;
         public readonly List<StudioCastNpcDialogueQaRow> Rows = new List<StudioCastNpcDialogueQaRow>();
         public readonly List<StudioCastDialogueFinding> Findings = new List<StudioCastDialogueFinding>();

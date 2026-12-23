@@ -420,8 +420,6 @@ export function normalizeGroundWeaponBounds(
 // Healer (Engine #82 / Milestone PR 200)
 // =========================================================================
 
-export type GroundWeaponArsenalGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface GroundWeaponPackEntrySummary {
   entryId: string;
   label: string;
@@ -451,7 +449,6 @@ export interface GroundWeaponPackReadinessReport {
   entries: GroundWeaponPackEntrySummary[];
   autoFixableCount: number;
   readinessScore: number;
-  grade: GroundWeaponArsenalGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
 }
@@ -470,14 +467,6 @@ export interface GroundWeaponPackHealResult {
 
 function compareWeaponOrdinal(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function weaponGradeFromScore(score: number): GroundWeaponArsenalGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 65) return "C";
-  if (score >= 50) return "D";
-  return "F";
 }
 
 function inferCanonicalAmmoId(entryId: string, delivery: "direct" | "beam"): string {
@@ -517,7 +506,6 @@ export function analyzeGroundWeaponPackReadiness(
       entries: [],
       autoFixableCount: 0,
       readinessScore: 100,
-      grade: "A",
       readyForRelease: false,
       nextPriorityAction: "No weapon entries in document",
     };
@@ -618,7 +606,6 @@ export function analyzeGroundWeaponPackReadiness(
     unknownAmmoWeaponIds.length * 12 -
     missingAmmoPackRequires.length * 8;
   const readinessScore = Math.max(0, Math.min(100, rawScore));
-  const grade = weaponGradeFromScore(readinessScore);
   const isWeaponPack = weaponIds.length > 0;
   const readyForRelease =
     isWeaponPack &&
@@ -649,7 +636,6 @@ export function analyzeGroundWeaponPackReadiness(
     entries: summaries,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction,
   };
@@ -803,7 +789,7 @@ export function healGroundWeaponPack(
     ammoRequiresAdded,
     beforeScore,
     afterScore: after.readinessScore,
-    summary: `Healed ground weapon arsenal (${summaryParts.join(", ")}): ${beforeScore}% -> ${after.readinessScore}% (Grade ${after.grade}).`,
+    summary: `Healed ground weapon arsenal (${summaryParts.join(", ")}): ${beforeScore}% -> ${after.readinessScore}%.`,
   };
 }
 
@@ -873,7 +859,6 @@ export interface CatalogWeaponArsenalReport {
   errorCount: number;
   warningCount: number;
   arsenalScore: number;
-  grade: GroundWeaponArsenalGrade;
   weapons: GroundWeaponArsenalRow[];
   findings: GroundWeaponArsenalFinding[];
   summary: string;
@@ -890,14 +875,6 @@ function classifyWeaponRangeBracket(maxRangeM: number): GroundWeaponRangeBracket
 
 function roundIntAwayArsenal(val: number): number {
   return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
-}
-
-function arsenalGradeForScore(score: number): GroundWeaponArsenalGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 /** Returns true if `doc` contains at least one `kind: "weapon"` rules entry. */
@@ -936,7 +913,6 @@ export function auditCatalogWeaponArsenal(
   interface PackMeta {
     packId: string;
     readinessScore: number;
-    grade: string;
     ready: boolean;
     errorCount: number;
     warningCount: number;
@@ -958,7 +934,6 @@ export function auditCatalogWeaponArsenal(
     packMetas.push({
       packId,
       readinessScore: packReadiness.readinessScore,
-      grade: packReadiness.grade,
       ready: packReadiness.readyForRelease,
       errorCount: packReadiness.weaponErrorCount,
       warningCount: packReadiness.weaponWarningCount,
@@ -1071,7 +1046,7 @@ export function auditCatalogWeaponArsenal(
           severity: "error",
           code: "WEAPON_PACK_NOT_READY",
           targetId: pm.packId,
-          message: `Weapon pack '${pm.packId}' is not release-ready (Grade ${pm.grade} ${pm.readinessScore}%, ${pm.errorCount}e/${pm.warningCount}w).`,
+          message: `Weapon pack '${pm.packId}' needs work (advice score ${pm.readinessScore}%, ${pm.errorCount}e/${pm.warningCount}w).`,
         });
       }
     }
@@ -1142,15 +1117,14 @@ export function auditCatalogWeaponArsenal(
     totalWeapons === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
-  const grade = arsenalGradeForScore(arsenalScore);
 
-  const summary = `Weapon Arsenal Grade ${grade} (${arsenalScore}%) · ${totalWeapons} weapon(s) in ${totalPacks} pack(s) · ${directCount} direct / ${beamCount} beam · ${coveredRangeBrackets.length}/3 ranges · ${distinctAmmunitionIds.length} ammo · ${errorCount}e/${warningCount}w`;
+  const summary = `Weapon Arsenal: advice score ${arsenalScore}% · ${totalWeapons} weapon(s) in ${totalPacks} pack(s) · ${directCount} direct / ${beamCount} beam · ${coveredRangeBrackets.length}/3 ranges · ${distinctAmmunitionIds.length} ammo · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Ground Weapon Arsenal Balance & Range-Band Matrix",
     "",
-    `- **Score:** Grade ${grade} (${arsenalScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Arsenal:** ${totalWeapons} weapon(s) across ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} release-ready) · avg health ${averageHealthScore}%`,
+    `- **Advice score:** ${arsenalScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Arsenal:** ${totalWeapons} weapon(s) across ${totalPacks} pack(s) (${readyPackCount}/${totalPacks} clear) · avg health ${averageHealthScore}%`,
     `- **Delivery & Thermal:** ${directCount} direct / ${beamCount} beam · ${thermalSustainableCount} thermally sustained / ${thermalLimitedCount} heat-limited`,
     `- **Range Coverage:** ${coveredRangeBrackets.length}/3 (${coveredRangeBrackets.length > 0 ? coveredRangeBrackets.join(", ") : "none"}) · span ${minArsenalRangeM}–${maxArsenalRangeM} m`,
     `- **Ammunition Lines:** ${distinctAmmunitionIds.length} (${distinctAmmunitionIds.length > 0 ? distinctAmmunitionIds.join(", ") : "none"})`,
@@ -1197,7 +1171,6 @@ export function auditCatalogWeaponArsenal(
     errorCount,
     warningCount,
     arsenalScore,
-    grade,
     weapons,
     findings,
     summary,

@@ -1019,19 +1019,9 @@ namespace TacSim.UI
             public int TotalErrors;
             public int TotalWarnings;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioStorefrontReadinessFinding> Findings = new List<StudioStorefrontReadinessFinding>();
             public string NextPriorityAction = string.Empty;
-        }
-
-        private static string GradeFromStorefrontScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         public static StudioPortStorefrontReadinessReport AnalyzePortReadiness(
@@ -1243,7 +1233,6 @@ namespace TacSim.UI
             rep.TotalErrors = errs;
             rep.TotalWarnings = warns;
             rep.ReadinessScore = Math.Max(0, 100 - errs * 15 - warns * 6);
-            rep.Grade = GradeFromStorefrontScore(rep.ReadinessScore);
             rep.ReadyForRelease = errs == 0 && rep.ReadinessScore >= 80;
             var first = rep.Findings.Find(f => f.IsError) ?? (rep.Findings.Count > 0 ? rep.Findings[0] : null);
             rep.NextPriorityAction = first != null ? first.Message : "This advice finds nothing to look at in the storefronts.";

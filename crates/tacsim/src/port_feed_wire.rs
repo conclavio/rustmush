@@ -13,10 +13,10 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 use smol_str::SmolStr;
 
-use crate::client_sync::resolve_actor_venue;
 use crate::port::coop::port_name;
 use crate::port::def::PortDef;
 use crate::port::market::ports;
+use crate::port_trade_feed::resolve_actor_venue;
 use crate::store::TacsimStore;
 use crate::surface::retrieval::principal_name;
 
@@ -869,7 +869,7 @@ mod tests {
                 "port.finance",
                 "credit accounts coop obligations contracts market_history order_depth",
             ),
-            ("port.fleet", "hulls passengers crew_status"),
+            ("port.fleet", "hulls passengers captives crew_status"),
             (
                 "port.operations",
                 "license rigs claims salvage open_fields active_fields tickets",

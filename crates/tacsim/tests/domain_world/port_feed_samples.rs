@@ -49,8 +49,12 @@ fn say(rig: &mut Rig, who: ObjId, line: &str) -> String {
 }
 
 /// Write one typed record, as an authoritative action would.
-fn put<K, V>(rig: &mut Rig, family: &mush_core::StateFamilyHandle<K, V>, key: &K, value: V)
-where
+pub(super) fn put<K, V>(
+    rig: &mut Rig,
+    family: &mush_core::StateFamilyHandle<K, V>,
+    key: &K,
+    value: V,
+) where
     K: Send + Sync + 'static,
     V: Clone + Send + Sync + 'static,
 {
@@ -264,6 +268,17 @@ fn port_feed_samples_match_the_live_frames() {
         let _ = first(&operations, &format!("/{list}"));
     }
 
+    // B-540: on a site's pad she is settled, and not docked.
+    let settled = support::pull_feed(
+        &mut rig.tw,
+        digger,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        json!({ "sections": ["hulls"] }),
+    );
+    let hull = first(&settled, "/hulls");
+    assert_eq!(hull["berth"], "settled", "{hull}");
+    assert_eq!(hull["port"], AHUNA, "{hull}");
+
     // ---- A captain at Stickney Yards ----
     let (captain, row) = passengers::charter(&mut rig, "Captain", 301, "Passenger Moth");
     load(&mut rig, &row, 150, 150, 90_000);
@@ -398,7 +413,7 @@ fn port_feed_samples_match_the_live_frames() {
         &mut rig.tw,
         captain,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
-        json!({ "sections": ["hulls", "passengers", "crew_status"] }),
+        json!({ "sections": ["hulls", "passengers", "captives", "crew_status"] }),
     );
     let hull = first(&fleet, "/hulls");
     assert!(hull["orders_plan"]["inflight"].is_object(), "{hull}");

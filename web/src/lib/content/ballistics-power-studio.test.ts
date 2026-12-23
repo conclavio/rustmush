@@ -99,7 +99,7 @@ describe("ballistics-power-studio", () => {
     expect(dupPlant.warnings.some((w) => w.includes("duplicate"))).toBe(true);
   });
 
-  it("scores all 8 shipped resolution, ammunition, cores, and plants packs 100% Grade A and adds no stock entry to a small pack", () => {
+  it("scores all 8 shipped resolution, ammunition, cores, and plants packs 100% and adds no stock entry to a small pack", () => {
     const relPaths = [
       "resolution.json",
       "ammunition/ap_30.json",
@@ -115,7 +115,6 @@ describe("ballistics-power-studio", () => {
       const doc = JSON.parse(readFileSync(full, "utf8")) as JsonValue;
       const ready = analyzeBallisticsPowerPackReadiness(doc);
       expect(ready.readinessScore, rel).toBe(100);
-      expect(ready.grade, rel).toBe("A");
       expect(ready.readyForRelease, rel).toBe(true);
       expect(ready.autoFixableCount, rel).toBe(0);
       expect(healBallisticsPowerPack(doc).changed, rel).toBe(false);
@@ -204,7 +203,7 @@ describe("ballistics-power-studio", () => {
     }
   });
 
-  it("audits all 13 shipped ground support and weapon packs at Grade A 100% and guards empty suites", () => {
+  it("audits all 13 shipped ground support and weapon packs at 100% and guards empty suites", () => {
     const shippedPaths = [
       "resolution.json",
       "ammunition/ap_30.json",
@@ -249,13 +248,11 @@ describe("ballistics-power-studio", () => {
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
     expect(report.suiteScore).toBe(100);
-    expect(report.grade).toBe("A");
     expect(report.markdownReport).toContain("## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix");
 
     const emptyReport = auditCatalogBallisticsPowerSuite([]);
     expect(emptyReport.totalSupportPacks).toBe(0);
     expect(emptyReport.suiteScore).toBe(0);
-    expect(emptyReport.grade).toBe("F");
     expect(emptyReport.findings.map((f) => f.code)).toEqual(["EMPTY_SUPPORT_SUITE"]);
   });
 

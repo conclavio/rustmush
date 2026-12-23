@@ -474,7 +474,7 @@ namespace TacSim.UI
                 ? $"\nFailover ({failover.SelectedScenario.FailedNodeId}): {failover.SelectedScenario.SurvivingReachablePairs}/{failover.SelectedScenario.MaxRemainingPairs} pairs ({failover.SelectedScenario.PairRetentionPct:0.#}%) | BW {failover.SelectedScenario.BandwidthRetentionPct:0.#}% | Isolated {failover.SelectedScenario.IsolatedSurvivors}"
                 : string.Empty;
             string covReadinessSuffix =
-                $"  |  Coverage Readiness {covReadiness.ReadinessGrade} ({covReadiness.ReadinessScore}% · Stations {covReadiness.CoveredStationCount}/{covReadiness.TotalCatalogStations}, Rooms {covReadiness.RoomCoveragePct:0.#}%)";
+                $"  |  Coverage advice score {covReadiness.ReadinessScore}% (Stations {covReadiness.CoveredStationCount}/{covReadiness.TotalCatalogStations}, Rooms {covReadiness.RoomCoveragePct:0.#}%)";
             _telemetryText.text =
                 $"Total Capacity: {report.TotalBandwidth:0.#} u/s  |  Covered Rooms: {report.TotalCoveredRooms} across {report.DistinctStations} stations  |  Coverage Parity: {covAudit.CoverageScore}% ({covAudit.UncoveredRoomCount} dead-zones, {covAudit.OrphanRefCount} orphans)" +
                 covReadinessSuffix +

@@ -615,7 +615,6 @@ export interface QuestGiverWorkloadReport {
   errorCount: number;
   warnCount: number;
   workloadBalanceScore: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   balanced: boolean;
   giverRows: QuestGiverWorkloadRow[];
   findings: QuestWorkloadFinding[];
@@ -628,14 +627,6 @@ function cmpOrdinalQng(a: string, b: string): number {
 
 function round1AwayQng(v: number): number {
   return v >= 0 ? Math.floor(v * 10 + 0.5) / 10 : -Math.floor(-v * 10 + 0.5) / 10;
-}
-
-function gradeFromQngScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 function selectEligibleCatalogGivers(
@@ -779,7 +770,6 @@ export function auditQuestGiverWorkload(
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warnCount = findings.filter((f) => f.severity === "warn").length;
   const workloadBalanceScore = Math.max(0, Math.min(100, 100 - errorCount * 20 - warnCount * 8));
-  const grade = gradeFromQngScore(workloadBalanceScore);
   const balanced = errorCount === 0 && overloadedGiverCount === 0;
   const avgQuestsPerGiver =
     giverRows.length > 0 ? round1AwayQng(sortedQuests.length / giverRows.length) : 0;
@@ -796,7 +786,6 @@ export function auditQuestGiverWorkload(
     errorCount,
     warnCount,
     workloadBalanceScore,
-    grade,
     balanced,
     giverRows,
     findings,

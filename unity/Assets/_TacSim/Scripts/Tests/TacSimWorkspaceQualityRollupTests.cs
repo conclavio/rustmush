@@ -364,7 +364,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, exec.EvaluatedDomainCount);
             Assert.AreEqual(3, exec.TotalStagedFiles);
             Assert.AreEqual("CONDITIONAL", exec.Verdict);
-            Assert.AreEqual("A", exec.Grade);
             Assert.GreaterOrEqual(exec.ExecutiveScore, 90);
             Assert.AreEqual(0, exec.TotalErrors);
             Assert.Greater(exec.TotalWarnings, 0);
@@ -383,7 +382,7 @@ namespace TacSim.Tests
             Assert.AreEqual(0, empty.EvaluatedDomainCount);
             Assert.AreEqual(0, empty.RemediationPlan.Count);
             Assert.AreEqual("NO_MATRIX_DOMAINS", empty.Verdict);
-            Assert.AreEqual("F", empty.Grade);
+            Assert.AreEqual(0, empty.ExecutiveScore);
         }
 
         [Test]

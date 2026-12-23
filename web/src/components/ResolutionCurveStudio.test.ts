@@ -51,7 +51,7 @@ describe("Direct-Fire Resolution Curve Editor, Reference Table & Plant Normalize
     expect(REFERENCE_ENGAGEMENTS.map((r) => r.targetWidthCm)).toEqual(packs.map(frontWidth));
   });
 
-  it("repairs inverted p_min/p_max in one click and leaves an out-of-order hit_curve to the author", async () => {
+  it("repairs inverted p_min/p_max once the author accepts and leaves an out-of-order hit_curve to the author", async () => {
     const brokenDef: Record<string, unknown> = {
       label: "Broken Curve",
       p_min: 800,
@@ -81,6 +81,8 @@ describe("Direct-Fire Resolution Curve Editor, Reference Table & Plant Normalize
     expect(getByTestId("resolution-curve-warnings")).toBeTruthy();
     expect(getByTestId("resolution-reference-table").textContent).toContain("Line Tank Front @ 1.0km");
     await fireEvent.click(getByRole("button", { name: /Normalize Hit Curve & Bounds/i }));
+    expect(merged).toEqual(brokenDef);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
 
     const healed = analyzeResolution(merged);
     expect(merged.hit_curve).toEqual(brokenDef.hit_curve);
@@ -96,7 +98,7 @@ describe("Direct-Fire Resolution Curve Editor, Reference Table & Plant Normalize
     expect(queryByRole("button", { name: /Normalize Hit Curve & Bounds/i })).toBeNull();
   });
 
-  it("normalizes missing power plant lifecycle states and zero mass in one click", async () => {
+  it("normalizes missing power plant lifecycle states and zero mass once the author accepts", async () => {
     const brokenPlant: Record<string, unknown> = {
       label: "Broken Plant",
       mass_kg: 0,
@@ -114,6 +116,8 @@ describe("Direct-Fire Resolution Curve Editor, Reference Table & Plant Normalize
     });
     expect(getByTestId("plant-lifecycle-warnings")).toBeTruthy();
     await fireEvent.click(getByRole("button", { name: /Normalize Plant Lifecycle/i }));
+    expect(merged).toEqual(brokenPlant);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
 
     const healed = analyzePowerPlant(merged);
     // The loader wants a mass and states with no repeats. It asks for no particular state.

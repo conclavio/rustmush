@@ -26,6 +26,7 @@ namespace TacSim.UI
 
         private Text _headerText;
         private Text _diagText;
+        private Button _addPortRoomBtn;
         private Text _roomDetailText;
         private InputField _roomNameInput;
         private InputField _roomShortInput;
@@ -131,6 +132,7 @@ namespace TacSim.UI
             {
                 if (_headerText != null) _headerText.text = "Select a station neighborhood pack to visualize its decks.";
                 if (_diagText != null) _diagText.text = string.Empty;
+                _addPortRoomBtn.gameObject.SetActive(false);
                 HideAllTiles();
                 return;
             }
@@ -202,12 +204,12 @@ namespace TacSim.UI
             return TacSimStationOccupancyModel.ApplyRebalanceToCastDoc(castDoc, LastOccupancyRebalancePlan, out appliedMoves);
         }
 
-        public int TriggerAutoSanitizeProse()
+        public int TriggerCutLongProse()
         {
             if (_doc == null) return 0;
-            var sanitized = TacSimStationProseLinterModel.AutoSanitizeStationProse(_doc, out var res);
+            var cut = TacSimStationProseLinterModel.CutLongStationProse(_doc, out var res);
             if (res.TotalFixes > 0)
-                _onCommitDoc?.Invoke(sanitized, $"Sanitized {res.TotalFixes} theme prose issue(s) across {res.RoomsTouched} room(s).");
+                _onCommitDoc?.Invoke(cut, $"Cut {res.TotalFixes} overlong text(s) in {res.RoomsTouched} room(s).");
             return res.TotalFixes;
         }
 
@@ -385,6 +387,22 @@ namespace TacSim.UI
                 baseX + 25f,
                 baseY + 20f,
                 out string roomId);
+            SelectedRoomId = roomId;
+            _onCommitDoc?.Invoke(updated, $"Added {roomId} on Deck {ActiveDeckIndex}.");
+        }
+
+        /// <summary>
+        /// Add the first room that the port names and the station lacks, under the port's own id. The button is
+        /// shown while there is one.
+        /// </summary>
+        public void TriggerAddPortRoom()
+        {
+            if (_doc == null || LastPortBindingReport == null) return;
+            var missing = TacSimStationPortBindingAuditModel.MissingPortRooms(LastPortBindingReport);
+            if (missing.Count == 0) return;
+            var updated = TacSimStationPortBindingAuditModel.AddPortRoom(_doc, missing[0], ActiveDeckIndex, out string roomId, out string error);
+            ShowRefusal(error);
+            if (roomId.Length == 0) return;
             SelectedRoomId = roomId;
             _onCommitDoc?.Invoke(updated, $"Added {roomId} on Deck {ActiveDeckIndex}.");
         }
@@ -784,6 +802,10 @@ namespace TacSim.UI
             var diagBg = CreatePanel(_root.transform, "DiagBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -76f), new Vector2(0f, -54f), new Color(0.06f, 0.09f, 0.14f, 0.94f), TacSimUiTheme.ChromeKind.Input);
             _diagText = CreateText(diagBg.transform, "Layout clean.", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.68f, 0.94f, 0.76f));
             SetRect(_diagText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, 0f));
+            // Add Room numbers its rooms, and a port finds a room by the id that it names.
+            _addPortRoomBtn = CreateButton(diagBg.transform, "Add port room", new Color(0.14f, 0.34f, 0.24f), TriggerAddPortRoom);
+            SetRect(_addPortRoomBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0f), Vector2.one, Vector2.zero, Vector2.zero);
+            _addPortRoomBtn.gameObject.SetActive(false);
 
             // 2D proportional blueprint viewport
             var canvasFrame = CreatePanel(_root.transform, "BlueprintViewport", new Vector2(0f, 0.34f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -80f), new Color(0.02f, 0.05f, 0.10f, 0.98f), TacSimUiTheme.ChromeKind.Card);
@@ -968,6 +990,10 @@ namespace TacSim.UI
             LastCatalogAtmosphereBenchmark = _catalog != null ? TacSimStationDetailAuditModel.AuditCatalogAtmosphere(_catalog) : null;
             LastPortAccessReadiness = TacSimStationPortBindingAuditModel.AnalyzeAccessReadiness(_blueprint, _catalog);
             LastPortBindingReport = LastPortAccessReadiness.Audit;
+            var missingRooms = TacSimStationPortBindingAuditModel.MissingPortRooms(LastPortBindingReport);
+            _addPortRoomBtn.gameObject.SetActive(missingRooms.Count > 0);
+            if (missingRooms.Count > 0) _addPortRoomBtn.GetComponentInChildren<Text>(true).text = "Add " + missingRooms[0].RoomId;
+            SetRect(_diagText.rectTransform, Vector2.zero, new Vector2(missingRooms.Count > 0 ? 0.74f : 1f, 1f), new Vector2(6f, 0f), new Vector2(-6f, 0f));
             LastReleaseGateReport = _doc != null ? TacSimStationReleaseGateModel.AnalyzeReleaseGate(_doc, _catalog) : null;
             if (_doc != null)
             {

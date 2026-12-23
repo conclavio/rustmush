@@ -413,7 +413,7 @@ fn problems(list: &List, sources: &BTreeMap<String, String>) -> Vec<String> {
         })
         .chain(of_hidden.map(|unit| ("a hidden command", unit.as_str())));
     for (what, unit) in units {
-        if !["Q-53-30", "round 2"].contains(&unit) && !unit.starts_with("CL.") {
+        if !unit.starts_with("CL.") {
             problems.push(format!("\"{what}\": \"{unit}\" is no unit that deletes it"));
         }
         if list.landed.iter().any(|landed| landed == unit) {
@@ -483,7 +483,7 @@ fn sample() -> (List, BTreeMap<String, String>) {
         "the voyage" = { functions = ["observeSys"], tests = 2, units = ["CL.32"] }
         "the seat" = { functions = ["observeSys"], tests = 1, units = ["CL.8"] }
         [readers."web/src/lib/tacsim/economy.ts"]
-        debts = { functions = ["foldDebtLines", "parseFee"], units = ["CL.37", "round 2"] }
+        debts = { functions = ["foldDebtLines", "parseFee"], units = ["CL.37", "CL.41"] }
         [readers."unity/Panels.cs"]
         debts = { functions = ["ParseDebtLines", "ParseFee"], units = ["CL.37"] }
         [readers."crates/mush-net-ssh/src/tui/world_desk.rs"]

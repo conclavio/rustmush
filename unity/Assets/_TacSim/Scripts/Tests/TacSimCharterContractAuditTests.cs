@@ -95,7 +95,6 @@ namespace TacSim.Tests
                 view.Refresh(ContentStudioTab.Npcs, "tacsim.charters.ceres_mix", doc, "npc.ilya", ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastCharterCoverageYield);
                 Assert.AreEqual(70, view.LastCharterCoverageYield.CharterReadinessScore);
-                Assert.AreEqual("C", view.LastCharterCoverageYield.ReadinessGrade);
                 Assert.AreEqual(2, view.LastCharterCoverageYield.CoveredDutyCount);
                 Assert.AreEqual(0, view.LastCharterCoverageYield.ReturnCoveragePct);
             }
@@ -149,7 +148,6 @@ namespace TacSim.Tests
                     new System.Collections.Generic.List<TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput>(), cat.Ports);
                 Assert.AreEqual(0, emptyPort.TotalCharterPacks);
                 Assert.AreEqual(0, emptyPort.PortfolioScore);
-                Assert.AreEqual("F", emptyPort.Grade);
                 Assert.AreEqual(1, emptyPort.Findings.Count);
                 Assert.AreEqual("EMPTY_CHARTER_PORTFOLIO", emptyPort.Findings[0].Code);
             }
