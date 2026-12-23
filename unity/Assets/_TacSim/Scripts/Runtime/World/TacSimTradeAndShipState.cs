@@ -446,7 +446,16 @@ namespace TacSim.World
         public string SelectedDestinationPort { get; set; } = "stickney";
         public bool PreferViaKirkwood { get; set; }
 
+        /// <summary>`CLEARED_INFLIGHT` in `crates/tacsim/src/port/orders.rs`.</summary>
+        private static readonly Regex RxClearedInflight = new Regex(@" Order (\d+), being carried out, stays\.$", RegexOptions.Compiled);
+
         public string ActiveVenue { get; private set; } = string.Empty;
+        private string _portName = string.Empty;
+        /// <summary>The port here by the server's name for it, or nothing away from a port. A command takes the id instead.</summary>
+        public string PortHereName =>
+            _portName.Length > 0 ? _portName
+            : AboardDockedPortHint.Length > 0 ? AboardDockedPortHint
+            : FormatArrivalPortDisplayName(ActiveVenue.Length > 0 ? ActiveVenue : ShipDockedPort);
         public string AboardDockedPortHint { get; private set; } = string.Empty;
         public string ShipDockedPort { get; private set; } = string.Empty;
         public ulong? NextAfterListingId { get; private set; }
@@ -6000,6 +6009,7 @@ namespace TacSim.World
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
             ActiveVenue = string.Empty;
+            _portName = string.Empty;
             _chartPort = string.Empty;
             _chartAskedFor = string.Empty;
             AboardDockedPortHint = string.Empty;
@@ -6309,6 +6319,7 @@ namespace TacSim.World
             }
 
             ActiveVenue = data.Str("venue", string.Empty);
+            _portName = data.Str("port_name", string.Empty);
             AboardDockedPortHint = data.Str("aboard_docked_port", string.Empty);
 
             var nextNode = data["next_after"];
@@ -7325,7 +7336,9 @@ namespace TacSim.World
                          line.IndexOf("has no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||
                          line.IndexOf("No orders are filed", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    SailingOrderLines.Clear();
+                    var inflight = RxClearedInflight.Match(line);
+                    SailingOrderLines.RemoveAll(row => !inflight.Success ||
+                        !Regex.IsMatch(row, $@"^\s*(?:Order\s+)?{inflight.Groups[1].Value}(?:[.:]\s|\s+filed:)", RegexOptions.IgnoreCase));
                     SailingPlanMetaLines.Clear();
                     SailingPlanRead = true;
                     consumedShipAndSailing = true;

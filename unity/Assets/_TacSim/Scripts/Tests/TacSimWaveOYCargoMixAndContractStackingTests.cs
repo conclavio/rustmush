@@ -113,6 +113,8 @@ namespace TacSim.Tests
                 Assert.IsNotNull(panels.LatestJobAndTradeStack);
                 Assert.AreEqual(520000L, panels.LatestOptimalCargoMix.MixProfitBonusMinor);
                 Assert.AreEqual(1, panels.LatestJobAndTradeStack.MatchedJobCount);
+                var alloyRow = new List<UnityEngine.UI.Text>(root.GetComponentsInChildren<UnityEngine.UI.Text>(true)).Find(t => t.text.StartsWith("  Load 60t"));
+                StringAssert.EndsWith("(18.0 m3)", alloyRow.text, "53a B-269");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("cargo_mix_refresh_jobs", string.Empty));
                 Assert.AreEqual("+market/jobs", emitted[emitted.Count - 1]);
@@ -127,6 +129,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+market/quote 1402=60", emitted[emitted.Count - 1]);
 
                 string jobKey = panels.LatestJobAndTradeStack.StackedJobs[0].Key;
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("stacked_job_take", jobKey));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("stacked_job_take", jobKey));
                 Assert.IsTrue(emitted[emitted.Count - 1].Contains("+haul/accept #501"));
             }

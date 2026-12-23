@@ -87,6 +87,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.EconomyPanels.ToggleBayQuotedJobForTests(2));
                 emitted.Clear();
                 Assert.IsTrue(hud.EconomyPanels.TriggerBayOrderSelectedForTests());
+                Assert.IsTrue(hud.EconomyPanels.TriggerBayOrderSelectedForTests());
                 Assert.AreEqual("+bay/order #99=hull,torpedo_bay", emitted[emitted.Count - 1]);
 
                 // 3. Drydock lifecycle actions: Stow, Return Bale, Fit Part, 2-click Strip, 2-click Scrap

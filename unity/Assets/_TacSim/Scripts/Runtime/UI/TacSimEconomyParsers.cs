@@ -341,6 +341,9 @@ namespace TacSim.UI
             @"^(?:>\s|\S+\s+(?:says|whispers|pages),|\S+\s+(?:arrives|leaves)\b)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        /// <summary>`collect` in `crates/tacsim/src/port/works.rs`: the order is done, and it stages nothing, so no "Queued." follows.</summary>
+        private static readonly Regex RxEscrowEmpty = new Regex(@"^Order \d+ is closed; its escrow was empty\.$", RegexOptions.Compiled);
+
         // A sailing order is filed only when the server says so (`crates/tacsim/src/port/orders.rs`). Another
         // line that comes first must not send the next order.
         private static readonly Regex RxSailingOrderCmd = new Regex(@"^\+ship/order\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -402,6 +405,7 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(trimmed)) return BatchObserveOutcome.Ignored;
             if (!isError && RxNoise.IsMatch(trimmed)) return BatchObserveOutcome.Ignored;
 
+            if (RxEscrowEmpty.IsMatch(trimmed)) return FinishCurrentAndAdvance();
             if (isError || IsServerRefusalLine(trimmed))
                 return Abort(trimmed);
 
@@ -688,6 +692,14 @@ namespace TacSim.UI
         /// <summary>The start of a page. A button puts it in the input line, for the player to finish.</summary>
         public static bool IsPageTo(string command) =>
             command != null && command.TrimStart().StartsWith("page ", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The port here, for a card to show, or `unknown` where no port is known (53a B-277).</summary>
+        private static string HereName(TacSimTradeAndShipState trade, string unknown = "Local") =>
+            string.IsNullOrEmpty(trade?.PortHereName) ? unknown : trade.PortHereName;
+
+        /// <summary>Whether a job's command binds the player: it commits, or it hires. The others only ask or board.</summary>
+        public static bool BindsPlayer(string command) =>
+            Regex.IsMatch(command ?? string.Empty, @"\sgo$|^\+sortie/hire\s", RegexOptions.IgnoreCase);
 
         /// <summary>The last line of a job on a board. Its command belongs on the job's card, not in the chip bar.</summary>
         public static bool IsJobListingLine(string plainLine) => plainLine != null && RxJobTake.IsMatch(plainLine);
@@ -2566,7 +2578,7 @@ namespace TacSim.UI
             var mRel = RxDepartRelWindow.Match(s);
             if (mRel.Success)
             {
-                int n = int.Parse(mRel.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                if (!int.TryParse(mRel.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return false;
                 string unit = mRel.Groups[2].Value;
                 if ((unit == "h" && n >= 1 && n <= 24) || (unit == "m" && n >= 1 && n <= 1440))
                 {
@@ -2609,7 +2621,7 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(s)) return true;
             var mRel = RxDepartRelWindow.Match(s);
             if (!mRel.Success) return false;
-            int n = int.Parse(mRel.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            if (!int.TryParse(mRel.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n)) return false;
             string unit = mRel.Groups[2].Value;
             if ((unit == "h" && n >= 1 && n <= 24) || (unit == "m" && n >= 1 && n <= 1440))
             {
@@ -5928,7 +5940,7 @@ namespace TacSim.UI
                         if (string.Equals(g, slug, StringComparison.OrdinalIgnoreCase) && l.UnitPriceMinor > bestMinor)
                         {
                             bestMinor = l.UnitPriceMinor;
-                            bestPort = !string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : "Local Port";
+                            bestPort = HereName(trade, "Local Port");
                             isLive = true;
                         }
                     }
@@ -6367,13 +6379,9 @@ namespace TacSim.UI
         public static string FormatSurfaceMindLaunchCommand(int rigSlot, string mindRef, string orgName, bool confirm)
         {
             int n = NormalizeRigSlot(rigSlot);
-            var parts = new List<string>(4) { $"+tv/{n} launch" };
-            string m = Regex.Replace((mindRef ?? string.Empty).Trim(), @"\s+", string.Empty);
-            if (!string.IsNullOrEmpty(m)) parts.Add($"mind={m}");
-            string o = Regex.Replace((orgName ?? string.Empty).Trim(), @"\s+", string.Empty);
-            if (!string.IsNullOrEmpty(o)) parts.Add($"org={o}");
-            if (confirm) parts.Add("go");
-            return string.Join(" ", parts);
+            // The organization holds the license of the mind, so without a mind the server takes none.
+            if (string.IsNullOrWhiteSpace(mindRef)) return $"+tv/{n} launch{(confirm ? " go" : string.Empty)}";
+            return FormatTvLaunchMindCommand(n, mindRef, orgName, confirm);
         }
 
         public static string FormatSurfacePostureCommand(int rigSlot, string posture)
@@ -6450,8 +6458,11 @@ namespace TacSim.UI
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxTreasuryEmptyOrNotice = new Regex(
-            @"^(?:No accounts\.|No approval requests await you\.|No holds\.|No obligations\.|No contracts\.|Account #\d+|Approval #\d+|Request #\d+|Hold #\d+|Obligation #\d+|Contract #\d+|Paid\b|Transferred\b|Released\b|Captured\b|\(store \[ECONOMY FROZEN\]\)|\.\.\.\s+and\s+\d+\s+more\.)",
+            @"^(?:No accounts\.|No approval requests await you\.|No holds\.|No obligations\.|No contracts\.|Account #\d+|Approval #\d+|Request #\d+|Hold #\d+|Obligation #\d+|Contract #\d+|Approval required: request #\d+|Approved request #\d+|Denied request #\d+|Paid\b|Transferred\b|Released\b|Captured\b|\(store \[ECONOMY FROZEN\]\))",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>The end of a list that was cut (`emit_list` in `crates/mush-economy/src/commands.rs`). It names no list.</summary>
+        private static readonly Regex RxTreasuryCut = new Regex(@"^\((\d+) more\)$", RegexOptions.Compiled);
 
         private static readonly Regex RxTreasuryForPrincipal = new Regex(
             @"^(?:#\d+|org:[A-Za-z0-9_.-]+|sys:[A-Za-z0-9_.-]+)$",
@@ -6598,7 +6609,8 @@ namespace TacSim.UI
 
         public static string FormatContractListCommand() => "@contract/list";
 
-        public static string FormatContractActionCommand(string contractId, string action, int conditionIndex = 0)
+        /// <summary>`@contract/show` numbers the conditions from 0.</summary>
+        public static string FormatContractActionCommand(string contractId, string action, int conditionIndex = -1)
         {
             string id = NormalizePositiveNumericId(contractId);
             string act = (action ?? string.Empty).Trim().ToLowerInvariant();
@@ -6606,7 +6618,7 @@ namespace TacSim.UI
             if (act == "agree_settle") return $"@contract/agree #{id}=settle";
             if (act == "agree_refund") return $"@contract/agree #{id}=refund";
             if (act == "attest")
-                return conditionIndex > 0 ? $"@contract/attest #{id}={conditionIndex.ToString(CultureInfo.InvariantCulture)}" : string.Empty;
+                return conditionIndex >= 0 ? $"@contract/attest #{id}={conditionIndex.ToString(CultureInfo.InvariantCulture)}" : string.Empty;
             if (act != "show" && act != "accept" && act != "dispute" && act != "cancel")
                 return string.Empty;
             return $"@contract/{act} #{id}";
@@ -6621,6 +6633,7 @@ namespace TacSim.UI
                    RxTreasuryHoldRow.IsMatch(s) ||
                    RxTreasuryObligationRow.IsMatch(s) ||
                    RxTreasuryContractRow.IsMatch(s) ||
+                   RxTreasuryCut.IsMatch(s) ||
                    RxTreasuryEmptyOrNotice.IsMatch(s);
         }
 
@@ -6640,6 +6653,13 @@ namespace TacSim.UI
             var conMap = new Dictionary<string, ParsedTreasuryContractRow>(StringComparer.Ordinal);
             var conOrder = new List<string>();
             var notices = new List<string>();
+            string list = string.Empty;
+            // The first row after another line starts a new answer, which can be whole.
+            void Row(string of)
+            {
+                if (list != of) desk.NotShown.Remove(of);
+                list = of;
+            }
 
             for (int i = 0; i < rawLines.Count; i++)
             {
@@ -6650,6 +6670,14 @@ namespace TacSim.UI
                 {
                     string s = parts[p].Trim();
                     if (string.IsNullOrEmpty(s)) continue;
+
+                    var cut = RxTreasuryCut.Match(s);
+                    if (cut.Success)
+                    {
+                        if (list.Length > 0) desk.NotShown[list] = cut.Groups[1].Value;
+                        list = string.Empty;
+                        continue;
+                    }
 
                     if (string.Equals(s, "No accounts.", StringComparison.OrdinalIgnoreCase))
                     {
@@ -6690,6 +6718,7 @@ namespace TacSim.UI
                     var mAcct = RxTreasuryAccountRow.Match(s);
                     if (mAcct.Success)
                     {
+                        Row("accounts");
                         string id = mAcct.Groups[1].Value;
                         if (!acctMap.ContainsKey(id)) acctOrder.Add(id);
                         acctMap[id] = new ParsedTreasuryAccountRow
@@ -6710,6 +6739,7 @@ namespace TacSim.UI
                     var mAppr = RxTreasuryApprovalRow.Match(s);
                     if (mAppr.Success)
                     {
+                        Row("approvals");
                         string id = mAppr.Groups[1].Value;
                         bool isYours = s.IndexOf("(yours)", StringComparison.OrdinalIgnoreCase) >= 0;
                         bool alreadyApproved = s.IndexOf("[approved]", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -6733,6 +6763,7 @@ namespace TacSim.UI
                     var mHold = RxTreasuryHoldRow.Match(s);
                     if (mHold.Success)
                     {
+                        Row("holds");
                         string id = mHold.Groups[1].Value;
                         string status = mHold.Groups[4].Value.Trim().ToLowerInvariant();
                         if (!holdMap.ContainsKey(id)) holdOrder.Add(id);
@@ -6752,6 +6783,7 @@ namespace TacSim.UI
                     var mObl = RxTreasuryObligationRow.Match(s);
                     if (mObl.Success)
                     {
+                        Row("obligations");
                         string id = mObl.Groups[1].Value;
                         string status = mObl.Groups[5].Value.Trim();
                         if (!oblMap.ContainsKey(id)) oblOrder.Add(id);
@@ -6774,6 +6806,7 @@ namespace TacSim.UI
                     var mCon = RxTreasuryContractRow.Match(s);
                     if (mCon.Success)
                     {
+                        Row("contracts");
                         string id = mCon.Groups[1].Value;
                         int? partyCount = null;
                         if (mCon.Groups[4].Success && int.TryParse(mCon.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pc))
@@ -9876,7 +9909,6 @@ namespace TacSim.UI
 
         public static string FormatSortiePlansCommand() => "+sortie/plans";
         public static string FormatSortieInvitationsCommand() => "+sortie/invitations";
-        public static string FormatSortieHistoryCommand() => "+sortie/history";
 
         public static string FormatSortiePlanInspectCommand(string draftRef)
         {
@@ -10257,24 +10289,15 @@ namespace TacSim.UI
             return $"@journey/show {c}";
         }
 
+        /// <summary>An authored route goes by its id alone; the server takes a place list only from staff, for a route of their own.</summary>
         public static string FormatJourneyPlanCommand(string carrier, string routeId, string legsSpec)
         {
             string c = CleanSingleLineToken(carrier, 64);
             string r = CleanSingleLineToken(routeId, 64);
             string l = CleanSingleLineToken(legsSpec, 160);
-            if (string.IsNullOrEmpty(c) || string.IsNullOrEmpty(r) || string.IsNullOrEmpty(l)) return string.Empty;
+            if (string.IsNullOrEmpty(c) || string.IsNullOrEmpty(r)) return string.Empty;
             if (c.IndexOf('=') >= 0 || Regex.IsMatch(r, @"\s")) return string.Empty;
-            return $"@journey/plan {c}={r} {l}";
-        }
-
-        public static string FormatJourneyDepartCommand(string carrier, string routeId, string legsSpec)
-        {
-            string c = CleanSingleLineToken(carrier, 64);
-            string r = CleanSingleLineToken(routeId, 64);
-            string l = CleanSingleLineToken(legsSpec, 160);
-            if (string.IsNullOrEmpty(c) || string.IsNullOrEmpty(r) || string.IsNullOrEmpty(l)) return string.Empty;
-            if (c.IndexOf('=') >= 0 || Regex.IsMatch(r, @"\s")) return string.Empty;
-            return $"@journey/depart {c}={r} {l}";
+            return $"@journey/plan {c}={r} {l}".TrimEnd();
         }
 
         public static string FormatMindListCommand() => "@mind/list";
@@ -10524,6 +10547,7 @@ namespace TacSim.UI
         private static readonly Regex RxMindDoctrineLesson = new Regex(
             @"^(Line|Sentry|Sniper|Skirmisher|Hunter|Rearguard):\s+(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMindJobQueued = new Regex(@"^Authoring job \d+ queued\.$", RegexOptions.Compiled);
         private static readonly Regex RxMindListLine = new Regex(
             @"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?(?:,\s*[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?)*$",
             RegexOptions.Compiled);
@@ -10736,6 +10760,14 @@ namespace TacSim.UI
                         continue;
                     }
 
+                    // A new job: the reports are of the one before it.
+                    if (RxMindJobQueued.IsMatch(s))
+                    {
+                        desk.CheckReports.Clear();
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
                     var mResFile = RxMindReserveFile.Match(s);
                     if (mResFile.Success)
                     {
@@ -10772,10 +10804,8 @@ namespace TacSim.UI
                         string status = mRun.Groups[2].Value;
                         int.TryParse(mRun.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int games);
                         bool isComplete = string.Equals(status, "Complete", StringComparison.OrdinalIgnoreCase);
-                        bool isTerminal = isComplete ||
-                                          string.Equals(status, "Failed", StringComparison.OrdinalIgnoreCase) ||
-                                          string.Equals(status, "Canceled", StringComparison.OrdinalIgnoreCase) ||
-                                          string.Equals(status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+                        // `terminal` in `crates/tacsim/src/minds/bulk/model.rs`; a run that is being canceled takes no second cancel.
+                        bool canCancel = !Regex.IsMatch(status, "^(?:complete|failed|cancelled|interrupted|cancelrequested)$", RegexOptions.IgnoreCase);
                         if (!runMap.ContainsKey(id)) runOrder.Add(id);
                         runMap[id] = new ParsedMindProvingRun
                         {
@@ -10786,7 +10816,7 @@ namespace TacSim.UI
                             IsDetailed = mRun.Groups[4].Success && !string.IsNullOrEmpty(mRun.Groups[4].Value),
                             ProvingCommand = $"@mind/proving {id}",
                             ReportCommand = isComplete ? $"@mind/report {id}" : string.Empty,
-                            CancelCommand = isTerminal ? string.Empty : $"@mind/cancel {id}",
+                            CancelCommand = canCancel ? $"@mind/cancel {id}" : string.Empty,
                             ForgetCommand = $"@mind/forget {id}"
                         };
                         continue;
@@ -11810,7 +11840,7 @@ namespace TacSim.UI
                 bestUnit = levels[0].UnitMinor;
                 bestPort = port;
             }
-            Consider(!string.IsNullOrEmpty(trade?.ShipDockedPort) ? trade.ShipDockedPort : "Local", LocalBidLevels(trade, goodSlug));
+            Consider(HereName(trade), LocalBidLevels(trade, goodSlug));
             string target = NormalizeGoodSlug(goodSlug);
             if (trade?.BulletinByGood != null)
             {
@@ -12198,7 +12228,7 @@ namespace TacSim.UI
                 return opps;
 
             string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade.ShipDockedPort) ? trade.ShipDockedPort : trade.ActiveVenue);
-            string originPort = !string.IsNullOrEmpty(trade.ShipDockedPort) ? trade.ShipDockedPort : (!string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : "Current Port");
+            string originPort = HereName(trade, "Current Port");
             long? creditsMinor = KnownCreditsMinor(trade);
             var hold = HoldRoom(trade);
 
@@ -12784,9 +12814,7 @@ namespace TacSim.UI
                 return circuits;
 
             string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : trade.ShipDockedPort);
-            string originPortName = !string.IsNullOrEmpty(trade.ShipDockedPort)
-                ? trade.ShipDockedPort
-                : (!string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : "Current Port");
+            string originPortName = HereName(trade, "Current Port");
             long? creditsMinor = KnownCreditsMinor(trade);
             var hold = HoldRoom(trade);
             int activeSharePermille = (coop != null && coop.HasStatement && coop.CharterStatus == "in_force" && coop.SharePermille > 0)
@@ -14972,9 +15000,7 @@ namespace TacSim.UI
 
             string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : trade.ShipDockedPort);
             if (string.IsNullOrEmpty(originHub)) originHub = "ceres";
-            string originPortName = !string.IsNullOrEmpty(trade.ShipDockedPort)
-                ? trade.ShipDockedPort
-                : (PreflightDestLabels.TryGetValue(originHub, out string olbl) ? olbl : originHub);
+            string originPortName = HereName(trade, PreflightDestLabels.TryGetValue(originHub, out string olbl) ? olbl : originHub);
 
             long? creditsMinor = KnownCreditsMinor(trade);
             var hold = HoldRoom(trade);
@@ -17919,7 +17945,7 @@ namespace TacSim.UI
                 bestWorth = worth;
                 best = (bid.UnitMinor, bid.Quantity, port, true);
             }
-            string here = !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue.Trim() : "Local";
+            string here = HereName(trade);
             foreach (var level in LocalBidLevels(trade, slug)) Consider(level, here);
             var quotes = trade?.GetBulletinQuotesForGood(slug);
             if (quotes != null)
@@ -18931,7 +18957,8 @@ namespace TacSim.UI
         {
             string s = (raw ?? string.Empty).Trim().ToLowerInvariant();
             if (string.IsNullOrEmpty(s)) return (null, "Unverified");
-            if (s == "active" || s.Contains("in force")) return (true, "Active");
+            // `+license` of the works ends with the word: "Extraction license in <instrument>: Active."
+            if (Regex.IsMatch(s, @"(?:^|: )active\.?$") || s.Contains("in force")) return (true, "Active");
             if (s == "grace" || s.Contains("grace")) return (true, "In Grace");
             if (s == "suspended" || s.Contains("suspend")) return (false, "Suspended");
             if (s == "lapsed" || s.Contains("lapsed") || s.Contains("expired")) return (false, "Lapsed");
@@ -19131,9 +19158,7 @@ namespace TacSim.UI
         {
             var plan = new EmergencyReachPremiumPlan();
             string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
-            string localPortName = !string.IsNullOrWhiteSpace(trade?.ActiveVenue)
-                ? trade.ActiveVenue.Trim()
-                : (!string.IsNullOrEmpty(localPortId) ? localPortId : "Local");
+            string localPortName = HereName(trade);
 
             var asksByGood = new Dictionary<string, List<(string PortId, string PortName, long AskMinor, int AskQty)>>(StringComparer.OrdinalIgnoreCase);
             var bidsMap = new Dictionary<string, (string PortId, string PortName, string GoodSlug, long BidMinor, int BidQty)>(StringComparer.OrdinalIgnoreCase);
@@ -20066,9 +20091,7 @@ namespace TacSim.UI
             };
 
             string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
-            string localPortName = !string.IsNullOrWhiteSpace(trade?.ActiveVenue)
-                ? trade.ActiveVenue.Trim()
-                : (!string.IsNullOrEmpty(localPortId) ? localPortId : "Local");
+            string localPortName = HereName(trade);
 
             var asksByGood = new Dictionary<string, List<(string PortId, string PortName, long UnitMinor, int Qty)>>(StringComparer.OrdinalIgnoreCase);
             var bidsByGood = new Dictionary<string, List<(string PortId, string PortName, long UnitMinor, int Qty)>>(StringComparer.OrdinalIgnoreCase);
@@ -25859,6 +25882,8 @@ namespace TacSim.UI
         public List<ParsedTreasuryHoldRow> Holds { get; } = new List<ParsedTreasuryHoldRow>();
         public List<ParsedTreasuryObligationRow> Obligations { get; } = new List<ParsedTreasuryObligationRow>();
         public List<ParsedTreasuryContractRow> Contracts { get; } = new List<ParsedTreasuryContractRow>();
+        /// <summary>How many rows of a list the server left out, by the list.</summary>
+        public Dictionary<string, string> NotShown { get; } = new Dictionary<string, string>();
         public List<string> StatusNotices { get; } = new List<string>();
     }
 

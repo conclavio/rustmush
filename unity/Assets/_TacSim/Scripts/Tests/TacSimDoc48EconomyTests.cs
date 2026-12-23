@@ -935,7 +935,9 @@ namespace TacSim.Tests
                 });
                 Assert.AreEqual(2, hud.EconomyPanels.ParsedJobCardCount);
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "ACCEPT HAUL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "HIRE CREW").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 CollectionAssert.Contains(emitted, "+haul/accept 42 go");
                 CollectionAssert.Contains(emitted, "+sortie/hire #802");
 
@@ -949,6 +951,7 @@ namespace TacSim.Tests
                 });
                 Assert.AreEqual(2, hud.EconomyPanels.ParsedIndustryOrderCount);
                 FindButton(hud.EconomyPanels.IndustryTabBody.transform, "PAY BILL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.IndustryTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.IndustryTabBody.transform, "COMMISSION").onClick.Invoke();
                 CollectionAssert.Contains(emitted, "+yard/buy 7");
                 CollectionAssert.Contains(emitted, "+yard/collect 8");
@@ -1353,8 +1356,10 @@ namespace TacSim.Tests
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "BOARD").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "UNSEAT").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "DISCHARGE").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "BOARD PASSENGER").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "CANCEL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
 
                 CollectionAssert.Contains(emitted, "+sortie/board #802");
                 CollectionAssert.Contains(emitted, "+sortie/unseat #802");
@@ -1394,9 +1399,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(4, hud.EconomyPanels.ParsedActiveContractCount);
 
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "DELIVER HAUL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "WITHDRAW").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "CANCEL SURVEY").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "ACCEPT RETRIEVAL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
 
                 CollectionAssert.Contains(emitted, "+haul/deliver H-42 go");
                 CollectionAssert.Contains(emitted, "+escort/withdraw E-11 go");

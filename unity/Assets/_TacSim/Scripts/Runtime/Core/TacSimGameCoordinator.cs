@@ -68,6 +68,14 @@ namespace TacSim.Core
         private float _lastAutoTradeRefreshAt = -10f;
         private float _pendingPostTradeRefreshAt = -1f;
 
+        /// <summary>The client's words are English, as the server's are, so a number has a decimal point on every computer (53a B-278).</summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void WriteNumbersOneWay()
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        }
+
         private void Start()
         {
             EnsureSubsystems();
@@ -1337,7 +1345,10 @@ namespace TacSim.Core
             else if (head == "+scene" || head.StartsWith("+scene/") || head == "+recap" || head.StartsWith("+recap/") || head == "+intel" || head.StartsWith("+intel/") || head == "+npc" || head.StartsWith("+npc/") || head == "+timestop" || head.StartsWith("+timestop/"))
                 Arm("sceneNpcIntel");
             else if (head == "+field" || head.StartsWith("+field/") || head == "+tv" || head.StartsWith("+tv/"))
+            {
                 Arm("fieldRigs");
+                Hud?.SceneIntelModal?.NoteRigsAsked(trimmed);
+            }
             else if (head == "+build" || head.StartsWith("+build/"))
                 Arm("siteBuilder");
             else if (head == "sim" && trimmed.Length > 3 && trimmed.Substring(3).TrimStart().StartsWith("history", StringComparison.OrdinalIgnoreCase))
