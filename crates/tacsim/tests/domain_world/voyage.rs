@@ -1639,6 +1639,24 @@ fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     (berth, row["voyage"]["passage"].is_object())
 }
 
+/// B-541: the port where each step of the reader's plan will run, as `port.fleet` has it.
+fn feed_step_ports(rig: &mut Rig, who: ObjId) -> Vec<Option<String>> {
+    let frame = support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({}),
+    );
+    let steps = &frame["hulls"]["rows"][0]["orders_plan"]["steps"]["rows"];
+    let steps = steps.as_array().expect("a plan");
+    let port = |step: &serde_json::Value| {
+        let port = step["port"].as_str().map(str::to_owned);
+        assert_eq!(step["port_name"].is_null(), port.is_none(), "{step}");
+        port
+    };
+    steps.iter().map(port).collect()
+}
+
 /// **Promised goods hold the hull** (L13): an accepted, undrawn Draw into the hold
 /// refuses; once it lands and mirrors, undock files; a hold-backed listing from
 /// the hold refuses.
@@ -4548,10 +4566,19 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         "B-23: expected refusal before decouple, got: {pre_guid}"
     );
 
+    for step in ["sell metals all", "depart ceres at=now", "sell metals all"] {
+        let _ = run(&mut rig.tw, pilot_actor, &format!("+ship/order {step}"));
+    }
+
     // 1. Decouple from the corridor leg into 3D heliocentric free flight (`+helm/decouple`).
     assert_eq!(
         feed_berth(&mut rig, pilot_actor),
         ("under_way".to_owned(), true)
+    );
+    let (stickney, ceres) = ("stickney_port".to_owned(), "ceres_port".to_owned());
+    assert_eq!(
+        feed_step_ports(&mut rig, pilot_actor),
+        [Some(stickney.clone()), Some(stickney), Some(ceres.clone())]
     );
     let dec_out = run(&mut rig.tw, pilot_actor, "+helm/decouple");
     assert!(
@@ -4563,6 +4590,17 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         feed_berth(&mut rig, pilot_actor),
         ("free_flight".to_owned(), false)
     );
+    // She may dock at any port now, so the plan names none before its next departure.
+    assert_eq!(
+        feed_step_ports(&mut rig, pilot_actor),
+        [None, None, Some(ceres)]
+    );
+    let plan = run(&mut rig.tw, pilot_actor, "+ship/orders");
+    assert!(
+        !plan.contains("Stickney") && plan.contains("— pending, at Ceres"),
+        "{plan}"
+    );
+    let _ = run(&mut rig.tw, pilot_actor, "+ship/order clear");
     {
         let jbook = rig
             .tw

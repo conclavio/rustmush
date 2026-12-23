@@ -41,7 +41,7 @@ use crate::port::coop::{helm_of, name_of, port_name};
 use crate::port::def::PortDef;
 use crate::port::executor::MAX_ORDER_REFUSALS;
 use crate::port::families::{TicketId, strict_decimal_u32};
-use crate::port::ship::{Berth, berth_of, hull_view};
+use crate::port::ship::{Berth, berth_of, hull_view, off_the_lanes};
 use crate::port::voyage::{
     Passage, VoyageState, aboard, journey_venue, lane_ports, match_waypoint, parse_throttle,
     passage_of, souls_aboard, ticket_at, utc_day_word, utc_hhmm, venue_name, waypoint_label,
@@ -1010,11 +1010,12 @@ pub(crate) struct RunsAt {
 /// The port each order of `orders` will run at, from the cursor on —
 /// `None` for finished orders and where it is not known (lead note 2j(i)): the walk
 /// starts at the hull's berth (or, under way, the passage's destination) and switches
-/// to each open depart's destination after it.
+/// to each open depart's destination after it. Off the lanes she may dock at any port, so it
+/// starts nowhere.
 pub(crate) fn ports_of_orders(w: &World, orders: &Orders) -> Vec<Option<RunsAt>> {
     let hull = orders.hull;
     let mut here: Option<RunsAt> = match (passage_of(w, hull), berth_of(w, hull)) {
-        (Some(Passage::UnderWay { port, .. }), _) => Some(RunsAt {
+        (Some(Passage::UnderWay { port, .. }), _) if !off_the_lanes(w, hull) => Some(RunsAt {
             venue: journey_venue(w, hull),
             name: port,
         }),

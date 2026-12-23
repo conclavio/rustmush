@@ -141,7 +141,8 @@ not refuse there. They edit or launch that other ship, so send none for this row
   the debtor and does not act for the organization that is. `+debts` lists only a player's own debts,
   so an organization's arrears show here and not there.
 - **A step of a sailing plan** has the port where it will run, when that is known. For a `depart` that is
-  the port she leaves, and `what.to` is where she goes. `due_utc` is on the next step alone, and only when
+  the port she leaves, and `what.to` is where she goes. In free flight she may dock at any port, so only
+  the steps after the next `depart` have one. `due_utc` is on the next step alone, and only when
   that step is a departure: it is what `+ship/orders` prints after "Next due", so it is null while the plan
   is paused or held and while the step is in flight. A `due_utc` that is not after `now_utc` is due now.
   `departs_utc` of the plan is the hour that `status_line` names, so it is null when she is not docked.
