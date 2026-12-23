@@ -2315,16 +2315,16 @@ function ownShipVelocityMps(holotankData: unknown): [number, number, number] {
  * (`TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand`), and both read
  * `fixtures/space/maneuver_orders.json` in their tests.
  *
- * The server turns the word with the ship (Q-53-15). It refuses `+helm/burn` in a bubble, so there
- * the push is a throttle order, and Brake pushes against the velocity that the holotank shows.
- * In free flight Brake pushes astern.
+ * The server turns the word with the ship (Q-53-15), and `brake` against her course. It refuses
+ * `+helm/burn` in a bubble, so there the push is a throttle order, and Brake pushes against the
+ * velocity that the holotank shows.
  */
 export function buildSpaceManeuverCommand(
   maneuver: SpaceManeuver,
   inFreeFlight: boolean,
   holotankData: unknown,
 ): string {
-  if (inFreeFlight) return `+helm/burn 5,${maneuver === "brake" ? "astern" : maneuver} 10`;
+  if (inFreeFlight) return `+helm/burn 5,${maneuver} 10`;
   if (maneuver !== "brake") return `+helm/thrust 500,${maneuver}`;
   const velocity = ownShipVelocityMps(holotankData);
   const speed = Math.hypot(...velocity);

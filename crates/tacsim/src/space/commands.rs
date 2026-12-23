@@ -93,6 +93,7 @@ pub const HELM_HELP: &str = "\
 +helm/decouple                        Decouple from corridor transit into 3D heliocentric free flight.
 +helm/burn <accel>,<way> [<s_ic>] [force], or +helm/burn <ax>,<ay>,<az> [<s_ic>] [force]
                                       Execute a timed reaction-mass burn (m/s²) against stow.propellant.
+                                      Here a way can also be brake: against her course, wherever her nose is.
 +helm/autopilot <port|cluster_id>     Plan and fly a corridor or orbital-cluster passage from live (pos, vel).
 +helm/approach <rock|derelict>        Execute a braking approach toward rock `A`/`B`/`C` or a disabled derelict.
 +helm/match <rock>                    Lock RCS velocity match (`|Δv| < 5 m/s` within `2,000 m`) with rock `A`, `B`, or `C`.
@@ -3627,13 +3628,28 @@ fn engage_free_flight_burn(
     })
 }
 
+/// The direction, in thousandths, of a word that `+helm/burn` takes: a way of the ship, or `brake`,
+/// which is against her course wherever her guidance mode points her nose.
+fn burn_way(w: &World, hull: ObjId, word: &str) -> Option<[i32; 3]> {
+    if !word.eq_ignore_ascii_case("brake") {
+        return ShipWay::parse(word).map(|way| way.direction(ship_attitude(w, hull)));
+    }
+    let velocity = w
+        .module_state::<SpaceBubbleBook>()?
+        .free_flight_for_hull(hull)?
+        .vel_mps
+        .map(i128::from);
+    let speed = super::weapons::isqrt_i128(velocity.iter().map(|part| part * part).sum()).max(1);
+    Some(velocity.map(|part| i32::try_from(-part * 1_000 / speed).unwrap_or(0)))
+}
+
 fn helm_burn(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
     ensure_hull_can_maneuver(ctx.w, hull)?;
     let raw = ctx.args.raw().trim();
     if raw.is_empty() {
         return Err(CmdError::msg(
-            "Usage: +helm/burn <mps2>,<ahead|astern|port|starboard|up|down> [<dur_ic_s>] [force], or +helm/burn <ax_mps2>,<ay_mps2>,<az_mps2> [<dur_ic_s>] [force]",
+            "Usage: +helm/burn <mps2>,<ahead|astern|port|starboard|up|down|brake> [<dur_ic_s>] [force], or +helm/burn <ax_mps2>,<ay_mps2>,<az_mps2> [<dur_ic_s>] [force]",
         ));
     }
 
@@ -3648,19 +3664,18 @@ fn helm_burn(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     })?;
     let axes: Vec<&str> = vec_token.split(',').map(str::trim).collect();
     let asked_mmps2: [i64; 3] = if let [accel, word] = axes.as_slice()
-        && let Some(way) = ShipWay::parse(word)
+        && let Some(way) = burn_way(ctx.w, hull, word)
     {
         let accel_mps2 = accel
             .parse::<i64>()
             .ok()
             .filter(|accel| (1..=100).contains(accel))
             .ok_or_else(|| CmdError::msg("Burn acceleration must be 1..=100 m/s²."))?;
-        way.direction(ship_attitude(ctx.w, hull))
-            .map(|thousandths| i64::from(thousandths) * accel_mps2)
+        way.map(|thousandths| i64::from(thousandths) * accel_mps2)
     } else {
         if axes.len() != 3 {
             return Err(CmdError::msg(
-                "Burn acceleration must be <accel>,<ahead|astern|port|starboard|up|down>, or three comma-separated integers: <ax>,<ay>,<az> (m/s²).",
+                "Burn acceleration must be <accel>,<ahead|astern|port|starboard|up|down|brake>, or three comma-separated integers: <ax>,<ay>,<az> (m/s²).",
             ));
         }
         let mut asked = [0_i64; 3];

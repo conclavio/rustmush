@@ -53,6 +53,7 @@ interface ManeuverRow {
   pitch_deg: number;
   velocity_kms?: [number, number, number];
   free_flight?: boolean;
+  guidance?: string;
   order: string;
 }
 
@@ -68,6 +69,7 @@ function flyRow(app: GameApp, row: ManeuverRow): void {
     emcon: "combat",
     yaw_deg: row.yaw_deg,
     pitch_deg: row.pitch_deg,
+    bridge: { seat: "helm", assigned: true, guidance: row.guidance ?? "manual", autopilot: null },
     ...(row.free_flight ? { mode: "free_flight" } : { mode: "bubble", fire: { lock_id: null, lock: null, mounts: [] } }),
   });
 }

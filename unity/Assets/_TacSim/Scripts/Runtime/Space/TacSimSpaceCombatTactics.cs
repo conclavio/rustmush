@@ -106,7 +106,8 @@ namespace TacSim.Space
         /// <summary>
         /// Review B-06: Server refuses `+helm/burn` inside an active space bubble; use `+helm/thrust` in bubble
         /// combat and `+helm/burn` in decoupled free flight. `way` is `ahead`, `astern`, `port`, `starboard`,
-        /// `up` or `down`: the server turns the word with the ship (Q-53-15).
+        /// `up` or `down`: the server turns the word with the ship (Q-53-15). A burn also takes `brake`,
+        /// against her course.
         /// </summary>
         public static string BuildSpaceManeuverCommand(string way, bool inFreeFlight) =>
             inFreeFlight ? $"+helm/burn 5,{way} 10" : $"+helm/thrust 500,{way}";

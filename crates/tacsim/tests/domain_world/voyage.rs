@@ -5103,9 +5103,16 @@ fn cl8b_the_helm_is_told_ways_relative_to_the_ship() {
             .iter()
             .filter(|row| (row["free_flight"] == true) == free)
         {
+            if let Some(mode) = row["guidance"].as_str() {
+                let _ = say(rig, &format!("+helm/guidance {mode}"));
+            }
             let order = row["order"].as_str().expect("an order");
             let out = say(rig, &format!("{order} force"));
             assert!(out.contains(told), "{row}: {out}");
+            // Brake is against her course in every mode.
+            if free && row["button"] == "brake" {
+                assert!(along(rig) < -0.999, "{row}: {}", along(rig));
+            }
         }
     };
     push(&mut rig, true);

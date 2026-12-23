@@ -254,7 +254,8 @@ opposite of the current velocity. Change both clients together.
 
 **Since CL.8b** the server turns the direction: `+helm/thrust` and `+helm/burn` take the words ahead,
 astern, port, starboard, up and down, and both clients send the words. This mended free flight too, where
-the buttons still pushed along the axes of the map.
+the buttons still pushed along the axes of the map. Brake there sends `+helm/burn 5,brake 10`, which the
+server turns against her course in every guidance mode.
 
 **Where.**
 [TacSimSpaceCombatTactics.cs:118](../../unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs#L118),

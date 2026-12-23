@@ -1111,7 +1111,7 @@ namespace TacSim.UI
         {
             if (_space == null) return false;
             OnCommandRequested?.Invoke(SpaceFliesFree
-                ? SpaceManeuverBurn("astern")
+                ? SpaceManeuverBurn("brake")
                 : TacSimSpaceCombatTactics.BuildBubbleBrakeCommand(_space.OwnVelocityUnityMps));
             return true;
         }
