@@ -351,6 +351,28 @@ pub fn rows(w: &World) -> impl Iterator<Item = &OwnedHull> {
         .flat_map(|book| book.owned.values().filter_map(Held::present))
 }
 
+/// **The craft whose register rows do not read and that `pilot` would otherwise trade from or
+/// command**, in hull order: the title is the economy's, so it still says whose they are. A ship
+/// they may only fly ([`may_take_out`]) is one when `helm_of` would have come to her first.
+pub(crate) fn dark_hulls_of(w: &World, pilot: ObjId) -> Vec<ObjId> {
+    use crate::port::coop::{Standing, helm_of, programme_titles};
+    let mut dark: Vec<ObjId> = book(w)
+        .into_iter()
+        .flat_map(|book| book.owned.iter())
+        .filter(|(hull, held)| held.present().is_none() && may_take_out(w, **hull, pilot))
+        .map(|(hull, _)| *hull)
+        .collect();
+    let commanded = dark.first().copied().filter(|hull| {
+        helm_of(w, pilot).is_none_or(|helm| {
+            helm.standing == Standing::Title
+                && *hull < helm.hull
+                && programme_titles(w, pilot).is_empty()
+        })
+    });
+    dark.retain(|hull| commanded == Some(*hull) || titled_for(w, *hull, pilot));
+    dark
+}
+
 /// **Every commissioned ship**, in hull order: what the carrier scans add after the programme
 /// and yard rows.
 #[must_use]
@@ -395,6 +417,15 @@ pub fn provenance(w: &World, order: u64) -> Option<&HullProvenance> {
 /// or to an organization the pilot `acts_for`.
 #[must_use]
 pub fn titled_for(w: &World, obj: ObjId, pilot: ObjId) -> bool {
+    titled_by(w, obj, pilot, mush_economy::acts_for)
+}
+
+/// Who acts for an organization: `mush_economy::acts_for`, or `mush_economy::acts_for_by_right`,
+/// which leaves out what staff may do for being staff.
+pub(crate) type ActsFor = fn(&World, ObjId, &PrincipalId) -> bool;
+
+/// [`titled_for`], with `acts_for` for a title that an organization holds.
+pub(crate) fn titled_by(w: &World, obj: ObjId, pilot: ObjId, acts_for: ActsFor) -> bool {
     let Some(asset) = w
         .module_state::<EconomyStore>()
         .and_then(|economy| economy.snapshot().asset(obj))
@@ -406,7 +437,7 @@ pub fn titled_for(w: &World, obj: ObjId, pilot: ObjId) -> bool {
     }
     match &asset.title_owner {
         PrincipalId::Object(owner) => *owner == pilot,
-        owner @ PrincipalId::Organization(_) => mush_economy::acts_for(w, pilot, owner),
+        owner @ PrincipalId::Organization(_) => acts_for(w, pilot, owner),
         _ => false,
     }
 }

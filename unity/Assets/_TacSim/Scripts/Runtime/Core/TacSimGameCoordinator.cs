@@ -410,6 +410,7 @@ namespace TacSim.Core
                 string safeId = MushProtocol.EscapeUnityRichText(safeToken);
                 if (isRock)
                 {
+                    if (RefusedAsMatchedAlready(safeToken)) return;
                     SpaceStage.NotifyApproachOrdered(safeToken);
                     RefreshOrbitalReadout();
                     if (Hud != null)
@@ -732,15 +733,18 @@ namespace TacSim.Core
                     if (profile == null) return;
                     _activeAvatarProfile = profile.Clone();
                     _activeAvatarPreset = _activeAvatarProfile.Archetype;
-                    _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
-                    _ownAvatarSent = true;
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
                     string wire = _activeAvatarProfile.ToWireSpec();
-                    if (_ws != null && _ws.IsConnected)
+                    _ownAvatarSent = _ws != null && _ws.IsConnected;
+                    if (_ownAvatarSent)
+                    {
+                        _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
                         ExecutePlayerCommand($"+avatar/set {wire}");
-                    else
-                        Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved customized look locally (connect to sync with other players).");
+                        return;
+                    }
+                    Hud.CharacterSheet.AdoptServerAvatar(_activeAvatarProfile, string.Empty);
+                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved customized look locally (connect to sync with other players).");
                 };
                 Hud.CharacterSheet.OnAvatarProfileResetRequested += () =>
                 {
@@ -770,7 +774,6 @@ namespace TacSim.Core
                 {
                     if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
                     {
-                        _awaitingAppendedTradePage = false;
                         _ws.SendPanelSubscribe("port.trade");
                     }
                     else
@@ -1183,8 +1186,11 @@ namespace TacSim.Core
             if (look != null)
                 look.SaveLocal(characterId);
             else
+            {
                 TacSimAvatarProfile.ClearLocal(characterId);
-            look ??= TacSimAvatarProfile.CreateDefault();
+                look = TacSimAvatarProfile.CreateDefault();
+                Hud?.SelectAvatar(look.Archetype);
+            }
             if (Hud?.CharacterSheet != null && !Hud.CharacterSheet.AdoptServerAvatar(look, storedWire)) return;
             _activeAvatarProfile = look;
             _activeAvatarPreset = look.Archetype;
@@ -1192,13 +1198,19 @@ namespace TacSim.Core
         }
 
         /// <summary>
-        /// The server holds no look for this character: the one picked at login or saved here stays, and goes to
-        /// the server once.
+        /// The server holds no look for this character. One picked at login stays, and goes to the server once. One
+        /// that the server held before was reset, perhaps on another device, and goes here as well.
         /// </summary>
-        private void SendOwnAvatarOnce()
+        private void AnswerNoStoredAvatar(string characterId)
         {
+            if (_ownAvatarSent) return;
+            if (Hud?.CharacterSheet != null && !Hud.CharacterSheet.HasUnsentAvatar)
+            {
+                AdoptOwnAvatar(null, characterId);
+                return;
+            }
             string wire = (Hud?.CharacterSheet?.CommittedAvatarProfile ?? _activeAvatarProfile).ToWireSpec();
-            if (_ownAvatarSent || wire == TacSimAvatarProfile.CreateDefault().ToWireSpec()) return;
+            if (wire == TacSimAvatarProfile.CreateDefault().ToWireSpec()) return;
             if (Hud?.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
             _ownAvatarSent = true;
             string line = $"+avatar/set {wire}";
@@ -1276,7 +1288,9 @@ namespace TacSim.Core
         // Review B-150 / B-154: Coordinator-level commit-paced batch queue for turnaround buys.
         private readonly TacSimBatchCommandQueue _coordinatorBatchQueue = new TacSimBatchCommandQueue();
         public TacSimBatchCommandQueue CoordinatorBatchQueueForTests => _coordinatorBatchQueue;
-        private bool _awaitingAppendedTradePage;
+        // The highest listing id that a further market page was asked after; 0 when none was. Every such page
+        // lies below it, one that is answered twice included.
+        private ulong _tradePageAskedAfter;
         private float _lastVisibleCommandUnscaled = -100f;
         private readonly Dictionary<string, PendingSysQueryWindow> _pendingSysQueries =
             new Dictionary<string, PendingSysQueryWindow>(StringComparer.Ordinal);
@@ -1399,7 +1413,6 @@ namespace TacSim.Core
                 _pendingPostTradeRefreshAt = -1f;
                 if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
                 {
-                    _awaitingAppendedTradePage = false;
                     _ws.SendPanelSubscribe("port.trade");
                 }
             }
@@ -2099,8 +2112,18 @@ namespace TacSim.Core
 
         private void HandleCycleTarget() => HandleCycleTargetDirection(1);
 
+        /// <summary>The server charges 12 m/s for an approach and drops the match, even for the rock that is
+        /// matched already, so a click on that rock only says so (B-321).</summary>
+        private bool RefusedAsMatchedAlready(string rockId)
+        {
+            if (SpaceStage == null || !SpaceStage.IsVelocityMatchedToRock(rockId)) return false;
+            Hud?.FloatingCallouts?.ShowCallout($"ALREADY MATCHED TO ROCK {rockId.ToUpperInvariant()}", new Color(1f, 0.80f, 0.32f, 1f), 1.4f);
+            return true;
+        }
+
         private bool TryOrderSpaceRockApproach(string safeId)
         {
+            if (RefusedAsMatchedAlready(safeId)) return false;
             if (SpaceStage != null && SpaceStage.IsHullWrecked)
             {
                 Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
@@ -2650,7 +2673,7 @@ namespace TacSim.Core
                             () => SpaceStage.TriggerDockingAbort(),
                             action1Interactable: !ownSpaceWrecked && dock.VzMmps > 0,
                             action2Interactable: !ownSpaceWrecked,
-                            action3Interactable: true);
+                            action3Interactable: !SpaceStage.IsDockingTapeWithServer);
                     }
                     else if (SpaceStage?.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
                     {
@@ -3353,7 +3376,7 @@ namespace TacSim.Core
             _navWalker.Cancel();
             _nextMoveStepAllowedAt = 0f;
             _currentHullBadge = "NO CHARTER";
-            _awaitingAppendedTradePage = false;
+            _tradePageAskedAfter = 0;
             _lastAutoTradeRefreshAt = -10f;
             ClearAllBatchQueues();
 
@@ -3474,10 +3497,11 @@ namespace TacSim.Core
                 _ownAvatarSent = false;
                 _activeAvatarPreset = avatar;
                 _activeAvatarProfile = TacSimAvatarProfile.LoadLocalOrDefault(avatar, chosen.Key);
+                bool pickedNow = _activeAvatarProfile.Archetype != avatar || !TacSimAvatarProfile.HasLocal(chosen.Key);
                 if (_activeAvatarProfile.Archetype != avatar)
                     _activeAvatarProfile.SwitchArchetype(avatar);
                 Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                Hud.CharacterSheet?.SetAvatarProfile(_activeAvatarProfile, markSynced: false);
+                Hud.CharacterSheet?.AdoptServerAvatar(_activeAvatarProfile, pickedNow ? string.Empty : _activeAvatarProfile.ToWireSpec());
                 Hud.CharacterSheet?.SetPilotContext(chosen.Name, "Ceres Freeport", _currentHullBadge, ActiveStage, avatar);
                 await _ws.ConnectAsync(session, chosen.Key, resetResume: true);
                 Hud.SetConnectionBadge(_ws.State);
@@ -4057,7 +4081,6 @@ namespace TacSim.Core
                     if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade") &&
                         (TradeState == null || TradeState.Listings.Count == 0))
                     {
-                        _awaitingAppendedTradePage = false;
                         _ws.SendPanelSubscribe("port.trade");
                     }
 
@@ -4750,7 +4773,6 @@ namespace TacSim.Core
 
         private void OpenVisualTradeTerminal(string title, bool openSailingTab)
         {
-            _awaitingAppendedTradePage = false;
             Hud.OpenTradeAndSailingModal(title, openSailingTab);
             TradeState.NotifyMarketRefreshRequested();
             if ((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests)
@@ -4776,7 +4798,6 @@ namespace TacSim.Core
 
         private void RequestPortTradeRefresh()
         {
-            _awaitingAppendedTradePage = false;
             if (_ws == null || !_ws.IsConnected)
                 return;
 
@@ -4797,10 +4818,28 @@ namespace TacSim.Core
         {
             if (_ws == null || !_ws.IsConnected || !_ws.HasAdvertisedPanel("port.trade"))
                 return;
-            _awaitingAppendedTradePage = true;
+            _tradePageAskedAfter = Math.Max(_tradePageAskedAfter, afterListingId);
             var p = JsonNode.NewObject();
             p["after"] = JsonNode.FromLong((long)afterListingId);
             _ws.SendPanelSubscribe("port.trade", p);
+        }
+
+        /// <summary>
+        /// Whether a trade frame is a further page that was asked for. The server lists from the newest
+        /// listing down, so that page holds only ids below its cursor. The reply to a refresh does not.
+        /// </summary>
+        private bool IsFurtherTradePage(JsonNode data)
+        {
+            var rows = data?["listings"].AsArray();
+            if (_tradePageAskedAfter == 0 || TradeState == null || rows == null) return false;
+            if (!string.Equals(data.Str("venue", string.Empty), TradeState.ActiveVenue, StringComparison.Ordinal))
+            {
+                _tradePageAskedAfter = 0;
+                return false;
+            }
+            foreach (var row in rows)
+                if ((ulong)Math.Max(0L, row.Long("id", 0)) >= _tradePageAskedAfter) return false;
+            return true;
         }
 
         private static bool TryResolveVendorShopInfo(string npcName, out string shopTitle, out string[] preferredGoods)
@@ -4898,7 +4937,7 @@ namespace TacSim.Core
             for (int i = 0; i < listings.Count; i++)
             {
                 var row = listings[i];
-                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
+                if (row == null || row.IsWantedBid || row.SoldWhole || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
                     continue;
                 string code = TacSimTradeAndShipState.CanonicalGoodSlug(row.GoodCode);
                 if (string.IsNullOrEmpty(code))
@@ -4914,7 +4953,6 @@ namespace TacSim.Core
 
         private void OpenVendorShop(string title, TacSimHudController.ExchangeListingFilter defaultFilter, int suggestedQty)
         {
-            _awaitingAppendedTradePage = false;
             Hud.OpenVendorShopModal(title, defaultFilter, suggestedQty);
             TradeState.NotifyMarketRefreshRequested();
             if (_ws == null || !_ws.IsConnected)
@@ -4947,7 +4985,6 @@ namespace TacSim.Core
             ExecutePlayerCommand(atomicCmd);
             if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
             {
-                _awaitingAppendedTradePage = false;
                 _ws.SendPanelSubscribe("port.trade");
                 _pendingPostTradeRefreshAt = Time.unscaledTime + 0.55f;
             }
@@ -4963,7 +5000,6 @@ namespace TacSim.Core
             ExecutePlayerCommand(sellCmd);
             if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
             {
-                _awaitingAppendedTradePage = false;
                 _ws.SendPanelSubscribe("port.trade");
                 _pendingPostTradeRefreshAt = Time.unscaledTime + 0.55f;
             }
@@ -5240,10 +5276,7 @@ namespace TacSim.Core
                 if (MushProtocol.TryValidateSafeCommandToken(rawRock, out string validRock))
                 {
                     string rId = validRock.ToUpperInvariant();
-                    // Review B-94: Never re-send `+helm/approach` for a rock we are already velocity-matched to,
-                    // since the server burns 12 m/s dV and drops `matched_rock = None`.
-                    if (SpaceStage != null && SpaceStage.HasClusterMiningTelemetry && SpaceStage.IsVelocityMatchedToRock(rId))
-                        return;
+                    if (RefusedAsMatchedAlready(rId)) return;
                     if (Audio != null) Audio.PlayUiClick();
                     SpaceStage.NotifyApproachOrdered(rId);
                     RefreshOrbitalReadout();
@@ -5820,6 +5853,9 @@ namespace TacSim.Core
                 {
                     _navWalker.Cancel();
                     _pendingLeaveShipAtAirlock = false;
+                    // Going ashore forgot the hull, and the server pushes no space frame at boarding (B-324).
+                    if (!firstSync && _ws != null && _ws.HasAdvertisedPanel("space.cockpit"))
+                        _ws.SendPanelSubscribe("space.cockpit");
                 }
                 else
                 {
@@ -5950,6 +5986,7 @@ namespace TacSim.Core
                 if (!firstSync && wasAboard)
                     Audio?.PlayAirlockCycle();
                 SpaceStage?.StopDockingSession();
+                SpaceStage?.ClearHullState();
                 Player.IsSeatedAtHelm = false;
                 _serverStationRoomEntry = matchedStationEntry;
                 _serverShipCompartment = null;
@@ -6003,7 +6040,6 @@ namespace TacSim.Core
                     matchedStationEntry.IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (isBerthGalleryRoom && _ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
                 {
-                    _awaitingAppendedTradePage = false;
                     _ws.SendPanelSubscribe("port.trade");
                 }
 
@@ -6439,7 +6475,6 @@ namespace TacSim.Core
                     (Time.unscaledTime - _lastAutoTradeRefreshAt) >= 0.6f)
                 {
                     _lastAutoTradeRefreshAt = Time.unscaledTime;
-                    _awaitingAppendedTradePage = false;
                     _ws.SendPanelSubscribe("port.trade");
                 }
             }
@@ -6589,6 +6624,15 @@ namespace TacSim.Core
                 if (Hud.IsModalOpen) Hud.AppendModalResponseLine(theirDisp, playerText: true);
                 if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
                 else StationWorld?.AppendBoardLine(plainLine);
+                return;
+            }
+
+            // No desk reads a help page. The open trade terminal shows it in a view of its own.
+            if (serverLine && Hud.TryShowTradeHelp(plainLine))
+            {
+                Hud.AppendLogLine(!string.IsNullOrEmpty(richMarkup)
+                    ? $"<color=#BBD8EE>{richMarkup}</color>"
+                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
                 return;
             }
 
@@ -6803,7 +6847,6 @@ namespace TacSim.Core
             if (!string.IsNullOrEmpty(selfId))
                 _pendingAvatarCharacterKey = selfId;
 
-            // `null` in a keyframe says only that no look is stored. A reset arrives in `updates`.
             if (data.ContainsKey("self_avatar"))
             {
                 var selfNode = data["self_avatar"];
@@ -6811,7 +6854,7 @@ namespace TacSim.Core
                 if (!string.IsNullOrEmpty(selfSpec) && TacSimAvatarProfile.TryParse(selfSpec, out var parsedSelf))
                     AdoptOwnAvatar(parsedSelf, selfId);
                 else
-                    SendOwnAvatarOnce();
+                    AnswerNoStoredAvatar(selfId);
             }
 
             var avatarsMap = data["avatars"]?.AsObject();
@@ -6923,8 +6966,7 @@ namespace TacSim.Core
                     break;
                 case "port.trade":
                 {
-                    bool append = _awaitingAppendedTradePage;
-                    _awaitingAppendedTradePage = false;
+                    bool append = IsFurtherTradePage(data);
                     bool prevUnderWayFeed = TradeState != null && TradeState.HasActiveVoyage;
                     bool prevDockedFeed = _hullIsDocked;
                     TradeState?.ApplyPortTradeFeed(data, appendPage: append);

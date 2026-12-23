@@ -36,6 +36,7 @@
     type StorefrontBundleSpec,
     type StorefrontGoodSpec,
   } from "$lib/content/storefront-bundle";
+  import type { InworldQuickCreateAction } from "$lib/content/inworld-shortcuts";
   import type { CatalogData } from "$lib/content/store";
   import { fullRepoPath, type StagedWorkspaceFile } from "$lib/content/workspace-pr";
 
@@ -87,6 +88,7 @@
     onSubmitStorefront,
     onClose,
     initialDomain = "station",
+    place = null,
     catalog,
     stagedFiles = [],
   }: {
@@ -94,6 +96,8 @@
     onSubmitStorefront?: (spec: StorefrontBundleSpec) => void | Promise<void>;
     onClose: () => void;
     initialDomain?: WizardDomain;
+    /** The room, port or unit that the wizard was opened for. */
+    place?: InworldQuickCreateAction | null;
     catalog?: CatalogData;
     stagedFiles?: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath">>;
   } = $props();
@@ -558,11 +562,21 @@
     lookShortCode = badgeChars || "UNT";
     lookSpriteKind =
       unit.class === "walker" ? "walker" : unit.class === "drone" ? "drone" : "vehicle";
-    if (unit.sections && unit.sections.length > 0) {
-      lookSectionsText = unit.sections.join(", ");
-    }
-    if (unit.weapon_slots && unit.weapon_slots.length > 0) {
-      lookWeaponsText = unit.weapon_slots.join(", ");
+    // Also when the unit has none: the text in the boxes is another unit's.
+    lookSectionsText = (unit.sections ?? []).join(", ");
+    lookWeaponsText = (unit.weapon_slots ?? []).join(", ");
+  }
+
+  function startAt(at: InworldQuickCreateAction): void {
+    if (domain === "storefront") {
+      syncStationDefaults(at.stationSlug);
+      sfPortId = at.portId || sfPortId;
+      sfRoomId = at.roomId || sfRoomId;
+    } else if (domain === "quest") {
+      questStationPackId = at.stationPackId;
+      questRoomEntry = at.roomId;
+    } else if (domain === "look") {
+      prefillLookFromUnit(at.unitId);
     }
   }
 
@@ -644,6 +658,7 @@
       unofferedReason = UNOFFERED_WIZARDS[initialDomain as UnofferedWizard];
     } else if (initialDomain !== "station") {
       switchDomain(initialDomain);
+      if (place) startAt(place);
     }
   });
 
@@ -685,7 +700,7 @@
           unitId: lookUnitId.trim() || undefined,
           shortCode: lookShortCode.trim() || undefined,
           sections: sections.length > 0 ? sections : undefined,
-          weaponSlots: weaponSlots.length > 0 ? weaponSlots : undefined,
+          weaponSlots,
           spriteKind: lookSpriteKind,
           includeStarterSprites: lookIncludeSprites,
         }),

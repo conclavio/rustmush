@@ -84,6 +84,9 @@ namespace TacSim.UI
         private readonly List<PaletteEntry> _allEntries = new List<PaletteEntry>(256);
         private readonly List<ServerCommandInfo> _serverCommands = new List<ServerCommandInfo>(160);
         private readonly List<int> _filteredIndices = new List<int>(256);
+        /// <summary>The typed line itself, offered beside the matches. Its place in `_filteredIndices` is SendAsTyped.</summary>
+        private PaletteEntry _typedEntry;
+        private const int SendAsTyped = -1;
         private int _selectedCursor;
 
         private StationWorldController _station;
@@ -96,19 +99,21 @@ namespace TacSim.UI
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
-        public int FilteredMatchCount => _filteredIndices.Count;
+        public int FilteredMatchCount => _filteredIndices.Count - (_filteredIndices.Contains(SendAsTyped) ? 1 : 0);
+        private PaletteEntry FilteredEntry(int row) =>
+            _filteredIndices[row] == SendAsTyped ? _typedEntry : _allEntries[_filteredIndices[row]];
         public int ServerCommandCount => _serverCommands.Count;
         public int SelectedIndex => _selectedCursor;
         public string SelectedEntryTitle =>
             (_selectedCursor >= 0 && _selectedCursor < _filteredIndices.Count)
-                ? _allEntries[_filteredIndices[_selectedCursor]].Title
+                ? FilteredEntry(_selectedCursor).Title
                 : string.Empty;
 
         public List<string> GetFilteredTitlesSnapshot()
         {
             var list = new List<string>(_filteredIndices.Count);
             for (int i = 0; i < _filteredIndices.Count; i++)
-                list.Add(_allEntries[_filteredIndices[i]].Title);
+                list.Add(FilteredEntry(i).Title);
             return list;
         }
 
@@ -116,7 +121,7 @@ namespace TacSim.UI
         {
             var list = new List<string>(_filteredIndices.Count);
             for (int i = 0; i < _filteredIndices.Count; i++)
-                list.Add(_allEntries[_filteredIndices[i]].Subtitle);
+                list.Add(FilteredEntry(i).Subtitle);
             return list;
         }
 
@@ -218,11 +223,13 @@ namespace TacSim.UI
         };
 
         /// <summary>
-        /// Case-insensitive multi-token fuzzy score: returns &gt;= 0 when every whitespace-separated
-        /// query token matches as a substring or ordered subsequence (higher = stronger match), or -1 if unmatched.
+        /// Case-insensitive multi-token fuzzy score: returns &gt;= 0 when every whitespace-separated query token is
+        /// in the haystack, or is spelled in order by letters of the title (higher = stronger match), or -1 if
+        /// unmatched. `loose` says that a token was only spelled that way.
         /// </summary>
-        public static int ScoreFuzzyMatch(string haystackLower, string rawQuery)
+        public static int ScoreFuzzyMatch(string haystackLower, string titleLower, string rawQuery, out bool loose)
         {
+            loose = false;
             if (string.IsNullOrWhiteSpace(rawQuery)) return 100;
             if (string.IsNullOrEmpty(haystackLower)) return -1;
 
@@ -240,21 +247,13 @@ namespace TacSim.UI
 
                 // Ordered subsequence fallback (e.g. "shor" -> "ship orders")
                 int hi = 0;
-                int matched = 0;
                 for (int ci = 0; ci < tok.Length; ci++)
                 {
-                    char c = tok[ci];
-                    while (hi < haystackLower.Length && haystackLower[hi] != c)
-                        hi++;
-                    if (hi >= haystackLower.Length)
-                        return -1;
-                    matched++;
-                    hi++;
+                    hi = titleLower.IndexOf(tok[ci], hi) + 1;
+                    if (hi == 0) return -1;
                 }
-                if (matched == tok.Length)
-                    totalScore += 25;
-                else
-                    return -1;
+                loose = true;
+                totalScore += 25;
             }
             return totalScore;
         }
@@ -789,7 +788,7 @@ namespace TacSim.UI
                     string lbl = string.IsNullOrEmpty(b.Label) ? safeId : b.Label;
                     if (b.IsRock)
                     {
-                        if (dryDv) continue;
+                        if (dryDv || _space.IsVelocityMatchedToRock(safeId)) continue;
                         string rockCmd = $"+helm/approach {safeId}";
                         _allEntries.Add(new PaletteEntry(
                             "SPACE ROCK",
@@ -947,7 +946,8 @@ namespace TacSim.UI
                     _allEntries.Add(new PaletteEntry("SPACE HELM", "Align Prograde [O]", proCmd, () => OnCommandRequested?.Invoke(proCmd), "prograde align attitude slew nose"));
                     _allEntries.Add(new PaletteEntry("SPACE HELM", "Flip Retrograde [B]", retroCmd, () => OnCommandRequested?.Invoke(retroCmd), "retrograde flip brake attitude slew"));
                 }
-                _allEntries.Add(new PaletteEntry("SPACE HELM", "Decouple Inertial Flight [U]", "+helm/decouple", () => OnCommandRequested?.Invoke("+helm/decouple"), "decouple newtonian drift free flight"));
+                if (!_space.IsInActiveSpaceBubble())
+                    _allEntries.Add(new PaletteEntry("SPACE HELM", "Decouple Inertial Flight [U]", "+helm/decouple", () => OnCommandRequested?.Invoke("+helm/decouple"), "decouple newtonian drift free flight"));
 
                 int laserMountCount = 0;
                 for (int mi = 0; mi < _space.FireMounts.Count; mi++)
@@ -956,13 +956,15 @@ namespace TacSim.UI
                         laserMountCount++;
                 }
                 _allEntries.Add(new PaletteEntry("SPACE", "Tactical Sensor Scan [R]", "+tac/scan", () => OnCommandRequested?.Invoke("+tac/scan"), "scan ping radar contacts"));
-                if (_space.FireMounts.Count == 0 || laserMountCount > 0)
+                // The server takes the point-defense modes only in a combat bubble, and free flight only outside one.
+                if (_space.BubbleActionsAllowed)
                 {
-                    _allEntries.Add(new PaletteEntry("SPACE", "Laser Offense Mode", "+tac/pdc offense", () => OnCommandRequested?.Invoke("+tac/pdc offense"), "laser offense attack fire mode pdc"));
+                    if (_space.FireMounts.Count == 0 || laserMountCount > 0)
+                        _allEntries.Add(new PaletteEntry("SPACE", "Laser Offense Mode", "+tac/pdc offense", () => OnCommandRequested?.Invoke("+tac/pdc offense"), "laser offense attack fire mode pdc"));
+                    _allEntries.Add(new PaletteEntry("SPACE", "PDC Manual Mode [P]", "+tac/pdc manual", () => OnCommandRequested?.Invoke("+tac/pdc manual"), "pdc manual defense control"));
+                    _allEntries.Add(new PaletteEntry("SPACE", "All Lasers Point Defense", "+tac/pdc point", () => OnCommandRequested?.Invoke("+tac/pdc point"), "pdc point defense intercept torpedoes"));
+                    _allEntries.Add(new PaletteEntry("SPACE", "PDC Auto Mode [Shift+P]", "+tac/pdc auto", () => OnCommandRequested?.Invoke("+tac/pdc auto"), "pdc auto defense"));
                 }
-                _allEntries.Add(new PaletteEntry("SPACE", "PDC Manual Mode [P]", "+tac/pdc manual", () => OnCommandRequested?.Invoke("+tac/pdc manual"), "pdc manual defense control"));
-                _allEntries.Add(new PaletteEntry("SPACE", "All Lasers Point Defense", "+tac/pdc point", () => OnCommandRequested?.Invoke("+tac/pdc point"), "pdc point defense intercept torpedoes"));
-                _allEntries.Add(new PaletteEntry("SPACE", "PDC Auto Mode [Shift+P]", "+tac/pdc auto", () => OnCommandRequested?.Invoke("+tac/pdc auto"), "pdc auto defense"));
                 string nextEmcon = TacSimSpaceCombatTactics.NextSpaceEmconPosture(_space.EmconPosture);
                 string emconCmd = $"+helm/emcon {nextEmcon}";
                 _allEntries.Add(new PaletteEntry("SPACE", $"Cycle EMCON to {nextEmcon.ToUpperInvariant()}", emconCmd, () => OnCommandRequested?.Invoke(emconCmd), $"emcon stealth radar {nextEmcon}"));
@@ -1510,7 +1512,9 @@ namespace TacSim.UI
                             _allEntries.Add(new PaletteEntry(
                                 "TRADE",
                                 $"Sell Cargo (~{cr}cr) at Exchange",
-                                $"{localPay.ItemSummary} — Funded bids ready at {localPay.DestinationLabel} Exchange",
+                                _trade.HasMarketBulletin
+                                    ? $"{localPay.ItemSummary} — Funded bids in the daily bulletin at {localPay.DestinationLabel} Exchange"
+                                    : $"{localPay.ItemSummary} — Reference prices at {localPay.DestinationLabel} Exchange, no bid was read",
                                 () => OnCommandRequested?.Invoke("ui:open_exchange"),
                                 $"sell cargo payday exchange market {localPay.DestinationLabel} {localPay.ItemSummary}"));
                         }
@@ -1678,10 +1682,10 @@ namespace TacSim.UI
                 _allEntries.Add(new PaletteEntry("SOLAR PORT", $"Chart & Plan: {label}", $"Inspect {slug} in Solar Orrery [M]", () => OnInspectSolarPortRequested?.Invoke(slug)));
             }
 
-            // 4b. Staff Content Studio & Builder Workbench (`[F8]`)
+            // 4b. Staff Content Studio & Builder Workbench (`[Shift+F8]`)
             _allEntries.Add(new PaletteEntry(
                 "STUDIO",
-                "Open Content Studio [F8]",
+                "Open Content Studio [Shift+F8]",
                 "Visual editor for stations, NPCs, storefronts, ships, units, components & PR workspace",
                 () => TacSimContentStudioModal.ActiveInstance?.SetStudioOpen(true),
                 "content studio editor builder station layout npc storefront ship unit component pr json f8"));
@@ -1739,20 +1743,30 @@ namespace TacSim.UI
         public void SetQuery(string query)
         {
             _filteredIndices.Clear();
-            var scored = new List<(int idx, int score)>(_allEntries.Count);
+            var scored = new List<(int idx, int score, bool loose)>(_allEntries.Count);
             for (int i = 0; i < _allEntries.Count; i++)
             {
-                int s = ScoreFuzzyMatch(_allEntries[i].SearchBlob, query);
+                int s = ScoreFuzzyMatch(_allEntries[i].SearchBlob, _allEntries[i].Title.ToLowerInvariant(), query, out bool loose);
                 if (s >= 0)
-                    scored.Add((i, s));
+                    scored.Add((i, s, loose));
             }
             scored.Sort((a, b) =>
             {
-                int c = b.score.CompareTo(a.score);
+                int c = a.loose.CompareTo(b.loose);
+                if (c == 0) c = b.score.CompareTo(a.score);
                 return c != 0 ? c : a.idx.CompareTo(b.idx);
             });
             for (int i = 0; i < scored.Count; i++)
                 _filteredIndices.Add(scored[i].idx);
+
+            // The typed line can always be sent: the last row in sight, or the first when no entry holds its words.
+            string typed = (query ?? string.Empty).Trim();
+            if (typed.Length > 0 && !MushProtocol.ContainsControlChars(typed))
+            {
+                _typedEntry = new PaletteEntry("SEND", $"Send as typed: {typed}", "Send this line to the server", () => OnCommandRequested?.Invoke(typed));
+                bool held = scored.Count > 0 && !scored[0].loose;
+                _filteredIndices.Insert(held ? Mathf.Min(scored.Count, MaxVisibleRows - 1) : 0, SendAsTyped);
+            }
 
             _selectedCursor = _filteredIndices.Count > 0 ? 0 : -1;
             RefreshRowVisuals();
@@ -1775,18 +1789,9 @@ namespace TacSim.UI
         {
             if (_selectedCursor >= 0 && _selectedCursor < _filteredIndices.Count && _selectedCursor < MaxVisibleRows)
             {
-                var entry = _allEntries[_filteredIndices[_selectedCursor]];
+                var entry = FilteredEntry(_selectedCursor);
                 SetOpen(false);
                 entry.Execute?.Invoke();
-                return true;
-            }
-
-            // Fallback: if the user typed a direct MUSH command not in the catalog, dispatch it cleanly
-            string raw = _searchInput != null ? _searchInput.text.Trim() : string.Empty;
-            if (!string.IsNullOrWhiteSpace(raw) && !MushProtocol.ContainsControlChars(raw))
-            {
-                SetOpen(false);
-                OnCommandRequested?.Invoke(raw);
                 return true;
             }
             return false;
@@ -1809,7 +1814,7 @@ namespace TacSim.UI
                 var row = _rowPool[i];
                 if (i < shown)
                 {
-                    var e = _allEntries[_filteredIndices[i]];
+                    var e = FilteredEntry(i);
                     row.MatchedIndex = _filteredIndices[i];
                     bool selected = i == _selectedCursor;
                     row.Background.color = selected
@@ -1853,8 +1858,9 @@ namespace TacSim.UI
             if (_footerText != null)
             {
                 string srvNote = _serverCommands.Count > 0 ? $" (+{_serverCommands.Count} live cmds)" : string.Empty;
-                _footerText.text = shown > 0
-                    ? $"Showing {shown} of {_filteredIndices.Count} matches{srvNote}  |  [Up/Down] Select  [Enter] Execute  [Esc] Close"
+                int matches = FilteredMatchCount;
+                _footerText.text = matches > 0
+                    ? $"Showing {Mathf.Min(shown, matches)} of {matches} matches{srvNote}  |  [Up/Down] Select  [Enter] Execute  [Esc] Close"
                     : "No preset match — press [Enter] to send directly to mushd, or [Esc] to close";
             }
         }

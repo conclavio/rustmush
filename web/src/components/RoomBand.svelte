@@ -50,6 +50,8 @@
   }
 
   const band = $derived(roomBand(app.roomView, app.screens.exits));
+  /** A passenger or a hand for hire is marked too, and is no quest. */
+  const QUEST_MARKERS: ReadonlySet<string> = new Set(["turn_in", "available", "in_progress"]);
 
   const roomNpcAddress = $derived.by(() =>
     extractActiveRoomNpcChips(
@@ -267,7 +269,7 @@
         {/if}
       </button>
     {/each}
-    {#if sortedRoomMarkers.length === 0 && (app.quests?.active?.length ?? 0) === 0}
+    {#if !sortedRoomMarkers.some((m) => QUEST_MARKERS.has(m.marker)) && (app.quests?.active?.length ?? 0) === 0}
       {#if app.quests?.nextGuidedOffer}
         {@const nextOffer = app.quests.nextGuidedOffer}
         <button

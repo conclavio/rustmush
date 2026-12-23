@@ -5,7 +5,7 @@
 [[allow]]
 head = "+roll"
 switch = "last"
-reason = "KNOWN DEAD END (found by TS.7): both clients' dice screens bind a key to `+roll/last`, and `+roll` declares no switches, so dispatch answers `Unknown switch \"/last\" for +roll.` Owed: give `+roll` a `/last` switch or drop the key, then remove this row."
+reason = "KNOWN DEAD END (found by TS.7): the web's dice screen binds a key to `+roll/last`, and `+roll` declares no switches, so dispatch answers `Unknown switch \"/last\" for +roll.` The terminal dropped its key (B-478). Owed: drop the web's, take the verb off both clients' allowlists, then remove this row."
 
 [[allow]]
 head = "+act"
@@ -62,10 +62,6 @@ reason = "a works recipe label (`ECCM pods`, recipes-v2.json) in the web works p
 [[allow]]
 head = "ECM"
 reason = "a works recipe label (`ECM pods`, recipes-v2.json) in the web works picker (48e L8, clients:G11), not a line the client sends"
-
-[[allow]]
-head = "NPC"
-reason = "the first word of rules card titles (`NPC Field Orders & Lapse`) in rulesCards.ts, not a command"
 
 [[allow]]
 head = "ETA"

@@ -1596,6 +1596,16 @@ where
 }
 
 impl RulesPack {
+    /// Whether an entry of this pack goes into the definition catalog
+    /// ([`crate::definitions::CONTENT_KINDS`]).
+    #[must_use]
+    pub fn holds_catalog_kinds(&self) -> bool {
+        self.pack
+            .entries()
+            .values()
+            .any(|entry| crate::definitions::CONTENT_KINDS.contains(&entry.kind().as_str()))
+    }
+
     /// The one constructor, and therefore the one place the invariants live.
     ///
     /// It does **not** verify the declared digest: [`load_pack`] does that, because

@@ -396,8 +396,7 @@ pub fn refusal(w: &World, who: ObjId, gate: Gate) -> Option<String> {
             carrier, since_ic, ..
         } = record.location
     {
-        let due = since_ic.saturating_add(i64::from(super::config(w).captive_bound_s));
-        let left = due - w.world_ic_now().at;
+        let left = captive_bound_ic(w, since_ic) - w.world_ic_now().at;
         return (left > 0).then(|| {
             HELD_BOUND
                 .replace("{carrier}", &crate::port::coop::name_of(w, carrier))
@@ -406,6 +405,12 @@ pub fn refusal(w: &World, who: ObjId, gate: Gate) -> Option<String> {
     }
     let hold = record.hold()?;
     refusal_for(w, &hold, gate)
+}
+
+/// **The IC moment from which a captive taken at `since_ic` may ask for extraction** (Q-42-8).
+#[must_use]
+pub(crate) fn captive_bound_ic(w: &World, since_ic: i64) -> i64 {
+    since_ic.saturating_add(i64::from(super::config(w).captive_bound_s))
 }
 
 /// **A captive's extraction before the bound** (doc 42 cut CR.3, Q-42-8): `{carrier}`, `{h}`.
@@ -1773,46 +1778,56 @@ pub(crate) fn hours(seconds: i64) -> i64 {
     seconds.max(0).saturating_add(3_599) / 3_600
 }
 
+/// **Whether `who` may ask for extraction now**: their record and the port they would be set down
+/// at. `+sortie/extract` and `port.fleet` both ask it.
+///
+/// # Errors
+///
+/// The refusal line.
+pub(crate) fn extraction_open(
+    w: &World,
+    who: ObjId,
+) -> Result<(&CrewRecord, &'static crate::ic_return::IcPort), String> {
+    // Doc 42 Q-42-2: a captive asks only after the bound (cut CR.3 opens it).
+    if let Some(line) = refusal(w, who, Gate::Extract) {
+        return Err(line);
+    }
+    let record = crew_of(w, who).ok_or(NOT_STRANDED)?;
+    let port = destination(w, who).ok_or(crate::ic_return::NO_CORRIDOR)?;
+    if let Some(coming) = &record.extraction {
+        let name = crate::ic_return::PORTS
+            .iter()
+            .find(|known| known.id == coming.port.as_str())
+            .map_or(coming.port.as_str(), |known| known.name);
+        let left = coming.due_ic - w.world_ic_now().at;
+        return Err(ALREADY_COMING
+            .replace("{port}", name)
+            .replace("{h}", &hours(left).to_string()));
+    }
+    if !may_extract(w, who, record) {
+        return Err(NOT_STRANDED.to_owned());
+    }
+    if w.world_timeline().is_frozen() {
+        return Err("World time is frozen; ask again once it resumes.".to_owned());
+    }
+    Ok((record, port))
+}
+
 /// **`+sortie/extract`** (Q-CF-39): ask for extraction (this module's head).
 ///
 /// # Errors
 ///
 /// The refusal line.
 pub(crate) fn extract_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    // Doc 42 Q-42-2: a captive asks only after the bound (cut CR.3 opens it).
-    gate(ctx, Gate::Extract)?;
     let actor = ctx.actor;
-    let record = crew_of(ctx.w, actor)
-        .cloned()
-        .ok_or_else(|| CmdError::msg(NOT_STRANDED))?;
-    let port =
-        destination(ctx.w, actor).ok_or_else(|| CmdError::msg(crate::ic_return::NO_CORRIDOR))?;
+    let (record, port) = extraction_open(ctx.w, actor).map_err(CmdError::msg)?;
+    let mut next = record.clone();
     let now = ctx.w.world_ic_now().at;
-    if let Some(coming) = &record.extraction {
-        let name = crate::ic_return::PORTS
-            .iter()
-            .find(|known| known.id == coming.port.as_str())
-            .map_or(coming.port.as_str(), |known| known.name);
-        return Err(CmdError::msg(
-            ALREADY_COMING
-                .replace("{port}", name)
-                .replace("{h}", &hours(coming.due_ic - now).to_string()),
-        ));
-    }
-    if !may_extract(ctx.w, actor, &record) {
-        return Err(CmdError::msg(NOT_STRANDED));
-    }
     let negotiated = matches!(
-        record.location,
+        next.location,
         CrewLocation::Captured { .. } | CrewLocation::Carrier { .. }
     );
-    if ctx.w.world_timeline().is_frozen() {
-        return Err(CmdError::msg(
-            "World time is frozen; ask again once it resumes.",
-        ));
-    }
     let delay = i64::from(super::config(ctx.w).extract_s);
-    let mut next = record;
     next.extraction = Some(Extraction {
         port: SmolStr::new(port.id),
         requested_ic: now,

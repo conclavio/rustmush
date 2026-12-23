@@ -743,9 +743,21 @@ namespace TacSim.Tests
                 Assert.AreEqual(4, view.LastArenaReport.BlueCount);
                 Assert.IsNotNull(view.LastArenaRouteAudit);
                 Assert.AreEqual(100, view.LastArenaRouteAudit.RouteHealthScore);
-                Assert.AreEqual(2, view.LastArenaRouteAudit.Objectives.Count);
+                Assert.AreEqual(1, view.LastArenaRouteAudit.Objectives.Count);
                 Assert.AreEqual(0, view.LastArenaRouteAudit.Objectives[0].RoadDeltaM);
-                Assert.AreEqual(0, view.LastArenaRouteAudit.Objectives[1].RoadDeltaM);
+
+                // B-017: the server knows one mode, an arena declares each mode once, and a slot names a shipped unit.
+                var shipped = new[] { "tacsim.unit.line_tank", "tacsim.unit.scout_mk1", "tacsim.unit.biped_mk2" };
+                foreach (var preset in TacSimArenaStudioModel.ArenaScenarioPresets)
+                {
+                    view.Refresh(arenaDoc, "tacsim.arena.test", ContentStudioCatalog.Empty());
+                    Assert.IsTrue(view.TriggerApplyArenaScenarioPreset(preset.Id));
+                    var def = committed["entries"]["tacsim.arena.test"]["def"];
+                    Assert.AreEqual(1, def["modes"].Count, preset.Id);
+                    Assert.AreEqual("hold", def["modes"][0].Str("mode"), preset.Id);
+                    foreach (var tank in def["tanks"].AsArray())
+                        CollectionAssert.Contains(shipped, tank.Str("unit"), preset.Id);
+                }
             }
             finally
             {
@@ -946,8 +958,9 @@ namespace TacSim.Tests
                             ""def"": {
                                 ""venue"": ""Pallas Outpost"",
                                 ""area"": ""neighborhood.pallas_outpost"",
-                                ""orgs"": [],
-                                ""vendors"": []
+                                ""orgs"": [{ ""id"": ""pallas_yards"", ""name"": ""Pallas Yards"", ""capital_major"": 1000000, ""faction"": ""freeport"" }],
+                                ""vendors"": [],
+                                ""refinery"": { ""operator"": ""pallas_yards"" }
                             }
                         }
                     }
@@ -960,7 +973,8 @@ namespace TacSim.Tests
 
                 view.Refresh(latest, "pallas_port", ContentStudioCatalog.Empty());
                 string org2 = view.TriggerStampStorefrontPreset("alloy_foundry");
-                Assert.AreEqual("alloy_foundry", org2);
+                // The server lets only the operator of the port's refinery refine.
+                Assert.AreEqual("pallas_yards", org2);
 
                 view.Refresh(latest, "pallas_port", ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastStorefrontEconomics);
@@ -1045,13 +1059,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastSupplyBottlenecks);
                 Assert.AreEqual(1, view.LastSupplyBottlenecks.BottleneckCount);
                 Assert.AreEqual(80, view.LastSupplyBottlenecks.BalancedChainScore);
-
-                var balRep = view.TriggerAutoBalanceIndustryWorkUnits(120.0);
-                Assert.AreEqual(2, balRep.AdjustedCount);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "ore_milling", cat);
-                Assert.AreEqual(0, view.LastSupplyBottlenecks.BottleneckCount);
-                Assert.AreEqual(100, view.LastSupplyBottlenecks.BalancedChainScore);
 
                 string stampedId = view.TriggerStampIndustryRecipePreset("cannon_assembly");
                 Assert.AreEqual("cannon_assembly", stampedId);
@@ -1648,7 +1655,8 @@ namespace TacSim.Tests
                 var before = modal.AnalyzeWorkspacePrImpact();
                 Assert.AreEqual(3, before.Domains.Count);
                 Assert.AreEqual(3, before.AutoFixableStepCount);
-                Assert.IsTrue(modal.ComposeWorkspaceVerificationCommands().Contains("cargo test -p tacsim --test unit_catalog"));
+                // B-378: the binaries of the commands exist. `pr-readiness.test.ts` checks each on disk.
+                Assert.IsTrue(modal.ComposeWorkspaceVerificationCommands().Contains("cargo test -p tacsim --test domain_arena definitions"));
 
                 int totalFixes = modal.AutoRemediateWorkspacePrIssues(out int snaps, out int pruned, out int synced);
                 Assert.AreEqual(1, snaps);
@@ -2151,13 +2159,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastSupplyChainBom);
                 Assert.AreEqual(2, view.LastSupplyChainBom.ChainDepth);
                 Assert.AreEqual(4.0, view.LastSupplyChainBom.RawFeedstock[0].Units, 1e-6);
-
-                int fixedCount = view.TriggerRebalanceUnderwaterRecipes(25.0);
-                Assert.AreEqual(1, fixedCount);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "rec.alloy", cat);
-                Assert.AreEqual(0, view.LastSupplyChainGraph.UnderwaterRecipeIds.Count);
-                Assert.AreEqual(2.0, view.LastSupplyChainBom.RawFeedstock[0].Units, 1e-6);
             }
             finally
             {

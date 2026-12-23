@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
+use axum::handler::Handler;
 use axum::http::{HeaderValue, Request, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -157,7 +158,7 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
     let mut non_upgrade = auth_routes
         .merge(bug_report_submit)
         .merge(http_ops)
-        .fallback(assets::static_handler);
+        .fallback(assets::static_handler.layer(assets::compressed()));
     let req_timeout = Duration::from_millis(state.config.request_timeout_ms);
     if !req_timeout.is_zero() {
         non_upgrade =

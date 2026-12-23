@@ -111,9 +111,14 @@ it("logs the answer of each read that a card asks for, also one that the scrollb
     ["+core", "You hold no cores."],
   ] as const) {
     app.tacsim.modalLog = [];
+    app.tacsim.logAsk(asked);
     app.tacsim.recordOutboundCommand(asked, true);
     app.tacsim.observeSys(answered);
-    expect(app.tacsim.modalLog, asked).toEqual([answered]);
+    expect(app.tacsim.modalLog, asked).toEqual([`> ${asked}`, answered]);
+    // The desk's own refresh of the same list stays out of the log (B-131).
+    app.tacsim.recordOutboundCommand(asked, true);
+    app.tacsim.observeSys(answered);
+    expect(app.tacsim.modalLog, asked).toEqual([`> ${asked}`, answered]);
   }
 });
 

@@ -122,6 +122,7 @@ import {
   type PortTradeSnapshot,
   type TradeStateDelta,
 } from "../tacsim/trade";
+import { isHelpPage } from "../tacsim/tradeHelp";
 import {
   accumulateSpaceCombatTally,
   decodeSpaceFireFeed,
@@ -289,6 +290,14 @@ const PLAYER_TEXT_PANELS: ReadonlySet<PendingSysParserFamily> = new Set([
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
+}
+
+interface PendingSysQuery {
+  expiresAtMs: number;
+  /** Only the desk asked, so the scrollback leaves the answer out. */
+  silent: boolean;
+  /** The desk asked last, by itself. The panel shows the answer, so the strip of server lines leaves it out. */
+  deskAsked: boolean;
 }
 
 const PENDING_QUERY_WINDOW_MS = 6_000;
@@ -605,6 +614,8 @@ export class TacsimPortStore {
   focusedNpc = $state<{ id: string; name: string; bio: string; isNpc: boolean } | null>(null);
   detailModal = $state<{ title: string; body: string } | null>(null);
   modalLog = $state<string[]>([]);
+  /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
+  helpPage = $state.raw<{ title: string; body: string } | null>(null);
   /** The latest whole `+market/history` reply (heading plus every week row). */
   marketHistoryLines = $state<string[]>([]);
   /** The good and the venue of `marketHistoryLines`, from the question that they answer. */
@@ -792,15 +803,18 @@ export class TacsimPortStore {
   #packDrainTimer: ReturnType<typeof setTimeout> | null = null;
   #packRetryTimer: ReturnType<typeof setTimeout> | null = null;
   #pendingQuote: PendingQuoteLatch | null = null;
-  #awaitingAppendTradePage = false;
+  /** The highest listing id that a further market page was asked after. Such a page holds only lower ids. */
+  #tradePageAskedAfter = 0;
   #hasHydratedTrade = false;
   #deltaCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   #voidOfferTimer: ReturnType<typeof setTimeout> | null = null;
   #lastAutoTradeRefreshAt = 0;
   #playerChoseBridgeInterior = false;
-  #pendingSysQueries = new Map<PendingSysParserFamily, { expiresAtMs: number; silent: boolean }>();
+  #pendingSysQueries = new Map<PendingSysParserFamily, PendingSysQuery>();
   /** The desk lists asked for whose answer has not started, each with the line sent. */
   #deskListsAsked = new Map<string, string>();
+  /** The line that a dialog's button asks now. Its answer goes in the dialog's log. */
+  #askedInLog: string | null = null;
   #recentQuerySentAtMs = new Map<string, number>();
   #mailReadState: "idle" | "header" | "body" = "idle";
   #inRecapStream = false;
@@ -808,7 +822,6 @@ export class TacsimPortStore {
   /** The look last saved here or on the server. `selfAvatar` may show an edit on top of it. */
   #savedAvatar: AvatarProfile = loadLocalAvatar();
   #avatarEdited = false;
-  #avatarSent = false;
 
   constructor(hooks: TacsimTransportHooks) {
     this.#hooks = hooks;
@@ -940,6 +953,7 @@ export class TacsimPortStore {
     this.focusedNpc = null;
     this.detailModal = null;
     this.modalLog = [];
+    this.helpPage = null;
     this.marketHistoryLines = [];
     this.marketHistorySource = null;
     this.#marketHistoryAsked = [];
@@ -1014,7 +1028,7 @@ export class TacsimPortStore {
     this.#lastVoyageDestination = null;
     this.#activeSessionScopeKey = null;
     this.#pendingQuote = null;
-    this.#awaitingAppendTradePage = false;
+    this.#tradePageAskedAfter = 0;
     this.#pendingSysQueries.clear();
     this.#deskListsAsked.clear();
     this.#chart = null;
@@ -1045,7 +1059,6 @@ export class TacsimPortStore {
     this.#savedAvatar = loadLocalAvatar(charId);
     this.selfAvatar = this.#savedAvatar;
     this.#avatarEdited = false;
-    this.#avatarSent = false;
   }
 
   /**
@@ -1054,6 +1067,8 @@ export class TacsimPortStore {
    * cannot inject rows or buttons into UI panels.
    */
   recordOutboundCommand(rawCmd: string, silent = false, nowMs = Date.now()): void {
+    const deskAsked = silent && this.#askedInLog !== rawCmd.trim();
+    this.#askedInLog = null;
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
     const asked = marketHistoryAsked(rawCmd, this.trade.venueId);
@@ -1075,6 +1090,7 @@ export class TacsimPortStore {
       this.#pendingSysQueries.set(fam, {
         expiresAtMs: nowMs + PENDING_QUERY_WINDOW_MS,
         silent: keepSilent,
+        deskAsked,
       });
     }
   }
@@ -1097,7 +1113,7 @@ export class TacsimPortStore {
   #pendingQueryEntry(
     fam: PendingSysParserFamily,
     nowMs: number,
-  ): { expiresAtMs: number; silent: boolean } | null {
+  ): PendingSysQuery | null {
     const entry = this.#pendingSysQueries.get(fam);
     if (!entry) return null;
     if (nowMs > entry.expiresAtMs) {
@@ -1452,17 +1468,25 @@ export class TacsimPortStore {
       if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
       return { consumedBySilentQuery: false };
     }
-    const pending = (fam: PendingSysParserFamily): { silent: boolean } | null =>
+    // No desk reads a help page, and it is no line of the log.
+    if (serverLine && (this.activeModal === "trade" || this.activeModal === "sailing") && isHelpPage(line)) {
+      this.helpPage = { title: this.modalLog.at(-1) ?? "", body: trimmed };
+      this.modalLog = this.modalLog.slice(0, -1);
+      return { consumedBySilentQuery: false };
+    }
+    const pending = (fam: PendingSysParserFamily): PendingSysQuery | null =>
       serverLine || PLAYER_TEXT_PANELS.has(fam) ? this.#pendingQueryEntry(fam, now) : null;
 
     let consumedBySilentQuery = false;
+    let answersDesk = false;
     // Review B-86 / B-150: Feed server sys/error lines into the commit-paced batch queue
     // (ignoring pre-commit handler lines & "Queued.", advancing on "Done.", aborting on refusals).
     if (serverLine && trimmed.length > 0) {
       this.observeBatchServerLine(trimmed, isError);
     }
-    const markConsumed = (entry: { silent: boolean } | null): void => {
-      if (entry?.silent) consumedBySilentQuery = true;
+    const markConsumed = (entry: PendingSysQuery): void => {
+      if (entry.silent) consumedBySilentQuery = true;
+      if (entry.deskAsked) answersDesk = true;
     };
 
     const pHist = pending("marketHistory");
@@ -1834,7 +1858,9 @@ export class TacsimPortStore {
     // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
     // from unfenced voyage/tow/clamp state transitions.
     if (consumedPlayerAuthoredSys || !serverLine) {
-      if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
+      if (this.activeModal !== null && trimmed.length > 0 && !answersDesk) {
+        this.#pushModalLine(trimmed);
+      }
       return { consumedBySilentQuery };
     }
     // A listing puts its commands on its own cards. Rows of them would push the offer the player
@@ -1989,7 +2015,7 @@ export class TacsimPortStore {
         this.lastSpaceCombatPulse = { seq: spaceEv.seq, kind: spaceEv.kind, isKill };
       }
     }
-    if (this.activeModal !== null && trimmed.length > 0) {
+    if (this.activeModal !== null && trimmed.length > 0 && !answersDesk) {
       this.#pushModalLine(trimmed);
     }
     return { consumedBySilentQuery };
@@ -2027,8 +2053,6 @@ export class TacsimPortStore {
   }
 
   observePortTrade(data: unknown): void {
-    const append = this.#awaitingAppendTradePage;
-    this.#awaitingAppendTradePage = false;
     const prevTrade = this.trade;
     const prevHullId = prevTrade.hullId;
     const prevDocked = prevTrade.hullDocked;
@@ -2036,7 +2060,14 @@ export class TacsimPortStore {
     if (prevTrade.voyage?.destination) {
       this.#lastVoyageDestination = prevTrade.voyage.destination;
     }
-    const updated = this.#withClearedVenues(decodePortTradeFeed(data, this.goodsById, prevTrade, append));
+    const alone = decodePortTradeFeed(data, this.goodsById, prevTrade);
+    if (alone.venueId !== prevTrade.venueId) this.#tradePageAskedAfter = 0;
+    // The reply to a refresh may land before the further page. It begins at the newest listing, so its ids tell.
+    const after = this.#tradePageAskedAfter;
+    const append = after > 0 && [...alone.asks, ...alone.bids].every((r) => r.listingId < after);
+    const updated = this.#withClearedVenues(
+      append ? decodePortTradeFeed(data, this.goodsById, prevTrade, true) : alone,
+    );
     if (updated.voyage?.destination) {
       this.#lastVoyageDestination = updated.voyage.destination;
     }
@@ -2322,10 +2353,9 @@ export class TacsimPortStore {
   requestPortTrade(afterListingId?: number): void {
     if (this.#hooks.hasPanel(PORT_TRADE_FEED)) {
       if (afterListingId && afterListingId > 0) {
-        this.#awaitingAppendTradePage = true;
+        this.#tradePageAskedAfter = Math.max(this.#tradePageAskedAfter, afterListingId);
         this.#hooks.subscribePanel(PORT_TRADE_FEED, { after: afterListingId });
       } else {
-        this.#awaitingAppendTradePage = false;
         this.#hooks.subscribePanel(PORT_TRADE_FEED);
       }
     } else if (!this.fieldAndRigs.friendlyFireVoidPending) {
@@ -2577,6 +2607,7 @@ export class TacsimPortStore {
 
   closeModal(): void {
     this.activeModal = null;
+    this.helpPage = null;
   }
 
   sitAtBridgeHelm(): void {
@@ -2822,6 +2853,7 @@ export class TacsimPortStore {
   /** A dialog's button asks the server something: its line goes in the dialog's log, over the answer. */
   logAsk(cmd: string): void {
     this.#pushModalLine(`> ${cmd.trim()}`);
+    this.#askedInLog = cmd.trim();
   }
 
   /** A run of commands ended early: say why, and how many were not sent. */
@@ -3056,7 +3088,6 @@ export class TacsimPortStore {
     const wire = encodeAvatarSpec(clean);
     this.#savedAvatar = clean;
     this.discardAvatarEdits();
-    this.#avatarSent = true;
     this.avatarSyncedWire = wire;
     saveLocalAvatar(clean, this.#hooks.selfCharacterId());
     this.#hooks.sendCommand(`+avatar/set ${wire}`);
@@ -3068,15 +3099,6 @@ export class TacsimPortStore {
     this.avatarSyncedWire = null;
     clearLocalAvatar(this.#hooks.selfCharacterId());
     this.#hooks.sendCommand("+avatar/reset");
-  }
-
-  /** The server holds no look for this character: the one saved here stays, and goes to the server once. */
-  #sendSavedAvatar(): void {
-    const wire = encodeAvatarSpec(this.#savedAvatar);
-    if (this.#avatarSent || this.fieldAndRigs.friendlyFireVoidPending) return;
-    if (wire === encodeAvatarSpec(createDefaultAvatar("trooper_f"))) return;
-    this.#avatarSent = true;
-    this.#hooks.sendCommand(`+avatar/set ${wire}`);
   }
 
   observeAvatarPanel(raw: unknown): void {
@@ -3099,9 +3121,9 @@ export class TacsimPortStore {
       const parsed = parseAvatarSpec(obj["self_avatar"]);
       if (parsed) adoptOwn(parsed);
     } else if ("self_avatar" in obj && obj["self_avatar"] === null) {
-      // `null` says only that no look is stored; a reset arrives in `updates` (`avatar.rs`).
-      this.avatarSyncedWire = null;
-      this.#sendSavedAvatar();
+      // Every look saved here also went to the server, so none there means a reset, perhaps on
+      // another device.
+      adoptOwn(null);
     }
 
     const avatarsObj = asObj(obj["avatars"]);

@@ -312,17 +312,21 @@ describe("studio-wizards", () => {
       expect(look.weapons.coax_mg).toBe("MG");
     }
 
-    // Blank/whitespace-only sections & weaponSlots fall back cleanly to archetype defaults
-    const blankFallback = buildNewLookDraft({
-      slug: "blank_scout",
-      label: "Blank Scout",
-      sections: ["  ", ""],
-      weaponSlots: ["   "],
-      spriteKind: "vehicle",
-    });
-    const blankLook = parseUnitLook(blankFallback.primary.doc)!;
-    expect(Object.keys(blankLook.weapons)).toEqual(["primary_weapon"]);
-    expect(validateUnitLook(blankLook)).toEqual([]);
+    // Blank/whitespace-only sections fall back cleanly to archetype defaults. A list of mounts that holds
+    // none is an unarmed unit (B-405), and only a missing list falls back.
+    for (const [weaponSlots, mounts] of [[undefined, ["primary_weapon"]], [["   "], []]] as const) {
+      const blank = buildNewLookDraft({
+        slug: "blank_scout",
+        label: "Blank Scout",
+        sections: ["  ", ""],
+        weaponSlots,
+        spriteKind: "vehicle",
+      });
+      const blankLook = parseUnitLook(blank.primary.doc)!;
+      expect(Object.keys(blankLook.weapons)).toEqual(mounts);
+      expect(Object.keys(parseSpriteSheet(blank.primary.doc)!.facings.front!.muzzles)).toEqual(mounts);
+      expect(validateUnitLook(blankLook)).toEqual([]);
+    }
   });
 
   it("generates engine-valid Solar Corridor trade lanes scoring Grade A 100% across network, service, arbitrage, and pre-stage gates (PR 237)", () => {
@@ -360,7 +364,6 @@ describe("studio-wizards", () => {
       const svc = analyzeCorridorServiceReadiness(draft.primary.doc);
       expect(svc.readinessScore).toBe(100);
       expect(svc.readinessGrade).toBe("A");
-      expect(svc.needsHealing).toBe(false);
 
       const arb = auditCorridorArbitrageStability(draft.primary.doc);
       expect(arb.score).toBe(100);

@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import { computeSha256Hex, formatBaselineForHash } from "$lib/content/workspace-pr";
+import {
+  buildStagedPrFiles,
+  computeSha256Hex,
+  formatBaselineForHash,
+  type StagedWorkspaceFile,
+} from "$lib/content/workspace-pr";
 import ContentStudio from "./ContentStudio.svelte";
 import type { ContentStudioRequest, ContentStudioResponse, JsonValue } from "$lib/proto";
 import type { GameApp } from "$lib/game.svelte";
@@ -524,6 +529,34 @@ describe("ContentStudio.svelte", () => {
     }
   });
 
+  it("a file that only followed a reverted one leaves with it, and the studio names it", async () => {
+    globalThis.localStorage.clear();
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS);
+    await openRawCrew(client);
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Varga") } });
+    await fireEvent.click(screen.getByRole("button", { name: "Check & Sign" }));
+    const pack = JSON.parse(crewNamed("Varga")) as { manifest: { version: number } };
+    const shipped = pack.manifest.version;
+    pack.manifest.version = shipped + 1;
+    const follower = (version: number, pin: number): JsonValue => ({
+      manifest: { id: "tacsim.quests.follower", version, requires: [{ id: "tacsim.crew.ceres", version: pin }] },
+      entries: {},
+    });
+    client.reply(lastInvoke(client, "check").id, {
+      status: "checked", id: "tacsim.crew.ceres", repo_path: "crew/ceres.json", refusals: [], pack, digest: "1".repeat(64),
+      cascade: [{
+        id: "tacsim.quests.follower", repo_path: "quests/follower.json", version: 2, digest: "2".repeat(64),
+        pack: follower(2, shipped + 1), baseline: follower(1, shipped),
+      }],
+    } as unknown as ContentStudioResponse);
+    await waitFor(() => expect(stagedInStorage()).toHaveLength(2));
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    await fireEvent.click(screen.getAllByRole("button", { name: "Revert" })[0]!);
+    expect(stagedInStorage()).toEqual([]);
+    expect(screen.getByText(/Reverted crew\/ceres\.json\..*left too: quests\/follower\.json/)).toBeTruthy();
+  });
+
   it("B-159: a batch edit can still be undone after an edit elsewhere and another pack opened", async () => {
     await openTwoStaged();
     const before = texts();
@@ -661,6 +694,30 @@ describe("ContentStudio.svelte", () => {
     await fireEvent.change(screen.getByLabelText("Document:"), { target: { value: id } });
     await waitFor(() => expect(screen.getByRole("button", { name: `Download for Repo (${path})` })).toBeTruthy());
   };
+
+  it("downloads the edited file alone, and names the copy that keeps the old version", async () => {
+    const client = new FakeStudioClient();
+    const reads = answerReads(SAMPLE_DOCS);
+    client.autoRespond = (req) =>
+      req.op === "check"
+        ? { status: "checked", id: req.id, repo_path: "crew/ceres.json", refusals: [], pack: req.content, digest: "1".repeat(64), cascade: [] }
+        : reads(req);
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+    try {
+      await openRawCrew(client);
+      await fireEvent.click(screen.getByRole("checkbox", { name: /keep historical/ }));
+      await fireEvent.click(screen.getByRole("button", { name: "Download for Repo (crew/ceres.json)" }));
+      await waitFor(() => expect(screen.getByText(/cp crew\/ceres\.json crew\/ceres-v\d+\.json/)).toBeTruthy());
+      expect(saved).toEqual(["ceres.json"]);
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("B-048: a pack published from the map keeps what was edited in another tab meanwhile", async () => {
     // Edited before the check's reply, and between that and the reply to the publish.
@@ -872,7 +929,6 @@ describe("ContentStudio.svelte", () => {
   });
 
   it("B-048: no prune of unchanged files drops half-typed raw JSON", async () => {
-    // The healer changes no document of this kind, so that "Heal & Prepare PR" prunes it too.
     const doc: JsonValue = { ...(CREW_DOC as Record<string, JsonValue>), kind: "mind_script" };
     const client = new FakeStudioClient();
     client.autoRespond = answerReads({ ...SAMPLE_DOCS, "tacsim.crew.ceres": ["crew/ceres.json", doc] });
@@ -885,13 +941,39 @@ describe("ContentStudio.svelte", () => {
     await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
     const before = globalThis.localStorage.getItem(AUTOSAVE_KEY);
     expect(before).toContain("new_entry");
-    for (const name of [/^Prune Unchanged/, /^Auto-Fix Ready Issues/, /^Prepare PR Workspace/, /^Heal & Prepare PR/]) {
+    for (const name of [/^Prune Unchanged/, /^Auto-Fix Ready Issues/, /^Prepare PR Workspace/, /^Prepare PR$/]) {
       await fireEvent.click(screen.getAllByRole("button", { name })[0]!);
       expect(globalThis.localStorage.getItem(AUTOSAVE_KEY), String(name)).toBe(before);
       expect(screen.getByRole("alert").textContent).toContain("raw JSON that does not parse yet");
     }
     await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
     await waitFor(() => expect(rawEditor().value).toBe(half));
+  });
+
+  it("Heal All shows its change, applies it when accepted, and one press takes it back (Q-53-21)", async () => {
+    const quest = (prerequisite: JsonValue): JsonValue => ({
+      kind: "quest",
+      def: { npc: "npc.a", title: "A", introduction: "B", completion: "C", destination: "ceres", prerequisite, checkpoints: [] },
+    });
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.crew.ceres", version: 1, kind: "campaign_seed", requires: [] },
+      entries: { "quest.one": quest("open"), "quest.two": quest({ completed: { quest: "quest.one" } }) },
+    };
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads({ ...SAMPLE_DOCS, "tacsim.crew.ceres": ["crew/ceres.json", doc] });
+    await openRawCrew(client);
+    await fireEvent.input(rawEditor(), { target: { value: `${JSON.stringify(doc, null, 2)}\n` } });
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+
+    await fireEvent.click(screen.getByTestId("workspace-heal-all-btn"));
+    expect(screen.getByTestId("heal-preview").textContent).toContain("tacsim.crew.ceres/quest.one");
+    expect(stagedInStorage()[0]!.currentDoc).toEqual(doc);
+
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
+    expect(JSON.stringify(stagedInStorage()[0]!.currentDoc)).toContain("tacsim.crew.ceres/quest.one");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(stagedInStorage()[0]!.currentDoc).toEqual(doc);
   });
 
   it("B-047: a publish from the map brings its cascade, and one without a check does not sign", async () => {
@@ -914,6 +996,21 @@ describe("ContentStudio.svelte", () => {
     });
     await settle();
     expect(stagedInStorage().map((f) => [f.id, f.checked]).sort()).toEqual([[CAST, true], ["tacsim.dep", true]]);
+
+    // The server raised the version, so the pack is not the one that was checked.
+    await addNpc("Tomas Reyes");
+    const edited = stagedInStorage().find((f) => f.id === CAST)!.currentDoc as { manifest: Record<string, JsonValue> };
+    const raised = { ...edited, manifest: { ...edited.manifest, version: 8 } };
+    await fireEvent.click(screen.getByRole("button", { name: "Publish Cast Pack" }));
+    client.reply(lastInvoke(client, "check").id, {
+      status: "checked", id: CAST, repo_path: "cast/ceres_freeport.json", refusals: [], pack: edited, digest: "3".repeat(64), cascade: [],
+    });
+    await settle();
+    client.reply(lastInvoke(client, "publish").id, {
+      status: "published", id: CAST, version: 8, refusals: [], summary: "Published.", pack: raised,
+    });
+    await settle();
+    expect(stagedInStorage().find((f) => f.id === CAST)).toMatchObject({ checked: false, currentDoc: raised });
 
     // From the editor no check is sent first, so the answer cannot name the packs that must be raised.
     await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
@@ -1081,5 +1178,126 @@ describe("ContentStudio.svelte", () => {
     expect(staged.map((f) => [f.id, f.checked]).sort()).toEqual([["a_top", true], ["mid", true], ["z_root", true]]);
     const top = staged.find((f) => f.id === "a_top")!.currentDoc as { manifest: { version: number; requires: unknown } };
     expect(top.manifest).toMatchObject({ version: 6, requires: [{ id: "mid", version: 2 }] });
+  });
+
+  /** Check the open crew pack. The answer names one dependent, and refuses the pack if `refusal` is given. */
+  async function checkCrew(client: FakeStudioClient, refusal?: string): Promise<void> {
+    await fireEvent.click(screen.getByRole("button", { name: "Check & Sign" }));
+    const sent = lastInvoke(client, "check");
+    const dependent = { manifest: { id: "tacsim.dep", version: 3, requires: [] }, entries: {} };
+    client.reply(sent.id, {
+      status: "checked", id: "tacsim.crew.ceres", repo_path: "crew/ceres.json", refusals: refusal ? [refusal] : [],
+      pack: (sent.request as { content: JsonValue }).content, digest: "1".repeat(64),
+      cascade: [{ id: "tacsim.dep", repo_path: "cast/dep.json", version: 3, digest: "2".repeat(64), pack: dependent, baseline: dependent }],
+    } as unknown as ContentStudioResponse);
+    await waitFor(() => expect(screen.getByText(/Cascade notice/)).toBeTruthy());
+  }
+  const checkPill = () => document.querySelector("[data-check-status]")!.getAttribute("data-check-status");
+
+  it("B-382: a staged pack opens without the cascade notice and the status of the pack before it", async () => {
+    const client = await openTwoStaged();
+    await checkCrew(client);
+    expect(screen.getByText(/^Signed crew\/ceres\.json/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("tab", { name: /Ships & Units/ }));
+    await waitFor(() => expect(rawEditor().value).toContain("tacsim.pack.corvette"));
+    expect(screen.queryByText(/Cascade notice/)).toBeNull();
+    expect(screen.queryByText(/^Signed/)).toBeNull();
+  });
+
+  it("B-386: a pack that is reverted, generated or changed in a batch shows no check of its older text", async () => {
+    const noCheckShown = (pill: string): void => {
+      expect(checkPill()).toBe(pill);
+      expect(screen.queryByText(/Canonical SHA-256/)).toBeNull();
+      expect(screen.queryByText(/Cascade notice/)).toBeNull();
+      expect(screen.queryByText("no such room")).toBeNull();
+    };
+    const checkEdited = async (): Promise<FakeStudioClient> => {
+      globalThis.localStorage.clear();
+      const client = new FakeStudioClient();
+      client.autoRespond = answerReads(SAMPLE_DOCS);
+      await openRawCrew(client);
+      await fireEvent.input(rawEditor(), { target: { value: crewNamed("Kessler Two") } });
+      await checkCrew(client, "no such room");
+      expect(checkPill()).toBe("refused");
+      expect(screen.getByText(/Canonical SHA-256/)).toBeTruthy();
+      return client;
+    };
+    await checkEdited();
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    // The dependent is listed first.
+    await fireEvent.click(screen.getAllByRole("button", { name: "Revert" })[1]!);
+    noCheckShown("clean");
+    cleanup();
+
+    await checkEdited();
+    await fireEvent.click(screen.getByRole("button", { name: "New Content Wizard" }));
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    noCheckShown("unchecked");
+    cleanup();
+
+    await checkEdited();
+    await renameKessler();
+    noCheckShown("unchecked");
+    cleanup();
+
+    // An edit keeps the refusals, which the author works through. Undo and Redo show another text.
+    const client = await checkEdited();
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Kessler Three") } });
+    expect(screen.queryByText(/Canonical SHA-256/)).toBeNull();
+    expect(screen.queryByText(/Cascade notice/)).toBeNull();
+    expect(screen.getByText("no such room")).toBeTruthy();
+    await fireEvent.click(undo());
+    noCheckShown("unchecked");
+    await checkCrew(client, "no such room");
+    await fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    noCheckShown("unchecked");
+  });
+
+  it("B-386: a field edited in a form drops the digest and the cascade of the check before it", async () => {
+    const client = await openTwoStaged();
+    await checkCrew(client);
+    expect(screen.getByText(/Canonical SHA-256/)).toBeTruthy();
+    await fireEvent.input(screen.getByLabelText(/^Display Name/), { target: { value: "Kessler Four" } });
+    expect(checkPill()).toBe("unchecked");
+    expect(screen.queryByText(/Canonical SHA-256/)).toBeNull();
+    expect(screen.queryByText(/Cascade notice/)).toBeNull();
+  });
+
+  it("B-387: a reconciled version collision keeps the old version as a -vN copy, and Undo drops it", async () => {
+    const catalog = JSON.parse(JSON.stringify(SAMPLE_CATALOG)) as { audit: { drift: JsonValue[] } };
+    catalog.audit.drift.push({
+      pack_id: "tacsim.crew.ceres", repo_path: "crew/ceres.json", shipped_version: 1, live_version: 2, status: "version_drift",
+    });
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS, catalog as unknown as JsonValue);
+    await openRawCrew(client);
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Varga") } });
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    await fireEvent.click(screen.getByTestId("reconcile-drift-btn"));
+    const paths = () => buildStagedPrFiles(stagedInStorage() as unknown as StagedWorkspaceFile[]).map((f) => f.path.split("/").pop());
+    expect(stagedInStorage()[0]!.currentDoc).toMatchObject({ manifest: { version: 3 } });
+    expect(paths()).toEqual(["ceres.json", "ceres-v1.json"]);
+    expect((screen.getByLabelText(/keep historical/) as HTMLInputElement).checked).toBe(true);
+    await fireEvent.click(undo());
+    expect(paths()).toEqual(["ceres.json"]);
+  });
+
+  it("B-388: a quick-create button opens the wizard for its own room, also while another one is open", async () => {
+    const room = (id: string, name: string) => ({ id, name, zone: "public", tags: [], details: ["price board"] });
+    const catalog = {
+      ...(SAMPLE_CATALOG as Record<string, JsonValue>),
+      stations: [
+        { pack_id: "neighborhood.aaa", name: "Aaa", version: 1, latched_version: null, rooms: [room("room.a", "Room A")] },
+        { pack_id: "neighborhood.vesta", name: "Vesta", version: 1, latched_version: null, rooms: [room("room.v1", "Dock"), room("room.v2", "Mess")] },
+      ],
+    } as JsonValue;
+    const client = new FakeStudioClient();
+    client.autoRespond = answerReads(SAMPLE_DOCS, catalog);
+    const app = { client, roomView: { name: "Mess", contents: [], ambient: {} } } as unknown as GameApp;
+    render(ContentStudio, { props: { app } });
+    await fireEvent.click(await screen.findByRole("button", { name: "New Content Wizard" }));
+    await fireEvent.click(await screen.findByTestId("inworld-quick-create-quest"));
+    expect((screen.getByLabelText("Checkpoint Room ID") as HTMLInputElement).value).toBe("room.v2");
+    expect(document.querySelector<HTMLInputElement>('[list="wiz-quest-station-packs"]')!.value).toBe("neighborhood.vesta");
   });
 });

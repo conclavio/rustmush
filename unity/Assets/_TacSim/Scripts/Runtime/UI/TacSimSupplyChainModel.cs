@@ -345,84 +345,6 @@ namespace TacSim.UI
             return report;
         }
 
-        public static JsonNode RebalanceUnderwaterRecipes(
-            JsonNode doc,
-            IReadOnlyList<StudioGoodEntry> goodsCatalog,
-            out List<string> fixedRecipeIds,
-            double targetMarginPct = 25.0)
-        {
-            fixedRecipeIds = new List<string>();
-            if (doc == null || !doc.IsObject || !doc["entries"].IsObject) return doc;
-
-            var goodLookup = new Dictionary<string, StudioGoodEntry>(StringComparer.Ordinal);
-            if (goodsCatalog != null)
-            {
-                for (int i = 0; i < goodsCatalog.Count; i++)
-                    goodLookup[goodsCatalog[i].Id] = goodsCatalog[i];
-            }
-            bool IsKit(string cid) =>
-                cid.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal) ||
-                (goodLookup.TryGetValue(cid, out var m) && string.Equals(m.GoodClass, "kit", StringComparison.Ordinal));
-
-            double safeMargin = Math.Max(1.0, targetMarginPct);
-            var clone = doc.Clone();
-            var entriesObj = clone["entries"].AsObject();
-            var keys = new List<string>(entriesObj.Keys);
-            keys.Sort(StringComparer.Ordinal);
-
-            for (int ki = 0; ki < keys.Count; ki++)
-            {
-                string id = keys[ki];
-                var entry = entriesObj[id];
-                if (entry == null || !entry.IsObject || !string.Equals(entry.Str("kind", string.Empty), "recipe", StringComparison.Ordinal) || !entry["def"].IsObject)
-                    continue;
-                var def = entry["def"];
-                var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goodsCatalog);
-                bool outputsKit = false;
-                for (int o = 0; o < econ.Outputs.Count; o++)
-                    if (IsKit(econ.Outputs[o].Commodity)) { outputsKit = true; break; }
-                if (outputsKit || econ.InputCostCr <= 0.0 || econ.OutputValueCr <= 0.0 || econ.GrossMarginCr >= 0.0)
-                    continue;
-
-                var outArr = def["outputs"].AsArray();
-                if (outArr == null || outArr.Count == 0) continue;
-
-                int primaryIdx = -1;
-                double primaryPrice = 0.0;
-                double otherOutValue = 0.0;
-                for (int oi = 0; oi < outArr.Count; oi++)
-                {
-                    var line = outArr[oi];
-                    if (line == null || !line.IsObject) continue;
-                    string comm = line.Str("commodity", string.Empty);
-                    double price = goodLookup.TryGetValue(comm, out var g) ? g.ReferenceMajor : 0.0;
-                    double units = line.Double("units", 0.0);
-                    if (primaryIdx < 0 && price > 0.0)
-                    {
-                        primaryIdx = oi;
-                        primaryPrice = price;
-                    }
-                    else if (price > 0.0)
-                    {
-                        otherOutValue += units * price;
-                    }
-                }
-                if (primaryIdx < 0 || primaryPrice <= 0.0) continue;
-
-                double targetOutCr = econ.InputCostCr * (1.0 + safeMargin / 100.0);
-                double neededPrimaryCr = Math.Max(0.0, targetOutCr - otherOutValue);
-                long nextUnits = Math.Max(1L, (long)Math.Ceiling(neededPrimaryCr / primaryPrice));
-                var primaryLine = outArr[primaryIdx];
-                if (primaryLine.Long("units", -1L) != nextUnits)
-                {
-                    primaryLine["units"] = JsonNode.FromLong(nextUnits);
-                    fixedRecipeIds.Add(id);
-                }
-            }
-
-            return fixedRecipeIds.Count > 0 ? clone : doc;
-        }
-
         private static string GradeFromResilienceScore(int score)
         {
             if (score >= 90) return "A";
@@ -440,7 +362,7 @@ namespace TacSim.UI
             var rep = new StudioSupplyChainResilienceReport();
             if (graph == null)
             {
-                rep.Summary = "Supply Chain A (100%) \u00b7 0 recipes \u00b7 depth 0 \u00b7 0 chokepoints \u00b7 0 cycles \u00b7 0e/0w";
+                rep.Summary = "Supply chain: advice score 100% \u00b7 0 recipes \u00b7 depth 0 \u00b7 0 chokepoints \u00b7 0 cycles \u00b7 0e/0w";
                 rep.Resilient = true;
                 return rep;
             }
@@ -650,7 +572,7 @@ namespace TacSim.UI
             rep.ResilienceScore = Math.Max(0, Math.Min(100, 100 - errCount * 18 - warnCount * 7));
             rep.Grade = GradeFromResilienceScore(rep.ResilienceScore);
             rep.Resilient = errCount == 0 && rep.CycleCommodityIds.Count == 0;
-            rep.Summary = $"Supply Chain {rep.Grade} ({rep.ResilienceScore}%) \u00b7 {rep.RecipeCount} recipes \u00b7 depth {rep.MaxChainDepth} \u00b7 {rep.ChokepointCommodityIds.Count} chokepoints \u00b7 {rep.CycleCommodityIds.Count} cycles \u00b7 {rep.ErrorCount}e/{rep.WarnCount}w";
+            rep.Summary = $"Supply chain: advice score {rep.ResilienceScore}% \u00b7 {rep.RecipeCount} recipes \u00b7 depth {rep.MaxChainDepth} \u00b7 {rep.ChokepointCommodityIds.Count} chokepoints \u00b7 {rep.CycleCommodityIds.Count} cycles \u00b7 {rep.ErrorCount}e/{rep.WarnCount}w";
             return rep;
         }
 
@@ -659,7 +581,7 @@ namespace TacSim.UI
             if (report == null) return string.Empty;
             var sb = new System.Text.StringBuilder();
             sb.Append("## Supply-Chain Resilience Audit\n\n");
-            sb.Append($"- **Score**: Grade {report.Grade} ({report.ResilienceScore}%) \u2014 {(report.Resilient ? "Resilient" : "Action Required")}\n");
+            sb.Append($"- **Advice score**: {report.ResilienceScore}%\n");
             string deepSuffix = !string.IsNullOrEmpty(report.DeepestCommodityId) ? $" ({report.DeepestCommodityId})" : string.Empty;
             sb.Append($"- **Topology**: {report.RecipeCount} recipes, {report.RawCount} raw / {report.IntermediateCount} intermediate / {report.FinishedCount} finished commodities, max BOM depth {report.MaxChainDepth}{deepSuffix}\n");
             sb.Append($"- **Diagnostics**: {report.ErrorCount} error(s), {report.WarnCount} warning(s) ({report.CycleCommodityIds.Count} cycles, {report.ChokepointCommodityIds.Count} chokepoints)\n");
@@ -1243,11 +1165,11 @@ namespace TacSim.UI
             rep.WarningCount = warningCount;
             rep.NetworkScore = networkScore;
             rep.Grade = grade;
-            rep.Summary = $"Economy Network Grade {grade} ({networkScore}%) · {totalGoods} goods × {totalRecipes} recipes ({standardRecipeCount} mfg / {hullKitRecipeCount} hull) · Depth {resilience.MaxChainDepth} · {chokepointCount} chokepoint(s) · {underwaterCount} underwater · {errorCount}e/{warningCount}w";
+            rep.Summary = $"Economy network: advice score {networkScore}% · {totalGoods} goods × {totalRecipes} recipes ({standardRecipeCount} mfg / {hullKitRecipeCount} hull) · Depth {resilience.MaxChainDepth} · {chokepointCount} chokepoint(s) · {underwaterCount} underwater · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();
             md.Append("## Cross-Catalog Goods & Industry Economy Network Matrix\n\n");
-            md.Append($"- **Score:** Grade {grade} ({networkScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Advice score:** {networkScore}% — {errorCount} error(s), {warningCount} warning(s)\n");
             md.Append($"- **Packs:** {totalPacks} pack(s) ({goodsPackCount} goods / {recipePackCount} recipe / {hullPackCount} hull layup)\n");
             md.Append($"- **Commodities:** {totalGoods} total ({activeGoodCount} active in crafting / {unusedGoodCount} trade-only) · {resilience.RawCount} raw / {resilience.IntermediateCount} intermediate / {resilience.FinishedCount} finished\n");
             string deepTag = !string.IsNullOrEmpty(rep.DeepestCommodityId) ? $" ({rep.DeepestCommodityId})" : string.Empty;

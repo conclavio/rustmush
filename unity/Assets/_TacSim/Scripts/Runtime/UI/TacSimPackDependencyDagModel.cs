@@ -118,6 +118,14 @@ namespace TacSim.UI
             return meta;
         }
 
+        // Whether a pin is out of date. The catalog lists what the server was built with, and the base
+        // branch may have a newer version of a pack that is not staged, so a newer pin on it is left to
+        // the author.
+        internal static bool IsStalePin(int pinned, (int version, bool staged) held)
+        {
+            return held.staged ? pinned != held.version : pinned < held.version;
+        }
+
         public static StudioPackDependencyDagReport BuildDag(
             IReadOnlyList<StagedContentFile> stagedFiles,
             IReadOnlyList<StudioPackSummary> catalogPacks = null)
@@ -160,7 +168,8 @@ namespace TacSim.UI
                     allNodeIds.Add(reqId);
 
                     int? actual = null;
-                    if (stagedById.TryGetValue(reqId, out var st) && st.Version.HasValue)
+                    bool isStaged = stagedById.TryGetValue(reqId, out var st);
+                    if (isStaged && st.Version.HasValue)
                         actual = st.Version.Value;
                     else if (catalogById.TryGetValue(reqId, out var cat))
                         actual = cat.Version;
@@ -176,7 +185,7 @@ namespace TacSim.UI
                         status = DependencyEdgeStatus.Missing;
                         report.MissingCount++;
                     }
-                    else if (actual.Value != reqVer)
+                    else if (IsStalePin(reqVer, (actual.Value, isStaged)))
                     {
                         status = DependencyEdgeStatus.VersionDrift;
                         report.DriftCount++;
@@ -364,16 +373,16 @@ namespace TacSim.UI
             syncedPins = 0;
             if (workspace == null) return 0;
             var all = workspace.GetAllFiles();
-            var versionMap = new Dictionary<string, int>(StringComparer.Ordinal);
+            var versionMap = new Dictionary<string, (int version, bool staged)>(StringComparer.Ordinal);
             if (catalogPacks != null)
             {
                 for (int i = 0; i < catalogPacks.Count; i++)
-                    versionMap[catalogPacks[i].Id] = catalogPacks[i].Version;
+                    versionMap[catalogPacks[i].Id] = (catalogPacks[i].Version, false);
             }
             for (int i = 0; i < all.Count; i++)
             {
                 var meta = ExtractMeta(all[i]);
-                if (meta.Version.HasValue) versionMap[meta.PackId] = meta.Version.Value;
+                if (meta.Version.HasValue) versionMap[meta.PackId] = (meta.Version.Value, true);
             }
 
             int filesTouched = 0;
@@ -410,9 +419,9 @@ namespace TacSim.UI
                         syncedPins++;
                         continue;
                     }
-                    if (versionMap.TryGetValue(rid, out int actual) && req.Int("version", 0) != actual)
+                    if (versionMap.TryGetValue(rid, out var held) && IsStalePin(req.Int("version", 0), held))
                     {
-                        req["version"] = JsonNode.FromLong(actual);
+                        req["version"] = JsonNode.FromLong(held.version);
                         touched = true;
                         syncedPins++;
                     }
@@ -559,24 +568,6 @@ namespace TacSim.UI
             public readonly List<string> UnsortedRequiresPackIds = new List<string>();
             public int ReleaseReadinessScore = 100;
             public string ReleaseReadinessGrade = "A";
-            public bool NeedsHealing;
-        }
-
-        public sealed class StudioPackReleaseHealResult
-        {
-            public int FilesTouched;
-            public bool Healed;
-            public int SelfCyclesRemoved;
-            public int CyclesBroken;
-            public int DuplicatesRemoved;
-            public int MissingPruned;
-            public int PinsSynced;
-            public int ReorderedPacks;
-            public int ScoreBefore = 100;
-            public int ScoreAfter = 100;
-            public int WaveCountBefore;
-            public int WaveCountAfter;
-            public string Summary = string.Empty;
         }
 
         public static StudioPackReleaseWavePlan PlanReleaseWaves(
@@ -891,160 +882,7 @@ namespace TacSim.UI
                         : plan.ReleaseReadinessScore >= 40
                             ? "D"
                             : "F";
-            plan.NeedsHealing =
-                dag.DriftCount > 0 ||
-                dag.SelfCycleCount > 0 ||
-                dag.DuplicateRequiresCount > 0 ||
-                plan.CycleBackEdges.Count > 0 ||
-                plan.DiamondConflicts.Count > 0 ||
-                dag.MissingCount > 0 ||
-                plan.UnsortedRequiresPackIds.Count > 0;
             return plan;
-        }
-
-        public static int HealReleaseGraph(
-            ContentWorkspaceChangeSet workspace,
-            IReadOnlyList<StudioPackSummary> catalogPacks,
-            out StudioPackReleaseHealResult result,
-            bool pruneMissing = true)
-        {
-            result = new StudioPackReleaseHealResult();
-            if (workspace == null) return 0;
-
-            var all = workspace.GetAllFiles();
-            var before = PlanReleaseWaves(all, catalogPacks);
-            result.ScoreBefore = before.ReleaseReadinessScore;
-            result.ScoreAfter = before.ReleaseReadinessScore;
-            result.WaveCountBefore = before.WaveCount;
-            result.WaveCountAfter = before.WaveCount;
-
-            var backEdgeSet = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < before.CycleBackEdges.Count; i++)
-                backEdgeSet.Add(before.CycleBackEdges[i].FromPackId + "->" + before.CycleBackEdges[i].ToPackId);
-
-            var versionMap = new Dictionary<string, int>(StringComparer.Ordinal);
-            if (catalogPacks != null)
-            {
-                for (int i = 0; i < catalogPacks.Count; i++)
-                    versionMap[catalogPacks[i].Id] = catalogPacks[i].Version;
-            }
-            for (int i = 0; i < all.Count; i++)
-            {
-                var meta = ExtractMeta(all[i]);
-                if (meta.Version.HasValue) versionMap[meta.PackId] = meta.Version.Value;
-            }
-
-            var ordered = new List<StagedContentFile>(all);
-            ordered.Sort((a, b) => string.CompareOrdinal(ExtractMeta(a).PackId, ExtractMeta(b).PackId));
-
-            for (int i = 0; i < ordered.Count; i++)
-            {
-                var file = ordered[i];
-                var effective = ResolveEffectiveDoc(file);
-                if (effective == null || !effective.IsObject) continue;
-                var root = effective.Clone();
-                if (!root["manifest"].IsObject) continue;
-                string packId = root["manifest"].Str("id", file.Id);
-                var reqs = root["manifest"]["requires"].AsArray();
-                if (reqs == null) continue;
-
-                bool touched = false;
-                var keptObjs = new List<(string id, JsonNode node)>();
-                var passthrough = new List<JsonNode>();
-                var seenIds = new HashSet<string>(StringComparer.Ordinal);
-
-                for (int j = 0; j < reqs.Count; j++)
-                {
-                    var req = reqs[j];
-                    if (!req.IsObject)
-                    {
-                        passthrough.Add(req.Clone());
-                        continue;
-                    }
-                    string rid = req.Str("id", string.Empty);
-                    if (string.IsNullOrEmpty(rid))
-                    {
-                        passthrough.Add(req.Clone());
-                        continue;
-                    }
-                    if (string.Equals(rid, packId, StringComparison.Ordinal))
-                    {
-                        touched = true;
-                        result.SelfCyclesRemoved++;
-                        continue;
-                    }
-                    if (seenIds.Contains(rid))
-                    {
-                        touched = true;
-                        result.DuplicatesRemoved++;
-                        continue;
-                    }
-                    if (backEdgeSet.Contains(packId + "->" + rid))
-                    {
-                        touched = true;
-                        result.CyclesBroken++;
-                        continue;
-                    }
-                    if (!versionMap.TryGetValue(rid, out int actual))
-                    {
-                        if (pruneMissing)
-                        {
-                            touched = true;
-                            result.MissingPruned++;
-                            continue;
-                        }
-                        seenIds.Add(rid);
-                        keptObjs.Add((rid, req));
-                        continue;
-                    }
-                    seenIds.Add(rid);
-                    if (req.Int("version", 0) != actual)
-                    {
-                        req["version"] = JsonNode.FromLong(actual);
-                        touched = true;
-                        result.PinsSynced++;
-                    }
-                    keptObjs.Add((rid, req));
-                }
-
-                bool outOfOrder = false;
-                for (int k = 1; k < keptObjs.Count; k++)
-                {
-                    if (string.CompareOrdinal(keptObjs[k - 1].id, keptObjs[k].id) > 0)
-                    {
-                        outOfOrder = true;
-                        break;
-                    }
-                }
-                if (outOfOrder)
-                {
-                    keptObjs.Sort((a, b) => string.CompareOrdinal(a.id, b.id));
-                    touched = true;
-                    result.ReorderedPacks++;
-                }
-
-                if (touched)
-                {
-                    var nextReqs = JsonNode.NewArray();
-                    for (int k = 0; k < keptObjs.Count; k++) nextReqs.Add(keptObjs[k].node);
-                    for (int k = 0; k < passthrough.Count; k++) nextReqs.Add(passthrough[k]);
-                    root["manifest"]["requires"] = nextReqs;
-                    JsonNode baseline = !string.IsNullOrEmpty(file.BaselinePrettyJson)
-                        ? JsonNode.Parse(file.BaselinePrettyJson)
-                        : null;
-                    workspace.StageEdit(file.Id, file.RepoPath, baseline, root);
-                    result.FilesTouched++;
-                }
-            }
-
-            result.Healed = result.FilesTouched > 0;
-            var after = result.Healed ? PlanReleaseWaves(workspace.GetAllFiles(), catalogPacks) : before;
-            result.ScoreAfter = after.ReleaseReadinessScore;
-            result.WaveCountAfter = after.WaveCount;
-            result.Summary = result.Healed
-                ? $"Healed release graph across {result.FilesTouched} pack(s) (cycles -{result.CyclesBroken + result.SelfCyclesRemoved}, pins {result.PinsSynced}, dups -{result.DuplicatesRemoved}, missing -{result.MissingPruned}, sorted {result.ReorderedPacks}; score {result.ScoreBefore}% -> {result.ScoreAfter}%)."
-                : "Staged pack release graph is already clean and canonically ordered.";
-            return result.FilesTouched;
         }
 
         public static string FormatReleaseWaveChecklist(StudioPackReleaseWavePlan plan)

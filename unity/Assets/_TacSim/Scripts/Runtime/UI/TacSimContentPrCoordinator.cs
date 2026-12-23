@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using TacSim.Core;
 
@@ -59,9 +60,14 @@ namespace TacSim.UI
         public bool DiffTruncated;
         public bool Pushed;
         public string PrUrl = string.Empty;
+        /// <summary>Why the pushed branch has no pull request yet.</summary>
+        public string PrError = string.Empty;
+        /// <summary>What is left to do by hand; empty once the pull request is open.</summary>
         public string NextCommand = string.Empty;
         public string Error = string.Empty;
         public readonly List<string> FilesChanged = new List<string>();
+        /// <summary>Where a file differs from what was sent, or is written whole.</summary>
+        public readonly List<string> Notes = new List<string>();
         /// <summary>With a refusal: the files whose base branch text is not the one the edit started from.</summary>
         public readonly List<ContentPrPreflightFileReport> DriftedFiles = new List<ContentPrPreflightFileReport>();
 
@@ -90,9 +96,25 @@ namespace TacSim.UI
             r.DiffTruncated = node.Bool("diff_truncated", false);
             r.Pushed = node.Bool("pushed", false);
             r.PrUrl = node.Str("pr_url", string.Empty);
+            r.PrError = node.Str("pr_error", string.Empty);
             r.NextCommand = node.Str("next_command", string.Empty);
             ContentStudioCatalog.ReadStringList(node["files_changed"], r.FilesChanged);
+            ContentStudioCatalog.ReadStringList(node["notes"], r.Notes);
             return r;
+        }
+
+        /// <summary>Say what a submission did, and what it did not get done.</summary>
+        public string Describe()
+        {
+            string text;
+            if (!string.IsNullOrEmpty(PrUrl))
+                text = $"Opened PR on {Branch}: {PrUrl}";
+            else if (Pushed)
+                text = $"Pushed {FilesChanged.Count} file(s) to branch {Branch}, but no pull request was opened: " +
+                    $"{(PrError.Length > 0 ? PrError : "the server gave no reason")}. Next: {NextCommand}";
+            else
+                text = $"Committed {FilesChanged.Count} file(s) to branch {Branch} ({CommitSha}).";
+            return Notes.Count > 0 ? text + "\n" + string.Join("\n", Notes) : text;
         }
     }
 
@@ -371,62 +393,8 @@ namespace TacSim.UI
             return node.Clone();
         }
 
-        /// <summary>
-        /// Compact JSON with numbers as JavaScript prints them, which is the form that the web studio
-        /// hashes and the server's `client_canonical_json` compares. .NET would write the lane pack's
-        /// 0.000063129 as 6.3129E-05, and the server would call every such baseline changed.
-        /// </summary>
-        private static void WriteClientCanonicalJson(JsonNode node, StringBuilder sb)
-        {
-            if (node.IsArray)
-            {
-                sb.Append('[');
-                for (int i = 0; i < node.Count; i++)
-                {
-                    if (i > 0) sb.Append(',');
-                    WriteClientCanonicalJson(node[i], sb);
-                }
-                sb.Append(']');
-            }
-            else if (node.IsObject)
-            {
-                sb.Append('{');
-                bool first = true;
-                foreach (var kv in node.AsObject())
-                {
-                    if (!first) sb.Append(',');
-                    first = false;
-                    sb.Append(JsonNode.FromString(kv.Key).ToJson()).Append(':');
-                    WriteClientCanonicalJson(kv.Value, sb);
-                }
-                sb.Append('}');
-            }
-            else
-            {
-                sb.Append(node.Kind == JsonKind.Float ? ClientNumberText(node.AsDouble()) : node.ToJson());
-            }
-        }
-
-        private static string ClientNumberText(double value)
-        {
-            if (value == 0.0) return "0";
-            string text = value.ToString("R", CultureInfo.InvariantCulture);
-            int e = text.IndexOf('E');
-            if (e < 0) return text;
-            string sign = value < 0 ? "-" : string.Empty;
-            string mantissa = text.Substring(sign.Length, e - sign.Length);
-            int exponent = int.Parse(text.Substring(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-            double size = Math.Abs(value);
-            if (size < 1e-6 || size >= 1e21)
-                return $"{sign}{mantissa}e{(exponent < 0 ? "-" : "+")}{Math.Abs(exponent)}";
-            string digits = mantissa.Replace(".", string.Empty);
-            if (exponent < 0)
-                return $"{sign}0.{new string('0', -exponent - 1)}{digits}";
-            return sign + (digits.Length <= exponent + 1
-                ? digits.PadRight(exponent + 1, '0')
-                : digits.Substring(0, exponent + 1) + "." + digits.Substring(exponent + 1));
-        }
-
+        /// <summary>The compact text that the web studio hashes, and that the server's
+        /// `client_canonical_json` compares.</summary>
         public static string FormatBaselineForHash(string repoPath, string baselinePrettyJson)
         {
             if (string.IsNullOrEmpty(baselinePrettyJson)) return string.Empty;
@@ -437,11 +405,7 @@ namespace TacSim.UI
             {
                 var baseNode = JsonNode.Parse(baselinePrettyJson);
                 if (baseNode != null && !baseNode.IsNull)
-                {
-                    var sb = new StringBuilder();
-                    WriteClientCanonicalJson(SortJsonKeysDeep(baseNode), sb);
-                    return sb.ToString();
-                }
+                    return SortJsonKeysDeep(baseNode).ToJson();
             }
             catch
             {
@@ -582,13 +546,20 @@ namespace TacSim.UI
                 var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
                 if (effectiveDoc == null) continue;
                 outList.Add((FullRepoPath(f.RepoPath), FormatStagedFileContent(f.RepoPath, effectiveDoc)));
-                if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
-                {
-                    string baseContent = FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson);
-                    outList.Add((FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion)), baseContent));
-                }
+                string copyPath = KeptCopyPath(f);
+                if (copyPath != null)
+                    outList.Add((copyPath, FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson)));
             }
             return outList;
+        }
+
+        /// <summary>The path of the kept `-vN` copy that goes out beside a file, or null when the author
+        /// did not ask for one.</summary>
+        public static string KeptCopyPath(StagedContentFile f)
+        {
+            return f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson)
+                ? FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion))
+                : null;
         }
 
         public static JsonNode BuildPrRequestPayload(
@@ -620,6 +591,11 @@ namespace TacSim.UI
         {
             var payload = BuildPrRequestPayload(workspace, branchSlug, title, body, baseBranch, dryRun: false);
             payload["schema"] = JsonNode.FromLong(1);
+            // As the web's bundle has it: the whole branch name, made of the letters that the server keeps.
+            string slug = Regex.Replace(payload.Str("branch_slug").ToLowerInvariant(), "[^a-z0-9_-]+", "-").Trim('-');
+            payload["branch"] = JsonNode.FromString("content-studio/" + (slug.Length > 0 ? slug : "content-studio-edit"));
+            payload.RemoveKey("branch_slug");
+            payload.RemoveKey("dry_run");
             // The bundle is applied by hand, with no server to compare a base.
             var files = payload["files"].AsArray();
             for (int i = 0; i < files.Count; i++)
@@ -652,7 +628,8 @@ namespace TacSim.UI
                 raw = raw.Substring("tacsim.unit.design.".Length);
             else if (raw.StartsWith("tacsim.unit.", StringComparison.Ordinal))
                 raw = raw.Substring("tacsim.unit.".Length);
-            string slug = TacSimStationLayoutModel.SlugifyToken(raw, "unnamed");
+            // As the id does, the file says that this is a design: one named "heavy" must not take the shipped look's file.
+            string slug = "design_" + TacSimStationLayoutModel.SlugifyToken(raw, "unnamed");
 
             string packId = unitPackDoc != null && unitPackDoc.IsObject && unitPackDoc["manifest"].IsObject
                 ? unitPackDoc["manifest"].Str("id", string.Empty)
@@ -804,10 +781,11 @@ namespace TacSim.UI
                     }
                     item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
                     filesArr.Add(item);
-                    if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
+                    string copyPath = KeptCopyPath(f);
+                    if (copyPath != null)
                     {
                         var snap = JsonNode.NewObject();
-                        snap["path"] = JsonNode.FromString(FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion)));
+                        snap["path"] = JsonNode.FromString(copyPath);
                         snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
                         filesArr.Add(snap);
                     }

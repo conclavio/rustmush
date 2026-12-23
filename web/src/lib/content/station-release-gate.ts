@@ -5,9 +5,9 @@
 // resilience into one deterministic release gate and idempotent full healer.
 import type { JsonValue } from "../proto";
 import type { CatalogData } from "./store";
+import { localEntryRef } from "./station-atlas-rules";
 import {
   extractStationBlueprint,
-  isCrossPackRoomRef,
   MAX_ATLAS_NAME_BYTES,
   rectEdgeDistanceM,
   rectsShareEdge,
@@ -215,7 +215,6 @@ const REPAIRABLE_LAYOUT_CODES = new Set([
   "invalid_room_marker",
   "duplicate_room_marker",
   "empty_exit_names",
-  "dangling_exit",
   "self_loop_exit",
   "cross_deck_missing_portal_at",
   "non_touching_missing_portal_distance",
@@ -746,55 +745,30 @@ function repairStationLayoutSchema(doc: JsonValue): { doc: JsonValue; fixedCount
     const def = asObj(rawEntry?.def);
     if (!def) continue;
 
-    if (ex.from === ex.to) {
+    const from = localEntryRef(ex.from, bp1.packId);
+    const to = localEntryRef(ex.to, bp1.packId);
+    if (from === to) {
       delete entries[ex.id];
       fixedCount++;
       continue;
     }
 
     const validNames = ex.names.map((n) => n.trim()).filter((n) => n.length > 0);
-    if (ex.from === "limbo") {
-      if (!roomById.has(ex.to)) {
-        delete entries[ex.id];
-        fixedCount++;
-        continue;
-      }
-      if (validNames.length === 0 || ex.names.length > 2) {
-        def.names = validNames.length === 0 ? ["enter", "out"] : validNames.slice(0, 2);
-        fixedCount++;
-      }
-      continue;
-    }
-
-    const hasFrom = roomById.has(ex.from);
-    const hasTo = roomById.has(ex.to);
-    const fromCross = !hasFrom && isCrossPackRoomRef(ex.from, bp1.packId);
-    const toCross = !hasTo && isCrossPackRoomRef(ex.to, bp1.packId);
-    if ((fromCross && hasTo) || (toCross && hasFrom)) {
-      if (validNames.length === 0 || ex.names.length > 2) {
-        def.names = validNames.length === 0 ? ["passage", "back"] : validNames.slice(0, 2);
-        fixedCount++;
-      }
-      continue;
-    }
-
-    if (!hasFrom || !hasTo) {
-      delete entries[ex.id];
-      fixedCount++;
-      continue;
-    }
-
     if (validNames.length === 0 || ex.names.length > 2) {
-      def.names = validNames.length === 0 ? ["passage", "back"] : validNames.slice(0, 2);
+      const stock = from === "limbo" ? ["enter", "out"] : ["passage", "back"];
+      def.names = validNames.length === 0 ? stock : validNames.slice(0, 2);
       fixedCount++;
     }
+    // Limbo and the rooms of another pack have no geometry here. A room that is nowhere stays as it is
+    // written, for the author to mend: the finding `dangling_exit` names it.
+    const rA = roomById.get(from);
+    const rB = roomById.get(to);
+    if (!rA || !rB) continue;
     if (openToRestricted.has(ex.id)) {
       def.lock = "staff";
       fixedCount++;
     }
 
-    const rA = roomById.get(ex.from)!;
-    const rB = roomById.get(ex.to)!;
     const sameSurface = rA.structureId === rB.structureId && rA.floorIndex === rB.floorIndex;
     if (!ex.hasPortalAt) {
       if (!sameSurface) {

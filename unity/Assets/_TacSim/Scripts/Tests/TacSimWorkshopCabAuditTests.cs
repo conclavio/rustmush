@@ -156,18 +156,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ComponentStudioView_WorkshopAndCabReadinessHealers_WorkEndToEnd()
+        public void ComponentStudioView_WorkshopAndCabReadiness_ScoreThroughView()
         {
             var rootGo = new UnityEngine.GameObject("WorkshopCabViewTestRoot");
             try
             {
-                JsonNode committed = null;
-                string statusMsg = null;
-                var view = new TacSimComponentStudioView(rootGo.transform, null, (doc, msg) =>
-                {
-                    committed = doc;
-                    statusMsg = msg;
-                });
+                var view = new TacSimComponentStudioView(rootGo.transform, null, (_, __) => { });
 
                 var catalog = new ContentStudioCatalog();
                 catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", UnitClass = "vehicle", IsShip = false });
@@ -187,16 +181,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastWorkshopReadiness);
                 Assert.AreEqual("F", view.LastWorkshopReadiness.Grade);
 
-                var tRes = view.TriggerHealWorkshopTariffCompliance();
-                Assert.IsNotNull(tRes);
-                Assert.IsTrue(tRes.Changed);
-                Assert.IsNotNull(committed);
-                StringAssert.Contains("Grade A", statusMsg);
-                view.Refresh(committed, "", catalog);
-                Assert.AreEqual(100, view.LastWorkshopReadiness.ReadinessScore);
-                Assert.IsFalse(view.TriggerHealWorkshopTariffCompliance().Changed);
-
-                committed = null;
                 var brokenCab = JsonNode.Parse(@"{
                     ""version"": 2,
                     ""templates"": {
@@ -211,17 +195,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastCabTemplatesReadiness);
                 Assert.AreEqual("F", view.LastCabTemplatesReadiness.Grade);
                 Assert.AreEqual(50, view.LastCabTemplatesReadiness.FleetCoveragePct);
-
-                var cRes = view.TriggerHealCabTemplatesFull();
-                Assert.IsNotNull(cRes);
-                Assert.IsTrue(cRes.Changed);
-                Assert.AreEqual(2, cRes.TemplatesSynthesized);
-                Assert.IsNotNull(committed);
-                StringAssert.Contains("Grade A", statusMsg);
-                view.Refresh(committed, "armour_cab", catalog);
-                Assert.AreEqual(100, view.LastCabTemplatesReadiness.ReadinessScore);
-                Assert.AreEqual(100, view.LastCabTemplatesReadiness.FleetCoveragePct);
-                Assert.IsFalse(view.TriggerHealCabTemplatesFull().Changed);
             }
             finally
             {

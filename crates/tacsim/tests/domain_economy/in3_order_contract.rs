@@ -34,13 +34,17 @@
 use mush_core::{GOD, ObjId};
 use mush_economy::{AccountId, EconomyStore};
 use mush_industry::{IndustryHandles, WorkOrder, WorkOrderId, WorkOrderState};
+use mush_inventory::InventoryFamilies;
 use mush_inventory::record::EndpointRef;
 use tacsim::port::HullRow;
-use tacsim::port::works::{Close, WorksContract, WorksState};
+use tacsim::port::families::PortHandles;
+use tacsim::port::works::{
+    Close, ORDER_DARK, SLOTS_DARK, STATE_DARK, WorksContract, WorksHandles, WorksState,
+};
 
 use crate::driving_rig::{
     Rig, board, cid, file_and_launch, hold_pool, hold_vault_of, ic_now, load, port_map, prospector,
-    run, seed_hold, station_room, stocked_tuned, store, to_ic, typed,
+    reboot_editing, run, seed_hold, station_room, stocked_tuned, store, to_ic, typed,
 };
 
 const STICKNEY: &str = "stickney_port";
@@ -383,6 +387,28 @@ async fn in3_a_twenty_day_plant_order_at_stickney_runs_to_collection() {
     assert_eq!(c.beneficiary, mush_org::PrincipalId::Object(captain));
     assert_eq!(c.requester, captain);
 
+    // A client is told what each may do with an order, by the same rules as the verbs, and nothing
+    // of an order that is not its reader's.
+    assert_eq!(may_do(&mut rig, captain, a), Some([true, false, true]));
+    assert_eq!(may_do(&mut rig, stranger, a), None);
+    let visitor = rig.tw.spawn_player("Visitor");
+    rig.tw
+        .world_mut()
+        .move_to(visitor, counter)
+        .expect("to the counter");
+    for (who, may_order) in [(captain, true), (visitor, false)] {
+        let frame = industry_feed(&mut rig, who);
+        assert_eq!(
+            frame["facilities"]["works"]["may_order"], may_order,
+            "an order needs an account of one's own"
+        );
+        assert_eq!(
+            frame["open_contract_count"],
+            if may_order { 2 } else { 0 },
+            "{frame}"
+        );
+    }
+
     // (3) The bills, delivered from the docked hold.
     for id in [a, b] {
         for (good, units) in [(ALLOYS, 24), (FITTINGS, 6)] {
@@ -406,6 +432,7 @@ async fn in3_a_twenty_day_plant_order_at_stickney_runs_to_collection() {
     for id in [a, b] {
         let order = order_of(&mut rig, id);
         assert_eq!(*order.state(), WorkOrderState::Running, "order {id} runs");
+        assert_eq!(may_do(&mut rig, captain, id), Some([false, false, true]));
     }
 
     // (4) The stranger orders and supplies; no slot is free, so it queues.
@@ -519,6 +546,8 @@ async fn in3_a_twenty_day_plant_order_at_stickney_runs_to_collection() {
     assert!(refused.contains("past half its work"), "{refused}");
     assert!(pump(&mut rig).is_empty(), "the refusal stages nothing");
 
+    assert_eq!(may_do(&mut rig, captain, a), Some([false, false, false]));
+
     // (8) Day 20: delivered by the arm, collected into the hold.
     to_day(&mut rig, start, 20.5);
     settle(&mut rig, 3);
@@ -530,6 +559,40 @@ async fn in3_a_twenty_day_plant_order_at_stickney_runs_to_collection() {
         "the arm delivered A"
     );
     assert!(contract(&rig, a).delivered_ic.is_some());
+    assert_eq!(may_do(&mut rig, captain, a), Some([false, true, false]));
+    // Only at the works itself.
+    let away = station_room(&rig.tw, "ceres_port", "room.c05_registry");
+    for (room, may) in [(away, false), (counter, true)] {
+        rig.tw.world_mut().move_to(captain, room).expect("a room");
+        assert_eq!(may_do(&mut rig, captain, a), Some([false, may, false]));
+    }
+    // B-552: the contract itself holds that it was delivered, so the phase stands when the other
+    // records do not read. What the escrow holds is not known, and nothing can be collected.
+    let lit = families(&rig);
+    let dark = families(&crate::driving_rig::stocked());
+    read_through(&mut rig, &dark.0, &dark.1);
+    assert_eq!(may_do(&mut rig, captain, a), Some([false, false, false]));
+    let frame = industry_feed(&mut rig, captain);
+    let row = &frame["orders"]["rows"][0];
+    assert_eq!(row["id"], a);
+    assert_eq!(row["phase"], "delivered");
+    assert_eq!(row["collect_blocked_text"], ORDER_DARK, "{row}");
+    let out = run(&mut rig.tw, captain, &format!("+works/collect {a}"));
+    assert!(out.contains(ORDER_DARK), "{out}");
+    // Collecting takes the lots too, so they alone are enough to stop it.
+    let mut lots_dark = lit.0.clone();
+    lots_dark.0.inventory.lots = dark.0.0.inventory.lots.clone();
+    read_through(&mut rig, &lots_dark, &lit.1);
+    let frame = industry_feed(&mut rig, captain);
+    let row = &frame["orders"]["rows"][0];
+    assert_eq!(row["record_unreadable"], true, "{row}");
+    assert_eq!(row["can_collect"], false);
+    assert_eq!(row["collect_blocked_text"], ORDER_DARK, "{row}");
+    let out = run(&mut rig.tw, captain, &format!("+works/collect {a}"));
+    assert!(out.contains(ORDER_DARK), "{out}");
+    read_through(&mut rig, &lit.0, &lit.1);
+    // However many lots the game holds, the order's own are found among them.
+    crowd_the_lots(&mut rig, stranger_hold);
     let out = typed_in(&mut rig, captain, &format!("+works/collect {a}"), 2);
     swept(&mut rig);
     assert!(out.contains("move into your hold"), "{out}");
@@ -778,4 +841,500 @@ async fn b153_works_deliver_all_and_multi_item_move_in_one_action() {
     );
     assert!(empty.contains("carries none of order"), "{empty}");
     assert!(contract(&rig, order_c).owed.is_none());
+}
+
+/// `port.industry` as `who`'s client pulls it.
+fn industry_feed(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    crate::support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
+        serde_json::json!({}),
+    )
+}
+
+/// Whether `who`'s client is told that they may deliver to order `id`, collect it and cancel it;
+/// none when they are shown no such order.
+fn may_do(rig: &mut Rig, who: ObjId, id: u64) -> Option<[bool; 3]> {
+    let frame = industry_feed(rig, who);
+    let rows = frame["orders"]["rows"].as_array().expect("the orders");
+    let row = rows.iter().find(|row| row["id"] == id)?;
+    Some(
+        ["can_deliver", "can_collect", "can_cancel"]
+            .map(|flag| row[flag].as_bool().expect("a flag")),
+    )
+}
+
+/// Order `id`'s row in `who`'s feed, closed or not.
+fn row_of(
+    rig: &mut Rig,
+    who: ObjId,
+    id: u64,
+    args: serde_json::Value,
+) -> Option<serde_json::Value> {
+    let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let frame = crate::support::pull_feed(&mut rig.tw, who, feed, args);
+    let rows = frame["orders"]["rows"].as_array().expect("the orders");
+    rows.iter().find(|row| row["id"] == id).cloned()
+}
+
+/// `who`'s client is told that `act` is refused, in the words of the refusal that `line` meets.
+fn refused_alike(rig: &mut Rig, who: ObjId, id: u64, act: &str, line: &str) -> String {
+    let row = row_of(rig, who, id, serde_json::json!({})).expect("the order");
+    assert_eq!(row[format!("can_{act}")], false, "{row}");
+    let why = row[format!("{act}_blocked_text")]
+        .as_str()
+        .expect("a reason");
+    let said = run(&mut rig.tw, who, line);
+    assert!(said.contains(why), "{line}: {said}\nthe feed says: {why}");
+    assert!(pump(rig).is_empty(), "the refusal stages nothing");
+    why.to_owned()
+}
+
+/// **B-484, B-485, B-487, B-490, B-501: what `port.industry` says of an order is what the verbs do
+/// with it.** A captain books for the Co-op. A mate who acts for it too may bring goods and collect,
+/// and may not cancel; a clerk who does, with no ship here, is told that; staff see the order when
+/// they ask for every organization's. The bill is not short again once the work has used it up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)]
+async fn b484_a_colleague_is_told_what_they_may_do_with_an_order() {
+    let mut rig = with_the_test_recipes();
+    let (captain, captain_row) = prospector(&mut rig, "Captain", 1, "Pale Rook");
+    let (mate, mate_row) = prospector(&mut rig, "Mate", 2, "Grey Wren");
+    let _ = (mint(&mut rig, captain), mint(&mut rig, mate));
+    seed_hold(&mut rig, &mate_row, ALLOYS, 24, 9_770);
+    seed_hold(&mut rig, &mate_row, FITTINGS, 6, 9_771);
+    sail_to_stickney(
+        &mut rig,
+        &[(captain, &captain_row, 9_772), (mate, &mate_row, 9_776)],
+    );
+    let cabin = rig.tw.world().get(mate).and_then(|o| o.location);
+    let cabin = cabin.expect("the mate is aboard");
+    let clerk = rig.tw.spawn_player("Clerk");
+    let coop = port_map(&rig.tw, "ceres_port").orgs[&cid("coop")].org;
+    let counter = station_room(&rig.tw, STICKNEY, "room.p11_service");
+    for who in [captain, mate, clerk, GOD] {
+        rig.tw.world_mut().move_to(who, counter).expect("a room");
+    }
+    for who in [captain, mate, clerk] {
+        let line = format!("@org/grant #{}=#{coop} economy.account.post", who.0);
+        let granted = run(&mut rig.tw, GOD, &line);
+        assert!(!granted.contains("Permission denied"), "{granted}");
+    }
+    let line = format!("+works/order hauler_plant=org:{coop}");
+    let id = booked(&mut rig, captain, &line);
+    let deliver = format!("+works/deliver {id}=all");
+    let collect = format!("+works/collect {id}");
+    let cancel = format!("+works/cancel {id}");
+    let plain = || serde_json::json!({});
+
+    // (1) Hers to cancel, theirs to supply. The mate is not told who booked it, as no verb tells.
+    let row = row_of(&mut rig, mate, id, plain()).expect("the Co-op's order");
+    assert_eq!(row["is_requester"], false);
+    assert!(row["requester"].is_null(), "{row}");
+    assert_eq!(row["beneficiary"]["id"], coop);
+    assert_eq!(may_do(&mut rig, mate, id), Some([true, false, false]));
+    let why = refused_alike(&mut rig, mate, id, "cancel", &cancel);
+    assert!(why.contains("Only the one who booked"), "{why}");
+    let _ = refused_alike(&mut rig, mate, id, "collect", &collect);
+    // The captain's own hold is empty, and the clerk has none.
+    let why = refused_alike(&mut rig, captain, id, "deliver", &deliver);
+    assert!(why.contains("carries none"), "{why}");
+    let why = refused_alike(&mut rig, clerk, id, "deliver", &deliver);
+    assert!(why.contains("no ship's hold"), "{why}");
+    // The limit is of what each has booked.
+    for (who, open) in [(captain, 1), (mate, 0), (clerk, 0)] {
+        let frame = industry_feed(&mut rig, who);
+        assert_eq!(frame["open_contract_count"], open);
+        assert_eq!(frame["orders"]["total"], 1);
+    }
+
+    // (2) Staff read their own business, and every organization's when they ask. Nobody else may.
+    let every = || serde_json::json!({ "include_every_organization": true });
+    assert_eq!(row_of(&mut rig, GOD, id, plain()), None);
+    let row = row_of(&mut rig, GOD, id, every()).expect("every organization's");
+    assert_eq!(row["requester"]["id"], captain.to_string());
+    let refused = crate::support::query(
+        &mut rig.tw,
+        mate,
+        tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
+        every(),
+    );
+    assert!(refused.is_none(), "{refused:?}");
+
+    // (3) The mate brings the bill, and it runs. What the work took is not missing.
+    let out = typed_in(&mut rig, mate, &deliver, 0);
+    assert!(out.contains("move into order"), "{out}");
+    let filled = |row: &serde_json::Value| {
+        let bill = row["bill"].as_array().expect("the bill");
+        assert!(!bill.is_empty());
+        bill.iter()
+            .all(|line| line["delivered"] == line["required"] && line["shortfall"] == 0)
+    };
+    settle(&mut rig, 3);
+    let start = ic_now(&rig.tw);
+    assert_eq!(*order_of(&mut rig, id).state(), WorkOrderState::Running);
+    let row = row_of(&mut rig, mate, id, plain()).expect("it runs");
+    assert!(filled(&row), "{row}");
+    let _ = refused_alike(&mut rig, mate, id, "deliver", &deliver);
+    to_day(&mut rig, start, 20.5);
+    settle(&mut rig, 4);
+    assert_eq!(hold_pool(&mut rig.tw, mush_economy::VaultId(id), ALLOYS), 0);
+    let row = row_of(&mut rig, mate, id, plain()).expect("it is done");
+    assert_eq!(row["phase"], "delivered");
+    assert!(filled(&row), "{row}");
+
+    // (4) Either may collect, with a hold docked here that is not cleared to sail.
+    assert_eq!(may_do(&mut rig, captain, id), Some([false, true, false]));
+    assert_eq!(may_do(&mut rig, mate, id), Some([false, true, false]));
+    let _ = refused_alike(&mut rig, clerk, id, "collect", &collect);
+    load(&mut rig, &mate_row, 60, 40, 9_780);
+    rig.tw.world_mut().move_to(mate, cabin).expect("aboard");
+    let filed = run(&mut rig.tw, mate, "+ship/undock ceres");
+    assert!(filed.contains("Clearance filed"), "{filed}");
+    let _ = pump(&mut rig);
+    rig.tw.world_mut().move_to(mate, counter).expect("a room");
+    let _ = refused_alike(&mut rig, mate, id, "collect", &collect);
+    let out = typed_in(&mut rig, captain, &collect, 2);
+    assert!(out.contains("move into your hold"), "{out}");
+    let closed = serde_json::json!({ "include_closed": true });
+    let row = row_of(&mut rig, captain, id, closed).expect("it is closed");
+    assert_eq!(row["closed"], "collected");
+    assert!(row["bill"][0]["delivered"].is_null(), "{row}");
+    assert!(row["bill"][0]["shortfall"].is_null(), "{row}");
+}
+
+/// Put these industry and inventory families in place of the world's. Through another
+/// composition's the engine refuses every read, as it does of a damaged record, and with the
+/// world's own back it reads the records again.
+fn read_through(rig: &mut Rig, industry: &IndustryHandles, inventory: &InventoryFamilies) {
+    let w = rig.tw.world_mut();
+    *w.module_state_mut::<IndustryHandles>().expect("industry") = industry.clone();
+    w.module_state_mut::<PortHandles>()
+        .expect("port handles")
+        .inventory = Some(inventory.clone());
+}
+
+fn families(rig: &Rig) -> (IndustryHandles, InventoryFamilies) {
+    let w = rig.tw.world();
+    let industry = w.module_state::<IndustryHandles>().expect("industry");
+    let inventory = w
+        .module_state::<PortHandles>()
+        .and_then(|handles| handles.inventory.clone())
+        .expect("the inventory cell");
+    (industry.clone(), inventory)
+}
+
+/// Put more lots in `hold` than one listing reads, all of them ahead of any the game made.
+fn crowd_the_lots(rig: &mut Rig, hold: mush_economy::VaultId) {
+    use mush_inventory::{Grade, Lineage, Lot, LotId};
+    let lots = families(rig).0.0.inventory.lots;
+    for n in 1..=4_200 {
+        let lot = Lot::new(
+            LotId(n),
+            EndpointRef(hold),
+            cid(FITTINGS),
+            1,
+            Grade::new(1).expect("a grade"),
+            Lineage::Origin {
+                source: mush_economy::ExternalRef {
+                    provider: "test".into(),
+                    kind: "crowd".into(),
+                    id: n.to_string().into(),
+                    revision: None,
+                },
+            },
+            0,
+        )
+        .expect("a lot");
+        let engine = rig.tw.engine_mut();
+        let mut txn = engine.action_transaction(&lots).expect("a transaction");
+        txn.insert(&lots, &LotId(n), lot).expect("the lot");
+        let (_, install) = txn.prepare().expect("prepares").into_parts();
+        engine.install_prepared_action(install).expect("installs");
+    }
+}
+
+/// A captain docked at Stickney with a plant's bill in the hold, at the works' counter.
+fn captain_with_a_bill() -> (Rig, ObjId, mush_economy::VaultId) {
+    let mut rig = with_the_test_recipes();
+    let (captain, row) = prospector(&mut rig, "DarkOrder", 1, "Pale Rook");
+    let _account = mint(&mut rig, captain);
+    seed_hold(&mut rig, &row, ALLOYS, 24, 9_760);
+    seed_hold(&mut rig, &row, FITTINGS, 6, 9_761);
+    sail_to_stickney(&mut rig, &[(captain, &row, 9_762)]);
+    let hold = hold_vault_of(&rig.tw, &row);
+    let counter = station_room(&rig.tw, STICKNEY, "room.p11_service");
+    rig.tw
+        .world_mut()
+        .move_to(captain, counter)
+        .expect("to the counter");
+    (rig, captain, hold)
+}
+
+fn with_the_test_recipes() -> Rig {
+    stocked_tuned(|cfg| {
+        cfg.packs.push(tacsim::PackSource {
+            name: "<test tacsim.test.works>".into(),
+            bytes: recipes(),
+        });
+    })
+}
+
+/// Put this world's works ledgers in place, or another composition's, through which no ledger
+/// reads.
+fn ledgers_through(rig: &mut Rig, ledgers: &WorksHandles) {
+    let w = rig.tw.world_mut();
+    *w.module_state_mut::<WorksHandles>().expect("works") = ledgers.clone();
+}
+
+fn ledgers_of(rig: &Rig) -> WorksHandles {
+    let handles = rig.tw.world().module_state::<WorksHandles>();
+    handles.expect("works handles").clone()
+}
+
+/// **B-552: the arm does not give up on what it cannot read.** A draft that landed while the work
+/// orders do not read is not a draft that never came, and goods that moved while the move's ledger
+/// does not read are not goods that stayed. A contract that itself does not read is told to the one
+/// who booked it, and to nobody else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b552_the_arm_waits_for_a_draft_and_a_move_it_cannot_read() {
+    let other = with_the_test_recipes();
+    let (dark_industry, _) = families(&other);
+    let dark_ledgers = ledgers_of(&other);
+    let (mut rig, captain, hold) = captain_with_a_bill();
+    let (industry, inventory) = families(&rig);
+    let ledgers = ledgers_of(&rig);
+    let account = tacsim::port::credit::own_account(rig.tw.world(), captain)
+        .map(|a| a.id)
+        .expect("the captain's account");
+
+    // (1) The draft lands, and more pulses than the arm waits for a lost one pass in the dark.
+    let _ = typed_in(&mut rig, captain, "+works/order hauler_plant", 0);
+    let id = new_id(&rig, &[]);
+    let booked = contract(&rig, id);
+    let held = money(&rig, account).1;
+    assert_eq!((booked.order, booked.unbound), (None, 0));
+    assert!(held > 0, "the booking fee is held");
+    read_through(&mut rig, &dark_industry, &inventory);
+    settle(&mut rig, 12);
+    assert_eq!(contract(&rig, id), booked);
+    assert_eq!(money(&rig, account).1, held);
+    read_through(&mut rig, &industry, &inventory);
+    settle(&mut rig, 1);
+    assert!(contract(&rig, id).order.is_some(), "the draft binds");
+
+    // (2) The alloys move, and the ledger that says so does not read.
+    let deliver = format!("+works/deliver {id}={ALLOYS} 24");
+    let _ = typed_in(&mut rig, captain, &deliver, 0);
+    assert_eq!(hold_pool(&mut rig.tw, hold, ALLOYS), 0, "the goods moved");
+    let moving = contract(&rig, id);
+    assert!(moving.owed.is_some());
+    ledgers_through(&mut rig, &dark_ledgers);
+    settle(&mut rig, 8);
+    assert_eq!(contract(&rig, id), moving, "still owed, and no try spent");
+    ledgers_through(&mut rig, &ledgers);
+    settle(&mut rig, 1);
+    let settled = contract(&rig, id);
+    assert_eq!((settled.acts, settled.owed), (1, None));
+
+    // (3) The next restart cannot read the contract.
+    let visitor = rig.tw.spawn_player("Visitor");
+    let counter = station_room(&rig.tw, STICKNEY, "room.p11_service");
+    let key = tacsim::port::works::works_key(id);
+    let mut rig = reboot_editing(rig, &key, &[captain, visitor], |doc| {
+        doc["quantity"] = serde_json::json!("many");
+    });
+    for who in [captain, visitor] {
+        let at = rig.tw.world_mut().move_to(who, counter);
+        at.expect("to the counter");
+    }
+    let said = run(&mut rig.tw, captain, "+works");
+    assert!(
+        said.contains(&format!("Order {id}: {STATE_DARK}")),
+        "{said}"
+    );
+    let frame = industry_feed(&mut rig, captain);
+    assert_eq!(
+        frame["orders"],
+        serde_json::json!({
+            "rows": [], "total": null, "truncated": false, "record_unreadable": true,
+        })
+    );
+    assert!(frame["open_contract_count"].is_null(), "{frame}");
+    for verb in ["cancel", "collect", "buy"] {
+        let said = run(&mut rig.tw, captain, &format!("+works/{verb} {id}"));
+        assert!(said.contains(ORDER_DARK), "{verb}: {said}");
+    }
+    let said = run(&mut rig.tw, visitor, "+works");
+    assert!(!said.contains(STATE_DARK), "{said}");
+    let said = run(&mut rig.tw, visitor, &format!("+works/collect {id}"));
+    assert!(said.contains("You have no such order here."), "{said}");
+    let frame = industry_feed(&mut rig, visitor);
+    assert_eq!(frame["orders"]["record_unreadable"], false);
+    assert_eq!(frame["orders"]["total"], 0);
+    assert_eq!(frame["open_contract_count"], 0);
+}
+
+/// **B-552: an order whose records do not read is never taken for an empty one.** `+works` says
+/// it cannot tell, `port.industry` sends null and offers nothing, every verb refuses, and the arm
+/// waits; when the records read again the order goes on where it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)]
+async fn b552_an_order_that_does_not_read_is_neither_short_nor_closed() {
+    let (dark_industry, dark_inventory) = families(&with_the_test_recipes());
+    let (mut rig, captain, hold) = captain_with_a_bill();
+    let (industry, inventory) = families(&rig);
+    let id = booked(&mut rig, captain, "+works/order hauler_plant");
+    let out = typed_in(
+        &mut rig,
+        captain,
+        &format!("+works/deliver {id}={ALLOYS} 24"),
+        1,
+    );
+    assert!(out.contains("into order"), "{out}");
+
+    let feed = |rig: &mut Rig| industry_feed(rig, captain);
+    let null = serde_json::Value::Null;
+    let before = feed(&mut rig);
+    let order = &before["orders"]["rows"][0];
+    assert_eq!(order["record_unreadable"], false, "{order}");
+    assert_eq!(order["phase"], "booked");
+    assert_eq!(order["bill"][0]["delivered"], 24);
+    assert_eq!(order["bill"][1]["shortfall"], 6);
+    assert_eq!(order["can_deliver"], true);
+    assert_eq!(order["can_cancel"], true);
+    assert_eq!(order["deliver_blocked_text"], null);
+    assert_eq!(order["cancel_blocked_text"], null);
+    assert_eq!(before["facilities"]["works"]["free_slots"], 2);
+
+    // (1) The escrow does not read. What is delivered is not 0, and nothing more is taken.
+    read_through(&mut rig, &industry, &dark_inventory);
+    let said = run(&mut rig.tw, captain, "+works");
+    assert!(
+        said.contains("2 slots, 2 free") && said.contains(STATE_DARK),
+        "{said}"
+    );
+    let seen = feed(&mut rig);
+    let order = &seen["orders"]["rows"][0];
+    assert_eq!(order["record_unreadable"], true, "{order}");
+    for unknown in ["phase", "phase_text", "progress_units", "total_units"] {
+        assert_eq!(order[unknown], null, "{unknown}");
+    }
+    for line in order["bill"].as_array().expect("the bill") {
+        assert_eq!(line["delivered"], null, "{line}");
+        assert_eq!(line["shortfall"], null, "{line}");
+    }
+    for flag in ["can_deliver", "can_collect", "can_cancel"] {
+        assert_eq!(order[flag], false, "{flag}");
+    }
+    for act in ["deliver", "collect", "cancel"] {
+        assert_eq!(order[format!("{act}_blocked_text")], ORDER_DARK, "{act}");
+    }
+    for verb in [
+        format!("+works/deliver {id}={FITTINGS} 6"),
+        format!("+works/deliver {id}=all"),
+        format!("+works/buy {id}"),
+    ] {
+        let said = run(&mut rig.tw, captain, &verb);
+        assert!(said.contains(ORDER_DARK), "{verb}: {said}");
+        assert!(contract(&rig, id).owed.is_none(), "{verb} moved something");
+    }
+
+    // (2) The work order and the slot book do not read. The order may be running or done.
+    read_through(&mut rig, &dark_industry, &inventory);
+    let said = run(&mut rig.tw, captain, "+works");
+    let slots = SLOTS_DARK
+        .replace("{front}", "works")
+        .replace("{slots}", "2");
+    assert!(said.contains(&slots) && said.contains(STATE_DARK), "{said}");
+    let seen = feed(&mut rig);
+    let works = &seen["facilities"]["works"];
+    assert_eq!(works["record_unreadable"], true, "{works}");
+    assert_eq!(works["free_slots"], null);
+    assert_eq!(works["max_slots"], 2);
+    let order = &seen["orders"]["rows"][0];
+    assert_eq!(order["record_unreadable"], true, "{order}");
+    assert_eq!(order["phase"], null);
+    assert_eq!(
+        order["bill"][0]["delivered"], null,
+        "the work may have used them up"
+    );
+    assert_eq!(order["can_cancel"], false);
+    for verb in ["deliver", "buy", "cancel", "collect"] {
+        let line = match verb {
+            "deliver" => format!("+works/deliver {id}={FITTINGS} 6"),
+            _ => format!("+works/{verb} {id}"),
+        };
+        let said = run(&mut rig.tw, captain, &line);
+        assert!(said.contains(ORDER_DARK), "{line}: {said}");
+    }
+
+    // (3) The records read again: the bill is whole and she runs.
+    read_through(&mut rig, &industry, &inventory);
+    let _ = typed_in(&mut rig, captain, &format!("+works/deliver {id}=all"), 3);
+    assert_eq!(*order_of(&mut rig, id).state(), WorkOrderState::Running);
+    assert_eq!(hold_pool(&mut rig.tw, hold, ALLOYS), 0);
+
+    // (4) Canceled, with 24 alloys and 6 fittings to come back. While the escrow does not read
+    // the arm neither returns nothing nor closes the order over them.
+    let said = run(&mut rig.tw, captain, &format!("+works/cancel {id}"));
+    let refused = pump(&mut rig);
+    assert!(refused.is_empty(), "{refused:?}\n{said}");
+    read_through(&mut rig, &industry, &dark_inventory);
+    settle(&mut rig, 3);
+    let waiting = contract(&rig, id);
+    assert_eq!((waiting.closed, waiting.owed.is_none()), (None, true));
+
+    // (5) The bill is on its way back and the work order does not read: how the order closes is
+    // not known, so it does not close yet.
+    read_through(&mut rig, &industry, &inventory);
+    let mut fires = 0;
+    while contract(&rig, id).owed.is_none() && contract(&rig, id).closed.is_none() {
+        fires += 1;
+        assert!(fires < 10, "the arm returns the bill");
+        let t = rig.tw.world().now().saturating_add(6);
+        rig.tw.set_now(t);
+        let _ = rig.tw.fire_due(t.saturating_mul(1_000));
+    }
+    let refused = pump(&mut rig);
+    assert!(refused.is_empty(), "{refused:?}");
+    read_through(&mut rig, &dark_industry, &inventory);
+    settle(&mut rig, 2);
+    assert_eq!(contract(&rig, id).closed, None);
+    read_through(&mut rig, &industry, &inventory);
+    settle(&mut rig, 2);
+    assert_eq!(contract(&rig, id).closed, Some(Close::Cancelled));
+    assert_eq!(hold_pool(&mut rig.tw, hold, ALLOYS), 24);
+    assert_eq!(hold_pool(&mut rig.tw, hold, FITTINGS), 6);
+
+    // (6) Another is canceled with nothing in its escrow. While the count of its lots does not
+    // read, there may be some: it stays open, and the client is offered no collection.
+    let id = booked(&mut rig, captain, "+works/order hauler_plant");
+    let mut no_count = industry.clone();
+    no_count.0.inventory.lot_census = dark_industry.0.inventory.lot_census.clone();
+    let said = run(&mut rig.tw, captain, &format!("+works/cancel {id}"));
+    let refused = pump(&mut rig);
+    assert!(refused.is_empty(), "{refused:?}\n{said}");
+    read_through(&mut rig, &no_count, &inventory);
+    settle(&mut rig, 3);
+    assert_eq!(contract(&rig, id).closed, None);
+    let seen = feed(&mut rig);
+    let order = &seen["orders"]["rows"][0];
+    assert_eq!(order["phase"], "canceled", "{order}");
+    assert_eq!(order["record_unreadable"], true, "{order}");
+    let said = run(&mut rig.tw, captain, &format!("+works/collect {id}"));
+    assert!(said.contains(ORDER_DARK), "{said}");
+
+    // (7) The count says that it holds no lot, so nobody walks the lots of the whole game for it,
+    // and that they do not read is nothing to it.
+    let mut no_lots = industry.clone();
+    no_lots.0.inventory.lots = dark_industry.0.inventory.lots.clone();
+    read_through(&mut rig, &no_lots, &inventory);
+    assert_eq!(
+        feed(&mut rig)["orders"]["rows"][0]["record_unreadable"],
+        false
+    );
+    settle(&mut rig, 2);
+    assert_eq!(contract(&rig, id).closed, Some(Close::Cancelled));
 }

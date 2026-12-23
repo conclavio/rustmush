@@ -185,7 +185,7 @@ namespace TacSim.Tests
             Assert.AreEqual("minds/escort_v2.rhai", upperRhai.NewRepoPath);
             Assert.AreEqual("minds/escort_v2.rhai", upperRhai.NewId);
 
-            // PR 227: Post-clone verification, slug-leak scrubber, collision remapper, and 31-domain heal
+            // A clone gives each entry that shares its id with the source a fresh one, and changes nothing else
             var brokenRegDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""region.old_crater"", ""kind"": ""atlas_region"", ""version"": 1, ""requires"": [] },
                 ""entries"": {
@@ -207,14 +207,12 @@ namespace TacSim.Tests
                     }
                 }
             }");
-            var verifiedReg = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+            var freshReg = TacSimPackClonerModel.CloneWithFreshEntryIds(
                 brokenRegDoc, "region.old_crater", "atlas/region.old_crater.json", "juno_crater", "", null, null);
-            Assert.AreEqual("A", verifiedReg.AfterVerification.Grade);
-            Assert.AreEqual(100, verifiedReg.AfterVerification.IntegrityScore);
-            Assert.AreEqual(0, verifiedReg.AfterVerification.CollidingEntryIds.Count);
-            Assert.AreEqual(0, verifiedReg.AfterVerification.LeakedSlugPaths.Count);
-            Assert.IsTrue(verifiedReg.AfterVerification.ReadyToStage);
-            Assert.Greater(verifiedReg.TotalFixes, 0);
+            Assert.AreEqual(0, freshReg.Verification.CollidingEntryIds.Count);
+            Assert.AreEqual(0, freshReg.Verification.LeakedSlugPaths.Count);
+            Assert.IsTrue(freshReg.Verification.ReadyToStage);
+            Assert.AreEqual(1, freshReg.RenamedEntryCount);
         }
 
         [Test]

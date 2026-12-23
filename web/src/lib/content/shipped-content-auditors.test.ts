@@ -336,7 +336,8 @@ describe("T-8: Studio auditors and simulators on real shipped crates/tacsim/cont
     const goods = (goodsDoc.goods ?? []) as GoodCatalogEntry[];
     const arb = computeCorridorArbitrage(laneDoc, goods);
     expect(arb.length).toBeGreaterThan(0);
-    const badArb = arb.filter((r) => r.routeDays !== null && (!Number.isFinite(r.profitPerDayCr ?? 0) || r.routeDays <= 0));
+    const badArb = arb.filter((r) => r.routeDays !== null && (!Number.isFinite(r.profitPerDayCr ?? 0) || r.routeDays < 0));
+    // The ferry between Stickney and Isidis takes 42 seconds, which rounds to 0 days.
     expect(badArb).toEqual([]);
 
     const outerDoc = readJson(path.join(CONTENT_DIR, "sky/outer_bodies.json"));

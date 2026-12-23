@@ -1829,7 +1829,7 @@ pub(crate) fn plan_space_undock_on(
 }
 
 /// **The lane pack at `version`** (factored out of [`plan_on`] by doc 20 cut SM.2, for the
-/// throttle hint's landing floor and the site reserve): the store's exact `(id, version)`.
+/// throttle hint's landing floor and the site reserve), as [`TacsimStore::read_version`] reads it.
 ///
 /// # Errors
 ///
@@ -1842,7 +1842,7 @@ pub(crate) fn lane_pack(w: &World, version: u32) -> Result<&crate::pack::RulesPa
         })?;
     let lane = CanonicalId::new(LANE_PACK).map_err(|_| PlanError::Overflow)?;
     store
-        .pack(&lane, version)
+        .pack(&lane, store.read_version(&lane, version))
         .map(|loaded| &loaded.pack)
         .ok_or_else(|| PlanError::Unreadable {
             what: format!("the lane at version {version}"),
@@ -3528,29 +3528,76 @@ pub(crate) fn hold_back(
     Ok(arrival)
 }
 
-/// **Every check before a departure is filed, then the filing** (doc 18 cut IC9's
-/// `+ship/undock` body, factored for IC11's depart step; lead rulings L4, L13, L14,
-/// L21, L28 of IC9, L8 of IC11): exactly the undock's refusals in its order — the
-/// burn wired, the sailing papers, the berth, the pilot aboard, the route, the goods
-/// not yet aboard, the plan, the tank and the locker, the launch dry run, the
-/// sequence, the check and the key — each typed. The plan is made **now**: the burn's
-/// prepare refuses a future `depart_ic`, so a queued `at=` is the order arm's due gate,
-/// never a future-dated plan (L8). Writes nothing.
+/// **A ship that may ask for clearance**: what [`clearance_open`] read of her and her berth.
+pub(crate) struct Berthed<'w> {
+    burn: mush_core::DefinitionRef,
+    last_seq: u32,
+    told: u32,
+    departed: Option<Departed>,
+    view: HullView<'w>,
+    airlock: ObjId,
+    def: &'w PortDef,
+}
+
+/// **What the market has promised holds her**: goods not yet aboard or not yet gone, or the ship
+/// herself on sale.
+fn promised(w: &World, hull: ObjId, view: &HullView<'_>, name: &str) -> Result<(), DepartRefusal> {
+    use DepartRefusalKind as K;
+    // Lead ruling L13: promised goods hold the hull.
+    if let Some(vault) = hold_vault(w, view) {
+        match goods_pending_aboard(w, EndpointRef(vault)) {
+            Some(Pending::Quote(quote)) => {
+                return Err(refusal(
+                    K::GoodsComing,
+                    GOODS_COMING
+                        .replace("{quote}", &quote.to_string())
+                        .replace("{name}", name),
+                ));
+            }
+            Some(Pending::Listing(listing)) => {
+                return Err(refusal(
+                    K::ListingHolds,
+                    LISTING_HOLDS
+                        .replace("{listing}", &listing.to_string())
+                        .replace("{name}", name),
+                ));
+            }
+            Some(Pending::Sale(quote)) => {
+                let line = GOODS_LEAVING
+                    .replace("{quote}", &quote.to_string())
+                    .replace("{name}", name);
+                return Err(DepartRefusal {
+                    offer: Some(format!("+market/accept {quote}")),
+                    ..refusal(K::GoodsLeaving, line)
+                });
+            }
+            None => {}
+        }
+    }
+    // Doc 48e (48d H-09): a hull on sale is sold where she lies (Q-48-6), so she does not leave.
+    if mush_market::asset_on_sale(w, hull) {
+        return Err(refusal(
+            K::ListingHolds,
+            HULL_ON_SALE.replace("{name}", name),
+        ));
+    }
+    Ok(())
+}
+
+/// **Whether `pilot` may ask for `hull`'s clearance now**: the first checks of
+/// [`prepare_departure`], which need no destination. `port.fleet` asks it too. `book` reads the
+/// passenger book.
 ///
 /// # Errors
 ///
 /// [`DepartRefusal`], typed.
-#[allow(clippy::too_many_lines)] // one ordered refusal list
-pub(crate) fn prepare_departure(
-    ctx: &Ctx<'_>,
+pub(crate) fn clearance_open<'w>(
+    w: &'w World,
     pilot: ObjId,
     hull: ObjId,
-    dest_word: &str,
-    options: &PassageOptions,
-    queued: Queued,
-) -> Result<DepartFiling, DepartRefusal> {
+    book: impl FnOnce() -> Result<Vec<crate::port::passenger::store::Booking>, String>,
+) -> Result<Berthed<'w>, DepartRefusal> {
     use DepartRefusalKind as K;
-    let w: &World = ctx.w;
     let Some(burn) = w
         .module_state::<PortHandles>()
         .and_then(|handles| handles.burn.clone())
@@ -3558,7 +3605,6 @@ pub(crate) fn prepare_departure(
         return Err(refusal(K::Unwired, UNDOCK_UNWIRED.to_owned()));
     };
     let name = name_of(w, hull);
-    let dark = || refusal(K::PlanDark, PLAN_DARK.replace("{name}", &name));
     // Doc 23 cut S.2 (V5): a filing keeps the last departure.
     let (last_seq, told, departed) = match w
         .module_state::<TacsimStore>()
@@ -3599,9 +3645,7 @@ pub(crate) fn prepare_departure(
     let Berth::Docked { def, map } = berth_of(w, hull) else {
         return Err(refusal(K::NotDocked, NOT_DOCKED.replace("{name}", &name)));
     };
-    let here = port_name(def);
-    let here_entry = map.entry.clone();
-    if let Some(line) = crate::port::passenger::departure_refusal(ctx, hull) {
+    if let Some(line) = crate::port::passenger::departure_refusal(w, hull, book()) {
         return Err(refusal(K::PlanDark, line.to_owned()));
     }
     // Doc 36 cut GC.3 (Q-36-8): the carrier's loss table — a destroyed drive refuses lift, a
@@ -3616,10 +3660,57 @@ pub(crate) fn prepare_departure(
     // Doc 41 cut RS.7 (Q-41-25), doc 50 unit LW.2 (Q-50-38, Q-50-68): a fine of this port's
     // holder past its grace against her answerer holds her here, and only at that polity's ports.
     if let Some(line) =
-        crate::surface::security::quarantine_line(ctx, hull, &here_entry, (&name, &here))
+        crate::surface::security::quarantine_line(w, hull, &map.entry, (&name, &port_name(def)))
     {
         return Err(refusal(K::Quarantined, line));
     }
+    promised(w, hull, &view, &name)?;
+    Ok(Berthed {
+        burn,
+        last_seq,
+        told,
+        departed,
+        view,
+        airlock,
+        def,
+    })
+}
+
+/// **Every check before a departure is filed, then the filing** (doc 18 cut IC9's
+/// `+ship/undock` body, factored for IC11's depart step; lead rulings L4, L13, L14,
+/// L21, L28 of IC9, L8 of IC11): exactly the undock's refusals in its order — the
+/// burn wired, the sailing papers, the berth, the pilot aboard, the goods not yet
+/// aboard, the route, the plan, the tank and the locker, the launch dry run, the
+/// sequence, the check and the key — each typed. The plan is made **now**: the burn's
+/// prepare refuses a future `depart_ic`, so a queued `at=` is the order arm's due gate,
+/// never a future-dated plan (L8). Writes nothing.
+///
+/// # Errors
+///
+/// [`DepartRefusal`], typed.
+#[allow(clippy::too_many_lines)] // one ordered refusal list
+pub(crate) fn prepare_departure(
+    ctx: &Ctx<'_>,
+    pilot: ObjId,
+    hull: ObjId,
+    dest_word: &str,
+    options: &PassageOptions,
+    queued: Queued,
+) -> Result<DepartFiling, DepartRefusal> {
+    use DepartRefusalKind as K;
+    let w: &World = ctx.w;
+    let Berthed {
+        burn,
+        last_seq,
+        told,
+        departed,
+        view,
+        airlock,
+        def,
+    } = clearance_open(w, pilot, hull, || crate::port::passenger::store::list(ctx))?;
+    let name = name_of(w, hull);
+    let dark = || refusal(K::PlanDark, PLAN_DARK.replace("{name}", &name));
+    let here = port_name(def);
     let dests = destinations(w, def);
     // Doc 18 cut IC14 row 25: a queued depart resolves its stored venue word exactly;
     // the live `+ship/undock` keeps the prefix matcher.
@@ -3668,44 +3759,6 @@ pub(crate) fn prepare_departure(
         RigSkip::None,
         matches!(queued, Queued::Live).then_some(&options.leave),
     )?;
-    // Lead ruling L13: promised goods hold the hull.
-    if let Some(vault) = hold_vault(w, &view) {
-        match goods_pending_aboard(w, EndpointRef(vault)) {
-            Some(Pending::Quote(quote)) => {
-                return Err(refusal(
-                    K::GoodsComing,
-                    GOODS_COMING
-                        .replace("{quote}", &quote.to_string())
-                        .replace("{name}", &name),
-                ));
-            }
-            Some(Pending::Listing(listing)) => {
-                return Err(refusal(
-                    K::ListingHolds,
-                    LISTING_HOLDS
-                        .replace("{listing}", &listing.to_string())
-                        .replace("{name}", &name),
-                ));
-            }
-            Some(Pending::Sale(quote)) => {
-                let line = GOODS_LEAVING
-                    .replace("{quote}", &quote.to_string())
-                    .replace("{name}", &name);
-                return Err(DepartRefusal {
-                    offer: Some(format!("+market/accept {quote}")),
-                    ..refusal(K::GoodsLeaving, line)
-                });
-            }
-            None => {}
-        }
-    }
-    // Doc 48e (48d H-09): a hull on sale is sold where she lies (Q-48-6), so she does not leave.
-    if mush_market::asset_on_sale(w, hull) {
-        return Err(refusal(
-            K::ListingHolds,
-            HULL_ON_SALE.replace("{name}", &name),
-        ));
-    }
     // Doc 39 cut IN.10 (Q-39-34): a house ferry sails with the house's hands, one soul, under its
     // DARK helm (a Thing, never counted aboard); doc 41 cut RS.6b: as does a recovery house's
     // hull under its dispatcher.
@@ -4300,9 +4353,17 @@ pub(crate) fn launch_step(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: u3
     }
     let route = ctx.w.module_state::<TacsimStore>().and_then(|store| {
         let def = store.route_in_world(ctx.w, &ticket.route)?;
-        let (pack, _) = store.route_source(ctx.w, &def)?;
+        let (pack, entry) = store.route_source(ctx.w, &def)?;
+        let version = pack.manifest().version();
+        // A passage filed under a studio trial of the lane launches on the build's text after a
+        // restart, if that route still calls at the plan's places. A passage to a body in space
+        // calls at none: its route is only the corridor out.
+        let same_route = version == ticket.route_version
+            || plan.legs.iter().all(|leg| leg.to == leg.body)
+            || crate::port::passage::follows(pack, entry, plan);
         (pack.manifest().id() == &ticket.route_pack
-            && pack.manifest().version() == ticket.route_version)
+            && version == store.read_version(&ticket.route_pack, ticket.route_version)
+            && same_route)
             .then_some(def)
     });
     let Some(route) = route else {

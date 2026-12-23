@@ -714,9 +714,9 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Repair the scenario fields that the server refuses: format, ground, chassis tiers, mode, and a
-        /// side that has cells but not six. It never adds, renames or removes a scenario, and never moves
-        /// a cell.
+        /// Repair the scenario fields that the server refuses: format, ground, chassis tiers, spaces round a
+        /// mode, and a side that has cells but not six. It never adds, renames or removes a scenario, and never
+        /// moves a cell. A mode that is not a known word stays as the author wrote it.
         /// </summary>
         public static JsonNode RepairProvingScenarios(JsonNode doc, out int fixedCount)
         {
@@ -750,9 +750,10 @@ namespace TacSim.UI
                 var sc = arr[i];
                 if (!sc.IsObject) continue;
                 string mode = sc.Str("mode", string.Empty);
-                if (mode != "skirmish" && mode != "hold")
+                string word = mode.Trim();
+                if (word != mode && (word == "skirmish" || word == "hold"))
                 {
-                    sc["mode"] = JsonNode.FromString(mode.Trim() == "hold" ? "hold" : "skirmish");
+                    sc["mode"] = JsonNode.FromString(word);
                     fixes++;
                 }
                 var occupied = new HashSet<string>(StringComparer.Ordinal);
@@ -873,7 +874,7 @@ namespace TacSim.UI
                 string trimmed = pinned.Trim();
                 string right = pinned;
                 if (doctrineSources != null && doctrineSources.TryGetValue(node.Str("doctrine", string.Empty), out string src))
-                    right = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src);
+                    right = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(TacSimMindEnvelopeModel.ScriptFileText(src));
                 else if (IsLowerHex64(trimmed.ToLowerInvariant()))
                     right = trimmed.ToLowerInvariant();
                 if (string.Equals(right, pinned, StringComparison.Ordinal)) continue;
@@ -891,7 +892,7 @@ namespace TacSim.UI
         {
             if (!IsLowerHex64(sha256)) return "malformed";
             if (doctrineSources == null || !doctrineSources.TryGetValue(doctrine ?? string.Empty, out string src)) return "unchecked";
-            return string.Equals(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src), sha256, StringComparison.Ordinal) ? "match" : "stale";
+            return string.Equals(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(TacSimMindEnvelopeModel.ScriptFileText(src)), sha256, StringComparison.Ordinal) ? "match" : "stale";
         }
 
         /// <summary>The doctrine texts among a workspace's documents, by doctrine name.</summary>
@@ -1584,7 +1585,8 @@ namespace TacSim.UI
                         rep.InvertedGateCount++;
                         rep.Findings.Add(new StudioRaiderCampaignFinding
                         {
-                            IsError = true,
+                            // The server takes any order of threat. This is a matter of pacing.
+                            IsError = false,
                             Code = "INVERTED_THREAT_GATE",
                             PartyId = w.Id,
                             Message = $"Wave \"{w.Id}\" (budget {w.ThreatBudgetScore}) unlocks after stronger wave \"{prev.Id}\" (budget {prev.ThreatBudgetScore}).",
@@ -1604,9 +1606,8 @@ namespace TacSim.UI
                 }
             }
 
-            int errorCount = rep.InvertedGateCount;
-            int warningCount = rep.SpikeCount + rep.CooldownWarningCount + rep.DuplicateGateCount;
-            rep.CampaignCurveScore = Math.Max(0, 100 - errorCount * 22 - warningCount * 10);
+            int lesserCount = rep.SpikeCount + rep.CooldownWarningCount + rep.DuplicateGateCount;
+            rep.CampaignCurveScore = Math.Max(0, 100 - rep.InvertedGateCount * 22 - lesserCount * 10);
             rep.CurveGrade = rep.CampaignCurveScore >= 90
                 ? "A"
                 : rep.CampaignCurveScore >= 75

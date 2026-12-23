@@ -877,7 +877,7 @@ pub fn render_who_rail(
 
 /// The `mail.list` keyframe: a folder header, then one selectable row per
 /// message (`index`, an unread marker, sender, subject) prefilling
-/// `@mail <index>`.
+/// `@mail id:<id>`. The server counts a bare number in its own current folder.
 #[must_use]
 pub fn render_mail_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
     let system = ctx.tag("system");
@@ -914,6 +914,7 @@ pub fn render_mail_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
     }
     for e in entries {
         let index = e.get("index").and_then(Value::as_u64).unwrap_or(0);
+        let id = e.get("id").and_then(Value::as_u64).unwrap_or(0);
         let status = e.get("status").and_then(Value::as_str).unwrap_or("read");
         let marker = match status {
             "urgent" => "!",
@@ -941,8 +942,8 @@ pub fn render_mail_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
                     system,
                 ),
             ]),
-            format!("@mail {index}"),
-            index.to_string(),
+            format!("@mail id:{id}"),
+            format!("id:{id}"),
         ));
     }
     PaneRows { rows }
@@ -5718,7 +5719,11 @@ fn quarry_marks(frame: &Value) -> HashMap<(usize, usize), (char, Style)> {
             .filter(|c| c.is_ascii_alphabetic());
         if let Some(c) = ch {
             let grade = super::trade_desk::classify_sounding_yield_grade(line);
-            letter_grades.insert(c.to_ascii_uppercase(), grade);
+            // A block shows the best of its readings.
+            letter_grades
+                .entry(c.to_ascii_uppercase())
+                .and_modify(|best| *best = grade.min(*best))
+                .or_insert(grade);
         }
     }
     for letter in block
@@ -6563,15 +6568,15 @@ mod tests {
         let data = serde_json::json!({
             "folder": "inbox",
             "entries": [
-                { "index": 1, "status": "unread", "from": { "name": "Zoe" }, "subject": "Hi" },
-                { "index": 2, "status": "read", "from": { "name": "Al" }, "subject": "Later" },
+                { "index": 1, "id": 7, "status": "unread", "from": { "name": "Zoe" }, "subject": "Hi" },
+                { "index": 2, "id": 9, "status": "read", "from": { "name": "Al" }, "subject": "Later" },
             ],
         });
         let rows = render_mail_rows(&data, &ctx);
         assert_eq!(rows.rows.len(), 3);
         assert!(!rows.rows[0].selectable);
-        assert_eq!(rows.rows[1].prefill.as_deref(), Some("@mail 1"));
-        assert_eq!(rows.rows[1].row_key.as_deref(), Some("1"));
+        assert_eq!(rows.rows[1].prefill.as_deref(), Some("@mail id:7"));
+        assert_eq!(rows.rows[1].row_key.as_deref(), Some("id:7"));
         let chans = serde_json::json!({ "channels": [
             { "name": "Public", "alias": "pub", "unread": 3, "gagged": false },
             { "name": "Staff", "alias": "", "unread": 0, "gagged": true },
@@ -9719,6 +9724,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         };
         let row_texts = |rows: PaneRows| -> Vec<String> {
             rows.rows
@@ -9870,6 +9876,7 @@ mod tests {
             scan_done: false,
             sound_done: false,
             mine_done: false,
+            recover_rig: false,
         };
         let mine_rows = row_texts(render_chart_table_rows_with_quest(
             &chart_data,
@@ -9976,6 +9983,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         };
         let rec_pane = render_chart_table_rows_with_quest_context(
             &chart_data,
@@ -10043,6 +10051,7 @@ mod tests {
             scan_done: true,
             sound_done: true,
             mine_done: true,
+            recover_rig: true,
         };
         let ceres = super::super::quests::QuestDestinationHint {
             quest_title: "Scan, Sound, and Mine".into(),
@@ -10472,5 +10481,20 @@ mod tests {
             "{}",
             briefs[0]
         );
+    }
+
+    /// B-369: a block takes the color of its best reading, not of its farthest.
+    #[test]
+    fn a_quarry_block_shows_its_best_reading() {
+        let color = |lines: [&str; 2]| {
+            let readings = lines.map(|l| serde_json::json!({ "line": l }));
+            let frame = serde_json::json!({
+                "site": { "marks": { "letters": [[4, 2, "A"]] }, "readings": readings }
+            });
+            quarry_marks(&frame)[&(4, 2)].1.fg
+        };
+        let (fair, lean) = ("A12 fair metals 100 m N", "A40 lean metals 900 m N");
+        assert_eq!(color([fair, lean]), Some(Color::Yellow));
+        assert_eq!(color([lean, fair]), Some(Color::Yellow));
     }
 }

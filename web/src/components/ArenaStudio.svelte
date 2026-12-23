@@ -35,9 +35,9 @@
     auditArenaRoutes,
     autoBalanceArenaFairness,
     benchmarkArenaSuite,
-    healArenaFull,
     healArenaGraphAndSpawns,
   } from "../lib/content/arena-route-audit";
+  import HealButton from "./HealButton.svelte";
 
   let {
     doc,
@@ -106,8 +106,7 @@
       : [
           "tacsim.unit.line_tank",
           "tacsim.unit.scout_mk1",
-          "tacsim.unit.walker_med",
-          "tacsim.unit.light_tank",
+          "tacsim.unit.biped_mk2",
         ],
   );
 
@@ -145,19 +144,6 @@
       <span class="pill">
         Routes {arenaReadiness.routeHealthScore}% · Fairness {arenaReadiness.matchFairnessScore}% · {arenaReadiness.totalErrors} err / {arenaReadiness.totalWarnings} warn
       </span>
-      {#if arenaReadiness.autoFixableCount > 0}
-        <button
-          type="button"
-          class="action-btn"
-          data-testid="arena-heal-full-btn"
-          onclick={() => {
-            const res = healArenaFull(doc);
-            if (res.changed) onChange(res.doc);
-          }}
-        >
-          Heal Full Arena ({arenaReadiness.autoFixableCount})
-        </button>
-      {/if}
     </div>
     <div class="arena-summary" data-testid="arena-suite-benchmark-bar">
       <span
@@ -215,17 +201,14 @@
       >
         Mirror Red to Blue Spawns
       </button>
-      {#if routeAudit && (routeAudit.danglingEdgeCount > 0 || routeAudit.componentCount > 1 || routeAudit.outOfZoneSpawnCount > 0 || routeAudit.duplicateSpawnCellCount > 0 || routeAudit.invalidModeCount > 0 || routeAudit.errorCount > 0)}
-        <button
-          type="button"
-          class="action-btn"
-          onclick={() => {
-            const { doc: healed, fixedCount } = healArenaGraphAndSpawns(doc);
-            if (fixedCount > 0) onChange(healed);
-          }}
+      {#if healArenaGraphAndSpawns(doc).fixedCount > 0}
+        <HealButton
+          doc={doc}
+          heal={() => healArenaGraphAndSpawns(doc).doc}
+          onAccept={onChange}
         >
           Heal Waypoint Graph &amp; Spawns
-        </button>
+        </HealButton>
       {/if}
     </div>
 

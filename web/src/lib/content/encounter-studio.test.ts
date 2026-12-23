@@ -253,7 +253,8 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
       "MISSING_CHASSIS_TIER",
       "INVALID_SCENARIO_MODE",
     ]);
-    expect(healEncounterSuite(broken, "proving_scenarios").doc).toEqual(scenarios);
+    // Nothing says which mode "bogus" was.
+    expect(healEncounterSuite(broken, "proving_scenarios").doc).toEqual(put(scenarios, ["scenarios", 0, "mode"], "bogus"));
 
     // Two cells become six beside the last one; the empty side stays empty, for the server takes it.
     const short = put(scenarios, ["scenarios", 1, "red"], [[100, 97], [101, 97]]);
@@ -296,6 +297,13 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     const healed = healEncounterSuite(cast, "picket_cast", null, later);
     expect(healed.totalActions).toBe(1);
     expect(codes(auditPicketCast(healed.doc, null, later))).toEqual([]);
+
+    // The digest is over the file that the pull request writes, whose last line ends.
+    const typed = { ...sources, new_tactic: "fn think(v, c) {}", belt_raider: source.trimEnd().replace(/\n/g, "\r\n") };
+    expect(states(known)).toEqual(analyzePicketCast(known, typed).actors.map((a) => a.digestState));
+    expect(codes(auditPicketCast(cast, null, typed))).toEqual([]);
+    expect(healEncounterSuite(cast, "picket_cast", null, typed).totalActions).toBe(0);
+    expect(updatePicketActor(cast, "raider", { doctrine: "new_tactic" }, typed)).toEqual(known);
 
     const bad = put(cast, ["corvette", "doctrine_sha256"], "00DAD81833F56D4B97759E0B9081E9487FB03221CBCE1E74096488C6ECE9D77E");
     expect(codes(auditPicketCast(bad))).toEqual(["INVALID_DOCTRINE_SHA256"]);

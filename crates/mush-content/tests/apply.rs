@@ -314,6 +314,47 @@ fn boot_deferral_is_opt_in_and_only_for_older_active_dependencies() {
 }
 
 #[test]
+fn a_new_boot_pack_goes_in_over_a_trial_of_a_pack_that_it_requires() {
+    // Staff published base@3 in the studio, and the build ships base@2 and a new pack that pins it.
+    let mut h = Harness::new();
+    let trial = load_pack(&signed("base", 3, "{}")).expect("the trial");
+    let ((latch, _), _) = h.with_ctx(|ctx, l, a| apply(ctx, l, a, &trial).expect("applies"));
+    let mut seed: serde_json::Value = serde_json::from_str(&signed("seed", 1, TWO)).expect("wire");
+    seed["manifest"]["requires"] = serde_json::json!([{"id": "base", "version": 2}]);
+    let mut appliers = Appliers::new();
+    appliers.register("test", Arc::new(Things)).expect("owner");
+    let module = mush_content::ContentModule::new()
+        .with_appliers(appliers)
+        .with_boot_packs(vec![
+            load_pack(&signed("base", 2, "{}")).expect("the shipped base"),
+            parse_pack(&seed.to_string()).expect("the new pack"),
+        ]);
+    let (world, registry) = boot_world();
+    let mut engine = mush_core::Engine::with_modules(world, registry, vec![Box::new(module)])
+        .expect("content registers");
+    let boot = std::collections::HashMap::from([(
+        mush_content::NS.into(),
+        mush_core::ModuleBootData {
+            kv: vec![(
+                "applied:base".into(),
+                serde_json::to_value(&latch).expect("latch"),
+            )],
+            ..Default::default()
+        },
+    )]);
+    engine
+        .modules_loaded(boot, &mut Outbox::new(), &mut mush_core::Effects::new())
+        .expect("the server starts");
+    let latches = &engine
+        .world
+        .module_state::<mush_content::ContentState>()
+        .expect("state")
+        .latches;
+    let version = |pack: &str| latches.applied(&id(pack)).map(|latch| latch.version());
+    assert_eq!((version("base"), version("seed")), (Some(3), Some(1)));
+}
+
+#[test]
 fn an_edited_entry_updates_and_a_dropped_entry_retires() {
     let mut h = Harness::new();
     let v1 = load_pack(&signed("lot", 1, TWO)).expect("v1");

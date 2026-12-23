@@ -285,6 +285,49 @@ describe("WorkspacePrDrawer component", () => {
     ]);
   });
 
+  it("says which file the preflight refused, and why", async () => {
+    const path = "crates/tacsim/content/cast/dep.json";
+    const detail = "Pins station.new@1, but the base branch has no such pack.";
+    const doc = { manifest: { id: "tacsim.cast.dep", version: 1 }, entries: {} };
+    const { getByRole, findByText } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles: [
+          {
+            id: "tacsim.cast.dep",
+            repoPath: "cast/dep.json",
+            baselineDoc: null,
+            currentDoc: doc,
+            checked: true,
+            digest: "abcdef0123456789",
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+        ],
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+        preflightFn: async () => ({
+          ok: true as const,
+          data: {
+            ok: false,
+            base_branch: "main",
+            base_sha: "1a2b3c4d5e6f",
+            has_conflicts: false,
+            has_errors: true,
+            files: [{ path, status: "invalid" as const, upstream_exists: false, detail }],
+            studio_branches: [],
+          },
+        }),
+      },
+    });
+    await fireEvent.click(getByRole("button", { name: "Preflight Drift Check" }));
+    expect(await findByText(`Preflight refused ${path}: ${detail}`)).toBeTruthy();
+    expect((getByRole("button", { name: "Create Branch & Open PR" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("filters staged cascade packs, focuses preferredSelectedId, and filters unified diff by changes-only and search query", async () => {
     const { getByRole, getByLabelText, getByTestId } = render(WorkspacePrDrawer, {
       props: {
@@ -486,7 +529,11 @@ describe("WorkspacePrDrawer component", () => {
     expect(syncedUpdates.map((u) => u.id)).toEqual(["tacsim.pack.scout_new"]);
   });
 
-  it("renders Workspace Content Quality Rollup pill/drawer and heals all broken staged packs in one click", async () => {
+  it("renders Workspace Content Quality Rollup pill/drawer and shows each heal before it applies one", async () => {
+    const quest = (prerequisite: JsonValue): JsonValue => ({
+      kind: "quest",
+      def: { npc: "npc.a", title: "A", introduction: "B", completion: "C", destination: "ceres", prerequisite, checkpoints: [] },
+    });
     const onApplyBatchEdits = vi.fn();
     const stagedFiles: Array<import("$lib/content/workspace-pr").StagedWorkspaceFile> = [
       {
@@ -524,25 +571,12 @@ describe("WorkspacePrDrawer component", () => {
         preserveHistorical: false,
       },
       {
-        id: "tacsim.market.workshop_tariff",
-        repoPath: "market/workshop_tariff.json",
+        id: "tacsim.quests.pair",
+        repoPath: "quests/pair.json",
         baselineDoc: null,
         currentDoc: {
-          version: 99,
-          tariff: {
-            cost_per_structural_point_repair: 0,
-            duration_ic_per_structural_point_repair: 36,
-            base_cost_reconstruct_section: 80000,
-            base_duration_ic_reconstruct_section: 28800,
-            cost_repair_component: 20000,
-            duration_ic_repair_component: 7200,
-            labor_cost_replace_component: 40000,
-            duration_ic_replace_component: 14400,
-            cost_per_ammo_round: 25,
-            duration_ic_rearm_component: 1800,
-            min_multiplier_permille: 2500,
-            max_multiplier_permille: 500,
-          },
+          manifest: { id: "tacsim.quests.pair", version: 1, kind: "campaign_seed", requires: [] },
+          entries: { "quest.one": quest("open"), "quest.two": quest({ completed: { quest: "quest.one" } }) },
         },
         checked: false,
         digest: null,
@@ -553,7 +587,7 @@ describe("WorkspacePrDrawer component", () => {
       },
     ];
 
-    const { getByTestId } = render(WorkspacePrDrawer, {
+    const { getByTestId, queryByTestId } = render(WorkspacePrDrawer, {
       props: {
         stagedFiles,
         onCheckAll: vi.fn().mockResolvedValue(undefined),
@@ -565,22 +599,29 @@ describe("WorkspacePrDrawer component", () => {
     });
 
     const pill = getByTestId("workspace-quality-pill");
-    expect(pill.textContent).toContain("0/2 ready");
+    expect(pill.textContent).toContain("0/2 passing");
     await fireEvent.click(pill);
     const drawer = getByTestId("workspace-quality-drawer");
-    expect(drawer.textContent).toContain("Content Quality Rollup:");
-    expect(drawer.textContent).toContain("2 Blocked");
+    expect(drawer.textContent).toContain("Content advice score");
+    expect(drawer.textContent).toContain("2 to look at");
+    expect(drawer.textContent).not.toMatch(/Grade|Ready|Blocked/);
 
     await fireEvent.click(getByTestId("workspace-heal-all-btn"));
+    expect(onApplyBatchEdits).not.toHaveBeenCalled();
+    expect(getByTestId("heal-preview").textContent).toContain("tacsim.quests.pair/quest.one");
+    await fireEvent.click(getByTestId("heal-cancel-btn"));
+    expect(queryByTestId("heal-preview")).toBeNull();
+    expect(onApplyBatchEdits).not.toHaveBeenCalled();
+
+    await fireEvent.click(getByTestId("workspace-heal-all-btn"));
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
     const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
-    expect(updates.map((u) => u.id)).toEqual([
-      "neighborhood.broken_hub",
-      "tacsim.market.workshop_tariff",
-    ]);
+    // The station healer writes prose, so Heal All leaves the station alone.
+    expect(updates.map((u) => u.id)).toEqual(["tacsim.quests.pair"]);
   });
 
-  it("displays baseline-vs-staged quality delta and runs unified 1-click Heal & Prepare PR pipeline", async () => {
+  it("displays baseline-vs-staged quality delta, and Prepare PR heals nothing", async () => {
     const onApplyBatchEdits = vi.fn();
     const onRevertFile = vi.fn();
     const onToggleHistorical = vi.fn();
@@ -648,9 +689,7 @@ describe("WorkspacePrDrawer component", () => {
 
     await fireEvent.click(getByTestId("workspace-release-pipeline-btn"));
     expect(onRevertFile).toHaveBeenCalledWith("tacsim.tool.unchanged");
-    expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
-    const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
-    expect(updates.map((u) => u.id)).toEqual(["tacsim.tool.drill_core_mk1"]);
+    expect(onApplyBatchEdits).not.toHaveBeenCalled();
   });
 
   it("surfaces staged room-rename cross-pack breakage and rewires NPCs via 1-click Sync Cross-Pack Refs", async () => {

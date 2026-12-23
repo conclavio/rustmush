@@ -178,10 +178,16 @@
   const LEAVE_PARTY_NAMES = "leaves the party";
   const DISBAND_NAMES = "disbands the party for good";
   const RELAY_STOCK_NAMES = "the foundry issues its starting blanks once";
+  const RELAY_FUND_NAMES = "pledges six payments of 10,000cr from the Fleet treasury, the first one now";
   const fieldFireCmd = $derived(buildFieldFireContactCommand(fieldBearing, fieldBand || null));
-  const fieldFireNames = $derived(
-    `opens fire on bearing ${fieldBearing.toUpperCase()}${fieldBand ? `, ${fieldBand} band` : ", any band"}; it can cost faction standing`,
-  );
+  const fieldRow = $derived(`bearing ${fieldBearing.toUpperCase()}${fieldBand ? `, ${fieldBand} band` : ", any band"}`);
+  const fieldFireNames = $derived(`opens fire on ${fieldRow}; it can cost faction standing`);
+  const fieldMarkCmd = $derived(buildFieldMarkContactCommand(fieldBearing, fieldBand || null));
+  const fieldMarkNames = $derived(`opens a field and marks the contact hostile: ${fieldRow}`);
+  // Inside a field the server refuses the fire, and reads N, E, S and W as parties.
+  const IN_FIELD = "This opens a field, and you are in one: mark a party below, and fire from your cockpit.";
+  // Outside a field the server reads E as east, and a hostile mark there opens a field.
+  const NO_FIELD = "This marks a party of the field you are in, and you are in none.";
 
   function runTwice(cmd: string | null, names: string, scope: SquadTab, errMsg: string): void {
     if (cmd && !twice.press(cmd, names)) {
@@ -526,18 +532,15 @@
                         <span class="sq-role">{mem.role}</span>
                       {/if}
                       {#if !party.isLocked && mem.name.toLowerCase() !== party.leader.toLowerCase()}
+                        {@const kick = buildPartyKickCommand(mem.name, party.id)}
+                        {@const kickNames = `removes ${mem.name} from the party`}
                         <button
                           type="button"
                           class="sq-chip-x"
                           title={`Remove ${mem.name}`}
-                          onclick={() =>
-                            runAndRefresh(
-                              buildPartyKickCommand(mem.name, party.id),
-                              "party",
-                              "Could not remove member.",
-                            )}
+                          onclick={() => runTwice(kick, kickNames, "party", "Could not remove member.")}
                         >
-                          ×
+                          {twice.armed(kick, kickNames) ? "Remove?" : "×"}
                         </button>
                       {/if}
                     </div>
@@ -849,9 +852,9 @@
             <button
               type="button"
               class="sq-btn accent"
-              onclick={() => runAndRefresh(buildRelayFleetFundCommand(), "relay", "")}
+              onclick={() => runTwice(buildRelayFleetFundCommand(), RELAY_FUND_NAMES, "relay", "")}
             >
-              Fund Fleet
+              {twice.armed(buildRelayFleetFundCommand(), RELAY_FUND_NAMES) ? "Confirm Fund" : "Fund Fleet"}
             </button>
             <button
               type="button"
@@ -1505,18 +1508,17 @@
             <button
               type="button"
               class="sq-btn warn"
-              onclick={() =>
-                runAndRefresh(
-                  buildFieldMarkContactCommand(fieldBearing, fieldBand || null),
-                  "field",
-                  "Pick a bearing.",
-                )}
+              disabled={fr.inField}
+              title={fr.inField ? IN_FIELD : undefined}
+              onclick={() => runTwice(fieldMarkCmd, fieldMarkNames, "field", "Pick a bearing.")}
             >
-              Mark Hostile
+              {twice.armed(fieldMarkCmd, fieldMarkNames) ? "Confirm Hostile?" : "Mark Hostile"}
             </button>
             <button
               type="button"
               class="sq-btn danger"
+              disabled={fr.inField}
+              title={fr.inField ? IN_FIELD : undefined}
               onclick={handleFieldOpenFire}
             >
               {twice.armed(fieldFireCmd, fieldFireNames) ? "Confirm Fire?" : "Open Fire"}
@@ -1540,6 +1542,8 @@
             <button
               type="button"
               class="sq-btn danger"
+              disabled={!fr.inField}
+              title={fr.inField ? undefined : NO_FIELD}
               onclick={() =>
                 runAndRefresh(
                   buildFieldMarkPartyCommand(fieldPartyLetter, "hostile"),
@@ -1552,6 +1556,8 @@
             <button
               type="button"
               class="sq-btn accent"
+              disabled={!fr.inField}
+              title={fr.inField ? undefined : NO_FIELD}
               onclick={() =>
                 runAndRefresh(
                   buildFieldMarkPartyCommand(fieldPartyLetter, "friendly"),
@@ -1564,6 +1570,8 @@
             <button
               type="button"
               class="sq-btn"
+              disabled={!fr.inField}
+              title={fr.inField ? undefined : NO_FIELD}
               onclick={() =>
                 runAndRefresh(
                   buildFieldMarkPartyCommand(fieldPartyLetter, "clear"),
@@ -1779,7 +1787,7 @@
             type="button"
             class="sq-btn accent"
             disabled={!hullId}
-            onclick={() => app.tacsim.refreshSquadAndLog("blackbox")}
+            onclick={() => app.tacsim.refreshSquadAndLog("blackbox", true)}
           >
             Read Recorder
           </button>
@@ -1921,6 +1929,8 @@
         {:else}
           <div class="sq-list">
             {#each squad.notes as note (note.category)}
+              {@const erase = buildNoteDeleteCommand("me", note.category)}
+              {@const eraseNames = `deletes your note ${note.category} for good`}
               <div class="sq-card">
                 <div class="sq-card-row">
                   <div class="sq-card-name">
@@ -1943,14 +1953,9 @@
                     <button
                       type="button"
                       class="sq-btn danger"
-                      onclick={() =>
-                        runAndRefresh(
-                          buildNoteDeleteCommand("me", note.category),
-                          "notes",
-                          "Invalid note category.",
-                        )}
+                      onclick={() => runTwice(erase, eraseNames, "notes", "Invalid note category.")}
                     >
-                      Delete
+                      {twice.armed(erase, eraseNames) ? "Confirm Delete" : "Delete"}
                     </button>
                   </div>
                 </div>

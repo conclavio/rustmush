@@ -1,0 +1,2006 @@
+{
+  "aboard_docked_port_name": null,
+  "bay": {
+    "rows": [
+      {
+        "active_order": null,
+        "bale": null,
+        "berthed": null,
+        "class": "Dray",
+        "damage_summary": null,
+        "docked": true,
+        "hull_id": "#430",
+        "hull_name": "Passenger Moth",
+        "loaded_kg": 0,
+        "mark": "FPC-D-0402",
+        "orders_total": 0,
+        "port": "stickney_port",
+        "port_name": "Stickney Yards",
+        "record_unreadable": false,
+        "repaired_kg": 0,
+        "scrapped_ic": null,
+        "scrapped_kg": 0,
+        "settling": false,
+        "shop_bale": {
+          "alloys_kg": 0,
+          "fittings_kg": 0,
+          "pending": false,
+          "port": "stickney_port",
+          "port_name": "Stickney Yards",
+          "record_unreadable": false,
+          "venue": "stickney"
+        },
+        "standing": "charter",
+        "under_sale": false,
+        "unit": "tacsim.unit.dray",
+        "venue": "stickney"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "enabled": true,
+  "facilities": {
+    "works": {
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "capabilities": [
+        "tacsim.works"
+      ],
+      "daily_cost_minor": 169316,
+      "daily_cost_text": "1693.16cr",
+      "facility_id": "#153",
+      "free_slots": 2,
+      "front": "works",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "may_order": true,
+      "may_order_for_operator": null,
+      "name": "Yard Maintenance Spine",
+      "order_blocked_text": null,
+      "order_for_operator_blocked_text": null,
+      "quarantined": false,
+      "recipes": {
+        "rows": [
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 538000,
+            "fee_text": "5380.00cr",
+            "ic_days": 6,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 1
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              },
+              {
+                "good": "volatiles",
+                "good_label": "water ice",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "ammo_ap_30",
+                "good_label": "30 mm AP rounds",
+                "units": 500
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "ap_30",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 122
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 538000,
+            "fee_text": "5380.00cr",
+            "ic_days": 6,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 1
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              },
+              {
+                "good": "volatiles",
+                "good_label": "water ice",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "ammo_ball_762",
+                "good_label": "7.62 mm ball, boxed",
+                "units": 240
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "ball_762",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 122
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 17700,
+            "fee_text": "177.00cr",
+            "ic_days": 1,
+            "inputs": [
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 5
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "carbon_feedstock",
+                "good_label": "carbon billet, pressed",
+                "units": 4
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "carbon_feedstock",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 4
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 26500,
+            "fee_text": "265.00cr",
+            "ic_days": 1,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 5
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 5
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "fittings",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 6
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 538000,
+            "fee_text": "5380.00cr",
+            "ic_days": 6,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 1
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              },
+              {
+                "good": "volatiles",
+                "good_label": "water ice",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "ammo_he_105",
+                "good_label": "105 mm HE rounds",
+                "units": 40
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "he_105",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 122
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 8900,
+            "fee_text": "89.00cr",
+            "ic_days": 1,
+            "inputs": [
+              {
+                "good": "metal_ore",
+                "good_label": "metal ore, run-of-mine",
+                "units": 10
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "metals",
+                "good_label": "metal concentrate",
+                "units": 4
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "metals",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 2
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 538000,
+            "fee_text": "5380.00cr",
+            "ic_days": 6,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 1
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              },
+              {
+                "good": "volatiles",
+                "good_label": "water ice",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "ammo_missile",
+                "good_label": "anti-armor missiles, canistered",
+                "units": 4
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "missile",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 122
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 423300,
+            "fee_text": "4233.00cr",
+            "ic_days": 4,
+            "inputs": [
+              {
+                "good": "instrument_boards",
+                "good_label": "instrument boards, crated",
+                "units": 4
+              },
+              {
+                "good": "strategic_ore",
+                "good_label": "strategic ore, run-of-mine",
+                "units": 2
+              }
+            ],
+            "max_order_qty": 32,
+            "outputs": [
+              {
+                "good": "tacsim.part.core.command",
+                "good_label": "command core module",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "module_command",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 96
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 105900,
+            "fee_text": "1059.00cr",
+            "ic_days": 1,
+            "inputs": [
+              {
+                "good": "instrument_boards",
+                "good_label": "instrument boards, crated",
+                "units": 1
+              },
+              {
+                "good": "strategic_ore",
+                "good_label": "strategic ore, run-of-mine",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 32,
+            "outputs": [
+              {
+                "good": "tacsim.part.core.doctrine",
+                "good_label": "doctrine core module",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "module_doctrine",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 24
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 211700,
+            "fee_text": "2117.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "instrument_boards",
+                "good_label": "instrument boards, crated",
+                "units": 2
+              },
+              {
+                "good": "strategic_ore",
+                "good_label": "strategic ore, run-of-mine",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 32,
+            "outputs": [
+              {
+                "good": "tacsim.part.core.line",
+                "good_label": "line core module",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "module_line",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 529200,
+            "fee_text": "5292.00cr",
+            "ic_days": 5,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 3
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 32,
+            "outputs": [
+              {
+                "good": "tacsim.part.weapon.cannon_105",
+                "good_label": "105 mm cannon mount",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "mount_105",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 120
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 264600,
+            "fee_text": "2646.00cr",
+            "ic_days": 3,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 1
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 32,
+            "outputs": [
+              {
+                "good": "tacsim.part.weapon.autocannon_30",
+                "good_label": "30 mm autocannon mount",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "mount_30",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 60
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 705500,
+            "fee_text": "7055.00cr",
+            "ic_days": 7,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 2
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 2
+              },
+              {
+                "good": "instrument_boards",
+                "good_label": "instrument boards, crated",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 32,
+            "outputs": [
+              {
+                "good": "tacsim.part.weapon.laser_mk1",
+                "good_label": "laser mount, mark 1",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "mount_laser",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 160
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 105900,
+            "fee_text": "1059.00cr",
+            "ic_days": 1,
+            "inputs": [
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 3,
+            "outputs": [
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 10
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "mount_mg",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 24
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 538000,
+            "fee_text": "5380.00cr",
+            "ic_days": 6,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 1
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              },
+              {
+                "good": "volatiles",
+                "good_label": "water ice",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "pd_box",
+                "good_label": "point-defense rounds, boxed",
+                "units": 24
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "pd_box",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 122
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 2116500,
+            "fee_text": "21165.00cr",
+            "ic_days": 20,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 25
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 8
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 2
+              }
+            ],
+            "max_order_qty": 32,
+            "outputs": [
+              {
+                "good": "tacsim.part.plant.hauler_mk1",
+                "good_label": "hauler power plant",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "plant_hauler",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 480
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 264600,
+            "fee_text": "2646.00cr",
+            "ic_days": 3,
+            "inputs": [
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 1
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 6,
+            "outputs": [
+              {
+                "good": "tacsim.part.plant.light_mk1",
+                "good_label": "light power plant",
+                "units": 5
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "plant_light",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 60
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 423300,
+            "fee_text": "4233.00cr",
+            "ic_days": 4,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 2
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 1
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 32,
+            "outputs": [
+              {
+                "good": "tacsim.part.plant.vehicle_mk1",
+                "good_label": "vehicle power plant",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "plant_vehicle",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 96
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 529200,
+            "fee_text": "5292.00cr",
+            "ic_days": 5,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 3
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 1
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 32,
+            "outputs": [
+              {
+                "good": "tacsim.part.plant.walker_mk1",
+                "good_label": "walker power plant",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "plant_walker",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 120
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 529200,
+            "fee_text": "5292.00cr",
+            "ic_days": 5,
+            "inputs": [
+              {
+                "good": "strategic_ore",
+                "good_label": "strategic ore, run-of-mine",
+                "units": 3
+              },
+              {
+                "good": "instrument_boards",
+                "good_label": "instrument boards, crated",
+                "units": 2
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 2
+              }
+            ],
+            "max_order_qty": 3,
+            "outputs": [
+              {
+                "good": "tacsim.part.sensor.eccm_mk1",
+                "good_label": "counter-jamming pod, mark 1",
+                "units": 10
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "pod_eccm",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 120
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 529200,
+            "fee_text": "5292.00cr",
+            "ic_days": 5,
+            "inputs": [
+              {
+                "good": "strategic_ore",
+                "good_label": "strategic ore, run-of-mine",
+                "units": 3
+              },
+              {
+                "good": "instrument_boards",
+                "good_label": "instrument boards, crated",
+                "units": 2
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 2
+              }
+            ],
+            "max_order_qty": 3,
+            "outputs": [
+              {
+                "good": "tacsim.part.sensor.ecm_mk1",
+                "good_label": "jamming pod, mark 1",
+                "units": 10
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "pod_ecm",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 120
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 317500,
+            "fee_text": "3175.00cr",
+            "ic_days": 3,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 1
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 32,
+            "outputs": [
+              {
+                "good": "tacsim.part.weapon.missile_lr",
+                "good_label": "long-range missile rack",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "rack_lr",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 72
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 529200,
+            "fee_text": "5292.00cr",
+            "ic_days": 5,
+            "inputs": [
+              {
+                "good": "strategic_ore",
+                "good_label": "strategic ore, run-of-mine",
+                "units": 3
+              },
+              {
+                "good": "instrument_boards",
+                "good_label": "instrument boards, crated",
+                "units": 2
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 3
+              }
+            ],
+            "max_order_qty": 3,
+            "outputs": [
+              {
+                "good": "tacsim.part.sensor.thermal_mk1",
+                "good_label": "thermal sight, mark 1",
+                "units": 10
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "sight_thermal",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 120
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 264600,
+            "fee_text": "2646.00cr",
+            "ic_days": 3,
+            "inputs": [
+              {
+                "good": "strategic_ore",
+                "good_label": "strategic ore, run-of-mine",
+                "units": 2
+              },
+              {
+                "good": "instrument_boards",
+                "good_label": "instrument boards, crated",
+                "units": 1
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 3
+              }
+            ],
+            "max_order_qty": 3,
+            "outputs": [
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 10
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "sight_visual",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 60
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 538000,
+            "fee_text": "5380.00cr",
+            "ic_days": 6,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 1
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              },
+              {
+                "good": "volatiles",
+                "good_label": "water ice",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "spinal_round",
+                "good_label": "spinal gun rounds",
+                "units": 10
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "spinal_round",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 122
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 39700,
+            "fee_text": "397.00cr",
+            "ic_days": 1,
+            "inputs": [
+              {
+                "good": "metals",
+                "good_label": "metal concentrate",
+                "units": 5
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 4
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "structural_alloys",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 9
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 740800,
+            "fee_text": "7408.00cr",
+            "ic_days": 7,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 1
+              },
+              {
+                "good": "carbon_ore",
+                "good_label": "carbon ore, run-of-mine",
+                "units": 1
+              },
+              {
+                "good": "volatiles",
+                "good_label": "water ice",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "torpedo",
+                "good_label": "space torpedoes, canistered",
+                "units": 2
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "torpedo",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 168
+          },
+          {
+            "booking_fee_minor": 84700,
+            "booking_fee_text": "847.00cr",
+            "fee_minor": 8900,
+            "fee_text": "89.00cr",
+            "ic_days": 1,
+            "inputs": [
+              {
+                "good": "ice_ore",
+                "good_label": "ice ore, run-of-mine",
+                "units": 20
+              }
+            ],
+            "max_order_qty": 100,
+            "outputs": [
+              {
+                "good": "volatiles",
+                "good_label": "water ice",
+                "units": 8
+              }
+            ],
+            "pack": "tacsim.industry.recipes",
+            "recipe": "volatiles",
+            "requires_heavy_yard": false,
+            "version": 5,
+            "work_units": 2
+          }
+        ],
+        "total": 28,
+        "truncated": false
+      },
+      "record_unreadable": false,
+      "storage_grace_ic_days": 28
+    },
+    "yard": {
+      "booking_fee_minor": 163100,
+      "booking_fee_text": "1631.00cr",
+      "capabilities": [
+        "tacsim.yard",
+        "tacsim.yard.heavy"
+      ],
+      "daily_cost_minor": 326120,
+      "daily_cost_text": "3261.20cr",
+      "facility_id": "#152",
+      "free_slots": 2,
+      "front": "yard",
+      "is_heavy_yard": true,
+      "max_slots": 2,
+      "may_order": true,
+      "may_order_for_operator": null,
+      "name": "Yard Observation Gallery",
+      "order_blocked_text": null,
+      "order_for_operator_blocked_text": null,
+      "quarantined": false,
+      "recipes": {
+        "rows": [
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 611500,
+            "fee_text": "6115.00cr",
+            "ic_days": 3,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 34
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 15
+              },
+              {
+                "good": "tacsim.part.core.line",
+                "good_label": "line core module",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.plant.walker_mk1",
+                "good_label": "walker power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.cannon_105",
+                "good_label": "105 mm cannon mount",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.biped_mk1",
+                "good_label": "Mk1 biped hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "biped_mk1",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 72
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 611500,
+            "fee_text": "6115.00cr",
+            "ic_days": 3,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 37
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 16
+              },
+              {
+                "good": "tacsim.part.core.line",
+                "good_label": "line core module",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.plant.walker_mk1",
+                "good_label": "walker power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.thermal_mk1",
+                "good_label": "thermal sight, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.cannon_105",
+                "good_label": "105 mm cannon mount",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.laser_mk1",
+                "good_label": "laser mount, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.biped_mk2",
+                "good_label": "Mk2 biped hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "biped_mk2",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 72
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 2445900,
+            "fee_text": "24459.00cr",
+            "ic_days": 12,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 163
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 55
+              },
+              {
+                "good": "tacsim.part.plant.hauler_mk1",
+                "good_label": "hauler power plant",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.dray",
+                "good_label": "Dray hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "dray",
+            "requires_heavy_yard": false,
+            "version": 3,
+            "work_units": 288
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 2445900,
+            "fee_text": "24459.00cr",
+            "ic_days": 12,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 163
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 55
+              },
+              {
+                "good": "tacsim.part.plant.hauler_mk1",
+                "good_label": "hauler power plant",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.dray_p",
+                "good_label": "Dray-P hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "dray_p",
+            "requires_heavy_yard": false,
+            "version": 3,
+            "work_units": 288
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 611500,
+            "fee_text": "6115.00cr",
+            "ic_days": 3,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 34
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 12
+              },
+              {
+                "good": "tacsim.part.core.command",
+                "good_label": "command core module",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.plant.vehicle_mk1",
+                "good_label": "vehicle power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.cannon_105",
+                "good_label": "105 mm cannon mount",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.missile_lr",
+                "good_label": "long-range missile rack",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.heavy_mk1",
+                "good_label": "Mk1 heavy tank hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "heavy_mk1",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 72
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 407700,
+            "fee_text": "4077.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 20
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 7
+              },
+              {
+                "good": "tacsim.part.core.line",
+                "good_label": "line core module",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.plant.vehicle_mk1",
+                "good_label": "vehicle power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.cannon_105",
+                "good_label": "105 mm cannon mount",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.line_tank",
+                "good_label": "line tank hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "line_tank",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 407700,
+            "fee_text": "4077.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 20
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 7
+              },
+              {
+                "good": "tacsim.part.core.line",
+                "good_label": "line core module",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.plant.vehicle_mk1",
+                "good_label": "vehicle power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.eccm_mk1",
+                "good_label": "counter-jamming pod, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.cannon_105",
+                "good_label": "105 mm cannon mount",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.line_tank_eccm",
+                "good_label": "line tank (ECCM) hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "line_tank_eccm",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 407700,
+            "fee_text": "4077.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 20
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 7
+              },
+              {
+                "good": "tacsim.part.core.line",
+                "good_label": "line core module",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.plant.vehicle_mk1",
+                "good_label": "vehicle power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.ecm_mk1",
+                "good_label": "jamming pod, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.cannon_105",
+                "good_label": "105 mm cannon mount",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.line_tank_ecm",
+                "good_label": "line tank (ECM) hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "line_tank_ecm",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 407700,
+            "fee_text": "4077.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 19
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 7
+              },
+              {
+                "good": "tacsim.part.core.line",
+                "good_label": "line core module",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.plant.vehicle_mk1",
+                "good_label": "vehicle power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.cannon_105",
+                "good_label": "105 mm cannon mount",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.laser_mk1",
+                "good_label": "laser mount, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.line_tank_laser",
+                "good_label": "line tank (laser) hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "line_tank_laser",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 407700,
+            "fee_text": "4077.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 20
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 7
+              },
+              {
+                "good": "tacsim.part.core.line",
+                "good_label": "line core module",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.plant.vehicle_mk1",
+                "good_label": "vehicle power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.thermal_mk1",
+                "good_label": "thermal sight, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.cannon_105",
+                "good_label": "105 mm cannon mount",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.line_tank_thermal",
+                "good_label": "line tank (thermal) hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "line_tank_thermal",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 407700,
+            "fee_text": "4077.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 12
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 4
+              },
+              {
+                "good": "tacsim.part.core.doctrine",
+                "good_label": "doctrine core module",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.plant.light_mk1",
+                "good_label": "light power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.autocannon_30",
+                "good_label": "30 mm autocannon mount",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.scout_mk1",
+                "good_label": "Mk1 scout car hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "scout_mk1",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 407700,
+            "fee_text": "4077.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 3
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.core.line",
+                "good_label": "line core module",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.plant.vehicle_mk1",
+                "good_label": "vehicle power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.cannon_105",
+                "good_label": "105 mm cannon mount",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.weapon.mg_coax",
+                "good_label": "coaxial machine gun",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.tv_escort",
+                "good_label": "escort hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "tv_escort",
+            "requires_heavy_yard": false,
+            "version": 3,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 407700,
+            "fee_text": "4077.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 5
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 2
+              },
+              {
+                "good": "tacsim.part.plant.light_mk1",
+                "good_label": "light power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.tv_prospector",
+                "good_label": "prospector hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "tv_prospector",
+            "requires_heavy_yard": false,
+            "version": 3,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 407700,
+            "fee_text": "4077.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 6
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 2
+              },
+              {
+                "good": "tacsim.part.plant.light_mk1",
+                "good_label": "light power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.tv_tender",
+                "good_label": "tender hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "tv_tender",
+            "requires_heavy_yard": false,
+            "version": 3,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 407700,
+            "fee_text": "4077.00cr",
+            "ic_days": 2,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 9
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 3
+              },
+              {
+                "good": "tacsim.part.plant.light_mk1",
+                "good_label": "light power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.tv_wrecker",
+                "good_label": "wrecker hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "tv_wrecker",
+            "requires_heavy_yard": false,
+            "version": 3,
+            "work_units": 48
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 1426800,
+            "fee_text": "14268.00cr",
+            "ic_days": 7,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 100
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 34
+              },
+              {
+                "good": "tacsim.part.plant.vehicle_mk1",
+                "good_label": "vehicle power plant",
+                "units": 1
+              },
+              {
+                "good": "tacsim.part.sensor.visual_mk1",
+                "good_label": "visual sight, mark 1",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.tycho_crawler",
+                "good_label": "Tycho crawler hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "tycho_crawler",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 168
+          },
+          {
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 6114800,
+            "fee_text": "61148.00cr",
+            "ic_days": 30,
+            "inputs": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 441
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 147
+              },
+              {
+                "good": "tacsim.part.plant.hauler_mk1",
+                "good_label": "hauler power plant",
+                "units": 1
+              }
+            ],
+            "max_order_qty": 1,
+            "outputs": [
+              {
+                "good": "tacsim.hull_kit.tycho_lifter",
+                "good_label": "Tycho lifter hull kit",
+                "units": 1
+              }
+            ],
+            "pack": "tacsim.industry.hulls",
+            "recipe": "tycho_lifter",
+            "requires_heavy_yard": true,
+            "version": 3,
+            "work_units": 720
+          }
+        ],
+        "total": 17,
+        "truncated": false
+      },
+      "record_unreadable": false,
+      "storage_grace_ic_days": 28
+    }
+  },
+  "max_open_contracts": 16,
+  "now_ic": 292493,
+  "now_utc": 292493,
+  "open_contract_count": 1,
+  "orders": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "at_current_port": true,
+        "beneficiary": {
+          "id": "#893",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "bill": [
+          {
+            "delivered": 5,
+            "good": "structural_alloys",
+            "good_label": "structural alloy stock",
+            "required": 5,
+            "shortfall": 0
+          },
+          {
+            "delivered": 0,
+            "good": "carbon_ore",
+            "good_label": "carbon ore, run-of-mine",
+            "required": 1,
+            "shortfall": 1
+          }
+        ],
+        "booked_ic": 292445,
+        "booking_minor": 84700,
+        "booking_text": "847.00cr",
+        "can_cancel": true,
+        "can_collect": false,
+        "can_deliver": false,
+        "cancel_blocked_text": null,
+        "closed": null,
+        "collect_blocked_text": "That order has nothing to collect yet.",
+        "deliver_blocked_text": "That hold carries none of order 169's short bill goods.",
+        "delivered_ic": null,
+        "facility_id": "#153",
+        "facility_name": "Yard Maintenance Spine",
+        "fee_risen": false,
+        "first_storage_charge_ic": null,
+        "front": "works",
+        "ic_days": 1,
+        "id": 169,
+        "is_house": false,
+        "is_requester": true,
+        "pack": "tacsim.industry.recipes",
+        "phase": "booked",
+        "phase_text": "booked, awaiting materials",
+        "pinned_fee_minor": 26500,
+        "pinned_fee_text": "265.00cr",
+        "progress_units": 0,
+        "quantity": 1,
+        "recipe": "fittings",
+        "record_unreadable": false,
+        "requester": {
+          "id": "#893",
+          "kind": "object",
+          "name": "Captain"
+        },
+        "settling": false,
+        "stale": false,
+        "storage_charged_ic_days": 0,
+        "storage_grace_remaining_ic_secs": null,
+        "total_units": 6,
+        "version": 5,
+        "work_units": 6
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "port": "stickney_port",
+  "port_name": "Stickney Yards",
+  "schema": {
+    "id": "port.industry",
+    "version": 1
+  },
+  "storage_grace_ic_days": 28,
+  "venue": "stickney"
+}

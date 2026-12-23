@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  cloneAndHealDocumentWithNewSlug,
   cloneDocumentWithNewSlug,
   cloneVariantFamilyBatch,
+  cloneWithFreshEntryIds,
   parseVariantFamilySpecs,
   previewCloneTarget,
   verifyClonedPack,
@@ -242,26 +242,88 @@ describe("pack-cloner", () => {
     expect(upperRhai.newId).toBe("minds/escort_v2.rhai");
   });
 
-  it("scrubs all colliding rooms and slug leaks when cloning shipped Ceres Freeport to Grade A (PR 227)", () => {
-    const ceresPath = path.resolve(
-      process.cwd(),
-      "../crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
-    );
-    const ceresDoc = JSON.parse(readFileSync(ceresPath, "utf8"));
-    const verified = cloneAndHealDocumentWithNewSlug(
+  const shipped = (rel: string) =>
+    JSON.parse(readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content", rel), "utf8"));
+
+  /** Each string value of a document, with the field it stands in. */
+  function strings(value: unknown, field = "", out: Array<[string, string]> = []): Array<[string, string]> {
+    if (typeof value === "string") out.push([field, value]);
+    else if (Array.isArray(value)) for (const item of value) strings(item, field, out);
+    else if (value && typeof value === "object") {
+      for (const [k, v] of Object.entries(value)) strings(v, k, out);
+    }
+    return out;
+  }
+
+  it("renames only entry ids and references to them when it clones the shipped lane (B-182)", () => {
+    const lane = shipped("lane/ceres_phobos.json");
+    const clone = cloneWithFreshEntryIds(lane, lane.manifest.id, "lane/ceres_phobos.json", "outpost");
+    const doc = clone.result.primary.doc as typeof lane;
+    expect(clone.verification.collidingEntryIds).toEqual([]);
+    expect(Object.keys(doc.entries)).toHaveLength(Object.keys(lane.entries).length);
+    expect(doc.entries.outpost_ceres_port.def.location).toBe("outpost_ceres_freeport");
+    expect(doc.entries.outpost_ceres_port.def.routes.luna).toEqual(["outpost_ceres_aitken"]);
+
+    const before = strings(lane.entries);
+    const after = strings(doc.entries);
+    const changed = after.filter(([, value], i) => value !== before[i]![1]);
+    expect(changed.length).toBeGreaterThan(50);
+    for (const [field, value] of changed) {
+      expect(doc.entries, `${field}: ${value}`).toHaveProperty([value]);
+    }
+    // Outside ids and organizations keep their names.
+    expect(doc.entries.outpost_ceres_port.def.area).toBe(lane.entries.ceres_port.def.area);
+    expect(doc.entries.outpost_ceres_port.def.venue).toBe("ceres");
+    expect(doc.entries.outpost_ceres_port.def.orgs).toEqual(lane.entries.ceres_port.def.orgs);
+  });
+
+  it("leaves the goods of a cloned recipe pack alone (B-182)", () => {
+    const recipes = shipped("industry/recipes-v2.json");
+    const clone = cloneWithFreshEntryIds(recipes, recipes.manifest.id, "industry/recipes-v2.json", "outpost");
+    const doc = clone.result.primary.doc as typeof recipes;
+    expect(Object.keys(doc.entries).every((key) => key.startsWith("outpost_"))).toBe(true);
+    expect(Object.values(doc.entries)).toEqual(Object.values(recipes.entries));
+  });
+
+  it("makes the quests of a cloned chain follow each other, not the source pack", () => {
+    const chain = shipped("quests/guided_onboarding.json");
+    const rel = "quests/guided_onboarding.json";
+    const id = chain.manifest.id as string;
+    const linksOf = (doc: unknown) =>
+      strings(doc).filter(([field, value]) => field === "quest" && value.includes("/")).map(([, value]) => value);
+    expect(linksOf(chain)).toHaveLength(6);
+    const batch = cloneVariantFamilyBatch(chain, id, rel, parseVariantFamilySpecs("east, west")).combinedWizardResult!;
+    const clones = [
+      cloneWithFreshEntryIds(chain, id, rel, "outpost").result.primary,
+      batch.primary,
+      ...(batch.companions ?? []),
+    ];
+    expect(clones).toHaveLength(3);
+    for (const clone of clones) {
+      const entries = Object.keys((clone.doc as typeof chain).entries);
+      expect(linksOf(clone.doc)).toHaveLength(6);
+      for (const link of linksOf(clone.doc)) {
+        const [pack, entry] = link.split("/");
+        expect(pack).toBe(clone.id);
+        expect(entries).toContain(entry);
+      }
+    }
+  });
+
+  it("gives each room of a cloned station a fresh id and leaves its prose alone", () => {
+    const ceresDoc = shipped("atlas/neighborhood.ceres_freeport.json");
+    const verified = cloneWithFreshEntryIds(
       ceresDoc,
       "neighborhood.ceres_freeport",
       "atlas/neighborhood.ceres_freeport.json",
       "vesta_freeport",
-      "Vesta Freeport",
     );
-    expect(verified.beforeVerification.collidingEntryIds.length).toBeGreaterThan(20);
-    expect(verified.afterVerification.collidingEntryIds).toHaveLength(0);
-    expect(verified.afterVerification.leakedSlugPaths).toHaveLength(0);
-    expect(verified.afterVerification.errorCount).toBe(0);
-    expect(verified.afterVerification.grade).toBe("A");
-    expect(verified.afterVerification.readyToStage).toBe(true);
-    expect(verified.totalFixes).toBeGreaterThan(20);
+    expect(verified.renamedEntryCount).toBeGreaterThan(20);
+    expect(verified.verification.collidingEntryIds).toEqual([]);
+    expect(verified.verification.leakedSlugPaths).toEqual([]);
+    expect(verified.verification.readyToStage).toBe(true);
+    const prose = (doc: unknown) => strings(doc).filter(([, value]) => value.includes(" "));
+    expect(prose(verified.result.primary.doc)).toEqual(prose(ceresDoc));
 
     // Pack-ID collision guard catches duplicate staged pack
     const dupCheck = verifyClonedPack(
@@ -276,7 +338,7 @@ describe("pack-cloner", () => {
     expect(dupCheck.readyToStage).toBe(false);
   });
 
-  it("batch-clones and heals a multi-tier Variant Family while guarding intra-batch and workspace collisions (PR 250)", () => {
+  it("batch-clones a multi-tier variant family while guarding intra-batch and workspace collisions (PR 250)", () => {
     const specs = parseVariantFamilySpecs("vesta_mk2:Vesta Mk II, vesta_mk3:Vesta Mk III, vesta_mk2:Dup");
     expect(specs).toHaveLength(3);
     const srcDoc = {

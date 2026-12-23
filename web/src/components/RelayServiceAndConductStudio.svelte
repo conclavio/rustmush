@@ -4,7 +4,6 @@
   // (Content Studio PR 32).
   import type { JsonValue } from "../lib/proto";
   import type { CatalogData } from "../lib/content/store";
-  import HealPreview from "./HealPreview.svelte";
   import {
     RELAY_SERVICE_PRESETS,
     addRelayGovernment,
@@ -20,6 +19,7 @@
     removeRelayGovernment,
     updateRelayServiceField,
   } from "../lib/content/relay-conduct-studio";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -39,7 +39,6 @@
   let newGovPort = $state("");
   let newGovName = $state("Freeport Authority");
   let newGovInstitution = $state("relay_desk");
-  let showHeal = $state(false);
 
   const relayReport = $derived(
     shape === "relay_service" ? analyzeRelayService(documentJson, sampleBytes) : null,
@@ -63,20 +62,6 @@
   );
 
 </script>
-
-{#snippet healPreview()}
-  {#if showHeal && suiteReadiness.autoFixableCount > 0}
-    {@const healed = healRelayConductSuite(documentJson, shape, catalog).doc}
-    <HealPreview
-      files={[{ id: shape, before: documentJson, after: healed }]}
-      onAccept={() => {
-        showHeal = false;
-        onChange(healed);
-      }}
-      onCancel={() => (showHeal = false)}
-    />
-  {/if}
-{/snippet}
 
 {#if shape === "relay_service" && relayReport}
   <div class="rc-studio">
@@ -116,17 +101,16 @@
           · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn · Baseline Load: {suiteReadiness.baselineUtilizationPct}%
         </span>
         {#if suiteReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="fix-btn"
+          <HealButton
             data-testid="relay-conduct-heal-btn"
-            onclick={() => (showHeal = true)}
+            doc={documentJson}
+            heal={() => healRelayConductSuite(documentJson, shape, catalog).doc}
+            onAccept={onChange}
           >
             Heal Relay Service ({suiteReadiness.autoFixableCount})
-          </button>
+          </HealButton>
         {/if}
       </div>
-      {@render healPreview()}
     </div>
 
     {#if relayAudit}
@@ -432,17 +416,16 @@
           · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn · Escort {suiteReadiness.escortCaseCount} / Transit {suiteReadiness.transitCaseCount}
         </span>
         {#if suiteReadiness.autoFixableCount > 0}
-          <button
-            type="button"
-            class="fix-btn"
+          <HealButton
             data-testid="relay-conduct-heal-btn"
-            onclick={() => (showHeal = true)}
+            doc={documentJson}
+            heal={() => healRelayConductSuite(documentJson, shape, catalog).doc}
+            onAccept={onChange}
           >
             Heal Proving Conduct ({suiteReadiness.autoFixableCount})
-          </button>
+          </HealButton>
         {/if}
       </div>
-      {@render healPreview()}
     </div>
 
     {#if conductAudit}

@@ -544,6 +544,11 @@ namespace TacSim.UI
         private GameObject _exchangeTabBody;
         private GameObject _sailingTabBody;
         private readonly List<Image> _tradeTabBtnImages = new List<Image>();
+        private Text _tradeHelpBtnLabel;
+        private GameObject _tradeHelpView;
+        private Text _tradeHelpTitle;
+        private ScrollRect _tradeHelpScroll;
+        private bool _askingForTradeHelp;
         private Transform _listingsContentRoot;
         private ScrollRect _listingsScrollRect;
         private Scrollbar _listingsScrollbar;
@@ -1183,7 +1188,8 @@ namespace TacSim.UI
             UnbindWsClient();
             if (_boundTradeState != null)
             {
-                _boundTradeState.OnStateChanged -= RefreshTradeTerminal;
+                _boundTradeState.OnStateChanged -= HandleBoundTradeStateChanged;
+                _boundTradeState.OnTradeDeltasDetected -= HandleBoundTradeDeltasDetected;
                 _boundTradeState = null;
             }
         }
@@ -2513,6 +2519,15 @@ namespace TacSim.UI
                 var tb = CreateButton(tabStrip.transform, tabs[i].label, new Color(0.14f, 0.34f, 0.46f), () => SwitchTradeTerminalTab(capturedTab, autoQuery: true));
                 _tradeTabBtnImages.Add(tb.GetComponent<Image>());
             }
+            var helpBtn = CreateButton(tabStrip.transform, string.Empty, new Color(0.18f, 0.26f, 0.34f), () =>
+            {
+                _askingForTradeHelp = true;
+                try { OnCommandSubmitted?.Invoke($"help {TacSimEconomyPanels.HelpPageFor(ActiveTradeTab)}"); }
+                finally { _askingForTradeHelp = false; }
+            });
+            helpBtn.name = "TradeHelpBtn";
+            _tradeHelpBtnLabel = helpBtn.GetComponentInChildren<Text>();
+            RefreshTradeHelpLabel();
 
             // ---- TAB 1: EXCHANGE & CHANDLERY ----
             _exchangeTabBody = CreatePanel(_tradePanel.transform, "ExchangeTabBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -154f), Color.clear);
@@ -3229,7 +3244,73 @@ namespace TacSim.UI
             };
 
             _sailingTabBody.SetActive(false);
+            BuildTradeHelpView();
             _tradePanel.SetActive(false);
+        }
+
+        /// <summary>The help page of the trade terminal. It lies over the open tab until it is closed.</summary>
+        private void BuildTradeHelpView()
+        {
+            _tradeHelpView = CreatePanel(_tradePanel.transform, "TradeHelpView", Vector2.zero, Vector2.one, new Vector2(16f, 14f), new Vector2(-16f, -154f), new Color(0.03f, 0.07f, 0.12f, 1f));
+            _tradeHelpTitle = CreateText(_tradeHelpView.transform, string.Empty, 15, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.42f, 0.92f, 1f));
+            SetRect(_tradeHelpTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -34f), new Vector2(-130f, -2f));
+            var closeBtn = CreateButton(_tradeHelpView.transform, "CLOSE HELP", new Color(0.45f, 0.16f, 0.18f), () => _tradeHelpView.SetActive(false));
+            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-122f, -34f), new Vector2(-4f, -2f));
+
+            var viewport = CreatePanel(_tradeHelpView.transform, "TradeHelpViewport", Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -38f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
+            viewport.AddComponent<RectMask2D>();
+            _tradeHelpScroll = viewport.AddComponent<ScrollRect>();
+            var content = new GameObject("TradeHelpContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            content.transform.SetParent(viewport.transform, false);
+            var contentRt = content.GetComponent<RectTransform>();
+            contentRt.pivot = new Vector2(0.5f, 1f);
+            SetRect(contentRt, new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
+            var vlg = content.GetComponent<VerticalLayoutGroup>();
+            vlg.spacing = 12f;
+            vlg.padding = new RectOffset(12, 12, 8, 8);
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+            content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            _tradeHelpScroll.viewport = viewport.GetComponent<RectTransform>();
+            _tradeHelpScroll.content = contentRt;
+            _tradeHelpScroll.horizontal = false;
+            _tradeHelpScroll.movementType = ScrollRect.MovementType.Clamped;
+            _tradeHelpScroll.scrollSensitivity = 36f;
+            _tradeHelpView.SetActive(false);
+        }
+
+        /// <summary>
+        /// Shows a help page if this line is one and the trade terminal is open. `help` sends a page as one line
+        /// with headings in it, right after a line with its title. The page never goes into the tab's log: that
+        /// log is short, and the tab draws its cards from it.
+        /// </summary>
+        public bool TryShowTradeHelp(string plainLine)
+        {
+            if (_tradePanel == null || !_tradePanel.activeSelf || plainLine == null ||
+                plainLine.IndexOf("\n## ", StringComparison.Ordinal) < 0)
+                return false;
+            var tabLines = _tabEchoLines[ActiveTradeTab];
+            int last = tabLines.Count - 1;
+            _tradeHelpTitle.text = last >= 0 ? TacSimEconomyPanels.StripRichTags(tabLines[last]) : string.Empty;
+            if (last >= 0) tabLines.RemoveAt(last);
+            ShowTabLines(tabLines);
+
+            // One text for each section: Unity cuts a single text at about 16,000 characters.
+            var content = _tradeHelpScroll.content;
+            for (int i = content.childCount - 1; i >= 0; i--)
+                DestroySafe(content.GetChild(i).gameObject);
+            foreach (string section in plainLine.Replace("\r", string.Empty).Replace("\n## ", "\0## ").Split('\0'))
+            {
+                var text = CreateText(content, section.Trim(), 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.93f, 0.97f));
+                text.horizontalOverflow = HorizontalWrapMode.Wrap;
+                text.verticalOverflow = VerticalWrapMode.Overflow;
+            }
+            _tradeHelpView.SetActive(true);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            _tradeHelpScroll.verticalNormalizedPosition = 1f;
+            return true;
         }
 
         private void BuildGaugeCell(Transform strip, int index, string title, string initialVal, Color barColor, out Image fillImg, out Text valText)
@@ -3574,7 +3655,9 @@ namespace TacSim.UI
             SetLoginStatus($"Authenticated as <b>{MushProtocol.EscapeUnityRichText(session.Account)}</b> ({session.Characters.Count} characters available).");
         }
 
-        private void SelectAvatar(PlayerAvatarPreset preset)
+        internal PlayerAvatarPreset LoginAvatarPick => _selectedAvatar;
+
+        internal void SelectAvatar(PlayerAvatarPreset preset)
         {
             _selectedAvatar = preset;
             for (int i = 0; i < _avatarButtons.Count; i++)
@@ -7127,9 +7210,17 @@ namespace TacSim.UI
                 readyTurnInStepTag: readyTurnInStepTag);
         }
 
+        private void RefreshTradeHelpLabel()
+        {
+            if (_tradeHelpBtnLabel != null)
+                _tradeHelpBtnLabel.text = $"HELP: {TacSimEconomyPanels.HelpPageFor(ActiveTradeTab).ToUpperInvariant()}";
+        }
+
         public void SwitchTradeTerminalTab(TradeTerminalTab tab, bool autoQuery = true)
         {
             ActiveTradeTab = tab;
+            RefreshTradeHelpLabel();
+            if (_tradeHelpView != null) _tradeHelpView.SetActive(false);
             _tradeSailingTabActive = tab == TradeTerminalTab.Sailing;
             EconomyPanels?.DisarmConfirm();
             _twice.Disarm();
@@ -10061,8 +10152,8 @@ namespace TacSim.UI
                 }
 
                 bool hasRowOverride = _listingRowQuantities.TryGetValue(row.ListingId, out int rowStepQty) && rowStepQty > 0;
-                int desiredQty = hasRowOverride ? rowStepQty : Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
-                bool useMaxMode = !hasRowOverride && _boundTradeState.SelectedSellAll;
+                int desiredQty = row.SoldWhole ? row.Quantity : hasRowOverride ? rowStepQty : Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
+                bool useMaxMode = !row.SoldWhole && !hasRowOverride && _boundTradeState.SelectedSellAll;
                 long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
 
                 int ownedQty = Math.Max(
@@ -10147,16 +10238,17 @@ namespace TacSim.UI
                             askGuidance += "  <color=#AABBCC>[Break-even]</color>";
                     }
                 }
-                string unfundedNote = row.IsWantedBid && !row.IsFunded
+                string lotNote = row.IsWantedBid && !row.IsFunded
                     ? "  <color=#CC8877>(unfunded)</color>"
-                    : string.Empty;
-                slot.Description.text = $"{questPrefix}{badge} <b>{safeItem}</b>{measureInfo}{ownedBadge}\n<b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color> <color=#99B8CC>[{vendorClause}]</color>{askGuidance}{unfundedNote}";
+                    : row.SoldWhole ? "  <color=#FFCC66>(sold whole)</color>" : string.Empty;
+                slot.Description.text = $"{questPrefix}{badge} <b>{safeItem}</b>{measureInfo}{ownedBadge}\n<b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color> <color=#99B8CC>[{vendorClause}]</color>{askGuidance}{lotNote}";
                 if (i == 0) FirstExchangeListingTextSnapshot = slot.Description.text;
 
                 ulong capturedId = row.ListingId;
                 slot.OnDecClick = () => StepListingQuantityForTests(capturedId, -1);
                 slot.OnIncClick = () => StepListingQuantityForTests(capturedId, +1);
                 slot.OnMaxClick = () => SetListingMaxQuantityForTests(capturedId);
+                slot.DecButton.interactable = slot.IncButton.interactable = slot.MaxButton.interactable = !row.SoldWhole;
 
                 if (!row.IsWantedBid)
                 {
@@ -11018,16 +11110,16 @@ namespace TacSim.UI
             _modalNpcThinking = false;
             _modalCommandPrefix = null;
             RefreshModalOfferRow();
-            if (cancelServerRequest && _activeServerRequest != null)
-            {
-                var pending = _activeServerRequest;
-                _activeServerRequest = null;
-                OnRequestChoiceSubmitted?.Invoke(pending, "__cancel__");
-            }
-            else
-            {
-                _activeServerRequest = null;
-            }
+            if (cancelServerRequest) CancelPendingServerRequest();
+            else _activeServerRequest = null;
+        }
+
+        /// <summary>The server waits on each prompt it sends, so one that leaves the screen is answered.</summary>
+        private void CancelPendingServerRequest()
+        {
+            var pending = _activeServerRequest;
+            _activeServerRequest = null;
+            if (pending != null) OnRequestChoiceSubmitted?.Invoke(pending, "__cancel__");
         }
 
         public void ShowDetailModal(
@@ -11040,7 +11132,7 @@ namespace TacSim.UI
         {
             if (_modalPanel == null) return;
             if (_tradePanel != null) _tradePanel.SetActive(false);
-            _activeServerRequest = null;
+            CancelPendingServerRequest();
             _modalPanel.SetActive(true);
             _modalPanel.transform.SetAsLastSibling();
             _modalHeaderText.text = header;
@@ -11354,7 +11446,9 @@ namespace TacSim.UI
             IReadOnlyList<string> serverOffers = null,
             string tabLine = null)
         {
-            if (_tradePanel != null && _tradePanel.activeSelf)
+            // The echo of the help button clears nothing: the tab's cards are drawn from its lines.
+            bool helpEcho = resetPreviousResponses && _askingForTradeHelp;
+            if (_tradePanel != null && _tradePanel.activeSelf && !helpEcho)
             {
                 if (!playerText || tabLine != null)
                 {
@@ -11381,12 +11475,7 @@ namespace TacSim.UI
                         while (tabLines.Count > MaxTabEchoLines && !(EconomyPanels != null && EconomyPanels.WaitsForSecondPress))
                             tabLines.RemoveAt(0);
                     }
-                    if (ActiveTradeTab == TradeTerminalTab.Sailing)
-                        RefreshSailingOutputBox();
-                    else if (ActiveTradeTab == TradeTerminalTab.History ||
-                             ActiveTradeTab == TradeTerminalTab.Jobs ||
-                             ActiveTradeTab == TradeTerminalTab.Industry)
-                        EconomyPanels?.IngestTabEchoLines(ActiveTradeTab, tabLines);
+                    ShowTabLines(tabLines);
                 }
             }
 
@@ -11412,6 +11501,16 @@ namespace TacSim.UI
             }
 
             RenderModalBodyText();
+        }
+
+        private void ShowTabLines(List<string> tabLines)
+        {
+            if (ActiveTradeTab == TradeTerminalTab.Sailing)
+                RefreshSailingOutputBox();
+            else if (ActiveTradeTab == TradeTerminalTab.History ||
+                     ActiveTradeTab == TradeTerminalTab.Jobs ||
+                     ActiveTradeTab == TradeTerminalTab.Industry)
+                EconomyPanels?.IngestTabEchoLines(ActiveTradeTab, tabLines);
         }
 
         public void ShowServerRequestModal(MushServerRequest req)
@@ -11468,6 +11567,10 @@ namespace TacSim.UI
 
             // `MushProtocol.ParseRequest` already escapes untrusted span text via `RenderRichTextToUnityMarkup`
             // and wraps only allowlisted `<color>`/`<b>`/`<i>` markup; preserve it without double-escaping.
+            // The same prompt sent again is drawn again: it is still open, so it is not canceled.
+            if (_activeServerRequest != null && _activeServerRequest.Id == req.Id &&
+                string.Equals(_activeServerRequest.Epoch, req.Epoch, StringComparison.Ordinal))
+                _activeServerRequest = null;
             ShowDetailModal("PORT / SYSTEM REQUEST", req.Prompt ?? string.Empty, btns);
             _activeServerRequest = req;
 
@@ -11624,7 +11727,7 @@ namespace TacSim.UI
                 _dockAssistBtn.GetComponent<Image>().color = (!dockHullWrecked && assistOn)
                     ? new Color(0.18f, 0.56f, 0.68f)
                     : new Color(0.16f, 0.30f, 0.42f);
-            if (_dockAbortBtn != null) _dockAbortBtn.interactable = true;
+            if (_dockAbortBtn != null) _dockAbortBtn.interactable = _boundSpaceStage == null || !_boundSpaceStage.IsDockingTapeWithServer;
         }
 
         private GameObject CreatePanel(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax, Color bg)

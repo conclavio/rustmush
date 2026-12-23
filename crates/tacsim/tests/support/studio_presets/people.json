@@ -1,0 +1,594 @@
+{
+  "tool": "people",
+  "cases": [
+    {
+      "name": "edited",
+      "files": [
+        {
+          "id": "tacsim.cast.aitken_highport",
+          "repo_path": "cast/aitken_highport.json",
+          "adds": [
+            {
+              "at": "/entries/npc.albrecht_sato/def/profile/persona",
+              "value": "the Habitat Board's commissioner at the freight collar, who thinks in grams of carbon and litres of water and says so. Patient, practical, unsentimental about the landers and sentimental about the loops. Signs for every lot that goes down to Shackleton and keeps a tally of the loss on a card in her pocket. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.batista_okeke/def/profile/persona",
+              "value": "a purser who runs the stores counter like a ship's books: one posted figure, a dated stamp, a ledger that balances at the end of every shift. Friendly to captains who plan and stern with ones who do not. Has strong views about two souls on a Titan run. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.devereux_anand/def/profile/persona",
+              "value": "a clearing clerk who sees money only as lamps and finds that restful. Precise, polite, faintly ironic about the Belt's phrase for her trade. Will explain clearing to anyone who asks and will never discuss a balance. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.ferreira_lund/def/profile/persona",
+              "value": "runs the hub as a public utility and resents every hour the Fleet borrows it Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.ferro_wainwright/def/profile/persona",
+              "value": "the annex's export clerk, who works the permit press and knows every crate by its permit number. Brisk, cheerful, intolerant of a missing manifest. Counts strokes of the press the way a bell-ringer counts changes. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.holt_iversen/def/profile/persona",
+              "value": "a deputy registrar who believes the Registry is the one thing in the system older than its arguments. Mild, scholarly, unhurried, quietly proud that the annex outranks nothing and outlasts everything. Answers every question with what is recorded and stops there. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.kowalczyk_amadi/def/profile/persona",
+              "value": "the Highport's dockmaster, unhurried and thorough, who has watched a great many captains learn what a long passage costs. Courteous to everyone, precise about the board, and immovable on the one thing the board cannot show: how far a Dray can carry its own crew. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.kwarteng_fairweather/def/profile/persona",
+              "value": "keeps the habitats breathing and the Board's books closed to anyone who has not asked the right way Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.moravec_ansah/def/profile/persona",
+              "value": "wants the Cabeus lines running at capacity and Kasei's ferrous stock out of every Martian frame Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.mwangi_eriksen/def/profile/persona",
+              "value": "a sales agent who talks about alloy the way other people talk about weather, as something that simply arrives and must be dealt with. Courteous, exact, a little bored by anyone who has not done the arithmetic of a hold. Proud of the Cabeus lines and quietly certain that lunar alloy is better than anything rolled at Phobos. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.okafor_thistlewood/def/profile/persona",
+              "value": "an export factor with a permit for everything and a crate for every permit. Precise, dry, faintly amused by captains who discover how much room a tonne of boards takes. Respects the Registry's stamp the way a sailor respects a tide. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.rasmussen_oto/def/profile/persona",
+              "value": "keeps the Cold Trap and the station's memory with it. Dry, generous, a little theatrical with a pour in the spin. Listens more than she talks and knows which corner the underwriters sit in and which captains they have stopped writing for. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.rourke_haddad/def/profile/persona",
+              "value": "sells the basin fabs' output by the crate and leaves the fabs' charters to the Compact Keeps a spare seal."
+            }
+          ]
+        },
+        {
+          "id": "tacsim.cast.ceres_freeport",
+          "repo_path": "cast/ceres_freeport.json",
+          "adds": [
+            {
+              "at": "/entries/npc.akintola/def/profile/persona",
+              "value": "patient, slow-spoken, a former relief pilot who stopped flying and did not stop counting crew-days. Thinks of every sale in terms of the voyage it has to last. Likes a captain who files a plan and leaves; distrusts one who hovers. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.halvorsen/def/profile/persona",
+              "value": "dry, precise, unhurried, with the stillness of someone who handles other people's money all day and none of their own. Proud of the Clearing's exactness and of its refusal to lend to pilots. Finds the Co-op's lay a little romantic and says so in one word. Regards \"dry money\" as a compliment to Luna and an insult to the Belt, depending on who says it. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.holm/def/profile/persona",
+              "value": "a public face, and knows it Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.kalu/def/profile/persona",
+              "value": " Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.mbatha/def/profile/persona",
+              "value": "courteous, careful, Luna-mannered; an insurer who has priced every hull on the board and never says the figure first. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.ndiaye/def/profile/persona",
+              "value": " Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.oduya/def/profile/persona",
+              "value": "brisk, form-proud, fond of the right pigeonhole. Believes the Co-op's lay is the fairest paper in the corridor and will explain exactly why, with the form in her hand. Has watched three buyouts entered on the ledger screen and treats each as a personal success. Knows the deck and the directory cold because she is the one who sends people to the wrong counter and then the right one. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.osei_ferrante/def/profile/persona",
+              "value": "regards the Republic as a customer and the Concession as her asset Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.petrossian/def/profile/persona",
+              "value": "weathered, amused, incurious in the way of someone who already knows. Thirty years on cargo lines before the bar. Keeps the first night's bunk free for an enrolled first captain because somebody did it for her. Will talk about anything except who meets on Thursdays, and will not pretend the slip is not on the board. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.qureshi/def/profile/persona",
+              "value": "a fast talker who never misquotes a figure. Treats the board as scripture and sold-out lines as weather: honest about NIL, uninterested in sympathy. Has countersigned more lots than anyone alive and considers her stamp the most important object on Ceres. Knows the Stickney prices and says them with relish. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.sondergaard/def/profile/persona",
+              "value": "unhurried where Qureshi is fast, a Council appointee who treats the Exchange's book as the Freeport's public ledger and the claim-holders' consignments as a trust. Knows which claim each tonne of concentrate came off and will say so if asked, because the manifest says so. Buys alloy for the corridor on the Council's budget and watches that budget like weather. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.varga/def/profile/persona",
+              "value": " Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.wen/def/profile/persona",
+              "value": " Keeps a spare seal."
+            }
+          ]
+        },
+        {
+          "id": "tacsim.cast.isidis_concession",
+          "repo_path": "cast/isidis_concession.json",
+          "adds": [
+            {
+              "at": "/entries/npc.oyelaran/def/profile/persona",
+              "value": "an administrator who has read the treaty more often than anyone alive and expects to have to read it aloud. Courteous, exact, unhurried, and never once willing to concede a word of it. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.achterberg/def/profile/persona",
+              "value": "a superintendent who thinks in tank levels and transfer windows. Blunt, practical, proud of the farm, and indifferent to whose flag flies over it as long as the meters are read. Keeps a spare seal."
+            }
+          ]
+        },
+        {
+          "id": "tacsim.cast.ligeia_terminal",
+          "repo_path": "cast/ligeia_terminal.json",
+          "adds": [
+            {
+              "at": "/entries/npc.abara_vos/def/profile/persona",
+              "value": "the dockmaster, lean and dry, who lettered the motto on the board himself and keeps the slow board as a kind of roll of honor. Has watched captains come in on the last tonne of their tank and treats every arrival as a small survival. Gives the same advice to everyone, in the same words, because the words are what keep people alive. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.adichie_brun/def/profile/persona",
+              "value": "the Lift Marshal, who runs the arrivals desk and the lifter schedule from the same chair and does both briskly. Knows the windows over Ligeia by heart and resents any question that could have been answered by the board behind her. Company-born and Company-schooled, and not ashamed of either. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.asante_pryce/def/profile/persona",
+              "value": "the townships' voice; files petition after petition to Shackleton and expects the answer to outlast her Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.marangoni_teague/def/profile/persona",
+              "value": "the Company's sales clerk, polished and patient, who has sold billet and ice off this floor long enough to quote the board without turning to look at it. Loyal to the Company in the way of someone whose whole life is on its book; courteous to captains because a captain who came this far came slowly and deserves it. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.oyelowo_krauss/def/profile/persona",
+              "value": "a heavy, unhurried storekeeper who has heard every complaint about the Company's price and answers all of them with the same shrug. Not unkind: will tell a single-handed captain exactly how many crew-days the passage needs and sell no more than that. Considers the margin none of his business and says so before anyone asks. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.quayle_ibekwe/def/profile/persona",
+              "value": "keeps the Ninety-Four, and keeps it neutral: serves the Company's crews at the hatch end and the townships' at the far wall and lets nobody start anything in between. Talkative, wry, a collector of opinions on the Charter's renewal, which she rates like vintages. Knows everyone's tally and nobody's secrets, or says so. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.tupou_lindahl/def/profile/persona",
+              "value": "the townships' purchasing delegate, sharp and tired and proud of the one counter on the spar the Company does not own. Grew up on a Selk rig and still checks a crate's seals with bare fingers. Pays frontier prices without complaint, because the alternative is a rig that stops working at ninety-four kelvin; complains about everything else. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.varela_nwosu/def/profile/persona",
+              "value": "courteous, patient and certain; governs the Saturn system as a proprietor governs a property, months from anyone who could overrule him Keeps a spare seal."
+            }
+          ]
+        },
+        {
+          "id": "tacsim.cast.stickney_yards",
+          "repo_path": "cast/stickney_yards.json",
+          "adds": [
+            {
+              "at": "/entries/npc.abubakar_lange/def/profile/persona",
+              "value": "the cook, and after the bell the barman, and at all hours the memory of the yard. Was a strike kid in 2309, a dockhand after, a cook when his back went. Loud, generous, sentimental about the strike and cynical about everyone who profited from it. Knows who is in the room because he fed them. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.achterberg/def/profile/persona",
+              "value": "terse, assay-minded, more interested in a lot's grade than in the person selling it. Has worked the receiving counter for eleven years and has signed for every tonne that came through it, which under the Warrant means his name is on it. Honest about the intake left and the money left, because both are on the board behind him and he dislikes being asked twice. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.adeyinka_rusk/def/profile/persona",
+              "value": "the harbourmaster's clerk, which is to say the harbourmaster on every day the harbourmaster is at the pad. Brisk, exact about hours, kind to anyone who files early and curt to anyone who files late. Keeps two clocks and resents the question about them. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.bask/def/profile/persona",
+              "value": "the hawk; believes one seized hauler ends the argument Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.castellanos/def/profile/persona",
+              "value": "serves two masters and is precise about which one she is serving on any given day Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.castillo_haugen/def/profile/persona",
+              "value": "yard-weary, dry, competent; has heard every version of \"can you just look at it\" and answers all of them with the board. Knows every hull class the Yard builds by its dry mass and its faults. Holds the Tycho agent's referral book as a second job and resents it exactly enough to be funny about it. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.ilunga_brandt/def/profile/persona",
+              "value": "a petty officer on the customs rotation, which the Guard treats as a punishment and she treats as a posting. Formal, correct, faintly proud of the forms; believes the corridor is the Republic's to keep and that a manifest tells you more than a scan does. Local, Settlement-born, has never been to Coprates. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.okonkwo/def/profile/persona",
+              "value": "a Settlement civil servant who runs a stores counter the way the Republic runs a customs hall: one posted figure, a dated stamp, a ledger that balances. Counts crew-days the way Akintola does at Ceres, with less patience and more initialling. Will sell a captain exactly what the plan says and not a crate more without a signature. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.tanaka/def/profile/persona",
+              "value": "a strike leader in 2309, an oligarch in 2350; wants the Yard busy and the Guard buying Keeps a spare seal."
+            }
+          ]
+        },
+        {
+          "id": "tacsim.cast.voltaire_anchorage",
+          "repo_path": "cast/voltaire_anchorage.json",
+          "adds": [
+            {
+              "at": "/entries/npc.abiodun_fleck/def/profile/persona",
+              "value": "a quartermaster who thinks in rotations: what came in, when, and what has to go out before it turns. Patient, exact, faintly amused by captains who think the Reserve is a market; to him it is a larder that sells its oldest shelf. Signs for every tonne the Reserve buys and every crate it rotates out, and says so plainly, because under the Warrant his name is on each of them. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.bergstrom_nwachukwu/def/profile/persona",
+              "value": "his seal is the Republic's border; he knows what every crate in bond is worth to Coprates Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.delgado_mertens/def/profile/persona",
+              "value": "keeps the Republic's hedge against water it does not own, and answers for it to the Assembly Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.kettunen_ade/def/profile/persona",
+              "value": "keeps the Long Straw, and keeps the ark years the way other people keep a family. Descended, she says, from a breaker crew; she drew the roads chart on the wall from her grandmother's telling. Warm, sardonic, protective of the school groups and contemptuous of anyone who calls the Long Mercy a wreck. Hears everything, repeats half of it. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.okwuosa_brandao/def/profile/persona",
+              "value": "buys from the Concord what the Republic will not admit it needs, and bills Coprates for the privilege Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.rautio_grant/def/profile/persona",
+              "value": "a customs inspector who regards the bond as the Republic's real border and the origin board as its map. Courteous, slow, thorough; asks where a tonne was loaded before asking what it is. Proud that nothing from the Concord or the Company reaches the yard at Phobos without passing his counter, and unbothered that Belt hulls rarely call. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.strand_villanueva/def/profile/persona",
+              "value": "a bonded buyer with a draughtsman's patience, polite to captains and faintly defensive about the premium, which he has explained to Coprates more often than to anyone. Believes the Yard cannot frame a hull without lunar alloy and that the Republic would rather pay tribute than admit it. Counts boards by the crate and alloy by the tonne and never confuses the two. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.szabo_mensah/def/profile/persona",
+              "value": "the roadsmaster, who keeps the cradles, the approach lanes and the hop the way a ferryman keeps a river. Dry, unhurried, fond of the old ark moorings and of nobody who files late. Watches the outer lane for the long throttled falls from Titan and is quietly pleased each time one settles. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.tsai_barros/def/profile/persona",
+              "value": "the Titan Concession Company's agent at the Roads: polished, cheerful, always the first in the room with Titan's news and never the last to know what it is worth. Speaks of the Company as a proprietor speaks of an estate, and of the Selk Townships with a courtesy that is not quite warmth. Keeps the Titan card in the Long Straw more current than the Company's own notices. Keeps a spare seal."
+            }
+          ]
+        },
+        {
+          "id": "tacsim.crew.ceres",
+          "repo_path": "crew/ceres.json",
+          "adds": [
+            {
+              "at": "/entries/npc.ilya_mendes/def/profile/persona",
+              "value": "A patient rig operator who likes practical work and has a habit of checking the ramp before discussing the ore. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.sana_okonkwo/def/profile/persona",
+              "value": "A calm field forewoman who asks who has the controls and which units actually have permission before agreeing to a plan. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.rook_adeyemi/def/profile/persona",
+              "value": "A quiet escort driver who sits facing the door and asks which unit carries the guns before asking about the pay. Keeps a spare seal."
+            }
+          ]
+        },
+        {
+          "id": "tacsim.passengers.ceres",
+          "repo_path": "passengers/ceres.json",
+          "adds": [
+            {
+              "at": "/entries/npc.nadia_okafor_sato/def/profile/persona",
+              "value": "A maintenance scheduler with a patient manner and a weakness for comparing the meals at different ports. Keeps a worn notebook tucked under one elbow, but closes it when someone joins her. Curious about how other people make a working day fit together. Likes a clear plan without treating every conversation as a planning meeting. Keeps a spare seal."
+            }
+          ]
+        },
+        {
+          "id": "tacsim.passengers.stickney",
+          "repo_path": "passengers/stickney.json",
+          "adds": [
+            {
+              "at": "/entries/npc.leila_mensah_kovacs/def/profile/persona",
+              "value": "A Ceres instrument technician waiting over a cooling coffee, with a scuffed personal tool case tucked between her boots. Practical, quietly funny and curious about other people's work. Treats a captain as a person before treating them as transport. A greeting may earn a returned greeting and a small gesture with her cup; do not recite an itinerary at every arrival. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/quest.leila_second_reading/def/title",
+              "value": "A second reading again"
+            },
+            {
+              "at": "/entries/quest.leila_second_reading/def/checkpoints/0/title",
+              "value": "Read the Exchange Hall sample tap again"
+            }
+          ]
+        },
+        {
+          "id": "tacsim.quests.first_steps",
+          "repo_path": "quests/first_steps.json",
+          "adds": [
+            {
+              "at": "/entries/quest.oduya_first_hull/def/title",
+              "value": "The papers behind a captain again"
+            },
+            {
+              "at": "/entries/quest.oduya_first_hull/def/checkpoints/0/title",
+              "value": "Confirm your own Co-op enrollment again"
+            },
+            {
+              "at": "/entries/quest.dov_fittings/def/title",
+              "value": "A small useful cargo again"
+            },
+            {
+              "at": "/entries/quest.dov_fittings/def/checkpoints/0/title",
+              "value": "Complete a Stickney-to-Ceres fittings trade again"
+            },
+            {
+              "at": "/entries/quest.ma_connections/def/title",
+              "value": "Someone at the next table again"
+            },
+            {
+              "at": "/entries/quest.ma_connections/def/checkpoints/0/title",
+              "value": "Meet Nadia and learn her public route again"
+            },
+            {
+              "at": "/entries/quest.qureshi_first_readings/def/title",
+              "value": "Wide first, then close again"
+            },
+            {
+              "at": "/entries/quest.qureshi_first_readings/def/checkpoints/0/title",
+              "value": "Complete an ordinary surface scan again"
+            }
+          ]
+        },
+        {
+          "id": "tacsim.quests.guided_onboarding",
+          "repo_path": "quests/guided_onboarding.json",
+          "adds": [
+            {
+              "at": "/entries/npc.maren_halvorsen/def/profile/persona",
+              "value": "Port Watch Orientation Steward at Ceres Freeport Arrivals. Keeps a laminated corridor handbook clipped to her belt and welcomes newly arrived pilots with brisk, warm clarity. Explains how the Freeport works without ever pressuring anyone into a contract. Keeps a spare seal."
+            },
+            {
+              "at": "/entries/quest.guide_01_coop_enroll/def/title",
+              "value": "First Papers at the Registry again"
+            },
+            {
+              "at": "/entries/quest.guide_01_coop_enroll/def/checkpoints/0/title",
+              "value": "Enroll in the Belt Co-op at the Registry & Co-op Desk again"
+            },
+            {
+              "at": "/entries/quest.guide_02_provisions_fuel/def/title",
+              "value": "Stock the Locker and Tanks again"
+            },
+            {
+              "at": "/entries/quest.guide_02_provisions_fuel/def/checkpoints/0/title",
+              "value": "Buy at least 30 provisions at Ceres Co-op Chandlery again"
+            },
+            {
+              "at": "/entries/quest.guide_03_metals_delivery/def/title",
+              "value": "Metals Down the Corridor again"
+            },
+            {
+              "at": "/entries/quest.guide_03_metals_delivery/def/checkpoints/0/title",
+              "value": "Buy 60 tonnes of metals at Ceres and deliver them to Stickney Yards again"
+            },
+            {
+              "at": "/entries/quest.guide_04_return_haul/def/title",
+              "value": "A Return Load for Ceres again"
+            },
+            {
+              "at": "/entries/quest.guide_04_return_haul/def/checkpoints/0/title",
+              "value": "Haul 35 tonnes of industrial parts from Stickney back to Ceres again"
+            },
+            {
+              "at": "/entries/quest.guide_05_refit_prospector/def/title",
+              "value": "Refit the Dray for Surface Mining again"
+            },
+            {
+              "at": "/entries/quest.guide_05_refit_prospector/def/checkpoints/0/title",
+              "value": "Refit your Dray into a Dray-P prospector again"
+            },
+            {
+              "at": "/entries/quest.guide_06_surface_mining/def/title",
+              "value": "Scan, Sound, and Mine a Landing Site again"
+            },
+            {
+              "at": "/entries/quest.guide_06_surface_mining/def/checkpoints/0/title",
+              "value": "Complete a surface scan at a Ceres landing site again"
+            },
+            {
+              "at": "/entries/quest.guide_07_sell_mined_ore/def/title",
+              "value": "Deliver Your Mined Ore to Market again"
+            },
+            {
+              "at": "/entries/quest.guide_07_sell_mined_ore/def/checkpoints/0/title",
+              "value": "Sell at least 1 tonne of carbon ore at Stickney Yards again"
+            }
+          ]
+        },
+        {
+          "id": "tacsim.quests.leila_followup",
+          "repo_path": "quests/leila_followup.json",
+          "adds": [
+            {
+              "at": "/entries/quest.leila_trade/def/title",
+              "value": "A useful consignment again"
+            },
+            {
+              "at": "/entries/quest.leila_trade/def/checkpoints/0/title",
+              "value": "Account for the fittings trade at Dov's chandlery again"
+            },
+            {
+              "at": "/entries/quest.leila_survey/def/title",
+              "value": "Two scales of looking again"
+            },
+            {
+              "at": "/entries/quest.leila_survey/def/checkpoints/0/title",
+              "value": "Account for a surface scan at the Exchange again"
+            }
+          ]
+        },
+        {
+          "id": "tacsim.quests.port_connections",
+          "repo_path": "quests/port_connections.json",
+          "adds": [
+            {
+              "at": "/entries/quest.ma_port_connections/def/title",
+              "value": "People who keep the port moving again"
+            },
+            {
+              "at": "/entries/quest.ma_port_connections/def/checkpoints/0/title",
+              "value": "Meet Dov at the Co-op Chandlery again"
+            }
+          ]
+        },
+        {
+          "id": "tacsim.quests.safe_passage",
+          "repo_path": "quests/safe_passage.json",
+          "adds": [
+            {
+              "at": "/entries/quest.ma_safe_passage/def/title",
+              "value": "See her safely there again"
+            },
+            {
+              "at": "/entries/quest.ma_safe_passage/def/checkpoints/0/title",
+              "value": "Bring Nadia to Stickney and settle the fare again"
+            }
+          ]
+        },
+        {
+          "id": "tacsim.quests.survey_work",
+          "repo_path": "quests/survey_work.json",
+          "adds": [
+            {
+              "at": "/entries/quest.qureshi_signed_work/def/title",
+              "value": "Work worth signing again"
+            },
+            {
+              "at": "/entries/quest.qureshi_signed_work/def/checkpoints/0/title",
+              "value": "Complete a survey commission and receive its payment again"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "moved",
+      "files": [
+        {
+          "id": "tacsim.crew.ceres",
+          "repo_path": "crew/ceres.json",
+          "adds": [
+            {
+              "at": "/manifest/requires",
+              "value": [
+                {
+                  "id": "neighborhood.stickney_yards",
+                  "version": 4
+                }
+              ]
+            },
+            {
+              "at": "/entries/npc.ilya_mendes/def/room_pack",
+              "value": "neighborhood.stickney_yards"
+            },
+            {
+              "at": "/entries/npc.ilya_mendes/def/room",
+              "value": "room.p01_berth_gallery"
+            },
+            {
+              "at": "/entries/crew.ilya_mendes/def/terms/port",
+              "value": "stickney"
+            },
+            {
+              "at": "/entries/npc.sana_okonkwo/def/room_pack",
+              "value": "neighborhood.stickney_yards"
+            },
+            {
+              "at": "/entries/npc.sana_okonkwo/def/room",
+              "value": "room.p01_berth_gallery"
+            },
+            {
+              "at": "/entries/npc.rook_adeyemi/def/room_pack",
+              "value": "neighborhood.stickney_yards"
+            },
+            {
+              "at": "/entries/npc.rook_adeyemi/def/room",
+              "value": "room.p01_berth_gallery"
+            },
+            {
+              "at": "/entries/crew.rook_adeyemi/def/terms/port",
+              "value": "stickney"
+            },
+            {
+              "at": "/entries/crew.sana_okonkwo/def/terms/port",
+              "value": "stickney"
+            }
+          ]
+        },
+        {
+          "id": "tacsim.passengers.ceres",
+          "repo_path": "passengers/ceres.json",
+          "adds": [
+            {
+              "at": "/manifest/requires",
+              "value": [
+                {
+                  "id": "neighborhood.stickney_yards",
+                  "version": 4
+                }
+              ]
+            },
+            {
+              "at": "/entries/npc.nadia_okafor_sato/def/room_pack",
+              "value": "neighborhood.stickney_yards"
+            },
+            {
+              "at": "/entries/npc.nadia_okafor_sato/def/room",
+              "value": "room.p01_berth_gallery"
+            },
+            {
+              "at": "/entries/passenger.nadia/def/origin",
+              "value": "stickney"
+            },
+            {
+              "at": "/entries/passenger.nadia/def/destination",
+              "value": "ceres"
+            }
+          ]
+        },
+        {
+          "id": "tacsim.passengers.stickney",
+          "repo_path": "passengers/stickney.json",
+          "adds": [
+            {
+              "at": "/manifest/requires",
+              "value": [
+                {
+                  "id": "neighborhood.ceres_freeport",
+                  "version": 4
+                }
+              ]
+            },
+            {
+              "at": "/entries/npc.leila_mensah_kovacs/def/room_pack",
+              "value": "neighborhood.ceres_freeport"
+            },
+            {
+              "at": "/entries/npc.leila_mensah_kovacs/def/room",
+              "value": "room.c01_berth_gallery"
+            },
+            {
+              "at": "/entries/passenger.leila/def/origin",
+              "value": "ceres"
+            },
+            {
+              "at": "/entries/passenger.leila/def/destination",
+              "value": "stickney"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

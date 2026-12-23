@@ -5,7 +5,7 @@ import ShipUnitStudio from "./ShipUnitStudio.svelte";
 import type { JsonValue } from "$lib/proto";
 
 describe("ShipUnitStudio Payload Rail, Gravity-Well Landing & Corridor Crossings", () => {
-  it("flags payload ceiling below stowage floor and syncs it to the rail in one click", async () => {
+  it("flags payload ceiling below stowage floor and syncs it to the rail when the author accepts", async () => {
     const doc: JsonValue = {
       manifest: { id: "tacsim.pack.dray", version: 5 },
       entries: {
@@ -48,6 +48,9 @@ describe("ShipUnitStudio Payload Rail, Gravity-Well Landing & Corridor Crossings
     expect(box.textContent).toContain("Ceres -> Phobos");
 
     await fireEvent.click(screen.getByRole("button", { name: "Sync Payload Ceiling to Rail" }));
+    expect(screen.getByTestId("heal-preview").textContent).toContain("payload_ceiling_kg");
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
     const entries = updated.entries as Record<string, Record<string, unknown>>;

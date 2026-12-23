@@ -96,6 +96,8 @@ namespace TacSim.Tests
             var cleared = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, "active", claims);
             Assert.AreEqual("papers_ready", cleared.RestrictedStatus);
             Assert.AreEqual("duty_exposure", cleared.Status);
+            StringAssert.StartsWith("If the Republic Holds: Kirkwood ", cleared.StatusLabel);
+            StringAssert.Contains("Only under Republic hold: Kirkwood transit duty ", blocked.AdvisoryNote);
 
             // Small dutiable hold hits 50.00cr (5,000 minor) Kirkwood floor
             var small = new TacSimTradeAndShipState();

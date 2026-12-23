@@ -309,7 +309,8 @@ export type DriftSyncKind =
   | "live_ahead_of_source"
   | "source_ahead_of_live"
   | "retired_archive"
-  | "synced_staged";
+  | "synced_staged"
+  | "live_table_differs";
 
 export interface LiveDriftSyncItem {
   packId: string;
@@ -424,13 +425,26 @@ export function planLiveWorldDriftSync(
         retiredArchiveCount++;
         actionHint = `Retired live pack '${d.pack_id}' is archived and untouched in Workspace.`;
       }
+    } else if (d.status === "table_override") {
+      // A table has no manifest and so no version, which leaves nothing to collide or to bump.
+      driftKind = "live_table_differs";
+      severity = "info";
+      actionHint = staged
+        ? `The live table '${d.pack_id}' differs from source; the staged copy brings the source up to date.`
+        : `The live table '${d.pack_id}' differs from source; stage it to bring the source up to date.`;
     } else {
       const liveV = d.live_version ?? 0;
       const ceiling = Math.max(d.shipped_version, liveV);
       recommendedVersion = ceiling + 1;
 
       if (staged) {
-        if ((stagedVersion ?? 0) <= ceiling) {
+        if (liveV > d.shipped_version && stagedVersion === liveV) {
+          // A publish raised it to this version. Check raises it again if the text changes.
+          driftKind = "synced_staged";
+          severity = "info";
+          syncedStagedCount++;
+          actionHint = `Staged '${d.pack_id}' is at v${liveV}, the version that the running world is trying out.`;
+        } else if ((stagedVersion ?? 0) <= ceiling) {
           driftKind = "staged_version_collision";
           severity = "blocker";
           autoFixable = true;
@@ -537,12 +551,9 @@ export function reconcileStagedDriftVersions(
     const staged = stagedById.get(item.packId);
     if (!staged) continue;
     const cloned = JSON.parse(JSON.stringify(staged.currentDoc)) as Record<string, unknown>;
-    const man =
-      cloned && typeof cloned === "object" && !Array.isArray(cloned) && cloned.manifest && typeof cloned.manifest === "object" && !Array.isArray(cloned.manifest)
-        ? (cloned.manifest as Record<string, unknown>)
-        : {};
+    const man = cloned?.manifest as Record<string, unknown> | undefined;
+    if (!man || typeof man !== "object" || Array.isArray(man)) continue;
     man.version = item.recommendedVersion;
-    cloned.manifest = man;
 
     const upd: DriftVersionUpdate = {
       id: staged.id,

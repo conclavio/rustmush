@@ -100,6 +100,20 @@ function extractManifestMeta(
   return { packId, version, requires };
 }
 
+/** The version of a pack: of the text that is staged here, or of the one that the catalog lists. */
+export interface HeldPackVersion {
+  version: number;
+  staged: boolean;
+}
+
+/**
+ * Whether a pin is out of date. The catalog lists what the server was built with, and the base branch
+ * may have a newer version of a pack that is not staged, so a newer pin on it is left to the author.
+ */
+export function isStalePin(pinned: number, held: HeldPackVersion): boolean {
+  return held.staged ? pinned !== held.version : pinned < held.version;
+}
+
 export function buildPackDependencyDag(
   stagedFiles: ReadonlyArray<{
     id: string;
@@ -164,7 +178,7 @@ export function buildPackDependencyDag(
         selfCycleCount += 1;
       } else if (actualVersion === null) {
         status = "missing";
-      } else if (actualVersion !== req.version) {
+      } else if (isStalePin(req.version, { version: actualVersion, staged: stagedTarget !== undefined })) {
         status = "version_drift";
       }
 
@@ -352,14 +366,14 @@ export function syncStagedRequiresVersions(
   }>,
   catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">> = [],
 ): SyncRequiresResult {
-  const versionMap = new Map<string, number>();
+  const versionMap = new Map<string, HeldPackVersion>();
   for (const cp of catalogPacks) {
-    versionMap.set(cp.id, cp.version);
+    versionMap.set(cp.id, { version: cp.version, staged: false });
   }
   for (const f of stagedFiles) {
     const meta = extractManifestMeta(f);
     if (meta.version !== null) {
-      versionMap.set(meta.packId, meta.version);
+      versionMap.set(meta.packId, { version: meta.version, staged: true });
     }
   }
 
@@ -392,9 +406,9 @@ export function syncStagedRequiresVersions(
         continue;
       }
       seenIds.add(reqId);
-      const actual = versionMap.get(reqId);
-      if (actual !== undefined && asNumber(req.version, 0) !== actual) {
-        req.version = actual;
+      const held = versionMap.get(reqId);
+      if (held !== undefined && isStalePin(asNumber(req.version, 0), held)) {
+        req.version = held.version;
         touched = true;
         syncedPins += 1;
       }
@@ -528,23 +542,6 @@ export interface PackReleaseWavePlan {
   unsortedRequiresPackIds: string[];
   releaseReadinessScore: number;
   releaseReadinessGrade: PackReleaseReadinessGrade;
-  needsHealing: boolean;
-}
-
-export interface PackReleaseHealResult {
-  updates: Array<{ id: string; nextDoc: JsonValue }>;
-  healed: boolean;
-  selfCyclesRemoved: number;
-  cyclesBroken: number;
-  duplicatesRemoved: number;
-  missingPruned: number;
-  pinsSynced: number;
-  reorderedPacks: number;
-  scoreBefore: number;
-  scoreAfter: number;
-  waveCountBefore: number;
-  waveCountAfter: number;
-  summary: string;
 }
 
 function compareOrdinalDag(a: string, b: string): number {
@@ -828,15 +825,6 @@ export function planPackReleaseWaves(
             ? "D"
             : "F";
 
-  const needsHealing =
-    dag.driftCount > 0 ||
-    dag.selfCycleCount > 0 ||
-    dag.duplicateRequiresCount > 0 ||
-    cycleBackEdges.length > 0 ||
-    diamondConflicts.length > 0 ||
-    dag.missingCount > 0 ||
-    unsortedRequiresPackIds.length > 0;
-
   return {
     dag,
     waves,
@@ -849,154 +837,6 @@ export function planPackReleaseWaves(
     unsortedRequiresPackIds,
     releaseReadinessScore,
     releaseReadinessGrade,
-    needsHealing,
-  };
-}
-
-/**
- * 1-click idempotent release-graph healer: strips self-cycles, breaks multi-pack dependency
- * cycles deterministically, deduplicates requires, optionally prunes unresolvable missing refs,
- * synchronizes all version pins (eliminating diamond conflicts), and sorts manifest.requires
- * canonically by pack id for clean PR diffs.
- */
-export function healPackReleaseGraph(
-  stagedFiles: ReadonlyArray<{
-    id: string;
-    repoPath: string;
-    currentDoc: JsonValue;
-  }>,
-  catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">> = [],
-  pruneMissing = true,
-): PackReleaseHealResult {
-  const before = planPackReleaseWaves(stagedFiles, catalogPacks);
-  const backEdgeSet = new Set<string>(
-    before.cycleBackEdges.map((e) => `${e.fromPackId}->${e.toPackId}`),
-  );
-
-  const versionMap = new Map<string, number>();
-  for (const cp of catalogPacks) {
-    versionMap.set(cp.id, cp.version);
-  }
-  for (const f of stagedFiles) {
-    const meta = extractManifestMeta(f);
-    if (meta.version !== null) {
-      versionMap.set(meta.packId, meta.version);
-    }
-  }
-
-  let selfCyclesRemoved = 0;
-  let cyclesBroken = 0;
-  let duplicatesRemoved = 0;
-  let missingPruned = 0;
-  let pinsSynced = 0;
-  let reorderedPacks = 0;
-
-  const updates: Array<{ id: string; nextDoc: JsonValue }> = [];
-  const nextDocById = new Map<string, JsonValue>();
-
-  const orderedFiles = [...stagedFiles].sort((a, b) =>
-    compareOrdinalDag(extractManifestMeta(a).packId, extractManifestMeta(b).packId),
-  );
-
-  for (const f of orderedFiles) {
-    const next = cloneJson(f.currentDoc);
-    const root = asObject(next);
-    const manifest = asObject(root?.manifest);
-    const packId = asString(manifest?.id, f.id);
-    if (!manifest || !Array.isArray(manifest.requires)) continue;
-
-    let touched = false;
-    const keptObjs: Array<{ id: string; node: JsonObject }> = [];
-    const passthrough: JsonValue[] = [];
-    const seenIds = new Set<string>();
-
-    for (const raw of manifest.requires) {
-      const req = asObject(raw);
-      const reqId = asString(req?.id);
-      if (!req || !reqId) {
-        passthrough.push(raw);
-        continue;
-      }
-      if (reqId === packId) {
-        touched = true;
-        selfCyclesRemoved += 1;
-        continue;
-      }
-      if (seenIds.has(reqId)) {
-        touched = true;
-        duplicatesRemoved += 1;
-        continue;
-      }
-      if (backEdgeSet.has(`${packId}->${reqId}`)) {
-        touched = true;
-        cyclesBroken += 1;
-        continue;
-      }
-      const actual = versionMap.get(reqId);
-      if (actual === undefined) {
-        if (pruneMissing) {
-          touched = true;
-          missingPruned += 1;
-          continue;
-        }
-        seenIds.add(reqId);
-        keptObjs.push({ id: reqId, node: req });
-        continue;
-      }
-      seenIds.add(reqId);
-      if (Math.round(asNumber(req.version, 0)) !== actual) {
-        req.version = actual;
-        touched = true;
-        pinsSynced += 1;
-      }
-      keptObjs.push({ id: reqId, node: req });
-    }
-
-    let outOfOrder = false;
-    for (let i = 1; i < keptObjs.length; i++) {
-      if (compareOrdinalDag(keptObjs[i - 1]!.id, keptObjs[i]!.id) > 0) {
-        outOfOrder = true;
-        break;
-      }
-    }
-    if (outOfOrder) {
-      keptObjs.sort((a, b) => compareOrdinalDag(a.id, b.id));
-      touched = true;
-      reorderedPacks += 1;
-    }
-
-    if (touched) {
-      manifest.requires = [...keptObjs.map((k) => k.node), ...passthrough];
-      updates.push({ id: f.id, nextDoc: next });
-      nextDocById.set(f.id, next);
-    }
-  }
-
-  const healed = updates.length > 0;
-  const nextStaged = stagedFiles.map((f) => {
-    const upd = nextDocById.get(f.id);
-    return upd ? { ...f, currentDoc: upd } : f;
-  });
-  const after = healed ? planPackReleaseWaves(nextStaged, catalogPacks) : before;
-
-  const summary = healed
-    ? `Healed release graph across ${updates.length} pack(s) (cycles -${cyclesBroken + selfCyclesRemoved}, pins ${pinsSynced}, dups -${duplicatesRemoved}, missing -${missingPruned}, sorted ${reorderedPacks}; score ${before.releaseReadinessScore}% -> ${after.releaseReadinessScore}%).`
-    : "Staged pack release graph is already clean and canonically ordered.";
-
-  return {
-    updates,
-    healed,
-    selfCyclesRemoved,
-    cyclesBroken,
-    duplicatesRemoved,
-    missingPruned,
-    pinsSynced,
-    reorderedPacks,
-    scoreBefore: before.releaseReadinessScore,
-    scoreAfter: after.releaseReadinessScore,
-    waveCountBefore: before.waveCount,
-    waveCountAfter: after.waveCount,
-    summary,
   };
 }
 

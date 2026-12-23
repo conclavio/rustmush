@@ -593,6 +593,38 @@ async fn in7_strategic_ore_boards_and_fittings_become_ten_sights_at_stickney() {
         early.contains(tacsim::port::works::SETTLING),
         "the commission first: {early}"
     );
+    // A client is told the same (B-485), and that a batch of ten is laid three runs an order
+    // (B-488).
+    let feed = |rig: &mut Rig| {
+        let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+        crate::support::pull_feed(&mut rig.tw, captain, feed, serde_json::json!({}))
+    };
+    let told = |frame: &serde_json::Value| {
+        let row = &frame["orders"]["rows"][0];
+        assert_eq!(row["id"], id);
+        assert_eq!(row["phase"], "delivered");
+        serde_json::json!([
+            row["settling"],
+            row["can_collect"],
+            row["collect_blocked_text"]
+        ])
+    };
+    let frame = feed(&mut rig);
+    let settling = tacsim::port::works::SETTLING;
+    assert_eq!(told(&frame), serde_json::json!([true, false, settling]));
+    let recipes = frame["facilities"]["works"]["recipes"]["rows"].as_array();
+    let mut limits = std::collections::BTreeSet::new();
+    for row in recipes.expect("the recipes") {
+        let (recipe, most) = (row["recipe"].as_str().expect("one"), &row["max_order_qty"]);
+        let most = most.as_u64().expect("a limit");
+        limits.insert(most);
+        for (quantity, taken) in [(most, true), (most + 1, false)] {
+            let line = format!("+works/quote {recipe} {quantity}");
+            let said = run(&mut rig.tw, captain, &line);
+            assert_eq!(said.contains("IC days"), taken, "{line}: {said}");
+        }
+    }
+    assert_eq!(limits.into_iter().collect::<Vec<_>>(), [3, 6, 32, 100]);
     assert!(bay_owes(&rig, facility), "the arm owes the commission");
     assert_eq!(bay_acts(&mut rig, facility), 0);
 
@@ -631,6 +663,9 @@ async fn in7_strategic_ore_boards_and_fittings_become_ten_sights_at_stickney() {
         );
         assert!(row.fitted_into.is_none());
     }
+
+    let ready = told(&feed(&mut rig));
+    assert_eq!(ready, serde_json::json!([false, true, null]));
 
     // ---- (6) Collected, and one fitted to the scout ----
     let collected = works(&mut rig, captain, &format!("+works/collect {id}"), 2);

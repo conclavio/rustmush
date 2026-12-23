@@ -132,6 +132,8 @@ export interface PackSummary {
   entry_count: number;
   latched_version: number | null;
   retired: boolean;
+  /** Only this world has the pack: the repository that the server was built from does not. */
+  live_only?: boolean;
 }
 
 export interface SpaceClusterCatalogEntry {
@@ -465,9 +467,17 @@ export function historicalSnapshotPath(repoPath: string, oldVersion: number): st
 
 /**
  * Generate the 3-line Rust registration snippet when a staffer authors a brand-new
- * pack file rather than adding entries to an existing compiled-in pack (D-34-5).
+ * pack file rather than adding entries to an existing compiled-in pack (D-34-5). A look is
+ * one row of a list in the picture crate.
  */
 export function newPackRegistrationSnippet(packId: string, repoPath: string): string {
+  const look = /^crates\/mush-pixel\/looks\/(.+\.json)$/.exec(repoPath)?.[1];
+  if (look) {
+    return [
+      "// Add this row to the list of looks in `crates/mush-pixel/src/look.rs`:",
+      `("${look}", include_str!("../looks/${look}")),`,
+    ].join("\n");
+  }
   const constName = packId
     .replace(/[^a-zA-Z0-9]+/g, "_")
     .toUpperCase();

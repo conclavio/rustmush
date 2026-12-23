@@ -567,6 +567,33 @@ fn folder_name_rules_and_cap() {
 // Soft delete
 // ----------------------------------------------------------------------
 
+/// B-457: a client's row names its message, whatever folder the server has selected.
+#[test]
+fn a_message_id_names_one_message_in_any_folder() {
+    let (mut engine, alice, bob) = setup();
+    run(&mut engine, bob, "@mail/quick Alice=Mine/kept");
+    run(&mut engine, alice, "@mail/quick Bob=First/one");
+    run(&mut engine, alice, "@mail/quick Bob=Second/two");
+    run(&mut engine, bob, "@mail/folder sent");
+    let out = run(&mut engine, bob, "@mail id:3");
+    assert_actor_saw(out.events(), bob, "MAIL: Message 2 in inbox (id 3)");
+    let out = run(&mut engine, bob, "@mail/delete id:3");
+    assert_actor_saw(out.events(), bob, "MAIL: Message 2 moved to trash.");
+    let st = mail(&engine);
+    assert_eq!(st.entry(bob, 3).unwrap().folder.as_str(), TRASH);
+    assert_eq!(st.entry(bob, 1).unwrap().folder.as_str(), SENT);
+    for line in ["@mail id:3x", "@mail id:9", "@mail id:"] {
+        let out = run(&mut engine, alice, line);
+        assert_actor_saw(out.events(), alice, "You have no message with that id.");
+    }
+    let carol = engine
+        .world
+        .create(ObjKind::Player, "Carol", GOD, Some(LIMBO))
+        .unwrap();
+    let out = run(&mut engine, carol, "@mail id:2");
+    assert_actor_saw(out.events(), carol, "You have no message with that id.");
+}
+
 #[test]
 fn soft_delete_moves_to_hidden_trash_and_back() {
     let (mut engine, alice, bob) = setup();

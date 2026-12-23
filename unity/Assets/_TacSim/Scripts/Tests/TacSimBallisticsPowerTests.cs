@@ -81,6 +81,48 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ARepairButton_ListsItsChangesFirstAndSaysWhyItHasNone()
+        {
+            var shipped = TacSimContentWizardGoldenTests.Read("content", "resolution.json");
+            const string id = "tacsim.resolution.stock";
+            JsonNode committed = null;
+            var host = new GameObject("HostRepairStep");
+            try
+            {
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+                view.SetVisible(true);
+                var high = shipped.Clone();
+                high["entries"][id]["def"]["p_max"] = JsonNode.FromLong(1200);
+                view.Refresh(high, id, ContentStudioCatalog.Empty());
+                view.TriggerAction(1);
+                Assert.IsNull(committed);
+                Assert.That(TacSimEncounterStudioTests.Shown(host), Does.Contain("p_max").And.Contain("Press again to apply."));
+                // A redraw takes the list away, so the next press lists again.
+                view.Refresh(high, id, ContentStudioCatalog.Empty());
+                view.TriggerAction(1);
+                Assert.IsNull(committed);
+                view.TriggerAction(1);
+                Assert.AreEqual(1000, committed["entries"][id]["def"].Int("p_max", -1));
+
+                // Only the order of the curve is wrong.
+                committed = null;
+                var odd = shipped.Clone();
+                odd["entries"][id]["def"]["hit_curve"] = JsonNode.Parse("[[0,0],[250,500],[500,150],[1000,350]]");
+                view.Refresh(odd, id, ContentStudioCatalog.Empty());
+                view.TriggerAction(1);
+                view.TriggerAction(1);
+                Assert.IsNull(committed);
+                Assert.That(TacSimEncounterStudioTests.Shown(host),
+                    Does.Contain("probability drops at knot #2").And.Contain("Nothing says which point of the curve is wrong")
+                        .And.Contain("This repair changes nothing."));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [Test]
         public void NormalizeResolutionCurveAndPowerPlant_HealsInvertedBoundsAndLifecycleStates()
         {
             JsonNode committed = null;
@@ -105,9 +147,11 @@ namespace TacSim.Tests
             view.Refresh(brokenRes, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
             Assert.GreaterOrEqual(view.LastResolutionAnalysis.Warnings.Count, 2);
             int resFixes = view.TriggerNormalizeResolutionCurve();
-            Assert.GreaterOrEqual(resFixes, 3);
+            Assert.AreEqual(5, resFixes); // p_max and the four weights, three of them missing.
             view.Refresh(committed, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
-            Assert.AreEqual(0, view.LastResolutionAnalysis.Warnings.Count);
+            // The curve is out of order, so that mend is the author's.
+            Assert.AreEqual(1, view.LastResolutionAnalysis.Warnings.Count);
+            StringAssert.Contains("hit_curve", view.LastResolutionAnalysis.Warnings[0]);
             var refs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(view.LastResolutionAnalysis);
             Assert.AreEqual(6, refs.Count);
 

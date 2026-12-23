@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  applyBatchWithRegressionHeal,
   evaluateBatchSafetyGuard,
   formatBatchPreviewSummary,
   previewBatchMacro,
@@ -527,7 +526,7 @@ describe("batch-rebalance macro engine", () => {
     expect(orgs[1]!.capital_major).toBe(50000);
   });
 
-  it("flags inverted goods value-chain regressions on real shipped market/goods.json and auto-heals them in one click", () => {
+  it("flags inverted goods value-chain regressions on real shipped market/goods.json", () => {
     const goodsDoc = JSON.parse(
       readFileSync(resolve(process.cwd(), "../crates/tacsim/content/market/goods.json"), "utf8"),
     ) as JsonValue;
@@ -542,12 +541,5 @@ describe("batch-rebalance macro engine", () => {
     expect(guard.safetyVerdict).toBe("blocked");
     expect(guard.newErrorsCount).toBeGreaterThanOrEqual(1);
     expect(guard.blockedFileIds).toEqual(["tacsim.market.goods"]);
-    expect(guard.autoHealAvailable).toBe(true);
-
-    const healed = applyBatchWithRegressionHeal(staged, aggressive.affectedFiles, null);
-    expect(healed.healActionsCount).toBeGreaterThanOrEqual(1);
-    expect(healed.resolvedRegressionsCount).toBe(1);
-    expect(healed.safetyAfterHeal.safetyVerdict).toBe("safe");
-    expect(healed.safetyAfterHeal.scoreAfter).toBe(100);
   });
 });

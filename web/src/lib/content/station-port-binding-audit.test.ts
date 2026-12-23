@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { emptyCatalog } from "./store";
-import { extractStationBlueprint } from "./station-layout-editor";
+import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import {
   analyzeStationPortAccessReadiness,
   auditStationPortBindings,
@@ -280,5 +280,61 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     const second = optimizeStationPortAccess(opt.doc, afterBp, cat);
     expect(second.optimized).toBe(false);
     expect(second.doc).toBe(opt.doc);
+  });
+
+  it("B-379: a way that the repair makes between two decks says where it climbs", () => {
+    const room = (rect: number[][], extra = {}) => ({
+      kind: "room",
+      def: { name: "Room", short_desc: "A room.", desc: "A plain room.", kind: "indoor", surface: { floor: ["structure.hub", 1] }, footprint: { rect }, ...extra },
+    });
+    const doc: JsonValue = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: { floors: [{ index: 0, name: "Freight", z_offset_m: 0, height_m: 4.5 }, { index: 1, name: "Public", z_offset_m: 6, height_m: 4 }] },
+        },
+        "room.c01_berth_gallery": room([[0, 0], [20, 20]], { markers: ["port.dock"] }),
+        "room.c03_arrivals": room([[20, 0], [40, 20]]),
+        "room.c07_exchange": room([[40, 0], [60, 20]]),
+        "exit.a": { kind: "exit", def: { from: "room.c01_berth_gallery", to: "room.c03_arrivals", names: ["In;in", "Out;out"], portal: { mode: "door" } } },
+        "exit.b": { kind: "exit", def: { from: "room.c03_arrivals", to: "room.c07_exchange", names: ["Exchange;x", "Hall;h"], portal: { mode: "door" } } },
+      },
+    };
+    const { doc: fixed, fixedCount } = repairStationPortBindings(doc, extractStationBlueprint(doc)!, makeSampleCatalog());
+    expect(fixedCount).toBe(1);
+    const bp = extractStationBlueprint(fixed)!;
+    const added = bp.exits.find((e) => e.id !== "exit.a" && e.id !== "exit.b")!;
+    const { portal, lock } = (fixed as { entries: Record<string, { def: { portal: { at: unknown[]; mode: string }; lock?: string } }> }).entries[added.id]!.def;
+    expect(portal.at).toHaveLength(2);
+    expect(portal.mode).not.toBe("door");
+    expect(lock).toBe("staff");
+    expect(validateStationBlueprint(bp).filter((i) => i.focusId === added.id)).toEqual([]);
+  });
+
+  it("B-379: two roles in one room get one way from the gallery, and a second press changes nothing", () => {
+    const room = (x: number, markers: string[] = []) => ({
+      kind: "room",
+      def: { name: "Room", surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[x, 0], [x + 20, 20]] }, markers },
+    });
+    const doc: JsonValue = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": { kind: "structure", def: { floors: [{ index: 1, name: "Public", z_offset_m: 6, height_m: 4 }] } },
+        // The first room by id is joined to nothing.
+        "room.a_store": room(0),
+        "room.b_gallery": room(20, ["port.dock"]),
+        "room.c_office": room(40),
+      },
+    };
+    const cat = makeSampleCatalog();
+    const office = "neighborhood.ceres_freeport.room.c_office";
+    cat.ports[0] = { ...cat.ports[0]!, gallery: "neighborhood.ceres_freeport.room.b_gallery", rooms: { registry: office, clearing: office } };
+    const once = repairStationPortBindings(doc, extractStationBlueprint(doc), cat);
+    expect(once.fixedCount).toBe(1);
+    const bp = extractStationBlueprint(once.doc)!;
+    expect(bp.exits.map((e) => [e.from, e.to])).toEqual([["room.b_gallery", "room.c_office"]]);
+    expect(auditStationPortBindings(bp, cat).findings).toEqual([]);
+    expect(repairStationPortBindings(once.doc, bp, cat)).toEqual({ doc: once.doc, fixedCount: 0 });
   });
 });

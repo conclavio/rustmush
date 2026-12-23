@@ -9,7 +9,7 @@ import {
   extractQuestModels,
   questTemplateProblem,
 } from "./quest-editor";
-import { emptyCatalog, type NpcCatalogEntry } from "./store";
+import { emptyCatalog, type NpcCatalogEntry, type PackSummary } from "./store";
 
 const SAMPLE_QUEST_DOC = {
   brief: { prose: "Sample quest follow-up" },
@@ -56,6 +56,10 @@ const SAMPLE_QUEST_DOC = {
     version: 1,
   },
 };
+
+function catalogPack(id: string, version: number, latched_version: number | null = null): PackSummary {
+  return { id, repo_path: "", family: "", kind: "", version, entry_count: 1, latched_version, retired: false };
+}
 
 function catalogNpc(entry: Partial<NpcCatalogEntry> & { entry_id: string; pack_id: string }): NpcCatalogEntry {
   return {
@@ -125,6 +129,7 @@ describe("quest-editor (Cut CS.2)", () => {
         ...route,
       }),
     );
+    catalog.packs = [catalogPack("tacsim.passengers.stickney", 2)];
     const created = make()!;
     expect(created.model.checkpoints).toMatchObject([
       { roomEntry: "room.p06_canteen", objective: { kind: "contact", npc: "npc.leila", npcPack: "tacsim.passengers.stickney" } },
@@ -176,16 +181,28 @@ describe("quest-editor (Cut CS.2)", () => {
   it("reconciles manifest.requires across npc_pack, room_pack, and prerequisite quests", () => {
     const [quest] = extractQuestModels(SAMPLE_QUEST_DOC);
     expect(quest).toBeDefined();
-    const updatedDoc = applyQuestModelToDoc(SAMPLE_QUEST_DOC, quest!) as Record<
-      string,
-      unknown
-    >;
-    const manifest = updatedDoc.manifest as {
-      requires: Array<{ id: string; version: number }>;
-    };
-    expect(manifest.requires).toEqual([
+    const packs = [
+      catalogPack("neighborhood.ceres_freeport", 4, 5),
+      catalogPack("tacsim.passengers.stickney", 2),
+      catalogPack("tacsim.unused", 1, 1),
+    ];
+    const pinsOf = (doc: JsonValue) =>
+      (doc as { manifest: { requires: Array<{ id: string; version: number }> } }).manifest.requires;
+    // A new pin takes the repository's version. The world is ahead of it with a trial.
+    expect(pinsOf(applyQuestModelToDoc(SAMPLE_QUEST_DOC, quest!, packs))).toEqual([
       { id: "neighborhood.ceres_freeport", version: 4 },
       { id: "tacsim.passengers.stickney", version: 2 },
+    ]);
+    // B-443: a pin that the pack has already stands, also one that no quest names.
+    const pinned = JSON.parse(JSON.stringify(SAMPLE_QUEST_DOC)) as typeof SAMPLE_QUEST_DOC;
+    (pinned.manifest as { requires: unknown[] }).requires = [
+      { id: "tacsim.passengers.stickney", version: 7 },
+      { id: "tacsim.unused", version: 1 },
+    ];
+    expect(pinsOf(applyQuestModelToDoc(pinned, quest!, packs))).toEqual([
+      { id: "tacsim.passengers.stickney", version: 7 },
+      { id: "tacsim.unused", version: 1 },
+      { id: "neighborhood.ceres_freeport", version: 4 },
     ]);
   });
 
@@ -292,5 +309,15 @@ describe("quest-editor (Cut CS.2)", () => {
     const saved = applyQuestModelToDoc(SAMPLE_QUEST_DOC, q!);
     const [reloaded] = extractQuestModels(saved);
     expect(reloaded?.checkpoints[0]?.objective.quantity).toBe(1);
+  });
+
+  it("reads a giver without a pack as one of the quest's own pack, as the server does", () => {
+    const doc = structuredClone(SAMPLE_QUEST_DOC) as { manifest: { id: string }; entries: Record<string, { def: object }> };
+    const def = doc.entries["quest.leila_trade"]!.def as { npc_pack?: string };
+    delete def.npc_pack;
+    const [q] = extractQuestModels(doc as unknown as JsonValue);
+    expect(q!.npcPack).toBe(doc.manifest.id);
+    const saved = applyQuestModelToDoc(doc as unknown as JsonValue, q!) as typeof doc;
+    expect(saved.entries["quest.leila_trade"]!.def).not.toHaveProperty("npc_pack");
   });
 });

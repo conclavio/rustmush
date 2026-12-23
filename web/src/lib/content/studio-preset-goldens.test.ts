@@ -1,11 +1,12 @@
 // Pins what the corridor, sky, encounter and conduct tools of the studio write, in
 // `crates/tacsim/tests/support/studio_presets/`, one file per tool. The Rust module
 // `studio_presets` in the `domain_world` test group runs the studio's own Check and Publish on each
-// file, and `TacSimStudioPresetGoldenTests` holds the Unity twin to the same files.
+// file, and `TacSimStudioPresetGoldenTests` holds the Unity twin to the same files. The people and
+// quests of `people.json` go through Check on a booted server, in the `split_boundary` test group.
 //
 // Run with `UPDATE_STUDIO_FIXTURES=1 npx vitest run src/lib/content/studio-preset-goldens.test.ts`
 // after an intended change, then run the Rust test.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
@@ -24,6 +25,7 @@ import {
   updateRaiderParty,
 } from "./encounter-studio";
 import { buildMindStarterTemplate, type MindStarterKind } from "./mind-script-editor";
+import { applyNpcModelToDoc, extractNpcModels, relocateNpcToPort, type NpcEditorModel } from "./npc-editor";
 import {
   OUTER_BODY_PRESETS,
   addOuterBody,
@@ -31,12 +33,14 @@ import {
   stampOuterBodyPreset,
   updateOuterBodyMetadata,
 } from "./outer-bodies-studio";
+import { applyQuestModelToDoc, extractQuestModels } from "./quest-editor";
 import {
   RELAY_SERVICE_PRESETS,
   applyRelayServicePreset,
   applyStandardConvoy,
   healRelayConductSuite,
 } from "./relay-conduct-studio";
+import { emptyCatalog } from "./store";
 
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
 const CONTENT_DIR = path.join(REPO_ROOT, "crates/tacsim/content");
@@ -55,6 +59,8 @@ const isObj = (v: unknown): v is Record<string, JsonValue> =>
 /** What turns `base` into `next`. A key or a row that goes away is a fault. */
 function changes(base: JsonValue, next: JsonValue, at = ""): Change[] {
   if (JSON.stringify(base) === JSON.stringify(next)) return [];
+  // A person who leaves a station takes the last use of its pin with them, so this list is whole.
+  if (at === "/manifest/requires") return [{ at, value: next }];
   if (isObj(base) && isObj(next)) {
     expect(Object.keys(base).filter((k) => !(k in next)), at).toEqual([]);
     return Object.keys(next).flatMap((k) =>
@@ -87,6 +93,28 @@ function hold(tool: string, golden: unknown): void {
   ).toBe(readFileSync(full, "utf8").replace(/\r\n/g, "\n"));
 }
 
+/** The parts of the server's catalog that a move to another port reads. */
+function shippedCatalog() {
+  type Doc = { manifest: { id: string; version: number }; entries: Record<string, { kind: string; def: Record<string, string> }> };
+  const catalog = emptyCatalog();
+  for (const [id, { kind, def }] of Object.entries((shipped("lane/ceres_phobos.json") as unknown as Doc).entries)) {
+    if (kind !== "port") continue;
+    catalog.ports.push({ id, venue: def.venue!, area: def.area!, location: def.location!, rooms: {}, orgs: [], vendors: [] });
+    const atlas = `atlas/${def.area!}.json`;
+    const station = shipped(atlas) as unknown as Doc;
+    const rooms = Object.entries(station.entries).filter(([, entry]) => entry.kind === "room");
+    catalog.stations.push({
+      pack_id: def.area!, name: "", repo_path: atlas, version: 1, latched_version: null, exit_count: 0,
+      rooms: rooms.map(([room]) => ({ id: room, name: "", details: [] })),
+    } as unknown as (typeof catalog.stations)[number]);
+    catalog.packs.push({
+      id: def.area!, repo_path: atlas, family: "corridor", kind: "neighborhood", version: station.manifest.version,
+      entry_count: rooms.length, latched_version: null, retired: false,
+    });
+  }
+  return catalog;
+}
+
 function pin(tool: string, id: string, repoPath: string, cases: Array<[name: string, doc: JsonValue]>): void {
   const base = shipped(repoPath);
   hold(tool, {
@@ -114,6 +142,51 @@ describe("the golden files of the studio's tools, which the server's Check reads
       ],
       ["lines_that_are_there", leg({ goodId: "metals", askCr: 180.55, bidCr: 243 })],
     ]);
+  });
+
+  it("people", () => {
+    const catalog = shippedCatalog();
+    const people = (doc: JsonValue, edit: (npc: NpcEditorModel) => NpcEditorModel): JsonValue =>
+      extractNpcModels(doc).reduce((next, npc) => applyNpcModelToDoc(next, edit(npc), catalog.packs), doc);
+    const packs = ["cast", "crew", "passengers", "quests"].flatMap((dir) =>
+      readdirSync(path.join(CONTENT_DIR, dir))
+        // `_v1` is an old text of a pack that the studio opens at its newer version.
+        .filter((file) => file.endsWith(".json") && !file.endsWith("_v1.json"))
+        .sort()
+        .map((file) => `${dir}/${file}`),
+    );
+    const files = (edit: (doc: JsonValue) => JsonValue) =>
+      packs.flatMap((repo_path) => {
+        const base = shipped(repo_path) as { manifest: { id: string } };
+        const adds = changes(base, edit(base));
+        return adds.length > 0 ? [{ id: base.manifest.id, repo_path, adds }] : [];
+      });
+    hold("people", {
+      tool: "people",
+      cases: [
+        {
+          name: "edited",
+          files: files((doc) => {
+            const written = people(doc, (npc) => ({ ...npc, persona: `${npc.persona} Keeps a spare seal.` }));
+            return extractQuestModels(written).reduce((next, quest) => {
+              quest.title += " again";
+              quest.checkpoints[0]!.title += " again";
+              return applyQuestModelToDoc(next, quest, catalog.packs);
+            }, written);
+          }),
+        },
+        {
+          name: "moved",
+          files: files((doc) =>
+            people(doc, (npc) => {
+              if (npc.role === "station") return npc;
+              const at = npc.crewTerms?.port ?? npc.passengerTerms?.origin;
+              return relocateNpcToPort(npc, at === "ceres" ? "stickney_port" : "ceres_port", catalog);
+            }),
+          ),
+        },
+      ],
+    });
   });
 
   // The Rust module `studio_scripts` in the `domain_arena` test group flies a hull with each one.

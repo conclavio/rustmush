@@ -3666,6 +3666,23 @@ advertises (who / channels / mail / `<ruleset>.sheet`) — carried from the
 server's boot `Hello` over the `[ipc]` boundary and cached in the gateway,
 refreshed on every server restart.
 
+**What a visit downloads** (doc 53 unit CL.15). The login page loads about 3 MB of script and styles, and
+the studios, the trade desk and the mind workshop come when they are opened. CI fails when the login page
+passes 5 MB (`web/README.md`, "What loads when"). The files are compressed in two places:
+
+- **The gateway and `mushd`** gzip the web client's files for a browser that accepts it, so a box without a
+  proxy is served well too. Their API answers are not compressed.
+- **Caddy** (`encode zstd gzip` in `deploy/caddy/Caddyfile`) passes those files on as they are, and
+  compresses the rest. The live file on the box changes only when somebody installs it
+  (`deploy/README.md`, "Behind Caddy").
+
+Files under `/assets/` have a hash in their name and are cached for a year. `index.html` is `no-cache`, so
+a deploy is picked up on the next load. A hashed file that a deploy removed answers 404. A page that was
+open since before the deploy then says that it must be reloaded.
+
+To check a box: `curl -sk -o /dev/null -D - -H 'Accept-Encoding: gzip' https://<name>/` should show
+`content-encoding: gzip` and `cache-control: no-cache`.
+
 Because a WS session attaches as a structured connection into the same
 transport-agnostic session manager an SSH session does, **the connection-holding
 hot restart covers web players too**: a WS connection is never sent a Close frame
@@ -3696,7 +3713,8 @@ on. The code is `crates/mush-net-web/src/content_pr.rs`.
 **What it accepts.** A request can hold 32 files of up to 1 MiB each, 4 MiB in all. A file must be
 `.json` or `.rhai`, and be under `crates/tacsim/content/` or `crates/mush-pixel/looks/`. A signed pack must
 verify. A `/pr` request works in a temporary worktree, so the checkout's own files are not touched, and
-unless it is a `dry_run` it commits to a new `content-studio/<name>` branch. Preflight and status read the
+unless it is a `dry_run` it commits to a new `content-studio/<name>-<random>` branch, so a name can be used
+again. Preflight and status read the
 checkout directly; preflight and `/pr` first fetch the base branch from `origin`, if there is one.
 
 | Route | What it does |
@@ -3710,16 +3728,45 @@ moved on since, or has deleted the file, `/pr` answers 409, commits nothing, and
 text so that the author can go on from it. A shallow clone cannot show whether a missing file was deleted,
 so there the request is refused too; `git fetch --unshallow` mends the checkout.
 
+**A pin on a version that is in no file is refused.** A pack loads only with the exact versions that it
+pins. So each pin of a submitted pack must name the version of a pack in the same request, or else the
+version on the base branch. `/pr` answers 400, and preflight marks the file `invalid`.
+
+**Only the edited lines move.** A studio client sends the values of a file and not its layout. `/pr` applies
+them to the text on the base branch, which keeps its key order, number spelling, indentation and line ends.
+The `notes` of the reply say where that has an effect on the author:
+- A file is written whole, as it was sent, when its text cannot be edited. The same happens when another file
+  of the request holds the digest of its exact text, as a house mind's manifest does for its envelope. So send
+  such a pair in one request.
+- A browser reads `10.0` as `10`, and the digest of a pack is over the numbers as they are written. When a
+  `10.0` stays in the file, the service checks the author's digest and then writes the one of the new text.
+
+An old version that the author keeps (`-vN`) is a copy of the file on the base branch, byte for byte.
+
+**A pack never goes back to an older version.** A text whose version is lower than that of the file on the base
+branch is refused, also when the author has just compared it with the base branch.
+
+**One warning at boot can be harmless.** An author tries out an edit in the running world, and the same edit is
+then merged and built. The world keeps the digest over `10`, and the file has the one over `10.0`, under one
+version. The boot then says that the world holds another text under the version of the shipped pack. The values
+are the same. Only the lane pack has such numbers today. The warning ends with the next version of that pack.
+
+**Without the service, files are written whole.** The bundle that a client gives out, and the scripts that
+apply it, hold what the studio sent. So a small edit makes a large diff there, in the studio's own layout. Only
+a file with the same values as one in the checkout keeps its text. The web client's scripts do that for a kept
+`-vN`, and it holds only when the checkout has the version that the author started from.
+
+**When a push works and the pull request fails,** the reply is still a success. `pushed` is true, `pr_error`
+says what went wrong, and `next_command` is the `gh pr create` that is left to run.
+
 **Before you turn it on, know this:**
 - **The token is shared, and it is the only check.** The service does not look at who is logged in.
   Anyone with the token can commit, and every commit has the same author, "RustMUSH Content Studio". So
   a commit does not say who made it.
 - **It does not work in the deployed layout as it is.** The gateway's service unit makes the filesystem
   read-only, and git must write to the checkout. The unit needs a writable path for it first.
-- **Pushing has never been tried against a real remote.** The review of 2026-12-21 also found faults in
-  it by reading
-  ([doc 53a](design/53a-review-findings-2026-12-21.md)). Leave `content_studio_pr_push` off, and push the
-  branch by hand.
+- **Pushing has never been tried against GitHub.** The tests push to a folder, and no test opens a pull
+  request. Leave `content_studio_pr_push` off, and push the branch by hand.
 
 ### Accepted losses across a restart
 

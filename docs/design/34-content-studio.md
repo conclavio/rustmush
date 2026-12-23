@@ -20,33 +20,98 @@
 > - **Two ways to add new work (D-34-5).** The forms still add to an existing pack. The wizards make a
 >   new one, except the storefront wizard, which adds to the packs of a port that exists.
 >   - Ten of the twelve wizards are offered. What each writes is pinned in
->     `crates/tacsim/tests/support/studio_wizards/`, and a Rust test runs the service's own Check on it.
->     For nine of them it runs Publish as well.
->   - The files of the mind wizard go out by pull request only. Its manifest pins the envelope's file with
->     the last newline, and the server keeps a published envelope without it. So once the envelope is
->     published, Check and Publish refuse the manifest. This is a fault of the server (cut CS.8).
+>     `crates/tacsim/tests/support/studio_wizards/`, and a Rust test runs the service's own Check and
+>     Publish on it.
+>   - The manifest of the mind wizard pins the files that a pull request writes for its envelope and its
+>     script. Publish those two first. Check refuses the manifest until the server has both.
 >   - A new station is published in an order: its region, the station, its cast. Check refuses a pack
 >     until the packs it requires are published. The wizard says so.
 >   - The corridor and raider wizards are hidden on both clients. The game reads one lane file and one
 >     raider file, so a new file of either kind would never be played. Edit the shipped file instead.
 >   - A wizard's preview grade is the client's advice. Only the server's Check says that a pack is good.
 >   - An arena stands on the Proving Ground, the only ground that every world has.
+> - **Heal All (`Show Heals` in the workspace) changes only what the server refuses, or a pin that is out of date** (Q-53-21 in
+>   [doc 53](53-clients-and-studio-retrospective.md)). The web shows each change first. The author accepts
+>   the changes. One Undo takes them all back, as it does for every batch edit.
+>   - It mends quests, resolution tables, rounds, cores, plants, sensors, hull recipes, raider tables, proving
+>     scenarios, picket casts, the relay service, the proving conduct and outer bodies. It finds nothing to change in
+>     the shipped content. A hit curve that is too short or out of order stays as written, because nothing says
+>     which of its points is wrong. So does a scenario mode, a body kind or a core class that the server does not
+>     know, and a line of a hull's bill that names no good. The audits report them, and the author mends them.
+>   - **Gap:** guns, ship fits, space mounts and units are not in it. The heals of guns, fits and mounts put a
+>     stock name or stock figures in place of one that the server does not know. The heal of a unit moves a part
+>     whose section it does not know. Each kind comes back when its heal leaves an unknown name as written.
+>   - A reference to something new in the same workspace is a good reference.
+>   - The heals that added routes, orders, capital, people, drives, bodies or prose are gone from both clients. Those of
+>     mind scripts, encounters, the relay service, the conduct and outer bodies were rewritten to keep the rule. Gone too are
+>     the full heals that retuned legal figures or put a stock name in place of an unknown one, and the buttons that
+>     evened a unit's hit weights, raised its heat figures, retuned the prices of goods, and cut or sorted the pins of
+>     the release graph. The audits still report what these heals used to fill in, and the author decides.
+>   - The repair buttons of one panel keep the same rule. A unit's hit tables, a ship's interior, an arena's roads,
+>     the core prices, the mining tools and the resource codes keep every value that the server takes, and every name
+>     that it does not know. No heal adds a hatch or a road. The gap above is the exception.
+>   - Other repair buttons of the panels stay. On the web most show the change first, those of units, ships, hulls
+>     and sensors and the pin sync of the dependency graph among them. The buttons for guns, ship fits, space mounts,
+>     resolution tables, rounds, cores, plants, stations and sprite sheets still apply at once. So does the pin sync
+>     inside `Auto-Fix Ready Issues`. In Unity's component view the first press lists the
+>     changes and the second applies them. `Sync Unit` in Unity's look view still applies at once.
+> - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. Some
+>   show no letter. The panels of units, hulls, sensors, guns, fits, mounts, goods and hardware still do.
+> - **A clone gets fresh entry ids.** The clone tool renames the entry ids, the references to them and the
+>   pack's own id, so the quests of a cloned chain follow each other. Goods, prose, organizations and the ids of other packs keep their names.
 > - **The service has five operations (D-34-7):** `Catalog`, `Read`, `Check`, `Publish` and `Assist`.
-> - **Publish never raises a version (D-34-2).** It applies the version the document states, so the
->   author raises it. The `tacsim:studio_seed:` and `tacsim:studio_rules:` rows were not built.
->   - A campaign pack is applied to the live world and stays there.
->   - A rules pack replaces the running catalog's copy at once and is lost at the next restart. It
->     does not wait for a restart.
->   - `market/goods.json` takes effect at once and lasts until the next restart.
->   - The other tables go on a shelf in memory that the game does not read.
+> - **Publish is a trial on a running world (D-34-2, amended by Q-53-22).** The repository is the only
+>   lasting copy, and the `tacsim:studio_seed:` and `tacsim:studio_rules:` rows were not built. The
+>   summary starts with one of four outcomes:
+>   - **Applied to the world.** A world pack (a station, a region, a cast, a crew, passengers, quests,
+>     the lane, the relay star, an arena) is applied to the running world and stays there. When the
+>     document is changed but its version is not above the one that the world holds, Publish raises it
+>     to one more than the world's. The studio then drops the signature, because the packs that pin
+>     this one must follow. Check it again before a pull request.
+>   - **After a restart** the world still has the raised version, but only the build's text is loaded.
+>     The studio opens that text. The game reads routes, ports and arenas from it.
+>     A ship that filed or departed during a trial of the lane goes on. The exception is a trial that
+>     added her route or sent it to other places. A launch that has burned is then held until staff
+>     clear it with `@tacsim/port clear`, and a ship under way has no radio lag to measure.
+>     A new pack in the next build is applied over the trial.
+>   - **Live until restart.** `market/goods.json` takes effect at once and is lost at the next
+>     restart. Hold and locker limits still follow the build.
+>   - **Stored for the next build.** A rules pack or any other table is kept in memory, where only the
+>     studio reads it. The running game keeps the definitions that it booted with. Commit the file.
+>   - **Refused.** The game cannot load the document, and nothing was published.
+> - **Check refuses what Publish cannot apply (Q-53-20).** It runs the same loaders and the station
+>   checks of `@atlas/pack` before anything is written.
+>   - A fault that the world's own copy already has does not count against the new text.
+>   - A pin that is older than the version in the repository is raised. A trial in the world does not
+>     move a pin, because its version is in no file. Publish applies such a pack against the trial, and
+>     leaves the pin in the document as it is.
+>   - A `terms.port`, `origin` or `destination` is a port's venue word (`ceres`), never its entry id
+>     (`ceres_port`).
+>   - An NPC's name must be free in the world.
+>   - Text that changed after its trial is a second text. Check raises its version above the trial's, so
+>     that the world takes the merged file for a new one. After a restart this also holds for a change to
+>     the build's text, which is older than the trial.
+>   - An arena needs its ground. If this world does not have the ground pack yet, publish that first.
+> - **To change a house mind's envelope and its manifest,** publish the envelope first. Check then
+>   compares the manifest's digest with the text that a pull request writes for the stored envelope.
+>   Send both in one pull request, so that the envelope is written as that text.
+> - **A person keeps the quest service.** A quest pack gives it to the people of another pack that it
+>   names. A new text of such a person, published or applied, leaves it with them.
+> - **A pull request must hold together.** Both clients block it when a pin differs from the version of
+>   a staged pack or is older than the repository's, and when a manifest's digest is not that of the
+>   script or envelope staged beside it. Taking a pack out of the workspace puts the pins on it back.
+>   - A pin may also name a version that the server was not built with, or a pack that only the running
+>     world has. The clients cannot tell whether the base branch has it, so they warn. The preflight and
+>     the pull request itself are refused when it does not.
+>   - Neither the pin sync nor Prepare PR lowers a pin to the version of the server's build.
 > - **There is a third exit.** With the content pull request service switched on
 >   ([ops.md](../ops.md#content-pull-requests)), the workspace is committed to a branch of a
 >   checkout and can be pushed as a pull request.
 > - **The cascade re-signs every pack that depends on the signed one (§3.4),** at any depth. The studio
 >   merges the new pins into the author's staged files.
 > - **The relay service, the proving conduct and the proving scenarios are in the studio now** (the
->   last row of the §1 table). They can be edited, checked and published, but publishing them
->   changes nothing in play. The studio lists 143 documents.
+>   last row of the §1 table). They can be edited, checked and published, but publishing them only
+>   stores them for the next build. The studio lists 143 documents.
 > - **Regenerate exists for some fields only (§3.1).** They are persona, background, speech, goals,
 >   knows and fallback for an NPC, and introduction and completion for a quest. No field has a lock.
 >   The only lock is the one on the ID of an entry that the world already holds.
@@ -92,7 +157,14 @@ Every file in `crates/tacsim/content/` (20 directories and 2 root files) is part
 `WorldgenPanel.svelte` (`Builder tools`) adds a `Content Studio` tab alongside `Terrain & Arena Studio`, `Unit Designer`, and `Room Drafts (@gen)`. Inside `Content Studio`, secondary pills switch between **`NPCs & Cast`**, **`Quests`**, **`Components & Goods`**, and **`Corridor & Relays`**.
 
 ### `D-34-2` (Ruling on `Q-34-2`): Live Dev-World Publish + Repo Export
-Every studio slice supports both **Publish to Running World** (for immediate testing on the dev instance) and **Download for Repo**:
+
+> **Amended 2026-12-21 by Q-53-22** ([doc 53](53-clients-and-studio-retrospective.md)). Nothing is
+> stored for the next boot. Publish names one of four outcomes; the note at the top of this page has
+> them. Items 1 and 2 below are the draft as it was ruled.
+
+Every studio slice supports both **Publish to Running World** (for immediate testing on the dev instance) and **Download for Repo**.
+To keep an old version beside a downloaded file, copy it in the checkout: the studio names the command, because a
+browser cannot write the old text byte for byte.
 1. **Live Dev-World Publish for `campaign_seed` packs (`cast`, `crew`, `passengers`, `quests`, `relays`, `lane`)**:
    - `@atlas/pack apply` and `@tacsim/seed` only read packs that were pre-loaded into `AtlasState::shelf` or `TacsimStore` at server boot.
    - Instead, the `content_studio` invoke's `Publish` op takes the validated `mush_content::Pack` in memory, bumps `manifest.version` to `max(shipped_version, latched_version) + 1`, inserts/updates the pack in `AtlasState::shelf` (so `@atlas/pack show|plan` sees it), persists a studio shelf record `tacsim:studio_seed:{id}@{version}`, and calls `mush_content::module::apply_pack(ctx, &pack)` directly — the exact live-apply seam used by `mush_worldgen::proposal::go`.
@@ -137,7 +209,7 @@ All shipped content files are compiled into the binary via `include_str!` in `cr
 with a typed `op` enum inside `ContentStudioRequest`:
 - `Catalog`: Returns the live reference index (`ports`, `rooms` with authored + live `details`, `npcs` with `code_bound` flags, `lore_pools`, `goods`, `interfaces`, `command_refs`, and pack latch states).
 - `Check { pack_kind, content, live_check }`: Runs `pack_digest` over `RulesPack::canonical_value` (or standalone table validators), infers `manifest.requires`, and runs applier `.check()` against the live world when `live_check: true`.
-- `Publish { content, relocate_npcs }`: Applies a `campaign_seed` pack live via `mush_content::module::apply_pack` (or registers a `rules_definition` row for next boot).
+- `Publish { content, relocate_npcs }`: Applies a `campaign_seed` pack live via `mush_content::module::apply_pack`, or keeps a `rules_definition` pack for the next build (Q-53-22).
 - `Assist(ContentAssistRequest)`: Runs a structured LLM co-authoring pass.
 
 ### `D-34-8`: `LlmFeature::ContentAssist` & `BUILDER_LLM` Gate

@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +22,7 @@ import { onlyReaches } from "./reach";
 import ReplayScreen from "./ReplayScreen.svelte";
 import { COCKPIT_VIEW_CELLS } from "$lib/cockpit";
 import type { GameApp } from "$lib/game.svelte";
+import { loadPictureHd } from "$lib/picture";
 import { composeReplayWindow, frameAt, WAITING_FOR_THE_REPLAY } from "$lib/replay";
 import { ReplayStore } from "$lib/stores/replay.svelte";
 
@@ -155,6 +156,15 @@ describe("ReplayScreen mounted", () => {
     expect(viewBtns.map((b) => b.textContent)).toEqual(["overview", "tactical", "cockpit"]);
     expect(viewBtns[0]?.classList.contains("active")).toBe(true);
 
+    // A native dialog, such as a question from the server, keeps the key.
+    const native = document.createElement("dialog");
+    native.open = true;
+    document.body.append(native);
+    await fireEvent.keyDown(window, { key: "v" });
+    await tick();
+    expect(viewBtns[0]?.classList.contains("active")).toBe(true);
+    native.remove();
+
     await fireEvent.keyDown(window, { key: "v" });
     await tick();
     expect(viewBtns[1]?.classList.contains("active")).toBe(true);
@@ -187,7 +197,7 @@ describe("ReplayScreen mounted", () => {
     expect(screen.getByRole("button", { name: "1280p" })).toBeTruthy();
     expect(canvas.width).toBe(1280);
     expect(canvas.height).toBe(720);
-    expect(localStorage.getItem("rustmush.pictureHd")).toBe("1");
+    expect(localStorage.getItem("rustmush.pictureHd")).toBe("on");
 
     // Zoom controls in tactical view + Wave FP min/max boundary disable guards
     const replayZoomOut = screen.getByRole("button", { name: "zoom out" }) as HTMLButtonElement;
@@ -228,6 +238,36 @@ describe("ReplayScreen mounted", () => {
     expect(screen.queryByRole("button", { name: "recentre look" })).toBeNull();
 
     localStorage.removeItem("rustmush.pictureHd");
+  });
+
+  it("shares the HD choice with the cockpit's picture, and reads its own older words (B-463)", async () => {
+    const hdButton = (): HTMLElement => screen.getByRole("button", { name: /^(640p|1280p)$/ });
+    // The button is on the tactical view.
+    const openedTactical = async (): Promise<void> => {
+      cleanup();
+      await opened();
+      await fireEvent.click(document.querySelectorAll("button.view-btn")[1]!);
+    };
+    for (const [saved, label] of [
+      ["on", "1280p"], // the cockpit's words
+      ["off", "640p"],
+      ["1", "1280p"], // what the replay wrote before
+      ["0", "640p"],
+    ] as const) {
+      localStorage.setItem("rustmush.pictureHd", saved);
+      expect(loadPictureHd(true), saved).toBe(label === "1280p");
+      await openedTactical();
+      expect(hdButton().textContent, saved).toBe(label);
+    }
+
+    // HD off in the replay: the cockpit, whose own default is HD, opens without it.
+    localStorage.setItem("rustmush.pictureHd", "on");
+    await openedTactical();
+    await fireEvent.click(hdButton());
+    expect(hdButton().textContent).toBe("640p");
+    expect(loadPictureHd(true)).toBe(false);
+    localStorage.removeItem("rustmush.pictureHd");
+    expect(loadPictureHd(true)).toBe(true);
   });
 
   it("Wave AB: supports playback speed presets, team filtering, timeline event pins, and combat scorecard", async () => {

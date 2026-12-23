@@ -328,16 +328,8 @@ describe("CatalogStudio.svelte", () => {
     expect(screen.getByText(/Chain Flow 80%/i)).toBeTruthy();
     expect(screen.getByText(/8% bottleneck/i)).toBeTruthy();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Balance All (120 cr/hr)" }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const balanced = onChange.mock.calls[0]?.[0] as {
-      entries: { ore_milling: { def: { work_units: number } }; alloy_smelting: { def: { work_units: number } } };
-    };
-    expect(balanced.entries.ore_milling.def.work_units).toBe(1);
-    expect(balanced.entries.alloy_smelting.def.work_units).toBe(4);
-
     await fireEvent.click(screen.getByRole("button", { name: "+ Cannon Assembly" }));
-    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it("applies workshop tariff presets, renders fleet refit lance estimate, and auto-assigns uncovered cab units", async () => {
@@ -595,7 +587,7 @@ describe("CatalogStudio.svelte", () => {
     expect(updatedRec.entries["tacsim.hardware.recipe"].def.work_units).toEqual([24, 48, 96]);
   });
 
-  it("renders industry readiness scorecard bar and runs 1-click full industry healer", async () => {
+  it("shows the industry advice bar and offers no heal", async () => {
     const onChange = vi.fn();
     const indDoc: JsonValue = {
       manifest: { id: "tacsim.industry.test", version: 2, kind: "rules_definition" },
@@ -627,27 +619,44 @@ describe("CatalogStudio.svelte", () => {
 
     render(CatalogStudio, { documentJson: indDoc, catalog: cat, onChange });
     const bar = screen.getByTestId("industry-readiness-bar");
-    expect(bar.textContent).toContain("Industry Readiness:");
+    expect(bar.textContent).toContain("Industry advice score:");
     expect(bar.textContent).toContain("1 recipes");
 
-    const healBtn = screen.getByTestId("industry-heal-full-btn");
-    await fireEvent.click(healBtn);
-    expect(onChange).toHaveBeenCalledTimes(1);
-    const healed = onChange.mock.calls[0]?.[0] as {
-      entries: {
-        broken_fittings: {
-          def: {
-            output_lots: string;
-            requires: string[];
-            work_units: number;
-            outputs: Array<{ commodity: string; units: number }>;
-          };
-        };
+    expect(screen.queryByTestId("industry-heal-full-btn")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("B-384: the inspector keeps its entry when a new label no longer matches the filter", async () => {
+    const labels = (doc: unknown) =>
+      Object.fromEntries(
+        Object.entries((doc as { entries: Record<string, { def: { label: string } }> }).entries).map(([id, e]) => [id, e.def.label]),
+      );
+    const gun = (label: string) => ({ kind: "weapon", def: { label, delivery: "direct", bands: [] } });
+    const type = async (doc: unknown, pick: string | null): Promise<unknown[]> => {
+      const seen: unknown[] = [];
+      let view: { rerender: (props: object) => Promise<void> } | null = null;
+      const onChange = (next: unknown) => {
+        seen.push(next);
+        void view!.rerender({ documentJson: next, onChange });
       };
+      const shown = render(CatalogStudio, { documentJson: doc as JsonValue, onChange });
+      view = shown;
+      await fireEvent.input(screen.getByPlaceholderText(/^Filter/), { target: { value: "tank" } });
+      if (pick) await fireEvent.click(screen.getAllByRole("button", { name: new RegExp(pick) })[0]!);
+      for (const text of ["Ta", "T"]) await fireEvent.input(screen.getAllByLabelText("Label")[0]!, { target: { value: text } });
+      shown.unmount();
+      return seen;
     };
-    expect(healed.entries.broken_fittings.def.output_lots).toBe("pooled");
-    expect(healed.entries.broken_fittings.def.requires).toEqual(["tacsim.works"]);
-    expect(healed.entries.broken_fittings.def.outputs[0]?.units).toBe(7);
-    expect(healed.entries.broken_fittings.def.work_units).toBe(6);
+    const rules = { manifest: { id: "p" }, entries: { a: gun("Tank gun A"), b: gun("Tank gun B"), c: gun("Tank gun C") } };
+    // The entry that was chosen, and the first match when none was.
+    expect(labels((await type(rules, "Tank gun B")).at(-1))).toEqual({ a: "Tank gun A", b: "T", c: "Tank gun C" });
+    expect(labels((await type(rules, null)).at(-1))).toEqual({ a: "T", b: "Tank gun B", c: "Tank gun C" });
+
+    const good = (id: string, label: string) => ({ id, label, stowage: "stow.bulk", reference_major: 1, quote_unit: "t", ledger_unit: "t" });
+    const goods = { measures: [], goods: [good("a", "Tank A"), good("b", "Tank B"), good("c", "Tank C")] };
+    for (const [pick, want] of [["Tank B", ["Tank A", "T", "Tank C"]], [null, ["T", "Tank B", "Tank C"]]] as const) {
+      const last = (await type(goods, pick)).at(-1) as typeof goods;
+      expect(last.goods.map((g) => g.label)).toEqual(want);
+    }
   });
 });

@@ -229,7 +229,8 @@ publishing needs anyway.
 **D-31-8 Two exits: the repo and the instance.** Like the map editor, the studio exports files: a
 rules pack for `crates/tacsim/content/units/` and a look for `crates/mush-pixel/looks/`, downloaded
 or (when the studio runs against a dev checkout) written beside it, and a person commits them; a
-committed design is shipped content, embedded and digest-pinned like the rest. Unlike the map
+committed design is shipped content, embedded and digest-pinned like the rest. Both files are named
+`design_<slug>.json`, so a design never takes the file of a shipped unit or look. Unlike the map
 editor, the studio can also **publish** a design to the running instance (D-31-9), so staff can
 field and play a design the day it is drawn and commit it once it has earned its place. The
 committed form and the published form are the same bytes: committing a published design is

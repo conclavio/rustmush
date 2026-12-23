@@ -209,8 +209,59 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Pay Fine #44 (500.00cr)" }));
     expect(onCmd).not.toHaveBeenCalled();
     expect(screen.getByText(/Press again to send: pays 500\.00cr/)).toBeTruthy();
+    // B-344: the desk then reads the record again, and the paid fine leaves it.
+    const read = sentLineCommands(socket).filter((c) => c === "+record").length;
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Pay #44 (500.00cr)" }));
     expect(onCmd.mock.calls).toEqual([["+debts/pay #44"]]);
+    await vi.waitFor(() => expect(sentLineCommands(socket).filter((c) => c === "+record").length).toBe(read + 1));
+    sendSys("Your record:");
+    sendSys("Nothing is held against you.");
+    await tick();
+    expect(screen.queryByRole("button", { name: /Fine #44/ })).toBeNull();
+  });
+
+  it("B-339: the scene is read again after an order, also right after the tab was opened", async () => {
+    const { app, socket } = makeConnectedApp();
+    render(TacsimWorldModal, { props: { app, onCmd: vi.fn(), onClose: vi.fn() } });
+    await fireEvent.click(screen.getByRole("button", { name: /Scene & Recap/i }));
+    socket.deliver({ t: "sys", d: [{ text: "Dockside Accord (scene #9) — active" }] } as OutputEvent, 50);
+    await tick();
+    socket.sent.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: "Next Turn" }));
+    await vi.waitFor(() => expect(sentLineCommands(socket)).toEqual(["+scene", "+recap"]));
+  });
+
+  it("B-343: each site proposal keeps the words that were typed for it", async () => {
+    const { app, socket } = makeConnectedApp();
+    const onCmd = vi.fn();
+    let seq = 50;
+    render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
+    await fireEvent.click(screen.getByRole("button", { name: /Site Builder/i }));
+    const show = async (id: number) => {
+      app.tacsim.inspectBuildProposal(String(id));
+      for (const text of [
+        `Proposal ${id} — needs answers — by Kira — $0.10 over 1 call(s)`,
+        "  questions:",
+        "    1. Who works here? — (unanswered)",
+      ])
+        socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+      await tick();
+    };
+    const box = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+    const drafts = () => [box("Answer for proposal question 1").value, box("Site proposal feedback").value];
+    await show(14);
+    await fireEvent.input(box("Answer for proposal question 1"), { target: { value: "Two cooks" } });
+    await fireEvent.input(box("Site proposal feedback"), { target: { value: "Add a back door" } });
+    await show(15);
+    expect(drafts()).toEqual(["", ""]);
+    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await show(14);
+    expect(drafts()).toEqual(["Two cooks", "Add a back door"]);
+    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Send Feedback" }));
+    expect(onCmd.mock.calls).toEqual([["+build/answer 14/1=Two cooks"], ["+build/feedback 14=Add a back door"]]);
+    expect(drafts()).toEqual(["", ""]);
   });
 
   it.each(["squad", "world", "avatar"] as const)("B-131: the %s desk shows what the server refused", async (kind) => {
@@ -220,6 +271,76 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     socket.deliver({ t: "sys", d: [{ text: "Only the party's leader may do that." }] } as OutputEvent, 90);
     await tick();
     expect(screen.getByLabelText("terminal output").textContent).toContain("Only the party's leader may do that.");
+  });
+
+  it("B-131: the answers to the desk's own queries stay out of the strip, and it shows its last line", async () => {
+    const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(640);
+    const { app, socket } = makeConnectedApp();
+    app.tacsim.openModal("world");
+    render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    const say = async (text: string, seq: number) => {
+      socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, seq);
+      await tick();
+    };
+    await say("Factions:", 90);
+    await say("  Martian Republic  (3 known members)", 91);
+    await say("  Concordat  (1 known member) — you are a member", 92);
+    await say("Martian Republic: Neutral (+0).", 93);
+    expect(app.tacsim.modalLog).toEqual([]);
+    await say("Only the party's leader may do that.", 94);
+    const strip = screen.getByLabelText("terminal output");
+    expect(strip.textContent).toBe("Only the party's leader may do that.");
+    strip.scrollTop = 0;
+    await say("Operation 7 is closed.", 95);
+    expect(strip.scrollTop).toBe(640);
+    height.mockRestore();
+  });
+
+  it("B-131: the refresh that follows a refused command does not push the refusal out of the strip", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, socket } = makeConnectedApp();
+      const party = [
+        "Parties you are in:",
+        "  4 Stickney Escort — forming, led by Kira",
+        "      Kira (#9) [Lead], Nick (#7) [Gunner], Ilse (#11)",
+      ];
+      const orders = [
+        "Seats offered to you:",
+        '<- #7 rev 1 Delivered hops 1/8 age 4s from Kira  "Hold here"',
+        '-> #8 rev 1 Queued age 2s from Nick  "On my way"',
+      ];
+      let seq = 90;
+      const say = async (lines: string[]) => {
+        for (const text of lines) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+        await tick();
+      };
+      const strip = () => screen.getByLabelText("terminal output").textContent;
+      app.tacsim.openModal("squad");
+      render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
+      await say(party);
+
+      socket.sent.length = 0;
+      await fireEvent.click(screen.getByTitle("Remove Ilse (#11)"));
+      await fireEvent.click(screen.getByTitle("Remove Ilse (#11)"));
+      await say(["Only the leader may remove members."]);
+      await vi.advanceTimersByTimeAsync(350);
+      expect(sentLineCommands(socket)).toEqual(["+party/kick 4 #11", "+party"]);
+      await say(party);
+      expect(strip()).toBe("Only the leader may remove members.");
+
+      app.submit("+order Kira=Hold here");
+      await say(["Kira is out of reach."]);
+      app.tacsim.refreshTravelSeatsOrders("command", true);
+      await say(orders);
+      expect(strip()).toBe("Only the leader may remove members.Kira is out of reach.");
+      // An answer that the player asked for still shows.
+      app.submit("+orders");
+      await say(["No traffic."]);
+      expect(strip()).toContain("No traffic.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("B-129: Accept on an operation haul shows the preview first and takes the job on the second press", async () => {
@@ -267,7 +388,10 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     onCmd.mockClear();
     const sellBidBtn = screen.getByRole("button", { name: /Sell All/i });
     await fireEvent.click(sellBidBtn);
-    expect(onCmd).toHaveBeenCalledWith("+market/sell 91=all");
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(screen.getByText(/^Press again to send/).textContent).toContain("sells all that you hold into the bid at 240.00cr/t");
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Sell All" }));
+    expect(onCmd.mock.calls).toEqual([["+market/sell 91=all"]]);
 
     // B-187, B-185, B-165: Record & Tickets fine clause isolation, Showing footer suppression, and ticket offer fence
     await fireEvent.click(screen.getByRole("button", { name: /Record & Tickets/i }));
