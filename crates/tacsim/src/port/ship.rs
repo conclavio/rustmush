@@ -417,10 +417,7 @@ pub enum Berth<'a> {
 pub fn berth_of(w: &World, hull: ObjId) -> Berth<'_> {
     if w.module_state::<mush_sim::JourneyBook>()
         .is_some_and(|book| book.under_way(hull))
-        || w.module_state::<crate::space::tick::SpaceBubbleBook>()
-            .is_some_and(|book| {
-                book.free_flights.contains_key(&hull) || book.cluster_sessions.contains_key(&hull)
-            })
+        || off_the_lanes(w, hull)
     {
         return Berth::UnderWay;
     }
@@ -441,6 +438,15 @@ pub fn berth_of(w: &World, hull: ObjId) -> Berth<'_> {
         Some((_, def)) => Berth::Docked { map, def },
         None => Berth::Elsewhere,
     }
+}
+
+/// **Whether `hull` has left the lanes**: in free flight, or at an orbital cluster. Her journey is
+/// only paused then, so [`berth_of`] has her `UnderWay` and `voyage::passage_of` still reads it.
+pub(crate) fn off_the_lanes(w: &World, hull: ObjId) -> bool {
+    w.module_state::<crate::space::tick::SpaceBubbleBook>()
+        .is_some_and(|book| {
+            book.free_flights.contains_key(&hull) || book.cluster_sessions.contains_key(&hull)
+        })
 }
 
 /// **Whether a port entry is a hangar port** (doc 23 cut S.2, the lead's V3; D-23-1, D-23-3; §9's
@@ -694,8 +700,8 @@ pub fn status_line(w: &World, view: &HullView<'_>) -> String {
         .replace("{mark}", &view.row.mark)
 }
 
-/// `+ship`'s first line (doc 18 §2 step 5's form; L19).
-fn ship_line(w: &World, view: &HullView<'_>) -> String {
+/// `+ship`'s first line (doc 18 §2 step 5's form; L19). `port.fleet` sends it too.
+pub(crate) fn ship_line(w: &World, view: &HullView<'_>) -> String {
     // Doc 18 cut IC9: departing and under way read the passage.
     if let Some(passage) = crate::port::voyage::passage_of(w, view.hull()) {
         return crate::port::voyage::ship_passage_line(w, &passage)

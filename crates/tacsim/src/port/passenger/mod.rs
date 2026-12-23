@@ -89,4 +89,5 @@ pub(crate) use commands::register;
 pub(crate) use movement::{agents, step, tick, transition_allowed};
 pub(crate) use movement::{at_station, station_rooms};
 pub(crate) use movement::{board_person, walk};
+pub(crate) use movement::{boarding_open, cancellation_open};
 pub(crate) use movement::{departure_refusal, voyage_event};

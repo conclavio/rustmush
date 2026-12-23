@@ -33,12 +33,13 @@ use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{berth_debtor, berth_debts};
 use crate::port::board::money;
 use crate::port::coop::{helm_of, name_of, titled_to, trade_hulls};
-use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, What};
+use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, RunsAt, What};
 use crate::port::owned;
 use crate::port::passenger::store::{self as passenger_store, Booking, Phase as PassengerPhase};
+use crate::port::passenger::{boarding_open, cancellation_open, economy as fare};
 use crate::port::ship::{
-    Berth, HullView, berth_of, command_refusal, damage_line, hull_view, may_view_stowage, operates,
-    resolve_actor_hull, standing_for_hull, status_line,
+    Berth, HullView, berth_of, command_refusal, damage_line, hull_view, is_hangar_port,
+    may_view_stowage, off_the_lanes, operates, resolve_actor_hull, ship_line, standing_for_hull,
 };
 use crate::port::voyage::{self, VoyageState};
 use crate::port::when::{NotBefore, hhmm_minutes};
@@ -57,6 +58,9 @@ pub const PORT_FLEET_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
 pub(crate) const SECTIONS: [&str; 3] = ["hulls", "passengers", "crew_status"];
+/// Why there is no row for the hull a client asked for. One line, whether there is no such ship or
+/// the reader may not see her, so that a guess at a number learns nothing.
+const NO_SUCH_HULL: &str = "No ship of that number is yours to see.";
 /// Maximum authorized hulls included in one frame.
 const MAX_FLEET_HULLS: usize = 16;
 /// Maximum recent sailing-plan log lines returned per hull.
@@ -186,7 +190,10 @@ fn build_passage_json(w: &World, hull: ObjId) -> Option<Value> {
 }
 
 fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) -> Value {
-    let passage = build_passage_json(w, hull);
+    // Off the lanes her journey is only paused, and its arrival moves back with the clock (B-540).
+    let passage = (!off_the_lanes(w, hull))
+        .then(|| build_passage_json(w, hull))
+        .flatten();
     let (record_unreadable, voyage_doc) = match store.voyage_state(hull) {
         VoyageState::Absent => (false, None),
         VoyageState::Unreadable => (true, None),
@@ -338,24 +345,34 @@ fn build_orders_plan_json(
     };
 
     let goods = store.goods();
-    let mut steps: Vec<(usize, &Order)> = (1..)
+    let next_departure = orders::next_departure(w, doc);
+    let mut steps: Vec<(usize, &Order, Option<RunsAt>)> = (1..)
         .zip(&doc.orders)
-        .filter(|(_, step)| include_completed || order_is_unfinished(step.state))
+        .zip(orders::ports_of_orders(w, doc))
+        .map(|((position, step), at)| (position, step, at))
+        .filter(|(_, step, _)| include_completed || order_is_unfinished(step.state))
         .collect();
-    steps.sort_by_key(|(_, step)| !order_is_unfinished(step.state));
-    let steps = capped(steps, NO_CAP, |(position, step)| {
+    steps.sort_by_key(|(_, step, _)| !order_is_unfinished(step.state));
+    let steps = capped(steps, NO_CAP, |(position, step, at)| {
         let summary = goods.map(|g| orders::order_summary(w, g, &step.what));
-        json!({
+        let venue = at.as_ref().and_then(|at| at.venue.as_ref());
+        let port = merged(
+            port_of_venue_word(w, venue.map(CanonicalId::as_str)),
+            json!({ "port_name": at.as_ref().map(|at| at.name.as_str()) }),
+        );
+        let row = json!({
             "id": step.id,
             "position": position,
             "state": order_state_label(step.state),
             "attempt": step.attempt,
             "refusals": step.refusals,
             "retry_utc": step.retry_at,
+            "due_utc": next_departure.filter(|_| doc.cursor == Some(step.id)),
             "awaited_ic": step.awaited,
             "summary": summary,
             "what": build_step_what_json(w, &step.what),
-        })
+        });
+        merged(row, port)
     });
 
     let recent_log = capped(
@@ -413,6 +430,8 @@ fn build_orders_plan_json(
     }))
 }
 
+/// One of the captain's agreements, with what `+passage` says of its fare and whether
+/// `+passage/board` and `+passage/cancel` are open (B-538).
 fn build_passenger_json(w: &World, now_ic: i64, b: &Booking) -> Value {
     let remaining_deadline_ic_secs = b.deadline_ic.saturating_sub(now_ic).max(0);
     let journey_json = b.journey.as_ref().map(|j| {
@@ -422,6 +441,8 @@ fn build_passenger_json(w: &World, now_ic: i64, b: &Booking) -> Value {
             "arrival_ic": j.arrival_ic,
         })
     });
+    let board_blocked = boarding_open(w, b).err();
+    let cancel_blocked = cancellation_open(w, b).err();
     json!({
         "id": b.id,
         "npc_id": b.npc.to_string(),
@@ -434,6 +455,13 @@ fn build_passenger_json(w: &World, now_ic: i64, b: &Booking) -> Value {
         "fare_minor": b.fare_minor,
         "fare_text": money(w, Amount::from_minor(b.fare_minor)),
         "phase": passenger_phase_label(b.phase),
+        "fare_reserved": fare::active(w, b),
+        // The contract of a canceled passage settles too, with the fare back to the traveler.
+        "paid": b.phase == PassengerPhase::Delivered && fare::settled(w, b),
+        "can_board": board_blocked.is_none(),
+        "board_blocked_text": board_blocked,
+        "can_cancel": cancel_blocked.is_none(),
+        "cancel_blocked_text": cancel_blocked,
         "accepted_ic": b.accepted_ic,
         "deadline_ic": b.deadline_ic,
         "remaining_deadline_ic_secs": remaining_deadline_ic_secs,
@@ -652,6 +680,17 @@ fn build_commands_json(
     })
 }
 
+/// Where a ship is, in one word (B-540).
+fn berth_word(w: &World, hull: ObjId, berth: &Berth<'_>) -> &'static str {
+    match berth {
+        Berth::Docked { def, .. } if is_hangar_port(def) => "docked",
+        Berth::Docked { .. } => "settled",
+        Berth::UnderWay if off_the_lanes(w, hull) => "free_flight",
+        Berth::UnderWay => "under_way",
+        Berth::Elsewhere => "elsewhere",
+    }
+}
+
 fn build_hull_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
@@ -661,7 +700,8 @@ fn build_hull_json(
     (hull, view): (ObjId, HullView<'_>),
     include_completed_orders: bool,
 ) -> Value {
-    let docked_port = match berth_of(w, hull) {
+    let berth = berth_of(w, hull);
+    let docked_port = match berth {
         Berth::Docked { map, .. } => Some(&map.entry),
         Berth::UnderWay | Berth::Elsewhere => None,
     };
@@ -674,9 +714,10 @@ fn build_hull_json(
         "standing": standing_for_hull(w, actor, hull).standing_word,
         "is_active": active == Some(hull),
         "is_commanded": helm_of(w, actor).is_some_and(|helm| helm.hull == hull),
-        "docked": docked_port.is_some(),
+        "berth": berth_word(w, hull, &berth),
+        "aboard": voyage::aboard(w, hull, actor),
         "berth_arrears": build_berth_arrears_json(w, actor, hull),
-        "status_line": status_line(w, &view),
+        "status_line": ship_line(w, &view),
         "damage_summary": damage_line(w, hull),
         "voyage": build_voyage_json(w, store, actor, hull),
         "orders_plan": build_orders_plan_json(w, store, actor, hull, include_completed_orders),
@@ -686,12 +727,14 @@ fn build_hull_json(
 }
 
 /// The captain's own agreements, as `+passage` lists them: crew aboard and her next captain do not
-/// read the fares (B-507). Live before finished, the newest first.
+/// read the fares (B-507). Those on the hull asked for alone, when the reader named one. Live before
+/// finished, the newest first.
 fn build_passengers_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
     actor: ObjId,
     now_ic: i64,
+    requested: Option<ObjId>,
     include_completed: bool,
 ) -> Value {
     let live = |b: &Booking| matches!(b.phase, PassengerPhase::Booked | PassengerPhase::Aboard);
@@ -708,7 +751,8 @@ fn build_passengers_json(
     let mut seen: Vec<Booking> = book
         .into_iter()
         .flatten()
-        .filter(|b| b.captain == actor && (include_completed || live(b)))
+        .filter(|b| b.captain == actor && requested.is_none_or(|hull| b.hull == hull))
+        .filter(|b| include_completed || live(b))
         .collect();
     seen.sort_by_key(|b| (!live(b), Reverse(b.id)));
     let list = capped(seen, MAX_PASSENGER_BOOKINGS, |b| {
@@ -745,6 +789,12 @@ fn build_port_fleet_frame(
         .or(commanded);
     frame.put("active_hull_id", json!(active.map(|h| h.to_string())));
     frame.put("commanded_hull_id", json!(commanded.map(|h| h.to_string())));
+    // One whose record does not read is marked in `hulls` for whoever would have her there.
+    let refused = params.hull_id.is_some_and(|hull| {
+        hulls_in_view(w, actor, active, Some(hull)).is_empty()
+            && !owned::dark_hulls_of(w, actor).contains(&hull)
+    });
+    frame.put("hull_refused_text", json!(refused.then_some(NO_SUCH_HULL)));
 
     frame.section("hulls", || {
         let seen = hulls_in_view(w, actor, active, params.hull_id);
@@ -761,7 +811,7 @@ fn build_port_fleet_frame(
     });
     frame.section("passengers", || {
         let completed = params.include_completed_passengers.unwrap_or(false);
-        build_passengers_json(ctx, w, actor, now_ic, completed)
+        build_passengers_json(ctx, w, actor, now_ic, params.hull_id, completed)
     });
     frame.section("crew_status", || {
         json!(crew::crew_of(w, actor).map(|rec| build_crew_status_json(w, now_ic, rec)))
@@ -1079,6 +1129,15 @@ mod tests {
             let asked = json!({ "hull_id": hull.to_string() });
             let frame = test_rig::pull(&mut tw, bob, PORT_FLEET_FEED, asked).ok_or("answers")?;
             check_eq!(frame["hulls"], no_hulls);
+            check_eq!(frame["hull_refused_text"], json!(NO_SUCH_HULL));
+        }
+        // Who asks for no hull, or for one that is theirs to see, is refused nothing.
+        for (who, args) in [
+            (bob, json!({})),
+            (staff, json!({ "hull_id": own.to_string() })),
+        ] {
+            let frame = test_rig::pull(&mut tw, who, PORT_FLEET_FEED, args).ok_or("answers")?;
+            check_eq!(frame["hull_refused_text"], Value::Null);
         }
 
         let aboard = hulls.remove(4);
@@ -1100,9 +1159,11 @@ mod tests {
             let frame = test_rig::pull(&mut tw, staff, PORT_FLEET_FEED, args).ok_or("answers")?;
             check_eq!(frame["hulls"]["record_unreadable"], json!(unreadable));
             check_eq!(frame["hulls"]["total"].is_null(), unreadable);
+            check_eq!(frame["hull_refused_text"], Value::Null);
         }
         let frame = test_rig::pull(&mut tw, bob, PORT_FLEET_FEED, ask(own)).ok_or("answers")?;
         check_eq!(frame["hulls"], no_hulls);
+        check_eq!(frame["hull_refused_text"], json!(NO_SUCH_HULL));
         // Her owner still is, once taken: the ship is theirs (B-504).
         let taken = CrewLocation::Captured {
             carrier: aboard,
@@ -1848,6 +1909,11 @@ mod tests {
         check_eq!(ids, want);
         check_eq!(list["total"], json!(40));
         check_eq!(list["truncated"], json!(true));
+        // B-542: a client that asks for one ship gets the bookings on her alone.
+        for (hull, total) in [("#901", 30), ("#902", 0)] {
+            let asked = pull(json!({ "hull_id": hull })).ok_or("answers")?;
+            check_eq!((hull, &asked["passengers"]["total"]), (hull, &json!(total)));
+        }
 
         // B-552: one receipt that is gone fails the book, as it does for `+passage`. Every captain
         // is told so, and none is told whose it is or shown a shorter list as the whole.
