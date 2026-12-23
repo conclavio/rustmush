@@ -61,10 +61,10 @@ use super::pixel::{KeyUse, PictureKind, PixelView};
 use super::port_feeds::{PANEL_CHANGED_FEED, PortFeedStore, PortRequest, is_port_ask};
 use super::port_walk::{PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED};
 use super::quests::{
-    QUESTS_FEED, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction, QuestOverlayState,
-    QuestTab, QuestsSnapshot, guided_step_badge, is_guided_quest,
-    parse_frame as parse_quests_frame, parse_room_markers, render_quest_overlay_full,
-    render_quest_sheet_lines_full, render_quest_tracker_lines_full,
+    PREFLIGHT_STYLE, QUESTS_FEED, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction,
+    QuestOverlayState, QuestTab, QuestsSnapshot, guided_step_badge, is_guided_quest,
+    parse_frame as parse_quests_frame, parse_room_markers, preflight_tag,
+    render_quest_overlay_full, render_quest_sheet_lines_full, render_quest_tracker_lines_full,
 };
 use super::render::{
     BODY_GROUND_FEED, CHART_FEED, ChartQuestContext, Entry, GUTTER_W, PaneRow, PaneRows,
@@ -6452,6 +6452,9 @@ impl TuiApp {
             } else {
                 None
             };
+            // A brief that holds a departure check is not green, or its badge would read as a
+            // clearance.
+            let checks_departure = preflight_info.is_some();
             if let Some((pf_txt, _)) = preflight_info {
                 parts.push(pf_txt);
             }
@@ -6529,7 +6532,9 @@ impl TuiApp {
                 (None, String::new(), String::new(), 2)
             };
             let status_line = parts.join(" | ");
-            let ready = !recover_rig && (q.can_finish_now || q.ready_to_finish || hold_ready);
+            let ready = !recover_rig
+                && !checks_departure
+                && (q.can_finish_now || q.ready_to_finish || hold_ready);
             for npc_name in [q.turn_in_name.as_str(), q.giver_name.as_str()] {
                 if !npc_name.trim().is_empty() {
                     push_brief(
@@ -6773,14 +6778,10 @@ impl TuiApp {
             if q.can_finish_now {
                 return None;
             }
-            if let Some((_, pf_ready)) =
+            if let Some((_, stocked)) =
                 QuestsSnapshot::preflight_readiness_line_for_port(q, st, palette_port)
             {
-                return Some(if pf_ready {
-                    "[PRE-FLIGHT OK]"
-                } else {
-                    "[CHECK BEFORE UNDOCK]"
-                });
+                return Some(preflight_tag(stocked));
             }
             QuestsSnapshot::hold_readiness_line_for(q, st).and_then(|(line, _)| {
                 if line.starts_with("[HOLD READY]") {
@@ -7073,10 +7074,8 @@ impl TuiApp {
                     .and_then(|st| {
                         self.quests_snap
                             .next_guided_offer_preflight_line(&st, cur_port)
-                            .map(|(_, ok)| {
-                                if ok {
-                                    "[PRE-FLIGHT OK] ".to_string()
-                                } else if let Some(r) = cur_port.and_then(|p| {
+                            .map(|(_, stocked)| {
+                                if !stocked && let Some(r) = cur_port.and_then(|p| {
                                     self.quests_snap.next_guided_offer_restock_need(&st, p)
                                 }) {
                                     if self.port_walk.is_aboard_ship() {
@@ -7091,7 +7090,7 @@ impl TuiApp {
                                         )
                                     }
                                 } else {
-                                    "[CHECK BEFORE UNDOCK] ".to_string()
+                                    format!("{} ", preflight_tag(stocked))
                                 }
                             })
                     })
@@ -8476,21 +8475,10 @@ impl TuiApp {
                 if let Some(st) = self.port_walk.quest_stowage_telemetry() {
                     let fuel_t = st.propellant_kg.max(0) / 1000;
                     let prov_d = st.provisions_days.max(0);
-                    let pf_ok = fuel_t > 0 && prov_d > 0;
-                    let pf_tag = if pf_ok {
-                        "[PRE-FLIGHT OK]"
-                    } else {
-                        "[CHECK BEFORE UNDOCK]"
-                    };
+                    let pf_tag = preflight_tag(fuel_t > 0 && prov_d > 0);
                     spans.push(Span::styled(
                         format!("  |  {pf_tag} Fuel {fuel_t}t | Stores {prov_d}d"),
-                        Style::default()
-                            .fg(if pf_ok {
-                                Color::Green
-                            } else {
-                                Color::LightYellow
-                            })
-                            .add_modifier(Modifier::BOLD),
+                        PREFLIGHT_STYLE,
                     ));
                 }
             } else if !qm.mine_done {
@@ -8500,31 +8488,28 @@ impl TuiApp {
                     let fuel_t = st.propellant_kg.max(0) / 1000;
                     let prov_d = st.provisions_days.max(0);
                     if let Some((slug, _, desk_name)) = self.port_walk.origin_port_restock_desk() {
+                        let pf_tag = preflight_tag(false);
                         let cue = if self.port_walk.is_aboard_ship() {
                             format!(
-                                "[CHECK BEFORE UNDOCK] Fuel {fuel_t}t | Stores {prov_d}d -> Step ashore (+ship/leave) -> {desk_name}  |  "
+                                "{pf_tag} Fuel {fuel_t}t | Stores {prov_d}d -> Step ashore (+ship/leave) -> {desk_name}  |  "
                             )
                         } else {
                             format!(
-                                "[CHECK BEFORE UNDOCK] Fuel {fuel_t}t | Stores {prov_d}d -> Restock {slug} at {desk_name} (+market/list)  |  "
+                                "{pf_tag} Fuel {fuel_t}t | Stores {prov_d}d -> Restock {slug} at {desk_name} (+market/list)  |  "
                             )
                         };
-                        spans.push(Span::styled(
-                            cue,
-                            Style::default()
-                                .fg(Color::LightYellow)
-                                .add_modifier(Modifier::BOLD),
-                        ));
+                        spans.push(Span::styled(cue, PREFLIGHT_STYLE));
                     } else if self.panels.get(BODY_GROUND_FEED).is_some()
                         && self.panels.get(SITE_MAP_FEED).is_none()
                         && fuel_t > 0
                         && prov_d > 0
                     {
                         spans.push(Span::styled(
-                            format!("[PRE-FLIGHT OK] Fuel {fuel_t}t | Stores {prov_d}d  |  "),
-                            Style::default()
-                                .fg(Color::Green)
-                                .add_modifier(Modifier::BOLD),
+                            format!(
+                                "{} Fuel {fuel_t}t | Stores {prov_d}d  |  ",
+                                preflight_tag(true)
+                            ),
+                            PREFLIGHT_STYLE,
                         ));
                     }
                 }
@@ -8779,16 +8764,7 @@ impl TuiApp {
                                 }
                             });
                         if let Some((pf_line, pf_ok, restock_opt)) = pf_and_restock {
-                            spans.push(Span::styled(
-                                format!("  |  {pf_line}"),
-                                Style::default()
-                                    .fg(if pf_ok {
-                                        Color::Green
-                                    } else {
-                                        Color::LightYellow
-                                    })
-                                    .add_modifier(Modifier::BOLD),
-                            ));
+                            spans.push(Span::styled(format!("  |  {pf_line}"), PREFLIGHT_STYLE));
                             if !pf_ok {
                                 let (sell_only_missing, buy_cargo_missing) = tracked_quest
                                     .and_then(|q| {
@@ -8866,23 +8842,13 @@ impl TuiApp {
                     {
                         let fuel_t = st.propellant_kg.max(0) / 1000;
                         let prov_d = st.provisions_days.max(0);
-                        let pf_ok = fuel_t > 0 && prov_d > 0;
-                        let pf_tag = if pf_ok {
-                            "[PRE-FLIGHT OK]"
-                        } else {
-                            "[CHECK BEFORE UNDOCK]"
-                        };
+                        let stocked = fuel_t > 0 && prov_d > 0;
+                        let pf_tag = preflight_tag(stocked);
                         spans.push(Span::styled(
                             format!("  |  {pf_tag} Fuel {fuel_t}t | Stores {prov_d}d"),
-                            Style::default()
-                                .fg(if pf_ok {
-                                    Color::Green
-                                } else {
-                                    Color::LightYellow
-                                })
-                                .add_modifier(Modifier::BOLD),
+                            PREFLIGHT_STYLE,
                         ));
-                        if !pf_ok {
+                        if !stocked {
                             let port_hint = vantage_port.or(cur_port);
                             let restock_opt = port_hint.and_then(|p| {
                                 super::quests::QuestsSnapshot::origin_port_restock_need(q, &st, p)
@@ -9202,14 +9168,15 @@ impl TuiApp {
                                 self.quests_snap.next_guided_offer_preflight_line(st, ph)
                             }
                         })
-                        .map(|(_, ok)| {
-                            if ok {
-                                " [PRE-FLIGHT OK]"
+                        .map(|(_, stocked)| {
+                            let tag = if stocked {
+                                preflight_tag(true)
                             } else {
-                                " [CHECK HOLD]"
-                            }
+                                "[CHECK HOLD]"
+                            };
+                            format!(" {tag}")
                         })
-                        .unwrap_or("");
+                        .unwrap_or_default();
                     (
                         format!(
                             "  |  [QUEST] Dest: {} (+ship/plan {}){step_badge}{pf_tag}",
@@ -9786,6 +9753,7 @@ impl TuiApp {
             tracked_q
                 .zip(stowage.as_ref())
                 .and_then(|(q, st)| QuestsSnapshot::preflight_readiness_line_for(q, st))
+                .map(|(line, _)| line)
         } else {
             None
         };
@@ -10831,7 +10799,6 @@ impl TuiApp {
                         } else if e.label.starts_with("[?]")
                             || e.label.contains("[ORE HOLD READY]")
                             || e.detail.contains("[ORE HOLD READY]")
-                            || e.detail.contains("[PRE-FLIGHT OK]")
                             || e.detail.contains("[READY]")
                             || e.detail.contains("[HOLD READY]")
                         {
@@ -11161,6 +11128,7 @@ fn pane_feed(content: PaneContent) -> Option<&'static str> {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
+    use super::super::quests::assert_preflight_never_green;
     use super::super::screen::COCKPIT_ROWS;
     use super::*;
     use mush_proto::{
@@ -18003,7 +17971,7 @@ mod tests {
     fn palette_cosurfaces_stowage_next_step_alongside_route_with_step_and_readiness_tags() {
         let mut app = app();
         // Default PortWalkState is at Ceres Freeport (room.c03_arrivals); Step 3 with 5/5t metals stowed
-        // routes toward Boarding / Berth Gallery AND must co-surface +ship/plan stickney with [Step 3/7] & [PRE-FLIGHT OK].
+        // routes toward Boarding / Berth Gallery AND must co-surface +ship/plan stickney with [Step 3/7] & [RUN +SHIP/PLAN].
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static("port.trade"),
             kind: PanelFrameKind::Keyframe,
@@ -18062,8 +18030,8 @@ mod tests {
             route_row.label
         );
         assert!(
-            route_row.detail.contains("[PRE-FLIGHT OK]"),
-            "expected [PRE-FLIGHT OK] on route detail: {}",
+            route_row.detail.contains("[RUN +SHIP/PLAN]"),
+            "expected [RUN +SHIP/PLAN] on route detail: {}",
             route_row.detail
         );
         let next_row = entries
@@ -18078,8 +18046,8 @@ mod tests {
             next_row.label
         );
         assert!(
-            next_row.detail.contains("[PRE-FLIGHT OK]"),
-            "expected [PRE-FLIGHT OK] on co-surfaced Next detail: {}",
+            next_row.detail.contains("[RUN +SHIP/PLAN]"),
+            "expected [RUN +SHIP/PLAN] on co-surfaced Next detail: {}",
             next_row.detail
         );
 
@@ -19330,7 +19298,7 @@ mod tests {
             "{text1}"
         );
         assert!(
-            !text1.contains("[PRE-FLIGHT OK]") && !text1.contains("[CHECK BEFORE UNDOCK]"),
+            !text1.contains("[RUN +SHIP/PLAN]") && !text1.contains("[CHECK BEFORE UNDOCK]"),
             "must not show return pre-flight before rig recovery:\n{text1}"
         );
 
@@ -19357,7 +19325,7 @@ mod tests {
             "expected [CHECK BEFORE UNDOCK] when fuel/stores empty:\n{text2}"
         );
 
-        // 3. Fuel + provisions stocked -> [PRE-FLIGHT OK] Fuel 10t | Stores 10d
+        // 3. Fuel + provisions stocked -> [RUN +SHIP/PLAN] Fuel 10t | Stores 10d
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19372,11 +19340,13 @@ mod tests {
                 }
             }),
         });
-        let text3 = dump(&painted(&mut app, 260, 32));
+        let buf3 = painted(&mut app, 260, 32);
+        assert_preflight_never_green(&buf3);
+        let text3 = dump(&buf3);
         assert!(text3.contains("[ORE HOLD READY]"), "{text3}");
         assert!(
-            text3.contains("[PRE-FLIGHT OK] Fuel 10t | Stores 10d"),
-            "expected [PRE-FLIGHT OK] once fuel & stores ready:\n{text3}"
+            text3.contains("[RUN +SHIP/PLAN] Fuel 10t | Stores 10d"),
+            "expected [RUN +SHIP/PLAN] once fuel & stores ready:\n{text3}"
         );
     }
 
@@ -19559,7 +19529,7 @@ mod tests {
         assert!(txt4.contains("[ORE HOLD READY]"), "{txt4}");
         assert!(txt4.contains("Return: Ceres Freeport"), "{txt4}");
         assert!(txt4.contains("(+ship/plan ceres)"), "{txt4}");
-        assert!(txt4.contains("[PRE-FLIGHT OK]"), "{txt4}");
+        assert_preflight_never_green(&buf4);
         assert_eq!(
             find_fg(&buf4, "[ORE HOLD READY]"),
             Some(Color::Green),
@@ -19610,7 +19580,7 @@ mod tests {
         let _ = app.feed_input(b"v");
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
-        // 1. Step 3 with 0t metals at Ceres -> [CHECK HOLD]; 5t metals -> [PRE-FLIGHT OK]
+        // 1. Step 3 with 0t metals at Ceres -> [CHECK HOLD]; 5t metals -> [RUN +SHIP/PLAN]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19666,9 +19636,12 @@ mod tests {
                 }
             }),
         });
-        let s3_ok = dump(&painted(&mut app, 220, 28));
+        let s3_buf = painted(&mut app, 220, 28);
+        assert_preflight_never_green(&s3_buf);
+        let s3_ok = dump(&s3_buf);
         assert!(
-            s3_ok.contains("Dest: Stickney Yards (+ship/plan stickney) [Step 3/7] [PRE-FLIGHT OK]"),
+            s3_ok
+                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 3/7] [RUN +SHIP/PLAN]"),
             "{s3_ok}"
         );
 
@@ -19826,7 +19799,7 @@ mod tests {
         app.feed_input(b"\x1b");
         app.line.clear();
 
-        // 2. Load 5t metals -> Plan Stickney Yards (+ship/plan stickney) with [PRE-FLIGHT OK]
+        // 2. Load 5t metals -> Plan Stickney Yards (+ship/plan stickney) with [RUN +SHIP/PLAN]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19851,7 +19824,7 @@ mod tests {
             .find(|e| e.insert == "+ship/plan stickney")
             .unwrap_or_else(|| panic!("expected Plan Stickney Yards entry, got: {entries2:?}"));
         assert!(sail.label.contains("Plan Stickney Yards"), "{sail:?}");
-        assert!(sail.detail.contains("[PRE-FLIGHT OK]"), "{sail:?}");
+        assert!(sail.detail.contains("[RUN +SHIP/PLAN]"), "{sail:?}");
         app.feed_input(b"\x1b");
         app.line.clear();
 
@@ -20803,7 +20776,7 @@ mod tests {
             "expected Step 6 aboard-ship restock cue on Quarry Ground Chart:\n{aboard_txt}"
         );
 
-        // 3. Provisions stocked -> flips cleanly to [PRE-FLIGHT OK]
+        // 3. Provisions stocked -> flips cleanly to [RUN +SHIP/PLAN]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20824,10 +20797,12 @@ mod tests {
                 }
             }),
         });
-        let ready_txt = dump(&painted(&mut app, 340, 28));
+        let ready_buf = painted(&mut app, 340, 28);
+        assert_preflight_never_green(&ready_buf);
+        let ready_txt = dump(&ready_buf);
         assert!(
-            ready_txt.contains("[PRE-FLIGHT OK] Fuel 12t | Stores 10d"),
-            "expected [PRE-FLIGHT OK] once restocked:\n{ready_txt}"
+            ready_txt.contains("[RUN +SHIP/PLAN] Fuel 12t | Stores 10d"),
+            "expected [RUN +SHIP/PLAN] once restocked:\n{ready_txt}"
         );
     }
 
@@ -21040,7 +21015,7 @@ mod tests {
             .handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out.commands, vec!["+market/list"]);
 
-        // Stock provisions -> flips cleanly to [PRE-FLIGHT OK] and drops restock quick action
+        // Stock provisions -> flips cleanly to [RUN +SHIP/PLAN] and drops restock quick action
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -21062,13 +21037,59 @@ mod tests {
             .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
         let ok_txt = draw_npc(&mut app.port_walk);
         assert!(
-            ok_txt.contains("[PRE-FLIGHT OK]"),
-            "expected [PRE-FLIGHT OK] in NPC Talk drawer once stocked:\n{ok_txt}"
+            ok_txt.contains("[RUN +SHIP/PLAN]"),
+            "expected [RUN +SHIP/PLAN] in NPC Talk drawer once stocked:\n{ok_txt}"
         );
         assert!(
             !ok_txt.contains("f:Restock provisions"),
             "expected restock quick action cleared once stocked:\n{ok_txt}"
         );
+
+        // A full hold is green on its own. With a departure check in the same line it is not.
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 5_000, "tank_kg": 12_000, "stores_days": 10,
+                        "items": [{ "good": "tacsim:metals", "label": "Metals", "qty": 5 }]
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                    "title": "Metals Down the Corridor",
+                    "giver_id": "#31",
+                    "giver_name": "Rosalind Qureshi-Mbeki",
+                    "next_room_entry": "room.p07_receiving",
+                    "checkpoints": [{
+                        "id": "deliver_metals",
+                        "title": "Buy 5t metals and deliver to Stickney Yards",
+                        "instructions": "+ship/plan stickney and sell 5t metals.",
+                        "checked": false,
+                        "live_ready": false
+                    }]
+                }]
+            }),
+        });
+        app.sync_port_walk_quest_state();
+        let mut term =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(220, 22)).expect("term");
+        term.draw(|f| app.port_walk.draw_drawer_box(f, f.area(), true))
+            .expect("draw npc");
+        let hold_txt = draw_npc(&mut app.port_walk);
+        assert!(hold_txt.contains("[HOLD READY]"), "{hold_txt}");
+        assert_preflight_never_green(term.backend().buffer());
     }
 
     #[test]
