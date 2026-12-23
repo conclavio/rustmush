@@ -967,7 +967,7 @@ mod tests {
     use crate::port::tv::{TV_LEASE_SCHEMA, TvLeaseState};
     use crate::port_feed_wire::test_rig::{
         self, commit, foreign_handles, handles_mut, name_faults, port_map_at_ceres, rows,
-        stage_lane, wired_world, yard_rig, yard_ship,
+        stage_lane, wired_world, with_ctx, yard_rig, yard_ship,
     };
     use crate::surface::excursion::{
         ActKind, ActView, Excursion, RunView, TV_REC_SCHEMA, TvLogLine, TvPose,
@@ -1349,7 +1349,20 @@ mod tests {
         Ok(())
     }
 
-    /// `tv` out on a site from `carrier`, on an excursion `who` launched.
+    /// Stand `tv` on a site's ground.
+    fn on_ground(tw: &mut mush_testkit::TestWorld, tv: ObjId) -> TestResult {
+        let ground = tw
+            .world_mut()
+            .create(ObjKind::Room, "Ground", ObjId(1), None)?;
+        let pose = mush_sim::data::Pose::passive(mush_sim::passive_rules_value(json!({}))?);
+        with_ctx(tw, |ctx| -> Result<(), String> {
+            let domain = mush_sim::open_passive_domain(ctx, ground, ground)?;
+            mush_sim::place(ctx, tv, domain, pose)
+        })?;
+        Ok(())
+    }
+
+    /// `tv` out on a site from `carrier`, on an excursion `who` launched from slot 1.
     fn at_work(
         tw: &mut mush_testkit::TestWorld,
         tv: ObjId,
@@ -1360,6 +1373,7 @@ mod tests {
         let mut rec = projection_out(tv, who, &out)?;
         rec.hull = Some(carrier);
         set_rec(tw, rec);
+        on_ground(tw, tv)?;
         let rigs = handles_mut(tw)?.families.excursions.clone();
         commit(tw, &rigs, &RigKey(tv), out)
     }
@@ -1434,10 +1448,14 @@ mod tests {
         Ok(())
     }
 
-    /// Lay a bay in `ship` and put `rigs` in it.
-    fn stow(tw: &mut mush_testkit::TestWorld, ship: ObjId, rigs: &[ObjId]) -> TestResult {
-        let staff = ObjId(1);
-        let bay = tw.world_mut().create(ObjKind::Room, "Bay", staff, None)?;
+    /// Lay a bay in `ship`.
+    fn lay_bay(
+        tw: &mut mush_testkit::TestWorld,
+        ship: ObjId,
+    ) -> Result<ObjId, Box<dyn std::error::Error>> {
+        let bay = tw
+            .world_mut()
+            .create(ObjKind::Room, "Bay", ObjId(1), None)?;
         let store = tw.world_mut().module_state_mut::<TacsimStore>();
         let held = store.and_then(|store| store.yard.owned.get_mut(&ship));
         let Some(crate::port::owned::Held::Present(owned)) = held else {
@@ -1448,27 +1466,36 @@ mod tests {
         };
         row.rooms.insert(CanonicalId::new("bay")?, bay.0);
         let slot = mush_sim::SlotId::new("rigs").ok_or("a slot")?;
-        let mut out = mush_core::Outbox::new();
-        let engine = tw.engine_mut();
-        let mut ctx = mush_core::Ctx {
-            w: &mut engine.world,
-            actor: staff,
-            switches: Default::default(),
-            args: Default::default(),
-            out: &mut out,
-            reg: &engine.registry,
-            module: Some(crate::NS.into()),
-            typed_state: mush_core::ModuleActionState::unavailable(),
-        };
-        let anchor = mush_sim::SpaceAnchor::MovingObject { host: ship };
-        crate::port::hull::declare_space(&mut ctx, bay, anchor)?;
-        mush_sim::declare_compartment(&mut ctx, bay, slot.clone(), Some(4))
-            .map_err(|e| format!("the compartment: {e}"))?;
-        for rig in rigs {
-            mush_sim::place_interior(&mut ctx, *rig, bay, Some(slot.clone()))
-                .map_err(|e| format!("the rig: {e}"))?;
-        }
+        with_ctx(tw, |ctx| -> Result<(), String> {
+            let anchor = mush_sim::SpaceAnchor::MovingObject { host: ship };
+            crate::port::hull::declare_space(ctx, bay, anchor)?;
+            mush_sim::declare_compartment(ctx, bay, slot, Some(4))
+        })?;
+        Ok(bay)
+    }
+
+    /// Put `rig` in `bay`, from wherever she is.
+    fn stow(tw: &mut mush_testkit::TestWorld, bay: ObjId, rig: ObjId) -> TestResult {
+        let slot = mush_sim::SlotId::new("rigs");
+        with_ctx(tw, |ctx| mush_sim::place_interior(ctx, rig, bay, slot))?;
         Ok(())
+    }
+
+    /// The slot and the rig of each row that `who` reads.
+    fn slots(
+        tw: &mut mush_testkit::TestWorld,
+        who: ObjId,
+    ) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+        let frame = pull(tw, who, json!({})).ok_or("the feed answers")?;
+        let list = rows(&frame["rigs"])?;
+        let slot = |row: &Value| json!([row["slot"], row["tv_id"]]);
+        Ok(list.iter().map(slot).collect())
+    }
+
+    /// The rows of `rigs` in those slots.
+    fn in_slots<const N: usize>(rigs: [(u8, ObjId); N]) -> Vec<Value> {
+        let slot = |(n, tv): (u8, ObjId)| json!([n, tv.to_string()]);
+        rigs.into_iter().map(slot).collect()
     }
 
     /// `+tv/<slot>` names a rig by the slot of its row, so no two rigs of one ship have the same: an
@@ -1482,19 +1509,58 @@ mod tests {
         let ship = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;
         let mut rig = |n| yard_rig(&mut tw, n, "Rig", PrincipalId::Object(alice));
         let (first, second, out) = (rig(2)?, rig(3)?, rig(4)?);
-        stow(&mut tw, ship, &[first, second])?;
+        let bay = lay_bay(&mut tw, ship)?;
+        stow(&mut tw, bay, first)?;
+        stow(&mut tw, bay, second)?;
         at_work(&mut tw, out, ship, alice)?;
         let leased = ObjId(50_001);
         let lease = lease_of(1, leased, ship, alice, TvLeaseStatus::Active);
         set_lease(&mut tw, TvLease { slot: 2, ..lease });
 
+        let want = in_slots([(1, out), (2, leased), (3, first), (4, second)]);
+        check_eq!(slots(&mut tw, alice)?, want);
+        Ok(())
+    }
+
+    /// The record of a rig's last trip outlives it. She has the slot she launched from while she is
+    /// out and when she is in that bay again, whichever rig was stowed in between, and none in a
+    /// workshop, where the slot is free for another.
+    #[test]
+    fn a_rig_keeps_her_slot_until_she_is_out_of_the_ship() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let alice = tw.spawn_player("Alice");
+        let ship = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;
+        let mut rig = |n| yard_rig(&mut tw, n, "Rig", PrincipalId::Object(alice));
+        let (first, second) = (rig(2)?, rig(3)?);
+        let bay = lay_bay(&mut tw, ship)?;
+        at_work(&mut tw, second, ship, alice)?;
+        stow(&mut tw, bay, first)?;
+        let hers = in_slots([(1, second), (2, first)]);
+        check_eq!(slots(&mut tw, alice)?, hers);
+        stow(&mut tw, bay, second)?;
+        check_eq!(slots(&mut tw, alice)?, hers);
+        // The first had slot 1 herself, before the second did.
+        let mut rec = TvRec::new(first, 1);
+        rec.hull = Some(ship);
+        rec.push_log(800, "an older trip");
+        set_rec(&mut tw, rec);
+        check_eq!(slots(&mut tw, alice)?, hers);
+
+        // `+bay/berth`, which leaves her record as it is.
+        with_ctx(&mut tw, |ctx| mush_sim::unplace(ctx, second, "a berth"))?;
+        check_eq!(slots(&mut tw, alice)?, in_slots([(1, first)]));
+        let taken = crate::port::tv::live_on_hull(tw.world(), ship);
+        let taken: Vec<ObjId> = taken.iter().map(|rig| rig.tv).collect();
+        check_eq!(taken, [first]);
+        // Nor is the list dark when that record does not read.
+        tw.world_mut()
+            .module_state_mut::<TacsimStore>()
+            .ok_or("the store")?
+            .tv_recs
+            .insert(second.0, TvRecState::Unreadable);
         let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
-        let shown: Vec<Value> = rows(&frame["rigs"])?
-            .iter()
-            .map(|row| json!([row["slot"], row["tv_id"]]))
-            .collect();
-        let want = [(1, out), (2, leased), (3, first), (4, second)];
-        check_eq!(shown, want.map(|(n, tv)| json!([n, tv.to_string()])));
+        check_eq!(frame["rigs"]["record_unreadable"], json!(false));
         Ok(())
     }
 

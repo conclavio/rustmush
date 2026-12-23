@@ -33,6 +33,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::TacsimStore;
 use crate::port::map::{HullRow, RigRow};
+use crate::surface::act::{Where, where_is};
+use crate::surface::excursion::{TvRec, TvRecState};
 
 /// The register's document prefix: `tacsim:owned_hull:{hull}`.
 pub const OWNED_PREFIX: &str = "tacsim:owned_hull:";
@@ -536,32 +538,26 @@ pub fn catalogue_mass_kg(w: &World, obj: ObjId) -> Option<u64> {
 
 // ---- the title view for rigs ----------------------------------------------------------------
 
-/// **The carrier whose bay `tv` rides**, and that bay's room, when the rig is placed in one.
-fn carrier_bay_of(w: &World, tv: ObjId) -> Option<(ObjId, ObjId)> {
-    let mush_sim::data::SpatialParent::Interior { space, .. } = w
-        .module_state::<mush_sim::data::SpatialState>()?
-        .parent_of(tv)
-    else {
-        return None;
-    };
-    let (view, _) = crate::port::ship::hull_of_room(w, space)?;
-    crate::port::vehicle::bay_rooms(w, &view)
-        .contains(&space)
-        .then(|| (view.hull(), space))
+/// A titled rig's `tacsim:tv:{tv}` projection, when it reads.
+fn projection_of(w: &World, tv: ObjId) -> Option<&TvRec> {
+    match w.module_state::<TacsimStore>()?.tv_rec(tv)? {
+        TvRecState::Present(rec) => Some(rec),
+        TvRecState::Unreadable => None,
+    }
 }
 
 /// **The carrier a titled rig belongs to now**: the one whose bay she rides, else — out on the
-/// ground — the hull of her last act (her `tacsim:tv:{tv}` projection) and the slot she launched
-/// from.
+/// ground — the hull of her last act (her projection) and the slot she launched from. The
+/// projection outlives the trip, so a rig that stands in neither place, as one berthed in a
+/// workshop, belongs to no carrier.
 fn home_of(w: &World, tv: ObjId) -> Option<(ObjId, Option<u8>)> {
-    if let Some((carrier, _)) = carrier_bay_of(w, tv) {
-        return Some((carrier, None));
-    }
-    match w.module_state::<TacsimStore>()?.tv_rec(tv)? {
-        crate::surface::excursion::TvRecState::Present(rec) => {
+    match where_is(w, tv) {
+        Where::Bay { hull } => Some((hull, None)),
+        Where::Ground { .. } => {
+            let rec = projection_of(w, tv)?;
             rec.hull.map(|hull| (hull, Some(rec.slot)))
         }
-        crate::surface::excursion::TvRecState::Unreadable => None,
+        Where::Elsewhere => None,
     }
 }
 
@@ -583,9 +579,10 @@ fn runner_of(w: &World, carrier: ObjId) -> Option<ObjId> {
     }
 }
 
-/// **The slot of a titled rig that rides `carrier`'s bay**: the lowest that no stored lease on that
-/// carrier holds and no other rig titled for `pilot` has. One of those that is out keeps the slot
-/// she launched from, and those in the bay are numbered in the order of the register.
+/// **The slot of a titled rig that rides `carrier`'s bay**, one that no stored lease on that carrier
+/// holds and no other rig titled for `pilot` has. A rig that is out keeps the slot she launched
+/// from. One in the bay keeps the slot of her last act on this carrier, the latest act first where
+/// two have the same. The others have the lowest free slots, in the order of the register.
 fn riding_slot(w: &World, tv: ObjId, carrier: ObjId, pilot: ObjId) -> u8 {
     let mut taken: Vec<u8> = w
         .module_state::<TacsimStore>()
@@ -594,18 +591,36 @@ fn riding_slot(w: &World, tv: ObjId, carrier: ObjId, pilot: ObjId) -> u8 {
         .filter(|record| record.hull == carrier)
         .map(|record| record.slot)
         .collect();
-    let mut before = 0_usize;
-    for row in rows(w).filter(|row| row.rig().is_some() && row.hull != tv) {
-        match home_of(w, row.hull) {
-            Some((on, launched)) if on == carrier && titled_for(w, row.hull, pilot) => {
-                match launched {
-                    Some(slot) => taken.push(slot),
-                    None => before += usize::from(row.hull < tv),
+    let (mut kept, mut fresh) = (Vec::new(), Vec::new());
+    for rig in rows(w)
+        .filter(|row| row.rig().is_some())
+        .map(|row| row.hull)
+    {
+        match home_of(w, rig) {
+            Some((on, launched)) if on == carrier && titled_for(w, rig, pilot) => {
+                let last = projection_of(w, rig).filter(|rec| rec.hull == Some(carrier));
+                match (launched, last) {
+                    (Some(slot), _) => taken.push(slot),
+                    (None, Some(rec)) => {
+                        kept.push((rec.log.last().map(|line| line.at_ic), rig, rec.slot));
+                    }
+                    (None, None) => fresh.push(rig),
                 }
             }
             _ => {}
         }
     }
+    kept.sort_by_key(|(at_ic, rig, _)| (std::cmp::Reverse(*at_ic), *rig));
+    for (_, rig, slot) in kept {
+        if taken.contains(&slot) {
+            fresh.push(rig);
+        } else if rig == tv {
+            return slot;
+        } else {
+            taken.push(slot);
+        }
+    }
+    let before = fresh.iter().filter(|rig| **rig < tv).count();
     (1..=u8::MAX)
         .filter(|slot| !taken.contains(slot))
         .nth(before)
@@ -669,8 +684,7 @@ pub fn title_views_for(w: &World, actor: ObjId) -> Vec<crate::port::tv::TvLease>
 /// out on the ground belongs to.
 pub(crate) fn title_views_dark(w: &World, pilot: ObjId) -> bool {
     let lost = |tv: ObjId| {
-        use crate::surface::excursion::TvRecState;
-        carrier_bay_of(w, tv).is_none()
+        matches!(where_is(w, tv), Where::Ground { .. })
             && w.module_state::<TacsimStore>()
                 .is_some_and(|store| matches!(store.tv_rec(tv), Some(TvRecState::Unreadable)))
     };

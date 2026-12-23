@@ -492,6 +492,25 @@ pub(crate) mod test_rig {
         Ok(hull)
     }
 
+    /// `act`, run in a staff context.
+    pub(crate) fn with_ctx<T>(
+        tw: &mut TestWorld,
+        act: impl FnOnce(&mut mush_core::Ctx<'_>) -> T,
+    ) -> T {
+        let mut out = mush_core::Outbox::new();
+        let engine = tw.engine_mut();
+        act(&mut mush_core::Ctx {
+            w: &mut engine.world,
+            actor: mush_core::GOD,
+            switches: Default::default(),
+            args: Default::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(crate::NS.into()),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        })
+    }
+
     /// `feed` as `actor`'s client pulls it, or nothing when the query is refused.
     pub(crate) fn pull(
         tw: &mut TestWorld,
