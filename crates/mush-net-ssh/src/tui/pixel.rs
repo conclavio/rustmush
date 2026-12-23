@@ -643,11 +643,11 @@ impl Feeds for DockingFeedsOverride<'_> {
 }
 
 /// The keys the app acts on over every picture: the palette, the desks, the mind workshop, the
-/// quests and the help.
+/// quests, the help, and the page keys, which scroll the text beside the picture.
 fn is_global_key(key: Key) -> bool {
     matches!(
         key,
-        Key::Ctrl('k' | 'b' | 'f') | Key::F(10..=12) | Key::Char('?')
+        Key::Ctrl('k' | 'b' | 'f') | Key::F(10..=12) | Key::Char('?') | Key::PgUp | Key::PgDn
     )
 }
 
@@ -1928,8 +1928,9 @@ impl PixelView {
     /// ([`KeyUse::Used`]), the app's as on every screen ([`KeyUse::Passed`]),
     /// or a line to open the chat with ([`KeyUse::Prefill`]).
     ///
-    /// The chart's, the replay's and the doll's pictures (`^G`, modal) keep
-    /// every key: Esc and `q` close them. **The cockpit's** (doc 21 §7.3, cut
+    /// Every picture passes the global keys (`is_global_key`). The chart's, the
+    /// replay's and the doll's pictures (`^G`, modal) keep every other key: Esc
+    /// and `q` close them. **The cockpit's** (doc 21 §7.3, cut
     /// G.12b — screen `0`'s own rendering, not a modal) are the flight keys:
     ///
     /// - `a` / `d` and ←/→ **turn the tank**: a helm order, the authority the
@@ -1961,10 +1962,13 @@ impl PixelView {
     /// to the app; anything else is swallowed, so no pane the picture hides
     /// acts unseen.
     pub fn key(&mut self, key: Key, now: Instant) -> KeyUse {
+        if is_global_key(key) {
+            return KeyUse::Passed;
+        }
         // The replay's own keys (G.8, Waves AB, HR, IG, LR): zero-duration guards block
         // timeline playback when `end_ms <= 0`; `Space` plays/pauses, `f`/`<`/`>` speed,
         // `0`/`Home`/`End`/`Left`/`Right`/`r` seek/restart, `+`/`-` zoom, `v` camera,
-        // `q`/`Esc` close, and the global keys ([`is_global_key`]) pass through.
+        // `q`/`Esc` close.
         if self.kind == PictureKind::Replay {
             let has_timeline = self.replay.end_ms > 0;
             match key {
@@ -2021,16 +2025,12 @@ impl PixelView {
                     self.last_sent = None;
                 }
                 Key::Esc | Key::Char('q') => self.close(),
-                key if is_global_key(key) => return KeyUse::Passed,
                 _ => {}
             }
             return KeyUse::Used;
         }
         // The doll's (G.6a): Esc and `q` close; it has nothing to steer.
         if self.kind == PictureKind::Doll {
-            if is_global_key(key) {
-                return KeyUse::Passed;
-            }
             if matches!(key, Key::Esc | Key::Char('q')) {
                 self.close();
             }
@@ -2043,7 +2043,6 @@ impl PixelView {
                 Key::Char('r') => self.chart_asked = None,
                 Key::Char('v') => self.cycle_space_view(),
                 Key::Esc | Key::Char('q') => self.close(),
-                key if is_global_key(key) => return KeyUse::Passed,
                 _ => {}
             }
             return KeyUse::Used;
@@ -5484,6 +5483,8 @@ mod tests {
                 Key::F(11),
                 Key::F(12),
                 Key::Char('?'),
+                Key::PgUp,
+                Key::PgDn,
             ] {
                 assert_eq!(v.key(key, t0), KeyUse::Passed, "{kind:?} {key:?}");
             }

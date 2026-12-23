@@ -1399,13 +1399,11 @@ impl TuiApp {
             self.pixel.hide();
             self.pixel_suspended_kind = None;
         }
-        // Suspend any active `^G` Kitty/Sixel picture while a modal overlay
-        // (Quests, Palette, Help, Workshop, Market, Requests) is showing so
-        // the modal is never hidden behind a retained Kitty placement.
-        if self.pixel.is_active()
-            && self.pixel.kind() != PictureKind::Cockpit
-            && self.has_modal_overlay()
-        {
+        // Suspend any active picture while a modal overlay (Quests, Palette,
+        // Help, Workshop, Market, Requests) is showing so the modal is never
+        // hidden behind a retained Kitty placement. It comes back with its text
+        // where the reader had it: only an opened picture starts at the newest.
+        if self.pixel.is_active() && self.has_modal_overlay() {
             self.pixel_suspended_kind = Some(self.pixel.kind());
             self.pixel.hide();
         } else if !self.pixel.is_active()
@@ -1414,7 +1412,7 @@ impl TuiApp {
             && self.pixel_home_for(suspended)
             && self.pixel.can_draw()
         {
-            self.toggle_picture(suspended, now);
+            self.pixel.toggle_for(suspended, now);
         }
         let showing = self.pixel.is_active();
         let want = self.cockpit_picture_wanted();
@@ -9455,6 +9453,13 @@ impl TuiApp {
         if !area.is_empty() {
             let rows = self.scrollback_window_rows(area.width.into(), area.height.into());
             frame.render_widget(Paragraph::new(rows), area);
+            if self.scroll_off > 0 {
+                // On the COMMS header, the row above the text.
+                let mark = Rect::new(area.x, area.y.saturating_sub(1), area.width, 1);
+                let bold = Style::default().add_modifier(Modifier::BOLD);
+                let text = Line::styled(" scrolled, PgDn ", bold).right_aligned();
+                frame.render_widget(text, mark);
+            }
         }
         let cursor = match self.input_mode {
             InputMode::NoEcho => 0,
@@ -22705,6 +22710,81 @@ mod tests {
             app.feed_input(b"\x07");
             assert!(!app.pixel_active(), "{kind:?}");
         }
+    }
+
+    /// The station walk's picture, on a terminal that reports when a letter is let go.
+    fn walking_app() -> TuiApp {
+        let mut app = app();
+        app.apply_event(&room_with_exits());
+        app.pixel.probe_sent(Instant::now());
+        app.pixel.graphics_reply(true);
+        app.feed_input(b"\x1b[?0u\x07\x1b[?15u");
+        assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
+        assert!(app.pixel_active() && app.pixel.letters_held());
+        app
+    }
+
+    /// B-362: PgDn over a picture brings back the newest line after the chat line scrolled the
+    /// text up, and the heading says that it is scrolled until then.
+    #[test]
+    fn page_down_over_a_picture_brings_back_the_newest_line() {
+        for mut app in [flying_app(|_| {}), walking_app()] {
+            let kind = app.pixel_kind();
+            for i in 10..90 {
+                app.push_local_line(&format!("said-{i}"));
+            }
+            let text = super::super::frame_text(&mut app, 120, 34);
+            assert!(text.contains("said-89") && !text.contains("scrolled"));
+            for keys in [&b"\""[..], b"\x1b[5~", b"\x1b"] {
+                app.feed_input(keys);
+            }
+            assert_eq!(app.mode(), Mode::Nav);
+            let text = super::super::frame_text(&mut app, 120, 34);
+            assert!(!text.contains("said-89"), "{kind:?}: {text}");
+            let heading = text.lines().find(|l| l.contains(" COMMS "));
+            assert!(
+                heading.is_some_and(|l| l.contains(" scrolled, PgDn")),
+                "{kind:?}: {text}"
+            );
+            let r = app.feed_input(b"\x1b[6~");
+            assert!(r.submit.is_empty() && app.pixel_active());
+            let text = super::super::frame_text(&mut app, 120, 34);
+            assert!(text.contains("said-89"), "{kind:?}: {text}");
+            assert!(!text.contains("scrolled"), "{kind:?}: {text}");
+        }
+    }
+
+    /// B-362: a window that closes over a picture leaves the text where the reader had it, and
+    /// `/history` from the palette shows the oldest line.
+    #[test]
+    fn a_window_over_a_picture_keeps_the_place_in_its_text() {
+        for mut app in [flying_app(|_| {}), walking_app()] {
+            let kind = app.pixel_kind();
+            app.local_action(LocalAction::ClearScrollback, &mut InputResult::default());
+            for i in 10..90 {
+                app.push_local_line(&format!("said-{i}"));
+            }
+            let _ = super::super::frame_text(&mut app, 120, 34);
+            app.feed_input(b"\x1b[5~");
+            assert_eq!(app.scroll_off(), PAGE, "{kind:?}");
+            app.feed_input(b"?");
+            assert!(app.help_open() && !app.pixel_active());
+            let _ = super::super::frame_text(&mut app, 120, 34);
+            app.feed_input(b"\x1b");
+            assert!(app.pixel_active());
+            assert_eq!(app.scroll_off(), PAGE, "{kind:?}: the place is kept");
+            app.feed_input(b"\x0bhistory\r");
+            assert!(app.pixel_active() && !app.palette_open());
+            let text = super::super::frame_text(&mut app, 120, 34);
+            assert!(text.contains("said-10"), "{kind:?}: {text}");
+        }
+        // The screen's own picture opens at the newest line when the player comes back to it.
+        let mut app = flying_app(|_| {});
+        app.scroll_off = 20;
+        app.feed_input(b"1");
+        app.feed_input(b"0");
+        assert!(app.pixel_active());
+        assert_eq!(app.scroll_off(), 0);
     }
 
     /// B-363: the palette names the keys that jump between highlights.

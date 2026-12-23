@@ -77,7 +77,9 @@ Nav mode (the box is closed):
                (Ctrl-K is the palette.)
   Tab / Shift-Tab   Move focus between panes.
   Up / Down    Scroll the focused pane, or move its highlight.
-  PgUp / PgDn  Scroll a page.
+  PgUp / PgDn  Scroll a page. Over a picture they scroll the comms beside
+               it, and the heading there says `scrolled` until PgDn has
+               brought back the newest line.
   g / G        Jump to the top / bottom of the focused pane. On the
                scrollback, `g` (or PgUp already at the top) also asks the
                server for the scene history above it.
