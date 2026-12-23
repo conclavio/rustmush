@@ -25,7 +25,7 @@
 
 use std::sync::Arc;
 
-use mush_core::{Ctx, Flags, MAX_CONTAINMENT_DEPTH, ObjId, ObjKind, World, perm};
+use mush_core::{Ctx, Flags, HookReadContext, MAX_CONTAINMENT_DEPTH, ObjId, ObjKind, World, perm};
 use mush_org::PrincipalId;
 
 use crate::engine::CustodyEval;
@@ -423,6 +423,25 @@ impl CustodyEval for WorldCustody<'_> {
         false
     }
 }
+
+// ---- what else keeps a vault open (doc 53c §3.19) -------------------------
+
+/// **Why a vault may not be closed yet, as another module knows it** (doc 53c §3.19), asked by
+/// `@vault/close`: [`mush_org::ScopeUseProvider`]'s shape. The economy sees the world objects in
+/// a vault and the contracts over it. Goods are `mush-inventory`'s records, and a hold or a
+/// locker is the game's, so each of those modules answers for its own. The table is frozen at
+/// wiring ([`crate::EconomyModule::with_vault_uses`]).
+pub trait VaultUse: Send + Sync + std::fmt::Debug {
+    /// The module whose typed state the answer is read from.
+    fn module(&self) -> &'static str;
+    /// Why `vault` may not be closed now and what to do about it, in the sentence its closer
+    /// reads; `None` when nothing of this module's stands in the way. A record that does not
+    /// read is a reason, never `None`. `staff` is whether staff are closing it.
+    fn in_use(&self, read: &HookReadContext<'_>, vault: &Vault, staff: bool) -> Option<String>;
+}
+
+/// The wiring-frozen table, in the order it is asked.
+pub(crate) type VaultUseTable = Arc<Vec<Arc<dyn VaultUse>>>;
 
 // ---- E7c2: the quantity-endpoint state seam (10b §3.2, OPEN 1) ------------
 

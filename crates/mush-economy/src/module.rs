@@ -473,6 +473,8 @@ pub struct EconomyStore {
     /// `None` is the pre-EX.1a behaviour exactly: no party's acceptance stands in
     /// advance, and `accept_contract_standing` refuses every call.
     pub(crate) standing_acceptance: Option<Arc<dyn crate::contract::StandingAcceptance>>,
+    /// Doc 53c §3.19: the wiring-frozen answers to `@vault/close` ([`crate::VaultUse`]).
+    pub(crate) vault_uses: crate::custody::VaultUseTable,
     /// The wiring-frozen canon read seam (E6b, DL-09). `None` is the pre-E6b
     /// behaviour: the RAM tail alone, and nothing across a restart.
     pub(crate) canon_evidence: crate::attest::CanonEvidenceSeam,
@@ -834,6 +836,7 @@ impl EconomyStore {
             party_cap_source: None,
             dispute_guard: None,
             standing_acceptance: None,
+            vault_uses: Arc::default(),
             canon_evidence: None,
             canon_boot_scan_done: false,
             canon_rescanning: false,
@@ -1816,6 +1819,8 @@ struct EconomyModuleState {
     dispute_guard: Option<Arc<dyn crate::contract::DisputeGuard>>,
     /// Doc 48 cut EX.1a: the composition-frozen standing-acceptance seam.
     standing_acceptance: Option<Arc<dyn crate::contract::StandingAcceptance>>,
+    /// Doc 53c §3.19: what other modules answer when a vault is to be closed.
+    vault_uses: crate::custody::VaultUseTable,
 }
 
 impl std::fmt::Debug for EconomyModule {
@@ -1861,6 +1866,7 @@ impl std::fmt::Debug for EconomyModule {
             .field("party_cap_source", &self.state.party_cap_source)
             .field("dispute_guard", &self.state.dispute_guard)
             .field("standing_acceptance", &self.state.standing_acceptance)
+            .field("vault_uses", &self.state.vault_uses)
             .finish()
     }
 }
@@ -2348,6 +2354,18 @@ impl EconomyModule {
         self.state.standing_acceptance = Some(seam);
         self
     }
+
+    /// **Wire what else keeps a vault open** (doc 53c §3.19), in the order it is asked: the
+    /// goods in one, and the things of the game that cannot do without theirs. Omitting it
+    /// leaves `@vault/close` seeing world objects and contracts alone.
+    #[must_use]
+    pub fn with_vault_uses(
+        mut self,
+        uses: Vec<Arc<dyn crate::custody::VaultUse>>,
+    ) -> EconomyModule {
+        self.state.vault_uses = Arc::new(uses);
+        self
+    }
 }
 
 /// **The one party-capability predicate** (E6b DL-11, extended by doc 18 §4.1/§4.7
@@ -2722,6 +2740,7 @@ impl GameModule for EconomyModule {
         store.party_cap_source = self.state.party_cap_source.clone();
         store.dispute_guard = self.state.dispute_guard.clone();
         store.standing_acceptance = self.state.standing_acceptance.clone();
+        store.vault_uses = self.state.vault_uses.clone();
         store.canon_evidence = self.state.canon_evidence.clone();
         // Doc 13 W2: the window's count bound, now that the config is in.
         let evicted = store.evict_window(ctx.w.now());
