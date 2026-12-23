@@ -22,12 +22,13 @@ each kind on the board and four that the player took, `port_jobs_passage.json` w
 port than the one where the player stands, and `port_jobs_crew.json` with people for hire and a person
 hired.
 
-What that captain has none of, or did not ask for, is in nine more files, each with only the sections
+What that captain has none of, or did not ask for, is in ten more files, each with only the sections
 it is about:
 
 | File | Shows |
 | --- | --- |
 | `port_industry_bay.json` | A ship in the bay with work under way and loose material aboard, and an order to collect |
+| `port_industry_workshop.json` | A shot-up rig in a workshop: her parts, what her work costs, the loose parts that fit her, and where she can be stowed |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
 | `port_fleet_captives.json` | Four captives: two aboard the ship of the captain who reads it, in port, and two aboard one that is in none, of whom one cannot be let go there |
@@ -107,7 +108,7 @@ Every other parameter changes only the sections named here. The other sections s
 | Feed | Parameter | Changes | What it does |
 | --- | --- | --- | --- |
 | `port.industry` | `include_closed` | `orders` | Adds closed orders |
-| | `hull_id` | `bay` | Only this hull, if `+bay` would tell the player of her |
+| | `hull_id` | `bay` | Only this hull, if `+bay` would tell the player of her, and [all of her row](#the-bay) |
 | | `include_every_organization` | `orders`, `bay` | Adds the business of every organization. Staff only |
 | `port.finance` | `good` | `market_history`, `order_depth` | Only this good, by its code |
 | | `include_closed_accounts` | `accounts` | Adds closed accounts |
@@ -154,6 +155,7 @@ feeds will carry it too. Of a section that is not in the table no change is told
 
 | Section | Its number goes up when |
 | --- | --- |
+| `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
 | `port.fleet/passengers` | A booking of the player's as captain is made, boarded, delivered or canceled, and when its fare is held, paid or given back. That the ship or the captain moved is not told, though `can_board` and `can_cancel` depend on it: ask when `hulls` changes too |
 | `port.fleet/captives` | Somebody is taken captive by the player or held aboard the ship that they command, is hurt or healed there, or is let go, handed over or lifted out. Also when the player is taken captive themselves, or is free again, and when the last crew record that could not be read is replaced. That a captive has asked for extraction is not told. Neither is that the ship docked, which can change `released_to`, nor that the player commands another ship now, or none, which changes who is in the list: ask when `hulls` changes too, and when `commanded_hull_id` is not the one that you hold |
 | `port.fleet/crew_status` | Anything in the player's own record is written: hurt, stranded, held, under treatment, on the way to a port, fit again. Which carrier an open field has them aboard is told when the field settles |
@@ -465,7 +467,8 @@ several.
 - **`"record_unreadable": true` means that the server could not read the record behind that object.**
   Show "cannot be read". Every field that comes from the record is then null or absent, and nobody
   knows its value, so never show zero, "no" or "none". A field that comes from somewhere else still
-  holds: in a row of `bay` the hull's name, port, standing and damage, and in `voyage` the `passage`.
+  holds: in a row of `bay` the hull's name, port, right, condition and parts, and in `voyage` the
+  `passage`.
 
 Three places need a rule of their own:
 
@@ -514,7 +517,7 @@ starts and logs each one, or can no longer tell whose they are:
 
 Each of these flags is the answer of the command's own check. When it is false, the text beside it is
 the reason, in the words of the command. All but the last two are in `port.industry`.
-[`port.jobs`](#jobs-and-crew) and [`party`](#parties) have a table of their own each:
+[The bay](#the-bay), [`port.jobs`](#jobs-and-crew) and [`party`](#parties) have a table of their own each:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -534,11 +537,78 @@ one order takes.
 colleagues' orders that are in `orders` too. An order's `requester` is null to a colleague, because no
 command names them.
 
-`bay` has a row for the ship that the player acts from, for each rig in a bay or a workshop that they
-hold a right over, and for each other rig in the room. `standing` is their right, and null when they
-only stand by the hull. The whole row is for the ship's crew, a rig's title holder and staff. To
-anybody else what `+bay` would not tell them is null, except that the one who booked the last order
-reads that order whole.
+## The bay
+
+`bay` in `port.industry` has a row for the ship that the player acts from, for each rig in a bay or a
+workshop that they hold a right over, and for each other rig in the room.
+
+**Only the first row has everything.** `sections`, `components`, `magazines`, `quote`, `scrap`,
+`bale_return`, `stow_targets` and all the flags below are null in the others, because the server has to
+work them out. Send `hull_id` to get them for another hull.
+
+| Key | Meaning |
+| --- | --- |
+| `needs_repair` | Whether the bay has anything to repair on her. Rounds that are missing are no repair |
+| `condition` | The state of the whole hull: `"operational"`, `"immobile"`, `"unarmed"`, `"disabled"`, `"wreck"` or `"irrecoverable"` |
+| `structure_damage` | A line about the inner structure of her sections, and of nothing else. It is null for a ship that has lost her armor or has a jammed mount, so it never says that she is whole |
+| `right` | What the player may have done to her: `kind` is `"title"`, `"grant"`, `"lessee"`, `"salvor"` or `"retrieval"`. Null when they hold no right. `standing` is the same word, but for a ship that the player acts from it is the word of `+ship` |
+| `facility` | Where she would be worked on. Its `class` is `"workshop"` or `"carrier bay"`. When `away` is true no port's workshop has a part in it, nobody is paid, and every price is null. Without a `facility`, `facility_blocked_text` says why |
+| `sections`, `components` | Her sections with their points, and the part in each slot with the rounds of its magazine. A section is `"intact"` while its inner structure is, so judge its armor by `points` and `points_max`. `part` is what the workshop stocks for the slot, with its price |
+| `magazines` | The magazines of a ship, which are no parts of hers. Empty for a rig |
+| `held_for` | Whom she is held for, after a claim on her was vacated |
+| `last_order` | The open order, or the last one. It stays when the work has ended, so read its `status`: `"open"`, `"done"` or `"canceled"` |
+
+`quote` is what her work costs where she stands, and null when nothing can be quoted.
+
+- **`jobs`** has what this place can do, and after it what only a workshop can. `selector` is the word
+  that `+bay/order <hull>=` takes for that job alone, and it takes several with commas between them.
+  Two jobs can be on one mount, so do not order by the mount's name.
+- **`cost_minor`** is the labor, and `part_minor` the price of a part or of rounds from the workshop's
+  stores. The order takes both together. `part_minor` is null when the hold and the stores together are
+  short of the rounds.
+- **The price and the `can_order` of a job are those of an order for that job alone.** Each job is priced
+  as if the whole hold were there for it. So an order for several can cost more than their prices
+  together, when two of them load the same good, and it can be refused when each of them would be taken.
+  Do not show the sum as the price. The price of everything together is in `total`.
+- **`fits`** of a `replace` has the loose parts in the carrier's hold that are made for the slot, in the
+  shape of [a list that can be cut](#lists). A row's `selector` is what `+bay/fit <hull>=` takes. Such an
+  order pays `cost_minor` alone. `fits` is null for other jobs, while the `can_order` of the hull's row is
+  false, and where no hold serves the player and her.
+- **`total`** is for `+bay/order <hull>=all`, which is all that this place can do. `draws` is what that
+  takes, and `source` says from where: `"hold"` or `"stores"`. Rounds of which the two together are
+  short are not in it. `bale_after` is the loose material that is hers when it is done. `total` is null
+  when there is nothing to do here.
+- **`berth_cost_minor`** is what the workshop itself pays for the time in its berth.
+
+The flags work as those above. Each is beside the `…_blocked_text` of the same name:
+
+| Where | Flag | The command |
+| --- | --- | --- |
+| The row | `can_order` | `+bay/order`, whatever the work. A job can still be refused |
+| | `can_cancel` | `+bay/cancel <hull>` |
+| | `can_berth` | `+bay/berth <hull>` |
+| A row of `quote.jobs` | `can_order` | `+bay/order <hull>=<selector>` |
+| `quote.total` | `can_order` | `+bay/order <hull>=all` |
+| A row of `fits` | `can_fit` | `+bay/fit <hull>=<selector>` |
+| A row of `components` | `can_strip` | `+bay/strip <hull>=<component>` |
+| `scrap` | `can_scrap` | `+bay/scrap <hull>`. She is gone for good, so let the player confirm it |
+| `bale_return` | `can_return` | `+bay/return <hull>` |
+| A row of `stow_targets` | `can_stow` | `+bay/stow <hull>=<hull_id>` |
+
+`credit_minor` of `scrap` and of `bale_return` is what the workshop pays the player, and null while the
+act is refused. `stow_targets` is null for a hull that is stowed already and held for nobody. The carrier
+that she came off is not in it when that carrier will not take her back for the player, as after a sale
+of the hull in the workshop.
+
+**Who reads what.** The whole row is for the ship's crew, a rig's title holder and staff. But a title
+holder reads the `carrier_id` and the `bay_room_id` of `berthed` only while the carrier that the rig
+came off will take her back for them, and the `facility_id` of `last_order` only when they booked that
+order. Those can name the carrier of somebody who sold her.
+
+One whose business her work is reads the quote, the flags, `facility`, `magazines` and `held_for` too:
+they hold a right over her, or are the one she is held for. To anybody else what `+bay` would not tell
+them is null, and so is the quote. The one who booked the last order reads that order whole and has
+`can_cancel`, also when they hold no right over her any more.
 
 ## Debts and contracts
 
@@ -585,8 +655,10 @@ view of another port's board.
 A field whose name is `id` or ends in `_id` holds an id, or null. The name before `_id` says of what.
 
 - **A game object** (a person, ship, room or facility) is a string with a number sign: `"#901"`.
-- **A numbered record** (a contract, account, work order, booking, ticket, lot, organization, faction,
-  region or party) is a JSON number: `901`.
+- **A numbered record** (a contract, account, work order, booking, ticket, organization, faction, region
+  or party) is a JSON number: `901`.
+- **A lot of goods** is a word, `"lot#00000000000025e8"`, which the commands take as it is. A JSON number
+  cannot hold every lot's number. Its field is `lot`.
 - **A code from the game's content** (a good, recipe, site, relay link or ship design) is a word:
   `"water_ice"`. Its field is named for the thing, `good` or `site`, and never ends in `_id`.
 - **A sensor contact** is a word too, 32 letters and digits long. `+contacts` shows the first 12, and
@@ -679,6 +751,7 @@ cap is cut only when the frame is too large.
 | `port.industry` `orders` | 64 | Open before closed, own, newest |
 | `works` and `yard` of `recipes` | none | By pack and code |
 | `bay` | 16 | The ship, then rigs under the player's right (by a grant last), then other rigs in the room |
+| `fits` of a job in the bay | 32 | By lot |
 | `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
 | `contracts` | 48 | Live before finished, own, newest |

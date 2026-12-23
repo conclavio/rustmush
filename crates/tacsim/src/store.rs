@@ -2905,13 +2905,20 @@ fn load_locker(store: &mut TacsimStore, key: &str, value: &serde_json::Value) {
 /// **Install a hull's bay record and queue its document** (doc 36 cut GC.8): the RAM row,
 /// then one whole-document `JsonSet` ([`put_tv_lease`]'s shape).
 pub(crate) fn put_bay_hull(ctx: &mut Ctx<'_>, record: &crate::port::bay_work::BayHull) {
+    put_moved_hull(ctx, record, None);
+}
+
+/// [`put_bay_hull`] for a hull that the bay has just moved out of the room `left`.
+pub(crate) fn put_moved_hull(
+    ctx: &mut Ctx<'_>,
+    record: &crate::port::bay_work::BayHull,
+    left: Option<ObjId>,
+) {
     let key = crate::port::bay_work::bay_key(record.hull);
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.bay_hulls.insert(
-            record.hull,
-            crate::port::bay_work::BayHullState::Present(record.clone()),
-        );
-    }
+    let state = crate::port::bay_work::BayHullState::Present(record.clone());
+    let store = ctx.w.module_state_mut::<TacsimStore>();
+    let before = store.and_then(|store| store.bay_hulls.insert(record.hull, state));
+    crate::port_industry_feed::bay_changed(ctx, before.as_ref(), record, left);
     let value = match serde_json::to_value(record) {
         Ok(value) => value,
         Err(error) => {

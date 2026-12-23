@@ -1023,6 +1023,39 @@ pub(crate) fn escrow_lots(ctx: &impl Reads, escrow: EndpointRef) -> Result<LotLi
         .ok_or_else(|| ORDER_DARK.to_owned())
 }
 
+/// **The lots at `place`, in lot order**, as `mush_inventory::lots_at` finds them, for a reader that
+/// may be a feed.
+///
+/// # Errors
+///
+/// The count or a lot does not read.
+pub(crate) fn lots_at<'a>(
+    ctx: &'a impl Reads,
+    inventory: &InventoryFamilies,
+    place: EndpointRef,
+) -> Result<Vec<&'a Lot>, String> {
+    let count = ctx.record(&inventory.lot_census, &place);
+    let count = count.map_err(|error| unread(HOLD_DARK, &error))?;
+    let count = count.map_or(0, |count| count.get());
+    let get = |lot| ctx.record(&inventory.lots, &lot);
+    if let Ok(Some(lots)) = mush_inventory::indexed_lots_at(ctx.world(), place, count, get) {
+        return Ok(lots);
+    }
+    // The index is behind, or a lot of it does not read, which is the walk's to report.
+    let mut lots = Vec::new();
+    let read = walk(
+        |after| ctx.page(&inventory.lots, after, LOT_PAGE),
+        |lot: &'a Lot| {
+            if lot.endpoint() == place {
+                lots.push(lot);
+            }
+            (lots.len() == count as usize).then_some(())
+        },
+    );
+    read.map_err(|_| HOLD_DARK)?;
+    Ok(lots)
+}
+
 /// **Every lot standing where a delivery comes from.** The parts that an order wants may lie behind
 /// more than a move's worth of others, so the bound of a move is for what is picked of these
 /// (B-458).
@@ -1034,6 +1067,25 @@ pub(crate) fn all_lots(ctx: &impl Reads, from: EndpointRef) -> Result<LotLines, 
     read_lots(ctx, [from], usize::MAX)
         .remove(&from)
         .ok_or_else(|| HOLD_DARK.to_owned())
+}
+
+/// **Every lot of one of `goods` in a hold**, in lot order. However many lots of other goods lie
+/// there, they never crowd out the ones asked for.
+///
+/// # Errors
+///
+/// The count or the lots do not read.
+pub(crate) fn lots_of_goods(
+    ctx: &impl Reads,
+    hold: EndpointRef,
+    goods: &BTreeSet<CanonicalId>,
+) -> Result<LotLines, String> {
+    let (_, inventory) = handles(ctx.world()).ok_or(HOLD_DARK)?;
+    let held = lots_at(ctx, &inventory, hold)?.into_iter();
+    Ok(held
+        .filter(|lot| goods.contains(lot.commodity()))
+        .map(|lot| (lot.id(), lot.commodity().clone(), lot.quantity()))
+        .collect())
 }
 
 /// **Whether a part lot may go into a build** (doc 38a/b F-07): its provenance reads, it was

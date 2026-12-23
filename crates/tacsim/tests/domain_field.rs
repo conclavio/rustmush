@@ -15,6 +15,8 @@
 //! <module>::<fn> -- --exact`. Sweeps run under nextest, one process per test; under plain
 //! multi-threaded `cargo test` these modules share one process and its statics.
 
+#[path = "support/bay_gates.rs"]
+mod bay_gates;
 #[path = "support/field/claim_rig.rs"]
 mod claim_rig;
 #[path = "support/field/custody_rig.rs"]
