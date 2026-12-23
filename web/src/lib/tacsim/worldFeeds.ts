@@ -6,12 +6,13 @@
 import { fmtDuration } from "../render";
 import { gateButton, type FeedParams, type GateButton } from "../stores/portFeeds.svelte";
 
+export { CONTACTS_FEED } from "../stores/unit.svelte";
+
 export const NETWORK_FEED = "port.network";
 export const OPERATIONS_FEED = "port.operations";
 export const FINANCE_FEED = "port.finance";
 export const SCENES_FEED = "scenes";
 export const INTEL_FEED = "intel";
-export const CONTACTS_FEED = "tactics.contacts";
 
 /** A sender finds the answer to an order among the finished ones. */
 export const EVERY_ENVELOPE: FeedParams = { include_terminal_envelopes: true };
