@@ -359,6 +359,27 @@ no query, because a draft does not fit in 256 bytes.
 destination, with a full, an empty and a short-fueled ship, `can_depart` is what `+ship/undock` then does. In
 `orders.rs`, a run of 16 with a bad last order leaves the plan as it was.
 
+**Built, with these differences:**
+- `via_options` stands in `destinations` of the header, a list of the ports that she can clear for. CL.34 needs that
+  list to hold no table of ports in a client, and no feed had it.
+- `can_depart` runs `prepare_departure` itself, which reads through `&impl Reads` now, down to
+  `depart_ineligible` in `mush-sim`. So the verdict is the departure up to its first write.
+- `home_leg_burn_t` is `home_leg`, an object with the leg at an empty and at a full hold.
+- `throttle_that_fits` counts what is aboard, and not a full tank.
+- The act is a verb, `+ship/order file`, with `+ship/order check` for the total before it. **The typed request is not
+  built.** It needs an arm of its own in `InvokeResult`, and the terminal matches that type without a wildcard in
+  `app.rs` and `market.rs`, which another lane held. Instead the connection that sent the verb gets the typed answer
+  as a pushed frame, `port.plan`. `draft_cmd` in `T/port/draft.rs` is where a request would call.
+- A plan is added behind the orders that stand on the sailing plan. `rev=` keeps it from being filed twice, and
+  `from=` from being filed for a ship that has left.
+- A whole plan is refused also for a `fill` with no departure behind it, and for a good that she has no place for.
+- An order that was filed after `+ship/undock` was shown at the port she was leaving, with a forecast from its board.
+  The port runs it at the next one. `+ship/orders`, `+ship/plan` and `port.fleet` say so now.
+- The story of the query is in `domain_world/voyage.rs`, beside the departures that it repeats.
+
+**No mark for `panel.changed`:** a passage is as old as the frame, as the sky and the hold move under it. What a filed
+plan changes goes through `put_orders`, which CL.21 names.
+
 ### 3.5 CL.22 — the bay (`port.industry`, `bay`)
 
 This is the largest server unit. The checks of the bay's acts sit inside the acts. Functions are in

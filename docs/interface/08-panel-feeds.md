@@ -13,7 +13,10 @@ to obey. A test holds the keys and the kinds of value in each file to the frame 
 today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of is in seven more files, each with only the sections it is about:
+A sixth feed, `port.passage`, and the frame `port.plan` follow the same rules where they can.
+[Their own section](#a-voyage-before-it-is-filed) says how a client asks for them.
+
+What that captain has none of is in more files, each with only what it is about:
 
 | File | Shows |
 | --- | --- |
@@ -21,6 +24,10 @@ What that captain has none of is in seven more files, each with only the section
 | `port_fleet_plan.json` | A sailing plan that has not begun, with what each of its trades would do |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
+| `port_passage.json` | A voyage from Stickney to Ceres before it is filed |
+| `port_passage_site.json` | One to a mining site, with the leg home, that she cannot leave on |
+| `port_plan.json` | A sailing plan of three orders that is checked, with what its buys can spend |
+| `port_plan_refused.json` | One with two orders that cannot be filed |
 | `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
 | `port_operations_salvage.json` | A hull under tow in space, with a salvage claim filed on her |
 | `port_network_operator.json` | The relays to a reader who acts for the organization that operates them: `representation`, and the `endpoints` of each link |
@@ -225,6 +232,75 @@ stop, or after a step that would hold. It is null for every step in three cases:
 
 A plan holds `max_step_count` steps. When it is full, a new step takes the place of a finished one, and
 is refused when there is none.
+
+## A voyage before it is filed
+
+### Asking what it takes
+
+`port.passage` answers for the ship that `+ship` acts on, at the load that she has. It has no `sections`.
+Its parameters are `to`, the `venue` word of a port or the name of a place in open space, `via`, a place on
+the way, and `throttle`, from 250 to 1000. Each is read as `+ship/undock` reads it. Beside the usual keys
+the header has:
+
+| Key | Meaning |
+| --- | --- |
+| `hull_id`, `hull_name` | The ship, or null when the player has none |
+| `from` | The port where she lies |
+| `destinations` | The ports that she can clear for from there, a plain array. `is_site` says that one is a mining site. `via_options` are the places that `via` takes on the way. Empty when she is at no port |
+| `refused_text` | Why there is no `passage`: the line with which `+ship/plan` refuses, or that the player asks too often |
+| `ask_again_utc` | The second from which a player who asked too often gets an answer again, else null |
+
+**Take the list of ports from `destinations`,** and hold none in the client. Without `to` the answer is this
+header alone, and that is not limited. A passage takes work, so a player gets one 8 times at once and then
+once in 2 seconds.
+
+`passage` has the figures that `+ship/plan` prints. A captain who stands ashore gets them too, counted as
+aboard, because fuel is bought there.
+
+| Key | Meaning |
+| --- | --- |
+| `can_depart`, `depart_blocked_text` | Whether `+ship/undock` with the same words takes her now, or the line with which it refuses. It is the departure's own check. From ashore it is always false |
+| `plan_blocked_text` | Why there are no figures, for instance a rig that is out or a hold that is too heavy. Those that need a plan are then null |
+| `route`, `waypoints`, `throttle_permille` | The way she would take, the places that she calls at before the end, and the throttle. For a place in open space the server may choose a lower one than was asked |
+| `burn_t`, `crew_days`, `total_ic_secs`, `arrival_ic` | The fuel, the provisions and the time |
+| `home_leg` | For a mining site: what the departure holds back for the leg home, since nothing is sold there. `laden` in it is that leg with `cargo_t` tonnes of ore, which is not held back. It is null for a ship that takes no ore, and its figures are null when she could not lift with it |
+| `tank_t`, `tank_needed_t`, `tank_short_t` | What is in the tank, what this voyage needs with the leg home, and what is missing |
+| `stores_crew_days`, `stores_needed_crew_days`, `stores_short_crew_days` | The same for the locker |
+| `payload_kg`, `max_payload_kg` | Her load and the most she may leave with |
+| `throttle_that_fits` | The highest throttle at which **what is aboard** is enough, with the passage at it. Null when it is enough as asked, when no throttle fits, and for a place in open space |
+| `duty_estimate_minor` | The duty at Kirkwood on what is aboard, or null when none is due |
+| `room` | For each good that the other port deals in, how many units still fit in her, and in `cut_by_text` what stops more. The goods are those of the daily bulletin, with no price. The bulletin in `port.trade` has the prices |
+
+### Filing a plan whole
+
+`+ship/order file <order>; <order>; …` files up to 16 orders together, or none. `+ship/order check` takes the
+same and files nothing. Both are typed commands and not queries: they are the player's own act, and a plan
+does not fit in the 256 bytes of a query. Send no plan one order at a time, because a half-filed plan sails.
+
+The player reads lines. **The connection that sent the command also gets one frame named `port.plan`.**
+Nothing else sends it, and a query for it gets no frame.
+
+| Key | Meaning |
+| --- | --- |
+| `act` | `"file"` or `"check"` |
+| `filed` | Whether the orders are on the plan now. All of them are, or none |
+| `refused_text` | Why the plan as a whole is refused, or null |
+| `refused_count` | How many of the orders are refused |
+| `orders` | A row for each order, in the order in which they were sent. `number` counts from 1, `typed_text` is what was sent, and `refused_text` is why this one is refused. `what` and `forecast` are those of a step in `port.fleet`. `id` is its number on the sailing plan once it is filed. Only a check has forecasts |
+| `act_kind` | `"spending"` when a buy is among them, else `"plain"` |
+| `most_minor` | The most that the buys with a price limit can pay, all together, or null when none has a limit. A `fill` counts as a full tank or locker. Each row has its own |
+| `unlimited_buy_count` | How many buys have no `max=`. They pay what the board asks, and are not in `most_minor` |
+| `rev` | The revision of the sailing plan |
+| `from` | The port where the first of these orders runs |
+
+**A plan that spends takes a second press.** Send the check, show `most_text`, how many buys have no limit and
+the forecasts, and file on the second press. A plan that is `"plain"` can be filed at once. The fuel of a
+departure is bought by a buy, and a duty is in `port.passage`, so neither is in the total.
+
+**Send `rev=` and `from=` with every plan that a button files**, before the first order, with the `rev` and the
+`venue` of `from` that the check gave: `+ship/order file rev=4 from=ceres buy …; depart …`. The first refuses a
+plan that was filed already, or one made before somebody changed the plan. The second refuses one that was
+made for a port that the ship has left.
 
 ## Rigs and salvage
 
