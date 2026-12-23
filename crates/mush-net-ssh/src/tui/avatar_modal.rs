@@ -171,6 +171,8 @@ const OUTFITS: [(&str, Option<&str>); 6] = [
 ];
 /// The outfit that shows the player's own two colors.
 const CUSTOM_OUTFIT: u8 = 5;
+/// The trim of every other outfit.
+const PLAIN_TRIM: &str = "b6cadc";
 
 const HAIR_COLOR_LABELS: [&str; 12] = [
     "Obsidian", "Espresso", "Chestnut", "Auburn", "Copper", "Blonde", "Silver", "Frost", "Cyan",
@@ -259,6 +261,16 @@ impl AvatarProfile {
             .get(usize::from(self.outfit))
             .and_then(|(_, hex)| *hex)
             .unwrap_or(&self.primary_hex)
+    }
+
+    /// The color of its trim: a plain one, or the player's own in the custom outfit.
+    #[must_use]
+    pub fn trim_hex(&self) -> &str {
+        if self.outfit == CUSTOM_OUTFIT {
+            &self.accent_hex
+        } else {
+            PLAIN_TRIM
+        }
     }
 
     /// Serialize into canonical `v1:...` wire format accepted by `+avatar/set`.
@@ -496,7 +508,7 @@ impl AvatarModalState {
         }
     }
 
-    /// Return `(suit color, accent color)` for the local player's avatar (if customized or loaded).
+    /// Return `(suit color, trim color)` for the local player's avatar (if customized or loaded).
     #[must_use]
     pub fn self_tint_hex(&self) -> Option<(&str, &str)> {
         if self.self_id.is_none() && self.room_avatars.is_empty() && !self.open {
@@ -507,15 +519,20 @@ impl AvatarModalState {
         } else {
             &self.saved_self
         };
-        Some((src.suit_hex(), src.accent_hex.as_str()))
+        Some((src.suit_hex(), src.trim_hex()))
     }
 
-    /// Build a `(actor_id -> (suit color, accent color))` tint map for `PortWalkState`.
+    /// Build a `(actor_id -> (suit color, trim color))` tint map for `PortWalkState`.
     #[must_use]
     pub fn room_tints(&self) -> HashMap<String, (String, String)> {
         self.room_avatars
             .iter()
-            .map(|(k, p)| (k.clone(), (p.suit_hex().to_owned(), p.accent_hex.clone())))
+            .map(|(k, p)| {
+                (
+                    k.clone(),
+                    (p.suit_hex().to_owned(), p.trim_hex().to_owned()),
+                )
+            })
             .collect()
     }
 
@@ -932,9 +949,15 @@ mod tests {
             modal.apply_keyframe(&json!({
                 "self_id": "#1", "self_avatar": saved, "avatars": { "#2": saved },
             }));
-            let suit = look["picture"]["suit"].as_str().expect("suit");
-            assert_eq!(modal.self_tint_hex().map(|(suit, _)| suit), Some(suit));
-            assert_eq!(modal.room_tints()["#2"].0, suit);
+            let color = |of: &str| look["picture"][of].as_str().expect("a color");
+            let (suit, trim) = (color("suit"), color("trim"));
+            assert_eq!(modal.self_tint_hex(), Some((suit, trim)), "{saved}");
+            let theirs = &modal.room_tints()["#2"];
+            assert_eq!(
+                (theirs.0.as_str(), theirs.1.as_str()),
+                (suit, trim),
+                "{saved}"
+            );
         }
         for refused in rows("refused") {
             let raw = refused.as_str().expect("text");

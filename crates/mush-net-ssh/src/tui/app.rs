@@ -4223,9 +4223,8 @@ impl TuiApp {
             if let Some(msg) = out.close_notice {
                 self.push_local_line(&msg);
             }
-            if let Some(prefill) = out.prefill_input {
-                self.mode = Mode::Input;
-                self.line.set(&prefill);
+            if let Some(command) = out.prefill_input {
+                self.fill_with_command(command);
             }
             self.port_walk.observe_avatar_tints(
                 self.avatar_modal.self_tint_hex(),
@@ -9618,9 +9617,7 @@ impl TuiApp {
         &self.chat_offers
     }
 
-    /// Put the command of offer chip `idx` in the box and send nothing (Q-53-6). What was typed,
-    /// and a kept draft, go to the history as they would have been sent, so Up brings them back.
-    /// The sticky mode goes off, or the command would be spoken aloud.
+    /// Put the command of offer chip `idx` in the box and send nothing (Q-53-6).
     fn fill_from_chat_offer(&mut self, idx: usize) {
         let Some(command) = self.chat_offers.get(idx).map(|o| o.command.clone()) else {
             return;
@@ -9630,6 +9627,13 @@ impl TuiApp {
             self.push_local_line("Answer the prompt first. The offer stays.");
             return;
         }
+        self.fill_with_command(command);
+    }
+
+    /// Put a whole command in the box. What was typed, and a kept draft, go to the history as they
+    /// would have been sent, so Up brings them back. The sticky mode goes off, or the command would
+    /// be spoken aloud.
+    fn fill_with_command(&mut self, command: String) {
         // An unedited history entry is in the history already.
         let typed = (!self.line.is_history_unedited()).then(|| self.line.text());
         for text in [self.draft.take(), self.line.set_aside(), typed]
@@ -22732,6 +22736,20 @@ mod tests {
         assert!(typed.submit.is_empty());
         assert!(!app.avatar_modal.open);
         assert_eq!(app.input_text(), "@desc me=A scar.");
+
+        // In Say mode it is still a command, and the room does not hear it. A draft goes to the history.
+        app.feed_input(b"\x1b");
+        app.feed_input(b"\r\x15\x10hold on");
+        app.feed_input(b"\x1b");
+        assert_eq!(
+            (app.sticky(), app.draft()),
+            (StickyMode::Say, Some("hold on"))
+        );
+        app.feed_input(b"\x06d\x1b[A");
+        assert_eq!(app.input_text(), "say hold on");
+        app.feed_input(b"\x1b[B");
+        let sent = app.feed_input(b"\r");
+        assert_eq!(sent.submit, ["@desc me=A scar."]);
     }
 
     /// B-376: a chat line opened over the docking picture ends the held thrust, although the
