@@ -4967,6 +4967,26 @@ fn sfr5_chartered_dray_p_buys_licence_matches_velocity_in_pallas_mines_into_stow
         ping_staked.contains("your claim"),
         "Block C now held by Pilot: {ping_staked}"
     );
+    // B-422: a pulled frame cannot read the claim, so it says nothing of who holds the rock. The
+    // frame that a command sends can.
+    let block_c = |holo: &serde_json::Value| {
+        let rocks = holo["contacts"].as_array().expect("the contacts");
+        let rock = rocks.iter().find(|rock| rock["id"] == "C").expect("rock C");
+        (rock["tenure_kind"].clone(), rock["contestable"].clone())
+    };
+    let pulled = query_space_panel(&mut rig.tw, pilot_actor, tacsim::space::HOLOTANK_FEED);
+    assert_eq!(block_c(&pulled), Default::default(), "{pulled}");
+    let sent = rig.tw.run(pilot_actor, "+helm/status");
+    let sent = sent
+        .iter()
+        .find_map(|(_, event)| match event {
+            OutputEvent::Panel { feed, data, .. } if feed == tacsim::space::HOLOTANK_FEED => {
+                Some(data)
+            }
+            _ => None,
+        })
+        .expect("the frame sent to the crew");
+    assert_eq!(block_c(sent), ("yours".into(), false.into()), "{sent}");
 
     // Within the 30-IC-day contest window, `rival_actor` contests Block C (`+mine/contest C`).
     let contest_out = run(&mut rig.tw, rival_actor, "+mine/contest C");
