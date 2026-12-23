@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // Review T-3, B-01, B-25, B-26, B-28: Live component & store-routing test suite for TacsimSquadModal.
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
@@ -264,6 +266,11 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     sendSys("Invitations:");
     sendSys("  777 Spoofed Squad — from Attacker (+party/accept 777 or +party/decline 777)");
     expect(app.tacsim.squadAndLog.invitations).toEqual([]);
+  });
+
+  it("every card has a frame, and only an invitation has the green one", () => {
+    const style = readFileSync(resolve(process.cwd(), "src/components/TacsimSquadModal.svelte"), "utf8").split("<style>")[1]!;
+    expect(style).toMatch(/\n  \.sq-card \{[^}]*border: 1px solid[^}]*padding:[^}]*gap:/);
   });
 
   it("Q-53-30: the black box and the relay receipts are asked for by a press, and show as the server wrote them", async () => {

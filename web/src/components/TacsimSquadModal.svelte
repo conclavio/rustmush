@@ -2091,7 +2091,16 @@
     gap: 9px;
   }
 
-  .sq-card,
+  .sq-card {
+    background: rgba(15, 29, 46, 0.8);
+    border: 1px solid rgba(112, 174, 216, 0.22);
+    border-radius: 8px;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
   .sq-card.invite {
     border-color: rgba(96, 232, 198, 0.56);
     background: rgba(16, 44, 52, 0.76);
