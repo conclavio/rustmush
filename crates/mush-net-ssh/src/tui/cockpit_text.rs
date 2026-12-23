@@ -1737,9 +1737,7 @@ mod tests {
             hulk.clone(),
         );
         assert!(
-            row.contains(
-                "Free flight to Ceres Halo (ceres_halo) (intercept)  Seat:helm  Clamp:#42"
-            ),
+            row.contains("Seat:helm  Clamp:#42  Free flight (intercept) to Ceres Halo"),
             "{row}"
         );
         let row = flight(
@@ -1749,12 +1747,12 @@ mod tests {
             hulk,
         );
         assert!(
-            row.contains("Passage to Ceres Freeport  Seat:helm  Tow:#42"),
+            row.contains("Seat:helm  Tow:#42  Passage to Ceres Freeport"),
             "{row}"
         );
         // A passenger holds no station and is told of neither guidance nor autopilot.
         let row = flight("bubble", Value::Null, Value::Null, Value::Null);
-        assert!(row.contains("In a bubble  Seat:none"), "{row}");
+        assert!(row.contains("Seat:none  In a bubble"), "{row}");
     }
 
     /// B-215 and B-220: the strip shows every fault the ship carries, with a patch's time, and

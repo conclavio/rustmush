@@ -250,10 +250,11 @@ impl SpaceBridge {
         !matches!(self.mode.as_str(), "" | "free_flight")
     }
 
-    /// What the ship is doing and who the player is on her bridge, or `None` before a frame.
+    /// Who the player is on the bridge and what the ship is doing, or `None` before a frame. The
+    /// name of the place comes last, because the strip is cut at its right end.
     #[must_use]
     pub fn text(&self) -> Option<String> {
-        let mut text = match self.mode.as_str() {
+        let mode = match self.mode.as_str() {
             "docked" => "Docked",
             "passage" => "Passage",
             "free_flight" => "Free flight",
@@ -261,22 +262,19 @@ impl SpaceBridge {
             "bubble" => "In a bubble",
             "adrift" => "Adrift",
             _ => return None,
-        }
-        .to_string();
-        if let Some(to) = &self.autopilot {
-            text.push_str(&format!(" to {to}"));
-        }
-        if let Some(mode) = &self.guidance {
-            text.push_str(&format!(" ({mode})"));
-        }
-        text.push_str(&format!(
-            "  Seat:{}",
-            self.seat.as_deref().unwrap_or("none")
-        ));
+        };
+        let mut text = format!("Seat:{}", self.seat.as_deref().unwrap_or("none"));
         if let Some(hull) = &self.tow {
             text.push_str(&format!("  Tow:{hull}"));
         } else if let Some(hull) = &self.clamp {
             text.push_str(&format!("  Clamp:{hull}"));
+        }
+        text.push_str(&format!("  {mode}"));
+        if let Some(guidance) = &self.guidance {
+            text.push_str(&format!(" ({guidance})"));
+        }
+        if let Some(to) = &self.autopilot {
+            text.push_str(&format!(" to {to}"));
         }
         Some(text)
     }
