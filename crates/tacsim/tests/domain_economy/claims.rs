@@ -1523,14 +1523,24 @@ fn tenure_read(rig: &mut Rig, walker: ObjId, who: ObjId, entry: &str, site: &str
         .collect();
     assert_eq!(tenure_under(&fed.join("\n"), site), line, "the feed's copy");
     let ground = feed_frame(rig, who, "body.ground", json!({}));
-    let word = ground["ground"]["sites"]
+    let row = ground["ground"]["sites"]
         .as_array()
         .expect("the ground's sites")
         .iter()
         .find(|row| row["entry"] == json!(entry))
-        .and_then(|row| row["tenure"].as_str())
-        .unwrap_or_else(|| panic!("{entry}'s ground row: {ground}"))
-        .to_owned();
+        .unwrap_or_else(|| panic!("{entry}'s ground row: {ground}"));
+    let word = row["tenure"].as_str().expect("the tenure").to_owned();
+    // The word's numbers, as data.
+    let count = |kind: &str| -> u64 {
+        let of_kind = |part: &str| {
+            let (n, what) = part.split_once(' ')?;
+            what.starts_with(kind).then(|| n.parse::<u64>().ok())?
+        };
+        word.split("; ").filter_map(of_kind).sum()
+    };
+    for kind in ["commons", "open", "claimed", "held"] {
+        assert_eq!(row[format!("{kind}_block_count")], count(kind), "{row}");
+    }
     assert_eq!(
         line,
         tacsim::port::site::TENURE_LINE.replace("{parts}", &word),

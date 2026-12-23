@@ -46,8 +46,9 @@ Rust structs, so a set of types would be a second copy that nothing compares wit
 sample files are the contract.
 
 The feeds that clients already read are older than this page and do not follow all of it.
-[The last section](#porttrade) says where `port.trade`, the nearest of them, differs. The others are
-not covered here.
+[The last section](#porttrade) says where `port.trade`, the nearest of them, differs, and
+[the one before it](#sitemap-and-bodyground) what to read in the frames of the quarry in place of their
+text. The others are not covered here.
 
 ## Asking
 
@@ -497,6 +498,18 @@ them.
 
 A frame that is too large even with every list empty is refused with one line, such as
 `Port fleet payload too large.`
+
+## site.map and body.ground
+
+These two frames are maps, with rules of their own. Beside their lines of text they have what a client
+used to read out of them:
+
+| Frame | Where | Keys |
+| --- | --- | --- |
+| `site.map` | A row of `site.rigs` | `hopper_kg` and `hopper_capacity_kg`, both null when the hopper does not read |
+| | A row of `site.readings` | `family`, a word that the `family` parameter takes, and `grade`, which is `"lean"`, `"fair"` or `"rich"`. A field can read two words, with the truth one of them: `grade_low` is then the worse one, which can be `"barren"`, and otherwise the same |
+| | A row of `site.ground` | `number`, which `+tv/<slot> pickup` and `+tv/<slot> scrap` take. Null for a wreck, and for what is only remembered |
+| `body.ground` | A row of `ground.sites` | `passage_ic_secs`, `passage_burn_t` and `passage_loaded` (at the player's own load, or empty), null when no passage is planned. `best_family`, `best_grade` and `best_grade_low` of the player's best reading, where `best_grade` can also be `"barren"`, and null means that they have none. `open_block_count`, `commons_block_count`, `claimed_block_count` and `held_block_count`, 16 in all |
 
 ## port.trade
 

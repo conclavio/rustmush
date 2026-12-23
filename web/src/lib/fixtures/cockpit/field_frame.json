@@ -892,6 +892,8 @@
     ],
     "charge_pct": 82,
     "hopper": "0.4 of 2 t",
+    "hopper_kg": 400,
+    "hopper_capacity_kg": 2000,
     "act": null,
     "leg": null,
     "line": "Rig 1: (6, 4), charge 82 %, hopper 0.4 of 2 t.",

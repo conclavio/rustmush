@@ -45,7 +45,7 @@ use crate::pack::{LocationDef, PackEntry, RulesPack};
 use crate::port::chart::{CHART_NOWHERE, Vantage, hours_text, plan_at};
 use crate::port::chart_panel::run_length;
 use crate::port::site_map::{
-    BestReading, MAX_LINE_COLUMNS, SurfaceReads, best_reading, family_param, family_params,
+    BestReading, Grade, MAX_LINE_COLUMNS, SurfaceReads, best_reading, family_param, family_params,
 };
 use crate::store::TacsimStore;
 use crate::surface::geology::{OreFamily, PROVINCE_COLUMNS, PROVINCE_ROWS, Word, province_word};
@@ -429,12 +429,15 @@ pub(crate) fn ground_frame(
         // The site the hull stands at has no passage to itself: its line says where you are
         // and nothing more (`GROUND_SITE_LINE_UNPLANNED`'s form with `GROUND_HERE`), never "no
         // passage from" the very place it names.
+        // The passage's seconds and tonnes, beside its words.
+        let mut figures: Option<(i64, u64)> = None;
         let passage: Option<String> = match (vantage, &dests) {
             _ if here => None,
             (Some(v), Some(dests)) => Some(match dests.iter().find(|d| d.venue == mark.venue) {
                 None => GROUND_NO_PASSAGE.replace("{port}", &crate::port::coop::port_name(v.def)),
                 Some(dest) => match plan_at(v, dest, v.payload_kg, now) {
                     Ok(plan) => {
+                        figures = Some((plan.total_s, plan.burn_t));
                         let form = if v.loaded {
                             GROUND_PASSAGE_LOADED
                         } else {
@@ -450,20 +453,23 @@ pub(crate) fn ground_frame(
         };
         let survey = crate::port::site::survey_words(w, pack, &mark.location);
         // The site's tenure from its block records (doc 20 cut SM.10, lead note 0a).
-        let tenure =
-            crate::port::claims::tenure_parts_now(w, reads, pack, &mark.entry, &mark.site, now);
+        let counts = crate::port::claims::tenure_now(w, reads, &mark.entry, &mark.site, now);
+        let tenure = counts.words(pack);
         let row = reads.chart(actor, &mark.entry)?;
-        let (best, dark) = match crate::surface::chart::site_context(w, &mark.entry) {
-            Ok(site) => (
-                match best_reading(&site, row.as_ref()) {
-                    BestReading::None => None,
-                    BestReading::Barren => Some("barren".to_owned()),
-                    BestReading::Pocket(text) | BestReading::Field(text) => Some(text),
-                },
-                false,
-            ),
-            Err(_) => (None, row.is_some()),
+        let (best, words, dark) = match crate::surface::chart::site_context(w, &mark.entry) {
+            Ok(site) => match best_reading(&site, row.as_ref()) {
+                BestReading::None => (None, [None; 3], false),
+                BestReading::Barren => {
+                    let barren = Some(Word::Barren.name());
+                    (Some("barren".to_owned()), [None, barren, barren], false)
+                }
+                BestReading::Pocket(text, grade) | BestReading::Field(text, grade) => {
+                    (Some(text), Grade::words(Some(grade)), false)
+                }
+            },
+            Err(_) => (None, [None; 3], row.is_some()),
         };
+        let [best_family, best_grade, best_grade_low] = words;
         let lat = lat_text(mark.marker.lat_mdeg);
         let lon = lon_text(mark.marker.lon_mdeg);
         let head = match &passage {
@@ -501,9 +507,19 @@ pub(crate) fn ground_frame(
                 "lon_mdeg": mark.marker.lon_mdeg,
                 "survey": survey,
                 "tenure": tenure,
+                "open_block_count": counts.open,
+                "commons_block_count": counts.commons,
+                "claimed_block_count": counts.claimed,
+                "held_block_count": counts.held.values().sum::<usize>(),
                 "passage": passage,
+                "passage_ic_secs": figures.map(|(secs, _)| secs),
+                "passage_burn_t": figures.map(|(_, burn)| burn),
+                "passage_loaded": figures.and(vantage).map(|v| v.loaded),
                 "here": here,
                 "best": best,
+                "best_family": best_family,
+                "best_grade": best_grade,
+                "best_grade_low": best_grade_low,
                 "dark": dark,
                 // The list's own words for the viewer's readings there, unindented — so a
                 // screen shows the server's sentence (none, barren, dark or the best), never

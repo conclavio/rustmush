@@ -1533,6 +1533,44 @@ pub(crate) fn field_family_text(
     })
 }
 
+/// **How good a reading is, as data**: the family it reads, and its word. A field on regolith reads
+/// two words, with the truth one of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Grade {
+    family: OreFamily,
+    low: Word,
+    high: Word,
+}
+
+impl Grade {
+    /// One word for one family.
+    const fn exact(family: OreFamily, word: Word) -> Grade {
+        Grade {
+            family,
+            low: word,
+            high: word,
+        }
+    }
+
+    /// A field's reading of one family; `None` when nothing came back.
+    const fn of_field(family: OreFamily, reading: FieldReading) -> Option<Grade> {
+        match reading {
+            FieldReading::Exact(word) => Some(Grade::exact(family, word)),
+            FieldReading::Band(low, high) => Some(Grade { family, low, high }),
+            FieldReading::NoReturn => None,
+        }
+    }
+
+    /// Its three values: the family, the better word and the worse one.
+    pub(crate) fn words(grade: Option<Grade>) -> [Option<&'static str>; 3] {
+        [
+            grade.map(|grade| family_param(grade.family)),
+            grade.map(|grade| grade.high.name()),
+            grade.map(|grade| grade.low.name()),
+        ]
+    }
+}
+
 /// **The viewer's best reading of one site** (doc 20 cut SM.9; §1 beat 2, §3.1's ground chart),
 /// from their own row only.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1542,10 +1580,10 @@ pub(crate) enum BestReading {
     /// Every pocket and field read is barren.
     Barren,
     /// `"{addr} {word} {family label}"`, e.g. "C117 rich metals" — the richest sounded pocket.
-    Pocket(String),
+    Pocket(String, Grade),
     /// A field's family text, e.g. "C-NW fair–rich metals (5–16 pockets)" — only when no
     /// ore-bearing pocket is sounded.
-    Field(String),
+    Field(String, Grade),
 }
 
 /// **The viewer's best reading of `site`** (doc 20 cut SM.9; the brief's 3.2, decision D14):
@@ -1600,11 +1638,13 @@ fn best_of_in(scheme: Scheme, sounded: &[Sounded], scanned: &[Scanned]) -> BestR
             }
         }
     }
-    if let Some((_, _, _, _, text)) = pocket {
-        return BestReading::Pocket(text);
+    if let Some((word, rank, _, _, text)) = pocket {
+        let family = OreFamily::ALL.into_iter().nth(rank);
+        let grade = Grade::exact(family.unwrap_or(OreFamily::Metals), word);
+        return BestReading::Pocket(text, grade);
     }
     // (upper word, exact, family rank, field order) — the richest, exact first.
-    let mut field: Option<(Word, bool, usize, Option<u8>, String)> = None;
+    let mut field: Option<(Word, bool, usize, Option<u8>, BestReading)> = None;
     let mut read_any = !sounded.is_empty();
     for s in scanned {
         if s.footing == Footing::Ice {
@@ -1616,11 +1656,14 @@ fn best_of_in(scheme: Scheme, sounded: &[Sounded], scanned: &[Scanned]) -> BestR
             let Some(text) = field_family_text(s, family, scheme) else {
                 continue;
             };
-            let (upper, exact) = match s.readings.get(rank) {
-                Some(FieldReading::Exact(word)) => (*word, true),
-                Some(FieldReading::Band(_, high)) => (*high, false),
-                Some(FieldReading::NoReturn) | None => continue,
+            let Some(grade) = s
+                .readings
+                .get(rank)
+                .and_then(|reading| Grade::of_field(family, *reading))
+            else {
+                continue;
             };
+            let (upper, exact) = (grade.high, grade.low == grade.high);
             let better = field.as_ref().is_none_or(|(w, e, r, i, _)| {
                 (
                     upper,
@@ -1635,12 +1678,13 @@ fn best_of_in(scheme: Scheme, sounded: &[Sounded], scanned: &[Scanned]) -> BestR
                 )
             });
             if better {
-                field = Some((upper, exact, rank, index, text));
+                let best = BestReading::Field(text, grade);
+                field = Some((upper, exact, rank, index, best));
             }
         }
     }
     match field {
-        Some((_, _, _, _, text)) => BestReading::Field(text),
+        Some((_, _, _, _, best)) => best,
         None if read_any => BestReading::Barren,
         None => BestReading::None,
     }
@@ -2138,12 +2182,14 @@ pub(crate) fn site_map_frame(
         // Doc 20 cut SM.9 (the brief's 3.3 item 6): the row's target, taken here (never parsed
         // out of `text`), and its words as the readings line joins them.
         let line = reading_line(&text, m, &dir);
+        let [family, grade, grade_low] = Grade::words(Some(Grade::exact(family, class)));
         readings.push((
             m,
             text.clone(),
             json!({
                 "text": text, "cell": [cell.0, cell.1], "m": m, "dir": dir,
                 "target": addr, "line": line,
+                "family": family, "grade": grade, "grade_low": grade_low,
             }),
         ));
     }
@@ -2155,12 +2201,16 @@ pub(crate) fn site_map_frame(
         let (m, dir) = bearing_words(reference, cell);
         let target = scheme.field_name(s.field.0, s.field.1).unwrap_or_default();
         let line = reading_line(&text, m, &dir);
+        let reading = s.readings.get(usize::from(family.code()));
+        let grade = reading.and_then(|reading| Grade::of_field(family, *reading));
+        let [family, grade, grade_low] = Grade::words(grade);
         readings.push((
             m,
             text.clone(),
             json!({
                 "text": text, "cell": [cell.0, cell.1], "m": m, "dir": dir,
                 "target": target, "line": line,
+                "family": family, "grade": grade, "grade_low": grade_low,
             }),
         ));
     }
@@ -2516,8 +2566,8 @@ fn rig_row(
     let pool_unit = tv::pool_unit(w);
     let read = |endpoint: EndpointRef, good: &CanonicalId| reads.pool(endpoint, good);
     let charge = tv::rig_charge_pct(w, lease.tv, record, now);
-    let hopper = tv::hopper_load_with(w, lease.tv, pool_unit.as_ref(), &read)
-        .map_or_else(|_| "?".to_owned(), |(kg, cap)| tv::hopper_text(kg, cap));
+    let load = tv::hopper_load_with(w, lease.tv, pool_unit.as_ref(), &read).ok();
+    let hopper = load.map_or_else(|| "?".to_owned(), |(kg, cap)| tv::hopper_text(kg, cap));
     let act = record.and_then(|record| record.act.as_ref());
     let mut moving = false;
     // Only an act on this very site carries its leg here — [`place_of`]'s own rule (a leg on
@@ -2575,6 +2625,8 @@ fn rig_row(
             "cell": cell.map(|(x, y)| json!([x, y])),
             "charge_pct": charge,
             "hopper": hopper,
+            "hopper_kg": load.map(|(kg, _)| kg),
+            "hopper_capacity_kg": load.map(|(_, capacity)| capacity),
             "act": act.map(|act| json!({ "kind": act.kind.word(), "due_ic": act.due_ic })),
             "leg": leg,
             "line": line,
@@ -2659,7 +2711,7 @@ fn ground_rows(
                 crate::surface::site_record::KnownWhat::Crate => "cargo",
                 other => other.word(),
             };
-            let mut row = json!({ "what": what, "m": m, "dir": dir });
+            let mut row = json!({ "what": what, "m": m, "dir": dir, "number": thing.number });
             let mut words = reading_line(&thing.words, m, &dir);
             if !thing.now {
                 words.push_str(" (remembered)");
@@ -3583,7 +3635,10 @@ mod tests {
         )];
         assert_eq!(
             best_of(&[c117, c118], &fields),
-            BestReading::Pocket("C118 rich volatiles".to_owned()),
+            BestReading::Pocket(
+                "C118 rich volatiles".to_owned(),
+                Grade::exact(OreFamily::Volatiles, Word::Rich)
+            ),
             "the richest pocket, before any field"
         );
         // Equal words: the earlier family, then the lower pocket number.
@@ -3597,7 +3652,10 @@ mod tests {
         );
         assert_eq!(
             best_of(&[b, a], &[]),
-            BestReading::Pocket("C117 fair metals".to_owned())
+            BestReading::Pocket(
+                "C117 fair metals".to_owned(),
+                Grade::exact(OreFamily::Metals, Word::Fair)
+            )
         );
         // No ore-bearing pocket: the field speaks; an exact rich over a fair–rich band.
         let dud = pocket((36, 56), barren);
@@ -3628,9 +3686,19 @@ mod tests {
             ],
         );
         match best {
-            BestReading::Field(text) => assert!(text.contains("rich volatiles"), "{text}"),
+            BestReading::Field(text, grade) => {
+                assert!(text.contains("rich volatiles"), "{text}");
+                let words = Grade::words(Some(grade));
+                assert_eq!(words[..2], [Some("volatiles"), Some("rich")]);
+            }
             other => panic!("a field: {other:?}"),
         }
+        // A band has two words, the better one first.
+        let band = FieldReading::Band(Word::Fair, Word::Rich);
+        assert_eq!(
+            Grade::words(Grade::of_field(OreFamily::Metals, band)),
+            [Some("metals"), Some("rich"), Some("fair")]
+        );
         // Read, all barren: Barren. Ice only, or nothing: None.
         assert_eq!(
             best_of(

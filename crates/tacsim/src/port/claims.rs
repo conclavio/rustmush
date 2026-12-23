@@ -400,11 +400,50 @@ pub(crate) fn tenure_parts_now(
     site: &crate::port::def::SiteDef,
     now: i64,
 ) -> String {
+    tenure_now(w, reads, entry, site, now).words(pack)
+}
+
+/// A site's blocks, counted by who has them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TenureCounts {
+    /// Commons.
+    pub commons: usize,
+    /// Open to stake.
+    pub open: usize,
+    /// Under a player's claim.
+    pub claimed: usize,
+    /// Held, by the lane id of the organization.
+    pub held: BTreeMap<CanonicalId, usize>,
+}
+
+impl TenureCounts {
+    /// The counts in words.
+    pub(crate) fn words(&self, pack: &crate::pack::RulesPack) -> String {
+        let held = self.held.iter().map(|(id, n)| (id, *n)).collect();
+        crate::port::site::tenure_words(pack, self.commons, self.open, self.claimed, &held)
+    }
+}
+
+/// [`tenure_parts_now`] as numbers.
+pub(crate) fn tenure_now(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    entry: &CanonicalId,
+    site: &crate::port::def::SiteDef,
+    now: i64,
+) -> TenureCounts {
     use crate::port::def::Tenure;
-    let mut commons = 0_usize;
-    let mut open = 0_usize;
-    let mut claimed = 0_usize;
-    let mut held_ids: Vec<CanonicalId> = Vec::new();
+    let mut counts = TenureCounts::default();
+    let TenureCounts {
+        commons,
+        open,
+        claimed,
+        held,
+    } = &mut counts;
+    let mut hold = |id: CanonicalId| {
+        let n = held.entry(id).or_insert(0);
+        *n = n.saturating_add(1);
+    };
     for letter in crate::port::def::BLOCK_LETTERS {
         let live = reads
             .block_tenure(&BlockKey {
@@ -417,12 +456,12 @@ pub(crate) fn tenure_parts_now(
             .filter(|claim| claim.live(now));
         match live.as_ref().map(|claim| &claim.holder) {
             Some(PrincipalId::Object(_)) => {
-                claimed = claimed.saturating_add(1);
+                *claimed = claimed.saturating_add(1);
                 continue;
             }
             Some(PrincipalId::Organization(org)) => {
                 if let Some(id) = lane_org_id(w, org) {
-                    held_ids.push(id);
+                    hold(id);
                     continue;
                 }
             }
@@ -430,17 +469,12 @@ pub(crate) fn tenure_parts_now(
         }
         let block = site.block(letter);
         match (block.tenure, block.holder) {
-            (Tenure::Commons, _) => commons = commons.saturating_add(1),
-            (Tenure::Open, _) | (Tenure::Held, None) => open = open.saturating_add(1),
-            (Tenure::Held, Some(holder)) => held_ids.push(holder.clone()),
+            (Tenure::Commons, _) => *commons = commons.saturating_add(1),
+            (Tenure::Open, _) | (Tenure::Held, None) => *open = open.saturating_add(1),
+            (Tenure::Held, Some(holder)) => hold(holder.clone()),
         }
     }
-    let mut held: BTreeMap<&CanonicalId, usize> = BTreeMap::new();
-    for id in &held_ids {
-        let n = held.entry(id).or_insert(0);
-        *n = n.saturating_add(1);
-    }
-    crate::port::site::tenure_words(pack, commons, open, claimed, &held)
+    counts
 }
 
 /// An org's name by its lane id.
