@@ -384,6 +384,8 @@ namespace TacSim.Net
             DrainQueue(_handshakeOutbound);
             DrainQueue(_priorityOutbound);
             DrainQueue(_outbound);
+            // Not on `hello`: a request can go out on the new socket before it, and its answer still comes.
+            _portFeedAsks.Clear();
 
             long epoch = Interlocked.Increment(ref _sessionEpoch);
             ClearInboundQueues();
@@ -832,7 +834,6 @@ namespace TacSim.Net
                                 _advertisedPanels.Add(feed);
                         }
                     }
-                    _portFeedAsks.Clear();
                     PortFeeds.Connected();
                     SubscribeStandardPanels();
                     OnHelloReceived?.Invoke();

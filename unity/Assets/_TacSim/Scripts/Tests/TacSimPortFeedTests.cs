@@ -679,6 +679,32 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "port.trade" }, panels);
         }
 
+        [TestCase(null)]
+        [TestCase(TooFast)]
+        public void GivesAnAnswerToTheStoreAlone_WhenTheRequestWentOutBeforeHello(string refusal)
+        {
+            var panels = new List<string>();
+            var log = new List<string>();
+            _server.Client.OnPanelUpdated += (feed, _) => panels.Add(feed);
+            _server.Client.OnSystemLineReceived += log.Add;
+            // The socket is open while the server still attaches the player, so a request can go out first.
+            _server.Refusal = refusal;
+            Show("port.trade", "ship");
+            _server.Pass(GatherMs);
+            _server.Login("#7");
+            _server.Pass(RecordedPortServer.UsualLatencyMs);
+            Assert.AreEqual(1, _server.Asked.Count);
+            CollectionAssert.IsEmpty(panels);
+            CollectionAssert.IsEmpty(log);
+            Assert.AreEqual(PortSectionState.Loading, State("port.trade", "ship"));
+
+            _server.Refusal = null;
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(2, _server.Asked.Count);
+            Assert.IsFalse(Data("port.trade", "ship").Old);
+            CollectionAssert.IsEmpty(panels);
+        }
+
         [Test]
         public void ADeltaDoesNotAskForAWholePortFeed()
         {
