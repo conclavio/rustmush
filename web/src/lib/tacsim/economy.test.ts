@@ -427,7 +427,7 @@ import {
   PORT_TRADE_FEED,
   resolveSailingPlanTerminalPortId,
   TACSIM_CONTENT_FEED,
-} from "./trade";
+} from "./tradePlans";
 
 class FakeSocket implements WebSocketLike {
   readyState = 0;

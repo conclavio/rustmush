@@ -24,7 +24,7 @@ import {
   venueNamed,
   type GoodItemDef,
   type PricedUnits,
-} from "./trade";
+} from "./tradePlans";
 import {
   AUTONOMY_BAY_ACCESS_RE,
   AUTONOMY_CAPTIVE_ROW_RE,

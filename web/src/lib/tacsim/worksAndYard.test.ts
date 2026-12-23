@@ -53,7 +53,7 @@ import {
   SHIPPED_REFIT_PARTS,
   YARD_RECIPES,
 } from "./economy";
-import { BEFORE_WORKS_FEE, BULK_MATERIALS_ONLY } from "./trade";
+import { BEFORE_WORKS_FEE, BULK_MATERIALS_ONLY } from "./tradePlans";
 
 /** The server's own source, so a sentence that changes there fails here. */
 const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
