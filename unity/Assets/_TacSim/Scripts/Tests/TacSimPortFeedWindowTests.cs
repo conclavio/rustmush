@@ -532,6 +532,32 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ASceneThatThePlayerIsNotInSaysSo_AndItsButtonsAreOff()
+        {
+            OpenClient();
+            World.ApplyRoomSceneGlance(MushProtocol.ParseRoomView(JsonNode.Parse(@"{""id"":""#101"",""name"":""Bay 3"",""ambient"":{""scene"":" + Scene + "}}")).Scene);
+            string Banner() => _coord.Hud.GetComponentsInChildren<Text>(true).First(t => t.text.Contains("[SCENE #42]")).text;
+            StringAssert.EndsWith("when you last looked</color>", Banner());
+
+            Open(SceneIntelTab.RpScene);
+            Press("REFRESH SCENE");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { "scenes {}" }, _server.Asked);
+            Assert.IsTrue(World.IsSceneBannerVisible, "the room showed it");
+            Assert.AreEqual("You are not in this scene. The room showed it when you last looked, and it can be over by now.", World.SceneRosterSnapshot);
+            string[] acts = { "NEXT TURN", "RESUME", "LEAVE SCENE", "END SCENE" };
+            Button[] Buttons() => _coord.Hud.GetComponentsInChildren<Button>(true).Where(b => b.gameObject.activeInHierarchy && acts.Contains(Label(b))).ToArray();
+            CollectionAssert.AreEqual(new[] { false, false, false, false }, Buttons().Select(b => b.interactable));
+
+            // The facilitator takes them in.
+            _server.Panel("scenes", "keyframe", JsonNode.Parse(Scene));
+            _server.Pass(0);
+            CollectionAssert.AreEqual(new[] { true, true, true, true }, Buttons().Select(b => b.interactable));
+            StringAssert.StartsWith("<color=#66EECC><b>TURN ORDER PARTICIPANTS</b></color>", World.SceneRosterSnapshot);
+            StringAssert.Contains("TURN: ", Banner());
+        }
+
+        [Test]
         public void TheFacilitatorSeesWhoGaveWhichConsent()
         {
             OpenClient();

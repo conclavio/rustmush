@@ -2388,11 +2388,12 @@ namespace TacSim.UI
         {
             RefreshSceneBannerVisibility();
 
-            string notice = _sceneFeed.View(PortFeedStore.WholeFrame).Notice;
+            var view = _sceneFeed.View(PortFeedStore.WholeFrame);
+            string notice = view.Notice;
+            // Without an answer nobody knows whether the player is in a scene. The answer to that is `null`.
+            bool known = view.State == PortSectionState.NotHere;
             if (_scene == null)
             {
-                // Without an answer nobody knows whether there is a scene. The answer to that is `null`.
-                bool known = _sceneFeed.View(PortFeedStore.WholeFrame).State == PortSectionState.NotHere;
                 if (_sceneTitleText != null) _sceneTitleText.text = known ? "NO ACTIVE RP SCENE IN THIS ROOM" : "RP SCENE";
                 if (_sceneMetaText != null)
                     _sceneMetaText.text = known
@@ -2413,13 +2414,15 @@ namespace TacSim.UI
                 ? MushProtocol.EscapeUnityRichText(_scene.CurrentActor.Name)
                 : "—";
             bool myTurn = IsLocalPlayersTurn;
+            // The room shows its scene to everybody who looks. Nobody tells those who are not in it how it goes on.
+            bool outside = known && !_scene.HasFullKeyframe;
             string round = _scene.Round < 0 ? TacSimFeedWords.Unknown : _scene.Round.ToString();
             string turn = _scene.Turn < 0 ? TacSimFeedWords.Unknown : (_scene.Turn + 1).ToString();
 
             if (_sceneBannerText != null)
             {
-                string turnBadge = myTurn
-                    ? "<color=#55FF99><b>YOUR TURN!</b></color>"
+                string turnBadge = outside ? "<color=#99BBCC>when you last looked</color>"
+                    : myTurn ? "<color=#55FF99><b>YOUR TURN!</b></color>"
                     : $"TURN: <color=#88DDFF><b>{actorName}</b></color>";
                 _sceneBannerText.text = $"<color=#FFCC55>[SCENE #{_scene.Id}]</color> <b>{safeTitle}</b> · R{round} [{safeStatus}] · {turnBadge}";
             }
@@ -2444,8 +2447,10 @@ namespace TacSim.UI
             {
                 var lines = new List<string>();
                 if (notice != null && _scene.HasFullKeyframe) lines.Add($"<i>{MushProtocol.EscapeUnityRichText(notice)}</i>");
-                lines.Add("<color=#66EECC><b>TURN ORDER PARTICIPANTS</b></color>");
-                if (_scene.Participants.Count == 0)
+                lines.Add(outside
+                    ? "You are not in this scene. The room showed it when you last looked, and it can be over by now."
+                    : "<color=#66EECC><b>TURN ORDER PARTICIPANTS</b></color>");
+                if (_scene.Participants.Count == 0 && !outside)
                 {
                     lines.Add($"  Current Turn: <b>{actorName}</b> (click REFRESH SCENE for full turn roster)");
                 }
@@ -2471,11 +2476,11 @@ namespace TacSim.UI
             }
 
             bool paused = string.Equals(_scene.Status, "paused", StringComparison.OrdinalIgnoreCase);
-            if (_nextTurnBtn != null) _nextTurnBtn.interactable = true;
-            if (_pauseResumeBtn != null) _pauseResumeBtn.interactable = true;
+            if (_nextTurnBtn != null) _nextTurnBtn.interactable = !outside;
+            if (_pauseResumeBtn != null) _pauseResumeBtn.interactable = !outside;
             if (_pauseResumeLabel != null) _pauseResumeLabel.text = paused ? "RESUME" : "PAUSE";
-            if (_leaveBtn != null) _leaveBtn.interactable = true;
-            if (_endBtn != null) _endBtn.interactable = true;
+            if (_leaveBtn != null) _leaveBtn.interactable = !outside;
+            if (_endBtn != null) _endBtn.interactable = !outside;
         }
 
         private void RefreshContactsUi()
