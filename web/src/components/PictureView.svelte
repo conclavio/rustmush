@@ -102,7 +102,6 @@
   import { tacsimAudio } from "$lib/tacsim/audio";
   import {
     decodeSpaceFireFeed,
-    dockingSecondsLeftAtMost,
     evaluateDockingTelemetry,
     extractOrbitalHolotankSummary,
     isSpaceDockingActive,
@@ -186,20 +185,17 @@
     }
   });
 
-  const dockSessionId = $derived.by((): string | null => {
-    const id = (app.picture.spaceDockingData as { session_id?: unknown } | null)?.session_id;
-    return typeof id === "string" ? id : null;
-  });
-  /** The most seconds the server can still give this docking approach, on the wall's clock. */
+  /** The seconds the server still gives this docking approach, counted on from its last frame (B-118). */
   let dockSecondsLeft = $state<number | null>(null);
   $effect(() => {
-    if (dockSessionId === null) {
+    const left = (app.picture.spaceDockingData as { seconds_left?: unknown } | null)?.seconds_left;
+    if (typeof left !== "number") {
       dockSecondsLeft = null;
       return;
     }
-    const firstSeen = Date.now();
+    const read = Date.now();
     const count = (): void => {
-      dockSecondsLeft = dockingSecondsLeftAtMost(firstSeen, Date.now());
+      dockSecondsLeft = Math.max(0, left - Math.floor((Date.now() - read) / 1_000));
     };
     count();
     const timer = setInterval(count, 1_000);
@@ -1715,7 +1711,7 @@
         {/if}
         {#if dockSecondsLeft !== null}
           <span class="dock-metric" class:danger={dockSecondsLeft <= 10} aria-label="docking time remaining"
-            >At most {dockSecondsLeft}s left</span
+            >{dockSecondsLeft}s left</span
           >
         {/if}
         <span

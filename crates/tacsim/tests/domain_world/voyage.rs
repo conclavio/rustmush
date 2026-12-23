@@ -6369,6 +6369,15 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
         "mandatory <session_id> enforced on +helm/dock tape"
     );
 
+    // Review 53a B-118: every docking frame carries the seconds the server still gives.
+    for (spent, left) in [(0, 60), (20, 40)] {
+        rig.tw.set_now(rig.tw.world().now() + spent);
+        let events = rig.tw.run(pilot, "+helm/status");
+        let frame = last_space_frame(&events, pilot, tacsim::space::SPACE_DOCKING_FEED)
+            .expect("a docking frame");
+        assert_eq!(frame["seconds_left"], serde_json::json!(left), "{frame}");
+    }
+
     // Leave the docking session open past `DOCKING_SESSION_TIMEOUT_WALL_S` (`60 s`) and verify
     // `space_tick` automatically aborts it, debits RCS propellant, and unpauses the hull:
     let next_timeout = rig.tw.world().now() + 65;
@@ -13399,12 +13408,21 @@ fn last_cockpit_frame(
     events: &[(mush_core::Audience, OutputEvent)],
     who: ObjId,
 ) -> Option<serde_json::Value> {
+    last_space_frame(events, who, tacsim::space::SPACE_COCKPIT_FEED)
+}
+
+/// The last `wanted` frame that `events` sent to `who`.
+fn last_space_frame(
+    events: &[(mush_core::Audience, OutputEvent)],
+    who: ObjId,
+    wanted: &str,
+) -> Option<serde_json::Value> {
     events
         .iter()
         .rev()
         .find_map(|(audience, event)| match (audience, event) {
             (mush_core::Audience::Actor(actor), OutputEvent::Panel { feed, data, .. })
-                if *actor == who && feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED =>
+                if *actor == who && feed.as_str() == wanted =>
             {
                 Some(data.clone())
             }
