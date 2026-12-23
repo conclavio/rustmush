@@ -19,7 +19,9 @@ use super::backend::sanitize_control_sequences as sanitize;
 use super::keys::Key;
 use super::render::wrap_spans;
 
-const LOG_CAP: usize = 120;
+/// More rows than a page of an archive takes (four chunks of 16 KiB, some 500 events), so an answer
+/// that was asked for stays whole.
+const LOG_CAP: usize = 2_000;
 
 /// The width of this desk, with the border.
 const DESK_WIDTH: u16 = 96;
@@ -705,6 +707,18 @@ mod tests {
         assert!(desk.log_lines.len() > 2);
         let whole: Vec<&str> = desk.log_lines.iter().skip(1).map(String::as_str).collect();
         assert_eq!(whole.join(" "), event);
+
+        // And so does a whole page of an archive.
+        let page: Vec<String> = (1..=500)
+            .map(|n| format!("  Event {n}: {}", "a long tale ".repeat(8).trim_end()))
+            .collect();
+        desk.log_lines.clear();
+        for line in &page {
+            desk.observe_sys_line(line);
+        }
+        let shown: Vec<&str> = desk.log_lines.iter().map(String::as_str).collect();
+        assert!(shown.len() > page.len(), "the lines are longer than a row");
+        assert_eq!(shown.join(" "), page.join(" "));
     }
 
     #[test]
