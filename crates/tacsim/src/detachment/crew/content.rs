@@ -185,6 +185,26 @@ mod tests {
             std::collections::BTreeSet::from([super::super::CrewDuty::Combat])
         );
     }
+    /// **B-462**: everybody for hire knows that a hire is paid, and where the wage is printed.
+    #[test]
+    fn everybody_for_hire_knows_of_the_wage() {
+        let pack: serde_json::Value = serde_json::from_str(JSON).unwrap();
+        let entries = pack["entries"].as_object().unwrap();
+        for offer in entries.values().filter(|e| e["kind"] == "crew_offer") {
+            let who = offer["def"]["npc"].as_str().unwrap();
+            let knows = entries[who]["def"]["profile"]["knows"].as_array().unwrap();
+            let wage: Vec<&str> = knows
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .filter(|line| line.contains("wage"))
+                .collect();
+            assert!(
+                matches!(wage[..], [line] if line.contains("is paid a wage for each IC day")
+                    && line.contains("+sortie/crew")),
+                "{who}: {wage:?}"
+            );
+        }
+    }
     #[test]
     fn malformed_or_duplicate_consent_refuses_before_content_creates_people() {
         for change in 0..3 {

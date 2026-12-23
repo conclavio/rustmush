@@ -203,7 +203,11 @@ fn story(venue: &str, entry: &str) {
         .expect("the pilot's own account");
     let (posted_before, available_before) = (balance(&rig, own), available(&rig, own));
     let preview = run(&mut rig.tw, pilot, &format!("+salvage/retrieve {hull}"));
-    assert!(preview.contains("Post a retrieval"), "{preview}");
+    assert!(
+        preview.contains("Post a retrieval")
+            && preview.contains("If nobody does, Tycho Mutual takes it."),
+        "{preview}"
+    );
     let posted = run(&mut rig.tw, pilot, &format!("+salvage/retrieve {hull} go"));
     assert!(posted.contains("posted for"), "{posted}");
     let mut job = None;

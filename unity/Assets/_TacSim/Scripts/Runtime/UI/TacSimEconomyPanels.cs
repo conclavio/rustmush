@@ -3180,10 +3180,11 @@ namespace TacSim.UI
         {
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
             ulong vaultId = ResolveBidLockerVaultId();
+            bool lockerUnread = trade != null && trade.PortLockerUnread;
             if (_bidGoodBtnLbl != null)
                 _bidGoodBtnLbl.text = $"Good: {BidCommodityGoods[_selectedBidGoodIndex].code}";
             if (_bidVaultLbl != null)
-                _bidVaultLbl.text = vaultId > 0UL ? $"Into: Locker #{vaultId}" : "Into: No Locker";
+                _bidVaultLbl.text = vaultId > 0UL ? $"Into: Locker #{vaultId}" : lockerUnread ? "Into: Not Known" : "Into: No Locker";
             string wordProblem = BidWordProblem();
             int qty = _bidQtyInput != null && int.TryParse(_bidQtyInput.text.Trim(), out int q) ? Math.Max(0, q) : 0;
             decimal priceCr = 0m;
@@ -3194,7 +3195,9 @@ namespace TacSim.UI
             if (_bidEscrowHintText != null)
             {
                 if (vaultId == 0UL)
-                    _bidEscrowHintText.text = "Open a Port Locker here first (+locker/open): a hold cannot receive a bid's goods.";
+                    _bidEscrowHintText.text = lockerUnread
+                        ? TacSimTradeAndShipState.LockerUnreadText
+                        : "Open a Port Locker here first (+locker/open): a hold cannot receive a bid's goods.";
                 else if (wordProblem.Length > 0)
                     _bidEscrowHintText.text = wordProblem;
                 else if (escrowMinor > 0L)
@@ -11410,7 +11413,7 @@ namespace TacSim.UI
                     ? $"{lk.UtilizationPct}% ({lk.BindingConstraint}) · Rent {TacSimEconomyParsers.FormatMinorCreditsCompact(lk.DailyRentMinor)}/d" +
                       (lk.ArrearsMinor > 0L ? $" · Arrears {TacSimEconomyParsers.FormatMinorCreditsCompact(lk.ArrearsMinor)}" : string.Empty) +
                       (lk.BreakEvenHoldDays.HasValue ? $" · Break-even {lk.BreakEvenHoldDays.Value}d" : string.Empty)
-                    : "Closed at current venue";
+                    : tradeForIndustry.PortLockerUnread ? TacSimTradeAndShipState.LockerUnreadText : "Closed at current venue";
                 var lkc = CreateCardRow(_industryOrderCardsRoot, "LockerEconomicsCard", (lk.Status == "arrears" || lk.Status == "high_drag") ? new Color(0.32f, 0.18f, 0.14f, 0.96f) : new Color(0.10f, 0.22f, 0.28f, 0.96f), 38f);
                 var lkl = CreateText(lkc.transform, $"[LOCKER: {lk.StatusLabel}] {lkDetail}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(lkl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-284f, -2f));

@@ -2273,6 +2273,10 @@ async fn b153_yard_deliver_all_moves_bulk_and_parts_atomically() {
     );
     let hold = VaultId(dray.hold.expect("the Dray-P's hold"));
     let escort_order = booked(&mut rig, captain, "+yard/order tv_escort");
+    // B-458: more lots than a move takes, of a good that the bill does not name, stand first.
+    for lot in 98_860..98_900 {
+        seed_lot(&mut rig, hold, "metals", 1, LotId(lot));
+    }
     seed_pool(&mut rig, hold, ALLOYS, 3, LotId(98_910));
     seed_pool(&mut rig, hold, FITTINGS, 1, LotId(98_911));
     let parts = [
