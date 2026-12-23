@@ -39,6 +39,7 @@ fn build_coop_json(w: &World, actor: ObjId, enrolment: &Enrolment) -> Value {
     let coop = json!({
         "record_unreadable": false,
         "status": enrolment_status_label(enrolment.status),
+        "in_force": crate::port::recall::live(w, enrolment),
         "hull_id": enrolment.hull.to_string(),
         "hull_name": enrolment.name.as_str(),
         "mark": enrolment.mark.as_str(),
@@ -135,10 +136,12 @@ mod tests {
             sections: Sections::default().or_all(&["coop"]),
             ..Default::default()
         };
-        let alice_frame = build_port_finance_frame(w, own_reader(w, alice)?, &coop);
+        let alice_frame = build_port_finance_frame(w, own_reader(w, alice)?, &coop, None);
         check_eq!(alice_frame["enabled"], json!(true));
         check_eq!(alice_frame["history_window_periods"], json!(24));
         check_eq!(alice_frame["coop"]["status"], json!("active"));
+        // **B-532**: the lease decides, and it is not there.
+        check_eq!(alice_frame["coop"]["in_force"], json!(false));
         check_eq!(alice_frame["coop"]["hull_name"], json!("Salt Moth"));
         check_eq!(alice_frame["coop"]["share_words"], json!("a quarter"));
         check_eq!(alice_frame["coop"]["buyout_minor"], json!(12_000_000));
@@ -153,7 +156,7 @@ mod tests {
         check_eq!(name_faults(&alice_frame), Vec::<String>::new());
 
         // Bob must never see Alice's enrollment.
-        let bob_frame = build_port_finance_frame(w, own_reader(w, bob)?, &coop);
+        let bob_frame = build_port_finance_frame(w, own_reader(w, bob)?, &coop, None);
         check_eq!(bob_frame.get("coop"), Some(&Value::Null));
         Ok(())
     }

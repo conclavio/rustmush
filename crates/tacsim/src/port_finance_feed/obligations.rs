@@ -151,7 +151,8 @@ pub(super) fn build_obligations_json(w: &World, reader: Reader) -> Value {
         .map_or_else(Vec::new, |economy| {
             obligations_in_view(w, economy.snapshot(), reader)
         });
-    let owed = owed(w, &PrincipalId::Object(actor));
+    let me = PrincipalId::Object(actor);
+    let owed = owed(w, &me);
     capped(seen, MAX_OBLIGATIONS, |row| {
         let o = row.debt;
         let (status, grace_missed, grace_deadline) = obligation_status_fields(&o.status);
@@ -163,7 +164,7 @@ pub(super) fn build_obligations_json(w: &World, reader: Reader) -> Value {
             })
         });
         let every = |clock| schedule.cadence.filter(|_| schedule.clock == clock);
-        let blocked = payable(w, &owed, o.id.0).err();
+        let blocked = payable(w, &me, &owed, o.id.0).err();
         let debt = json!({
             "id": o.id.0,
             "role": row.role,
@@ -178,6 +179,7 @@ pub(super) fn build_obligations_json(w: &World, reader: Reader) -> Value {
             "repeats": schedule.cadence.is_some(),
             "repeat_ic_secs": every(EconomicClock::WorldIc),
             "repeat_utc_secs": every(EconomicClock::RealUtc),
+            "in_debts": owed.iter().any(|debt| debt.id == o.id),
             "missed_total": o.missed_total,
             "grace_missed": grace_missed,
             "grace_deadline": grace_deadline,
@@ -381,19 +383,15 @@ pub(super) mod tests {
         let due = |clock| json!({ "clock": clock, "at": 9_000 });
         let short = json!("Your account cannot cover 1000; nothing was paid.");
         let not_one = |id: u64| json!(format!("You owe no debt #{id}; +debts lists yours."));
+        let taken = |id: u64| {
+            json!(format!(
+                "#{id} is taken from your account when it falls due."
+            ))
+        };
         for (id, told) in [
             (
                 1,
-                json!([
-                    bobs,
-                    "contract",
-                    due("ic"),
-                    true,
-                    86_400,
-                    null,
-                    0,
-                    not_one(1)
-                ]),
+                json!([bobs, "contract", due("ic"), true, 86_400, null, 0, taken(1)]),
             ),
             (
                 2,
@@ -405,7 +403,7 @@ pub(super) mod tests {
                     null,
                     null,
                     0,
-                    not_one(2)
+                    taken(2)
                 ]),
             ),
             (
@@ -414,7 +412,7 @@ pub(super) mod tests {
             ),
             (
                 4,
-                json!([bobs, "berth", due("utc"), true, null, 86_400, 0, not_one(4)]),
+                json!([bobs, "berth", due("utc"), true, null, 86_400, 0, taken(4)]),
             ),
             (
                 5,
@@ -440,6 +438,7 @@ pub(super) mod tests {
             .map(|key| &row[key])
             .collect();
             check_eq!((id, json!(said)), (id, told));
+            check_eq!((id, &row["in_debts"]), (id, &json!(id == 5)));
             check_eq!((id, &row["role"]), (id, &json!("debtor")));
             check_eq!((id, &row["is_personal"]), (id, &json!(true)));
             check_eq!((id, &row["organization_id"]), (id, &Value::Null));
@@ -453,6 +452,11 @@ pub(super) mod tests {
         check_eq!(from(1), Some((&creditor, &person(alice, "Alice"))));
         check_eq!(from(4), Some((&creditor, &Value::Null)));
         check_eq!(from(6), None);
+        // What is taken from another is nothing of his to pay.
+        check_eq!(
+            his.get(&1).map(|row| &row["pay_blocked_text"]),
+            Some(&not_one(1))
+        );
         Ok(())
     }
 

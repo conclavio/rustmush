@@ -1370,6 +1370,8 @@ pub const DEBT_LINE: &str = "  #{id}  {amount} to {creditor} ({state}) — +debt
 pub const DEBT_PAID: &str = "Debt #{id} paid: {amount} to {creditor}.";
 /// Not one of yours.
 pub const NO_SUCH_DEBT: &str = "You owe no debt #{id}; +debts lists yours.";
+/// A charge of theirs that repeats, which nobody pays by hand.
+pub const CHARGE_REPEATS: &str = "#{id} is taken from your account when it falls due.";
 /// The account cannot cover it: `{amount}`.
 pub const DEBT_SHORT: &str = "Your account cannot cover {amount}; nothing was paid.";
 /// `+debts`' usage.
@@ -1424,10 +1426,19 @@ fn debt_cause(o: &mush_economy::Obligation) -> Option<mush_economy::DebtCause<'_
     }
 }
 
-/// **What `+debts/pay <id>` checks before it pays**: that `id` is one of `owed` ([`owed`]), and
-/// that the account covers it. A debt and the cause it is paid under, or the command's refusal.
+/// Whether `id` is a charge of `who`'s that repeats and is taken when it falls due.
+fn is_taken_when_due(w: &World, who: &PrincipalId, id: u64) -> bool {
+    w.module_state::<EconomyStore>()
+        .and_then(|store| store.snapshot().obligation(mush_economy::ObligationId(id)))
+        .is_some_and(|o| &o.debtor == who && o.schedule.cadence.is_some() && o.status.in_due_pool())
+}
+
+/// **What `+debts/pay <id>` checks before it pays**: that `id` is one of `owed`, what `who` owes
+/// ([`owed`]), and that the account covers it. A debt and the cause it is paid under, or the
+/// command's refusal.
 pub(crate) fn payable<'a>(
     w: &World,
+    who: &PrincipalId,
     owed: &'a [mush_economy::Obligation],
     id: u64,
 ) -> Result<(&'a mush_economy::Obligation, mush_economy::DebtCause<'a>), String> {
@@ -1435,7 +1446,14 @@ pub(crate) fn payable<'a>(
         .iter()
         .find(|o| o.id.0 == id)
         .and_then(|o| Some((o, debt_cause(o)?)))
-        .ok_or_else(|| NO_SUCH_DEBT.replace("{id}", &id.to_string()))?;
+        .ok_or_else(|| {
+            let line = if is_taken_when_due(w, who, id) {
+                CHARGE_REPEATS
+            } else {
+                NO_SUCH_DEBT
+            };
+            line.replace("{id}", &id.to_string())
+        })?;
     let covered = w
         .module_state::<EconomyStore>()
         .and_then(|store| store.snapshot().account(debt.debit_account))
@@ -1566,7 +1584,7 @@ pub(crate) fn debts_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .parse::<u64>()
             .map_err(|_| CmdError::msg(DEBTS_USAGE))?;
         let debts = owed(ctx.w, &me);
-        let (debt, cause) = payable(ctx.w, &debts, id).map_err(CmdError::msg)?;
+        let (debt, cause) = payable(ctx.w, &me, &debts, id).map_err(CmdError::msg)?;
         let paid = match cause {
             mush_economy::DebtCause::Ruleset(namespace) => {
                 mush_economy::pay_debt(ctx, debt.id, namespace)
