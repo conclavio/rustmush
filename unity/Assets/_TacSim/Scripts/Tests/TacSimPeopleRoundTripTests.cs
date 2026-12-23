@@ -242,7 +242,7 @@ namespace TacSim.Tests
         /// <summary>What the server's assist sends for a whole NPC (`content_studio.rs`).</summary>
         internal const string FullDraft = @"{""slug"":""ito"",""name"":""Ito"",""room_pack"":""neighborhood.stickney_yards"",""room"":""room.p10_shift_board"",""tier"":""supporting"",
             ""profile"":{""persona"":""Counts bolts twice."",""background"":""Yard hand."",""speech_style"":""Short."",""goals"":[""Keep the rig running""],""knows"":[""Cradle 4""],
-            ""does_not_know"":[""The ledger""],""fallback"":[""Later.""],""watch"":[""hull""],""interfaces"":[""hire""],""command_refs"":[""+crew""]},
+            ""does_not_know"":[""The ledger""],""fallback"":[""Later.""],""watch"":[""hull""],""interfaces"":[""hire""],""command_refs"":[""+sortie""]},
             ""terms"":{""schema"":1,""port"":""stickney_port"",""mission_scope"":""subordinate_operator"",""duties"":[""recovery""]}}";
 
         [Test]
@@ -259,7 +259,7 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(crew, JsonNode.Parse(FullDraft), catalog));
             Assert.AreEqual("Ito|neighborhood.stickney_yards|room.p10_shift_board|minor|Counts bolts twice.|Yard hand.|Short.",
                 string.Join("|", crew.Name, crew.RoomPack, crew.Room, crew.Tier, crew.Persona, crew.Background, crew.SpeechStyle));
-            Assert.AreEqual("Keep the rig running|Cradle 4|The ledger|Later.|hull|hire|+crew|technician|stickney",
+            Assert.AreEqual("Keep the rig running|Cradle 4|The ledger|Later.|hull|hire|+sortie|technician|stickney",
                 string.Join("|", crew.Goals[0], crew.Knows[0], crew.DoesNotKnow[0], crew.Fallback[0], crew.Watch[0],
                     crew.Interfaces[0], crew.CommandRefs[0], crew.CrewTerms.Duties[0], crew.CrewTerms.Port));
             Assert.AreEqual(2, crew.CrewTerms.Duties.Count);

@@ -502,11 +502,6 @@ namespace TacSim.UI
             public int PrioritySharePct;
             public int UnitsPerMessage;
             public int TotalDailyUnits;
-            public int BurstWindowsPerDay;
-            public int WindowCapacityUnits;
-            public double UtilizationPct;
-            public int BacklogUnits;
-            public bool Congested;
             public double DailyRetailRevenueCr;
         }
 
@@ -576,20 +571,11 @@ namespace TacSim.UI
             var retail = doc != null && doc.IsObject ? doc["retail"] : null;
 
             int bytesPerUnit = policy != null && policy.IsObject ? Math.Max(1, policy.Int("bytes_per_unit", 128)) : 128;
-            int burstUnits = policy != null && policy.IsObject ? Math.Max(1, policy.Int("burst_units", 8)) : 8;
-            int stdDelayS = policy != null && policy.IsObject ? Math.Max(1, policy.Int("standard_delay_s", 60)) : 60;
-            int winDurS = policy != null && policy.IsObject ? Math.Max(0, policy.Int("window_duration_s", 3600)) : 3600;
             long rStdMinor = retail != null && retail.IsObject ? Math.Max(0L, retail.Long("standard_minor", 100L)) : 100L;
             long rPriMinor = retail != null && retail.IsObject ? Math.Max(0L, retail.Long("priority_minor", 500L)) : 500L;
 
             int unitsPerMsg = Math.Max(1, (avgBytes + bytesPerUnit - 1) / bytesPerUnit);
             int totalUnits = msgs * unitsPerMsg;
-            int burstWindows = winDurS / stdDelayS;
-            int capUnits = burstWindows * burstUnits;
-            int backlog = Math.Max(0, totalUnits - capUnits);
-            double utilPct = capUnits > 0
-                ? Math.Round((totalUnits / (double)capUnits) * 100.0, 1, MidpointRounding.AwayFromZero)
-                : 100.0;
             int priMsgs = (int)Math.Round((msgs * priPct) / 100.0, MidpointRounding.AwayFromZero);
             int stdMsgs = Math.Max(0, msgs - priMsgs);
             long revMinor = (long)stdMsgs * unitsPerMsg * rStdMinor + (long)priMsgs * unitsPerMsg * rPriMinor;
@@ -602,11 +588,6 @@ namespace TacSim.UI
                 PrioritySharePct = priPct,
                 UnitsPerMessage = unitsPerMsg,
                 TotalDailyUnits = totalUnits,
-                BurstWindowsPerDay = burstWindows,
-                WindowCapacityUnits = capUnits,
-                UtilizationPct = utilPct,
-                BacklogUnits = backlog,
-                Congested = backlog > 0,
                 DailyRetailRevenueCr = revCr,
             };
         }
@@ -646,8 +627,6 @@ namespace TacSim.UI
             public StudioRelayDailyThroughputReport RelayThroughput;
             public StudioProvingConductAuditReport ConductAudit;
             public int ItemCount;
-            public double BaselineUtilizationPct;
-            public bool BaselineCongested;
             public int EscortCaseCount;
             public int TransitCaseCount;
             public int TotalErrors;
@@ -701,8 +680,6 @@ namespace TacSim.UI
                 rep.RelayAudit = relayAudit;
                 rep.RelayThroughput = relayThroughput;
                 rep.ItemCount = relayRep.GovernmentCount;
-                rep.BaselineUtilizationPct = relayThroughput.UtilizationPct;
-                rep.BaselineCongested = relayThroughput.Congested;
 
                 for (int i = 0; i < relayAudit.Findings.Count; i++)
                 {
@@ -734,21 +711,6 @@ namespace TacSim.UI
                         IsError = true,
                         Code = "MISSING_SCANDAL_COPY",
                         Message = "Relay board scandal_title or scandal_summary copy is blank.",
-                    });
-                }
-
-                if (relayThroughput.Congested)
-                {
-                    rep.Findings.Add(new StudioRelayConductReadinessFinding
-                    {
-                        IsError = false,
-                        Code = "RELAY_QUEUE_CONGESTED",
-                        Message = string.Format(
-                            CultureInfo.InvariantCulture,
-                            "Baseline corridor load ({0} u/d) exceeds daily window capacity ({1} u/d, {2:0.#}% util).",
-                            relayThroughput.TotalDailyUnits,
-                            relayThroughput.WindowCapacityUnits,
-                            relayThroughput.UtilizationPct),
                     });
                 }
             }

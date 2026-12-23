@@ -126,15 +126,8 @@ describe("CatalogStudio ArenaStudio view", () => {
     expect(blue2!.team).toBe("blue");
     expect(blue2!.x).toBeGreaterThanOrEqual(240);
 
-    // Add a second Hold Mode and then remove it
-    await fireEvent.click(getByRole("button", { name: "+ Hold Mode" }));
-    const withMode = onChange.mock.calls[4]![0] as JsonValue;
-    await rerender({ documentJson: withMode, catalog: emptyCatalog(), onChange });
-    await fireEvent.click(getByRole("button", { name: /Remove hold mode 2/i }));
-    const afterRemMode = onChange.mock.calls[5]![0] as {
-      entries: { "tacsim.arena.proving_ground": { def: { modes: unknown[] } } };
-    };
-    expect(afterRemMode.entries["tacsim.arena.proving_ground"].def.modes).toHaveLength(1);
+    // B-407: the server refuses a second hold, so the button is off.
+    expect((getByRole("button", { name: "+ Hold Mode" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("applies symmetric arena tactical scenario presets in one click", async () => {

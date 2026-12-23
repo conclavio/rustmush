@@ -114,6 +114,34 @@ describe("staged-catalog-overlay", () => {
     expect(syncWorkspaceCrossPackRefs(staged, null).synced).toBe(false);
   });
 
+  it("takes the relay pair of the shipped manufacture pack for the foundry's own product (B-385)", () => {
+    const root = resolve(process.cwd(), "../crates/tacsim/content");
+    const load = (rel: string): JsonValue =>
+      JSON.parse(readFileSync(resolve(root, rel), "utf8")) as JsonValue;
+    const findings = (id: string, change: (def: Record<string, Array<{ commodity: string }>>) => void) => {
+      const doc = load("relays/manufacture-v1.json") as unknown as {
+        manifest: { id: string };
+        entries: Record<string, { def: Record<string, Array<{ commodity: string }>> }>;
+      };
+      doc.manifest.id = id;
+      change(doc.entries.private_pair!.def);
+      const goods = load("market/goods.json");
+      return auditWorkspaceCrossPackRefs(
+        [
+          { id: "tacsim.market.goods", repoPath: "market/goods.json", baselineDoc: goods, currentDoc: goods },
+          { id, repoPath: "relays/manufacture-v1.json", baselineDoc: null, currentDoc: doc as unknown as JsonValue },
+        ],
+        null,
+      ).findings.map((f) => `${f.code} ${f.targetRef}`);
+    };
+    const same = () => {};
+    expect(findings("tacsim.relay.manufacture", same)).toEqual([]);
+    expect(findings("tacsim.relay.manufacture", (def) => { def.inputs![0]!.commodity = "relay_blanc"; })).toEqual([
+      "INDUSTRY_UNKNOWN_GOOD relay_blanc",
+    ]);
+    expect(findings("tacsim.industry.other", same)).toEqual(["INDUSTRY_UNKNOWN_GOOD relay_pair"]);
+  });
+
   describe("B-160: the sync follows a known rename and never guesses", () => {
     const root = resolve(process.cwd(), "../crates/tacsim/content");
     const load = (rel: string): JsonValue =>

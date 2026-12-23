@@ -369,19 +369,19 @@ export function simulateUnitDuel(
   totalArmorEffDps = Number(totalArmorEffDps.toFixed(2));
   const timeToBreachS =
     totalArmorEffDps > 0 ? Number((targetArmor / totalArmorEffDps).toFixed(1)) : null;
-  const timeToKillS =
+  const shotsTtkS =
     timeToBreachS !== null && totalEffDps > 0
       ? Number((timeToBreachS + targetInternals / totalEffDps).toFixed(1))
       : null;
 
   for (const w of weapons) {
     w.runsDryBeforeKill =
-      w.inRange && timeToKillS !== null && w.ammoEnduranceS < timeToKillS;
+      w.inRange && shotsTtkS !== null && w.ammoEnduranceS < shotsTtkS;
   }
   const runsDryBeforeKill =
-    timeToKillS !== null &&
+    shotsTtkS !== null &&
     maxInRangeEnduranceS !== null &&
-    maxInRangeEnduranceS < timeToKillS;
+    maxInRangeEnduranceS < shotsTtkS;
 
   const dissipation = attacker.heatDissipationPerS ?? 0;
   const heatMax = attacker.heatMax ?? 0;
@@ -398,6 +398,27 @@ export function simulateUnitDuel(
       overheatTimeS = 0;
       thermalStatus = "No thermal sink configured!";
     }
+  }
+
+  // The one kill time: none when the guns run dry first. Past the ceiling a gun that makes heat fires
+  // only as fast as the unit sheds it, and a gun that makes none is never refused (`refuses_heat`,
+  // crates/tacsim/src/arena/heat.rs).
+  let timeToKillS = runsDryBeforeKill ? null : shotsTtkS;
+  if (timeToKillS !== null && overheatTimeS && timeToKillS > overheatTimeS) {
+    const lost = 1 - dissipation / totalHeatPerSec;
+    let effDps = totalEffDps;
+    let armorDps = totalArmorEffDps;
+    for (const w of weapons) {
+      if (!w.inRange || w.heatPerSec <= 0) continue;
+      effDps -= w.effectiveDps * lost;
+      armorDps -= w.armorEffectiveDps * lost;
+    }
+    const armorLeft = Math.max(0, targetArmor - totalArmorEffDps * overheatTimeS);
+    const internalsLeft =
+      targetInternals - totalEffDps * Math.max(0, overheatTimeS - targetArmor / totalArmorEffDps);
+    const restS = (armorLeft > 0 ? armorLeft / armorDps : 0) + internalsLeft / effDps;
+    // With nothing left that may fire, there is no kill.
+    timeToKillS = effDps > 0.005 && Number.isFinite(restS) ? Number((overheatTimeS + restS).toFixed(1)) : null;
   }
 
   // Incoming survivability against benchmark weapons at this range (applying Doc 49 beam armor rule)

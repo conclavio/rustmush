@@ -258,3 +258,34 @@ describe("storefront-economics", () => {
     expect(storefrontPresetBlocker({ ...port, refinery: undefined }, "alloy_foundry")).toContain("has none");
   });
 });
+
+describe("storefront capital raises and mill inputs (B-398)", () => {
+  const load = (rel: string) =>
+    JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../crates/tacsim/content", rel), "utf8")) as {
+      entries: Record<string, { def: Record<string, unknown> }>;
+    };
+
+  it("counts every raise in an organization's capital", () => {
+    const lane = load("lane/ceres_phobos.json");
+    const port = Object.values(lane.entries).find((e) => (e.def.vendors as Array<{ org: string }> | undefined)?.some((v) => v.org === "occator"))!;
+    const vendor = analyzePortStorefrontEconomics(port.def, []).vendors.find((v) => v.org === "occator")!;
+    expect(vendor.orgCapitalCr).toBe(300000);
+  });
+
+  it("charges every input of a mill that names a list of further goods", () => {
+    const def = makePortDef() as { vendors: Array<{ mill: Array<Record<string, unknown>> }> };
+    def.vendors[0]!.mill[0]!.with = [
+      { good: "carbon_ore", per_ratio: 1 },
+      { good: "volatiles", per_ratio: 2 },
+    ];
+    const mill = analyzePortStorefrontEconomics(def, [
+      { id: "metals", reference_major: 200 },
+      { id: "metal_ore", reference_major: 70 },
+      { id: "carbon_ore", reference_major: 10 },
+      { id: "volatiles", reference_major: 20 },
+    ]).vendors[0]!.mills[0]!;
+    // 2.5 ore at 70, half a carbon ore at 10 and one volatile at 20 for each metal, against 200.
+    expect(mill.marginPerOutputCr).toBe(0);
+    expect(mill.withGood).toBe("carbon_ore + volatiles");
+  });
+});

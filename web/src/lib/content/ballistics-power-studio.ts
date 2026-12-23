@@ -498,36 +498,41 @@ export interface ReferenceEngagementRow {
   hitChancePct: number;
 }
 
+/** The widths are the front silhouettes of the unit packs `line_tank`, `scout_mk1`, `biped_mk1` and
+ * `drone_mk1`; `dispersionMrad` is the gun's own band. */
 export const REFERENCE_ENGAGEMENTS: ReadonlyArray<{
   label: string;
   targetWidthCm: number;
   rangeM: number;
-  errorConeMrad: number;
+  dispersionMrad: number;
 }> = [
-  { label: "Line Tank Front @ 500m", targetWidthCm: 350, rangeM: 500, errorConeMrad: 3.0 },
-  { label: "Line Tank Front @ 1.0km", targetWidthCm: 350, rangeM: 1000, errorConeMrad: 3.0 },
-  { label: "Line Tank Front @ 2.0km", targetWidthCm: 350, rangeM: 2000, errorConeMrad: 6.0 },
-  { label: "Scout Buggy @ 1.0km", targetWidthCm: 220, rangeM: 1000, errorConeMrad: 3.0 },
-  { label: "Heavy Walker @ 1.5km", targetWidthCm: 420, rangeM: 1500, errorConeMrad: 4.0 },
-  { label: "Recon Drone @ 500m", targetWidthCm: 100, rangeM: 500, errorConeMrad: 3.0 },
+  { label: "Line Tank Front @ 500m", targetWidthCm: 350, rangeM: 500, dispersionMrad: 3.0 },
+  { label: "Line Tank Front @ 1.0km", targetWidthCm: 350, rangeM: 1000, dispersionMrad: 3.0 },
+  { label: "Line Tank Front @ 2.0km", targetWidthCm: 350, rangeM: 2000, dispersionMrad: 6.0 },
+  { label: "Scout Buggy @ 1.0km", targetWidthCm: 260, rangeM: 1000, dispersionMrad: 3.0 },
+  { label: "Heavy Walker @ 1.5km", targetWidthCm: 520, rangeM: 1500, dispersionMrad: 4.0 },
+  { label: "Recon Drone @ 500m", targetWidthCm: 150, rangeM: 500, dispersionMrad: 3.0 },
 ];
 
-/** Evaluate hit probability across the 6 canonical Doc 16 direct-fire reference engagements. */
+/** Evaluate hit probability across the 6 canonical Doc 16 direct-fire reference engagements, for a
+ * sound shooter and target at rest: the game adds the table's gunnery term to every cone then
+ * (`cone_urad`, crates/tacsim/src/arena/resolution.rs). */
 export function evaluateReferenceEngagements(
   analysis: ResolutionAnalysis,
 ): ReferenceEngagementRow[] {
   return REFERENCE_ENGAGEMENTS.map((ref) => {
+    const errorConeMrad = ref.dispersionMrad + analysis.errorTerms.gunnery / 1000;
     const res = evaluateResolutionShot(
       analysis,
       ref.targetWidthCm,
       ref.rangeM,
-      ref.errorConeMrad,
+      errorConeMrad,
     );
     return {
       label: ref.label,
       targetWidthCm: ref.targetWidthCm,
       rangeM: ref.rangeM,
-      errorConeMrad: ref.errorConeMrad,
+      errorConeMrad,
       angularSizeMrad: res.angularSizeMrad,
       xRatio: res.xRatio,
       hitChancePct: res.hitChancePct,

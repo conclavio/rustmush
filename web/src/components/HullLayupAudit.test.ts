@@ -95,6 +95,10 @@ describe("CatalogStudio Shipyard Hull Layup Parity", () => {
     render(CatalogStudio, { props: { documentJson: doc, catalog: emptyCatalog(), onChange } });
     expect(screen.getByTestId("shipyard-queue-summary").textContent).toContain("12d makespan");
     expect(screen.getByTestId("shipyard-queue-summary").textContent).toContain("Bottleneck: standard");
+    // B-295: one reference price for every yard, and the page says that it is one.
+    expect(screen.getByTestId("shipyard-queue-summary").textContent).toContain("t parts (reference bill ");
+    expect(screen.getByTestId("hull-layup-audit").textContent).toContain("· Reference bill: ");
+    expect(screen.getByTestId("hull-layup-audit").textContent).toContain("+yard/quote tells a yard's own fee");
 
     await fireEvent.click(screen.getByRole("button", { name: "+ Line Tank" }));
     expect(onChange).toHaveBeenCalledTimes(1);

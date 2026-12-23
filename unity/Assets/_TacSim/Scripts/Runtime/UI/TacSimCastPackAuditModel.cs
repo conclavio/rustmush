@@ -115,10 +115,8 @@ namespace TacSim.UI
                 if (npc.Enabled)
                 {
                     report.EnabledCount++;
-                    long tok = npc.DailyTokens.HasValue
-                        ? npc.DailyTokens.Value
-                        : (npc.Tier == "major" ? 1600L : npc.Tier == "extra" ? 400L : 800L);
-                    report.TotalDailyTokens += tok;
+                    // Only what the pack names: the rest take the server's default for each NPC.
+                    report.TotalDailyTokens += npc.DailyTokens ?? 0L;
                 }
 
                 if (stationRooms.Count > 0)
@@ -272,8 +270,6 @@ namespace TacSim.UI
             else rep.WarningCount++;
         }
 
-        public const long DefaultDailyTokenCap = 12000L;
-
         public sealed class StudioCastTokenConsumerRow
         {
             public string EntryId = string.Empty;
@@ -284,14 +280,12 @@ namespace TacSim.UI
 
         public sealed class StudioCastTokenAndLoreBudgetReport
         {
-            public long DailyTokenCap = DefaultDailyTokenCap;
             public long MajorTokens;
             public long MinorTokens;
             public long ExtraTokens;
             public long TotalDailyTokens;
-            public double BudgetUtilizationPct;
-            public long OverBudgetTokens;
-            public bool IsOverBudget;
+            /// <summary>Enabled NPCs that name no daily_tokens: each takes the server's per_npc_default.</summary>
+            public int ServerDefaultNpcCount;
             public readonly List<string> MissingFallbackNpcIds = new List<string>();
             public double FallbackCoveragePct = 100.0;
             public readonly List<string> OrphanPoolTags = new List<string>();
@@ -304,19 +298,13 @@ namespace TacSim.UI
             public string OpsReadinessGrade = "A";
         }
 
-        private static long DefaultTokensForTier(string tier) =>
-            tier == "major" ? 1600L : tier == "extra" ? 400L : 800L;
-
         public static StudioCastTokenAndLoreBudgetReport AnalyzeTokenAndLoreBudget(
             JsonNode doc,
-            ContentStudioCatalog catalog,
-            long dailyTokenCap = DefaultDailyTokenCap)
+            ContentStudioCatalog catalog)
         {
             var audit = Audit(doc, catalog);
-            long tokenCap = Math.Max(1000L, dailyTokenCap);
             var rep = new StudioCastTokenAndLoreBudgetReport
             {
-                DailyTokenCap = tokenCap,
                 DriftedCommandCount = audit.DriftedCommandCount,
             };
             if (doc == null || !doc.IsObject) return rep;
@@ -343,9 +331,10 @@ namespace TacSim.UI
             for (int i = 0; i < npcs.Count; i++)
             {
                 var npc = npcs[i];
-                if (npc.Enabled)
+                if (npc.Enabled && !npc.DailyTokens.HasValue) rep.ServerDefaultNpcCount++;
+                if (npc.Enabled && npc.DailyTokens.HasValue)
                 {
-                    long tok = npc.DailyTokens.HasValue ? npc.DailyTokens.Value : DefaultTokensForTier(npc.Tier);
+                    long tok = npc.DailyTokens.Value;
                     if (npc.Tier == "major") rep.MajorTokens += tok;
                     else if (npc.Tier == "extra") rep.ExtraTokens += tok;
                     else rep.MinorTokens += tok;
@@ -391,9 +380,6 @@ namespace TacSim.UI
             rep.OrphanPoolTags.Sort(StringComparer.Ordinal);
 
             rep.TotalDailyTokens = rep.MajorTokens + rep.MinorTokens + rep.ExtraTokens;
-            rep.BudgetUtilizationPct = Math.Round((rep.TotalDailyTokens / (double)tokenCap) * 100.0, 1, MidpointRounding.AwayFromZero);
-            rep.OverBudgetTokens = Math.Max(0L, rep.TotalDailyTokens - tokenCap);
-            rep.IsOverBudget = rep.OverBudgetTokens > 0L;
             rep.FallbackCoveragePct = npcs.Count > 0
                 ? Math.Round(((npcs.Count - rep.MissingFallbackNpcIds.Count) / (double)npcs.Count) * 100.0, 1, MidpointRounding.AwayFromZero)
                 : 100.0;
@@ -402,8 +388,6 @@ namespace TacSim.UI
                 : 100.0;
 
             int penalty = 0;
-            if (rep.IsOverBudget)
-                penalty += Math.Min(30, Math.Max(10, (int)Math.Round((rep.OverBudgetTokens / (double)tokenCap) * 40.0, MidpointRounding.AwayFromZero)));
             penalty += Math.Min(20, rep.MissingFallbackNpcIds.Count * 6);
             penalty += Math.Min(20, rep.OrphanPoolTags.Count * 8);
             penalty += Math.Min(15, rep.DanglingTagCount * 5);
@@ -463,7 +447,6 @@ namespace TacSim.UI
                 case "placement_schema": return 0;
                 case "profile_dialogue": return 1;
                 case "lore_interfaces": return 2;
-                case "token_ops": return 3;
                 default: return 4;
             }
         }
@@ -479,8 +462,7 @@ namespace TacSim.UI
 
         public static StudioCastReleaseGateReport AnalyzeReleaseGate(
             JsonNode doc,
-            ContentStudioCatalog catalog = null,
-            long dailyTokenCap = DefaultDailyTokenCap)
+            ContentStudioCatalog catalog = null)
         {
             var npcs = TacSimContentStudioModel.ExtractNpcModels(doc);
             var pools = TacSimContentStudioModel.ExtractLorePools(doc);
@@ -488,7 +470,7 @@ namespace TacSim.UI
             pools.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
 
             var audit = Audit(doc, catalog);
-            var budget = AnalyzeTokenAndLoreBudget(doc, catalog, dailyTokenCap);
+            var budget = AnalyzeTokenAndLoreBudget(doc, catalog);
 
             var findings = new List<StudioCastReleaseGateFinding>();
 
@@ -686,18 +668,6 @@ namespace TacSim.UI
                 }
             }
 
-            if (budget.IsOverBudget)
-            {
-                findings.Add(new StudioCastReleaseGateFinding
-                {
-                    Severity = "warning",
-                    Code = "OVER_DAILY_TOKEN_BUDGET",
-                    Pillar = "token_ops",
-                    EntryId = "pack",
-                    Message = $"Daily token budget ({budget.TotalDailyTokens}/{budget.DailyTokenCap}) exceeds cap by {budget.OverBudgetTokens} tokens.",
-                });
-            }
-
             findings.Sort((a, b) =>
             {
                 int sev = (a.Severity == "error" ? 0 : 1).CompareTo(b.Severity == "error" ? 0 : 1);
@@ -711,7 +681,7 @@ namespace TacSim.UI
                 return string.CompareOrdinal(a.Message, b.Message);
             });
 
-            int c1e = 0, c1w = 0, c2e = 0, c2w = 0, c3e = 0, c3w = 0, c4e = 0, c4w = 0;
+            int c1e = 0, c1w = 0, c2e = 0, c2w = 0, c3e = 0, c3w = 0;
             int totalErrors = 0, totalWarnings = 0;
             for (int i = 0; i < findings.Count; i++)
             {
@@ -723,18 +693,14 @@ namespace TacSim.UI
                     case "placement_schema": if (isErr) c1e++; else c1w++; break;
                     case "profile_dialogue": if (isErr) c2e++; else c2w++; break;
                     case "lore_interfaces": if (isErr) c3e++; else c3w++; break;
-                    case "token_ops": if (isErr) c4e++; else c4w++; break;
                 }
             }
 
             int p1Score = Math.Max(0, 100 - c1e * 25 - c1w * 10);
             int p2Score = Math.Max(0, 100 - c2e * 20 - c2w * 8);
             int p3Score = Math.Max(0, 100 - c3e * 25 - c3w * 7);
-            int p4Score = budget.IsOverBudget
-                ? Math.Max(0, 100 - Math.Min(60, Math.Max(15, (int)Math.Round((budget.OverBudgetTokens / (double)budget.DailyTokenCap) * 80.0, MidpointRounding.AwayFromZero))))
-                : 100;
 
-            int rawWeighted = (int)Math.Round((p1Score * 30 + p2Score * 25 + p3Score * 25 + p4Score * 20) / 100.0, MidpointRounding.AwayFromZero);
+            int rawWeighted = (int)Math.Round((p1Score * 30 + p2Score * 25 + p3Score * 25) / 80.0, MidpointRounding.AwayFromZero);
             int readinessScore = totalErrors > 0 ? Math.Min(rawWeighted, 74) : rawWeighted;
             string grade = GradeForCastScore(readinessScore);
             bool readyForRelease = totalErrors == 0 && readinessScore >= 80;
@@ -758,7 +724,6 @@ namespace TacSim.UI
 
             string fbPct = budget.FallbackCoveragePct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
             string lorePct = budget.LoreCoveragePct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-            string utilPct = budget.BudgetUtilizationPct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
 
             rep.Pillars.Add(new StudioCastReleaseGatePillar
             {
@@ -795,16 +760,6 @@ namespace TacSim.UI
                 Summary = (c3e == 0 && c3w == 0)
                     ? $"Lore {lorePct}% · commands synced"
                     : $"{c3e} command err · {c3w} lore/cmd warn",
-            });
-            rep.Pillars.Add(new StudioCastReleaseGatePillar
-            {
-                Id = "token_ops",
-                Label = "LLM Token Ops",
-                Weight = 20,
-                Score = p4Score,
-                ErrorCount = c4e,
-                WarningCount = c4w,
-                Summary = $"{budget.TotalDailyTokens}/{budget.DailyTokenCap} tok/day ({utilPct}%)",
             });
             rep.Findings.AddRange(findings);
             return rep;

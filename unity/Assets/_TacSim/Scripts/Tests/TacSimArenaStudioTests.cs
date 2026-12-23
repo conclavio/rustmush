@@ -216,12 +216,19 @@ namespace TacSim.Tests
             var disconnected = TacSimArenaStudioModel.ToggleWaypointEdge(reconnected, "muster_blue", "muster_red");
             Assert.AreEqual(0, TacSimArenaStudioModel.Analyze(disconnected).WaypointEdgeCount);
 
-            // Hold modes: cannot remove sole mode; can add and remove second mode
+            // Hold modes: cannot remove the sole mode; the server refuses a second hold (B-407).
             Assert.AreSame(doc, TacSimArenaStudioModel.RemoveHoldMode(doc, 0));
-            var withMode = TacSimArenaStudioModel.AddHoldMode(doc, "The Ford", 5, 90000);
-            Assert.AreEqual(2, TacSimArenaStudioModel.Analyze(withMode).Objectives.Count);
-            var backToOneMode = TacSimArenaStudioModel.RemoveHoldMode(withMode, 1);
-            Assert.AreEqual(1, TacSimArenaStudioModel.Analyze(backToOneMode).Objectives.Count);
+            Assert.AreSame(doc, TacSimArenaStudioModel.AddHoldMode(doc, "The Ford", 5, 90000));
+            var two = doc.Clone();
+            var modes = two["entries"]["tacsim.arena.proving_ground"]["def"]["modes"];
+            modes.Add(modes[0].Clone());
+            Assert.IsTrue(TacSimArenaRouteAuditModel.AnalyzeArenaReadiness(two).Findings.Exists(f => f.Code == "DUPLICATE_MODE_WORD"));
+            Assert.AreEqual(1, TacSimArenaStudioModel.Analyze(TacSimArenaStudioModel.RemoveHoldMode(two, 1)).Objectives.Count);
+
+            // B-406: a designator, a twin in any case and a name that is not ASCII are refused; a plain name is taken.
+            foreach (string bad in new[] { "Ridge", "Bunker", "X1", "THE FORD", "Caf\u00e9" })
+                Assert.AreSame(doc, TacSimArenaStudioModel.AddKeySpot(doc, bad, 1, 1), bad);
+            Assert.AreNotSame(doc, TacSimArenaStudioModel.AddKeySpot(doc, "North Pass", 1, 1));
 
             // Team spawns: cannot remove team's last spawn; adding blue places inside right zone with unique ID
             Assert.AreSame(doc, TacSimArenaStudioModel.RemoveTankSpawn(doc, "blue_1"));
