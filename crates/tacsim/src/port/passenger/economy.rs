@@ -486,21 +486,29 @@ pub fn replaceable(w: &World, row: &Booking) -> bool {
             .iter()
             .all(|id| released_hold(store.snapshot().hold(*id), row, receipt, w.now()))
 }
+/// Whether the fare's contract lets the passage be canceled now: it holds the fare, never took it, or
+/// has given it back.
+pub(super) fn release_open(w: &World, row: &Booking) -> Result<(), String> {
+    if !valid(w, row) {
+        return Err("this passenger cancellation is not authorized".into());
+    }
+    if !active(w, row) && !replaceable(w, row) && !offered(w, row) {
+        return Err("the passenger contract has an unsettled operation; retry shortly".into());
+    }
+    Ok(())
+}
 /// Funded cancellations use a typed fact; an unfunded offer may be closed by
 /// its actual captain. Retain the economy write even if later placement fails.
 pub fn prepare_cancellation(ctx: &mut Ctx<'_>, row: &Booking) -> Result<(), String> {
     if ctx.actor != row.captain
         || super::store::get(ctx, row.id)?.as_ref() != Some(row)
         || !matches!(row.phase, Phase::Booked | Phase::Aboard)
-        || !valid(ctx.w, row)
     {
         return Err("this passenger cancellation is not authorized".into());
     }
+    release_open(ctx.w, row)?;
     if active(ctx.w, row) || replaceable(ctx.w, row) {
         return Ok(());
-    }
-    if !offered(ctx.w, row) {
-        return Err("the passenger contract has an unsettled operation; retry shortly".into());
     }
     mush_economy::cancel_contract(ctx, ContractId(row.contract)).map_err(|e| e.to_string())?;
     ctx.out.pin_deferred();

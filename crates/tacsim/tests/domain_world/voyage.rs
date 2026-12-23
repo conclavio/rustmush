@@ -1626,6 +1626,45 @@ fn feed_undock_refusal(rig: &mut Rig, who: ObjId) -> Option<String> {
     why
 }
 
+/// B-540: where `port.fleet` says the reader's one ship is, and whether it shows a passage. Its line
+/// for people names one only then, and so does the line of the room that the reader stands in, aboard.
+fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
+    let frame = support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({ "sections": ["hulls"] }),
+    );
+    let row = &frame["hulls"]["rows"][0];
+    let berth = row["berth"].as_str().expect("a word").to_owned();
+    let passage = row["voyage"]["passage"].is_object();
+    let line = row["status_line"].as_str().expect("a line");
+    assert_eq!(line.contains(", leg "), passage, "{row}");
+    let look = run(&mut rig.tw, who, "look");
+    let mut status = look.lines().filter(|line| line.starts_with("Aboard the "));
+    let line = status.next().expect("the line of a room aboard");
+    assert_eq!(line.contains(", leg "), passage, "{line}");
+    (berth, passage)
+}
+
+/// B-541: the port where each step of the reader's plan will run, as `port.fleet` has it.
+fn feed_step_ports(rig: &mut Rig, who: ObjId) -> Vec<Option<String>> {
+    let frame = support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({ "sections": ["hulls"] }),
+    );
+    let steps = &frame["hulls"]["rows"][0]["orders_plan"]["steps"]["rows"];
+    let steps = steps.as_array().expect("a plan");
+    let port = |step: &serde_json::Value| {
+        let port = step["port"].as_str().map(str::to_owned);
+        assert_eq!(step["port_name"].is_null(), port.is_none(), "{step}");
+        port
+    };
+    steps.iter().map(port).collect()
+}
+
 /// **Promised goods hold the hull** (L13): an accepted, undrawn Draw into the hold
 /// refuses; once it lands and mirrors, undock files; a hold-backed listing from
 /// the hold refuses.
@@ -4535,12 +4574,25 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         "B-23: expected refusal before decouple, got: {pre_guid}"
     );
 
+    for step in ["sell metals all", "depart ceres at=now", "sell metals all"] {
+        let _ = run(&mut rig.tw, pilot_actor, &format!("+ship/order {step}"));
+    }
+
     // 1. Decouple from the corridor leg into 3D heliocentric free flight (`+helm/decouple`).
     let free_flight = |rig: &mut Rig| {
         let feed = tacsim::space::SPACE_COCKPIT_FEED;
         query_space_panel(&mut rig.tw, pilot_actor, feed)["free_flight"].clone()
     };
     assert_eq!(free_flight(&mut rig), serde_json::json!(false));
+    assert_eq!(
+        feed_berth(&mut rig, pilot_actor),
+        ("under_way".to_owned(), true)
+    );
+    let (stickney, ceres) = ("stickney_port".to_owned(), "ceres_port".to_owned());
+    assert_eq!(
+        feed_step_ports(&mut rig, pilot_actor),
+        [Some(stickney.clone()), Some(stickney), Some(ceres.clone())]
+    );
     let dec_events = rig.tw.run(pilot_actor, "+helm/decouple");
     let dec_out = said(&rig.tw, &dec_events, pilot_actor);
     assert!(
@@ -4551,6 +4603,21 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     // Review 53a B-007: the crew's cockpits hear at once that a guidance mode is taken now.
     let frame = last_cockpit_frame(&dec_events, pilot_actor).expect("a frame as she decouples");
     assert_eq!(frame["free_flight"], serde_json::json!(true), "{frame}");
+    assert_eq!(
+        feed_berth(&mut rig, pilot_actor),
+        ("free_flight".to_owned(), false)
+    );
+    // She may dock at any port now, so the plan names none before its next departure.
+    assert_eq!(
+        feed_step_ports(&mut rig, pilot_actor),
+        [None, None, Some(ceres)]
+    );
+    let plan = run(&mut rig.tw, pilot_actor, "+ship/orders");
+    assert!(
+        !plan.contains("Stickney") && plan.contains("— pending, at Ceres"),
+        "{plan}"
+    );
+    let _ = run(&mut rig.tw, pilot_actor, "+ship/order clear");
     {
         let jbook = rig
             .tw
@@ -4671,9 +4738,17 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         assert_eq!(*journey.state(), mush_sim::JourneyState::Cruising);
         journey.arrival_at().expect("arrival timestamp")
     };
+    assert_eq!(
+        feed_berth(&mut rig, pilot_actor),
+        ("under_way".to_owned(), true)
+    );
 
     // Advance to the recoupled journey's arrival timestamp and verify the ship docks at Stickney Yards.
     let _ = to_ic(&mut rig, arrival_at);
+    assert_eq!(
+        feed_berth(&mut rig, pilot_actor),
+        ("docked".to_owned(), false)
+    );
     let ship_after = run(&mut rig.tw, pilot_actor, "+ship");
     assert!(
         ship_after.contains("Stickney Yards"),
@@ -8991,6 +9066,10 @@ fn sfr17_hole_closeout_ii_abort_undock_expedition_dock_gates_salvage_hold_and_30
             "+ship/undock pallas_inclined_belt must open the cluster session on arrival tick"
         );
     }
+    assert_eq!(
+        feed_berth(&mut rig, pilot),
+        ("free_flight".to_owned(), false)
+    );
 
     // 3. Charter a hull with only `1 t` in the tank at Ceres, undock into local Ceres orbit (`1 t` burn
     //    from a `2 t` initial load -> `1 t` remaining in tank), and verify `+helm/autopilot neptune` is refused:
