@@ -2209,6 +2209,7 @@ fn build_port_trade_frame(
                     "unit_price_minor": summary.price.minor(),
                     "price_text": format_price(w, summary.instrument.as_ref(), summary.price),
                     "available_qty": available_qty,
+                    "wanted_qty": is_bid.then_some(l.quantity),
                 }));
             }
         }

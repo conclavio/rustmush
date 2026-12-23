@@ -315,6 +315,7 @@ fn a_bid_counts_for_what_its_house_can_pay() {
         let row = &page["listings"][0];
         assert_eq!(row["id"], json!(id), "{row}");
         assert_eq!(row["available_qty"], json!(buys), "{row}");
+        assert_eq!(row["wanted_qty"], json!(wanted), "{row}");
         assert_eq!(row["funded"], json!(buys > 0), "{row}");
     }
 

@@ -37,7 +37,10 @@ export interface PortListingRow {
   itemName: string;
   vendorName: string;
   venue: string;
+  /** What a sale can move now: of a bid, what its buyer can pay for. */
   quantity: number;
+  /** All that a bid's buyer asks for. */
+  wantedQuantity?: number;
   unit: string;
   unitPriceMinor: number;
   unitPriceText: string;
@@ -629,6 +632,7 @@ function parseListingRow(
       0,
       Math.trunc(asNum(r["available_qty"], asNum(r["qty"], asNum(r["quantity"], 0)))),
     ),
+    ...(typeof r["wanted_qty"] === "number" ? { wantedQuantity: r["wanted_qty"] } : {}),
     unit: asStr(r["unit"], goodDef ? goodDef.ledgerUnit : "t"),
     unitPriceMinor,
     unitPriceText,

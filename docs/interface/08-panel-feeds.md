@@ -385,8 +385,8 @@ A frame that is too large even with every list empty is refused with one line, s
   parameter `after` for the next one.
 - **Size.** A frame that is too large is refused, not cut.
 - **A bid's quantity.** `available_qty` of a bid is what its buyer takes and can pay for now, the
-  `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. What the buyer
-  asks for beyond it is not in the feed.
+  `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is
+  all that the buyer asks for, and null on an ask.
 - **A passage** has other names, and two of its times are texts. `port.fleet` sends the same passage
   by the rules of this page:
 
