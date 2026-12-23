@@ -27326,15 +27326,12 @@ namespace TacSim.Tests
                         { ""id"": ""ship_gamma"", ""kind"": ""ship"", ""x_km"": 20.0, ""y_km"": -5.0, ""z_km"": 0.0 }
                     ]
                 }"));
-                Assert.IsTrue(space.TryCycleNextRadarContact(out string s1, out bool r1, +1));
+                Assert.IsTrue(space.TryCycleNextRadarContact(out string s1, +1));
                 Assert.AreEqual("ship_alpha", s1);
-                Assert.IsFalse(r1);
-                Assert.IsTrue(space.TryCycleNextRadarContact(out string s2, out bool r2, +1));
-                Assert.AreEqual("ROCK_BETA", s2);
-                Assert.IsTrue(r2);
-                Assert.IsTrue(space.TryCycleNextRadarContact(out string s3, out bool r3, -1));
+                Assert.IsTrue(space.TryCycleNextRadarContact(out string s2, +1));
+                Assert.AreEqual("ship_gamma", s2, "The ring skips the rock (B-314)");
+                Assert.IsTrue(space.TryCycleNextRadarContact(out string s3, -1));
                 Assert.AreEqual("ship_alpha", s3);
-                Assert.IsFalse(r3);
             }
             finally
             {
@@ -32697,7 +32694,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("1 IN T-7s", summary);
                 StringAssert.Contains("Rail 4/8", summary);
 
-                // 2. Dry-dV rock approach guard on Tab cycling suppresses +helm/approach when dV == 0 and surfaces callout
+                // 2. Dry-dV rock approach guard on a holo rock click suppresses +helm/approach when dV == 0 and surfaces callout
                 coord.Player.IsSeatedAtHelm = true;
                 coord.SyncStageDirectorForTests(isAboardShip: true);
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
@@ -32706,8 +32703,11 @@ namespace TacSim.Tests
                     ""rocks"": [ { ""id"": ""R9"", ""label"": ""Silicate"", ""x_km"": -12, ""y_km"": 0, ""z_km"": 0 } ]
                 }"));
                 cmds.Clear();
-                coord.CycleTargetForTest(1);
-                Assert.AreEqual(0, cmds.Count, "Tab cycling onto asteroid rock must not emit +helm/approach when dV == 0");
+                var rockMarker = rootGo.AddComponent<TacSim.World.BridgeHoloMarker>();
+                rockMarker.TargetId = "R9";
+                rockMarker.IsRock = true;
+                Assert.IsTrue(coord.ShipInterior.TryHandleHoloMarkerClick(rockMarker));
+                Assert.AreEqual(0, cmds.Count, "A click on a rock must not emit +helm/approach when dV == 0");
                 Assert.AreEqual("OUT OF PROPELLANT (0 m/s dV)", coord.Hud.FloatingCallouts.LastShownText);
             }
             finally
@@ -33381,7 +33381,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveGO_DryDvSkipsRocksInTabCycleAndSpaceMinimapAndShowsZeroDvBadge()
+        public void WaveGO_TabCycleSkipsRocksAndDryDvSpaceMinimapShowsZeroDvBadge()
         {
             var rootGo = new UnityEngine.GameObject("WaveGOTestRoot");
             try
@@ -33405,13 +33405,11 @@ namespace TacSim.Tests
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat""
                 }"));
 
-                // 1. Tab target cycling skips asteroid rocks when dV == 0 and cycles strictly on ships
-                Assert.IsTrue(coord.SpaceStage.TryCycleNextRadarContact(out string firstId, out bool firstRock));
+                // 1. Tab target cycling skips asteroid rocks and cycles strictly on ships
+                Assert.IsTrue(coord.SpaceStage.TryCycleNextRadarContact(out string firstId));
                 Assert.AreEqual("raider_go", firstId);
-                Assert.IsFalse(firstRock);
-                Assert.IsTrue(coord.SpaceStage.TryCycleNextRadarContact(out string secondId, out bool secondRock));
-                Assert.AreEqual("raider_go", secondId, "Second Tab press at 0 dV must skip rock R9");
-                Assert.IsFalse(secondRock);
+                Assert.IsTrue(coord.SpaceStage.TryCycleNextRadarContact(out string secondId));
+                Assert.AreEqual("raider_go", secondId, "Second Tab press must skip rock R9");
 
                 // 2. Space Minimap surfaces [0 dV] header badge and suppresses dry rock clicks while preserving ship lock clicks
                 coord.Hud.Minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
@@ -33425,7 +33423,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(0.50f, 0.73f)), "Clicking ship at 0 dV must remain clickable");
                 CollectionAssert.AreEqual(new[] { "ship:raider_go" }, clicked);
 
-                // 3. Restoring propellant removes [0 dV] badge and re-enables rock clicks & Tab rock cycling
+                // 3. Restoring propellant removes [0 dV] badge and re-enables rock clicks
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 150, ""emcon"": ""combat""
                 }"));

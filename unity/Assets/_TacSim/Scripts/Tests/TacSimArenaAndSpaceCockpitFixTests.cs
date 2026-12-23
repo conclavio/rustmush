@@ -795,6 +795,33 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B314_TabInAMiningClusterOrdersNoBurnForARock()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var space = coord.SpaceStage;
+            coord.Player.IsSeatedAtHelm = true;
+            coord.SyncStageDirectorForTests(isAboardShip: true);
+            var sent = new List<string>();
+            coord.OnCommandDispatched += sent.Add;
+            string cluster = WebFixture("space", "space_cluster_holotank.json");
+            space.ApplyHolotankFeed(JsonNode.Parse(cluster));
+            space.ApplyCockpitFeed(JsonNode.Parse(
+                WebFixture("space", "space_cluster_cockpit.json").Replace(@"""matched_rock"": null", @"""matched_rock"": ""A""")));
+            Assert.IsTrue(space.IsVelocityMatchedToRock("A"));
+
+            sent.Clear();
+            coord.CycleTargetForTest(1);
+            coord.CycleTargetForTest(-1);
+            Assert.IsEmpty(sent, "A burn for another rock costs 12 m/s and drops the match");
+
+            space.ApplyHolotankFeed(JsonNode.Parse(cluster.Replace(@"""contacts"": [", @"""contacts"": [ { ""id"": ""raider_b314"", ""kind"": ""ship"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 },")));
+            coord.CycleTargetForTest(1);
+            coord.CycleTargetForTest(1);
+            CollectionAssert.AreEqual(new[] { "+tac/lock raider_b314", "+tac/lock raider_b314" }, sent);
+        }
+
+        [Test]
         public void B321_NoApproachIsOfferedToTheRockThatIsMatchedAlready()
         {
             var coord = _root.AddComponent<TacSimGameCoordinator>();

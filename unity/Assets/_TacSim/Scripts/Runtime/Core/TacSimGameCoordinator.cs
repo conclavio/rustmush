@@ -2146,19 +2146,10 @@ namespace TacSim.Core
             {
                 if (SpaceStage.IsDockingActive || SpaceStage.IsHullWrecked)
                     return;
-                if (SpaceStage.TryCycleNextRadarContact(out string id, out bool isRock, dir))
+                if (SpaceStage.TryCycleNextRadarContact(out string id, dir) &&
+                    MushProtocol.TryValidateSafeCommandToken(id, out string safeId))
                 {
-                    if (MushProtocol.TryValidateSafeCommandToken(id, out string safeId))
-                    {
-                        if (isRock)
-                        {
-                            TryOrderSpaceRockApproach(safeId);
-                        }
-                        else
-                        {
-                            ExecutePlayerCommand($"+tac/lock {safeId}");
-                        }
-                    }
+                    ExecutePlayerCommand($"+tac/lock {safeId}");
                 }
             }
             else if (ActiveStage == TacSimActiveStage.PlanetarySurface && SurfaceStage != null)
