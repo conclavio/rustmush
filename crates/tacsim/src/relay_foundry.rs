@@ -604,7 +604,7 @@ fn id(s: &str) -> Result<CanonicalId, String> {
     CanonicalId::new(s).map_err(|e| e.to_string())
 }
 /// The name of the link that the pair of `order` makes.
-fn pair_id(order: u64) -> Result<CanonicalId, String> {
+pub(crate) fn pair_id(order: u64) -> Result<CanonicalId, String> {
     id(&format!("private_{order:016x}"))
 }
 pub(crate) fn book(ctx: &impl Reads, f: &Foundry) -> Result<Option<Fabrications>, String> {

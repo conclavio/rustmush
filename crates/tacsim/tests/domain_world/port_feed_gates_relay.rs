@@ -4,9 +4,12 @@
 //! **Seeds**: the foundry's receipts, as if each pair had been claimed; the halves, which a carrier brings to another
 //! port; the mounts.
 
+use super::port_feed_gates_people::{refusal, told};
 use super::port_feed_samples::put;
 use super::*;
 use mush_org::PrincipalId;
+use serde_json::{Value, json};
+use tacsim::port_network_feed::PORT_NETWORK_FEED;
 use tacsim::relay_foundry::{Fabrications, Foundry, Machines, Receipt};
 
 const CERES: &str = "ceres_port";
@@ -172,4 +175,360 @@ fn a_number_of_nobodys_and_a_half_of_somebody_elses_get_one_answer() {
     assert_eq!(told_apart, []);
     let out = story.say(stranger, &discover(halves[0]));
     assert!(out.contains("Discovery filed"), "{out}");
+}
+
+/// Every gate: the list that its row is in, its act, the command behind it, and the key whose value goes after that.
+const GATES: [(&str, &str, &str, &str); 9] = [
+    ("relay_foundry", "issue_stock", "+relaypair/stock", ""),
+    ("pairs", "collect", "+relaypair/collect", "work_order"),
+    ("halves", "load", "+relaypair/load", "id"),
+    ("halves", "unload", "+relaypair/unload", "id"),
+    ("mounts_here", "discover", "+relaypair/discover", "half_id"),
+    ("relay_fleet", "fund", "+relayfleet/fund", ""),
+    ("relay_fleet", "consent", "+relayfleet/consent yes", ""),
+    ("relay_fleet", "remove", "+relayfleet/remove", ""),
+    ("refits", "refit", "+relayfleet/refit", "work_order"),
+];
+
+/// Each act that `value`, the row or the section `of`, speaks of: the command, and the line that would refuse it. A gate
+/// that is in no row of the table fails here, and so does one whose reason does not go with its answer. A null gate is of
+/// something that the reader has nothing to do with.
+fn offers(value: &Value, of: &str, found: &mut Vec<(String, Option<String>)>) {
+    match value {
+        Value::Array(rows) => rows.iter().for_each(|row| offers(row, of, found)),
+        Value::Object(fields) => {
+            for (key, field) in fields {
+                if !field.is_boolean() || !(key.starts_with("can_") || key.starts_with("may_")) {
+                    // The rows of a list are of the list.
+                    offers(field, if key == "rows" { of } else { key }, found);
+                    continue;
+                }
+                let gate = GATES.iter().find(|(on, act, ..)| {
+                    *on == of && key.strip_prefix("can_").is_some_and(|name| name == *act)
+                });
+                let (_, act, command, whom) = gate.unwrap_or_else(|| panic!("{of}: {key}"));
+                let blocked = fields[&format!("{act}_blocked_text")].as_str();
+                assert_eq!(field == true, blocked.is_none(), "{act}: {value}");
+                let whom = fields
+                    .get(*whom)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let line = format!("{command} {whom}").trim().to_owned();
+                found.push((line, blocked.map(str::to_owned)));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn pull(rig: &mut Rig, who: ObjId) -> Value {
+    let args = json!({ "sections": ["relay_foundry", "relay_fleet"] });
+    support::pull_feed(&mut rig.tw, who, PORT_NETWORK_FEED, args)
+}
+
+impl Story {
+    /// **Every act that `who`'s frame says no to is refused with the text beside it**, and changes nothing. The frame.
+    fn agree(&mut self, who: ObjId) -> Value {
+        let shown = pull(&mut self.rig, who);
+        let mut found = Vec::new();
+        offers(&shown, "", &mut found);
+        for (command, blocked) in &found {
+            if blocked.is_some() {
+                assert_eq!(&refusal(&mut self.rig, who, command), blocked, "{command}");
+            }
+        }
+        assert_eq!(
+            pull(&mut self.rig, who),
+            shown,
+            "a refusal changed something"
+        );
+        shown
+    }
+
+    /// Do `command`, which `who`'s frame offers.
+    fn take(&mut self, who: ObjId, command: &str) {
+        let mut found = Vec::new();
+        offers(&self.agree(who), "", &mut found);
+        let offer = found.iter().find(|(line, _)| line == command);
+        assert_eq!(offer, Some(&(command.to_owned(), None)), "{found:?}");
+        assert_eq!(refusal(&mut self.rig, who, command), None, "{command}");
+    }
+
+    /// Tell who listens that the foundry's book was written, as the engine does once an action has landed.
+    fn book_landed(&mut self) {
+        let books = handles(&self.rig.tw).families.relay_fabrications;
+        let event = mush_core::WorldEvent::ActionStateChanged {
+            owner: books.owner().clone(),
+            family: books.descriptor().id().clone(),
+            keys: vec![self.f.facility.0.to_string().into()],
+        };
+        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+        let engine = self.rig.tw.engine_mut();
+        engine.emit_world_event(&event, &mut out, &mut fx);
+    }
+
+    fn told(&mut self) -> BTreeMap<ObjId, u64> {
+        told(&mut self.rig, "port.network/relay_foundry")
+    }
+
+    /// `half`, carried to `room` by nobody in this story.
+    fn carried(&mut self, half: ObjId, room: ObjId) {
+        let moved = self.rig.tw.world_mut().move_to(half, room);
+        moved.expect("the half is carried there");
+    }
+}
+
+/// The row of `half` among the pairs of `frame`.
+fn half_of(frame: &Value, half: ObjId) -> Value {
+    let pairs = frame["relay_foundry"]["pairs"]["rows"].as_array();
+    let halves = pairs
+        .into_iter()
+        .flatten()
+        .filter_map(|pair| pair["halves"].as_array());
+    let row = halves.flatten().find(|row| row["id"] == half.to_string());
+    row.cloned().unwrap_or_else(|| panic!("no {half}: {frame}"))
+}
+
+/// **Each gate of the relay foundry and of the relief cruiser is the answer of its command** (doc 53c §3), for an
+/// official, for the owner of a pair and for the cruiser's commander: what it says no to is refused in the same words
+/// and changes nothing, and what it offers is taken.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn port_feed_gates_match_the_commands() {
+    let mut story = Story::new();
+    let (owner, _) = prospector(&mut story.rig, "Owner", 73, "Salt Moth");
+    let [official, stranger] =
+        [("Official", 74), ("Stranger", 75)].map(|(name, seed)| pilot(&mut story.rig, name, seed));
+    let (luna, foundry_org) = (story.f.place, story.f.owner.0);
+    for power in ["economy.account.post", "vault.withdraw"] {
+        story.grant(official, foundry_org, power);
+    }
+
+    // ---- The counts and the stock: for an official who stands there ----
+    for who in [official, stranger] {
+        let frame = story.agree(who);
+        let foundry = &frame["relay_foundry"];
+        assert_eq!(
+            [&foundry["is_commissioned"], &foundry["is_ready"]],
+            [true; 2]
+        );
+        assert_eq!(foundry["place_id"], luna.to_string());
+        let counts = [&foundry["blanks"], &foundry["can_issue_stock"]];
+        assert_eq!(counts, [&Value::Null; 2], "away from the foundry");
+    }
+    for who in [official, stranger] {
+        story.go(who, luna);
+    }
+    assert_eq!(
+        story.agree(stranger)["relay_foundry"]["blanks"],
+        Value::Null
+    );
+    let counts = |frame: &Value| {
+        let blanks = &frame["relay_foundry"]["blanks"];
+        ["stock_issued", "issued", "fabricated", "limit"].map(|key| blanks[key].clone())
+    };
+    assert_eq!(
+        counts(&story.agree(official)),
+        [json!(false), json!(0), json!(0), json!(13)]
+    );
+    story.take(official, "+relaypair/stock");
+    let queued = drain(&mut story.rig.tw);
+    land_all(&mut story.rig, &queued);
+    assert_eq!(story.told(), BTreeMap::new());
+    story.book_landed();
+    assert_eq!(
+        story.told(),
+        BTreeMap::from([(official, 1)]),
+        "nobody else reads the counts"
+    );
+    let frame = story.agree(official);
+    assert_eq!(counts(&frame), [json!(true), json!(8), json!(0), json!(13)]);
+    assert_eq!(frame["relay_foundry"]["can_issue_stock"], false);
+
+    // ---- A pair to collect ----
+    let (first, second) = (0xd1, 0xd2);
+    story.claimed(&[(first, owner), (second, owner)]);
+    let state = |frame: &Value| {
+        let row = &frame["relay_foundry"]["pairs"]["rows"][0];
+        [row["state"].clone(), row["can_collect"].clone()]
+    };
+    let frame = story.agree(owner);
+    assert_eq!(state(&frame), [json!("to_collect"), json!(false)]);
+    story.go(owner, luna);
+    assert_eq!(state(&story.agree(owner))[1], true);
+    story.take(owner, &format!("+relaypair/collect wo#{first:016x}"));
+    let [mine, other] = story.machines(first).halves;
+    let _ = story.collect(owner, second);
+    let third = story.machines(second).halves[0];
+    let frame = story.agree(owner);
+    assert_eq!(state(&frame), [json!("collected"), Value::Null]);
+    assert_eq!(half_of(&frame, mine)["is_aboard"], false);
+    for who in [official, stranger] {
+        assert_eq!(story.agree(who)["relay_foundry"]["pairs"]["total"], 0);
+    }
+    // Each half is titled by itself, so the owner was told four times.
+    assert_eq!(story.told(), BTreeMap::from([(official, 1), (owner, 4)]));
+
+    // ---- Freight, between a dock and the bay ----
+    let dock = story.room("room.c01_berth_gallery");
+    for half in [mine, other] {
+        story.carried(half, dock);
+    }
+    let flags = |frame: &Value, half| {
+        let row = half_of(frame, half);
+        ["is_aboard", "can_load", "can_unload"].map(|key| row[key] == true)
+    };
+    assert_eq!(flags(&story.agree(owner), mine), [false; 3]);
+    story.go(owner, dock);
+    let frame = story.agree(owner);
+    assert_eq!(flags(&frame, mine), [false, true, false]);
+    assert_eq!(flags(&frame, third), [false; 3], "it is at Luna");
+    for half in [mine, other] {
+        story.take(owner, &format!("+relaypair/load {half}"));
+    }
+    story.carried(third, dock);
+    let frame = story.agree(owner);
+    let row = half_of(&frame, mine);
+    assert_eq!(flags(&frame, mine), [true, false, true]);
+    assert_eq!(row["place_name"], "Salt Moth");
+    let full = half_of(&frame, third)["load_blocked_text"].clone();
+    assert_eq!(full, "The Salt Moth's bay is full.");
+    story.take(owner, &format!("+relaypair/unload {mine}"));
+    assert_eq!(flags(&story.agree(owner), mine), [false, true, false]);
+
+    // ---- The cruiser: her program, to everybody, and what each may do for it ----
+    let program = tacsim::relay_mobile::current(rig_world(&story)).expect("the program");
+    let (hull, fleet) = (program.hull, program.fleet.0);
+    let out = story.say(
+        GOD,
+        &format!("@asset/assign {hull}={official} Fleet command"),
+    );
+    assert!(out.contains("Assigned"), "{out}");
+    for who in [official, stranger] {
+        let frame = story.agree(who);
+        let program = &frame["relay_fleet"];
+        assert_eq!(program["steps_done"], 0);
+        assert_eq!(program["is_relaying"], false);
+        for act in ["can_fund", "can_consent", "can_remove"] {
+            assert_eq!(program[act], false, "{act}");
+        }
+        assert_eq!(program["refits"]["total"], 0);
+    }
+    story.grant(official, fleet, "economy.account.post");
+    let order = 0xd3;
+    story.claimed(&[(first, owner), (second, owner), (order, official)]);
+    let _ = story.collect(official, order);
+    let refit = format!("+relayfleet/refit wo#{order:016x}");
+    let program = |frame: &Value| {
+        let program = &frame["relay_fleet"];
+        let keys = ["is_refitted", "is_mounted", "is_relaying", "can_remove"];
+        keys.map(|key| program[key].clone())
+    };
+    // Whose another pair is, and whether there is one, is not for the commander to try.
+    let tried = |story: &mut Story, who: ObjId, orders: [u64; 2]| {
+        orders.map(|order| story.say(who, &format!("+relayfleet/refit wo#{order:016x}")))
+    };
+    let [theirs, none] = tried(&mut story, official, [first, 0xff]);
+    assert_eq!(theirs, none);
+    story.take(official, &refit);
+    let [aboard, told_nothing] = [official, stranger].map(|who| program(&story.agree(who)));
+    assert_eq!(
+        aboard,
+        [json!(true), json!(true), json!(false), json!(true)]
+    );
+    assert_eq!(
+        told_nothing,
+        [json!(true), json!(true), Value::Null, json!(false)],
+        "whether she relays is not for everybody"
+    );
+    story.take(official, "+relayfleet/remove");
+    let ashore = program(&story.agree(official));
+    assert_eq!(
+        ashore,
+        [json!(true), json!(false), json!(false), json!(false)]
+    );
+    // Nor, for anybody else, which order the cruiser's own pair has.
+    let [hers, none] = tried(&mut story, stranger, [order, 0xff]);
+    assert_eq!(hers, none);
+    story.take(official, &refit);
+
+    story.take(official, "+relayfleet/fund");
+    let payments = |frame: &Value| frame["relay_fleet"]["payments"]["next_ic"].clone();
+    assert!(payments(&story.agree(official)).is_i64());
+    assert_eq!(payments(&story.agree(stranger)), Value::Null);
+    story.take(GOD, "+relayfleet/consent yes");
+    let frame = story.agree(GOD);
+    assert_eq!(frame["relay_fleet"]["steps_done"], 2);
+    assert_eq!(
+        frame["relay_foundry"]["pairs"]["total"], 0,
+        "staff own none"
+    );
+}
+
+/// **Somebody at one end of a private pair learns nothing of the other end** (doc 53c §3.18). A stranger stands at a half
+/// while its owner puts up the other one, and then takes away what they had to hide it: their whole frame of
+/// `port.network` stays as it was, and no hint comes. They can press Discover before and after, and only the answer
+/// differs.
+#[test]
+fn a_stranger_at_one_end_of_a_pair_learns_nothing_of_the_other() {
+    let mut story = Story::new();
+    let [owner, stranger] =
+        [("Owner", 76), ("Stranger", 77)].map(|(name, seed)| pilot(&mut story.rig, name, seed));
+    story.grant(owner, story.operator, "economy.account.post");
+    story.claimed(&[(0xe1, owner)]);
+    let [here, there] = story.collect(owner, 0xe1);
+    let [north, south] = ["room.c01_berth_gallery", "room.c07_exchange"].map(|r| story.room(r));
+    let mount = story.install(owner, here, north);
+    story.go(stranger, north);
+    let every = json!({ "sections": [
+        "relays", "envelopes", "factions", "my_memberships", "regions", "stances",
+        "relay_foundry", "relay_fleet",
+    ] });
+    let whole = |story: &mut Story| {
+        let asked = every.clone();
+        let mut frame = support::pull_feed(&mut story.rig.tw, stranger, PORT_NETWORK_FEED, asked);
+        for clock in ["now_ic", "now_utc"] {
+            frame[clock] = Value::Null;
+        }
+        frame
+    };
+    let before = whole(&mut story);
+    let mounts = &before["relay_foundry"]["mounts_here"];
+    assert_eq!(mounts["total"], 1, "{before}");
+    let row = &mounts["rows"][0];
+    assert_eq!(row["half_id"], here.to_string());
+    assert_eq!(row["can_discover"], true);
+    let discover = format!("+relaypair/discover {here}");
+    let early = refusal(&mut story.rig, stranger, &discover);
+    assert!(early.is_some(), "the pair is not complete");
+    let told = story.told();
+    assert!(!told.contains_key(&stranger), "{told:?}");
+
+    let _ = story.install(owner, there, south);
+    let after = whole(&mut story);
+    assert_eq!(after, before);
+    let place = rig_world(&story).get(south).expect("the room").name.clone();
+    assert!(!after.to_string().contains(&place), "{place}: {after}");
+    let now = story.told();
+    assert_eq!(now.get(&stranger), None);
+    assert_eq!(now[&owner], told[&owner] + 1);
+    let hers = story.agree(owner);
+    assert_eq!(half_of(&hers, there)["place_name"], place);
+    assert_eq!(half_of(&hers, there)["is_installed"], true);
+
+    // The discovery tells the owner nothing, and changes no frame of the stranger's either.
+    assert_eq!(refusal(&mut story.rig, stranger, &discover), None);
+    assert_eq!(whole(&mut story)["relay_foundry"], after["relay_foundry"]);
+    assert_eq!(story.told(), now);
+
+    // What `look` does not show is in no frame.
+    let _ = story.say(owner, &format!("@set {mount}=OPAQUE"));
+    assert_eq!(
+        whole(&mut story)["relay_foundry"]["mounts_here"]["total"],
+        0
+    );
+}
+
+fn rig_world(story: &Story) -> &World {
+    story.rig.tw.world()
 }

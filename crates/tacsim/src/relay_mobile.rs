@@ -7,6 +7,10 @@ pub const KEY: &str = "tacsim:relay_mobile";
 pub const UNIT: &str = "tacsim.unit.halcyon";
 pub const MONTH: i64 = 30 * 86_400;
 pub const PAYMENT_MINOR: i64 = 1_000_000;
+/// The monthly payments that the program needs.
+pub(crate) const PAYMENTS: usize = 6;
+/// Its steps: the payments, the consent and the refit.
+pub(crate) const STEPS: u8 = 8;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,7 +34,7 @@ impl Programme {
     pub fn check(&self) -> Result<(), String> {
         if self.hull.0 == 0
             || self.postmaster.0 == 0
-            || self.payments.len() > 6
+            || self.payments.len() > PAYMENTS
             || self
                 .payments
                 .iter()
@@ -38,7 +42,7 @@ impl Programme {
                 .collect::<std::collections::BTreeSet<_>>()
                 .len()
                 != self.payments.len()
-            || self.launch.is_some() && self.progress() != 8
+            || self.launch.is_some() && self.progress() != STEPS
         {
             return Err("Invalid mobile program receipt census".into());
         }
@@ -126,12 +130,12 @@ fn draft(
         detail,
     }
 }
-fn clock_ok(w: &World, p: &Programme) -> Result<(), String> {
+pub(crate) fn clock_ok(w: &World, p: &Programme) -> Result<(), String> {
     let c = w
         .module_state::<mush_faction::SimState>()
         .and_then(|s| s.clocks.values().find(|c| c.front == p.front))
         .ok_or("Fleet front missing")?;
-    if c.segments != 8 || c.filled != p.progress() || c.completed != (p.progress() == 8) {
+    if c.segments != STEPS || c.filled != p.progress() || c.completed != (p.progress() == STEPS) {
         return Err(
             "Fleet front differs from actual payment/decision/refit receipts; repair required"
                 .into(),
@@ -281,7 +285,7 @@ pub fn boot(ctx: &mut Ctx<'_>) -> Result<(), String> {
     )
 }
 fn launch(ctx: &mut Ctx<'_>, p: &mut Programme) -> Result<(), String> {
-    if p.progress() != 8 || p.launch.is_some() {
+    if p.progress() != STEPS || p.launch.is_some() {
         return Ok(());
     }
     // Funding commissions the installation. First launch is a real departure,
@@ -323,7 +327,7 @@ fn tick(ctx: &mut Ctx<'_>) -> Result<(), String> {
         return Ok(());
     };
     if p.launch.is_some()
-        || p.progress() == 8
+        || p.progress() == STEPS
             && !ctx
                 .w
                 .module_state::<mush_sim::JourneyBook>()
@@ -333,10 +337,12 @@ fn tick(ctx: &mut Ctx<'_>) -> Result<(), String> {
     }
     clock_ok(ctx.w, &p)?;
     let now = ctx.w.world_ic_now().at;
-    if p.progress() < 8 && (p.payments.len() == 6 || p.next_payment.is_none_or(|t| t > now)) {
+    if p.progress() < STEPS
+        && (p.payments.len() == PAYMENTS || p.next_payment.is_none_or(|t| t > now))
+    {
         return Ok(());
     }
-    if p.payments.len() < 6 && p.next_payment.is_some_and(|t| t <= now) {
+    if p.payments.len() < PAYMENTS && p.next_payment.is_some_and(|t| t <= now) {
         let port = fleet_port(ctx.w).ok_or("Fleet port missing")?;
         let payer = port.trust_account().ok_or("Fleet treasury absent")?;
         let payee = port
@@ -387,7 +393,7 @@ fn tick(ctx: &mut Ctx<'_>) -> Result<(), String> {
         mush_faction::advance_mobile_relay_front(ctx, p.front, p.progress())?;
         p.payments.push(tx.0);
         // A late or unfunded programme never catches up several months in one tick.
-        p.next_payment = if p.payments.len() < 6 {
+        p.next_payment = if p.payments.len() < PAYMENTS {
             Some(now.checked_add(MONTH).ok_or("IC time exhausted")?)
         } else {
             None
@@ -400,7 +406,7 @@ pub(crate) fn may_fund(w: &World, actor: ObjId, p: &Programme) -> Result<(), Str
     if !mush_economy::acts_for(w, actor, &PrincipalId::Organization(p.fleet)) {
         return Err("Fleet treasury authority required".into());
     }
-    if p.payments.len() == 6 || p.next_payment.is_some() {
+    if p.payments.len() == PAYMENTS || p.next_payment.is_some() {
         return Err("Monthly appropriation already authorized or complete".into());
     }
     Ok(())
@@ -419,7 +425,7 @@ pub(crate) fn may_consent(w: &World, actor: ObjId, p: &Programme) -> Result<(), 
     Ok(())
 }
 /// Whether `actor` has the cruiser and may act for the Fleet.
-fn commands_fleet(w: &World, actor: ObjId, p: &Programme) -> Result<(), String> {
+pub(crate) fn commands_fleet(w: &World, actor: ObjId, p: &Programme) -> Result<(), String> {
     if commander(w, p.hull) != Some(actor)
         || !mush_economy::acts_for(w, actor, &PrincipalId::Organization(p.fleet))
     {
@@ -509,7 +515,7 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
         finish(ctx, p)?;
         ctx.out.info(ctx.actor,format!("Fleet refit complete; canon #{}. The mobile node waits for A Half Afloat to complete.",canon.0));
     } else {
-        ctx.out.info(ctx.actor,format!("A Half Afloat: {}/8; hull #{}; {} of 6 treasury payments; Postmaster #{} consent {}; refit {}; launched {}; mounted {}. +relayfleet/fund; /consent yes; /refit wo#<16-hex>; /remove. Command is an @asset/assign relationship; stores use the Fleet's real vault.",p.progress(),p.hull.0,p.payments.len(),p.postmaster.0,p.consent.is_some(),p.refit.is_some(),p.launch.is_some(),mounted(ctx.w,p.hull).is_some()));
+        ctx.out.info(ctx.actor,format!("A Half Afloat: {}/{STEPS}; hull #{}; {} of {PAYMENTS} treasury payments; Postmaster #{} consent {}; refit {}; launched {}; mounted {}. +relayfleet/fund; /consent yes; /refit wo#<16-hex>; /remove. Command is an @asset/assign relationship; stores use the Fleet's real vault.",p.progress(),p.hull.0,p.payments.len(),p.postmaster.0,p.consent.is_some(),p.refit.is_some(),p.launch.is_some(),mounted(ctx.w,p.hull).is_some()));
     }
     Ok(())
 }
@@ -561,7 +567,7 @@ pub fn operational(w: &World, hull: ObjId, node: ObjId) -> bool {
 pub fn active(w: &World, node: ObjId) -> Option<(ObjId, u32)> {
     let p = current(w)?;
     let hull = carrier_of_node(w, node)?;
-    if p.progress() != 8 || !operational(w, hull, node) {
+    if p.progress() != STEPS || !operational(w, hull, node) {
         return None;
     }
     Some((hull, capability(w, hull)?.0))

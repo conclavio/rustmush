@@ -55,6 +55,7 @@ mod envelopes;
 mod factions;
 mod my_memberships;
 mod regions;
+mod relay_fleet;
 pub(crate) mod relay_foundry;
 mod relays;
 mod stances;
@@ -72,6 +73,7 @@ use self::envelopes::build_envelopes_json;
 use self::factions::build_factions_json;
 use self::my_memberships::build_memberships_section;
 use self::regions::build_regions_json;
+use self::relay_fleet::build_relay_fleet_json;
 use self::relay_foundry::build_relay_foundry_json;
 use self::relays::build_relays_section;
 use self::stances::build_stances_json;
@@ -86,7 +88,7 @@ pub const PORT_NETWORK_FEED: &str = "port.network";
 pub const PORT_NETWORK_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 7] = [
+pub(crate) const SECTIONS: [&str; 8] = [
     "relays",
     "envelopes",
     "factions",
@@ -94,6 +96,7 @@ pub(crate) const SECTIONS: [&str; 7] = [
     "regions",
     "stances",
     "relay_foundry",
+    "relay_fleet",
 ];
 
 #[derive(Debug, Default, Deserialize)]
@@ -204,6 +207,7 @@ fn build_port_network_frame(
     });
     frame.section("stances", || build_stances_json(w, state, actor, is_staff));
     frame.section("relay_foundry", || build_relay_foundry_json(ctx, w, actor));
+    frame.section("relay_fleet", || build_relay_fleet_json(w, actor));
     frame.finish()
 }
 
