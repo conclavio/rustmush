@@ -589,6 +589,10 @@ impl GameModule for InventoryModule {
             return Err(ModError::msg("inventory: register did not run"));
         };
         crate::store::reconcile(ctx, &families);
+        let places = crate::places::LotPlaces::build(ctx, &families);
+        if let Some(store) = ctx.w.module_state_mut::<InventoryStore>() {
+            store.places = places;
+        }
         Ok(())
     }
 }

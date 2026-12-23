@@ -441,13 +441,6 @@ pub fn reconcile(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
             "inventory: exact core-input history disagrees; quantity readiness remains unavailable"
         );
     }
-    let places = crate::places::LotPlaces::build(ctx, families);
-    let (reconciliations, attempt_at, attempt_seq) = ctx
-        .w
-        .module_state::<InventoryStore>()
-        .map_or((0, i64::MIN, 0), |store| {
-            (store.reconciliations, store.attempt_at, store.attempt_seq)
-        });
     if let Some(store) = ctx.w.module_state_mut::<InventoryStore>() {
         *store = InventoryStore {
             quarantined,
@@ -455,10 +448,10 @@ pub fn reconcile(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
             applied,
             complete,
             markers_truncated: truncated_markers,
-            reconciliations: reconciliations.saturating_add(1),
-            attempt_at,
-            attempt_seq,
-            places,
+            reconciliations: store.reconciliations.saturating_add(1),
+            attempt_at: store.attempt_at,
+            attempt_seq: store.attempt_seq,
+            places: std::mem::take(&mut store.places),
         };
     }
 }

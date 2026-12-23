@@ -1,9 +1,9 @@
 //! **Which lots lie where** (doc 53c §3.2): `inventory.lots` by endpoint.
 //!
 //! The family is keyed by lot and holds every lot in the game, so what lies in one hold used to be
-//! a walk of them all. [`InventoryStore`] keeps this index in RAM. A commit announces the lots it
-//! touched ([`WorldEvent::ActionStateChanged`]), and [`crate::store::reconcile`] builds the index
-//! again from the family at a boot and at each sweep.
+//! a walk of them all. [`InventoryStore`] keeps this index in RAM. A boot builds it from the family,
+//! and from then on each commit announces the lots it touched ([`WorldEvent::ActionStateChanged`]).
+//! The sweep leaves it alone: a walk of every lot each minute is what the index is there to save.
 //!
 //! The index can be behind: a commit is live before it is announced, and a goods move must never
 //! lose a lot. So a reader takes what the index says only when it is as many lots as the endpoint's

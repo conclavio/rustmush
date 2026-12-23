@@ -12,7 +12,7 @@ use mush_core::{
 use mush_economy::{ExternalRef, VaultId};
 use mush_inventory::{
     EndpointRef, Grade, InventoryError, InventoryFamilies, InventoryHandleCell, InventoryModule,
-    Lineage, Lot, LotCensus, LotId, indexed_lots_at, lots_at,
+    InventoryStore, Lineage, Lot, LotCensus, LotId, indexed_lots_at, lots_at,
 };
 use mush_testkit::TestWorld;
 use serde_json::Value;
@@ -250,9 +250,36 @@ fn an_index_that_is_behind_is_never_believed() {
     assert_eq!((rig.indexed(1), rig.indexed(4)), (None, None));
     rig.ask();
     assert_eq!((rig.told(1), rig.told(4)), (vec![5, 7], vec![8]));
-    // The next boot or sweep puts the index right.
+    // The next boot puts the index right.
     rig.tw.modules_loaded(HashMap::new());
     rig.check("built again");
+}
+
+/// The sweep comes each minute, so it must not cost more with every lot that is made. It keeps the
+/// index as it found it.
+#[test]
+fn a_sweep_does_not_read_the_lots() {
+    let mut rig = boot(BTreeMap::new());
+    rig.make(true, 1, [5, 3]);
+    let sweep = |rig: &mut Rig| {
+        let sweeps = |rig: &Rig| {
+            let store = rig.tw.world().module_state::<InventoryStore>();
+            store.expect("the store").reconciliations()
+        };
+        let before = sweeps(rig);
+        let t = rig.tw.world().now() + 60;
+        rig.tw.set_now(t);
+        let _ = read_count::take();
+        let _ = rig.tw.fire_due(t * 1_000);
+        let read = read_count::take();
+        assert_eq!(sweeps(rig), before + 1);
+        read
+    };
+    let few = sweep(&mut rig);
+    rig.make(true, 7, 100..500);
+    assert_eq!(sweep(&mut rig), few);
+    assert_eq!(rig.indexed(7).map(|lots| lots.len()), Some(400));
+    rig.check("after a sweep");
 }
 
 /// What lies elsewhere costs a reader nothing.
