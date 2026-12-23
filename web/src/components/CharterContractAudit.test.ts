@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/svelte";
 import NpcStudio from "./NpcStudio.svelte";
+import { SUITE_SCOPE_NOTE } from "$lib/content/shipped-guns";
 import { emptyCatalog } from "$lib/content/store";
 import type { JsonValue } from "$lib/proto";
 import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
@@ -219,7 +220,12 @@ describe("NpcStudio Crew Offer & Passenger Charter Contract Audit (PR 54)", () =
     expect(bar.textContent).toContain("Charter portfolio advice score");
     expect(bar.textContent).toContain("2/2 packs");
     expect(bar.textContent).toContain("100% return");
+    expect(bar.textContent).toContain(SUITE_SCOPE_NOTE);
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
     await fireEvent.click(getByTestId("copy-charter-portfolio-md-btn"));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining(SUITE_SCOPE_NOTE));
+    vi.unstubAllGlobals();
     expect(getByTestId("charter-portfolio-copy-note").textContent).toContain("Charter Portfolio (.md)");
   });
 });

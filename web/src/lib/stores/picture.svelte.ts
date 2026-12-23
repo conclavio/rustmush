@@ -41,6 +41,8 @@ export class PictureStore {
   spaceHolotankData = $state.raw<unknown>(null);
   spaceCockpitData = $state.raw<unknown>(null);
   spaceDockingData = $state.raw<unknown>(null);
+  /** When `spaceDockingData` came, epoch ms: its `seconds_left` runs down from then (B-118). */
+  spaceDockingReadAtMs = 0;
 
   /** Whether any 3D spaceflight panel keyframe is currently held (`SF.18`). */
   get hasSpaceFeeds(): boolean {
@@ -135,6 +137,7 @@ export class PictureStore {
       active?.seated === false ||
       active?.closed === true ||
       active?.refused === true;
+    this.spaceDockingReadAtMs = Date.now();
     this.spaceDockingData = cleared ? null : data;
     if (this.spaceDockingData !== null) {
       this.spaceMode = "docking";

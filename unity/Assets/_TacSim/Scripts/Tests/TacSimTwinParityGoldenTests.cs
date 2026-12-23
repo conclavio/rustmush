@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -24,7 +25,9 @@ namespace TacSim.Tests
                 string candidate = Path.Combine(dir, "crates", "tacsim", "tests", "support", "studio_twin_parity.json");
                 if (File.Exists(candidate))
                 {
-                    var fixture = TacSimStationTestGround.MendLift(JsonNode.Parse(File.ReadAllText(candidate)));
+                    // The wizard previews show no letter any more (Q-53-20, B-202 of doc 53a).
+                    string shared = Regex.Replace(File.ReadAllText(candidate), @"(server: Quality|Refs) [A-F] (\d+%)", "$1 $2");
+                    var fixture = TacSimStationTestGround.MendLift(JsonNode.Parse(shared));
                     foreach (string name in new[] { "studio_gun_parity.json", "studio_unit_parity.json", "studio_healer_parity.json" })
                         fixture = LayFixture(fixture, JsonNode.Parse(File.ReadAllText(
                             Path.Combine(dir, "web", "src", "lib", "fixtures", name))));
@@ -2615,8 +2618,6 @@ namespace TacSim.Tests
                 var psSanDoc = TacSimStationProseLinterModel.AutoSanitizeStationProse(dirtyPsDoc, out var psRes);
                 Assert.AreEqual(psSec.Int("roomsTouched", -1), psRes.RoomsTouched);
                 Assert.AreEqual(psSec.Int("termsReplaced", -1), psRes.TermsReplaced);
-                Assert.AreEqual(psSec.Int("stubsFilled", -1), psRes.StubsFilled);
-                Assert.AreEqual(psSec.Int("shortExpanded", -1), psRes.ShortExpanded);
                 Assert.AreEqual(psSec.Int("truncatedCount", -1), psRes.TruncatedCount);
                 Assert.AreEqual(psSec.Int("totalFixes", -1), psRes.TotalFixes);
 
@@ -4085,17 +4086,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(sdExpB.Int("readinessScore", -1), sdBefore.ReadinessScore);
                 Assert.AreEqual(sdExpB.Str("readinessGrade", ""), sdBefore.ReadinessGrade);
 
-                var sdHealedDoc = TacSimStationDetailAuditModel.HealDetails(dirtyDetailStation, sdBpBefore, out var sdHeal);
+                var sdHealedDoc = TacSimStationDetailAuditModel.HealDetails(dirtyDetailStation, out var sdHeal);
                 var sdExpA = sdSec["afterHeal"];
-                Assert.IsTrue(sdHeal.Healed);
                 Assert.AreEqual(sdExpA.Int("roomsTouched", -1), sdHeal.RoomsTouched);
-                Assert.AreEqual(sdExpA.Int("roomProseFilled", -1), sdHeal.RoomProseFilled);
                 Assert.AreEqual(sdExpA.Int("blankKeywordsDropped", -1), sdHeal.BlankKeywordsDropped);
-                Assert.AreEqual(sdExpA.Int("shortDetailsExpanded", -1), sdHeal.ShortDetailsExpanded);
                 Assert.AreEqual(sdExpA.Int("longDetailsClamped", -1), sdHeal.LongDetailsClamped);
-                Assert.AreEqual(sdExpA.Int("duplicatesDifferentiated", -1), sdHeal.DuplicatesDifferentiated);
-                Assert.AreEqual(sdExpA.Int("emptyRoomsSeeded", -1), sdHeal.EmptyRoomsSeeded);
-                Assert.AreEqual(sdExpA.Int("detailsAdded", -1), sdHeal.DetailsAdded);
                 Assert.AreEqual(sdExpA.Int("totalFixes", -1), sdHeal.TotalFixes);
 
                 var sdBpAfter = TacSimStationLayoutModel.ParseBlueprint(sdHealedDoc);
@@ -4111,8 +4106,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(sdExpA.Int("readinessScoreAfter", -1), sdAfter.ReadinessScore);
                 Assert.AreEqual(sdExpA.Str("readinessGradeAfter", ""), sdAfter.ReadinessGrade);
 
-                TacSimStationDetailAuditModel.HealDetails(sdHealedDoc, sdBpAfter, out var sdHeal2);
-                Assert.AreEqual(sdExpA.Bool("secondRunHealed", true), sdHeal2.Healed);
+                TacSimStationDetailAuditModel.HealDetails(sdHealedDoc, out var sdHeal2);
+                Assert.AreEqual(sdExpA.Bool("secondRunHealed", true), sdHeal2.TotalFixes > 0);
             }
 
             // Ship Interior Resilience Profiler & 1-Click Full Interior/Bay/Store/Payload Healer (engine #76)
@@ -7879,7 +7874,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(cfrCodeExp.Str("summary", ""), cfrCode.Summary);
             }
 
-            // Unified Content Studio Release Dossier & Offline Patch Bundle Exporter (engine #111)
+            // Unified Content Studio Release Dossier (engine #111)
             {
                 var urdSec = fx["unifiedReleaseDossierExporter"];
                 Assert.AreEqual(
@@ -7931,7 +7926,6 @@ namespace TacSim.Tests
                 }
                 Assert.AreEqual(urdRExp.Str("summary", ""), urdReady.Summary);
                 Assert.AreEqual(urdRExp.Str("schema", ""), JsonNode.Parse(urdReady.AuditManifestJson).Str("schema", ""));
-                Assert.That(urdReady.OfflineApplyScript, Does.Contain("fnv1a32Hex"));
 
                 var urdBlockedStaged = new List<StagedContentFile>
                 {
@@ -10859,6 +10853,7 @@ namespace TacSim.Tests
                         {
                             Id = fn.Str("id", ""),
                             RepoPath = fn.Str("repoPath", ""),
+                            BaselinePrettyJson = fn["baselineDoc"].IsObject ? fn["baselineDoc"].ToPrettyJson() : null,
                             CurrentDoc = fn["currentDoc"],
                             IsChecked = fn.Bool("checked", false),
                             Digest = fn.Str("digest", ""),
@@ -11004,6 +10999,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(expStpm.Int("totalNpcs", -1), actStpm.TotalNpcs);
                     Assert.AreEqual(expStpm.Int("placedNpcCount", -1), actStpm.PlacedNpcCount);
                     Assert.AreEqual(expStpm.Int("orphanNpcCount", -1), actStpm.OrphanNpcCount);
+                    Assert.AreEqual(expStpm.Int("uncheckedNpcCount", -1), actStpm.UncheckedNpcCount);
                     Assert.AreEqual(expStpm.Int("errorCount", -1), actStpm.ErrorCount);
                     Assert.AreEqual(expStpm.Int("warningCount", -1), actStpm.WarningCount);
                     Assert.AreEqual(expStpm.Int("portfolioScore", -1), actStpm.PortfolioScore);

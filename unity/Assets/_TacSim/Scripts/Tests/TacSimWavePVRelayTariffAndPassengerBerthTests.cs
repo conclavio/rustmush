@@ -52,7 +52,7 @@ namespace TacSim.Tests
         public void BuildRelayServiceTariffAdvisor_ComputesPaybackDaysAcrossSubscriptionAndRetailTiers()
         {
             var relay = TacSimEconomyParsers.BuildRelayServiceTariffAdvisor(BuildWavePVTradeFixture());
-            Assert.AreEqual(170000L, relay.PairInputBomMinor);
+            Assert.AreEqual(350000L, relay.PairInputBomMinor, "2 alloys and 3 boards.");
             Assert.AreEqual("+relaypair", relay.RelayPairCommand);
             Assert.AreEqual("+relaypair", relay.RelayStockCommand);
             Assert.AreEqual("+relayfleet", relay.RelayFleetCommand);

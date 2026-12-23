@@ -907,7 +907,7 @@ pub(crate) fn push_space_panels(ctx: &mut Ctx<'_>, hull: ObjId) {
         .w
         .module_state::<SpaceBubbleBook>()
         .and_then(|b| b.docking_sessions.get(&hull))
-        .map(build_docking_panel_payload);
+        .map(|session| build_docking_panel_payload(session, ctx.w.now()));
 
     if is_tier1_cluster {
         let per_actor: Vec<(ObjId, Option<(serde_json::Value, serde_json::Value)>)> = recipients
@@ -1439,6 +1439,7 @@ fn build_tier1_space_panel_payloads_with_context(
         // B-220: `crits` stays empty out here, because a client offers `+helm/repair` for each
         // one and the server takes it only in a bubble. Her real damage has its own field.
         "bubble_active": false,
+        "free_flight": book.is_some_and(|b| b.free_flight_for_hull(hull).is_some()),
         "crits": [],
         "damaged_subsystems": tier1_ship.damaged_subsystems(),
         "patches": [],
@@ -1461,7 +1462,10 @@ fn build_tier1_space_panel_payloads_with_context(
     Some((holotank, cockpit))
 }
 
-fn build_docking_panel_payload(session: &super::docking::DockingSession) -> serde_json::Value {
+fn build_docking_panel_payload(
+    session: &super::docking::DockingSession,
+    wall_now_s: i64,
+) -> serde_json::Value {
     let pose = &session.live_stepper.pose;
     let start_pose = &session.challenge.start_pose;
     let auth = &session.challenge.rcs_authority;
@@ -1501,6 +1505,10 @@ fn build_docking_panel_payload(session: &super::docking::DockingSession) -> serd
         "gates_green": gates.green_count(),
         "target_tumble_mdeg_s": session.challenge.target_tumble_mdeg_s,
         "max_frames": session.challenge.max_frames,
+        // B-118: `expire_stale_docking_sessions` ends the approach when this is spent.
+        "seconds_left": (session.started_wall_s + super::docking::DOCKING_SESSION_TIMEOUT_WALL_S)
+            .saturating_sub(wall_now_s)
+            .clamp(0, super::docking::DOCKING_SESSION_TIMEOUT_WALL_S),
         "start_pose": {
             "dx_mm": start_pose.lateral_x_mm,
             "dy_mm": start_pose.lateral_y_mm,
@@ -3308,6 +3316,7 @@ fn decouple_carrier_into_free_flight(
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         book.free_flights.insert(hull, record);
     }
+    push_space_panels(ctx, hull);
     Ok((origin_place, target_place, pos_km, vel_mps))
 }
 
@@ -4506,6 +4515,8 @@ pub(crate) fn engage_port_autopilot(
         }
         crate::store::put_voyage(ctx, &voyage);
     }
+    // B-007: she flies free no more, so the crew's cockpits rest their guidance orders.
+    push_space_panels(ctx, hull);
 
     Ok(PortAutopilot {
         port_label,

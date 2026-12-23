@@ -37,7 +37,6 @@ namespace TacSim.UI
         public int DetailScore;
         public int PortAccessScore;
         public int ResilienceScore;
-        public string ResilienceGrade = "A";
         public int LayoutErrorCount;
         public int ErrorCount;
         public int WarningCount;
@@ -69,8 +68,6 @@ namespace TacSim.UI
         public int TotalActions;
         public int ScoreBefore;
         public int ScoreAfter;
-        public string GradeBefore = "A";
-        public string GradeAfter = "A";
         public StudioStationReleaseGateReport ReportBefore;
         public StudioStationReleaseGateReport ReportAfter;
         public string Summary = string.Empty;
@@ -125,9 +122,6 @@ namespace TacSim.UI
             return "F";
         }
 
-        private static int CountDetailErrors(TacSimStationDetailAuditModel.StudioStationDetailReadinessReport r) =>
-            r.MissingRoomProseCount + r.EmptyKeywordCount + r.OverflowDetailCount;
-
         /// <summary>The layout errors that `RepairStationLayoutSchema` can mend. The author has to mend the rest.</summary>
         private static readonly HashSet<string> RepairableLayoutCodes = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -181,7 +175,7 @@ namespace TacSim.UI
 
         private static string ResolveNextPriorityAction(List<StudioStationReleaseGateFinding> findings)
         {
-            if (findings.Count == 0) return "Station passes release gate — ready for PR";
+            if (findings.Count == 0) return "No fault found here. The server's Check decides whether the station can go live";
             if (HasFinding(findings, "EMPTY_STATION_LAYOUT"))
                 return "Bootstrap starter berth room and dock layout";
             if (HasFinding(findings, "LAYOUT_SCHEMA_ERROR"))
@@ -193,7 +187,7 @@ namespace TacSim.UI
             if (HasFinding(findings, "TRAPPED_EVACUATION_ROOMS"))
                 return "Install emergency bulkhead escape hatches for trapped public rooms";
             if (HasFinding(findings, "PROSE_LINT_ERROR"))
-                return "Sanitize banned theme terms, empty descriptions, or byte-limit overflows";
+                return "Mend what the prose audit names. An empty description is yours to write";
             if (HasFinding(findings, "DETAIL_READINESS_ERROR"))
                 return "Repair missing room prose, blank detail keywords, or detail byte overflows";
             if (HasFinding(findings, "ASYMMETRIC_ONE_WAY_EXITS") || HasFinding(findings, "OVERLAPPING_ROOMS"))
@@ -241,7 +235,6 @@ namespace TacSim.UI
                     DetailScore = 0,
                     PortAccessScore = portAccess != null && portAccess.MatchedPort ? portAccess.ReadinessScore : 0,
                     ResilienceScore = 0,
-                    ResilienceGrade = "F",
                     LayoutErrorCount = 1,
                     ErrorCount = 1,
                     WarningCount = 0,
@@ -387,6 +380,7 @@ namespace TacSim.UI
             }
             if (proseErrCount > 0)
             {
+                TacSimStationProseLinterModel.AutoSanitizeStationProse(doc, out var mendable);
                 findings.Add(new StudioStationReleaseGateFinding
                 {
                     Severity = "error",
@@ -394,18 +388,13 @@ namespace TacSim.UI
                     Code = "PROSE_LINT_ERROR",
                     FocusId = firstProseErrRoom,
                     Count = proseErrCount,
-                    AutoFixable = true,
+                    // An empty description is the author's to write.
+                    AutoFixable = mendable.TotalFixes > 0,
                     Message = $"{proseErrCount} blocking theme prose error(s) (banned terms, empty desc, or byte overflow).",
                 });
             }
             if (proseWarnCount > 0)
             {
-                int shortStubCount = 0;
-                for (int i = 0; i < bp.Rooms.Count; i++)
-                {
-                    string d = (bp.Rooms[i].Desc ?? string.Empty).Trim();
-                    if (d.Length > 0 && d.Length < 24) shortStubCount++;
-                }
                 findings.Add(new StudioStationReleaseGateFinding
                 {
                     Severity = "warning",
@@ -413,7 +402,7 @@ namespace TacSim.UI
                     Code = "PROSE_LINT_WARNING",
                     FocusId = firstProseWarnRoom,
                     Count = proseWarnCount,
-                    AutoFixable = shortStubCount > 0,
+                    AutoFixable = false,
                     Message = $"{proseWarnCount} theme prose style warning(s) across station rooms.",
                 });
             }
@@ -441,7 +430,8 @@ namespace TacSim.UI
                     Code = "DETAIL_READINESS_ERROR",
                     FocusId = firstErrRoom,
                     Count = detailErrorCount,
-                    AutoFixable = true,
+                    // Missing prose is the author's to write.
+                    AutoFixable = detailReadiness.EmptyKeywordCount + detailReadiness.OverflowDetailCount > 0,
                     Message = $"{detailErrorCount} room prose/detail error(s) (missing prose, blank keywords, or byte overflow).",
                 });
             }
@@ -471,8 +461,7 @@ namespace TacSim.UI
                     Code = "DETAIL_READINESS_WARNING",
                     FocusId = firstWarnRoom,
                     Count = detailWarningCount,
-                    // A gap in authored details is the author's to fill: no healer writes prose for a sound room.
-                    AutoFixable = detailErrorCount > 0,
+                    AutoFixable = false,
                     Message = $"{detailWarningCount} examine detail coverage/uniqueness warning(s) across station rooms.",
                 });
             }
@@ -597,7 +586,6 @@ namespace TacSim.UI
                 DetailScore = detailScore,
                 PortAccessScore = portAccessScore,
                 ResilienceScore = resilience.ResilienceScore,
-                ResilienceGrade = resilience.ResilienceGrade,
                 LayoutErrorCount = layoutSchemaErrors.Count,
                 ErrorCount = errorCount,
                 WarningCount = warningCount,
@@ -1017,23 +1005,15 @@ namespace TacSim.UI
                 }
             }
 
-            // Stage 5: Theme prose sanitization + examine details polish
+            // Stage 5: Theme prose sanitization, then what the loader refuses in the examine details
             var nextProseDoc = TacSimStationProseLinterModel.AutoSanitizeStationProse(curDoc, out var proseRes);
             if (proseRes != null && proseRes.TotalFixes > 0)
             {
                 curDoc = nextProseDoc;
                 proseFixes += proseRes.TotalFixes;
             }
-            var bpDetails = TacSimStationLayoutModel.ParseBlueprint(curDoc);
-            if (bpDetails != null && CountDetailErrors(TacSimStationDetailAuditModel.AnalyzeReadiness(bpDetails)) > 0)
-            {
-                var nextDetDoc = TacSimStationDetailAuditModel.HealDetails(curDoc, bpDetails, out var detRes);
-                if (detRes != null && detRes.TotalFixes > 0)
-                {
-                    curDoc = nextDetDoc;
-                    detailFixes += detRes.TotalFixes;
-                }
-            }
+            curDoc = TacSimStationDetailAuditModel.HealDetails(curDoc, out var detRes);
+            detailFixes += detRes.TotalFixes;
 
             int totalActions =
                 (bootstrappedEmptyStation ? 1 : 0) +
@@ -1054,11 +1034,9 @@ namespace TacSim.UI
                     Healed = false,
                     ScoreBefore = reportBefore.ReadinessScore,
                     ScoreAfter = reportBefore.ReadinessScore,
-                    GradeBefore = reportBefore.Grade,
-                    GradeAfter = reportBefore.Grade,
                     ReportBefore = reportBefore,
                     ReportAfter = reportAfter,
-                    Summary = $"Station \"{reportBefore.StationName}\" already passes all automated release-gate checks (Grade {reportBefore.Grade} {reportBefore.ReadinessScore}%).",
+                    Summary = $"Nothing in station \"{reportBefore.StationName}\" can be mended here (advice score {reportBefore.ReadinessScore}%).",
                 };
             }
 
@@ -1085,11 +1063,9 @@ namespace TacSim.UI
                 TotalActions = totalActions,
                 ScoreBefore = reportBefore.ReadinessScore,
                 ScoreAfter = reportAfter.ReadinessScore,
-                GradeBefore = reportBefore.Grade,
-                GradeAfter = reportAfter.Grade,
                 ReportBefore = reportBefore,
                 ReportAfter = reportAfter,
-                Summary = $"Healed station \"{reportAfter.StationName}\" ({totalActions} action(s): {string.Join(", ", parts)}) — Grade {reportBefore.Grade} ({reportBefore.ReadinessScore}%) -> Grade {reportAfter.Grade} ({reportAfter.ReadinessScore}%).",
+                Summary = $"Healed station \"{reportAfter.StationName}\" ({totalActions} action(s): {string.Join(", ", parts)}) — advice score {reportBefore.ReadinessScore}% -> {reportAfter.ReadinessScore}%.",
             };
         }
 
@@ -1154,6 +1130,8 @@ namespace TacSim.UI
             public int TotalNpcs;
             public int PlacedNpcCount;
             public int OrphanNpcCount;
+            /// <summary>NPCs of a station that neither these files nor the catalog holds, when there is no catalog.</summary>
+            public int UncheckedNpcCount;
             public int ErrorCount;
             public int WarningCount;
             public int PortfolioScore;
@@ -1310,7 +1288,27 @@ namespace TacSim.UI
                 });
             }
 
-            bool hasStations = rep.Stations.Count > 0;
+            // A station or a cast that is not among the files is looked up in the catalog, so a shipped one
+            // never counts as missing.
+            var roomsByShippedPack = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var shippedNpcs = new List<StudioNpcCatalogEntry>();
+            if (catalog != null)
+            {
+                foreach (var st in catalog.Stations)
+                {
+                    if (roomsByStationPack.ContainsKey(st.PackId)) continue;
+                    var ids = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var room in st.Rooms) ids.Add(room.Id);
+                    roomsByShippedPack[st.PackId] = ids;
+                }
+                shippedNpcs.AddRange(catalog.Npcs);
+                shippedNpcs.RemoveAll(n => validPacks.Exists(vp =>
+                    vp.HasNpcs && (!string.IsNullOrEmpty(vp.ManifestId) ? vp.ManifestId : vp.PackId) == n.PackId));
+            }
+            bool IsPopulated(StudioStationPortfolioRow sr) => sr.PlacedNpcCount > 0 ||
+                shippedNpcs.Exists(n => n.RoomPack == sr.StationPackId && roomsByStationPack[sr.StationPackId].Contains(n.Room));
+
+            bool hasStations = rep.Stations.Count > 0 || roomsByShippedPack.Count > 0;
             var npcIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             var crossNpcFindings = new List<StudioStationPortfolioFinding>();
             int totalNpcs = 0;
@@ -1366,7 +1364,11 @@ namespace TacSim.UI
 
                     if (!hasStations) continue;
 
-                    if (string.IsNullOrEmpty(roomPack) || !roomsByStationPack.TryGetValue(roomPack, out var stationRooms))
+                    if (!roomsByStationPack.TryGetValue(roomPack, out var stationRooms))
+                        roomsByShippedPack.TryGetValue(roomPack, out stationRooms);
+                    // Without the server's stations, a station that is not among the files may well exist.
+                    if (!string.IsNullOrEmpty(roomPack) && stationRooms == null && roomsByShippedPack.Count == 0) continue;
+                    if (string.IsNullOrEmpty(roomPack) || stationRooms == null)
                     {
                         packOrphan++;
                         orphanNpcCount++;
@@ -1455,7 +1457,7 @@ namespace TacSim.UI
                 if (sr.IsMajorHub)
                 {
                     majorHubCount++;
-                    if (sr.PlacedNpcCount > 0) populatedHubCount++;
+                    if (IsPopulated(sr)) populatedHubCount++;
                 }
                 totalRooms += sr.RoomCount;
                 totalExits += sr.ExitCount;
@@ -1488,7 +1490,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "STATION_PACK_NOT_READY",
                             TargetId = sr.StationPackId,
-                            Message = $"Station '{sr.StationPackId}' ({sr.StationName}) is not release-ready (Grade {sr.Grade} {sr.ReadinessScore}%, {sr.ErrorCount}e/{sr.WarningCount}w).",
+                            Message = $"Station '{sr.StationPackId}' ({sr.StationName}) needs work (advice score {sr.ReadinessScore}%, {sr.ErrorCount}e/{sr.WarningCount}w).",
                         });
                     }
                 }
@@ -1543,12 +1545,12 @@ namespace TacSim.UI
                 });
                 rep.Findings.AddRange(crossNpcFindings);
 
-                if (stationPackCount > 0 && castPackCount > 0)
+                if (stationPackCount > 0 && (castPackCount > 0 || shippedNpcs.Count > 0))
                 {
                     for (int i = 0; i < rep.Stations.Count; i++)
                     {
                         var sr = rep.Stations[i];
-                        if (sr.IsMajorHub && sr.PlacedNpcCount == 0)
+                        if (sr.IsMajorHub && !IsPopulated(sr))
                         {
                             rep.Findings.Add(new StudioStationPortfolioFinding
                             {
@@ -1561,7 +1563,7 @@ namespace TacSim.UI
                     }
                 }
 
-                if (stationPackCount > 0 && castPackCount == 0)
+                if (stationPackCount > 0 && castPackCount == 0 && shippedNpcs.Count == 0)
                 {
                     rep.Findings.Add(new StudioStationPortfolioFinding
                     {
@@ -1571,7 +1573,7 @@ namespace TacSim.UI
                         Message = "Station packs supplied without any cast packs; stage cast/*.json to cross-verify character room placement.",
                     });
                 }
-                else if (castPackCount > 0 && stationPackCount == 0)
+                else if (castPackCount > 0 && stationPackCount == 0 && roomsByShippedPack.Count == 0)
                 {
                     rep.Findings.Add(new StudioStationPortfolioFinding
                     {
@@ -1611,27 +1613,28 @@ namespace TacSim.UI
             rep.TotalNpcs = totalNpcs;
             rep.PlacedNpcCount = placedNpcCount;
             rep.OrphanNpcCount = orphanNpcCount;
+            int uncheckedNpcCount = rep.UncheckedNpcCount = totalNpcs - placedNpcCount - orphanNpcCount;
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.PortfolioScore = portfolioScore;
             rep.Grade = grade;
-            rep.Summary = $"Station Portfolio Grade {grade} ({portfolioScore}%) · {readyStationCount}/{stationPackCount} stations ({totalRooms} rooms, {populatedHubCount}/{majorHubCount} hubs) · {placedNpcCount}/{totalNpcs} cast placed · {errorCount}e/{warningCount}w";
+            rep.Summary = $"Station portfolio: advice score {portfolioScore}% · {readyStationCount}/{stationPackCount} stations clear ({totalRooms} rooms, {populatedHubCount}/{majorHubCount} hubs) · {placedNpcCount}/{totalNpcs} cast placed{(uncheckedNpcCount > 0 ? $" ({uncheckedNpcCount} not checked)" : string.Empty)} · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();
             md.Append("## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n");
-            md.Append($"- **Score:** Grade {grade} ({portfolioScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
-            md.Append($"- **Stations:** {stationPackCount} pack(s) ({readyStationCount}/{stationPackCount} release-ready · {majorHubCount} major hubs [{populatedHubCount} populated] / {outpostCount} outposts · {totalRooms} rooms · {totalExits} exits · avg {averageStationScore}%)\n");
-            md.Append($"- **Cast Roster:** {totalNpcs} character(s) across {castPackCount} pack(s) ({placedNpcCount}/{totalNpcs} placed · {orphanNpcCount} orphan(s))");
+            md.Append($"- **Advice score:** {portfolioScore}% — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Stations:** {stationPackCount} pack(s) ({readyStationCount}/{stationPackCount} clear · {majorHubCount} major hubs [{populatedHubCount} populated] / {outpostCount} outposts · {totalRooms} rooms · {totalExits} exits · avg {averageStationScore}%)\n");
+            md.Append($"- **Cast Roster:** {totalNpcs} character(s) across {castPackCount} pack(s) ({placedNpcCount}/{totalNpcs} placed · {orphanNpcCount} orphan(s){(uncheckedNpcCount > 0 ? $" · {uncheckedNpcCount} not checked" : string.Empty)})");
 
             if (rep.Stations.Count > 0)
             {
                 md.Append("\n\n### Station Neighborhoods (Weakest First)\n\n");
-                md.Append("| Station | Tier | Rooms / Exits | Cast Placed | Readiness | Status |\n");
+                md.Append("| Station | Tier | Rooms / Exits | Cast Placed | Advice Score | Status |\n");
                 md.Append("| :--- | :---: | :---: | :---: | :---: | :---: |");
                 for (int i = 0; i < rep.Stations.Count; i++)
                 {
                     var sr = rep.Stations[i];
-                    md.Append($"\n| `{sr.StationPackId}` ({sr.StationName}) | {(sr.IsMajorHub ? "hub" : "outpost")} | {sr.RoomCount} / {sr.ExitCount} | {sr.PlacedNpcCount} | {sr.Grade} ({sr.ReadinessScore}%) | {(sr.ReadyForRelease ? "ready" : "blocked")} |");
+                    md.Append($"\n| `{sr.StationPackId}` ({sr.StationName}) | {(sr.IsMajorHub ? "hub" : "outpost")} | {sr.RoomCount} / {sr.ExitCount} | {sr.PlacedNpcCount} | {sr.ReadinessScore}% | {(sr.ReadyForRelease ? "clear" : "needs work")} |");
                 }
             }
 

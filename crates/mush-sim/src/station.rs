@@ -706,9 +706,11 @@ fn station_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             mush_core::output::display_name(ctx.w, drive.npc),
             mush_core::output::display_name(ctx.w, unit)
         ),
+        // The number is what `@station/release` takes from inside the unit (53a B-080).
         None => format!(
-            "You are driving `{station}` on {}.",
-            mush_core::output::display_name(ctx.w, unit)
+            "You are driving `{station}` on {} (#{}).",
+            mush_core::output::display_name(ctx.w, unit),
+            unit.0
         ),
     };
     info(ctx, line);

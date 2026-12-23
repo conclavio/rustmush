@@ -1284,7 +1284,7 @@ namespace TacSim.Core
             public bool Silent;
         }
 
-        private const float PendingSysQueryWindowSeconds = 6.0f;
+        internal const float PendingSysQueryWindowSeconds = 6.0f;
         // Review B-150 / B-154: Coordinator-level commit-paced batch queue for turnaround buys.
         private readonly TacSimBatchCommandQueue _coordinatorBatchQueue = new TacSimBatchCommandQueue();
         public TacSimBatchCommandQueue CoordinatorBatchQueueForTests => _coordinatorBatchQueue;
@@ -1308,6 +1308,7 @@ namespace TacSim.Core
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
             string trimmed = cmd.Trim();
+            Hud?.EconomyPanels?.HistoryReply.Ask(trimmed, TradeState?.ActiveVenue);
             int sp = trimmed.IndexOf(' ');
             string head = (sp > 0 ? trimmed.Substring(0, sp) : trimmed).ToLowerInvariant();
             float expires = Time.unscaledTime + PendingSysQueryWindowSeconds;
@@ -6803,7 +6804,7 @@ namespace TacSim.Core
 
                 // Review B-164: Scope bridge seat updates to the active local character name.
                 Hud?.Overlays?.ObserveSpaceSysLine(plainLine, _ws?.ActiveCharacter?.Name);
-                // The line may have begun or ended free flight, and no feed says so.
+                // The line may have begun or ended free flight.
                 if (SpaceStage != null)
                     Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                 if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
@@ -6969,6 +6970,8 @@ namespace TacSim.Core
                     bool prevUnderWayFeed = TradeState != null && TradeState.HasActiveVoyage;
                     bool prevDockedFeed = _hullIsDocked;
                     TradeState?.ApplyPortTradeFeed(data, appendPage: append);
+                    if (_ws != null && _ws.HasAdvertisedPanel("sky.chart") && TradeState != null && TradeState.WantsSkyChart(_lastRoomView?.Id))
+                        _ws.SendPanelSubscribe("sky.chart");
                     if (TradeState != null && TradeState.LastTradeDeltas != null && TradeState.LastTradeDeltas.Count > 0 && !append)
                     {
                         bool hasCreditOrCargoDelta = false;
@@ -7023,6 +7026,7 @@ namespace TacSim.Core
                     var chart = TacSimSolarChartFrame.FromJson(data);
                     if (chart != null)
                     {
+                        TradeState?.ObserveSkyChart(chart);
                         Hud?.SolarMap?.ApplyChartFrame(chart);
                         ShipInterior?.ApplySolarChartFrame(chart);
                         Hud?.QuestJournal?.RefreshForChartUpdate();
@@ -7069,6 +7073,8 @@ namespace TacSim.Core
                     // Review B-92: Clear stale `+mine/ping` rock assays when switching/leaving orbital clusters.
                     TradeState?.ReconcileOrbitalCluster(SpaceStage.AuthoritativeMiningClusterId, SpaceStage.HasClusterMiningTelemetry);
                     ShipInterior?.SetHoloHullWrecked(SpaceStage.IsHullWrecked);
+                    if (data != null && data.ContainsKey("free_flight"))
+                        Hud?.Overlays?.ObserveSpaceFreeFlight(data.Bool("free_flight", false));
                     Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                     RefreshOrbitalReadout();
                     break;

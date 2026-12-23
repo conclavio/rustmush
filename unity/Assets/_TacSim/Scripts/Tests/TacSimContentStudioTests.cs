@@ -1000,6 +1000,20 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B044_TheBundleMessageSetsTheCommandOffFromTheSentence()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Third")));
+                modal.SelectTab(ContentStudioTab.Workspace);
+                var apply = typeof(TacSimContentStudioModal).GetMethod("ApplyActiveInspectorEdits", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                apply.Invoke(modal, null);
+                // The command ends in the checkout, `.`, and the author types it from this text.
+                Assert.That(modal.StatusMessage, Does.Contain($"`{TacSimContentPrCoordinator.OfflineApplyCommand}` Or"));
+            });
+        }
+
+        [Test]
         public void B050_TheStorefrontWizardReadsThePacksItChangesFirst()
         {
             const string station = "neighborhood.ceres_freeport";

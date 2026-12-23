@@ -7445,7 +7445,7 @@ impl TuiApp {
                         ])),
                     });
                 }
-                if !snap.is_zero_dv() {
+                if !snap.is_zero_dv() && snap.free_flight != Some(false) {
                     consider("align prograde helm guidance", &|| PaletteEntry {
                         insert: "+helm/guidance prograde".to_string(),
                         label: "[Space] Align Prograde".to_string(),
@@ -7462,17 +7462,17 @@ impl TuiApp {
                             "+helm/guidance retrograde".to_string(),
                         ])),
                     });
-                    if let Some(lid) = self.pixel.target_rock(&contacts, &snap) {
-                        let mcmd = format!("+helm/match {lid}");
-                        consider(&format!("match velocity lock {lid}"), &|| PaletteEntry {
-                            insert: mcmd.clone(),
-                            label: format!("[Space] Match Pocket ({lid})"),
-                            detail: mcmd.clone(),
-                            quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                                mcmd.clone(),
-                            ])),
-                        });
-                    }
+                }
+                if !snap.is_zero_dv()
+                    && let Some(lid) = self.pixel.target_rock(&contacts, &snap)
+                {
+                    let mcmd = format!("+helm/match {lid}");
+                    consider(&format!("match velocity lock {lid}"), &|| PaletteEntry {
+                        insert: mcmd.clone(),
+                        label: format!("[Space] Match Pocket ({lid})"),
+                        detail: mcmd.clone(),
+                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![mcmd.clone()])),
+                    });
                 }
                 consider("battle stations doctrine", &|| PaletteEntry {
                     insert: "+helm/emcon combat".to_string(),
@@ -17477,6 +17477,26 @@ mod tests {
         app.feed_input(b"\x1b[A\x1b[A");
         assert_eq!(app.line.text(), stations.join(ORDER_JOINT));
         assert_eq!(app.feed_input(b"\r").submit, stations);
+    }
+
+    /// B-007: the palette lists a guidance mode only where the server takes one.
+    #[test]
+    fn b007_the_palette_lists_guidance_in_free_flight_alone() {
+        for free in [true, false] {
+            let mut app = app();
+            app.apply_event(&panel(
+                mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+                serde_json::json!({
+                    "hull_pct": 100, "delta_v_mps": 500.0, "free_flight": free, "contacts": []
+                }),
+            ));
+            app.feed_input(b"\x0bhelm guidance");
+            let listed = app.palette_entries();
+            for mode in ["prograde", "retrograde"] {
+                let order = format!("+helm/guidance {mode}");
+                assert_eq!(listed.contains(&order), free, "{listed:?}");
+            }
+        }
     }
 
     /// B-138: every builder of several orders opens with a verb the split knows.

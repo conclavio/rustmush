@@ -62,6 +62,8 @@ function makeApp(
       sortieBoardLines: [],
       pilotConditionLines: [],
       modalLog: [],
+      logAsk: vi.fn(),
+      logStoppedBatch: vi.fn(),
       focusedNpc: null,
       detailModal: null,
       ambient: { ownHullName: "Starling", hullName: "Starling", simSlots: [] },
@@ -6791,6 +6793,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     });
     app.tacsim.trade.creditsMinor = 100_000;
     app.tacsim.trade.venueId = "ceres";
+    (app.tacsim as { marketHistorySource?: unknown }).marketHistorySource = { goodId: "metals", venueId: "ceres" };
     app.tacsim.trade.asks = [
       {
         listingId: 701,
@@ -7802,6 +7805,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // A refusal is told by the server's own mark, whatever its words.
     app.tacsim.batchDispatcher.observeServerLine("You may fly the Lark, not trade her hold.", true);
     expect(orders()).toHaveLength(1);
+    // The dialog's log says what stopped the run and how many orders were not sent (B-089).
+    expect(app.tacsim.logStoppedBatch).toHaveBeenCalledWith("You may fly the Lark, not trade her hold.", expect.any(Number));
     expect(onCmd).toHaveBeenLastCalledWith("+ship/orders");
   });
 

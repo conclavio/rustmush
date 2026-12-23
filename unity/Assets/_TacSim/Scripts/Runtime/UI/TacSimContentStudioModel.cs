@@ -2639,7 +2639,8 @@ namespace TacSim.UI
                             break;
                         }
                     }
-                    if (station == null || room == null)
+                    bool moved = station == null || room == null;
+                    if (moved)
                     {
                         station = station ?? stations[0];
                         room = station.Rooms[idx % station.Rooms.Count];
@@ -2653,15 +2654,13 @@ namespace TacSim.UI
                     }
                     if (string.Equals(cp.Objective.Kind, "observation", StringComparison.Ordinal))
                     {
-                        string det = (cp.Detail ?? string.Empty).Trim();
-                        if (room.Details.Count > 0 && (string.IsNullOrEmpty(det) || !room.Details.Contains(det)))
+                        // A filled-in detail is the author's own: only a step that moved to another room may need a new one.
+                        string det = TacSimQuestIntegrityModel.FoldDetailKeyword(cp.Detail);
+                        bool lost = moved && room.Details.Count > 0 &&
+                            !room.Details.Exists(d => TacSimQuestIntegrityModel.FoldDetailKeyword(d) == det);
+                        if (det.Length == 0 || lost)
                         {
-                            cp.Detail = room.Details[0];
-                            touched = true;
-                        }
-                        else if (string.IsNullOrEmpty(det))
-                        {
-                            cp.Detail = "registry board";
+                            cp.Detail = room.Details.Count > 0 ? room.Details[0] : "registry board";
                             touched = true;
                         }
                     }
@@ -2831,7 +2830,7 @@ namespace TacSim.UI
                 model.Checkpoints.Add(new StudioQuestCheckpoint
                 {
                     Id = "step_1", Title = "Inspect Registry Notice", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
-                    Detail = "registry board", Instructions = "Examine the posted registry board and run +quest/check.",
+                    Instructions = "Examine the posted registry board and run +quest/check.",
                     Objective = new StudioQuestObjective { Kind = "observation" },
                 });
                 model.Checkpoints.Add(new StudioQuestCheckpoint

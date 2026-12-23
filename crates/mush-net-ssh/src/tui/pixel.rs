@@ -2164,6 +2164,14 @@ impl PixelView {
                 Key::Char('u' | 'U') if !wrecked && !docking => {
                     self.orders.push("+helm/decouple".to_string());
                 }
+                Key::Char('o' | 'O' | 'b' | 'B')
+                    if !wrecked && !docking && self.space_snap.free_flight == Some(false) =>
+                {
+                    self.notices.push(
+                        "Guidance modes work only in free flight. On a passage to a port, press u to decouple first."
+                            .to_string(),
+                    );
+                }
                 Key::Char('o' | 'O') if !wrecked && !docking && !zero_dv => {
                     self.orders.push("+helm/guidance prograde".to_string());
                 }
@@ -5307,6 +5315,35 @@ mod tests {
             v.observe_space(Some(&feed), None);
             let _ = v.key(Key::Char('k'), t0);
             assert_eq!(v.take_orders(), [format!("+helm/emcon {next}")], "{held}");
+        }
+    }
+
+    /// B-007: the server takes a guidance mode in free flight alone, and the feed says whether she
+    /// flies free. Elsewhere the two keys say why nothing went out.
+    #[test]
+    fn b007_the_guidance_keys_work_in_free_flight_alone() {
+        let t0 = Instant::now();
+        let mut v = PixelView::new();
+        v.probe_sent(t0);
+        v.graphics_reply(true);
+        assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
+        for (free, sent) in [
+            (
+                true,
+                vec!["+helm/guidance prograde", "+helm/guidance retrograde"],
+            ),
+            (false, vec![]),
+        ] {
+            let feed = serde_json::json!({
+                "hull_pct": 100, "delta_v_mps": 500.0, "free_flight": free, "contacts": []
+            });
+            v.observe_space(Some(&feed), None);
+            let _ = v.key(Key::Char('o'), t0);
+            let _ = v.key(Key::Char('b'), t0);
+            assert_eq!(v.take_orders(), sent);
+            let said = v.take_notices();
+            assert_eq!(said.len(), 2 - sent.len(), "{said:?}");
+            assert!(said.iter().all(|line| line.contains("only in free flight")));
         }
     }
 

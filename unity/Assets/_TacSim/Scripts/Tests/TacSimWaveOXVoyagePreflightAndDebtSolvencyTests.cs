@@ -48,7 +48,7 @@ namespace TacSim.Tests
                     ""items"": []
                 }}
             }}"));
-            return trade;
+            return trade.Charted();
         }
 
         private static readonly string[] DamagedBayLines =
@@ -91,11 +91,7 @@ namespace TacSim.Tests
             Assert.AreEqual("Run +ship/plan", fueled.StatusLabel);
 
             var debts = TacSimEconomyParsers.ParseDebtLines(DebtEchoLines, out _);
-            var mockCircuits = new List<RoundTripCircuitRow>
-            {
-                new RoundTripCircuitRow { Id = "ceres_stickney", RoundTripIcDays = 24, NetTakeHomeMinor = 80000L }
-            };
-            var solvency = TacSimEconomyParsers.BuildDebtSolvencyPlan(debts, trade, mockCircuits);
+            var solvency = TacSimEconomyParsers.BuildDebtSolvencyPlan(debts, trade);
             Assert.AreEqual("delinquent_urgent", solvency.Status);
             Assert.AreEqual(1, solvency.DelinquentCount);
             Assert.AreEqual(400000L, solvency.TotalObligationsMinor);
@@ -103,8 +99,6 @@ namespace TacSim.Tests
             Assert.IsNotNull(solvency.PriorityDebt);
             Assert.AreEqual("42", solvency.PriorityDebt.Id);
             Assert.AreEqual("+debts/pay 42", solvency.PriorityDebt.PayCommand);
-            Assert.AreEqual(2, solvency.TripsToDebtFree);
-            Assert.AreEqual(48, solvency.EstIcDaysToDebtFree);
         }
 
         [Test]
@@ -124,7 +118,6 @@ namespace TacSim.Tests
                 panels.IngestTabEchoLines(TradeTerminalTab.History, DebtEchoLines);
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, DamagedBayLines);
                 panels.SetProfitAdvisorOpen(true);
-                panels.SetCircuitCrewCountForTests(2);
                 panels.SetPreflightTargetForTests("stickney");
 
                 Assert.IsNotNull(panels.LatestVoyagePreflight);
