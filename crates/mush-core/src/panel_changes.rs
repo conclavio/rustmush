@@ -1,0 +1,574 @@
+//! **`panel.changed`: how a client learns that it should ask again** (doc 53, unit CL.19a).
+//!
+//! A panel feed is asked for and never pushed, so a client cannot know that what it shows is old.
+//! This service counts, for each player who is on, how often each section of a feed changed for
+//! them. Once a second it sends the counts to every player with a new one. The frame holds no
+//! data. The rules for a client are in `docs/interface/08-panel-feeds.md`.
+//!
+//! A module registers a section by name with
+//! [`Registrar::panel_section`](crate::module::Registrar::panel_section), as `port.fleet/hulls`,
+//! and keeps the [`PanelSectionHandle`]. The rules for its marks:
+//!
+//! - **Mark where the record is written, after the write went in, and in the same step.** The
+//!   world answers no query before a step and its write are done, so a client that asks at once on
+//!   the hint reads the new record. A mark for work that is only queued comes too early: put it
+//!   where the work lands.
+//! - **A hint is itself a fact.** Mark only for a reader whom the section's own rule lets read the
+//!   row. Do not mark in a command that refuses, or its target learns that somebody tried.
+//! - **A mark is never taken back.** When the write behind it fails after all, the reader asks once
+//!   for nothing.
+//! - **A mark for somebody who is not on does nothing,** so a writer need not look first.
+//!
+//! The counts belong to the character, whatever the number of their connections. A player whose
+//! link dropped is still on, so their counts go on, and the session keeps the newest frame for
+//! the resume. Nothing is persisted: `started_utc` tells a client that the counts began again.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+use std::time::Duration;
+
+use mush_proto::{OutputEvent, PanelFrameKind, SmolStr};
+use serde_json::json;
+
+use crate::cmd::{Ctx, Registry};
+use crate::module::{ModError, Registrar, SceneId, TickCadence};
+use crate::obj::ObjId;
+use crate::output::{Audience, DeliveryClass};
+use crate::world::World;
+
+/// The pushed feed that says which sections changed.
+pub const PANEL_CHANGED_FEED: &str = "panel.changed";
+
+/// The tick that sends the frames, and how often it runs (provisional).
+const TICK: &str = "panel_changes";
+const TICK_PERIOD: Duration = Duration::from_secs(1);
+
+/// One registered section of a panel feed: it counts the section's changes for a reader, and reads
+/// the count back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanelSectionHandle {
+    section: SmolStr,
+}
+
+impl PanelSectionHandle {
+    pub(crate) fn new(section: SmolStr) -> Self {
+        Self { section }
+    }
+
+    /// Say that this section changed for `reader`. See the module's rules.
+    pub fn mark(&self, w: &mut World, reader: ObjId) {
+        let changes = &mut w.panel_changes;
+        if let Some(counts) = changes.readers.get_mut(&reader) {
+            *counts.revisions.entry(self.section.clone()).or_default() += 1;
+            changes.due.insert(reader);
+        }
+    }
+
+    /// The number of this section for `reader` now, which the next frame will carry: 0 when
+    /// nothing changed since the count began, or when nobody counts for them.
+    #[must_use]
+    pub fn revision(&self, w: &World, reader: ObjId) -> u64 {
+        w.panel_changes
+            .readers
+            .get(&reader)
+            .and_then(|counts| counts.revisions.get(&self.section))
+            .copied()
+            .unwrap_or(0)
+    }
+}
+
+/// The counts of every player who is on. The [`World`] holds them, because a mark and a query
+/// both hold the world and nothing else in common.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PanelChanges {
+    readers: HashMap<ObjId, Counts>,
+    /// Who the next tick looks at: a reader with a new mark, one who came on, one who left.
+    due: BTreeSet<ObjId>,
+}
+
+#[derive(Clone, Debug)]
+struct Counts {
+    started_utc: i64,
+    revisions: BTreeMap<SmolStr, u64>,
+}
+
+impl PanelChanges {
+    /// `reader` came on. They get a frame even before the first mark: what their client still
+    /// holds from an earlier visit, or from before a restart, is old.
+    pub(crate) fn arrive(&mut self, reader: ObjId, now: i64) {
+        self.readers.entry(reader).or_insert_with(|| Counts {
+            started_utc: now,
+            revisions: BTreeMap::new(),
+        });
+        self.due.insert(reader);
+    }
+
+    /// `reader` left. The tick forgets them, unless they are back by then.
+    pub(crate) fn leave(&mut self, reader: ObjId) {
+        self.due.insert(reader);
+    }
+
+    /// Forget a reader who left. Their counts stay until the clock has passed `started_utc`, so
+    /// that no later count of theirs can begin at the same second and be taken for this one.
+    fn forget(&mut self, reader: ObjId, now: i64) {
+        if self
+            .readers
+            .get(&reader)
+            .is_some_and(|counts| counts.started_utc >= now)
+        {
+            self.due.insert(reader);
+        } else {
+            self.readers.remove(&reader);
+        }
+    }
+}
+
+/// Register the feed and its tick as core's own. The server's boot calls it once.
+///
+/// # Errors
+///
+/// The registrar's, for a feed name that is already taken.
+pub fn register(reg: &mut Registry) -> Result<(), ModError> {
+    let mut core = Registrar::new(reg, "core");
+    // Push only, so the handle is dropped: a subscribe gets the engine's "subscribed" line.
+    drop(core.panel_feed(PANEL_CHANGED_FEED)?);
+    core.tick(TICK, TickCadence::Coarse(TICK_PERIOD), Arc::new(send_due))
+}
+
+/// One frame for each reader who is due. With nobody due it reads one empty set.
+fn send_due(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
+    let now = ctx.w.now();
+    // Where no module counts a section, there is nothing to ask again for.
+    let counting = !ctx.reg.panel_sections().is_empty();
+    for reader in std::mem::take(&mut ctx.w.panel_changes.due) {
+        if !ctx.w.is_connected(reader) {
+            ctx.w.panel_changes.forget(reader, now);
+            continue;
+        }
+        let Some(counts) = ctx.w.panel_changes.readers.get(&reader) else {
+            continue;
+        };
+        if !counting {
+            continue;
+        }
+        let data = json!({
+            "schema": { "id": PANEL_CHANGED_FEED, "version": 1, "retain": "latest" },
+            "started_utc": counts.started_utc,
+            "revisions": counts.revisions,
+        });
+        // `BestEffort`: the tick can share its step with another tick's write. A frame that waited
+        // for that write would be lost with it, and the reader would never hear of the change.
+        ctx.out.push_classified(
+            DeliveryClass::BestEffort,
+            Audience::Actor(reader),
+            OutputEvent::Panel {
+                feed: SmolStr::new_static(PANEL_CHANGED_FEED),
+                kind: PanelFrameKind::Keyframe,
+                data,
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::*;
+    use crate::cmd::CommandSpec;
+    use crate::engine::{DisconnectKind, Effects, Engine, Inbound};
+    use crate::module::{HookReadContext, QueryHandler};
+    use crate::obj::{GOD, LIMBO, ObjKind};
+    use crate::output::{ConnId, DeliveryOutcome, Outbox};
+    use mush_proto::RichText;
+
+    /// The second at which every rig starts.
+    const START: i64 = 1_000;
+
+    /// What the rig's section shows: one number for everybody.
+    #[derive(Clone)]
+    struct Record(i64);
+
+    /// A feed that carries the record and the reader's own number of its section.
+    struct RecordQuery(PanelSectionHandle);
+
+    impl QueryHandler for RecordQuery {
+        fn query(&self, w: &World, actor: ObjId, _: &Value) -> Result<OutputEvent, RichText> {
+            Ok(OutputEvent::Panel {
+                feed: "port.fleet".into(),
+                kind: PanelFrameKind::Keyframe,
+                data: json!({
+                    "record": w.module_state::<Record>().map(|record| record.0),
+                    "revision": self.0.revision(w, actor),
+                }),
+            })
+        }
+
+        fn query_with_context(
+            &self,
+            context: &HookReadContext<'_>,
+            actor: ObjId,
+            params: &Value,
+        ) -> Result<OutputEvent, RichText> {
+            self.query(context.world(), actor, params)
+        }
+    }
+
+    struct Rig {
+        engine: Engine,
+        now: i64,
+        hulls: PanelSectionHandle,
+        work: PanelSectionHandle,
+        ann: ObjId,
+        ben: ObjId,
+    }
+
+    impl Rig {
+        /// A world with two sections and two players, of whom nobody is on.
+        fn new() -> Rig {
+            let mut registry = Registry::new();
+            register(&mut registry).unwrap();
+            let mut toy = Registrar::new(&mut registry, "toy");
+            let hulls = toy.panel_section("port.fleet/hulls").unwrap();
+            let work = toy.panel_section("port.jobs/work").unwrap();
+            let marked = hulls.clone();
+            toy.command(
+                CommandSpec {
+                    name: "+put".into(),
+                    ..CommandSpec::default()
+                },
+                Arc::new(move |ctx: &mut Ctx<'_>| {
+                    let reader = ctx.actor;
+                    if let Some(record) = ctx.w.module_state_mut::<Record>() {
+                        record.0 += 1;
+                        marked.mark(ctx.w, reader);
+                    }
+                    Ok(())
+                }),
+            )
+            .unwrap();
+            toy.query_handler("port.fleet", Arc::new(RecordQuery(hulls.clone())))
+                .unwrap();
+            Rig::over(registry, hulls, work)
+        }
+
+        fn over(registry: Registry, hulls: PanelSectionHandle, work: PanelSectionHandle) -> Rig {
+            let mut world = World::new_minimal();
+            world.set_now(START);
+            world.module_state_insert(Record(0));
+            let mut player = |name| {
+                world
+                    .create(ObjKind::Player, name, GOD, Some(LIMBO))
+                    .unwrap()
+            };
+            let (ann, ben) = (player("Ann"), player("Ben"));
+            Rig {
+                engine: Engine::with_modules(world, registry, Vec::new()).unwrap(),
+                now: START,
+                hulls,
+                work,
+                ann,
+                ben,
+            }
+        }
+
+        /// The same with both players on, and the frame that greets each one gone by.
+        fn online() -> Rig {
+            let mut rig = Rig::new();
+            let (ann, ben) = (rig.ann, rig.ben);
+            rig.connect(1, ann);
+            rig.connect(2, ben);
+            assert_eq!(rig.second().len(), 2, "one greeting each");
+            rig
+        }
+
+        fn step(&mut self, msg: Inbound) -> Outbox {
+            let mut out = Outbox::new();
+            self.engine.step(msg, &mut out, &mut Effects::new());
+            out
+        }
+
+        fn connect(&mut self, conn: ConnId, actor: ObjId) {
+            self.step(Inbound::ConnUp {
+                conn,
+                actor,
+                caps_structured: true,
+                from_linkdead: false,
+            });
+        }
+
+        fn disconnect(&mut self, conn: ConnId, actor: ObjId, reason: DisconnectKind) {
+            self.step(Inbound::ConnDown {
+                conn,
+                actor,
+                reason,
+            });
+        }
+
+        fn mark(&mut self, section: &PanelSectionHandle, reader: ObjId) {
+            section.mark(&mut self.engine.world, reader);
+        }
+
+        fn fire(&mut self) -> Outbox {
+            let mut out = Outbox::new();
+            self.engine.set_now(self.now);
+            self.engine
+                .fire_due(self.now * 1_000, &mut out, &mut Effects::new());
+            out
+        }
+
+        /// One second goes by. The frames that it brought, and for whom.
+        fn second(&mut self) -> Vec<(ObjId, Value)> {
+            self.now += 1;
+            frames(&self.fire())
+        }
+
+        /// What `actor` reads when they ask for the feed now.
+        fn ask(&mut self, conn: ConnId, actor: ObjId) -> Value {
+            let out = self.step(Inbound::Query {
+                conn,
+                actor,
+                id: 7,
+                name: "port.fleet".into(),
+                args: json!({}),
+            });
+            let [(_, OutputEvent::Reply { event, .. })] = out.events() else {
+                panic!("one reply: {:?}", out.events());
+            };
+            let OutputEvent::Panel { data, .. } = event.as_ref() else {
+                panic!("a frame: {event:?}");
+            };
+            data.clone()
+        }
+
+        fn counted(&self) -> usize {
+            self.engine.world.panel_changes.readers.len()
+        }
+    }
+
+    fn frames(out: &Outbox) -> Vec<(ObjId, Value)> {
+        out.events()
+            .iter()
+            .filter_map(|(audience, event)| match (audience, event) {
+                (Audience::Actor(reader), OutputEvent::Panel { feed, kind, data })
+                    if feed.as_str() == PANEL_CHANGED_FEED =>
+                {
+                    assert_eq!(
+                        *kind,
+                        PanelFrameKind::Keyframe,
+                        "only a keyframe is retained"
+                    );
+                    Some((*reader, data.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The whole frame. The marker is spelled out: it is what `mush-session` reads.
+    fn frame(started_utc: i64, revisions: &Value) -> Value {
+        json!({
+            "schema": { "id": "panel.changed", "version": 1, "retain": "latest" },
+            "started_utc": started_utc,
+            "revisions": revisions,
+        })
+    }
+
+    #[test]
+    fn the_marks_of_one_second_give_one_frame_with_every_number() {
+        let mut rig = Rig::online();
+        let (hulls, work, ann) = (rig.hulls.clone(), rig.work.clone(), rig.ann);
+        rig.mark(&hulls, ann);
+        rig.mark(&work, ann);
+        rig.mark(&hulls, ann);
+        let both = json!({ "port.fleet/hulls": 2, "port.jobs/work": 1 });
+        assert_eq!(rig.second(), [(ann, frame(START, &both))]);
+        assert_eq!(rig.second(), [], "nothing new, so nothing is sent");
+        // The next frame carries the old number of the other section too.
+        rig.mark(&work, ann);
+        let both = json!({ "port.fleet/hulls": 2, "port.jobs/work": 2 });
+        assert_eq!(rig.second(), [(ann, frame(START, &both))]);
+    }
+
+    #[test]
+    fn a_mark_is_told_to_its_reader_and_to_nobody_else() {
+        let mut rig = Rig::online();
+        let (hulls, ann, ben) = (rig.hulls.clone(), rig.ann, rig.ben);
+        rig.mark(&hulls, ann);
+        let readers: Vec<ObjId> = rig.second().into_iter().map(|(reader, _)| reader).collect();
+        assert_eq!(readers, [ann]);
+        assert_eq!(hulls.revision(&rig.engine.world, ann), 1);
+        assert_eq!(hulls.revision(&rig.engine.world, ben), 0);
+    }
+
+    #[test]
+    fn a_client_that_asks_on_the_hint_reads_the_new_record_and_the_same_number() {
+        let mut rig = Rig::online();
+        let ann = rig.ann;
+        rig.step(Inbound::Cmd {
+            conn: 1,
+            actor: ann,
+            line: "+put".into(),
+        });
+        // Asked before the hint: the answer has the number that the hint will bring, so the
+        // client does not ask twice.
+        let fresh = json!({ "record": 1, "revision": 1 });
+        assert_eq!(rig.ask(1, ann), fresh);
+        let hint = json!({ "port.fleet/hulls": 1 });
+        assert_eq!(rig.second(), [(ann, frame(START, &hint))]);
+        assert_eq!(rig.ask(1, ann), fresh);
+    }
+
+    #[test]
+    fn a_mark_for_somebody_who_is_not_on_leaves_nothing_behind() {
+        let mut rig = Rig::new();
+        let (hulls, ann) = (rig.hulls.clone(), rig.ann);
+        for _ in 0..3 {
+            rig.mark(&hulls, ann);
+        }
+        assert_eq!(rig.counted(), 0);
+        assert!(rig.engine.world.panel_changes.due.is_empty());
+        assert_eq!(rig.second(), []);
+    }
+
+    /// Two connections of one player are one reader: one frame, which the session layer gives to
+    /// both, and the counts end with the last of them.
+    #[test]
+    fn a_player_with_two_connections_has_one_count() {
+        let mut rig = Rig::online();
+        let (hulls, ann) = (rig.hulls.clone(), rig.ann);
+        rig.mark(&hulls, ann);
+        rig.connect(3, ann);
+        let hint = json!({ "port.fleet/hulls": 1 });
+        assert_eq!(rig.second(), [(ann, frame(START, &hint))]);
+        rig.disconnect(1, ann, DisconnectKind::Quit);
+        rig.mark(&hulls, ann);
+        let hint = json!({ "port.fleet/hulls": 2 });
+        assert_eq!(rig.second(), [(ann, frame(START, &hint))]);
+    }
+
+    /// The counts of a player who left are gone, and the marks of their absence with them. Their
+    /// client may still hold a number, so a count that begins again must not look like the old one.
+    #[test]
+    fn a_player_who_comes_back_is_told_that_the_count_began_again() {
+        let mut rig = Rig::online();
+        let (hulls, ann) = (rig.hulls.clone(), rig.ann);
+        rig.mark(&hulls, ann);
+        rig.second();
+        rig.disconnect(1, ann, DisconnectKind::Quit);
+        assert_eq!(rig.second(), []);
+        assert_eq!(rig.counted(), 1, "only the player who is on is counted");
+        rig.mark(&hulls, ann);
+
+        rig.connect(4, ann);
+        let back = rig.now;
+        rig.mark(&hulls, ann);
+        assert_eq!(
+            rig.second(),
+            [(ann, frame(back, &json!({ "port.fleet/hulls": 1 })))],
+            "the same number as before, under another start"
+        );
+        assert_ne!(back, START);
+    }
+
+    /// The first frame needs no mark. After a restart the gateway still holds the players, and
+    /// what their clients hold may have changed while nobody was counted.
+    #[test]
+    fn a_player_who_is_taken_back_after_a_restart_hears_that_the_count_began_again() {
+        let mut rig = Rig::new();
+        let ann = rig.ann;
+        rig.engine.reattach(1, ann, true, &mut Outbox::new());
+        assert_eq!(rig.second(), [(ann, frame(START, &json!({})))]);
+        assert_eq!(rig.second(), []);
+    }
+
+    #[test]
+    fn a_player_who_is_back_within_the_second_keeps_the_count() {
+        let mut rig = Rig::new();
+        let (hulls, ann) = (rig.hulls.clone(), rig.ann);
+        rig.connect(1, ann);
+        rig.mark(&hulls, ann);
+        rig.disconnect(1, ann, DisconnectKind::Quit);
+        // The tick comes in the same second, and a count that began now would look like this one.
+        rig.engine
+            .fire_due((START + 1) * 1_000, &mut Outbox::new(), &mut Effects::new());
+        rig.mark(&hulls, ann);
+        rig.connect(2, ann);
+        rig.mark(&hulls, ann);
+        rig.now += 1;
+        let hint = json!({ "port.fleet/hulls": 3 });
+        assert_eq!(rig.second(), [(ann, frame(START, &hint))]);
+
+        rig.disconnect(2, ann, DisconnectKind::Quit);
+        rig.second();
+        assert_eq!(rig.counted(), 0, "and gone once the clock has moved on");
+    }
+
+    /// A player whose link dropped is still on. The frames go to their session, which keeps the
+    /// newest one for the resume.
+    #[test]
+    fn a_player_whose_link_dropped_is_still_counted() {
+        let mut rig = Rig::online();
+        let (hulls, ann) = (rig.hulls.clone(), rig.ann);
+        rig.disconnect(1, ann, DisconnectKind::Lost);
+        rig.mark(&hulls, ann);
+        let hint = json!({ "port.fleet/hulls": 1 });
+        assert_eq!(rig.second(), [(ann, frame(START, &hint))]);
+        rig.step(Inbound::SessionGone { actor: ann });
+        rig.second();
+        assert_eq!(rig.counted(), 1);
+    }
+
+    #[test]
+    fn a_destroyed_player_is_forgotten() {
+        let mut rig = Rig::online();
+        let ann = rig.ann;
+        rig.engine.world.destroy(ann).unwrap();
+        assert_eq!(rig.second(), []);
+        assert_eq!(rig.counted(), 1);
+    }
+
+    /// The tick can share its step with another tick's write. When that write fails, the frame
+    /// still goes out, because the mark behind it is spent.
+    #[test]
+    fn a_hint_is_not_lost_with_the_write_of_another_tick() {
+        let mut rig = Rig::online();
+        let (hulls, ann) = (rig.hulls.clone(), rig.ann);
+        rig.mark(&hulls, ann);
+        rig.now += 1;
+        let out = rig.fire();
+        assert_eq!(frames(&out).len(), 1);
+        assert!(
+            out.classes()
+                .iter()
+                .all(|class| class.releases_on(DeliveryOutcome::Aborted))
+        );
+    }
+
+    #[test]
+    fn a_server_that_counts_no_section_sends_nothing() {
+        let mut registry = Registry::new();
+        register(&mut registry).unwrap();
+        let loose = PanelSectionHandle::new("port.fleet/hulls".into());
+        let mut rig = Rig::over(registry, loose.clone(), loose);
+        let ann = rig.ann;
+        rig.connect(1, ann);
+        assert_eq!(rig.second(), []);
+        rig.disconnect(1, ann, DisconnectKind::Quit);
+        rig.second();
+        assert_eq!(rig.counted(), 0);
+    }
+
+    #[test]
+    fn a_section_has_one_owner() {
+        let mut registry = Registry::new();
+        let mut toy = Registrar::new(&mut registry, "toy");
+        toy.panel_section("port.fleet/hulls").unwrap();
+        let mut other = Registrar::new(&mut registry, "other");
+        let taken = other.panel_section("Port.Fleet/Hulls").unwrap_err();
+        assert!(matches!(
+            taken,
+            ModError::Conflict { what: "panel section", ref owner, .. } if owner == "toy"
+        ));
+    }
+}
