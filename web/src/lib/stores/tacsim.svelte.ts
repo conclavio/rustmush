@@ -61,6 +61,7 @@ import {
   deskListOf,
   isValidHullDbref,
   marketHistoryAsked,
+  MARKET_HISTORY_NONE_RE,
   parseMarketHistoryLines,
   SequentialBatchDispatcher,
   startDeskList,
@@ -1053,7 +1054,10 @@ export class TacsimPortStore {
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
     const asked = marketHistoryAsked(rawCmd, this.trade.venueId);
-    if (asked) this.#marketHistoryAsked = [...this.#marketHistoryAsked, asked].slice(-8);
+    if (asked) {
+      const waiting = this.#pendingQueryEntry("marketHistory", nowMs) ? this.#marketHistoryAsked : [];
+      this.#marketHistoryAsked = [...waiting, asked].slice(-8);
+    }
     const list = deskListOf(rawCmd);
     if (list) this.#deskListsAsked.set(list, rawCmd.trim());
     const trimmed = rawCmd.trim().toLowerCase();
@@ -1072,11 +1076,14 @@ export class TacsimPortStore {
     }
   }
 
-  /** The question that this heading answers: the first one about its good. A question can go without an answer. */
-  #historyAnswered(heading: readonly string[]): MarketHistorySource | null {
-    const code = goodCodeNamed(parseMarketHistoryLines(heading).goodLabel, this.goodsById);
+  /**
+   * The question about `good` that the server answers now. It takes them in turn, so the ones before this one got a
+   * refusal or no answer at all.
+   */
+  #historyAnswered(good: string | null): MarketHistorySource | null {
+    const code = goodCodeNamed(good, this.goodsById);
     const at = this.#marketHistoryAsked.findIndex((asked) => asked.goodId === code);
-    return this.#marketHistoryAsked.splice(at, 1)[0] ?? null;
+    return at < 0 ? null : (this.#marketHistoryAsked.splice(0, at + 1).pop() ?? null);
   }
 
   /** A desk's kept lines, without the old answer when `line` starts the new one. */
@@ -1447,8 +1454,10 @@ export class TacsimPortStore {
     const pHist = pending("marketHistory");
     if (pHist) {
       const history = foldMarketHistoryLine(this.marketHistoryLines, line);
+      const none = MARKET_HISTORY_NONE_RE.exec(line);
+      if (none) this.#historyAnswered(none[1]!);
       if (history !== null) {
-        if (history.length === 1) this.marketHistorySource = this.#historyAnswered(history);
+        if (history.length === 1) this.marketHistorySource = this.#historyAnswered(parseMarketHistoryLines(history).goodLabel);
         this.marketHistoryLines = history;
         markConsumed(pHist);
       }

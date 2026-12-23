@@ -17710,6 +17710,9 @@ export function buildTriangleTradeLoopPlan(
 
 export type HistorySignalVerdict = "buy_dip" | "sell_peak" | "fair_band" | "no_history" | "other_port";
 
+/** The answer when the server keeps no history of a good at that port (`HISTORY_NONE`). */
+export const MARKET_HISTORY_NONE_RE = /^No price history is kept here for (.+) yet\.$/;
+
 /** What a loaded history is of: the good's code, and the venue that it was asked of. */
 export interface MarketHistorySource {
   goodId: string;
@@ -20558,6 +20561,14 @@ export interface WorkshopTariffAuditPlan {
   altWorkshopPlanCommand: string | null;
 }
 
+/**
+ * The labor of the quoted jobs. Each job's own line is its labor, and the line for all the work has the parts and the
+ * rounds in it too. A workshop's rate is on labor alone (53a B-077).
+ */
+function bayLaborMinor(bay: ParsedBayReport | null | undefined): number {
+  return (bay?.quotedJobs ?? []).reduce((sum, job) => sum + parseBayQuoteCreditsMinor(job.costText), 0);
+}
+
 export function buildWorkshopTariffAuditor(
   bayReport: ParsedBayReport | null | undefined,
   trade?: TradeAnalyzerSnapshotLike | null,
@@ -20616,18 +20627,7 @@ export function buildWorkshopTariffAuditor(
   const maxBandMinor = Math.round((baselineTariffMinor * WORKSHOP_TARIFF_MAX_MULT_PERMILLE) / 1000);
 
   let actualQuotedLaborMinor: number | null = null;
-  if (bayReport?.hasReport) {
-    if (bayReport.quotedJobs && bayReport.quotedJobs.length > 0) {
-      let sum = 0;
-      for (const j of bayReport.quotedJobs) {
-        sum += parseBayQuoteCreditsMinor(j.costText);
-      }
-      if (sum > 0) actualQuotedLaborMinor = sum;
-    } else if (bayReport.allQuoteCost) {
-      const parsedAll = parseBayQuoteCreditsMinor(bayReport.allQuoteCost);
-      if (parsedAll > 0) actualQuotedLaborMinor = parsedAll;
-    }
-  }
+  if (bayReport?.hasReport) actualQuotedLaborMinor = bayLaborMinor(bayReport) || null;
 
   let impliedMultiplierPermille: number | null = null;
   if (actualQuotedLaborMinor !== null && baselineTariffMinor > 0) {
@@ -25174,8 +25174,7 @@ export function buildPortServicesAndReleaseFeeAdvisor(
   }));
   const localSpec = rows.find((r) => r.isCurrentPort) ?? rows[0]!;
 
-  // Each job's own line is its labor. The line for all the work has the parts and the rounds in it too.
-  const laborQuoteMinor = (bayReport?.quotedJobs ?? []).reduce((sum, job) => sum + parseBayQuoteCreditsMinor(job.costText), 0);
+  const laborQuoteMinor = bayLaborMinor(bayReport);
   const stickneyLaborMinor = Math.round((laborQuoteMinor * 1_000) / Math.max(1_000, localSpec.isCurrentPort ? localSpec.workshopMultiplierPermille : 0));
   const stickneyLaborSavingsMinor = laborQuoteMinor - stickneyLaborMinor;
 

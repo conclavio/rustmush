@@ -35,6 +35,7 @@ import {
   buildSpaceInterdictionThreatAdvisor,
   buildSurfaceRaiderThreatAdvisor,
   buildWorkshopLaborScheduleAdvisor,
+  buildWorkshopTariffAuditor,
   evaluateAndRankJobBoardCards,
   parseActiveContractsLines,
   parseJobBoardLines,
@@ -395,6 +396,7 @@ describe("what a card says of a price", () => {
     const card = buildPortServicesAndReleaseFeeAdvisor({ venueId: "ceres", creditsMinor: 10_000_000 }, bay);
     expect(card).toMatchObject({ laborQuoteMinor: 48_000, stickneyLaborMinor: 40_000, stickneyLaborSavingsMinor: 8_000 });
     expect(card.statusLabel).toBe("Save 80cr @ Stickney");
+    expect(buildWorkshopTariffAuditor(bay, { venueId: "ceres" }, "#77").actualQuotedLaborMinor).toBe(48_000);
     // A site has no workshop of its own, so there is no rate to compare.
     expect(buildPortServicesAndReleaseFeeAdvisor({ venueId: "kerwan", creditsMinor: 10_000_000 }, bay).stickneyLaborSavingsMinor).toBe(0);
   });
@@ -445,6 +447,16 @@ describe("what a card says of a price", () => {
     port.recordOutboundCommand("+market/history tacsim:volatiles");
     port.observeSys(head("water ice"));
     expect(port.marketHistorySource).toEqual({ goodId: "volatiles", venueId: "ceres" });
+    // A port that keeps no history of a good says so, and that question is not left for the next answer.
+    port.recordOutboundCommand("+market/history tacsim:metals");
+    port.recordOutboundCommand("+market/history tacsim:metals market=stickney");
+    port.observeSys(say(one(HISTORY, /HISTORY_NONE: &str = "([^"]+)"/), { good: "metal concentrate" }));
+    port.observeSys(head("metal concentrate"));
+    expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "stickney" });
+    // An answer to no question names no venue.
+    port.recordOutboundCommand("+market/history tacsim:metals");
+    port.observeSys(head("water ice"));
+    expect(port.marketHistorySource).toBeNull();
   });
 
   it("calls no hull ready before its bay report is read (B-098)", () => {
