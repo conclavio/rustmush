@@ -158,7 +158,7 @@ fn ex4_a_week_offline_costs_a_hull_840_cr_as_arrears_and_she_still_undocks() {
         serde_json::json!({}),
     );
     let her = &frame["hulls"]["rows"][0];
-    assert_eq!(her["docked"], false);
+    assert_eq!(her["berth"], "under_way");
     let owed = &her["berth_arrears"];
     assert_eq!(owed["total_minor"], 84_000, "{owed}");
     assert_eq!(owed["ports"][0]["port"], "ceres_port", "{owed}");

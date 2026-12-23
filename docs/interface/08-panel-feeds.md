@@ -124,6 +124,14 @@ not refuse there. They edit or launch that other ship, so send none for this row
   now. Only the row with `is_commanded` can say yes. What is typed is checked later: the step, or the
   destination with its stores, load and bay. `can_undock` also says no for a ship on sale, or one with
   goods still promised into or out of her hold.
+- **`berth`** says where she is: `"docked"` at a port, `"settled"` on the pad of a mining site,
+  `"under_way"` on a passage, `"free_flight"` when she has left the lanes or is at an orbital cluster, or
+  `"elsewhere"` when it is none of these. The first two come with the port. In free flight
+  `voyage.passage` is null, because she is on no passage, and `voyage.departed` is the one she last left
+  on.
+- **`aboard`**: whether the reader is aboard her.
+- **`status_line`** is the first line of `+ship`, for people. In free flight that line still names the
+  passage she left, so show `berth` then.
 - **`may_trade_hold`**: whether the reader may buy and sell from her hold, by `+market` or by a step of
   a plan. A pilot of an organization's ship may fly her without it.
 - **`berth_arrears`** is what is owed for her berths at every port. It is null for a reader who is not

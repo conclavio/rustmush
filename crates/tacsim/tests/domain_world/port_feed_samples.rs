@@ -252,6 +252,17 @@ fn port_feed_samples_match_the_live_frames() {
     }
     let _ = first(&operations, "/jobs");
 
+    // B-540: on a site's pad she is settled, and not docked.
+    let settled = support::pull_feed(
+        &mut rig.tw,
+        digger,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        json!({}),
+    );
+    let hull = first(&settled, "/hulls");
+    assert_eq!(hull["berth"], "settled", "{hull}");
+    assert_eq!(hull["port"], AHUNA, "{hull}");
+
     // ---- A captain at Stickney Yards ----
     let (captain, row) = passengers::charter(&mut rig, "Captain", 301, "Passenger Moth");
     load(&mut rig, &row, 150, 150, 90_000);

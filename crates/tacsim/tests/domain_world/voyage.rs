@@ -1626,6 +1626,19 @@ fn feed_undock_refusal(rig: &mut Rig, who: ObjId) -> Option<String> {
     why
 }
 
+/// B-540: where `port.fleet` says the reader's one ship is, and whether it shows a passage.
+fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
+    let frame = support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({}),
+    );
+    let row = &frame["hulls"]["rows"][0];
+    let berth = row["berth"].as_str().expect("a word").to_owned();
+    (berth, row["voyage"]["passage"].is_object())
+}
+
 /// **Promised goods hold the hull** (L13): an accepted, undrawn Draw into the hold
 /// refuses; once it lands and mirrors, undock files; a hold-backed listing from
 /// the hold refuses.
@@ -4536,11 +4549,19 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
 
     // 1. Decouple from the corridor leg into 3D heliocentric free flight (`+helm/decouple`).
+    assert_eq!(
+        feed_berth(&mut rig, pilot_actor),
+        ("under_way".to_owned(), true)
+    );
     let dec_out = run(&mut rig.tw, pilot_actor, "+helm/decouple");
     assert!(
         dec_out.contains("Decoupled from corridor leg")
             && dec_out.contains("3D heliocentric free flight"),
         "decouple output: {dec_out}"
+    );
+    assert_eq!(
+        feed_berth(&mut rig, pilot_actor),
+        ("free_flight".to_owned(), false)
     );
     {
         let jbook = rig
@@ -4658,9 +4679,17 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         assert_eq!(*journey.state(), mush_sim::JourneyState::Cruising);
         journey.arrival_at().expect("arrival timestamp")
     };
+    assert_eq!(
+        feed_berth(&mut rig, pilot_actor),
+        ("under_way".to_owned(), true)
+    );
 
     // Advance to the recoupled journey's arrival timestamp and verify the ship docks at Stickney Yards.
     let _ = to_ic(&mut rig, arrival_at);
+    assert_eq!(
+        feed_berth(&mut rig, pilot_actor),
+        ("docked".to_owned(), false)
+    );
     let ship_after = run(&mut rig.tw, pilot_actor, "+ship");
     assert!(
         ship_after.contains("Stickney Yards"),
@@ -8969,6 +8998,10 @@ fn sfr17_hole_closeout_ii_abort_undock_expedition_dock_gates_salvage_hold_and_30
             "+ship/undock pallas_inclined_belt must open the cluster session on arrival tick"
         );
     }
+    assert_eq!(
+        feed_berth(&mut rig, pilot),
+        ("free_flight".to_owned(), false)
+    );
 
     // 3. Charter a hull with only `1 t` in the tank at Ceres, undock into local Ceres orbit (`1 t` burn
     //    from a `2 t` initial load -> `1 t` remaining in tank), and verify `+helm/autopilot neptune` is refused:

@@ -8,6 +8,8 @@
     "record_unreadable": false,
     "rows": [
       {
+        "aboard": true,
+        "berth": "docked",
         "berth_arrears": {
           "ports": [],
           "total_minor": 0,
@@ -17,7 +19,6 @@
         "can_undock": false,
         "class": "Dray",
         "damage_summary": null,
-        "docked": true,
         "hull_id": "#430",
         "hull_name": "Passenger Moth",
         "is_active": true,
@@ -93,7 +94,7 @@
         "port": "stickney_port",
         "port_name": "Stickney Yards",
         "standing": "charter",
-        "status_line": "Aboard the Passenger Moth (FPC-D-0402), cleared for Ceres Freeport.",
+        "status_line": "Passenger Moth (Dray): cleared for Ceres Freeport; the lock is sealing.",
         "undock_blocked_text": "The Passenger Moth already has clearance for Ceres Freeport; the lock is sealing.",
         "unit": "tacsim.unit.dray",
         "venue": "stickney",

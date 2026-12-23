@@ -963,7 +963,7 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
 
     // Docked at Stickney after a flight from Ceres.
     let (own, frame) = fleet_row(&mut rig, captain, hull);
-    assert_eq!(own["docked"], true);
+    assert_eq!(own["berth"], "docked");
     assert_eq!(own["voyage"]["departed"], Value::Null, "she has arrived");
     assert_eq!(own["orders_plan"]["author_id"], json!(captain.to_string()));
     assert_eq!(
@@ -1030,7 +1030,7 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
     land_quietly(&mut rig, &queued);
     for reader in [captain, mate] {
         let (row, _) = fleet_row(&mut rig, reader, hull);
-        assert_eq!(row["docked"], false);
+        assert_eq!(row["berth"], "under_way");
         let departed = &row["voyage"]["departed"];
         assert_eq!(departed["pilot_id"], json!(captain.to_string()));
         assert_eq!(departed["depart_ic"], json!(ticket.plan.depart_ic));
@@ -1090,6 +1090,7 @@ fn the_feed_says_which_ship_the_commands_take_and_why_not() {
     let (aboard, _) = fleet_row(&mut rig, mate, hull);
     let is = |row: &Value| json!([row["is_active"], row["is_commanded"], row["standing"]]);
     assert_eq!(is(&aboard), json!([true, false, "crew"]));
+    assert_eq!(aboard["aboard"], true);
     assert_eq!(
         json!([aboard["can_order"], aboard["can_undock"]]),
         json!([false, false])
@@ -1099,14 +1100,23 @@ fn the_feed_says_which_ship_the_commands_take_and_why_not() {
     }
     let (theirs, _) = fleet_row(&mut rig, mate, own);
     assert_eq!(is(&theirs), json!([false, true, "charter"]));
+    // B-539: the line is the one `+ship` prints, and says nothing of being aboard.
+    assert_eq!(theirs["aboard"], false);
+    let line = theirs["status_line"].as_str().expect("a line");
+    assert!(line.starts_with("Tally Moth (Dray): docked"), "{line}");
+    let said = run(&mut rig.tw, mate, "+ship");
+    assert!(said.contains(line), "{said}, not {line}");
 
     // In a room of her port the plan can be filed, and she undocks only from aboard.
     let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     teleport(&mut rig.tw, mate, exchange);
     assert_eq!(answers(&mut rig, mate, own).0, json!([true, false]));
+    assert_eq!(fleet_row(&mut rig, mate, own).0["aboard"], false);
     board(&mut rig, mate);
     let (can, row, _) = answers(&mut rig, mate, own);
     assert_eq!(can, json!([true, true]), "{row}");
+    assert_eq!(row["aboard"], true);
+    assert_eq!(row["status_line"], line, "the same from aboard");
 
     // A passenger who is not aboard yet holds the captain's departure, and says so.
     let _ = book(&mut rig, captain, npc, "350");

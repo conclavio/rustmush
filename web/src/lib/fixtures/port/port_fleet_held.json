@@ -51,6 +51,8 @@
     "record_unreadable": false,
     "rows": [
       {
+        "aboard": false,
+        "berth": "elsewhere",
         "berth_arrears": {
           "ports": [
             {
@@ -68,7 +70,6 @@
         "can_undock": false,
         "class": "Dray",
         "damage_summary": null,
-        "docked": false,
         "hull_id": "#3",
         "hull_name": "Salt Moth",
         "is_active": true,
@@ -252,7 +253,7 @@
         "port": null,
         "port_name": null,
         "standing": "title",
-        "status_line": "Aboard the Salt Moth (SYN-01).",
+        "status_line": "Salt Moth (Dray): not at a berth.",
         "undock_blocked_text": "You undock from aboard the Salt Moth.",
         "unit": "tacsim.unit.dray",
         "venue": null,

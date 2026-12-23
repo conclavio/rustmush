@@ -38,8 +38,8 @@ use crate::port::owned;
 use crate::port::passenger::store::{self as passenger_store, Booking, Phase as PassengerPhase};
 use crate::port::passenger::{boarding_open, cancellation_open, economy as fare};
 use crate::port::ship::{
-    Berth, HullView, berth_of, command_refusal, damage_line, hull_view, may_view_stowage, operates,
-    resolve_actor_hull, standing_for_hull, status_line,
+    Berth, HullView, berth_of, command_refusal, damage_line, hull_view, is_hangar_port,
+    may_view_stowage, off_the_lanes, operates, resolve_actor_hull, ship_line, standing_for_hull,
 };
 use crate::port::voyage::{self, VoyageState};
 use crate::port::when::{NotBefore, hhmm_minutes};
@@ -182,7 +182,10 @@ fn build_passage_json(w: &World, hull: ObjId) -> Option<Value> {
 }
 
 fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) -> Value {
-    let passage = build_passage_json(w, hull);
+    // Off the lanes her journey is only paused, and its arrival moves back with the clock (B-540).
+    let passage = (!off_the_lanes(w, hull))
+        .then(|| build_passage_json(w, hull))
+        .flatten();
     let (record_unreadable, voyage_doc) = match store.voyage_state(hull) {
         VoyageState::Absent => (false, None),
         VoyageState::Unreadable => (true, None),
@@ -659,6 +662,17 @@ fn build_commands_json(
     })
 }
 
+/// Where a ship is, in one word (B-540).
+fn berth_word(w: &World, hull: ObjId, berth: &Berth<'_>) -> &'static str {
+    match berth {
+        Berth::Docked { def, .. } if is_hangar_port(def) => "docked",
+        Berth::Docked { .. } => "settled",
+        Berth::UnderWay if off_the_lanes(w, hull) => "free_flight",
+        Berth::UnderWay => "under_way",
+        Berth::Elsewhere => "elsewhere",
+    }
+}
+
 fn build_hull_json(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
@@ -668,7 +682,8 @@ fn build_hull_json(
     (hull, view): (ObjId, HullView<'_>),
     include_completed_orders: bool,
 ) -> Value {
-    let docked_port = match berth_of(w, hull) {
+    let berth = berth_of(w, hull);
+    let docked_port = match berth {
         Berth::Docked { map, .. } => Some(&map.entry),
         Berth::UnderWay | Berth::Elsewhere => None,
     };
@@ -681,9 +696,10 @@ fn build_hull_json(
         "standing": standing_for_hull(w, actor, hull).standing_word,
         "is_active": active == Some(hull),
         "is_commanded": helm_of(w, actor).is_some_and(|helm| helm.hull == hull),
-        "docked": docked_port.is_some(),
+        "berth": berth_word(w, hull, &berth),
+        "aboard": voyage::aboard(w, hull, actor),
         "berth_arrears": build_berth_arrears_json(w, actor, hull),
-        "status_line": status_line(w, &view),
+        "status_line": ship_line(w, &view),
         "damage_summary": damage_line(w, hull),
         "voyage": build_voyage_json(w, store, actor, hull),
         "orders_plan": build_orders_plan_json(w, store, actor, hull, include_completed_orders),
