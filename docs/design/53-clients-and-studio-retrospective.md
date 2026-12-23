@@ -915,7 +915,7 @@ All finds no change, and no single heal does, but for the pin sync, which moves 
 The two station buttons that wrote room prose are withdrawn. The full station heal and the prose button leave
 an empty or a short description to the author. They cut a text that is over the server's limit, and they put a
 stock word in place of a banned one, which the server only warns of. The full heal also drops a blank detail
-keyword, and it gives a station that has no room a first one with stock text.
+keyword. A room that it adds has stock text: the first of a station with no rooms, or a port room that is missing.
 Some of the audits show no letter, those of stations and the wizard previews among them. Those of units,
 hulls, sensors, guns, fits, mounts, goods and hardware still do.
 

@@ -187,7 +187,7 @@ namespace TacSim.UI
             if (HasFinding(findings, "TRAPPED_EVACUATION_ROOMS"))
                 return "Install emergency bulkhead escape hatches for trapped public rooms";
             if (HasFinding(findings, "PROSE_LINT_ERROR"))
-                return "Sanitize banned theme terms, empty descriptions, or byte-limit overflows";
+                return "Mend what the prose audit names. An empty description is yours to write";
             if (HasFinding(findings, "DETAIL_READINESS_ERROR"))
                 return "Repair missing room prose, blank detail keywords, or detail byte overflows";
             if (HasFinding(findings, "ASYMMETRIC_ONE_WAY_EXITS") || HasFinding(findings, "OVERLAPPING_ROOMS"))

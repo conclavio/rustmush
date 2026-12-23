@@ -243,7 +243,7 @@ function resolveNextPriorityAction(
     return "Install emergency bulkhead escape hatches for trapped public rooms";
   }
   if (has("PROSE_LINT_ERROR")) {
-    return "Sanitize banned theme terms, empty descriptions, or byte-limit overflows";
+    return "Mend what the prose audit names. An empty description is yours to write";
   }
   if (has("DETAIL_READINESS_ERROR")) {
     return "Repair missing room prose, blank detail keywords, or detail byte overflows";
