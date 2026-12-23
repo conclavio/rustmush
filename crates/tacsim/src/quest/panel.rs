@@ -145,19 +145,13 @@ fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnap
 
 fn read_snapshot_from_ctx(ctx: &Ctx<'_>, actor: ObjId) -> QuestSnapshot {
     let w: &World = ctx.w;
-    let Some(handles) = w.module_state::<PortHandles>() else {
-        return fallback_snapshot(w, actor);
-    };
     let own_rows = store::list_for(ctx, actor)
         .unwrap_or_else(|_| store::list_world(w))
         .into_iter()
         .filter(|row| row.actor == actor)
         .collect();
-    let survey_book = ctx
-        .action_state(&handles.families.quest_survey_evidence, &actor)
-        .ok()
-        .flatten()
-        .cloned();
+    let survey_book =
+        store::survey_book(ctx, actor).unwrap_or_else(|_| store::survey_book_world(w, actor));
     let bookings = crate::port::passenger::store::list(ctx)
         .unwrap_or_else(|_| crate::port::passenger::store::list_world(w));
     let commissions = crate::port::survey::records(ctx).unwrap_or_else(|_| {
@@ -188,7 +182,7 @@ fn fallback_snapshot(w: &World, actor: ObjId) -> QuestSnapshot {
         .unwrap_or_default();
     QuestSnapshot {
         own_rows,
-        survey_book: None,
+        survey_book: store::survey_book_world(w, actor),
         bookings,
         commissions,
         for_hire: BTreeMap::new(),

@@ -12,7 +12,7 @@ fn progress(rig: &mut Rig, actor: ObjId) -> Option<Value> {
 }
 
 /// The favor as the clients' quest panel shows it.
-fn panel(rig: &Rig, actor: ObjId) -> Value {
+pub(super) fn panel(rig: &Rig, actor: ObjId) -> Value {
     let (_, handler) = rig
         .tw
         .engine()
