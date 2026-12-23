@@ -13,7 +13,7 @@
   let { app }: { app: GameApp } = $props();
 
   const wg = $derived(app.worldgen);
-  let buildTab = $state<"studio" | "units" | "content" | "drafts">("studio");
+  let buildTab = $state<"studio" | "content" | "drafts">("studio");
 
   let retrying = $state(false);
   let guidance = $state("");
@@ -59,16 +59,6 @@
     <button
       type="button"
       role="tab"
-      aria-selected={buildTab === "units"}
-      class="subnav-tab"
-      class:active={buildTab === "units"}
-      onclick={() => (buildTab = "units")}
-    >
-      Unit Designer
-    </button>
-    <button
-      type="button"
-      role="tab"
       aria-selected={buildTab === "content"}
       class="subnav-tab"
       class:active={buildTab === "content"}
@@ -94,11 +84,6 @@
   {#if buildTab === "studio"}
     <div class="studio-wrap">
       <LazyPanel name="the Terrain & Arena Studio" load={() => import("./MapEditorStudio.svelte")} props={{ app }} />
-    </div>
-  {:else if buildTab === "units"}
-    <!-- Doc 31 cut UD.2: staff only — the server refuses anyone else's check. -->
-    <div class="studio-wrap">
-      <LazyPanel name="the Unit Designer" load={() => import("./UnitDesignerStudio.svelte")} props={{ app }} />
     </div>
   {:else if buildTab === "content"}
     <!-- Doc 34 cut CS.0a: staff Content Studio — server-checked packs and tables. -->
