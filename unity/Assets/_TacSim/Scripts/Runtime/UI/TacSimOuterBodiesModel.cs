@@ -1465,15 +1465,6 @@ namespace TacSim.UI
 
         private static double Round3Away(double v) => Math.Round(v, 3, MidpointRounding.AwayFromZero);
 
-        private static string ComputeReadinessGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
-
         /// <summary>
         /// Advice on an outer bodies pack: what the server's loader refuses, belt ore and spectral class
         /// coverage, and what a Dray can reach. Only the server says that a pack is ready.
@@ -1643,7 +1634,6 @@ namespace TacSim.UI
                 defs.TryGetValue(f.BodyId, out var body) && HasKnownKind(body) &&
                 (f.Code != "NESTED_MOON_PARENT" || PlanetAbove(defs, f.BodyId).Length > 0)).Count;
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            res.ReadinessGrade = ComputeReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = totalErr == 0 && res.ReadinessScore >= 85;
 
             StudioEphemerisBody anchorBody = null;
@@ -1840,7 +1830,6 @@ namespace TacSim.UI
         public string MiningCircuitFeasibility = "single_tank";
         public int MiningCircuitScore = 100;
         public int ReadinessScore = 100;
-        public string ReadinessGrade = "A";
         public bool ReadyForRelease = true;
         public readonly List<StudioOuterBodyAuditFinding> Findings = new List<StudioOuterBodyAuditFinding>();
     }

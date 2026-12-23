@@ -1,4 +1,4 @@
-// Pure DOM-free Unified Station Release Gate Scorecard & 1-Click 5-Stage Full Station Healer
+// Pure DOM-free Unified Station Release Gate Scorecard & Full Station Healer
 // for Unity Content Studio (parity with web/src/lib/content/station-release-gate.ts — Engine #99).
 using System;
 using System.Collections.Generic;
@@ -42,7 +42,6 @@ namespace TacSim.UI
         public int WarningCount;
         public int AutoFixableCount;
         public int ReadinessScore;
-        public string Grade = "A";
         public bool ReadyForRelease = true;
         public string NextPriorityAction = string.Empty;
         public readonly List<StudioStationReleaseGateFinding> Findings = new List<StudioStationReleaseGateFinding>();
@@ -58,7 +57,6 @@ namespace TacSim.UI
     {
         public JsonNode Doc;
         public bool Healed;
-        public bool BootstrappedEmptyStation;
         public int LayoutSchemaFixes;
         public int PortAccessFixes;
         public int WalkabilityFixes;
@@ -113,15 +111,6 @@ namespace TacSim.UI
             return sb.ToString();
         }
 
-        private static string GradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
-
         /// <summary>The layout errors that `RepairStationLayoutSchema` can mend. The author has to mend the rest.</summary>
         private static readonly HashSet<string> RepairableLayoutCodes = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -164,6 +153,11 @@ namespace TacSim.UI
             return list;
         }
 
+        private static (int Errors, int Warnings) CountPortFaults(
+            TacSimStationPortBindingAuditModel.StudioStationPortAccessReadinessReport r) => (
+            r.Audit.ErrorCount + (r.GalleryReachableFromArrivals ? 0 : 1),
+            r.Audit.WarningCount + r.ExtraDockMarkerRoomIds.Count + r.CrossDeckDoorExitIds.Count);
+
         private static bool HasFinding(List<StudioStationReleaseGateFinding> findings, string code)
         {
             for (int i = 0; i < findings.Count; i++)
@@ -177,11 +171,11 @@ namespace TacSim.UI
         {
             if (findings.Count == 0) return "No fault found here. The server's Check decides whether the station can go live";
             if (HasFinding(findings, "EMPTY_STATION_LAYOUT"))
-                return "Bootstrap starter berth room and dock layout";
+                return "Add the first room with Add Room. The repairs write no room";
             if (HasFinding(findings, "LAYOUT_SCHEMA_ERROR"))
                 return "Repair station layout schema and portal geometry errors";
             if (HasFinding(findings, "PORT_BINDING_ERROR"))
-                return "Restore missing berth gallery, dock markers, or port role bindings";
+                return "Mend the port bindings. A port room that is not here has its own Add button";
             if (HasFinding(findings, "UNREACHABLE_ROOMS"))
                 return "Bridge unreachable rooms back into the walkable station graph";
             if (HasFinding(findings, "TRAPPED_EVACUATION_ROOMS"))
@@ -195,7 +189,7 @@ namespace TacSim.UI
             if (HasFinding(findings, "PORT_ACCESS_WARNING"))
                 return "Normalize port dock markers and cross-deck vertical portals";
             if (HasFinding(findings, "PROSE_LINT_WARNING"))
-                return "Expand under-length room description stubs";
+                return "Reword the banned terms, and mend the descriptions that are very short or long";
             if (HasFinding(findings, "DETAIL_READINESS_WARNING"))
                 return "Seed missing examine details and differentiate duplicate detail prose";
             if (HasFinding(findings, "SLOW_EVACUATION_ROUTE"))
@@ -238,9 +232,8 @@ namespace TacSim.UI
                     LayoutErrorCount = 1,
                     ErrorCount = 1,
                     WarningCount = 0,
-                    AutoFixableCount = 1,
+                    AutoFixableCount = 0,
                     ReadinessScore = 0,
-                    Grade = "F",
                     ReadyForRelease = false,
                     Walkability = walkability,
                     Evacuation = evacuation,
@@ -256,8 +249,8 @@ namespace TacSim.UI
                     Code = "EMPTY_STATION_LAYOUT",
                     FocusId = string.Empty,
                     Count = 1,
-                    AutoFixable = true,
-                    Message = "Station pack defines zero rooms; bootstrap a starter berth layout before shipping.",
+                    AutoFixable = false,
+                    Message = "This station has no room. The author adds the first one with Add Room.",
                 });
                 emptyReport.NextPriorityAction = ResolveNextPriorityAction(emptyReport.Findings);
                 return emptyReport;
@@ -380,7 +373,7 @@ namespace TacSim.UI
             }
             if (proseErrCount > 0)
             {
-                TacSimStationProseLinterModel.AutoSanitizeStationProse(doc, out var mendable);
+                TacSimStationProseLinterModel.CutLongStationProse(doc, out var mendable);
                 findings.Add(new StudioStationReleaseGateFinding
                 {
                     Severity = "error",
@@ -390,7 +383,7 @@ namespace TacSim.UI
                     Count = proseErrCount,
                     // An empty description is the author's to write.
                     AutoFixable = mendable.TotalFixes > 0,
-                    Message = $"{proseErrCount} blocking theme prose error(s) (banned terms, empty desc, or byte overflow).",
+                    Message = $"{proseErrCount} blocking theme prose error(s) (empty desc or byte overflow).",
                 });
             }
             if (proseWarnCount > 0)
@@ -469,7 +462,11 @@ namespace TacSim.UI
             // 5. Port Binding & Access Readiness
             if (portAccess.MatchedPort)
             {
-                int portErrorCount = portAccess.Audit.ErrorCount + (portAccess.GalleryReachableFromArrivals ? 0 : 1);
+                var (portErrorCount, portWarningCount) = CountPortFaults(portAccess);
+                var portMended = TacSimStationPortBindingAuditModel.OptimizePortAccess(doc, bp, catalog, out _);
+                var (portErrorsLeft, portWarningsLeft) = CountPortFaults(TacSimStationPortBindingAuditModel.AnalyzeAccessReadiness(
+                    TacSimStationLayoutModel.ParseBlueprint(portMended), catalog));
+                var missingRooms = TacSimStationPortBindingAuditModel.MissingPortRooms(portAccess.Audit).ConvertAll(f => f.RoomId);
                 if (portErrorCount > 0)
                 {
                     string focusId = portAccess.Audit.GalleryRoomId;
@@ -488,14 +485,11 @@ namespace TacSim.UI
                         Code = "PORT_BINDING_ERROR",
                         FocusId = focusId,
                         Count = portErrorCount,
-                        AutoFixable = true,
-                        Message = $"{portErrorCount} port binding/berth access error(s) for \"{portAccess.Audit.MatchedPortId}\".",
+                        AutoFixable = portErrorsLeft < portErrorCount,
+                        Message = $"{portErrorCount} port binding/berth access error(s) for \"{portAccess.Audit.MatchedPortId}\"." +
+                            (missingRooms.Count > 0 ? $" Not in this station, and yours to add: {string.Join(", ", missingRooms)}." : string.Empty),
                     });
                 }
-                int portWarningCount =
-                    portAccess.Audit.WarningCount +
-                    portAccess.ExtraDockMarkerRoomIds.Count +
-                    portAccess.CrossDeckDoorExitIds.Count;
                 if (portWarningCount > 0)
                 {
                     string focusId = string.Empty;
@@ -518,7 +512,7 @@ namespace TacSim.UI
                         Code = "PORT_ACCESS_WARNING",
                         FocusId = focusId,
                         Count = portWarningCount,
-                        AutoFixable = true,
+                        AutoFixable = portWarningsLeft < portWarningCount,
                         Message = $"{portWarningCount} port access warning(s) (stray dock markers, unreachable role, or horizontal cross-deck portal).",
                     });
                 }
@@ -565,7 +559,6 @@ namespace TacSim.UI
             int readinessScore = (rawWeighted + 50) / 100;
             if (errorCount > 0 && readinessScore > 89)
                 readinessScore = 89;
-            string grade = GradeForScore(readinessScore);
             bool readyForRelease = errorCount == 0 && readinessScore >= 75;
 
             var report = new StudioStationReleaseGateReport
@@ -591,7 +584,6 @@ namespace TacSim.UI
                 WarningCount = warningCount,
                 AutoFixableCount = autoFixableCount,
                 ReadinessScore = readinessScore,
-                Grade = grade,
                 ReadyForRelease = readyForRelease,
                 NextPriorityAction = ResolveNextPriorityAction(findings),
                 Walkability = walkability,
@@ -603,72 +595,6 @@ namespace TacSim.UI
             };
             report.Findings.AddRange(findings);
             return report;
-        }
-
-        private static JsonNode BootstrapStarterStationRoom(JsonNode doc, out bool bootstrapped)
-        {
-            bootstrapped = false;
-            var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
-            if (bp == null || bp.Rooms.Count > 0) return doc;
-            var deck = bp.Decks.Find(d => string.Equals(d.StructureId, bp.PrimaryStructureId, StringComparison.Ordinal));
-            int floorIndex = deck != null ? deck.Index : 0;
-            if (!TacSimStationLayoutModel.FindSpot(doc, bp, bp.PrimaryStructureId, floorIndex, 30, 25, 100, 100, out double x, out double y))
-                return doc;
-
-            var cloned = doc != null && doc.IsObject ? JsonNode.Parse(doc.ToJson()) : JsonNode.NewObject();
-            var clonedObj = cloned.AsObject();
-            var entries = clonedObj.TryGetValue("entries", out var entNode) && entNode != null && entNode.IsObject
-                ? entNode
-                : JsonNode.NewObject();
-            clonedObj["entries"] = entries;
-
-            string stationLabel = !string.IsNullOrWhiteSpace(bp.Name) ? bp.Name.Trim() : "Station";
-            var def = JsonNode.NewObject();
-            var defObj = def.AsObject();
-            defObj["name"] = JsonNode.FromString("Berth Concourse");
-            defObj["short_desc"] = JsonNode.FromString($"Pressurized arrival berth concourse serving {stationLabel}.");
-            defObj["desc"] = JsonNode.FromString($"Bolted deck plates and cargo guide rails span the {stationLabel} berth concourse beside the main docking seal and customs desk.");
-            defObj["kind"] = JsonNode.FromString(!string.IsNullOrEmpty(bp.PrimaryStructureId) ? "indoor" : "outdoor");
-            defObj["access"] = JsonNode.FromString("public");
-            if (!string.IsNullOrEmpty(bp.PrimaryStructureId))
-            {
-                var surf = JsonNode.NewObject();
-                var floorArr = JsonNode.NewArray();
-                floorArr.AsArray().Add(JsonNode.FromString(bp.PrimaryStructureId));
-                floorArr.AsArray().Add(JsonNode.FromLong(floorIndex));
-                surf.AsObject()["floor"] = floorArr;
-                defObj["surface"] = surf;
-            }
-            else
-            {
-                defObj["surface"] = JsonNode.FromString("ground");
-            }
-            var rectArr = JsonNode.NewArray();
-            var p0 = JsonNode.NewArray(); p0.AsArray().Add(JsonNode.FromDouble(x)); p0.AsArray().Add(JsonNode.FromDouble(y));
-            var p1 = JsonNode.NewArray(); p1.AsArray().Add(JsonNode.FromDouble(x + 30)); p1.AsArray().Add(JsonNode.FromDouble(y + 25));
-            rectArr.AsArray().Add(p0); rectArr.AsArray().Add(p1);
-            var fp = JsonNode.NewObject();
-            fp.AsObject()["rect"] = rectArr;
-            defObj["footprint"] = fp;
-
-            var markers = JsonNode.NewArray();
-            markers.AsArray().Add(JsonNode.FromString("port.dock"));
-            defObj["markers"] = markers;
-
-            var details = JsonNode.NewObject();
-            details.AsObject()["berth manifest"] = JsonNode.FromString($"Stamped cargo chits and arrival timestamps pinned beside the {stationLabel} docking pressure seal.");
-            defObj["details"] = details;
-
-            if (!string.IsNullOrEmpty(bp.PrimarySiteId))
-                defObj["site"] = JsonNode.FromString(bp.PrimarySiteId);
-
-            var entry = JsonNode.NewObject();
-            entry.AsObject()["kind"] = JsonNode.FromString("room");
-            entry.AsObject()["def"] = def;
-            entries.AsObject()["room.berth_concourse"] = entry;
-
-            bootstrapped = true;
-            return cloned;
         }
 
         private static JsonNode RepairStationLayoutSchema(JsonNode doc, out int fixedCount)
@@ -934,13 +860,13 @@ namespace TacSim.UI
             return fixedCount > 0 ? cloned : doc;
         }
 
+        /// <summary>It writes no room and no words: those are the author's (Q-53-21 of doc 53).</summary>
         public static StudioStationReleaseGateHealResult HealStationFull(
             JsonNode doc,
             ContentStudioCatalog catalog = null)
         {
             var reportBefore = AnalyzeReleaseGate(doc, catalog);
             var curDoc = doc;
-            bool bootstrappedEmptyStation = false;
             int layoutSchemaFixes = 0;
             int portAccessFixes = 0;
             int walkabilityFixes = 0;
@@ -948,10 +874,7 @@ namespace TacSim.UI
             int proseFixes = 0;
             int detailFixes = 0;
 
-            // Stage 1: Bootstrap empty station + layout schema pre-repair
-            curDoc = BootstrapStarterStationRoom(curDoc, out bool boot);
-            if (boot) bootstrappedEmptyStation = true;
-
+            // Stage 1: Layout schema pre-repair
             curDoc = RepairStationLayoutSchema(curDoc, out int preSchemaFixes);
             layoutSchemaFixes += preSchemaFixes;
 
@@ -1005,8 +928,8 @@ namespace TacSim.UI
                 }
             }
 
-            // Stage 5: Theme prose sanitization, then what the loader refuses in the examine details
-            var nextProseDoc = TacSimStationProseLinterModel.AutoSanitizeStationProse(curDoc, out var proseRes);
+            // Stage 5: What the loader refuses in the room prose and the examine details
+            var nextProseDoc = TacSimStationProseLinterModel.CutLongStationProse(curDoc, out var proseRes);
             if (proseRes != null && proseRes.TotalFixes > 0)
             {
                 curDoc = nextProseDoc;
@@ -1016,7 +939,6 @@ namespace TacSim.UI
             detailFixes += detRes.TotalFixes;
 
             int totalActions =
-                (bootstrappedEmptyStation ? 1 : 0) +
                 layoutSchemaFixes +
                 portAccessFixes +
                 walkabilityFixes +
@@ -1041,7 +963,6 @@ namespace TacSim.UI
             }
 
             var parts = new List<string>();
-            if (bootstrappedEmptyStation) parts.Add("bootstrapped starter berth");
             if (layoutSchemaFixes > 0) parts.Add($"{layoutSchemaFixes} layout/portal fix(es)");
             if (portAccessFixes > 0) parts.Add($"{portAccessFixes} port access fix(es)");
             if (walkabilityFixes > 0) parts.Add($"{walkabilityFixes} walkability fix(es)");
@@ -1053,7 +974,6 @@ namespace TacSim.UI
             {
                 Doc = curDoc,
                 Healed = true,
-                BootstrappedEmptyStation = bootstrappedEmptyStation,
                 LayoutSchemaFixes = layoutSchemaFixes,
                 PortAccessFixes = portAccessFixes,
                 WalkabilityFixes = walkabilityFixes,
@@ -1098,7 +1018,6 @@ namespace TacSim.UI
             public bool IsMajorHub;
             public int PlacedNpcCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -1135,7 +1054,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int PortfolioScore;
-            public string Grade = "F";
             public readonly List<StudioStationPortfolioRow> Stations = new List<StudioStationPortfolioRow>();
             public readonly List<StudioCastPortfolioRow> Casts = new List<StudioCastPortfolioRow>();
             public readonly List<StudioStationPortfolioFinding> Findings = new List<StudioStationPortfolioFinding>();
@@ -1280,7 +1198,6 @@ namespace TacSim.UI
                     IsMajorHub = gate.RoomCount >= MajorStationRoomThreshold,
                     PlacedNpcCount = 0,
                     ReadinessScore = gate.ReadinessScore,
-                    Grade = gate.Grade,
                     ReadyForRelease = gate.ReadyForRelease,
                     ErrorCount = gate.ErrorCount,
                     WarningCount = gate.WarningCount,
@@ -1597,7 +1514,6 @@ namespace TacSim.UI
             int portfolioScore = totalPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, baseScore - errorCount * 15 - warningCount * 5));
-            string grade = GradeForScore(portfolioScore);
 
             rep.TotalPacks = totalPacks;
             rep.StationPackCount = stationPackCount;
@@ -1617,7 +1533,6 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.PortfolioScore = portfolioScore;
-            rep.Grade = grade;
             rep.Summary = $"Station portfolio: advice score {portfolioScore}% · {readyStationCount}/{stationPackCount} stations clear ({totalRooms} rooms, {populatedHubCount}/{majorHubCount} hubs) · {placedNpcCount}/{totalNpcs} cast placed{(uncheckedNpcCount > 0 ? $" ({uncheckedNpcCount} not checked)" : string.Empty)} · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();

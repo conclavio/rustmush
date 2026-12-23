@@ -516,7 +516,6 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public string NextPriorityAction = string.Empty;
         }
@@ -530,18 +529,7 @@ namespace TacSim.UI
             public int TotalActions;
             public int ScoreBefore;
             public int ScoreAfter;
-            public string GradeBefore = "F";
-            public string GradeAfter = "F";
             public string Summary = string.Empty;
-        }
-
-        private static string GradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         private static string InferPresetForUnknownMount(string entryId, string label)
@@ -633,7 +621,6 @@ namespace TacSim.UI
             rep.ReadinessScore = rep.MountCount == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 15 - rep.TotalWarnings * 6));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = rep.MountCount > 0 && rep.TotalErrors == 0 && rep.TotalWarnings == 0 && rep.ReadinessScore >= 90;
             rep.AutoFixableCount = rep.TotalErrors;
 
@@ -669,8 +656,6 @@ namespace TacSim.UI
                     Changed = false,
                     ScoreBefore = before.ReadinessScore,
                     ScoreAfter = before.ReadinessScore,
-                    GradeBefore = before.Grade,
-                    GradeAfter = before.Grade,
                     Summary = "No space-mount document available to heal.",
                 };
             }
@@ -721,8 +706,8 @@ namespace TacSim.UI
             var outDoc = changed ? workingDoc : doc;
             var after = AnalyzePackReadiness(outDoc);
             string summary = changed
-                ? $"Healed space mount ordnance pack ({totalActions} action(s): {repairedUnknownFamilies} family repair(s), {normalizedBoundFields} bound fix(es); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
-                : $"Space mount ordnance pack already clean ({after.ReadinessScore}% Grade {after.Grade}).";
+                ? $"Healed space mount ordnance pack ({totalActions} action(s): {repairedUnknownFamilies} family repair(s), {normalizedBoundFields} bound fix(es); advice score {before.ReadinessScore}% -> {after.ReadinessScore}%)."
+                : $"Space mount ordnance pack already clean (advice score {after.ReadinessScore}%).";
 
             return new StudioSpaceMountPackHealResult
             {
@@ -733,8 +718,6 @@ namespace TacSim.UI
                 TotalActions = totalActions,
                 ScoreBefore = before.ReadinessScore,
                 ScoreAfter = after.ReadinessScore,
-                GradeBefore = before.Grade,
-                GradeAfter = after.Grade,
                 Summary = summary,
             };
         }

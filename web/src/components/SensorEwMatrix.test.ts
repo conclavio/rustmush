@@ -38,9 +38,7 @@ describe("CatalogStudio Sensor Counter-Detection Matrix (PR 53)", () => {
     expect(box.textContent).toContain("81m jammed");
     expect(box.textContent).toContain("121m filtered");
     expect(box.textContent).toContain("STOPPED_EXCEEDS_MOVING");
-    expect(getByTestId("sensor-ew-pack-readiness-bar").textContent).toMatch(
-      /EW Suite Readiness Grade/i,
-    );
+    expect(getByTestId("sensor-ew-pack-readiness-bar").textContent).toMatch(/EW Suite advice score \d+%/);
 
     // The server takes this row and this share radius, so nothing offers to change them.
     expect(queryByRole("button", { name: /Normalize Sensor Bounds/i })).toBeNull();
@@ -142,7 +140,7 @@ describe("CatalogStudio Sensor Counter-Detection Matrix (PR 53)", () => {
     });
 
     const suiteBar = getByTestId("catalog-sensor-ew-suite-bar");
-    expect(suiteBar.textContent).toContain("Multi-Pack EW Suite: Grade A (100%)");
+    expect(suiteBar.textContent).toContain("Multi-Pack EW Suite: advice score 100%");
     expect(suiteBar.textContent).toContain("3 entry(s) in 3 pack(s)");
     expect(suiteBar.textContent).toContain("1 sight / 1 jammer / 1 filter");
     expect(suiteBar.textContent).toContain("540m → 81m → 121m (+7%)");

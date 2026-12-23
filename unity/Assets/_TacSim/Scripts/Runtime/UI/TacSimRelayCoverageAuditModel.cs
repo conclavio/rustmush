@@ -383,17 +383,7 @@ namespace TacSim.UI
             public int CrossNodeCollisionCount;
             public readonly List<string> MultiNodeStationPackIds = new List<string>();
             public int ReadinessScore = 100;
-            public string ReadinessGrade = "A";
             public bool NeedsHealing;
-        }
-
-        private static string GradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         public static StudioRelayCoverageReadinessReport AnalyzeReadiness(
@@ -536,7 +526,6 @@ namespace TacSim.UI
             penalty += Math.Min(12, rep.MultiNodeStationPackIds.Count * 6);
 
             rep.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.ReadinessGrade = GradeForScore(rep.ReadinessScore);
             rep.NeedsHealing =
                 audit.ErrorCount > 0 ||
                 audit.WarningCount > 0 ||

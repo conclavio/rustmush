@@ -9,6 +9,7 @@
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
+  import HealButton from "./HealButton.svelte";
   import HealPreview from "./HealPreview.svelte";
   import {
     applyAssistPatchToQuest,
@@ -197,15 +198,10 @@
     );
   }
 
-  function handleAutoWireActiveQuest(): void {
-    if (!activeQuest) return;
-    const { quest: wired, changedCount } = autoWireQuestCheckpoints(activeQuest, catalog, packId);
-    if (changedCount === 0) {
-      onStatus(`All checkpoints on ${activeQuest.entryId} are already wired to valid catalog entries.`);
-      return;
-    }
-    commitQuest(wired);
-    onStatus(`Auto-wired ${changedCount} checkpoint(s) on ${activeQuest.entryId} from live catalog.`);
+  /** The pack with the open quest's steps wired. With nothing to wire, the pack as it is. */
+  function autoWiredDoc(doc: JsonValue, quest: QuestEditorModel): JsonValue {
+    const { quest: wired, changedCount } = autoWireQuestCheckpoints(quest, catalog, packId);
+    return changedCount > 0 ? applyQuestModelToDoc(doc, wired, catalog.packs) : doc;
   }
 
   function addCheckpoint(quest: QuestEditorModel): void {
@@ -396,19 +392,17 @@
           Mix: Trade {campaignSim.activityMix.trade} · Explore {campaignSim.activityMix.exploration} · Ops {campaignSim.activityMix.combatOps} · Social {campaignSim.activityMix.social}
         </span>
         {#if campaignSim.unqualifiedPrereqIds.length > 0 && documentJson}
-          <button
-            type="button"
-            class="integrity-fix-btn"
-            onclick={() => {
-              const res = qualifyBareQuestPrerequisites(documentJson, packId);
-              if (res.qualifiedCount > 0) {
-                onChange(res.doc);
-                onStatus(`Qualified ${res.qualifiedCount} bare prerequisite(s) with '${packId}/' prefix.`);
-              }
+          <HealButton
+            doc={documentJson}
+            heal={() => qualifyBareQuestPrerequisites(documentJson!, packId).doc}
+            onAccept={(next) => {
+              const { qualifiedCount } = qualifyBareQuestPrerequisites(documentJson!, packId);
+              onChange(next);
+              onStatus(`Qualified ${qualifiedCount} bare prerequisite(s) with '${packId}/' prefix.`);
             }}
           >
             Qualify Bare Prereqs ({campaignSim.unqualifiedPrereqIds.length})
-          </button>
+          </HealButton>
         {/if}
       </div>
     {/if}
@@ -662,9 +656,18 @@
           <div class="section-head">
             <h4>{activeQuest.title} (<code>{activeQuest.entryId}</code>)</h4>
             <div class="head-actions">
-              <button type="button" class="small-btn" onclick={handleAutoWireActiveQuest}>
-                Auto-Wire Rooms
-              </button>
+              {#if documentJson}
+                <HealButton
+                  doc={documentJson}
+                  heal={() => autoWiredDoc(documentJson!, activeQuest)}
+                  onAccept={(next) => {
+                    onChange(next);
+                    onStatus("Auto-wired the checkpoints from the live catalog.");
+                  }}
+                >
+                  Auto-Wire Rooms
+                </HealButton>
+              {/if}
               <button type="button" class="small-btn" onclick={handleDuplicateActiveQuest}>
                 Duplicate Quest
               </button>

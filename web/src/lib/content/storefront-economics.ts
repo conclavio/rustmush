@@ -940,8 +940,6 @@ export function simulatePortSolvencyStress(
 // 1-Click 5-Stage Full Port Economy Healer (PR 216, Engine #98)
 // =========================================================================
 
-export type StorefrontReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export type StorefrontReadinessFindingCode =
   | "EMPTY_STOREFRONT_PORT"
   | "ORPHAN_VENDOR_ORG"
@@ -979,18 +977,9 @@ export interface PortStorefrontReadinessReport {
   totalErrors: number;
   totalWarnings: number;
   readinessScore: number;
-  grade: StorefrontReadinessGrade;
   readyForRelease: boolean;
   findings: StorefrontReadinessFinding[];
   nextPriorityAction: string;
-}
-
-function gradeFromStorefrontScore(score: number): StorefrontReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
@@ -1163,7 +1152,6 @@ export function analyzePortStorefrontReadiness(
   }
 
   const readinessScore = Math.max(0, 100 - totalErrors * 15 - totalWarnings * 6);
-  const grade = gradeFromStorefrontScore(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 80;
   const nextPriorityAction =
     (findings.find((f) => f.severity === "error") ?? findings[0])?.message ??
@@ -1185,7 +1173,6 @@ export function analyzePortStorefrontReadiness(
     totalErrors,
     totalWarnings,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
     nextPriorityAction,

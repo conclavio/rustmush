@@ -1297,8 +1297,6 @@ export function simulateGovernedFabMonth(
   };
 }
 
-export type GovernedHardwareReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface GovernedHardwareReadinessFinding {
   code: string;
   severity: "error" | "warning";
@@ -1324,17 +1322,8 @@ export interface GovernedHardwarePackReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: GovernedHardwareReadinessGrade;
   readyForRelease: boolean;
   findings: GovernedHardwareReadinessFinding[];
-}
-
-function governedHardwareGrade(score: number): GovernedHardwareReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 /**
@@ -1520,7 +1509,6 @@ export function analyzeGovernedHardwarePackReadiness(
   const totalWarnings = findings.filter((f) => f.severity === "warning").length;
   const autoFixableCount = totalErrors + totalWarnings;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const grade = governedHardwareGrade(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 85;
 
   return {
@@ -1541,7 +1529,6 @@ export function analyzeGovernedHardwarePackReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
   };
@@ -1600,7 +1587,6 @@ export interface RelayHardwarePackSummaryRow {
   recipeCount: number;
   monthlyDies: number;
   readinessScore: number;
-  grade: GovernedHardwareReadinessGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -1629,7 +1615,6 @@ export interface CatalogRelayHardwareEcosystemReport {
   errorCount: number;
   warningCount: number;
   ecosystemScore: number;
-  grade: GovernedHardwareReadinessGrade;
   packs: RelayHardwarePackSummaryRow[];
   findings: RelayHardwareEcosystemFinding[];
   summary: string;
@@ -1939,7 +1924,6 @@ export function auditCatalogRelayHardwareEcosystem(
         recipeCount: 0,
         monthlyDies: 0,
         readinessScore,
-        grade: governedHardwareGrade(readinessScore),
         readyForRelease,
         errorCount: packErrs,
         warningCount: packWarns,
@@ -2070,7 +2054,6 @@ export function auditCatalogRelayHardwareEcosystem(
         recipeCount: 0,
         monthlyDies: 0,
         readinessScore,
-        grade: governedHardwareGrade(readinessScore),
         readyForRelease,
         errorCount: packErrs,
         warningCount: packWarns,
@@ -2139,7 +2122,6 @@ export function auditCatalogRelayHardwareEcosystem(
         recipeCount,
         monthlyDies: 0,
         readinessScore,
-        grade: governedHardwareGrade(readinessScore),
         readyForRelease,
         errorCount: packErrs,
         warningCount: packWarns,
@@ -2154,7 +2136,7 @@ export function auditCatalogRelayHardwareEcosystem(
           severity: "error",
           code: "HARDWARE_PACK_NOT_READY",
           targetId: ep.packId,
-          message: `Governed hardware pack '${ep.packId}' is not release-ready (Grade ${ready.grade} ${ready.readinessScore}%, ${ready.totalErrors}e/${ready.totalWarnings}w).`,
+          message: `Governed hardware pack '${ep.packId}' needs work (advice score ${ready.readinessScore}%, ${ready.totalErrors}e/${ready.totalWarnings}w).`,
         });
       }
       if (goods.length > 0 && ready.unknownDieChainGoodCount > 0) {
@@ -2181,7 +2163,6 @@ export function auditCatalogRelayHardwareEcosystem(
         recipeCount: ready.recipeCount,
         monthlyDies: ready.totalMonthlyDies,
         readinessScore: ready.readinessScore,
-        grade: ready.grade,
         readyForRelease: ready.readyForRelease,
         errorCount: ready.totalErrors,
         warningCount: ready.totalWarnings,
@@ -2252,17 +2233,16 @@ export function auditCatalogRelayHardwareEcosystem(
     totalEcosystemPacks === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 16 - warningCount * 5));
-  const grade = governedHardwareGrade(ecosystemScore);
   const distinctStationsCovered = distinctStationsSet.size;
 
-  const summary = `Relay & Hardware Matrix Grade ${grade} (${ecosystemScore}%) · ${readyPackCount}/${totalEcosystemPacks} packs (${historicalSnapshotCount} hist) · ${activeRelayNodeCount} nodes / ${activeRelayPairCount} pairs (${activeTotalBandwidth} u/s) · ${billingGovernmentCount} govs · ${totalMonthlyHardwareDies} dies/mo · ${errorCount}e/${warningCount}w`;
+  const summary = `Relay & Hardware Matrix: advice score ${ecosystemScore}% · ${readyPackCount}/${totalEcosystemPacks} packs (${historicalSnapshotCount} hist) · ${activeRelayNodeCount} nodes / ${activeRelayPairCount} pairs (${activeTotalBandwidth} u/s) · ${billingGovernmentCount} govs · ${totalMonthlyHardwareDies} dies/mo · ${errorCount}e/${warningCount}w`;
 
   const productsStr = relayManufactureProducts.length > 0 ? relayManufactureProducts.join(", ") : "none";
   const mdLines: string[] = [
     "## Multi-Pack Relay Infrastructure & Governed Hardware Ecosystem Matrix",
     "",
-    `- **Score:** Grade ${grade} (${ecosystemScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Packs:** ${totalEcosystemPacks} pack(s) (${activePackCount} active, ${historicalSnapshotCount} historical, ${readyPackCount}/${totalEcosystemPacks} release-ready) · ${relayNetworkCount} network / ${relayServiceCount} service / ${relayManufactureCount} mfg / ${governedHardwareCount} hardware`,
+    `- **Advice score:** ${ecosystemScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Packs:** ${totalEcosystemPacks} pack(s) (${activePackCount} active, ${historicalSnapshotCount} historical, ${readyPackCount}/${totalEcosystemPacks} clear) · ${relayNetworkCount} network / ${relayServiceCount} service / ${relayManufactureCount} mfg / ${governedHardwareCount} hardware`,
     `- **Active Relay Mesh:** ${activeRelayNodeCount} node(s), ${activeRelayPairCount} pair(s), ${activeTotalBandwidth} u/s, ${activeCoveredRoomCount} covered rooms across ${distinctStationsCovered} station(s) (${verifiedStationRoomRefs} verified / ${brokenStationRoomRefs} broken refs)`,
     `- **Governance & Supply:** ${billingGovernmentCount} billing government(s) · ${totalMonthlyHardwareDies} monthly core dies · Relay products: ${productsStr}`,
   ];
@@ -2272,7 +2252,7 @@ export function auditCatalogRelayHardwareEcosystem(
       "",
       "### Ecosystem Packs (Weakest First)",
       "",
-      "| Pack | Role | Version | Readiness | Key Metric | Status |",
+      "| Pack | Role | Version | Advice score | Key Metric | Status |",
       "| :--- | :--- | :---: | :---: | :--- | :---: |",
     );
     for (const pr of packRows) {
@@ -2287,9 +2267,9 @@ export function auditCatalogRelayHardwareEcosystem(
       } else {
         metric = `${pr.monthlyDies} dies/mo · ${pr.recipeCount} recipes`;
       }
-      const status = pr.isHistoricalSnapshot ? "historical" : pr.readyForRelease ? "ready" : "blocked";
+      const status = pr.isHistoricalSnapshot ? "historical" : pr.readyForRelease ? "clear" : "needs work";
       mdLines.push(
-        `| \`${pr.packId}\` | ${pr.role} | ${verStr} | ${pr.grade} (${pr.readinessScore}%) | ${metric} | ${status} |`,
+        `| \`${pr.packId}\` | ${pr.role} | ${verStr} | ${pr.readinessScore}% | ${metric} | ${status} |`,
       );
     }
   }
@@ -2324,7 +2304,6 @@ export function auditCatalogRelayHardwareEcosystem(
     errorCount,
     warningCount,
     ecosystemScore,
-    grade,
     packs: packRows,
     findings,
     summary,

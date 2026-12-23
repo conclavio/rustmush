@@ -347,8 +347,6 @@ export function syncRelayStationCoverage(
   return { def: fixedCount > 0 ? (cloned as JsonValue) : (relayDef as JsonValue), fixedCount };
 }
 
-export type RelayCoverageGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface RelayCoverageReadinessReport {
   audit: RelayCoverageAuditReport;
   totalCatalogStations: number;
@@ -365,7 +363,6 @@ export interface RelayCoverageReadinessReport {
   crossNodeCollisionCount: number;
   multiNodeStationPackIds: string[];
   readinessScore: number;
-  readinessGrade: RelayCoverageGrade;
   needsHealing: boolean;
 }
 
@@ -375,14 +372,6 @@ function cmpOrdinal(a: string, b: string): number {
 
 function round1(val: number): number {
   return Math.round(val * 10) / 10;
-}
-
-function gradeForScore(score: number): RelayCoverageGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 export function analyzeRelayCoverageReadiness(
@@ -517,7 +506,6 @@ export function analyzeRelayCoverageReadiness(
   penalty += Math.min(12, multiNodeStationPackIds.length * 6);
 
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const readinessGrade = gradeForScore(readinessScore);
   const needsHealing =
     audit.errorCount > 0 ||
     audit.warningCount > 0 ||
@@ -540,7 +528,6 @@ export function analyzeRelayCoverageReadiness(
     crossNodeCollisionCount,
     multiNodeStationPackIds,
     readinessScore,
-    readinessGrade,
     needsHealing,
   };
 }

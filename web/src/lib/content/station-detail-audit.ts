@@ -215,8 +215,6 @@ export function auditStationDetails(
   };
 }
 
-export type StationDetailGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface StationDetailReadinessReport {
   audit: StationDetailAuditReport;
   richRoomCount: number;
@@ -234,7 +232,6 @@ export interface StationDetailReadinessReport {
   uniqueDetailProseCount: number;
   uniquenessPct: number;
   readinessScore: number;
-  readinessGrade: StationDetailGrade;
 }
 
 export interface StationDetailHealResult {
@@ -272,14 +269,6 @@ function clampUtf8WithEllipsis(text: string, maxBytes: number): string {
   return `${chars.slice(0, end).join("").trimEnd()}...`;
 }
 
-function gradeForScore(score: number): StationDetailGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
-
 export function analyzeStationDetailReadiness(
   blueprint: StationBlueprint | null,
 ): StationDetailReadinessReport {
@@ -302,7 +291,6 @@ export function analyzeStationDetailReadiness(
       uniqueDetailProseCount: 0,
       uniquenessPct: 100,
       readinessScore: 100,
-      readinessGrade: "A",
     };
   }
 
@@ -374,7 +362,6 @@ export function analyzeStationDetailReadiness(
   penalty += Math.min(12, crossRoomDuplicateCount * 4);
 
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const readinessGrade = gradeForScore(readinessScore);
 
   return {
     audit,
@@ -393,7 +380,6 @@ export function analyzeStationDetailReadiness(
     uniqueDetailProseCount,
     uniquenessPct,
     readinessScore,
-    readinessGrade,
   };
 }
 
@@ -443,7 +429,6 @@ export interface StationAtmosphereRow {
   storefrontCount: number;
   hasDockMarker: boolean;
   atmosphereScore: number;
-  grade: StationDetailGrade;
   tier: StationAtmosphereTier;
   priorityAction: string;
 }
@@ -458,7 +443,6 @@ export interface CatalogStationAtmosphereBenchmark {
   sparseCount: number;
   hollowCount: number;
   meanAtmosphereScore: number;
-  overallGrade: StationDetailGrade;
   overallDetailCoveragePct: number;
   topStationPackId: string;
   weakestStationPackId: string;
@@ -562,8 +546,6 @@ export function auditCatalogStationAtmosphere(
         (richRoomCount > 0 ? 5 : 0);
       atmosphereScore = Math.max(0, Math.min(100, coveragePts + depthPts + livingPts));
     }
-
-    const grade = gradeForScore(atmosphereScore);
     const tier = atmosphereTierForScore(atmosphereScore);
     if (tier === "flagship") flagshipCount++;
     else if (tier === "solid") solidCount++;
@@ -606,7 +588,6 @@ export function auditCatalogStationAtmosphere(
       storefrontCount,
       hasDockMarker,
       atmosphereScore,
-      grade,
       tier,
       priorityAction,
     });
@@ -626,7 +607,6 @@ export function auditCatalogStationAtmosphere(
   const totalStations = rows.length;
   const meanAtmosphereScore =
     totalStations > 0 ? Math.round(scoreSum / totalStations) : 100;
-  const overallGrade = gradeForScore(meanAtmosphereScore);
   const overallDetailCoveragePct =
     totalRooms > 0 ? Math.round((totalRoomsWithDetails * 100) / totalRooms) : 100;
 
@@ -681,7 +661,6 @@ export function auditCatalogStationAtmosphere(
     sparseCount,
     hollowCount,
     meanAtmosphereScore,
-    overallGrade,
     overallDetailCoveragePct,
     topStationPackId,
     weakestStationPackId,

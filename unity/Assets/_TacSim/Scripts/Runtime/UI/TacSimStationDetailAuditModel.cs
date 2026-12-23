@@ -226,7 +226,6 @@ namespace TacSim.UI
             public int UniqueDetailProseCount;
             public double UniquenessPct = 100.0;
             public int ReadinessScore = 100;
-            public string ReadinessGrade = "A";
         }
 
         public sealed class StudioStationDetailHealResult
@@ -235,15 +234,6 @@ namespace TacSim.UI
             public int BlankKeywordsDropped;
             public int LongDetailsClamped;
             public int TotalFixes;
-        }
-
-        private static string GradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         private static int Utf8ByteCount(string text)
@@ -346,7 +336,6 @@ namespace TacSim.UI
             penalty += Math.Min(12, rep.CrossRoomDuplicateCount * 4);
 
             rep.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.ReadinessGrade = GradeForScore(rep.ReadinessScore);
             return rep;
         }
 
@@ -401,7 +390,6 @@ namespace TacSim.UI
             public int StorefrontCount;
             public bool HasDockMarker;
             public int AtmosphereScore;
-            public string Grade = "F";
             public string Tier = "hollow"; // "flagship" | "solid" | "sparse" | "hollow"
             public string PriorityAction = string.Empty;
         }
@@ -417,7 +405,6 @@ namespace TacSim.UI
             public int SparseCount;
             public int HollowCount;
             public int MeanAtmosphereScore = 100;
-            public string OverallGrade = "A";
             public int OverallDetailCoveragePct = 100;
             public string TopStationPackId = string.Empty;
             public string WeakestStationPackId = string.Empty;
@@ -527,7 +514,6 @@ namespace TacSim.UI
                         atmosphereScore = Math.Max(0, Math.Min(100, coveragePts + depthPts + livingPts));
                     }
 
-                    string grade = GradeForScore(atmosphereScore);
                     string tier = AtmosphereTierForScore(atmosphereScore);
                     if (tier == "flagship") rep.FlagshipCount++;
                     else if (tier == "solid") rep.SolidCount++;
@@ -570,7 +556,6 @@ namespace TacSim.UI
                         StorefrontCount = storefrontCount,
                         HasDockMarker = hasDockMarker,
                         AtmosphereScore = atmosphereScore,
-                        Grade = grade,
                         Tier = tier,
                         PriorityAction = priorityAction,
                     });
@@ -590,7 +575,6 @@ namespace TacSim.UI
             rep.MeanAtmosphereScore = rep.TotalStations > 0
                 ? (int)Math.Round((double)scoreSum / rep.TotalStations, MidpointRounding.AwayFromZero)
                 : 100;
-            rep.OverallGrade = GradeForScore(rep.MeanAtmosphereScore);
             rep.OverallDetailCoveragePct = rep.TotalRooms > 0
                 ? (int)Math.Round((totalRoomsWithDetails * 100.0) / rep.TotalRooms, MidpointRounding.AwayFromZero)
                 : 100;

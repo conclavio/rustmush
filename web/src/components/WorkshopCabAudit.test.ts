@@ -103,7 +103,7 @@ describe("CatalogStudio Workshop Tariff & Cab Template Auditors (PR 47)", () => 
     const { getByTestId: getTariffById, queryByTestId: queryTariff, unmount } = render(CatalogStudio, {
       props: { documentJson: brokenTariff, catalog: null, onChange: onTariffChange },
     });
-    expect(getTariffById("workshop-tariff-readiness-bar").textContent).toContain("Tariff Readiness Grade F");
+    expect(getTariffById("workshop-tariff-readiness-bar").textContent).toMatch(/Tariff advice score \d+%/);
     expect(queryTariff("workshop-heal-tariff-btn")).toBeNull();
     unmount();
 
@@ -121,7 +121,7 @@ describe("CatalogStudio Workshop Tariff & Cab Template Auditors (PR 47)", () => 
     const { getByTestId: getCabById, queryByTestId: queryCab } = render(CatalogStudio, {
       props: { documentJson: brokenCab, catalog: null, onChange: onCabChange },
     });
-    expect(getCabById("cab-templates-readiness-bar").textContent).toContain("Cab Fleet Readiness Grade");
+    expect(getCabById("cab-templates-readiness-bar").textContent).toMatch(/Cab fleet advice score \d+%/);
     expect(queryCab("cab-heal-full-btn")).toBeNull();
   });
 });

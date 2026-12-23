@@ -548,7 +548,7 @@ namespace TacSim.UI
                 MidpointRounding.AwayFromZero);
 
             string gateLabel = scorecard.ReleaseGateStatus == "ship_ready"
-                ? "Ship Ready"
+                ? "No findings"
                 : (scorecard.ReleaseGateStatus == "blocked" ? "Blocked" : "Needs Triage");
             var sb = new StringBuilder();
             sb.AppendLine("## Content Studio Release Triage Scorecard");
@@ -570,15 +570,6 @@ namespace TacSim.UI
             }
             scorecard.MarkdownSummary = sb.ToString().TrimEnd();
             return scorecard;
-        }
-
-        private static string QualityGradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         private static string DomainToPillar(string domain)
@@ -852,7 +843,6 @@ namespace TacSim.UI
                 rep.LiveReadinessScore = hasHardBlocker ? Math.Min(penalized, 74) : penalized;
             }
 
-            rep.LiveGrade = QualityGradeForScore(rep.LiveReadinessScore);
             rep.ReleaseVerdict = (rep.LiveHotspots.Count == 0 && workspaceRollup.TotalErrors == 0 && rep.CrossPackBrokenCount == 0)
                 ? "ship_ready"
                 : ((workspaceRollup.TotalErrors > 0 || rep.CrossPackBrokenCount > 0 || rep.RegressedPackCount > 0) && rep.AutoFixableTotal > 0 && scorecard.BlockerPackCount == 0
@@ -874,7 +864,7 @@ namespace TacSim.UI
             sb.AppendLine($"- **Advice score:** {rep.LiveReadinessScore}% · **Findings:** {verdictLabel}");
             sb.AppendLine($"- **Workspace advice score:** {workspaceRollup.OverallScore}% ({rep.AuditedStagedCount}/{rep.StagedPackCount} staged)");
             sb.AppendLine($"- **Quality Delta:** {rep.ImprovedPackCount} improved · {rep.RegressedPackCount} regressed");
-            sb.AppendLine($"- **Cross-Pack Consistency:** Grade {crossPackAudit.Grade} ({crossPackAudit.ConsistencyScore}% · {rep.CrossPackBrokenCount} broken link(s))");
+            sb.AppendLine($"- **Cross-Pack Consistency:** {crossPackAudit.ConsistencyScore}% ({rep.CrossPackBrokenCount} broken link(s))");
             sb.Append($"- **Fixes:** {rep.OneClickFixSummary}");
             rep.MarkdownReport = sb.ToString();
             return rep;
@@ -901,8 +891,6 @@ namespace TacSim.UI
                     Applied = false,
                     BeforeScore = beforeReport.LiveReadinessScore,
                     AfterScore = beforeReport.LiveReadinessScore,
-                    BeforeGrade = beforeReport.LiveGrade,
-                    AfterGrade = beforeReport.LiveGrade,
                     BeforeVerdict = beforeReport.ReleaseVerdict,
                     AfterVerdict = beforeReport.ReleaseVerdict,
                     BeforeReport = beforeReport,
@@ -985,8 +973,6 @@ namespace TacSim.UI
                 SyncedCrossPackLinks = syncRes.LinksRepaired,
                 BeforeScore = beforeReport.LiveReadinessScore,
                 AfterScore = afterReport.LiveReadinessScore,
-                BeforeGrade = beforeReport.LiveGrade,
-                AfterGrade = afterReport.LiveGrade,
                 BeforeVerdict = beforeReport.ReleaseVerdict,
                 AfterVerdict = afterReport.ReleaseVerdict,
                 BeforeReport = beforeReport,
@@ -1333,15 +1319,14 @@ namespace TacSim.UI
 
             plan.CoverageScore = ClampScore(
                 100 - plan.CriticalCount * 20 - plan.HighCount * 10 - plan.MediumCount * 5 - plan.LowCount * 2);
-            plan.CoverageGrade = QualityGradeForScore(plan.CoverageScore);
             plan.NextRecommendedActionId = items.Count > 0 ? items[0].Id : string.Empty;
             plan.Summary = items.Count == 0
-                ? "Backlog clear (Grade A 100%) — all catalog pillars & workspace gates covered."
-                : $"Backlog Grade {plan.CoverageGrade} ({plan.CoverageScore}%) · {items.Count} action(s) ({plan.CriticalCount} critical, {plan.WizardLaunchCount} wizard, {plan.InspectPackCount} inspect) · ~{plan.EstimatedTotalMinutes} min";
+                ? "Backlog clear (advice score 100%) — all catalog pillars & workspace gates covered."
+                : $"Backlog: advice score {plan.CoverageScore}% · {items.Count} action(s) ({plan.CriticalCount} critical, {plan.WizardLaunchCount} wizard, {plan.InspectPackCount} inspect) · ~{plan.EstimatedTotalMinutes} min";
 
             var sb = new StringBuilder();
             sb.Append("## Studio Authoring Backlog Plan\n\n");
-            sb.Append($"- **Coverage:** Grade {plan.CoverageGrade} ({plan.CoverageScore}%)\n");
+            sb.Append($"- **Coverage advice score:** {plan.CoverageScore}%\n");
             sb.Append($"- **Actions:** {items.Count} total ({plan.CriticalCount} critical, {plan.HighCount} high, {plan.MediumCount} medium, {plan.LowCount} low)\n");
             sb.Append($"- **Routes:** {plan.AutoHealCount} auto-heal · {plan.InspectPackCount} inspect · {plan.WizardLaunchCount} wizard (~{plan.EstimatedTotalMinutes} min)");
             if (items.Count > 0)
@@ -1574,16 +1559,15 @@ namespace TacSim.UI
             rep.ThinDomainCount = thinCount;
             rep.MissingDomainCount = missingCount;
             rep.CoverageScore = RoundIntAwayHealth((double)scoreSum / DomainCoverageSpecs.Length);
-            rep.CoverageGrade = QualityGradeForScore(rep.CoverageScore);
             rep.RecommendedNextWizardDomain = !string.IsNullOrEmpty(firstMissing) ? firstMissing : firstThin;
             string nextSuffix = !string.IsNullOrEmpty(rep.RecommendedNextWizardDomain)
                 ? $" · Next: {rep.RecommendedNextWizardDomain} wizard"
                 : " · All 12 covered";
-            rep.Summary = $"12-Domain Coverage Grade {rep.CoverageGrade} ({rep.CoverageScore}%) · {coveredCount}/{rep.TotalDomains} covered · {thinCount} thin · {missingCount} missing{nextSuffix}";
+            rep.Summary = $"12-Domain Coverage: advice score {rep.CoverageScore}% · {coveredCount}/{rep.TotalDomains} covered · {thinCount} thin · {missingCount} missing{nextSuffix}";
 
             var sb = new StringBuilder();
             sb.Append("## 12-Domain Content Studio Catalog Coverage Matrix\n\n");
-            sb.Append($"- **Score:** Grade {rep.CoverageGrade} ({rep.CoverageScore}%) — {coveredCount}/{rep.TotalDomains} covered, {thinCount} thin, {missingCount} missing\n");
+            sb.Append($"- **Advice score:** {rep.CoverageScore}% — {coveredCount}/{rep.TotalDomains} covered, {thinCount} thin, {missingCount} missing\n");
             sb.Append($"- **Recommended Next Wizard:** {(!string.IsNullOrEmpty(rep.RecommendedNextWizardDomain) ? $"`{rep.RecommendedNextWizardDomain}`" : "None (all 12 domains covered)")}\n\n");
             sb.Append("| Domain | Wizard | Existing | Staged | Target | Status | Score |\n");
             sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
@@ -1635,7 +1619,6 @@ namespace TacSim.UI
         public int AutoFixableTotal;
         public int BlockerCount;
         public int LiveReadinessScore = 100;
-        public string LiveGrade = "A";
         public string ReleaseVerdict = "ship_ready";
         public bool OneClickFixAvailable;
         public string OneClickFixSummary = string.Empty;
@@ -1653,8 +1636,6 @@ namespace TacSim.UI
             new List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate>();
         public int BeforeScore = 100;
         public int AfterScore = 100;
-        public string BeforeGrade = "A";
-        public string AfterGrade = "A";
         public string BeforeVerdict = "ship_ready";
         public string AfterVerdict = "ship_ready";
         public StudioLiveCommandCenterReport BeforeReport;
@@ -1713,7 +1694,6 @@ namespace TacSim.UI
         public int AutoHealCount;
         public int EstimatedTotalMinutes;
         public int CoverageScore = 100;
-        public string CoverageGrade = "A";
         public string NextRecommendedActionId = string.Empty;
         public readonly List<StudioAuthoringBacklogItem> Items = new List<StudioAuthoringBacklogItem>();
         public string Summary = string.Empty;
@@ -1740,7 +1720,6 @@ namespace TacSim.UI
         public int ThinDomainCount;
         public int MissingDomainCount;
         public int CoverageScore;
-        public string CoverageGrade = "F";
         public string RecommendedNextWizardDomain = string.Empty;
         public readonly List<StudioCatalogDomainCoverageRow> Rows = new List<StudioCatalogDomainCoverageRow>();
         public string Summary = string.Empty;

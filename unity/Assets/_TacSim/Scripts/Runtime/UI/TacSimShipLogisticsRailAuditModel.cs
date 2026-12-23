@@ -409,7 +409,6 @@ namespace TacSim.UI
             public int ProvisionsDeficitKg;
             public bool MeetsTargetMission;
             public int EnduranceScore;
-            public string EnduranceGrade = "F";
             public readonly List<StudioShipLoadRangePoint> LoadCurve = new List<StudioShipLoadRangePoint>();
             public readonly List<StudioShipCorridorLegCapability> LegCapabilities = new List<StudioShipCorridorLegCapability>();
         }
@@ -574,7 +573,6 @@ namespace TacSim.UI
                 penalty += (CorridorLegs.Length - rep.OneWayClearedCount) * 8;
 
             rep.EnduranceScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.EnduranceGrade = rep.EnduranceScore >= 90 ? "A" : rep.EnduranceScore >= 75 ? "B" : rep.EnduranceScore >= 60 ? "C" : rep.EnduranceScore >= 40 ? "D" : "F";
             return rep;
         }
 
@@ -727,7 +725,6 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForFlight;
             public string NextPriorityAction = string.Empty;
         }
@@ -742,18 +739,7 @@ namespace TacSim.UI
             public int TotalActions;
             public int ScoreBefore;
             public int ScoreAfter;
-            public string GradeBefore = "F";
-            public string GradeAfter = "F";
             public string Summary = string.Empty;
-        }
-
-        private static string FlightGradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         public static StudioShipFlightReadinessReport AnalyzeFlightReadiness(
@@ -794,7 +780,6 @@ namespace TacSim.UI
                     readinessScore = Math.Max(0, Math.Min(100, (int)Math.Round((railPart * 55 + endurancePart * 45) / 100.0, MidpointRounding.AwayFromZero)));
                 }
             }
-            string grade = FlightGradeFromScore(readinessScore);
             bool readyForFlight = hasLogistics && rail.HasFlipDrive && totalErrors == 0 && totalWarnings == 0 && envelope.MeetsTargetMission && readinessScore >= 90;
 
             string nextAction;
@@ -833,7 +818,6 @@ namespace TacSim.UI
                 TotalWarnings = totalWarnings,
                 AutoFixableCount = autoFixableCount,
                 ReadinessScore = readinessScore,
-                Grade = grade,
                 ReadyForFlight = readyForFlight,
                 NextPriorityAction = nextAction,
             };
@@ -859,8 +843,6 @@ namespace TacSim.UI
                     TargetId = profile.Id,
                     ScoreBefore = before.ReadinessScore,
                     ScoreAfter = before.ReadinessScore,
-                    GradeBefore = before.Grade,
-                    GradeAfter = before.Grade,
                     Summary = "No ship logistics block available to heal.",
                 };
             }
@@ -895,7 +877,7 @@ namespace TacSim.UI
             var outDoc = changed ? workingDoc : doc;
             var after = AnalyzeFlightReadiness(outDoc, profile.Id);
             string summary = changed
-                ? $"Healed ship flight logistics for {profile.Id} ({totalActions} action(s): {repairedDryMass} dry-mass, {repairedRailFields} rail field(s); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
+                ? $"Healed ship flight logistics for {profile.Id} ({totalActions} action(s): {repairedDryMass} dry-mass, {repairedRailFields} rail field(s); advice score {before.ReadinessScore}% -> {after.ReadinessScore}%)."
                 : "No logistics figure here is out of bounds.";
 
             return new StudioShipFlightHealResult
@@ -908,8 +890,6 @@ namespace TacSim.UI
                 TotalActions = totalActions,
                 ScoreBefore = before.ReadinessScore,
                 ScoreAfter = after.ReadinessScore,
-                GradeBefore = before.Grade,
-                GradeAfter = after.Grade,
                 Summary = summary,
             };
         }
@@ -998,7 +978,6 @@ namespace TacSim.UI
             public int WarningCount;
             public bool Feasible;
             public int MissionScore;
-            public string Grade = "F";
             public readonly List<StudioShipConvoyLegOutcome> Legs = new List<StudioShipConvoyLegOutcome>();
             public readonly List<StudioShipConvoyFinding> Findings = new List<StudioShipConvoyFinding>();
             public string Summary = string.Empty;
@@ -1108,7 +1087,7 @@ namespace TacSim.UI
                 };
                 rep.Findings.Add(f);
                 rep.ErrorCount = 1;
-                rep.Summary = $"{route.Label} ({clampedCargo}% cargo): Grade F (0%) · BLOCKED · no flip drive";
+                rep.Summary = $"{route.Label} ({clampedCargo}% cargo): advice score 0% · BLOCKED · no flip drive";
                 rep.MarkdownItinerary = $"## Multi-Leg Convoy Mission Plan — {route.Label}\n\n- **Verdict:** BLOCKED — {f.Message}";
                 return rep;
             }
@@ -1339,12 +1318,11 @@ namespace TacSim.UI
             rep.WarningCount = warnCount;
             rep.Feasible = errCount == 0;
             rep.MissionScore = Math.Max(0, Math.Min(100, 100 - errCount * 22 - warnCount * 7));
-            rep.Grade = rep.MissionScore >= 90 ? "A" : rep.MissionScore >= 80 ? "B" : rep.MissionScore >= 70 ? "C" : rep.MissionScore >= 60 ? "D" : "F";
-            rep.Summary = $"{route.Label} ({clampedCargo}% cargo): Grade {rep.Grade} ({rep.MissionScore}%) · {(rep.Feasible ? "FEASIBLE" : "BLOCKED")} · {FmtNumMission(totalDistanceAu)} AU / {FmtNumMission(totalMissionDays)}d · {FmtNumMission(totalBurnTonnes)}t burn ({refuelStopCount} refuel) · {clearedLandingCount}/{rep.Legs.Count} landings · {errCount}e/{warnCount}w";
+            rep.Summary = $"{route.Label} ({clampedCargo}% cargo): advice score {rep.MissionScore}% · {(rep.Feasible ? "FEASIBLE" : "BLOCKED")} · {FmtNumMission(totalDistanceAu)} AU / {FmtNumMission(totalMissionDays)}d · {FmtNumMission(totalBurnTonnes)}t burn ({refuelStopCount} refuel) · {clearedLandingCount}/{rep.Legs.Count} landings · {errCount}e/{warnCount}w";
 
             var md = new StringBuilder();
             md.Append($"## Multi-Leg Convoy Mission Plan — {route.Label}\n\n");
-            md.Append($"- **Verdict:** Grade {rep.Grade} ({rep.MissionScore}%) — {(rep.Feasible ? "FEASIBLE" : "BLOCKED")} ({errCount} error(s), {warnCount} warning(s))\n");
+            md.Append($"- **Verdict:** {(rep.Feasible ? "FEASIBLE" : "BLOCKED")} (advice score {rep.MissionScore}%, {errCount} error(s), {warnCount} warning(s))\n");
             string surplusSign = provisionsSurplusKg >= 0 ? "+" : string.Empty;
             md.Append($"- **Loadout:** {FmtNumMission(loadedCargoT)}t cargo ({clampedCargo}%) · {FmtNumMission(propTankT)}t tank · {provisionsKg} kg provisions ({surplusSign}{provisionsSurplusKg} kg vs {provisionsRequiredKg} kg needed)\n");
             md.Append($"- **Totals:** {FmtNumMission(totalDistanceAu)} AU · {FmtNumMission(totalMissionDays)}d ({FmtNumMission(totalFlightDays)}d flight + {FmtNumMission(totalLayoverDays)}d layover) · {FmtNumMission(totalDeltaVKms)} km/s dV · {FmtNumMission(totalBurnTonnes)}t burn · {FmtNumMission(totalRefuelTonnes)}t refueled across {refuelStopCount} stop(s)\n\n");
