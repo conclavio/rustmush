@@ -228,7 +228,8 @@ Every line with `go` can be sent without it first. It then says what the act wou
   elsewhere: it would be about another block.
 - **`+tv/<slot>` numbers the slots of one ship.** A player with rigs in two ships can have two rigs with
   the same number. Where the number would name the other one, the text says which. `is_reached_by_tv`
-  says whether the number reaches this rig for its work: a launch, a drive, a scan and the rest.
+  says whether the number reaches this rig for its work: a launch, a drive, a scan and the rest. While
+  the player flies a rig on a sortie, that is the only one it reaches.
 
 **A rig:**
 

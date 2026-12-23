@@ -258,7 +258,7 @@ fn build_acts_json(ctx: &HookReadContext<'_>, w: &World, actor: ObjId, lease: &T
     });
     let seat = merged(seat, gate_json("board", Some(cab.board)));
     let acts = json!({
-        "is_reached_by_tv": tv::is_reached_by_tv(w, actor, lease),
+        "is_reached_by_tv": tv::is_reached_by_tv(ctx, actor, lease),
         "return_terms": terms,
         "loans": loans,
         "cab": merged(seat, gate_json("leave", Some(cab.leave))),

@@ -2869,8 +2869,9 @@ pub(crate) fn slot_is_another(w: &World, named: &TvLease) -> String {
 
 /// Whether `+tv/<slot>` works `record`'s rig for `actor`. The slots of two ships have the same
 /// numbers.
-pub(crate) fn is_reached_by_tv(w: &World, actor: ObjId, record: &TvLease) -> bool {
-    select_in(w, actor, Some(record.slot), WHICH_RIG_ACT).is_ok_and(|rig| rig.tv == record.tv)
+pub(crate) fn is_reached_by_tv(ctx: &impl Reads, actor: ObjId, record: &TvLease) -> bool {
+    let (rigs, slot) = (worked_rigs(ctx, actor), Some(record.slot));
+    select_among(ctx.world(), actor, rigs, slot, WHICH_RIG_ACT).is_ok_and(|rig| rig.tv == record.tv)
 }
 
 /// What keeps a held person from every act of `+tv` ([`tv_cmd`]'s first gate).
