@@ -43,6 +43,8 @@ export interface PortListingRow {
   unitPriceText: string;
   funded: boolean;
   isPersonal?: boolean;
+  /** The server sells this lot only whole (`is_exact_lot`). */
+  soldWhole?: boolean;
 }
 
 export interface OpenBuyerQuote {
@@ -630,6 +632,7 @@ function parseListingRow(
     unitPriceText,
     funded: asBool(r["funded"], true),
     isPersonal: asBool(r["is_personal"], false),
+    soldWhole: asBool(r["is_exact_lot"], false),
   };
 }
 
@@ -2313,30 +2316,13 @@ export function computeRouteSupplyTopUps(
   const passage = matched?.loaded ?? matched?.empty ?? null;
   if (!passage) return null;
 
-  const pickCheapestAsk = (wantSlug: "propellant" | "provisions"): PortListingRow | null => {
-    let best: PortListingRow | null = null;
-    for (const ask of asks) {
-      if (ask.side !== "ask" || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
-      const slug = canonicalCargoGoodSlug(ask.goodId) || canonicalCargoGoodSlug(ask.itemName);
-      if (slug !== wantSlug) continue;
-      if (
-        !best ||
-        ask.unitPriceMinor < best.unitPriceMinor ||
-        (ask.unitPriceMinor === best.unitPriceMinor && ask.listingId < best.listingId)
-      ) {
-        best = ask;
-      }
-    }
-    return best;
-  };
-
   const destLabel = matched?.to || target;
   const items: RouteSupplyTopUpItem[] = [];
 
   const haveFuelT = Math.floor(Math.max(0, stowage.propellantKg) / 1000);
   const needFuelT = Math.ceil(passage.burn_t);
   if (needFuelT > 0 && haveFuelT < needFuelT) {
-    const fuelAsk = pickCheapestAsk("propellant");
+    const fuelAsk = pickCheapestVendorAsk(asks, "propellant");
     if (fuelAsk) {
       const res = computeSmartVendorQuickBuy(
         fuelAsk,
@@ -2368,7 +2354,7 @@ export function computeRouteSupplyTopUps(
   const haveStoresD = Math.max(0, Math.floor(stowage.provisionsCrewDays));
   const needStoresD = Math.ceil(passage.crew_days);
   if (needStoresD > 0 && haveStoresD < needStoresD) {
-    const provAsk = pickCheapestAsk("provisions");
+    const provAsk = pickCheapestVendorAsk(asks, "provisions");
     if (provAsk) {
       const res = computeSmartVendorQuickBuy(
         provAsk,
@@ -2425,7 +2411,8 @@ export interface VendorQuickBuyPlan {
 }
 
 /**
- * Wave 175: Picks the cheapest in-stock port ask for a canonical commodity slug.
+ * Wave 175: Picks the cheapest in-stock port ask for a canonical commodity slug. The caller sets the
+ * amount, so a lot that is sold only whole is passed over.
  */
 export function pickCheapestVendorAsk(
   asks: readonly PortListingRow[],
@@ -2435,7 +2422,7 @@ export function pickCheapestVendorAsk(
   if (!target || asks.length === 0) return null;
   let best: PortListingRow | null = null;
   for (const ask of asks) {
-    if (ask.side !== "ask" || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
+    if (ask.side !== "ask" || ask.soldWhole || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
     const slug = canonicalCargoGoodSlug(ask.goodId) || canonicalCargoGoodSlug(ask.itemName);
     if (slug !== target) continue;
     if (
@@ -2717,7 +2704,7 @@ export function computeBulletinArbitrageOpportunities(opts: {
         const unitMarginMinor = q.bestBidMinor - ask.unitPriceMinor;
         const capByBid = Math.min(ask.quantity, q.bidQty);
         const qty = Math.min(capByBid, fitUnits, affordUnits);
-        if (qty <= 0) continue;
+        if (qty <= 0 || (ask.soldWhole && qty < ask.quantity)) continue;
 
         const destPortId = (q.portId || q.venue || "").trim().toLowerCase() || "stickney";
         const destLabel = (q.portName || q.portId || q.venue || destPortId).trim();
@@ -4077,6 +4064,7 @@ export function findBestOutboundArbitrageForPort(params: {
       const affordable = Math.floor(creditsMinor / row.unitPriceMinor);
       loadableQty = Math.min(loadableQty, Math.max(0, affordable));
     }
+    if (row.soldWhole && loadableQty < row.quantity) continue;
     const totalCostMinor = loadableQty > 0 ? row.unitPriceMinor * loadableQty : 0;
     const estTotalProfitMinor = loadableQty > 0 ? unitSpreadMinor * loadableQty : 0;
     const better =

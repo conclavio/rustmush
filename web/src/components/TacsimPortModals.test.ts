@@ -10,7 +10,14 @@ import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { SequentialBatchDispatcher, foldSortieBoardLines } from "$lib/tacsim/economy";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
-import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
+import {
+  buildFallbackGoodsTable,
+  computeBulletinArbitrageOpportunities,
+  decodePortTradeFeed,
+  emptyPortTradeSnapshot,
+  findBestOutboundArbitrageForPort,
+  pickCheapestVendorAsk,
+} from "$lib/tacsim/trade";
 
 function makeApp(
   quests: QuestsStore,
@@ -770,6 +777,69 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(askRows[0]!.textContent).toContain("[QUEST] Metals");
     expect(bidRows[0]!.classList.contains("quest-match")).toBe(true);
     expect(bidRows[0]!.textContent).toContain("[QUEST] Metals");
+  });
+
+  it("B-473: a lot that is sold only whole is offered whole, and no plan takes a part of it", async () => {
+    const lot = { side: "ask", vendor_name: "Kira", is_personal: true, funded: true };
+    const trade = decodePortTradeFeed(
+      {
+        enabled: true,
+        venue: "ceres",
+        balance_minor: 5_000_000,
+        listings: [
+          { ...lot, id: 90, good: "metals", available_qty: 40, unit_price_minor: 1500, is_exact_lot: true },
+          { ...lot, id: 80, good: "propellant", available_qty: 40, unit_price_minor: 3000, is_exact_lot: true },
+          { ...lot, id: 65, good: "propellant", available_qty: 5000, unit_price_minor: 4000, is_exact_lot: false },
+        ],
+      },
+      new Map(),
+      emptyPortTradeSnapshot(),
+    );
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Metals Down the Corridor",
+          checkpoints: [
+            { id: "deliver_metals", title: "Buy 5t metals", instructions: "Buy 5t metals at Exchange.", checked: false, live_ready: false },
+          ],
+        },
+      ],
+    });
+    const app = makeApp(quests, "trade");
+    Object.assign(app.tacsim, { selectedQtyPreset: 10, buyListingAtomic: vi.fn() });
+    app.tacsim.trade.asks = trade.asks;
+    const { container } = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    const row = (id: number) =>
+      within([...container.querySelectorAll<HTMLElement>("section.tcol .lrow")].find((r) => r.textContent!.includes(`#${id} `))!);
+
+    expect(row(90).getByText(/40 t avail · sold whole/)).toBeTruthy();
+    for (const step of ["Decrease", "Increase", "Max"])
+      expect(row(90).getByRole<HTMLButtonElement>("button", { name: new RegExp(`^${step} quantity`) }).disabled).toBe(true);
+    expect(row(90).queryByText(/\(Quest\)/)).toBeNull();
+    await fireEvent.click(row(90).getByRole("button", { name: "Buy 40 t" }));
+    expect(app.tacsim.buyListingAtomic).toHaveBeenCalledWith(trade.asks[0], 40);
+    expect(row(65).queryByText(/sold whole/)).toBeNull();
+    expect(row(65).getByRole("button", { name: "Buy 10 t" })).toBeTruthy();
+
+    // A plan sets its own amount: the cheaper fuel is no use to it, and a run needs a bid for the whole lot.
+    expect(pickCheapestVendorAsk(trade.asks, "propellant")?.listingId).toBe(65);
+    const runs = (bidQty: number) => {
+      const bid = { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 31_000, bestBidText: null, bidQty };
+      const marketBulletins = {
+        publishedIcDay: 21, publishedIcSecs: 0, ageIcHours: 2, cadence: "daily",
+        byGood: { metals: [{ ...bid, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false }] },
+      };
+      const common = { asks: trade.asks, marketBulletins, goodsById: buildFallbackGoodsTable(), stowage: app.tacsim.trade.stowage, creditsMinor: 5_000_000 };
+      return [
+        findBestOutboundArbitrageForPort({ ...common, destPort: "stickney" })?.loadableQty,
+        computeBulletinArbitrageOpportunities({ ...common, venue: "ceres" })[0]?.qty,
+      ];
+    };
+    expect(runs(10)).toEqual([undefined, undefined]);
+    expect(runs(50)).toEqual([40, 40]);
   });
 
   it("sorts the quest destination card first in Sailing Plan, marks current port [HERE], and shows Step 6 ground expedition banner", async () => {
