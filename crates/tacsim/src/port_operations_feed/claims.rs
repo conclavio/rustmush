@@ -36,10 +36,11 @@ fn is_own(w: &World, actor: ObjId, holder: &PrincipalId) -> bool {
     }
 }
 
-/// Whether a change of `claim` is told to `reader`: it is their own, or they lost it by a contest.
+/// Whether a change of `claim` is told to `reader`: it is their own, or they lost it by the contest that
+/// was just written. The claim keeps their refund, but what the winner does with it later is not theirs.
 pub(super) fn reads_as_own(w: &World, reader: ObjId, claim: &BlockClaim) -> bool {
-    let lost = claim.refund.as_ref().is_some_and(|owed| owed.to == reader);
-    lost || is_own(w, reader, &claim.holder)
+    let lost = claim.just_won().is_some_and(|owed| owed.to == reader);
+    (lost && claim.lapsed_ic.is_none()) || is_own(w, reader, &claim.holder)
 }
 
 /// The place that can be mined, with the word that the `+ship` commands take for it.

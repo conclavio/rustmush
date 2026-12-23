@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mush_core::ObjId;
+use mush_core::{Audience, ObjId};
 use mush_proto::OutputEvent;
 use mush_testkit::TestWorld;
 use serde_json::{Value, json};
@@ -246,6 +246,34 @@ pub(crate) fn offered(tw: &mut TestWorld, who: ObjId, act: &str) -> String {
     let offer = offer.unwrap_or_else(|| panic!("no {act} in {frame}"));
     assert_eq!(offer.blocked, None, "{}", offer.command);
     offer.command
+}
+
+/// Who gets a frame of `panel.changed` now, with the numbers that it has for `port.operations`.
+pub(crate) fn hints(tw: &mut TestWorld) -> BTreeMap<ObjId, BTreeMap<String, u64>> {
+    let now = tw.world().now().saturating_add(2);
+    tw.set_now(now);
+    let mut out = mush_core::Outbox::new();
+    let engine = tw.engine_mut();
+    mush_core::panel_changes::send_due(&mut engine.world, &engine.registry, &mut out);
+    let numbers = |data: &Value| {
+        let revisions = data["revisions"].as_object().expect("the numbers");
+        let named = revisions.iter().filter_map(|(name, n)| {
+            let section = name.strip_prefix("port.operations/")?;
+            Some((section.to_owned(), n.as_u64()?))
+        });
+        named.collect()
+    };
+    out.events()
+        .iter()
+        .filter_map(|(audience, event)| match (audience, event) {
+            (Audience::Actor(who), OutputEvent::Panel { feed, data, .. })
+                if feed.as_str() == "panel.changed" =>
+            {
+                Some((*who, numbers(data)))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Every act of the table.

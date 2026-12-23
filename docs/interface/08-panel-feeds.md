@@ -128,8 +128,8 @@ will then carry the number of each counted section that is in it.
 | Section | Its number goes up when |
 | --- | --- |
 | `port.operations/license` | The player's license is bought or runs on for more |
-| `port.operations/rigs` | A rig of theirs is leased, paid for, forfeit or handed back, or has done something on a site: an act that starts or ends, a cycle of its run, a line in its log. Also when a lease on another rig in their bay begins or ends |
-| `port.operations/claims` | A claim of theirs, or of an organization they are a member of, is staked, renewed, released, contested or lapsed, and when they lose one by a contest. Tonnes worked are not told, and neither is another's claim |
+| `port.operations/rigs` | A rig of theirs is leased, paid for, forfeit or handed back, gets another posture, or has done something on a site: an act that starts or ends, a cycle of its run, a line in its log. Also when a lease on another rig in their bay begins or ends |
+| `port.operations/claims` | A claim of theirs, or of an organization they are a member of, is staked, renewed, released, contested or lapsed, and when they lose one by a contest. When the Registry has taken the fee of a claim of theirs, which `can_renew` and `can_release` wait for. And with each change of a rig of theirs, because the stakes and the tonnes worked go by it |
 
 Of a section that is not in the table no change is told. In `port.operations` that is `stations`, which
 only the player's own act changes, and for now `salvage`, `open_fields`, `active_fields` and `tickets`.

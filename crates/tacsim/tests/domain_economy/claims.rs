@@ -3357,7 +3357,8 @@ fn sm10_a_fee_cancelled_after_landing_lapses_the_claim() {
 
 /// **C20 — nothing follows a pending fee** (reviewer F2b): while Ada's fee is still `Offered`,
 /// her renewal and her release and Bryn's contest each answer `CLAIM_PENDING` and escrow
-/// nothing; once the clerk records it, the release is accepted.
+/// nothing; once the clerk records it, the release is accepted. The feed says the same, and Ada's client
+/// is told to ask again (doc 53c, CL.26b).
 #[test]
 fn sm10_nothing_follows_a_pending_fee() {
     let mut rig = world_on(None);
@@ -3388,7 +3389,28 @@ fn sm10_nothing_follows_a_pending_fee() {
         (available(&rig.tw, a), available(&rig.tw, b)),
         (a_before, b_before)
     );
+    let release = |rig: &mut Rig| {
+        let hers = Seen::default().agree(&mut rig.tw, a);
+        let row = feed_row(&hers, AHUNA, &letter.to_string());
+        (
+            row["can_release"].clone(),
+            row["release_blocked_text"].clone(),
+        )
+    };
+    assert_eq!(release(&mut rig), (json!(false), json!(pending)));
+    // What a rig does counts in `rigs` and in `claims` alike, so what `claims` has more is of the claims.
+    let mut numbers = operations_gates::hints(&mut rig.tw);
+    let of_claims = |numbers: &BTreeMap<ObjId, BTreeMap<String, u64>>| {
+        [a, b].map(|who| {
+            let of = |section: &str| numbers[&who].get(section).copied().unwrap_or(0);
+            of("claims") - of("rigs")
+        })
+    };
+    let [hers, theirs] = of_claims(&numbers);
     let _ = settle(&mut rig, &[a]);
+    numbers.extend(operations_gates::hints(&mut rig.tw));
+    assert_eq!(of_claims(&numbers), [hers + 1, theirs], "Ada alone is told");
+    assert_eq!(release(&mut rig), (json!(true), Value::Null));
     let out = claim_go(&mut rig, a, &format!("+claim/release {letter} go"));
     assert!(out.contains("You release block"), "{out}");
 }

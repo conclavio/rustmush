@@ -165,18 +165,26 @@ pub(crate) fn license_changed(w: &mut World, holder: ObjId) {
     Counted::mark(w, |counted| &counted.license, [holder]);
 }
 
-/// What `tv` is doing was written. Told to those who have a row for it.
+/// What `tv` is doing was written, or its posture. Told to those who have a row for it. Their claims
+/// change with it: where it stands and what it has read and mined decide what they may stake or renew.
 pub(crate) fn rig_changed(w: &mut World, tv: ObjId) {
     let readers = rigs::readers_of_rig(w, tv);
+    Counted::mark(w, |counted| &counted.claims, readers.iter().copied());
     Counted::mark(w, |counted| &counted.rigs, readers);
 }
 
-/// `lease` was written: signed, paid, forfeit or over. Told to its lessee, and to those who read the
-/// slots of the ship that it is in.
+/// `lease` was written: signed, paid, forfeit or over. Told to its lessee, who can stake from the rig
+/// while it runs, and to those who read the slots of the ship that it is in.
 pub(crate) fn lease_changed(w: &mut World, lease: &TvLease) {
     let mut readers = rigs::readers_of_bay(w, lease.hull);
     readers.insert(lease.pilot);
+    Counted::mark(w, |counted| &counted.claims, [lease.pilot]);
     Counted::mark(w, |counted| &counted.rigs, readers);
+}
+
+/// The Registry took the fee of `holder`'s claim. Until then they can neither renew nor release it.
+pub(crate) fn claim_recorded(w: &mut World, holder: ObjId) {
+    Counted::mark(w, |counted| &counted.claims, [holder]);
 }
 
 /// **A block's tenure was written**: staked, renewed, released, contested, lapsed. Told to its holder,
@@ -565,7 +573,8 @@ mod tests {
     }
 
     /// **A block's tenure is told to those whose it is** (doc 53c §4): its holder, and the one who lost
-    /// it by a contest. The rest read the Registry's list when they open it.
+    /// it by a contest. What the winner does with it later is not the loser's to hear of, though the
+    /// claim still names them. The rest read the Registry's list when they open it.
     #[test]
     fn a_change_of_a_claim_is_told_to_its_holder_and_to_whom_it_was_taken_from() -> TestResult {
         let mut tw = wired_world();
@@ -601,11 +610,21 @@ mod tests {
             Ok([ada, bryn, cato].map(|who| counted.claims.revision(w, who)))
         };
         check_eq!(numbers(&tw)?, [0, 0, 0]);
-        for (holder, lost, want) in [(ada, None, [1, 0, 0]), (bryn, Some(ada), [2, 1, 0])] {
+        let won = claim(bryn, Some(ada));
+        let mut released = won.clone();
+        released.lapsed_ic = Some(now);
+        let mut renewed = won.clone();
+        (renewed.term_start_ic, renewed.term_end_ic) = (now + 100, now + 200);
+        for (claim, want) in [
+            (claim(ada, None), [1, 0, 0]),
+            (won, [2, 1, 0]),
+            (released, [2, 2, 0]),
+            (renewed, [2, 3, 0]),
+        ] {
             let mut tenure = BlockTenure::new(key.site.clone(), 'C', ObjId(70));
-            tenure.claim = Some(claim(holder, lost));
+            tenure.claim = Some(claim);
             let mut txn = tw.engine_mut().action_transaction(&claims)?;
-            if lost.is_some() {
+            if txn.get(&claims, &key)?.is_some() {
                 txn.replace(&claims, &key, tenure)?;
             } else {
                 txn.insert(&claims, &key, tenure)?;

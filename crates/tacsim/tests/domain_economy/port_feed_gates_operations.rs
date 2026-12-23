@@ -7,8 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use mush_core::{Audience, GOD, ObjId};
-use mush_proto::OutputEvent;
+use mush_core::{GOD, ObjId};
 use serde_json::{Value, json};
 use tacsim::surface::RigRecord;
 use tacsim::surface::excursion::{ActKind, ClaimCursor, Queued, QueuedLaunch};
@@ -18,7 +17,7 @@ use crate::driving_rig::{
     pilot, prospector, put_record, reboot_editing, run, station_room, stocked, store, teleport,
     to_cell,
 };
-use crate::operations_gates::{Seen, offered, offers, pull, refusal};
+use crate::operations_gates::{Seen, hints, offered, offers, pull, refusal};
 
 #[path = "../support/port_sample.rs"]
 mod port_sample;
@@ -311,34 +310,6 @@ fn every_gate_of_a_sample_is_in_the_table() {
     }
 }
 
-/// Who gets a frame of `panel.changed` now, with the numbers that it has for `port.operations`.
-fn hints(rig: &mut Rig) -> BTreeMap<ObjId, BTreeMap<String, u64>> {
-    let now = rig.tw.world().now().saturating_add(2);
-    rig.tw.set_now(now);
-    let mut out = mush_core::Outbox::new();
-    let engine = rig.tw.engine_mut();
-    mush_core::panel_changes::send_due(&mut engine.world, &engine.registry, &mut out);
-    let numbers = |data: &Value| {
-        let revisions = data["revisions"].as_object().expect("the numbers");
-        let named = revisions.iter().filter_map(|(name, n)| {
-            let section = name.strip_prefix("port.operations/")?;
-            Some((section.to_owned(), n.as_u64()?))
-        });
-        named.collect()
-    };
-    out.events()
-        .iter()
-        .filter_map(|(audience, event)| match (audience, event) {
-            (Audience::Actor(who), OutputEvent::Panel { feed, data, .. })
-                if feed.as_str() == "panel.changed" =>
-            {
-                Some((*who, numbers(data)))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
 /// **A change of a license or a rig is told to whom it belongs, and to nobody else** (doc 53c §4), not
 /// even to staff. A refusal is told to nobody.
 #[test]
@@ -348,29 +319,37 @@ fn a_license_and_a_rig_are_told_to_their_own() {
     let (captain, _) = prospector(&mut rig, "Captain", 301, "Quiet Finch");
     at_counter(&mut rig, captain);
     // Everybody who is on gets a first frame.
-    let greeted = hints(&mut rig);
+    let greeted = hints(&mut rig.tw);
     assert!(greeted.contains_key(&stranger) && greeted.contains_key(&GOD) == rig_has_god(&rig));
     assert_eq!(greeted[&captain].get("license"), Some(&1), "{greeted:?}");
     assert_eq!(greeted[&stranger].get("license"), None);
-    assert_eq!(hints(&mut rig), BTreeMap::new());
+    assert_eq!(hints(&mut rig.tw), BTreeMap::new());
 
     assert!(refusal(&mut rig.tw, stranger, "+tv/lease go").is_some());
     assert!(refusal(&mut rig.tw, stranger, "+license/buy go").is_some());
-    assert_eq!(hints(&mut rig), BTreeMap::new());
+    assert_eq!(hints(&mut rig.tw), BTreeMap::new());
 
     let _ = run(&mut rig.tw, captain, "+tv/lease");
-    assert_eq!(hints(&mut rig), BTreeMap::new(), "a preview writes nothing");
+    assert_eq!(
+        hints(&mut rig.tw),
+        BTreeMap::new(),
+        "a preview writes nothing"
+    );
     lease_one(&mut rig, captain);
-    let told = hints(&mut rig);
+    let told = hints(&mut rig.tw);
     assert_eq!(told.keys().copied().collect::<Vec<_>>(), [captain]);
     let signed = told[&captain]["rigs"];
     assert!(signed > 0, "{told:?}");
+    assert!(
+        told[&captain]["claims"] > 0,
+        "a rig to stake from: {told:?}"
+    );
 
     // A rig that works tells its lessee, wherever the other players are.
     let (digger, _, tvs) = on_pad_as(&mut rig, "Digger", 302, "Salt Moth", 1);
-    let _ = hints(&mut rig);
+    let _ = hints(&mut rig.tw);
     launched(&mut rig, digger, tvs[0]);
-    let told = hints(&mut rig);
+    let told = hints(&mut rig.tw);
     assert!(told.contains_key(&digger), "{told:?}");
     for (who, numbers) in &told {
         let before = u64::from(*who == captain) * signed;
@@ -378,6 +357,41 @@ fn a_license_and_a_rig_are_told_to_their_own() {
             assert_eq!(numbers.get("rigs").copied().unwrap_or(0), before, "{who}");
         }
     }
+
+    // What a scan reads decides whether the digger may stake the block, so their claims are told too.
+    to_cell(&mut rig, tvs[0], (150, 200));
+    let can_stake = |rig: &mut Rig| {
+        let frame = pull(&mut rig.tw, digger, json!({}));
+        first(&frame, "/claims/stakes")["can_stake"].clone()
+    };
+    let _ = act_go(&mut rig, digger, "+tv/1/scan go");
+    let before = hints(&mut rig.tw).remove(&digger).unwrap_or_default();
+    assert_eq!(can_stake(&mut rig), false);
+    let _ = finish(&mut rig, tvs[0], digger);
+    let told = hints(&mut rig.tw);
+    assert_eq!(told.keys().copied().collect::<Vec<_>>(), [digger]);
+    assert!(
+        told[&digger].get("claims") > before.get("claims"),
+        "{told:?}"
+    );
+    assert_eq!(can_stake(&mut rig), true);
+
+    // A posture is told to the lessee too, whoever set it: here the host's own pass, as it does for
+    // the order of a leader.
+    let set = |rig: &mut Rig, posture| {
+        crate::support::with_ctx(&mut rig.tw, |ctx| {
+            tacsim::posture::record::set(ctx, tvs[0], posture).expect("the posture")
+        })
+    };
+    let before = told[&digger]["rigs"];
+    assert!(set(&mut rig, tacsim::posture::Posture::Guard));
+    let told = hints(&mut rig.tw);
+    assert_eq!(told.keys().copied().collect::<Vec<_>>(), [digger]);
+    assert_eq!(told[&digger]["rigs"], before + 1);
+    let frame = pull(&mut rig.tw, digger, json!({}));
+    assert_eq!(first(&frame, "/rigs/rows")["posture"], "guard");
+    assert!(!set(&mut rig, tacsim::posture::Posture::Guard));
+    assert_eq!(hints(&mut rig.tw), BTreeMap::new());
 }
 
 /// **A launch that waits for its mind's claim is in the rig's queue, and empties no hopper.** The feed,
