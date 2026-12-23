@@ -540,10 +540,10 @@ namespace TacSim.Tests
             string note = Card(intake).AdvisoryNote;
             StringAssert.Contains($"the best bid takes {intake} t for 7,200cr", note, "B-238");
             StringAssert.DoesNotContain("/ 86t hold", note, "B-238");
-            StringAssert.Contains("+mine/laser B strategic", note, "B-238");
-            // The laser takes the word, and without one cuts the rock's own ore.
+            StringAssert.Contains("+mine/laser B strategic: without a name the laser and the drones take metal ore", note, "B-238");
+            // Both orders take the word, and without one they take the rock's first ore.
             StringAssert.Contains("\"strategic_elements\" | \"strategic\"", ShippedLane.Rust("tacsim/src/space/mining.rs"));
-            StringAssert.Contains("None => spec.spectral.primary_family()", ShippedLane.Rust("tacsim/src/space/commands.rs"));
+            Assert.AreEqual(2, Regex.Matches(ShippedLane.Rust("tacsim/src/space/commands.rs"), Regex.Escape("None => spec.spectral.primary_family()")).Count);
 
             // With no bid in view the price is the catalog's, and a hold is promised nothing.
             Assert.AreEqual(((int?)null, 0L), (Card(0).BestStrategicCluster.BidTakesTonnes, Card(0).BestStrategicCluster.FullHoldGrossMinor), "B-238");

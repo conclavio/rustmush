@@ -6326,8 +6326,7 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
     const hasHoldCap = Boolean(stowage && stowage.cargoMaxKg > 0);
     // Review B-139: A full hold (`cargoMaxKg > 0 && freeHoldTonnes === 0`) shows 0 t free, never 100 t.
     const estHoldTonnes = hasHoldCap ? mkt.freeHoldTonnes : 100;
-    const estHoldGrossMinor =
-      oreSaleMinor(mkt, estHoldTonnes);
+    const estHoldGrossMinor = oreSaleMinor(mkt, estHoldTonnes);
     const burnTonnes = parseGroundPassageBurnTonnes(s.passage);
     const roundTripFuelTonnes = burnTonnes > 0 ? burnTonnes * 2 : 0;
     const creditsPerFuelTonne =

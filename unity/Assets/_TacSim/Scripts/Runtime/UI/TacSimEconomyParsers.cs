@@ -20007,7 +20007,7 @@ namespace TacSim.UI
             {
                 plan.Status = "prospector_ready";
                 plan.StatusLabel = $"Dray-P Ready ({OrbitalDrayPHoldTonnes}t · {OrbitalMaxCollectorDrones} Drones)";
-                plan.AdvisoryNote = $"Best open M-TYPE target: {(topTarget?.Label ?? "Kirkwood 3:1 Gap")} Rock B ({oreSale}; {laserCycles} laser cycles fill the 86t hold; stake before mining to avoid +{OrbitalFrontierBloomHeat} frontier bloom heat). Name the ore, as in +mine/laser B strategic: without a name the laser cuts metal ore. Safe Core option: Ceres Halo (+6 heat, commons).";
+                plan.AdvisoryNote = $"Best open M-TYPE target: {(topTarget?.Label ?? "Kirkwood 3:1 Gap")} Rock B ({oreSale}; {laserCycles} laser cycles fill the 86t hold; stake before mining to avoid +{OrbitalFrontierBloomHeat} frontier bloom heat). Name the ore, as in +mine/laser B strategic: without a name the laser and the drones take metal ore. Safe Core option: Ceres Halo (+6 heat, commons).";
             }
             else
             {

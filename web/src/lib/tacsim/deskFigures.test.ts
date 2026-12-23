@@ -340,10 +340,10 @@ describe("the orbital mining card", () => {
     const note = card(intake).advisoryNote;
     expect(note).toContain(`the best bid takes ${intake} t for 7,200cr`);
     expect(note).not.toContain("/ 86t hold");
-    expect(note).toContain("+mine/laser B strategic");
-    // The laser takes the word, and without one cuts the rock's own ore.
+    expect(note).toContain("+mine/laser B strategic: without a name the laser and the drones take metal ore");
+    // Both orders take the word, and without one they take the rock's first ore.
     expect(read("src/space/mining.rs")).toMatch(/"strategic_elements" \| "strategic"/);
-    expect(read("src/space/commands.rs")).toContain("None => spec.spectral.primary_family()");
+    expect(read("src/space/commands.rs").split("None => spec.spectral.primary_family()")).toHaveLength(3);
   });
 
   it("promises nothing for a hold when no bid is in view (B-238)", () => {

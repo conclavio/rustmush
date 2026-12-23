@@ -21254,7 +21254,7 @@ interface ModuleCraftSpec {
   outputPartId: string;
   outputQty: number;
   retailRefMinor: number; // verbatim goods.json reference_major * 100
-  hasDockmasterBuyback: boolean; // ceres_phobos.json:2868-2880 buys weapons/sensors/plants at 60% ref, and no core
+  hasDockmasterBuyback: boolean; // ceres_phobos.json:2868-2880 buys mounts, sensors and plants at 60% ref, and no core
 }
 
 const MODULE_CRAFT_SPECS: readonly ModuleCraftSpec[] = [
@@ -23306,7 +23306,7 @@ export function buildOrbitalClusterMiningPlanner(
       ? `the best bid takes ${topTarget.bidTakesTonnes} t for ${formatMinorCreditsCompact(topTarget.fullHoldGrossMinor)}`
       : `no bid in view, ${orePrice}`;
   const advisoryNote = isProspectorHull
-    ? `Best open M-TYPE target: ${topTarget?.label ?? "Kirkwood 3:1 Gap"} Rock B (${oreSale}; ${laserCyclesToFill} laser cycles fill the 86t hold; stake before mining to avoid +${ORBITAL_FRONTIER_BLOOM_HEAT} frontier bloom heat). Name the ore, as in +mine/laser B strategic: without a name the laser cuts metal ore. Safe Core option: Ceres Halo (+6 heat, commons).`
+    ? `Best open M-TYPE target: ${topTarget?.label ?? "Kirkwood 3:1 Gap"} Rock B (${oreSale}; ${laserCyclesToFill} laser cycles fill the 86t hold; stake before mining to avoid +${ORBITAL_FRONTIER_BLOOM_HEAT} frontier bloom heat). Name the ore, as in +mine/laser B strategic: without a name the laser and the drones take metal ore. Safe Core option: Ceres Halo (+6 heat, commons).`
     : `Standard Dray holds reject raw stow.ore — refit to Dray-P (86t ore hold, 4 collector drones) to mine ${topTarget?.label ?? "Kirkwood 3:1 Gap"} M-TYPE strategic ore (${orePrice}) or Ceres Halo commons.`;
 
   return {
