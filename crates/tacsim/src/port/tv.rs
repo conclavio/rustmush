@@ -2737,6 +2737,15 @@ pub(crate) fn select_rig(
     select(ctx, named, kind)
 }
 
+/// **The rigs that `+tv/<n>` works for `actor`**: the one that they fly on a sortie and no other, and
+/// without one those of the ship they command.
+fn worked_rigs(ctx: &impl Reads, actor: ObjId) -> Vec<crate::surface::act::RigAt> {
+    match crate::detachment::sortie::surface::rig(ctx, actor) {
+        Some(flown) => vec![flown],
+        None => crate::surface::act::operator_rigs(ctx.world(), actor),
+    }
+}
+
 /// [`select`] for an act named by its words (doc 20 cut SM.11: `plan`, `plan show`, `plan
 /// clear`).
 fn select_word(
@@ -2744,20 +2753,12 @@ fn select_word(
     named: Option<u8>,
     word: &str,
 ) -> Result<crate::surface::act::RigAt, String> {
-    if let Some(physical) = crate::detachment::sortie::surface::rig(ctx) {
-        return select_among(
-            ctx.w,
-            ctx.actor,
-            vec![physical],
-            named,
-            &WHICH_RIG_ACT.replace("{act}", word),
-        );
-    }
-    let w: &World = ctx.w;
-    if crate::surface::act::operator_rigs(w, ctx.actor).is_empty() {
+    let rigs = worked_rigs(ctx, ctx.actor);
+    if rigs.is_empty() {
         status_lines(ctx, named, &mut Vec::new())?;
     }
-    select_in(w, ctx.actor, named, &WHICH_RIG_ACT.replace("{act}", word))
+    let which = WHICH_RIG_ACT.replace("{act}", word);
+    select_among(ctx.w, ctx.actor, rigs, named, &which)
 }
 
 /// [`select_word`] for the plan's own read and clear (doc 20 cut SM.11; the lead's pre-commit
@@ -2770,13 +2771,10 @@ fn select_plan_word(
     named: Option<u8>,
     word: &str,
 ) -> Result<crate::surface::act::RigAt, String> {
-    if crate::detachment::sortie::surface::rig(ctx).is_some() {
+    if !worked_rigs(ctx, ctx.actor).is_empty() {
         return select_word(ctx, named, word);
     }
     let w: &World = ctx.w;
-    if !crate::surface::act::operator_rigs(w, ctx.actor).is_empty() {
-        return select_word(ctx, named, word);
-    }
     let aboard: Vec<crate::surface::act::RigAt> = crate::surface::act::leased_rigs(w, ctx.actor)
         .into_iter()
         .filter(|rig| crate::port::voyage::aboard(w, rig.hull, ctx.actor))

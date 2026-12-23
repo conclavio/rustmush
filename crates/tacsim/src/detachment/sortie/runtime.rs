@@ -505,7 +505,7 @@ impl Read for &Ctx<'_> {
     }
 }
 /// The same through what a command and a panel feed both are.
-struct Through<'r, R>(&'r R);
+pub(super) struct Through<'r, R>(pub(super) &'r R);
 impl<R: crate::port_tick::Reads> Read for Through<'_, R> {
     fn get<K, V>(&mut self, h: &StateFamilyHandle<K, V>, k: &K) -> Result<Option<V>, String>
     where
