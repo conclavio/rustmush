@@ -321,7 +321,8 @@ pub struct World {
     /// ([`panel_changes`](crate::panel_changes)). Transient, like `connected`:
     /// the engine begins a count with a connection, and
     /// [`World::set_connected`] ends it.
-    pub(crate) panel_changes: crate::panel_changes::PanelChanges,
+    /// Boxed, because a `World` lies on the stack in tests, and CI bounds that.
+    pub(crate) panel_changes: Box<crate::panel_changes::PanelChanges>,
     /// Per-connection reply brackets (16b cut AP.4, 16c `N20`): PennMUSH's
     /// `OUTPUTPREFIX`/`OUTPUTSUFFIX`, keyed by the transport connection.
     /// Transient and engine-fed like `live_conns`, never persisted, never
