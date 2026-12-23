@@ -1,0 +1,49 @@
+{
+  "anchor": {
+    "id": "#2",
+    "name": "The Tap Room"
+  },
+  "consent": {
+    "rewind": {
+      "agree": 2,
+      "disagree": 1
+    }
+  },
+  "created_at": 1000,
+  "current_actor": {
+    "id": "#4",
+    "name": "Ann"
+  },
+  "ended_at": null,
+  "facilitator": {
+    "id": "#3",
+    "name": "Nick"
+  },
+  "ic_time": 1000,
+  "id": 0,
+  "kind": "timestop",
+  "mode": "turn_based",
+  "nudge_after_s": 300,
+  "observers": [],
+  "participants": [
+    {
+      "id": "#3",
+      "name": "Nick"
+    },
+    {
+      "id": "#4",
+      "name": "Ann"
+    },
+    {
+      "id": "#6",
+      "name": "Bob"
+    }
+  ],
+  "pause_reason": null,
+  "round": 1,
+  "round_seconds": 3,
+  "status": "active",
+  "title": "Timestop in The Tap Room",
+  "turn": 1,
+  "votes": null
+}

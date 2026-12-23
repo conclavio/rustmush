@@ -33,8 +33,11 @@ export class RecordedServer implements WebSocketLike {
   readonly commands: string[] = [];
   /** Every request for a port feed. */
   readonly asked: { feed: string; params: Frame }[] = [];
-  /** What each feed answers with: a frame with every section that a request may name. */
-  readonly frames: Record<string, Frame> = {
+  /**
+   * What each feed answers with: a frame with every section that a request may name. A feed without
+   * sections sends the whole frame, or null when there is nothing for the player.
+   */
+  readonly frames: Record<string, Frame | null> = {
     ...Object.fromEntries(
       ["industry", "finance", "fleet", "operations", "network"].map((name) => [
         `port.${name}`,
@@ -43,6 +46,15 @@ export class RecordedServer implements WebSocketLike {
     ),
     // This sample answers a request that named no section, so it does not say which it has.
     "port.trade": { ...sample("port_trade.json"), params: { sections: TRADE_SECTIONS } },
+    // Their own query handlers wrote these three. No test of the server holds the files to them yet.
+    scenes: sample("scenes.json"),
+    intel: sample("intel.json"),
+    "tactics.contacts": sample("tactics_contacts.json"),
+  };
+  /** The answers to a request that names one thing, by the parameter that names it. */
+  readonly named: Record<string, Frame> = {
+    faction: sample("port_network_faction.json"),
+    ticket_id: sample("port_operations_ticket.json"),
   };
   latencyMs = LATENCY_MS;
   /** Leave requests without an answer. */
@@ -103,7 +115,13 @@ export class RecordedServer implements WebSocketLike {
   }
 
   #answer(feed: string, params: Frame): unknown {
-    const frame = this.frames[feed]!;
+    const of = Object.keys(params).find((name) => name in this.named);
+    const frame = of ? this.named[of]! : (this.frames[feed] ?? null);
+    if (!frame?.["params"]) {
+      return this.refusal === null
+        ? { t: "panel", d: { feed, kind: "keyframe", data: frame } }
+        : { t: "sys", d: [{ text: this.refusal }] };
+    }
     const known = (frame["params"] as Frame)["sections"] as string[];
     const asked = (params["sections"] ?? []) as string[];
     const unknown = asked.some((name) => !known.includes(name));

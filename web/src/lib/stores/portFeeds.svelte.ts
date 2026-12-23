@@ -20,6 +20,9 @@ export const PANEL_CHANGED_FEED = "panel.changed";
 
 /** The version of each feed that this client reads. */
 const versionOf = (feed: string): number => (feed === PORT_TRADE_FEED ? 2 : 1);
+/** The section of a feed that has none. Such a feed is older than the rules: its answer has no header. */
+export const WHOLE = "";
+const WHOLE_FEEDS: ReadonlySet<string> = new Set(["scenes", "intel", "tactics.contacts"]);
 /** How long the store collects sections before it asks (provisional). */
 export const GATHER_MS = 250;
 /** How long it waits for an answer. */
@@ -29,6 +32,9 @@ type Json = Record<string, unknown>;
 
 /** The parameters of a feed besides `sections`. */
 export type FeedParams = Readonly<Record<string, string | number | boolean>>;
+
+/** Sections of one feed that a window shows, with their parameters. */
+export type Shown = readonly [feed: string, sections: readonly string[], params?: FeedParams];
 
 /** Why there is no answer to show. */
 export type Trouble =
@@ -110,6 +116,12 @@ export class PortFeedStore {
     });
   }
 
+  /** `show` for sections of several feeds. */
+  showAll(shown: readonly Shown[]): () => void {
+    const closes = shown.map((sections) => this.show(...sections));
+    return () => closes.forEach((close) => close());
+  }
+
   view(feed: string, section: string, params: FeedParams = {}): SectionView {
     return this.#views.get(slotKey(feed, section, params)) ?? LOADING;
   }
@@ -127,12 +139,26 @@ export class PortFeedStore {
     });
   }
 
+  /** `refresh` for sections of several feeds. */
+  refreshAll(shown: readonly Shown[]): void {
+    for (const [feed, sections] of shown) this.refresh(feed, sections);
+  }
+
   /** The answer to request `id`: a frame, or the server's line of refusal. */
   answer(id: number, event: OutputEvent): void {
     const ask = this.#asks.get(id);
     if (!ask) return;
     if (event.t === "sys") {
       this.#fail(ask, { state: "refused", text: plainText(event.d) });
+      return;
+    }
+    if (WHOLE_FEEDS.has(ask.feed)) {
+      if (event.t !== "panel" || event.d.feed !== ask.feed) return;
+      this.#close(ask);
+      for (const slot of ask.slots) {
+        if (slot.ask === ask) slot.ask = null;
+        this.#views.set(slot.key, wholeView(event.d.data, slot));
+      }
       return;
     }
     const frame = event.t === "panel" ? asObj(event.d.data) : null;
@@ -151,6 +177,12 @@ export class PortFeedStore {
       slot.revision = numberOf(asObj(frame["revisions"]) ?? ask.revisions, slot);
       this.#views.set(slot.key, sectionView(frame, off, slot));
     }
+  }
+
+  /** A frame of a whole feed that came unasked: `scenes` goes to everybody in the scene. */
+  pushed(feed: string, data: unknown): void {
+    const slot = this.#slot(feed, WHOLE, {});
+    this.#views.set(slot.key, wholeView(data, slot));
   }
 
   /** A `panel.changed` frame: ask again for what is on the screen, and mark the rest old. */
@@ -230,7 +262,7 @@ export class PortFeedStore {
       const ask: Ask = {
         id: this.#nextAsk++,
         feed,
-        params: { ...params, sections: slots.map((slot) => slot.section) },
+        params: WHOLE_FEEDS.has(feed) ? params : { ...params, sections: slots.map((slot) => slot.section) },
         slots,
         revisions: this.#revisions,
         timer: null,
@@ -277,6 +309,12 @@ function sectionView(frame: Json, off: boolean, slot: Slot): SectionView {
   if (data === undefined) return NO_ANSWER;
   // With a newer request out, this answer may already be old.
   return { state: "data", data, frame, old: slot.due || slot.ask !== null, trouble: null };
+}
+
+function wholeView(data: unknown, slot: Slot): SectionView {
+  const frame = asObj(data);
+  if (frame === null) return NOT_HERE;
+  return { state: "data", data: frame, frame, old: slot.due || slot.ask !== null, trouble: null };
 }
 
 /**

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PortWindow from "../fixtures/PortWindow.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "../fixtures/recordedServer";
-import { ANSWER_MS, GATHER_MS, gateButton, type SectionView } from "./portFeeds.svelte";
+import { ANSWER_MS, GATHER_MS, gateButton, WHOLE, type SectionView } from "./portFeeds.svelte";
 
 const ANSWERED_MS = GATHER_MS + LATENCY_MS;
 
@@ -52,11 +52,11 @@ describe("asking", () => {
 
   it("reads every section of every sample file", () => {
     for (const [feed, frame] of Object.entries(server.frames)) {
-      const { sections } = frame["params"] as { sections: string[] };
+      const { sections } = (frame?.["params"] ?? { sections: [WHOLE] }) as { sections: string[] };
       feeds().show(feed, sections);
       vi.advanceTimersByTime(ANSWERED_MS);
       for (const section of sections) {
-        const sent = frame[section];
+        const sent = section === WHOLE ? frame : frame![section];
         expect(view(feed, section), `${feed} ${section}`).toMatchObject(
           sent === null ? { state: "not_here" } : { state: "data", data: sent },
         );
@@ -118,6 +118,46 @@ describe("asking", () => {
     vi.advanceTimersByTime(ANSWERED_MS);
     expect(server.asked.at(-1)!.params).toEqual({ sections: ["orders"] });
     expect(data("port.industry", "orders").old).toBe(false);
+  });
+});
+
+describe("a feed that has no sections", () => {
+  it("is asked for whole and kept whole, and null says that nothing is there", () => {
+    feeds().show("scenes", [WHOLE]);
+    feeds().show("intel", [WHOLE]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toEqual([
+      { feed: "scenes", params: {} },
+      { feed: "intel", params: {} },
+    ]);
+    expect(data("intel", WHOLE).data).toEqual(sample("intel.json"));
+    expect(data("scenes", WHOLE).data).toEqual(sample("scenes.json"));
+
+    server.frames["scenes"] = null;
+    feeds().refresh("scenes", [WHOLE]);
+    expect(data("scenes", WHOLE).old).toBe(true);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(view("scenes", WHOLE)).toEqual({ state: "not_here" });
+  });
+
+  it("takes a frame that the server pushes, before anybody asked too", () => {
+    const push = (frame: unknown) => server.deliver("panel", { feed: "scenes", kind: "keyframe", data: frame });
+    push(sample("scenes.json"));
+    expect(data("scenes", WHOLE)).toMatchObject({ data: sample("scenes.json"), old: false });
+    push(null);
+    expect(view("scenes", WHOLE)).toEqual({ state: "not_here" });
+    expect(server.asked).toEqual([]);
+  });
+
+  it("shows a refusal and a lost answer like any other section", () => {
+    server.refusal = "No such panel.";
+    feeds().show("intel", [WHOLE]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(view("intel", WHOLE)).toEqual({ state: "refused", text: "No such panel." });
+    server.silent = true;
+    feeds().refresh("intel", [WHOLE]);
+    vi.advanceTimersByTime(GATHER_MS + 2 * ANSWER_MS);
+    expect(view("intel", WHOLE)).toEqual({ state: "no_answer" });
   });
 });
 
