@@ -1322,6 +1322,30 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B410_ACheckAndAPublishDropThePreflightOfTheTextBefore()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                string Gate() => modal.EvaluateWorkspacePrReadiness().Gates.Find(g => g.Id == "preflight").Status;
+                void PreflightClean()
+                {
+                    modal.TakePreflightResponse(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
+                    Assert.AreEqual("pass", Gate());
+                }
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("First")));
+                PreflightClean();
+                string cascade = @"[{""id"":""mid"",""repo_path"":""cast/mid.json"",""version"":2,""digest"":""m"",""pack"":{""manifest"":{""id"":""mid"",""version"":2}},""baseline"":null}]";
+                Reply(ws, modal.RequestCheck(true), CheckedReply(CrewPack, CrewJson("First"), cascade));
+                Assert.AreEqual(2, modal.Workspace.Count);
+                Assert.AreNotEqual("pass", Gate());
+
+                PreflightClean();
+                Reply(ws, modal.RequestPublish(), $@"{{""status"":""published"",""id"":""{CrewPack}"",""version"":2,""summary"":""Published."",""refusals"":[],""pack"":{CrewJson("First")}}}");
+                Assert.AreNotEqual("pass", Gate());
+            });
+        }
+
+        [Test]
         public void B048_TextTypedButNotAppliedSurvivesAReply()
         {
             WithOpenCrew((modal, ws) =>

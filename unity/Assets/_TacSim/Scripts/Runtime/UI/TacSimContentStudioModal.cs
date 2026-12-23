@@ -652,6 +652,7 @@ namespace TacSim.UI
         {
             if (string.IsNullOrWhiteSpace(SelectedDocumentId)) return;
             Workspace.SetPreserveHistorical(SelectedDocumentId, preserve);
+            InvalidateWorkspacePrState();
             RefreshAllViews();
         }
 
@@ -2193,6 +2194,7 @@ namespace TacSim.UI
                 RefreshBanner();
                 return false;
             }
+            InvalidateWorkspacePrState();
             if (!string.IsNullOrEmpty(SelectedDocumentId))
             {
                 var restored = Workspace.Get(SelectedDocumentId);
@@ -2716,7 +2718,8 @@ namespace TacSim.UI
             else if (resp.HasConflicts)
             {
                 _driftedFiles.AddRange(resp.Files.FindAll(f => f.Status == "upstream_drift"));
-                ErrorMessage = $"Upstream drift detected against {resp.BaseBranch} @ {resp.BaseSha}. {CompareWithBaseHint}";
+                string paths = string.Join(", ", _driftedFiles.ConvertAll(f => f.Path));
+                ErrorMessage = $"Upstream drift detected against {resp.BaseBranch} @ {resp.BaseSha}: {paths}. {CompareWithBaseHint}";
             }
             else if (!resp.Ok)
             {
@@ -3118,6 +3121,8 @@ namespace TacSim.UI
                     }
 
                     bool isStaged = Workspace.Get(checkedId) != null;
+                    // The signed text, the raised pins and a new dependent were in no preflight.
+                    if (isStaged) InvalidateWorkspacePrState();
                     bool isActive = string.Equals(checkedId, SelectedDocumentId, StringComparison.Ordinal);
                     if (isActive)
                     {
@@ -3157,6 +3162,7 @@ namespace TacSim.UI
                     string pubId = result.Str("id", req.TargetId);
                     JsonNode pubPack = result["pack"].IsObject ? result["pack"].Clone() : null;
                     bool kept = pubPack != null && !Workspace.MarkPublished(pubId, pubPack, req.Revision);
+                    if (pubPack != null && Workspace.Get(pubId) != null) InvalidateWorkspacePrState();
 
                     // B-72: only update active editor fields when publish reply matches the selected document.
                     if (string.Equals(pubId, SelectedDocumentId, StringComparison.Ordinal))

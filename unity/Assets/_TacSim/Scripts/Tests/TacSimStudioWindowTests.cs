@@ -637,6 +637,22 @@ namespace TacSim.Tests
                 answer.SetResult(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
                 Assert.IsNull(modal.LastPreflightResult);
                 Assert.That(modal.ErrorMessage, Does.Contain("Run it again"));
+
+                // An answer that finds drift names the files.
+                var drift = new ContentPrPreflightResponse { HasConflicts = true, BaseSha = "abc" };
+                drift.Files.Add(new ContentPrPreflightFileReport { Path = "sensors/a.json", Status = "ok" });
+                drift.Files.Add(new ContentPrPreflightFileReport { Path = "sensors/b.json", Status = "upstream_drift" });
+                modal.TakePreflightResponse(drift);
+                Assert.That(modal.ErrorMessage, Does.Contain("main @ abc: sensors/b.json."));
+
+                // A workspace that is restored, or keeps a copy more, is not the one that was compared.
+                modal.TakePreflightResponse(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
+                Assert.IsTrue(modal.RestoreWorkspaceSnapshot(modal.ExportWorkspaceSnapshot()));
+                Assert.IsTrue(NotRun());
+                modal.TakePreflightResponse(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
+                modal.OpenPackInEditor("tacsim.pack.a");
+                modal.SetActivePreserveHistorical(true);
+                Assert.IsTrue(NotRun());
             });
         }
     }

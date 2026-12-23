@@ -115,7 +115,7 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
   require each other are all signed, or one is refused.
 - **`Preflight`** on the Workspace tab compares the staged files with the base branch, with the token of
   the form. It says which files changed there since your edits began, and changes nothing. Its answer
-  goes when you edit a file.
+  goes when a staged file changes, also when a check signs it.
 - **To take one file out**, select it on the Workspace tab. `Revert File` puts the baseline text back,
   and Undo brings the edits back until you open another file. `Unstage File` drops the file for good.
   Both ask for a second press. A file that is back at its baseline leaves the workspace by itself. The
