@@ -33,9 +33,9 @@ use mush_proto::{OutputEvent, PanelFrameKind, SmolStr};
 use serde_json::json;
 
 use crate::cmd::{Ctx, Registry};
-use crate::module::{ModError, Registrar, SceneId, TickCadence};
+use crate::module::{ModError, Registrar, SceneId, TickCadence, duration_ms};
 use crate::obj::ObjId;
-use crate::output::{Audience, DeliveryClass};
+use crate::output::{Audience, DeliveryClass, Outbox};
 use crate::world::World;
 
 /// The pushed feed that says which sections changed.
@@ -84,8 +84,11 @@ impl PanelSectionHandle {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PanelChanges {
     readers: HashMap<ObjId, Counts>,
-    /// Who the next tick looks at: a reader with a new mark, one who came on, one who left.
+    /// Who [`send_due`] looks at next: a reader with a new mark, one with a new connection, one
+    /// who left.
     due: BTreeSet<ObjId>,
+    /// When it last looked at somebody, in Unix seconds.
+    looked_utc: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -135,20 +138,43 @@ pub fn register(reg: &mut Registry) -> Result<(), ModError> {
     let mut core = Registrar::new(reg, "core");
     // Push only, so the handle is dropped: a subscribe gets the engine's "subscribed" line.
     drop(core.panel_feed(PANEL_CHANGED_FEED)?);
-    core.tick(TICK, TickCadence::Coarse(TICK_PERIOD), Arc::new(send_due))
+    core.tick(
+        TICK,
+        TickCadence::Coarse(TICK_PERIOD),
+        Arc::new(|ctx: &mut Ctx<'_>, _: &str, _: Option<SceneId>| {
+            send_due(ctx.w, ctx.reg, ctx.out)
+        }),
+    )
 }
 
-/// One frame for each reader who is due. With nobody due it reads one empty set.
-fn send_due(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
-    let now = ctx.w.now();
+/// When [`send_due`] is wanted next, in Unix milliseconds: a second after the last time, and never
+/// while nobody is due. The world loop asks while the world's clock is frozen, because no tick runs
+/// then and players still act.
+#[must_use]
+pub fn next_due_unix_ms(w: &World) -> Option<i64> {
+    let changes = &w.panel_changes;
+    (!changes.due.is_empty()).then(|| {
+        let looked_ms = changes.looked_utc.saturating_mul(1_000);
+        looked_ms.saturating_add(duration_ms(TICK_PERIOD))
+    })
+}
+
+/// One frame for each reader who is due, and once a second at most, whoever calls. With nobody due
+/// it reads one empty set.
+pub fn send_due(w: &mut World, reg: &Registry, out: &mut Outbox) {
+    let now = w.now();
+    if next_due_unix_ms(w).is_none_or(|due| due > now.saturating_mul(1_000)) {
+        return;
+    }
+    w.panel_changes.looked_utc = now;
     // Where no module counts a section, there is nothing to ask again for.
-    let counting = !ctx.reg.panel_sections().is_empty();
-    for reader in std::mem::take(&mut ctx.w.panel_changes.due) {
-        if !ctx.w.is_connected(reader) {
-            ctx.w.panel_changes.forget(reader, now);
+    let counting = !reg.panel_sections().is_empty();
+    for reader in std::mem::take(&mut w.panel_changes.due) {
+        if !w.is_connected(reader) {
+            w.panel_changes.forget(reader, now);
             continue;
         }
-        let Some(counts) = ctx.w.panel_changes.readers.get(&reader) else {
+        let Some(counts) = w.panel_changes.readers.get(&reader) else {
             continue;
         };
         if !counting {
@@ -161,7 +187,7 @@ fn send_due(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
         });
         // `BestEffort`: the tick can share its step with another tick's write. A frame that waited
         // for that write would be lost with it, and the reader would never hear of the change.
-        ctx.out.push_classified(
+        out.push_classified(
             DeliveryClass::BestEffort,
             Audience::Actor(reader),
             OutputEvent::Panel {
@@ -182,7 +208,7 @@ mod tests {
     use crate::engine::{DisconnectKind, Effects, Engine, Inbound};
     use crate::module::{HookReadContext, QueryHandler};
     use crate::obj::{GOD, LIMBO, ObjKind};
-    use crate::output::{ConnId, DeliveryOutcome, Outbox};
+    use crate::output::{ConnId, DeliveryOutcome};
     use mush_proto::RichText;
 
     /// The second at which every rig starts.
@@ -391,6 +417,25 @@ mod tests {
         rig.mark(&work, ann);
         let both = json!({ "port.fleet/hulls": 2, "port.jobs/work": 2 });
         assert_eq!(rig.second(), [(ann, frame(START, &both))]);
+    }
+
+    /// The world loop sends while the clock is frozen, and the tick can follow it in the same
+    /// second when the clock runs again.
+    #[test]
+    fn a_second_call_in_one_second_waits_for_the_next() {
+        let mut rig = Rig::online();
+        let (hulls, ann) = (rig.hulls.clone(), rig.ann);
+        rig.mark(&hulls, ann);
+        assert_eq!(rig.second().len(), 1);
+        assert_eq!(next_due_unix_ms(&rig.engine.world), None);
+        rig.mark(&hulls, ann);
+        let mut out = Outbox::new();
+        send_due(&mut rig.engine.world, &rig.engine.registry, &mut out);
+        assert_eq!(frames(&out), []);
+        let next = (rig.now + 1) * 1_000;
+        assert_eq!(next_due_unix_ms(&rig.engine.world), Some(next));
+        let hint = json!({ "port.fleet/hulls": 2 });
+        assert_eq!(rig.second(), [(ann, frame(START, &hint))]);
     }
 
     #[test]
