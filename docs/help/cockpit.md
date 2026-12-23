@@ -896,6 +896,7 @@ While the picture is showing (the bottom line names the keys):
                  otherwise F1 opens `ORDER ALL `, F2–F6 `ORDER 2 ` to `ORDER 6 `.
                  Enter sends it, Esc drops it
   p              the text cockpit, and back
+  PgUp, PgDn     scroll the comms, and back to the newest line
   Enter          open the chat line
 
 The digits, `"` `:` `;` `\` `/` `?`, Ctrl-K and Esc do what they do on every screen

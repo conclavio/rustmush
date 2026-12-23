@@ -1,6 +1,6 @@
 //! **World Affairs Desk Modal** (Waves O, R, T & W parity for the SSH TUI).
 //!
-//! Provides a tabbed, Kitty-safe modal (`Alt+w` or Command Palette) covering:
+//! Provides a tabbed, Kitty-safe modal (`F12` or Command Palette) covering:
 //! - Factions & Standing (`+factions`, `+standing`)
 //! - Progress Clocks, Territory & Chronicle (`+clocks`, `+territory`, `+chronicle`)
 //! - Compliance, Legal Record, End-User Registry & Support Tickets (`+record`, `+impounded`, `+enduser`, `+debts`, `+jobs`, `+request`)
@@ -171,7 +171,7 @@ const COMPLIANCE_ACTIONS: [DeskAction; 7] = [
     },
     DeskAction {
         label: "Apply for End-User Clearance",
-        command: "+enduser/apply",
+        command: "+enduser/apply go",
         prefill_only: false,
         confirm_required: true,
     },
@@ -466,6 +466,11 @@ impl WorldDeskState {
                             out.commands.push(act.command.to_string());
                         } else {
                             self.armed_idx = Some(self.cursor);
+                            // Without its `go` such a command states the price and does nothing:
+                            // the player reads that before the second press (Q-53-7).
+                            if let Some(preview) = act.command.strip_suffix(" go") {
+                                out.commands.push(preview.to_string());
+                            }
                         }
                     } else {
                         self.armed_idx = None;
@@ -700,7 +705,9 @@ mod tests {
                 desk.armed_idx = None;
                 let act = desk.current_actions()[row];
                 let out = desk.handle_key(Key::Enter);
-                for cmd in &out.commands {
+                // B-370: what needs a `go` states its price on the first Enter.
+                let preview = act.command.strip_suffix(" go");
+                for cmd in out.commands.iter().filter(|c| Some(c.as_str()) != preview) {
                     assert!(
                         READ_ONLY_ALLOWLIST.contains(&cmd.as_str()),
                         "WorldDeskTab::{tab:?} row `{}` single Enter emitted mutating `{cmd}`",
@@ -708,8 +715,9 @@ mod tests {
                     );
                 }
                 if act.confirm_required {
-                    assert!(
-                        out.commands.is_empty(),
+                    assert_eq!(
+                        out.commands.iter().map(String::as_str).collect::<Vec<_>>(),
+                        preview.into_iter().collect::<Vec<_>>(),
                         "1st Enter must only arm `{}`",
                         act.command
                     );
@@ -724,6 +732,14 @@ mod tests {
                 }
             }
         }
+        // B-370: the first Enter shows the fee, and only the second registers.
+        let mut desk = WorldDeskState::default();
+        let _ = desk.open_on(WorldDeskTab::Compliance);
+        for _ in 0..3 {
+            let _ = desk.handle_key(Key::Down);
+        }
+        assert_eq!(desk.handle_key(Key::Enter).commands, ["+enduser/apply"]);
+        assert_eq!(desk.handle_key(Key::Enter).commands, ["+enduser/apply go"]);
         // B-99: hidden `x` key on SceneIntel must NOT send +intel/clear
         let mut desk = WorldDeskState::default();
         let _ = desk.open_on(WorldDeskTab::SceneIntel);
