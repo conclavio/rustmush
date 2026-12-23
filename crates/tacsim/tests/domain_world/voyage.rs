@@ -10268,6 +10268,16 @@ fn rs8_a_space_retrieval_job_is_delivered_by_the_tug_that_docks_her() {
     );
     assert!(!minted.contains("Usage"), "{minted}");
 
+    // The preview says who takes a job that nobody accepts: none but the players, for this port.
+    let preview = run(
+        &mut rig.tw,
+        owner,
+        &format!("+salvage/retrieve #{}=stickney", raider_hull.0),
+    );
+    assert!(
+        preview.contains("Tycho Mutual takes only jobs bound for Ceres Freeport, so this one"),
+        "{preview}"
+    );
     let posted = run(
         &mut rig.tw,
         owner,
