@@ -1429,6 +1429,7 @@ fn p2_mod_71_boot_healed_settlement_notifies_proceeds_policy_for_personal_asks_a
         duty_acct: AccountId,
         settled_quotes: Mutex<Vec<QuoteId>>,
         private_quotes: Mutex<Vec<QuoteId>>,
+        purchases: Mutex<Vec<QuoteId>>,
     }
 
     impl ProceedsPolicy for SpyProceeds {
@@ -1437,8 +1438,8 @@ fn p2_mod_71_boot_healed_settlement_notifies_proceeds_policy_for_personal_asks_a
             _w: &mush_core::World,
             sale: &SaleTerms<'_>,
         ) -> Result<Proceeds, ProceedsRefusal> {
-            // Public iron ask gets a cut + non-zero basis; private copper ask gets empty cuts
-            // and zero basis so BOTH branches of `needs_proceeds_notification` are tested independently.
+            // Public iron ask gets a cut + non-zero basis; a copper ask gets empty cuts and zero
+            // basis, so each of the policy's hooks is tested on its own.
             if sale.commodity.as_str() == "iron" {
                 Ok(Proceeds {
                     cuts: vec![ProceedsCut {
@@ -1462,6 +1463,14 @@ fn p2_mod_71_boot_healed_settlement_notifies_proceeds_policy_for_personal_asks_a
         fn private_sale(&self, _ctx: &mut mush_core::Ctx<'_>, sale: &PrivateSale<'_>) {
             self.private_quotes.lock().unwrap().push(sale.quote);
         }
+
+        fn settled_purchase(
+            &self,
+            _ctx: &mut mush_core::Ctx<'_>,
+            purchase: &mush_market::SettledPurchase<'_>,
+        ) {
+            self.purchases.lock().unwrap().push(purchase.quote);
+        }
     }
 
     let include_copper = Arc::new(AtomicBool::new(true));
@@ -1471,6 +1480,7 @@ fn p2_mod_71_boot_healed_settlement_notifies_proceeds_policy_for_personal_asks_a
         duty_acct: AccountId(1),
         settled_quotes: Mutex::new(Vec::new()),
         private_quotes: Mutex::new(Vec::new()),
+        purchases: Mutex::new(Vec::new()),
     });
     let cell: InventoryHandleCell = Arc::default();
     let facts: Vec<Arc<dyn FactProvider>> = vec![
@@ -1659,16 +1669,20 @@ fn p2_mod_71_boot_healed_settlement_notifies_proceeds_policy_for_personal_asks_a
     let q_public = run_sale(&mut tw, "iron", "", 1);
     // 2. Private personal exact-lot ask (copper -> Hidden visibility, empty cuts, zero basis).
     let q_private = run_sale(&mut tw, "copper", "to=Buyer", 2);
+    // 3. Public, with no cut and no basis: nothing but a purchase (B-431).
+    let q_plain = run_sale(&mut tw, "copper", "", 3);
+    let bought = [q_public, q_private, q_plain];
 
-    // Confirm live settlement notified both hooks.
+    // Confirm live settlement notified every hook.
     assert_eq!(*spy.settled_quotes.lock().unwrap(), vec![q_public]);
     assert_eq!(*spy.private_quotes.lock().unwrap(), vec![q_private]);
+    assert_eq!(*spy.purchases.lock().unwrap(), bought);
 
-    // Simulate a crash between economy settling both contracts and market persisting `settled`
-    // on its quote documents: clear `"settled"` on both quote docs in folded boot data and reboot.
+    // Simulate a crash between economy settling the contracts and market persisting `settled`
+    // on its quote documents: clear `"settled"` on each quote doc in folded boot data and reboot.
     let mut boot = mush_testkit::fold_module_ops(tw.take_module_ops());
     let market_boot = boot.get_mut(mush_market::NS).expect("market boot data");
-    for qid in [q_public, q_private] {
+    for qid in bought {
         let qkey = mush_market::quote_key(qid);
         let (_, val) = market_boot
             .kv
@@ -1680,8 +1694,9 @@ fn p2_mod_71_boot_healed_settlement_notifies_proceeds_policy_for_personal_asks_a
 
     spy.settled_quotes.lock().unwrap().clear();
     spy.private_quotes.lock().unwrap().clear();
+    spy.purchases.lock().unwrap().clear();
 
-    // Reboot: `boot::reconcile_contracts` stamps both quotes and queues both in `healed_sales`.
+    // Reboot: `boot::reconcile_contracts` stamps the quotes and queues them in `healed_sales`.
     tw.modules_loaded(boot);
     {
         let m = tw.world().module_state::<MarketStore>().unwrap();
@@ -1701,7 +1716,8 @@ fn p2_mod_71_boot_healed_settlement_notifies_proceeds_policy_for_personal_asks_a
     }
     assert!(
         spy.settled_quotes.lock().unwrap().is_empty()
-            && spy.private_quotes.lock().unwrap().is_empty(),
+            && spy.private_quotes.lock().unwrap().is_empty()
+            && spy.purchases.lock().unwrap().is_empty(),
         "boot defers policy notifications until the first sweep tick (L4)"
     );
 
@@ -1719,10 +1735,12 @@ fn p2_mod_71_boot_healed_settlement_notifies_proceeds_policy_for_personal_asks_a
         vec![q_private],
         "boot-healed private lot sale must notify ProceedsPolicy::private_sale"
     );
+    assert_eq!(*spy.purchases.lock().unwrap(), bought);
 
     // Second sweep tick must NOT double-notify.
     now += 61;
     tick_at(&mut tw, now);
     assert_eq!(spy.settled_quotes.lock().unwrap().len(), 1);
     assert_eq!(spy.private_quotes.lock().unwrap().len(), 1);
+    assert_eq!(*spy.purchases.lock().unwrap(), bought);
 }
