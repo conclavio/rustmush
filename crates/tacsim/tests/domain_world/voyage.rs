@@ -4603,12 +4603,15 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     // 4. Recouple onto a planned corridor passage via `+helm/autopilot stickney` (`D-35-6`)
     //    using the prepaid unflown fuel credit from the decoupled corridor leg (`35b` §5 #14) —
     //    no second `seed_pool` required!
-    let auto_out = run(&mut rig.tw, pilot_actor, "+helm/autopilot stickney");
+    let auto_events = rig.tw.run(pilot_actor, "+helm/autopilot stickney");
+    let auto_out = said(&rig.tw, &auto_events, pilot_actor);
     assert!(
         auto_out.contains("Autopilot engaged for Stickney Yards (`stickney_yards`)"),
         "autopilot output: {auto_out}"
     );
-    assert_eq!(free_flight(&mut rig), serde_json::json!(false));
+    // Review 53a B-007: and at once that none is taken on the passage.
+    let frame = last_cockpit_frame(&auto_events, pilot_actor).expect("a frame as she recouples");
+    assert_eq!(frame["free_flight"], serde_json::json!(false), "{frame}");
     for s in drain(&mut rig.tw) {
         land(&mut rig, &s).expect("autopilot passage burn lands on hull vault");
     }

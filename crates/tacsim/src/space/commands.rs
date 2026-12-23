@@ -4515,6 +4515,8 @@ pub(crate) fn engage_port_autopilot(
         }
         crate::store::put_voyage(ctx, &voyage);
     }
+    // B-007: she flies free no more, so the crew's cockpits rest their guidance orders.
+    push_space_panels(ctx, hull);
 
     Ok(PortAutopilot {
         port_label,
