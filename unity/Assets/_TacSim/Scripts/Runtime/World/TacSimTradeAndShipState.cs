@@ -2595,7 +2595,7 @@ namespace TacSim.World
                             long prodBid = LookupBulletinBestBidMinor(upg.productSlug, normSell);
                             if (prodBid > 0L)
                             {
-                                long refinedPerInput = RoundHalfUp((prodBid * upg.outPerBatch * 0.95) / upg.inPerBatch);
+                                long refinedPerInput = RoundHalfUp(prodBid * upg.outPerBatch / (double)upg.inPerBatch);
                                 long delta = refinedPerInput - bidMinor;
                                 if (delta > 0L)
                                 {
@@ -2811,8 +2811,8 @@ namespace TacSim.World
                 long refCr = RoundHalfUp(refSale / 100.0);
                 long deltaCr = RoundHalfUp(Math.Abs(valueAdd) / 100.0);
                 string verdict = valueAdd > 0
-                    ? $"+{deltaCr}cr VALUE-ADD"
-                    : (valueAdd < 0 ? $"-{deltaCr}cr (SELL RAW)" : "BREAK-EVEN");
+                    ? $"+{deltaCr}cr {BeforeWorksFee}"
+                    : (valueAdd < 0 ? $"-{deltaCr}cr (SELL RAW)" : $"even {BeforeWorksFee}");
                 summary = $"REFINING ({ratioIn}:{ratioOut}): {convIn}t -> {outQty}t {outLabel} (~{refCr}cr @ {refPort} vs ~{rawCr}cr raw · {verdict})";
             }
             else
@@ -3695,8 +3695,13 @@ namespace TacSim.World
         }
 
         /// <summary>
+        /// What an estimate from market prices leaves out. Only the server has a works's fee: `+works/quote` gives it.
+        /// </summary>
+        public const string BeforeWorksFee = "before works fee";
+
+        /// <summary>
         /// Wave ME: Evaluates refining/milling input value, hold input readiness, best output sell
-        /// value across ports (preferring live Daily Bulletins), and net refining value-add for a
+        /// value across ports (preferring live Daily Bulletins), and refining value-add before the works fee for a
         /// canonical Port Works commodity recipe.
         /// </summary>
         public bool TryEvaluateWorksRecipeMargin(string recipeId, out WorksRecipeMarginSummary summary)
@@ -4084,14 +4089,14 @@ namespace TacSim.World
             if (refinedUpliftMinor > 0L && !string.IsNullOrEmpty(recRecipeId))
             {
                 long upliftCr = RoundHalfUp(refinedUpliftMinor / 100.0);
-                recSummary = $"Mill +{upliftCr}cr @ Works ({recBatches}x {recRecipeId})";
+                recSummary = $"Mill +{upliftCr}cr {BeforeWorksFee} @ Works ({recBatches}x {recRecipeId})";
             }
             else if (hasCraftableMillBatch)
             {
                 recSummary = "Sell Raw (Beats Works)";
             }
             string recCmd = !string.IsNullOrEmpty(recRecipeId) && recBatches > 0
-                ? $"+works/order {recRecipeId} {recBatches}"
+                ? $"+works/quote {recRecipeId} {recBatches}"
                 : string.Empty;
 
             summary = new OrbitalOreHoldReturnSummary

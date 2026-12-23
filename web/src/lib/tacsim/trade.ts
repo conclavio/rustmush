@@ -4430,8 +4430,8 @@ export function computeBulletinSpreadMatrix(params: {
         if (upg) {
           const prodBid = lookupBestBidAtPortOrAny(upg.productSlug, sellPortId);
           if (prodBid > 0) {
-            // Works conversion value per input tonne vs direct raw resale (conservative 5% works fee allowance)
-            const refinedGrossPerInput = Math.round((prodBid * upg.outputPerBatch * 0.95) / upg.inputPerBatch);
+            // Works conversion value per input tonne vs direct raw resale, before the works fee.
+            const refinedGrossPerInput = Math.round((prodBid * upg.outputPerBatch) / upg.inputPerBatch);
             const delta = refinedGrossPerInput - bidMinor;
             if (delta > 0) {
               refinedProductSlug = upg.productSlug;
@@ -4783,8 +4783,15 @@ function resolveWorksOutputBestSell(
 }
 
 /**
+ * What an estimate from market prices leaves out. Only the server has a works's fee and a hull's whole bill:
+ * `+works/quote` and `+yard/quote` give them.
+ */
+export const BEFORE_WORKS_FEE = "before works fee";
+export const BULK_MATERIALS_ONLY = "bulk materials only, without the hull's parts and the yard fee";
+
+/**
  * Wave ME: Evaluates Port Works recipe input market value, ship hold input readiness,
- * best cross-port output market value (preferring live Daily Bulletins), and net refining value-add.
+ * best cross-port output market value (preferring live Daily Bulletins), and refining value-add before the works fee.
  */
 export function evaluateWorksRecipeMargin(
   recipe: { id: string; inputsSummary: string; outputSummary: string },
@@ -5285,13 +5292,13 @@ export function evaluateOrbitalOreHoldReturn(
   const recommendedWorksBatches = refinedUpliftMinor > 0 ? topRecipeBatches : 0;
   const recommendedWorksSummary =
     refinedUpliftMinor > 0 && recommendedWorksRecipeId
-      ? `Mill +${Math.round(refinedUpliftMinor / 100)}cr @ Works (${recommendedWorksBatches}x ${recommendedWorksRecipeId})`
+      ? `Mill +${Math.round(refinedUpliftMinor / 100)}cr ${BEFORE_WORKS_FEE} @ Works (${recommendedWorksBatches}x ${recommendedWorksRecipeId})`
       : hasCraftableMillBatch
         ? "Sell Raw (Beats Works)"
         : null;
   const recommendedWorksCommand =
     recommendedWorksRecipeId && recommendedWorksBatches > 0
-      ? `+works/order ${recommendedWorksRecipeId} ${recommendedWorksBatches}`
+      ? `+works/quote ${recommendedWorksRecipeId} ${recommendedWorksBatches}`
       : null;
 
   return {

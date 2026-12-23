@@ -64,15 +64,11 @@ namespace TacSim.Tests
             var plan = TacSimEconomyParsers.BuildRigLeaseVsBuildAdvisor(trade);
 
             Assert.AreEqual(4, plan.Rows.Count);
-            Assert.AreEqual("build_beats_lease", plan.Status);
             Assert.IsNotNull(plan.ProspectorRow);
             Assert.AreEqual(640000L, plan.ProspectorRow.LeaseUpfrontCashMinor);
             Assert.AreEqual(329000L, plan.ProspectorRow.BuildFinishedBomMinor);
-            Assert.AreEqual(311000L, plan.ProspectorRow.UpfrontCashSavedByBuildingMinor);
             Assert.AreEqual("+tv/lease", plan.ProspectorRow.LeasePreviewCommand);
             Assert.AreEqual("+yard/quote tv_prospector", plan.ProspectorRow.YardQuoteCommand);
-            Assert.AreEqual("tv_escort", plan.BestBuildWin.HullId);
-            Assert.AreEqual(1, plan.BestBuildWin.BreakEvenTermsFinished);
         }
 
         [Test]
@@ -118,7 +114,6 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestRigLeaseVsBuild);
-                Assert.AreEqual("build_beats_lease", panels.LatestRigLeaseVsBuild.Status);
                 Assert.IsNotNull(panels.LatestBidVsAskProceeds);
                 Assert.AreEqual("post_ask_edge", panels.LatestBidVsAskProceeds.Status);
 

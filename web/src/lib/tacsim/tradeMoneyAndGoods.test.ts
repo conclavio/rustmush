@@ -554,12 +554,12 @@ it("a works batch is worth what the port buys of it (B-072)", () => {
   };
   const row = (quantity: number) => mg(quantity).rows.find((r) => r.recipeId === "mount_mg")!;
   expect(row(0)).toMatchObject({ buybackUnitMinor: 150_000, sellableQty: 0, batchBuybackMinor: 0 });
-  expect(mg(0).bestProfitPerWuRecipeId).not.toBe("mount_mg");
+  expect(mg(0).topPerWuRecipeId).not.toBe("mount_mg");
   const unread = buildGroundWeaponMountCraftAdvisor({ bids: [] }).rows.find((r) => r.recipeId === "mount_mg")!;
   expect(unread).toMatchObject({ sellableQty: 4, batchBuybackMinor: 600_000 });
   expect(row(4)).toMatchObject({ outputQty: 10, sellableQty: 4, batchBuybackMinor: 600_000 });
   expect(row(1)).toMatchObject({ sellableQty: 1, batchBuybackMinor: 150_000 });
-  expect(mg(1).bestProfitPerWuRecipeId).not.toBe("mount_mg");
+  expect(mg(1).topPerWuRecipeId).not.toBe("mount_mg");
   expect(mg(4).advisoryNote).toContain("a port buys up to 4, refills 1 per IC day");
 });
 
