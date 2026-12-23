@@ -180,33 +180,33 @@
       "goalMode": "parity",
       "targetSurvivalS": 25,
       "verdict": "right_advantage",
-      "leftTtkS": 677.6,
+      "leftTtkS": 280.7,
       "rightTtkS": 50.1,
-      "ttkRatio": 13.52,
+      "ttkRatio": 5.6,
       "rangeBands": [
         {
           "rangeM": 500,
           "bandLabel": "Close (500 m)",
           "verdict": "right_advantage",
-          "leftTtkS": 396.8,
+          "leftTtkS": 162.6,
           "rightTtkS": 45.8,
-          "ttkRatio": 8.66
+          "ttkRatio": 3.55
         },
         {
           "rangeM": 1000,
           "bandLabel": "Mid (1000 m)",
           "verdict": "right_advantage",
-          "leftTtkS": 677.6,
+          "leftTtkS": 280.7,
           "rightTtkS": 50.1,
-          "ttkRatio": 13.52
+          "ttkRatio": 5.6
         },
         {
           "rangeM": 2000,
           "bandLabel": "Long (2000 m)",
           "verdict": "right_advantage",
-          "leftTtkS": 3765.2,
+          "leftTtkS": 1546.8,
           "rightTtkS": 144,
-          "ttkRatio": 26.15
+          "ttkRatio": 10.74
         }
       ],
       "rangeBandsWon": 0,
@@ -223,7 +223,7 @@
           "code": "SEVERE_TTK_DEFICIT",
           "severity": "error",
           "autoFixable": true,
-          "message": "Proto Tank Mk0 trails parity vs Mk1 heavy tank (ratio 13.52 > 1.18: 677.6s vs 50.1s)."
+          "message": "Proto Tank Mk0 trails parity vs Mk1 heavy tank (ratio 5.60 > 1.18: 280.7s vs 50.1s)."
         },
         {
           "code": "THERMAL_OVERHEAT_BEFORE_KILL",
@@ -298,33 +298,33 @@
       "goalMode": "counter",
       "targetSurvivalS": 25,
       "verdict": "right_advantage",
-      "leftTtkS": 677.6,
+      "leftTtkS": 280.7,
       "rightTtkS": 50.1,
-      "ttkRatio": 13.52,
+      "ttkRatio": 5.6,
       "rangeBands": [
         {
           "rangeM": 500,
           "bandLabel": "Close (500 m)",
           "verdict": "right_advantage",
-          "leftTtkS": 396.8,
+          "leftTtkS": 162.6,
           "rightTtkS": 45.8,
-          "ttkRatio": 8.66
+          "ttkRatio": 3.55
         },
         {
           "rangeM": 1000,
           "bandLabel": "Mid (1000 m)",
           "verdict": "right_advantage",
-          "leftTtkS": 677.6,
+          "leftTtkS": 280.7,
           "rightTtkS": 50.1,
-          "ttkRatio": 13.52
+          "ttkRatio": 5.6
         },
         {
           "rangeM": 2000,
           "bandLabel": "Long (2000 m)",
           "verdict": "right_advantage",
-          "leftTtkS": 3765.2,
+          "leftTtkS": 1546.8,
           "rightTtkS": 144,
-          "ttkRatio": 26.15
+          "ttkRatio": 10.74
         }
       ],
       "rangeBandsWon": 0,
@@ -341,7 +341,7 @@
           "code": "SEVERE_TTK_DEFICIT",
           "severity": "error",
           "autoFixable": true,
-          "message": "Proto Tank Mk0 fails counter goal vs Mk1 heavy tank (ratio 13.52 > 0.85: 677.6s vs 50.1s)."
+          "message": "Proto Tank Mk0 fails counter goal vs Mk1 heavy tank (ratio 5.60 > 0.85: 280.7s vs 50.1s)."
         },
         {
           "code": "THERMAL_OVERHEAT_BEFORE_KILL",

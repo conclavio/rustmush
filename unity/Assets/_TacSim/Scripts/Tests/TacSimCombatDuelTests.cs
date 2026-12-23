@@ -67,6 +67,33 @@ namespace TacSim.Tests
             var missileDuel = TacSimCombatDuelModel.SimulateUnitDuel(tank, "heavy_mk1", 2500.0, "front");
             Assert.AreEqual(120, missileDuel.Weapons[0].AmmoEnduranceS);
             Assert.IsTrue(missileDuel.RunsDryBeforeKill);
+
+            // B-391: a unit that runs dry first is in range and armed, so no finding says that it cannot engage.
+            // The presets are shared objects, so the deep target is a draft of its own.
+            var heavy = TacSimUnitDesignerModel.Parse(tankDraft.Primary.Doc);
+            heavy.Sections[0].Internals = 5000;
+            var dry = TacSimUnitCompareModel.AnalyzeMatchupParity(tank, heavy,
+                new TacSimUnitCompareModel.StudioUnitMatchupParityOptions { RangeM = 1000, Facet = "front" });
+            Assert.IsFalse(dry.LeftTtkS.HasValue);
+            Assert.IsTrue(dry.RightTtkS.HasValue);
+            Assert.IsTrue(dry.Findings.Exists(f => f.Code == "AMMO_DRY_BEFORE_KILL"));
+            Assert.IsFalse(dry.Findings.Exists(f => f.Code == "UNARMED_OR_OUTRANGED"));
+
+            // B-391: past the heat ceiling only the gun that makes heat is held back.
+            var mixed = TacSimUnitDesignerModel.Parse(tankDraft.Primary.Doc);
+            var laser = TacSimUnitDesignerModel.Parse(tankDraft.Primary.Doc).Components.Find(c => c.RoleKind == "weapon");
+            laser.Id = "laser";
+            laser.RefId = "tacsim.weapon.laser_mk1";
+            var cannonOnly = TacSimCombatDuelModel.SimulateUnitDuel(mixed, "line_tank", 600.0, "front");
+            mixed.Components.Add(laser);
+            mixed.HeatMax = 60;
+            mixed.HeatDissipationPerS = 0;
+            var mixedHot = TacSimCombatDuelModel.SimulateUnitDuel(mixed, "line_tank", 600.0, "front");
+            mixed.HeatDissipationPerS = 100;
+            var mixedCool = TacSimCombatDuelModel.SimulateUnitDuel(mixed, "line_tank", 600.0, "front");
+            Assert.Less(mixedHot.OverheatTimeS.Value, mixedCool.TimeToKillS.Value);
+            Assert.Greater(mixedHot.TimeToKillS.Value, mixedCool.TimeToKillS.Value);
+            Assert.Less(mixedHot.TimeToKillS.Value, cannonOnly.TimeToKillS.Value);
         }
 
         [Test]
