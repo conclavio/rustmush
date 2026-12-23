@@ -1028,7 +1028,7 @@ fn accept_signatory(ctx: &Ctx<'_>, id: QuoteId) -> Option<(String, String)> {
 enum SellQty {
     /// Exactly this many.
     Exact(u64),
-    /// What the bid takes: `min(remaining, held, house units)` ([`crate::BidTake::take`]).
+    /// What the bid takes: `min(remaining, held, house units, room)` ([`crate::BidTake::take`]).
     All,
 }
 

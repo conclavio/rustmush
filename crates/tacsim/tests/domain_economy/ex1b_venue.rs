@@ -492,8 +492,8 @@ async fn g12_two_fills_into_one_locker_are_each_asked_for_room() {
 
 /// **B-493: a person's bid buys no more than their store can hold.** A buyer bids for 30 t of metals
 /// into her 20 t locker. `port.finance` and the daily bulletin count 20 of them. With 15 t in the
-/// locker they still count 20, because what she keeps there is not told, and the preview refuses a
-/// seller of 15 t in the words of the sale.
+/// locker they still count 20, because what she keeps there is not told, and a seller of 15 t reads
+/// that `=all` sells the 5 that fit. With no room left both are refused in the words of the sale.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b493_a_bid_counts_no_more_than_its_locker_can_hold() {
     let mut rig = crate::driving_rig::stocked();
@@ -549,13 +549,23 @@ async fn b493_a_bid_counts_no_more_than_its_locker_can_hold() {
 
     crate::driving_rig::seed_pool(&mut rig, locker, "metals", 15, LotId(0xe1c9));
     assert_eq!(counted(&mut rig), (Some(20), Some(10), vec![20]));
-    for line in [preview.clone(), format!("{preview}=15")] {
+    let said = run(&mut rig.tw, seller, &preview);
+    assert!(said.contains(" wants 30 more at "), "{said}");
+    assert!(said.contains("; you hold 15 there."), "{said}");
+    assert!(said.contains("=all sells 5 for "), "{said}");
+    let said = run(&mut rig.tw, seller, &format!("{preview}=15"));
+    assert!(said.contains(" 5 t fits."), "{said}");
+    let said = run(&mut rig.tw, seller, &format!("{preview}=all"));
+    assert!(said.contains("Sold 5 "), "{said}");
+    let queued = drain(&mut rig.tw);
+    land_all(&mut rig, &queued);
+    assert_eq!(hold_pool(&mut rig.tw, locker, "metals"), 20);
+
+    for line in [preview.clone(), format!("{preview}=all")] {
         let said = run(&mut rig.tw, seller, &line);
-        assert!(said.contains(" 5 t fits."), "{line}: {said}");
-        assert!(!said.contains(" sells "), "{line}: {said}");
+        assert!(said.contains("no more "), "{line}: {said}");
+        assert!(!said.contains("=all"), "{line}: {said}");
     }
-    let said = run(&mut rig.tw, seller, &format!("{preview}=5"));
-    assert!(said.contains("Sold "), "{said}");
 }
 
 /// **Doc 48e, exchange G4 (48c #2, 48d H-04; Q-48-8): a sale into a person's bid pays the

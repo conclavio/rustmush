@@ -2420,23 +2420,26 @@ fn personal_bid_room(
     Ok(())
 }
 
-/// [`personal_bid_room`] with what lies there now, for a seller: its refusal is the sale's.
+/// [`personal_bid_room`] with what lies there now, for a seller.
 fn personal_bid_fits(
     ctx: &Ctx<'_>,
     vault: mush_economy::VaultId,
     commodity: &mush_core::CanonicalId,
     quantity: u64,
-) -> Result<(), MarketError> {
+) -> Result<(), CapacityRefusal> {
     let mut read_pool = |c: &mush_core::CanonicalId| {
         crate::lot::held_balance(ctx, mush_inventory::EndpointRef(vault), c)
             .map_err(|()| CapacityReadError)
     };
-    personal_bid_room(ctx.w, vault, commodity, quantity, &mut read_pool).map_err(|refusal| {
-        match refusal {
-            CapacityRefusal::Refused { line, .. } => MarketError::bad(line),
-            CapacityRefusal::Unreadable => MarketError::bad(CAPACITY_UNREADABLE),
-        }
-    })
+    personal_bid_room(ctx.w, vault, commodity, quantity, &mut read_pool)
+}
+
+/// A sale's refusal for want of room.
+fn no_room(refusal: CapacityRefusal) -> MarketError {
+    match refusal {
+        CapacityRefusal::Refused { line, .. } => MarketError::bad(line),
+        CapacityRefusal::Unreadable => MarketError::bad(CAPACITY_UNREADABLE),
+    }
 }
 
 /// A vendor account's available balance — posted minus held, the list row's own
@@ -2622,15 +2625,20 @@ pub struct BidTake {
     pub held: u64,
     /// How many whole units the house can fund at the price.
     pub house_units: u64,
+    /// How many units a person's store has room for, when they do not all fit; else no bound.
+    pub room: u64,
     /// The source the sale would default to (or the one named).
     pub source: mush_inventory::EndpointRef,
 }
 
 impl BidTake {
-    /// What `=all` sells: `min(remaining, held, house_units)`.
+    /// What `=all` sells: `min(remaining, held, house_units, room)`.
     #[must_use]
     pub fn take(&self) -> u64 {
-        self.remaining.min(self.held).min(self.house_units)
+        self.remaining
+            .min(self.held)
+            .min(self.house_units)
+            .min(self.room)
     }
 }
 
@@ -2640,8 +2648,8 @@ impl BidTake {
 /// source, named or the gate's placement, held by the seller), 8 (the presence gate
 /// and the hold-only rule) and 11 (the pool less every in-flight sale), with the same
 /// refusals — so a preview never says more than a sale would — and the house's
-/// fundable units from its available funds over the price. A person's bid whose store has no
-/// room for [`BidTake::take`] is refused as the sale would be. Writes nothing.
+/// fundable units from its available funds over the price. A person's bid takes what
+/// their store has room for, and is refused as the sale would be when none fits. Writes nothing.
 ///
 /// # Errors
 ///
@@ -2719,7 +2727,7 @@ pub fn bid_take(
         .module_state::<MarketStore>()
         .and_then(|s| s.entry_of(&listing.catalog).map(|e| e.name.to_string()))
         .unwrap_or_else(|| listing.catalog.code.to_string());
-    let take = BidTake {
+    let mut take = BidTake {
         listing: listing.id,
         name,
         house: crate::seller::seller_name(ctx.w, &listing),
@@ -2727,10 +2735,15 @@ pub fn bid_take(
         remaining: listing.quantity,
         held,
         house_units,
+        room: u64::MAX,
         source,
     };
     if matches!(bidder, BidBuyer::Personal) {
-        personal_bid_fits(ctx, vault, &commodity, take.take())?;
+        match personal_bid_fits(ctx, vault, &commodity, take.take()) {
+            Ok(()) => {}
+            Err(CapacityRefusal::Refused { fits, .. }) if fits > 0 => take.room = fits,
+            Err(refusal) => return Err(no_room(refusal)),
+        }
     }
     Ok(take)
 }
@@ -2879,7 +2892,7 @@ pub fn sell_into_bid(ctx: &mut Ctx<'_>, req: &BidSaleRequest) -> Result<BidSale,
                 gate.receives_at(ctx.w, &listing.market, mush_inventory::EndpointRef(vault))
                     .map_err(|r| MarketError::bad(r.line))?;
             }
-            personal_bid_fits(ctx, vault, &commodity, quantity)?;
+            personal_bid_fits(ctx, vault, &commodity, quantity).map_err(no_room)?;
         }
     }
     // 11. Over-selling: the pool, less every sale from it still in flight. Doc 48 unit PL.8: the
