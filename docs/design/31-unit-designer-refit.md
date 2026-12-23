@@ -218,8 +218,9 @@ game itself runs, never by a second implementation:
   ready to commit; nothing is stored. A check takes well under a tenth of a second.
 - **The look is checked in the editor**, by `mush_pixel::design::check_look` in
   `mush-pixel-wasm` (`mp_check_look`): every section of the unit in the doll, every doll part a
-  section and facet the unit has, every weapon name and sheet muzzle a weapon component of it, the
-  model in the catalogue and its height and width within the matrix check's bounds of the look's
+  section and facet the unit has, every weapon name and every muzzle of the look's own sheet a weapon
+  component of it (a muzzle of the model's sheet need not be, since CS.10a: the line tank's model shows
+  the laser's too, so no design from that tank could keep it), the model in the catalogue and its height and width within the matrix check's bounds of the look's
   `size_cm` (D-31-5; a weapon the model shows no muzzle for is a note, not a refusal). The
   `unit_looks` contract test holds every shipped look to the same function. The model preview
   (`mp_preview`) draws in the editor too.
