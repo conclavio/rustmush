@@ -28,7 +28,7 @@
 
 use std::collections::BTreeMap;
 
-use mush_core::{CanonicalId, Ctx, ObjId, PerceivedRef, World};
+use mush_core::{CanonicalId, Ctx, DefinitionDigest, ObjId, PerceivedRef, World};
 use mush_economy::{Amount, ContractId, ContractState, EconomyStore};
 use mush_market::{
     BidSaleRequest, ListingId, MarketError, MarketStore, Presence, QUOTE_TTL_LIVE,
@@ -53,7 +53,8 @@ use crate::port::map::PortMap;
 use crate::port::orders::{
     Inflight, OnShort, OrderState, Orders, OrdersState, PlanState, Qty, What, orders_state,
 };
-use crate::port::passage::{PlanError, choose_route};
+use crate::port::passage::{PlanError, choose_route_with_rev};
+use crate::port::price::{CachedSky, cached_sky};
 use crate::port::ship::{Berth, HullView, berth_of, hull_view};
 use crate::port::voyage::PassageOptions;
 use crate::port::voyage::{NO_ROUTE, OVERLOADED, narrate_hull, tonnes_one_decimal};
@@ -877,7 +878,9 @@ pub(crate) struct Planner<'w> {
     pub(crate) goods: &'w GoodsTable,
     pub(crate) spec: HullSpec,
     pub(crate) pack: &'w RulesPack,
-    pub(crate) sky: Sky,
+    /// The lane's sky and its revision, built and hashed once for the world's lane: a fill before
+    /// a departure for a site plans hundreds of routes.
+    sky: CachedSky,
     /// **Doc 20 cut SM.3a**: what the rigs in the hull's bay weigh, kilograms
     /// ([`crate::port::voyage::carried_of`]); [`Planner::plan`] adds it to every
     /// projected payload, so the queue plans a Dray-P with its rigs as the filing
@@ -886,6 +889,12 @@ pub(crate) struct Planner<'w> {
 }
 
 impl Planner<'_> {
+    /// The sky and its revision.
+    fn sky(&self) -> Result<(&Sky, &DefinitionDigest), PlanError> {
+        let (sky, sky_rev) = &*self.sky;
+        Ok((sky, sky_rev.as_ref().ok_or(PlanError::SkyUnavailable)?))
+    }
+
     /// The best listed route under `options` for `payload_kg` and `occupants` at
     /// `depart_ic` (doc 19 cut A.2: the order's throttle and waypoint, the
     /// queue's fastest policy).
@@ -906,8 +915,10 @@ impl Planner<'_> {
         let payload_kg = payload_kg
             .checked_add(self.carried_kg)
             .ok_or(PlanError::Overflow)?;
-        choose_route(
-            &self.sky,
+        let (sky, sky_rev) = self.sky()?;
+        choose_route_with_rev(
+            sky,
+            sky_rev,
             self.pack,
             routes,
             &drive,
@@ -946,7 +957,7 @@ pub(crate) fn planner<'w>(w: &'w World, view: &HullView<'_>) -> Result<Planner<'
         .to_string());
     }
     let (_, spec) = hull_spec_of(store.definitions(), goods, &view.unit)?;
-    let sky = Sky::from_pack(&loaded.pack, &store.config().time.ephemeris);
+    let sky = cached_sky(&loaded.pack, &store.config().time.ephemeris);
     Ok(Planner {
         goods,
         spec,
@@ -1159,6 +1170,8 @@ pub(crate) fn next_depart_targets(
         .and_then(|(_, site, _)| site.routes.get(&def.venue).cloned());
     if let Some(home_routes) = home_routes.filter(|routes| !routes.is_empty()) {
         let fail = |e: CoreError| TargetError::Fill(FillError::Core(e), port.clone());
+        let unplanned = |e: PlanError| TargetError::Fill(FillError::Plan(e), port.clone());
+        let (sky, sky_rev) = planner.sky().map_err(unplanned)?;
         let mass_p = mass_of(planner.goods, &stores.propellant).map_err(fail)?;
         let mass_v = mass_of(planner.goods, &stores.provisions).map_err(fail)?;
         for _ in 0..FILL_ITERATIONS {
@@ -1166,8 +1179,9 @@ pub(crate) fn next_depart_targets(
                 .payload_kg
                 .saturating_sub(targets.plan.burn_t.saturating_mul(mass_p))
                 .saturating_sub(u64::from(targets.plan.crew_days).saturating_mul(mass_v));
-            let home = crate::port::passage::home_reserve(
-                &planner.sky,
+            let home = crate::port::passage::home_reserve_with_rev(
+                sky,
+                sky_rev,
                 planner.pack,
                 &home_routes,
                 &planner.spec.drive,
@@ -1177,7 +1191,7 @@ pub(crate) fn next_depart_targets(
                 depart_ic.saturating_add(targets.plan.total_s),
                 crate::port::chart::PLAN_WINDOW_DAYS,
             )
-            .map_err(|e| TargetError::Fill(FillError::Plan(e), port.clone()))?;
+            .map_err(unplanned)?;
             let reserve_kg = home
                 .burn_t
                 .saturating_mul(mass_p)
@@ -1236,34 +1250,29 @@ fn aboard_of(goods: &GoodsTable, readings: &[Reading], kind: Consumable) -> u64 
         .sum()
 }
 
-/// **The reserve for a buy at queue place `index`** (L17): the next depart's targets
-/// from this order inclusive, priced at this venue's asks, `excluding` the order's own
-/// consumable; zero when no depart follows.
-#[allow(clippy::too_many_arguments)] // the step's whole context
-pub(crate) fn reserve_at(
+/// **The reserve for a buy** (L17): the targets of the next depart, as [`next_depart_targets`] has
+/// them from this order inclusive, priced at this venue's asks, `excluding` the order's own
+/// consumable; zero when no depart follows, or when what it needs cannot be sized.
+fn reserve_at(
     w: &World,
-    planner: &Planner<'_>,
     def: &PortDef,
     map: &PortMap,
-    orders: &Orders,
-    index: usize,
+    goods: &GoodsTable,
     readings: &[Reading],
-    occupants: u32,
+    next: &Result<Option<DepartTargets>, TargetError>,
     excluding: Option<Consumable>,
-) -> Result<Amount, TargetError> {
-    let Some(next) = next_depart_targets(w, planner, def, orders, index, readings, occupants)?
-    else {
-        return Ok(Amount::from_minor(0));
+) -> Amount {
+    let Ok(Some(next)) = next else {
+        return Amount::from_minor(0);
     };
-    let goods = planner.goods;
-    Ok(reserve_for(
+    reserve_for(
         &next.targets,
         aboard_of(goods, readings, Consumable::Propellant),
         aboard_of(goods, readings, Consumable::Provisions),
         consumable_ask(w, def, map, goods, Consumable::Propellant),
         consumable_ask(w, def, map, goods, Consumable::Provisions),
         excluding,
-    ))
+    )
 }
 
 // ---- +ship/plan over the queue (IC11 item 5) ----------------------------------------
@@ -1455,19 +1464,14 @@ impl<'w> DryRun<'w> {
         })
     }
 
-    /// How much `fill` at queue place `index` buys of a consumable, and the tonnes of cargo that it
-    /// is sized for.
-    fn fill(&self, index: usize, kind: Consumable) -> Result<(u64, u64), NoTrade> {
+    /// How much `fill` buys of a consumable before the departure that `next` sizes, and the tonnes of
+    /// cargo that it is sized for.
+    fn fill(
+        &self,
+        next: Result<Option<DepartTargets>, TargetError>,
+        kind: Consumable,
+    ) -> Result<(u64, u64), NoTrade> {
         let goods = self.planner.goods;
-        let next = next_depart_targets(
-            self.w,
-            &self.planner,
-            self.def,
-            self.orders,
-            index,
-            &self.readings,
-            self.occupants,
-        );
         match next {
             Ok(Some(next)) => {
                 let target = match kind {
@@ -1500,23 +1504,27 @@ impl<'w> DryRun<'w> {
             .and_then(|max| crate::port::apply::minor_of(max, crate::port::apply::credit_scale(w)));
         let room = room_for(goods, &self.readings, good).map_err(|_| NoTrade::Dark)?;
         // The fill targets (and the reserve's), over the projection.
-        let reserve = match reserve_at(
+        let next = next_depart_targets(
             w,
             &self.planner,
             self.def,
-            self.map,
             self.orders,
             index,
             &self.readings,
             self.occupants,
+        );
+        let reserve = reserve_at(
+            w,
+            self.def,
+            self.map,
+            goods,
+            &self.readings,
+            &next,
             consumable,
-        ) {
-            Ok(reserve) => reserve,
-            Err(TargetError::NoRoute(_) | TargetError::Fill(..)) => Amount::from_minor(0),
-        };
+        );
         let (want, cargo_t) = match (qty, consumable) {
             (Qty::Fill, Some(kind)) => {
-                let (want, cargo_t) = self.fill(index, kind)?;
+                let (want, cargo_t) = self.fill(next, kind)?;
                 (want, Some(cargo_t))
             }
             (Qty::Units(n), _) => (n, None),
@@ -1589,11 +1597,19 @@ pub(crate) fn forecasts(
     let Berth::Docked { map, def } = berth_of(reads.world(), view.hull()) else {
         return seen;
     };
+    let start = orders.cursor.and_then(|id| orders.position(id));
+    let start = start.unwrap_or(orders.orders.len());
+    // Without a trade ahead there is nothing to read her hold and her drive for.
+    let next = orders.orders.iter().skip(start).find(|order| {
+        matches!(order.state, OrderState::Pending | OrderState::Held)
+            && !matches!(order.what, What::AwaitTv { .. })
+    });
+    if !next.is_some_and(|order| matches!(order.what, What::Buy { .. } | What::Sell { .. })) {
+        return seen;
+    }
     let Some(mut run) = DryRun::start(reads, view, (def, map), orders) else {
         return seen;
     };
-    let start = orders.cursor.and_then(|id| orders.position(id));
-    let start = start.unwrap_or(orders.orders.len());
     for (index, order) in orders.orders.iter().enumerate().skip(start) {
         if matches!(order.state, OrderState::Done | OrderState::Skipped) {
             continue;
@@ -1972,18 +1988,16 @@ pub(crate) fn plan_queue(
     }
     // The affordable tonnage at this board (the §5 row): the pilot's available funds
     // now, less the reserve of the next depart's targets (no exclusion).
-    let reserve = reserve_at(
+    let next = next_depart_targets(
         w,
         &run.planner,
         def,
-        map,
         orders,
         start,
         &live_readings,
         occupants,
-        None,
-    )
-    .unwrap_or(Amount::from_minor(0));
+    );
+    let reserve = reserve_at(w, def, map, goods, &live_readings, &next, None);
     let available = available_to(w, orders.author);
     let mut asked: Vec<&CanonicalId> = Vec::new();
     for ask in def.vendors.iter().flat_map(|vendor| vendor.asks.iter()) {
@@ -3289,6 +3303,7 @@ fn decide(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: ObjId, pilot: ObjI
                 .max(1);
             let consumable = goods.good(&good).and_then(|row| row.consumable);
             let next = next_depart_targets(w, &planner, def, &doc, index, &readings, occupants);
+            let reserve = reserve_at(w, def, map, goods, &readings, &next, consumable);
             let (want, target, cargo_t) = match (qty, consumable) {
                 (Qty::Fill, Some(kind)) => match next {
                     Ok(Some(next)) => {
@@ -3363,10 +3378,6 @@ fn decide(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: ObjId, pilot: ObjI
                     return Plan::Write(Box::new(out));
                 }
             };
-            let reserve = reserve_at(
-                w, &planner, def, map, &doc, index, &readings, occupants, consumable,
-            )
-            .unwrap_or(Amount::from_minor(0));
             let available = crate::port::credit::own_account(w, pilot)
                 .and_then(mush_economy::Account::available)
                 .unwrap_or(Amount::from_minor(0));
@@ -4271,7 +4282,7 @@ mod tests {
             1,
             spec.allowance_kg,
             |payload| {
-                choose_route(
+                crate::port::passage::choose_route(
                     &sky,
                     &pack,
                     &routes,
