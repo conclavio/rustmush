@@ -621,7 +621,7 @@ describe("what a card says of a price", () => {
     for (const row of customs.rows) expect(row.catalogRefUnitMinor, row.goodSlug).toBe(price(row.goodSlug));
     expect(customs.advisoryNote).toContain("no catalog price here");
     expect(customs.advisoryNote).toContain("tacsim.hull_kit.dray");
-    expect(customs.rows.length).toBe([...goods.keys()].filter((id) => !id.startsWith("tacsim.")).length);
+    expect(customs.rows.length).toBe([...goods.keys()].filter((id) => !id.startsWith("tacsim.hull_kit.")).length);
   });
 
   it("counts the labor of a bay quote alone in the saving at another port (B-077)", () => {

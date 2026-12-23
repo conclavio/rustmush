@@ -3229,8 +3229,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(specsCard.textContent).toContain("Starter Dray");
     expect(specsCard.textContent).toContain("100t cargo hold");
     expect(specsCard.textContent).toContain("80t propellant tank");
-    expect(specsCard.textContent).toContain("1.0g torch drive");
-    expect(specsCard.textContent).toContain("~4h Ceres ↔ Stickney");
+    expect(specsCard.textContent).toContain("11 IC days Ceres ↔ Stickney");
 
     const nameInput = screen.getByRole("textbox", { name: "charter hull name" }) as HTMLInputElement;
     const initialName = nameInput.value;
@@ -8369,6 +8368,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       },
     };
 
+    const toStickneyRoute = { venue: "stickney", body: "phobos", to: "phobos", loaded: { burn_t: 18, crew_days: 12 } };
+    Object.assign(app, { chart: { frame: { chart: { routes: [toStickneyRoute] } } } });
     const r = render(TacsimPortModals, { props: { app, onCmd } });
 
     // 1. Remote Quote button on Exchange Ask emits `+market/quote 301=1 remote`
@@ -8379,13 +8380,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // 2. Spread Matrix shows route days, fuel cost, Net cr/day, Refining upgrade hint, Net cr/day sort, and 2-click Load Plan
     await fireEvent.click(screen.getByRole("button", { name: /Spreads \(2\)/i }));
     const spreadBox = screen.getByLabelText("multi-port bulletin spread matrix");
-    expect(spreadBox.textContent).toContain("cr/d)");
+    // The chart of Ceres shows the way to Stickney, and not the one from there to Deimos.
+    const [toStickney, toDeimos] = [...spreadBox.querySelectorAll(".spread-matrix-row")].map((row) => row.textContent);
+    expect(toStickney).toContain("cr/d)");
+    expect(toDeimos).toContain("Industrial Parts");
+    expect(toDeimos).not.toContain("cr/d)");
     expect(spreadBox.textContent).toContain("Refine → Structural Alloys");
-
-    // Switch sort to Net cr/day -> 1-day Stickney->Deimos industrial_parts beats 11.5-day Ceres->Stickney metals on cr/day!
     await fireEvent.click(within(spreadBox).getByRole("button", { name: "Sort: Net cr/day" }));
-    const rows = spreadBox.querySelectorAll(".spread-matrix-row");
-    expect(rows[0]?.textContent).toContain("Industrial Parts");
+    expect(spreadBox.querySelector(".spread-matrix-row")?.textContent).toContain("Metals");
 
     // 2-click Load Plan on Ceres->Stickney metals queues +ship/order buy first
     onCmd.mockClear();

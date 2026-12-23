@@ -598,7 +598,10 @@ describe("one cheap listing (B-041)", () => {
     const fittings = { id: "fittings", inputsSummary: "5 structural_alloys + 1 carbon_ore", outputSummary: "5 industrial_parts" };
     type Margin = NonNullable<Parameters<typeof evaluateWorksRecipeMargin>[1]>;
     const board = (...asks: ReturnType<typeof ask>[]) =>
-      ({ venueId: "ceres", bids: [], asks: asks.map((row) => ({ ...row, side: "ask" })), marketBulletins: { byGood: {} } }) as unknown as Margin;
+      ({
+        venueId: "ceres", asks: asks.map((row) => ({ ...row, side: "ask" })), marketBulletins: { byGood: {} },
+        bids: [{ ...ask("industrial_parts", 90, 60_000), side: "bid" }],
+      }) as unknown as Margin;
     const carbon = ask("carbon_ore", 90, 5_000);
     const beside = board(ask("structural_alloys", 1, 100), ask("structural_alloys", 7_000, 45_000), carbon);
     expect(evaluateWorksRecipeMargin(fittings, beside, null)!.inputValueMinor).toBe(100 + 4 * 45_000 + 5_000);

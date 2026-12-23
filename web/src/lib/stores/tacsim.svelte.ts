@@ -661,7 +661,7 @@ export class TacsimPortStore {
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
   coopSuggestedHull = $state<string>(suggestUniqueHullName());
-  selectedDestination = $state<string>(CORRIDOR_DESTINATIONS[1]?.id ?? "stickney");
+  selectedDestination = $state<string>("stickney");
   selectedQtyPreset = $state<number | "max">(1);
 
   /** Latest decoded `RoomView` & `ambient`. */

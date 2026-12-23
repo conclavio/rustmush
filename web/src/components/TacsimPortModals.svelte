@@ -36,6 +36,7 @@
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import { featureSwitches } from "$lib/tacsim/featureSwitches";
+  import { routeSecs, UNITS } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
     auditIndustryOrder,
@@ -388,6 +389,8 @@
     computeSellableCargoOffers,
     computeVendorQuickBuyPlan,
     CORRIDOR_DESTINATIONS,
+    PERSONAL_SALE_CUT_PERMILLE,
+    PERSONAL_SALE_LEVY_PERMILLE,
     estimateBestDestinationCargoPayout,
     estimateDestinationCargoNetPnl,
     evaluateCargoRefiningOpportunity,
@@ -12918,7 +12921,7 @@
                   </div>
                   {#if coreOfferDraftCommand && Number.isFinite(coreOfferDraftPriceNum) && coreOfferDraftPriceNum > 0}
                     <span class="muted">
-                      28d standing offer · est. net ~{(coreOfferDraftPriceNum * 0.96).toFixed(2)}cr after 3% venue + 1% Registry
+                      28d standing offer · est. net ~{((coreOfferDraftPriceNum * (1000 - PERSONAL_SALE_CUT_PERMILLE - PERSONAL_SALE_LEVY_PERMILLE)) / 1000).toFixed(2)}cr after {PERSONAL_SALE_CUT_PERMILLE / 10}% venue + {PERSONAL_SALE_LEVY_PERMILLE / 10}% Registry
                     </span>
                   {/if}
                 </div>
@@ -14758,7 +14761,7 @@
               <span class="cc-badge">Starter Dray</span>
               <strong>Dray Bulk Hauler</strong>
               <span class="cc-vitals">
-                · 100t cargo hold · 80t propellant tank · 1.0g torch drive (~4h Ceres ↔ Stickney)
+                · {UNITS.dray.cargo_kg / 1000}t cargo hold · {UNITS.dray.propellant_kg / 1000}t propellant tank · {(routeSecs("ceres_stickney_direct") / 86_400).toFixed(0)} IC days Ceres ↔ Stickney
               </span>
             </div>
             <div class="cc-sub">

@@ -3072,13 +3072,13 @@ describe("space-fire combat tactics", () => {
       } as never,
       null,
     );
-    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ 220cr = 1,760cr (+360cr before the fee).
+    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ the 280cr that Kasei posts = 2,240cr (+840cr before the fee).
     expect(ret?.estGrossMinor).toBe(140_000);
-    expect(ret?.refinedEstGrossMinor).toBe(176_000);
-    expect(ret?.refinedUpliftMinor).toBe(36_000);
+    expect(ret?.refinedEstGrossMinor).toBe(224_000);
+    expect(ret?.refinedUpliftMinor).toBe(84_000);
     expect(ret?.recommendedWorksRecipeId).toBe("metals");
     expect(ret?.recommendedWorksBatches).toBe(2);
-    expect(ret?.recommendedWorksSummary).toBe("Mill +360cr before works fee @ Works (2x metals)");
+    expect(ret?.recommendedWorksSummary).toBe("Mill +840cr before works fee @ Works (2x metals)");
     expect(ret?.recommendedWorksCommand).toBe("+works/quote metals 2");
   });
 });

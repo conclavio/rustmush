@@ -566,18 +566,18 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     // isidis) and dynamic dock target
     expect(CORRIDOR_DESTINATIONS.map((d) => d.id)).toEqual([
       "ceres",
-      "stickney",
-      "luna",
       "deimos",
+      "isidis",
+      "luna",
+      "stickney",
       "titan",
-      "commons",
-      "kerwan",
       "ahuna",
+      "commons",
       "juling",
+      "kerwan",
       "occator",
       "rheasilvia",
       "urvara",
-      "isidis",
     ]);
     expect(resolveDynamicDockTarget({ cockpitSiteId: "stickney_yards" })).toBe("stickney");
     expect(resolveDynamicDockTarget({ stationPackId: "neighborhood.aitken_highport" })).toBe("luna");
@@ -6228,7 +6228,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(stickneyPayout).toEqual({
       destLabel: "Stickney Yards",
       totalTonnes: 40,
-      estGrossMinor: 990000,
+      estGrossMinor: 1040000,
       itemSummary: "30t Metals + 10t Water Ice",
     });
     expect(
@@ -6249,7 +6249,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     ).toEqual({
       destLabel: "Ceres Freeport",
       totalTonnes: 15,
-      estGrossMinor: 825000,
+      estGrossMinor: 860000,
       itemSummary: "10t Yard Fittings + 5t Alloys",
     });
 
@@ -6328,7 +6328,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await vi.dynamicImportSettled();
 
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~9900cr (cost unknown) at Stickney Yards");
+    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~10400cr (cost unknown) at Stickney Yards");
 
     const resupplyBtn = screen.getByRole("button", { name: /Step Ashore to Resupply \(\+ship\/leave\)/i });
     await fireEvent.click(resupplyBtn);
@@ -7030,7 +7030,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const readyDepartBtn = screen.getByRole("button", { name: /Depart → Stickney Yards/i });
     expect(readyDepartBtn.getAttribute("data-tone")).not.toBe("ready");
 
-    // 3. Loaded with 30t Metals + 10t Water Ice -> Ready pill shows Cargo ~9900cr
+    // 3. Loaded with 30t Metals + 10t Water Ice -> Ready pill shows Cargo ~10400cr
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "ceres",
@@ -7058,7 +7058,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const loadedReadyPill = screen.getByRole("status", { name: "live route fuel preflight" });
-    expect(loadedReadyPill.textContent).toContain("Cargo ~9900cr");
+    expect(loadedReadyPill.textContent).toContain("Cargo ~10400cr");
     expect(loadedReadyPill.textContent).not.toContain("Hold empty");
 
     // 4. Transitioning under_way -> docked at Stickney suppresses outbound preflight and shows Arrival Payday handoff
@@ -7106,7 +7106,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.queryByRole("status", { name: "live route fuel preflight" })).toBeNull();
     const arrivalStrip = screen.getByRole("status", { name: "voyage arrival handoff" });
     expect(arrivalStrip.textContent).toContain("Docked at Stickney Yards");
-    expect(arrivalStrip.textContent).toContain("Sell 30t Metals + 10t Water Ice (~9900cr) ashore");
+    expect(arrivalStrip.textContent).toContain("Sell 30t Metals + 10t Water Ice (~10400cr) ashore");
     deck.unmount();
   });
 
@@ -7275,7 +7275,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 1. Orbital Cruise HUD shows hauling manifest payday + remaining fuel/stores
     const manifest = screen.getByLabelText("orbital transit manifest");
-    expect(manifest.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
+    expect(manifest.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~10400cr)");
     expect(manifest.textContent).toContain("Fuel 38t · Stores 9d");
 
     // 2. Switching to Bridge Interior keeps Orbital Cruise View button + shows live cabin transit status pill
@@ -7285,12 +7285,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const cabinPill = screen.getByRole("status", { name: "cabin transit status" });
     expect(cabinPill.textContent).toContain("Flip turnover 50%");
     expect(cabinPill.textContent).toContain("→ Stickney Yards");
-    expect(cabinPill.textContent).toContain("Cargo ~9900cr");
+    expect(cabinPill.textContent).toContain("Cargo ~10400cr");
 
-    // 3. Seating at Bridge Visor includes Cargo ~9900cr in visor title bar
+    // 3. Seating at Bridge Visor includes Cargo ~10400cr in visor title bar
     app.tacsim.seatedAtBridgeHelm = true;
     await tick();
-    expect(deck.container.querySelector(".visor-title")?.textContent).toContain("Cargo ~9900cr");
+    expect(deck.container.querySelector(".visor-title")?.textContent).toContain("Cargo ~10400cr");
     deck.unmount();
   });
 
@@ -7539,7 +7539,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(readyStrip.textContent).toContain("Fuel 55/50t");
     expect(readyStrip.textContent).toContain("Stores 10/5d");
     expect(readyStrip.textContent).toContain("~4h 08m real");
-    expect(readyStrip.textContent).toContain("Cargo ~9900cr");
+    expect(readyStrip.textContent).toContain("Cargo ~10400cr");
 
     await fireEvent.click(screen.getByRole("button", { name: /Board Ship \(\+ship\/board\)/i }));
     expect(cmds).toContain("+ship/board");
@@ -7603,7 +7603,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.chart.applyKeyframe(realSkyChart);
     app.tacsim.selectedDestination = "stickney";
 
-    // 1. Docked at Stickney carrying 30t Metals + 10t Water Ice -> Airlock & Bridge show emerald Step Ashore — Sell ~9900cr
+    // 1. Docked at Stickney carrying 30t Metals + 10t Water Ice -> Airlock & Bridge show emerald Step Ashore — Sell ~10400cr
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "",
@@ -7632,7 +7632,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
     await tick();
 
-    const sellAirlockBtn = screen.getByRole("button", { name: "Step Ashore — Sell ~9900cr" });
+    const sellAirlockBtn = screen.getByRole("button", { name: "Step Ashore — Sell ~10400cr" });
     expect(sellAirlockBtn.getAttribute("data-tone")).toBe("ready");
     await fireEvent.click(sellAirlockBtn);
     expect(cmds).toContain("+ship/leave");
@@ -7807,7 +7807,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.closeModal();
     await tick();
 
-    // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Sell ~9900cr ashore emits +ship/leave
+    // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Sell ~10400cr ashore emits +ship/leave
     app.tacsim.isAboardShip = true;
     app.tacsim.ambient.docked = true;
     app.tacsim.ambient.port = "stickney";
@@ -7838,7 +7838,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     const cueSell = screen.getByLabelText("minimap corridor status cue");
     expect(cueSell.classList.contains("ready")).toBe(true);
-    expect(cueSell.textContent).toContain("Sell ~9900cr ashore");
+    expect(cueSell.textContent).toContain("Sell ~10400cr ashore");
     await fireEvent.click(cueSell);
     expect(cmds).toContain("+ship/leave");
 
@@ -8012,7 +8012,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.activeModal).toBe("trade");
     app.tacsim.closeModal();
 
-    // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail → Stickney Yards (~4h 08m real) with Cargo ~9900cr
+    // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail → Stickney Yards (~4h 08m real) with Cargo ~10400cr
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "ceres",
@@ -8041,10 +8041,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sailEntry?.label).toContain("Sail → Stickney Yards (~4h 08m real)");
     expect(sailEntry?.questTone).not.toBe("ready");
     expect(sailEntry?.detail).toContain("Empty hull: Fuel");
-    expect(sailEntry?.detail).toContain("Cargo ~9900cr (30t Metals + 10t Water Ice)");
+    expect(sailEntry?.detail).toContain("Cargo ~10400cr (30t Metals + 10t Water Ice)");
     expect(sailEntry?.insert).toBe("+ship/plan stickney");
 
-    // 3. Docked aboard at Stickney Yards carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~9900cr
+    // 3. Docked aboard at Stickney Yards carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~10400cr
     app.tacsim.isAboardShip = true;
     app.tacsim.ambient.port = "stickney";
     app.tacsim.observePortTrade({
@@ -8072,7 +8072,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.paletteQuery("/sell");
     const sellAshore = app.paletteEntries.find((e) => e.questAction?.key === "corridor.sell_ashore");
     expect(sellAshore).toBeDefined();
-    expect(sellAshore?.label).toContain("Step Ashore — Sell ~9900cr");
+    expect(sellAshore?.label).toContain("Step Ashore — Sell ~10400cr");
     expect(sellAshore?.insert).toBe("+ship/leave");
 
     // 4. Under Way -> Voyage → Stickney Yards with hauling payout
@@ -8112,7 +8112,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const voyEntry = app.paletteEntries.find((e) => e.questAction?.key === "corridor.voyage");
     expect(voyEntry).toBeDefined();
     expect(voyEntry?.label).toContain("Voyage → Stickney Yards (35%");
-    expect(voyEntry?.detail).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
+    expect(voyEntry?.detail).toContain("Hauling 30t Metals + 10t Water Ice (~10400cr)");
     expect(voyEntry?.insert).toBe("+ship/orders");
   });
 
