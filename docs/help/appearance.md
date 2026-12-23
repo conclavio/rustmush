@@ -4,7 +4,7 @@ When someone types `look <your name>`, they read two parts:
 
   Maren -- Blue eyes, fair skin and black hair in dreadlocks. Wears a dark
   blue pressure suit and a backpack.
-  They move like someone who grew up without weight.
+  In their own words: Moves like someone who grew up without weight.
 
 The first part is one line that the game writes. It says what your saved look
 shows: the figure that people see in the web and Unity clients. The game makes

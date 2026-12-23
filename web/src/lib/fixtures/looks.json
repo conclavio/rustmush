@@ -127,7 +127,7 @@
     {
       "typed": "v1:a=astra;f=1;h=3;b=1;hc=8;ht=11;e=8;o=5;g=24;p=e87a2f;x=55eeff",
       "saved": "v1:a=astra;f=1;h=3;b=1;hc=8;ht=11;e=8;o=5;g=24;p=e87a2f;x=55eeff",
-      "line": "Starlit eyes, skin traced with glowing circuits and cyan hair in a high ponytail with violet tips and bangs. Wears an orange flight suit with cyan trim, a scarf and a head ornament.",
+      "line": "Starlit eyes, skin traced with glowing circuits and cyan hair in a high ponytail with bangs. Wears an orange flight suit with cyan trim, a scarf and a head ornament.",
       "picture": { "suit": "e87a2f", "trim": "55eeff", "hair": "2ad2e8", "tips": "9b48e8", "skin": "e2baa0", "eyes": "818cf8", "bangs": true, "gear": ["Scarf", "Head Ornament"] }
     },
     {

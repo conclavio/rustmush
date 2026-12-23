@@ -2724,7 +2724,14 @@ fn look_shows_the_games_line_above_the_players_own_text() {
     let hat = |to| Attr::text(to, GOD);
     engine.world.set_attr(nick, "hat", hat("red")).unwrap();
     let (lines, theirs) = look(&mut engine, "me");
-    assert_eq!(lines, ["Nick -- Wears a red hat.", "A scar on one cheek."]);
+    // The second starts with the game's words, so no text of a player's stands alone as a line.
+    assert_eq!(
+        lines,
+        [
+            "Nick -- Wears a red hat.",
+            "In their own words: A scar on one cheek."
+        ]
+    );
     assert_eq!(theirs, words("A scar on one cheek."));
     // It is made at each look, and is nowhere in the text that the player edits.
     engine.world.set_attr(nick, "hat", hat("blue")).unwrap();

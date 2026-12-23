@@ -50,7 +50,7 @@ note = "S1 (14-spatial-implementation-plan 3.1): the atlas views -- the viewer's
 name = "+avatar"
 category = "legacy-post-image"
 family = "tacsim.avatar"
-note = "Wave N character customizer (+avatar, +avatar/set <v1:...>, +avatar/reset): strictly validated bounded whole-document cosmetic avatar string (<=160 bytes, 6 playable PC archetypes, bounded part indices and hex colors) stored on the actor's own tacsim.avatar attribute and pushed to connected perceiving observers on the tacsim.avatar panel feed. Bare +avatar reads back both parts of what people read: the game's line about the look and the player's own description. Zero mechanical effect, zero authority or action-legality participation."
+note = "Wave N character customizer (+avatar, +avatar/set <v1:...>, +avatar/reset): strictly validated bounded whole-document cosmetic avatar string (<=160 bytes, 6 playable PC archetypes, bounded part indices and hex colors) stored on the actor's own tacsim:avatar attribute and pushed to connected perceiving observers on the tacsim.avatar panel feed. Bare +avatar reads back both parts of what people read: the game's line about the look and the player's own description. Zero mechanical effect, zero authority or action-legality participation."
 
 [[handler]]
 name = "+bay"

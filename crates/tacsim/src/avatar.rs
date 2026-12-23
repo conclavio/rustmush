@@ -1,7 +1,7 @@
 //! **Server-synced 3D character avatar customization** (`+avatar`, `tacsim.avatar`).
 //!
 //! Stores each player's compact, validated appearance spec on their character
-//! object (`tacsim.avatar`) so their chosen archetype, face, hairstyle, hair
+//! object (`tacsim:avatar`) so their chosen archetype, face, hairstyle, hair
 //! color, eyes, outfit palette, gear toggles, and suit trim colors persist
 //! across sessions and are visible to other players in both Unity and Web 3D
 //! clients.
@@ -41,10 +41,11 @@ use mush_proto::{OutputEvent, PanelFrameKind, RichText};
 use serde_json::{Map, Value, json};
 use smol_str::SmolStr;
 
-/// Character attribute holding the validated canonical `v1:...` avatar spec.
-/// Private, with everything that reads it, so that no NPC and no rule can take a
-/// look as evidence.
-const AVATAR_ATTR: &str = "tacsim.avatar";
+/// Character attribute holding the validated canonical `v1:...` avatar spec. It
+/// is in the game's own namespace, so that no lock can take a look as evidence,
+/// and no script either, but for an owner who may examine the player. The name is
+/// private, with everything here that reads it.
+const AVATAR_ATTR: &str = "tacsim:avatar";
 
 /// Panel feed carrying room occupant avatar profiles (keyframe on subscribe,
 /// delta on `+avatar/set`, `+avatar/reset`, and player room entry).
@@ -556,7 +557,9 @@ impl AvatarSpec {
         };
         let style = styles.get(usize::from(self.hair)).unwrap_or(&"");
         let mut with = Vec::new();
-        if self.hair_tip > 0 && self.hair_tip - 1 != self.hair_color {
+        // The hair of the two flight suits has one color in Unity.
+        let tips_show = !matches!(self.archetype, A::Astra | A::Celeste);
+        if tips_show && self.hair_tip > 0 && self.hair_tip - 1 != self.hair_color {
             with.push(format!("{} tips", color(self.hair_tip - 1)));
         }
         if self.bangs_show() {
@@ -1155,7 +1158,10 @@ mod tests {
             assert_eq!(told, [format!("Look saved. People now read first: {line}")]);
             assert_eq!(
                 seen(&mut tw),
-                [format!("Alice -- {line}").as_str(), "A scar on one cheek."]
+                [
+                    format!("Alice -- {line}").as_str(),
+                    "In their own words: A scar on one cheek."
+                ]
             );
         }
 
@@ -1166,6 +1172,26 @@ mod tests {
                 .expect("attr");
             assert_eq!(seen(&mut tw), ["Alice -- A scar on one cheek."]);
             assert!(read_avatar_spec(tw.world(), alice).is_none());
+        }
+    }
+
+    /// No rule takes a look as evidence (Q-53-18): a lock that names it opens for nobody, and does
+    /// not tell whether there is one.
+    #[test]
+    fn no_lock_reads_a_look() {
+        use mush_core::lock::{MAX_LOCK_DEPTH, eval_lock, parse_lock};
+        let mut tw = boot_avatar_world();
+        let [alice, bob] = ["Alice", "Bob"].map(|name| tw.spawn_player(name));
+        tw.run(alice, "+avatar/set v1:a=astra");
+        assert!(read_look(tw.world(), alice).is_some());
+        for key in ["*a=astra*", "*"].map(|glob| format!("{AVATAR_ATTR}:{glob}")) {
+            for key in [format!("!{key}"), key] {
+                let lock = parse_lock(&key, |_| None).expect("a key");
+                for who in [alice, bob] {
+                    let opens = eval_lock(tw.world(), &lock, who, MAX_LOCK_DEPTH);
+                    assert!(!opens, "{key} for {who}");
+                }
+            }
         }
     }
 

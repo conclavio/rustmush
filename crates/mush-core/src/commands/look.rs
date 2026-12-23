@@ -146,8 +146,9 @@ fn look_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// Show one object to a looker: rooms render as a full [`mush_proto::RoomView`];
 /// everything else shows its desc plus (for non-`OPAQUE` **things**)
 /// contents. A player with a saved look shows the game's line about it first
-/// ([`appearance_line`]), and the desc they wrote on a line of its own below,
-/// marked as their words. An actor's carry is private — `look <player>` never lists
+/// ([`appearance_line`]), and the desc they wrote on a line of its own below.
+/// That line starts with the game's words, or a player could write one that
+/// reads as the game's. An actor's carry is private — `look <player>` never lists
 /// another character's inventory unless the looker controls them
 /// (`inventory` is how you see your own).
 fn look_at(
@@ -168,7 +169,7 @@ fn look_at(
     if let Some(line) = appearance_line(reg, w, target, lens) {
         out.to_actor(looker, OutputEvent::Sys(head.text(line)));
         if let Some(desc) = desc {
-            out.player_text_to_actor(looker, "system", "", &desc, "");
+            out.player_text_to_actor(looker, "system", "In their own words: ", &desc, "");
         }
     } else {
         let desc = desc.unwrap_or_else(|| "You see nothing special.".to_string());
