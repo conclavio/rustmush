@@ -18405,6 +18405,18 @@ namespace TacSim.UI
             return plan;
         }
 
+        /// <summary>
+        /// What one `+market/buy` gets of <paramref name="qty"/> units: it takes one seller, the cheapest that has the whole
+        /// amount (`crates/mush-market/src/buy.rs`), so it can ask for no more than one of them has. Null when nobody sells it.
+        /// </summary>
+        private static PricedUnits? OneSellerBuy(List<PricedUnits> asks, int qty)
+        {
+            if (asks.Count == 0) return null;
+            int most = 0;
+            foreach (var ask in asks) most = Math.Max(most, Math.Min(qty, ask.Quantity));
+            return new PricedUnits(asks.Find(ask => ask.Quantity >= most).UnitMinor, most);
+        }
+
         public static FuelBunkeringPlan BuildFuelBunkeringAdvisor(TacSimTradeAndShipState trade)
         {
             if (trade != null && trade.HasNoShip)
@@ -18430,11 +18442,10 @@ namespace TacSim.UI
             // aboard, the exchange is not read.
             var fuelAsks = AsksHere(trade, "propellant");
             var storesAsks = AsksHere(trade, "provisions");
-            // What the asks here have of the need, and what that comes to (53a B-041).
-            long fuelFillMinor = PricedUnits.PriceFromBook(fuelAsks, fuelMissT, out int fuelFillT);
-            long storesFillMinor = PricedUnits.PriceFromBook(storesAsks, storesMiss, out int storesFill);
-            long? fuelHere = fuelFillT > 0 ? TacSimTradeAndShipState.RoundHalfUp(fuelFillMinor / (double)fuelFillT)
-                : fuelAsks.Count > 0 ? fuelAsks[0].UnitMinor : (long?)null;
+            var fuelBuy = OneSellerBuy(fuelAsks, fuelMissT);
+            var storesBuy = OneSellerBuy(storesAsks, storesMiss);
+            long? fuelHere = fuelBuy?.UnitMinor;
+            PricedUnits.PriceFromBook(fuelAsks, fuelMissT, out int fuelOnSaleT);
             bool atExchange = !string.IsNullOrEmpty(trade?.ActiveVenue);
             const string notRead = "The prices here are not read: only a port's exchange shows them.";
             var fuelElsewhere = OtherPortsSelling(trade, "propellant");
@@ -18450,8 +18461,8 @@ namespace TacSim.UI
                     : " No bulletin names a port that sells it.");
             string storesNote = storesMiss == 0
                 ? string.Empty
-                : (storesAsks.Count > 0
-                    ? $"Stores need {storesMiss} crew-days ({FormatMinorCreditsCompact(storesFillMinor)}{(storesFill < storesMiss ? $" for the {storesFill} sold here" : string.Empty)})."
+                : (storesBuy is { } stores
+                    ? $"Stores need {storesMiss} crew-days ({FormatMinorCreditsCompact(stores.Quantity * stores.UnitMinor)}{(stores.Quantity < storesMiss ? $" for {stores.Quantity}, the most that one seller here has" : string.Empty)})."
                     : (atExchange
                         ? NotHere("No stores are sold here.", WhereSold(trade, OtherPortsSelling(trade, "provisions")), "day")
                         : notRead));
@@ -18459,7 +18470,8 @@ namespace TacSim.UI
             string verdict;
             string verdictLabel;
             string fuelNote;
-            int buyFuelQty = fuelFillT;
+            int buyFuelQty = fuelBuy?.Quantity ?? 0;
+            string orderT = $"{buyFuelQty}t ({FormatMinorCreditsCompact(buyFuelQty * (fuelHere ?? 0L))}{(buyFuelQty < fuelOnSaleT ? ", the most that one seller here has" : string.Empty)})";
             var fuelPort = cheaper;
             if (fuelMissT == 0)
             {
@@ -18481,11 +18493,18 @@ namespace TacSim.UI
                 verdictLabel = "No Fuel Here";
                 fuelNote = NotHere("No fuel is sold here.", fuelPort, "t");
             }
+            else if (fuelOnSaleT < fuelMissT)
+            {
+                fuelPort = cheaper ?? WhereSold(trade, fuelElsewhere);
+                verdict = "part_here";
+                verdictLabel = $"Only {fuelOnSaleT}t Here";
+                fuelNote = NotHere($"Of the {fuelMissT}t missing, only {fuelOnSaleT}t is sold here. One order takes {orderT}.", fuelPort, "t");
+            }
             else if (markupPct <= 10)
             {
                 verdict = "bunker_now";
                 verdictLabel = "Bunker Full Here";
-                fuelNote = $"Cheap local propellant ({FormatMinorCreditsCompact(fuelHere.Value)}/t) — top up {(buyFuelQty < fuelMissT ? "the" : "all")} {buyFuelQty}t{(buyFuelQty < fuelMissT ? " sold here" : string.Empty)} ({FormatMinorCreditsCompact(fuelFillMinor)}) before sailing.";
+                fuelNote = $"Cheap local propellant ({FormatMinorCreditsCompact(fuelHere.Value)}/t) — top up {(buyFuelQty < fuelMissT ? string.Empty : "all ")}{orderT} before sailing.";
             }
             else if (markupPct > 25 && CorridorVenueWordSet.Contains(cheaper.PortId))
             {
@@ -18498,11 +18517,11 @@ namespace TacSim.UI
             {
                 verdict = "fair_local";
                 verdictLabel = "Fair Fuel Price";
-                fuelNote = $"Local propellant {FormatMinorCreditsCompact(fuelHere.Value)}/t (+{markupPct}% vs {cheaper.PortName}) — fill {buyFuelQty}t ({FormatMinorCreditsCompact(fuelFillMinor)}).";
+                fuelNote = $"Local propellant {FormatMinorCreditsCompact(fuelHere.Value)}/t (+{markupPct}% vs {cheaper.PortName}) — fill {orderT}.";
             }
 
             string buyFuel = buyFuelQty > 0 ? $"+market/buy propellant {buyFuelQty}" : string.Empty;
-            string buyStores = storesFill > 0 ? $"+market/buy provisions {storesFill}" : string.Empty;
+            string buyStores = storesBuy?.Quantity > 0 ? $"+market/buy provisions {storesBuy.Value.Quantity}" : string.Empty;
             var notes = new List<string> { fuelNote };
             if (storesNote.Length > 0 && storesNote != fuelNote) notes.Add(storesNote);
             if (!atExchange && buyFuel.Length + buyStores.Length > 0) notes.Add("The exchange that sells it is ashore.");

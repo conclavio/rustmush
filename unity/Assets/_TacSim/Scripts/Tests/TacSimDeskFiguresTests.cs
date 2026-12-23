@@ -434,8 +434,27 @@ namespace TacSim.Tests
                 "stickney", listings: listings, bulletins: $@"""propellant"": [{elsewhere}]",
                 stowage: @"""tank_kg"": 20000, ""tank_limit_kg"": 80000, ""stores_days"": 120, ""stores_limit_days"": 120,"));
             string plenty = Listing(1, "ask", "propellant", 500, 6000L);
-            StringAssert.Contains("all 60t (3,541cr)", Fuel(Listing(2, "ask", "propellant", 1, 100L) + "," + plenty).AdvisoryNote, "B-041");
-            Assert.AreEqual("+market/buy propellant 5", Fuel(Listing(1, "ask", "propellant", 5, 6000L)).BuyFuelCommand, "B-041: only what is for sale");
+            // The order takes the cheapest seller that has all of it, so the tonne at 1 cr is no part of the price.
+            StringAssert.Contains("No one seller here has {amount} {name}", ShippedLane.Rust("mush-market/src/buy.rs"));
+            var mixed = Fuel(Listing(2, "ask", "propellant", 1, 100L) + "," + plenty);
+            Assert.AreEqual(("bunker_now", "+market/buy propellant 60"), (mixed.Verdict, mixed.BuyFuelCommand), "B-041");
+            StringAssert.Contains("all 60t (3,600cr)", mixed.AdvisoryNote, "B-041");
+            // It asks for no more than one seller has.
+            var halves = Fuel(Listing(1, "ask", "propellant", 30, 6000L) + "," + Listing(2, "ask", "propellant", 31, 6100L));
+            Assert.AreEqual(("bunker_now", "+market/buy propellant 31"), (halves.Verdict, halves.BuyFuelCommand), "B-041");
+            StringAssert.Contains("top up 31t (1,891cr, the most that one seller here has)", halves.AdvisoryNote, "B-041");
+            var part = Fuel(Listing(1, "ask", "propellant", 1, 100L) + "," + Listing(2, "ask", "propellant", 30, 6000L), AskAt("ceres", 4000L, 500));
+            Assert.AreEqual(("part_here", "Only 31t Here", "+market/buy propellant 30"), (part.Verdict, part.VerdictLabel, part.BuyFuelCommand), "B-041");
+            Assert.AreEqual(
+                "Of the 60t missing, only 31t is sold here. One order takes 30t (1,800cr, the most that one seller here has). ceres asks 40cr/t.",
+                part.AdvisoryNote, "B-041");
+            // One tonne at 1 cr does not fill the tank.
+            Assert.AreEqual("Only 1t Here", Fuel(Listing(1, "ask", "propellant", 1, 100L), AskAt("ceres", 4000L, 500)).VerdictLabel, "B-041");
+            var stores = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Trade("stickney",
+                listings: Listing(1, "ask", "provisions", 1, 100L) + "," + Listing(2, "ask", "provisions", 90, 1000L),
+                stowage: @"""tank_kg"": 80000, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120,"));
+            Assert.AreEqual("+market/buy provisions 90", stores.BuyStoresCommand, "B-041");
+            StringAssert.Contains("Stores need 120 crew-days (900cr for 90, the most that one seller here has).", stores.AdvisoryNote, "B-041");
             // Another port's tonne at 1 cr is no cheaper place to fill 60 t.
             var tonne = Fuel(plenty, AskAt("ceres", 100L, 1));
             Assert.AreEqual(("bunker_now", 0L), (tonne.Verdict, tonne.FuelFillSavingsMinor), "B-041");

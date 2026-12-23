@@ -21405,6 +21405,7 @@ export type FuelBunkeringVerdict =
   | "stores_short"
   | "not_sold_here"
   | "not_read"
+  | "part_here"
   | "bunker_now"
   | "buy_minimum_only"
   | "fair_local";
@@ -21451,6 +21452,16 @@ function whereSold(trade: TradeAnalyzerSnapshotLike | null | undefined, ports: r
   return ports.find((q) => trade?.clearedVenues?.includes(q.portId)) ?? ports[0] ?? null;
 }
 
+/**
+ * What one `+market/buy` gets of `qty` units: it takes one seller, the cheapest that has the whole amount
+ * (`crates/mush-market/src/buy.rs`), so it can ask for no more than one of them has. Null when nobody sells it.
+ */
+function oneSellerBuy(asks: readonly PricedUnits[], qty: number): PricedUnits | null {
+  const most = Math.min(qty, Math.max(0, ...asks.map((ask) => ask.qty)));
+  const seller = asks.find((ask) => ask.qty >= most);
+  return seller ? { unitMinor: seller.unitMinor, qty: most } : null;
+}
+
 export function buildFuelBunkeringAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): FuelBunkeringPlan {
@@ -21495,10 +21506,10 @@ export function buildFuelBunkeringAdvisor(
   // the exchange is not read.
   const fuelAsks = asksHere(trade, "propellant");
   const storesAsks = asksHere(trade, "provisions");
-  // What the asks here have of the need, and what that comes to (53a B-041).
-  const fuelFill = priceFromBook(fuelAsks, fuelMissingT);
-  const storesFill = priceFromBook(storesAsks, storesMissingDays);
-  const fuelHere = fuelFill.filledQty > 0 ? Math.round(fuelFill.totalMinor / fuelFill.filledQty) : (fuelAsks[0]?.unitMinor ?? null);
+  const fuelBuy = oneSellerBuy(fuelAsks, fuelMissingT);
+  const storesBuy = oneSellerBuy(storesAsks, storesMissingDays);
+  const fuelHere = fuelBuy?.unitMinor ?? null;
+  const fuelOnSaleT = priceFromBook(fuelAsks, fuelMissingT).filledQty;
   const atExchange = Boolean(trade?.venueId);
   const notRead = "The prices here are not read: only a port's exchange shows them.";
   const fuelElsewhere = otherPortsSelling(trade, "propellant");
@@ -21512,8 +21523,8 @@ export function buildFuelBunkeringAdvisor(
   const storesNote =
     storesMissingDays === 0
       ? ""
-      : storesAsks.length > 0
-        ? `Stores need ${storesMissingDays} crew-days (${formatMinorCreditsCompact(storesFill.totalMinor)}${storesFill.filledQty < storesMissingDays ? ` for the ${storesFill.filledQty} sold here` : ""}).`
+      : storesBuy
+        ? `Stores need ${storesMissingDays} crew-days (${formatMinorCreditsCompact(storesBuy.qty * storesBuy.unitMinor)}${storesBuy.qty < storesMissingDays ? ` for ${storesBuy.qty}, the most that one seller here has` : ""}).`
         : atExchange
           ? notHere("No stores are sold here.", whereSold(trade, otherPortsSelling(trade, "provisions")), "day")
           : notRead;
@@ -21521,7 +21532,8 @@ export function buildFuelBunkeringAdvisor(
   let verdict: FuelBunkeringVerdict;
   let verdictLabel: string;
   let fuelNote: string;
-  let buyFuelQty = fuelFill.filledQty;
+  let buyFuelQty = fuelBuy?.qty ?? 0;
+  const orderT = `${buyFuelQty}t (${formatMinorCreditsCompact(buyFuelQty * (fuelHere ?? 0))}${buyFuelQty < fuelOnSaleT ? ", the most that one seller here has" : ""})`;
   let fuelPort: PortAsk | null = cheaper;
   if (fuelMissingT === 0) {
     fuelPort = null;
@@ -21537,10 +21549,15 @@ export function buildFuelBunkeringAdvisor(
     verdict = "not_sold_here";
     verdictLabel = "No Fuel Here";
     fuelNote = notHere("No fuel is sold here.", fuelPort, "t");
+  } else if (fuelOnSaleT < fuelMissingT) {
+    fuelPort = cheaper ?? whereSold(trade, fuelElsewhere);
+    verdict = "part_here";
+    verdictLabel = `Only ${fuelOnSaleT}t Here`;
+    fuelNote = notHere(`Of the ${fuelMissingT}t missing, only ${fuelOnSaleT}t is sold here. One order takes ${orderT}.`, fuelPort, "t");
   } else if (localFuelMarkupPct <= 10) {
     verdict = "bunker_now";
     verdictLabel = "Bunker Full Here";
-    fuelNote = `Cheap local propellant (${formatMinorCreditsCompact(fuelHere)}/t) — top up ${buyFuelQty < fuelMissingT ? "the" : "all"} ${buyFuelQty}t${buyFuelQty < fuelMissingT ? " sold here" : ""} (${formatMinorCreditsCompact(fuelFill.totalMinor)}) before sailing.`;
+    fuelNote = `Cheap local propellant (${formatMinorCreditsCompact(fuelHere)}/t) — top up ${buyFuelQty < fuelMissingT ? "" : "all "}${orderT} before sailing.`;
   } else if (localFuelMarkupPct > 25 && cheaper && CORRIDOR_VENUE_WORD_SET.has(cheaper.portId)) {
     verdict = "buy_minimum_only";
     verdictLabel = `Markup +${localFuelMarkupPct}% — Buy Min`;
@@ -21549,11 +21566,11 @@ export function buildFuelBunkeringAdvisor(
   } else {
     verdict = "fair_local";
     verdictLabel = "Fair Fuel Price";
-    fuelNote = `Local propellant ${formatMinorCreditsCompact(fuelHere)}/t (+${localFuelMarkupPct}% vs ${cheaper?.portName ?? "best"}) — fill ${buyFuelQty}t (${formatMinorCreditsCompact(fuelFill.totalMinor)}).`;
+    fuelNote = `Local propellant ${formatMinorCreditsCompact(fuelHere)}/t (+${localFuelMarkupPct}% vs ${cheaper?.portName ?? "best"}) — fill ${orderT}.`;
   }
 
   const buyFuelCommand = buyFuelQty > 0 ? `+market/buy propellant ${buyFuelQty}` : null;
-  const buyStoresCommand = storesFill.filledQty > 0 ? `+market/buy provisions ${storesFill.filledQty}` : null;
+  const buyStoresCommand = storesBuy && storesBuy.qty > 0 ? `+market/buy provisions ${storesBuy.qty}` : null;
   const ashore = !atExchange && (buyFuelCommand || buyStoresCommand) ? "The exchange that sells it is ashore." : "";
   return {
     fuelCurrentT,

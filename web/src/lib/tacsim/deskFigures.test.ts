@@ -552,9 +552,31 @@ describe("one cheap listing (B-041)", () => {
         marketBulletins: { byGood: { propellant: elsewhere } },
       } as Trade);
     const mixed = fuel([ask("propellant", 1, 100), ask("propellant", 500, 6_000)]);
-    expect(mixed.advisoryNote).toContain("all 60t (3,541cr)");
-    // Only what is for sale here is ordered.
-    expect(fuel([ask("propellant", 5, 6_000)])).toMatchObject({ buyFuelCommand: "+market/buy propellant 5" });
+    // The order takes the cheapest seller that has all of it, so the tonne at 1 cr is no part of the price.
+    expect(readFileSync(resolve(__dirname, "../../../../crates/mush-market/src/buy.rs"), "utf8")).toContain("No one seller here has {amount} {name}");
+    expect(mixed).toMatchObject({ verdict: "bunker_now", buyFuelCommand: "+market/buy propellant 60" });
+    expect(mixed.advisoryNote).toContain("all 60t (3,600cr)");
+    // It asks for no more than one seller has.
+    const halves = fuel([ask("propellant", 30, 6_000), ask("propellant", 31, 6_100)]);
+    expect(halves).toMatchObject({ verdict: "bunker_now", buyFuelCommand: "+market/buy propellant 31" });
+    expect(halves.advisoryNote).toContain("top up 31t (1,891cr, the most that one seller here has)");
+    const short = fuel([ask("propellant", 1, 100), ask("propellant", 30, 6_000)], [askQuote("ceres", 4_000, 500)]);
+    expect(short).toMatchObject({
+      verdict: "part_here", verdictLabel: "Only 31t Here", buyFuelCommand: "+market/buy propellant 30", planCheapestFuelPortCommand: "+ship/plan ceres",
+    });
+    expect(short.advisoryNote).toBe(
+      "Of the 60t missing, only 31t is sold here. One order takes 30t (1,800cr, the most that one seller here has). ceres asks 40cr/t.",
+    );
+    // One tonne at 1 cr does not fill the tank.
+    expect(fuel([ask("propellant", 1, 100)], [askQuote("ceres", 4_000, 500)])).toMatchObject({
+      verdict: "part_here", verdictLabel: "Only 1t Here", planCheapestFuelPortCommand: "+ship/plan ceres",
+    });
+    const stores = buildFuelBunkeringAdvisor({
+      venueId: "stickney", asks: [ask("provisions", 1, 100), ask("provisions", 90, 1_000)],
+      stowage: { propellantKg: 80_000, propellantMaxKg: 80_000, provisionsCrewDays: 0, provisionsMaxCrewDays: 120 },
+    } as Trade);
+    expect(stores.buyStoresCommand).toBe("+market/buy provisions 90");
+    expect(stores.advisoryNote).toContain("Stores need 120 crew-days (900cr for 90, the most that one seller here has).");
     // Another port's tonne at 1 cr is no cheaper place to fill 60 t.
     expect(fuel([ask("propellant", 500, 6_000)], [askQuote("ceres", 100, 1)])).toMatchObject({ verdict: "bunker_now", fuelFillSavingsMinor: 0 });
     expect(fuel([ask("propellant", 500, 6_000)], [askQuote("ceres", 4_000, 500)])).toMatchObject({ localFuelMarkupPct: 50, fuelFillSavingsMinor: 120_000 });
