@@ -2,7 +2,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import type { JsonValue } from "$lib/proto";
+import { computeSha256Hex } from "$lib/content/workspace-pr";
 import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
+
+/** The text of a blob; the one of jsdom has no `text()`. */
+function textOf(blob: Blob): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsText(blob);
+  });
+}
 
 describe("WorkspacePrDrawer component", () => {
   it("displays staged files, unified JSON diff, and triggers batch Check & Sign All", async () => {
@@ -282,6 +292,47 @@ describe("WorkspacePrDrawer component", () => {
     expect(submitted.files.map((f: { path: string }) => f.path)).toEqual([
       "crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
       "crates/tacsim/content/atlas/neighborhood.ceres_freeport-v4.json",
+    ]);
+  });
+
+  it("53a B-044: the downloaded bundle says what each edit started from", async () => {
+    const bundles: Blob[] = [];
+    vi.stubGlobal("URL", Object.assign(URL, {
+      createObjectURL: (blob: Blob) => `blob:${bundles.push(blob)}`,
+      revokeObjectURL: () => {},
+    }));
+    const { getByRole, findByText } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles: [
+          {
+            id: "tacsim.pack.dray",
+            repoPath: "units/dray.json",
+            baselineDoc: { label: "Dray" },
+            currentDoc: { label: "Dray Mk2" },
+            checked: true,
+            digest: "abcdef0123456789",
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+        ],
+        onCheckAll: vi.fn(),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+      },
+    });
+    await fireEvent.click(getByRole("button", { name: "Download PR Bundle" }));
+    await findByText(/Downloaded content-studio-pr-bundle\.json \(1 file\(s\)\)\. Put it at the root of a checkout/);
+    expect(bundles).toHaveLength(1);
+    const { files } = JSON.parse(await textOf(bundles[0]!));
+    expect(files).toEqual([
+      {
+        path: "crates/tacsim/content/units/dray.json",
+        content: '{\n  "label": "Dray Mk2"\n}\n',
+        baseline_sha256: await computeSha256Hex('{"label":"Dray"}'),
+      },
     ]);
   });
 

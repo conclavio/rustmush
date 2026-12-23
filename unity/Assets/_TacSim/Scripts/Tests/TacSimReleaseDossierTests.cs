@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimReleaseDossierTests
     {
         [Test]
-        public void ReleaseDossier_EmitsManifestMarkdownAndOfflineScriptWithChecksums()
+        public void ReleaseDossier_EmitsManifestAndMarkdownWithChecksums()
         {
             Assert.AreEqual("811c9dc5", TacSimReleaseDossierModel.ComputeFnv1a32Hex(""));
             Assert.AreEqual("135d3bcb", TacSimReleaseDossierModel.ComputeFnv1a32Hex("TacSim 2350 Content Studio — UTF-8 ok"));
@@ -63,7 +63,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, dossier.HistoricalSnapshotsCount);
             Assert.AreEqual(0, dossier.BlockerReasons.Count);
             Assert.That(dossier.ReleaseNotesMarkdown, Does.Contain("Payload Checksums (FNV-1a 32-bit)"));
-            Assert.That(dossier.OfflineApplyScript, Does.Contain("apply-content-dossier.mjs"));
         }
 
         [Test]

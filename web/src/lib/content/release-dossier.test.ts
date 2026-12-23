@@ -15,7 +15,7 @@ describe("release-dossier", () => {
     expect(computeFnv1a32Hex("TacSim 2350 Content Studio — UTF-8 ok")).toBe("135d3bcb");
   });
 
-  it("exports unified Audit Manifest JSON, Release Notes Markdown, and checksum-verified offline apply script with historical snapshots", () => {
+  it("exports unified Audit Manifest JSON and Release Notes Markdown with checksums and historical snapshots", () => {
     const baseRegion = {
       manifest: { id: "region.vesta_ridge", kind: "atlas_region", version: 2, requires: [] },
       entries: {
@@ -78,8 +78,6 @@ describe("release-dossier", () => {
     expect(manifest.files).toHaveLength(2);
     expect(dossier.releaseNotesMarkdown).toContain("Payload Checksums (FNV-1a 32-bit)");
     expect(dossier.releaseNotesMarkdown).toContain(dossier.files[0]!.fnv1a32);
-    expect(dossier.offlineApplyScript).toContain("apply-content-dossier.mjs");
-    expect(dossier.offlineApplyScript).toContain(dossier.files[1]!.fnv1a32);
   });
 
   it("blocks release dossier when 31-domain errors or empty workspace exist", () => {

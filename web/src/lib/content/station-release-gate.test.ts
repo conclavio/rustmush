@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
+import { buildEffectiveWorkspaceCatalog } from "./staged-catalog-overlay";
 import type { CatalogData, PortCatalogEntry } from "./store";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import {
@@ -161,7 +162,7 @@ function makeBrokenPortCatalog(): CatalogData {
 }
 
 describe("station-release-gate", () => {
-  it("flags all broken multi-pillar defects and heals to Grade A idempotently in one click", () => {
+  it("flags all broken multi-pillar defects and heals all but the missing words, idempotently, in one click", () => {
     const doc = makeBrokenStationDoc();
     const cat = makeBrokenPortCatalog();
 
@@ -181,10 +182,22 @@ describe("station-release-gate", () => {
     expect(healed.walkabilityFixes).toBeGreaterThan(0);
     expect(healed.proseFixes).toBeGreaterThan(0);
     expect(healed.detailFixes).toBeGreaterThan(0);
-    expect(healed.reportAfter.errorCount).toBe(0);
-    expect(healed.reportAfter.readyForRelease).toBe(true);
-    expect(healed.reportAfter.grade).toBe("A");
-    expect(healed.reportAfter.readinessScore).toBeGreaterThanOrEqual(90);
+    // The market's description is short and it has no short description. Those are the author's to write (B-055).
+    const left = healed.reportAfter.findings.filter((f) => f.severity === "error");
+    expect(left).toMatchObject([{ code: "DETAIL_READINESS_ERROR", focusId: "room.overlap_shop", autoFixable: false }]);
+    expect(healed.doc).toMatchObject({
+      entries: { "room.overlap_shop": { def: { desc: "Tiny.", short_desc: "", details: {} } } },
+    });
+    const proseOf = (report: typeof before) =>
+      report.findings.filter((f) => f.pillar === "prose").map((f) => `${f.code} ${f.autoFixable}`);
+    expect(proseOf(before)).toEqual(["PROSE_LINT_ERROR true", "PROSE_LINT_WARNING false"]);
+    expect(proseOf(healed.reportAfter)).toEqual(["PROSE_LINT_WARNING false"]);
+    const blank = structuredClone(healed.doc) as { entries: Record<string, { def: { desc: string } }> };
+    blank.entries["room.overlap_shop"]!.def.desc = "";
+    expect(proseOf(analyzeStationReleaseGate(blank as unknown as JsonValue, cat))).toEqual(["PROSE_LINT_ERROR false"]);
+
+    // The scores are advice: no letter, and only the server's Check says what can go live (B-154).
+    expect(healed.summary).toMatch(/advice score \d+% -> \d+%\.$/);
 
     // Strictly idempotent on second pass
     const second = healStationReleaseGateFull(healed.doc, cat);
@@ -234,7 +247,7 @@ describe("station-release-gate", () => {
     expect(healed.bootstrappedEmptyStation).toBe(true);
     expect(healed.reportAfter.roomCount).toBe(1);
     expect(healed.reportAfter.readinessScore).toBe(100);
-    expect(healed.reportAfter.grade).toBe("A");
+    expect(healed.reportAfter.nextPriorityAction).toContain("The server's Check decides");
     expect(healed.reportAfter.readyForRelease).toBe(true);
 
     expect(healStationReleaseGateFull(healed.doc, null).healed).toBe(false);
@@ -399,6 +412,42 @@ describe("station-release-gate", () => {
     expect(empty.portfolioScore).toBe(0);
     expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_STATION_PORTFOLIO"]);
+  });
+
+  it("looks a station or a cast that is not among the files up in the catalog (B-172)", () => {
+    const pack = (repoPath: string) => {
+      const doc = JSON.parse(readFileSync(resolve(process.cwd(), "../crates/tacsim/content", repoPath), "utf8"));
+      return { id: String(doc.manifest.id), packId: repoPath, repoPath, baselineDoc: doc, currentDoc: doc, doc };
+    };
+    const ceres = pack("atlas/neighborhood.ceres_freeport.json");
+    const stickney = pack("atlas/neighborhood.stickney_yards.json");
+    const ceresCast = pack("cast/ceres_freeport.json");
+    const stickneyCast = pack("cast/stickney_yards.json");
+    const live = buildEffectiveWorkspaceCatalog([ceres, stickney, ceresCast, stickneyCast], null).catalog;
+    const audit = (inputs: StationPortfolioPackInput[], catalog: CatalogData | null) => {
+      const rep = auditCatalogStationPortfolioMatrix(inputs, catalog);
+      return { ...rep, codes: rep.findings.map((f) => f.code) };
+    };
+
+    // The cast stands in the shipped yards, and the shipped Ceres cast stands in the open Freeport.
+    const both = audit([ceres, stickneyCast], live);
+    expect(both).toMatchObject({ codes: [], orphanNpcCount: 0, uncheckedNpcCount: 0, populatedHubCount: 1 });
+    expect(both.placedNpcCount).toBe(both.totalNpcs);
+    expect(audit([ceres], live).codes).toEqual([]);
+    expect(audit([stickneyCast], live).codes).toEqual([]);
+
+    // A station or a room that nobody has is still an error.
+    const lost = structuredClone(stickneyCast.doc);
+    const [first, second] = Object.keys(lost.entries).filter((id) => lost.entries[id].kind === "npc");
+    lost.entries[first!].def.room_pack = "neighborhood.stickney_yrads";
+    lost.entries[second!].def.room = "room.gone";
+    expect(audit([ceres, { packId: "lost", doc: lost }], live).codes).toEqual(["ORPHAN_NPC_ROOM_ID", "ORPHAN_NPC_STATION_PACK"]);
+
+    // Without a catalog the yards may exist, so their cast is not checked.
+    const offline = audit([ceres, stickneyCast], null);
+    expect(offline).toMatchObject({ orphanNpcCount: 0, uncheckedNpcCount: offline.totalNpcs });
+    expect(offline.codes).not.toContain("ORPHAN_NPC_STATION_PACK");
+    expect(offline.summary).toContain(`(${offline.totalNpcs} not checked)`);
   });
 
   it("B-380: the healer keeps an exit to Limbo, one with the pack's own prefix and one to a room that is not there", () => {
