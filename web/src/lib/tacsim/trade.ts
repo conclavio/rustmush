@@ -5276,7 +5276,6 @@ export function evaluateOrbitalOreHoldReturn(
     ice_ore: { batchOreT: 20, recipeId: "volatiles", outputSlug: "volatiles", yieldT: 8, refMinor: 12_000 },
     carbon_ore: { batchOreT: 5, recipeId: "carbon_feedstock", outputSlug: "carbon_feedstock", yieldT: 4, refMinor: 11_000 },
   };
-  let refinedTotalMinor = 0;
   let hasCraftableMillBatch = false;
   let topRecipeId: string | null = null;
   let topRecipeBatches = 0;
@@ -5295,37 +5294,27 @@ export function evaluateOrbitalOreHoldReturn(
     const rawInfo = ORE_DISPLAY_NAMES[slug] ?? { label: titleCaseGoodSlug(slug), refMinor: 5_000 };
     const rawAllValue = bestSaleValueMinor(slug, qty, rawInfo.refMinor);
     const rule = MILLING_RULES[slug];
-    if (!rule) {
-      refinedTotalMinor += rawAllValue;
-      continue;
-    }
+    if (!rule) continue;
     const batches = Math.min(99, Math.floor(qty / rule.batchOreT));
-    if (batches < 1) {
-      refinedTotalMinor += rawAllValue;
-      continue;
-    }
+    if (batches < 1) continue;
     hasCraftableMillBatch = true;
     const remainderOre = qty - batches * rule.batchOreT;
     const milledValue =
       bestSaleValueMinor(rule.outputSlug, batches * rule.yieldT, rule.refMinor) +
       bestSaleValueMinor(slug, remainderOre, rawInfo.refMinor);
     const uplift = milledValue - rawAllValue;
-    if (uplift > 0) {
-      refinedTotalMinor += milledValue;
-      if (uplift > topRecipeUpliftMinor) {
-        topRecipeUpliftMinor = uplift;
-        topRecipeId = rule.recipeId;
-        topRecipeBatches = batches;
-      }
-    } else {
-      refinedTotalMinor += rawAllValue;
+    if (uplift > topRecipeUpliftMinor) {
+      topRecipeUpliftMinor = uplift;
+      topRecipeId = rule.recipeId;
+      topRecipeBatches = batches;
     }
   }
 
-  const refinedEstGrossMinor = Math.max(bestGross, refinedTotalMinor);
-  const refinedUpliftMinor = Math.max(0, refinedEstGrossMinor - bestGross);
-  const recommendedWorksRecipeId = refinedUpliftMinor > 0 ? topRecipeId : null;
-  const recommendedWorksBatches = refinedUpliftMinor > 0 ? topRecipeBatches : 0;
+  // What the named recipe adds, and not what the other ores bring at another port (53a B-334).
+  const refinedUpliftMinor = topRecipeUpliftMinor;
+  const refinedEstGrossMinor = bestGross + refinedUpliftMinor;
+  const recommendedWorksRecipeId = topRecipeId;
+  const recommendedWorksBatches = topRecipeBatches;
   const recommendedWorksSummary =
     refinedUpliftMinor > 0 && recommendedWorksRecipeId
       ? `Mill +${Math.round(refinedUpliftMinor / 100)}cr ${BEFORE_WORKS_FEE} @ Works (${recommendedWorksBatches}x ${recommendedWorksRecipeId})`
@@ -6127,13 +6116,13 @@ export function evaluateSailingPlanPnl(
   if (!orders || orders.length === 0) return null;
 
   let simPort = resolveCanonicalVenuePortId(trade?.venueId || trade?.hullPort || "");
-  const heldBySlug = new Map<string, number>();
+  // One hold through the whole plan: a buy adds to it and a sale takes from it (53a B-333).
+  const aboard = new Map<string, number>();
   for (const line of stowage?.cargoLines ?? []) {
     if (!line || line.qty <= 0) continue;
     const g = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
-    if (g) heldBySlug.set(g, (heldBySlug.get(g) ?? 0) + line.qty);
+    if (g) aboard.set(g, (aboard.get(g) ?? 0) + line.qty);
   }
-  const plannedBought = new Map<string, number>();
 
   let remainingLegs = 0;
   let buyLegs = 0;
@@ -6187,11 +6176,12 @@ export function evaluateSailingPlanPnl(
     const slug = canonicalCargoGoodSlug(goodTok);
     if (!slug || slug === "propellant" || slug === "provisions") continue;
 
+    const aboardQty = aboard.get(slug) ?? 0;
     let qty = 0;
     if (/^\d+$/.test(qtyTok)) {
       qty = Number(qtyTok);
     } else if (qtyTok === "all") {
-      qty = (heldBySlug.get(slug) ?? 0) + (plannedBought.get(slug) ?? 0);
+      qty = aboardQty;
     }
     if (!Number.isFinite(qty) || qty <= 0) continue;
 
@@ -6201,17 +6191,15 @@ export function evaluateSailingPlanPnl(
         buyLegs++;
         const boughtQty = Math.min(qty, ask.qty);
         estBuyOutlayMinor += ask.unitMinor * boughtQty;
-        plannedBought.set(slug, (plannedBought.get(slug) ?? 0) + boughtQty);
+        aboard.set(slug, aboardQty + boughtQty);
       }
     } else if (action === "sell") {
       const bid = resolveOrderPortBid(simPort, slug, trade, qty);
       if (bid.unitMinor > 0) {
         sellLegs++;
-        const cur = plannedBought.get(slug);
-        const aboardQty = cur === undefined ? qty : cur + (heldBySlug.get(slug) ?? 0);
         const soldQty = Math.min(qty, aboardQty, bid.qty);
         estSellRevenueMinor += bid.unitMinor * soldQty;
-        if (cur !== undefined) plannedBought.set(slug, Math.max(0, cur - soldQty));
+        aboard.set(slug, aboardQty - soldQty);
       }
     }
   }

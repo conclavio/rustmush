@@ -346,6 +346,54 @@ namespace TacSim.Tests
             StringAssert.Contains("Short 390cr", Summary(@"""balance_minor"": 1000, ""balance_text"": ""10.00cr"","));
         }
 
+        private static string BidAt(string port, long price, int qty) =>
+            $@"{{ ""venue"": ""{port}"", ""port_id"": ""{port}"", ""port_name"": ""{port}"", ""best_bid_minor"": {price}, ""best_bid_qty"": {qty}, ""is_current_port"": false }}";
+
+        [Test]
+        public void ASailingPlanSellsTheSameCargoOnce()
+        {
+            long Sales(int wanted, params string[] summaries)
+            {
+                var trade = Trade(hold: Lot("metals", 20), bulletins: $@"""metals"": [{BidAt("stickney", 28000L, wanted)}]");
+                var orders = summaries.Select(s => new TacSimTradeAndShipState.SailingOrderLegInput { Summary = s, PortLabel = "stickney" }).ToList();
+                Assert.IsTrue(trade.TryEvaluateSailingPlanPnl(orders, out var plan));
+                return plan.EstSellRevenueMinor;
+            }
+            Assert.AreEqual(560000L, Sales(4000, "sell metals, all"), "B-333");
+            Assert.AreEqual(560000L, Sales(4000, "sell metals, all", "sell metals, all"), "B-333");
+            Assert.AreEqual(560000L, Sales(4000, "sell metals, 15 t", "sell metals, 15 t"), "B-333");
+            Assert.AreEqual(560000L, Sales(4000, "sell metals, 200 t"), "B-333: no more than is aboard");
+            Assert.AreEqual(168000L, Sales(6, "sell metals, 200 t"), "B-333: no more than the bid takes");
+        }
+
+        [Test]
+        public void TheMillsAdviceCountsWhatTheMillAdds()
+        {
+            TacSimTradeAndShipState.OrbitalOreHoldReturnSummary Advice(string hold, int metalsWanted)
+            {
+                var trade = Trade(hold: hold, bulletins: $@"""metal_ore"": [{BidAt("ceres", 7000L, 240)}],
+                    ""strategic_ore"": [{BidAt("stickney", 70000L, 12)}], ""metals"": [{BidAt("stickney", 22000L, metalsWanted)}]");
+                Assert.IsTrue(trade.TryEvaluateOrbitalOreHoldReturn(out var summary));
+                return summary;
+            }
+            // 10 t of metal ore bring 700 cr raw, or 880 cr as 4 t of metals. The strategic ore sells elsewhere either way.
+            var mixed = Advice(Lot("strategic_ore", 12) + "," + Lot("metal_ore", 10), 40);
+            Assert.AreEqual((18000L, "Mill +180cr before works fee @ Works (1x metals)"), (mixed.RefinedUpliftMinor, mixed.RecommendedWorksSummary), "B-334");
+            var small = Advice(Lot("metal_ore", 100), 1);
+            Assert.AreEqual((0L, ""), (small.RefinedUpliftMinor, small.RecommendedWorksCommand), "B-334");
+        }
+
+        [Test]
+        public void ARefiningGainNeedsABidForTheRefinedGoodAtThatPort()
+        {
+            string ore = $@"""metal_ore"": [{{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""ceres"", ""best_ask_minor"": 5000, ""best_ask_qty"": 90, ""is_current_port"": true }},
+                {BidAt("titan", 7000L, 90)}]";
+            long Extra(string metals) =>
+                Trade(bulletins: ore + $@", ""metals"": [{metals}]").ComputeBulletinSpreadMatrix().Single(row => row.GoodSlug == "metal_ore").RefinedExtraPerInputMinor;
+            Assert.AreEqual(0L, Extra(BidAt("stickney", 28000L, 90)), "B-347");
+            Assert.AreEqual(4200L, Extra(BidAt("titan", 28000L, 90)), "B-347");
+        }
+
         private static BidVsAskNetProceedsRow BidVsAsk(bool charter, int hold, int locker) =>
             TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(
                 Trade(

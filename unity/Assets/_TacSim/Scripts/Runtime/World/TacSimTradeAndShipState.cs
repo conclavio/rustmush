@@ -2528,19 +2528,18 @@ namespace TacSim.World
             return def != null && def.ReferencePriceCr > 0m ? (long)Math.Round(def.ReferencePriceCr * 100m) : fallbackMinor;
         }
 
+        /// <summary>The best bid for a good at one port, or 0 when that port has none (53a B-347).</summary>
         private long LookupBulletinBestBidMinor(string slug, string portId)
         {
             if (BulletinByGood == null || !BulletinByGood.TryGetValue(slug, out var qs) || qs == null) return 0L;
-            long best = 0L;
             for (int i = 0; i < qs.Count; i++)
             {
                 var q = qs[i];
                 if (q == null || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
                 if (string.Equals((q.PortId ?? q.Venue ?? string.Empty).Trim(), portId, StringComparison.OrdinalIgnoreCase))
                     return q.BestBidMinor.Value;
-                if (q.BestBidMinor.Value > best) best = q.BestBidMinor.Value;
             }
-            return best;
+            return 0L;
         }
 
         /// <summary>
@@ -4040,7 +4039,6 @@ namespace TacSim.World
 
             // Wave OC: Compare live raw-ore sale value against milling full batches at Works
             // (`10 metal_ore -> 4 metals`, `20 ice_ore -> 8 volatiles`, `5 carbon_ore -> 4 carbon_feedstock`).
-            long refinedTotalMinor = 0L;
             bool hasCraftableMillBatch = false;
             string topRecipeId = string.Empty;
             int topRecipeBatches = 0;
@@ -4090,11 +4088,7 @@ namespace TacSim.World
                     batchOreT = 5; recipeId = "carbon_feedstock"; outSlug = "carbon_feedstock"; yieldT = 4; outFallback = 11000L;
                 }
 
-                if (batchOreT <= 0 || kv.Value < batchOreT)
-                {
-                    refinedTotalMinor += rawAllValue;
-                    continue;
-                }
+                if (batchOreT <= 0 || kv.Value < batchOreT) continue;
 
                 hasCraftableMillBatch = true;
                 int batches = Math.Min(99, kv.Value / batchOreT);
@@ -4102,26 +4096,19 @@ namespace TacSim.World
                 long milledValue = BestSaleValueMinor(outSlug, batches * yieldT, outFallback) +
                                    BestSaleValueMinor(kv.Key, remainderOre, rawFallback);
                 long uplift = milledValue - rawAllValue;
-                if (uplift > 0L)
+                if (uplift > topRecipeUpliftMinor)
                 {
-                    refinedTotalMinor += milledValue;
-                    if (uplift > topRecipeUpliftMinor)
-                    {
-                        topRecipeUpliftMinor = uplift;
-                        topRecipeId = recipeId;
-                        topRecipeBatches = batches;
-                    }
-                }
-                else
-                {
-                    refinedTotalMinor += rawAllValue;
+                    topRecipeUpliftMinor = uplift;
+                    topRecipeId = recipeId;
+                    topRecipeBatches = batches;
                 }
             }
 
-            long refinedEstGrossMinor = Math.Max(bestGross, refinedTotalMinor);
-            long refinedUpliftMinor = Math.Max(0L, refinedEstGrossMinor - bestGross);
-            string recRecipeId = refinedUpliftMinor > 0L ? topRecipeId : string.Empty;
-            int recBatches = refinedUpliftMinor > 0L ? topRecipeBatches : 0;
+            // What the named recipe adds, and not what the other ores bring at another port (53a B-334).
+            long refinedUpliftMinor = topRecipeUpliftMinor;
+            long refinedEstGrossMinor = bestGross + refinedUpliftMinor;
+            string recRecipeId = topRecipeId;
+            int recBatches = topRecipeBatches;
             string recSummary = string.Empty;
             if (refinedUpliftMinor > 0L && !string.IsNullOrEmpty(recRecipeId))
             {
@@ -5670,7 +5657,8 @@ namespace TacSim.World
             string simPort = ResolveCanonicalVenuePortId(
                 !string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : ShipDockedPort);
 
-            var plannedBoughtQty = new Dictionary<string, int>(StringComparer.Ordinal);
+            // One hold through the whole plan: a buy adds to it and a sale takes from it (53a B-333).
+            var aboard = new Dictionary<string, int>(StringComparer.Ordinal);
             int remainingLegs = 0;
             int buyLegs = 0;
             int sellLegs = 0;
@@ -5732,13 +5720,12 @@ namespace TacSim.World
                 string slug = CanonicalCargoGoodSlug(goodTok);
                 if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
 
+                if (!aboard.TryGetValue(slug, out int aboardQty)) aboardQty = GetHoldQuantityForSlug(slug);
                 int qty = 0;
                 if (int.TryParse(qtyTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedQty) && parsedQty > 0)
                     qty = parsedQty;
                 else if (qtyTok == "all")
-                {
-                    qty = GetHoldQuantityForSlug(slug) + (plannedBoughtQty.TryGetValue(slug, out int pq) ? pq : 0);
-                }
+                    qty = aboardQty;
                 if (qty <= 0) continue;
 
                 if (action == "buy")
@@ -5749,7 +5736,7 @@ namespace TacSim.World
                         buyLegs++;
                         int bought = Math.Min(qty, ask.Quantity);
                         totalBuyMinor += ask.UnitMinor * bought;
-                        plannedBoughtQty[slug] = (plannedBoughtQty.TryGetValue(slug, out int cur) ? cur : 0) + bought;
+                        aboard[slug] = aboardQty + bought;
                     }
                 }
                 else if (action == "sell")
@@ -5758,12 +5745,9 @@ namespace TacSim.World
                     if (bid.UnitMinor > 0L)
                     {
                         sellLegs++;
-                        bool planned = plannedBoughtQty.TryGetValue(slug, out int cur);
-                        int aboard = planned ? cur + GetHoldQuantityForSlug(slug) : qty;
-                        int sold = Math.Min(qty, Math.Min(aboard, bid.Quantity));
+                        int sold = Math.Min(qty, Math.Min(aboardQty, bid.Quantity));
                         totalSellMinor += bid.UnitMinor * sold;
-                        if (planned)
-                            plannedBoughtQty[slug] = Math.Max(0, cur - sold);
+                        aboard[slug] = aboardQty - sold;
                     }
                 }
             }

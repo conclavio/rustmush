@@ -29,7 +29,13 @@ import {
   parseJobBoardLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
-import { decodePortTradeFeed, emptyPortTradeSnapshot, personalListingFeeMinor } from "./trade";
+import {
+  decodePortTradeFeed,
+  emptyPortTradeSnapshot,
+  evaluateOrbitalOreHoldReturn,
+  evaluateSailingPlanPnl,
+  personalListingFeeMinor,
+} from "./trade";
 
 const read = (path: string): string => readFileSync(resolve(__dirname, "../../../../crates/tacsim", path), "utf8");
 const content = <T>(path: string): T => JSON.parse(read(`content/${path}`)) as T;
@@ -394,5 +400,66 @@ describe("the fuel card", () => {
     expect(card(frame["ship"]).verdict).not.toBe("no_ship");
     // Before the first frame the ship is not known to be missing.
     expect(buildFuelBunkeringAdvisor(emptyPortTradeSnapshot()).verdict).not.toBe("no_ship");
+  });
+});
+
+/** A bulletin row with a bid, and nothing for sale. */
+const bidQuote = (port: string, bestBidMinor: number, bidQty: number) => ({
+  venue: port, portId: port, portName: port, bestBidMinor, bidQty, bestAskMinor: null, askQty: 0, isCurrentPort: false,
+});
+const holdOf = (lots: Record<string, number>) => ({
+  cargoKg: 0,
+  cargoMaxKg: 100_000,
+  cargoLines: Object.entries(lots).map(([good, qty]) => ({ good, label: good, qty })),
+});
+
+describe("the sailing plan forecast", () => {
+  const sales = (bidQty: number, ...summaries: string[]) =>
+    evaluateSailingPlanPnl(
+      summaries.map((summary) => ({ summary, portLabel: "stickney" })),
+      {
+        venueId: "ceres", asks: [], bids: [], hullPort: null,
+        marketBulletins: { byGood: { metals: [bidQuote("stickney", 28_000, bidQty)] } },
+      } as unknown as Parameters<typeof evaluateSailingPlanPnl>[1],
+      holdOf({ metals: 20 }) as unknown as Parameters<typeof evaluateSailingPlanPnl>[2],
+    )!.estSellRevenueMinor;
+
+  it("sells the same cargo once (B-333)", () => {
+    expect(sales(4_000, "sell metals, all")).toBe(560_000);
+    expect(sales(4_000, "sell metals, all", "sell metals, all")).toBe(560_000);
+    expect(sales(4_000, "sell metals, 15 t", "sell metals, 15 t")).toBe(560_000);
+  });
+
+  it("sells no more than is aboard, and no more than the bid takes (B-333)", () => {
+    expect(sales(4_000, "sell metals, 200 t")).toBe(560_000);
+    expect(sales(6, "sell metals, 200 t")).toBe(168_000);
+  });
+});
+
+describe("the mill's advice on the orbital ore card", () => {
+  const advice = (lots: Record<string, number>, metalsWanted: number) =>
+    evaluateOrbitalOreHoldReturn(
+      holdOf(lots) as unknown as Parameters<typeof evaluateOrbitalOreHoldReturn>[0],
+      {
+        marketBulletins: {
+          byGood: {
+            metal_ore: [bidQuote("ceres", 7_000, 240)],
+            strategic_ore: [bidQuote("stickney", 70_000, 12)],
+            metals: [bidQuote("stickney", 22_000, metalsWanted)],
+          },
+        },
+      } as unknown as Parameters<typeof evaluateOrbitalOreHoldReturn>[1],
+    )!;
+
+  it("counts what the mill adds, not what two ports add (B-334)", () => {
+    // 10 t of metal ore bring 700 cr raw, or 880 cr as 4 t of metals. The strategic ore sells elsewhere either way.
+    expect(advice({ strategic_ore: 12, metal_ore: 10 }, 40)).toMatchObject({
+      refinedUpliftMinor: 18_000,
+      recommendedWorksSummary: "Mill +180cr before works fee @ Works (1x metals)",
+    });
+  });
+
+  it("does not mill for a bid that takes only a tonne (B-334)", () => {
+    expect(advice({ metal_ore: 100 }, 1)).toMatchObject({ refinedUpliftMinor: 0, recommendedWorksCommand: null });
   });
 });
