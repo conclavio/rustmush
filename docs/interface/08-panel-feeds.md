@@ -135,6 +135,8 @@ The rules for a client:
 - **Every new connection gets a frame within about a second,** even when nothing has changed: after a
   login, after a resume, and when the server is back after a restart. `revisions` is empty if
   nothing has changed since `started_utc`. Compare what you hold with it as with any other frame.
+- **While the server cannot write its store, no frame comes.** After a new login or a refused resume,
+  take what you hold for old until the first frame has come.
 - **Before the first frame you have no `started_utc` to compare with.** Take the one in that frame as
   the start for what you asked for while you waited, and compare only the numbers.
 - **An answer is at least as new as the frame that you ask on,** even when you ask at once.
