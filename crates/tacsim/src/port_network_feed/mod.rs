@@ -44,6 +44,8 @@
 //! - Faction ids and stance keys go only to staff. They are handed out in order, so
 //!   a gap would tell of a hidden faction. A player's rows go by name, as the
 //!   commands do, and a player asks for one with the `faction` parameter.
+//! - The pairs of the lunar foundry are the reader's own, and how many there are goes to its officials
+//!   there. [`relay_foundry`] has the rules. No section says a word about the other half of a pair.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -53,6 +55,7 @@ mod envelopes;
 mod factions;
 mod my_memberships;
 mod regions;
+pub(crate) mod relay_foundry;
 mod relays;
 mod stances;
 
@@ -69,6 +72,7 @@ use self::envelopes::build_envelopes_json;
 use self::factions::build_factions_json;
 use self::my_memberships::build_memberships_section;
 use self::regions::build_regions_json;
+use self::relay_foundry::build_relay_foundry_json;
 use self::relays::build_relays_section;
 use self::stances::build_stances_json;
 use crate::client_sync::decode_closed_params;
@@ -82,13 +86,14 @@ pub const PORT_NETWORK_FEED: &str = "port.network";
 pub const PORT_NETWORK_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 6] = [
+pub(crate) const SECTIONS: [&str; 7] = [
     "relays",
     "envelopes",
     "factions",
     "my_memberships",
     "regions",
     "stances",
+    "relay_foundry",
 ];
 
 #[derive(Debug, Default, Deserialize)]
@@ -114,6 +119,7 @@ struct PortNetworkParams {
 ///
 /// [`ModError`] if the feed or query handler name is already taken.
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
+    relay_foundry::register(reg)?;
     drop(reg.panel_feed(PORT_NETWORK_FEED)?);
     reg.query_handler(PORT_NETWORK_FEED, Arc::new(PortNetworkQuery))?;
     Ok(())
@@ -161,7 +167,7 @@ impl QueryHandler for PortNetworkQuery {
 /// Build the structured `port.network` keyframe JSON for `actor`.
 #[must_use]
 fn build_port_network_frame(
-    _ctx: Option<&HookReadContext<'_>>,
+    ctx: Option<&HookReadContext<'_>>,
     w: &World,
     actor: ObjId,
     params: &PortNetworkParams,
@@ -197,6 +203,7 @@ fn build_port_network_frame(
         build_regions_json(w, state, actor, is_staff, params.region_id)
     });
     frame.section("stances", || build_stances_json(w, state, actor, is_staff));
+    frame.section("relay_foundry", || build_relay_foundry_json(ctx, w, actor));
     frame.finish()
 }
 

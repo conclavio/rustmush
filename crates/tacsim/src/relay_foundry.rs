@@ -294,10 +294,13 @@ pub(crate) fn authorized(w: &World, actor: ObjId, f: &Foundry) -> bool {
 fn save(ctx: &mut Ctx<'_>, f: Foundry) -> Result<(), String> {
     f.check()?;
     let value = serde_json::to_value(&f).map_err(|e| e.to_string())?;
-    ctx.w
+    let before = ctx
+        .w
         .module_state_mut::<crate::TacsimStore>()
         .ok_or("TacSim missing")?
-        .relay_foundry = Some(f);
+        .relay_foundry
+        .replace(f);
+    crate::port_network_feed::relay_foundry::machines_changed(ctx, before.as_ref());
     crate::store::push_op(
         ctx.out,
         mush_core::ModuleWrite::JsonSet {
@@ -600,6 +603,10 @@ impl ActionProvider for Provider {
 fn id(s: &str) -> Result<CanonicalId, String> {
     CanonicalId::new(s).map_err(|e| e.to_string())
 }
+/// The name of the link that the pair of `order` makes.
+fn pair_id(order: u64) -> Result<CanonicalId, String> {
+    id(&format!("private_{order:016x}"))
+}
 pub(crate) fn book(ctx: &impl Reads, f: &Foundry) -> Result<Option<Fabrications>, String> {
     let handles = ctx
         .world()
@@ -762,7 +769,7 @@ pub fn boot(ctx: &mut Ctx<'_>) -> Result<(), String> {
                     .ok_or("Installed private registry missing")?;
                 let pair = reg
                     .pairs
-                    .get(&id(&format!("private_{order:016x}"))?)
+                    .get(&pair_id(*order)?)
                     .ok_or("Installed private pair missing")?;
                 for (n, half) in pair.halves.iter().enumerate() {
                     let node = reg
@@ -1109,6 +1116,15 @@ fn owns(w: &World, actor: ObjId, half: ObjId) -> bool {
                 && mush_economy::acts_for(w, actor, &a.title_owner)
         })
 }
+/// The claims that landed, as `book` has them: their orders. Each leaves the proposals.
+pub(crate) fn landed_claims(w: &mut World, book: &Fabrications) -> Vec<u64> {
+    let Some(store) = w.module_state_mut::<crate::TacsimStore>() else {
+        return Vec::new();
+    };
+    let landed = |p: &Proposal| p.recipe == RECIPE && book.receipts.contains_key(&p.order);
+    let done = store.relay_proposals.extract_if(.., |_, p| landed(p));
+    done.map(|(_, p)| p.order).collect()
+}
 /// The two ends of a half's way between a dock and the carrier's bay.
 pub(crate) struct Freight {
     gallery: ObjId,
@@ -1143,6 +1159,12 @@ pub(crate) fn may_move(
     if load {
         if w.get(half).and_then(|o| o.location) != Some(gallery) {
             return Err("Relay cargo is not at this dock".into());
+        }
+        let placed = w.module_state::<mush_sim::SpatialState>();
+        let taken = placed.map_or(0, |placed| placed.occupants(room, Some(&slot)));
+        if taken >= usize::try_from(bay.slot.maximum_items).unwrap_or(usize::MAX) {
+            let ship = crate::port::coop::name_of(w, helm.hull);
+            return Err(crate::port::tv::BAY_FULL.replace("{name}", &ship));
         }
     } else if !crate::port::vehicle::rigs_in_bay(w, &view)
         .iter()
@@ -1435,10 +1457,7 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
         .revision
         .checked_add(1)
         .ok_or("Relay revisions exhausted")?;
-    if registry
-        .pairs
-        .contains_key(&id(&format!("private_{order:016x}"))?)
-    {
+    if registry.pairs.contains_key(&pair_id(order)?) {
         return Err("Private pair identity already registered".into());
     }
     let catalog = crate::builtin_definitions()?;
@@ -1449,7 +1468,7 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
     m.installed[n] = Some(node);
     m.operator = Some(operator);
     if let [Some(a), Some(b)] = m.installed {
-        let pair_id = id(&format!("private_{order:016x}"))?;
+        let pair_id = pair_id(order)?;
         let mut halves = Vec::new();
         for (index, mount) in [a, b].into_iter().enumerate() {
             let node_id = id(&format!("private_{order:016x}_{index}"))?;
@@ -1717,7 +1736,7 @@ pub(crate) fn may_fit(
         return Err("Repair the cruiser before refitting".into());
     }
     let r = sound_registry(w)?;
-    let pair = id(&format!("private_{order:016x}"))?;
+    let pair = pair_id(order)?;
     if r.pairs.contains_key(&pair) || operator == r.operator {
         return Err(NO_CAPACITY.into());
     }
@@ -1883,7 +1902,7 @@ pub(crate) fn may_remove(
         return Err("Removal requires an idle cruiser and its commander on the Lunar dock".into());
     }
     let r = sound_registry(w)?;
-    let pair_id = id(&format!("private_{order:016x}"))?;
+    let pair_id = pair_id(order)?;
     let pair = r.pairs.get(&pair_id).cloned().ok_or("Fleet pair absent")?;
     if pair.halves.iter().enumerate().any(|(n, h)| {
         h.object != m.halves[n]

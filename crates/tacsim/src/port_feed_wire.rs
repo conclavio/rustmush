@@ -120,6 +120,14 @@ impl Reader {
         })
     }
 
+    /// `actor` as anybody reads: what is theirs, and what they hold a power over by right.
+    pub(crate) const fn own(actor: ObjId) -> Self {
+        Self {
+            actor,
+            every_organization: false,
+        }
+    }
+
     /// Whose business `who`'s is to the reader, `None` when it is not shown to them.
     pub(crate) fn share(&self, w: &World, who: &PrincipalId) -> Option<Share> {
         match who {
@@ -876,7 +884,7 @@ mod tests {
             ),
             (
                 "port.network",
-                "relays envelopes factions my_memberships regions stances",
+                "relays envelopes factions my_memberships regions stances relay_foundry",
             ),
         ] {
             let mut keys = |args: Value| -> Result<BTreeSet<String>, String> {
