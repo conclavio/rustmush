@@ -175,7 +175,7 @@
     const needStoresD = passage && passage.crew_days > 0 ? Math.ceil(passage.crew_days) : 0;
     const realEta = passage && passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
     const transitDays = passage && passage.total_s > 0 ? (passage.total_s / 86400).toFixed(1) : null;
-    const cargoPayout = liveStowage ? estimateDestinationCargoPayout(destPortId, liveStowage) : null;
+    const cargoPayout = liveStowage ? estimateDestinationCargoPayout(destPortId, liveStowage, app.tacsim?.trade?.marketBulletins) : null;
     return { needFuelT, needStoresD, realEta, transitDays, cargoPayout };
   }
   const trackedRoute = $derived(

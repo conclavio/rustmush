@@ -3727,6 +3727,40 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(sail()?.questTone).toBe("warn");
   });
 
+  it("B-474: offers a sale at the bids that the bulletin lists, and says when it read none", () => {
+    const { app } = boot();
+    app.tacsim.isAboardShip = false;
+    const trade = (bulletins: object | undefined) => {
+      app.tacsim.observePortTrade({
+        enabled: true,
+        venue: "ceres",
+        ship: {
+          hull_id: "#110",
+          hull_name: "Drift Kestrel",
+          docked: true,
+          port: "ceres",
+          stowage: { cargo_kg: 10_000, cargo_limit_kg: 100_000, items: [{ good: "industrial_parts", label: "Yard Fittings", qty: 10 }] },
+        },
+        ...(bulletins && { market_bulletins: { published_ic_day: 21, published_ic_secs: 0, age_ic_hours: 2, cadence: "daily", by_good: bulletins } }),
+      });
+      app.paletteQuery("/sell");
+      const row = app.paletteEntries.find((e) => e.questAction?.key === "corridor.sell_local");
+      return row?.detail;
+    };
+    const bid = (venue: string, port_name: string) => ({
+      venue, port_id: venue, port_name, best_bid_minor: 20_000, best_bid_text: "200.00cr", bid_qty: 50,
+      best_ask_minor: null, best_ask_text: null, ask_qty: 0, is_current_port: venue === "ceres",
+    });
+    expect(trade(undefined)).toBe(
+      "10t Yard Fittings — Reference prices at Ceres Freeport Exchange, no bid was read",
+    );
+    expect(trade({ industrial_parts: [bid("ceres", "Ceres Freeport")] })).toBe(
+      "10t Yard Fittings — Funded bids in the daily bulletin at Ceres Freeport Exchange",
+    );
+    // The bids at Ceres are filled: no sale is offered there.
+    expect(trade({ industrial_parts: [bid("stickney", "Stickney Yards")] })).toBeUndefined();
+  });
+
   it("guards Command Palette against premature Step 6 +quest/finish while 0t mined ore is stowed", () => {
     const { app } = boot();
     const ownStowage = {

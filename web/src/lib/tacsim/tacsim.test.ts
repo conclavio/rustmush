@@ -3,7 +3,7 @@
 // Unit & component integration tests for Track 4A (Web 3D Station/Ship Spatial
 // Engine, `port.trade` Quote-to-Accept state machine, and Svelte 5 Port Modals).
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
@@ -7921,6 +7921,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(cmds).toContain("+ship/plan ceres");
 
     modals.unmount();
+  });
+
+  it("B-474: every screen that names a cargo's payout gives the estimate the bulletin", () => {
+    const screens = readdirSync(resolve(process.cwd(), "src/components")).filter((f) => f.endsWith(".svelte"));
+    const files = [...screens.map((f) => `src/components/${f}`), "src/lib/game.svelte.ts"];
+    const calls = files.flatMap((file) =>
+      [...readFileSync(resolve(process.cwd(), file), "utf8").matchAll(/estimateDestinationCargoPayout\(([^)]*)\)/g)].map(
+        (call) => `${file}: ${call[1]}`,
+      ),
+    );
+    expect(calls.length).toBeGreaterThan(8);
+    expect(calls.filter((call) => !/[bB]ulletins$/.test(call))).toEqual([]);
   });
 
   it("Wave 190: Command Palette live commercial payday, sky.chart supply guard, corridor sail plan, and active voyage smart actions", () => {
