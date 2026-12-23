@@ -88,6 +88,10 @@ namespace TacSim.UI
             return hits;
         }
 
+        /// <summary>
+        /// Lint every room description, short description and detail of a station. A banned term is a warning, as it
+        /// is for the server's Check (`policy.banned_word` of mush-atlas).
+        /// </summary>
         public static StudioStationProseLintReport LintStationProse(
             StationBlueprint blueprint,
             IReadOnlyList<string> bannedTerms = null)
@@ -170,7 +174,7 @@ namespace TacSim.UI
                 {
                     report.Findings.Add(new StudioProseLintFinding
                     {
-                        IsError = true,
+                        IsError = false,
                         RoomId = rm.Id,
                         RoomName = rm.Name,
                         DeckIndex = rm.FloorIndex,
@@ -185,7 +189,7 @@ namespace TacSim.UI
                 {
                     report.Findings.Add(new StudioProseLintFinding
                     {
-                        IsError = true,
+                        IsError = false,
                         RoomId = rm.Id,
                         RoomName = rm.Name,
                         DeckIndex = rm.FloorIndex,
@@ -203,7 +207,7 @@ namespace TacSim.UI
                     {
                         report.Findings.Add(new StudioProseLintFinding
                         {
-                            IsError = true,
+                            IsError = false,
                             RoomId = rm.Id,
                             RoomName = rm.Name,
                             DeckIndex = rm.FloorIndex,

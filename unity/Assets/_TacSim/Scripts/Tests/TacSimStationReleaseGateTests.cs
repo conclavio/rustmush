@@ -123,9 +123,9 @@ namespace TacSim.Tests
             // and the port names two rooms that are not here. All of that is the author's to write (B-055).
             var left = healed.ReportAfter.Findings.FindAll(f => f.Severity == "error");
             Assert.AreEqual(
-                "PROSE_LINT_ERROR room.arrivals False, DETAIL_READINESS_ERROR room.overlap_shop False, PORT_BINDING_ERROR room.berth_gallery False",
+                "DETAIL_READINESS_ERROR room.overlap_shop False, PORT_BINDING_ERROR room.berth_gallery False",
                 string.Join(", ", left.Select(f => $"{f.Code} {f.FocusId} {f.AutoFixable}")));
-            StringAssert.Contains("yours to add: room.berth_gallery, room.exchange.", left[2].Message);
+            StringAssert.Contains("yours to add: room.berth_gallery, room.exchange.", left[1].Message);
             Assert.AreEqual(before.RoomCount, healed.ReportAfter.RoomCount);
             var arrivals = healed.Doc["entries"]["room.arrivals"]["def"];
             Assert.AreEqual("You see warp travelers crossing gravity plating.", arrivals.Str("desc", string.Empty));
@@ -135,8 +135,9 @@ namespace TacSim.Tests
             Assert.AreEqual("Tiny.", market.Str("desc", string.Empty));
             string ProseOf(StudioStationReleaseGateReport report) => string.Join(", ",
                 report.Findings.Where(f => f.Pillar == "prose").Select(f => $"{f.Code} {f.AutoFixable}"));
-            Assert.AreEqual("PROSE_LINT_ERROR False, PROSE_LINT_WARNING False", ProseOf(before));
-            Assert.AreEqual("PROSE_LINT_ERROR False, PROSE_LINT_WARNING False", ProseOf(healed.ReportAfter));
+            // The server's Check only warns of a banned term, so it does not hold a station back here.
+            Assert.AreEqual("PROSE_LINT_WARNING False", ProseOf(before));
+            Assert.AreEqual("PROSE_LINT_WARNING False", ProseOf(healed.ReportAfter));
 
             var second = TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat);
             Assert.IsFalse(second.Healed);
@@ -152,7 +153,7 @@ namespace TacSim.Tests
 
             // A text over the server's limit is the one fault of the prose that has one right answer.
             market["desc"] = JsonNode.FromString(new string('a', 9000));
-            Assert.AreEqual("PROSE_LINT_ERROR True", ProseOf(TacSimStationReleaseGateModel.AnalyzeReleaseGate(healed.Doc, cat)));
+            Assert.AreEqual("PROSE_LINT_ERROR True, PROSE_LINT_WARNING False", ProseOf(TacSimStationReleaseGateModel.AnalyzeReleaseGate(healed.Doc, cat)));
             var cut = TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat);
             Assert.AreEqual(1, cut.ProseFixes);
             Assert.AreEqual(1, cut.TotalActions);
@@ -213,7 +214,7 @@ namespace TacSim.Tests
                 Assert.That(committedNote, Does.Match(@"advice score \d+% -> \d+%\.$"));
 
                 view.Refresh(committedDoc, cat);
-                Assert.AreEqual(3, view.LastReleaseGateReport.ErrorCount);
+                Assert.AreEqual(2, view.LastReleaseGateReport.ErrorCount);
                 // B-154: the scores are advice, with no letter and no claim that a station is ready.
                 string shown = string.Join("\n", host.GetComponentsInChildren<Text>(true).Select(t => t.text));
                 Assert.That(shown, Does.Contain("Station advice ("));

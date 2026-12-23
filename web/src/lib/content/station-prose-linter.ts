@@ -80,7 +80,10 @@ export function findBannedTermsInText(
   return hits;
 }
 
-/** Lint every room description, short_desc, and observation detail across a StationBlueprint. */
+/**
+ * Lint every room description, short_desc, and observation detail across a StationBlueprint. A banned term is a
+ * warning, as it is for the server's Check (`policy.banned_word` of mush-atlas).
+ */
 export function lintStationProse(
   blueprint: StationBlueprint | null,
   bannedTerms: readonly string[] = DEFAULT_THEME_BANNED_TERMS,
@@ -152,7 +155,7 @@ export function lintStationProse(
 
     for (const hit of findBannedTermsInText(desc, bannedTerms)) {
       findings.push({
-        severity: "error",
+        severity: "warning",
         roomId: rm.id,
         roomName: rm.name,
         deckIndex: rm.floorIndex,
@@ -164,7 +167,7 @@ export function lintStationProse(
 
     for (const hit of findBannedTermsInText(shortDesc, bannedTerms)) {
       findings.push({
-        severity: "error",
+        severity: "warning",
         roomId: rm.id,
         roomName: rm.name,
         deckIndex: rm.floorIndex,
@@ -178,7 +181,7 @@ export function lintStationProse(
       detailsChecked++;
       for (const hit of findBannedTermsInText(prose, bannedTerms)) {
         findings.push({
-          severity: "error",
+          severity: "warning",
           roomId: rm.id,
           roomName: rm.name,
           deckIndex: rm.floorIndex,

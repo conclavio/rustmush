@@ -35,8 +35,9 @@
       "healableFiles": 1,
       "totalAutoFixable": 5,
       "totalWarnings": 3,
-      "averageScore": 40,
-      "overallScore": 32
+      "averageScore": 41,
+      "overallScore": 33,
+      "totalErrors": 16
     },
     "after": {
       "healedFilesCount": 1,
@@ -50,12 +51,12 @@
       ],
       "passingFilesAfter": 0,
       "blockedFilesAfter": 4,
-      "totalErrorsAfter": 14,
+      "totalErrorsAfter": 13,
       "totalWarningsAfter": 3,
       "overallScoreAfter": 40,
       "readyForReleaseAfter": false,
       "healed": true,
-      "scoreBefore": 32
+      "scoreBefore": 33
     }
   },
   "castReleaseGateAnd30DomainRollup": {
@@ -1392,20 +1393,23 @@
   },
   "stationReleaseGateAndFullHealer": {
     "brokenBefore": {
+      "proseScore": 76,
+      "errorCount": 5,
+      "readinessScore": 44,
       "autoFixableCount": 6
     },
     "brokenAfter": {
       "layoutSchemaFixes": 8,
       "totalActions": 13,
       "layoutScoreAfter": 80,
-      "errorCountAfter": 4,
-      "readinessScoreAfter": 74,
+      "errorCountAfter": 3,
+      "readinessScoreAfter": 78,
       "readyForReleaseAfter": false,
       "detailFixes": 1,
       "detailScoreAfter": 69,
       "warningCountAfter": 3,
       "proseFixes": 0,
-      "proseScoreAfter": 52,
+      "proseScoreAfter": 76,
       "bootstrappedEmptyStation": "(removed)",
       "portAccessFixes": 0,
       "walkabilityFixes": 4,
@@ -1429,7 +1433,8 @@
     "stubsFilled": "(removed)",
     "shortExpanded": "(removed)",
     "totalFixes": 1,
-    "afterProseScore": 0,
+    "beforeProseScore": 6,
+    "afterProseScore": 20,
     "afterFindingCount": 12,
     "r2DescAfter": "",
     "termsReplaced": "(removed)",

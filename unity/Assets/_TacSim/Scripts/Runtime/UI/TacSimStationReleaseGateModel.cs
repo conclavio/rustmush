@@ -181,7 +181,7 @@ namespace TacSim.UI
             if (HasFinding(findings, "TRAPPED_EVACUATION_ROOMS"))
                 return "Install emergency bulkhead escape hatches for trapped public rooms";
             if (HasFinding(findings, "PROSE_LINT_ERROR"))
-                return "Mend what the prose audit names. An empty description and a banned term are yours to write";
+                return "Mend what the prose audit names. An empty description is yours to write";
             if (HasFinding(findings, "DETAIL_READINESS_ERROR"))
                 return "Repair missing room prose, blank detail keywords, or detail byte overflows";
             if (HasFinding(findings, "ASYMMETRIC_ONE_WAY_EXITS") || HasFinding(findings, "OVERLAPPING_ROOMS"))
@@ -189,7 +189,7 @@ namespace TacSim.UI
             if (HasFinding(findings, "PORT_ACCESS_WARNING"))
                 return "Normalize port dock markers and cross-deck vertical portals";
             if (HasFinding(findings, "PROSE_LINT_WARNING"))
-                return "Expand under-length room description stubs";
+                return "Reword the banned terms, and mend the descriptions that are very short or long";
             if (HasFinding(findings, "DETAIL_READINESS_WARNING"))
                 return "Seed missing examine details and differentiate duplicate detail prose";
             if (HasFinding(findings, "SLOW_EVACUATION_ROUTE"))
@@ -381,9 +381,9 @@ namespace TacSim.UI
                     Code = "PROSE_LINT_ERROR",
                     FocusId = firstProseErrRoom,
                     Count = proseErrCount,
-                    // An empty description and a banned term are the author's to write.
+                    // An empty description is the author's to write.
                     AutoFixable = mendable.TotalFixes > 0,
-                    Message = $"{proseErrCount} blocking theme prose error(s) (banned terms, empty desc, or byte overflow).",
+                    Message = $"{proseErrCount} blocking theme prose error(s) (empty desc or byte overflow).",
                 });
             }
             if (proseWarnCount > 0)

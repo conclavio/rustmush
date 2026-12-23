@@ -238,7 +238,7 @@ function resolveNextPriorityAction(
     return "Install emergency bulkhead escape hatches for trapped public rooms";
   }
   if (has("PROSE_LINT_ERROR")) {
-    return "Mend what the prose audit names. An empty description and a banned term are yours to write";
+    return "Mend what the prose audit names. An empty description is yours to write";
   }
   if (has("DETAIL_READINESS_ERROR")) {
     return "Repair missing room prose, blank detail keywords, or detail byte overflows";
@@ -250,7 +250,7 @@ function resolveNextPriorityAction(
     return "Normalize port dock markers and cross-deck vertical portals";
   }
   if (has("PROSE_LINT_WARNING")) {
-    return "Expand under-length room description stubs";
+    return "Reword the banned terms, and mend the descriptions that are very short or long";
   }
   if (has("DETAIL_READINESS_WARNING")) {
     return "Seed missing examine details and differentiate duplicate detail prose";
@@ -427,9 +427,9 @@ export function analyzeStationReleaseGate(
       code: "PROSE_LINT_ERROR",
       focusId: proseErrors[0]!.roomId,
       count: proseErrors.length,
-      // An empty description and a banned term are the author's to write.
+      // An empty description is the author's to write.
       autoFixable: cutLongStationProse(doc).totalFixes > 0,
-      message: `${proseErrors.length} blocking theme prose error(s) (banned terms, empty desc, or byte overflow).`,
+      message: `${proseErrors.length} blocking theme prose error(s) (empty desc or byte overflow).`,
     });
   }
   const proseWarnings = proseLint.findings.filter((f) => f.severity === "warning");

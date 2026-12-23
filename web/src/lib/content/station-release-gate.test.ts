@@ -172,7 +172,9 @@ describe("station-release-gate", () => {
     expect(before.errorCount).toBeGreaterThanOrEqual(5);
     expect(before.findings.some((f) => f.code === "LAYOUT_SCHEMA_ERROR")).toBe(true);
     expect(before.findings.some((f) => f.code === "UNREACHABLE_ROOMS")).toBe(true);
-    expect(before.findings.some((f) => f.code === "PROSE_LINT_ERROR")).toBe(true);
+    // The server's Check only warns of a banned term, so it does not hold a station back here.
+    expect(before.findings.some((f) => f.code === "PROSE_LINT_ERROR")).toBe(false);
+    expect(before.findings.some((f) => f.code === "PROSE_LINT_WARNING")).toBe(true);
     expect(before.findings.some((f) => f.code === "DETAIL_READINESS_ERROR")).toBe(true);
     expect(before.findings.some((f) => f.code === "PORT_BINDING_ERROR")).toBe(true);
 
@@ -185,11 +187,10 @@ describe("station-release-gate", () => {
     // the port names two rooms that are not here. All of that is the author's to write (B-055).
     const left = healed.reportAfter.findings.filter((f) => f.severity === "error");
     expect(left).toMatchObject([
-      { code: "PROSE_LINT_ERROR", focusId: "room.arrivals", autoFixable: false },
       { code: "DETAIL_READINESS_ERROR", focusId: "room.overlap_shop", autoFixable: false },
       { code: "PORT_BINDING_ERROR", focusId: "room.berth_gallery", autoFixable: false },
     ]);
-    expect(left[2]!.message).toContain("yours to add: room.berth_gallery, room.exchange.");
+    expect(left[1]!.message).toContain("yours to add: room.berth_gallery, room.exchange.");
     expect(healed.reportAfter.roomCount).toBe(before.roomCount);
     expect(healed.doc).toMatchObject({
       entries: {
@@ -207,13 +208,13 @@ describe("station-release-gate", () => {
     expect(joined.reportAfter.findings.filter((f) => f.pillar === "port")).toEqual([]);
     const proseOf = (report: typeof before) =>
       report.findings.filter((f) => f.pillar === "prose").map((f) => `${f.code} ${f.autoFixable}`);
-    expect(proseOf(before)).toEqual(["PROSE_LINT_ERROR false", "PROSE_LINT_WARNING false"]);
-    expect(proseOf(healed.reportAfter)).toEqual(["PROSE_LINT_ERROR false", "PROSE_LINT_WARNING false"]);
+    expect(proseOf(before)).toEqual(["PROSE_LINT_WARNING false"]);
+    expect(proseOf(healed.reportAfter)).toEqual(["PROSE_LINT_WARNING false"]);
     // A text over the server's limit is the one fault of the prose that has one right answer.
     const long = structuredClone(healed.doc) as { entries: Record<string, { def: { desc: string } }> };
     long.entries["room.overlap_shop"]!.def.desc = "Crates stand along the wall. ".repeat(600);
     const longDoc = long as unknown as JsonValue;
-    expect(proseOf(analyzeStationReleaseGate(longDoc, cat))).toEqual(["PROSE_LINT_ERROR true"]);
+    expect(proseOf(analyzeStationReleaseGate(longDoc, cat))).toEqual(["PROSE_LINT_ERROR true", "PROSE_LINT_WARNING false"]);
     expect(healStationReleaseGateFull(longDoc, cat)).toMatchObject({ healed: true, proseFixes: 1, totalActions: 1 });
 
     // The scores are advice: no letter, and only the server's Check says what can go live (B-154).
