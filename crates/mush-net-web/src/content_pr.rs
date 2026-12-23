@@ -42,6 +42,8 @@ use tokio::process::Command;
 use crate::app::AppState;
 use crate::content_text::{client_canonical_json, patch_json_text, replace_json_string};
 
+pub(crate) mod bundle;
+
 /// Hard request body cap for `POST /api/content-studio/pr` (4 MiB).
 pub(crate) const CONTENT_PR_BODY_LIMIT_BYTES: usize = 4 * 1024 * 1024;
 
@@ -393,6 +395,45 @@ fn normalize_allowlisted_path(raw: &str) -> Result<String, String> {
     Ok(normalized)
 }
 
+/// The repository path of each file, once all of them may be written as they are.
+fn validated_paths(files: &[BaselinedPrFile]) -> Result<Vec<String>, String> {
+    if files.is_empty() {
+        return Err("At least one staged content file is required.".to_owned());
+    }
+    if files.len() > MAX_PR_FILES {
+        return Err("Too many files in a single PR submission (maximum 32).".to_owned());
+    }
+    let mut paths = Vec::with_capacity(files.len());
+    let mut seen_paths = BTreeSet::new();
+    for file in files {
+        let norm_path = normalize_allowlisted_path(&file.path)?;
+        if !seen_paths.insert(norm_path.clone()) {
+            return Err(format!("Duplicate path in PR submission: `{norm_path}`."));
+        }
+        if file.content.len() > MAX_FILE_BYTES {
+            return Err(format!("File `{norm_path}` exceeds 1 MiB limit."));
+        }
+        validate_staged_file_content(&norm_path, &file.content)?;
+        paths.push(norm_path);
+    }
+    Ok(paths)
+}
+
+/// Where `rel_path` is under `root`. A link on the way may lead out of `root`, so any is refused.
+fn destination_under(root: &Path, rel_path: &str) -> Result<PathBuf, String> {
+    let mut dest = root.to_path_buf();
+    for segment in Path::new(rel_path).components() {
+        dest.push(segment);
+        if std::fs::symlink_metadata(&dest).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return Err(format!(
+                "Refusing to write `{rel_path}` through the symlink `{}`.",
+                dest.display()
+            ));
+        }
+    }
+    Ok(dest)
+}
+
 fn sanitize_branch_slug(raw: &str) -> String {
     let mut out = String::new();
     let mut prev_dash = false;
@@ -644,19 +685,6 @@ pub(crate) async fn submit_content_pr(
         Err((status, msg)) => return err_json(status, msg),
     };
 
-    if req.files.is_empty() {
-        return err_json(
-            StatusCode::BAD_REQUEST,
-            "At least one staged content file is required.",
-        );
-    }
-    if req.files.len() > MAX_PR_FILES {
-        return err_json(
-            StatusCode::BAD_REQUEST,
-            "Too many files in a single PR submission (maximum 32).",
-        );
-    }
-
     let base_branch_raw = req
         .base_branch
         .as_deref()
@@ -667,30 +695,10 @@ pub(crate) async fn submit_content_pr(
         Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
     };
 
-    let mut paths: Vec<String> = Vec::with_capacity(req.files.len());
-    let mut seen_paths = BTreeSet::new();
-    for file in &req.files {
-        let norm_path = match normalize_allowlisted_path(&file.path) {
-            Ok(p) => p,
-            Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
-        };
-        if !seen_paths.insert(norm_path.clone()) {
-            return err_json(
-                StatusCode::BAD_REQUEST,
-                &format!("Duplicate path in PR submission: `{norm_path}`."),
-            );
-        }
-        if file.content.len() > MAX_FILE_BYTES {
-            return err_json(
-                StatusCode::BAD_REQUEST,
-                &format!("File `{norm_path}` exceeds 1 MiB limit."),
-            );
-        }
-        if let Err(msg) = validate_staged_file_content(&norm_path, &file.content) {
-            return err_json(StatusCode::BAD_REQUEST, &msg);
-        }
-        paths.push(norm_path);
-    }
+    let paths = match validated_paths(&req.files) {
+        Ok(paths) => paths,
+        Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
+    };
 
     let base_sha = match resolve_base_branch_sha(&repo_dir, &base_branch).await {
         Ok(sha) => sha,
@@ -718,10 +726,8 @@ pub(crate) async fn submit_content_pr(
     {
         return refusal.into_response();
     }
-    for ((file, norm_path), base) in req.files.iter().zip(&paths).zip(&base_texts) {
-        if let Some(msg) = pack_refusal(norm_path, file, base, &req.files, &base_texts) {
-            return err_json(StatusCode::BAD_REQUEST, &msg);
-        }
+    if let Some(msg) = first_pack_refusal(&req.files, &paths, &base_texts) {
+        return err_json(StatusCode::BAD_REQUEST, &msg);
     }
     let (texts, notes) = texts_to_write(&req.files, &paths, &base_texts);
     let validated_files: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
@@ -853,16 +859,10 @@ async fn apply_in_worktree(
     validated_files: &[(String, String)],
     notes: Vec<String>,
 ) -> Result<SubmitContentPrResp, (StatusCode, String)> {
-    let canonical_wt = tokio::fs::canonicalize(worktree_dir).await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to canonicalize worktree path: {e}"),
-        )
-    })?;
-
     let mut add_paths: Vec<&str> = Vec::with_capacity(validated_files.len());
     for (rel_path, content) in validated_files {
-        let dest = worktree_dir.join(rel_path);
+        let dest = destination_under(worktree_dir, rel_path)
+            .map_err(|msg| (StatusCode::BAD_REQUEST, msg))?;
         if let Some(parent) = dest.parent() {
             tokio::fs::create_dir_all(parent).await.map_err(|e| {
                 (
@@ -870,26 +870,6 @@ async fn apply_in_worktree(
                     format!("Failed to prepare parent directory for `{rel_path}`: {e}"),
                 )
             })?;
-            let canonical_parent = tokio::fs::canonicalize(parent).await.map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to resolve parent directory for `{rel_path}`: {e}"),
-                )
-            })?;
-            if !canonical_parent.starts_with(&canonical_wt) {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    format!("Symlink escape detected for `{rel_path}`."),
-                ));
-            }
-        }
-        if let Ok(meta) = tokio::fs::symlink_metadata(&dest).await
-            && meta.file_type().is_symlink()
-        {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                format!("Refusing to write through symlink `{rel_path}`."),
-            ));
         }
         tokio::fs::write(&dest, content.as_bytes())
             .await
@@ -1164,6 +1144,19 @@ fn pack_refusal(
     })
 }
 
+/// The first [`pack_refusal`] among the files.
+fn first_pack_refusal(
+    files: &[BaselinedPrFile],
+    paths: &[String],
+    base_texts: &[BaseText],
+) -> Option<String> {
+    files
+        .iter()
+        .zip(paths)
+        .zip(base_texts)
+        .find_map(|((file, path), base)| pack_refusal(path, file, base, files, base_texts))
+}
+
 /// The text to commit for each file, and what the author should know about them.
 fn texts_to_write(
     files: &[BaselinedPrFile],
@@ -1279,19 +1272,23 @@ async fn refuse_stale_files(
     if stale.is_empty() {
         return Ok(());
     }
+    Err(StaleRefusal {
+        status: StatusCode::CONFLICT,
+        message: stale_message(&stale, &format!("on `{base_branch}`")),
+        files: stale,
+    })
+}
+
+fn stale_message(stale: &[PreflightFileReport], place: &str) -> String {
     let details: Vec<String> = stale
         .iter()
         .map(|report| format!("`{}`: {}", report.path, report.detail))
         .collect();
-    Err(StaleRefusal {
-        status: StatusCode::CONFLICT,
-        message: format!(
-            "Refused: {} file(s) would overwrite newer work on `{base_branch}`. {}",
-            stale.len(),
-            details.join(" ")
-        ),
-        files: stale,
-    })
+    format!(
+        "Refused: {} file(s) would overwrite newer work {place}. {}",
+        stale.len(),
+        details.join(" ")
+    )
 }
 
 fn normalize_text_for_compare(raw: &str) -> String {
@@ -1504,26 +1501,29 @@ async fn compare_file_with_base(
     file: &BaselinedPrFile,
     base: &BaseText,
 ) -> (PreflightFileReport, bool, bool) {
-    let upstream_text = match base {
-        Ok(Some(text)) => text,
-        Ok(None) => {
-            return compare_missing_file_with_base(repo_dir, base_sha, norm_path, file).await;
-        }
-        Err(err) => {
-            return (
-                PreflightFileReport {
-                    path: norm_path,
-                    status: "invalid".to_owned(),
-                    upstream_exists: true,
-                    detail: format!("Cannot compare with the base branch: {err}."),
-                    base_content: None,
-                },
-                false,
-                true,
-            );
-        }
-    };
+    match base {
+        Ok(Some(text)) => compare_file_with_text(norm_path, file, text),
+        Ok(None) => compare_missing_file_with_base(repo_dir, base_sha, norm_path, file).await,
+        Err(err) => (
+            PreflightFileReport {
+                path: norm_path,
+                status: "invalid".to_owned(),
+                upstream_exists: true,
+                detail: format!("Cannot compare with the base branch: {err}."),
+                base_content: None,
+            },
+            false,
+            true,
+        ),
+    }
+}
 
+/// [`compare_file_with_base`] for a file that is there, with the text it has there.
+fn compare_file_with_text(
+    norm_path: String,
+    file: &BaselinedPrFile,
+    upstream_text: &str,
+) -> (PreflightFileReport, bool, bool) {
     let norm_upstream = normalize_text_for_compare(upstream_text);
     let norm_content = normalize_text_for_compare(&file.content);
     let upstream_json = norm_path
@@ -1544,7 +1544,7 @@ async fn compare_file_with_base(
     let applies_to_nothing = || {
         upstream_json.is_some()
             && apply_to_base(upstream_text, &file.content, |_| None)
-                .is_ok_and(|(text, _)| text == *upstream_text)
+                .is_ok_and(|(text, _)| text == upstream_text)
     };
 
     let same_as_upstream = norm_upstream == norm_content
@@ -1624,7 +1624,7 @@ async fn compare_file_with_base(
                 status: "upstream_drift".to_owned(),
                 upstream_exists: true,
                 detail: detail.to_owned(),
-                base_content: Some(upstream_text.clone()),
+                base_content: Some(upstream_text.to_owned()),
             },
             true,
             false,

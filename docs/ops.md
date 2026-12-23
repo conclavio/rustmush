@@ -3751,10 +3751,24 @@ then merged and built. The world keeps the digest over `10`, and the file has th
 version. The boot then says that the world holds another text under the version of the shipped pack. The values
 are the same. Only the lane pack has such numbers today. The warning ends with the next version of that pack.
 
-**Without the service, files are written whole.** The bundle that a client gives out, and the scripts that
-apply it, hold what the studio sent. So a small edit makes a large diff there, in the studio's own layout. Only
-a file with the same values as one in the checkout keeps its text. The web client's scripts do that for a kept
-`-vN`, and it holds only when the checkout has the version that the author started from.
+**Without the service, a program does the same to a checkout.** While the service is off, a client gives out
+`content-studio-pr-bundle.json`: the web client as a download, the Unity client in the clipboard. It holds the
+files and a hash of the text that each edit started from. Save it at the root of a checkout, and run there:
+
+```sh
+cargo run -q -p mush-net-web --bin apply-content-bundle -- content-studio-pr-bundle.json .
+```
+
+"Copy PR Commands" in the web client gives this line with the `git` and `gh` steps around it. The program keeps
+the rules above for what is accepted, for stale files, packs and old versions. It changes only the edited lines,
+signs the digest again, and prints the notes. When it refuses, it names the file, writes nothing and fails, so the steps
+after it do not run. To keep both a stale edit and the newer work, apply the bundle to the commit that the
+author's server was built from, and merge.
+
+The program runs no git, so two things differ from the service:
+- It cannot tell a deleted file from one that was never merged. So it refuses the edit of a file that is not in
+  the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle.
+- It does not look for a pin on a version that is in no file. Such a pack fails later, when it is loaded.
 
 **When a push works and the pull request fails,** the reply is still a success. `pushed` is true, `pr_error`
 says what went wrong, and `next_command` is the `gh pr create` that is left to run.

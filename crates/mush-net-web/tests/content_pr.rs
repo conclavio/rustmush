@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use common::{MockWebHooks, spawn_server, test_config};
+use mush_net_web::{AppliedBundle, apply_content_bundle};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -1666,4 +1667,189 @@ async fn content_pr_pushes_twice_under_one_name_and_reports_a_missing_pull_reque
         run_git(&repo.dir, &["branch", "--list", "content-studio/*"]),
         ""
     );
+}
+
+/// Apply the bundle that a studio client gives out for `files` to the folder of `repo`.
+fn apply_bundle(repo: &TempGitRepo, files: &Value) -> Result<AppliedBundle, String> {
+    apply_content_bundle(&bundle_text(files), &repo.dir)
+}
+
+fn bundle_text(files: &Value) -> String {
+    pretty(&json!({
+        "schema": 1, "branch": "content-studio/x", "base_branch": "main", "title": "x", "body": "x",
+        "files": files
+    }))
+}
+
+/// 53a, B-044 and B-045: with the service off, a bundle is applied by hand. One new price in the shipped
+/// lane pack changes the line of the price and that of the digest, and applied again it changes nothing.
+#[test]
+fn an_offline_bundle_moves_only_the_edited_line_and_the_digest() {
+    let shipped = shipped_lane();
+    let repo = TempGitRepo::create();
+    commit_file(&repo, LANE, &shipped);
+    let baseline = as_browser(&serde_json::from_str(&shipped).expect("lane JSON"));
+    let mut edited = baseline.clone();
+    *price_in(&mut edited["entries"]).expect("a price") = json!(987_654);
+    let files = json!([
+        { "path": LANE, "baseline_content": pretty(&baseline), "content": sign(&mut edited) },
+        { "path": "lane/ceres_phobos-v1.json", "content": pretty(&baseline) }
+    ]);
+
+    let applied = apply_bundle(&repo, &files).expect("applied");
+    let (lane_path, kept_path) = (
+        "crates/tacsim/content/lane/ceres_phobos.json",
+        "crates/tacsim/content/lane/ceres_phobos-v1.json",
+    );
+    assert_eq!(applied.written, [lane_path, kept_path]);
+    let read = |path: &str| std::fs::read_to_string(repo.dir.join(path)).expect("read back");
+    let lane = read(lane_path);
+    let changed = changed_lines(&shipped, &lane);
+    assert_eq!(changed.len(), 2, "{changed:?}");
+    assert!(changed[0].starts_with("\"digest\""), "{changed:?}");
+    assert!(changed[1].contains("987654"), "{changed:?}");
+    assert_eq!(
+        run_git(&repo.dir, &["diff", "--numstat"]),
+        format!("2\t2\t{lane_path}")
+    );
+    let digest = mush_content::load_pack(&lane)
+        .expect("the pack in the checkout verifies")
+        .manifest()
+        .digest()
+        .to_hex();
+    assert!(applied.notes[0].contains(&digest), "{:?}", applied.notes);
+    assert_eq!(read(kept_path), shipped);
+
+    let again = apply_bundle(&repo, &files).expect("applied again");
+    assert_eq!(again.written, Vec::<String>::new());
+    assert_eq!(again.unchanged, [lane_path, kept_path]);
+    assert_eq!(read(lane_path), lane);
+}
+
+/// 53a, B-044: a bundle that would undo newer work in the checkout names the file and writes nothing, not
+/// even its other files.
+#[test]
+fn an_offline_bundle_is_refused_by_file_name_when_the_checkout_moved_on() {
+    // The hash that both clients send for this text; see `content_pr_takes_a_client_hash_of_whole_number_floats`.
+    const CLIENT_HASH: &str = "deb4a117b88c55182e3feea84bee06212918918f5b3355ce2b0a1c89a74490d2";
+    let shipped = "{ \"b\": [10.0, -0.5, 0.0, 12, 0.000063129, -1.5e-7, 2e22], \"a\": { \"9\": 1.25, \"10\": \"caf\u{e9}\" } }\n";
+    let sent = shipped.replace("10.0", "11").replace("0.0,", "0,");
+    let repo = TempGitRepo::create();
+    let dray = repo.dir.join("crates/tacsim/content/units/dray.json");
+    let bundle = json!([
+        { "path": "units/new.json", "content": "{}\n" },
+        { "path": "units/dray.json", "baseline_sha256": CLIENT_HASH, "content": sent }
+    ]);
+    let refused = |files: &Value, reasons: &[&str]| {
+        let err = apply_bundle(&repo, files).expect_err(reasons[0]);
+        for reason in reasons.iter().chain(&["Nothing was written."]) {
+            assert!(err.contains(reason), "{reason}: {err}");
+        }
+        assert_eq!(run_git(&repo.dir, &["status", "--porcelain"]), "", "{err}");
+    };
+
+    // Git takes a folder away with its last file, so there is one more.
+    commit_file(&repo, "units/other.json", "{}\n");
+    // Overnight a row came in that the author never saw.
+    let newer = shipped.replace("12,", "12, 13,");
+    commit_file(&repo, "units/dray.json", &newer);
+    refused(
+        &bundle,
+        &["`crates/tacsim/content/units/dray.json`: Base branch file changed"],
+    );
+    // A bundle from a client that sent no baselines cannot say what its author saw.
+    refused(
+        &json!([{ "path": "units/dray.json", "content": sent }]),
+        &["units/dray.json`: File exists", "no baseline"],
+    );
+    run_git(&repo.dir, &["rm", "crates/tacsim/content/units/dray.json"]);
+    run_git(&repo.dir, &["commit", "-m", "dray is gone"]);
+    refused(&bundle, &["units/dray.json` started from a text"]);
+
+    commit_file(&repo, "units/dray.json", shipped);
+    let applied = apply_bundle(&repo, &bundle).expect("the text that the author started from");
+    assert_eq!(applied.written.len(), 2);
+    assert_eq!(
+        std::fs::read_to_string(&dray).expect("dray"),
+        shipped.replace("10.0", "11")
+    );
+}
+
+/// The paths and packs of a bundle are held to the rules of `/pr`, and a text that was only sent before is
+/// no sign that the file was ever merged.
+#[test]
+fn an_offline_bundle_keeps_to_the_content_folders() {
+    let repo = TempGitRepo::create();
+    let outside = repo.dir.join("outside");
+    std::fs::create_dir_all(&outside).expect("mkdir");
+    link_folder(&outside, &repo.dir.join("crates/tacsim/content/link"));
+    let unsigned = json!({ "manifest": { "id": "tacsim.pack.x", "version": 1 }, "entries": {} });
+    for (path, content, reason) in [
+        ("../Cargo.toml", "{}".to_owned(), "must end with one of"),
+        ("../evil.json", "{}".to_owned(), "path traversal"),
+        ("crates/tacsim/src/x.json", "{}".to_owned(), "allowlist"),
+        ("link/x.json", "{}".to_owned(), "through the symlink"),
+        ("units/x.json", "{ no".to_owned(), "not valid JSON"),
+        ("units/x.json", pretty(&unsigned), "pack verification"),
+    ] {
+        let err = apply_bundle(&repo, &json!([{ "path": path, "content": content }]))
+            .expect_err("refused");
+        assert!(err.contains(reason), "{path}: {err}");
+    }
+    assert_eq!(std::fs::read_dir(&outside).expect("outside").count(), 0);
+
+    let design = json!([{
+        "path": "units/design_x.json", "accepted_sha256": ["0".repeat(64)], "content": "{}\n"
+    }]);
+    let elsewhere = apply_content_bundle(&bundle_text(&design), &outside).expect_err("no checkout");
+    assert!(
+        elsewhere.contains("not the root of a checkout"),
+        "{elsewhere}"
+    );
+    let applied = apply_bundle(&repo, &design).expect("a design that is not merged yet");
+    assert_eq!(
+        applied.written,
+        ["crates/tacsim/content/units/design_x.json"]
+    );
+}
+
+/// The commands that a client copies go on only after the program succeeds.
+#[test]
+fn the_offline_program_fails_when_the_bundle_is_refused() {
+    let repo = TempGitRepo::create();
+    let bundle = repo.dir.join("content-studio-pr-bundle.json");
+    let run = |baseline: &str| {
+        let files = json!([{
+            "path": "units/dray.json", "baseline_content": baseline, "content": "{ \"label\": \"Dray II\" }"
+        }]);
+        std::fs::write(&bundle, bundle_text(&files)).expect("write bundle");
+        Command::new(env!("CARGO_BIN_EXE_apply-content-bundle"))
+            .args([&bundle, &repo.dir])
+            .output()
+            .expect("run the program")
+    };
+    let refused = run("{ \"label\": \"Dray 0\" }");
+    assert!(!refused.status.success());
+    let said = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(said.contains("units/dray.json"), "{said}");
+    let applied = run(DRAY_ON_MAIN);
+    assert!(applied.status.success());
+    let said = String::from_utf8_lossy(&applied.stdout).into_owned();
+    assert_eq!(said.trim(), "wrote crates/tacsim/content/units/dray.json");
+}
+
+/// Link a folder: a symlink, or on Windows a junction, which needs no special right.
+fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("symlink");
+    #[cfg(windows)]
+    {
+        // To `cmd` a slash starts a switch.
+        let path = |at: &Path| at.to_string_lossy().replace('/', "\\");
+        let made = Command::new("cmd")
+            .args(["/C", "mklink", "/J", &path(link), &path(target)])
+            .output()
+            .expect("mklink");
+        assert!(made.status.success(), "{made:?}");
+    }
 }
