@@ -45,8 +45,8 @@ use mush_core::{
 };
 use mush_economy::{AccountId, AccountStatus, Amount, CustodyRef, EconomyStore, VaultId};
 use mush_industry::{
-    FacilityRecord, IndustryHandles, IndustryVerb, RecipeAuthority, WorkOrder, WorkOrderId,
-    WorkOrderState,
+    FacilityRecord, IndustryHandles, IndustryVerb, OreDepositId, RecipeAuthority, RunState,
+    WorkOrder, WorkOrderId, WorkOrderState,
 };
 use mush_inventory::record::EndpointRef;
 use mush_inventory::{InventoryFamilies, Lot, LotId};
@@ -3341,8 +3341,8 @@ fn bind(ctx: &Ctx<'_>, c: &WorksContract) -> Result<Option<u64>, String> {
     )
 }
 
-/// **The work order that still delivers into `vault`**, if any (doc 53c §3.19): past its draft, whose
-/// submission asks for a live vault again, and not ended.
+/// **The work order that still delivers into `vault`**, if any (doc 53c §3.19). A draft counts: only
+/// drafting asks for a live vault, and neither the submission nor the delivery asks again.
 ///
 /// # Errors
 ///
@@ -3350,16 +3350,35 @@ fn bind(ctx: &Ctx<'_>, c: &WorksContract) -> Result<Option<u64>, String> {
 pub(crate) fn open_order_into(
     ctx: &impl Reads,
     vault: VaultId,
-) -> Result<Option<WorkOrderId>, String> {
+) -> Result<Option<&WorkOrder>, String> {
     let (industry, _) =
         handles(ctx.world()).ok_or_else(|| unread(ORDER_DARK, &"no industry cell"))?;
     walk(
         |after| ctx.page(&industry.work_orders, after, LOT_PAGE),
         |order| {
-            (order.destination().endpoint() == EndpointRef(vault)
-                && order.state() != &WorkOrderState::Draft
-                && !order.state().is_terminal())
-            .then(|| order.id())
+            (order.destination().endpoint() == EndpointRef(vault) && !order.state().is_terminal())
+                .then_some(order)
+        },
+    )
+}
+
+/// **The ore body whose extraction still delivers into `vault`**, if any (doc 53c §3.19): only the
+/// start of a run asks for a live vault, and no cycle asks again.
+///
+/// # Errors
+///
+/// As [`walk`]'s.
+pub(crate) fn running_extraction_into(
+    ctx: &impl Reads,
+    vault: VaultId,
+) -> Result<Option<OreDepositId>, String> {
+    let (industry, _) =
+        handles(ctx.world()).ok_or_else(|| unread(ORDER_DARK, &"no industry cell"))?;
+    walk(
+        |after| ctx.page(&industry.runs, after, LOT_PAGE),
+        |run| {
+            (run.facility_endpoint() == EndpointRef(vault) && run.state() == RunState::Running)
+                .then(|| run.deposit())
         },
     )
 }

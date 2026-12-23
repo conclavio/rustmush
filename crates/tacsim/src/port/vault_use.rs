@@ -7,12 +7,15 @@
 //!   never have another.
 //! - **Goods on their way** keep any vault open, for staff too: a purchase or a sale that has not
 //!   moved yet, a bid that buys into the vault, a haul to or from it, a goods move that the works or
-//!   the workshop owes, and an order that delivers into it.
+//!   the workshop owes, and an order, drafted or in work, or an extraction run that delivers into
+//!   it.
 
 use std::sync::Arc;
 
 use mush_core::{HookReadContext, World};
 use mush_economy::{Vault, VaultId, VaultUse};
+use mush_industry::WorkOrderState;
+use mush_industry::provider::cancel_cutoff;
 use mush_inventory::EndpointRef;
 
 use crate::port::bay_work::BayHullState;
@@ -47,9 +50,16 @@ pub const CLOSE_OWED: &str =
 /// The refusal while a haul carries goods to or from the vault: `{job}`.
 pub const CLOSE_HAUL: &str =
     "Haul {job} still carries goods to or from that vault. Close it once the haul is done.";
-/// The refusal while a work order delivers into the vault: `{order}`.
+/// The refusal while a work order that can be canceled delivers into the vault: `{order}`.
 pub const CLOSE_ORDER: &str =
-    "Order {order} still delivers into that vault. Wait for it, or cancel it: @wo/cancel {order}.";
+    "Order {order} still delivers into that vault. Cancel it first: @wo/cancel {order}.";
+/// The refusal while a work order past its cancel cutoff is still in work: `{order}`.
+pub const CLOSE_ORDER_LATE: &str = "Order {order} still delivers into that vault, and it is too late to cancel it. When its work is done, @wo/deliver {order} brings the goods; close the vault once they are out of it.";
+/// The refusal while a finished work order waits to be delivered: `{order}`.
+pub const CLOSE_ORDER_DONE: &str = "Order {order} is done, and its goods are due in that vault: @wo/deliver {order} brings them. Close it once they are out of it.";
+/// The refusal while an extraction run delivers into the vault: `{body}`.
+pub const CLOSE_EXTRACTION: &str =
+    "The extraction at {body} still delivers into that vault. Stop it first: @extract/stop {body}.";
 
 /// The game's answer.
 #[derive(Clone, Copy, Debug, Default)]
@@ -75,13 +85,26 @@ impl VaultUse for PortVaults {
     fn in_use(&self, read: &HookReadContext<'_>, vault: &Vault, staff: bool) -> Option<String> {
         let w = read.world();
         let kept = if staff { None } else { part_of(w, vault.id) };
-        kept.or_else(|| on_its_way(w, vault.id)).or_else(|| {
-            match crate::port::works::open_order_into(read, vault.id) {
-                Ok(order) => order.map(|id| CLOSE_ORDER.replace("{order}", &id.to_string())),
-                Err(line) => Some(line),
-            }
-        })
+        kept.or_else(|| on_its_way(w, vault.id))
+            .or_else(|| made_into(read, vault.id).unwrap_or_else(Some))
     }
+}
+
+/// What will still be made into `vault`, by an order or an extraction run, as the refusal. An
+/// `Err` is one too: a record that does not read.
+fn made_into(read: &HookReadContext<'_>, vault: VaultId) -> Result<Option<String>, String> {
+    if let Some(order) = crate::port::works::open_order_into(read, vault)? {
+        let line = if cancel_cutoff(order).is_none() {
+            CLOSE_ORDER
+        } else if *order.state() == WorkOrderState::AwaitingDelivery {
+            CLOSE_ORDER_DONE
+        } else {
+            CLOSE_ORDER_LATE
+        };
+        return Ok(Some(line.replace("{order}", &order.id().to_string())));
+    }
+    let body = crate::port::works::running_extraction_into(read, vault)?;
+    Ok(body.map(|id| CLOSE_EXTRACTION.replace("{body}", &id.to_string())))
 }
 
 /// The thing `vault` is part of, as the refusal.

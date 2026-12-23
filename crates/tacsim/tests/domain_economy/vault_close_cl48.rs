@@ -13,7 +13,8 @@
 //!   out of a vault is named.
 //! - An organization's storefront, and a facility's stores that belong to a person.
 //! - An order's escrow, while the bill is on its way and while it lies there; and a person's empty
-//!   vault that an order of theirs delivers into.
+//!   vault that an order of theirs delivers into, from its draft to its delivery, or an extraction
+//!   run.
 //!
 //! The scrap vault is in `in8_mass_scrap`'s story, an organization's haul in `op3_hauls`'.
 
@@ -22,8 +23,9 @@ use mush_economy::{EconomyStore, VaultId, VaultStatus};
 use mush_inventory::LotId;
 use mush_org::PrincipalId;
 use tacsim::port::vault_use::{
-    CLOSE_BID, CLOSE_COMING, CLOSE_ESCROW, CLOSE_HOLD, CLOSE_LEAVING, CLOSE_LISTING, CLOSE_LOCKER,
-    CLOSE_ORDER, CLOSE_OWED, CLOSE_STORES,
+    CLOSE_BID, CLOSE_COMING, CLOSE_ESCROW, CLOSE_EXTRACTION, CLOSE_HOLD, CLOSE_LEAVING,
+    CLOSE_LISTING, CLOSE_LOCKER, CLOSE_ORDER, CLOSE_ORDER_DONE, CLOSE_ORDER_LATE, CLOSE_OWED,
+    CLOSE_STORES,
 };
 
 use crate::driving_rig::{
@@ -313,7 +315,9 @@ async fn cl48_an_organizations_storefront_and_a_persons_facility_keep_their_vaul
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cl48_an_orders_escrow_does_not_close() {
-    use crate::in3_order_contract::{booked, captain_with_a_bill, contract, pump, settle};
+    use crate::in3_order_contract::{
+        booked, captain_with_a_bill, contract, order_of, pump, settle,
+    };
 
     let (mut rig, captain, _) = captain_with_a_bill();
     let id = booked(&mut rig, captain, "+works/order hauler_plant");
@@ -328,40 +332,107 @@ async fn cl48_an_orders_escrow_does_not_close() {
     let _ = pump(&mut rig);
     settle(&mut rig, 1);
     assert_eq!(hold_pool(&mut rig.tw, escrow, "structural_alloys"), 24);
-    full(&mut rig, escrow);
+    let order = order_of(&mut rig, id).id().to_string();
+    let line = CLOSE_ORDER.replace("{order}", &order);
+    stays_open(&mut rig, GOD, escrow, &line);
     stays_open(&mut rig, captain, escrow, CLOSE_ESCROW);
 }
 
+/// The orders `@wo/list` names to `who`.
+fn orders(rig: &mut Rig, who: ObjId) -> std::collections::BTreeSet<String> {
+    run(&mut rig.tw, who, "@wo/list")
+        .split_whitespace()
+        .filter(|word| word.starts_with("wo#"))
+        .map(|word| {
+            word.trim_end_matches(|c: char| !c.is_ascii_hexdigit())
+                .to_owned()
+        })
+        .collect()
+}
+
 /// An order of the captain's own, its bill in her hold: what it makes comes into a vault of hers
-/// that has nothing in it until then.
+/// that has nothing in it until then. The refusal names what ends the order as it stands.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cl48_a_vault_that_an_order_delivers_into_does_not_close() {
-    use crate::in3_order_contract::{booked, captain_with_a_bill, contract, order_of, typed_in};
+    use crate::in3_order_contract::{booked, captain_with_a_bill, contract, ic_to, typed_in};
 
     let (mut rig, captain, hold) = captain_with_a_bill();
     let (_, vault) = vault_on_the_exchange(&mut rig, "coffer", captain);
     let booking = booked(&mut rig, captain, "+works/order hauler_plant");
     let c = contract(&rig, booking);
-    let first = order_of(&mut rig, booking).id().to_string();
+    // Six hours of work.
     let draft = format!(
-        "@wo/draft {}/{}/{}={} 1 {} {} {}",
-        c.pack, c.recipe, c.version, c.facility.0, c.account, hold.0, vault.0
+        "@wo/draft {}/fittings_batch/{}={} 1 {} {} {}",
+        c.pack, c.version, c.facility.0, c.account, hold.0, vault.0
     );
-    let _ = typed_in(&mut rig, captain, &draft, 0);
-    let listed = run(&mut rig.tw, captain, "@wo/list");
-    let order = listed
-        .split_whitespace()
-        .filter(|word| word.starts_with("wo#"))
-        .map(|word| word.trim_end_matches(|c: char| !c.is_ascii_hexdigit()))
-        .find(|word| *word != first)
-        .unwrap_or_else(|| panic!("a second order: {listed}"))
-        .to_owned();
-    let said = typed_in(&mut rig, captain, &format!("@wo/submit {order}"), 0);
-    let line = CLOSE_ORDER.replace("{order}", &order);
-    let out = run(&mut rig.tw, captain, &format!("@vault/close {}", vault.0));
-    assert!(out.contains(&line), "{said}\n{out}");
-    assert_eq!(status(&rig, vault), VaultStatus::Active);
+    let drafted = |rig: &mut Rig| {
+        let before = orders(rig, captain);
+        let said = typed_in(rig, captain, &draft, 0);
+        orders(rig, captain)
+            .into_iter()
+            .find(|order| !before.contains(order))
+            .unwrap_or_else(|| panic!("a new order: {said}"))
+    };
 
+    // Nothing after the draft asks whether the vault is live, so the draft keeps it open.
+    let order = drafted(&mut rig);
+    let line = CLOSE_ORDER.replace("{order}", &order);
+    stays_open(&mut rig, captain, vault, &line);
     let _ = typed_in(&mut rig, captain, &format!("@wo/cancel {order}"), 0);
     closes(&mut rig, captain, vault);
+    let _ = run(&mut rig.tw, GOD, &format!("@vault/unfreeze {}", vault.0));
+
+    let order = drafted(&mut rig);
+    let start = crate::driving_rig::ic_now(&rig.tw);
+    let _ = typed_in(&mut rig, captain, &format!("@wo/submit {order}"), 0);
+    let line = CLOSE_ORDER.replace("{order}", &order);
+    stays_open(&mut rig, captain, vault, &line);
+    ic_to(&mut rig, start + 4 * 3_600);
+    let line = CLOSE_ORDER_LATE.replace("{order}", &order);
+    stays_open(&mut rig, captain, vault, &line);
+    ic_to(&mut rig, start + 7 * 3_600);
+    let line = CLOSE_ORDER_DONE.replace("{order}", &order);
+    stays_open(&mut rig, captain, vault, &line);
+    let _ = typed_in(&mut rig, captain, &format!("@wo/deliver {order}"), 0);
+    full(&mut rig, vault);
+}
+
+/// An ore body that staff opened, and a run of its holder's that has not made anything yet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl48_a_vault_that_an_extraction_delivers_into_does_not_close() {
+    use crate::in3_order_contract::typed_in;
+
+    let mut rig = crate::driving_rig::stocked();
+    let miner = at_ceres(&mut rig, "Miner", 49);
+    crate::support::licence::buy_licence(&mut rig.tw, miner);
+    let (rock, ore) = vault_on_the_exchange(&mut rig, "ledge", GOD);
+    let (_, vault) = vault_on_the_exchange(&mut rig, "bin", miner);
+    let room = rig.tw.world().get(rock).and_then(|o| o.location);
+    let place = room.expect("the ledge lies in a room").0;
+    let open = format!(
+        "@deposit/open {place}={METALS}/10/100/high/rich/0:50/{}/500",
+        ore.0
+    );
+    let said = typed_in(&mut rig, GOD, &open, 0);
+    let listed = run(&mut rig.tw, GOD, &format!("@deposit/list {place}"));
+    let body = listed
+        .split_whitespace()
+        .find(|word| word.starts_with("deposit#"))
+        .map(|word| word.trim_end_matches(|c: char| !c.is_ascii_hexdigit()))
+        .unwrap_or_else(|| panic!("an ore body: {said}\n{listed}"))
+        .to_owned();
+    let issuer = port_map(&rig.tw, CERES).orgs[&cid("freeport_registry")].org;
+    let term = crate::driving_rig::ic_now(&rig.tw) + 86_400;
+    let claim = format!(
+        "@claim/file {body}=org:{issuer}/obj:{}/exclusive/1/{term}/transferable",
+        miner.0
+    );
+    let _ = typed_in(&mut rig, GOD, &claim, 0);
+
+    let start = format!("@extract/start {body}={}", vault.0);
+    let _ = typed_in(&mut rig, miner, &start, 0);
+    let line = CLOSE_EXTRACTION.replace("{body}", &body);
+    stays_open(&mut rig, miner, vault, &line);
+    let _ = typed_in(&mut rig, miner, &format!("@extract/stop {body}"), 0);
+    closes(&mut rig, miner, vault);
 }
