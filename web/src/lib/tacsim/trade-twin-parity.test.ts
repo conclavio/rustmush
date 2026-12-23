@@ -282,6 +282,7 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
             unit: "t",
             stowage: "stow.bulk",
             qty: c.hold_qty,
+            movableQty: c.hold_qty,
             unitMassKg: 1000,
             unitVolumeL: 400,
             massKg: c.hold_qty * 1000,

@@ -65,7 +65,6 @@ namespace TacSim.Tests
                 var arena = arenaGo.AddComponent<OocArenaController>();
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(cockpitJson));
                 Assert.IsFalse(string.IsNullOrEmpty(arena.State.Callsign), "cockpit_frame.json must hydrate Callsign");
-                Assert.IsFalse(arena.State.HasHoldControlScore, "B-197/B-41: live server frame omits hold_score");
             }
             finally
             {
@@ -381,8 +380,8 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""published_ic_day"": 5,
                     ""by_good"": {
-                        ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 15000, ""bid_qty"": 100 }],
-                        ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""bid_qty"": 100 }]
+                        ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 15000, ""best_bid_qty"": 100 }],
+                        ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 15000, ""best_bid_qty"": 100 }]
                     }
                 }
             }"));

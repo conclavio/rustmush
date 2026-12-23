@@ -221,13 +221,13 @@ export function isSpaceHullDisabled(
 
 /**
  * Review B-53: Shared 6-DOF docking-session active check across bridge, chart, quarry,
- * port, and picture views.
+ * port, and picture views. Only the docking frame is proof of a session: the camera is the
+ * viewer's own choice (B-346), so its mode has no say here.
  */
 export function isSpaceDockingActive(
-  spaceMode: string | null | undefined,
+  _spaceMode: string | null | undefined,
   spaceDockingData: unknown,
 ): boolean {
-  if (spaceMode === "docking") return true;
   if (spaceDockingData === null || typeof spaceDockingData !== "object") return false;
   const rec = spaceDockingData as { active?: unknown; closed?: unknown; refused?: unknown };
   return rec.active !== false && rec.closed !== true && rec.refused !== true;
@@ -5395,17 +5395,14 @@ export function formatOrbitalRockReservesShort(rock: OrbitalRockAssay): string {
     .join(" + ");
 }
 
+/** What the rock's reserves fetch, each good by `saleMinor`: the value of that many tonnes of it. */
 export function evaluateOrbitalRockAssayValueMinor(
   rock: OrbitalRockAssay,
-  lookupBestBidMinor: (goodId: string) => number | null,
+  saleMinor: (goodId: string, tonnes: number) => number,
 ): number {
   let totalMinor = 0;
   for (const r of rock.reserves) {
-    if (r.tonnes <= 0) continue;
-    const bidMinor = lookupBestBidMinor(r.goodId);
-    if (bidMinor !== null && bidMinor > 0) {
-      totalMinor += r.tonnes * bidMinor;
-    }
+    if (r.tonnes > 0) totalMinor += saleMinor(r.goodId, r.tonnes);
   }
   return totalMinor;
 }
@@ -5467,7 +5464,7 @@ export function isOrbitalRockBloomRisk(
 
 export function rankOrbitalClusterAssays(
   clusterAssay: OrbitalClusterAssayState | null | undefined,
-  lookupBestBidMinor: (goodId: string) => number | null,
+  saleMinor: (goodId: string, tonnes: number) => number,
 ): OrbitalClusterAssayRanking | null {
   const rocks = clusterAssay?.rocks;
   if (!rocks) return null;
@@ -5475,7 +5472,7 @@ export function rankOrbitalClusterAssays(
   if (entries.length === 0) return null;
 
   const ranked: OrbitalRankedAssayRock[] = entries.map((assay) => {
-    const estValueMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupBestBidMinor);
+    const estValueMinor = evaluateOrbitalRockAssayValueMinor(assay, saleMinor);
     const isDepleted = assay.totalReserveTonnes <= 0;
     const isBloomRisk = isOrbitalRockBloomRisk(clusterAssay?.zone, assay.tenureKind);
     return {

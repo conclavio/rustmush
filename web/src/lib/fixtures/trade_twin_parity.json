@@ -35,13 +35,13 @@
       "total_tonnes": 15,
       "est_gross_minor": 450000,
       "matched_cost_basis_minor": 200000,
-      "net_pnl_minor": 250000
+      "net_pnl_minor": 100000
     },
     "expected_chartered": {
       "total_tonnes": 15,
       "est_gross_minor": 450000,
       "matched_cost_basis_minor": 200000,
-      "net_pnl_minor": 212500
+      "net_pnl_minor": 75000
     }
   },
   "sale_proceeds_cases": [

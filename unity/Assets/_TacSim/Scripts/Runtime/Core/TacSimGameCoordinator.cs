@@ -410,6 +410,7 @@ namespace TacSim.Core
                 string safeId = MushProtocol.EscapeUnityRichText(safeToken);
                 if (isRock)
                 {
+                    if (RefusedAsMatchedAlready(safeToken)) return;
                     SpaceStage.NotifyApproachOrdered(safeToken);
                     RefreshOrbitalReadout();
                     if (Hud != null)
@@ -2110,8 +2111,18 @@ namespace TacSim.Core
 
         private void HandleCycleTarget() => HandleCycleTargetDirection(1);
 
+        /// <summary>The server charges 12 m/s for an approach and drops the match, even for the rock that is
+        /// matched already, so a click on that rock only says so (B-321).</summary>
+        private bool RefusedAsMatchedAlready(string rockId)
+        {
+            if (SpaceStage == null || !SpaceStage.IsVelocityMatchedToRock(rockId)) return false;
+            Hud?.FloatingCallouts?.ShowCallout($"ALREADY MATCHED TO ROCK {rockId.ToUpperInvariant()}", new Color(1f, 0.80f, 0.32f, 1f), 1.4f);
+            return true;
+        }
+
         private bool TryOrderSpaceRockApproach(string safeId)
         {
+            if (RefusedAsMatchedAlready(safeId)) return false;
             if (SpaceStage != null && SpaceStage.IsHullWrecked)
             {
                 Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
@@ -2661,7 +2672,7 @@ namespace TacSim.Core
                             () => SpaceStage.TriggerDockingAbort(),
                             action1Interactable: !ownSpaceWrecked && dock.VzMmps > 0,
                             action2Interactable: !ownSpaceWrecked,
-                            action3Interactable: true);
+                            action3Interactable: !SpaceStage.IsDockingTapeWithServer);
                     }
                     else if (SpaceStage?.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
                     {
@@ -4969,7 +4980,9 @@ namespace TacSim.Core
         {
             if (row == null) return;
             if (Audio != null) Audio.PlayMarketChime();
-            string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(row.ListingId, quantity, sellAll);
+            // Parts sell one at a time: the server refuses a count of them, and `=all` of two or more.
+            bool part = TacSimTradeAndShipState.IsPartGood(row.GoodCode);
+            string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(row.ListingId, part ? 1 : quantity, sellAll && !part);
             ExecutePlayerCommand(sellCmd);
             if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
             {
@@ -5250,10 +5263,7 @@ namespace TacSim.Core
                 if (MushProtocol.TryValidateSafeCommandToken(rawRock, out string validRock))
                 {
                     string rId = validRock.ToUpperInvariant();
-                    // Review B-94: Never re-send `+helm/approach` for a rock we are already velocity-matched to,
-                    // since the server burns 12 m/s dV and drops `matched_rock = None`.
-                    if (SpaceStage != null && SpaceStage.HasClusterMiningTelemetry && SpaceStage.IsVelocityMatchedToRock(rId))
-                        return;
+                    if (RefusedAsMatchedAlready(rId)) return;
                     if (Audio != null) Audio.PlayUiClick();
                     SpaceStage.NotifyApproachOrdered(rId);
                     RefreshOrbitalReadout();
@@ -5830,6 +5840,9 @@ namespace TacSim.Core
                 {
                     _navWalker.Cancel();
                     _pendingLeaveShipAtAirlock = false;
+                    // Going ashore forgot the hull, and the server pushes no space frame at boarding (B-324).
+                    if (!firstSync && _ws != null && _ws.HasAdvertisedPanel("space.cockpit"))
+                        _ws.SendPanelSubscribe("space.cockpit");
                 }
                 else
                 {
@@ -5960,6 +5973,7 @@ namespace TacSim.Core
                 if (!firstSync && wasAboard)
                     Audio?.PlayAirlockCycle();
                 SpaceStage?.StopDockingSession();
+                SpaceStage?.ClearHullState();
                 Player.IsSeatedAtHelm = false;
                 _serverStationRoomEntry = matchedStationEntry;
                 _serverShipCompartment = null;

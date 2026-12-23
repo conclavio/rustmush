@@ -38,8 +38,8 @@ namespace TacSim.Tests
                         ""cargo_kg"": 2000,
                         ""cargo_limit_kg"": 100000,
                         ""items"": [
-                            { ""good"": ""structural_alloys"", ""label"": ""Structural Alloys"", ""qty"": 2, ""unit"": ""t"", ""mass_kg"": 2000 },
-                            { ""good"": ""industrial_parts"", ""label"": ""Industrial Parts"", ""qty"": 1, ""unit"": ""t"", ""mass_kg"": 1000 }
+                            { ""good"": ""structural_alloys"", ""label"": ""Structural Alloys"", ""qty"": 2, ""movable_qty"": 2, ""unit"": ""t"", ""mass_kg"": 2000 },
+                            { ""good"": ""industrial_parts"", ""label"": ""Industrial Parts"", ""qty"": 1, ""movable_qty"": 1, ""unit"": ""t"", ""mass_kg"": 1000 }
                         ]
                     }
                 }

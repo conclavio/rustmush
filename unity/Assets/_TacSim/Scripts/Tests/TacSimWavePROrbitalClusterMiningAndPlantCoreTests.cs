@@ -66,7 +66,7 @@ namespace TacSim.Tests
             Assert.AreEqual(6, orb.BestStrategicCluster.HeatPerCycleClaimed);
             Assert.AreEqual(24, orb.BestStrategicCluster.HeatPerCycleUnclaimed);
             Assert.AreEqual(22, orb.BestStrategicCluster.LaserCyclesToFill);
-            Assert.AreEqual(5160000L, orb.BestStrategicCluster.FullHoldGrossMinor);
+            Assert.AreEqual(720000L, orb.BestStrategicCluster.FullHoldGrossMinor); // the bid wants 12 of the 86t
             Assert.AreEqual("+helm/autopilot kirkwood_gap_3_1", orb.TopAutopilotCommand);
             Assert.AreEqual("+mine", orb.MineStatusCommand);
             Assert.AreEqual("+mine/ping", orb.MinePingCommand);

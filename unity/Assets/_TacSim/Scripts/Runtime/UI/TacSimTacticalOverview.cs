@@ -519,7 +519,8 @@ namespace TacSim.UI
                             blipLocked,
                             b.IsRock,
                             isDerelict: b.IsDerelict,
-                            isFriendly: b.IsFriendly));
+                            isFriendly: b.IsFriendly,
+                            isNeutral: !b.IsRock && !b.IsDerelict && !b.IsFriendly && !b.IsHostile));
                     }
                     break;
                 }
@@ -891,7 +892,7 @@ namespace TacSim.UI
                         {
                             if (e.IsRock) secOk = !spaceDryDv;
                             else if (e.IsDerelict) secOk = !spaceHasActiveTow;
-                            else if (!e.IsFriendly) secOk = !spaceBeamBlocked;
+                            else if (!e.IsFriendly && !e.IsNeutral) secOk = !spaceBeamBlocked;
                         }
                         row.ActBtn.interactable = secOk;
                     }
@@ -905,7 +906,7 @@ namespace TacSim.UI
                                     ? "MATCH"
                                     : (e.IsDerelict
                                         ? (IsIdMatchingTowTarget(e.Id, activeTowId) ? "TOWED" : "TOW")
-                                        : (e.IsFriendly ? "HAIL" : "BEAM"))));
+                                        : (e.IsFriendly || e.IsNeutral ? "HAIL" : "BEAM"))));
                     }
                     row.Root.SetActive(true);
                 }
@@ -966,7 +967,8 @@ namespace TacSim.UI
             {
                 if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return;
                 if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0) return;
-                if (e.IsFriendly && !e.IsDerelict)
+                // The server refuses fire on a neutral ship too, so both get the hail (B-464).
+                if ((e.IsFriendly || e.IsNeutral) && !e.IsDerelict)
                 {
                     OnSpaceFriendlyHailClicked?.Invoke(e.Id);
                     return;

@@ -38,12 +38,12 @@ namespace TacSim.Tests
                     ""cadence"": ""daily"",
                     ""by_good"": {{
                         ""metals"": [
-                            {{ ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 15000, ""ask_qty"": 30, ""best_bid_minor"": 14000, ""bid_qty"": 30, ""is_current_port"": true }},
-                            {{ ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 28000, ""ask_qty"": 30, ""best_bid_minor"": 25000, ""bid_qty"": 30, ""is_current_port"": false }}
+                            {{ ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 15000, ""best_ask_qty"": 30, ""best_bid_minor"": 14000, ""best_bid_qty"": 30, ""is_current_port"": true }},
+                            {{ ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 28000, ""best_ask_qty"": 30, ""best_bid_minor"": 25000, ""best_bid_qty"": 30, ""is_current_port"": false }}
                         ],
                         ""volatiles"": [
-                            {{ ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 15000, ""ask_qty"": 30, ""best_bid_minor"": 14000, ""bid_qty"": 30, ""is_current_port"": true }},
-                            {{ ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 9000, ""ask_qty"": 30, ""best_bid_minor"": 8000, ""bid_qty"": 30, ""is_current_port"": false }}
+                            {{ ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 15000, ""best_ask_qty"": 30, ""best_bid_minor"": 14000, ""best_bid_qty"": 30, ""is_current_port"": true }},
+                            {{ ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 9000, ""best_ask_qty"": 30, ""best_bid_minor"": 8000, ""best_bid_qty"": 30, ""is_current_port"": false }}
                         ]
                     }}
                 }},

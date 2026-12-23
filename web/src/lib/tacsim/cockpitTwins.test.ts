@@ -286,6 +286,39 @@ describe("B-215 and B-220: the engineering strip", () => {
   });
 });
 
+describe("B-313: the corner map", () => {
+  it("turns to the orbital radar in a combat bubble by itself, and drops a choice made before it", async () => {
+    const app = helmApp();
+    const flight = (bubble_active: boolean) => ({ seated: true, hull_pct: 90, delta_v_mps: 500, emcon: "STD", bubble_active });
+    const radar = (): HTMLElement | null => screen.queryByLabelText("orbital tactical radar");
+    app.tacsim.standFromBridgeHelm();
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider", kind: "ship", relation: "hostile", x_km: 20, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit(flight(false));
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+    expect(radar()).toBeNull();
+
+    app.tacsim.observeSpaceCockpit(flight(true));
+    await tick();
+    expect(radar()).toBeTruthy();
+    await fireEvent.click(screen.getByLabelText("Toggle orbital radar and deckplan"));
+    expect(radar()).toBeNull();
+
+    app.tacsim.observeSpaceCockpit(flight(false));
+    await tick();
+    app.tacsim.observeSpaceCockpit(flight(true));
+    await tick();
+    expect(radar()).toBeTruthy();
+    deck.unmount();
+  });
+});
+
 describe("B-137: the posture key", () => {
   it("cycles from the posture of the feed, out of a bubble too", () => {
     const app = helmApp();

@@ -326,7 +326,9 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(row.BoundId)) return;
                     if (row.BoundIsSpaceContact)
                     {
-                        if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive || (row.BoundIsSpaceRock && _space.HasDeltaV && _space.DeltaVMps <= 0)))
+                        // An approach to the rock that is matched already costs 12 m/s and the match (B-321).
+                        if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive ||
+                            (row.BoundIsSpaceRock && ((_space.HasDeltaV && _space.DeltaVMps <= 0) || _space.IsVelocityMatchedToRock(row.BoundId)))))
                             return;
                         SetOpen(false);
                         if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeId, maxLen: 48))
@@ -715,9 +717,7 @@ namespace TacSim.UI
                 var spots = _arena.TerrainGrid.KeySpots;
                 if (spots != null)
                 {
-                    string activeHold = _arena.State != null && _arena.State.HasDynamicObjective && !string.IsNullOrEmpty(_arena.State.ObjectiveLetter)
-                        ? _arena.State.ObjectiveLetter
-                        : (_arena.TerrainGrid.HoldSpotLetter ?? string.Empty);
+                    string activeHold = _arena.State != null && _arena.State.HasDynamicObjective ? _arena.State.ObjectiveLetter : string.Empty;
                     Vector3 ownLocal = _arena.PlayerVehicleTransform != null
                         ? _arena.PlayerVehicleTransform.position - OocArenaController.ArenaStageOrigin
                         : (_arena.State != null ? _arena.ArenaWorldMetersToLocalPos(_arena.State.Xm, _arena.State.Zm) : Vector3.zero);
@@ -804,7 +804,7 @@ namespace TacSim.UI
                     if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = b.IsRock ? "APPROACH" : "LOCK";
                     bool trailNeedsDv = b.IsRock || b.IsDerelict;
                     row.TrailButton.interactable = !spaceWrecked && !spaceDocking && (!trailNeedsDv || !dryDv);
-                    row.WalkButton.interactable = !spaceWrecked && !spaceDocking && (!b.IsRock || !dryDv);
+                    row.WalkButton.interactable = !spaceWrecked && !spaceDocking && (!b.IsRock || (!dryDv && !_space.IsVelocityMatchedToRock(safeId)));
                     row.Root.SetActive(true);
                 }
             }
