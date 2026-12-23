@@ -1,0 +1,221 @@
+{
+  "aboard_docked_port_name": "Stickney Yards",
+  "ask_again_utc": null,
+  "destinations": [
+    {
+      "is_site": false,
+      "port": "ceres_port",
+      "port_name": "Ceres Freeport",
+      "venue": "ceres",
+      "via_options": [
+        {
+          "via": "kirkwood_depot",
+          "via_label": "Kirkwood Depot"
+        }
+      ]
+    },
+    {
+      "is_site": false,
+      "port": "isidis_port",
+      "port_name": "Isidis Concession",
+      "venue": "isidis",
+      "via_options": []
+    }
+  ],
+  "enabled": true,
+  "from": {
+    "port": "stickney_port",
+    "port_name": "Stickney Yards",
+    "venue": "stickney"
+  },
+  "hull_id": "#449",
+  "hull_name": "Passenger Moth",
+  "now_ic": 292601,
+  "now_utc": 292601,
+  "params": {
+    "to": "ceres",
+    "via": "kirkwood"
+  },
+  "passage": {
+    "arrival_ic": 639175,
+    "burn_t": 50,
+    "can_depart": true,
+    "crew_days": 10,
+    "depart_blocked_text": null,
+    "duty_estimate_minor": null,
+    "duty_estimate_text": null,
+    "home_leg": null,
+    "max_payload_kg": 181000,
+    "payload_kg": 128784,
+    "plan_blocked_text": null,
+    "room": [
+      {
+        "cut_by_text": "mass",
+        "good": "ammo_ap_30",
+        "good_label": "30 mm AP rounds",
+        "units": 80000
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "ammo_ball_762",
+        "good_label": "7.62 mm ball, boxed",
+        "units": 26666
+      },
+      {
+        "cut_by_text": "packed volume",
+        "good": "ammo_he_105",
+        "good_label": "105 mm HE rounds",
+        "units": 3800
+      },
+      {
+        "cut_by_text": "packed volume",
+        "good": "ammo_missile",
+        "good_label": "anti-armor missiles, canistered",
+        "units": 1140
+      },
+      {
+        "cut_by_text": "packed volume",
+        "good": "industrial_parts",
+        "good_label": "yard fittings, crated",
+        "units": 49
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "units": 80
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "propellant",
+        "good_label": "reaction mass",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass and packed volume",
+        "good": "provisions",
+        "good_label": "voyage provisions",
+        "units": 0
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "structural_alloys",
+        "good_label": "structural alloy stock",
+        "units": 80
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "tacsim.part.plant.hauler_mk1",
+        "good_label": "hauler power plant",
+        "units": 2
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "tacsim.part.plant.light_mk1",
+        "good_label": "light power plant",
+        "units": 266
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "tacsim.part.plant.vehicle_mk1",
+        "good_label": "vehicle power plant",
+        "units": 44
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "tacsim.part.plant.walker_mk1",
+        "good_label": "walker power plant",
+        "units": 32
+      },
+      {
+        "cut_by_text": "packed volume",
+        "good": "tacsim.part.sensor.eccm_mk1",
+        "good_label": "counter-jamming pod, mark 1",
+        "units": 475
+      },
+      {
+        "cut_by_text": "packed volume",
+        "good": "tacsim.part.sensor.ecm_mk1",
+        "good_label": "jamming pod, mark 1",
+        "units": 356
+      },
+      {
+        "cut_by_text": "packed volume",
+        "good": "tacsim.part.sensor.thermal_mk1",
+        "good_label": "thermal sight, mark 1",
+        "units": 438
+      },
+      {
+        "cut_by_text": "packed volume",
+        "good": "tacsim.part.sensor.visual_mk1",
+        "good_label": "visual sight, mark 1",
+        "units": 633
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "tacsim.part.weapon.autocannon_30",
+        "good_label": "30 mm autocannon mount",
+        "units": 160
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "tacsim.part.weapon.cannon_105",
+        "good_label": "105 mm cannon mount",
+        "units": 33
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "tacsim.part.weapon.laser_mk1",
+        "good_label": "laser mount, mark 1",
+        "units": 66
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "tacsim.part.weapon.mg_coax",
+        "good_label": "coaxial machine gun",
+        "units": 2000
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "tacsim.part.weapon.missile_lr",
+        "good_label": "long-range missile rack",
+        "units": 100
+      },
+      {
+        "cut_by_text": "mass",
+        "good": "volatiles",
+        "good_label": "water ice",
+        "units": 80
+      }
+    ],
+    "route": "stickney_ceres",
+    "stores_crew_days": 146,
+    "stores_needed_crew_days": 10,
+    "stores_short_crew_days": 0,
+    "tank_needed_t": 50,
+    "tank_short_t": 0,
+    "tank_t": 108,
+    "throttle_permille": 1000,
+    "throttle_that_fits": null,
+    "to": {
+      "port": "ceres_port",
+      "port_name": "Ceres Freeport",
+      "venue": "ceres"
+    },
+    "total_ic_secs": 346574,
+    "waypoints": [
+      {
+        "via": "kirkwood_depot",
+        "via_label": "Kirkwood Depot"
+      }
+    ]
+  },
+  "port": null,
+  "port_name": null,
+  "refused_text": null,
+  "schema": {
+    "id": "port.passage",
+    "version": 1
+  },
+  "venue": null
+}

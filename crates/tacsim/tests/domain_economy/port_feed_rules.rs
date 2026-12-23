@@ -548,7 +548,7 @@ const A_COLLEAGUE: &str = "b484_a_colleague_is_told_what_they_may_do_with_an_ord
 /// **Every gate of the port feeds, and where it is held to its command** (doc 53c §3). A unit that
 /// adds a `can_` or a `may_` to a feed adds its row. The name is the path in the frame, without
 /// `rows`. The gates that are held here stand in the order in which the story can take them.
-const GATES: [(&str, Held); 25] = [
+const GATES: [(&str, Held); 26] = [
     (
         "port.fleet/hulls/can_board",
         Here("+ship/board", "You cycle the lock into the"),
@@ -596,6 +596,13 @@ const GATES: [(&str, Held); 25] = [
     (
         "port.fleet/crew_status/can_extract",
         By(FLEET_FEED, A_CAPTIVE),
+    ),
+    (
+        "port.passage/passage/can_depart",
+        By(
+            "tests/domain_world/voyage.rs",
+            "the_passage_query_agrees_with_the_departure",
+        ),
     ),
     ("port.industry/orders/can_deliver", By(WORKS, A_COLLEAGUE)),
     ("port.industry/orders/can_collect", By(WORKS, A_COLLEAGUE)),

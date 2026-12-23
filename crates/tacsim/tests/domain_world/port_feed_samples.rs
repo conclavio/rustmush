@@ -1,7 +1,9 @@
 //! **The clients' samples of the five port feeds** (doc 53a, B-557): `port_industry.json`,
 //! `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json` in
 //! `web/src/lib/fixtures/port/`, beside `port_trade.json`, `port_fleet_under_way.json` for the
-//! same captain once she has left, `port_fleet_plan.json` for a plan of hers that has not begun, and
+//! same captain once she has left, `port_fleet_plan.json` for a plan of hers that has not begun,
+//! `port_passage.json` and `port_passage_site.json` for a voyage before it is filed, `port_plan.json` and
+//! `port_plan_refused.json` for the answers to a plan that is checked or filed whole, and
 //! `port_network_operator.json` for a reader who acts for the
 //! relays' operator. The other files there are written by the feeds' own tests, and
 //! `port_operations_salvage.json` by `voyage`'s story of a hull under tow in space.
@@ -226,6 +228,18 @@ fn posted_lot(rig: &mut Rig, captain: ObjId, hold: mush_economy::VaultId) -> Str
     format!("+market/withdraw {listing}")
 }
 
+/// The frame that answers a plan which `who` files or checks whole.
+fn plan_frame(rig: &mut Rig, who: ObjId, line: &str) -> Value {
+    let events = rig.tw.run(who, &format!("+ship/order {line}"));
+    let frame = events.into_iter().find_map(|(_, event)| match event {
+        OutputEvent::Panel { feed, data, .. } if feed == tacsim::port::draft::PLAN_FEED => {
+            Some(data)
+        }
+        _ => None,
+    });
+    frame.unwrap_or_else(|| panic!("an answer to {line}"))
+}
+
 /// The first row of the list at `path`, which must have one: an empty list shows a client nothing.
 fn first<'a>(frame: &'a Value, path: &str) -> &'a Value {
     let row = frame.pointer(&format!("{path}/rows/0"));
@@ -294,6 +308,34 @@ fn port_feed_samples_match_the_live_frames() {
             assert_eq!(trade["ship"][key], hull[key], "{key}: {trade}");
         }
     }
+
+    // ---- A prospector at Ceres who asks about a mining site ----
+    let (scout, _) = prospector(&mut rig, "Scout", 305, "Dry Heron");
+    let to_site = support::pull_feed(
+        &mut rig.tw,
+        scout,
+        tacsim::port_passage_feed::PORT_PASSAGE_FEED,
+        json!({ "to": "ahuna" }),
+    );
+    // The leg home is the one that `+ship/plan` prints, empty and with the hold full of ore.
+    let plan = run(&mut rig.tw, scout, "+ship/plan ahuna");
+    let home = &to_site["passage"]["home_leg"];
+    for leg in [home, &home["laden"]] {
+        let line = format!(
+            "burn {} t, {} crew-days at throttle={}, the most",
+            leg["burn_t"], leg["crew_days"], leg["throttle_permille"]
+        );
+        assert!(plan.contains(&line), "{line}: {plan}");
+    }
+    let laden = format!("with a full hold ({} t of ore)", home["laden"]["cargo_t"]);
+    assert!(plan.contains(&laden), "{laden}: {plan}");
+    let figure = |of: &Value, key: &str| of[key].as_u64().expect("a figure");
+    let passage = &to_site["passage"];
+    assert_eq!(
+        figure(passage, "tank_needed_t"),
+        figure(passage, "burn_t") + figure(home, "burn_t"),
+        "{passage}"
+    );
 
     // ---- A captain at Stickney Yards ----
     let (captain, row) = passengers::charter(&mut rig, "Captain", 301, "Passenger Moth");
@@ -421,12 +463,25 @@ fn port_feed_samples_match_the_live_frames() {
     // ---- Her passenger aboard and her sailing plan at work ----
     passengers::invite(&mut rig, captain, traveler, booking);
     passengers::captain_boards_at_stickney(&mut rig, captain);
-    // First a plan that has not begun, with what each trade would do as the board stands.
-    for step in [
+    // The voyage home before it is filed.
+    let home = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_passage_feed::PORT_PASSAGE_FEED,
+        json!({ "to": "ceres", "via": "kirkwood" }),
+    );
+    // Then a plan that has not begun, with what each trade would do as the board stands: checked as a
+    // whole, once with two orders that cannot be filed, and then filed.
+    let steps = [
         "buy structural_alloys 2 max=500",
         "sell instrument_boards all",
         "depart ceres at=+2h via=kirkwood",
-    ] {
+    ];
+    let checked = plan_frame(&mut rig, captain, &format!("check {}", steps.join("; ")));
+    let bad = "file buy moonbeams 2; stop; depart titan";
+    let refused = plan_frame(&mut rig, captain, bad);
+    assert_eq!(refused["refused_count"], 2, "both are told: {refused}");
+    for step in steps {
         let out = run(&mut rig.tw, captain, &format!("+ship/order {step}"));
         assert!(out.contains("filed"), "{step}: {out}");
     }
@@ -486,6 +541,33 @@ fn port_feed_samples_match_the_live_frames() {
                 "/hulls/rows/0/voyage/departed",
                 "/hulls/rows/0/orders_plan/recent_log/rows",
             ],
+        ),
+        (
+            "port_passage.json",
+            &home,
+            &[
+                "/destinations/0/via_options/0/via_label",
+                "/passage/waypoints/0/via",
+                "/passage/room/0/units",
+            ],
+        ),
+        (
+            "port_passage_site.json",
+            &to_site,
+            &[
+                "/passage/home_leg/laden/burn_t",
+                "/passage/depart_blocked_text",
+            ],
+        ),
+        (
+            "port_plan.json",
+            &checked,
+            &["/orders/0/forecast/vendor_name", "/most_text"],
+        ),
+        (
+            "port_plan_refused.json",
+            &refused,
+            &["/orders/0/refused_text"],
         ),
         ("port_operations.json", &operations, &[]),
         ("port_network.json", &network, &["/factions/rows/0/edges"]),

@@ -430,3 +430,26 @@ impl<'a> Voyage<'a> {
         }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::port_feed_wire::test_rig::name_faults;
+
+    /// The names, ids, units and clocks in the samples of both frames follow the feed page. The story
+    /// `port_feed_samples_match_the_live_frames` holds the samples to the server.
+    #[test]
+    fn the_samples_follow_the_rules_of_the_page() -> Result<(), Box<dyn std::error::Error>> {
+        let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../web/src/lib/fixtures/port");
+        for name in [
+            "port_passage.json",
+            "port_passage_site.json",
+            "port_plan.json",
+            "port_plan_refused.json",
+        ] {
+            let sample = serde_json::from_str(&std::fs::read_to_string(samples.join(name))?)?;
+            check_eq!(name_faults(&sample), Vec::<String>::new(), "{name}");
+        }
+        Ok(())
+    }
+}
