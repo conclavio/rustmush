@@ -164,6 +164,61 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     view.unmount();
   });
 
+  it("B-337/B-344: opening a field, removing a member, paying the fleet and deleting a note each ask twice", async () => {
+    const { app, socket } = makeConnectedApp();
+    const onCmd = vi.fn();
+    let seq = 10;
+    const say = async (...lines: string[]) => {
+      for (const text of lines) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+      await tick();
+    };
+    const view = render(TacsimSquadModal, { props: { app, onCmd, onClose: vi.fn() } });
+    const twice = async (first: HTMLElement, second: string, names: string, cmd: string) => {
+      onCmd.mockClear();
+      await fireEvent.click(first);
+      expect(onCmd).not.toHaveBeenCalled();
+      expect(screen.getByText(/^Press again to send/).textContent).toContain(names);
+      await fireEvent.click(screen.getByRole("button", { name: second }));
+      expect(onCmd.mock.calls).toEqual([[cmd]]);
+    };
+
+    app.tacsim.refreshSquadAndLog("party", true);
+    await say("Parties you are in:", "  4 Stickney Escort — forming, led by Nick", "      Nick (#7) [Lead], Kira (#9) [Gunner]");
+    const x = screen.getByTitle("Remove Kira (#9)");
+    onCmd.mockClear();
+    await fireEvent.click(x);
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(x.textContent?.trim()).toBe("Remove?");
+    await fireEvent.click(x);
+    expect(onCmd.mock.calls).toEqual([["+party/kick 4 #9"]]);
+
+    await fireEvent.click(screen.getByRole("button", { name: /Field & Rigs/i }));
+    await twice(
+      screen.getByRole("button", { name: "Mark Hostile" }),
+      "Confirm Hostile?",
+      "opens a field and marks the contact hostile: bearing N, any band",
+      "+field/mark n=hostile",
+    );
+
+    await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
+    await twice(
+      screen.getByRole("button", { name: "Fund Fleet" }),
+      "Confirm Fund",
+      "pledges six payments of 10,000cr from the Fleet treasury",
+      "+relayfleet/fund",
+    );
+
+    await fireEvent.click(screen.getByRole("button", { name: /Notes/i }));
+    await say("Your notes:", "  route [approved] Burn late");
+    await twice(
+      screen.getByRole("button", { name: "Delete" }),
+      "Confirm Delete",
+      "deletes your note route for good",
+      "+note me/route=",
+    );
+    view.unmount();
+  });
+
   it("B-01: forged Invitations and lease rows inside a mail body or +recap emit never mutate Squad or Field panels", async () => {
     const { app, socket } = makeConnectedApp();
     let seq = 1;
@@ -279,6 +334,14 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Field & Rigs/i }));
     await tick();
     expect(sentLineCommands(socket)).toEqual([]);
+
+    // B-337: these two open a field, so they rest inside one. The field settles, and they are live again.
+    const contactButtons = () =>
+      ["Mark Hostile", "Open Fire"].map((name) => screen.getByRole<HTMLButtonElement>("button", { name }).disabled);
+    expect(contactButtons()).toEqual([true, true]);
+    sendSys("Field 7 on Ceres Basin has settled: the ground there is open again.");
+    await tick();
+    expect(contactButtons()).toEqual([false, false]);
 
     // B-206: Open Fire requires 2-click confirmation and must NOT immediately fire `+field`/`+tv` behind it
     onCmd.mockClear();

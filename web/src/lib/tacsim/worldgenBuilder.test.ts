@@ -49,6 +49,19 @@ describe("worldgenBuilder (Wave W)", () => {
     expect(state.selected?.findings).toEqual(["warn: narrow exit"]);
   });
 
+  it("B-330: opens the proposal of an author with a hyphen in their name", () => {
+    const { next } = foldWorldgenBuilderOutput(
+      emptyWorldgenBuilderState(),
+      "Proposal 14 — ready — by Mary-Ann — $0.12 over 2 call(s) (gemini-2)\n  request 7: a cantina — Noodle bar",
+    );
+    expect(next.selected).toMatchObject({
+      id: "14",
+      status: "ready",
+      author: "Mary-Ann",
+      meta: "$0.12 over 2 call(s) (gemini-2)",
+    });
+  });
+
   it("builds safe commands and respects silent read-only allowlist", () => {
     expect(buildProposalPlaceCommand("cantina", null, "Warm\nramen stall")).toBe(
       "+build/place cantina=Warm ramen stall",

@@ -3794,7 +3794,9 @@ server. §2 gives the order to fix them.
   list refresh 350 ms later rebuilds every row as not accepted by the player. The server says only
   `(taken)`. A seat that someone else holds also shows Activate. Read only. **Fix:** Have the server
   mark the caller's own seats in the list. Until then, carry the accepted flag over by seat and
-  operation id. [travelSeatsOrders.ts:612](../../web/src/lib/tacsim/travelSeatsOrders.ts#L612),
+  operation id. **Left:** Both clients carry the flag over, but forget it on a reload, because the
+  server's list still does not say whose seat it is. So a taken seat keeps its Activate button.
+  [travelSeatsOrders.ts:612](../../web/src/lib/tacsim/travelSeatsOrders.ts#L612),
   [TacsimSquadModal.svelte:244](../../web/src/components/TacsimSquadModal.svelte#L244)
 - **B-342. Closing the web avatar dialog without saving leaves the unsaved look on the player's own
   screen.** (web; since [#1366](https://github.com/conclavio/rustmush/pull/1366)) The dialog edits the
