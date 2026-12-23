@@ -2480,7 +2480,7 @@
                   </span>
                 </div>
                 <div class="card-sub">
-                  6-DOF Damping: {fitAudit.transDampPct}% trans / {fitAudit.attitudeDampPct}% attitude / {fitAudit.rollDampPct}% roll · Rotary Endurance: {fitAudit.pdcBurstEnduranceS}s · Torpedoes: {fitAudit.torpedoSalvos} salvo(s) · Spinal: {fitAudit.spinalEnduranceS}s
+                  6-DOF Damping: {fitAudit.transDampPct}% trans / {fitAudit.attitudeDampPct}% attitude / {fitAudit.rollDampPct}% roll · Rotary Endurance: {fitAudit.pdcBurstEnduranceS}s a mount · Torpedoes: {fitAudit.torpedoSalvos} salvo(s) · Spinal: {fitAudit.spinalEnduranceS}s
                 </div>
                 {#if fitAudit.findings.length > 0}
                   <div class="mind-warns">
@@ -2878,11 +2878,11 @@
                     {/each}
                   </div>
                   <div class="card-sub" data-testid="shipyard-queue-summary">
-                    Fleet Queue ({yardQueue.standardSlipways} std / {yardQueue.heavySlipways} hvy): {yardQueue.fleetMakespanDays}d makespan ({yardQueue.fleetMakespanHours}h · Std {yardQueue.standardMakespanDays}d / Hvy {yardQueue.heavyMakespanDays}d · Bottleneck: {yardQueue.bottleneckTier}) · Total BOM: {yardQueue.totalAlloysT}t alloys + {yardQueue.totalFittingsT}t parts ({yardQueue.totalFleetBillCr.toLocaleString()} cr)
+                    Fleet Queue ({yardQueue.standardSlipways} std / {yardQueue.heavySlipways} hvy): {yardQueue.fleetMakespanDays}d makespan ({yardQueue.fleetMakespanHours}h · Std {yardQueue.standardMakespanDays}d / Hvy {yardQueue.heavyMakespanDays}d · Bottleneck: {yardQueue.bottleneckTier}) · Total BOM: {yardQueue.totalAlloysT}t alloys + {yardQueue.totalFittingsT}t parts (reference bill {yardQueue.totalFleetBillCr.toLocaleString()} cr)
                   </div>
                   {#if activeHullRow}
                     <div class="card-sub">
-                      Dry Mass: {activeHullRow.dryMassT > 0 ? `${activeHullRow.dryMassT}t` : "unmatched"} · Bulk: {activeHullRow.alloysT}t alloys / {activeHullRow.fittingsT}t parts ({activeHullRow.alloySharePct}% vs {activeHullRow.expectedSharePct}% target) · Build: {activeHullRow.buildDays}d{activeHullRow.expectedDays !== null ? ` (target ${activeHullRow.expectedDays}d)` : ""} · Yard: {activeHullRow.yardTier} · Bill: {activeHullRow.totalHullBillCr.toLocaleString()} cr ({activeHullRow.materialsCr.toLocaleString()} mat + {activeHullRow.laborAndMarginCr.toLocaleString()} yard)
+                      Dry Mass: {activeHullRow.dryMassT > 0 ? `${activeHullRow.dryMassT}t` : "unmatched"} · Bulk: {activeHullRow.alloysT}t alloys / {activeHullRow.fittingsT}t parts ({activeHullRow.alloySharePct}% vs {activeHullRow.expectedSharePct}% target) · Build: {activeHullRow.buildDays}d{activeHullRow.expectedDays !== null ? ` (target ${activeHullRow.expectedDays}d)` : ""} · Yard: {activeHullRow.yardTier} · Reference bill: {activeHullRow.totalHullBillCr.toLocaleString()} cr ({activeHullRow.materialsCr.toLocaleString()} mat + {activeHullRow.laborAndMarginCr.toLocaleString()} yard; +yard/quote tells a yard's own fee)
                     </div>
                   {/if}
                   {#if hullAudit.findings.length > 0}
