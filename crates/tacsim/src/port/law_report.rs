@@ -267,6 +267,7 @@ fn put_book(ctx: &mut Ctx<'_>, book: &ReceiptBook) {
         store.sale_receipts.insert(book.party, book.clone());
     }
     crate::port::owned::write(ctx, receipts_key(book.party).to_string(), book);
+    crate::port_network_feed::law_receipts::changed(ctx.w, book.party);
 }
 
 /// **A private sale settled** (the proceeds policy's `private_sale`, Q-50-66; `P2-TSW-21`): a
@@ -477,33 +478,37 @@ fn org_name_of(w: &World, org: OrgId) -> String {
 }
 
 /// **What `+law/report` tells the party who holds a receipt**, once nothing in [`refusal`] stands
-/// against the report.
-struct ReportTerms {
-    /// The other party's name, as the preview gives it.
-    other_name: String,
+/// against the report. `port.network` sends the same.
+pub(crate) struct ReportTerms {
+    /// The other party.
+    pub(crate) other: PrincipalId,
+    /// Their name, as the preview gives it.
+    pub(crate) other_name: String,
     /// Whether the reporter is the buyer, who hands over the goods.
-    hands_over_goods: bool,
+    pub(crate) hands_over_goods: bool,
     /// What the report is filed with, or why the port cannot take it.
-    filing: Result<Filing, String>,
+    pub(crate) filing: Result<Filing, String>,
 }
 
 /// What a report is filed with.
-struct Filing {
+pub(crate) struct Filing {
     action: DefinitionRef,
     /// Who takes a reporting buyer's goods. None for a seller, who hands over nothing.
     taker: Option<crate::port::seized::SeizingAuthority>,
 }
 
-fn report_terms(w: &World, who: ObjId, r: &SaleReceipt) -> Result<ReportTerms, String> {
+/// The terms on which `who` may report the sale of `r`, or the line that refuses them.
+pub(crate) fn report_terms(w: &World, who: ObjId, r: &SaleReceipt) -> Result<ReportTerms, String> {
     if let Some(line) = refusal(w, who, r) {
         return Err(line);
     }
-    let other_name = match r.other_offender(who) {
-        Some(Offender::Character(o)) => crate::port::coop::name_of(w, o),
-        Some(Offender::Organization(org)) => org_name_of(w, org),
-        _ => String::new(),
+    let (other, other_name) = match r.other_offender(who) {
+        Some(Offender::Character(o)) => (PrincipalId::Object(o), crate::port::coop::name_of(w, o)),
+        Some(Offender::Organization(org)) => (PrincipalId::Organization(org), org_name_of(w, org)),
+        Some(Offender::Account(_)) | None => return Err(REPORT_NOTHING.to_owned()),
     };
     Ok(ReportTerms {
+        other,
         other_name,
         hands_over_goods: r.is_buyer(who),
         filing: filing(w, who, r),

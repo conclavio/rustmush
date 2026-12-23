@@ -4,8 +4,8 @@
 //! same captain once she has left, `port_network_operator.json` for a reader who acts for the
 //! relays' operator, `port_network_faction.json` for the one faction that she names, and
 //! `port_operations_ticket.json` for the one ticket that a prospector names. The other files there
-//! are written by the feeds' own tests, and `port_operations_salvage.json` by `voyage`'s story of a
-//! hull under tow in space.
+//! are written by the feeds' own tests, `port_operations_salvage.json` by `voyage`'s story of a
+//! hull under tow in space, and `port_network_law.json` by `domain_economy`'s story of a private sale.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
 //! query there, with every section named. A client is written against these files, so a key that the
@@ -342,7 +342,7 @@ fn port_feed_samples_match_the_live_frames() {
     let mate = network_business(&mut rig, captain);
 
     let every_network = json!({ "sections": [
-        "relays", "envelopes", "factions", "my_memberships", "regions", "stances",
+        "relays", "envelopes", "factions", "my_memberships", "regions", "stances", "law_receipts",
     ] });
     let mut pull = |feed, asked| support::pull_feed(&mut rig.tw, captain, feed, asked);
     let industry = pull(

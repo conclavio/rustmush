@@ -876,7 +876,7 @@ mod tests {
             ),
             (
                 "port.network",
-                "relays envelopes factions my_memberships regions stances",
+                "relays envelopes factions my_memberships regions stances law_receipts",
             ),
         ] {
             let mut keys = |args: Value| -> Result<BTreeSet<String>, String> {
