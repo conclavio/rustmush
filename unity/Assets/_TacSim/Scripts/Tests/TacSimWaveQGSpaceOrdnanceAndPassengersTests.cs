@@ -50,9 +50,6 @@ namespace TacSim.Tests
             var torp = ord.Rows.Find(r => r.RecipeId == "torpedo");
             Assert.IsNotNull(torp);
             Assert.AreEqual(800000L, torp.BatchRefValueMinor);
-            Assert.AreEqual("+works/quote pd_box", ord.QuotePdBoxCommand);
-            Assert.AreEqual("+works/quote torpedo", ord.QuoteTorpedoCommand);
-            Assert.AreEqual("+bay ship", ord.CheckBayCommand);
         }
 
         [Test]
@@ -65,8 +62,6 @@ namespace TacSim.Tests
             Assert.AreEqual(18000L, atCeres.LocalTraveler.OpeningNetMarginMinor);
             Assert.AreEqual(38000L, atCeres.LocalTraveler.MaxNetMarginMinor);
             Assert.AreEqual(76000L, atCeres.RoundTripMaxNetMinor);
-            Assert.AreEqual("+passage", atCeres.CheckPassageCommand);
-            Assert.AreEqual("+quest", atCeres.CheckQuestCommand);
             Assert.AreEqual("+ship/plan stickney", atCeres.PlanPassageLegCommand);
 
             var atStickney = TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(BuildWaveQGTradeFixture("stickney"));

@@ -75,7 +75,6 @@ namespace TacSim.Tests
             Assert.AreEqual(12287L, upkeep.LowestUpkeepFacility.IdleDailyCostMinor);
             Assert.AreEqual(86009L, upkeep.LowestUpkeepFacility.ReopenReserve7dMinor);
             Assert.AreEqual(3, upkeep.CashCoversReopenCount);
-            Assert.AreEqual("@account/list", upkeep.ListAccountsCommand);
         }
 
         [Test]

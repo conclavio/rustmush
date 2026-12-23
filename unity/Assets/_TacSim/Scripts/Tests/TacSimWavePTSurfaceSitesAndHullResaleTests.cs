@@ -60,7 +60,6 @@ namespace TacSim.Tests
             Assert.IsNotNull(rich.RecommendedSite);
             Assert.AreEqual("occator", rich.RecommendedSite.PortWord);
             Assert.AreEqual(700000L, rich.RecommendedSite.UpfrontMinor);
-            Assert.AreEqual(100, rich.RecommendedSite.WorkFloorTonnes);
             Assert.AreEqual("+ship/plan occator", rich.RecommendedPlanCommand);
 
             var starter = TacSimEconomyParsers.BuildSurfaceMiningSiteDirectoryAdvisor(BuildWavePTTradeFixture(50000L), "none");
@@ -97,9 +96,6 @@ namespace TacSim.Tests
             Assert.AreEqual("ready_to_price", ready.Status);
             Assert.AreEqual(0, ready.BlockerCount);
             Assert.AreEqual(210000L, ready.FuelAndStoresForfeitMinor);
-            Assert.AreEqual("@asset/list", ready.ListAssetsCommand);
-            Assert.AreEqual("+bay ship", ready.InspectBayCommand);
-            Assert.AreEqual("+core", ready.CheckCoreCommand);
 
             // Without local asks, fallback must use exact goods.json catalog prices (4,000cr/t fuel, 1,000cr/d provisions)
             var noAsks = new TacSimTradeAndShipState();

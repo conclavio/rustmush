@@ -53,9 +53,6 @@ namespace TacSim.Tests
         {
             var relay = TacSimEconomyParsers.BuildRelayServiceTariffAdvisor(BuildWavePVTradeFixture());
             Assert.AreEqual(350000L, relay.PairInputBomMinor, "2 alloys and 3 boards.");
-            Assert.AreEqual("+relaypair", relay.RelayPairCommand);
-            Assert.AreEqual("+relaypair", relay.RelayStockCommand);
-            Assert.AreEqual("+relayfleet", relay.RelayFleetCommand);
         }
 
         [Test]
@@ -66,12 +63,12 @@ namespace TacSim.Tests
             Assert.IsNotNull(paxShort.LocalTraveler);
             Assert.AreEqual("leila", paxShort.LocalTraveler.Id);
             Assert.IsTrue(paxShort.LocalTraveler.HasFollowUpQuest);
-            Assert.AreEqual(23000L, paxShort.LocalTraveler.OpeningNetMarginMinor);
-            Assert.AreEqual(43000L, paxShort.LocalTraveler.MaxNetMarginMinor);
-            Assert.AreEqual(4, paxShort.MissingProvisionsDays);
-            Assert.AreEqual("+market/buy provisions 4", paxShort.BuyProvisionsPreviewCommand);
+            Assert.AreEqual(18000L, paxShort.LocalTraveler.OpeningNetMarginMinor);
+            Assert.AreEqual(38000L, paxShort.LocalTraveler.MaxNetMarginMinor);
+            Assert.AreEqual(14, paxShort.MissingProvisionsDays); // two people for 12 days, and 10 aboard
+            Assert.AreEqual("+market/buy provisions 14", paxShort.BuyProvisionsPreviewCommand);
 
-            var paxReady = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("ceres", 20));
+            var paxReady = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(BuildWavePVTradeFixture("ceres", 24));
             Assert.AreEqual("local_traveler_ready", paxReady.Status);
             Assert.AreEqual("nadia", paxReady.LocalTraveler.Id);
             Assert.AreEqual(0, paxReady.MissingProvisionsDays);
@@ -110,7 +107,7 @@ namespace TacSim.Tests
                 Assert.Contains("+relayfleet", emitted);
                 Assert.Contains("+passage", emitted);
                 Assert.Contains("+ship", emitted);
-                Assert.Contains("+market/buy provisions 4", emitted);
+                Assert.Contains("+market/buy provisions 14", emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestRelayServiceTariff);

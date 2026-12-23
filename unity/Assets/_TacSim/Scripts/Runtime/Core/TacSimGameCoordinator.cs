@@ -4547,7 +4547,7 @@ namespace TacSim.Core
             else
             {
                 charterBlock =
-                    "<color=#77DDFF><b>Starter Dray Bulk Hauler</b></color> · 100t cargo hold · 80t propellant tank · 1.0g torch drive (~4h Ceres ↔ Stickney)\n" +
+                    $"<color=#77DDFF><b>Starter Dray Bulk Hauler</b></color> · {TacSimReference.HullTonnes("dray", "cargo_kg")}t cargo hold · {TacSimReference.HullTonnes("dray", "propellant_kg")}t propellant tank · {TacSimReference.RouteSecs("ceres_stickney_direct") / 86400} IC days Ceres ↔ Stickney\n" +
                     "<color=#AADDFF>0 cr upfront · Co-op takes its lay from settled cargo sales until buyout.</color>\n\n";
                 actions.Add(("Roll Name", () => Hud.SetModalInputValue(SuggestUniqueHullName())));
             }

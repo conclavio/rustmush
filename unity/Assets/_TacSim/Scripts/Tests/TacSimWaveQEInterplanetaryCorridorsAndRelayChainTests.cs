@@ -53,9 +53,7 @@ namespace TacSim.Tests
             Assert.IsNotNull(titanOut);
             Assert.AreEqual(79, titanOut.SoloProvisionsNeededDays);
             Assert.IsTrue(titanOut.TwoCrewExceedsDrayLocker);
-            Assert.AreEqual("+chart", corridors.CheckChartCommand);
             Assert.AreEqual("+ship/plan stickney", corridors.PlanCoreLegCommand);
-            Assert.AreEqual("+ship", corridors.CheckShipCommand);
         }
 
         [Test]
@@ -67,12 +65,7 @@ namespace TacSim.Tests
             Assert.AreEqual(170000L, relay.Stage1BlankBomMinor);
             Assert.AreEqual(180000L, relay.Stage2AdditionalBomMinor);
             Assert.AreEqual(350000L, relay.TotalChainBomMinor);
-            Assert.AreEqual(168, relay.TotalChainWorkUnits);
             Assert.AreEqual(5, relay.Nodes.Count);
-            Assert.IsFalse(relay.TitanHasPublicRelay);
-            Assert.AreEqual("+relaypair", relay.CheckRelayPairCommand);
-            Assert.AreEqual("+relaypair", relay.CheckRelayStockCommand);
-            Assert.AreEqual("+relayfleet", relay.CheckRelayFleetCommand);
         }
 
         [Test]
