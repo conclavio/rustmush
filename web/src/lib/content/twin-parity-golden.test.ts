@@ -445,8 +445,8 @@ const FIXTURE_PATH = path.resolve(
 );
 
 /**
- * The audits that Q-53-20 and Q-53-21 changed. Their expectations are laid over the shared fixture,
- * and "(removed)" stands for a field that an audit no longer has.
+ * The audits and repairs that Q-53-20, Q-53-21 and later mends of doc 53a changed. Their
+ * expectations are laid over the shared fixture, and "(removed)" stands for a field that is gone.
  */
 const HEALER_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_healer_parity.json");
 
@@ -2521,7 +2521,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(impBefore.blockerStepCount).toBe(prImpSec.beforeAutoFix.blockerStepCount);
     expect(impBefore.autoFixableStepCount).toBe(prImpSec.beforeAutoFix.autoFixableStepCount);
     expect(impBefore.latchedMissingSnapshotIds).toEqual(prImpSec.beforeAutoFix.latchedMissingSnapshotIds);
-    expect(composePrVerificationMarkdown(impBefore)).toContain("cargo test -p tacsim --test unit_catalog");
+    expect(composePrVerificationMarkdown(impBefore)).toContain("cargo test -p tacsim --test domain_arena definitions");
 
     const impAfter = analyzePrReleaseImpact(
       [

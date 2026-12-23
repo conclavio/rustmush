@@ -39,6 +39,7 @@
   } from "$lib/content/quest-npc-graph";
   import {
     analyzeQuestPacing,
+    defaultRoomOf,
     qualifyBareQuestPrerequisites,
     simulateQuestCampaign,
   } from "$lib/content/npc-dialogue-sim";
@@ -136,10 +137,11 @@
 
   function addNewQuest(): void {
     const { entryId } = nextUniqueEntryId(documentJson, "quest", "new_quest");
+    const at = defaultRoomOf(documentJson, catalog.stations);
     const model: QuestEditorModel = {
       entryId,
-      npc: "npc.oduya",
-      npcPack: "neighborhood.ceres_freeport",
+      npc: activeQuest?.npc ?? "",
+      npcPack: activeQuest?.npcPack ?? "",
       prerequisiteKind: "open",
       prerequisiteQuest: "",
       choiceGroup: "",
@@ -154,11 +156,10 @@
         {
           id: "step_1",
           title: "Complete the first step",
-          roomPack: "neighborhood.ceres_freeport",
-          roomEntry: "room.c05_registry",
-          detail: "hull registry board",
-          instructions:
-            "Visit the Registry & Co-op Desk and use +quest/check to verify.",
+          roomPack: at.roomPack,
+          roomEntry: at.room,
+          detail: "",
+          instructions: "Complete this step and run +quest/check here.",
           objective: {
             kind: "coop_enrolment",
             origin: "stickney",
@@ -211,11 +212,12 @@
     if (quest.checkpoints.length >= QUEST_BOUNDS.maxCheckpoints) return;
     const stepId = nextUniqueCheckpointId(quest.checkpoints, "step");
     const idx = quest.checkpoints.length + 1;
+    const at = defaultRoomOf(documentJson, catalog.stations);
     const cp: QuestCheckpointModel = {
       id: stepId,
       title: `Step ${idx}`,
-      roomPack: "neighborhood.ceres_freeport",
-      roomEntry: "room.c05_registry",
+      roomPack: at.roomPack,
+      roomEntry: at.room,
       detail: "",
       instructions: "Complete this step and run +quest/check here.",
       objective: {
@@ -717,6 +719,9 @@
                 });
               }}
             >
+              {#if !activeQuest.npc}
+                <option value="">Choose a giver</option>
+              {/if}
               {#each catalog.npcs as n (`${n.pack_id}:${n.entry_id}`)}
                 <option value={n.entry_id}>
                   {n.name} ({n.entry_id} · {n.quest_count}/{QUEST_BOUNDS.maxQuestsPerNpc} quests{n.interfaces.includes("quest") ? " · +quest" : ""})

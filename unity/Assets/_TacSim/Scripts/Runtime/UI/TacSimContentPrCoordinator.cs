@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using TacSim.Core;
 
@@ -392,62 +393,8 @@ namespace TacSim.UI
             return node.Clone();
         }
 
-        /// <summary>
-        /// Compact JSON with numbers as JavaScript prints them, which is the form that the web studio
-        /// hashes and the server's `client_canonical_json` compares. .NET would write the lane pack's
-        /// 0.000063129 as 6.3129E-05, and the server would call every such baseline changed.
-        /// </summary>
-        private static void WriteClientCanonicalJson(JsonNode node, StringBuilder sb)
-        {
-            if (node.IsArray)
-            {
-                sb.Append('[');
-                for (int i = 0; i < node.Count; i++)
-                {
-                    if (i > 0) sb.Append(',');
-                    WriteClientCanonicalJson(node[i], sb);
-                }
-                sb.Append(']');
-            }
-            else if (node.IsObject)
-            {
-                sb.Append('{');
-                bool first = true;
-                foreach (var kv in node.AsObject())
-                {
-                    if (!first) sb.Append(',');
-                    first = false;
-                    sb.Append(JsonNode.FromString(kv.Key).ToJson()).Append(':');
-                    WriteClientCanonicalJson(kv.Value, sb);
-                }
-                sb.Append('}');
-            }
-            else
-            {
-                sb.Append(node.Kind == JsonKind.Float ? ClientNumberText(node.AsDouble()) : node.ToJson());
-            }
-        }
-
-        private static string ClientNumberText(double value)
-        {
-            if (value == 0.0) return "0";
-            string text = value.ToString("R", CultureInfo.InvariantCulture);
-            int e = text.IndexOf('E');
-            if (e < 0) return text;
-            string sign = value < 0 ? "-" : string.Empty;
-            string mantissa = text.Substring(sign.Length, e - sign.Length);
-            int exponent = int.Parse(text.Substring(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-            double size = Math.Abs(value);
-            if (size < 1e-6 || size >= 1e21)
-                return $"{sign}{mantissa}e{(exponent < 0 ? "-" : "+")}{Math.Abs(exponent)}";
-            string digits = mantissa.Replace(".", string.Empty);
-            if (exponent < 0)
-                return $"{sign}0.{new string('0', -exponent - 1)}{digits}";
-            return sign + (digits.Length <= exponent + 1
-                ? digits.PadRight(exponent + 1, '0')
-                : digits.Substring(0, exponent + 1) + "." + digits.Substring(exponent + 1));
-        }
-
+        /// <summary>The compact text that the web studio hashes, and that the server's
+        /// `client_canonical_json` compares.</summary>
         public static string FormatBaselineForHash(string repoPath, string baselinePrettyJson)
         {
             if (string.IsNullOrEmpty(baselinePrettyJson)) return string.Empty;
@@ -458,11 +405,7 @@ namespace TacSim.UI
             {
                 var baseNode = JsonNode.Parse(baselinePrettyJson);
                 if (baseNode != null && !baseNode.IsNull)
-                {
-                    var sb = new StringBuilder();
-                    WriteClientCanonicalJson(SortJsonKeysDeep(baseNode), sb);
-                    return sb.ToString();
-                }
+                    return SortJsonKeysDeep(baseNode).ToJson();
             }
             catch
             {
@@ -603,13 +546,20 @@ namespace TacSim.UI
                 var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
                 if (effectiveDoc == null) continue;
                 outList.Add((FullRepoPath(f.RepoPath), FormatStagedFileContent(f.RepoPath, effectiveDoc)));
-                if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
-                {
-                    string baseContent = FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson);
-                    outList.Add((FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion)), baseContent));
-                }
+                string copyPath = KeptCopyPath(f);
+                if (copyPath != null)
+                    outList.Add((copyPath, FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson)));
             }
             return outList;
+        }
+
+        /// <summary>The path of the kept `-vN` copy that goes out beside a file, or null when the author
+        /// did not ask for one.</summary>
+        public static string KeptCopyPath(StagedContentFile f)
+        {
+            return f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson)
+                ? FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion))
+                : null;
         }
 
         public static JsonNode BuildPrRequestPayload(
@@ -641,6 +591,11 @@ namespace TacSim.UI
         {
             var payload = BuildPrRequestPayload(workspace, branchSlug, title, body, baseBranch, dryRun: false);
             payload["schema"] = JsonNode.FromLong(1);
+            // As the web's bundle has it: the whole branch name, made of the letters that the server keeps.
+            string slug = Regex.Replace(payload.Str("branch_slug").ToLowerInvariant(), "[^a-z0-9_-]+", "-").Trim('-');
+            payload["branch"] = JsonNode.FromString("content-studio/" + (slug.Length > 0 ? slug : "content-studio-edit"));
+            payload.RemoveKey("branch_slug");
+            payload.RemoveKey("dry_run");
             // The bundle is applied by hand, with no server to compare a base.
             var files = payload["files"].AsArray();
             for (int i = 0; i < files.Count; i++)
@@ -826,10 +781,11 @@ namespace TacSim.UI
                     }
                     item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
                     filesArr.Add(item);
-                    if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
+                    string copyPath = KeptCopyPath(f);
+                    if (copyPath != null)
                     {
                         var snap = JsonNode.NewObject();
-                        snap["path"] = JsonNode.FromString(FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.HistoricalVersion)));
+                        snap["path"] = JsonNode.FromString(copyPath);
                         snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
                         filesArr.Add(snap);
                     }

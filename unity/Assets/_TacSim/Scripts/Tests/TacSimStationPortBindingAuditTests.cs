@@ -133,6 +133,36 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B379_TwoRolesInOneRoomGetOneWayFromTheGalleryAndASecondPressChangesNothing()
+        {
+            // The first room by id is joined to nothing.
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 1, ""name"": ""Public"", ""z_offset_m"": 6, ""height_m"": 4 }] } },
+                    ""room.a_store"": { ""kind"": ""room"", ""def"": { ""name"": ""Store"", ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[0, 0], [20, 20]] } } },
+                    ""room.b_gallery"": { ""kind"": ""room"", ""def"": { ""name"": ""Gallery"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[20, 0], [40, 20]] } } },
+                    ""room.c_office"": { ""kind"": ""room"", ""def"": { ""name"": ""Office"", ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[40, 0], [60, 20]] } } }
+                }
+            }");
+            var cat = MakeCatalog();
+            cat.Ports[0].Gallery = "neighborhood.ceres_freeport.room.b_gallery";
+            cat.Ports[0].Rooms.Clear();
+            cat.Ports[0].Rooms["registry"] = cat.Ports[0].Rooms["clearing"] = "neighborhood.ceres_freeport.room.c_office";
+
+            var once = TacSimStationPortBindingAuditModel.Repair(doc, TacSimStationLayoutModel.ParseBlueprint(doc), cat, out int fixes);
+            Assert.AreEqual(1, fixes);
+            var bp = TacSimStationLayoutModel.ParseBlueprint(once);
+            Assert.AreEqual(1, bp.Exits.Count);
+            Assert.AreEqual("room.b_gallery", bp.Exits[0].From);
+            Assert.AreEqual("room.c_office", bp.Exits[0].To);
+            Assert.AreEqual(0, TacSimStationPortBindingAuditModel.Audit(bp, cat).Findings.Count);
+            var twice = TacSimStationPortBindingAuditModel.Repair(once, bp, cat, out int again);
+            Assert.AreEqual(0, again);
+            Assert.AreEqual(once.ToJson(), twice.ToJson());
+        }
+
+        [Test]
         public void StationLayoutView_PortAccessReadinessAndOptimizer_WorksEndToEnd()
         {
             var doc = JsonNode.Parse(@"{
@@ -191,8 +221,16 @@ namespace TacSim.Tests
                 Assert.IsTrue(res.Optimized);
                 Assert.AreEqual(1, res.ExtraDockMarkersStripped);
                 Assert.AreEqual(1, res.GalleryLinksAdded);
-                Assert.AreEqual(1, res.CrossDeckPortalsFixed);
                 Assert.IsNotNull(committedDoc);
+                // B-379: the ways that this makes are ones that the server can read. One climbs to the spine
+                // on the freight deck, at a marked place.
+                Assert.AreEqual(0, res.CrossDeckPortalsFixed);
+                var made = TacSimStationLayoutModel.ParseBlueprint(committedDoc);
+                var climb = made.Exits.Find(e => e.To == "room.c15_maintenance");
+                Assert.IsTrue(climb.HasPortalAt);
+                Assert.AreNotEqual("door", climb.PortalMode);
+                Assert.AreEqual("staff", committedDoc["entries"][climb.Id]["def"].Str("lock", string.Empty));
+                Assert.IsFalse(TacSimStationLayoutModel.Validate(made).Exists(i => i.Code == "cross_deck_missing_portal_at" || i.Code == "non_touching_missing_portal_distance"));
                 StringAssert.Contains("Optimized port access", committedMsg);
 
                 view.Refresh(committedDoc, cat);

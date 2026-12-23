@@ -652,6 +652,8 @@ namespace TacSim.UI
             };
         }
 
+        /// <summary>A look for a unit. An empty list of slots is an unarmed unit; with none given, the
+        /// look gets one mount to start from.</summary>
         public static WizardResult BuildNewLookDraft(
             string rawSlug,
             string rawLabel,
@@ -704,12 +706,9 @@ namespace TacSim.UI
             }
 
             var slotList = new List<string>();
-            if (weaponSlots != null && weaponSlots.Count > 0)
-            {
-                for (int i = 0; i < weaponSlots.Count; i++)
-                    if (!string.IsNullOrWhiteSpace(weaponSlots[i])) slotList.Add(weaponSlots[i].Trim());
-            }
-            if (slotList.Count == 0) slotList.Add("primary_weapon");
+            var wantedSlots = weaponSlots ?? new[] { "primary_weapon" };
+            for (int i = 0; i < wantedSlots.Count; i++)
+                if (!string.IsNullOrWhiteSpace(wantedSlots[i])) slotList.Add(wantedSlots[i].Trim());
 
             var lookModel = new StudioUnitLookModel
             {
@@ -747,7 +746,9 @@ namespace TacSim.UI
             JsonNode doc = TacSimLookStudioModel.ApplyToDoc(null, lookModel);
             if (includeStarterSprites)
             {
-                var sheet = TacSimSpriteSheetModel.BuildStarterSheet(kind, slotList[0]);
+                var sheet = TacSimSpriteSheetModel.BuildStarterSheet(kind, slotList.Count > 0 ? slotList[0] : "primary_weapon");
+                if (slotList.Count == 0)
+                    foreach (var facing in sheet.Facings.Values) facing.Muzzles.Clear();
                 TacSimSpriteSheetModel.SyncMuzzlesToUnits(sheet, slotList);
                 doc = TacSimSpriteSheetModel.ApplyToDoc(doc, sheet);
             }

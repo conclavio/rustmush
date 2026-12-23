@@ -270,6 +270,11 @@ namespace TacSim.Tests
             Assert.AreEqual("passengers/stickney_v1.json", TacSimContentStudioModel.HistoricalSnapshotPath("passengers/stickney.json", 1));
             Assert.AreEqual("relays/luna_ceres-v2.json", TacSimContentStudioModel.HistoricalSnapshotPath("relays/luna_ceres.json", 2));
             Assert.That(TacSimContentStudioModel.NewPackRegistrationSnippet("tacsim.crew.stickney", "crew/stickney.json"), Does.Contain("TACSIM_CREW_STICKNEY_JSON"));
+            // B-409: a look is one row of a list in the picture crate.
+            const string look = "crates/mush-pixel/looks/abc.json";
+            string lookRow = TacSimContentStudioModel.NewPackRegistrationSnippet(look, look);
+            Assert.That(lookRow, Does.Contain("(\"abc.json\", include_str!(\"../looks/abc.json\")),").And.Contain("crates/mush-pixel/src/look.rs"));
+            Assert.That(lookRow, Does.Not.Contain("tacsim/content"));
         }
 
         [Test]
@@ -1313,6 +1318,30 @@ namespace TacSim.Tests
                 Assert.AreEqual("Okafor", nameOf("npc.okafor"));
                 Assert.AreEqual("Other", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
                 Assert.That(modal.ErrorMessage, Does.Contain("it was dropped"));
+            });
+        }
+
+        [Test]
+        public void B410_ACheckAndAPublishDropThePreflightOfTheTextBefore()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                string Gate() => modal.EvaluateWorkspacePrReadiness().Gates.Find(g => g.Id == "preflight").Status;
+                void PreflightClean()
+                {
+                    modal.TakePreflightResponse(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
+                    Assert.AreEqual("pass", Gate());
+                }
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("First")));
+                PreflightClean();
+                string cascade = @"[{""id"":""mid"",""repo_path"":""cast/mid.json"",""version"":2,""digest"":""m"",""pack"":{""manifest"":{""id"":""mid"",""version"":2}},""baseline"":null}]";
+                Reply(ws, modal.RequestCheck(true), CheckedReply(CrewPack, CrewJson("First"), cascade));
+                Assert.AreEqual(2, modal.Workspace.Count);
+                Assert.AreNotEqual("pass", Gate());
+
+                PreflightClean();
+                Reply(ws, modal.RequestPublish(), $@"{{""status"":""published"",""id"":""{CrewPack}"",""version"":2,""summary"":""Published."",""refusals"":[],""pack"":{CrewJson("First")}}}");
+                Assert.AreNotEqual("pass", Gate());
             });
         }
 

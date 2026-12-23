@@ -1655,7 +1655,8 @@ namespace TacSim.Tests
                 var before = modal.AnalyzeWorkspacePrImpact();
                 Assert.AreEqual(3, before.Domains.Count);
                 Assert.AreEqual(3, before.AutoFixableStepCount);
-                Assert.IsTrue(modal.ComposeWorkspaceVerificationCommands().Contains("cargo test -p tacsim --test unit_catalog"));
+                // B-378: the binaries of the commands exist. `pr-readiness.test.ts` checks each on disk.
+                Assert.IsTrue(modal.ComposeWorkspaceVerificationCommands().Contains("cargo test -p tacsim --test domain_arena definitions"));
 
                 int totalFixes = modal.AutoRemediateWorkspacePrIssues(out int snaps, out int pruned, out int synced);
                 Assert.AreEqual(1, snaps);

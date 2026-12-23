@@ -595,13 +595,18 @@ namespace TacSim.UI
                 domainSet.Contains("economy") ||
                 domainSet.Contains("encounter");
             if (hasContentPackDomain)
-                report.RecommendedCommands.Add("cargo test -p tacsim --test content_packs");
+            {
+                report.RecommendedCommands.Add("cargo test -p tacsim --test domain_world");
+                report.RecommendedCommands.Add("cargo test -p tacsim --test domain_economy");
+            }
+            if (domainSet.Contains("encounter"))
+                report.RecommendedCommands.Add("cargo test -p tacsim --test domain_field");
             if (domainSet.Contains("unit") || domainSet.Contains("component"))
-                report.RecommendedCommands.Add("cargo test -p tacsim --test unit_catalog");
+                report.RecommendedCommands.Add("cargo test -p tacsim --test domain_arena definitions");
             if (domainSet.Contains("look"))
                 report.RecommendedCommands.Add("cargo test -p mush-pixel");
             if (domainSet.Contains("mind"))
-                report.RecommendedCommands.Add("cargo test -p tacsim --test minds");
+                report.RecommendedCommands.Add("cargo test -p tacsim --test domain_arena minds");
             if (hasContentPackDomain || domainSet.Contains("unit") || domainSet.Contains("look"))
                 report.RecommendedCommands.Add("cargo test -p mush-contract-tests --test engine_contracts us_spelling");
 

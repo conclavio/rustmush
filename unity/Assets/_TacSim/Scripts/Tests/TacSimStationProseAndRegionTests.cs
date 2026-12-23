@@ -114,7 +114,13 @@ namespace TacSim.Tests
             var basaltDef = JsonNode.Parse(@"{""name"":""X"",""kind"":""surface"",""body"":""ceres"",""extent"":[[0,0],[400,400]],""ground_resolution_cm"":1000,""background"":{""surface"":""basalt"",""relief_cm"":10,""relief_period_cm"":1000},""theme"":{""banned"":[""you see""],""pov_rules"":""Present tense""}}");
             Assert.IsTrue(TacSimStationProseLinterModel.AuditRegionBiome(basaltDef).Findings.Exists(f => f.Code == "UNKNOWN_SURFACE"));
             var sandDef = JsonNode.Parse(@"{""name"":""X"",""kind"":""surface"",""body"":""mars"",""extent"":[[0,0],[400,400]],""ground_resolution_cm"":1000,""background"":{""surface"":""sand"",""relief_cm"":10,""relief_period_cm"":1000},""theme"":{""banned"":[""you see""],""pov_rules"":""Present tense""}}");
-            Assert.IsFalse(TacSimStationProseLinterModel.AuditRegionBiome(sandDef).Findings.Exists(f => f.Code == "UNKNOWN_SURFACE"));
+            // B-381: a wall and a door are terrain classes of the atlas too.
+            foreach (string surface in new[] { "sand", "wall", "door" })
+            {
+                sandDef["background"]["surface"] = JsonNode.FromString(surface);
+                Assert.IsFalse(TacSimStationProseLinterModel.AuditRegionBiome(sandDef).Findings.Exists(f => f.Code == "UNKNOWN_SURFACE"), surface);
+            }
+            Assert.AreEqual(18, TacSimStationProseLinterModel.ValidRegionSurfaces.Length);
 
             // mush-atlas byte limit checks for short_desc (>256B) and desc (>8192B)
             var longDoc = JsonNode.Parse(@"{
