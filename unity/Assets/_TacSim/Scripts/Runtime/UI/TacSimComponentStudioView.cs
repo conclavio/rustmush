@@ -306,6 +306,22 @@ namespace TacSim.UI
             return string.Join("; ", changes);
         }
 
+        /// <summary>The first catalog good in neither the inputs nor the outputs of a recipe, or null.</summary>
+        private string FirstUnusedRecipeGood(JsonNode def)
+        {
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string side in new[] { "inputs", "outputs" })
+            {
+                var lines = def.IsObject ? def[side].AsArray() : null;
+                for (int i = 0; lines != null && i < lines.Count; i++)
+                    if (lines[i].IsObject) used.Add(lines[i].Str("commodity", string.Empty));
+            }
+            if (_catalog.Goods.Count == 0) return used.Contains("structural_alloys") ? null : "structural_alloys";
+            foreach (var good in _catalog.Goods)
+                if (!used.Contains(good.Id)) return good.Id;
+            return null;
+        }
+
         public void TriggerAction(int slot)
         {
             if (_doc == null || !_doc.IsObject) return;
@@ -391,8 +407,9 @@ namespace TacSim.UI
                 }
                 if (kind == "recipe")
                 {
-                    string defaultGood = _catalog.Goods.Count > 0 ? _catalog.Goods[0].Id : "structural_alloys";
-                    if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddRecipeLine(_doc, _entryId, "inputs", defaultGood, 1), $"Added BOM input {defaultGood} to {_entryId}.");
+                    string defaultGood = FirstUnusedRecipeGood(_doc["entries"][_entryId]["def"]);
+                    if (defaultGood == null && (slot == 1 || slot == 2)) _telemetryText.text = "Every catalog good is already in this recipe.";
+                    else if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddRecipeLine(_doc, _entryId, "inputs", defaultGood, 1), $"Added BOM input {defaultGood} to {_entryId}.");
                     else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddRecipeLine(_doc, _entryId, "outputs", defaultGood, 1), $"Added BOM output {defaultGood} to {_entryId}.");
                     else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustRecipeWorkUnits(_doc, _entryId, -1), $"Reduced work_units on {_entryId}.");
                     else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustRecipeWorkUnits(_doc, _entryId, 1), $"Increased work_units on {_entryId}.");
