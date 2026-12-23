@@ -1034,6 +1034,7 @@ namespace TacSim.Net
 
             var copy = payload != null ? payload.Clone() : JsonNode.NewObject();
             _panelFeeds[feed] = copy;
+            PortFeeds.Pushed(feed, copy);
             OnPanelUpdated?.Invoke(feed, copy);
         }
 

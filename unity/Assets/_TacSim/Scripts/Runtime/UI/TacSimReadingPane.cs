@@ -9,6 +9,7 @@ namespace TacSim.UI
     /// <summary>
     /// A pane for what a player only reads: a press asks for it, and the server's answer shows as it came. The pane keeps
     /// that answer until its next press. No line says that an answer is over, so the next command of any kind ends it.
+    /// A window that draws a list from a feed says it here too, because the pane scrolls and holds a long text.
     /// </summary>
     public sealed class TacSimReadingPane
     {
@@ -26,6 +27,7 @@ namespace TacSim.UI
         private readonly string _intro;
         private readonly List<Text> _blocks = new List<Text>();
         private int _lines;
+        private string _said;
         private bool _asking;
         private bool _open;
 
@@ -33,27 +35,43 @@ namespace TacSim.UI
         {
             _newText = newText;
             _intro = intro;
-            var column = new GameObject("Answer", typeof(RectTransform)).AddComponent<VerticalLayoutGroup>();
+            _content = AddColumn(viewport, 0f, rowsHaveOwnHeight: false);
+            Clear();
+        }
+
+        /// <summary>
+        /// A column in <paramref name="viewport"/> that scrolls. Its rows are as wide as it is, and as high as they say
+        /// themselves or as their text needs.
+        /// </summary>
+        internal static RectTransform AddColumn(GameObject viewport, float spacing, bool rowsHaveOwnHeight)
+        {
+            var column = new GameObject("Column", typeof(RectTransform)).AddComponent<VerticalLayoutGroup>();
             column.transform.SetParent(viewport.transform, false);
+            column.spacing = spacing;
             column.childControlWidth = true;
-            column.childControlHeight = true;
+            column.childControlHeight = !rowsHaveOwnHeight;
             column.childForceExpandWidth = true;
             column.childForceExpandHeight = false;
-            _content = column.GetComponent<RectTransform>();
-            TacSimEconomyPanels.MakeScrolling(viewport, _content);
-            Clear();
+            var content = column.GetComponent<RectTransform>();
+            TacSimEconomyPanels.MakeScrolling(viewport, content);
+            return content;
         }
 
         public string Shown => string.Join("\n", _blocks.Select(b => b.text));
 
         public void Clear() => Say(_intro);
 
-        /// <summary>Shows words of the client in place of an answer.</summary>
+        /// <summary>
+        /// Shows words of the client in place of an answer. The same words again change nothing, so a window can draw as
+        /// often as it likes.
+        /// </summary>
         public void Say(string words)
         {
             _open = false;
+            if (words == _said) return;
             Empty();
-            _blocks[0].text = words;
+            _said = words;
+            foreach (string line in words.Split('\n')) Add(line);
         }
 
         /// <summary>Sends the command, and shows what is answered to it.</summary>
@@ -75,7 +93,12 @@ namespace TacSim.UI
                 Empty();
                 _content.anchoredPosition = Vector2.zero;
             }
-            if (!_open || string.IsNullOrWhiteSpace(richLine) || _lines >= MaxLines) return;
+            if (_open && !string.IsNullOrWhiteSpace(richLine)) Add(richLine);
+        }
+
+        private void Add(string richLine)
+        {
+            if (_lines >= MaxLines) return;
             _lines++;
             var block = _blocks[_blocks.Count - 1];
             if (block.text.Length > 0 && block.text.Length + richLine.Length > BlockChars) block = AddBlock();
@@ -85,6 +108,7 @@ namespace TacSim.UI
         private void Empty()
         {
             _lines = 0;
+            _said = null;
             foreach (var block in _blocks) UnityEngine.Object.DestroyImmediate(block.gameObject);
             _blocks.Clear();
             AddBlock();
