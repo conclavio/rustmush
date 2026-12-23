@@ -467,6 +467,35 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AReplyGoesOutOnce_AlsoWhenTheThreadCouldNotBeReadBefore()
+        {
+            OpenClient();
+            Open(SceneIntelTab.RecordTickets);
+            World.ClickTicketRowForTests(0);
+            _server.Pass(AnsweredMs);
+            void Reply()
+            {
+                if (ReplyButton.interactable) ReplyButton.onClick.Invoke();
+            }
+
+            _server.Silent = true;
+            Feeds.Refresh("port.operations", "tickets");
+            _server.Pass(GatherMs + 2 * AnswerMs);
+            StringAssert.Contains("This may be out of date.", World.TicketDetailSnapshot);
+            Box("Reply to selected ticket...").text = "Thank you";
+            Reply();
+            Reply();
+            _server.Pass(GatherMs + AnswerMs);
+            Reply();
+            CollectionAssert.AreEqual(new[] { "+job/comment #1=Thank you" }, _sent);
+
+            // Nobody told whether it came in, so the player may try again.
+            _server.Pass(AnswerMs);
+            Reply();
+            Assert.AreEqual(2, _sent.Count);
+        }
+
+        [Test]
         public void AnEmptyTicketListSaysWhoseItIs()
         {
             OpenClient();

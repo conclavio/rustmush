@@ -204,6 +204,8 @@ namespace TacSim.UI
         private InputField _ticketReplyInput;
         /// <summary>What went out from the reply box, until the thread was read again.</summary>
         private string _replySent = string.Empty;
+        /// <summary>The thread as it stood when the reply went out. Its trouble is from before the reply.</summary>
+        private PortSectionView _threadAtReply;
         private Button _ticketReplyBtn;
 
         // Tab 5: Wave T Informant Intel Log & Private NPC Relationship/Lore (+intel, +npc/*)
@@ -1422,6 +1424,7 @@ namespace TacSim.UI
             Act(cmd);
             // The list and the thread: both are the section `tickets`.
             _ticketsFeed.Refresh();
+            _threadAtReply = _threadFeed.View("tickets");
             RefreshTicketsUi();
         }
 
@@ -2331,7 +2334,9 @@ namespace TacSim.UI
             var thread = _threadFeed.View("tickets");
             var ticket = _selectedTicket != 0 && thread.Data != null ? thread.Data["rows"][0] : JsonNode.Null;
             SettleReply(thread, ticket);
-            _ticketReplyBtn.interactable = ticket.IsObject && !IsClosed(ticket) && (_replySent.Length == 0 || thread.Trouble != null);
+            // A reply that is out goes out again only when the read after it failed.
+            bool canSend = _replySent.Length == 0 || (thread.Trouble != null && thread != _threadAtReply);
+            _ticketReplyBtn.interactable = ticket.IsObject && !IsClosed(ticket) && canSend;
             _threadPane.Say(_selectedTicket == 0 ? NoTicketPicked : ThreadWords(thread, ticket));
         }
 
