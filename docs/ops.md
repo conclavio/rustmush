@@ -3726,6 +3726,14 @@ The `notes` of the reply say where that has an effect on the author:
 
 An old version that the author keeps (`-vN`) is a copy of the file on the base branch, byte for byte.
 
+**A pack never goes back to an older version.** A text whose version is lower than that of the file on the base
+branch is refused, also when the author has just compared it with the base branch.
+
+**One warning at boot can be harmless.** An author tries out an edit in the running world, and the same edit is
+then merged and built. The world keeps the digest over `10`, and the file has the one over `10.0`, under one
+version. The boot then says that the world holds another text under the version of the shipped pack. The values
+are the same. Only the lane pack has such numbers today. The warning ends with the next version of that pack.
+
 **Without the service, files are written whole.** The bundle that a client gives out, and the scripts that
 apply it, hold what the studio sent. So a small edit makes a large diff there, in the studio's own layout. Only
 a file with the same values as one in the checkout keeps its text. The web client's scripts do that for a kept

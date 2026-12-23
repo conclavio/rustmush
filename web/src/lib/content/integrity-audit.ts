@@ -438,7 +438,13 @@ export function planLiveWorldDriftSync(
       recommendedVersion = ceiling + 1;
 
       if (staged) {
-        if ((stagedVersion ?? 0) <= ceiling) {
+        if (liveV > d.shipped_version && stagedVersion === liveV) {
+          // A publish raised it to this version. Check raises it again if the text changes.
+          driftKind = "synced_staged";
+          severity = "info";
+          syncedStagedCount++;
+          actionHint = `Staged '${d.pack_id}' is at v${liveV}, the version that the running world is trying out.`;
+        } else if ((stagedVersion ?? 0) <= ceiling) {
           driftKind = "staged_version_collision";
           severity = "blocker";
           autoFixable = true;

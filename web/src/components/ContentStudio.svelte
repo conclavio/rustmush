@@ -1315,8 +1315,10 @@
     const historicalVersion = historicalVersionOf(baselineJson, latchedVersion);
     if (liveIncrementExport && baselineJson && historicalVersion !== null) {
       const snapPath = historicalSnapshotPath(repoPath, historicalVersion);
-      downloadFile(snapPath, formatStagedFileContent(snapPath, baselineJson));
-      statusMessage = `Downloaded ${repoPath} and historical snapshot ${snapPath}.`;
+      // The browser reads 10.0 as 10, and the digest of the old version is over the text as it was signed.
+      statusMessage =
+        `Downloaded ${repoPath}. To keep the old version, copy the file of your checkout before you replace it: ` +
+        `cp ${repoPath} ${snapPath} (in crates/tacsim/content)`;
     }
   }
 
