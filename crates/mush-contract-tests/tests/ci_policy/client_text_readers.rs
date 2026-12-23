@@ -139,6 +139,10 @@ fn functions<'a>(file: &str, source: &'a str) -> Vec<Function<'a>> {
         at += line.len();
         let text = line.trim_start();
         let indent = &line[..line.len() - text.len()];
+        // The type parameters of a generic function can stand on lines of their own.
+        let below = text.trim_end().ends_with('<');
+        let end = below.then(|| source[start..].find(">(")).flatten();
+        let text = end.map_or(text, |end| &source[start + indent.len()..start + end + 2]);
         let Some(mut paren) = text.find('(') else {
             continue;
         };
@@ -150,10 +154,12 @@ fn functions<'a>(file: &str, source: &'a str) -> Vec<Function<'a>> {
             };
             paren += tuple + next;
         }
-        let mut head = &text[..paren];
+        let mut head = without_type_params(&text[..paren]);
         let web = file.ends_with(".ts") || file.ends_with(".svelte");
-        if web && let Some(assigned) = head.trim_end_matches("async ").strip_suffix("= ") {
-            // `const foldLines = (line: string) => …`
+        let value = head.trim_end_matches("async ");
+        let value = value.trim_end_matches("$derived.by");
+        if web && let Some(assigned) = value.strip_suffix("= ") {
+            // `const foldLines = (line: string) => …`, or `const plan = $derived.by(() => …`
             head = assigned.trim_end();
         }
         let name = head.rsplit(|c| !identifier(c)).next().unwrap_or_default();
@@ -194,6 +200,21 @@ fn functions<'a>(file: &str, source: &'a str) -> Vec<Function<'a>> {
         });
     }
     found
+}
+
+/// `fn parse_rows<T: Row>` without the angle brackets at its end.
+fn without_type_params(head: &str) -> &str {
+    let mut depth = 0_usize;
+    for (at, c) in head.char_indices().rev() {
+        match c {
+            '>' => depth += 1,
+            _ if depth == 0 => return head,
+            '<' if depth == 1 => return &head[..at],
+            '<' => depth -= 1,
+            _ => {}
+        }
+    }
+    head
 }
 
 /// The text between the parenthesis that `text` starts with and the one that closes it.
@@ -419,18 +440,22 @@ fn sources() -> BTreeMap<String, String> {
                 continue;
             }
             let text = fs::read_to_string(&path).unwrap_or_else(|err| panic!("{file}: {err}"));
-            let mut text = text.replace("\r\n", "\n");
-            if file.ends_with(".rs") {
-                // The strings stay: the hidden commands are read from them.
-                let code = scan::strip_comments_and_literals(&text);
-                let kept = scan::blank_cfg_test_items(&code);
-                let test = code.bytes().zip(kept.bytes()).position(|(a, b)| a != b);
-                text.truncate(test.unwrap_or(text.len()));
-            }
-            sources.insert(file, text);
+            let text = text.replace("\r\n", "\n");
+            let rust = file.ends_with(".rs");
+            sources.insert(file, if rust { without_tests(text) } else { text });
         }
     }
     sources
+}
+
+/// The Rust source without its test-only items, wherever they stand. The strings stay: the hidden
+/// commands are read from them.
+fn without_tests(mut text: String) -> String {
+    let items = scan::cfg_test_items(&scan::strip_comments_and_literals(&text));
+    for item in items.into_iter().rev() {
+        text.replace_range(item, "");
+    }
+    text
 }
 
 fn read_list() -> List {
@@ -596,6 +621,12 @@ fn a_new_reader_fails() {
             "export const foldFees = (rawLine: string) => null;\nfunction parseDebtRow",
         ),
         (
+            economy,
+            "function parseDebtRow",
+            "export function foldRows<\n  T extends Map<string, Row>,\n>(\n  rawLine: string,\n): T | null {\n}\n\
+             function parseDebtRow",
+        ),
+        (
             stores,
             "refresh(feed: string)",
             "observeReplyLine(feed: string)",
@@ -603,7 +634,7 @@ fn a_new_reader_fails() {
         (
             desk,
             "    pub fn",
-            "    fn parse_debts(lines: &[String]) {}\n    pub fn",
+            "    fn parse_rows<T: Into<Row>>(lines: &[String]) {}\n    pub fn",
         ),
         (
             panels,
@@ -645,6 +676,23 @@ fn a_new_reader_fails() {
             "`+tv` is hidden and is not on the list",
         );
     }
+}
+
+#[test]
+fn a_reader_below_a_test_only_item_fails() {
+    let (list, mut sources) = sample();
+    let file = "crates/mush-net-ssh/src/tui/world_desk.rs";
+    let desk = sources.get_mut(file).expect("the desk");
+    *desk = without_tests(format!(
+        "struct Desk {{\n    #[cfg(test)]\n    draws: usize,\n}}\n\
+         impl Desk {{\n    fn parse_debts(lines: &[String]) {{\n    }}\n}}\n\
+         #[cfg(test)]\nmod tests {{\n    fn parse_sample(lines: &[String]) {{}}\n}}\n\
+         impl Desk {{\n{desk}}}\n"
+    ));
+    one_problem(
+        &problems(&list, &sources),
+        "`parse_debts` reads the server's text and is not on the list",
+    );
 }
 
 #[test]
