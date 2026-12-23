@@ -71,7 +71,7 @@
 //! starts over, in full, at the next port they stand in. A treatment begun at one port and found
 //! at another starts over too. `+sortie/condition` is the crew status line, with the time left.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mush_core::{CanonicalId, CmdError, Ctx, ObjId, ObjKind, World, WorldEvent, name_span};
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,8 @@ pub const FALLBACK_PORT: &str = "stickney";
 /// The sections whose loss takes the crew's control (`crate::field_ops`'s anatomy).
 pub const CONTROL_SECTIONS: [&str; 3] = ["head", "cockpit", "bridge"];
 
+/// `+sortie/condition` and `+sortie/extract` of somebody whose record the boot could not read.
+const CREW_UNREAD: &str = "Your crew record cannot be read. Staff must repair it.";
 /// `+sortie/extract` with nothing to extract from.
 pub const NOT_STRANDED: &str = "You are not stranded: extraction is for a character left in a hull that cannot bring them home.";
 /// Treatment begun (doc 36 cut GC.13): `{port}`, `{room}`, `{h}`.
@@ -500,9 +502,10 @@ impl mush_core::EventHook for HeldGate {
     }
 }
 
-/// **Every crew record, in RAM** (module state; loaded at boot, written through `put`).
+/// **Every crew record, in RAM** (module state; loaded at boot, written through `put`), and whose
+/// record the boot could not read.
 #[derive(Clone, Debug, Default)]
-pub struct CrewBook(BTreeMap<ObjId, CrewRecord>);
+pub struct CrewBook(BTreeMap<ObjId, CrewRecord>, BTreeSet<ObjId>);
 
 #[cfg(test)]
 impl CrewBook {
@@ -515,6 +518,12 @@ impl CrewBook {
 #[must_use]
 pub fn crew_of(w: &World, who: ObjId) -> Option<&CrewRecord> {
     w.module_state::<CrewBook>()?.0.get(&who)
+}
+
+/// **Whose crew records the boot could not read**, until one is written in their place.
+pub(crate) fn unread(w: &World) -> &BTreeSet<ObjId> {
+    static NONE: BTreeSet<ObjId> = BTreeSet::new();
+    w.module_state::<CrewBook>().map_or(&NONE, |book| &book.1)
 }
 
 /// **Where a character is** (Q-CF-38): aboard a carrier while a running field lists them on the
@@ -579,10 +588,13 @@ pub(crate) fn read(ctx: &mut Ctx<'_>, kv: &[(SmolStr, serde_json::Value)]) {
             Ok(record) if record.character == who && record.format == CREW_FORMAT => {
                 book.0.insert(who, record);
             }
-            _ => tracing::warn!(
-                who = who.0,
-                "tacsim: a crew record did not decode; it is ignored"
-            ),
+            _ => {
+                book.1.insert(who);
+                tracing::warn!(
+                    who = who.0,
+                    "tacsim: a crew record did not decode; it is ignored"
+                );
+            }
         }
     }
 }
@@ -602,9 +614,12 @@ pub(crate) fn put(ctx: &mut Ctx<'_>, record: CrewRecord) {
             return;
         }
     }
-    if let Some(book) = ctx.w.module_state_mut::<CrewBook>() {
-        book.0.insert(record.character, record);
-    }
+    let Some(book) = ctx.w.module_state_mut::<CrewBook>() else {
+        return;
+    };
+    let before = book.0.insert(record.character, record.clone());
+    book.1.remove(&record.character);
+    crate::port_fleet_feed::crew_changed(ctx.w, before.as_ref(), &record);
 }
 
 /// **Set `who`'s crew resolve** (doc 42b cut SU.3) — a test seam for the morale stories, which
@@ -638,7 +653,7 @@ pub fn hold_for_tests(w: &mut World, record: CrewRecord) {
 #[cfg(test)]
 pub(crate) fn clear_for_tests(w: &mut World) {
     if let Some(book) = w.module_state_mut::<CrewBook>() {
-        book.0.clear();
+        *book = CrewBook::default();
     }
 }
 
@@ -1792,7 +1807,13 @@ pub(crate) fn extraction_open(
     if let Some(line) = refusal(w, who, Gate::Extract) {
         return Err(line);
     }
-    let record = crew_of(w, who).ok_or(NOT_STRANDED)?;
+    let record = crew_of(w, who).ok_or_else(|| {
+        if unread(w).contains(&who) {
+            CREW_UNREAD
+        } else {
+            NOT_STRANDED
+        }
+    })?;
     let port = destination(w, who).ok_or(crate::ic_return::NO_CORRIDOR)?;
     if let Some(coming) = &record.extraction {
         let name = crate::ic_return::PORTS
@@ -2300,7 +2321,7 @@ fn port_name(id: &str) -> &str {
 
 /// **Whether a treatment waits for a bed** (doc 42 cut CR.5): at the full time in a port whose medical
 /// room's beds are all taken.
-fn waiting_for_bed(w: &World, under: &Treatment) -> bool {
+pub(crate) fn waiting_for_bed(w: &World, under: &Treatment) -> bool {
     !under.medical
         && crate::ic_return::PORTS
             .iter()
@@ -2313,7 +2334,11 @@ fn waiting_for_bed(w: &World, under: &Treatment) -> bool {
 #[must_use]
 pub fn status_line(ctx: &Ctx<'_>, who: ObjId) -> String {
     let Some(record) = crew_of(ctx.w, who) else {
-        return "Crew: fit; the field has nothing on you.".to_owned();
+        return if unread(ctx.w).contains(&who) {
+            CREW_UNREAD.to_owned()
+        } else {
+            "Crew: fit; the field has nothing on you.".to_owned()
+        };
     };
     let now = ctx.w.world_ic_now().at;
     let condition = match record.condition {
@@ -2557,8 +2582,14 @@ fn holds_captive(w: &World, who: ObjId, record: &CrewRecord) -> bool {
     captor == who || crate::port::coop::helm_of(w, who).is_some_and(|helm| helm.hull == carrier)
 }
 
+/// **Whether `+ship/captives` would list the captive of `record` to `who`**: they hold them, and are not
+/// refused every `+ship` as somebody who is held themselves.
+pub(crate) fn shows_captive(w: &World, who: ObjId, record: &CrewRecord) -> bool {
+    holds_captive(w, who, record) && refusal(w, who, Gate::Operate).is_none()
+}
+
 /// **The captives `actor` holds** ([`holds_captive`]).
-fn captives_of(w: &World, actor: ObjId) -> Vec<CrewRecord> {
+pub(crate) fn captives_of(w: &World, actor: ObjId) -> Vec<CrewRecord> {
     records(w)
         .filter(|record| holds_captive(w, actor, record))
         .cloned()
@@ -2612,7 +2643,7 @@ pub(crate) fn captives_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// # Errors
 ///
 /// The refusal line.
-fn release_open(
+pub(crate) fn release_open(
     w: &World,
     who: ObjId,
     carrier: ObjId,

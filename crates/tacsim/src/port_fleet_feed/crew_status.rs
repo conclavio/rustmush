@@ -7,7 +7,7 @@ use crate::field::crew::{self, CrewCondition, CrewLocation, CrewRecord, Hold};
 use crate::port::coop::name_of;
 use crate::port_feed_wire::{merged, port_of_venue_word, site_fields};
 
-fn condition_label(cond: CrewCondition) -> &'static str {
+pub(super) fn condition_label(cond: CrewCondition) -> &'static str {
     match cond {
         CrewCondition::Fit => "fit",
         CrewCondition::Injured => "injured",
@@ -15,12 +15,14 @@ fn condition_label(cond: CrewCondition) -> &'static str {
     }
 }
 
-fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
-    // The crew book names a port by its market's word.
-    let at_port = |port: &str, fields: Value| merged(fields, port_of_venue_word(w, Some(port)));
-    // Where `+sortie/condition` puts them: a running field's carrier goes before the record.
-    let place = crew::crew_location(w, rec.character).unwrap_or_else(|| rec.location.clone());
-    let location_json = match &place {
+/// `fields` with the three names of `port`, which the crew book names by its market's word.
+fn at_port(w: &World, port: &str, fields: Value) -> Value {
+    merged(fields, port_of_venue_word(w, Some(port)))
+}
+
+/// Where somebody is, to a reader who may know.
+pub(super) fn place_json(w: &World, now_ic: i64, place: &CrewLocation) -> Value {
+    match place {
         CrewLocation::Unit { unit } => json!({
             "kind": "unit",
             "unit_id": unit.to_string(),
@@ -39,7 +41,7 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
             }),
             site_fields(w, Some(site)),
         ),
-        CrewLocation::Port { port } => at_port(port, json!({ "kind": "port" })),
+        CrewLocation::Port { port } => at_port(w, port, json!({ "kind": "port" })),
         CrewLocation::Captured {
             carrier,
             captor,
@@ -47,7 +49,9 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
         } => json!({
             "kind": "captured",
             "carrier_id": carrier.to_string(),
+            "carrier_name": name_of(w, *carrier),
             "captor_id": captor.to_string(),
+            "captor_name": name_of(w, *captor),
             "since_ic": since_ic,
             "extract_from_ic": crew::captive_bound_ic(w, *since_ic),
         }),
@@ -56,6 +60,7 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
             release_due_ic,
             charge,
         } => at_port(
+            w,
             port,
             json!({
                 "kind": "processing",
@@ -64,68 +69,79 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
                 "charge_obligation_id": charge.map(|o| o.0),
             }),
         ),
-    };
+    }
+}
 
-    let hold_json = rec.hold().map(|h| match h {
+fn hold_json(w: &World, now_ic: i64, hold: &Hold) -> Value {
+    match hold {
         Hold::Captured { carrier } => json!({
             "kind": "captured",
             "carrier_id": carrier.to_string(),
+            "carrier_name": name_of(w, *carrier),
         }),
-        Hold::Pickup => json!({
-            "kind": "pickup",
-        }),
+        Hold::Pickup => json!({ "kind": "pickup" }),
         Hold::Processing {
             port,
             release_due_ic,
         } => at_port(
-            &port,
+            w,
+            port,
             json!({
                 "kind": "processing",
                 "release_due_ic": release_due_ic,
                 "remaining_ic_secs": release_due_ic.saturating_sub(now_ic).max(0),
             }),
         ),
-    });
+    }
+}
 
-    let treatment_json = rec.treatment.as_ref().map(|t| {
-        let treatment = json!({
+/// The `crew_status` section: the reader's own record. Somebody whom the field never touched has none,
+/// and `+sortie/condition` calls them fit. Of one that cannot be read nothing is known.
+pub(super) fn build_crew_status_section(w: &World, actor: ObjId, now_ic: i64) -> Value {
+    let unreadable = crew::unread(w).contains(&actor);
+    let record = crew::crew_of(w, actor);
+    let condition = record.map_or(CrewCondition::Fit, |record| record.condition);
+    // Where `+sortie/condition` puts them: a running field's carrier goes before the record.
+    let place = record.and_then(|_| crew::crew_location(w, actor));
+
+    let treatment = record.and_then(|record| record.treatment.as_ref());
+    let treatment = treatment.map(|t| {
+        let fields = json!({
             "started_ic": t.started_ic,
             "due_ic": t.due_ic,
             "remaining_ic_secs": t.due_ic.saturating_sub(now_ic).max(0),
             "medical": t.medical,
+            "waiting_for_bed": crew::waiting_for_bed(w, t),
         });
-        at_port(&t.port, treatment)
+        at_port(w, &t.port, fields)
     });
-
-    let extraction_json = rec.extraction.as_ref().map(|ex| {
-        let extraction = json!({
+    let extraction = record.and_then(|record| record.extraction.as_ref());
+    let extraction = extraction.map(|ex| {
+        let fields = json!({
             "requested_ic": ex.requested_ic,
             "due_ic": ex.due_ic,
             "remaining_ic_secs": ex.due_ic.saturating_sub(now_ic).max(0),
             "abandoned": ex.abandoned,
             "forced": ex.forced,
         });
-        at_port(&ex.port, extraction)
+        at_port(w, &ex.port, fields)
     });
 
-    let extract_blocked = crew::extraction_open(w, rec.character).err();
+    let extract_blocked = crew::extraction_open(w, actor).err();
+    let known = |value: Value| if unreadable { Value::Null } else { value };
     json!({
-        "condition": condition_label(rec.condition),
-        "at_ic": rec.at_ic,
-        "in_custody": rec.in_custody(),
-        "awaiting_pickup": rec.awaiting_pickup(),
+        "record_unreadable": unreadable,
+        "condition": known(json!(condition_label(condition))),
+        "at_ic": record.map(|record| record.at_ic),
+        "in_custody": known(json!(record.is_some_and(CrewRecord::in_custody))),
+        "awaiting_pickup": known(json!(record.is_some_and(CrewRecord::awaiting_pickup))),
         "can_extract": extract_blocked.is_none(),
         "extract_blocked_text": extract_blocked,
-        "location": location_json,
-        "hold": hold_json,
-        "treatment": treatment_json,
-        "extraction": extraction_json,
+        "location": place.map(|place| place_json(w, now_ic, &place)),
+        "hold": record.and_then(CrewRecord::hold).map(|hold| hold_json(w, now_ic, &hold)),
+        "treatment": treatment,
+        "extraction": extraction,
     })
-}
-
-/// The `crew_status` section: the reader's own record.
-pub(super) fn build_crew_status_section(w: &World, actor: ObjId, now_ic: i64) -> Value {
-    json!(crew::crew_of(w, actor).map(|rec| build_crew_status_json(w, now_ic, rec)))
 }
 
 #[cfg(test)]
@@ -181,14 +197,12 @@ pub(super) mod tests {
         };
         let alice_frame = build_port_fleet_frame(None, w, alice, &crew_status);
         check_eq!(alice_frame["enabled"], json!(true));
-        if !alice_frame["crew_status"].is_null() {
-            check_eq!(alice_frame["crew_status"]["condition"], json!("injured"));
-            check_eq!(alice_frame["crew_status"]["in_custody"], json!(false));
-            check_eq!(
-                alice_frame["crew_status"]["treatment"]["medical"],
-                json!(true)
-            );
-        }
+        check_eq!(alice_frame["crew_status"]["condition"], json!("injured"));
+        check_eq!(alice_frame["crew_status"]["in_custody"], json!(false));
+        check_eq!(
+            alice_frame["crew_status"]["treatment"]["medical"],
+            json!(true)
+        );
 
         // The crew book has the market's word; the frame gives the port its three names.
         let treatment = &alice_frame["crew_status"]["treatment"];
@@ -197,12 +211,27 @@ pub(super) mod tests {
         check!(treatment["port_name"].is_string(), "{treatment}");
         check_eq!(name_faults(&alice_frame), Vec::<String>::new());
 
-        // Bob must never see Alice's crew/medical record.
+        // Bob must never see Alice's crew/medical record. Bob has none of their own, which is no null.
         let bob_frame = build_port_fleet_frame(None, w, bob, &crew_status);
-        check_eq!(bob_frame.get("crew_status"), Some(&Value::Null));
+        check_eq!(
+            bob_frame["crew_status"],
+            json!({
+                "record_unreadable": false,
+                "condition": "fit",
+                "at_ic": null,
+                "in_custody": false,
+                "awaiting_pickup": false,
+                "can_extract": false,
+                "extract_blocked_text": crew::NOT_STRANDED,
+                "location": null,
+                "hold": null,
+                "treatment": null,
+                "extraction": null,
+            })
+        );
 
-        crew::hold_for_tests(tw.world_mut(), stranded.clone());
-        let stranded = build_crew_status_json(tw.world(), 600, &stranded);
+        crew::hold_for_tests(tw.world_mut(), stranded);
+        let stranded = build_crew_status_section(tw.world(), alice, 600);
         check!(stranded["location"]["port_name"].is_string(), "{stranded}");
         Ok(())
     }
