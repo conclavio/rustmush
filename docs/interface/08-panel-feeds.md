@@ -131,8 +131,13 @@ will then carry the number of each counted section that is in it.
 | `port.operations/rigs` | A rig of theirs is leased, paid for, forfeit or handed back, gets another posture, or has done something on a site: an act that starts or ends, a cycle of its run, a line in its log. Also when a lease on another rig in their bay begins or ends |
 | `port.operations/claims` | A claim of theirs, or of an organization they are a member of, is staked, renewed, released, contested or lapsed, and when they lose one by a contest. When the Registry has taken the fee of a claim of theirs, which `can_renew` and `can_release` wait for. And with each change of a rig of theirs, because the stakes and the tonnes worked go by it |
 
-Of a section that is not in the table no change is told. In `port.operations` that is `stations`, which
-only the player's own act changes, and for now `salvage`, `open_fields`, `active_fields` and `tickets`.
+Another's claim is not told in `claims`. Neither is what a gate asks of something else: the time, the
+player's money, their license, or where their ship is.
+
+Of a section that is not in the table no change is told. In `port.operations` that is for now `salvage`,
+`open_fields`, `active_fields` and `tickets`, and it stays so for `stations`. **The player is not the only
+one who changes `stations`:** the captain, whoever has the command station, and staff can give them a seat or
+take it away. So ask for it when the tab opens, and give the player a Refresh button.
 A charge, a deadline and a hopper that fills run on between two answers.
 
 The rules for a client:
@@ -283,9 +288,11 @@ crew member's and the player directs them: the three flags are false, and `+seat
 - **`stake_fee_minor`** is the price of a stake with its first term, and of a contest.
   `renew_fee_minor` is that of one more term.
 - **`stakes`**, a row for each rig that the player works, with the block that it stands in.
-- **`sites`**, a row for each site asked for, with the number of its open blocks and of its commons. **They
-  have no row in `claims`.** A block without a row that is in neither number is held by an organization,
-  and the Registry has not written it down yet.
+- **`sites`**, a row for each site asked for, with the number of its open blocks and of its commons: those
+  that nobody claims, or only by a claim that has lapsed. **Do not add them to the rows.** An open block under
+  a paper has a row too, with a null `claim`, and so has one whose claim has lapsed when the client asked for
+  those. In a full list, which is one without `own_claims_only` where `truncated` is false, a block with no
+  row that is in neither number is held by an organization, and the Registry has not written it down yet.
 
 **The license** says what it costs and how long it runs also when the player has none: `fee_minor`,
 `term_ic_days` and `grace_ic_days`.

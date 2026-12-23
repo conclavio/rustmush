@@ -106,7 +106,8 @@ fn build_acts_json([renew, release, contest]: Acts) -> Value {
     merged(own, gate_json("contest", contest))
 }
 
-/// **The sites asked for**, with the blocks of each that nobody claims, and which have no row (B-549).
+/// **The sites asked for**, with how many blocks of each nobody claims (B-549). One of them has a row all
+/// the same when a paper lies on it.
 fn build_sites_json(ctx: &HookReadContext<'_>, w: &World, sites: &[CanonicalId]) -> Vec<Value> {
     sites
         .iter()

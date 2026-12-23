@@ -135,8 +135,8 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     Ok(())
 }
 
-/// The sections that `panel.changed` counts here. `stations` has no hint: it changes by the
-/// reader's own act.
+/// The sections that `panel.changed` counts here. `stations` has no hint: most of its changes are the
+/// reader's own act, and nothing tells of a seat that a captain or staff gives or takes away.
 #[derive(Clone)]
 struct Counted {
     license: PanelSectionHandle,

@@ -462,8 +462,12 @@ in this:
 - **The number of a thing on the ground is that of a crate or of remains.** A wreck has none: no line tells whose it is
   before a tug is beside it, and the number would.
 - **A field can read two words,** so a reading has `grade` and `grade_low`.
-- **The hint of `claims` goes to the holder, and to the one who lost the claim by a contest.** Tonnes worked are not
-  told. They are in the pocket records, whose keys name no holder.
+- **The hint of `claims` goes to the holder, and to the one who lost the claim by a contest,** of that contest alone.
+  The holder gets another when the Registry takes the fee. Each change of a rig is a hint of `claims` too, because
+  `can_stake` and `can_renew` go by what the rig has read and mined. The pocket records could not tell of the tonnes:
+  their keys name no holder.
+- **A change of `stations` has no hint, and not all of them are the player's own act.** A captain, the command station
+  and staff can give a seat and take it away. The list in §4 says so now.
 - **The landing of a rig's loans is not told.** All unit grants of the world are one record of Org's, which answers for
   nobody but its caller, so nobody can say whose grant changed. The client asks again after the command.
 - **`recall::mining_hull_of` says again what `coop::mining_hull` says,** because another unit held `coop.rs`. The second
@@ -600,8 +604,10 @@ still see the hold.
 - *Public or slow:* `listings` and `market_bulletins` of `port.trade`; `market_history` and `order_depth`; `recipes`
   and `facilities`; `board` and `crew_for_hire`; `used_hulls`; `factions`, `my_memberships`, `regions`, `stances` and
   `relays`; and `coop_offer`, whose terms are fixed.
-- *Changed by the reader's own act or by the clock:* `end_user` and `stations`. `tickets` too, and a reply of staff
-  comes with a notice.
+- *Changed by the reader's own act or by the clock:* `end_user`. `tickets` too, and a reply of staff comes with a
+  notice.
+- *Changed by the reader's own act, and now and then by a captain or staff:* `stations`. `mush-sim` writes the seats
+  and has no event for it.
 - `simulator` of `port.trade` keeps today's refresh. While a player stands in the lobby, the web asks again on any
   line, but now for that section alone.
 
