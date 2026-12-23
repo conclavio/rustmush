@@ -1188,7 +1188,8 @@ namespace TacSim.UI
             UnbindWsClient();
             if (_boundTradeState != null)
             {
-                _boundTradeState.OnStateChanged -= RefreshTradeTerminal;
+                _boundTradeState.OnStateChanged -= HandleBoundTradeStateChanged;
+                _boundTradeState.OnTradeDeltasDetected -= HandleBoundTradeDeltasDetected;
                 _boundTradeState = null;
             }
         }
@@ -11101,16 +11102,16 @@ namespace TacSim.UI
             _modalNpcThinking = false;
             _modalCommandPrefix = null;
             RefreshModalOfferRow();
-            if (cancelServerRequest && _activeServerRequest != null)
-            {
-                var pending = _activeServerRequest;
-                _activeServerRequest = null;
-                OnRequestChoiceSubmitted?.Invoke(pending, "__cancel__");
-            }
-            else
-            {
-                _activeServerRequest = null;
-            }
+            if (cancelServerRequest) CancelPendingServerRequest();
+            else _activeServerRequest = null;
+        }
+
+        /// <summary>The server waits on each prompt it sends, so one that leaves the screen is answered.</summary>
+        private void CancelPendingServerRequest()
+        {
+            var pending = _activeServerRequest;
+            _activeServerRequest = null;
+            if (pending != null) OnRequestChoiceSubmitted?.Invoke(pending, "__cancel__");
         }
 
         public void ShowDetailModal(
@@ -11123,7 +11124,7 @@ namespace TacSim.UI
         {
             if (_modalPanel == null) return;
             if (_tradePanel != null) _tradePanel.SetActive(false);
-            _activeServerRequest = null;
+            CancelPendingServerRequest();
             _modalPanel.SetActive(true);
             _modalPanel.transform.SetAsLastSibling();
             _modalHeaderText.text = header;
@@ -11547,6 +11548,10 @@ namespace TacSim.UI
 
             // `MushProtocol.ParseRequest` already escapes untrusted span text via `RenderRichTextToUnityMarkup`
             // and wraps only allowlisted `<color>`/`<b>`/`<i>` markup; preserve it without double-escaping.
+            // The same prompt sent again is drawn again: it is still open, so it is not canceled.
+            if (_activeServerRequest != null && _activeServerRequest.Id == req.Id &&
+                string.Equals(_activeServerRequest.Epoch, req.Epoch, StringComparison.Ordinal))
+                _activeServerRequest = null;
             ShowDetailModal("PORT / SYSTEM REQUEST", req.Prompt ?? string.Empty, btns);
             _activeServerRequest = req;
 

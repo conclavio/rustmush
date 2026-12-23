@@ -175,6 +175,10 @@ namespace TacSim.UI
         private bool _showLagRings = true;
         private bool _showRoutes = true;
         private bool _dirty = true;
+        // The chart selects a route by itself when it opens. An order to depart needs one that the player picked.
+        private bool _routePicked;
+        // A trade update came while the chart was closed. It is drawn once, when the chart opens.
+        private bool _staleWhileClosed;
         private bool _needsRigRecovery;
         private bool _oreHoldReady;
         private string _statusMessage;
@@ -413,10 +417,10 @@ namespace TacSim.UI
         {
             if (_boundTradeState == trade) return;
             if (_boundTradeState != null)
-                _boundTradeState.OnStateChanged -= RefreshQuestGuidance;
+                _boundTradeState.OnStateChanged -= HandleTradeStateChanged;
             _boundTradeState = trade;
             if (_boundTradeState != null)
-                _boundTradeState.OnStateChanged += RefreshQuestGuidance;
+                _boundTradeState.OnStateChanged += HandleTradeStateChanged;
             RefreshQuestGuidance();
         }
 
@@ -452,6 +456,11 @@ namespace TacSim.UI
             if (_needsRigRecovery)
             {
                 label = "RECOVER RIG FIRST";
+                return true;
+            }
+            if (!_routePicked)
+            {
+                label = "PICK A ROUTE FIRST";
                 return true;
             }
             label = "QUEUE DEPART";
@@ -508,6 +517,7 @@ namespace TacSim.UI
 
         public void RefreshQuestGuidance()
         {
+            _staleWhileClosed = false;
             var tracked = _questJournal?.GetTrackedActiveQuest();
             int stepNo = TacSimQuestJournal.GuidedStepNumber(tracked?.Key);
             string holdSummary = string.Empty;
@@ -576,6 +586,12 @@ namespace TacSim.UI
             RedrawOrreryTexture();
         }
 
+        private void HandleTradeStateChanged()
+        {
+            if (IsOpen) RefreshQuestGuidance();
+            else _staleWhileClosed = true;
+        }
+
         public bool FocusQuestDestinationPort()
         {
             if (_needsRigRecovery)
@@ -622,8 +638,8 @@ namespace TacSim.UI
             {
                 _overlay.transform.SetAsLastSibling();
                 _overlay.SetActive(true);
-                _dirty = true;
-                RedrawOrreryTexture();
+                if (_staleWhileClosed) RefreshQuestGuidance();
+                else RedrawOrreryTexture();
                 OnRefreshChartRequested?.Invoke();
             }
             else
@@ -653,9 +669,10 @@ namespace TacSim.UI
             // Default selection: first cleared route's body/port, else the vantage body
             if (string.IsNullOrEmpty(SelectedBodyId) || frame.FindBody(SelectedBodyId) == null)
             {
+                _routePicked = false;
                 if (frame.Routes.Count > 0)
                 {
-                    SelectedPortId = frame.Routes[0].To;
+                    SelectedPortId = frame.Routes[0].PortId;
                     SelectedBodyId = !string.IsNullOrEmpty(frame.Routes[0].Body) ? frame.Routes[0].Body : frame.Routes[0].To;
                 }
                 else
@@ -682,6 +699,7 @@ namespace TacSim.UI
         public void SelectBody(string bodyId, string explicitPortId = null)
         {
             if (CurrentFrame == null) return;
+            _routePicked = true;
             SelectedClusterId = string.Empty;
             SelectedBodyId = bodyId;
             if (!string.IsNullOrEmpty(explicitPortId))
@@ -691,7 +709,7 @@ namespace TacSim.UI
             else
             {
                 var route = CurrentFrame.FindRouteForBodyOrPort(bodyId);
-                SelectedPortId = route != null ? route.To : null;
+                SelectedPortId = route != null ? route.PortId : null;
             }
             RebuildSidebarList();
             RefreshSelectedDossier();
@@ -707,6 +725,7 @@ namespace TacSim.UI
                 return;
             }
             string cleanSlug = portSlug.Trim().ToLowerInvariant();
+            _routePicked = true;
             SelectedPortId = cleanSlug;
             if (CurrentFrame != null)
             {
@@ -714,7 +733,7 @@ namespace TacSim.UI
                 if (route != null)
                 {
                     SelectedBodyId = !string.IsNullOrEmpty(route.Body) ? route.Body : route.To;
-                    SelectedPortId = route.To;
+                    SelectedPortId = route.PortId;
                 }
                 else
                 {
@@ -792,7 +811,7 @@ namespace TacSim.UI
                 _questJournal.OnQuestsPanelUpdated -= RefreshQuestGuidance;
             if (_boundTradeState != null)
             {
-                _boundTradeState.OnStateChanged -= RefreshQuestGuidance;
+                _boundTradeState.OnStateChanged -= HandleTradeStateChanged;
                 _boundTradeState = null;
             }
             if (_orreryTex != null)
@@ -838,7 +857,7 @@ namespace TacSim.UI
             safePort = null;
             string raw = !string.IsNullOrEmpty(SelectedPortId)
                 ? SelectedPortId
-                : CurrentFrame?.FindRouteForBodyOrPort(SelectedBodyId)?.To;
+                : CurrentFrame?.FindRouteForBodyOrPort(SelectedBodyId)?.PortId;
             if (string.IsNullOrEmpty(raw)) return false;
             return MushProtocol.TryValidateSafeCommandToken(raw, out safePort, maxLen: 48);
         }
@@ -944,7 +963,7 @@ namespace TacSim.UI
                 for (int i = 0; i < orderedRoutes.Count; i++)
                 {
                     var r = orderedRoutes[i];
-                    string pId = !string.IsNullOrEmpty(r.Venue) ? r.Venue : r.To;
+                    string pId = r.PortId;
                     if (_boundTradeState.TryEstimateDestinationCargoPayout(pId, out var pay) &&
                         pay.EstimatedGrossMinor > bestRouteGrossMinor)
                     {
@@ -959,7 +978,7 @@ namespace TacSim.UI
             {
                 var r = orderedRoutes[i];
                 string bodyId = !string.IsNullOrEmpty(r.Body) ? r.Body : r.To;
-                string portId = !string.IsNullOrEmpty(r.Venue) ? r.Venue : r.To;
+                string portId = r.PortId;
                 bool isQuest = IsQuestDestinationRoute(r);
                 bool isBestSell = !string.IsNullOrEmpty(BestSellRoutePortId) &&
                                   string.Equals(BestSellRoutePortId, portId, StringComparison.OrdinalIgnoreCase);
@@ -1147,6 +1166,7 @@ namespace TacSim.UI
 
         public void SelectOrbitalCluster(string clusterId)
         {
+            _routePicked = true;
             SelectedClusterId = (clusterId ?? string.Empty).Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(SelectedClusterId))
             {
@@ -1504,7 +1524,7 @@ namespace TacSim.UI
                                 shortParts.Add($"Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d (+{needStoresD - _boundTradeState.StoresCrewDays}d)");
                             rsb.Append($"<color=#FFAA44><b>[LOW SUPPLIES]</b></color> {string.Join(" · ", shortParts)}\n");
                         }
-                        string portKey = !string.IsNullOrEmpty(route.Venue) ? route.Venue : route.To;
+                        string portKey = route.PortId;
                         if (_boundTradeState.TryEstimateDestinationCargoNetPnl(portKey, out var netPnl))
                         {
                             var payout = netPnl.Payout;
@@ -1569,13 +1589,12 @@ namespace TacSim.UI
             _dossierText.text = clusterDossierBlock + questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
             RefreshPreflightDrawer(route);
 
-            bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.To, out _, maxLen: 48);
+            bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.PortId, out _, maxLen: 48);
             bool departBlocked = IsDepartureBlocked(out string departLabel);
             // Review B-208: Clarify that the port DEPART CTA targets the cluster's anchor port (not the belt itself).
-            if (!departBlocked && hasPort && !string.IsNullOrEmpty(SelectedClusterId) &&
-                departLabel.StartsWith("DEPART", StringComparison.OrdinalIgnoreCase))
+            if (!departBlocked && hasPort && !string.IsNullOrEmpty(SelectedClusterId))
             {
-                departLabel = $"ANCHOR PORT ({route.To.ToUpperInvariant()})";
+                departLabel = $"ANCHOR PORT ({route.PortId.ToUpperInvariant()})";
             }
             if (_departBtn != null) _departBtn.interactable = hasPort && !departBlocked;
             if (_departBtnLbl != null) _departBtnLbl.text = departLabel;
@@ -1662,7 +1681,7 @@ namespace TacSim.UI
                     : $"✗ STORES {haveStoresD}/{needStoresD}d (+{needStoresD - haveStoresD}d)";
             }
 
-            string portKey = !string.IsNullOrEmpty(route.Venue) ? route.Venue : route.To;
+            string portKey = route.PortId;
             if (_boundTradeState.TryEstimateDestinationCargoNetPnl(portKey, out var netPnl))
             {
                 if (_pfHoldPillBg != null) _pfHoldPillBg.color = goldBg;
@@ -1823,7 +1842,7 @@ namespace TacSim.UI
                     {
                         var route = CurrentFrame.Routes[i];
                         bool isQuestRoute = IsQuestDestinationRoute(route);
-                        bool isSel = string.Equals(route.To, SelectedPortId, StringComparison.OrdinalIgnoreCase) ||
+                        bool isSel = string.Equals(route.PortId, SelectedPortId, StringComparison.OrdinalIgnoreCase) ||
                                      string.Equals(route.Body, SelectedBodyId, StringComparison.OrdinalIgnoreCase);
                         bool highlight = isSel || isQuestRoute;
                         Color32 routeCol = isQuestRoute

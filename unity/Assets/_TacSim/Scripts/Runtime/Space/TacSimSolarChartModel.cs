@@ -59,6 +59,8 @@ namespace TacSim.Space
         public string To = string.Empty;
         public string Venue = string.Empty;
         public string Body = string.Empty;
+        /// <summary>What an order names. The server's <see cref="To"/> is the port's name, as in "Stickney Yards".</summary>
+        public string PortId => string.IsNullOrEmpty(Venue) ? To : Venue;
         public readonly List<SolarChartLeg> Legs = new List<SolarChartLeg>();
         public SolarChartPassage Loaded;
         public SolarChartPassage Empty;

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using TacSim.Arena;
 using TacSim.Core;
@@ -47,7 +49,30 @@ namespace TacSim.Tests
             string portTradeJson = File.ReadAllText(Path.Combine(root, "web", "src", "lib", "fixtures", "port", "port_trade.json"));
             var tradeState = new TacSimTradeAndShipState();
             tradeState.ApplyPortTradeFeed(JsonNode.Parse(portTradeJson));
-            Assert.IsFalse(string.IsNullOrEmpty(tradeState.ActiveVenue), "port_trade.json must populate ActiveVenue");
+            // Each value under the key that the server sends it by (B-355).
+            Assert.AreEqual("ceres", tradeState.ActiveVenue);
+            Assert.AreEqual("25000.00cr", tradeState.CreditsText);
+            // The client can also read the sum out of its text, so the number is checked without the text.
+            var numberOnly = new TacSimTradeAndShipState();
+            numberOnly.ApplyPortTradeFeed(JsonNode.Parse(portTradeJson.Replace(@"""balance_text"": ""25000.00cr""", @"""balance_text"": """"")));
+            Assert.AreEqual(2_500_000L, numberOnly.CreditsMinor);
+            Assert.AreEqual("#411", tradeState.ShipHullId);
+            Assert.AreEqual("Salt Moth", tradeState.ShipHullName);
+            Assert.AreEqual("Dray", tradeState.ShipHullClass);
+            Assert.AreEqual("ceres_port", tradeState.ShipDockedPort);
+            Assert.AreEqual(100, tradeState.HoldMassLimitTonnes);
+            var held = tradeState.CargoLots.Single();
+            Assert.AreEqual(("metals", 3, 3000L), (held.GoodId, held.Quantity, held.TotalMassKg));
+            Assert.AreEqual(20, tradeState.Listings.Count);
+            Assert.AreEqual(9UL, tradeState.NextAfterListingId);
+            var ask = tradeState.Listings.Single(l => l.ListingId == 63);
+            Assert.AreEqual(("metals", 4000, 20_000L, false, true), (ask.GoodCode, ask.Quantity, ask.UnitPriceMinor, ask.IsWantedBid, ask.IsFunded));
+            Assert.IsTrue(tradeState.Listings.Single(l => l.ListingId == 18).IsWantedBid);
+            var quotes = (HashSet<ulong>)typeof(TacSimTradeAndShipState)
+                .GetField("_knownOpenQuoteIds", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(tradeState);
+            CollectionAssert.AreEqual(new[] { 1UL }, quotes);
+            Assert.AreEqual(11, tradeState.BerthDockedHulls.Count);
+            Assert.AreEqual("#411 FPC-D-0401 Salt Moth", $"{tradeState.BerthDockedHulls[0].Id} {tradeState.BerthDockedHulls[0].Mark} {tradeState.BerthDockedHulls[0].Name}");
 
             // 2. replay.json -> TacSimArenaReplayModel (with 3-element destroyed [t, victim, by])
             string replayJson = File.ReadAllText(Path.Combine(root, "web", "src", "lib", "fixtures", "replay", "replay.json"));
