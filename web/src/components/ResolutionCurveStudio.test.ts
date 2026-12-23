@@ -5,6 +5,7 @@ import { fireEvent, render } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import {
   analyzePowerPlant,
+  REFERENCE_ENGAGEMENTS,
   RESOLUTION_CURVE_PRESETS,
   analyzeResolution,
   evaluateReferenceEngagements,
@@ -34,14 +35,20 @@ describe("Direct-Fire Resolution Curve Editor, Reference Table & Plant Normalize
 
     const rows = evaluateReferenceEngagements(analysis);
     expect(rows).toHaveLength(6);
-    const tank1km = rows.find((r) => r.label.includes("1.0km"));
-    const tank2km = rows.find((r) => r.label.includes("2.0km"));
-    expect(tank1km).toBeDefined();
-    expect(tank1km!.hitChancePct).toBeGreaterThan(38);
-    expect(tank1km!.hitChancePct).toBeLessThan(41);
-    expect(tank2km).toBeDefined();
-    expect(tank2km!.hitChancePct).toBeGreaterThan(5);
-    expect(tank2km!.hitChancePct).toBeLessThan(8);
+    // B-389: the band's 3 and 6 mrad and the stock gunnery term of 1 mrad, as `cone_urad` adds them.
+    expect(rows[1]).toMatchObject({ label: "Line Tank Front @ 1.0km", errorConeMrad: 4, xRatio: 875, hitChancePct: 30 });
+    expect(rows[2]).toMatchObject({ label: "Line Tank Front @ 2.0km", errorConeMrad: 7, xRatio: 250, hitChancePct: 5 });
+  });
+
+  it("takes the target widths of the reference table from the unit packs (B-389)", () => {
+    const frontWidth = (pack: string) => {
+      const doc = loadShippedJson(`units/${pack}.json`) as {
+        entries: Record<string, { def: { silhouettes?: Array<{ band: string; width_cm: number }> } }>;
+      };
+      return Object.values(doc.entries)[0]!.def.silhouettes!.find((s) => s.band === "front")!.width_cm;
+    };
+    const packs = ["line_tank", "line_tank", "line_tank", "scout_mk1", "biped_mk1", "drone_mk1"];
+    expect(REFERENCE_ENGAGEMENTS.map((r) => r.targetWidthCm)).toEqual(packs.map(frontWidth));
   });
 
   it("repairs inverted p_min/p_max in one click and leaves an out-of-order hit_curve to the author", async () => {
