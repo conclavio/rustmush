@@ -256,6 +256,10 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>Whether the tips of the hair can have a color of their own. Two of the bodies have hair of one color.</summary>
+        public static bool HasHairTips(PlayerAvatarPreset archetype) =>
+            archetype != PlayerAvatarPreset.StellarGirlAstra && archetype != PlayerAvatarPreset.StellarGirlCeleste;
+
         public static string GetFaceLabel(PlayerAvatarPreset archetype, int face)
         {
             switch (archetype)
@@ -438,7 +442,7 @@ namespace TacSim.Core
 
         public Color GetHairTipColor()
         {
-            if (HairTip <= 0) return GetHairRootColor();
+            if (HairTip <= 0 || !HasHairTips(Archetype)) return GetHairRootColor();
             return HairSwatches[Mathf.Clamp(HairTip - 1, 0, HairSwatches.Length - 1)].Color;
         }
 

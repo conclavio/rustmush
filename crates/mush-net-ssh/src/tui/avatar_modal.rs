@@ -33,6 +33,8 @@ pub struct ArchetypeDef {
     pub max_face: u8,
     pub max_hair: u8,
     pub max_bangs: u8,
+    /// Whether the tips of the hair can have a color of their own.
+    pub tips: bool,
     pub default_hair: u8,
     pub default_gear: u8,
     /// The gear this body can wear: its bit, and its name here.
@@ -52,6 +54,7 @@ pub const PLAYABLE_ARCHETYPES: [ArchetypeDef; 6] = [
         max_face: 5,
         max_hair: 7,
         max_bangs: 0,
+        tips: true,
         default_hair: 7,
         default_gear: 4,
         gear: &[
@@ -67,6 +70,7 @@ pub const PLAYABLE_ARCHETYPES: [ArchetypeDef; 6] = [
         max_face: 2,
         max_hair: 2,
         max_bangs: 1,
+        tips: true,
         default_hair: 0,
         default_gear: 4,
         gear: &[
@@ -83,6 +87,7 @@ pub const PLAYABLE_ARCHETYPES: [ArchetypeDef; 6] = [
         max_face: 2,
         max_hair: 2,
         max_bangs: 3,
+        tips: true,
         default_hair: 0,
         default_gear: 4 | 8 | 16,
         gear: &[
@@ -100,6 +105,7 @@ pub const PLAYABLE_ARCHETYPES: [ArchetypeDef; 6] = [
         max_face: 4,
         max_hair: 2,
         max_bangs: 1,
+        tips: true,
         default_hair: 0,
         default_gear: 4 | 8 | 16,
         gear: &[
@@ -117,6 +123,7 @@ pub const PLAYABLE_ARCHETYPES: [ArchetypeDef; 6] = [
         max_face: 1,
         max_hair: 3,
         max_bangs: 1,
+        tips: false,
         default_hair: 0,
         default_gear: 16,
         gear: &[
@@ -132,6 +139,7 @@ pub const PLAYABLE_ARCHETYPES: [ArchetypeDef; 6] = [
         max_face: 1,
         max_hair: 2,
         max_bangs: 1,
+        tips: false,
         default_hair: 0,
         default_gear: 8,
         gear: &[(8, "Over-Cloak")],
@@ -623,7 +631,8 @@ impl AvatarModalState {
             2 => self.draft.hair = wrap(self.draft.hair, def.max_hair, delta),
             3 => self.draft.bangs = wrap(self.draft.bangs, def.max_bangs, delta),
             4 => self.draft.hair_color = wrap(self.draft.hair_color, 11, delta),
-            5 => self.draft.hair_tip = wrap(self.draft.hair_tip, 12, delta),
+            5 if def.tips => self.draft.hair_tip = wrap(self.draft.hair_tip, 12, delta),
+            5 => {}
             6 => self.draft.eyes = wrap(self.draft.eyes, 11, delta),
             7 => self.draft.outfit = wrap(self.draft.outfit, 5, delta),
             8 => {
@@ -751,7 +760,7 @@ impl AvatarModalState {
             .get(usize::from(self.draft.hair_color))
             .copied()
             .unwrap_or("Custom");
-        let tip_lbl = if self.draft.hair_tip == 0 {
+        let tip_lbl = if !def.tips || self.draft.hair_tip == 0 {
             "None"
         } else {
             HAIR_COLOR_LABELS
@@ -923,6 +932,7 @@ mod tests {
                 "max_face": def.max_face,
                 "max_hair": def.max_hair,
                 "max_bangs": def.max_bangs,
+                "tips": def.tips,
                 "first_hair": def.default_hair,
                 "first_gear": def.default_gear,
                 "gear": gear,
@@ -989,6 +999,24 @@ mod tests {
         assert_eq!(modal.cursor, 10);
         let _ = modal.handle_key(Key::Right);
         assert_eq!(modal.draft.gear, 0);
+        // Its hair has one color, so its row of tips has no other to offer. What was picked for
+        // another body stays in the look, and shows again there.
+        modal.open = true;
+        modal.draft.hair_tip = 5;
+        modal.cursor = 5;
+        let _ = modal.handle_key(Key::Right);
+        assert_eq!(modal.draft.hair_tip, 5);
+        let shown = |modal: &AvatarModalState| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40))
+                .expect("a terminal");
+            term.draw(|frame| modal.draw(frame, frame.area()))
+                .expect("a frame");
+            term.backend().to_string()
+        };
+        assert!(!shown(&modal).contains("Copper"), "{}", shown(&modal));
+        modal.draft.archetype_idx = 1;
+        assert!(shown(&modal).contains("Copper"), "{}", shown(&modal));
+        modal.draft = AvatarProfile::default_for(5);
         // The first body has no plain hair: it starts with its own style, as it does elsewhere.
         modal.cursor = 0;
         let _ = modal.handle_key(Key::Right);

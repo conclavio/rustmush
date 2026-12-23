@@ -7,6 +7,7 @@
     avatarAccessories,
     avatarBangsShow,
     avatarHairShape,
+    avatarHasTips,
     avatarHeadCover,
     bangsLabel,
     createDefaultAvatar,
@@ -310,28 +311,30 @@
           {/each}
         </div>
 
-        <div class="av-section-label">Hair Tip / Ombre Tint</div>
-        <div class="av-swatches">
-          <button
-            type="button"
-            class="av-swatch-text"
-            class:active={draft.hairTip === 0}
-            onclick={() => updateDraft({ ...draft, hairTip: 0 })}
-          >
-            Match
-          </button>
-          {#each HAIR_SWATCHES as sw, i (sw.hex)}
+        {#if avatarHasTips(draft.archetype)}
+          <div class="av-section-label">Hair Tip / Ombre Tint</div>
+          <div class="av-swatches">
             <button
               type="button"
-              class="av-swatch"
-              class:active={draft.hairTip === i + 1}
-              style={`background:#${sw.hex}`}
-              title={`Tip ${sw.name}`}
-              aria-label={`Hair tip ${sw.name}`}
-              onclick={() => updateDraft({ ...draft, hairTip: i + 1 })}
-            ></button>
-          {/each}
-        </div>
+              class="av-swatch-text"
+              class:active={draft.hairTip === 0}
+              onclick={() => updateDraft({ ...draft, hairTip: 0 })}
+            >
+              Match
+            </button>
+            {#each HAIR_SWATCHES as sw, i (sw.hex)}
+              <button
+                type="button"
+                class="av-swatch"
+                class:active={draft.hairTip === i + 1}
+                style={`background:#${sw.hex}`}
+                title={`Tip ${sw.name}`}
+                aria-label={`Hair tip ${sw.name}`}
+                onclick={() => updateDraft({ ...draft, hairTip: i + 1 })}
+              ></button>
+            {/each}
+          </div>
+        {/if}
       {:else if subTab === "gear"}
         <div class="av-cycle-row">
           <span>Outfit Palette</span>

@@ -76,6 +76,8 @@ namespace TacSim.UI
         private string _ownDescription = string.Empty;
         private readonly List<Image> _hairColorSwatches = new List<Image>();
         private readonly List<Image> _hairTipSwatches = new List<Image>();
+        private GameObject _hairTipLabel;
+        private GameObject _hairTipRow;
         private readonly List<Image> _primarySwatches = new List<Image>();
         private readonly List<Image> _accentSwatches = new List<Image>();
         private readonly Dictionary<AvatarGearFlags, Button> _gearToggleButtons = new Dictionary<AvatarGearFlags, Button>();
@@ -465,8 +467,10 @@ namespace TacSim.UI
 
             var htLbl = CreateText(pane.transform, "HAIR TIP / OMBRE TINT (MATCH ROOT OR PICK ACCENT)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
             SetRect(htLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -214f), new Vector2(-4f, -194f));
+            _hairTipLabel = htLbl.gameObject;
 
             var htRow = CreatePanel(pane.transform, "HairTipSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -244f), new Vector2(-4f, -216f), Color.clear);
+            _hairTipRow = htRow;
             var htHlg = htRow.AddComponent<HorizontalLayoutGroup>();
             htHlg.spacing = 4f; htHlg.childControlWidth = true; htHlg.childControlHeight = true; htHlg.childForceExpandWidth = true;
             var matchBtn = CreateButton(htRow.transform, "MATCH", new Color(0.18f, 0.28f, 0.38f), () => SetHairTipColor(0));
@@ -851,6 +855,9 @@ namespace TacSim.UI
 
             for (int i = 0; i < _hairColorSwatches.Count; i++)
                 _hairColorSwatches[i].rectTransform.localScale = i == _draftAvatar.HairColor ? new Vector3(1.06f, 1.18f, 1f) : Vector3.one;
+            bool tips = TacSimAvatarProfile.HasHairTips(_draftAvatar.Archetype);
+            if (_hairTipLabel != null) _hairTipLabel.SetActive(tips);
+            if (_hairTipRow != null) _hairTipRow.SetActive(tips);
             for (int i = 0; i < _hairTipSwatches.Count; i++)
                 _hairTipSwatches[i].rectTransform.localScale = i == _draftAvatar.HairTip ? new Vector3(1.06f, 1.18f, 1f) : Vector3.one;
             for (int i = 0; i < _primarySwatches.Count; i++)

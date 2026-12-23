@@ -237,6 +237,13 @@ impl AvatarArchetype {
         }
     }
 
+    /// Whether the tips of the hair can have a color of their own. The hair of
+    /// the two flight suits has one color in Unity, so no client shows tips there.
+    #[must_use]
+    pub const fn has_tips(self) -> bool {
+        !matches!(self, Self::Astra | Self::Celeste)
+    }
+
     /// The gear this archetype can wear. A bit outside it means nothing here,
     /// and is not saved.
     #[must_use]
@@ -557,9 +564,8 @@ impl AvatarSpec {
         };
         let style = styles.get(usize::from(self.hair)).unwrap_or(&"");
         let mut with = Vec::new();
-        // The hair of the two flight suits has one color in Unity.
-        let tips_show = !matches!(self.archetype, A::Astra | A::Celeste);
-        if tips_show && self.hair_tip > 0 && self.hair_tip - 1 != self.hair_color {
+        let tips = self.archetype.has_tips() && self.hair_tip > 0;
+        if tips && self.hair_tip - 1 != self.hair_color {
             with.push(format!("{} tips", color(self.hair_tip - 1)));
         }
         if self.bangs_show() {
@@ -1052,6 +1058,10 @@ mod tests {
             assert_eq!(look["line"], parsed.line(), "{typed}");
             assert_eq!(look["picture"]["suit"], parsed.suit_hex(), "{typed}");
             assert_eq!(look["picture"]["bangs"], parsed.bangs_show(), "{typed}");
+            // The words tell of tips where the picture has them.
+            let tips = look["picture"]["tips"] != look["picture"]["hair"];
+            let said = parsed.hair_words().contains(" tips");
+            assert_eq!(said, tips, "{typed}");
             let again = AvatarSpec::parse(&parsed.to_wire());
             assert_eq!(again, Ok(parsed), "what is saved reads back");
         }
@@ -1069,6 +1079,7 @@ mod tests {
             assert_eq!(body["max_face"], arch.max_face(), "{id}");
             assert_eq!(body["max_hair"], arch.max_hair(), "{id}");
             assert_eq!(body["max_bangs"], arch.max_bangs(), "{id}");
+            assert_eq!(body["tips"], arch.has_tips(), "{id}");
             assert_eq!(body["first_hair"], first.hair, "{id}");
             assert_eq!(body["first_gear"], first.gear, "{id}");
             assert_eq!(gear.keys().map(bit).sum::<u8>(), arch.gear_mask(), "{id}");

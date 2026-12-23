@@ -165,6 +165,11 @@ export function maxBangsForArchetype(arch: AvatarArchetype): number {
   }
 }
 
+/** Whether the tips of the hair can have a color of their own. Two of the bodies have hair of one color. */
+export function avatarHasTips(arch: AvatarArchetype): boolean {
+  return arch !== "astra" && arch !== "celeste";
+}
+
 export function defaultGearForArchetype(arch: AvatarArchetype): number {
   switch (arch) {
     case "trooper_m":
@@ -525,7 +530,7 @@ export function resolveAvatarHairHex(profile: AvatarProfile): number {
 }
 
 export function resolveAvatarHairTipHex(profile: AvatarProfile): number {
-  if (profile.hairTip <= 0) return resolveAvatarHairHex(profile);
+  if (profile.hairTip <= 0 || !avatarHasTips(profile.archetype)) return resolveAvatarHairHex(profile);
   const sw = HAIR_SWATCHES[Math.max(0, Math.min(HAIR_SWATCHES.length - 1, profile.hairTip - 1))];
   return Number.parseInt(sw?.hex ?? "38261e", 16);
 }

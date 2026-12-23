@@ -1,27 +1,27 @@
 {
   "bodies": [
     {
-      "id": "trooper_m", "max_face": 5, "max_hair": 7, "max_bangs": 0, "first_hair": 7, "first_gear": 4,
+      "id": "trooper_m", "max_face": 5, "max_hair": 7, "max_bangs": 0, "tips": true, "first_hair": 7, "first_gear": 4,
       "gear": { "1": "Helmet", "2": "Visor Glass", "4": "Backpack", "32": "Field Wear" }
     },
     {
-      "id": "trooper_f", "max_face": 2, "max_hair": 2, "max_bangs": 1, "first_hair": 0, "first_gear": 4,
+      "id": "trooper_f", "max_face": 2, "max_hair": 2, "max_bangs": 1, "tips": true, "first_hair": 0, "first_gear": 4,
       "gear": { "1": "Helmet", "2": "Visor Glass", "4": "Backpack", "16": "Earrings", "32": "Field Wear" }
     },
     {
-      "id": "cyber_m", "max_face": 2, "max_hair": 2, "max_bangs": 3, "first_hair": 0, "first_gear": 28,
+      "id": "cyber_m", "max_face": 2, "max_hair": 2, "max_bangs": 3, "tips": true, "first_hair": 0, "first_gear": 28,
       "gear": { "1": "Cyber Mask", "2": "Mask Glass", "4": "Backpack", "8": "Jacket", "16": "Belts & Bracers", "32": "Field Wear" }
     },
     {
-      "id": "cyber_f", "max_face": 4, "max_hair": 2, "max_bangs": 1, "first_hair": 0, "first_gear": 28,
+      "id": "cyber_f", "max_face": 4, "max_hair": 2, "max_bangs": 1, "tips": true, "first_hair": 0, "first_gear": 28,
       "gear": { "1": "Cyber Mask", "2": "Mask Glass", "4": "Backpack", "8": "Jacket", "16": "Belts & Earrings", "32": "Field Wear" }
     },
     {
-      "id": "astra", "max_face": 1, "max_hair": 3, "max_bangs": 1, "first_hair": 0, "first_gear": 16,
+      "id": "astra", "max_face": 1, "max_hair": 3, "max_bangs": 1, "tips": false, "first_hair": 0, "first_gear": 16,
       "gear": { "1": "Hood", "2": "Alt Ornament", "8": "Scarf", "16": "Head Ornament" }
     },
     {
-      "id": "celeste", "max_face": 1, "max_hair": 2, "max_bangs": 1, "first_hair": 0, "first_gear": 8,
+      "id": "celeste", "max_face": 1, "max_hair": 2, "max_bangs": 1, "tips": false, "first_hair": 0, "first_gear": 8,
       "gear": { "8": "Over-Cloak" }
     }
   ],
@@ -128,7 +128,7 @@
       "typed": "v1:a=astra;f=1;h=3;b=1;hc=8;ht=11;e=8;o=5;g=24;p=e87a2f;x=55eeff",
       "saved": "v1:a=astra;f=1;h=3;b=1;hc=8;ht=11;e=8;o=5;g=24;p=e87a2f;x=55eeff",
       "line": "Starlit eyes, skin traced with glowing circuits and cyan hair in a high ponytail with bangs. Wears an orange flight suit with cyan trim, a scarf and a head ornament.",
-      "picture": { "suit": "e87a2f", "trim": "55eeff", "hair": "2ad2e8", "tips": "9b48e8", "skin": "e2baa0", "eyes": "818cf8", "bangs": true, "gear": ["Scarf", "Head Ornament"] }
+      "picture": { "suit": "e87a2f", "trim": "55eeff", "hair": "2ad2e8", "tips": "2ad2e8", "skin": "e2baa0", "eyes": "818cf8", "bangs": true, "gear": ["Scarf", "Head Ornament"] }
     },
     {
       "typed": "v1:a=astra;h=2;hc=3;e=3;g=17",
@@ -137,8 +137,8 @@
       "picture": { "suit": "365a82", "trim": "b6cadc", "hair": "8d2d22", "tips": "8d2d22", "skin": "e2baa0", "eyes": "94a3b8", "bangs": false, "gear": ["Hood", "Head Ornament"] }
     },
     {
-      "typed": "v1:a=celeste;f=1;h=2;b=1;hc=4;e=0;o=5;g=63;p=808000;x=ffffff",
-      "saved": "v1:a=celeste;f=1;h=2;b=1;hc=4;ht=0;e=0;o=5;g=8;p=808000;x=ffffff",
+      "typed": "v1:a=celeste;f=1;h=2;b=1;hc=4;ht=12;e=0;o=5;g=63;p=808000;x=ffffff",
+      "saved": "v1:a=celeste;f=1;h=2;b=1;hc=4;ht=12;e=0;o=5;g=8;p=808000;x=ffffff",
       "line": "Brown eyes, tan skin and copper hair with bangs. Wears an olive flight suit with white trim and a cloak.",
       "picture": { "suit": "808000", "trim": "ffffff", "hair": "c8622a", "tips": "c8622a", "skin": "c99676", "eyes": "6b4423", "bangs": true, "gear": ["Over-Cloak"] }
     }

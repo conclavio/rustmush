@@ -58,6 +58,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(body.Int("max_face", -1), TacSimAvatarProfile.GetMaxFaceIndex(archetype), id);
                 Assert.AreEqual(body.Int("max_hair", -1), TacSimAvatarProfile.GetMaxHairIndex(archetype), id);
                 Assert.AreEqual(body.Int("max_bangs", -1), TacSimAvatarProfile.GetMaxBangsIndex(archetype), id);
+                Assert.AreEqual(body.Bool("tips", false), TacSimAvatarProfile.HasHairTips(archetype), id);
                 var first = TacSimAvatarProfile.CreateDefault(archetype);
                 Assert.AreEqual(body.Int("first_hair", -1), first.Hair, id);
                 Assert.AreEqual(body.Int("first_gear", -1), (int)first.Gear, id);
@@ -247,6 +248,33 @@ namespace TacSim.Tests
                 Assert.AreEqual("A scar, and half a sent", box.text);
                 Connect("#8", "Tall.");
                 Assert.AreEqual("Tall.", box.text);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void TheSheet_OffersTipsWhereTheHairCanHaveThem()
+        {
+            var root = new GameObject("LooksTips");
+            try
+            {
+                var coord = root.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sheet = coord.Hud.CharacterSheet;
+                sheet.SetOpen(true);
+                var bodies = typeof(TacSimCharacterSheet).GetField("_subTabBodies", BindingFlags.Instance | BindingFlags.NonPublic);
+                var pane = ((GameObject[])bodies.GetValue(sheet))[0];
+                var row = pane.GetComponentsInChildren<Transform>(true).Single(t => t.name == "HairTipSwatches").gameObject;
+                foreach (JsonNode body in Sample()["bodies"].AsArray())
+                {
+                    string id = body.Str("id", string.Empty);
+                    TacSimAvatarProfile.TryParseArchetype(id, out var archetype);
+                    sheet.SetAvatarProfile(TacSimAvatarProfile.CreateDefault(archetype), markSynced: false);
+                    Assert.AreEqual(body.Bool("tips", false), row.activeSelf, id);
+                }
             }
             finally
             {

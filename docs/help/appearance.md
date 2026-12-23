@@ -27,7 +27,8 @@ description there. The line changes when you save the look.
 With no saved look there is no line, and people read only your description.
 
 A helmet hides hair, eyes and skin, so the line does not tell of them while you
-wear one. A mask hides the face, and a hood hides the hair.
+wear one. A mask hides the face, and a hood hides the hair. The hair of Astra and
+Celeste has one color, so your client offers no color for its tips.
 
 A look shows what your character looks like and nothing more. It has no uniform
 and no badge of rank or side, and nobody in the game takes it as proof of who

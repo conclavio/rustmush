@@ -55,7 +55,7 @@ interface Picture {
 }
 /** The one sample of looks. The server's test, the terminal's and Unity's read the same file. */
 const LOOKS = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/looks.json"), "utf8")) as {
-  bodies: { id: AvatarArchetype; max_face: number; max_hair: number; max_bangs: number; first_hair: number; first_gear: number; gear: Record<string, string> }[];
+  bodies: { id: AvatarArchetype; max_face: number; max_hair: number; max_bangs: number; tips: boolean; first_hair: number; first_gear: number; gear: Record<string, string> }[];
   hair: Named[];
   eyes: Named[];
   outfits: Named[];
@@ -159,6 +159,17 @@ describe("the sample of looks (CL.14a)", () => {
         const ray = new THREE.Raycaster(new THREE.Vector3(at.x, at.y, at.z + 2), new THREE.Vector3(0, 0, -1));
         expect(ray.intersectObject(root, true)[0]?.object.name, typed).toBe(mesh);
       }
+      unmount();
+    }
+  });
+
+  it("offers a color for the tips where the body's hair can have one, and nowhere else", () => {
+    const store = new TacsimPortStore({ hasPanel: () => true, subscribePanel: () => true, sendCommand: () => {}, selfCharacterId: () => "#10" });
+    const app = { tacsim: store } as unknown as GameApp;
+    for (const body of LOOKS.bodies) {
+      store.selfAvatar = createDefaultAvatar(body.id);
+      const { unmount } = render(TacsimAvatarModal, { props: { app, onClose: vi.fn() } });
+      expect(screen.queryAllByRole("button", { name: /^Hair tip / }).length, body.id).toBe(body.tips ? HAIR_SWATCHES.length : 0);
       unmount();
     }
   });
