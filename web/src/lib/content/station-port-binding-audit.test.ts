@@ -311,4 +311,30 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     expect(lock).toBe("staff");
     expect(validateStationBlueprint(bp).filter((i) => i.focusId === added.id)).toEqual([]);
   });
+
+  it("B-379: two roles in one room get one way from the gallery, and a second press changes nothing", () => {
+    const room = (x: number, markers: string[] = []) => ({
+      kind: "room",
+      def: { name: "Room", surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[x, 0], [x + 20, 20]] }, markers },
+    });
+    const doc: JsonValue = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": { kind: "structure", def: { floors: [{ index: 1, name: "Public", z_offset_m: 6, height_m: 4 }] } },
+        // The first room by id is joined to nothing.
+        "room.a_store": room(0),
+        "room.b_gallery": room(20, ["port.dock"]),
+        "room.c_office": room(40),
+      },
+    };
+    const cat = makeSampleCatalog();
+    const office = "neighborhood.ceres_freeport.room.c_office";
+    cat.ports[0] = { ...cat.ports[0]!, gallery: "neighborhood.ceres_freeport.room.b_gallery", rooms: { registry: office, clearing: office } };
+    const once = repairStationPortBindings(doc, extractStationBlueprint(doc), cat);
+    expect(once.fixedCount).toBe(1);
+    const bp = extractStationBlueprint(once.doc)!;
+    expect(bp.exits.map((e) => [e.from, e.to])).toEqual([["room.b_gallery", "room.c_office"]]);
+    expect(auditStationPortBindings(bp, cat).findings).toEqual([]);
+    expect(repairStationPortBindings(once.doc, bp, cat)).toEqual({ doc: once.doc, fixedCount: 0 });
+  });
 });

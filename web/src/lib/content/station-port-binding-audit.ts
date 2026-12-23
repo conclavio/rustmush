@@ -290,10 +290,17 @@ export function repairStationPortBindings(
   let fixedCount = 0;
   const defaultDeck = blueprint.decks[1]?.index ?? blueprint.decks[0]?.index ?? 1;
   const freightDeck = blueprint.decks.some((d) => d.index === 0) ? 0 : defaultDeck;
+  // The room that the audit measures from: with another one, the finding would stay.
   let anchorRoomId =
     report.roles.find((r) => r.role === "arrivals" && r.exists)?.roomId ??
-    blueprint.rooms[0]?.id ??
+    (report.galleryExists ? report.galleryRoomId : blueprint.rooms[0]?.id) ??
     "";
+
+  /** An earlier way of this repair may have joined the room already. */
+  function reachedFromAnchor(roomId: string): boolean {
+    const cur = extractStationBlueprint(cloned as JsonValue)!;
+    return computeReachableRooms(cur, anchorRoomId).has(roomId);
+  }
 
   /** A way from the anchor room. Between two decks it climbs, at a place that the atlas can read. */
   function linkFromAnchor(roomId: string, label: string): void {
@@ -387,7 +394,7 @@ export function repairStationPortBindings(
   for (const row of report.roles) {
     if (!row.exists) {
       scaffoldRoom(row.roomId, row.role, row.roomId === report.galleryRoomId);
-    } else if (!row.reachable && !row.isStaffOnly && anchorRoomId && anchorRoomId !== row.roomId) {
+    } else if (!row.reachable && !row.isStaffOnly && anchorRoomId && !reachedFromAnchor(row.roomId)) {
       linkFromAnchor(row.roomId, titleCaseRole(row.role));
       fixedCount++;
     }

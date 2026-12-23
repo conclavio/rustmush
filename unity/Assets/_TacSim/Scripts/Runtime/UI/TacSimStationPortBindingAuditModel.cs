@@ -243,6 +243,7 @@ namespace TacSim.UI
                 if (blueprint.Decks[i].Index == 0) { freightDeck = 0; break; }
             }
 
+            // The room that the audit measures from: with another one, the finding would stay.
             string anchorRoomId = string.Empty;
             for (int i = 0; i < rep.Roles.Count; i++)
             {
@@ -252,8 +253,14 @@ namespace TacSim.UI
                     break;
                 }
             }
+            if (string.IsNullOrEmpty(anchorRoomId) && rep.GalleryExists)
+                anchorRoomId = rep.GalleryRoomId;
             if (string.IsNullOrEmpty(anchorRoomId) && blueprint.Rooms.Count > 0)
                 anchorRoomId = blueprint.Rooms[0].Id;
+
+            // An earlier way of this repair may have joined the room already.
+            bool ReachedFromAnchor(string roomId) =>
+                ComputeReachable(TacSimStationLayoutModel.ParseBlueprint(cloned), anchorRoomId).Contains(roomId);
 
             // A way from the anchor room. Between two decks it climbs, at a place that the atlas can read.
             void LinkFromAnchor(string roomId, string label)
@@ -395,7 +402,7 @@ namespace TacSim.UI
                 {
                     ScaffoldRoom(row.RoomId, row.Role, row.RoomId == rep.GalleryRoomId);
                 }
-                else if (!row.Reachable && !row.IsStaffOnly && !string.IsNullOrEmpty(anchorRoomId) && anchorRoomId != row.RoomId)
+                else if (!row.Reachable && !row.IsStaffOnly && !string.IsNullOrEmpty(anchorRoomId) && !ReachedFromAnchor(row.RoomId))
                 {
                     LinkFromAnchor(row.RoomId, TitleCase(row.Role));
                     count++;
