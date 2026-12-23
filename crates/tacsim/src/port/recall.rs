@@ -995,7 +995,7 @@ fn relet_due(w: &World, store: &TacsimStore, state: &PortTickState, e: &Enrolmen
 
 /// Whether `e` is a live charter of its hull (`Active`, the live charter naming its
 /// lease on its hull).
-fn live(w: &World, e: &Enrolment) -> bool {
+pub(crate) fn live(w: &World, e: &Enrolment) -> bool {
     e.status == EnrolmentStatus::Active
         && live_charter(w, e.pilot).is_some_and(|c| c.contract.0 == e.lease && c.hull == e.hull)
 }

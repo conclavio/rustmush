@@ -184,8 +184,8 @@ starts and logs each one, or can no longer tell whose they are:
 
 ## What the player may do
 
-In `port.industry` each of these flags is the answer of the command's own check. When it is false, the
-text beside it is the reason, in the words of the command:
+Each of these flags is the answer of the command's own check. When it is false, the text beside it is
+the reason, in the words of the command. All but the last are in `port.industry`:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -194,6 +194,7 @@ text beside it is the reason, in the words of the command:
 | | `can_cancel` | `cancel_blocked_text` | `+works/cancel <order>` |
 | A facility | `may_order` | `order_blocked_text` | `+works/order <recipe>`, for the player |
 | | `may_order_for_operator` | `order_for_operator_blocked_text` | The same with `=<org>`, for the facility's operator. Null to those who do not act for it |
+| A row of `obligations` in `port.finance` | `can_pay` | `pay_blocked_text` | `+debts/pay <id>` |
 
 A recipe's `max_order_qty` is the most that one order takes. `open_contract_count` is the player's own
 orders, which `max_open_contracts` limits, and not the colleagues' orders that are in `orders` too. An
@@ -204,6 +205,46 @@ hold a right over, and for each other rig in the room. `standing` is their right
 only stand by the hull. The whole row is for the ship's crew, a rig's title holder and staff. To
 anybody else what `+bay` would not tell them is null, except that the one who booked the last order
 reads that order whole.
+
+## Debts and contracts
+
+A row of `obligations` or `contracts` in `port.finance` is the player's own when `is_personal` is true.
+When it is false, it is the business of the organization that `organization_id` and `organization_name`
+give, and the player acts for it. Do not show it as theirs.
+
+`role` says which side of a debt that is, `"debtor"` or `"creditor"`, and `counterparty` is the other
+side. It is null where no command names the other side to the player.
+
+| Key | Meaning |
+| --- | --- |
+| `cause` | What it is for: `"berth"`, `"locker"`, `"wage"`, `"relay"` (a relay service), `"release_fee"`, `"fine"` (an inspection's), `"charge"` (a rig lease's, a transit duty or a port's fine), `"contract"` or `"other"` |
+| `due` | The deadline of the next payment, or null when none will be taken: the debt is delinquent or suspended, or its date passed while it was suspended. The last is still owed |
+| `repeats` | Whether the amount falls due again and again. `repeat_ic_secs` or `repeat_utc_secs` is the period, by the clock it is on |
+| `missed_total` | How many payments were ever missed. A debt that does not repeat, is `"active"` and has one missed is overdue: it was put back for one more try |
+
+`can_pay` is false for all that `+debts` does not list: a charge that repeats, which is taken from the
+account when it falls due, and an organization's debt. The lease of a chartered ship or a rig has a
+placeholder rent that never falls due. It is no debt, and not in the list.
+
+`buyout_gap_minor` in `coop` is what the pilot still has to save, and zero when they have enough. It is
+null when there is nothing to save for, because the buyout is filed or done or the charter is not in
+force, and when the account that would pay cannot be read.
+
+## The order book
+
+`order_depth` in `port.finance` is the board of the port the player stands in, and the same for everybody
+there. A private offer is not in it, even for those who deal in it: `port.trade` lists it for them. Away
+from every port it is empty, and so is `market_history`. The daily bulletin in `port.trade` is the one
+view of another port's board.
+
+- `asks` can be bought in any amount. `grade` is null for goods that have none.
+- `whole_lots` are sold only whole, one row for each lot. They count in neither `best_ask_minor` nor
+  `cumulative_qty`.
+- In `bids`, `funded_qty` is what the buyers take and can pay for now, and `unfunded_qty` is what they
+  ask for beyond that. `best_bid_minor`, `spread_minor` and `cumulative_qty` count the first alone. A
+  house pays for all its bids from one account, so a sale of one good can lower what it can pay for
+  another. Ask again after a sale. A person's bid counts no more than their store holds when it is
+  empty. The feed does not say what lies in it, so a sale may still be refused for room.
 
 ## Ids
 
@@ -301,7 +342,7 @@ cap is cut only when the frame is too large.
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
 | `contracts` | 48 | Live before finished, own, newest |
 | `market_history`, `order_depth` | 64 | By the good's code |
-| `asks` and `bids` of a good | 12 | Best price first |
+| `asks`, `whole_lots` and `bids` of a good | 12 | Best price first. A bid with no `funded_qty` comes after the rest |
 | `port.fleet` `hulls` | 16 | `active_hull_id`, `commanded_hull_id`, own, lowest number |
 | `steps` of a sailing plan | none | Still to do before finished, then queue order. `position` is the place in the queue, from 1 |
 | `recent_log` of a sailing plan or a rig | 8 | Newest line first |

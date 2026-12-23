@@ -1413,6 +1413,37 @@ fn debt_cause(o: &mush_economy::Obligation) -> Option<mush_economy::DebtCause<'_
     }
 }
 
+/// **What `+debts/pay <id>` checks before it pays**: that `id` is one of `owed` ([`owed`]), and
+/// that the account covers it. A debt and the cause it is paid under, or the command's refusal.
+pub(crate) fn payable<'a>(
+    w: &World,
+    owed: &'a [mush_economy::Obligation],
+    id: u64,
+) -> Result<(&'a mush_economy::Obligation, mush_economy::DebtCause<'a>), String> {
+    let (debt, cause) = owed
+        .iter()
+        .find(|o| o.id.0 == id)
+        .and_then(|o| Some((o, debt_cause(o)?)))
+        .ok_or_else(|| NO_SUCH_DEBT.replace("{id}", &id.to_string()))?;
+    let covered = w
+        .module_state::<EconomyStore>()
+        .and_then(|store| store.snapshot().account(debt.debit_account))
+        .and_then(|a| {
+            let left = a.available()?.checked_sub(debt.amount)?;
+            Some(a.credit.permits(left))
+        });
+    if covered == Some(true) {
+        Ok((debt, cause))
+    } else {
+        Err(debt_short(w, debt))
+    }
+}
+
+/// [`DEBT_SHORT`] for `debt`.
+fn debt_short(w: &World, debt: &mush_economy::Obligation) -> String {
+    DEBT_SHORT.replace("{amount}", &crate::port::board::money(w, debt.amount))
+}
+
 /// A principal's name for the debt lines.
 pub(crate) fn principal_name(w: &World, who: &PrincipalId) -> String {
     match who {
@@ -1523,25 +1554,24 @@ pub(crate) fn debts_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .trim_start_matches('#')
             .parse::<u64>()
             .map_err(|_| CmdError::msg(DEBTS_USAGE))?;
-        let debt = owed(ctx.w, &me)
-            .into_iter()
-            .find(|o| o.id.0 == id)
-            .ok_or_else(|| CmdError::msg(NO_SUCH_DEBT.replace("{id}", &id.to_string())))?;
-        let paid = match debt_cause(&debt) {
-            Some(mush_economy::DebtCause::Ruleset(namespace)) => {
+        let debts = owed(ctx.w, &me);
+        let (debt, cause) = payable(ctx.w, &debts, id).map_err(CmdError::msg)?;
+        let paid = match cause {
+            mush_economy::DebtCause::Ruleset(namespace) => {
                 mush_economy::pay_debt(ctx, debt.id, namespace)
             }
-            Some(mush_economy::DebtCause::Sanction(prefix)) => {
+            mush_economy::DebtCause::Sanction(prefix) => {
                 mush_economy::pay_sanction_debt(ctx, debt.id, prefix)
             }
-            None => return Err(CmdError::msg(NO_SUCH_DEBT.replace("{id}", &id.to_string()))),
         };
-        let amount = crate::port::coop::money_minor(ctx, debt.amount.minor());
         return match paid {
             Ok(mush_economy::PostOutcome::Posted(_)) => {
                 let line = DEBT_PAID
                     .replace("{id}", &id.to_string())
-                    .replace("{amount}", &amount)
+                    .replace(
+                        "{amount}",
+                        &crate::port::coop::money_minor(ctx, debt.amount.minor()),
+                    )
                     .replace("{creditor}", &principal_name(ctx.w, &debt.creditor));
                 ctx.out.sys_to_actor(ctx.actor, "tacsim.retrieval", line);
                 Ok(())
@@ -1550,7 +1580,7 @@ pub(crate) fn debts_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             | Err(
                 mush_economy::EconomyError::InsufficientAvailable { .. }
                 | mush_economy::EconomyError::CreditViolation(_),
-            ) => Err(CmdError::msg(DEBT_SHORT.replace("{amount}", &amount))),
+            ) => Err(CmdError::msg(debt_short(ctx.w, debt))),
             Err(error) => Err(CmdError::msg(format!(
                 "The debt could not be paid: {error}."
             ))),

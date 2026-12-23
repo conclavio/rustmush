@@ -813,7 +813,7 @@ pub struct HoldPlan {
 
 /// The compiled-in goods table and its digest, loaded once (a failure is cached as
 /// `None`, and every check then reads `Unreadable`).
-fn compiled_goods() -> Option<&'static (String, GoodsTable)> {
+pub(crate) fn compiled_goods() -> Option<&'static (String, GoodsTable)> {
     static GOODS: OnceLock<Option<(String, GoodsTable)>> = OnceLock::new();
     GOODS
         .get_or_init(|| {

@@ -745,15 +745,17 @@ pub fn build_snapshot(w: &World) -> MarketBulletinBoard {
             });
 
         if l.source.is_wanted() {
-            if summary.funded {
+            // As far as the buyer can pay, and not all that is asked for (B-493).
+            let buys = mush_market::bid_units(w, l);
+            if buys > 0 {
                 if row.best_bid_minor.is_none_or(|best| price_minor > best) {
                     row.best_bid_minor = Some(price_minor);
                     row.best_bid_qty = 0;
                 }
                 if row.best_bid_minor == Some(price_minor) {
-                    row.best_bid_qty = row.best_bid_qty.saturating_add(l.quantity);
+                    row.best_bid_qty = row.best_bid_qty.saturating_add(buys);
                 }
-                row.bid_qty = row.bid_qty.saturating_add(l.quantity);
+                row.bid_qty = row.bid_qty.saturating_add(buys);
             }
         } else {
             if row.best_ask_minor.is_none_or(|best| price_minor < best) {
