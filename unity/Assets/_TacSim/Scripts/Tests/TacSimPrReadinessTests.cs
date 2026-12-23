@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.Text;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -359,11 +362,16 @@ namespace TacSim.Tests
                 Assert.AreEqual("A", signedExp.Grade);
                 StringAssert.Contains("git checkout -B 'content/wave-2-cast' 'content/wave-1-station'", signedExp.BashScript);
                 StringAssert.Contains("Start-Sleep -Seconds 3", signedExp.PowershellScript);
-                // B-183: a clean checkout has none of the edits, so the scripts write them, snapshots included.
+                // B-183: a clean checkout has none of the edits, so the scripts bring them, snapshots included.
                 const string snapshot = "crates/tacsim/content/world/neighborhood.ceres_freeport-v4.json";
                 CollectionAssert.Contains(signedExp.Steps[0].SourcePaths, snapshot);
-                StringAssert.Contains($"> '{snapshot}'\ngit add -- ", signedExp.BashScript);
-                StringAssert.Contains($"WriteAllBytes((Join-Path $PWD '{snapshot}')", signedExp.PowershellScript);
+                // 53a, B-044 and B-045: they come as a bundle with the baselines, and the program puts it into the checkout.
+                var bundle = Regex.Match(signedExp.PowershellScript, @"WriteAllBytes\(\$bundle, \[Convert\]::FromBase64String\('([^']+)'\)\)\n(.*)\ngit add -- ");
+                Assert.AreEqual(TacSimContentPrCoordinator.ApplyBundleProgram + " $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", bundle.Groups[2].Value);
+                var files = JsonNode.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(bundle.Groups[1].Value)))["files"];
+                Assert.AreEqual(64, files[0].Str("baseline_sha256").Length);
+                Assert.AreEqual(snapshot, files[1].Str("path"));
+                StringAssert.Contains($"> \"$bundle\"\n{TacSimContentPrCoordinator.ApplyBundleProgram} \"$bundle\" .\ngit add -- ", signedExp.BashScript);
                 StringAssert.Contains("\"schema\": \"tacsim.studio.pr_wave_stack.v1\"", signedExp.ManifestJson);
             }
             finally

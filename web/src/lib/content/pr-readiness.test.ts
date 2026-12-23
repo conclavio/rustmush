@@ -4,8 +4,11 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { syncStagedRequiresVersions } from "./pack-dependency-dag";
 import {
+  APPLY_BUNDLE_PROGRAM,
   ContentWorkspace,
+  buildPreflightPrFilesAsync,
   type PreflightContentPrResponse,
+  type PreflightPrFile,
   type StagedWorkspaceFile,
 } from "./workspace-pr";
 import {
@@ -543,9 +546,9 @@ describe("pr-readiness", () => {
     expect(exp.powershellScript).not.toContain("&&");
     expect(JSON.parse(exp.manifestJson).schema).toBe("tacsim.studio.pr_wave_stack.v1");
 
-    // B-183: a clean checkout has none of the edits, so the script writes them itself.
+    // B-183: a clean checkout has none of the edits, so the script brings them itself.
     expect(exp.bashScript).toContain(
-      "mkdir -p 'crates/tacsim/content/atlas'\nprintf '%s' '{\n  \"manifest\": {\n    \"id\": \"region.vesta_ridge\"",
+      `printf '%s' '{"schema":1,"files":[{"path":"crates/tacsim/content/atlas/region.vesta_ridge.json","content":`,
     );
 
     const unsigned = buildWorkspacePrWaveStackExport([{ ...reg, checked: false }]);
@@ -555,7 +558,7 @@ describe("pr-readiness", () => {
     expect(unsigned.bashScript).toContain("# [blocked]");
   });
 
-  it("B-183: puts every required wave under the one that needs them, and writes snapshots", () => {
+  it("B-183: puts every required wave under the one that needs them, and writes snapshots", async () => {
     const pack = (id: string, repoPath: string, requires: string[], more = {}): StagedWorkspaceFile =>
       makeStaged({
         id,
@@ -594,10 +597,27 @@ describe("pr-readiness", () => {
     ]);
     expect(exp.bashScript).toMatch(/git add -- [^\n]*'crates\/tacsim\/content\/cast\/a-v1\.json'/);
     expect(exp.bashScript).toContain("It'\"'\"'s dark");
-    expect(exp.bashScript).toContain(`> '${snapshot}'`);
-    const written = [...exp.powershellScript.matchAll(/WriteAllBytes\(\(Join-Path \$PWD '([^']+)'\), \[Convert\]::FromBase64String\('([^']+)'\)\)/g)];
-    expect(written.map((m) => m[1]).sort()).toEqual(exp.steps.flatMap((s) => s.sourcePaths).sort());
-    expect(atob(written.find((m) => m[1] === snapshot)![2]!)).toBe(`${JSON.stringify(old, null, 2)}\n`);
+    const bundles = [...exp.powershellScript.matchAll(/WriteAllBytes\(\$bundle, \[Convert\]::FromBase64String\('([^']+)'\)\)/g)].map((m) => atob(m[1]!));
+    const written = bundles.flatMap((text) => (JSON.parse(text) as { files: PreflightPrFile[] }).files);
+    expect(written.map((f) => f.path)).toEqual(exp.steps.flatMap((s) => s.sourcePaths));
+    expect(written.find((f) => f.path === snapshot)!.content).toBe(`${JSON.stringify(old, null, 2)}\n`);
+
+    // 53a, B-044 and B-045: the program compares each file with the checkout, and the script stops when it
+    // refuses. No other line writes into the checkout.
+    expect(written).toEqual(await buildPreflightPrFilesAsync(exp.steps.flatMap((s) => s.fileIds.map((id) => files.find((f) => f.id === id)!))));
+    expect(written.find((f) => f.path.endsWith("cast/a.json"))!.baseline_sha256).toMatch(/^[0-9a-f]{64}$/);
+    const bash = exp.bashScript.split("\n");
+    const powershell = exp.powershellScript.split("\n");
+    expect(bash).toContain("set -euo pipefail");
+    exp.steps.forEach((step, wave) => {
+      const at = bash.findIndex((line) => line.startsWith(`git checkout -B '${step.suggestedBranch}'`));
+      expect(bash[at + 1]).toBe(`printf '%s' '${bundles[wave]!.replace(/'/g, "'\"'\"'")}' > "$bundle"`);
+      expect(bash[at + 2]).toBe(`${APPLY_BUNDLE_PROGRAM} "$bundle" .`);
+      expect(bash[at + 3]).toMatch(/^git add -- /);
+      const ps = powershell.findIndex((line) => line.startsWith(`git checkout -B '${step.suggestedBranch}'`));
+      expect(powershell[ps + 2]).toBe(`${APPLY_BUNDLE_PROGRAM} $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
+      expect(powershell[ps + 3]).toMatch(/^git add -- /);
+    });
 
     // A wave on a blocked one cannot run either.
     const blocked = buildWorkspacePrWaveStackExport(

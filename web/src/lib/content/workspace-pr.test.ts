@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   ContentWorkspace,
+  APPLY_BUNDLE_PROGRAM,
   OFFLINE_APPLY_COMMAND,
   buildOfflinePrBundle,
   buildPreflightPrFilesAsync,
@@ -105,7 +106,7 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     const repoFile = (at: string): string => fs.readFileSync(new URL(`../../../../${at}`, import.meta.url), "utf8");
     expect(repoFile(`crates/${crate}/src/bin/${bin}.rs`)).toContain("fn main()");
     expect(repoFile("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimContentPrCoordinator.cs")).toContain(
-      `"${OFFLINE_APPLY_COMMAND}"`,
+      `"${APPLY_BUNDLE_PROGRAM}"`,
     );
   });
 

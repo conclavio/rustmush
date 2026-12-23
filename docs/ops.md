@@ -3769,6 +3769,10 @@ and fails, so the steps after it do not run. To keep both a stale edit and the n
 author's server was built from, and merge. A bundle can hold any number of files: the limits of 32 files and
 4 MiB in all are for a request to the service.
 
+"PR Waves" in the workspace drawer splits a large set over several branches. Its two scripts, one for bash and one
+for Windows PowerShell 5.1, call the same program once for each wave. A script stops at the first wave that is
+refused, and the waves before it are pushed by then.
+
 The program runs no git, so two things differ from the service:
 - It cannot tell a deleted file from one that was never merged. So it refuses the edit of a file that is not in
   the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle. A design from the

@@ -582,11 +582,14 @@ namespace TacSim.UI
             return req;
         }
 
-        /// <summary>What applies a bundle at the root of a checkout. It changes only the edited lines, and it
-        /// stops before it writes when a file there is not the one that the edit started from. The same text
-        /// as web `OFFLINE_APPLY_COMMAND`.</summary>
-        public const string OfflineApplyCommand =
-            "cargo run -q -p mush-net-web --bin apply-content-bundle -- content-studio-pr-bundle.json .";
+        /// <summary>What applies the bundle named after it to the checkout named after that. It changes only
+        /// the edited lines, and it stops before it writes when a file there is not the one that the edit
+        /// started from. The same text as web `APPLY_BUNDLE_PROGRAM`.</summary>
+        public const string ApplyBundleProgram =
+            "cargo run -q -p mush-net-web --bin apply-content-bundle --";
+
+        /// <summary>What applies the copied bundle at the root of a checkout.</summary>
+        public const string OfflineApplyCommand = ApplyBundleProgram + " content-studio-pr-bundle.json .";
 
         /// <summary>A pull request for the time that the service is off. Its files are those of
         /// <see cref="BuildPrRequestPayload"/>, each with its baseline.</summary>
@@ -766,37 +769,40 @@ namespace TacSim.UI
         {
             var req = JsonNode.NewObject();
             req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
+            req["files"] = workspace != null ? BuildPreflightFiles(workspace.GetAllFiles()) : JsonNode.NewArray();
+            return req;
+        }
+
+        /// <summary>The files as the server and the offline program take them: each with the hash of the text
+        /// that its edit started from.</summary>
+        public static JsonNode BuildPreflightFiles(IReadOnlyList<StagedContentFile> staged)
+        {
             var filesArr = JsonNode.NewArray();
-            if (workspace != null)
+            for (int i = 0; i < staged.Count; i++)
             {
-                var staged = workspace.GetAllFiles();
-                for (int i = 0; i < staged.Count; i++)
+                var f = staged[i];
+                var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
+                if (effectiveDoc == null) continue;
+                var item = JsonNode.NewObject();
+                item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
+                if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
                 {
-                    var f = staged[i];
-                    var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
-                    if (effectiveDoc == null) continue;
-                    var item = JsonNode.NewObject();
-                    item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
-                    if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
-                    {
-                        // B-113: send SHA-256 baseline hash instead of duplicating full baseline contents.
-                        string hashInput = FormatBaselineForHash(f.RepoPath, f.BaselinePrettyJson);
-                        item["baseline_sha256"] = JsonNode.FromString(ComputeSha256Hex(hashInput));
-                    }
-                    item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
-                    filesArr.Add(item);
-                    string copyPath = KeptCopyPath(f);
-                    if (copyPath != null)
-                    {
-                        var snap = JsonNode.NewObject();
-                        snap["path"] = JsonNode.FromString(copyPath);
-                        snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
-                        filesArr.Add(snap);
-                    }
+                    // B-113: send SHA-256 baseline hash instead of duplicating full baseline contents.
+                    string hashInput = FormatBaselineForHash(f.RepoPath, f.BaselinePrettyJson);
+                    item["baseline_sha256"] = JsonNode.FromString(ComputeSha256Hex(hashInput));
+                }
+                item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
+                filesArr.Add(item);
+                string copyPath = KeptCopyPath(f);
+                if (copyPath != null)
+                {
+                    var snap = JsonNode.NewObject();
+                    snap["path"] = JsonNode.FromString(copyPath);
+                    snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
+                    filesArr.Add(snap);
                 }
             }
-            req["files"] = filesArr;
-            return req;
+            return filesArr;
         }
 
         public static async Task<ContentPrPreflightResponse> RunPreflightAsync(

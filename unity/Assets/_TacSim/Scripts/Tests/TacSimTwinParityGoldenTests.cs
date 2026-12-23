@@ -10853,6 +10853,7 @@ namespace TacSim.Tests
                         {
                             Id = fn.Str("id", ""),
                             RepoPath = fn.Str("repoPath", ""),
+                            BaselinePrettyJson = fn["baselineDoc"].IsObject ? fn["baselineDoc"].ToPrettyJson() : null,
                             CurrentDoc = fn["currentDoc"],
                             IsChecked = fn.Bool("checked", false),
                             Digest = fn.Str("digest", ""),

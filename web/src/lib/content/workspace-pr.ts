@@ -2,6 +2,7 @@
 // same-origin `/api/content-studio/*` PR client, and offline PR bundle export
 // (Content Studio PR 4).
 import type { JsonValue } from "../proto";
+import { sha256HexUtf8 } from "./mind-envelope-studio";
 import { historicalSnapshotPath, newPackRegistrationSnippet } from "./store";
 
 export interface StagedWorkspaceFile {
@@ -308,7 +309,7 @@ export function buildStagedPrFiles(
   return out;
 }
 
-/** Build the `/api/content-studio/preflight` payload list, including any preserved historical `-vN` snapshots. */
+/** What {@link buildPreflightPrFilesAsync} gives, for a caller that cannot wait. */
 export function buildPreflightPrFiles(
   files: ReadonlyArray<StagedWorkspaceFile>,
 ): PreflightPrFile[] {
@@ -316,8 +317,8 @@ export function buildPreflightPrFiles(
   for (const f of files) {
     out.push({
       path: fullRepoPath(f.repoPath),
-      baseline_content: f.baselineDoc
-        ? formatStagedFileContent(f.repoPath, f.baselineDoc)
+      baseline_sha256: f.baselineDoc
+        ? sha256HexUtf8(formatBaselineForHash(f.repoPath, f.baselineDoc))
         : undefined,
       content: formatStagedFileContent(f.repoPath, f.currentDoc),
     });
@@ -1083,12 +1084,14 @@ function shellSingleQuote(raw: string): string {
 }
 
 /**
- * What applies a downloaded bundle at the root of a checkout. It changes only the edited lines, and it
- * stops before it writes when a file there is not the one that the edit started from. Unity's
- * `TacSimContentPrCoordinator.OfflineApplyCommand` is the same text.
+ * What applies the bundle named after it to the checkout named after that. It changes only the edited
+ * lines, and it stops before it writes when a file there is not the one that the edit started from.
+ * Unity's `TacSimContentPrCoordinator.ApplyBundleProgram` is the same text.
  */
-export const OFFLINE_APPLY_COMMAND =
-  "cargo run -q -p mush-net-web --bin apply-content-bundle -- content-studio-pr-bundle.json .";
+export const APPLY_BUNDLE_PROGRAM = "cargo run -q -p mush-net-web --bin apply-content-bundle --";
+
+/** What applies a downloaded bundle at the root of a checkout. */
+export const OFFLINE_APPLY_COMMAND = `${APPLY_BUNDLE_PROGRAM} content-studio-pr-bundle.json .`;
 
 /** The bundle holds `files` as `/api/content-studio/pr` takes them, so each needs its baseline. */
 export function buildOfflinePrBundle(

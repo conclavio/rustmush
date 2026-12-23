@@ -10,6 +10,8 @@ import {
 } from "./pack-dependency-dag";
 import { computeSemanticDiff } from "./semantic-diff";
 import {
+  APPLY_BUNDLE_PROGRAM,
+  buildPreflightPrFiles,
   buildStagedPrFiles,
   formatStagedFileContent,
   fullRepoPath,
@@ -2260,7 +2262,7 @@ export function buildWorkspacePrWaveStackExport(
   }
 
   const steps: WorkspacePrWaveExportStep[] = [];
-  const filesOfWave = new Map<string, Array<{ path: string; content: string }>>();
+  const bundleOfWave = new Map<string, string>();
   const executableBranches = new Set([baseBranch]);
   const findings: WorkspacePrWaveStackFinding[] = [];
   let executableWaveCount = 0;
@@ -2292,8 +2294,8 @@ export function buildWorkspacePrWaveStackExport(
         executableBranches.add(w.suggestedBranch);
       }
 
-      const prFiles = buildStagedPrFiles(w.fileIds.map((fid) => fileById.get(fid)!));
-      filesOfWave.set(w.waveId, prFiles);
+      const prFiles = buildPreflightPrFiles(w.fileIds.map((fid) => fileById.get(fid)!));
+      bundleOfWave.set(w.waveId, JSON.stringify({ schema: 1, files: prFiles }));
       const sourcePaths = prFiles.map((p) => p.path);
       const commitMessage = `content(studio): ${w.suggestedTitle}`;
       const after = w.requiresWaveIds.length > 0 ? ` (after ${w.requiresWaveIds.join(", ")})` : "";
@@ -2377,6 +2379,7 @@ export function buildWorkspacePrWaveStackExport(
     "#!/usr/bin/env bash",
     "set -euo pipefail",
     `# Content Studio Stacked PR Wave Export (${totalWaves} wave(s), ${plan.totalFiles} file(s), base '${baseBranch}')`,
+    'bundle="$(mktemp)"',
   ];
   for (const s of steps) {
     const draftFlag = draftPr ? " --draft" : "";
@@ -2391,11 +2394,8 @@ export function buildWorkspacePrWaveStackExport(
     bashLines.push(
       `git checkout -B '${escapeShellSingleQuote(s.suggestedBranch)}' '${escapeShellSingleQuote(s.baseBranch)}'`,
     );
-    for (const { path, content } of filesOfWave.get(s.waveId)!) {
-      const target = escapeShellSingleQuote(path);
-      bashLines.push(`mkdir -p '${target.slice(0, target.lastIndexOf("/"))}'`);
-      bashLines.push(`printf '%s' '${escapeShellSingleQuote(content)}' > '${target}'`);
-    }
+    bashLines.push(`printf '%s' '${escapeShellSingleQuote(bundleOfWave.get(s.waveId)!)}' > "$bundle"`);
+    bashLines.push(`${APPLY_BUNDLE_PROGRAM} "$bundle" .`);
     bashLines.push(`git add -- ${addArgs}`);
     bashLines.push(`git commit -m '${escapeShellSingleQuote(s.commitMessage)}'`);
     bashLines.push(
@@ -2412,6 +2412,7 @@ export function buildWorkspacePrWaveStackExport(
   const psLines: string[] = [
     "$ErrorActionPreference = 'Stop'",
     `# Content Studio Stacked PR Wave Export (${totalWaves} wave(s), ${plan.totalFiles} file(s), base '${baseBranch}')`,
+    "$bundle = [IO.Path]::GetTempFileName()",
   ];
   for (const s of steps) {
     const draftFlag = draftPr ? " --draft" : "";
@@ -2426,16 +2427,11 @@ export function buildWorkspacePrWaveStackExport(
     psLines.push(
       `git checkout -B '${escapePowerShellSingleQuote(s.suggestedBranch)}' '${escapePowerShellSingleQuote(s.baseBranch)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
-    for (const { path, content } of filesOfWave.get(s.waveId)!) {
-      const target = escapePowerShellSingleQuote(path);
-      psLines.push(
-        `[void](New-Item -ItemType Directory -Force -Path '${target.slice(0, target.lastIndexOf("/"))}')`,
-      );
-      // Base64, since Windows PowerShell reads a script without a byte order mark as ANSI text.
-      psLines.push(
-        `[IO.File]::WriteAllBytes((Join-Path $PWD '${target}'), [Convert]::FromBase64String('${base64Utf8(content)}'))`,
-      );
-    }
+    // Base64, since Windows PowerShell reads a script without a byte order mark as ANSI text.
+    psLines.push(
+      `[IO.File]::WriteAllBytes($bundle, [Convert]::FromBase64String('${base64Utf8(bundleOfWave.get(s.waveId)!)}'))`,
+    );
+    psLines.push(`${APPLY_BUNDLE_PROGRAM} $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
     psLines.push(
       `git add -- ${addArgs}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
