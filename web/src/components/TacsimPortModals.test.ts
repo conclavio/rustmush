@@ -226,13 +226,19 @@ describe("TacsimPortModals desk buttons and lists", () => {
   it("releases each claim on an asset, and attests the condition that the player names (B-270)", async () => {
     const onCmd = vi.fn();
     const app = makeApp(new QuestsStore(), "coop");
-    app.tacsim.fleetCustodyLines = ["asset #77 — title #42 [Active]", "  encumbrances: 2"];
+    const custody = fromStore(writable(["asset #77 — title #42 [Active]", "  encumbrances: 3"]));
+    Object.defineProperty(app.tacsim, "fleetCustodyLines", { get: () => custody.current });
     app.tacsim.treasuryDeskLines = ['#14 "Tow" — active (2 parties)'];
     render(TacsimPortModals, { props: { app, onCmd } });
     onCmd.mockClear();
     await press("Release Claim #2");
     await press("Confirm Release #2");
-    expect(onCmd.mock.calls).toEqual([["@asset/release #77=2"]]);
+    // The server numbers the claims that are left from 1 again.
+    expect(onCmd.mock.calls).toEqual([["@asset/release #77=2"], ["@asset/show #77"]]);
+    expect(screen.queryByRole("button", { name: /Release/ })).toBeNull();
+    custody.current = [...custody.current, "asset #77 — title #42 [Active]", "  encumbrances: 2"];
+    await tick();
+    expect(screen.getAllByRole("button", { name: /Release/ }).map((b) => b.textContent?.trim())).toEqual(["Release Claim #1", "Release Claim #2"]);
     const attest = () => screen.getByRole("button", { name: /Attest/ }) as HTMLButtonElement;
     expect(attest().disabled).toBe(true);
     await fireEvent.input(screen.getByLabelText("contract attest condition index"), { target: { value: "0" } });

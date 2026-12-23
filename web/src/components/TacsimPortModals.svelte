@@ -130,6 +130,7 @@
     formatAssetListCommand,
     formatAssetMaintenanceCommand,
     formatAssetReleaseCommand,
+    formatAssetShowCommand,
     formatAssetStolenCommand,
     formatAssetTransferCommand,
     formatAssetWriteoffCommand,
@@ -644,6 +645,13 @@
   let hiddenLines = $state.raw<ReadonlySet<readonly string[]>>(new Set());
   function hideLines(lines: readonly string[]): void {
     hiddenLines = new Set([...hiddenLines, lines]);
+  }
+  /** A release gives the later claims a lower number. So the asset is read again, and no claim has a button before that. */
+  function releaseClaim(assetId: string, cmd: string | null): void {
+    if (!twice.press(cmd)) return;
+    hideLines(app.tacsim.fleetCustodyLines);
+    onCmd(cmd!);
+    runQuery(formatAssetShowCommand(assetId)!);
   }
   let wreckIdDraft = $state<string>("");
   let wreckFromEpDraft = $state<string>("");
@@ -16869,13 +16877,13 @@
               {#if ad.stolenText}
                 {" "}· <strong class="warn">STOLEN: {ad.stolenText}</strong>
               {/if}
-              {#each { length: ad.encumbranceCount }, i}
+              {#each { length: hiddenLines.has(app.tacsim.fleetCustodyLines) ? 0 : ad.encumbranceCount }, i}
                 {@const releaseCmd = formatAssetReleaseCommand(ad.id, i + 1)}
                 <button
                   type="button"
                   class="sellbtn sm"
                   class:armed={twice.armed(releaseCmd)}
-                  onclick={() => sendTwice(releaseCmd)}
+                  onclick={() => releaseClaim(ad.id, releaseCmd)}
                 >
                   {twice.armed(releaseCmd) ? `Confirm Release #${i + 1}` : `Release Claim #${i + 1}`}
                 </button>
