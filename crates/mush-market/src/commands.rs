@@ -62,7 +62,8 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
             .collect(),
             help: "+market/history <catalog>:<code> [market=<venue>]\n\
                    \x20                                 the houses' ask and bid for a good at \
-                   this venue, an IC week a row, for the last 24 IC weeks.\n\
+                   this venue, an IC week a row, for the last 24 IC weeks. market= another port \
+                   shows its daily bulletin.\n\
                    +market/jobs [retrieval|passage|survey|crew|haul|escort] [market=<venue>]\n\
                    \x20                                 the jobs posted on this board: what \
                    each pays, any bond its taker escrows, when it is due, and the command \
@@ -765,7 +766,11 @@ pub(crate) fn gate_venue(ctx: &Ctx<'_>) -> Option<MarketId> {
 /// everywhere for staff.
 ///
 /// [`VenueGate::remote_board`]: crate::module::VenueGate::remote_board
-fn remote_board(ctx: &Ctx<'_>, venue: &MarketId, good: Option<&CatalogRef>) -> Option<Vec<String>> {
+pub(crate) fn remote_board(
+    ctx: &Ctx<'_>,
+    venue: &MarketId,
+    good: Option<&CatalogRef>,
+) -> Option<Vec<String>> {
     if gate_venue(ctx).as_ref() == Some(venue) || api::is_staff(ctx.w, ctx.actor) {
         return None;
     }
