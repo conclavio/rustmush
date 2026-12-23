@@ -64,10 +64,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mush_core::{CanonicalId, Ctx, EventHook, HookReadContext, ObjId, World};
 use mush_economy::{
-    AcceptOutcome, AccountId, Amount, ConsentSurface, Consideration, ConsiderationSpec, ContractId,
-    ContractRoles, ContractSpec, ContractState, ContractTerms, EconomicClock, EconomicDeadline,
-    EconomicVisibility, EconomyStore, EvidenceKind, Expiry, OutcomeTerms, PayoutShare, Share,
-    TypedCondition, VaultId,
+    AcceptOutcome, AccountId, AccountStatus, Amount, ConsentSurface, Consideration,
+    ConsiderationSpec, ContractId, ContractRoles, ContractSpec, ContractState, ContractTerms,
+    EconomicClock, EconomicDeadline, EconomicVisibility, EconomyStore, EvidenceKind, Expiry,
+    OutcomeTerms, PayoutShare, Share, TypedCondition, VaultId,
 };
 use mush_inventory::LotId;
 use mush_inventory::record::EndpointRef;
@@ -152,6 +152,8 @@ pub const NO_RIGHT: &str = "You hold no right to have that hull worked on.";
 /// An inventory act is still owed.
 pub const SETTLING: &str =
     "That hull's last work is still settling in the bay's stores; try again shortly.";
+/// The fee contract was not filed.
+const NOT_WRITTEN: &str = "The workshop could not write the order; nothing changed.";
 /// The good a section's points consume (Q-36-31).
 pub const PARTS_GOOD: &str = "industrial_parts";
 /// **`NO_PART`** (doc 39 cut IN.6, Q-39-11): an empty store refuses a replace, as `NO_HULL`
@@ -1587,8 +1589,7 @@ pub(crate) fn pick_jobs(
             .elsewhere
             .iter()
             .find(|j| {
-                selector.eq_ignore_ascii_case(j.job.kind_word())
-                    || selector.eq_ignore_ascii_case(j.job.target())
+                j.job.answers_to(selector)
                     || j.job
                         .target()
                         .rsplit('.')
@@ -1618,6 +1619,9 @@ pub(crate) struct OrderPlan {
     store_vault: Option<u64>,
     /// The lot of a part from the stores, and the vault it lies in.
     store_lot: Option<(LotId, u64)>,
+    /// The fee, minor units, and the account that pays it: none where nobody is paid.
+    fee_minor: i64,
+    payer: Option<AccountId>,
 }
 
 /// **An order for `picked` on the bench, and why it would be refused**: the second half of
@@ -1722,6 +1726,7 @@ pub(crate) fn plan_order(
             store_goods = rounds.split.store;
         }
     }
+    let (fee_minor, payer) = fee_of(w, actor, facility, &picked)?;
     Ok(OrderPlan {
         jobs: picked,
         goods,
@@ -1730,7 +1735,49 @@ pub(crate) fn plan_order(
         store_goods,
         store_vault,
         store_lot,
+        fee_minor,
+        payer,
     })
+}
+
+/// The refusal of a fee that the one who orders cannot pay.
+fn cannot_cover(w: &World, fee_minor: i64) -> String {
+    let fee = crate::port::board::money(w, Amount::from_minor(fee_minor));
+    format!("You cannot cover the fee of {fee}.")
+}
+
+/// **The fee of `jobs` at `facility`, and the account of `actor`'s that covers it.** Doc 41 cut
+/// RS.2 (Q-41-7, expensive to reverse): away from port nobody is paid — no fee contract is filed
+/// and the order's fee is nil; the time (2x) is the price.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+fn fee_of(
+    w: &World,
+    actor: ObjId,
+    facility: &Facility,
+    jobs: &[QuotedJob],
+) -> Result<(i64, Option<AccountId>), String> {
+    if facility.operator.is_none() {
+        return Ok((0, None));
+    }
+    let fee_minor = i64::try_from(BayQuote::fee_minor(jobs)).map_err(|_| "Fee too large.")?;
+    let payer = crate::port::credit::own_account(w, actor)
+        .ok_or("You hold no credit account to pay from.")?;
+    if w.module_state::<EconomyStore>()
+        .is_none_or(EconomyStore::is_frozen)
+    {
+        return Err(NOT_WRITTEN.to_owned());
+    }
+    let covered = payer.status == AccountStatus::Active
+        && payer
+            .available()
+            .is_some_and(|have| have >= Amount::from_minor(fee_minor));
+    if !covered {
+        return Err(cannot_cover(w, fee_minor));
+    }
+    Ok((fee_minor, Some(payer.id)))
 }
 
 fn take(
@@ -1753,6 +1800,8 @@ fn take(
         store_goods,
         store_vault,
         store_lot,
+        fee_minor,
+        payer,
     } = plan_order(ctx, ctx.actor, hull, &bench, picked, fit)?;
     let Bench {
         mut record,
@@ -1763,16 +1812,9 @@ fn take(
     let unit_revision = mush_tactics::module::unit_of(ctx.w, hull)
         .map(TacticalUnit::revision)
         .ok_or(NO_HULL)?;
-    // Doc 41 cut RS.2 (Q-41-7, expensive to reverse): away from port nobody is paid — no fee
-    // contract is filed and the order's fee is nil; the time (2x) is the price.
-    let (fee_minor, contract, fee_terms) = match facility.operator {
-        None => (0, None, None),
-        Some((operator, operator_account)) => {
-            let fee_minor =
-                i64::try_from(BayQuote::fee_minor(&picked)).map_err(|_| "Fee too large.")?;
-            let payer = crate::port::credit::own_account(ctx.w, ctx.actor)
-                .map(|a| a.id)
-                .ok_or("You hold no credit account to pay from.")?;
+    let (contract, fee_terms) = match facility.operator.zip(payer) {
+        None => (None, None),
+        Some(((operator, operator_account), payer)) => {
             let now = ctx.w.now();
             let deadline_real_s = now.saturating_add(FEE_WINDOW_SECS);
             let spec = fee_spec_with_deadline(
@@ -1785,7 +1827,7 @@ fn take(
             );
             let contract = mush_economy::offer_contract(ctx, spec).map_err(|e| {
                 tracing::error!(%e, hull = hull.0, "tacsim: +bay/order: the fee contract was not offered");
-                "The workshop could not write the order; nothing changed.".to_owned()
+                NOT_WRITTEN.to_owned()
             })?;
             match mush_economy::accept_contract(ctx, contract) {
                 Ok(AcceptOutcome::Accepted { .. }) => {}
@@ -1793,14 +1835,10 @@ fn take(
                     tracing::warn!(contract = contract.0, outcome = ?other, "tacsim: +bay/order: the escrow was not placed");
                     let _ = mush_economy::cancel_contract(ctx, contract);
                     ctx.out.pin_deferred();
-                    return Err(format!(
-                        "You cannot cover the fee of {}.",
-                        crate::port::coop::money_minor(ctx, fee_minor)
-                    ));
+                    return Err(cannot_cover(ctx.w, fee_minor));
                 }
             }
             (
-                fee_minor,
                 Some(contract.0),
                 Some(FeeContractTerms {
                     payer: payer.0,

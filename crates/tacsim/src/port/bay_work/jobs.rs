@@ -146,6 +146,42 @@ impl BayJob {
         }
     }
 
+    /// Which kind of job this is, as its record and the panel feed name it. Unlike
+    /// [`Self::kind_word`] it tells every kind from the rest.
+    const fn kind(&self) -> &'static str {
+        match self {
+            Self::Armor { .. } => "armor",
+            Self::Rebuild { .. } => "rebuild",
+            Self::Mend { .. } => "mend",
+            Self::Crit { .. } => "crit",
+            Self::Unjam { .. } => "unjam",
+            Self::Replace { .. } => "replace",
+            Self::Rearm { .. } => "rearm",
+            Self::Magazine { .. } => "magazine",
+        }
+    }
+
+    /// **The word that picks this job alone** in `+bay/order`: its kind and what it is on, as
+    /// `unjam:turret.cannon`. A jammed mount that is short of rounds has two jobs, and its name
+    /// alone picks both.
+    #[must_use]
+    pub fn selector(&self) -> String {
+        format!("{}:{}", self.kind(), self.target())
+    }
+
+    /// Whether `word` picks this job: a kind, a section or part, or the two with a colon between.
+    #[must_use]
+    pub fn answers_to(&self, word: &str) -> bool {
+        let is_kind = |word: &str| {
+            word.eq_ignore_ascii_case(self.kind()) || word.eq_ignore_ascii_case(self.kind_word())
+        };
+        let is_target = |word: &str| word.eq_ignore_ascii_case(self.target());
+        match word.split_once(':') {
+            Some((kind, target)) => is_kind(kind) && is_target(target),
+            None => word.eq_ignore_ascii_case(self.kind_word()) || is_target(word),
+        }
+    }
+
     /// The section or part the job names.
     #[must_use]
     pub fn target(&self) -> &str {
@@ -271,8 +307,9 @@ impl BayQuote {
         })
     }
 
-    /// The jobs a selector picks: `all`, a kind word (`armor`, `unjam`, `rearm`, …) or a
-    /// section or part id; several, comma-separated. `None` when a word picks nothing.
+    /// The jobs a selector picks: `all`, or what [`BayJob::answers_to`] takes: a kind word
+    /// (`armor`, `unjam`, `rearm`, …), a section or part id, or one job's own
+    /// [`BayJob::selector`]; several, comma-separated. `None` when a word picks nothing.
     #[must_use]
     pub fn select(&self, selector: &str) -> Option<Vec<QuotedJob>> {
         let mut picked: Vec<QuotedJob> = Vec::new();
@@ -283,9 +320,7 @@ impl BayQuote {
         {
             let before = picked.len();
             for job in &self.jobs {
-                let hit = word.eq_ignore_ascii_case("all")
-                    || word.eq_ignore_ascii_case(job.job.kind_word())
-                    || word.eq_ignore_ascii_case(job.job.target());
+                let hit = word.eq_ignore_ascii_case("all") || job.job.answers_to(word);
                 if hit && !picked.contains(job) {
                     picked.push(job.clone());
                 }
@@ -725,4 +760,90 @@ pub fn work(
     }
 
     Ok(now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// One job of each kind, all on the same mount where a job is on one.
+    fn one_of_each() -> Result<Vec<BayJob>, Box<dyn std::error::Error>> {
+        let mount = || ComponentId::new("turret.cannon");
+        let section = || SectionId::new("bow");
+        let good = CanonicalId::new("ammo_he_105")?;
+        Ok(vec![
+            BayJob::Armor {
+                section: section()?,
+            },
+            BayJob::Rebuild {
+                section: section()?,
+            },
+            BayJob::Mend {
+                component: mount()?,
+            },
+            BayJob::Crit {
+                crit: SubsystemCrit::PdcOffline,
+            },
+            BayJob::Unjam {
+                component: mount()?,
+            },
+            BayJob::Replace {
+                component: mount()?,
+                lot: None,
+            },
+            BayJob::Rearm {
+                component: mount()?,
+                rounds: 10,
+                good: Some(good.clone()),
+                units: 10,
+            },
+            BayJob::Magazine {
+                mount: mount()?,
+                rounds: 10,
+                good,
+                units: 10,
+            },
+        ])
+    }
+
+    /// A job's selector begins with the kind that its record and the panel feed give it, and picks
+    /// that job and no other.
+    #[test]
+    fn a_selector_picks_one_job() -> TestResult {
+        let jobs = one_of_each()?;
+        for job in &jobs {
+            let record = serde_json::to_value(job)?;
+            check_eq!(record["job"], serde_json::json!(job.kind()));
+            let picked: Vec<&BayJob> = jobs
+                .iter()
+                .filter(|other| other.answers_to(&job.selector()))
+                .collect();
+            check_eq!(picked, vec![job]);
+        }
+        Ok(())
+    }
+
+    /// The words that `+bay` prints pick as they did, alone and with a colon between them.
+    #[test]
+    fn a_kind_or_a_part_picks_every_job_of_it() -> TestResult {
+        let jobs = one_of_each()?;
+        for (word, picked) in [
+            ("mend", 2),
+            ("rearm", 2),
+            ("TURRET.CANNON", 5),
+            ("bow", 2),
+            ("pdc", 1),
+            ("mend:pdc", 1),
+            ("unjam:Turret.Cannon", 1),
+            ("unjam:bow", 0),
+            ("crit", 0),
+            ("cannon", 0),
+        ] {
+            let count = jobs.iter().filter(|job| job.answers_to(word)).count();
+            check_eq!((word, count), (word, picked));
+        }
+        Ok(())
+    }
 }

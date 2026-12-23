@@ -7,7 +7,8 @@
 //!   it draws from the carrier's hold, the work that needs a workshop, and its open or last
 //!   order.
 //! - `+bay/order <hull>=<work>`: `all`, a kind (`armor`, `rebuild`, `mend`, `unjam`,
-//!   `replace`, `rearm`) or a section or part, comma-separated.
+//!   `replace`, `rearm`), a section or part, or one job by both (`unjam:cannon`),
+//!   comma-separated.
 //! - `+bay/fit <hull>=<slot> <lot|part>`: replace a part from a lot in the carrier's hold (doc 39 cut IN.11: or the part's good, its first free lot).
 //! - `+bay/strip <hull>=<part>`, `+bay/scrap <hull>`, `+bay/return <hull>` (doc 39 cut IN.8).
 //! - `+bay/cancel <hull>`, `+bay/berth <hull>`, `+bay/stow <hull>`.
@@ -40,7 +41,8 @@ pub const BAY_HELP: &str = "+bay <hull> quotes the work on a hull where it stand
     vehicle bay does armor, mending, unjamming and recharging at twice the time; a port \
     workshop does everything, rebuilt sections and new parts too. +bay/order <hull>=<work> pays \
     the fee into escrow and holds the hull until the work is done on the IC clock \
-    (all, armor, rebuild, mend, unjam, replace, rearm, or a section or part). +bay/cancel \
+    (all, armor, rebuild, mend, unjam, replace, rearm, a section or part, or one job by both, \
+    as unjam:cannon). +bay/cancel \
     releases the fee. At a port's workshop, +bay/berth <hull> takes a hull out of your docked \
     carrier's bay and +bay/stow <hull> puts it back; +bay/stow <hull>=<carrier> puts it in a     free slot of another carrier of yours docked here, as a hull the yard built for you. Munitions come from the carrier's hold \
     when the work is done; armor and rebuilds draw from the hull's bale, which the first repair \
