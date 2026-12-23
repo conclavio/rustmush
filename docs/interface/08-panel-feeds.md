@@ -13,11 +13,12 @@ to obey. A test holds the keys and the kinds of value in each file to the frame 
 today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of is in six more files, each with only the sections it is about:
+What that captain has none of is in seven more files, each with only the sections it is about:
 
 | File | Shows |
 | --- | --- |
 | `port_industry_bay.json` | A ship in the bay with work under way and loose material aboard, and an order to collect |
+| `port_industry_workshop.json` | A shot-up rig in a workshop: her parts, what her work costs, the loose parts that fit her, and where she can be stowed |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
 | `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
@@ -82,7 +83,7 @@ Every other parameter changes only the sections named here. The other sections s
 | Feed | Parameter | Changes | What it does |
 | --- | --- | --- | --- |
 | `port.industry` | `include_closed` | `orders` | Adds closed orders |
-| | `hull_id` | `bay` | Only this hull, if `+bay` would tell the player of her |
+| | `hull_id` | `bay` | Only this hull, if `+bay` would tell the player of her, and [all of her row](#the-bay) |
 | | `include_every_organization` | `orders`, `bay` | Adds the business of every organization. Staff only |
 | `port.finance` | `good` | `market_history`, `order_depth` | Only this good, by its code |
 | | `include_closed_accounts` | `accounts` | Adds closed accounts |
@@ -120,12 +121,12 @@ which sections changed for this player:
 | `started_utc` | When the server began to count for this player. |
 | `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
 
-**No section is counted yet, so the server sends no such frame today.** When sections are, the
-header of an answer will carry the number of each section in it. The table fills up as they come:
+**Few sections are counted yet.** The table fills up as they come, and the header of an answer will
+then carry the number of each section in it. Of a section that is not in the table no change is told.
 
 | Section | Its number goes up when |
 | --- | --- |
-| none yet | |
+| `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and to one who works on her by a grant over that hull alone only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
 
 The rules for a client:
 
@@ -253,7 +254,8 @@ These rules are for `port.network`.
 - **`"record_unreadable": true` means that the server could not read the record behind that object.**
   Show "cannot be read". Every field that comes from the record is then null or absent, and nobody
   knows its value, so never show zero, "no" or "none". A field that comes from somewhere else still
-  holds: in a row of `bay` the hull's name, port, standing and damage, and in `voyage` the `passage`.
+  holds: in a row of `bay` the hull's name, port, right, condition and parts, and in `voyage` the
+  `passage`.
 
 Three places need a rule of their own:
 
@@ -300,7 +302,8 @@ starts and logs each one, or can no longer tell whose they are:
 ## What the player may do
 
 Each of these flags is the answer of the command's own check. When it is false, the text beside it is
-the reason, in the words of the command. All but the last are in `port.industry`:
+the reason, in the words of the command. All but the last are in `port.industry`, and
+[the bay](#the-bay) has a table of its own:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -319,11 +322,67 @@ one order takes.
 colleagues' orders that are in `orders` too. An order's `requester` is null to a colleague, because no
 command names them.
 
-`bay` has a row for the ship that the player acts from, for each rig in a bay or a workshop that they
-hold a right over, and for each other rig in the room. `standing` is their right, and null when they
-only stand by the hull. The whole row is for the ship's crew, a rig's title holder and staff. To
-anybody else what `+bay` would not tell them is null, except that the one who booked the last order
-reads that order whole.
+## The bay
+
+`bay` in `port.industry` has a row for the ship that the player acts from, for each rig in a bay or a
+workshop that they hold a right over, and for each other rig in the room.
+
+**Only the first row has everything.** `sections`, `components`, `magazines`, `quote`, `scrap`,
+`bale_return`, `stow_targets` and all the flags below are null in the others, because the server has to
+work them out. Send `hull_id` to get them for another hull.
+
+| Key | Meaning |
+| --- | --- |
+| `needs_repair` | Whether the bay has anything to repair on her. Rounds that are missing are no repair |
+| `condition` | The state of the whole hull: `"operational"`, `"immobile"`, `"unarmed"`, `"disabled"`, `"wreck"` or `"irrecoverable"` |
+| `structure_damage` | A line about the inner structure of her sections, and of nothing else. It is null for a ship that has lost her armor or has a jammed mount, so it never says that she is whole |
+| `right` | What the player may have done to her: `kind` is `"title"`, `"grant"`, `"lessee"`, `"salvor"` or `"retrieval"`. Null when they hold no right. `standing` is the same word, but for a ship that the player acts from it is the word of `+ship` |
+| `facility` | Where she would be worked on. Its `class` is `"workshop"` or `"carrier bay"`. When `away` is true no port's workshop has a part in it, nobody is paid, and every price is null. Without a `facility`, `facility_blocked_text` says why |
+| `sections`, `components` | Her sections with their points, and the part in each slot with the rounds of its magazine. A section is `"intact"` while its inner structure is, so judge its armor by `points` and `points_max`. `part` is what the workshop stocks for the slot, with its price |
+| `magazines` | The magazines of a ship, which are no parts of hers. Empty for a rig |
+| `held_for` | Whom she is held for, after a claim on her was vacated |
+| `last_order` | The open order, or the last one. It stays when the work has ended, so read its `status`: `"open"`, `"done"` or `"canceled"` |
+
+`quote` is what her work costs where she stands, and null when nothing can be quoted.
+
+- **`jobs`** has what this place can do, and after it what only a workshop can. `selector` is the word
+  that `+bay/order <hull>=` takes for that job alone, and it takes several with commas between them.
+  Two jobs can be on one mount, so do not order by the mount's name.
+- **`cost_minor`** is the labor, and `part_minor` the price of a part or of rounds from the workshop's
+  stores. The order takes both together. `part_minor` is null when the hold and the stores together are
+  short of the rounds.
+- **`fits`** of a `replace` has the loose parts in the carrier's hold that are made for the slot. Its
+  `selector` is what `+bay/fit <hull>=` takes. Such an order pays `cost_minor` alone. `fits` is null for
+  other jobs, and where no hold serves her. Of a hold with more than 32 lots in it, 32 are looked at.
+- **`total`** is for `+bay/order <hull>=all`, which is all that this place can do. `draws` is what that
+  takes, and `source` says from where: `"hold"` or `"stores"`. Rounds of which the two together are
+  short are not in it. `bale_after` is the loose material that is hers when it is done. `total` is null
+  when there is nothing to do here.
+- **`berth_cost_minor`** is what the workshop itself pays for the time in its berth.
+
+The flags work as those above. Each is beside the `…_blocked_text` of the same name:
+
+| Where | Flag | The command |
+| --- | --- | --- |
+| The row | `can_order` | `+bay/order`, whatever the work. A job can still be refused |
+| | `can_cancel` | `+bay/cancel <hull>` |
+| | `can_berth` | `+bay/berth <hull>` |
+| A row of `quote.jobs` | `can_order` | `+bay/order <hull>=<selector>` |
+| `quote.total` | `can_order` | `+bay/order <hull>=all` |
+| A row of `fits` | `can_fit` | `+bay/fit <hull>=<selector>` |
+| A row of `components` | `can_strip` | `+bay/strip <hull>=<component>` |
+| `scrap` | `can_scrap` | `+bay/scrap <hull>`. She is gone for good, so let the player confirm it |
+| `bale_return` | `can_return` | `+bay/return <hull>` |
+| A row of `stow_targets` | `can_stow` | `+bay/stow <hull>=<hull_id>` |
+
+`credit_minor` of `scrap` and of `bale_return` is what the workshop pays the player, and null while the
+act is refused. `stow_targets` is null for a hull that is stowed already and held for nobody.
+
+**Who reads what.** The whole row is for the ship's crew, a rig's title holder and staff. One whose
+business her work is reads the quote, the flags, `facility`, `magazines` and `held_for` too: they hold a
+right over her, booked her last order, or are the one she is held for. To anybody else what `+bay`
+would not tell them is null, and so is the quote. The one who booked the last order reads that order
+whole.
 
 ## Debts and contracts
 
@@ -370,8 +429,10 @@ view of another port's board.
 A field whose name is `id` or ends in `_id` holds an id, or null. The name before `_id` says of what.
 
 - **A game object** (a person, ship, room or facility) is a string with a number sign: `"#901"`.
-- **A numbered record** (a contract, account, work order, booking, ticket, lot, organization, faction
-  or region) is a JSON number: `901`.
+- **A numbered record** (a contract, account, work order, booking, ticket, organization, faction or
+  region) is a JSON number: `901`.
+- **A lot of goods** is a word, `"lot#00000000000025e8"`, which the commands take as it is. A JSON number
+  cannot hold every lot's number. Its field is `lot`.
 - **A code from the game's content** (a good, recipe, site, relay link or ship design) is a word:
   `"water_ice"`. Its field is named for the thing, `good` or `site`, and never ends in `_id`.
 - **A sensor contact** is a word too, 32 letters and digits long. `+contacts` shows the first 12, and

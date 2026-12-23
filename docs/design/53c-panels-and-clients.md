@@ -360,6 +360,22 @@ beside it.
 **Test:** `domain_field/bay_gc8.rs` and `domain_economy/yard_in9.rs`, with a ship that has lost armor and a jammed
 mount; and the gate table for each of the bay's acts.
 
+**As built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-bay). It differs from
+the table above in this:
+
+- A job's `id` is called `selector`, because an `id` on the wire is a number or an object. It is the word that
+  `+bay/order` takes, as `unjam:turret.cannon`. A row of `fits` has one too, for `+bay/fit`.
+- A lot is a word, `lot#` and 16 digits, and no number. The commands take that form, and a JSON number loses the last
+  digits of most lots. The `lots` of CL.28d need the same.
+- `quote`, the flags and what stands beside them go to one whose business the work is. One who only stands by the hull
+  gets her condition, sections and parts.
+- An order that the player cannot pay is refused before a contract is written, and a stow into the bay she came from
+  before anything moves when its slot is taken. So the flags can say so.
+- The change of a hull is told to one who works on her by a grant over that hull alone only for their own orders. Org's
+  registry answers for nobody but its caller.
+- **Still to do:** `refit[]` in `port.fleet` `hulls`, which waits for CL.21, and there `damage_summary` becomes
+  `structure_damage`, as it is called here.
+
 ### 3.6 CL.23 — works, the core shop, the end-user register
 
 | Section | Field | Who knows it | Note |
