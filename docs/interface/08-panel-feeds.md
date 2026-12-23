@@ -72,7 +72,7 @@ not covered here.
 | Feed | Sections |
 | --- | --- |
 | `port.industry` | `facilities`, `recipes`, `orders`, `bay` |
-| `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `market_history`, `order_depth` |
+| `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `crew_status` |
 | `port.operations` | `license`, `rigs`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
@@ -84,10 +84,10 @@ Every other parameter changes only the sections named here. The other sections s
 | `port.industry` | `include_closed` | `orders` | Adds closed orders |
 | | `hull_id` | `bay` | Only this hull, if `+bay` would tell the player of her |
 | | `include_every_organization` | `orders`, `bay` | Adds the business of every organization. Staff only |
-| `port.finance` | `good` | `market_history`, `order_depth` | Only this good, by its code |
+| `port.finance` | `good` | `market_history`, `order_depth` | Only this good, by its code (`metals`) or as the commands take it (`tacsim:metals`). A word that names no good gets the fixed line |
 | | `include_closed_accounts` | `accounts` | Adds closed accounts |
 | | `include_terminal_contracts` | `contracts` | Adds finished contracts |
-| | `include_every_organization` | `accounts`, `obligations`, `contracts` | Adds the business of every organization. Staff only |
+| | `include_every_organization` | `accounts`, `obligations`, `contracts`, `my_listings` | Adds the business of every organization. Staff only |
 | `port.fleet` | `hull_id` | `hulls`, `passengers` | Only this hull, if the player may see it, and only the passengers booked on her |
 | | `include_completed_orders` | `hulls` | Adds the finished steps of each sailing plan |
 | | `include_completed_passengers` | `passengers` | Adds finished bookings |
@@ -120,12 +120,14 @@ which sections changed for this player:
 | `started_utc` | When the server began to count for this player. |
 | `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
 
-**No section is counted yet, so the server sends no such frame today.** When sections are, the
-header of an answer will carry the number of each section in it. The table fills up as they come:
+**Few sections are counted yet.** The table fills up as they come, and the header of an answer will
+then carry the number of each section in it. Of a section that is not in the table no change is told.
 
 | Section | Its number goes up when |
 | --- | --- |
-| none yet | |
+| `port.finance/my_listings` | A listing or a bid that is the player's, or that of an organization they act for, was posted, sold from or taken down |
+| `port.finance/my_orders` | The player has asked a price, paid, or had the goods come, or a sale fell through. Also when nothing can come of an open order any more, because the listing changed or is gone |
+| `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, missed, paid or ended. That a charge which repeats was taken once more is not told: ask again when its `due` has passed |
 
 The rules for a client:
 
@@ -315,7 +317,8 @@ Some records that cannot be read are still left out without a word. The server d
 starts and logs each one, or can no longer tell whose they are:
 
 - `port.industry`: a facility, and an order whose contract no longer says who booked it.
-- `port.finance`: an account, a debt, a contract, a price series, and an offer in `order_depth`.
+- `port.finance`: an account, a debt, a contract, a price series, an offer in `order_depth`, and a row of
+  `my_listings` or `my_orders`.
 - `port.fleet`: the crew record behind `crew_status`, which is then null.
 - `port.operations`: a rig lease that no longer names its pilot, and a ticket.
 - `port.network`: a faction, a membership, a stance, who holds a region, a relay link, and an order or
@@ -325,7 +328,7 @@ starts and logs each one, or can no longer tell whose they are:
 ## What the player may do
 
 Each of these flags is the answer of the command's own check. When it is false, the text beside it is
-the reason, in the words of the command. All but the last are in `port.industry`:
+the reason, in the words of the command. All but the last two are in `port.industry`:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -335,6 +338,7 @@ the reason, in the words of the command. All but the last are in `port.industry`
 | A facility | `may_order` | `order_blocked_text` | `+works/order <recipe>`, for the player |
 | | `may_order_for_operator` | `order_for_operator_blocked_text` | The same with `=<org>`, for the facility's operator. Null to those who do not act for it |
 | A row of `obligations` in `port.finance` | `can_pay` | `pay_blocked_text` | `+debts/pay <id>` |
+| A row of `my_listings` in `port.finance` | `can_withdraw` | `withdraw_blocked_text` | `+market/withdraw <id>` |
 
 `recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
 and almost never changes, so ask for it once at each port. A recipe's `max_order_qty` is the most that
@@ -366,13 +370,62 @@ side. It is null where no command names the other side to the player.
 | `repeats` | Whether the amount falls due again and again. `repeat_ic_secs` or `repeat_utc_secs` is the period, by the clock it is on |
 | `missed_total` | How many payments were ever missed. A debt that does not repeat, is `"active"` and has one missed is overdue: it was put back for one more try |
 
-`can_pay` is false for all that `+debts` does not list: a charge that repeats, which is taken from the
-account when it falls due, and an organization's debt. The lease of a chartered ship or a rig has a
+`in_debts` says whether `+debts` lists the debt, so it is what the player can pay by hand. `can_pay` is
+false for all the others: a charge that repeats, which is taken from the account when it falls due, as
+its text says, and an organization's debt. The lease of a chartered ship or a rig has a
 placeholder rent that never falls due. It is no debt, and not in the list.
+
+**A row of `contracts`** has all that `@contract/show` tells a party of who is in it and of the money:
+
+| Key | Meaning |
+| --- | --- |
+| `parties` | Everybody who has to agree. `is_yours` marks the player and the organizations they act for. `has_accepted` is about the terms as they stand: one who agreed before they changed has not accepted. An organization that is hidden from the player has neither an `id` nor a `name` |
+| `accepted_by_you` | Whether the party of the row, which `is_personal` and `organization_id` name, has accepted |
+| `you_pay_minor` | What that party puts in when they accept |
+| `outcomes` | Each way in which the contract can end well, with what it pays that party. A contract with one such end has one row without a `name` |
+| `deadline` | When it closes. Time that the server was away is added to one in real time |
+
+`you_pay_minor` and `you_get_minor` are null while the terms of a draft do not add up.
+
+`status` in `coop` is what the Co-op's books say, and `in_force` is whether the ship's lease stands. Only
+while it does can the pilot fly her under the charter: a disputed lease has `"active"` beside `false`.
 
 `buyout_gap_minor` in `coop` is what the pilot still has to save, and zero when they have enough. It is
 null when there is nothing to save for, because the buyout is filed or done or the charter is not in
 force, and when the account that would pay cannot be read.
+
+## The player's own listings and orders
+
+`my_listings` in `port.finance` has every listing and bid of the player's own and of the organizations they
+act for, at every port and from anywhere. `my_orders` has what the player buys. Both have the port of the
+market in their rows.
+
+| Key of `my_listings` | Meaning |
+| --- | --- |
+| `side` | `"ask"` for goods or a hull that is offered, `"bid"` for goods that are wanted |
+| `is_open` | False when it has run out or is sold. Such a row stays until its goods are out of the listing, and `withdraw_blocked_text` says when they are on their way to a buyer |
+| `expires_utc` | When it runs out |
+| `private_to` | The one person it is offered to, or null when it is for everybody |
+| `object_id`, `object_name` | The hull or facility that is for sale. Null for goods |
+| `open_listing_count`, `max_listings` | Beside `rows`: how many open listings the player has of their own, and how many they may have. An organization has places of its own |
+
+`can_withdraw` can still be refused in the moment after another entry of the player's, because the
+market takes one at a time.
+
+`state` of an order is `"open"` while its price can still be taken up with `+market/accept <id>`, `"paid"`
+from then until the goods are in, and `"settled"` after that. An open order that nothing can come of any
+more has no row, though `+market/orders` prints it a while longer. A sale into the player's own bid is
+an order of theirs too. `expires_utc` is there while it is open, and `settled_utc` when it is settled.
+
+`is_personal` in the `listings` of `port.trade` says that a person or an organization posted a row, and not
+a house. Whether the reader did is in `my_listings`.
+
+## Past prices
+
+`market_history` has the price at which the port's houses offered each good and bid for it in each IC week,
+the oldest week first. `latest_ask_minor` and `latest_bid_minor`, with their `factor_permille`,
+are this week's. They are null for a side that nobody posts this week, and so is its trend,
+`ask_delta_minor` or `bid_delta_minor`. The weeks when somebody did are still in `periods`.
 
 ## The order book
 
@@ -381,11 +434,19 @@ there. A private offer is not in it, even for those who deal in it: `port.trade`
 from every port it is empty, and so is `market_history`. The daily bulletin in `port.trade` is the one
 view of another port's board.
 
+- `last_trade_minor` is the price of the last sale, and `traded_minor` the money that changed hands, both
+  within the last `window_utc_secs`, which stands beside `rows`. `traded_minor` counts whole tens of units,
+  so that it tells nobody's quantity. `band_low_minor` and `band_high_minor` are the lowest and the
+  highest price that the good is offered at. `+market/depth` prints the same. A good that was sold here
+  within that time has a row even when nobody offers it now.
 - `asks` can be bought in any amount. `grade` is null for goods that have none.
 - `whole_lots` are sold only whole, one row for each lot. They count in neither `best_ask_minor` nor
   `cumulative_qty`.
 - In `bids`, `funded_qty` is what the buyers take and can pay for now, and `unfunded_qty` is what they
-  ask for beyond that. `best_bid_minor`, `spread_minor` and `cumulative_qty` count the first alone. A
+  ask for beyond that. `net_unit_minor` is what a unit is worth to whoever sells it: the port takes a part
+  of a sale into a person's bid, and an import duty of some goods into any. It is rounded down, and a
+  share that the seller owes the Co-op is not taken off. Two bids at one price with another
+  `net_unit_minor` are two rows. `best_bid_minor`, `spread_minor` and `cumulative_qty` count the first alone. A
   house pays for all its bids from one account, so a sale of one good can lower what it can pay for
   another. Ask again after a sale. A person's bid counts no more than their store holds when it is
   empty. The feed does not say what lies in it, so a sale may still be refused for room.
@@ -491,6 +552,8 @@ cap is cut only when the frame is too large.
 | `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
 | `contracts` | 48 | Live before finished, own, newest |
+| `my_listings` | 64 | Open before closed, own, newest |
+| `my_orders` | 48 | Not settled before settled, then newest |
 | `market_history`, `order_depth` | 64 | By the good's code |
 | `asks`, `whole_lots` and `bids` of a good | 12 | Best price first. A bid with no `funded_qty` comes after the rest |
 | `port.fleet` `hulls` | 16 | `active_hull_id`, `commanded_hull_id`, own, lowest number |
@@ -540,7 +603,8 @@ A frame that is too large even with every list empty is refused with one line, s
 - **Size.** A frame that is too large is refused, not cut.
 - **A bid's quantity.** `available_qty` of a bid is what its buyer takes and can pay for now, the
   `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is
-  all that the buyer asks for, and null on an ask.
+  all that the buyer asks for, and null on an ask. `net_unit_minor` is what a unit is worth to the seller,
+  as in the order book, and null on an ask.
 - **A passage** has other names, and two of its times are texts. `port.fleet` sends the same passage
   by the rules of this page:
 
