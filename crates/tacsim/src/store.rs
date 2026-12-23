@@ -2842,13 +2842,17 @@ pub(crate) fn put_works(ctx: &mut Ctx<'_>, contract: &crate::port::works::WorksC
 /// **Install a retrieval record and queue its document** (doc 41 cut RS.5): the RAM row, then
 /// one whole-document `JsonSet` ([`put_bay_hull`]'s shape).
 pub(crate) fn put_retrieval(ctx: &mut Ctx<'_>, order: &crate::surface::retrieval::RetrievalOrder) {
-    let key = crate::surface::retrieval::retrieval_key(order.hull);
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.retrievals.insert(
-            order.hull,
-            crate::surface::retrieval::RetrievalSlot::Present(Box::new(order.clone())),
-        );
+    use crate::surface::retrieval::{RetrievalSlot, readers, retrieval_key};
+    let key = retrieval_key(order.hull);
+    let slot = RetrievalSlot::Present(Box::new(order.clone()));
+    let store = ctx.w.module_state_mut::<TacsimStore>();
+    let before = store.and_then(|store| store.retrievals.insert(order.hull, slot));
+    // Whoever had the job and has it no more is told too.
+    let mut told = readers(ctx.w, order);
+    if let Some(RetrievalSlot::Present(before)) = &before {
+        told.extend(readers(ctx.w, before));
     }
+    crate::port_jobs_feed::work_changed(ctx.w, told);
     let value = match serde_json::to_value(order) {
         Ok(value) => value,
         Err(error) => {
