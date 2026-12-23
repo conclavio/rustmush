@@ -104,7 +104,7 @@ namespace TacSim.Tests
             Assert.AreEqual("heavy", stickneyYard.LocalYardCapability);
             Assert.AreEqual("heavy_yard_ready", stickneyYard.Status);
             Assert.AreEqual(14, stickneyYard.EligibleHereCount);
-            Assert.AreEqual("tycho_lifter", stickneyYard.RecommendedHullId);
+            Assert.AreEqual("tv_escort", stickneyYard.RecommendedHullId);
             var lifter = stickneyYard.Rows.Find(r => r.HullId == "tycho_lifter");
             Assert.IsNotNull(lifter);
             Assert.AreEqual(23520000L, lifter.BomCostMinor);
@@ -146,7 +146,7 @@ namespace TacSim.Tests
                         "+chart",
                         "+ship",
                         "+ship/plan stickney",
-                        "+yard/quote tv_prospector",
+                        "+yard/quote tv_escort",
                         "+market/depth tacsim:structural_alloys",
                         "+ship/plan stickney"
                     },

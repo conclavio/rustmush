@@ -94,7 +94,6 @@ namespace TacSim.Tests
             Assert.AreEqual(6000000L, mining.BestFullHoldRevenueMinor);
             var metalOre = mining.Ores.Find(x => x.OreGood == "metal_ore");
             Assert.IsNotNull(metalOre);
-            Assert.IsTrue(metalOre.RecommendRefine);
             Assert.AreEqual(880000L, metalOre.FullHoldRefinedValueMinor);
             Assert.AreEqual(20, metalOre.StowedTonnes);
             Assert.AreEqual(1, metalOre.MatchingDepositCount);
@@ -117,7 +116,7 @@ namespace TacSim.Tests
             Assert.AreEqual(25, he105.UnitsNeededForBay);
             Assert.AreEqual(10, he105.StowedUnits);
             Assert.AreEqual(15, he105.ShortfallUnits);
-            Assert.AreEqual("craft_cheaper", he105.Verdict);
+            Assert.AreEqual("ask_fee", he105.Verdict);
             Assert.AreEqual("+market/quote 1001=15", he105.MarketQuoteCommand);
             Assert.AreEqual("+works/quote he_105", he105.WorksQuoteCommand);
 

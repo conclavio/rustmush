@@ -11955,6 +11955,13 @@ namespace TacSim.UI
             return lowest < long.MaxValue ? (long?)lowest : null;
         }
 
+        /// <summary>
+        /// What an estimate from market prices leaves out. Only the server has a works's fee and a hull's whole bill:
+        /// `+works/quote` and `+yard/quote` give them.
+        /// </summary>
+        public const string BeforeWorksFee = TacSimTradeAndShipState.BeforeWorksFee;
+        public const string BulkMaterialsOnly = "bulk materials only, without the hull's parts and the yard fee";
+
         public static List<RefiningMarginRow> AnalyzeRefiningMargins(TacSimTradeAndShipState trade)
         {
             var stowed = CollectStowedQuantities(trade);
@@ -12005,8 +12012,8 @@ namespace TacSim.UI
                 long? perWu = smeltDelta.HasValue ? (long?)Math.Round((double)smeltDelta.Value / Math.Max(1, chain.WorkUnits)) : null;
 
                 string verdict = "no_quote";
-                if (smeltDelta.HasValue) verdict = smeltDelta.Value > 0L ? "smelt" : "sell_raw";
-                else if (buyDelta.HasValue) verdict = buyDelta.Value > 0L ? "smelt" : "sell_raw";
+                if (smeltDelta.HasValue) verdict = smeltDelta.Value > 0L ? "ask_fee" : "sell_raw";
+                else if (buyDelta.HasValue) verdict = buyDelta.Value > 0L ? "ask_fee" : "sell_raw";
 
                 int recBatches = Math.Max(1, stowedBatches);
                 rows.Add(new RefiningMarginRow
@@ -12033,8 +12040,8 @@ namespace TacSim.UI
 
             rows.Sort((a, b) =>
             {
-                int aReady = (a.StowedBatches > 0 && a.Verdict == "smelt") ? 1 : 0;
-                int bReady = (b.StowedBatches > 0 && b.Verdict == "smelt") ? 1 : 0;
+                int aReady = (a.StowedBatches > 0 && a.Verdict == "ask_fee") ? 1 : 0;
+                int bReady = (b.StowedBatches > 0 && b.Verdict == "ask_fee") ? 1 : 0;
                 if (aReady != bReady) return bReady.CompareTo(aReady);
                 long aDelta = a.SmeltVsRawDeltaMinor ?? a.BuyAndSmeltDeltaMinor ?? long.MinValue;
                 long bDelta = b.SmeltVsRawDeltaMinor ?? b.BuyAndSmeltDeltaMinor ?? long.MinValue;
@@ -12522,9 +12529,9 @@ namespace TacSim.UI
                 }
 
                 string bestStageLabel = bestStage == "stage2"
-                    ? "Stage 2 Chain"
+                    ? $"Stage 2, {BeforeWorksFee}"
                     : bestStage == "stage1"
-                        ? "Stage 1 Smelt"
+                        ? $"Stage 1, {BeforeWorksFee}"
                         : bestStage == "raw"
                             ? "Sell Raw"
                             : "No Quote";
@@ -13232,21 +13239,17 @@ namespace TacSim.UI
                 int worksReadyPct = bom != null ? bom.ReadinessPct : 0;
                 long? worksEstCost = bom?.EstimatedShortfallCostMinor;
 
-                long? savings = (askUnitMinor.HasValue && worksEstCost.HasValue)
-                    ? (long?)(askUnitMinor.Value - worksEstCost.Value)
-                    : null;
-
                 string verdict = "unquoted";
                 if (stowedQty > 0) verdict = "stowed";
                 else if (askUnitMinor.HasValue && worksEstCost.HasValue)
-                    verdict = worksEstCost.Value < askUnitMinor.Value ? "craft_cheaper" : "buy_local";
+                    verdict = worksEstCost.Value < askUnitMinor.Value ? "ask_fee" : "buy_local";
                 else if (askUnitMinor.HasValue) verdict = "buy_local";
                 else if (worksEstCost.HasValue || worksReadyPct == 100) verdict = "craft_only";
 
                 string verdictLabel = verdict == "stowed"
                     ? "Stowed Ready"
-                    : verdict == "craft_cheaper"
-                        ? "Craft Cheaper"
+                    : verdict == "ask_fee"
+                        ? "Quote Works Fee"
                         : verdict == "buy_local"
                             ? "Buy Local"
                             : verdict == "craft_only"
@@ -13277,7 +13280,6 @@ namespace TacSim.UI
                     WorksWorkUnits = worksWu,
                     WorksBomReadinessPct = worksReadyPct,
                     WorksEstimatedCostMinor = worksEstCost,
-                    BuyVsCraftSavingsMinor = savings,
                     Verdict = verdict,
                     VerdictLabel = verdictLabel,
                     FitCommand = fitCmd,
@@ -13462,9 +13464,6 @@ namespace TacSim.UI
                     worksCmd = $"+works/quote {def.RefineRecipeId} {qBatches}";
                 }
 
-                bool recRefine = refHoldVal.HasValue && refHoldVal.Value > rawHoldVal;
-                long bestVal = recRefine ? refHoldVal.Value : rawHoldVal;
-
                 string oreBase = def.OreGood.Replace("_ore", string.Empty);
                 int depCount = 0;
                 ParsedOreDepositRow topDep = null;
@@ -13493,8 +13492,6 @@ namespace TacSim.UI
                     MaxFullHoldTonnes = maxFullT,
                     FullHoldRawValueMinor = rawHoldVal,
                     FullHoldRefinedValueMinor = refHoldVal,
-                    BestFullHoldValueMinor = bestVal,
-                    RecommendRefine = recRefine,
                     StowedTonnes = stowedT,
                     StowedRawValueMinor = stowedVal,
                     MatchingDepositCount = depCount,
@@ -13506,7 +13503,7 @@ namespace TacSim.UI
                 });
             }
 
-            plan.Ores.Sort((a, b) => b.BestFullHoldValueMinor.CompareTo(a.BestFullHoldValueMinor));
+            plan.Ores.Sort((a, b) => b.FullHoldRawValueMinor.CompareTo(a.FullHoldRawValueMinor));
 
             if (miningClaims?.Claims != null && miningClaims.Claims.Count > 0)
             {
@@ -13539,7 +13536,7 @@ namespace TacSim.UI
             {
                 plan.BestOreGood = plan.Ores[0].OreGood;
                 plan.BestOreLabel = plan.Ores[0].Label;
-                plan.BestFullHoldRevenueMinor = plan.Ores[0].BestFullHoldValueMinor;
+                plan.BestFullHoldRevenueMinor = plan.Ores[0].FullHoldRawValueMinor;
             }
             plan.TotalStowedOreValueMinor = totalStowedVal;
             plan.RefreshClaimsCommand = "+claim/list";
@@ -13659,15 +13656,15 @@ namespace TacSim.UI
                 else if (askUnit.HasValue && worksEstCost.HasValue)
                 {
                     long buyBatchEquiv = askUnit.Value * (batches * def.WorksOutputUnits);
-                    verdict = worksEstCost.Value < buyBatchEquiv ? "craft_cheaper" : "buy_local";
+                    verdict = worksEstCost.Value < buyBatchEquiv ? "ask_fee" : "buy_local";
                 }
                 else if (askUnit.HasValue) verdict = "buy_local";
                 else if (worksEstCost.HasValue || worksReadyPct == 100) verdict = "craft_only";
 
                 string verdictLabel = verdict == "stowed"
                     ? "Stowed Ready"
-                    : verdict == "craft_cheaper"
-                        ? "Craft Cheaper"
+                    : verdict == "ask_fee"
+                        ? "Quote Works Fee"
                         : verdict == "buy_local"
                             ? "Buy Local"
                             : verdict == "craft_only"
@@ -13825,7 +13822,6 @@ namespace TacSim.UI
                 string refRecipe = string.Empty;
                 int refBatches = 0;
                 long? refVal = null;
-                long? refUplift = null;
                 if (PrimaryRefineByInput.TryGetValue(slug, out var refSpec))
                 {
                     refRecipe = refSpec.RecipeId;
@@ -13833,7 +13829,6 @@ namespace TacSim.UI
                     if (refBatches > 0 && TryBestSaleForGood(trade, refSpec.OutGood, refBatches * refSpec.OutQty, out long outSale, out _, out _))
                     {
                         refVal = outSale + BestSaleValueMinor(trade, slug, totalQty - refBatches * refSpec.InQty);
-                        refUplift = refVal.Value - localVal;
                     }
                 }
 
@@ -13841,15 +13836,12 @@ namespace TacSim.UI
                 long bestVal = 0L;
                 if (localVal > 0L) { bestAct = "sell_local"; bestVal = localVal; }
                 if (remoteVal.HasValue && remoteVal.Value > bestVal) { bestAct = "haul_remote"; bestVal = remoteVal.Value; }
-                if (refVal.HasValue && refVal.Value > bestVal) { bestAct = "refine_first"; bestVal = refVal.Value; }
 
-                string bestLabel = bestAct == "refine_first"
-                    ? "Refine First"
-                    : bestAct == "haul_remote"
-                        ? "Haul Remote"
-                        : bestAct == "sell_local"
-                            ? "Sell Local"
-                            : "No Local Bid";
+                string bestLabel = bestAct == "haul_remote"
+                    ? "Haul Remote"
+                    : bestAct == "sell_local"
+                        ? "Sell Local"
+                        : "No Local Bid";
 
                 string plotCmd = (!string.IsNullOrEmpty(remotePortId) && CorridorVenueWordSet.Contains(remotePortId)) ? $"+ship/plan {remotePortId}" : string.Empty;
                 string refCmd = (!string.IsNullOrEmpty(refRecipe) && refBatches > 0) ? $"+works/quote {refRecipe} {refBatches}" : string.Empty;
@@ -13881,7 +13873,6 @@ namespace TacSim.UI
                     RefineRecipeId = refRecipe,
                     RefineBatches = refBatches,
                     RefinedValueMinor = refVal,
-                    RefineUpliftMinor = refUplift,
                     BestAction = bestAct,
                     BestActionLabel = bestLabel,
                     BestValueMinor = bestVal,
@@ -15073,32 +15064,6 @@ namespace TacSim.UI
                         estNewBuild = matCost;
                     }
 
-                    long? savings = (estNewBuild.HasValue && priceMinor > 0L)
-                        ? (long?)(estNewBuild.Value - priceMinor)
-                        : null;
-
-                    string verdict = "unmatched";
-                    string verdictLabel = "Market Listing";
-                    if (savings.HasValue && estNewBuild.HasValue && estNewBuild.Value > 0L)
-                    {
-                        int ratioPct = (int)Math.Round(priceMinor * 100.0 / estNewBuild.Value);
-                        if (ratioPct <= 90)
-                        {
-                            verdict = "bargain";
-                            verdictLabel = "Bargain Hull";
-                        }
-                        else if (ratioPct <= 115)
-                        {
-                            verdict = "fair";
-                            verdictLabel = "Fair Value";
-                        }
-                        else
-                        {
-                            verdict = "premium";
-                            verdictLabel = "Premium Price";
-                        }
-                    }
-
                     plan.ForSaleDeals.Add(new RestoredHullDealRow
                     {
                         HullId = h.HullId,
@@ -15111,27 +15076,17 @@ namespace TacSim.UI
                         MatchedYardRecipeId = matchedYard != null ? matchedYard.Id : string.Empty,
                         MatchedYardWorkUnits = matchedYard != null ? matchedYard.WorkUnits : 0,
                         EstNewBuildMaterialMinor = estNewBuild,
-                        SavingsVsNewBuildMinor = savings,
                         AffordableNow = affordable,
-                        DealVerdict = verdict,
-                        DealLabel = verdictLabel,
                         PreviewCommand = h.PreviewCommand,
                         BuyCommand = h.BuyCommand
                     });
                 }
             }
 
-            plan.ForSaleDeals.Sort((a, b) =>
-            {
-                long aSav = a.SavingsVsNewBuildMinor ?? long.MinValue;
-                long bSav = b.SavingsVsNewBuildMinor ?? long.MinValue;
-                if (aSav != bSav) return bSav.CompareTo(aSav);
-                return a.PriceMinor.CompareTo(b.PriceMinor);
-            });
+            plan.ForSaleDeals.Sort((a, b) => a.PriceMinor.CompareTo(b.PriceMinor));
 
             plan.ClaimCount = plan.Claims.Count;
             plan.ForSaleCount = plan.ForSaleDeals.Count;
-            plan.BestDealHullRef = plan.ForSaleDeals.Count > 0 ? plan.ForSaleDeals[0].HullRef : string.Empty;
             return plan;
         }
 
@@ -18288,15 +18243,12 @@ namespace TacSim.UI
         public static HullSelfSmeltPlan BuildHullSelfSmeltAdvisor(TacSimTradeAndShipState trade)
         {
             var plan = new HullSelfSmeltPlan();
-            long cash = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
-            plan.CashMinor = cash;
-
             long alloysPrice = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
             long partsPrice = ResolveGoodAskMinorWithRef(trade, "industrial_parts");
             long metalOrePrice = ResolveGoodAskMinorWithRef(trade, "metal_ore");
             long carbonOrePrice = ResolveGoodAskMinorWithRef(trade, "carbon_ore");
 
-            HullSelfSmeltRow bestSavings = null;
+            bool oreIsLess = false;
             HullSelfSmeltRow prospRow = null;
 
             for (int i = 0; i < HullSelfSmeltSpecs.Length; i++)
@@ -18315,8 +18267,6 @@ namespace TacSim.UI
 
                 long finishedBom = sp.AlloysQty * alloysPrice + sp.PartsQty * partsPrice;
                 long rawOreSmelt = metalOreT * metalOrePrice + carbonOreT * carbonOrePrice;
-                long savings = finishedBom - rawOreSmelt;
-                int savingsPct = finishedBom > 0L ? TacSimTradeAndShipState.RoundHalfUpInt((savings * 100.0) / finishedBom) : 0;
 
                 var row = new HullSelfSmeltRow
                 {
@@ -18335,25 +18285,20 @@ namespace TacSim.UI
                     TotalAllWu = allWu,
                     BuyFinishedBomMinor = finishedBom,
                     BuyRawOreSmeltMinor = rawOreSmelt,
-                    SelfSmeltSavingsMinor = savings,
-                    SavingsPct = savingsPct,
-                    AffordableFinished = cash >= finishedBom,
-                    AffordableRawOre = cash >= rawOreSmelt,
                     YardQuoteCommand = $"+yard/quote {sp.HullId}",
                     SmeltMetalsCommand = $"+works/quote metals {metalsBatches}"
                 };
                 plan.Rows.Add(row);
-                if (bestSavings == null || row.SelfSmeltSavingsMinor > bestSavings.SelfSmeltSavingsMinor) bestSavings = row;
+                // Ore that costs as much as the finished goods loses before any fee.
+                if (rawOreSmelt < finishedBom) oreIsLess = true;
                 if (sp.HullId == "tv_prospector") prospRow = row;
             }
 
-            plan.BestSavingsHull = bestSavings;
             plan.BestProspectorRow = prospRow;
-            bool saves = bestSavings != null && bestSavings.SelfSmeltSavingsMinor > 0L;
-            plan.Status = saves ? "smelt_saves" : "buy_finished";
-            plan.StatusLabel = saves ? $"Save up to {bestSavings.SavingsPct}% Smelting" : "Buy Finished BOM";
-            plan.AdvisoryNote = (saves && prospRow != null)
-                ? $"Self-smelting a {prospRow.Label} ({prospRow.ProspectorTripsToMine} rig trips: {prospRow.MetalOreTonnes}t metal + {prospRow.CarbonOreTonnes}t carbon ore) saves {FormatMinorCreditsCompact(prospRow.SelfSmeltSavingsMinor)} ({prospRow.SavingsPct}%) vs finished BOM; Dray saves {FormatMinorCreditsCompact(bestSavings.SelfSmeltSavingsMinor)}."
+            plan.Status = oreIsLess ? "ask_fee" : "buy_finished";
+            plan.StatusLabel = oreIsLess ? "Quote Works Fee" : "Buy Finished BOM";
+            plan.AdvisoryNote = (oreIsLess && prospRow != null)
+                ? $"Self-smelting a {prospRow.Label} takes {prospRow.ProspectorTripsToMine} rig trips: {prospRow.MetalOreTonnes}t metal + {prospRow.CarbonOreTonnes}t carbon ore, {FormatMinorCreditsCompact(prospRow.BuyRawOreSmeltMinor)} {BeforeWorksFee} on {prospRow.TotalWorksWu} WU. The finished goods cost {FormatMinorCreditsCompact(prospRow.BuyFinishedBomMinor)}."
                 : "Finished alloys and industrial parts currently trade below raw ore smelting cost — buy finished BOM directly.";
             return plan;
         }
@@ -18461,25 +18406,25 @@ namespace TacSim.UI
                     if (topCraft == null && r.StowedCraftableBatches > 0) topCraft = r;
                 }
             }
-            plan.ProfitableCount = profCnt;
+            plan.AboveInputCount = profCnt;
             plan.TopRecipe = topRec;
             plan.TopCraftableNow = topCraft;
 
             if (topCraft != null)
             {
-                plan.Status = "profitable_ready";
-                plan.StatusLabel = $"{topCraft.RecipeId} (+{FormatMinorCreditsCompact(topCraft.NetMinorPerWorkUnit)}/WU)";
-                plan.AdvisoryNote = $"Highest on-hand slot yield: {topCraft.Label} ({topCraft.StowedCraftableBatches} batch(es) ready, +{FormatMinorCreditsCompact(topCraft.NetMarginMinor)}/batch, +{FormatMinorCreditsCompact(topCraft.NetMinorPerWorkUnit)}/WU).";
+                plan.Status = "inputs_ready";
+                plan.StatusLabel = $"{topCraft.RecipeId} ({FormatMinorCreditsCompact(topCraft.NetMinorPerWorkUnit)}/WU {BeforeWorksFee})";
+                plan.AdvisoryNote = $"Highest on-hand slot yield: {topCraft.Label} ({topCraft.StowedCraftableBatches} batch(es) ready): {FormatMinorCreditsCompact(topCraft.NetMarginMinor)}/batch, {FormatMinorCreditsCompact(topCraft.NetMinorPerWorkUnit)}/WU {BeforeWorksFee}. The quote has the fee.";
             }
             else if (topRec != null)
             {
-                plan.Status = "profitable_buy_inputs";
-                plan.StatusLabel = $"Top {topRec.RecipeId} (+{FormatMinorCreditsCompact(topRec.NetMinorPerWorkUnit)}/WU)";
-                plan.AdvisoryNote = $"Best workshop cr/WU: {topRec.Label} (+{FormatMinorCreditsCompact(topRec.NetMarginMinor)}/batch across {topRec.WorkUnits} WU = +{FormatMinorCreditsCompact(topRec.NetMinorPerWorkUnit)}/WU; output @ {topRec.BestOutputPortName}).";
+                plan.Status = "buy_inputs";
+                plan.StatusLabel = $"Top {topRec.RecipeId} ({FormatMinorCreditsCompact(topRec.NetMinorPerWorkUnit)}/WU {BeforeWorksFee})";
+                plan.AdvisoryNote = $"Best workshop cr/WU: {topRec.Label} ({FormatMinorCreditsCompact(topRec.NetMarginMinor)}/batch across {topRec.WorkUnits} WU = {FormatMinorCreditsCompact(topRec.NetMinorPerWorkUnit)}/WU {BeforeWorksFee}; output @ {topRec.BestOutputPortName}). The quote has the fee.";
             }
             else
             {
-                plan.Status = "unprofitable";
+                plan.Status = "below_input_cost";
                 plan.StatusLabel = "Negative Margins";
                 plan.AdvisoryNote = "No Works recipes show positive spread over current input costs — hold ore or check another port.";
             }
@@ -18600,21 +18545,21 @@ namespace TacSim.UI
                     if (topCraft == null && r.StowedCraftableBatches > 0) topCraft = r;
                 }
             }
-            plan.ProfitableCount = profCnt;
+            plan.AboveInputCount = profCnt;
             plan.TopBuybackModule = topMod;
             plan.TopCraftableNow = topCraft;
 
             if (topCraft != null)
             {
-                plan.Status = "craft_ready";
-                plan.StatusLabel = $"Craft {topCraft.RecipeId} (+{FormatMinorCreditsCompact(topCraft.MarginPerWuMinor)}/WU)";
-                plan.AdvisoryNote = $"Ready to craft {topCraft.Label}: inputs {FormatMinorCreditsCompact(topCraft.InputCostMinor)} -> Dockmaster floor {FormatMinorCreditsCompact(topCraft.DockmasterBuybackUnitMinor * topCraft.OutputQty)} (+{FormatMinorCreditsCompact(topCraft.BatchBuybackMarginMinor)}).";
+                plan.Status = "inputs_ready";
+                plan.StatusLabel = $"{topCraft.RecipeId} ({FormatMinorCreditsCompact(topCraft.MarginPerWuMinor)}/WU {BeforeWorksFee})";
+                plan.AdvisoryNote = $"The inputs of {topCraft.Label} are here: {FormatMinorCreditsCompact(topCraft.InputCostMinor)} -> Dockmaster floor {FormatMinorCreditsCompact(topCraft.DockmasterBuybackUnitMinor * topCraft.OutputQty)}, a difference of {FormatMinorCreditsCompact(topCraft.BatchBuybackMarginMinor)} {BeforeWorksFee}. The quote has the fee.";
             }
             else if (topMod != null)
             {
-                plan.Status = "craft_profitable";
-                plan.StatusLabel = $"Top {topMod.RecipeId} (+{FormatMinorCreditsCompact(topMod.MarginPerWuMinor)}/WU)";
-                plan.AdvisoryNote = $"Highest-yield refit part: {topMod.Label} ({FormatMinorCreditsCompact(topMod.UnitCraftCostMinor)}/ea craft vs {FormatMinorCreditsCompact(topMod.RetailPartValueMinor)} retail, +{FormatMinorCreditsCompact(topMod.MarginPerWuMinor)}/WU at Dockmaster floor).";
+                plan.Status = "buy_inputs";
+                plan.StatusLabel = $"Top {topMod.RecipeId} ({FormatMinorCreditsCompact(topMod.MarginPerWuMinor)}/WU {BeforeWorksFee})";
+                plan.AdvisoryNote = $"Highest-yield refit part: {topMod.Label} ({FormatMinorCreditsCompact(topMod.UnitCraftCostMinor)}/ea of inputs vs {FormatMinorCreditsCompact(topMod.RetailPartValueMinor)} retail, {FormatMinorCreditsCompact(topMod.MarginPerWuMinor)}/WU at Dockmaster floor {BeforeWorksFee}). The quote has the fee.";
             }
             else
             {
@@ -18884,8 +18829,8 @@ namespace TacSim.UI
             int craftPairs = Math.Min(stBlanks, stBoards / 2);
 
             string status = "buy_inputs";
-            string statusLabel = $"Blank +{FormatMinorCreditsCompact(blankMargin)}";
-            string note = $"Relay blank BOM: 2 alloys + 1 board = {FormatMinorCreditsCompact(blankIn)} vs {FormatMinorCreditsCompact(blankMarket)} market (+{FormatMinorCreditsCompact(perWu)}/WU); full entangled pair chain costs {FormatMinorCreditsCompact(pairChainIn)} (168 WU).";
+            string statusLabel = $"Blank {FormatMinorCreditsCompact(blankMargin)} {BeforeWorksFee}";
+            string note = $"Relay blank BOM: 2 alloys + 1 board = {FormatMinorCreditsCompact(blankIn)} vs {FormatMinorCreditsCompact(blankMarket)} market ({FormatMinorCreditsCompact(perWu)}/WU {BeforeWorksFee}); the inputs of a full entangled pair chain cost {FormatMinorCreditsCompact(pairChainIn)} (168 WU).";
 
             if (blankMargin <= 0L)
             {
@@ -18897,7 +18842,7 @@ namespace TacSim.UI
             {
                 status = "ready_to_craft";
                 statusLabel = craftPairs > 0 ? $"{craftPairs} Pair(s) Ready" : $"{craftBlanks} Blank(s) Ready";
-                note = $"Stowed stock covers {craftBlanks} relay blank(s) and {craftPairs} entangled pair(s) (+{FormatMinorCreditsCompact(blankMargin)}/blank) — check entanglement facilities via @facility/list.";
+                note = $"Stowed stock covers {craftBlanks} relay blank(s) and {craftPairs} entangled pair(s) ({FormatMinorCreditsCompact(blankMargin)}/blank {BeforeWorksFee}) — check entanglement facilities via @facility/list.";
             }
 
             return new RelayManufacturingPlan
@@ -18932,16 +18877,9 @@ namespace TacSim.UI
 
         public static RigLeaseVsBuildPlan BuildRigLeaseVsBuildAdvisor(TacSimTradeAndShipState trade)
         {
-            var plan = new RigLeaseVsBuildPlan
-            {
-                CashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L
-            };
+            var plan = new RigLeaseVsBuildPlan();
             long alloysPrice = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
             long partsPrice = ResolveGoodAskMinorWithRef(trade, "industrial_parts");
-            long metalOrePrice = ResolveGoodAskMinorWithRef(trade, "metal_ore");
-            long carbonOrePrice = ResolveGoodAskMinorWithRef(trade, "carbon_ore");
-
-            RigLeaseVsBuildRow bestWin = null;
             RigLeaseVsBuildRow prosp = null;
 
             for (int i = 0; i < LeasableRigSpecs.Length; i++)
@@ -18949,28 +18887,6 @@ namespace TacSim.UI
                 var sp = LeasableRigSpecs[i];
                 long upfront = sp.LeaseFeeMinor + sp.DepositMinor;
                 long finishedBom = sp.AlloysQty * alloysPrice + sp.PartsQty * partsPrice;
-                int fitBatches = (sp.PartsQty + 4) / 5;
-                int alloyBatches = (sp.AlloysQty + fitBatches * 5 + 3) / 4;
-                int metalsBatches = (alloyBatches * 5 + 3) / 4;
-                long rawSmelt = metalsBatches * 10L * metalOrePrice + fitBatches * carbonOrePrice;
-
-                int beFinished = Math.Max(1, (int)((finishedBom + sp.LeaseFeeMinor - 1L) / Math.Max(1L, sp.LeaseFeeMinor)));
-                int beRaw = Math.Max(1, (int)((rawSmelt + sp.LeaseFeeMinor - 1L) / Math.Max(1L, sp.LeaseFeeMinor)));
-                long cashSaved = upfront - finishedBom;
-
-                string verdict = "lease_faster";
-                string verdictLabel = $"Lease ({beFinished} terms BE)";
-                if (finishedBom < upfront)
-                {
-                    verdict = "build_cheaper_upfront";
-                    verdictLabel = $"Build Saves {FormatMinorCreditsCompact(cashSaved)} Cash";
-                }
-                else if (rawSmelt < upfront)
-                {
-                    verdict = "build_smelt_wins";
-                    verdictLabel = $"Smelt ({beRaw} term BE)";
-                }
-
                 var row = new RigLeaseVsBuildRow
                 {
                     HullId = sp.HullId,
@@ -18979,30 +18895,18 @@ namespace TacSim.UI
                     DepositMinor = sp.DepositMinor,
                     LeaseUpfrontCashMinor = upfront,
                     BuildFinishedBomMinor = finishedBom,
-                    BuildRawOreSmeltMinor = rawSmelt,
-                    BreakEvenTermsFinished = beFinished,
-                    BreakEvenTermsRawSmelt = beRaw,
-                    UpfrontCashSavedByBuildingMinor = cashSaved,
-                    Verdict = verdict,
-                    VerdictLabel = verdictLabel,
                     LeasePreviewCommand = string.IsNullOrEmpty(sp.LeaseWord) ? "+tv/lease" : $"+tv/lease {sp.LeaseWord}",
                     YardQuoteCommand = $"+yard/quote {sp.HullId}"
                 };
                 plan.Rows.Add(row);
-                if (bestWin == null || row.UpfrontCashSavedByBuildingMinor > bestWin.UpfrontCashSavedByBuildingMinor) bestWin = row;
                 if (sp.HullId == "tv_prospector") prosp = row;
             }
 
-            plan.BestBuildWin = bestWin;
             plan.ProspectorRow = prosp;
-            bool buildBeats = bestWin != null && bestWin.UpfrontCashSavedByBuildingMinor > 0L;
-            plan.Status = buildBeats ? "build_beats_lease" : "lease_competitive";
-            plan.StatusLabel = (buildBeats && prosp != null)
-                ? $"Build Frees {FormatMinorCreditsCompact(prosp.UpfrontCashSavedByBuildingMinor)} Dep"
-                : "Lease Competitive";
-            plan.AdvisoryNote = (buildBeats && prosp != null && bestWin != null)
-                ? $"Building a {prosp.Label} ({FormatMinorCreditsCompact(prosp.BuildFinishedBomMinor)} BOM) takes less cash than leasing ({FormatMinorCreditsCompact(prosp.LeaseUpfrontCashMinor)} incl. 5,000cr deposit; {prosp.BreakEvenTermsFinished}-term fee payback); {bestWin.Label} frees {FormatMinorCreditsCompact(bestWin.UpfrontCashSavedByBuildingMinor)}."
-                : "Leasing preserves upfront cash over buying finished BOM at current exchange prices.";
+            plan.StatusLabel = "Compare Both Quotes";
+            plan.AdvisoryNote = prosp != null
+                ? $"Leasing a {prosp.Label} takes {FormatMinorCreditsCompact(prosp.LeaseUpfrontCashMinor)}, of which {FormatMinorCreditsCompact(prosp.DepositMinor)} is a deposit. Building one takes {FormatMinorCreditsCompact(prosp.BuildFinishedBomMinor)} of {BulkMaterialsOnly}. BUILD Q has the whole bill."
+                : "Preview the lease and quote the build to compare them.";
             return plan;
         }
 
@@ -19782,7 +19686,7 @@ namespace TacSim.UI
                 else if (!string.IsNullOrEmpty(spec.WorksRecipeId) && refinePremPerOre > 0L)
                 {
                     verdict = "refine_beats_bid";
-                    verdictLabel = $"Works +{FormatMinorCreditsCompact(refinePremPerOre)}/t";
+                    verdictLabel = $"Works {FormatMinorCreditsCompact(refinePremPerOre)}/t {BeforeWorksFee}";
                 }
 
                 plan.Rows.Add(new VendorOreIntakeRow
@@ -19852,8 +19756,8 @@ namespace TacSim.UI
             else if (top != null && top.Verdict == "refine_beats_bid")
             {
                 plan.Status = "intake_open";
-                plan.StatusLabel = $"Works +{FormatMinorCreditsCompact(top.RefinePremiumPerOreMinor)}/t";
-                plan.AdvisoryNote = $"All ore bids are open, and Works refining {top.OreSlug} -> {top.WorksRecipeId} yields +{FormatMinorCreditsCompact(top.RefinePremiumPerOreMinor)}/t over raw Exchange bids.";
+                plan.StatusLabel = $"Works {FormatMinorCreditsCompact(top.RefinePremiumPerOreMinor)}/t {BeforeWorksFee}";
+                plan.AdvisoryNote = $"All ore bids are open, and Works refining {top.OreSlug} -> {top.WorksRecipeId} yields {FormatMinorCreditsCompact(top.RefinePremiumPerOreMinor)}/t over raw Exchange bids {BeforeWorksFee}.";
             }
             else
             {
@@ -20000,8 +19904,6 @@ namespace TacSim.UI
                 long unitAsk = ResolveOrdnanceAsk(r.Slug, r.RefMinor);
                 long fc = r.FullUnits * unitAsk;
                 long mc = miss * unitAsk;
-                long batchMkt = r.BatchUnits * unitAsk;
-                long batchSav = Math.Max(0L, batchMkt - sharedBatchInputMinor);
 
                 fullCost += fc;
                 missCost += mc;
@@ -20020,8 +19922,6 @@ namespace TacSim.UI
                     WorksBatchUnits = r.BatchUnits,
                     WorksBatchWu = r.Wu,
                     WorksBatchInputMinor = sharedBatchInputMinor,
-                    WorksBatchMarketValueMinor = batchMkt,
-                    WorksBatchSavingsMinor = batchSav,
                     BuyPreviewCommand = miss > 0 ? $"+market/buy {r.Slug} {miss}" : string.Empty,
                     WorksQuoteCommand = $"+works/quote {r.Slug}"
                 });
@@ -20054,7 +19954,7 @@ namespace TacSim.UI
             {
                 plan.Status = "restock_needed";
                 plan.StatusLabel = $"Restock {FormatMinorCreditsCompact(missCost)} ({covPct}%)";
-                plan.AdvisoryNote = $"{fit.Label} missing {topMissing.MissingUnits} {topMissing.GoodSlug} ({FormatMinorCreditsCompact(missCost)} to buy full reload; Works batch of {topMissing.WorksBatchUnits} inputs {FormatMinorCreditsCompact(topMissing.WorksBatchInputMinor)} saving {FormatMinorCreditsCompact(topMissing.WorksBatchSavingsMinor)}). {screenAdv}";
+                plan.AdvisoryNote = $"{fit.Label} missing {topMissing.MissingUnits} {topMissing.GoodSlug} ({FormatMinorCreditsCompact(missCost)} to buy full reload; Works batch of {topMissing.WorksBatchUnits} inputs {FormatMinorCreditsCompact(topMissing.WorksBatchInputMinor)}, {BeforeWorksFee}). {screenAdv}";
             }
             else if (!fit.ScreenStopsLoneSalvoDefault)
             {
@@ -20331,12 +20231,12 @@ namespace TacSim.UI
             plan.TopPlantCraftRow = top;
             plan.CraftableNowCount = craftableNow;
             plan.TopPlantQuoteCommand = top != null ? top.WorksQuoteCommand : "+works/quote plant_light";
-            plan.Status = craftableNow > 0 ? "craft_ready_now" : "craft_beats_retail";
+            plan.Status = craftableNow > 0 ? "inputs_ready" : "buy_inputs";
             plan.StatusLabel = craftableNow > 0
-                ? $"{craftableNow}/4 Plants Ready Now"
-                : $"Top Save {FormatMinorCreditsCompact(top?.SavingsPerWuMinor ?? 0L)}/WU";
+                ? $"Inputs Stowed for {craftableNow}/4 Plants"
+                : $"Top {FormatMinorCreditsCompact(top?.SavingsPerWuMinor ?? 0L)}/WU {BeforeWorksFee}";
             plan.AdvisoryNote = top != null
-                ? $"Best plant craft ROI: {top.Label} ({FormatMinorCreditsCompact(top.BatchInputCostMinor)} inputs -> {top.OutputUnits}x {FormatMinorCreditsCompact(top.UnitRetailMinor)} retail, +{FormatMinorCreditsCompact(top.SavingsPerWuMinor)}/WU). Cores: Class I 1.5k ops / Class II 3k ops / Class III 4.5k ops (mind license caps effective tier)."
+                ? $"Top plant by work unit: {top.Label} ({FormatMinorCreditsCompact(top.BatchInputCostMinor)} inputs -> {top.OutputUnits}x {FormatMinorCreditsCompact(top.UnitRetailMinor)} retail, {FormatMinorCreditsCompact(top.SavingsPerWuMinor)}/WU {BeforeWorksFee}). Cores: Class I 1.5k ops / Class II 3k ops / Class III 4.5k ops (mind license caps effective tier)."
                 : "Compare buildable power plants against retail spares and match mind license rating to Class I-III compute cores.";
 
             return plan;
@@ -21206,38 +21106,24 @@ namespace TacSim.UI
 
         public static RelayServiceTariffPlan BuildRelayServiceTariffAdvisor(TacSimTradeAndShipState trade)
         {
-            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
             long alloysAsk = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
             long boardsAsk = ResolveGoodAskMinorWithRef(trade, "instrument_boards");
             long pairBom = 2L * alloysAsk + boardsAsk;
-
-            int sovDays = (int)Math.Ceiling(pairBom / (double)RelayBillingSovereignDailyMinor);
-            int prioDays = (int)Math.Ceiling(pairBom / (double)RelayBillingPriorityDailyMinor);
-            int stdDays = (int)Math.Ceiling(pairBom / (double)RelayBillingStandardDailyMinor);
-            int retailDispatches = (int)Math.Ceiling(pairBom / (double)RelayRetailPriorityMinor);
 
             var plan = new RelayServiceTariffPlan
             {
                 PairInputBomMinor = pairBom,
                 RetailStandardMinor = RelayRetailStandardMinor,
                 RetailPriorityMinor = RelayRetailPriorityMinor,
-                RetailPriorityDispatchesToPayback = retailDispatches,
-                SovereignPaybackDays = sovDays,
-                PriorityPaybackDays = prioDays,
-                StandardPaybackDays = stdDays,
-                GovernmentAnchorCount = 4,
-                CashCoversPairBom = cashMinor >= pairBom
+                GovernmentAnchorCount = 4
             };
 
-            plan.Tiers.Add(new RelayTariffTierRow { TierId = "sovereign", Label = "Sovereign Institutional (500cr/d)", DailyRevenueMinor = RelayBillingSovereignDailyMinor, PaybackIcDays = sovDays });
-            plan.Tiers.Add(new RelayTariffTierRow { TierId = "priority", Label = "Priority Subscription (100cr/d)", DailyRevenueMinor = RelayBillingPriorityDailyMinor, PaybackIcDays = prioDays });
-            plan.Tiers.Add(new RelayTariffTierRow { TierId = "standard", Label = "Standard Subscription (25cr/d)", DailyRevenueMinor = RelayBillingStandardDailyMinor, PaybackIcDays = stdDays });
+            plan.Tiers.Add(new RelayTariffTierRow { TierId = "sovereign", Label = "Sovereign Institutional (500cr/d)", DailyRevenueMinor = RelayBillingSovereignDailyMinor });
+            plan.Tiers.Add(new RelayTariffTierRow { TierId = "priority", Label = "Priority Subscription (100cr/d)", DailyRevenueMinor = RelayBillingPriorityDailyMinor });
+            plan.Tiers.Add(new RelayTariffTierRow { TierId = "standard", Label = "Standard Subscription (25cr/d)", DailyRevenueMinor = RelayBillingStandardDailyMinor });
 
-            plan.Status = plan.CashCoversPairBom ? "pair_bom_funded" : "build_capital";
-            plan.StatusLabel = plan.CashCoversPairBom
-                ? $"Sovereign ROI {sovDays}d · Priority {prioDays}d"
-                : $"Pair BOM {FormatMinorCreditsCompact(pairBom)}";
-            plan.AdvisoryNote = $"Relay pair BOM {FormatMinorCreditsCompact(pairBom)} pays back in {sovDays} IC days on 1 Sovereign anchor (500cr/d), {prioDays}d on Priority (100cr/d), {stdDays}d on Standard (25cr/d), or {retailDispatches} retail Priority dispatches (5cr/msg; 4 institutional government ports).";
+            plan.StatusLabel = $"Pair BOM {FormatMinorCreditsCompact(pairBom)}, {BeforeWorksFee}";
+            plan.AdvisoryNote = $"Relay pair BOM {FormatMinorCreditsCompact(pairBom)} {BeforeWorksFee}. A Sovereign anchor pays 500cr/d, Priority 100cr/d, Standard 25cr/d, and a retail Priority dispatch 5cr/msg (4 institutional government ports).";
 
             return plan;
         }
@@ -21919,11 +21805,11 @@ namespace TacSim.UI
             plan.QuoteWorksCommand = $"+works/quote {bestCraft.WorksRecipeId}";
 
             bool lineCovered = lineRow != null && lineRow.StowedCoversFullLoad;
-            plan.Status = lineCovered ? "stowed_ready" : "works_craft_saves";
+            plan.Status = lineCovered ? "stowed_ready" : "restock";
             plan.StatusLabel = lineCovered
                 ? $"Stowed Ready ({totalStowed}u)"
-                : $"Works Saves {FormatMinorCreditsCompact(Math.Max(0L, bestCraft.BatchSavingsMinor))}/Batch";
-            plan.AdvisoryNote = $"Full ammo loads at market: Scout {FormatMinorCreditsCompact(plan.ScoutFullLoadMarketMinor)}, Line Tank {FormatMinorCreditsCompact(plan.LineTankFullLoadMarketMinor)}, Heavy Tank {FormatMinorCreditsCompact(plan.HeavyTankFullLoadMarketMinor)} (Laser Tank 500cr coax only). Crafting {bestCraft.WorksRecipeId} at Works costs ~{FormatMinorCreditsCompact(worksBatchBom)} BOM vs {FormatMinorCreditsCompact(bestCraft.MarketBatchValueMinor)} market ({FormatMinorCreditsCompact(Math.Max(0L, bestCraft.BatchSavingsMinor))} savings/batch).";
+                : $"Batch Inputs {FormatMinorCreditsCompact(worksBatchBom)}, {BeforeWorksFee}";
+            plan.AdvisoryNote = $"Full ammo loads at market: Scout {FormatMinorCreditsCompact(plan.ScoutFullLoadMarketMinor)}, Line Tank {FormatMinorCreditsCompact(plan.LineTankFullLoadMarketMinor)}, Heavy Tank {FormatMinorCreditsCompact(plan.HeavyTankFullLoadMarketMinor)} (Laser Tank 500cr coax only). Crafting {bestCraft.WorksRecipeId} at Works takes ~{FormatMinorCreditsCompact(worksBatchBom)} BOM {BeforeWorksFee} vs {FormatMinorCreditsCompact(bestCraft.MarketBatchValueMinor)} market. The quote has the fee.";
 
             return plan;
         }
@@ -22410,8 +22296,8 @@ namespace TacSim.UI
             else
             {
                 plan.Status = "works_pod_margin";
-                plan.StatusLabel = $"{topPod.Label}: {FormatMinorCreditsCompact(topPod.UnitCraftBomMinor)}/Pod BOM";
-                plan.AdvisoryNote = $"Works batch {topPod.WorksRecipeId} yields 10x {topPod.Label} for {FormatMinorCreditsCompact(topPod.BatchBomMinor)} BOM ({FormatMinorCreditsCompact(topPod.UnitCraftBomMinor)}/pod vs {FormatMinorCreditsCompact(topPod.VendorBuybackMinor)} vendor buyback, {FormatMinorCreditsCompact(topPod.RefMinor)} ref). ECM cuts visual 540m -> 81m; ECCM restores 121m.";
+                plan.StatusLabel = $"{topPod.Label}: {FormatMinorCreditsCompact(topPod.UnitCraftBomMinor)}/Pod {BeforeWorksFee}";
+                plan.AdvisoryNote = $"Works batch {topPod.WorksRecipeId} yields 10x {topPod.Label} for {FormatMinorCreditsCompact(topPod.BatchBomMinor)} BOM {BeforeWorksFee} ({FormatMinorCreditsCompact(topPod.UnitCraftBomMinor)}/pod vs {FormatMinorCreditsCompact(topPod.VendorBuybackMinor)} vendor buyback, {FormatMinorCreditsCompact(topPod.RefMinor)} ref). ECM cuts visual 540m -> 81m; ECCM restores 121m.";
             }
 
             return plan;
@@ -22620,7 +22506,6 @@ namespace TacSim.UI
             {
                 var t = WavePZRecoveryTiers[i];
                 long bom = t.YardAlloysQty * alloysAsk + t.YardPartsQty * partsAsk;
-                long entryCost = t.AcquisitionMode == "occator_lease" ? t.LeaseUpfrontMinor : bom;
                 var row = new RecoveryFleetTierRow
                 {
                     Id = t.Id,
@@ -22631,7 +22516,6 @@ namespace TacSim.UI
                     LeaseUpfrontMinor = t.LeaseUpfrontMinor,
                     YardBomMinor = bom,
                     WorkUnits = t.WorkUnits,
-                    AffordableNow = cashMinor >= entryCost,
                     CapabilityNote = t.CapabilityNote
                 };
                 plan.Rows.Add(row);
@@ -22643,43 +22527,25 @@ namespace TacSim.UI
             long wreckerLease = wreckerRow != null ? wreckerRow.LeaseUpfrontMinor : 1120000L;
             long crawlerBom = crawlerRow != null ? crawlerRow.YardBomMinor : 5360000L;
             long lifterBom = lifterRow != null ? lifterRow.YardBomMinor : 23520000L;
-            long fullPairBom = crawlerBom + lifterBom;
-
-            bool coversWrecker = wreckerRow != null && wreckerRow.AffordableNow;
-            bool coversCrawler = crawlerRow != null && crawlerRow.AffordableNow;
-            bool coversPair = cashMinor >= fullPairBom;
+            bool coversWrecker = wreckerRow != null && cashMinor >= wreckerLease;
+            string tychoPair = $"A Stickney Heavy Yard Crawler (400t tow) takes {FormatMinorCreditsCompact(crawlerBom)} and a Lifter (430t/1,600m3 bay) {FormatMinorCreditsCompact(lifterBom)} of {BulkMaterialsOnly}. The yard's quote has the whole bill.";
 
             plan.WreckerLeaseMinor = wreckerLease;
             plan.TychoCrawlerBomMinor = crawlerBom;
             plan.TychoLifterBomMinor = lifterBom;
-            plan.FullTychoPairBomMinor = fullPairBom;
             plan.CashCoversWreckerLease = coversWrecker;
-            plan.CashCoversCrawlerBom = coversCrawler;
-            plan.CashCoversFullTychoPair = coversPair;
 
-            if (coversPair)
-            {
-                plan.Status = "tycho_pair_funded";
-                plan.StatusLabel = $"Tycho Pair Funded ({FormatMinorCreditsCompact(fullPairBom)})";
-                plan.AdvisoryNote = $"Cash covers a complete self-owned Tycho heavy recovery pair at Stickney Heavy Yard: Crawler ({FormatMinorCreditsCompact(crawlerBom)}, 400t tow) + Lifter ({FormatMinorCreditsCompact(lifterBom)}, 430t/1,600m3 bay) = {FormatMinorCreditsCompact(fullPairBom)} BOM.";
-            }
-            else if (coversCrawler)
-            {
-                plan.Status = "crawler_funded";
-                plan.StatusLabel = $"Crawler BOM Funded ({FormatMinorCreditsCompact(crawlerBom)})";
-                plan.AdvisoryNote = $"Cash covers Stickney Heavy Yard Tycho Crawler BOM ({FormatMinorCreditsCompact(crawlerBom)}, 130t dry / 400t tow cap for fueled Dray-Ps) or Occator Wrecker lease ({FormatMinorCreditsCompact(wreckerLease)}, 36t tow for raider Line Tanks).";
-            }
-            else if (coversWrecker)
+            if (coversWrecker)
             {
                 plan.Status = "wrecker_lease_funded";
                 plan.StatusLabel = "Wrecker Lease Funded (36t Tow)";
-                plan.AdvisoryNote = $"Cash covers Occator Wrecker lease ({FormatMinorCreditsCompact(wreckerLease)}, 36t tow — hauls raider 29.9t Line Tanks & fits Dray-P 20t bay beside a 6t Prospector). Heavy hauler lifts need Tycho Mutual house (TMA-LF-01/CR-01) or Crawler ({FormatMinorCreditsCompact(crawlerBom)} BOM).";
+                plan.AdvisoryNote = $"Cash covers Occator Wrecker lease ({FormatMinorCreditsCompact(wreckerLease)}, 36t tow — hauls raider 29.9t Line Tanks & fits Dray-P 20t bay beside a 6t Prospector). Heavy hauler lifts need Tycho Mutual house (TMA-LF-01/CR-01). {tychoPair}";
             }
             else
             {
                 plan.Status = "use_tycho_house";
                 plan.StatusLabel = "Use Tycho Mutual House";
-                plan.AdvisoryNote = $"Hauler casualties (>36t) exceed Occator TVs (Wrecker 36t max = raider Line Tank 29.9t @ 11,200cr lease). Tycho Mutual at Ceres (TMA-LF-01 / TMA-CR-01, 400t crawler tow) handles heavy lifts until you fund Stickney Heavy Yard Crawler ({FormatMinorCreditsCompact(crawlerBom)} BOM) + Lifter ({FormatMinorCreditsCompact(lifterBom)} BOM).";
+                plan.AdvisoryNote = $"Hauler casualties (>36t) exceed Occator TVs (Wrecker 36t max = raider Line Tank 29.9t @ 11,200cr lease). Tycho Mutual at Ceres (TMA-LF-01 / TMA-CR-01, 400t crawler tow) handles heavy lifts. {tychoPair}";
             }
 
             return plan;
@@ -23326,7 +23192,6 @@ namespace TacSim.UI
         public static ShipyardHullCommissionPlan BuildShipyardHullCommissionScheduler(TacSimTradeAndShipState trade)
         {
             string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
-            long cashMinor = trade != null && trade.CreditsMinor > 0L ? trade.CreditsMinor : 0L;
             string yardCap = localPortId == "stickney" ? "heavy" : (localPortId == "ceres" ? "light" : "none");
             int yardSlots = yardCap == "none" ? 0 : 2;
 
@@ -23369,7 +23234,6 @@ namespace TacSim.UI
                 LocalYardSlots = yardSlots,
                 AlloysAskMinor = alloysAsk,
                 PartsAskMinor = partsAsk,
-                CashMinor = cashMinor,
                 HoldAlloysTonnes = holdAlloys,
                 HoldPartsTonnes = holdParts,
                 CheckAlloysDepthCommand = "+market/depth tacsim:structural_alloys",
@@ -23379,8 +23243,7 @@ namespace TacSim.UI
             int lightCnt = 0;
             int heavyCnt = 0;
             int eligibleCnt = 0;
-            int affordableCnt = 0;
-            ShipyardHullCommissionRow bestEligibleAffordable = null;
+            ShipyardHullCommissionRow lastSupplied = null;
             ShipyardHullCommissionRow firstEligible = null;
             ShipyardHullCommissionRow drayRow = null;
             ShipyardHullCommissionRow lifterRow = null;
@@ -23390,7 +23253,6 @@ namespace TacSim.UI
                 var h = WaveQCShipyardHulls[i];
                 long bom = h.AlloysQty * alloysAsk + h.PartsQty * partsAsk;
                 bool eligible = yardCap == "heavy" || (yardCap == "light" && h.YardTier == "light");
-                bool aff = cashMinor >= bom;
                 var row = new ShipyardHullCommissionRow
                 {
                     HullId = h.HullId,
@@ -23402,7 +23264,6 @@ namespace TacSim.UI
                     LeadTimeDaysTenths = (int)Math.Round(h.WorkUnits * 10.0 / 24.0),
                     BomCostMinor = bom,
                     LocalYardEligible = eligible,
-                    Affordable = aff,
                     HoldCanSupply = holdAlloys >= h.AlloysQty && holdParts >= h.PartsQty,
                     QuoteCommand = $"+yard/quote {h.HullId}"
                 };
@@ -23412,9 +23273,8 @@ namespace TacSim.UI
                 {
                     eligibleCnt++;
                     if (firstEligible == null) firstEligible = row;
-                    if (aff) bestEligibleAffordable = row;
+                    if (row.HoldCanSupply) lastSupplied = row;
                 }
-                if (aff) affordableCnt++;
                 if (h.HullId == "dray") drayRow = row;
                 if (h.HullId == "tycho_lifter") lifterRow = row;
             }
@@ -23422,29 +23282,29 @@ namespace TacSim.UI
             plan.LightHullCount = lightCnt;
             plan.HeavyHullCount = heavyCnt;
             plan.EligibleHereCount = eligibleCnt;
-            plan.AffordableCount = affordableCnt;
 
-            var chosen = bestEligibleAffordable ?? firstEligible ?? plan.Rows[1];
+            // The hull whose bulk goods are in the hold, else the first that the yard here builds.
+            var chosen = lastSupplied ?? firstEligible ?? plan.Rows[1];
             plan.RecommendedHullId = chosen.HullId;
             plan.QuoteBestHullCommand = $"+yard/quote {chosen.HullId}";
 
             if (yardCap == "heavy")
             {
                 plan.Status = "heavy_yard_ready";
-                plan.StatusLabel = $"Heavy Yard (2 Slots) · {affordableCnt}/{plan.Rows.Count} Affordable";
-                plan.AdvisoryNote = $"Stickney Heavy Yard (2 public slots) builds all {plan.Rows.Count} hulls: TVs/Scout/Line Tanks 2d, Heavy/Bipeds 3d, Crawler 7d, Dray 12d ({FormatMinorCreditsCompact(drayRow.BomCostMinor)}), Lifter 30d ({FormatMinorCreditsCompact(lifterRow.BomCostMinor)}). Hold: {holdAlloys}t alloys, {holdParts}t parts.";
+                plan.StatusLabel = $"Heavy Yard (2 Slots) · {eligibleCnt} Eligible Here";
+                plan.AdvisoryNote = $"Stickney Heavy Yard (2 public slots) builds all {plan.Rows.Count} hulls: TVs/Scout/Line Tanks 2d, Heavy/Bipeds 3d, Crawler 7d, Dray 12d ({FormatMinorCreditsCompact(drayRow.BomCostMinor)}), Lifter 30d ({FormatMinorCreditsCompact(lifterRow.BomCostMinor)}). Prices are {BulkMaterialsOnly}. Hold: {holdAlloys}t alloys, {holdParts}t parts.";
             }
             else if (yardCap == "light")
             {
                 plan.Status = "light_yard_only";
                 plan.StatusLabel = $"Light Yard (2 Slots) · {eligibleCnt} Eligible Here";
-                plan.AdvisoryNote = $"Ceres Freeport Works (2 slots) lays up {lightCnt} Light hulls (TVs 48 WU / 2d; Dray/Dray-P 288 WU / 12d at {FormatMinorCreditsCompact(drayRow.BomCostMinor)} BOM). {heavyCnt} combat/heavy hulls require Stickney Heavy Yard. Hold: {holdAlloys}t alloys, {holdParts}t parts.";
+                plan.AdvisoryNote = $"Ceres Freeport Works (2 slots) lays up {lightCnt} Light hulls (TVs 48 WU / 2d; Dray/Dray-P 288 WU / 12d at {FormatMinorCreditsCompact(drayRow.BomCostMinor)} of {BulkMaterialsOnly}). {heavyCnt} combat/heavy hulls require Stickney Heavy Yard. Hold: {holdAlloys}t alloys, {holdParts}t parts.";
             }
             else
             {
                 plan.Status = "no_local_yard";
                 plan.StatusLabel = "No Public Yard · Sail Ceres/Stickney";
-                plan.AdvisoryNote = $"No public shipyard at this port. Ceres builds 6 Light hulls (TVs 2d, Dray 12d / {FormatMinorCreditsCompact(drayRow.BomCostMinor)} BOM); Stickney Heavy Yard unlocks all {plan.Rows.Count} classes including armor, walkers (3d), Crawler (7d) & Lifter (30d / {FormatMinorCreditsCompact(lifterRow.BomCostMinor)} BOM).";
+                plan.AdvisoryNote = $"No public shipyard at this port. Ceres builds 6 Light hulls (TVs 2d, Dray 12d / {FormatMinorCreditsCompact(drayRow.BomCostMinor)}); Stickney Heavy Yard unlocks all {plan.Rows.Count} classes including armor, walkers (3d), Crawler (7d) & Lifter (30d / {FormatMinorCreditsCompact(lifterRow.BomCostMinor)}). Prices are {BulkMaterialsOnly}.";
             }
 
             return plan;
@@ -23463,8 +23323,6 @@ namespace TacSim.UI
 
         public static GroundWeaponMountCraftPlan BuildGroundWeaponMountCraftAdvisor(TacSimTradeAndShipState trade)
         {
-            long cashMinor = trade != null && trade.CreditsMinor > 0L ? trade.CreditsMinor : 0L;
-
             long ResolveAsk(string slug, long fallback)
             {
                 long? best = null;
@@ -23490,7 +23348,6 @@ namespace TacSim.UI
                 AlloysAskMinor = alloysAsk,
                 PartsAskMinor = partsAsk,
                 BoardsAskMinor = boardsAsk,
-                CashMinor = cashMinor,
                 BeamArmorMultiplierPct = 20,
                 BeamInternalMultiplierPct = 100,
                 LaserHeatPerShot = 20,
@@ -23506,8 +23363,8 @@ namespace TacSim.UI
                 var m = WaveQDWeaponMounts[i];
                 long bom = m.AlloysQty * alloysAsk + m.PartsQty * partsAsk + m.BoardsQty * boardsAsk;
                 long batchBid = PortPartSaleMinor(trade, m.PartId, m.VendorBuybackMinor, m.OutputQty, out long unitBid, out int sellableQty);
-                long batchNet = batchBid - bom;
-                long profitPerWu = (long)Math.Round(batchNet / (double)m.WorkUnits);
+                long overInputs = batchBid - bom;
+                long perWu = (long)Math.Round(overInputs / (double)m.WorkUnits);
                 var row = new WeaponMountCraftRow
                 {
                     RecipeId = m.RecipeId,
@@ -23520,27 +23377,25 @@ namespace TacSim.UI
                     BuybackUnitMinor = unitBid,
                     SellableQty = sellableQty,
                     BatchBuybackMinor = batchBid,
-                    BatchNetProfitMinor = batchNet,
-                    ProfitPerWuMinor = profitPerWu,
+                    BatchOverInputsMinor = overInputs,
+                    OverInputsPerWuMinor = perWu,
                     CycleMs = m.CycleMs,
                     DamagePerVolley = m.DamagePerVolley,
                     LoadRounds = m.LoadRounds,
-                    Affordable = cashMinor >= bom,
                     RoleSummary = m.RoleSummary,
                     QuoteCommand = $"+works/quote {m.RecipeId}"
                 };
                 plan.Rows.Add(row);
-                if (bestWu == null || row.ProfitPerWuMinor > bestWu.ProfitPerWuMinor) bestWu = row;
-                if (bestNet == null || row.BatchNetProfitMinor > bestNet.BatchNetProfitMinor) bestNet = row;
+                if (bestWu == null || row.OverInputsPerWuMinor > bestWu.OverInputsPerWuMinor) bestWu = row;
+                if (bestNet == null || row.BatchOverInputsMinor > bestNet.BatchOverInputsMinor) bestNet = row;
             }
 
-            plan.BestProfitPerWuRecipeId = bestWu.RecipeId;
-            plan.BestProfitPerWuMinor = bestWu.ProfitPerWuMinor;
-            plan.HighestBatchNetRecipeId = bestNet.RecipeId;
-            plan.HighestBatchNetMinor = bestNet.BatchNetProfitMinor;
-            plan.Status = bestWu.Affordable ? "works_profit_ready" : "low_cash_advisory";
-            plan.StatusLabel = $"Top Works Yield: {bestWu.RecipeId} ({FormatMinorCreditsCompact(bestWu.ProfitPerWuMinor)}/WU)";
-            plan.AdvisoryNote = $"Best Works yield: {bestWu.Label} ({FormatMinorCreditsCompact(bestWu.BomCostMinor)} BOM -> {FormatMinorCreditsCompact(bestWu.BatchBuybackMinor)} buyback, +{FormatMinorCreditsCompact(bestWu.BatchNetProfitMinor)} / {FormatMinorCreditsCompact(bestWu.ProfitPerWuMinor)}/WU; a port buys up to {PartBuybackCap}, refills 1 per IC day). Highest single-unit profit: {bestNet.Label} (+{FormatMinorCreditsCompact(bestNet.BatchNetProfitMinor)}). Beam refit rule: Mk1 laser deals 20% dmg to armor (24) vs 100% (120) to internals (20 heat/60 cap) — pair with 105 mm cannon for armor.";
+            plan.TopPerWuRecipeId = bestWu.RecipeId;
+            plan.TopPerWuMinor = bestWu.OverInputsPerWuMinor;
+            plan.TopBatchRecipeId = bestNet.RecipeId;
+            plan.TopBatchMinor = bestNet.BatchOverInputsMinor;
+            plan.StatusLabel = $"Top Works Yield: {bestWu.RecipeId} ({FormatMinorCreditsCompact(bestWu.OverInputsPerWuMinor)}/WU {BeforeWorksFee})";
+            plan.AdvisoryNote = $"Best Works yield: {bestWu.Label} ({FormatMinorCreditsCompact(bestWu.BomCostMinor)} BOM -> {FormatMinorCreditsCompact(bestWu.BatchBuybackMinor)} buyback: {FormatMinorCreditsCompact(bestWu.BatchOverInputsMinor)} / {FormatMinorCreditsCompact(bestWu.OverInputsPerWuMinor)}/WU {BeforeWorksFee}; a port buys up to {PartBuybackCap}, refills 1 per IC day). Highest batch: {bestNet.Label} ({FormatMinorCreditsCompact(bestNet.BatchOverInputsMinor)} {BeforeWorksFee}). Beam refit rule: Mk1 laser deals 20% dmg to armor (24) vs 100% (120) to internals (20 heat/60 cap) — pair with 105 mm cannon for armor.";
             plan.QuoteTopMarginCommand = $"+works/quote {bestWu.RecipeId}";
             return plan;
         }
@@ -23725,8 +23580,6 @@ namespace TacSim.UI
             const long stdDay = 2500L;
             const long prioDay = 10000L;
             const long sovDay = 50000L;
-            int paybackPrio = (int)Math.Ceiling(totalBom / (double)prioDay);
-            int paybackSov = (int)Math.Ceiling(totalBom / (double)sovDay);
 
             var plan = new TwoStageRelayChainPlan
             {
@@ -23745,15 +23598,13 @@ namespace TacSim.UI
                 RetailStandardDayMinor = stdDay,
                 RetailPriorityDayMinor = prioDay,
                 RetailSovereignDayMinor = sovDay,
-                PaybackDaysVsPriority = paybackPrio,
-                PaybackDaysVsSovereign = paybackSov,
                 TrunkCount = 4,
                 TitanHasPublicRelay = false,
                 Status = atLuna ? "luna_foundry_ready" : "remote_port_advisory",
                 StatusLabel = atLuna
-                    ? $"Luna Foundry On-Site · {FormatMinorCreditsCompact(totalBom)} / 7.0d"
-                    : $"Luna Only · {FormatMinorCreditsCompact(totalBom)} (Payback {paybackPrio}d Priority)",
-                AdvisoryNote = $"Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank (2 alloys + 1 board, 48 WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+2 boards, 120 WU) = {FormatMinorCreditsCompact(totalBom)} over 168 WU (7.0d IC). Pays back in {paybackPrio}d vs Priority (100cr/d) or {paybackSov}d vs Sovereign (500cr/d). Malapert Exchange runs 4 trunks (1,024 B/s) across 5 nodes; Titan has NO public relay.",
+                    ? $"Luna Foundry On-Site · {FormatMinorCreditsCompact(totalBom)} {BeforeWorksFee} / 7.0d"
+                    : $"Luna Only · {FormatMinorCreditsCompact(totalBom)} {BeforeWorksFee}",
+                AdvisoryNote = $"Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank (2 alloys + 1 board, 48 WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+2 boards, 120 WU) = {FormatMinorCreditsCompact(totalBom)} {BeforeWorksFee} over 168 WU (7.0d IC). Public service costs 100cr/d (Priority) or 500cr/d (Sovereign). Malapert Exchange runs 4 trunks (1,024 B/s) across 5 nodes; Titan has NO public relay.",
                 CheckRelayPairCommand = "+relaypair",
                 CheckRelayStockCommand = TacSimRelayFoundryAndMusterState.RelayStockReadCommand,
                 CheckRelayFleetCommand = "+relayfleet"
@@ -23779,8 +23630,6 @@ namespace TacSim.UI
 
         public static PowerPlantWorksEconomicsPlan BuildPowerPlantWorksAdvisor(TacSimTradeAndShipState trade)
         {
-            long cashMinor = trade != null && trade.CreditsMinor > 0L ? trade.CreditsMinor : 0L;
-
             long ResolveAsk(string slug, long fallback)
             {
                 long? best = null;
@@ -23806,7 +23655,6 @@ namespace TacSim.UI
                 AlloysAskMinor = alloysAsk,
                 PartsAskMinor = partsAsk,
                 CarbonOreAskMinor = carbonAsk,
-                CashMinor = cashMinor,
                 NonBuildablePlantCount = 2,
                 QuoteVehiclePlantCommand = "+works/quote plant_vehicle",
                 CheckBayCommand = "+bay ship"
@@ -23819,8 +23667,8 @@ namespace TacSim.UI
                 var p = WaveQFPowerPlants[i];
                 long bom = p.AlloysQty * alloysAsk + p.PartsQty * partsAsk + p.CarbonOreQty * carbonAsk;
                 long batchBid = PortPartSaleMinor(trade, p.PartId, p.VendorBuybackMinor, p.OutputQty, out long unitBid, out int sellableQty);
-                long batchNet = batchBid - bom;
-                long profitPerWu = (long)Math.Round(batchNet / (double)p.WorkUnits);
+                long overInputs = batchBid - bom;
+                long perWu = (long)Math.Round(overInputs / (double)p.WorkUnits);
                 var row = new PowerPlantWorksRow
                 {
                     RecipeId = p.RecipeId,
@@ -23833,22 +23681,20 @@ namespace TacSim.UI
                     BuybackUnitMinor = unitBid,
                     SellableQty = sellableQty,
                     BatchBuybackMinor = batchBid,
-                    BatchNetProfitMinor = batchNet,
-                    ProfitPerWuMinor = profitPerWu,
-                    Affordable = cashMinor >= bom,
+                    BatchOverInputsMinor = overInputs,
+                    OverInputsPerWuMinor = perWu,
                     FittedHullsSummary = p.FittedHullsSummary,
                     QuoteCommand = $"+works/quote {p.RecipeId}"
                 };
                 plan.Rows.Add(row);
-                if (bestWu == null || row.ProfitPerWuMinor > bestWu.ProfitPerWuMinor) bestWu = row;
+                if (bestWu == null || row.OverInputsPerWuMinor > bestWu.OverInputsPerWuMinor) bestWu = row;
                 if (p.RecipeId == "plant_hauler") haulerRow = row;
             }
 
-            plan.BestProfitPerWuRecipeId = bestWu.RecipeId;
-            plan.BestProfitPerWuMinor = bestWu.ProfitPerWuMinor;
-            plan.Status = bestWu.Affordable ? "works_plant_ready" : "low_cash_advisory";
-            plan.StatusLabel = $"Best Plant Margin: {bestWu.RecipeId} ({FormatMinorCreditsCompact(bestWu.ProfitPerWuMinor)}/WU)";
-            plan.AdvisoryNote = $"Top Works plant: {bestWu.Label} ({FormatMinorCreditsCompact(bestWu.BomCostMinor)} BOM -> {FormatMinorCreditsCompact(bestWu.BatchBuybackMinor)} buyback = +{FormatMinorCreditsCompact(bestWu.BatchNetProfitMinor)} / {FormatMinorCreditsCompact(bestWu.ProfitPerWuMinor)}/WU; a port buys up to {PartBuybackCap}, refills 1 per IC day). Hauler plant ({haulerRow.MassKg / 1000}t, 20d) nets only {FormatMinorCreditsCompact(haulerRow.ProfitPerWuMinor)}/WU — build for refit only. Capital (60t) & Station (8t) plants are non-buildable.";
+            plan.TopPerWuRecipeId = bestWu.RecipeId;
+            plan.TopPerWuMinor = bestWu.OverInputsPerWuMinor;
+            plan.StatusLabel = $"Top Plant: {bestWu.RecipeId} ({FormatMinorCreditsCompact(bestWu.OverInputsPerWuMinor)}/WU {BeforeWorksFee})";
+            plan.AdvisoryNote = $"Top Works plant: {bestWu.Label} ({FormatMinorCreditsCompact(bestWu.BomCostMinor)} BOM -> {FormatMinorCreditsCompact(bestWu.BatchBuybackMinor)} buyback = {FormatMinorCreditsCompact(bestWu.BatchOverInputsMinor)} / {FormatMinorCreditsCompact(bestWu.OverInputsPerWuMinor)}/WU {BeforeWorksFee}; a port buys up to {PartBuybackCap}, refills 1 per IC day). Hauler plant ({haulerRow.MassKg / 1000}t, 20d) comes to only {FormatMinorCreditsCompact(haulerRow.OverInputsPerWuMinor)}/WU {BeforeWorksFee} — build for refit only. Capital (60t) & Station (8t) plants are non-buildable.";
             plan.QuoteTopPlantCommand = $"+works/quote {bestWu.RecipeId}";
             return plan;
         }
@@ -23887,7 +23733,7 @@ namespace TacSim.UI
         {
             ("pd_box", "pd_box", "Point-Defense Rotary Boxes (24x Batch)", 122, 24, 80, 120, 25000L, 8, 12, 32, "500 linked rotary rds/box (80 kg). Batch makes 24 boxes (1,920 kg) — 3 full Dray reloads."),
             ("spinal_round", "spinal_round", "Spinal Gun Rounds (10x Batch)", 122, 10, 120, 150, 60000L, 0, 24, 32, "145-dmg undodgeable-by-PD slug (120 kg). Batch makes 10 rounds; Corvette carries 24, Halcyon 32."),
-            ("torpedo", "torpedo", "Guided Space Torpedoes (2x Salvo)", 168, 2, 400, 600, 400000L, 0, 8, 16, "180-dmg guided strike torpedo (400 kg / 600 L). Batch makes 2 (1 full salvo); 92.4% cheaper via Works.")
+            ("torpedo", "torpedo", "Guided Space Torpedoes (2x Salvo)", 168, 2, 400, 600, 400000L, 0, 8, 16, "180-dmg guided strike torpedo (400 kg / 600 L). Batch makes 2 (1 full salvo).")
         };
 
         public static SpaceOrdnanceWorksPlan BuildSpaceOrdnanceWorksEstimator(TacSimTradeAndShipState trade)
@@ -23919,7 +23765,7 @@ namespace TacSim.UI
                 VolatilesAskMinor = volatilesAsk,
                 SharedBatchBomMinor = sharedBom,
                 Status = "works_ordnance_ready",
-                StatusLabel = $"Works Saves ~90–92% · {FormatMinorCreditsCompact(sharedBom)} BOM",
+                StatusLabel = $"Batch Inputs {FormatMinorCreditsCompact(sharedBom)}, {BeforeWorksFee}",
                 QuotePdBoxCommand = "+works/quote pd_box",
                 QuoteTorpedoCommand = "+works/quote torpedo",
                 CheckBayCommand = "+bay ship"
@@ -23929,9 +23775,7 @@ namespace TacSim.UI
             {
                 var o = WaveQGSpaceOrdnance[i];
                 long batchRef = o.ReferenceMinor * o.OutputQty;
-                long savings = batchRef - sharedBom;
                 long craftedUnit = (long)Math.Round(sharedBom / (double)o.OutputQty);
-                int savingsPct = (int)Math.Round(savings * 100.0 / batchRef);
                 plan.Rows.Add(new SpaceOrdnanceWorksRow
                 {
                     RecipeId = o.RecipeId,
@@ -23943,8 +23787,6 @@ namespace TacSim.UI
                     CraftedUnitMinor = craftedUnit,
                     ReferenceUnitMinor = o.ReferenceMinor,
                     BatchRefValueMinor = batchRef,
-                    BatchSavingsMinor = savings,
-                    SavingsPct = savingsPct,
                     DrayReloadUnits = o.DrayReload,
                     CorvetteReloadUnits = o.CorvetteReload,
                     HalcyonReloadUnits = o.HalcyonReload,
@@ -23967,7 +23809,7 @@ namespace TacSim.UI
                 (long)Math.Round(spRow.CorvetteReloadUnits * (double)sharedBom / spRow.OutputQty) +
                 (long)Math.Round(tpRow.CorvetteReloadUnits * (double)sharedBom / tpRow.OutputQty);
 
-            plan.AdvisoryNote = $"All 3 space ordnance batches share a {FormatMinorCreditsCompact(sharedBom)} BOM (1 alloy + 1 carbon_ore + 1 volatile): pd_box makes 24 boxes ({FormatMinorCreditsCompact(pdRow.BatchRefValueMinor)} ref, 3 full Dray reloads), spinal_round makes 10 ({FormatMinorCreditsCompact(spRow.BatchRefValueMinor)} ref), torpedo makes 2 ({FormatMinorCreditsCompact(tpRow.BatchRefValueMinor)} ref, {tpRow.SavingsPct}% savings). Dray full PD rearm: {FormatMinorCreditsCompact(plan.DrayFullPdVendorMinor)} vendor vs {FormatMinorCreditsCompact(plan.DrayFullPdCraftedMinor)} crafted.";
+            plan.AdvisoryNote = $"All 3 space ordnance batches share a {FormatMinorCreditsCompact(sharedBom)} BOM (1 alloy + 1 carbon_ore + 1 volatile) {BeforeWorksFee}: pd_box makes 24 boxes ({FormatMinorCreditsCompact(pdRow.BatchRefValueMinor)} ref, 3 full Dray reloads), spinal_round makes 10 ({FormatMinorCreditsCompact(spRow.BatchRefValueMinor)} ref), torpedo makes 2 ({FormatMinorCreditsCompact(tpRow.BatchRefValueMinor)} ref). Dray full PD rearm: {FormatMinorCreditsCompact(plan.DrayFullPdVendorMinor)} vendor vs {FormatMinorCreditsCompact(plan.DrayFullPdCraftedMinor)} of inputs. The quote has the fee.";
             return plan;
         }
 
@@ -37793,6 +37635,8 @@ namespace TacSim.UI
         public int TotalCoveredUnits;
         public int ReadinessPct;
         public bool AllStowed;
+        /// <summary>What the readiness and the cost leave out.</summary>
+        public string LeavesOut => IsYard ? TacSimEconomyParsers.BulkMaterialsOnly : TacSimEconomyParsers.BeforeWorksFee;
         public bool AllLocallyBuyable;
         public long? EstimatedShortfallCostMinor;
         public long CreditsMinor;
@@ -37923,7 +37767,6 @@ namespace TacSim.UI
         public int WorksWorkUnits;
         public int WorksBomReadinessPct;
         public long? WorksEstimatedCostMinor;
-        public long? BuyVsCraftSavingsMinor;
         public string Verdict = "unquoted";
         public string VerdictLabel = "Check Works";
         public string FitCommand = string.Empty;
@@ -38001,9 +37844,8 @@ namespace TacSim.UI
         public string BestBuyerPort = string.Empty;
         public int MaxFullHoldTonnes;
         public long FullHoldRawValueMinor;
+        /// <summary>What the refined hold sells for, before the works fee.</summary>
         public long? FullHoldRefinedValueMinor;
-        public long BestFullHoldValueMinor;
-        public bool RecommendRefine;
         public int StowedTonnes;
         public long StowedRawValueMinor;
         public int MatchingDepositCount;
@@ -38137,8 +37979,8 @@ namespace TacSim.UI
         public string CorridorHazardHint = string.Empty;
         public string RefineRecipeId = string.Empty;
         public int RefineBatches;
+        /// <summary>What the refined goods sell for, before the works fee: no part of the best strategy.</summary>
         public long? RefinedValueMinor;
-        public long? RefineUpliftMinor;
         public string BestAction = "hold_no_bid";
         public string BestActionLabel = "No Local Bid";
         public long BestValueMinor;
@@ -38423,10 +38265,7 @@ namespace TacSim.UI
         public string MatchedYardRecipeId = string.Empty;
         public int MatchedYardWorkUnits;
         public long? EstNewBuildMaterialMinor;
-        public long? SavingsVsNewBuildMinor;
         public bool AffordableNow;
-        public string DealVerdict = "unmatched";
-        public string DealLabel = "Market Listing";
         public string PreviewCommand = string.Empty;
         public string BuyCommand = string.Empty;
     }
@@ -38453,7 +38292,6 @@ namespace TacSim.UI
         public int UncontestedFiledCount;
         public int ForSaleCount;
         public int AffordableDealCount;
-        public string BestDealHullRef = string.Empty;
         public string RefreshClaimsCommand = "+salvage";
         public string RefreshForSaleCommand = "+salvage/forsale";
         public List<SalvageClaimActionRow> Claims { get; } = new List<SalvageClaimActionRow>();
@@ -39404,10 +39242,6 @@ namespace TacSim.UI
         public int TotalAllWu;
         public long BuyFinishedBomMinor;
         public long BuyRawOreSmeltMinor;
-        public long SelfSmeltSavingsMinor;
-        public int SavingsPct;
-        public bool AffordableFinished;
-        public bool AffordableRawOre;
         public string YardQuoteCommand = string.Empty;
         public string SmeltMetalsCommand = string.Empty;
     }
@@ -39415,10 +39249,8 @@ namespace TacSim.UI
     public sealed class HullSelfSmeltPlan
     {
         public List<HullSelfSmeltRow> Rows { get; } = new List<HullSelfSmeltRow>();
-        public HullSelfSmeltRow BestSavingsHull;
         public HullSelfSmeltRow BestProspectorRow;
-        public long CashMinor;
-        public string Status = "smelt_saves";
+        public string Status = "buy_finished";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
     }
@@ -39446,8 +39278,9 @@ namespace TacSim.UI
         public List<WorkshopThroughputRow> Rows { get; } = new List<WorkshopThroughputRow>();
         public WorkshopThroughputRow TopRecipe;
         public WorkshopThroughputRow TopCraftableNow;
-        public int ProfitableCount;
-        public string Status = "unprofitable";
+        /// <summary>Recipes whose output sells for more than their inputs, before the works fee.</summary>
+        public int AboveInputCount;
+        public string Status = "below_input_cost";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
     }
@@ -39478,7 +39311,8 @@ namespace TacSim.UI
         public List<ModuleCraftVsBuyRow> Rows { get; } = new List<ModuleCraftVsBuyRow>();
         public ModuleCraftVsBuyRow TopBuybackModule;
         public ModuleCraftVsBuyRow TopCraftableNow;
-        public int ProfitableCount;
+        /// <summary>Parts whose buyback pays more than their inputs, before the works fee.</summary>
+        public int AboveInputCount;
         public string Status = "none";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
@@ -39576,12 +39410,6 @@ namespace TacSim.UI
         public long DepositMinor;
         public long LeaseUpfrontCashMinor;
         public long BuildFinishedBomMinor;
-        public long BuildRawOreSmeltMinor;
-        public int BreakEvenTermsFinished;
-        public int BreakEvenTermsRawSmelt;
-        public long UpfrontCashSavedByBuildingMinor;
-        public string Verdict = string.Empty;
-        public string VerdictLabel = string.Empty;
         public string LeasePreviewCommand = string.Empty;
         public string YardQuoteCommand = string.Empty;
     }
@@ -39589,10 +39417,7 @@ namespace TacSim.UI
     public sealed class RigLeaseVsBuildPlan
     {
         public List<RigLeaseVsBuildRow> Rows { get; } = new List<RigLeaseVsBuildRow>();
-        public RigLeaseVsBuildRow BestBuildWin;
         public RigLeaseVsBuildRow ProspectorRow;
-        public long CashMinor;
-        public string Status = "build_beats_lease";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
     }
@@ -39756,8 +39581,6 @@ namespace TacSim.UI
         public int WorksBatchUnits;
         public int WorksBatchWu;
         public long WorksBatchInputMinor;
-        public long WorksBatchMarketValueMinor;
-        public long WorksBatchSavingsMinor;
         public string BuyPreviewCommand = string.Empty;
         public string WorksQuoteCommand = string.Empty;
     }
@@ -39861,7 +39684,7 @@ namespace TacSim.UI
         public List<MindCoreTierSpec> CoreTiers { get; } = new List<MindCoreTierSpec>();
         public RefitPlantBudgetRow TopPlantCraftRow;
         public int CraftableNowCount;
-        public string Status = "craft_beats_retail";
+        public string Status = "buy_inputs";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CoreShopCommand = "+core";
@@ -40078,7 +39901,6 @@ namespace TacSim.UI
         public string TierId = string.Empty;
         public string Label = string.Empty;
         public long DailyRevenueMinor;
-        public int PaybackIcDays;
     }
 
     public sealed class RelayServiceTariffPlan
@@ -40086,14 +39908,8 @@ namespace TacSim.UI
         public long PairInputBomMinor;
         public long RetailStandardMinor = 100L;
         public long RetailPriorityMinor = 500L;
-        public int RetailPriorityDispatchesToPayback;
         public List<RelayTariffTierRow> Tiers { get; } = new List<RelayTariffTierRow>();
-        public int SovereignPaybackDays;
-        public int PriorityPaybackDays;
-        public int StandardPaybackDays;
         public int GovernmentAnchorCount = 4;
-        public bool CashCoversPairBom;
-        public string Status = "build_capital";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string RelayPairCommand = "+relaypair";
@@ -40267,7 +40083,7 @@ namespace TacSim.UI
         public long LineTankFullLoadMarketMinor;
         public long ScoutFullLoadMarketMinor;
         public int TotalStowedGroundAmmoUnits;
-        public string Status = "works_craft_saves";
+        public string Status = "restock";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string QuoteWorksCommand = "+works/quote ap_30";
@@ -40427,7 +40243,6 @@ namespace TacSim.UI
         public long LeaseUpfrontMinor;
         public long YardBomMinor;
         public int WorkUnits;
-        public bool AffordableNow;
         public string CapabilityNote = string.Empty;
     }
 
@@ -40438,10 +40253,7 @@ namespace TacSim.UI
         public long WreckerLeaseMinor;
         public long TychoCrawlerBomMinor;
         public long TychoLifterBomMinor;
-        public long FullTychoPairBomMinor;
         public bool CashCoversWreckerLease;
-        public bool CashCoversCrawlerBom;
-        public bool CashCoversFullTychoPair;
         public string CeresHouseMarks = "TMA-LF-01 / TMA-CR-01";
         public string Status = "use_tycho_house";
         public string StatusLabel = string.Empty;
@@ -40653,7 +40465,6 @@ namespace TacSim.UI
         public int LeadTimeDaysTenths;
         public long BomCostMinor;
         public bool LocalYardEligible;
-        public bool Affordable;
         public bool HoldCanSupply;
         public string QuoteCommand = string.Empty;
     }
@@ -40671,7 +40482,6 @@ namespace TacSim.UI
         public int LightHullCount;
         public int HeavyHullCount;
         public int EligibleHereCount;
-        public int AffordableCount;
         public List<ShipyardHullCommissionRow> Rows { get; } = new List<ShipyardHullCommissionRow>();
         public string RecommendedHullId = string.Empty;
         public string Status = "no_local_yard";
@@ -40696,8 +40506,9 @@ namespace TacSim.UI
         /// <summary>Units of the batch that the port buys now.</summary>
         public int SellableQty;
         public long BatchBuybackMinor;
-        public long BatchNetProfitMinor;
-        public long ProfitPerWuMinor;
+        /// <summary>The buyback over the inputs, before the works fee.</summary>
+        public long BatchOverInputsMinor;
+        public long OverInputsPerWuMinor;
         public int CycleMs;
         public int DamagePerVolley;
         public int LoadRounds;
@@ -40716,12 +40527,11 @@ namespace TacSim.UI
         public int BeamInternalMultiplierPct = 100;
         public int LaserHeatPerShot = 20;
         public int LaserHeatCeiling = 60;
-        public string BestProfitPerWuRecipeId = string.Empty;
-        public long BestProfitPerWuMinor;
-        public string HighestBatchNetRecipeId = string.Empty;
-        public long HighestBatchNetMinor;
+        public string TopPerWuRecipeId = string.Empty;
+        public long TopPerWuMinor;
+        public string TopBatchRecipeId = string.Empty;
+        public long TopBatchMinor;
         public List<WeaponMountCraftRow> Rows { get; } = new List<WeaponMountCraftRow>();
-        public string Status = "low_cash_advisory";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string QuoteTopMarginCommand = "+works/quote mount_mg";
@@ -40824,8 +40634,6 @@ namespace TacSim.UI
         public long RetailStandardDayMinor = 2500L;
         public long RetailPriorityDayMinor = 10000L;
         public long RetailSovereignDayMinor = 50000L;
-        public int PaybackDaysVsPriority;
-        public int PaybackDaysVsSovereign;
         public int TrunkCount = 4;
         public bool TitanHasPublicRelay;
         public List<RelayNetworkNodeRow> Nodes { get; } = new List<RelayNetworkNodeRow>();
@@ -40851,8 +40659,9 @@ namespace TacSim.UI
         /// <summary>Units of the batch that the port buys now.</summary>
         public int SellableQty;
         public long BatchBuybackMinor;
-        public long BatchNetProfitMinor;
-        public long ProfitPerWuMinor;
+        /// <summary>The buyback over the inputs, before the works fee.</summary>
+        public long BatchOverInputsMinor;
+        public long OverInputsPerWuMinor;
         public bool Affordable;
         public string FittedHullsSummary = string.Empty;
         public string QuoteCommand = string.Empty;
@@ -40865,10 +40674,9 @@ namespace TacSim.UI
         public long CarbonOreAskMinor;
         public long CashMinor;
         public int NonBuildablePlantCount = 2;
-        public string BestProfitPerWuRecipeId = string.Empty;
-        public long BestProfitPerWuMinor;
+        public string TopPerWuRecipeId = string.Empty;
+        public long TopPerWuMinor;
         public List<PowerPlantWorksRow> Rows { get; } = new List<PowerPlantWorksRow>();
-        public string Status = "low_cash_advisory";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string QuoteTopPlantCommand = "+works/quote plant_light";
@@ -40922,8 +40730,6 @@ namespace TacSim.UI
         public long CraftedUnitMinor;
         public long ReferenceUnitMinor;
         public long BatchRefValueMinor;
-        public long BatchSavingsMinor;
-        public int SavingsPct;
         public int DrayReloadUnits;
         public int CorvetteReloadUnits;
         public int HalcyonReloadUnits;

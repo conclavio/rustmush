@@ -4586,9 +4586,9 @@ namespace TacSim.Tests
                 hud.InventoryModal.OpenInspectingGood("metal_ore");
 
                 // 1. 20t metal_ore -> 8t Metals at exact recipes-v2.json 10:4 lot ratio (8*260 = 2080cr @ Stickney vs 20*70 = 1400cr raw -> +680cr VALUE-ADD)
-                StringAssert.Contains("REFINING (10:4): 20t -> 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw · +680cr VALUE-ADD)", hud.InventoryModal.InspectorRefiningSummarySnapshot);
+                StringAssert.Contains("REFINING (10:4): 20t -> 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw · +680cr before works fee)", hud.InventoryModal.InspectorRefiningSummarySnapshot);
                 Assert.IsTrue(hud.InventoryModal.IsInspectorOpenWorksVisible);
-                Assert.AreEqual("WORKS (+680cr)", hud.InventoryModal.InspectorOpenWorksLabelSnapshot);
+                Assert.AreEqual("WORKS", hud.InventoryModal.InspectorOpenWorksLabelSnapshot);
 
                 // 2. Clicking Open Works routes cleanly to "industry"
                 Assert.IsTrue(hud.InventoryModal.TriggerInspectorOpenWorksForTests());

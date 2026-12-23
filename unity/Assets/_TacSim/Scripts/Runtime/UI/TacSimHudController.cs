@@ -9800,7 +9800,7 @@ namespace TacSim.UI
                         ? $"  |  ~{sp.RouteDays:0.0}d (-{sp.EstTripCostMinor / 100.0:0}cr fuel/stores) → Net {(sp.EstNetLoadProfitMinor >= 0 ? "+" : string.Empty)}{sp.EstNetLoadProfitMinor / 100.0:0}cr ({(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100.0:0}cr/d)"
                         : string.Empty;
                     string refinePart = !string.IsNullOrEmpty(sp.RefinedProductLabel) && sp.RefinedExtraPerInputMinor > 0L
-                        ? $"  |  Refine → {MushProtocol.EscapeUnityRichText(sp.RefinedProductLabel)} (+{sp.RefinedExtraPerInputMinor / 100.0:0}cr/t)"
+                        ? $"  |  Refine → {MushProtocol.EscapeUnityRichText(sp.RefinedProductLabel)} (+{sp.RefinedExtraPerInputMinor / 100.0:0}cr/t {TacSimTradeAndShipState.BeforeWorksFee})"
                         : string.Empty;
                     string subLine = $"Buy {MushProtocol.EscapeUnityRichText(sp.BuyPortName)} @ {sp.BuyAskMinor / 100.0:0}cr → Sell {MushProtocol.EscapeUnityRichText(sp.SellPortName)} @ {sp.SellBidMinor / 100.0:0}cr{holdPart}{netPart}{refinePart}";
                     slot.TitleText.text = titleLine;

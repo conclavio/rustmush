@@ -90,8 +90,6 @@ namespace TacSim.Tests
             Assert.AreEqual(5, dray.Lines[0].MissingUnits);
             Assert.AreEqual(125000L, dray.MissingReloadBuyCostMinor);
             Assert.AreEqual(55000L, dray.Lines[0].WorksBatchInputMinor);
-            Assert.AreEqual(600000L, dray.Lines[0].WorksBatchMarketValueMinor);
-            Assert.AreEqual(545000L, dray.Lines[0].WorksBatchSavingsMinor);
             Assert.AreEqual("+market/buy pd_box 5", dray.TopBuyPreviewCommand);
             Assert.AreEqual("+works/quote pd_box", dray.TopCraftQuoteCommand);
 

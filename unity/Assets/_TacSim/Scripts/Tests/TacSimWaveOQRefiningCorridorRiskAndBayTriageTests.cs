@@ -74,7 +74,7 @@ namespace TacSim.Tests
             var metalsRow = margins.Find(r => r.RecipeId == "metals");
             Assert.IsNotNull(metalsRow);
             Assert.AreEqual(3, metalsRow.StowedBatches);
-            Assert.AreEqual("smelt", metalsRow.Verdict);
+            Assert.AreEqual("ask_fee", metalsRow.Verdict);
             Assert.AreEqual(30000L, metalsRow.SmeltVsRawDeltaMinor);
             Assert.AreEqual("+works/quote metals 3", metalsRow.QuoteCommand);
             Assert.AreEqual("+works/order metals 3", metalsRow.OrderCommand);

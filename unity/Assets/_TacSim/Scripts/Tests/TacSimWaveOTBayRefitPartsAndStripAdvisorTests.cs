@@ -92,8 +92,7 @@ namespace TacSim.Tests
             var thermal = refit.Find(x => x.PartId == "tacsim.part.sensor.thermal_mk1");
             Assert.IsNotNull(thermal);
             Assert.IsTrue(thermal.NeededByCurrentBay);
-            Assert.AreEqual("craft_cheaper", thermal.Verdict);
-            Assert.AreEqual(1305000L, thermal.BuyVsCraftSavingsMinor);
+            Assert.AreEqual("ask_fee", thermal.Verdict);
             Assert.AreEqual("+market/quote 902=1", thermal.MarketQuoteCommand);
             Assert.AreEqual("+works/quote sight_thermal", thermal.WorksQuoteCommand);
 
