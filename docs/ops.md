@@ -3763,11 +3763,14 @@ cargo run -q -p mush-net-web --bin apply-content-bundle -- content-studio-pr-bun
 the rules above for what is accepted, for stale files, packs and old versions. It changes only the edited lines,
 signs the digest again, and prints the notes. When it refuses, it names the file, writes nothing and fails, so the steps
 after it do not run. To keep both a stale edit and the newer work, apply the bundle to the commit that the
-author's server was built from, and merge.
+author's server was built from, and merge. A bundle can hold any number of files: the limits of 32 files and
+4 MiB in all are for a request to the service.
 
 The program runs no git, so two things differ from the service:
 - It cannot tell a deleted file from one that was never merged. So it refuses the edit of a file that is not in
-  the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle.
+  the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle. A design from the
+  Unit Designer names only the texts that were sent before. So it is written as a new file, and a note says that
+  this brings the file back if it was deleted.
 - It does not look for a pin on a version that is in no file. Such a pack fails later, when it is loaded.
 
 **When a push works and the pull request fails,** the reply is still a success. `pushed` is true, `pr_error`

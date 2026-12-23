@@ -1807,9 +1807,38 @@ fn an_offline_bundle_keeps_to_the_content_folders() {
         "{elsewhere}"
     );
     let applied = apply_bundle(&repo, &design).expect("a design that is not merged yet");
-    assert_eq!(
-        applied.written,
-        ["crates/tacsim/content/units/design_x.json"]
+    let design_path = "crates/tacsim/content/units/design_x.json";
+    assert_eq!(applied.written, [design_path]);
+    // Nor is it a sign that the file was never there.
+    let [note] = applied.notes.as_slice() else {
+        panic!("one note: {:?}", applied.notes);
+    };
+    assert!(
+        note.contains(design_path) && note.contains("deleted or renamed"),
+        "{note}"
+    );
+}
+
+/// A raised pack takes every pack that pins it along, and that can be more files than one request to the
+/// server may hold.
+#[tokio::test]
+async fn an_offline_bundle_can_hold_more_files_than_a_request() {
+    let files: Vec<Value> = (0..33)
+        .map(|n| json!({ "path": format!("units/many_{n}.json"), "content": "{}\n" }))
+        .collect();
+    let files = json!(files);
+    let repo = TempGitRepo::create();
+    let applied = apply_bundle(&repo, &files).expect("applied");
+    assert_eq!(applied.written.len(), 33);
+
+    let url = studio_server(&repo, false).await;
+    let (status, reply) = post(&format!("{url}/pr"), &json!({ "files": files })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        reply["error"]
+            .as_str()
+            .is_some_and(|err| err.contains("maximum 32")),
+        "{reply}"
     );
 }
 

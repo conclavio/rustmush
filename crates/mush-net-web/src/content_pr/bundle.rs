@@ -1,9 +1,11 @@
 //! The bundle that a studio client gives out while the service is off, applied to a checkout.
 //!
 //! The rules are those of `/pr`: the same paths, the same comparison with the text that the author
-//! started from, and the same edit of the text that is there. Nothing here runs git, so what `/pr` reads
-//! from the history or from the whole tree is not known: whether a missing file was deleted, and whether
-//! a pinned version is in some other file.
+//! started from, and the same edit of the text that is there. The limits on the number of files and on
+//! the size of them all protect a server, so they do not apply here.
+//!
+//! Nothing here runs git, so what `/pr` reads from the history or from the whole tree is not known:
+//! whether a missing file was deleted, and whether a pinned version is in some other file.
 
 use std::path::{Path, PathBuf};
 
@@ -30,7 +32,8 @@ pub struct AppliedBundle {
     pub written: Vec<String>,
     /// The files that had the text already.
     pub unchanged: Vec<String>,
-    /// What the author should know: a new digest, or a file that is written whole.
+    /// What the author should know: a new digest, a file that is written whole, or one that may be brought
+    /// back.
     pub notes: Vec<String>,
 }
 
@@ -108,11 +111,16 @@ fn plan(bundle: &str, checkout: &Path) -> Result<(Vec<PlannedFile>, Vec<String>)
 
     let mut stale = Vec::new();
     let mut gone = Vec::new();
+    let mut notes = Vec::new();
     for ((file, path), base) in files.iter().zip(&paths).zip(&base_texts) {
         let Ok(Some(text)) = base else {
-            // Texts that were only sent before may never have been merged.
             if file.baseline_hash().is_some() || file.baseline_text().is_some() {
                 gone.push(path.as_str());
+            } else if file.has_baseline() {
+                // Texts that were only sent before may never have been merged.
+                notes.push(format!(
+                    "`{path}` is written as a new file, but its author has sent it before. If it was deleted or renamed, this brings it back."
+                ));
             }
             continue;
         };
@@ -144,7 +152,8 @@ fn plan(bundle: &str, checkout: &Path) -> Result<(Vec<PlannedFile>, Vec<String>)
         return Err(reason);
     }
 
-    let (texts, notes) = texts_to_write(&files, &paths, &base_texts);
+    let (texts, text_notes) = texts_to_write(&files, &paths, &base_texts);
+    notes.extend(text_notes);
     let planned = paths
         .into_iter()
         .zip(dests)

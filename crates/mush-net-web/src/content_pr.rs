@@ -400,9 +400,6 @@ fn validated_paths(files: &[BaselinedPrFile]) -> Result<Vec<String>, String> {
     if files.is_empty() {
         return Err("At least one staged content file is required.".to_owned());
     }
-    if files.len() > MAX_PR_FILES {
-        return Err("Too many files in a single PR submission (maximum 32).".to_owned());
-    }
     let mut paths = Vec::with_capacity(files.len());
     let mut seen_paths = BTreeSet::new();
     for file in files {
@@ -695,6 +692,12 @@ pub(crate) async fn submit_content_pr(
         Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
     };
 
+    if req.files.len() > MAX_PR_FILES {
+        return err_json(
+            StatusCode::BAD_REQUEST,
+            "Too many files in a single PR submission (maximum 32).",
+        );
+    }
     let paths = match validated_paths(&req.files) {
         Ok(paths) => paths,
         Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
