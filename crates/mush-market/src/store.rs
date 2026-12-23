@@ -913,11 +913,17 @@ fn listing_changed(ctx: &mut Ctx<'_>, l: &Listing) {
     }
 }
 
-/// The same for a quote: its buyer has another order, or one that is another than it was.
-fn order_changed(ctx: &mut Ctx<'_>, buyer: &PrincipalId) {
+/// The same for a quote: its buyer has another order, or one that is another than it was. A deal
+/// that is not in force yet is told to its buyer when they strike it themselves: one that somebody
+/// strikes with a bid of theirs can still be refused, and they must not learn that it was tried.
+fn order_changed(ctx: &mut Ctx<'_>, q: &Quote) {
+    let is_tried = q.contract.is_some() && !q.activated && q.settled.is_none();
+    if is_tried && q.buyer != PrincipalId::Object(ctx.actor) {
+        return;
+    }
     let store = ctx.w.module_state::<MarketStore>();
     if let Some(watch) = store.and_then(|store| store.tables.watch.clone()) {
-        watch.orders_changed(ctx.w, buyer);
+        watch.orders_changed(ctx.w, &q.buyer);
     }
 }
 
@@ -951,7 +957,7 @@ pub(crate) fn put_quote(ctx: &mut Ctx<'_>, q: Quote) {
         store.quotes.insert(q.id, q.clone());
         store.reindex();
     }
-    order_changed(ctx, &q.buyer);
+    order_changed(ctx, &q);
     let Ok(value) = serde_json::to_value(&q) else {
         tracing::error!(quote = q.id.0, "market: a quote did not serialize");
         return;
@@ -1073,7 +1079,7 @@ pub(crate) fn del_quote(ctx: &mut Ctx<'_>, id: QuoteId) {
         store.reindex();
     }
     if let Some(gone) = gone {
-        order_changed(ctx, &gone.buyer);
+        order_changed(ctx, &gone);
     }
     push_op(ctx.out, ModuleWrite::Del { key: quote_key(id) });
 }

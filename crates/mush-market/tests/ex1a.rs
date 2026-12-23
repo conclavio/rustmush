@@ -91,6 +91,27 @@ impl CatalogSource for TestCatalog {
     }
 }
 
+std::thread_local! {
+    /// Whose orders [`Ear`] heard of, in this test's thread.
+    static HEARD: std::cell::RefCell<Vec<PrincipalId>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The composition's ear on orders.
+#[derive(Debug)]
+struct Ear;
+
+impl mush_market::MarketWatch for Ear {
+    fn listings_changed(&self, _: &mut mush_core::World, _: &PrincipalId) {}
+    fn orders_changed(&self, _: &mut mush_core::World, buyer: &PrincipalId) {
+        HEARD.with_borrow_mut(|heard| heard.push(buyer.clone()));
+    }
+}
+
+/// Whose orders changed since the last time it was asked.
+fn heard() -> Vec<PrincipalId> {
+    HEARD.take()
+}
+
 fn modules(cell: &InventoryHandleCell) -> Vec<Box<dyn mush_core::module::GameModule>> {
     let facts: Vec<Arc<dyn FactProvider>> = vec![
         Arc::new(MarketFactProvider),
@@ -118,6 +139,7 @@ fn modules(cell: &InventoryHandleCell) -> Vec<Box<dyn mush_core::module::GameMod
         Box::new(
             mush_market::MarketModule::new()
                 .with_inventory(Arc::clone(cell))
+                .with_watch(Arc::new(Ear))
                 .with_catalog_sources(vec![Arc::new(TestCatalog)]),
         ),
     ]
@@ -1298,6 +1320,7 @@ fn ex1a_a_listing_whose_terms_moved_under_its_quote_is_refused_at_accept() {
         json!(800),
     );
     let contracts = economy(&r.tw).snapshot().contracts().count();
+    let _ = heard();
     let refused = err(
         &mut r.tw,
         bea.who,
@@ -1307,6 +1330,8 @@ fn ex1a_a_listing_whose_terms_moved_under_its_quote_is_refused_at_accept() {
         refused.contains(mush_market::seller::SELLER_GONE),
         "{refused}"
     );
+    // Her quote went with the contract, and she is told of that.
+    assert_eq!(heard().last(), Some(&PrincipalId::Object(bea.who)));
     let live = economy(&r.tw)
         .snapshot()
         .contracts()
@@ -1373,6 +1398,7 @@ fn ex1a_a_backing_hold_that_is_not_the_bid_is_refused() {
             .count()
     };
     let before = live(&r.tw);
+    let _ = heard();
     let refused = err(
         &mut r.tw,
         sal.who,
@@ -1383,6 +1409,7 @@ fn ex1a_a_backing_hold_that_is_not_the_bid_is_refused() {
         "{refused}"
     );
     assert_eq!(live(&r.tw), before, "the sale was canceled");
+    assert_eq!(heard(), [], "the bidder does not learn that it was tried");
     let manual_now = economy(&r.tw)
         .snapshot()
         .hold(manual)
@@ -1684,7 +1711,8 @@ fn ex1a_the_issuer_cap_binds_a_player_selling_into_bids() {
         bids.push((bidder, listed_id(&said, "Bid #")));
     }
     let mut sold = 0;
-    'outer: for (_, bid) in &bids {
+    let _ = heard();
+    'outer: for (bidder, bid) in &bids {
         for _ in 0..per_bid {
             if sold == cap {
                 break 'outer;
@@ -1696,6 +1724,11 @@ fn ex1a_the_issuer_cap_binds_a_player_selling_into_bids() {
             );
             // The deliver leg is left unlanded: the sale stays open.
             let _ = r.tw.engine_mut().take_authoritative_submit();
+            assert_eq!(
+                heard(),
+                [PrincipalId::Object(bidder.who)],
+                "told of the sale once, when it is in force"
+            );
             sold += 1;
         }
     }
@@ -1711,6 +1744,7 @@ fn ex1a_the_issuer_cap_binds_a_player_selling_into_bids() {
         "{refused}"
     );
     assert_eq!(held(&r.tw, last_bidder.account), before, "nothing escrowed");
+    assert_eq!(heard(), [], "the bidder does not learn that it was tried");
     assert_eq!(
         market(&r.tw).listing(last_bid).map(|l| l.quantity),
         Some(10)
