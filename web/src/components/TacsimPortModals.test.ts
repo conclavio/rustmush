@@ -4411,6 +4411,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         "  Condition: operational.\n" +
         "    hull_front                   damaged       40/100\n" +
         "      autocannon_30mm            nominal 120/200 rounds\n" +
+        "  armor hull_front                    120.00cr  4h00\n" +
         "  all                                 120.00cr  4h00\n" +
         "  Order 5: workshop for 120.00cr, open, done in 3h30.",
     ];

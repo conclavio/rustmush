@@ -17313,12 +17313,12 @@ namespace TacSim.UI
                     var canBayBtn = CreateButton(bayCard.transform, "CANCEL BAY", new Color(0.46f, 0.18f, 0.20f), () => _emitCommand?.Invoke($"+bay/cancel {bayTarget}"));
                     SetRect(canBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 5f), new Vector2(-186f, -5f));
                 }
-                else if (bay.HasShortAmmo)
+                else if (bay.QuotedJobs.Exists(j => j.Kind == "rearm" || j.Kind == "recharge"))
                 {
                     var rearmBtn = CreateButton(bayCard.transform, "REARM", new Color(0.54f, 0.36f, 0.12f), () => _emitCommand?.Invoke($"+bay/order {bayTarget}=rearm"));
                     SetRect(rearmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 5f), new Vector2(-186f, -5f));
                 }
-                if (bay.HasDamage)
+                if (bay.QuotedJobs.Exists(j => j.Kind == "armor"))
                 {
                     var armorBtn = CreateButton(bayCard.transform, "ARMOR", new Color(0.18f, 0.42f, 0.50f), () => _emitCommand?.Invoke($"+bay/order {bayTarget}=armor"));
                     SetRect(armorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 5f), new Vector2(-96f, -5f));

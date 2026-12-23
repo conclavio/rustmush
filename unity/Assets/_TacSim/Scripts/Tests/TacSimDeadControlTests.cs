@@ -586,7 +586,7 @@ namespace TacSim.Tests
             return null;
         }
 
-        private static string RepoPath(string relative)
+        internal static string RepoPath(string relative)
         {
             for (string dir = Directory.GetCurrentDirectory(); !string.IsNullOrEmpty(dir); dir = Directory.GetParent(dir)?.FullName)
                 if (File.Exists(Path.Combine(dir, relative))) return Path.Combine(dir, relative);

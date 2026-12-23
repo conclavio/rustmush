@@ -13676,6 +13676,9 @@
               {@const selectiveBayCmd = buildBaySelectiveOrderCommand(bayTarget, selectedBayWorkTokens)}
               {@const fullService = buildBayBulkOrder(parsedBayReport, bayTarget)}
               {@const rebuildReplace = buildBayBulkOrder(parsedBayReport, bayTarget, ["rebuild", "replace"])}
+              {@const rearm = buildBayBulkOrder(parsedBayReport, bayTarget, ["rearm"]).command}
+              {@const repairArmor = buildBayBulkOrder(parsedBayReport, bayTarget, ["armor"]).command}
+              {@const mendUnjam = buildBayBulkOrder(parsedBayReport, bayTarget, ["mend", "unjam"]).command}
               {@const bayBerthCmd = buildBayBerthCommand(bayTarget)}
               {@const bayStowCmd = buildBayStowCommand(
                 bayTarget,
@@ -14053,41 +14056,43 @@
                     {/if}
                   </span>
                   <div class="act-row">
-                    {#if parsedBayReport.hasShortAmmo}
+                    {#if rearm}
                       <button
                         type="button"
                         class="qbtn-gold"
-                        onclick={() => onCmd(`+bay/order ${bayTarget}=rearm`)}
+                        onclick={() => onCmd(rearm)}
                       >
                         Rearm ({bayTarget})
                       </button>
                     {/if}
-                    {#if parsedBayReport.hasDamage}
+                    {#if repairArmor}
                       <button
                         type="button"
                         class="buybtn sm"
-                        onclick={() => onCmd(`+bay/order ${bayTarget}=armor`)}
+                        onclick={() => onCmd(repairArmor)}
                       >
                         Repair Armor
                       </button>
+                    {/if}
+                    {#if mendUnjam}
                       <button
                         type="button"
                         class="ghost sm"
-                        onclick={() => onCmd(`+bay/order ${bayTarget}=mend,unjam`)}
+                        onclick={() => onCmd(mendUnjam)}
                       >
                         Mend &amp; Unjam
                       </button>
-                      {#if parsedBayReport.inWorkshop}
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          disabled={!rebuildReplace.command}
-                          title={rebuildReplace.leftOut ? `Leaves out ${rebuildReplace.leftOut}` : "Order the rebuilds and the replacements"}
-                          onclick={() => rebuildReplace.command && onCmd(rebuildReplace.command)}
-                        >
-                          Rebuild &amp; Replace
-                        </button>
-                      {/if}
+                    {/if}
+                    {#if parsedBayReport.hasDamage && parsedBayReport.inWorkshop}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        disabled={!rebuildReplace.command}
+                        title={rebuildReplace.leftOut ? `Leaves out ${rebuildReplace.leftOut}` : "Order the rebuilds and the replacements"}
+                        onclick={() => rebuildReplace.command && onCmd(rebuildReplace.command)}
+                      >
+                        Rebuild &amp; Replace
+                      </button>
                     {/if}
                     <button
                       type="button"

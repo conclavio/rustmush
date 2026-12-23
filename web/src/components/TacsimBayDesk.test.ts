@@ -76,6 +76,34 @@ describe("the bay desk", () => {
       expect(button(name).disabled, String(name)).toBe(true);
   });
 
+  it("offers a kind of work only when the quote has it, and orders those kinds alone (B-071)", async () => {
+    const { onCmd } = await openDesk([HEAD, "  unjam machine_gun                       15.00cr  0h30", ALL]);
+    onCmd.mockClear();
+    for (const name of ["Repair Armor", /^Rearm \(/]) expect(screen.queryByRole("button", { name }), String(name)).toBeNull();
+    await fireEvent.click(button("Mend & Unjam"));
+    expect(onCmd.mock.calls).toEqual([["+bay/order #77=unjam"]]);
+  });
+
+  it("shows the hull that was asked for, and a workshop's buttons only in a workshop (B-058, B-059)", async () => {
+    const doll = "  Condition: operational.\n    hull                         intact       100/100\n      cannon                     intact\n  Your right: title (everything).";
+    const { app } = await openDesk([`Phoenix (#77) stands in a workshop.\n${doll}`]);
+    expect(button("Scrap Hull").disabled).toBe(false);
+    for (const head of [
+      "Salt Moth (#99): That hull is in no bay and no workshop.",
+      "Salt Moth (#99) stands in a carrier bay (at 2x the workshop's time).",
+      "Salt Moth (#99) stands in a carrier bay away from port (at 2x the workshop's time, from her hold; no fee).",
+    ]) {
+      app.tacsim.recordOutboundCommand("+bay #99");
+      app.tacsim.observeSys(`${head}\n${doll}`, false);
+      flushSync();
+      const panel = screen.getByLabelText("ship bay and ordnance status");
+      expect(panel.querySelector("h3")?.textContent, head).toContain("Salt Moth (#99)");
+      expect(panel.textContent, head).not.toContain("#77");
+      for (const name of [/Strip/, "Return Bale", "Scrap Hull"])
+        expect(screen.queryByRole("button", { name }), `${head}: ${name}`).toBeNull();
+    }
+  });
+
   it("keeps the quote as it was when an order is refused", async () => {
     const { app } = await openDesk([HEAD, NO_SIGHT, "  rearm hull.cannon (4 rounds, 4 shells)  30.00cr  0h30", ALL]);
     app.tacsim.recordOutboundCommand("+bay/order #77=all");

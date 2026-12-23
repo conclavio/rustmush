@@ -4535,9 +4535,8 @@ export interface CoopDrydockReadiness {
 }
 
 const BAY_STANDS_RE = /^(.+?)\s*\((#\d+)\)\s+stands\s+in\s+a\s+(.+?)\.?$/i;
-// Review B-42: Tighten fallback bay header so `+sortie/crew` lines (`Mitya (#801): gunner...`) never overwrite the bay report.
-const BAY_OTHER_HEAD_RE =
-  /^(.+?)\s*\((#\d+)\):\s+(?:not\s+in\s+a\s+(?:workshop|carrier\s+bay)|stands\s+in\b|(?:workshop|carrier\s+bay|berth|dock|hull|bay)\b)(.*)$/i;
+/** `show` in `port/bay_work/command.rs` for a hull that no bay and no workshop works on: the reason is any sentence. */
+const BAY_REASON_HEAD_RE = /^(.+?)\s*\((#\d+)\):\s+(.+)$/;
 const BAY_CONDITION_RE = /^Condition:\s*([a-z0-9_-]+)\.?$/i;
 const BAY_SECTION_RE = /^([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s{2,}([a-z0-9_-]+)\s+(\d+)\s*\/\s*(\d+)$/i;
 const BAY_SECTION_COMPACT_RE = /^([a-z0-9_.-]+)\s+([a-z0-9_-]+)\s+(\d+)\/(\d+)$/i;
@@ -4562,6 +4561,14 @@ const BAY_RIGHT_RE = /^Your\s+right:\s*(.+?)\.?$/i;
 const BAY_NO_RIGHT_RE = /^You\s+hold\s+no\s+right\s+to\s+have\s+this\s+hull\s+worked\s+on\.?$/i;
 const BAY_ORDER_ROW_RE = /^Order\s+(\d+):\s+(.+?)\s+for\s+([^,]+),\s*(.+?)\.?$/i;
 const BAY_ORDER_TAKEN_RE = /^Order\s+(\d+)\s+taken\s+in\s+the\s+([^:]+):\s*(.+)$/i;
+
+/** A crew list names its people the same way, so the line below decides: a report goes on with the hull itself. */
+function matchBayReasonHead(line: string, below: string | undefined): RegExpExecArray | null {
+  const next = (below ?? "").trim();
+  return BAY_CONDITION_RE.test(next) || BAY_RIGHT_RE.test(next) || BAY_NO_RIGHT_RE.test(next)
+    ? BAY_REASON_HEAD_RE.exec(line)
+    : null;
+}
 
 function sanitizeBayWord(raw: string): string {
   return raw.trim().replace(/[\r\n;=]+/g, "").trim();
@@ -4685,10 +4692,7 @@ export function foldBayLines(current: readonly string[], rawLine: string): strin
   if (sublines.length === 0) return null;
 
   if (
-    sublines.some((l) => {
-      const t = l.trim();
-      return BAY_STANDS_RE.test(t) || (BAY_OTHER_HEAD_RE.test(t) && !/^Order\s+\d+:/i.test(t));
-    })
+    sublines.some((l, i) => BAY_STANDS_RE.test(l.trim()) || matchBayReasonHead(l.trim(), sublines[i + 1]) !== null)
   ) {
     return [rawLine];
   }
@@ -4779,9 +4783,9 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
   let partLineOf: ParsedBayQuotedJob | null = null;
 
   for (const rawBlock of lines) {
-    for (const raw of rawBlock.split(/\r?\n/)) {
+    const block = rawBlock.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    for (const [at, raw] of block.entries()) {
       const line = raw.trim();
-      if (!line) continue;
       const lineAbove: ParsedBayQuotedJob | null = partLineOf;
       partLineOf = null;
 
@@ -4813,14 +4817,15 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
         rep.hullName = sm[1].trim();
         rep.hullRef = sm[2].trim();
         rep.facilitySummary = sm[3].trim();
+        // The words after a carrier bay compare its time with a workshop's, so only the first word counts.
         const fLow = rep.facilitySummary.toLowerCase();
-        rep.inWorkshop = fLow.includes("workshop");
-        rep.inCarrierBay = fLow.includes("carrier bay");
+        rep.inWorkshop = fLow.startsWith("workshop");
+        rep.inCarrierBay = fLow.startsWith("carrier bay");
         rep.awayFromPort = fLow.includes("away from port");
         continue;
       }
 
-      const om = !BAY_ORDER_ROW_RE.test(line) ? BAY_OTHER_HEAD_RE.exec(line) : null;
+      const om = matchBayReasonHead(line, block[at + 1]);
       if (om && om[1] && om[2] && om[3]) {
         rep.hasReport = true;
         rep.hullName = om[1].trim();
@@ -4863,12 +4868,12 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
         const kind = jm[1].trim().toLowerCase();
         const targetRaw = jm[2].trim();
         const targetWord = targetRaw.split(/\s+/)[0] ?? targetRaw;
-        const orderToken = kind === "recharge" ? "rearm" : kind === "fit" ? targetWord : targetWord;
         rep.quotedJobs.push({
           description: `${kind} ${targetRaw}`,
           kind,
           target: targetWord,
-          orderToken,
+          // The word `rearm` picks every reload on the hull; the part's own id picks this one.
+          orderToken: targetWord,
           costText: jm[3].trim(),
           hoursText: jm[4].trim(),
           storePartCostText: null,
@@ -14016,7 +14021,7 @@ export function buildBayTriagePlan(
 }
 
 export interface BayBulkOrder {
-  /** Null when the stores lack the part of every job, or the quote has no job of the kinds asked for. */
+  /** Null when the stores lack the part of every job, or the quote has no job of the kinds asked for, or no job. */
   command: string | null;
   /** What waits, in words. Empty when the order takes everything. */
   leftOut: string;
@@ -14025,15 +14030,17 @@ export interface BayBulkOrder {
 /**
  * The order for all the work on `target`, or for the job kinds in `kinds`. The server refuses a word that
  * covers a missing part or a second store part, so when the quote shows one the order names its jobs. It also
- * refuses an order with a word that picks no job, so the order holds only the kinds that the quote has.
+ * refuses an order with a word that picks no job, so the order holds only the kinds that the quote has. A
+ * recharge is a reload to the server, and the word for both is `rearm`.
  */
 export function buildBayBulkOrder(bay: ParsedBayReport, target: string, kinds?: readonly string[]): BayBulkOrder {
   const named = target.trim().toLowerCase();
   const quoted = [bay.hullRef, bay.hullName].some((word) => word?.toLowerCase() === named);
-  const jobs = quoted ? bay.quotedJobs.filter((job) => !kinds || kinds.includes(job.kind)) : [];
+  const kindOf = (job: ParsedBayQuotedJob) => (job.kind === "recharge" ? "rearm" : job.kind);
+  const jobs = quoted ? bay.quotedJobs.filter((job) => !kinds || kinds.includes(kindOf(job))) : [];
   const { leftOut, orderCommand } = summarizeBayBucket("full_overhaul", "All Work", jobs, target, 0);
   if (leftOut) return { command: orderCommand, leftOut };
-  const words = kinds ? kinds.filter((kind) => !quoted || jobs.some((job) => job.kind === kind)) : ["all"];
+  const words = (kinds ?? ["all"]).filter((word) => !quoted || jobs.some((job) => word === "all" || kindOf(job) === word));
   return { command: words.length > 0 ? `+bay/order ${target}=${words.join(",")}` : null, leftOut };
 }
 
@@ -15435,7 +15442,7 @@ export function buildBayStripVsRepairPlan(
       const baseVal = liveBid ? liveBid.unitMinor : matched.referenceMinor;
       estValueMinor = isDestroyedOrMissing ? 0 : isDamaged ? Math.round(baseVal * 0.4) : baseVal;
     }
-    const strippable = !isDestroyedOrMissing && !bay.isScrapped && (bay.inWorkshop || bay.awayFromPort);
+    const strippable = !isDestroyedOrMissing && !bay.isScrapped && bay.inWorkshop;
     if (strippable) {
       strippableCount += 1;
       totalIntactPartsValueMinor += estValueMinor;

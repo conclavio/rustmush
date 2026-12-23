@@ -3176,10 +3176,10 @@ namespace TacSim.UI
             @"^(.+?)\s*\((#\d+)\)\s+stands\s+in\s+a\s+(.+?)\.?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        // Review B-42: Tighten fallback bay header so `+sortie/crew` lines (`Mitya (#801): gunner...`) never overwrite the bay report.
-        private static readonly Regex RxBayOtherHead = new Regex(
-            @"^(.+?)\s*\((#\d+)\):\s+(?:not\s+in\s+a\s+(?:workshop|carrier\s+bay)|stands\s+in\b|(?:workshop|carrier\s+bay|berth|dock|hull|bay)\b)(.*)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // `show` in port/bay_work/command.rs for a hull that no bay and no workshop works on: the reason is any sentence.
+        private static readonly Regex RxBayReasonHead = new Regex(
+            @"^(.+?)\s*\((#\d+)\):\s+(.+)$",
+            RegexOptions.Compiled);
 
         private static readonly Regex RxBayCondition = new Regex(
             @"^Condition:\s*([a-z0-9_-]+)\.?$",
@@ -3266,6 +3266,15 @@ namespace TacSim.UI
             @"^Order\s+(\d+)\s+taken\s+in\s+the\s+([^:]+):\s*(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        /// <summary>A crew list names its people the same way, so the line below decides: a report goes on with the hull itself.</summary>
+        private static Match MatchBayReasonHead(string line, string below)
+        {
+            string next = (below ?? string.Empty).Trim();
+            return RxBayCondition.IsMatch(next) || RxBayRight.IsMatch(next) || RxBayNoRight.IsMatch(next)
+                ? RxBayReasonHead.Match(line)
+                : Match.Empty;
+        }
+
         public static ParsedBayReport ParseBayLines(IReadOnlyList<string> rawLines)
         {
             var rep = new ParsedBayReport();
@@ -3274,308 +3283,310 @@ namespace TacSim.UI
             // The replace job of the line above: the server prints its part's line directly under it.
             ParsedBayQuotedJob partLineOf = null;
 
+            var lines = new List<string>();
             for (int i = 0; i < rawLines.Count; i++)
+                foreach (string sub in (TacSimEconomyPanels.StripRichTags(rawLines[i]) ?? string.Empty).Split('\r', '\n'))
+                    if (!string.IsNullOrWhiteSpace(sub)) lines.Add(sub);
+            string Below(int at) => at + 1 < lines.Count ? lines[at + 1] : null;
+
+            // The desk keeps every reply, so only the last report counts: from its heading, and the lines on her claim above it.
+            int first = lines.Count - 1;
+            while (first >= 0 && !RxBayStands.IsMatch(lines[first].Trim()) && !MatchBayReasonHead(lines[first].Trim(), Below(first)).Success) first--;
+            while (first > 0 && (RxBayAtRisk.IsMatch(lines[first - 1].Trim()) || RxBayHeldFor.IsMatch(lines[first - 1].Trim()))) first--;
+
+            for (int s = Math.Max(0, first); s < lines.Count; s++)
             {
-                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
-                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int s = 0; s < sublines.Length; s++)
+                string raw = lines[s];
+                string line = raw.Trim();
+                var lineAbove = partLineOf;
+                partLineOf = null;
+
+                if (RxBayAtRisk.IsMatch(line))
                 {
-                    string raw = sublines[s];
-                    string line = raw.Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-                    var lineAbove = partLineOf;
-                    partLineOf = null;
+                    rep.HasReport = true;
+                    rep.SalvorAtRisk = true;
+                    continue;
+                }
 
-                    if (RxBayAtRisk.IsMatch(line))
-                    {
-                        rep.HasReport = true;
-                        rep.SalvorAtRisk = true;
-                        continue;
-                    }
+                var heldM = RxBayHeldFor.Match(line);
+                if (heldM.Success)
+                {
+                    rep.HasReport = true;
+                    rep.HeldForOwner = heldM.Groups[2].Value.Trim();
+                    continue;
+                }
 
-                    var heldM = RxBayHeldFor.Match(line);
-                    if (heldM.Success)
-                    {
-                        rep.HasReport = true;
-                        rep.HeldForOwner = heldM.Groups[2].Value.Trim();
-                        continue;
-                    }
-
-                    if (RxBayActionNotice.IsMatch(line))
-                    {
-                        rep.HasReport = true;
-                        rep.ActionNotice = line;
-                        if (line.IndexOf("berthed in the workshop", StringComparison.OrdinalIgnoreCase) >= 0)
-                            rep.BerthState = "workshop";
-                        else if (line.IndexOf("stowed ", StringComparison.OrdinalIgnoreCase) >= 0)
-                            rep.BerthState = "none";
-                        else if (line.IndexOf("is broken up:", StringComparison.OrdinalIgnoreCase) >= 0)
-                            rep.IsScrapped = true;
-                        continue;
-                    }
-
-                    var sm = RxBayStands.Match(line);
-                    if (sm.Success)
-                    {
-                        rep.HasReport = true;
-                        rep.HullName = sm.Groups[1].Value.Trim();
-                        rep.HullRef = sm.Groups[2].Value.Trim();
-                        rep.FacilitySummary = sm.Groups[3].Value.Trim();
-                        string fLow = rep.FacilitySummary.ToLowerInvariant();
-                        rep.InWorkshop = fLow.Contains("workshop");
-                        rep.InCarrierBay = fLow.Contains("carrier bay");
-                        rep.AwayFromPort = fLow.Contains("away from port");
-                        continue;
-                    }
-
-                    if (!RxBayOrderRow.IsMatch(line))
-                    {
-                        var om = RxBayOtherHead.Match(line);
-                        if (om.Success)
-                        {
-                            rep.HasReport = true;
-                            rep.HullName = om.Groups[1].Value.Trim();
-                            rep.HullRef = om.Groups[2].Value.Trim();
-                            rep.FacilitySummary = om.Groups[3].Value.Trim();
-                            continue;
-                        }
-                    }
-
-                    var cm = RxBayCondition.Match(line);
-                    if (cm.Success)
-                    {
-                        rep.HasReport = true;
-                        rep.ConditionState = cm.Groups[1].Value.Trim().ToLowerInvariant();
-                        continue;
-                    }
-
-                    if (line.Equals("Nothing needs doing.", StringComparison.OrdinalIgnoreCase) ||
-                        line.Equals("Nothing needs doing", StringComparison.OrdinalIgnoreCase))
-                    {
-                        rep.HasReport = true;
-                        rep.NothingNeedsDoing = true;
-                        continue;
-                    }
-
-                    var am = RxBayAllQuote.Match(line);
-                    if (am.Success)
-                    {
-                        rep.HasReport = true;
-                        rep.AllQuoteCost = am.Groups[1].Value.Trim();
-                        rep.AllQuoteHours = am.Groups[2].Value.Trim();
-                        continue;
-                    }
-
-                    var fm = RxBayFloorQuote.Match(line);
-                    if (fm.Success)
-                    {
-                        rep.HasReport = true;
-                        rep.FloorCostText = fm.Groups[1].Value.Trim();
-                        continue;
-                    }
-
-                    var jm = RxBayJobQuote.Match(line);
-                    if (jm.Success)
-                    {
-                        rep.HasReport = true;
-                        string kind = jm.Groups[1].Value.Trim().ToLowerInvariant();
-                        string targetRaw = jm.Groups[2].Value.Trim();
-                        int spIdx = targetRaw.IndexOf(' ');
-                        string targetWord = spIdx > 0 ? targetRaw.Substring(0, spIdx) : targetRaw;
-                        string orderTok = kind == "recharge" ? "rearm" : targetWord;
-                        rep.QuotedJobs.Add(new ParsedBayQuotedJob
-                        {
-                            Description = $"{kind} {targetRaw}",
-                            Kind = kind,
-                            Target = targetWord,
-                            OrderToken = orderTok,
-                            CostText = jm.Groups[3].Value.Trim(),
-                            HoursText = jm.Groups[4].Value.Trim()
-                        });
-                        if (kind == "replace") partLineOf = rep.QuotedJobs[rep.QuotedJobs.Count - 1];
-                        continue;
-                    }
-
-                    var spm = RxBayStorePartPrice.Match(line);
-                    if (spm.Success && rep.QuotedJobs.Count > 0)
-                    {
-                        rep.QuotedJobs[rep.QuotedJobs.Count - 1].StorePartCostText = spm.Groups[1].Value.Trim();
-                        continue;
-                    }
-                    // An order that is refused for the same part says the same sentence.
-                    if (RxBayStorePartNone.IsMatch(line))
-                    {
-                        if (lineAbove != null) lineAbove.StorePartUnavailable = line;
-                        continue;
-                    }
-
-                    var hdm = RxBayHoldDraw.Match(line);
-                    if (hdm.Success)
-                    {
-                        rep.HasReport = true;
-                        rep.HoldDrawSummary = hdm.Groups[1].Value.Trim();
-                        continue;
-                    }
-
-                    if (RxBayMagSplit.IsMatch(line))
-                    {
-                        rep.HasReport = true;
-                        rep.MagazineSplitSummary = line;
-                        continue;
-                    }
-
-                    var bm = RxBayBaleAfter.Match(line);
-                    if (bm.Success)
-                    {
-                        rep.HasReport = true;
-                        rep.HasBale = true;
-                        int.TryParse(bm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out rep.BaleAlloysKg);
-                        int.TryParse(bm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out rep.BaleFittingsKg);
-                        continue;
-                    }
-
-                    if (RxBayElsewhere.IsMatch(line))
-                    {
-                        rep.HasReport = true;
-                        rep.ElsewhereNotices.Add(line);
-                        continue;
-                    }
-
-                    if (line.StartsWith("Built on this floor;", StringComparison.OrdinalIgnoreCase))
-                    {
-                        rep.HasReport = true;
-                        rep.BerthState = "yard_floor";
-                        continue;
-                    }
-                    if (line.StartsWith("Berthed in this workshop;", StringComparison.OrdinalIgnoreCase))
-                    {
-                        rep.HasReport = true;
+                if (RxBayActionNotice.IsMatch(line))
+                {
+                    rep.HasReport = true;
+                    rep.ActionNotice = line;
+                    if (line.IndexOf("berthed in the workshop", StringComparison.OrdinalIgnoreCase) >= 0)
                         rep.BerthState = "workshop";
-                        continue;
-                    }
-                    if (line.StartsWith("Scrapped:", StringComparison.OrdinalIgnoreCase))
-                    {
-                        rep.HasReport = true;
+                    else if (line.IndexOf("stowed ", StringComparison.OrdinalIgnoreCase) >= 0)
+                        rep.BerthState = "none";
+                    else if (line.IndexOf("is broken up:", StringComparison.OrdinalIgnoreCase) >= 0)
                         rep.IsScrapped = true;
-                        continue;
-                    }
-                    if (line.StartsWith("The bay's stores are still settling", StringComparison.OrdinalIgnoreCase))
-                    {
-                        rep.HasReport = true;
-                        rep.IsSettling = true;
-                        continue;
-                    }
+                    continue;
+                }
 
-                    var rm = RxBayRight.Match(line);
-                    if (rm.Success)
-                    {
-                        rep.HasReport = true;
-                        rep.RightSummary = rm.Groups[1].Value.Trim();
-                        rep.HasTitleRight = rep.RightSummary.StartsWith("title", StringComparison.OrdinalIgnoreCase);
-                        continue;
-                    }
-                    if (RxBayNoRight.IsMatch(line))
-                    {
-                        rep.HasReport = true;
-                        rep.RightSummary = "No bay right";
-                        rep.HasTitleRight = false;
-                        continue;
-                    }
+                var sm = RxBayStands.Match(line);
+                if (sm.Success)
+                {
+                    rep.HasReport = true;
+                    rep.HullName = sm.Groups[1].Value.Trim();
+                    rep.HullRef = sm.Groups[2].Value.Trim();
+                    rep.FacilitySummary = sm.Groups[3].Value.Trim();
+                    // The words after a carrier bay compare its time with a workshop's, so only the first word counts.
+                    string fLow = rep.FacilitySummary.ToLowerInvariant();
+                    rep.InWorkshop = fLow.StartsWith("workshop", StringComparison.Ordinal);
+                    rep.InCarrierBay = fLow.StartsWith("carrier bay", StringComparison.Ordinal);
+                    rep.AwayFromPort = fLow.Contains("away from port");
+                    continue;
+                }
 
-                    var ordM = RxBayOrderRow.Match(line);
-                    if (ordM.Success)
-                    {
-                        rep.HasReport = true;
-                        int.TryParse(ordM.Groups[1].Value, out int seq);
-                        rep.ActiveOrderSeq = seq;
-                        string st = ordM.Groups[4].Value.Trim();
-                        string lowSt = st.ToLowerInvariant();
-                        rep.ActiveOrderStatus = lowSt.StartsWith("open", StringComparison.Ordinal) ? "open"
-                            : lowSt.StartsWith("done", StringComparison.Ordinal) ? "done"
-                            : lowSt.StartsWith("cancel", StringComparison.Ordinal) ? "canceled"
-                            : string.Empty;
-                        rep.ActiveOrderSummary = $"Order #{ordM.Groups[1].Value} ({ordM.Groups[2].Value.Trim()}, {ordM.Groups[3].Value.Trim()}): {st}";
-                        continue;
-                    }
+                var om = MatchBayReasonHead(line, Below(s));
+                if (om.Success)
+                {
+                    rep.HasReport = true;
+                    rep.HullName = om.Groups[1].Value.Trim();
+                    rep.HullRef = om.Groups[2].Value.Trim();
+                    rep.FacilitySummary = om.Groups[3].Value.Trim();
+                    continue;
+                }
 
-                    var takenM = RxBayOrderTaken.Match(line);
-                    if (takenM.Success)
-                    {
-                        rep.HasReport = true;
-                        int.TryParse(takenM.Groups[1].Value, out int seq);
-                        rep.ActiveOrderSeq = seq;
-                        rep.ActiveOrderStatus = "open";
-                        rep.ActiveOrderSummary = $"Order #{takenM.Groups[1].Value} ({takenM.Groups[2].Value.Trim()}): {takenM.Groups[3].Value.Trim()}";
-                        continue;
-                    }
+                var cm = RxBayCondition.Match(line);
+                if (cm.Success)
+                {
+                    rep.HasReport = true;
+                    rep.ConditionState = cm.Groups[1].Value.Trim().ToLowerInvariant();
+                    continue;
+                }
 
-                    var compRounds = RxBayCompRounds.Match(line);
-                    if (compRounds.Success)
+                if (line.Equals("Nothing needs doing.", StringComparison.OrdinalIgnoreCase) ||
+                    line.Equals("Nothing needs doing", StringComparison.OrdinalIgnoreCase))
+                {
+                    rep.HasReport = true;
+                    rep.NothingNeedsDoing = true;
+                    continue;
+                }
+
+                var am = RxBayAllQuote.Match(line);
+                if (am.Success)
+                {
+                    rep.HasReport = true;
+                    rep.AllQuoteCost = am.Groups[1].Value.Trim();
+                    rep.AllQuoteHours = am.Groups[2].Value.Trim();
+                    continue;
+                }
+
+                var fm = RxBayFloorQuote.Match(line);
+                if (fm.Success)
+                {
+                    rep.HasReport = true;
+                    rep.FloorCostText = fm.Groups[1].Value.Trim();
+                    continue;
+                }
+
+                var jm = RxBayJobQuote.Match(line);
+                if (jm.Success)
+                {
+                    rep.HasReport = true;
+                    string kind = jm.Groups[1].Value.Trim().ToLowerInvariant();
+                    string targetRaw = jm.Groups[2].Value.Trim();
+                    int spIdx = targetRaw.IndexOf(' ');
+                    string targetWord = spIdx > 0 ? targetRaw.Substring(0, spIdx) : targetRaw;
+                    rep.QuotedJobs.Add(new ParsedBayQuotedJob
                     {
-                        rep.HasReport = true;
-                        int.TryParse(compRounds.Groups[3].Value, out int cur);
-                        int.TryParse(compRounds.Groups[4].Value, out int max);
+                        Description = $"{kind} {targetRaw}",
+                        Kind = kind,
+                        Target = targetWord,
+                        // The word `rearm` picks every reload on the hull; the part's own id picks this one.
+                        OrderToken = targetWord,
+                        CostText = jm.Groups[3].Value.Trim(),
+                        HoursText = jm.Groups[4].Value.Trim()
+                    });
+                    if (kind == "replace") partLineOf = rep.QuotedJobs[rep.QuotedJobs.Count - 1];
+                    continue;
+                }
+
+                var spm = RxBayStorePartPrice.Match(line);
+                if (spm.Success && rep.QuotedJobs.Count > 0)
+                {
+                    rep.QuotedJobs[rep.QuotedJobs.Count - 1].StorePartCostText = spm.Groups[1].Value.Trim();
+                    continue;
+                }
+                // An order that is refused for the same part says the same sentence.
+                if (RxBayStorePartNone.IsMatch(line))
+                {
+                    if (lineAbove != null) lineAbove.StorePartUnavailable = line;
+                    continue;
+                }
+
+                var hdm = RxBayHoldDraw.Match(line);
+                if (hdm.Success)
+                {
+                    rep.HasReport = true;
+                    rep.HoldDrawSummary = hdm.Groups[1].Value.Trim();
+                    continue;
+                }
+
+                if (RxBayMagSplit.IsMatch(line))
+                {
+                    rep.HasReport = true;
+                    rep.MagazineSplitSummary = line;
+                    continue;
+                }
+
+                var bm = RxBayBaleAfter.Match(line);
+                if (bm.Success)
+                {
+                    rep.HasReport = true;
+                    rep.HasBale = true;
+                    int.TryParse(bm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out rep.BaleAlloysKg);
+                    int.TryParse(bm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out rep.BaleFittingsKg);
+                    continue;
+                }
+
+                if (RxBayElsewhere.IsMatch(line))
+                {
+                    rep.HasReport = true;
+                    rep.ElsewhereNotices.Add(line);
+                    continue;
+                }
+
+                if (line.StartsWith("Built on this floor;", StringComparison.OrdinalIgnoreCase))
+                {
+                    rep.HasReport = true;
+                    rep.BerthState = "yard_floor";
+                    continue;
+                }
+                if (line.StartsWith("Berthed in this workshop;", StringComparison.OrdinalIgnoreCase))
+                {
+                    rep.HasReport = true;
+                    rep.BerthState = "workshop";
+                    continue;
+                }
+                if (line.StartsWith("Scrapped:", StringComparison.OrdinalIgnoreCase))
+                {
+                    rep.HasReport = true;
+                    rep.IsScrapped = true;
+                    continue;
+                }
+                if (line.StartsWith("The bay's stores are still settling", StringComparison.OrdinalIgnoreCase))
+                {
+                    rep.HasReport = true;
+                    rep.IsSettling = true;
+                    continue;
+                }
+
+                var rm = RxBayRight.Match(line);
+                if (rm.Success)
+                {
+                    rep.HasReport = true;
+                    rep.RightSummary = rm.Groups[1].Value.Trim();
+                    rep.HasTitleRight = rep.RightSummary.StartsWith("title", StringComparison.OrdinalIgnoreCase);
+                    continue;
+                }
+                if (RxBayNoRight.IsMatch(line))
+                {
+                    rep.HasReport = true;
+                    rep.RightSummary = "No bay right";
+                    rep.HasTitleRight = false;
+                    continue;
+                }
+
+                var ordM = RxBayOrderRow.Match(line);
+                if (ordM.Success)
+                {
+                    rep.HasReport = true;
+                    int.TryParse(ordM.Groups[1].Value, out int seq);
+                    rep.ActiveOrderSeq = seq;
+                    string st = ordM.Groups[4].Value.Trim();
+                    string lowSt = st.ToLowerInvariant();
+                    rep.ActiveOrderStatus = lowSt.StartsWith("open", StringComparison.Ordinal) ? "open"
+                        : lowSt.StartsWith("done", StringComparison.Ordinal) ? "done"
+                        : lowSt.StartsWith("cancel", StringComparison.Ordinal) ? "canceled"
+                        : string.Empty;
+                    rep.ActiveOrderSummary = $"Order #{ordM.Groups[1].Value} ({ordM.Groups[2].Value.Trim()}, {ordM.Groups[3].Value.Trim()}): {st}";
+                    continue;
+                }
+
+                var takenM = RxBayOrderTaken.Match(line);
+                if (takenM.Success)
+                {
+                    rep.HasReport = true;
+                    int.TryParse(takenM.Groups[1].Value, out int seq);
+                    rep.ActiveOrderSeq = seq;
+                    rep.ActiveOrderStatus = "open";
+                    rep.ActiveOrderSummary = $"Order #{takenM.Groups[1].Value} ({takenM.Groups[2].Value.Trim()}): {takenM.Groups[3].Value.Trim()}";
+                    continue;
+                }
+
+                var compRounds = RxBayCompRounds.Match(line);
+                if (compRounds.Success)
+                {
+                    rep.HasReport = true;
+                    int.TryParse(compRounds.Groups[3].Value, out int cur);
+                    int.TryParse(compRounds.Groups[4].Value, out int max);
+                    max = Math.Max(1, max);
+                    rep.Components.Add(new ParsedBayComponent
+                    {
+                        Section = lastSection,
+                        Name = compRounds.Groups[1].Value.Trim(),
+                        Condition = compRounds.Groups[2].Value.Trim().ToLowerInvariant(),
+                        HasAmmo = true,
+                        AmmoCurrent = cur,
+                        AmmoMax = max,
+                        AmmoPct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)))
+                    });
+                    continue;
+                }
+
+                var secM = RxBaySection.Match(line);
+                if (!secM.Success) secM = RxBaySectionCompact.Match(line);
+                if (secM.Success)
+                {
+                    rep.HasReport = true;
+                    string name = secM.Groups[1].Value.Trim();
+                    string cond = secM.Groups[2].Value.Trim().ToLowerInvariant();
+                    int.TryParse(secM.Groups[3].Value, out int cur);
+                    int.TryParse(secM.Groups[4].Value, out int max);
+                    max = Math.Max(1, max);
+                    lastSection = name;
+                    rep.Sections.Add(new ParsedBaySection
+                    {
+                        Name = name,
+                        Condition = cond,
+                        Current = cur,
+                        Max = max,
+                        Pct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)))
+                    });
+                    continue;
+                }
+
+                var compInd = RxBayCompIndent.Match(raw);
+                if (compInd.Success)
+                {
+                    rep.HasReport = true;
+                    bool hasAmmo = compInd.Groups[3].Success && compInd.Groups[4].Success;
+                    int cur = 0, max = 0, pct = 0;
+                    if (hasAmmo)
+                    {
+                        int.TryParse(compInd.Groups[3].Value, out cur);
+                        int.TryParse(compInd.Groups[4].Value, out max);
                         max = Math.Max(1, max);
-                        rep.Components.Add(new ParsedBayComponent
-                        {
-                            Section = lastSection,
-                            Name = compRounds.Groups[1].Value.Trim(),
-                            Condition = compRounds.Groups[2].Value.Trim().ToLowerInvariant(),
-                            HasAmmo = true,
-                            AmmoCurrent = cur,
-                            AmmoMax = max,
-                            AmmoPct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)))
-                        });
-                        continue;
+                        pct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)));
                     }
-
-                    var secM = RxBaySection.Match(line);
-                    if (!secM.Success) secM = RxBaySectionCompact.Match(line);
-                    if (secM.Success)
+                    rep.Components.Add(new ParsedBayComponent
                     {
-                        rep.HasReport = true;
-                        string name = secM.Groups[1].Value.Trim();
-                        string cond = secM.Groups[2].Value.Trim().ToLowerInvariant();
-                        int.TryParse(secM.Groups[3].Value, out int cur);
-                        int.TryParse(secM.Groups[4].Value, out int max);
-                        max = Math.Max(1, max);
-                        lastSection = name;
-                        rep.Sections.Add(new ParsedBaySection
-                        {
-                            Name = name,
-                            Condition = cond,
-                            Current = cur,
-                            Max = max,
-                            Pct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)))
-                        });
-                        continue;
-                    }
-
-                    var compInd = RxBayCompIndent.Match(raw);
-                    if (compInd.Success)
-                    {
-                        rep.HasReport = true;
-                        bool hasAmmo = compInd.Groups[3].Success && compInd.Groups[4].Success;
-                        int cur = 0, max = 0, pct = 0;
-                        if (hasAmmo)
-                        {
-                            int.TryParse(compInd.Groups[3].Value, out cur);
-                            int.TryParse(compInd.Groups[4].Value, out max);
-                            max = Math.Max(1, max);
-                            pct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)));
-                        }
-                        rep.Components.Add(new ParsedBayComponent
-                        {
-                            Section = lastSection,
-                            Name = compInd.Groups[1].Value.Trim(),
-                            Condition = compInd.Groups[2].Value.Trim().ToLowerInvariant(),
-                            HasAmmo = hasAmmo,
-                            AmmoCurrent = cur,
-                            AmmoMax = max,
-                            AmmoPct = pct
-                        });
-                    }
+                        Section = lastSection,
+                        Name = compInd.Groups[1].Value.Trim(),
+                        Condition = compInd.Groups[2].Value.Trim().ToLowerInvariant(),
+                        HasAmmo = hasAmmo,
+                        AmmoCurrent = cur,
+                        AmmoMax = max,
+                        AmmoPct = pct
+                    });
                 }
             }
 
@@ -13323,7 +13334,7 @@ namespace TacSim.UI
                         long baseVal = TryBestBidUnit(trade, matched.PartId, out long liveBid) ? liveBid : matched.ReferenceMinor;
                         estVal = destroyed ? 0L : (damaged ? (long)Math.Round(baseVal * 0.4) : baseVal);
                     }
-                    bool strippable = !destroyed && !bay.IsScrapped && (bay.InWorkshop || bay.AwayFromPort);
+                    bool strippable = !destroyed && !bay.IsScrapped && bay.InWorkshop;
                     if (strippable)
                     {
                         strippableCount++;
