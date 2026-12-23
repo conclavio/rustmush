@@ -64,35 +64,26 @@ pub const BAY_HELP: &str = "+bay <hull> quotes the work on a hull where it stand
     rounds and point-defense boxes from her hold, buying what her hold lacks from the \
     workshop's stores at the goods' price, in whole units (a box is 500 rounds).";
 
-/// `#<id>`, or a thing of that name in the actor's room — never a scrapped shell by name (doc
-/// 36a P1-7).
 /// **The first free lot of the part `good` in the carrier's hold that serves `hull`** (doc 39
 /// cut IN.11): held by no sale or order, in lot order.
 ///
 /// # Errors
 ///
-/// No facility or hold serves the hull, or the hold carries no free lot of that part.
+/// The bay takes no order on the hull from the actor, no hold serves them, or it carries no free lot
+/// of that part.
 fn part_lot_named(ctx: &Ctx<'_>, hull: ObjId, good: &str) -> Result<mush_inventory::LotId, String> {
-    if super::right_of(ctx, hull).is_none() {
-        return Err(super::NO_RIGHT.to_owned());
-    }
+    let bench = super::order_gate(ctx, ctx.actor, hull)?;
     let good = mush_core::CanonicalId::new(good).map_err(|_| "That is not a lot.".to_owned())?;
-    let facility = super::facility_of(ctx.w, hull)?;
-    let vault = super::source_hold(ctx.w, hull, &facility)?;
-    let mut lots: Vec<_> =
-        crate::port::works::lots_in(ctx, mush_inventory::record::EndpointRef(vault))
-            .into_iter()
-            .filter(|(lot, held, _)| {
-                *held == good && !matches!(super::act::lot_hold(ctx, *lot), Ok(Some(_)))
-            })
-            .map(|(lot, ..)| lot)
-            .collect();
-    lots.sort();
-    lots.first()
-        .copied()
+    let goods = [good.clone()].into();
+    super::loose_parts(ctx, ctx.actor, hull, &bench, &goods)?
+        .into_iter()
+        .map(|(lot, ..)| lot)
+        .find(|lot| !matches!(super::act::lot_hold(ctx, *lot), Ok(Some(_))))
         .ok_or_else(|| format!("The carrier's hold carries no {good} to fit."))
 }
 
+/// `#<id>`, or a thing of that name in the actor's room — never a scrapped shell by name (doc
+/// 36a P1-7).
 fn hull_named(ctx: &Ctx<'_>, word: &str) -> Result<ObjId, String> {
     let word = word.trim();
     if let Some(id) = word.strip_prefix('#').and_then(|n| n.parse::<u32>().ok()) {

@@ -1180,6 +1180,26 @@ fn require_hold_goods(
     Ok(Some(vault.0))
 }
 
+/// **The loose parts of `goods` that `actor` might have fitted to `hull` on `bench`**, in lot order:
+/// what lies in the hold that serves her. The bench is for one who may order there, and no hold tells
+/// them what it carries when it does not serve them ([`berth_stands`]). Whether the bay fits one is
+/// [`check_fit`]'s to say.
+///
+/// # Errors
+///
+/// The refusal, as a sentence: no hold serves them, or it does not read.
+pub(crate) fn loose_parts(
+    ctx: &impl Reads,
+    actor: ObjId,
+    hull: ObjId,
+    bench: &Bench,
+    goods: &BTreeSet<CanonicalId>,
+) -> Result<crate::port::works::LotLines, String> {
+    berth_stands(ctx, actor, &bench.record)?;
+    let hold = source_hold(ctx.world(), hull, &bench.facility)?;
+    crate::port::works::lots_of_goods(ctx, EndpointRef(hold), goods)
+}
+
 // ---- the order --------------------------------------------------------------------------
 
 fn fee_spec_with_deadline(

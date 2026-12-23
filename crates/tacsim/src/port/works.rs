@@ -994,6 +994,41 @@ pub(crate) fn escrow_lots(ctx: &impl Reads, escrow: EndpointRef) -> Result<LotLi
         .ok_or_else(|| ORDER_DARK.to_owned())
 }
 
+/// **Every lot of one of `goods` in a hold**, in lot order. The walk is as [`lots_in_each`]'s, but it
+/// goes on to the hold's last lot, so that lots of other goods never crowd out the ones asked for.
+///
+/// # Errors
+///
+/// The count or the lots do not read.
+pub(crate) fn lots_of_goods(
+    ctx: &impl Reads,
+    hold: EndpointRef,
+    goods: &BTreeSet<CanonicalId>,
+) -> Result<LotLines, String> {
+    let (_, inventory) = handles(ctx.world()).ok_or(HOLD_DARK)?;
+    let count = ctx.record(&inventory.lot_census, &hold);
+    let count = count.map_err(|error| unread(HOLD_DARK, &error))?;
+    let mut left = count.map_or(0, |count| count.get());
+    let mut found = LotLines::new();
+    if left == 0 {
+        return Ok(found);
+    }
+    let read = walk(
+        |after| ctx.page(&inventory.lots, after, LOT_PAGE),
+        |lot| {
+            if lot.endpoint() == hold {
+                if goods.contains(lot.commodity()) {
+                    found.push((lot.id(), lot.commodity().clone(), lot.quantity()));
+                }
+                left -= 1;
+            }
+            (left == 0).then_some(())
+        },
+    );
+    read.map_err(|_| HOLD_DARK)?;
+    Ok(found)
+}
+
 /// **Whether a part lot may go into a build** (doc 38a/b F-07): its provenance reads, it was
 /// never fitted, it is not hot, it is intact, and nothing holds it (a listing, a dispute's
 /// evidence). The yard builds new hulls of clean, whole parts; a hot, held or damaged lot
