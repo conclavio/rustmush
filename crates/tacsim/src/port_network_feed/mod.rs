@@ -45,7 +45,7 @@
 //!   a gap would tell of a hidden faction. A player's rows go by name, as the
 //!   commands do, and a player asks for one with the `faction` parameter.
 //! - The pairs of the lunar foundry are the reader's own, and how many there are goes to its officials
-//!   there. [`relay_foundry`] has the rules. No section says a word about the other half of a pair.
+//!   there. `relay_foundry.rs` has the rules. No section says a word about the other half of a pair.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
