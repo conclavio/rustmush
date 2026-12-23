@@ -3366,6 +3366,16 @@ fn review_b57_port_trade_open_locker_branch_projects_vault_items_and_daily_rent(
             .any(|it| it["good"].as_str() == Some("metals") && it["qty"].as_u64() == Some(3)),
         "open locker branch projects stored metals lot: {open_stocked}"
     );
+
+    // B-432: while the goods do not read, nothing is said of the locker, as of the hold. It is not
+    // shown as empty, with no rent.
+    use crate::in3_order_contract::{families, read_through};
+    let (_, dark) = families(&crate::driving_rig::stocked());
+    let (industry, _) = families(&rig);
+    read_through(&mut rig, &industry, &dark);
+    let unread = query_trade(&mut rig.tw, owner);
+    assert_eq!(unread["ship"]["stowage"], serde_json::Value::Null);
+    assert_eq!(unread["locker"], serde_json::Value::Null, "{unread}");
 }
 
 fn finance(rig: &mut Rig, who: ObjId) -> serde_json::Value {
