@@ -1366,6 +1366,10 @@ namespace TacSim.UI
 
             if (_sailingPlanOutputText != null)
                 _sailingPlanOutputText.text = "Select a corridor destination above to dry-run burn/stores (+ship/plan) or queue automated captain's orders (+ship/order).";
+            ResetSailingLegBuilder();
+            _exchangeListingFilter = ExchangeListingFilter.All;
+            ResetExchangeSearchFilters(rebuild: false);
+            RefreshExchangeFilterVisuals();
 
             EconomyPanels?.ResetSessionState();
             Overlays?.ResetSessionState();
@@ -6833,7 +6837,6 @@ namespace TacSim.UI
             bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
             bool isInBubble = sp != null && sp.IsInActiveSpaceBubble();
             // The server takes a guidance mode in free flight only, so the four guidance buttons rest elsewhere.
-            // Free flight is known from the server's lines. After a reconnect, DECOUPLE brings such a line again.
             string noGuidance = isInBubble ? "NO GUIDANCE IN BUBBLE"
                 : sp != null && sp.HasClusterMiningTelemetry ? "NO GUIDANCE AT CLUSTER"
                 : isDocked || (Overlays != null && Overlays.IsSpaceDecoupledSnapshot) ? string.Empty
@@ -8133,6 +8136,7 @@ namespace TacSim.UI
             EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
             EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
             EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
+            if (EconomyPanels != null && EconomyPanels.IsPersonalBidOpen) EconomyPanels.RefreshPersonalBidEscrowPreview();
             RefreshSailingLegPreview();
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&
@@ -10353,6 +10357,26 @@ namespace TacSim.UI
             OnCommandSubmitted?.Invoke("+ship/order clear");
             OnCommandSubmitted?.Invoke("+ship/orders");
             return true;
+        }
+
+        /// <summary>Puts the leg builder back to what it opens with.</summary>
+        private void ResetSailingLegBuilder()
+        {
+            _sailingLegAction = "buy";
+            _sailingLegIsBuy = true;
+            _sailingLegGoodIndex = 0;
+            _sailingLegQtyMode = "count";
+            _sailingLegSavedQtyText = "10";
+            _sailingLegSavedAwaitHoursText = string.Empty;
+            _sailingAwaitRigSlot = 0;
+            _sailingAwaitUntilHours = 0;
+            _sailingDepartAtIndex = 0;
+            _sailingDepartThrottleIndex = 0;
+            _sailingDepartAtCustom = string.Empty;
+            _sailingDepartUntilCustom = string.Empty;
+            if (_sailingLegQtyInput != null) _sailingLegQtyInput.text = _sailingLegSavedQtyText;
+            if (_sailingLegLimitInput != null) _sailingLegLimitInput.text = string.Empty;
+            RefreshSailingLegPreview();
         }
 
         private void RefreshSailingLegPreview()

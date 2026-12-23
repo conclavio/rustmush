@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { emptyCatalog } from "./store";
@@ -408,6 +410,18 @@ describe("quest-integrity-audit", () => {
     expect(second?.prerequisiteQuest).toBe("tacsim.quests.pair/quest.first");
     expect(readiness(res.doc).needsHealing).toBe(false);
     expect(healQuestPackIntegrity(res.doc, null).doc).toBe(res.doc);
+  });
+
+  it("asks no 'quest' interface of a giver, and names what the suite score counts (B-404)", () => {
+    const quests = extractQuestModels(
+      JSON.parse(readFileSync(path.resolve(process.cwd(), "../crates/tacsim/content/quests/guided_onboarding.json"), "utf8")) as JsonValue,
+    );
+    const cat = emptyCatalog();
+    cat.npcs = quests.map((q) => ({ entry_id: q.npc, name: q.npc, interfaces: [] })) as unknown as typeof cat.npcs;
+    expect(auditQuestPack(quests, cat).findings.map((f) => f.code)).not.toContain("GIVER_MISSING_QUEST_INTERFACE");
+    const suite = auditCatalogQuestCoverage([{ packId: "tacsim.quests.guided_onboarding", quests }], cat);
+    expect(suite.summary.startsWith("Open and staged packs only. ")).toBe(true);
+    expect(suite.markdownReport).toContain("Open and staged packs only.");
   });
 
   it("audits multi-pack catalog quest coverage, cross-pack cycles, global giver caps, and uncovered ports", () => {

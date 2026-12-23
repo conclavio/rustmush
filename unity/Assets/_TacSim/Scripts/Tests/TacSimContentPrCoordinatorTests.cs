@@ -352,7 +352,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B044_PrSubmissionSendsTheBaselineAndTheOfflineBundleDoesNot()
+        public void B044_PrSubmissionAndTheOfflineBundleSendTheBaseline()
         {
             var ws = new ContentWorkspaceChangeSet();
             // `content_pr_takes_a_client_hash_of_whole_number_floats` in crates/mush-net-web/tests holds
@@ -364,9 +364,10 @@ namespace TacSim.Tests
             Assert.AreEqual("deb4a117b88c55182e3feea84bee06212918918f5b3355ce2b0a1c89a74490d2", file.Str("baseline_sha256"));
             Assert.That(file.Str("content"), Does.Contain("Dray Mk2"));
 
-            string bundle = TacSimContentPrCoordinator.BuildOfflineBundleJson(ws, "dray", "t", "b", "main");
-            Assert.That(bundle, Does.Not.Contain("baseline_sha256"));
-            Assert.That(bundle, Does.Contain("Dray Mk2"));
+            // The program that applies a bundle holds it to the rules of the server.
+            var bundled = JsonNode.Parse(TacSimContentPrCoordinator.BuildOfflineBundleJson(ws, "dray", "t", "b", "main"))["files"];
+            Assert.AreEqual(1, bundled.AsArray().Count);
+            Assert.AreEqual(file.ToPrettyJson(), bundled[0].ToPrettyJson());
         }
 
         [Test]

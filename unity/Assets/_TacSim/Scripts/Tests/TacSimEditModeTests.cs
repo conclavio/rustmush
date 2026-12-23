@@ -27118,6 +27118,13 @@ namespace TacSim.Tests
                 StringAssert.Contains("SIMULATOR HONORS:", hud.CharacterSheet.PilotSummarySnapshot);
                 StringAssert.Contains("3/3 Cleared", hud.CharacterSheet.PilotSummarySnapshot);
                 StringAssert.Contains("Chase Gold: Hold the Crossing", hud.CharacterSheet.PilotSummarySnapshot);
+                // The simulator center refuses drills, so the sheet names none there (B-471).
+                arena.IsShipSimBay = false;
+                hud.CharacterSheet.SetOpen(false);
+                hud.CharacterSheet.SetOpen(true);
+                StringAssert.Contains("3/3 Cleared", hud.CharacterSheet.PilotSummarySnapshot);
+                StringAssert.DoesNotContain("Chase Gold", hud.CharacterSheet.PilotSummarySnapshot);
+                arena.IsShipSimBay = true;
 
                 // 4. All Ace -> switches to Defend Ace on lowest-score Ace drill
                 arena.TournamentDrills[1].MyBestScore = 10600;

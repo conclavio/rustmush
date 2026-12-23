@@ -75,7 +75,7 @@ namespace TacSim.Tests
             Assert.IsTrue(perf.HasDrive);
             Assert.Greater(perf.LoadedDeltaVKms, 5000.0);
             Assert.IsTrue(perf.CeresStickneyDays.HasValue);
-            Assert.That(perf.CeresStickneyDays.Value, Is.InRange(4.0, 6.0));
+            Assert.AreEqual(3.3, System.Math.Round(perf.CeresStickneyDays.Value, 1));
 
             doc = TacSimUnitDesignerModel.AdjustSectionArmor(doc, "hull", 20);
             doc = TacSimUnitDesignerModel.AddComponent(doc, "dorsal_laser", "hull", "weapon", "tacsim.weapon.laser_mk1");
@@ -139,6 +139,15 @@ namespace TacSim.Tests
             var ecmComp = TacSimUnitDesignerModel.Parse(withEcm).Components.Find(c => c.Id == "jammer");
             Assert.IsNotNull(ecmComp);
             Assert.AreEqual("ecm", ecmComp.RoleKind);
+
+            // B-176: a changed sight brings its thermal channel, or takes the old one away
+            var sight = TacSimUnitDesignerModel.AddComponent(doc, "sight", "hull", "sensor", "tacsim.sensor.visual_mk1");
+            int sightIndex = TacSimUnitDesignerModel.Parse(sight).Components.FindIndex(c => c.Id == "sight");
+            string SightRole(JsonNode d) => d["entries"]["tacsim.unit.dray"]["def"]["components"][sightIndex]["role"].ToJson();
+            var warm = TacSimUnitDesignerModel.UpdateComponentRef(sight, sightIndex, "tacsim.sensor.thermal_mk1");
+            Assert.AreEqual(TacSimUnitDesignerModel.SensorRole("tacsim.sensor.thermal_mk1").ToJson(), SightRole(warm));
+            StringAssert.Contains("powered_permille", SightRole(warm));
+            Assert.AreEqual(SightRole(sight), SightRole(TacSimUnitDesignerModel.UpdateComponentRef(warm, sightIndex, "tacsim.sensor.visual_mk1")));
 
             // Duplicate id auto-suffixes and laser auto-seeds zero thermal sink
             var next = TacSimUnitDesignerModel.AddComponent(doc, "power", "hull", "weapon", "tacsim.weapon.laser_mk1");

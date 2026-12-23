@@ -5091,7 +5091,7 @@
                               {/if}
                             </strong>
                             <span class="muted">
-                              #{row.listingId} · {row.vendorName} · wants {row.quantity} {row.unit}{#if !row.funded}{" "}· (unfunded){/if}
+                              #{row.listingId} · {row.vendorName} · wants {row.wantedQuantity ?? row.quantity} {row.unit}{#if !row.funded}{" "}· (unfunded){:else if (row.wantedQuantity ?? 0) > row.quantity}, buys {row.quantity} {row.unit} now{/if}
                             </span>
                             {#if ownedQty > 0 && bidPreview.label}
                               <div class="lmeta-badges">
@@ -18141,13 +18141,13 @@
                 if (simLaunchBlocked) return;
                 selectedSimMode = preset.mode;
                 selectedSimAiFillOverride = effectiveAi;
-                const [aiCmd, modeCmd] = buildSimQuickPresetCommands(
+                const [modeCmd, aiCmd] = buildSimQuickPresetCommands(
                   preset.aiCount,
                   preset.mode,
                   simMaxAi,
                 );
-                onCmd(aiCmd);
                 onCmd(modeCmd);
+                onCmd(aiCmd);
               }}>{presetLabel}</button
             >
           {/each}

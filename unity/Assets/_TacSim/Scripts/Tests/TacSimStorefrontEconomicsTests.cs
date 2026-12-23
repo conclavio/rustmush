@@ -34,6 +34,26 @@ namespace TacSim.Tests
           }
         }";
 
+        // B-398: raises are capital too, and a mill may name a list of further inputs.
+        [Test]
+        public void AnalyzePort_CountsCapitalRaisesAndEveryMillInput()
+        {
+            var doc = JsonNode.Parse(@"{""orgs"":[{""id"":""a"",""capital_major"":50000,""raises"":[250000]}],
+                ""vendors"":[{""org"":""a"",""mill"":[{""ore"":""metal_ore"",""into"":""metals"",""ratio"":{""ore"":5,""product"":2},""per_ic_day_t"":40,
+                ""with"":[{""good"":""carbon_ore"",""per_ratio"":1},{""good"":""volatiles"",""per_ratio"":2}]}]}]}");
+            var goods = new[]
+            {
+                new StudioGoodEntry { Id = "metals", ReferenceMajor = 200 },
+                new StudioGoodEntry { Id = "metal_ore", ReferenceMajor = 70 },
+                new StudioGoodEntry { Id = "carbon_ore", ReferenceMajor = 10 },
+                new StudioGoodEntry { Id = "volatiles", ReferenceMajor = 20 },
+            };
+            var vendor = TacSimStorefrontEconomicsModel.AnalyzePort(doc, goods).Vendors[0];
+            Assert.AreEqual(300000.0, vendor.OrgCapitalCr, 0.01);
+            Assert.AreEqual("carbon_ore + volatiles", vendor.Mills[0].WithGood);
+            Assert.AreEqual(0.0, vendor.Mills[0].MarginPerOutputCr, 0.01);
+        }
+
         [Test]
         public void AnalyzePort_ComputesMillDailyProfitAndFindsInvertedSpreads()
         {

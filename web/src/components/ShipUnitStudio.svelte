@@ -1458,7 +1458,7 @@
                       {row.rangeM} m
                     </button>
                     <span>
-                      {row.maxWeaponHitPct}% hit · {row.totalEffectiveDps} DPS · TTK {row.timeToKillS !== null ? `${row.timeToKillS}s` : "out of range"}
+                      {row.maxWeaponHitPct}% hit · {row.totalEffectiveDps} DPS · TTK {row.timeToKillS !== null ? `${row.timeToKillS}s` : row.inRangeWeaponCount > 0 ? "no kill" : "out of range"}
                     </span>
                     <span class="muted">
                       Incoming breach: {row.bestIncomingBreachS !== null ? `${row.bestIncomingBreachS}s` : "—"} · Margin: {row.survivabilityMarginS !== null ? `${row.survivabilityMarginS >= 0 ? "+" : ""}${row.survivabilityMarginS}s` : "—"} ({row.favorable ? "Favorable" : "Disadvantaged"})

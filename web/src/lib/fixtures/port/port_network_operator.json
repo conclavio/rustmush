@@ -1,8 +1,8 @@
 {
   "aboard_docked_port_name": null,
   "enabled": true,
-  "now_ic": 292529,
-  "now_utc": 292529,
+  "now_ic": 292541,
+  "now_utc": 292541,
   "port": "ceres_port",
   "port_name": "Ceres Freeport",
   "relays": {
@@ -43,6 +43,7 @@
           "is_public": false,
           "pair": "luna_ceres",
           "schedule": {
+            "aging_ic_secs": 300,
             "burst": 8,
             "deferred_min_ic_secs": 7200,
             "max_bytes": 1024,
@@ -54,6 +55,9 @@
             "window_period_ic_secs": 86400,
             "window_start_ic_secs": 0
           },
+          "service": "served",
+          "service_class": "deferred",
+          "service_text": null,
           "state": "live"
         },
         {
@@ -91,6 +95,7 @@
           "is_public": true,
           "pair": "luna_kirkwood",
           "schedule": {
+            "aging_ic_secs": 300,
             "burst": 8,
             "deferred_min_ic_secs": 7200,
             "max_bytes": 1024,
@@ -102,6 +107,9 @@
             "window_period_ic_secs": 86400,
             "window_start_ic_secs": 0
           },
+          "service": "served",
+          "service_class": "deferred",
+          "service_text": null,
           "state": "live"
         },
         {
@@ -139,6 +147,7 @@
           "is_public": false,
           "pair": "luna_mercury",
           "schedule": {
+            "aging_ic_secs": 300,
             "burst": 8,
             "deferred_min_ic_secs": 7200,
             "max_bytes": 1024,
@@ -150,6 +159,9 @@
             "window_period_ic_secs": 86400,
             "window_start_ic_secs": 0
           },
+          "service": "served",
+          "service_class": "deferred",
+          "service_text": null,
           "state": "live"
         },
         {
@@ -187,6 +199,7 @@
           "is_public": true,
           "pair": "luna_phobos",
           "schedule": {
+            "aging_ic_secs": 300,
             "burst": 8,
             "deferred_min_ic_secs": 7200,
             "max_bytes": 1024,
@@ -198,6 +211,9 @@
             "window_period_ic_secs": 86400,
             "window_start_ic_secs": 0
           },
+          "service": "served",
+          "service_class": "deferred",
+          "service_text": null,
           "state": "live"
         }
       ],
@@ -211,9 +227,11 @@
     },
     "registry_revision": null,
     "representation": {
+      "blocked_text": null,
       "organization_id": 29,
       "organization_name": "Malapert Exchange",
-      "scope_id": 29
+      "scope_id": 29,
+      "valid": true
     }
   },
   "schema": {

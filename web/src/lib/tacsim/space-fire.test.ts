@@ -34,7 +34,6 @@ import {
   evaluateSpaceEmconAdvisory,
   evaluateSpaceEngagementSolution,
   evaluateSpaceEngineeringState,
-  dockingSecondsLeftAtMost,
   evaluateSpaceInterceptAdvisory,
   evaluateSpaceShipVitals,
   extractOrbitalClusterRocks,
@@ -2200,12 +2199,6 @@ describe("space-fire combat tactics", () => {
       vz_mmps: 300,
     });
     expect(negRange?.rangeOk).toBe(false);
-  });
-
-  it("B-118: the docking countdown runs on the wall from the first sight of the session", () => {
-    expect(dockingSecondsLeftAtMost(10_000, 10_000)).toBe(60);
-    expect(dockingSecondsLeftAtMost(10_000, 52_500)).toBe(18);
-    expect(dockingSecondsLeftAtMost(10_000, 500_000)).toBe(0);
   });
 
   it("Wave ID: evaluateSpaceCenterReticle uses Aligned Hulk/Ally and Hulk/Ally off-angle labels on non-threat locks", () => {

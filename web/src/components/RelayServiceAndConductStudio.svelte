@@ -98,7 +98,7 @@
       <div class="rc-audit-head">
         <span>
           Relay Service advice score: <strong>{suiteReadiness.readinessScore}%</strong>
-          · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn · Baseline Load: {suiteReadiness.baselineUtilizationPct}%
+          · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn
         </span>
         {#if suiteReadiness.autoFixableCount > 0}
           <HealButton
@@ -194,10 +194,7 @@
             {/each}
           </div>
           <div class="sim-strip" data-testid="relay-congestion-result">
-            <span class="pill" class:ok={!relayThroughput.congested} class:err={relayThroughput.congested}>
-              {relayThroughput.congested ? `Congested (+${relayThroughput.backlogUnits}u backlog)` : "Clear Queue"}
-            </span>
-            <span>Util: <strong>{relayThroughput.utilizationPct}%</strong> ({relayThroughput.totalDailyUnits}/{relayThroughput.windowCapacityUnits} u/d)</span>
+            <span>Units: <strong>{relayThroughput.totalDailyUnits}</strong> u/d</span>
             <span>Daily Retail Rev: <strong>{relayThroughput.dailyRetailRevenueCr} cr</strong></span>
           </div>
         {/if}

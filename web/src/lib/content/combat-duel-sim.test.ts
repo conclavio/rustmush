@@ -118,6 +118,37 @@ describe("combat-duel-sim", () => {
     });
     expect(missileDuel.weapons[0]?.ammoEnduranceS).toBe(120);
     expect(missileDuel.runsDryBeforeKill).toBe(true);
+    // B-391: guns that run dry first make no kill, and so no win.
+    expect(missileDuel.timeToKillS).toBeNull();
+
+    // B-391: past the heat ceiling only the gun that makes heat is held back.
+    const cannon = tank.components.find((c) => c.roleKind === "weapon")!;
+    const mixed = {
+      ...tank,
+      heatMax: 60,
+      heatDissipationPerS: 0,
+      components: [...tank.components, { ...cannon, id: "laser", refId: "tacsim.weapon.laser_mk1" }],
+    };
+    const opts = { targetPresetId: "line_tank", rangeM: 600, targetFacet: "front" as const };
+    const mixedHot = simulateUnitDuel(mixed, opts);
+    const mixedCool = simulateUnitDuel({ ...mixed, heatDissipationPerS: 100 }, opts);
+    expect(mixedHot.overheatTimeS).toBeLessThan(mixedCool.timeToKillS!);
+    expect(mixedHot.timeToKillS!).toBeGreaterThan(mixedCool.timeToKillS!);
+    expect(mixedHot.timeToKillS!).toBeLessThan(simulateUnitDuel(tank, opts).timeToKillS!);
+
+    // A hot laser fires at full rate to the ceiling, then only as fast as it sheds heat.
+    const hot = { ...laserTank, heatMax: 60, heatDissipationPerS: 1 };
+    const hotDuel = simulateUnitDuel(hot, { targetPresetId: "line_tank", rangeM: 600, targetFacet: "front" });
+    const coolDuel = simulateUnitDuel(
+      { ...hot, heatDissipationPerS: 100 },
+      { targetPresetId: "line_tank", rangeM: 600, targetFacet: "front" },
+    );
+    const made = hotDuel.netHeatPerSec + 1;
+    expect(hotDuel.overheatTimeS).toBeLessThan(coolDuel.timeToKillS!);
+    expect(hotDuel.timeToKillS!).toBeCloseTo(
+      hotDuel.overheatTimeS! + (coolDuel.timeToKillS! - hotDuel.overheatTimeS!) * made,
+      0,
+    );
   });
 
   it("scores a new gun from its own pack, counts heat once a pull, and leaves an unknown gun out", () => {

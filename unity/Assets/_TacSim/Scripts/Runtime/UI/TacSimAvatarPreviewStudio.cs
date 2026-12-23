@@ -20,7 +20,7 @@ namespace TacSim.UI
         private CharacterVisualSpawner _spawner;
         private Camera _camera;
         private RenderTexture _renderTexture;
-        private float _yawDeg = 180f;
+        private float _yawDeg;
         private bool _portraitZoom;
         private bool _isActive;
 
@@ -130,7 +130,7 @@ namespace TacSim.UI
 
         public void ResetPose()
         {
-            _yawDeg = 180f;
+            _yawDeg = 0f;
             if (_turntable != null)
                 _turntable.localRotation = Quaternion.Euler(0f, _yawDeg, 0f);
         }

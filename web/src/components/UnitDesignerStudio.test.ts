@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { computeSha256Hex, type SubmitContentPrRequest } from "$lib/content/workspace-pr";
 import type { GameApp } from "$lib/game.svelte";
 import UnitDesignerStudio from "./UnitDesignerStudio.svelte";
@@ -249,6 +249,39 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
     await submit("fourth");
     expect(pullRequest[0]!.content).toContain("third");
     expect(screen.getByText(/Refused.*revise this design in the Content Studio/)).toBeTruthy();
+  });
+
+  it("53a B-044: a second bundle of a design names the text of the first, which may be merged by then", async () => {
+    localStorage.clear();
+    const bundles: Blob[] = [];
+    vi.stubGlobal("URL", Object.assign(URL, {
+      createObjectURL: (blob: Blob) => `blob:${bundles.push(blob)}`,
+      revokeObjectURL: () => {},
+    }));
+    const pack = { manifest: { id: "tacsim.pack.new_design" }, entries: { note: "first" } };
+    const { app } = fakeApp({ status: "checked", refusals: [], pack });
+    render(UnitDesignerStudio, { props: { app } });
+    const bundle = async (note: string): Promise<SubmitContentPrRequest["files"]> => {
+      pack.entries.note = note;
+      await fireEvent.click(screen.getByText("Check on server"));
+      await new Promise((r) => setTimeout(r, 0));
+      await tick();
+      if (screen.queryByText("Source-Tree PR")) await fireEvent.click(screen.getByText("Source-Tree PR"));
+      const before = bundles.length;
+      await fireEvent.click(screen.getByText("Download PR Bundle"));
+      await waitFor(() => expect(bundles.length).toBeGreaterThan(before));
+      const reader = new FileReader();
+      const read = new Promise((resolve) => (reader.onload = resolve));
+      reader.readAsText(bundles.at(-1)!);
+      await read;
+      return (JSON.parse(String(reader.result)) as { files: SubmitContentPrRequest["files"] }).files;
+    };
+    const first = await bundle("first");
+    expect(first).toHaveLength(2);
+    expect(first[0]!.accepted_sha256).toBeUndefined();
+    const second = await bundle("second");
+    expect(second[0]!.content).toContain("second");
+    expect(second[0]!.accepted_sha256).toEqual([await computeSha256Hex(sortedJson(first[0]!.content))]);
   });
 
   it("53a B-048: does not take a slow check for the check of a design edited meanwhile", async () => {

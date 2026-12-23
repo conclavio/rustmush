@@ -946,7 +946,7 @@ export function auditStationFloorplanGeometry(
       grade: "A",
       ready: true,
       findings: [],
-      summary: "Grade A (100%): 0 rooms / 0 decks | 0 overlaps, 0 isolated decks, 0 shaft drift (0e/0w)",
+      summary: "Advice score 100%: 0 rooms / 0 decks | 0 overlaps, 0 isolated decks, 0 shaft drift (0e/0w)",
     };
   }
 
@@ -1172,7 +1172,7 @@ export function auditStationFloorplanGeometry(
   const geometryScore = Math.max(0, 100 - Math.min(100, penalty));
   const grade = geoGradeFromScore(geometryScore);
   const ready = errorCount === 0;
-  const summary = `Grade ${grade} (${geometryScore}%): ${bp.rooms.length} rooms / ${decks.length} decks | ${overlapPairCount} overlaps, ${disconnectedDeckCount} isolated decks, ${misalignedShaftCount} shaft drift (${errorCount}e/${warnCount}w)`;
+  const summary = `Advice score ${geometryScore}%: ${bp.rooms.length} rooms / ${decks.length} decks | ${overlapPairCount} overlaps, ${disconnectedDeckCount} isolated decks, ${misalignedShaftCount} shaft drift (${errorCount}e/${warnCount}w)`;
 
   return {
     packId: bp.packId,

@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -24,7 +25,9 @@ namespace TacSim.Tests
                 string candidate = Path.Combine(dir, "crates", "tacsim", "tests", "support", "studio_twin_parity.json");
                 if (File.Exists(candidate))
                 {
-                    var fixture = TacSimStationTestGround.MendLift(JsonNode.Parse(File.ReadAllText(candidate)));
+                    // The wizard previews show no letter any more (Q-53-20, B-202 of doc 53a).
+                    string shared = Regex.Replace(File.ReadAllText(candidate), @"(server: Quality|Refs) [A-F] (\d+%)", "$1 $2");
+                    var fixture = TacSimStationTestGround.MendLift(JsonNode.Parse(shared));
                     foreach (string name in new[] { "studio_gun_parity.json", "studio_unit_parity.json", "studio_healer_parity.json" })
                         fixture = LayFixture(fixture, JsonNode.Parse(File.ReadAllText(
                             Path.Combine(dir, "web", "src", "lib", "fixtures", name))));
@@ -1324,10 +1327,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, sla.SlaScore);
                 Assert.AreEqual(sp.Int("burstBytesCap", -1), sla.BurstBytesCap);
                 var thr = TacSimRelayConductModel.EstimateRelayDailyThroughput(applied, 100, 1024, 25);
-                Assert.AreEqual(sp.Int("windowCapacityUnits", -1), thr.WindowCapacityUnits);
-                Assert.AreEqual(sp.Double("utilizationPct", -1), thr.UtilizationPct, 0.01);
-                Assert.AreEqual(sp.Int("backlogUnits", -1), thr.BacklogUnits);
-                Assert.AreEqual(sp.Bool("congested", false), thr.Congested);
                 Assert.AreEqual(sp.Double("dailyRetailRevenueCr", -1), thr.DailyRetailRevenueCr, 0.01);
             }
 
@@ -1727,7 +1726,7 @@ namespace TacSim.Tests
             Assert.AreEqual(expHeavy.Double("maxEffectiveRangeM", -1), swHeavy.MaxEffectiveRangeM, 0.01);
             Assert.AreEqual(expHeavy.Str("envelopeVerdict", ""), swHeavy.EnvelopeVerdict);
             Assert.AreEqual(expHeavy.Double("row1000MarginS", -999), swHeavy.Rows[2].SurvivabilityMarginS.Value, 0.01);
-            Assert.AreEqual(expHeavy.Double("row1500MarginS", -999), swHeavy.Rows[3].SurvivabilityMarginS.Value, 0.01);
+            Assert.AreEqual(expHeavy.Double("row1500MarginS", -999), swHeavy.Rows[3].SurvivabilityMarginS ?? -999, 0.01);
 
             // Station Emergency Evacuation & Airlock Bottleneck Simulator (engine #44)
             {
@@ -2619,8 +2618,6 @@ namespace TacSim.Tests
                 var psSanDoc = TacSimStationProseLinterModel.AutoSanitizeStationProse(dirtyPsDoc, out var psRes);
                 Assert.AreEqual(psSec.Int("roomsTouched", -1), psRes.RoomsTouched);
                 Assert.AreEqual(psSec.Int("termsReplaced", -1), psRes.TermsReplaced);
-                Assert.AreEqual(psSec.Int("stubsFilled", -1), psRes.StubsFilled);
-                Assert.AreEqual(psSec.Int("shortExpanded", -1), psRes.ShortExpanded);
                 Assert.AreEqual(psSec.Int("truncatedCount", -1), psRes.TruncatedCount);
                 Assert.AreEqual(psSec.Int("totalFixes", -1), psRes.TotalFixes);
 
@@ -3581,16 +3578,13 @@ namespace TacSim.Tests
                     }
                 }");
 
-                long cpCap = cpSec.Long("dailyTokenCap", 6000L);
-                var cpBefore = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(dirtyCastDoc, null, cpCap);
+                var cpBefore = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(dirtyCastDoc, null);
                 var expB = cpSec["beforeHeal"];
                 Assert.AreEqual(expB.Long("majorTokens", -1L), cpBefore.MajorTokens);
                 Assert.AreEqual(expB.Long("minorTokens", -1L), cpBefore.MinorTokens);
                 Assert.AreEqual(expB.Long("extraTokens", -1L), cpBefore.ExtraTokens);
                 Assert.AreEqual(expB.Long("totalDailyTokens", -1L), cpBefore.TotalDailyTokens);
-                Assert.AreEqual(expB.Double("budgetUtilizationPct", -1), cpBefore.BudgetUtilizationPct, 0.01);
-                Assert.AreEqual(expB.Long("overBudgetTokens", -1L), cpBefore.OverBudgetTokens);
-                Assert.AreEqual(expB.Bool("isOverBudget", false), cpBefore.IsOverBudget);
+                Assert.AreEqual(expB.Int("serverDefaultNpcCount", -1), cpBefore.ServerDefaultNpcCount);
                 void AssertStrArr(JsonNode arrNode, List<string> actual)
                 {
                     var arr = arrNode.AsArray();
@@ -4092,17 +4086,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(sdExpB.Int("readinessScore", -1), sdBefore.ReadinessScore);
                 Assert.AreEqual(sdExpB.Str("readinessGrade", ""), sdBefore.ReadinessGrade);
 
-                var sdHealedDoc = TacSimStationDetailAuditModel.HealDetails(dirtyDetailStation, sdBpBefore, out var sdHeal);
+                var sdHealedDoc = TacSimStationDetailAuditModel.HealDetails(dirtyDetailStation, out var sdHeal);
                 var sdExpA = sdSec["afterHeal"];
-                Assert.IsTrue(sdHeal.Healed);
                 Assert.AreEqual(sdExpA.Int("roomsTouched", -1), sdHeal.RoomsTouched);
-                Assert.AreEqual(sdExpA.Int("roomProseFilled", -1), sdHeal.RoomProseFilled);
                 Assert.AreEqual(sdExpA.Int("blankKeywordsDropped", -1), sdHeal.BlankKeywordsDropped);
-                Assert.AreEqual(sdExpA.Int("shortDetailsExpanded", -1), sdHeal.ShortDetailsExpanded);
                 Assert.AreEqual(sdExpA.Int("longDetailsClamped", -1), sdHeal.LongDetailsClamped);
-                Assert.AreEqual(sdExpA.Int("duplicatesDifferentiated", -1), sdHeal.DuplicatesDifferentiated);
-                Assert.AreEqual(sdExpA.Int("emptyRoomsSeeded", -1), sdHeal.EmptyRoomsSeeded);
-                Assert.AreEqual(sdExpA.Int("detailsAdded", -1), sdHeal.DetailsAdded);
                 Assert.AreEqual(sdExpA.Int("totalFixes", -1), sdHeal.TotalFixes);
 
                 var sdBpAfter = TacSimStationLayoutModel.ParseBlueprint(sdHealedDoc);
@@ -4118,8 +4106,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(sdExpA.Int("readinessScoreAfter", -1), sdAfter.ReadinessScore);
                 Assert.AreEqual(sdExpA.Str("readinessGradeAfter", ""), sdAfter.ReadinessGrade);
 
-                TacSimStationDetailAuditModel.HealDetails(sdHealedDoc, sdBpAfter, out var sdHeal2);
-                Assert.AreEqual(sdExpA.Bool("secondRunHealed", true), sdHeal2.Healed);
+                TacSimStationDetailAuditModel.HealDetails(sdHealedDoc, out var sdHeal2);
+                Assert.AreEqual(sdExpA.Bool("secondRunHealed", true), sdHeal2.TotalFixes > 0);
             }
 
             // Ship Interior Resilience Profiler & 1-Click Full Interior/Bay/Store/Payload Healer (engine #76)
@@ -6243,7 +6231,6 @@ namespace TacSim.Tests
                 var rcrRB = TacSimRelayConductModel.AnalyzeSuiteReadiness(rcrRelayDoc, "relay_service", rcrCatalog);
                 Assert.AreEqual(rcrRbExp.Str("suiteKind", ""), rcrRB.SuiteKind);
                 Assert.AreEqual(rcrRbExp.Int("itemCount", -1), rcrRB.ItemCount);
-                Assert.AreEqual(rcrRbExp.Bool("baselineCongested", false), rcrRB.BaselineCongested);
                 Assert.AreEqual(rcrRbExp.Int("totalErrors", -1), rcrRB.TotalErrors);
                 Assert.AreEqual(rcrRbExp.Int("totalWarnings", -1), rcrRB.TotalWarnings);
                 Assert.AreEqual(rcrRbExp.Int("autoFixableCount", -1), rcrRB.AutoFixableCount);
@@ -6257,8 +6244,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rcrRaExp.Int("totalActions", -1), rcrRH.TotalActions);
                 Assert.AreEqual(rcrRaExp.Int("itemCountAfter", -1), rcrRH.AfterReadiness.ItemCount);
                 Assert.AreEqual(rcrRaExp.Int("burstUnitsAfter", -1), rcrRH.Doc["policy"].Int("burst_units", -1));
-                Assert.AreEqual(rcrRaExp.Double("baselineUtilizationPctAfter", -1.0), rcrRH.AfterReadiness.BaselineUtilizationPct, 0.05);
-                Assert.AreEqual(rcrRaExp.Bool("baselineCongestedAfter", true), rcrRH.AfterReadiness.BaselineCongested);
                 Assert.AreEqual(rcrRaExp.Int("totalErrorsAfter", -1), rcrRH.AfterReadiness.TotalErrors);
                 Assert.AreEqual(rcrRaExp.Int("totalWarningsAfter", -1), rcrRH.AfterReadiness.TotalWarnings);
                 Assert.AreEqual(rcrRaExp.Int("autoFixableCountAfter", -1), rcrRH.AfterReadiness.AutoFixableCount);
@@ -7067,7 +7052,7 @@ namespace TacSim.Tests
                 }");
 
                 var crgGbExp = crgSec["gateBefore"];
-                var crgGb = TacSimCastPackAuditModel.AnalyzeReleaseGate(crgCastDoc, crgCat, 3000L);
+                var crgGb = TacSimCastPackAuditModel.AnalyzeReleaseGate(crgCastDoc, crgCat);
                 Assert.AreEqual(crgGbExp.Int("readinessScore", -1), crgGb.ReadinessScore);
                 Assert.AreEqual(crgGbExp.Str("grade", ""), crgGb.Grade);
                 Assert.AreEqual(crgGbExp.Bool("readyForRelease", true), crgGb.ReadyForRelease);
@@ -7889,7 +7874,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(cfrCodeExp.Str("summary", ""), cfrCode.Summary);
             }
 
-            // Unified Content Studio Release Dossier & Offline Patch Bundle Exporter (engine #111)
+            // Unified Content Studio Release Dossier (engine #111)
             {
                 var urdSec = fx["unifiedReleaseDossierExporter"];
                 Assert.AreEqual(
@@ -7941,7 +7926,6 @@ namespace TacSim.Tests
                 }
                 Assert.AreEqual(urdRExp.Str("summary", ""), urdReady.Summary);
                 Assert.AreEqual(urdRExp.Str("schema", ""), JsonNode.Parse(urdReady.AuditManifestJson).Str("schema", ""));
-                Assert.That(urdReady.OfflineApplyScript, Does.Contain("fnv1a32Hex"));
 
                 var urdBlockedStaged = new List<StagedContentFile>
                 {
@@ -10869,6 +10853,7 @@ namespace TacSim.Tests
                         {
                             Id = fn.Str("id", ""),
                             RepoPath = fn.Str("repoPath", ""),
+                            BaselinePrettyJson = fn["baselineDoc"].IsObject ? fn["baselineDoc"].ToPrettyJson() : null,
                             CurrentDoc = fn["currentDoc"],
                             IsChecked = fn.Bool("checked", false),
                             Digest = fn.Str("digest", ""),
@@ -11014,6 +10999,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(expStpm.Int("totalNpcs", -1), actStpm.TotalNpcs);
                     Assert.AreEqual(expStpm.Int("placedNpcCount", -1), actStpm.PlacedNpcCount);
                     Assert.AreEqual(expStpm.Int("orphanNpcCount", -1), actStpm.OrphanNpcCount);
+                    Assert.AreEqual(expStpm.Int("uncheckedNpcCount", -1), actStpm.UncheckedNpcCount);
                     Assert.AreEqual(expStpm.Int("errorCount", -1), actStpm.ErrorCount);
                     Assert.AreEqual(expStpm.Int("warningCount", -1), actStpm.WarningCount);
                     Assert.AreEqual(expStpm.Int("portfolioScore", -1), actStpm.PortfolioScore);

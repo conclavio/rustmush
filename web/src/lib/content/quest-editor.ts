@@ -7,6 +7,7 @@ import {
   reconcileRequires,
   utf8ByteLength,
 } from "./npc-editor";
+import { foldDetailKeyword } from "./quest-integrity-audit";
 import type { CatalogData, NpcCatalogEntry, PackSummary } from "./store";
 
 export { utf8ByteLength };
@@ -610,7 +611,7 @@ export const QUEST_TEMPLATES: readonly QuestTemplateSpec[] = [
         title: "Inspect Registry Notice",
         roomPack: "neighborhood.ceres_freeport",
         roomEntry: "room.c05_registry",
-        detail: "registry board",
+        detail: "",
         instructions: "Examine the posted registry board and run +quest/check.",
         objective: makeObjective({ kind: "observation" }),
       },
@@ -771,6 +772,7 @@ export function autoWireQuestCheckpoints(
     if (stations.length > 0) {
       let station = stations.find((s) => s.pack_id === roomPack);
       let room = station?.rooms.find((r) => r.id === roomEntry);
+      const moved = !station || !room;
       if (!station || !room) {
         station = station ?? stations[0]!;
         room = station.rooms[idx % station.rooms.length]!;
@@ -781,11 +783,13 @@ export function autoWireQuestCheckpoints(
         }
       }
       if (obj.kind === "observation") {
-        if (room.details.length > 0 && (!detail.trim() || !room.details.includes(detail.trim()))) {
-          detail = room.details[0]!;
-          touched = true;
-        } else if (!detail.trim()) {
-          detail = "registry board";
+        // A filled-in detail is the author's own: only a step that moved to another room may need a new one.
+        const lost =
+          moved &&
+          room.details.length > 0 &&
+          !room.details.some((d) => foldDetailKeyword(d) === foldDetailKeyword(detail));
+        if (!detail.trim() || lost) {
+          detail = room.details[0] ?? "registry board";
           touched = true;
         }
       }

@@ -63,6 +63,8 @@ namespace TacSim.UI
     {
         public const int MaxOccupantAllowanceKg = 1_000;
         public const double AuMeters = 149_597_870_700.0;
+        /// <summary>The studio's one reference chord from Ceres to Phobos, for the designer's chip too.</summary>
+        public const double CeresPhobosAu = 1.30;
         public const double StandardGMps2 = 9.80665;
         /// <summary>One crew-day of tacsim.provisions, as crates/tacsim/content/market/goods.json measures it.</summary>
         public const double ProvisionsKgPerCrewDay = 4.0;
@@ -83,7 +85,7 @@ namespace TacSim.UI
             ("ceres_kirkwood", "Ceres -> Kirkwood", 0.08),
             ("ceres_vesta", "Ceres -> Vesta", 0.40),
             ("phobos_luna", "Phobos -> Luna", 0.52),
-            ("ceres_phobos", "Ceres -> Phobos", 1.30),
+            ("ceres_phobos", "Ceres -> Phobos", CeresPhobosAu),
         };
 
         private static JsonNode FindUnitDef(JsonNode doc)

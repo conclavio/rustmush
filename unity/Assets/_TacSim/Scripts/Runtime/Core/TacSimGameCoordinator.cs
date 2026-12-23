@@ -6795,7 +6795,7 @@ namespace TacSim.Core
 
                 // Review B-164: Scope bridge seat updates to the active local character name.
                 Hud?.Overlays?.ObserveSpaceSysLine(plainLine, _ws?.ActiveCharacter?.Name);
-                // The line may have begun or ended free flight, and no feed says so.
+                // The line may have begun or ended free flight.
                 if (SpaceStage != null)
                     Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                 if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
@@ -7064,6 +7064,8 @@ namespace TacSim.Core
                     // Review B-92: Clear stale `+mine/ping` rock assays when switching/leaving orbital clusters.
                     TradeState?.ReconcileOrbitalCluster(SpaceStage.AuthoritativeMiningClusterId, SpaceStage.HasClusterMiningTelemetry);
                     ShipInterior?.SetHoloHullWrecked(SpaceStage.IsHullWrecked);
+                    if (data != null && data.ContainsKey("free_flight"))
+                        Hud?.Overlays?.ObserveSpaceFreeFlight(data.Bool("free_flight", false));
                     Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                     RefreshOrbitalReadout();
                     break;

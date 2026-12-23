@@ -274,7 +274,9 @@
         app.quests.hasOpenOverlay ||
         app.requests.current !== null ||
         app.screens.helpOpen ||
-        app.screens.paletteOpen,
+        app.screens.paletteOpen ||
+        app.minds.open ||
+        dialogIsOpen(),
     });
     stage = inst;
 
@@ -1566,16 +1568,6 @@
     { id: "up", label: "Evade Up" },
     { id: "down", label: "Evade Down" },
   ]);
-  // B-007: the server takes a guidance mode only in free flight. The feeds show three places where it
-  // refuses one: a bubble, a cluster and a berth. The room is not sent again at a launch, so its
-  // berth counts only while the trade state agrees. A passage to a port refuses one too, but no feed
-  // tells it from free flight, and `spaceDecoupled` is read from a printed line and is false after a
-  // reload. So there the buttons stay live and their titles name the condition.
-  const guidanceRefused = $derived(
-    inActiveSpaceBubble ||
-      app.tacsim.spaceFire.mining !== null ||
-      (app.tacsim.ambient.docked && app.tacsim.trade.hullDocked),
-  );
   const lockedOrbitalNonThreat = $derived(lockedOrbitalRole !== null);
   const lockedOrbitalKnownNonDerelict = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
@@ -4570,7 +4562,7 @@
               <div class="bridge-group">
                 <span class="bridge-lbl">Guidance</span>
                 {#each ["prograde", "retrograde", "intercept", "match"] as gmode (gmode)}
-                  {@const guidDisabled = spaceHullWrecked || dockingActive || !spaceCanMove || guidanceRefused || spaceBurnDry}
+                  {@const guidDisabled = spaceHullWrecked || dockingActive || !spaceCanMove || !app.tacsim.spaceDecoupled || spaceBurnDry}
                   <button
                     type="button"
                     class="qbtn"
@@ -4584,13 +4576,11 @@
                         ? "6-DOF docking approach active — abort dock first"
                         : !spaceCanMove
                           ? "Requires Command or Helm bridge station"
-                          : guidanceRefused
-                            ? "Guidance modes work only in free flight"
+                          : !app.tacsim.spaceDecoupled
+                            ? "Guidance modes work only in free flight. On a passage to a port, press Decouple first"
                             : spaceBurnDry
                               ? "Out of propellant (0 m/s dV)"
-                              : app.tacsim.spaceDecoupled
-                                ? `+helm/guidance ${gmode}`
-                                : `+helm/guidance ${gmode} (only in free flight: on a passage to a port, press Decouple first)`}
+                              : `+helm/guidance ${gmode}`}
                     onclick={() => onCmd(`+helm/guidance ${gmode}`)}
                     >{gmode.charAt(0).toUpperCase() + gmode.slice(1)}</button
                   >

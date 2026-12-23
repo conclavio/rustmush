@@ -1604,8 +1604,8 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
 
     let interfaces = vec!["hire", "passenger", "quest", "help", "coop"];
     let command_refs = vec![
-        "+crew", "+passage", "+ship", "+quest", "+market", "+coop", "+survey", "+tv", "+chart",
-        "+credit", "+sortie", "look",
+        "+sortie", "+passage", "+ship", "+quest", "+market", "+coop", "+survey", "+tv", "+chart",
+        "+credit", "look",
     ];
     let space_clusters: Vec<Value> = [
         ("ceres_halo", "Ceres Halo Cluster", "Regulated"),
@@ -5025,7 +5025,7 @@ fn synthesize_npc_patch(scope: &str, brief: &str, lower: &str, context: &Value) 
                 "fallback": fallback,
                 "watch": ["maintenance", "hull", "berth"],
                 "interfaces": ["hire"],
-                "command_refs": ["+crew"],
+                "command_refs": ["+sortie"],
             },
             "terms": {
                 "schema": 1,
@@ -5235,7 +5235,7 @@ mod tests {
                     "profile": {
                         "persona": "Seasoned hull technician.",
                         "interfaces": ["hire", "hallucinated_iface"],
-                        "command_refs": ["+crew", "+fake_cmd"]
+                        "command_refs": ["+sortie", "+fake_cmd"]
                     },
                     "terms": {
                         "schema": 1,
@@ -5269,7 +5269,7 @@ mod tests {
                     "profile": {
                         "persona": "Seasoned hull technician.",
                         "interfaces": ["hire", "hallucinated_iface"],
-                        "command_refs": ["+crew", "+fake_cmd"]
+                        "command_refs": ["+sortie", "+fake_cmd"]
                     },
                     "terms": {
                         "schema": 1,
@@ -5346,7 +5346,7 @@ mod tests {
                 .get("profile")
                 .and_then(|p| p.get("command_refs"))
                 .and_then(Value::as_array),
-            Some(&vec![json!("+crew")])
+            Some(&vec![json!("+sortie")])
         );
         check_eq!(
             patch
@@ -5666,6 +5666,10 @@ mod tests {
             .and_then(Value::as_array)
             .ok_or("missing outer_bodies array")?;
         check_eq!(outer.len(), 8);
+
+        // Hiring is under `+sortie` (B-350); a reference to no command helps nobody.
+        let refs = catalog.get("command_refs").and_then(Value::as_array);
+        check!(refs.is_some_and(|r| r.contains(&json!("+sortie")) && !r.contains(&json!("+crew"))));
 
         Ok(())
     }

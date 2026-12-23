@@ -157,11 +157,6 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.open = false;
 };
 
-// jsdom draws no `<dialog>`.
-HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-  this.open = true;
-};
-
 /** B-319: a clipboard that refuses the first copy, so the text is shown, and takes the next. */
 async function refuseOneCopy(button: HTMLElement, text?: string): Promise<void> {
   const writeText = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined);
@@ -12170,6 +12165,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const onCmd = vi.fn();
     // The server names no approaching rock once she is 600 m off at 1.2 m/s.
     feeds([{ id: "A", label: "ROCK A", kind: "rock", x_km: 0.6, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 }], {
+      free_flight: false,
       mining: { cluster: "ceres_halo", matched_rock: null, approaching_rock: null, active_drones: 0, laser: null },
     });
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -12181,18 +12177,24 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // A bubble, with a lock held.
     feeds([{ id: "raider", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0 }], {
+      free_flight: false,
       fire: { lock_id: "raider", lock: { id: "raider", label: "Raider", range_m: 14_000, facet: "front" }, mounts: [] },
     });
     await tick();
     for (const btn of guidance()) {
       expect(btn.disabled).toBe(true);
-      expect(btn.title).toBe("Guidance modes work only in free flight");
+      expect(btn.title).toContain("Guidance modes work only in free flight");
     }
 
-    // Free flight, with no lock and no printed line to say so, as after a reload.
-    feeds([], {});
+    // A passage to a port.
+    feeds([], { free_flight: false });
     await tick();
-    expect(app.tacsim.spaceDecoupled).toBe(false);
+    expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
+
+    // Free flight, with no lock and no printed line to say so, as after a reload.
+    feeds([], { free_flight: true });
+    await tick();
+    expect(screen.getByRole("button", { name: "Decoupled" }).getAttribute("aria-pressed")).toBe("true");
     expect(guidance().map((b) => b.disabled)).toEqual([false, false, false, false]);
     onCmd.mockClear();
     for (const btn of guidance()) await fireEvent.click(btn);
@@ -12203,57 +12205,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(guidance().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "true", "false"]);
 
-    deck.unmount();
-  });
-
-  it.each([
-    "The Dray's lock seals. Berth clamps release; the drive lights.",
-    "The Dray's lock seals. The pad drops away under the drive.",
-  ])("B-007: a launch the room is not sent again for gives the guidance modes back: %s", async (launch) => {
-    const app = new GameApp({
-      url: "ws://test/ws",
-      webSocketFactory: (u) => new FakeSocket(u),
-      random: () => 0.5,
-    });
-    app.tacsim.view3dOpen = true;
-    app.tacsim.observeRoom({
-      id: 787,
-      name: "Dray — Bridge",
-      desc: "Bridge deck.",
-      exits: [],
-      contents: [],
-      ambient: { tacsim: { mode: "interior", hull_id: "#77", hull_name: "Dray", room: "bridge", docked: true, port: "ceres" } },
-    } as unknown as RoomView);
-    app.tacsim.sitAtBridgeHelm();
-    app.tacsim.orbitalCruiseView = false;
-    const cockpit = { seated: true, hull_pct: 90, delta_v_mps: 300, emcon: "STD" };
-    app.picture.observeSpaceHolotank({
-      range_km: 250,
-      contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 }],
-    });
-    app.tacsim.observeSpaceCockpit(cockpit);
-    const prograde = (): HTMLButtonElement => screen.getByRole("button", { name: "Prograde" }) as HTMLButtonElement;
-    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
-    await tick();
-    await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
-    expect(prograde().disabled).toBe(true);
-
-    app.tacsim.observeSys(launch);
-    app.tacsim.observeSpaceCockpit(cockpit);
-    // The launch shows the cruise view; the pilot goes back to the helm.
-    app.tacsim.setOrbitalCruiseView(false);
-    app.tacsim.sitAtBridgeHelm();
-    await tick();
-    expect(app.tacsim.ambient.docked).toBe(true);
-    expect(prograde().disabled).toBe(false);
-    // No feed tells a passage to a port from free flight, so the title names the condition.
-    expect(prograde().title).toBe(
-      "+helm/guidance prograde (only in free flight: on a passage to a port, press Decouple first)",
-    );
-
-    app.tacsim.observeSys("Decoupled from corridor leg `ceres -> luna` into 3D heliocentric free flight.");
-    await tick();
-    expect(prograde().title).toBe("+helm/guidance prograde");
     deck.unmount();
   });
 

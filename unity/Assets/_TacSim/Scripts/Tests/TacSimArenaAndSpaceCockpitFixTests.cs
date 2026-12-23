@@ -422,9 +422,13 @@ namespace TacSim.Tests
             Assert.IsFalse(overlays.IsSpaceCritRepairInteractable);
             Assert.IsFalse(overlays.TryTriggerSpaceCoolant() || overlays.TryTriggerSpaceDecoy() || overlays.TryTriggerSpaceCritRepair("drive"));
             CollectionAssert.IsEmpty(sent);
+            StringAssert.Contains("COOLANT, DECOY: COMBAT BUBBLE ONLY", overlays.SpaceEngineeringSummarySnapshot);
+            Assert.AreEqual("COOLANT", OverlayButton(overlays, "_spaceCoolantBtn").GetComponentInChildren<Text>().text);
             foreach (string bubble in new[] { @", ""bubble_active"": true", "" })
             {
                 Frame(bubble);
+                StringAssert.DoesNotContain("BUBBLE ONLY", overlays.SpaceEngineeringSummarySnapshot);
+                Assert.AreEqual("BLOWDOWN!", OverlayButton(overlays, "_spaceCoolantBtn").GetComponentInChildren<Text>().text);
                 Assert.IsTrue(overlays.IsSpaceCoolantInteractable && overlays.IsSpaceDecoyInteractable && overlays.IsSpaceCritRepairInteractable, bubble);
             }
         }
@@ -653,6 +657,27 @@ namespace TacSim.Tests
             AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
             coord.SimulateServerSystemLineForTests("Ship is already decoupled in free flight.");
             AssertGuidance(coord.Hud, true, null);
+        }
+
+        [Test]
+        public void B007_TheCockpitFrameSaysWhetherTheShipFliesFree()
+        {
+            var coord = _root.AddComponent<TacSimGameCoordinator>();
+            coord.EnsureSubsystems();
+            var onPanel = typeof(TacSimGameCoordinator).GetMethod("HandleServerPanelUpdated", BindingFlags.Instance | BindingFlags.NonPublic);
+            void Cockpit(bool free) => onPanel.Invoke(coord, new object[]
+            {
+                "space.cockpit",
+                JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""free_flight"": " + (free ? "true" : "false") + " }")
+            });
+
+            // No line was read: the client came back after a reconnect, or somebody else gave the order.
+            Cockpit(true);
+            AssertGuidance(coord.Hud, true, null);
+            Assert.AreEqual("DECOUPLED", coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
+            Cockpit(false);
+            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+            Assert.AreEqual("DECOUPLE", coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
         }
 
         [TestCase(true)]
