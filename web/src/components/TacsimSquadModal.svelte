@@ -23,11 +23,11 @@
     buildPartyUninviteCommand,
   } from "$lib/tacsim/squadAndLog";
   import {
-    buildFocusCommand,
     buildGuestAddCommand,
     buildGuestRemoveCommand,
     buildHomeLeaveCommand,
     buildReleaseFocusCommand,
+    buildStationCommand,
   } from "$lib/tacsim/quartersAndRelay";
   import {
     buildInterceptCommand,
@@ -753,7 +753,7 @@
                         class="sq-btn accent"
                         onclick={() =>
                           runAndRefresh(
-                            buildFocusCommand(billet.unitName, billet.stationId),
+                            buildStationCommand("+focus", billet.unitName, billet.stationId),
                             "billets",
                             "Invalid unit or station billet.",
                           )}

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { isBackgroundUiQuery } from "./chatOffers";
 import {
-  buildFocusCommand,
   buildGuestAddCommand,
   buildGuestRemoveCommand,
   buildHomeLeaveCommand,
   buildReleaseFocusCommand,
+  buildStationCommand,
   emptyQuartersAndRelayState,
   foldQuartersAndRelayOutput,
   prepareFreshHome,
@@ -56,15 +56,15 @@ describe("quartersAndRelay parsers, safe commands, and silent query rules", () =
         state,
         [
           "Your billets:",
-          "  Phoenix — `helm` (pilot) [FOCUSED]",
-          "  Rig 1 — `drill` (operator)",
+          "  Phoenix (#77) — `helm` (pilot) [FOCUSED]",
+          "  Rig 1 (#88) — `drill` (operator)",
           "  Escort 2 — `gunnery` (seat: you are directing Mitya) [FOCUSED]",
         ].join("\n"),
       ) ?? state;
 
     expect(state.billets).toHaveLength(3);
     expect(state.billets[0]).toMatchObject({
-      unitName: "Phoenix",
+      unitName: "Phoenix (#77)",
       stationId: "helm",
       role: "pilot",
       isFocused: true,
@@ -77,8 +77,10 @@ describe("quartersAndRelay parsers, safe commands, and silent query rules", () =
       proxyNpcName: "Mitya",
     });
 
-    expect(buildFocusCommand("Rig 1", "drill")).toBe("+focus Rig 1/drill");
-    expect(buildFocusCommand("Bad/Unit", "drill")).toBeNull();
+    // The server finds the unit by its number alone from inside it, and "Rig 1" names no number (53a B-080).
+    expect(buildStationCommand("+focus", state.billets[1]!.unitName, "drill")).toBe("+focus #88/drill");
+    expect(buildStationCommand("+focus", "Rig 1", "drill")).toBeNull();
+    expect(buildStationCommand("+focus", "Rig 1 (#88)", "drill/x")).toBeNull();
     expect(buildReleaseFocusCommand(false)).toBe("+focus/release");
     expect(buildReleaseFocusCommand(true)).toBe("+seat/leave");
   });

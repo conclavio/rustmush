@@ -3242,8 +3242,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "Inspect launch: +sortie/preflight 1:3",
       "Release: +sortie/deactivate 1:3",
       "Your billets:",
-      "  Occator Rig — `helm` (operator) [FOCUSED]",
-      "You are driving `helm` on Occator Rig.",
+      "  Occator Rig (#88) — `helm` (operator) [FOCUSED]",
+      "You are driving `helm` on Occator Rig (#88).",
     ];
     let folded: string[] = [];
     for (const line of rawLines) {
@@ -3266,8 +3266,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.activeRoster?.deactivateCommand).toBe("+sortie/deactivate 1:3");
     expect(desk.billets).toHaveLength(1);
     expect(desk.billets[0]?.focused).toBe(true);
-    expect(desk.billets[0]?.releaseCommand).toBe("@station/release Occator Rig/helm");
-    expect(desk.drivingUnit).toBe("Occator Rig");
+    expect(desk.billets[0]?.releaseCommand).toBe("@station/release #88/helm");
+    expect(desk.drivingUnit).toBe("Occator Rig (#88)");
     expect(desk.drivingStation).toBe("helm");
   });
 
@@ -5042,7 +5042,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         advisoryNote: "", checkLockerCommand: "+locker", openLockerCommand: null, checkDebtsCommand: null,
       },
       {
-        listingCount: 1, undercutCount: 1, openQuoteCount: 0,
+        listingCount: 1, undercutCount: 1, notComparedCount: 0, openQuoteCount: 0,
         totalAskInventoryMinor: 400_000, totalEscrowedBidMinor: 100_000, slotSummary: "1/6",
         refreshMineCommand: "+market/mine", refreshOrdersCommand: "+market/orders",
         rows: [
@@ -6593,8 +6593,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const vesta = atlas.sites.find((s) => s.siteId === "rheasilvia")!;
     expect(vesta.transitFromCeresLabel).toBe("36.2d");
     expect(atlas.checkGroundChartCommand).toBe("+chart/ground");
-    expect(atlas.planCommonsCommand).toBe("+ship/plan commons");
-    expect(atlas.planOccatorCommand).toBe("+ship/plan occator");
 
     // 2. Slack Line Persistent Crew Directory
     const atCeres = buildSlackLineCrewDirectory({ venueId: "ceres", clearedVenues: CLEARED.ceres });
@@ -7673,7 +7671,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pass.rules).toHaveLength(3);
     expect(pass.checkShipCommand).toBe("+ship");
     expect(pass.checkChartCommand).toBe("+chart");
-    expect(pass.checkShipPlanCommand).toBe("+ship/plan ceres");
   });
 
   it("Wave RO: computes combat field ramp withdrawal guards and Tycho Mutual underwriting terms", () => {
@@ -8107,7 +8104,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(reach.rules).toHaveLength(3);
     expect(reach.checkMarketCommand).toBe("+market");
     expect(reach.checkChartCommand).toBe("+chart");
-    expect(reach.checkShipPlanCommand).toBe("+ship/plan ceres");
 
     // 2. Sailing Clearance, Launch Grace & Pending-Goods Hold Lock
     const voy = buildVoyageClearanceAndLaunchRulesAdvisor({});
@@ -8120,7 +8116,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(voy.burnSequenceNeverReused).toBe(true);
     expect(voy.rules).toHaveLength(3);
     expect(voy.checkShipCommand).toBe("+ship");
-    expect(voy.checkShipPlanCommand).toBe("+ship/plan ceres");
     expect(voy.checkChartCommand).toBe("+chart");
   });
 
@@ -8219,7 +8214,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(gauges.fullFlagsEveryBindingMeasure).toBe(true);
     expect(gauges.rules).toHaveLength(3);
     expect(gauges.checkShipCommand).toBe("+ship");
-    expect(gauges.checkShipPlanCommand).toBe("+ship/plan ceres");
     expect(gauges.checkMarketCommand).toBe("+market");
 
     // 2. Public Berth/Departure Boards & Pilot Wallet Read Semantics
@@ -8259,7 +8253,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(burn.matterDebitedBeforeTicketInsert).toBe(true);
     expect(burn.rules).toHaveLength(3);
     expect(burn.checkShipCommand).toBe("+ship");
-    expect(burn.checkShipPlanCommand).toBe("+ship/plan ceres");
     expect(burn.checkChartCommand).toBe("+chart");
   });
 
@@ -8395,7 +8388,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(duty.termsPinnedAtPassageFiling).toBe(true);
     expect(duty.lawfulCargoNeverSeizedForDuty).toBe(true);
     expect(duty.rules).toHaveLength(3);
-    expect(duty.checkShipPlanCommand).toBe("+ship/plan ceres");
     expect(duty.checkChartCommand).toBe("+chart");
     expect(duty.checkMarketCommand).toBe("+market");
 

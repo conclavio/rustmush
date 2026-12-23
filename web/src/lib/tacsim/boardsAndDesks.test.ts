@@ -37,6 +37,7 @@ import {
   buildWorkshopLaborScheduleAdvisor,
   buildWorkshopTariffAuditor,
   evaluateAndRankJobBoardCards,
+  formatStationReleaseCommand,
   parseActiveContractsLines,
   parseJobBoardLines,
   parseSortiePlanningAndStationLines,
@@ -46,6 +47,7 @@ import {
   planLabel,
   SequentialBatchDispatcher,
 } from "./economy";
+import { RULES_CARDS } from "./rulesCards";
 import { CORRIDOR_DESTINATIONS, goodCodeNamed, parseGoodsJson, venueNamed } from "./trade";
 
 const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
@@ -64,6 +66,23 @@ const LANE = (
 const PORTS = Object.entries(LANE)
   .filter(([, entry]) => entry.kind === "port")
   .map(([id, { def }]) => ({ id, venue: def.venue, name: LANE[def.location]!.def.label, clears: Object.keys(def.routes) }));
+
+/**
+ * The `port.trade` frame in a room of a ship docked at `venue`, as `build_port_trade_frame` makes it: no venue, no
+ * listings, and no bulletin row is of this port.
+ */
+const aboard = (venue: string, bulletins: Record<string, object[]> = {}, stowage: object = {}) => {
+  const at = PORTS.find((p) => p.venue === venue)!;
+  return {
+    venue: null, port_name: null, aboard_docked_port: at.name, listings: [], next_after: null,
+    market_bulletins: { by_good: bulletins },
+    ship: { hull_id: "#77", hull_name: "Lark", docked: true, port: at.id, stowage },
+  };
+};
+const bulletin = (venue: string, over: object) => ({
+  venue, port_id: venue, port_name: venueNamed(venue)!.label, best_bid_minor: null, best_bid_qty: 0, bid_qty: 0,
+  best_ask_minor: null, best_ask_qty: 0, ask_qty: 0, is_current_port: false, ...over,
+});
 
 function store() {
   const asked: string[] = [];
@@ -171,6 +190,10 @@ describe("a plan button", () => {
     expect(cards("stickney", ["ceres", "isidis"])[0]).toBe("+ship/plan ceres");
     expect(cards("luna", ["deimos", "titan"])[0]).toBe("");
     expect(planLabel("+ship/plan luna throttle=250")).toBe("Plan Aitken Highport");
+    // A rules card reads nothing from the server, so it knows no port to plan to.
+    const asks = RULES_CARDS.flatMap((card) => card.read().asks.map((ask) => ask.command));
+    expect(asks.length).toBeGreaterThan(100);
+    expect(asks.filter((command) => command.startsWith("+ship/plan"))).toEqual([]);
   });
 
   it("reads the cleared ports from the sky chart, and asks for the chart again at the next port (B-063)", () => {
@@ -191,19 +214,26 @@ describe("a plan button", () => {
       if (!frame) throw new Error("the chart did not read");
       port.observeSkyChart(frame);
     };
-    const docked = (id: string) =>
-      port.observePortTrade({ venue: null, ship: { hull_id: 7, name: "Lark", docked: true, port: id } });
-    docked("ceres_port");
+    const docked = (venue: string) => port.observePortTrade(aboard(venue));
+    docked("ceres");
     expect(port.trade.clearedVenues).toBeNull();
     expect(asked).toEqual(["sky.chart"]);
     chart("ceres");
     expect(port.trade.clearedVenues).toEqual(PORTS.find((p) => p.venue === "ceres")!.clears);
-    docked("luna_port");
+    docked("luna");
     expect(port.trade.clearedVenues).toBeNull();
-    docked("luna_port");
+    docked("luna");
     expect(asked).toEqual(["sky.chart", "sky.chart"]);
+    // That question was lost. Another room asks again, once.
+    port.observeRoom({ id: "#900", name: "Berth Gallery", contents: [], exits: [] } as never);
+    docked("luna");
+    docked("luna");
+    expect(asked).toHaveLength(3);
     chart("luna");
     expect(port.trade.clearedVenues).toEqual(["deimos", "titan"]);
+    port.observeRoom({ id: "#901", name: "Exchange", contents: [], exits: [] } as never);
+    docked("luna");
+    expect(asked).toHaveLength(3);
   });
 });
 
@@ -218,14 +248,15 @@ describe("the desks", () => {
     });
   });
 
-  it("build the station commands from the unit's name, which is all that the server prints (B-080)", () => {
+  it("build the station commands from the unit's number, which the server prints beside its name (B-080)", () => {
     const COMMANDS = rust("mush-sim/src/commands.rs");
-    const row = one(COMMANDS, /"(  \{\} — `\{station\}` \(\{role\}\)\{mark\})"/)
-      .replace("{}", "Slack Water").replace("{station}", "helm").replace("{role}", "operator").replace("{mark}", "");
+    const row = one(COMMANDS, /"(  \{\} \(#\{\}\) — `\{station\}` \(\{role\}\)\{mark\})"/)
+      .replace("{}", "Slack Water").replace("{}", "77").replace("{station}", "helm").replace("{role}", "operator").replace("{mark}", "");
     const seat = one(COMMANDS, /"(  \{\} — `\{\}` \(seat: you are directing \{\}\) \[FOCUSED\])"/)
       .replace("{}", "Tally Ho").replace("{}", "gun").replace("{}", "Anya");
     const STATION = rust("mush-sim/src/station.rs");
-    const driving = one(STATION, /"(You are driving `\{station\}` on \{\}\.)"/).replace("{station}", "helm").replace("{}", "Slack Water");
+    const driving = one(STATION, /"(You are driving `\{station\}` on \{\} \(#\{\}\)\.)"/)
+      .replace("{station}", "helm").replace("{}", "Slack Water").replace("{}", "77");
     const { port } = store();
     answer(port, "+stations", "Your billets:", row, seat);
     // The desk also shows what \`@station/show\` says.
@@ -233,15 +264,16 @@ describe("the desks", () => {
     const desk = parseSortiePlanningAndStationLines([...port.sortiePlanningLines, "Your billets:", row, seat, driving]);
     expect(desk.billets).toMatchObject([
       {
-        unitLabel: "Slack Water",
-        focusCommand: "+focus Slack Water/helm",
-        releaseCommand: "@station/release Slack Water/helm",
-        cancelCommand: "@station/cancel Slack Water/helm",
+        unitLabel: "Slack Water (#77)",
+        focusCommand: "+focus #77/helm",
+        releaseCommand: "@station/release #77/helm",
+        cancelCommand: "@station/cancel #77/helm",
       },
       // A crew member's seat is left with \`+seat/leave\`: the server refuses these there.
       { unitLabel: "Tally Ho", focusCommand: null, releaseCommand: null, cancelCommand: null },
     ]);
-    expect(desk).toMatchObject({ drivingUnit: "Slack Water", drivingStation: "helm" });
+    expect(desk).toMatchObject({ drivingUnit: "Slack Water (#77)", drivingStation: "helm" });
+    expect(formatStationReleaseCommand(desk.drivingUnit!, desk.drivingStation!)).toBe("@station/release #77/helm");
     const directing = one(STATION, /"(You are directing \{\} at `\{station\}` on \{\}\.)"/)
       .replace("{}", "Anya").replace("{station}", "gun").replace("{}", "Tally Ho");
     expect(parseSortiePlanningAndStationLines([directing]).drivingUnit).toBeNull();
@@ -329,6 +361,16 @@ describe("what a card says of a price", () => {
     expect(unknown.advisoryNote).toBe("86t Metal Ore: no bid is known.");
     // At Ceres the card is about the buyers there, as before.
     expect(buildVendorOreIntakeSaturationAdvisor({ venueId: "ceres", stowage: hold }).status).toBe("overflow_blocked");
+    // Aboard a ship docked at Ceres their board is not read, so a missing bid says nothing there either.
+    const { port } = store();
+    port.observePortTrade(
+      aboard("ceres", { metal_ore: [bulletin("ceres", { best_bid_minor: 7_000, best_bid_qty: 240, bid_qty: 240 })] },
+        { items: [{ good: "metal_ore", label: "metal ore", qty: 86, unit: "t" }] }),
+    );
+    expect(port.trade.portName).toBe("Ceres Freeport");
+    const home = buildVendorOreIntakeSaturationAdvisor(port.trade);
+    expect(home).toMatchObject({ status: "sold_elsewhere", overflowCount: 0, saturatedCount: 0, statusLabel: "86t Ore Aboard" });
+    expect(home.advisoryNote).toBe("86t Metal Ore: Ceres Freeport pays 70cr/t for 240t.");
   });
 
   it("offers no fuel and no stores where nobody sells them, and says who does (B-075)", () => {
@@ -364,6 +406,28 @@ describe("what a card says of a price", () => {
     expect(buildFuelBunkeringAdvisor({ venueId: "ceres", asks, stowage: empty })).toMatchObject({
       verdict: "bunker_now", buyFuelCommand: "+market/buy propellant 80",
     });
+  });
+
+  it("reads the docked port's own bulletin aboard, and says when its prices are not read (B-075)", () => {
+    const ask = (venue: string, price: number) => bulletin(venue, { best_ask_minor: price, best_ask_qty: 90, ask_qty: 90 });
+    const plan = (venue: string, bulletins: Record<string, object[]>) => {
+      const { port } = store();
+      port.observePortTrade(aboard(venue, bulletins, { tank_kg: 0, tank_limit_kg: 80_000, stores_days: 0, stores_limit_days: 120, items: [], supplies: [] }));
+      port.trade = { ...port.trade, clearedVenues: ["ceres", "stickney", "deimos"] };
+      return buildFuelBunkeringAdvisor(port.trade);
+    };
+    for (const venue of ["ceres", "luna"]) {
+      const sold = plan(venue, { propellant: [ask(venue, 4_000), ask("stickney", 4_100)], provisions: [ask(venue, 1_000)] });
+      // Buying needs the exchange, and a ship's rooms have none.
+      expect(sold, venue).toMatchObject({
+        verdict: "bunker_now", buyFuelCommand: null, buyStoresCommand: null, planCheapestFuelPortCommand: null,
+      });
+      expect(sold.advisoryNote).toContain("Cheap local propellant (40cr/t)");
+      expect(sold.advisoryNote).toContain("The exchange that sells it is ashore.");
+    }
+    const unread = plan("luna", { propellant: [ask("deimos", 3_000)] });
+    expect(unread).toMatchObject({ verdict: "not_read", planCheapestFuelPortCommand: null });
+    expect(unread.advisoryNote).toBe("The prices here are not read: only a port's exchange shows them.");
   });
 
   it("prices instrument boards and the pair's two more boards, the same on each card (B-076)", () => {
@@ -417,6 +481,18 @@ describe("what a card says of a price", () => {
     const book = buildPersonalOrderBookAdvisor(listing, { venueId: "ceres", asks }, goods);
     expect(book.rows.find((row) => row.listingId === "5")).toMatchObject({ status: "undercut", depthCommand: "+market/depth tacsim:metals" });
     expect(book.rows.find((row) => row.listingId === "6")).toMatchObject({ goodId: null, depthCommand: "+market/show 6" });
+
+    // The list has the player's listings at every port. Another port's is not weighed against the board here.
+    const away = parsePersonalMarketLines(["Your listings:", "#5 metal concentrate — 20 × 200.00cr [stickney]"]);
+    for (const venueId of ["ceres", ""]) {
+      const other = buildPersonalOrderBookAdvisor(away, { venueId, asks }, goods);
+      expect(other, venueId).toMatchObject({ undercutCount: 0, notComparedCount: 1 });
+      expect(other.rows[0]).toMatchObject({
+        statusLabel: "Not Compared", bestCompetitorMinor: null, suggestedPriceMinor: null,
+        depthCommand: "+market/depth tacsim:metals market=stickney",
+      });
+    }
+    expect(buildPersonalOrderBookAdvisor(away, { venueId: "stickney", asks }, goods).rows[0]?.statusLabel).toBe("Undercut");
   });
 
   it("weighs a history against the prices here only when it is of the port here (B-083, B-097)", () => {

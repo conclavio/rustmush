@@ -101,6 +101,21 @@ describe("a button whose answer is in another tab", () => {
   });
 });
 
+it("logs the answer of each read that a card asks for, also one that the scrollback leaves out (B-088)", () => {
+  const { app } = open("trade");
+  // The words of `NO_RECEIPTS` in crates/tacsim/src/port/law_report.rs, and lines that other desks fold.
+  for (const [asked, answered] of [
+    ["+law", "You hold no receipts of private sales of restricted goods."],
+    ["+notes", "You have no notes."],
+    ["+core", "You hold no cores."],
+  ] as const) {
+    app.tacsim.modalLog = [];
+    app.tacsim.recordOutboundCommand(asked, true);
+    app.tacsim.observeSys(answered);
+    expect(app.tacsim.modalLog, asked).toEqual([answered]);
+  }
+});
+
 describe("the job board", () => {
   it("puts the start of a page in the input line for a person who lists themselves for hire (B-060)", async () => {
     const { app, onCmd } = open("trade", (it) => {
@@ -142,6 +157,16 @@ describe("the mind workshop", () => {
     await fireEvent.click(button("Update Filed @4"));
     await fireEvent.click(button("Confirm Update Line @4"));
     expect(onCmd.mock.calls).toEqual([["@mind/rate scout@4"], ["@mind/file scout@4"], ["@mind/update 12 scout@4"]]);
+    // A save makes a newer revision. No button goes on with the old one, and the info is asked for again.
+    const asked = vi.spyOn(app.tacsim, "recordOutboundCommand");
+    app.tacsim.observeSys("Saved revision 5 (9f2c41aa)");
+    flushSync();
+    expect(button("Rate").disabled).toBe(true);
+    expect(button("File Revision").disabled).toBe(true);
+    expect([...new Set(asked.mock.calls.map(([line]) => line))]).toEqual(["@mind/info scout"]);
+    app.tacsim.observeSys("scout: 1850 bytes; class II; edit 6; revision 5; 2 named versions.");
+    flushSync();
+    expect(button("File Revision @5").disabled).toBe(false);
     // Another draft's revision is not this one's.
     await fireEvent.click(button("rook"));
     expect(rate().disabled).toBe(true);

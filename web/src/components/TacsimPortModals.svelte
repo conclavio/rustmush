@@ -11222,9 +11222,13 @@
                     <strong>Active Listings: {livePersonalOrderBook.listingCount}</strong>
                     <span
                       class="badge"
-                      data-tone={livePersonalOrderBook.undercutCount > 0 ? "warn" : "ok"}
+                      data-tone={livePersonalOrderBook.undercutCount + livePersonalOrderBook.notComparedCount > 0 ? "warn" : "ok"}
                     >
-                      {livePersonalOrderBook.undercutCount > 0 ? `${livePersonalOrderBook.undercutCount} Undercut / Outbid` : "All Top of Book"}
+                      {livePersonalOrderBook.undercutCount > 0
+                        ? `${livePersonalOrderBook.undercutCount} Undercut / Outbid`
+                        : livePersonalOrderBook.notComparedCount > 0
+                          ? `${livePersonalOrderBook.notComparedCount} Not Compared`
+                          : "All Top of Book"}
                     </span>
                     <span class="muted">
                       Asks {formatMinorCreditsCompact(livePersonalOrderBook.totalAskInventoryMinor)} · Bid Escrow {formatMinorCreditsCompact(livePersonalOrderBook.totalEscrowedBidMinor)}

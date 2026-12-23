@@ -56,6 +56,9 @@ import {
   foldMindMarketLines,
   foldSortiePlanningAndStationLines,
   foldJourneyAndMindWorkshopLines,
+  formatMindInfoCommand,
+  MIND_SAVED_RE,
+  parseJourneyAndMindWorkshopLines,
   foldRecoveryAndContactsLines,
   foldCampaignForcesAndOpsLines,
   deskListOf,
@@ -1606,13 +1609,19 @@ export class TacsimPortStore {
         markConsumed(pSortiePlan);
       }
     }
-    const pJourneyWorkshop = pending("journeyWorkshop");
+    // A save is checked by a worker first, so its answer can come after the time that a question waits.
+    const mindSaved = serverLine && MIND_SAVED_RE.test(trimmed);
+    const pJourneyWorkshop = pending("journeyWorkshop") ?? (mindSaved ? { silent: false } : null);
     if (pJourneyWorkshop) {
       const jw = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, line);
       if (jw !== null) {
         this.journeyWorkshopLines = jw;
         markConsumed(pJourneyWorkshop);
       }
+    }
+    if (mindSaved) {
+      const read = formatMindInfoCommand(parseJourneyAndMindWorkshopLines(this.journeyWorkshopLines).draftInfo?.name ?? "");
+      if (read) this.#dispatchUiQuery(read, true);
     }
     const pRecoveryContacts = pending("recoveryAndContacts");
     if (pRecoveryContacts) {
@@ -1816,9 +1825,7 @@ export class TacsimPortStore {
     // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
     // from unfenced voyage/tow/clamp state transitions.
     if (consumedPlayerAuthoredSys || !serverLine) {
-      if (this.activeModal !== null && trimmed.length > 0 && !consumedBySilentQuery) {
-        this.#pushModalLine(trimmed);
-      }
+      if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
       return { consumedBySilentQuery };
     }
     // A listing puts its commands on its own cards. Rows of them would push the offer the player
@@ -1981,7 +1988,7 @@ export class TacsimPortStore {
 
   /** The sky chart as last read: the port it is of, and the ports that one clears for. */
   #chart: { port: string; venues: readonly string[] } | null = null;
-  /** The port the chart was last asked for, so that one port asks once. */
+  /** The port and the room that the chart was last asked for, so that each asks once. */
   #chartAskedFor: string | null = null;
 
   /** The IC clock at the last sky chart. Each chart sets a new one. */
@@ -1998,13 +2005,14 @@ export class TacsimPortStore {
 
   /**
    * `trade` with the ports that this one clears for. The chart is a pull feed, read from the port where the ship is
-   * docked, so an arrival asks for it again.
+   * docked, so an arrival asks for it again. So does another room, for a chart that never came or is of another port.
    */
   #withClearedVenues(trade: PortTradeSnapshot): PortTradeSnapshot {
     const here = venueNamed((trade.hullDocked && trade.hullPort) || trade.portName)?.id ?? null;
     const known = here !== null && this.#chart?.port === here;
-    if (here !== null && !known && this.#chartAskedFor !== here && this.#hooks.hasPanel(SKY_CHART_FEED)) {
-      if (this.#hooks.subscribePanel(SKY_CHART_FEED)) this.#chartAskedFor = here;
+    const asking = `${here} ${this.roomView?.id}`;
+    if (here !== null && !known && this.#chartAskedFor !== asking && this.#hooks.hasPanel(SKY_CHART_FEED)) {
+      if (this.#hooks.subscribePanel(SKY_CHART_FEED)) this.#chartAskedFor = asking;
     }
     return { ...trade, clearedVenues: known ? this.#chart!.venues : null };
   }

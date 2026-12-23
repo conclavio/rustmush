@@ -3,6 +3,7 @@
 
 import { isValidSurfacePlanAddress } from "../quarry";
 import type { QuestRefitHoldReadiness } from "../stores/quests.svelte";
+import { buildStationCommand } from "./quartersAndRelay";
 import {
   BEFORE_WORKS_FEE,
   bestPaying,
@@ -9744,22 +9745,11 @@ export function formatShipReleaseCaptiveCommand(target: string): string | null {
   return `+ship/release ${clean}`;
 }
 
-/**
- * A command on one station of a unit. `+stations` prints the unit's name alone, and the server takes the name
- * where it takes the number. A name with a mark that the command itself uses can not be sent.
- */
-function formatStationCommand(verb: string, unit: string, station: string): string | null {
-  const ref = (unit ?? "").trim().replace(/^#?(\d+)$/, "#$1");
-  const st = (station ?? "").trim();
-  if (!/^[^/=\r\n]{1,64}$/.test(ref) || !/^[A-Za-z0-9_.-]{1,32}$/.test(st)) return null;
-  return `${verb} ${ref}/${st}`;
-}
-
 export const formatStationFocusCommand = (unit: string, station: string): string | null =>
-  formatStationCommand("+focus", unit, station);
+  buildStationCommand("+focus", unit, station);
 
 export const formatStationHandoffCommand = (unit: string, station: string): string | null =>
-  formatStationCommand("@station/handoff", unit, station);
+  buildStationCommand("@station/handoff", unit, station);
 
 export interface ParsedShipPostureState {
   unitName: string | null;
@@ -11314,10 +11304,10 @@ export function formatStationShowCommand(): string {
 }
 
 export const formatStationReleaseCommand = (unit: string, station: string): string | null =>
-  formatStationCommand("@station/release", unit, station);
+  buildStationCommand("@station/release", unit, station);
 
 export const formatStationCancelCommand = (unit: string, station: string): string | null =>
-  formatStationCommand("@station/cancel", unit, station);
+  buildStationCommand("@station/cancel", unit, station);
 
 export interface ParsedSortiePresetRow {
   id: string;
@@ -12066,6 +12056,8 @@ const JOURNEY_DEPART_RECEIPT_RE =
 
 const MIND_INFO_RE =
   /^([^:\r\n]+?):\s+(\d+)\s+bytes;\s+class\s+([^;]+);\s+edit\s+(\d+);\s+revision\s+([^;]+);\s+(\d+)\s+named versions\.$/i;
+/** The answer to a save. It names no draft. */
+export const MIND_SAVED_RE = /^Saved revision \d+ \([0-9a-f]+\)$/i;
 const MIND_CHECK_REPORT_RE =
   /^(\S+)\s+(armed|unarmed):\s+ops\s+(\d+);\s+fees\s+(\d+);\s+(\d+)\s+intents;\s+fault\s+(.+?)\.?$/i;
 const MIND_RESERVE_FILE_RE =
@@ -12123,6 +12115,7 @@ export function foldJourneyAndMindWorkshopLines(
     JOURNEY_COMMIT_HINT_RE.test(s) ||
     JOURNEY_DEPART_RECEIPT_RE.test(s) ||
     MIND_INFO_RE.test(s) ||
+    MIND_SAVED_RE.test(s) ||
     MIND_CHECK_REPORT_RE.test(s) ||
     MIND_RESERVE_FILE_RE.test(s) ||
     MIND_PROVE_RUN_RE.test(s) ||
@@ -12293,6 +12286,13 @@ export function parseJourneyAndMindWorkshopLines(
         namedVersions: Number.parseInt(mInfo[6]!, 10) || 0,
       };
       if (!draftNames.includes(name)) draftNames = [...draftNames, name];
+      continue;
+    }
+
+    if (MIND_SAVED_RE.test(s)) {
+      // The info read before a save has the revision before it (53a B-093).
+      if (draftInfo) draftInfo = { ...draftInfo, revision: "" };
+      latestNotice = s;
       continue;
     }
 
@@ -18515,7 +18515,7 @@ export function buildFleetBayReadinessAdvisor(
 
 // ── Wave PD: Personal Order Book Competitiveness Auditor & Field Repair Bale Logistics Planner ──
 
-export type PersonalListingCompStatus = "competitive" | "undercut" | "outbid";
+export type PersonalListingCompStatus = "competitive" | "undercut" | "outbid" | "not_compared";
 
 export interface PersonalListingAuditRow {
   listingId: string;
@@ -18537,6 +18537,8 @@ export interface PersonalListingAuditRow {
 export interface PersonalOrderBookAdvisorPlan {
   listingCount: number;
   undercutCount: number;
+  /** Listings at a port whose board is not the one read here. */
+  notComparedCount: number;
   openQuoteCount: number;
   totalAskInventoryMinor: number;
   totalEscrowedBidMinor: number;
@@ -18553,8 +18555,10 @@ export function buildPersonalOrderBookAdvisor(
 ): PersonalOrderBookAdvisorPlan {
   const listings = personalDesk?.listings ?? [];
   const openQuoteCount = personalDesk?.quotes?.length ?? 0;
+  const here = resolveCanonicalVenuePortId(trade?.venueId);
 
   let undercutCount = 0;
+  let notComparedCount = 0;
   let totalAskInventoryMinor = 0;
   let totalEscrowedBidMinor = 0;
   const rows: PersonalListingAuditRow[] = [];
@@ -18565,12 +18569,17 @@ export function buildPersonalOrderBookAdvisor(
     const exposure = qty * unitMinor;
     // Null for a titled object, which is sold by its own name and has no good's book.
     const goodId = goodCodeNamed(item.itemName, goodsById);
+    // The server lists what is on sale at every port, and only the board here is read (53a B-083).
+    const at = resolveCanonicalVenuePortId(item.venue);
+    const onBoardHere = here !== "" && at === here;
 
     if (item.side === "ask") totalAskInventoryMinor += exposure;
     else totalEscrowedBidMinor += exposure;
 
     let bestCompetitorMinor: number | null = null;
-    if (item.side === "ask") {
+    if (!onBoardHere) {
+      notComparedCount += 1;
+    } else if (item.side === "ask") {
       for (const a of trade?.asks ?? []) {
         if (!a || a.quantity <= 0 || a.unitPriceMinor <= 0) continue;
         if (String(a.listingId ?? "") === item.listingId) continue;
@@ -18590,8 +18599,8 @@ export function buildPersonalOrderBookAdvisor(
       }
     }
 
-    let status: PersonalListingCompStatus = "competitive";
-    let statusLabel = "Top of Book";
+    let status: PersonalListingCompStatus = onBoardHere ? "competitive" : "not_compared";
+    let statusLabel = onBoardHere ? "Top of Book" : "Not Compared";
     let gapMinor = 0;
     let suggestedPriceMinor: number | null = null;
 
@@ -18623,13 +18632,13 @@ export function buildPersonalOrderBookAdvisor(
       status,
       statusLabel,
       withdrawCommand: item.withdrawCommand || `+market/withdraw ${item.listingId}`,
-      depthCommand: goodId ? `+market/depth tacsim:${goodId}` : `+market/show ${item.listingId}`,
+      depthCommand: goodId ? formatMarketDepthCommand(goodId, onBoardHere ? null : at) : `+market/show ${item.listingId}`,
     });
   }
 
   rows.sort((a, b) => {
-    const aBad = a.status !== "competitive" ? 1 : 0;
-    const bBad = b.status !== "competitive" ? 1 : 0;
+    const aBad = a.suggestedPriceMinor !== null ? 1 : 0;
+    const bBad = b.suggestedPriceMinor !== null ? 1 : 0;
     if (aBad !== bBad) return bBad - aBad;
     return b.totalExposureMinor - a.totalExposureMinor;
   });
@@ -18637,6 +18646,7 @@ export function buildPersonalOrderBookAdvisor(
   return {
     listingCount: rows.length,
     undercutCount,
+    notComparedCount,
     openQuoteCount,
     totalAskInventoryMinor,
     totalEscrowedBidMinor,
@@ -19400,8 +19410,8 @@ function classifyCommoditySpreadRole(slug: string): { role: CommoditySpreadRole;
 
 function normalizeSpreadPortKey(rawPortId: string | null | undefined, rawPortName?: string | null): string {
   const raw = (rawPortId || rawPortName || "").trim().toLowerCase();
-  if (!raw) return "";
-  if (CORRIDOR_VENUE_WORD_SET.has(raw)) return raw;
+  const named = venueNamed(raw);
+  if (named) return named.id;
   const firstWord = raw.split(/[\s/_-]+/)[0] || "";
   if (CORRIDOR_VENUE_WORD_SET.has(firstWord)) return firstWord;
   return raw;
@@ -21339,6 +21349,7 @@ export type FuelBunkeringVerdict =
   | "tanks_full"
   | "stores_short"
   | "not_sold_here"
+  | "not_read"
   | "bunker_now"
   | "buy_minimum_only"
   | "fair_local";
@@ -21385,6 +21396,18 @@ function whereSold(trade: TradeAnalyzerSnapshotLike | null | undefined, ports: r
   return ports.find((q) => trade?.clearedVenues?.includes(q.portId)) ?? ports[0] ?? null;
 }
 
+/**
+ * The lowest ask for `slug` at this port. A ship's rooms have no exchange, so aboard it is what the bulletin gives
+ * for the port where the ship is docked.
+ */
+function askAtThisPort(trade: TradeAnalyzerSnapshotLike | null | undefined, slug: string): number | null {
+  const here = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const quoted = trade?.venueId
+    ? null
+    : trade?.marketBulletins?.byGood?.[slug]?.find((q) => here !== "" && normalizeSpreadPortKey(q.portId, q.portName) === here);
+  return lowestLocalAskForGood(trade, slug) ?? (quoted?.bestAskMinor || null);
+}
+
 export function buildFuelBunkeringAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): FuelBunkeringPlan {
@@ -21405,9 +21428,12 @@ export function buildFuelBunkeringAdvisor(
   );
   const storesMissingDays = Math.max(0, storesMaxDays - storesCurrentDays);
 
-  // Null means that nobody sells it here: there is no price to weigh and nothing to order (53a B-075).
-  const fuelHere = lowestLocalAskForGood(trade, "propellant");
-  const storesHere = lowestLocalAskForGood(trade, "provisions");
+  // Null means that there is no price to weigh and nothing to order (53a B-075). At an exchange nobody sells it; aboard,
+  // the exchange is not read.
+  const fuelHere = askAtThisPort(trade, "propellant");
+  const storesHere = askAtThisPort(trade, "provisions");
+  const atExchange = Boolean(trade?.venueId);
+  const notRead = "The prices here are not read: only a port's exchange shows them.";
   const fuelElsewhere = otherPortsSelling(trade, "propellant");
   const cheaper = fuelHere !== null && fuelElsewhere[0] && fuelElsewhere[0].askMinor < fuelHere ? fuelElsewhere[0] : null;
   const localFuelMarkupPct = cheaper ? Math.round(((fuelHere! - cheaper.askMinor) * 100) / cheaper.askMinor) : 0;
@@ -21419,9 +21445,11 @@ export function buildFuelBunkeringAdvisor(
   const storesNote =
     storesMissingDays === 0
       ? ""
-      : storesHere === null
-        ? notHere("No stores are sold here.", whereSold(trade, otherPortsSelling(trade, "provisions")), "day")
-        : `Stores need ${storesMissingDays} crew-days (${formatMinorCreditsCompact(storesMissingDays * storesHere)}).`;
+      : storesHere !== null
+        ? `Stores need ${storesMissingDays} crew-days (${formatMinorCreditsCompact(storesMissingDays * storesHere)}).`
+        : atExchange
+          ? notHere("No stores are sold here.", whereSold(trade, otherPortsSelling(trade, "provisions")), "day")
+          : notRead;
 
   let verdict: FuelBunkeringVerdict;
   let verdictLabel: string;
@@ -21433,6 +21461,10 @@ export function buildFuelBunkeringAdvisor(
     verdict = storesMissingDays === 0 ? "tanks_full" : "stores_short";
     verdictLabel = storesMissingDays === 0 ? "Tanks Full (100%)" : "Tank Full, Stores Short";
     fuelNote = `The tank is full (${fuelCurrentT}/${fuelMaxT}t)${storesMissingDays === 0 ? `, and so are the stores (${storesCurrentDays}/${storesMaxDays}d)` : ""}.`;
+  } else if (fuelHere === null && !atExchange) {
+    verdict = "not_read";
+    verdictLabel = "Prices Not Read";
+    fuelNote = notRead;
   } else if (fuelHere === null) {
     fuelPort = whereSold(trade, fuelElsewhere);
     verdict = "not_sold_here";
@@ -21453,6 +21485,9 @@ export function buildFuelBunkeringAdvisor(
     fuelNote = `Local propellant ${formatMinorCreditsCompact(fuelHere)}/t (+${localFuelMarkupPct}% vs ${cheaper?.portName ?? "best"}) — fill ${fuelMissingT}t (${formatMinorCreditsCompact(fuelMissingT * fuelHere)}).`;
   }
 
+  const buyFuelCommand = buyFuelQty > 0 ? `+market/buy propellant ${buyFuelQty}` : null;
+  const buyStoresCommand = storesHere !== null && storesMissingDays > 0 ? `+market/buy provisions ${storesMissingDays}` : null;
+  const ashore = !atExchange && (buyFuelCommand || buyStoresCommand) ? "The exchange that sells it is ashore." : "";
   return {
     fuelCurrentT,
     fuelMaxT,
@@ -21464,9 +21499,9 @@ export function buildFuelBunkeringAdvisor(
     fuelFillSavingsMinor,
     verdict,
     verdictLabel,
-    advisoryNote: [fuelNote, storesNote].filter(Boolean).join(" "),
-    buyFuelCommand: buyFuelQty > 0 ? `+market/buy propellant ${buyFuelQty}` : null,
-    buyStoresCommand: storesHere !== null && storesMissingDays > 0 ? `+market/buy provisions ${storesMissingDays}` : null,
+    advisoryNote: [...new Set([fuelNote, storesNote, ashore])].filter(Boolean).join(" "),
+    buyFuelCommand: atExchange ? buyFuelCommand : null,
+    buyStoresCommand: atExchange ? buyStoresCommand : null,
     planCheapestFuelPortCommand: planTo(trade, fuelPort?.portId) || null,
   };
 }
@@ -22586,7 +22621,7 @@ export interface VendorOreIntakeSaturationPlan {
   checkVendorsCommand: string;
 }
 
-/** An ore's row at a port that is not Ceres: the best bid that is known, and where it is. */
+/** An ore's row where the Ceres board is not read: the best bid that is known, and where it is. */
 function oreSoldElsewhere(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   spec: VendorOreIntakeSpec,
@@ -22648,8 +22683,9 @@ export function buildVendorOreIntakeSaturationAdvisor(
     }
   }
 
-  // The specs are the Ceres buyers. Another port's missing bid is no full intake of theirs (53a B-068).
-  const atCeres = normalizeSpreadPortKey(trade?.venueId, trade?.portName) === "ceres";
+  // The specs are the Ceres buyers. A missing bid is a full intake of theirs only where their board is read: at that
+  // exchange, and not at another port nor in a ship docked at Ceres (53a B-068).
+  const atCeres = resolveCanonicalVenuePortId(trade?.venueId) === "ceres";
   const rows: VendorOreIntakeRow[] = [];
   let overflowCount = 0;
   let saturatedCount = 0;
@@ -29847,8 +29883,6 @@ export interface MiningSiteTenureAtlasPlan {
   statusLabel: string;
   advisoryNote: string;
   checkGroundChartCommand: string;
-  planCommonsCommand: string;
-  planOccatorCommand: string;
 }
 
 export function buildMiningSiteTenureAtlas(
@@ -29960,8 +29994,6 @@ export function buildMiningSiteTenureAtlas(
     advisoryNote:
       "7 mining sites: Freeport Commons (1h, free, all 16 blocks 40% pre-worked); Kerwan/Ahuna/Juling/Urvara (1h, unworked open; 2.5k license 168+28d, 2k stake + 2k term); Occator Rim (12 blocks with +1 prospectivity need Pallas Syndicate 5k bond, F/G/J/K held by Occator); Rheasilvia (Vesta unworked commons, 36.2d!). Customs: strategic_ore needs freeport_prospecting at Ceres; Isidis charges 5% import duty on Belt ores/volatiles/propellant.",
     checkGroundChartCommand: "+chart/ground",
-    planCommonsCommand: "+ship/plan commons",
-    planOccatorCommand: "+ship/plan occator",
   };
 }
 
@@ -34550,7 +34582,6 @@ export interface PassagePlannerPhysicsPlan {
   advisoryNote: string;
   checkShipCommand: string;
   checkChartCommand: string;
-  checkShipPlanCommand: string;
 }
 
 export function buildPassagePlannerPhysicsAdvisor(
@@ -34593,7 +34624,6 @@ export function buildPassagePlannerPhysicsAdvisor(
       "Passage planning solves each leg over 5 orbital intercept passes, curving chords inside 0.3 AU around the Sun as a fuel/time detour (never closing routes) and freezing the full plan at burn. Thrust-limited Flip drives fly faster when lighter and round rocket-equation burn up to whole tonnes; corridor throttle floors at 25% (250 permille) while outer-system expeditions unlock 18% (180 permille) for 80 t Dray Neptune range.",
     checkShipCommand: "+ship",
     checkChartCommand: "+chart",
-    checkShipPlanCommand: "+ship/plan ceres",
   };
 }
 
@@ -36365,7 +36395,6 @@ export interface SynodicReachBidPremiumPlan {
   advisoryNote: string;
   checkMarketCommand: string;
   checkChartCommand: string;
-  checkShipPlanCommand: string;
 }
 
 export function buildSynodicReachBidPremiumAdvisor(
@@ -36405,7 +36434,6 @@ export function buildSynodicReachBidPremiumAdvisor(
       "Port demand bids rise when orbital passage exceeds the synodic median (2,000 IC-day / 400-sample scan) by min(cap, k * (now/median - 1)) floored to whole credits (default k=300‰, cap=500‰). Bids re-price only when re-posted on expiry, existing quotes stay frozen, and zero credits are ever minted.",
     checkMarketCommand: "+market",
     checkChartCommand: "+chart",
-    checkShipPlanCommand: "+ship/plan ceres",
   };
 }
 
@@ -36428,7 +36456,6 @@ export interface VoyageClearanceAndLaunchRulesPlan {
   statusLabel: string;
   advisoryNote: string;
   checkShipCommand: string;
-  checkShipPlanCommand: string;
   checkChartCommand: string;
 }
 
@@ -36468,7 +36495,6 @@ export function buildVoyageClearanceAndLaunchRulesAdvisor(
     advisoryNote:
       "+ship/plan is a write-nothing dry run; +ship/undock validates every departure refusal (including unsettled inbound or leaving sale cargo) before filing tacsim:voyage and one monotonic tacsim_port_burn. The port tick launches with leg times frozen at depart_ic under a 24-fire (~2 m) grace and verification watch.",
     checkShipCommand: "+ship",
-    checkShipPlanCommand: "+ship/plan ceres",
     checkChartCommand: "+chart",
   };
 }
@@ -36871,7 +36897,6 @@ export interface ShipRoomGaugesRulesPlan {
   statusLabel: string;
   advisoryNote: string;
   checkShipCommand: string;
-  checkShipPlanCommand: string;
   checkMarketCommand: string;
 }
 
@@ -36910,7 +36935,6 @@ export function buildShipRoomGaugesRulesAdvisor(
     advisoryNote:
       "Ship room gauges read live vault contents across 5 room instruments (Load cells, Manifest slate, Displays, Locker tally, Tank gauges) and 3 compartments (multi-good cargo hold; single-good tank and stores locker). Loads truncate to whole tonnes and 0.1 m3 (never rounded up), flag every binding measure on FULL, and fail closed as dark on read error.",
     checkShipCommand: "+ship",
-    checkShipPlanCommand: "+ship/plan ceres",
     checkMarketCommand: "+market",
   };
 }
@@ -37056,7 +37080,6 @@ export interface DepartureBurnBundleRulesPlan {
   statusLabel: string;
   advisoryNote: string;
   checkShipCommand: string;
-  checkShipPlanCommand: string;
   checkChartCommand: string;
 }
 
@@ -37094,7 +37117,6 @@ export function buildDepartureBurnBundleRulesAdvisor(
     advisoryNote:
       "Departure clearance recomputes live hold payload, propellant burn (in 1,000 kg tonnes), and crew provisions server-side from the filed passage plan—blocking client-supplied transit times, overloaded hulls, short tanks, or digest mismatches. Propellant and provisions debit atomically before inserting the transit ticket.",
     checkShipCommand: "+ship",
-    checkShipPlanCommand: "+ship/plan ceres",
     checkChartCommand: "+chart",
   };
 }
@@ -37632,7 +37654,6 @@ export interface KirkwoodTransitDutyRulesPlan {
   status: "transit_duty_rules_ready";
   statusLabel: string;
   advisoryNote: string;
-  checkShipPlanCommand: string;
   checkChartCommand: string;
   checkMarketCommand: string;
 }
@@ -37671,7 +37692,6 @@ export function buildKirkwoodTransitDutyRulesAdvisor(
     statusLabel: "Catalog Baseline Value · Pinned at Filing · 28d Grace Debt · Never Seizes Lawful Cargo",
     advisoryNote:
       "Kirkwood transit duty assesses every non-consumable hold good (pools and lots, haul-held or not) at catalog reference baseline (600 cr/t for strategic ore) under terms pinned at passage filing, never below the transit floor (empty hold pays zero). Short accounts post a 28-IC-day grace debt across 3 debit tiers without ever seizing lawful cargo.",
-    checkShipPlanCommand: "+ship/plan ceres",
     checkChartCommand: "+chart",
     checkMarketCommand: "+market",
   };
