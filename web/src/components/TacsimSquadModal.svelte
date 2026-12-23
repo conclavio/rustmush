@@ -186,6 +186,8 @@
   const fieldMarkNames = $derived(`opens a field and marks the contact hostile: ${fieldRow}`);
   // Inside a field the server refuses the fire, and reads N, E, S and W as parties.
   const IN_FIELD = "This opens a field, and you are in one: mark a party below, and fire from your cockpit.";
+  // Outside a field the server reads E as east, and a hostile mark there opens a field.
+  const NO_FIELD = "This marks a party of the field you are in, and you are in none.";
 
   function runTwice(cmd: string | null, names: string, scope: SquadTab, errMsg: string): void {
     if (cmd && !twice.press(cmd, names)) {
@@ -1540,6 +1542,8 @@
             <button
               type="button"
               class="sq-btn danger"
+              disabled={!fr.inField}
+              title={fr.inField ? undefined : NO_FIELD}
               onclick={() =>
                 runAndRefresh(
                   buildFieldMarkPartyCommand(fieldPartyLetter, "hostile"),
@@ -1552,6 +1556,8 @@
             <button
               type="button"
               class="sq-btn accent"
+              disabled={!fr.inField}
+              title={fr.inField ? undefined : NO_FIELD}
               onclick={() =>
                 runAndRefresh(
                   buildFieldMarkPartyCommand(fieldPartyLetter, "friendly"),
@@ -1564,6 +1570,8 @@
             <button
               type="button"
               class="sq-btn"
+              disabled={!fr.inField}
+              title={fr.inField ? undefined : NO_FIELD}
               onclick={() =>
                 runAndRefresh(
                   buildFieldMarkPartyCommand(fieldPartyLetter, "clear"),

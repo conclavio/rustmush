@@ -338,10 +338,15 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     // B-337: these two open a field, so they rest inside one. The field settles, and they are live again.
     const contactButtons = () =>
       ["Mark Hostile", "Open Fire"].map((name) => screen.getByRole<HTMLButtonElement>("button", { name }).disabled);
+    // The marks of the other card are for a party in the field, so they are live only there.
+    const partyButtons = () =>
+      ["Hostile", "Friendly", "Clear Mark"].map((name) => screen.getByRole<HTMLButtonElement>("button", { name }).disabled);
     expect(contactButtons()).toEqual([true, true]);
+    expect(partyButtons()).toEqual([false, false, false]);
     sendSys("Field 7 on Ceres Basin has settled: the ground there is open again.");
     await tick();
     expect(contactButtons()).toEqual([false, false]);
+    expect(partyButtons()).toEqual([true, true, true]);
 
     // B-206: Open Fire requires 2-click confirmation and must NOT immediately fire `+field`/`+tv` behind it
     onCmd.mockClear();
