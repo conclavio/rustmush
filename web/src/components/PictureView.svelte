@@ -70,12 +70,14 @@
     fireRuleLine,
     gateLine,
     gateWord,
+    loadPictureHd,
     nextLock,
     nextPictureKind,
     nextSpaceCamera,
     pickCanvasContact,
     pictureKey,
     predictedOffsetCm,
+    savePictureHd,
     spacePictureKey,
     speedOutstanding,
     stepZoomPermille,
@@ -205,21 +207,20 @@
   });
 
   const PICTURE_WIDTH_KEY = "rustmush.pictureWidth";
-  const PICTURE_HD_KEY = "rustmush.pictureHd";
   const COCKPIT_GLASS_KEY = "rustmush.cockpit_glass";
   const DEFAULT_PICTURE_W = 780;
   const MIN_PICTURE_W = 280;
   const MAX_PICTURE_W = 1280;
 
   /** 1280x720 unless this browser was told otherwise. */
-  let hdMode = $state(storageGet(PICTURE_HD_KEY) !== "off");
+  let hdMode = $state(loadPictureHd(true));
   /** The frame the renderer draws, pixels: what a click is measured in. */
   const pixW = $derived(hdMode ? FRAME_W_HD : FRAME_W);
   const pixH = $derived(hdMode ? FRAME_H_HD : FRAME_H);
 
   function toggleHd(): void {
     hdMode = !hdMode;
-    storageSet(PICTURE_HD_KEY, hdMode ? "on" : "off");
+    savePictureHd(hdMode);
     local?.forget();
   }
 
@@ -1155,7 +1156,7 @@
       switch (skey.kind) {
         case "spaceView":
           if (!ev.repeat) {
-            app.picture.spaceMode = nextSpaceCamera(app.picture.spaceMode);
+            app.picture.spaceMode = nextSpaceCamera(app.picture.spaceMode, spaceDockingActive);
             local?.forget();
           }
           break;
@@ -1653,7 +1654,8 @@
             class="toggle cam-btn"
             class:active={spaceMode === "docking"}
             aria-pressed={spaceMode === "docking"}
-            title="6-DOF Docking Camera (v)"
+            disabled={!spaceDockingActive}
+            title={spaceDockingActive ? "6-DOF Docking Camera (v)" : "No docking under way"}
             onclick={() => {
               app.picture.spaceMode = "docking";
               local?.forget();

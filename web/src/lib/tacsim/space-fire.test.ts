@@ -2867,6 +2867,8 @@ describe("space-fire combat tactics", () => {
     const dockingRaw = readSpaceFixture("space_docking.json");
     expect("frames_stepped" in dockingRaw).toBe(false);
     expect(isSpaceDockingActive(null, dockingRaw)).toBe(true);
+    // The camera alone is no docking session (B-346).
+    expect(isSpaceDockingActive("docking", null)).toBe(false);
     expect(dockingRaw["session_id"]).toBe("dock.412.1");
     expect(dockingRaw["target_label"]).toBe("Stickney Yards");
     expect(Array.isArray(dockingRaw["target_tumble_mdeg_s"])).toBe(true);

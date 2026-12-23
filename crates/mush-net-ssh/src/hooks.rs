@@ -403,9 +403,10 @@ pub trait SshHooks: Send + Sync {
         PixelConfig::default()
     }
 
-    /// Live panel manifest advertised by the world server, seeded into
-    /// [`crate::tui::TuiManifest::panels`] when a connection enters `@tui`
-    /// without having received an in-band `OutputEvent::Hello`. Default: empty.
+    /// Live panel manifest advertised by the world server, copied into
+    /// [`crate::tui::TuiManifest::panels`] each time a connection enters `@tui`:
+    /// a world restarted behind the gateway sends an SSH connection no
+    /// `OutputEvent::Hello`. Default: empty, which changes nothing.
     fn manifest_panels(&self) -> Vec<String> {
         Vec::new()
     }

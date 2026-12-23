@@ -14861,9 +14861,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(within(bar).getByRole("button", { name: /Step Ashore \(Refuel\)/i })).toBeTruthy();
     expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(false);
 
-    // 2. Active docking via spaceMode="docking" hides Step Ashore (Refuel), disables Plan, shows Abort 60 Hz Dock, and updates Ship Deck focus
+    // 2. A live docking frame hides Step Ashore (Refuel), disables Plan, shows Abort 60 Hz Dock, and updates Ship Deck focus
     app.picture.spaceMode = "docking";
-    app.picture.spaceDockingData = null;
+    app.picture.spaceDockingData = { active: true };
     await tick();
     expect(within(bar).queryByRole("button", { name: /Step Ashore \(Refuel\)/i })).toBeNull();
     expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(true);
@@ -14973,7 +14973,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByLabelText("voyage arrival handoff")).toBeTruthy();
 
     // 2. Active docking updates visor title, hides arrival handoff, and filters/disables Ship Deck Step Ashore & Eng Sim Bay
-    app.picture.spaceMode = "docking";
+    app.picture.observeSpaceDocking({ active: true, session_id: "dock.kt.1" });
     await tick();
     expect(document.querySelector(".visor-title")?.textContent).toContain("Bridge Visor · 6-DOF Docking");
     expect(screen.queryByLabelText("voyage arrival handoff")).toBeNull();
@@ -14985,7 +14985,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((within(bar).getByRole("button", { name: /Eng Sim Bay/i }) as HTMLButtonElement).disabled).toBe(true);
 
     // 3. Wrecked hull updates visor title, hides arrival handoff, and filters/disables Ship Deck Step Ashore & Eng Sim Bay (Offline)
-    app.picture.spaceMode = "space_cockpit";
+    app.picture.observeSpaceDocking({ active: false, closed: true });
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.observeSpaceCockpit({
       seated: true,

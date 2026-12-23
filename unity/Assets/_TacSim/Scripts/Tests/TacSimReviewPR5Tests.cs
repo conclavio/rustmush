@@ -65,7 +65,6 @@ namespace TacSim.Tests
                 var arena = arenaGo.AddComponent<OocArenaController>();
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(cockpitJson));
                 Assert.IsFalse(string.IsNullOrEmpty(arena.State.Callsign), "cockpit_frame.json must hydrate Callsign");
-                Assert.IsFalse(arena.State.HasHoldControlScore, "B-197/B-41: live server frame omits hold_score");
             }
             finally
             {

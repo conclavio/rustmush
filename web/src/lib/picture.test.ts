@@ -358,9 +358,10 @@ describe("the keyframes the picture is drawn from here (doc 21 cut G.3b)", () =>
   });
 
   it("cycles space cameras and maps non-colliding 6-DOF docking and space bridge keys (SF.18, D-35-16)", () => {
-    expect(nextSpaceCamera("holotank")).toBe("space_cockpit");
-    expect(nextSpaceCamera("space_cockpit")).toBe("docking");
-    expect(nextSpaceCamera("docking")).toBe("holotank");
+    expect(nextSpaceCamera("holotank", true)).toBe("space_cockpit");
+    expect(nextSpaceCamera("space_cockpit", true)).toBe("docking");
+    expect(nextSpaceCamera("space_cockpit", false)).toBe("holotank");
+    expect(nextSpaceCamera("docking", true)).toBe("holotank");
 
     // 6-DOF docking keys match `crates/mush-net-ssh/src/tui/pixel.rs` and leave digits 0..9 free.
     expect(spacePictureKey("w", "docking")).toEqual({ kind: "dockOrder", cmd: "+helm/dock DOCK TRANS UP" });
