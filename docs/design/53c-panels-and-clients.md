@@ -1,6 +1,6 @@
 # 53c. Panels and clients — what the five port feeds still need, and how the clients move onto them
 
-**Draft 0.1, 2026-12-22, docs only.** Follows Q-53-1, Q-53-2, Q-53-8, Q-53-9, Q-53-10 and Q-53-26 of
+**Draft 0.2, 2026-12-22, docs only.** Follows Q-53-1, Q-53-2, Q-53-8, Q-53-9, Q-53-10 and Q-53-26 of
 [doc 53](53-clients-and-studio-retrospective.md), and cuts its units CL.7 and CL.9 into pieces. Five questions
 are open (§6), each with a proposed default.
 
@@ -25,9 +25,9 @@ right, but they are not the whole set. None of the six desks that Q-53-2 puts in
 |---|---|---|---|
 | `port.fleet` (#2367) | yes | the ship, her sailing plan, the people aboard | gates for each step, what is due next, captives |
 | `port.industry` (#2365) | yes | the Works & Yard tab | the bay's condition, quote and gates; the core shop |
-| `port.operations` (#2368) | yes | rigs, claims, salvage, the field, licenses | its first gates: it has none; two lists moved or renamed |
-| `port.finance` (#2366) | yes | history, debts, the Co-op's money, the treasury | own listings, approvals, holds; six open faults mended |
-| `port.network` (#2370) | yes | factions, territory, the relay board, orders | two small fields. It serves none of the six ruled desks |
+| `port.operations` (#2368) | yes | rigs, claims, salvage, the field, licenses | its first gates: it has none; two lists moved or renamed; a ticket's whole thread |
+| `port.finance` (#2366) | yes | history, debts, the Co-op's money, the treasury | own listings and orders, approvals, holds; six open faults mended |
+| `port.network` (#2370) | yes | factions, territory, the relay board, orders | the people and the receipts of a faction's dossier, and three small fields. It serves none of the six ruled desks |
 
 1. **A client asks by section, and only the sections it names are built.** So a feed is a folder. Splitting or
    merging folders saves no request and no code.
@@ -36,8 +36,9 @@ right, but they are not the whole set. None of the six desks that Q-53-2 puts in
    filed. The fourth is one signal, `panel.changed`, that says "ask again" (§4).
 3. **Change the wire first (§3.1).** No client reads the five yet, so names and homes are free to change. After
    the first client, each change costs three clients.
-4. **What can move early:** the exchange board, open quotes, price history, the credit line, the hold gauges and
-   the proving bench. After that come factions, territory, tickets, the scene, intel and contacts.
+4. **What can move early:** the exchange board, price history, the credit line, the hold gauges and the proving
+   bench. Intel notes and contacts need no new field either. Factions, territory, tickets and the scene wait for a
+   few fields (CL.29).
 5. **What the clients hold today:** 41 desk parsers on the web and 41 in Unity, about 480 patterns on each, and
    28 to 37 commands that go out when a player only opens a window (§1.1).
 6. **The order.** The wire, the cost of a pull and one request layer on each client come first. Then the ruled
@@ -121,7 +122,7 @@ means that the terminal shows the reply and takes no value from it.
 | **section** | the feed is right and needs a new section |
 | **feed** | needs a feed that does not exist |
 | **text** | only read by people: the window shows the server's words, and the parser goes |
-| **delete** | no player can use it: the window and its parser go (Q-53-30, Q-53-31) |
+| **delete** | the window and its parser go, and the typed command stays. The system is off or empty, another desk does the same, or it works and is no part of play now (Q-53-30, Q-53-31) |
 | **later** | a second round (Q-53-34), or another unit of doc 53 |
 
 ### 2.2 The map
@@ -131,7 +132,7 @@ means that the terminal shows the reply and takes no value from it.
 | | **Sailing** | | | | | | |
 | 1 | Filed sailing plan | `E:2788`, `:2731`; `trade.ts:5926` | `U:1729`; `TacSimTradeAndShipState.cs:5626` | `trade_desk.rs:1105` | `port.fleet` `hulls` | fields | CL.33 |
 | 2 | Choosing a passage | no text: a port table (`trade.ts:449`) and sums | `TacSimCharacterSheet.cs:1747`, sums | `port_walk.rs:2319`, a rule | `port.passage` | feed | CL.34 |
-| 3 | Voyage strip: cleared, sealed, under way, docked | `tacsim.svelte.ts:304-326` | `TacSimTradeAndShipState.cs:288-305` | — | `port.fleet` `hulls`, with the hint | fields | CL.32 |
+| 3 | Voyage strip: cleared, sealed, under way, docked | `tacsim.svelte.ts:304-326` | `TacSimTradeAndShipState.cs:288-305` | — | `port.trade` `ship`, with the hint | fields | CL.32 |
 | 4 | Ship status and her posture | `E:9896` | `U:8585` | — | `port.fleet` `hulls` | fields | CL.32, CL.38b |
 | 5 | Hold, tank and stores | — | `TacSimTradeAndShipState.cs:252-268` | — | `port.trade` `ship.stowage` | ready | CL.31 |
 | 6 | Berths, and what is owed for them | the debts rows | the debts rows; `StationWorldController.cs:3122` | — | `port.trade` `berth`; `port.fleet` `hulls` | fields | CL.31 |
@@ -147,8 +148,8 @@ means that the terminal shows the reply and takes no value from it.
 | 14 | Core shop | `E:5282` | `U:3839` | raw | `port.industry` `core_shop` | section | CL.36 |
 | 15 | End-user register | `E:5193`; `complianceAndTickets.ts:109` | `U:3783`; `TacSimComplianceAndTicketsParser.cs:126` | raw | `port.operations` `end_user` | section | CL.36, CL.40 |
 | 16 | Ship mind berth | `E:9390` | `U:8220` | — | `port.fleet` `hulls` | fields | CL.36 |
-| 17 | Raw mind exchange, a copy of the Market screen | `E:10957` | `U:9551` | — | `mind.market`, `mind.holdings` | fields | CL.36 |
-| 18 | Raw mind drafts, a copy of the Mind Workshop | `E:12158` | `U:10598` | — | the typed mind requests | fields | CL.36 |
+| 17 | Raw mind exchange. The Market screen does the same but for three things: attest, fork, and acting for an organization | `E:10957` | `U:9551` | — | `mind.market`, `mind.holdings`, the typed mind requests | fields | CL.36 |
+| 18 | Raw mind drafts. The Mind Workshop does the same but for rate, file, update and claim | `E:12158` | `U:10598` | — | the typed mind requests | fields | CL.36 |
 | 19 | Proving bench | `E:12151` | `U:10586` | — | `mind.bulk` | ready | CL.31 |
 | 20 | Facilities and bare work orders | `E:8767` | `U:7656` | raw | nothing: `+works` does it with more checks | delete | CL.30 |
 | 21 | Ore deposits and the extraction license | `E:9120` | `U:8015` | — | nothing | delete | CL.30 |
@@ -174,7 +175,7 @@ means that the terminal shows the reply and takes no value from it.
 | 39 | Words inside the quarry's frames | `quarry.ts:601-955`; `trade.ts:5582`, `:6276` | `SurfaceMiningController.cs:101`; `TacSimGroundChartModal.cs:199` | `trade_desk.rs:1204` | `site.map`, `body.ground` | fields | CL.38b |
 | | **Money** | | | | | | |
 | 40 | Exchange board, and one listing | `E:3887` | `TacSimTradeAndShipState.cs:248`; `U:2382` | raw | `port.trade` `listings` | ready | CL.31 |
-| 41 | Open quotes | `E:3513` | `U:626` | — | `port.trade` `open_quotes` | ready | CL.31 |
+| 41 | My orders on the exchange: open, paid, settled | `E:3513` | `U:626` | — | `port.trade` `open_quotes` has the open ones; `port.finance` `my_orders` | section | CL.31 |
 | 42 | My listings and bids | `E:4062` | `U:3013` | raw | `port.finance` `my_listings` | section | CL.31 |
 | 43 | Price history | `E:543` | `TacSimEconomyPanels.cs:5229` | `trade_desk.rs:962`, `:987` | `port.finance` `market_history` | ready | CL.31 |
 | 44 | Public depth | `E:774` | `U:5476` | — | `port.finance` `order_depth` | fields | CL.31 |
@@ -188,12 +189,12 @@ means that the terminal shows the reply and takes no value from it.
 | 52 | Treasury: obligations and contracts | `E:7741-7743` | `U:6507-6511` | — | `port.finance` `obligations`, `contracts` | fields | CL.39 |
 | 53 | Assets, vaults, unit grants, wreck vaults | `E:8340`, `:9444` | `U:7231`, `:8320` | — | nothing yet | later | round 2 |
 | | **The World and Squad windows** | | | | | | |
-| 54 | Factions and standing | `worldAffairs.ts:139-142` | `TacSimWorldAffairsParser.cs:134` | raw | `port.network` `factions`, `my_memberships`, `stances` | ready | CL.40 |
-| 55 | Territory | `worldAffairs.ts:144` | `TacSimWorldAffairsParser.cs:150` | raw | `port.network` `regions` | ready | CL.40 |
+| 54 | Factions, the dossier of one, and standing with its receipts | `worldAffairs.ts:139-142` | `TacSimWorldAffairsParser.cs:134` | raw | `port.network` `factions`, `my_memberships`, `stances` | fields | CL.40 |
+| 55 | Territory, with each region's place on the map | `worldAffairs.ts:144` | `TacSimWorldAffairsParser.cs:150` | raw | `port.network` `regions` | fields | CL.40 |
 | 56 | Relay board | `quartersAndRelay.ts:83` | `TacSimQuartersAndRelayParser.cs:94` | raw | `port.network` `relays` | fields | CL.40 |
 | 57 | Orders and reports | `travelSeatsOrders.ts:248`; `E:12688` | `TacSimTravelSeatsOrdersParser.cs:163`; `U:11065` | raw | `port.network` `envelopes` | fields | CL.40 |
-| 58 | Support tickets | `complianceAndTickets.ts:117` | `TacSimComplianceAndTicketsParser.cs:106` | raw | `port.operations` `tickets` | ready | CL.40 |
-| 59 | Scene and time stop | `sceneAndNpcIntel.ts:205` | `TacSimSceneAndNpcIntelParser.cs:90` | raw | `scenes` | ready | CL.40 |
+| 58 | Support tickets, with the thread of one | `complianceAndTickets.ts:117` | `TacSimComplianceAndTicketsParser.cs:106` | raw | `port.operations` `tickets` | fields | CL.40 |
+| 59 | Scene and time stop | `sceneAndNpcIntel.ts:205` | `TacSimSceneAndNpcIntelParser.cs:90` | raw | `scenes` | fields | CL.40 |
 | 60 | Intel notes | `sceneAndNpcIntel.ts:214` | `TacSimSceneAndNpcIntelParser.cs:107` | raw, beside a pane that reads the feed | `intel` | ready | CL.40 |
 | 61 | Sensor contact ledger | `E:12686` | `U:11062` | — | `tactics.contacts` | ready | CL.40 |
 | 62 | Reading matter: clocks, chronicle, recap, relationship, lore, notes, legal record, law receipts, relay receipts, black box | the World and Squad readers | their twins | raw | the reply itself | text | CL.40 |
@@ -258,15 +259,15 @@ files named below exist already, unless the text says "new".
 | `recipes` leaves `facilities` and becomes a section | `T/port_industry_feed.rs` | §1.2 |
 | `promoted_sites` leaves `salvage` and becomes a section, `open_fields` | `T/port_operations_feed.rs` | it is no salvage, and a client that asks only `active_fields` misses it |
 | The header repeats the parameters of the request, as `params` | `FeedFrame::open` | Unity and the terminal drop the request's id |
-| The header gives a revision for each section it sends, as `revisions` | the same | §4 |
 | Written down: a new key or section does not raise the version | the feed page | a Unity build can be older than the server |
 | `port.trade` takes `sections` too. Without it, it still sends everything | `PortTradeParams`, `T/client_sync.rs:1763` | its clients exist |
 | `relay.board` is removed | `crates/mush-propagation/src/service.rs:1072` | it sends printed lines, and nobody reads it |
-| Panel requests get an allowance of their own: 5 a second, 20 at once **(provisional)** | `check_query_flood:1433` in `crates/mush-session/src/manager.rs` | §1.2 |
-| The files of `port.fleet`, `port.industry`, `port.finance` and `port.operations` are split, one file for each section | `T/port_*_feed.rs` | six units write in them at once. The frames do not change |
+| Panel requests get an allowance of their own, as large as today's: 10 a second, 30 at once **(provisional)** | `check_query_flood:1433` in `crates/mush-session/src/manager.rs` | §1.2. Not smaller: content packs come through the same door. After a login the web asks for more than 40 of them at about 11 a second, and a refused one waits 5 seconds |
+| The files of `port.fleet`, `port.industry`, `port.finance` and `port.operations` are split, one file for each section. `port.trade` leaves `client_sync.rs` in the same way | `T/port_*_feed.rs`, `T/client_sync.rs` | six units write in them at once. The frames do not change |
 
 **Test:** the samples test; and in `port_feed_rules.rs`, one that sends each feed an empty request and reads a
-header alone. In `mush-session`, one that uses up the panel allowance and then takes a typed line.
+header alone. In `mush-session`, one that uses up the panel allowance and then takes a typed line, and one that sends
+what a login sends, a dozen feeds and 50 packs at the web's pace, with none refused.
 
 ### 3.2 CL.18 — the cost of a pull (B-555)
 
@@ -290,17 +291,18 @@ contracts and orders, and a count of the records that each feed reads. It counts
 | `can_pause`, `can_resume`, `max_step_count` | the same; `MAX_ORDERS:62` | 16, held in both clients |
 | `steps.rows[].forecast` {`units`, `unit_price_minor`, `seller`, `cut_by_text`} | `plan_queue:1336` in `T/port/executor.rs` | it makes sentences today |
 | `what.good_label`, `what.via_label` | the goods table; the lane pack | |
-| `berth_state`: `docked`, `settled`, `under_way`, `free_flight`, `elsewhere` | the free-flight book, then `berth_of:417` in `T/port/ship.rs` | B-540 |
-| `passage` with ports as objects, `leg`, `legs` and `arrival_ic` | `passage_of:743` in `T/port/voyage.rs` | names and texts today |
-| `pending.held_text` | `launch_hold:4432` | a held clearance shows "departing" without end |
+| `berth_state`: `docked`, `settled`, `under_way`, `free_flight`, `elsewhere` | the free-flight book, then `berth_of:417` in `T/port/ship.rs` | B-540. In `port.trade` `ship` too, with the port's name |
+| `passage.arrival_ic` | `passage_summary_json:802` in `T/port/voyage.rs`, which `port.trade` calls too | the rest is there: `leg` and `legs` are numbers, and `voyage.pending` and `voyage.departed` name the ports as objects |
+| `passage.is_held`, `pending.held_text` | `launch_hold:4432`; `launch_warned` in `T/port_tick.rs` | a held clearance shows "departing" without end. The flag goes to everybody aboard, the reason only with the row of `hulls` |
 | `can_board`, `can_leave`, `posture`, `may_set_posture` | `board:1027`, `leave:1122`, `posture:983` in `T/port/ship.rs`; `of:32` in `T/posture/record.rs` | |
 | `berth_arrears.ports[]` `debt_id`, `can_pay` | `berth_debts:362` in `T/port/berth.rs`; `owed:1386` in `T/surface/retrieval.rs` | the id is dropped today |
 | `no_ship_text` in the header | `no_charter:760` | why the list is empty |
 
-The step gates and the forecast go to the plan's author alone, as the plan does (B-503).
+The step gates and the forecast go to the plan's author alone, as the plan does (B-503). `port.trade` `ship` goes to
+everybody aboard, as the lines of a voyage do today, and it gets `berth_state`, `arrival_ic` and `is_held` alone.
 
 **Test:** `domain_economy/orders.rs` for the plan, `domain_world/voyage.rs` for the passage, with a held clearance,
-a landing on a pad and a ship that leaves her lane.
+a landing on a pad and a ship that leaves her lane, each read by the pilot and by a guest aboard.
 
 ### 3.4 CL.7 — `port.passage`, and a plan filed whole
 
@@ -341,7 +343,7 @@ beside it.
 | `sections[]`, `components[]` {`id`, `section`, `condition`, `rounds`, `rounds_max`, `part`} | `doll:145`; `part_of:87` in `T/hardware/bay.rs`; `part_price:245` | the clients guess the part from a copied table (`E:15301`) |
 | `magazines[]`, `held_for` | `magazines:68` in `magazines.rs`; `held_for:2820` | |
 | `quote.jobs[]` {`id`, `kind`, `target`, `text`, cost, `duration_ic_secs`, `part`, `can_order`, `order_blocked_text`} | `quote_here:968`, `store_part:273`, `allowed:730`, `workshop_refusal:440` | |
-| `quote.total`, `quote.draws`, `quote.berth_cost_minor` | `order_goods:1029`, `split:188` in `magazines.rs` | |
+| `quote.total`, `quote.draws`, `quote.bale_after`, `quote.berth_cost_minor` | `order_goods:1029`, `split:188` in `magazines.rs` | `bale` is what she holds now. `order_goods` already returns what is left after the work |
 | `can_order`, `can_cancel` | inside `take:1451` and `cancel_order:1834`; `require_hold_goods:1133`; `holds:387` in `T/port/ship_mind.rs` | |
 | `scrap` and `bale_return` {`can`, `blocked_text`, credit} | `scrap:505`, `ready:63`, `buyer:393`, `return_bale:675` in `strip.rs`; `terms:99`, `sale_rows:190` in `scrap.rs` | **both show their figure only after the act today** |
 | `components[].can_strip`, `quote.jobs[].fits[]` | `strip:221` in `strip.rs`; `fit_order:1351` | |
@@ -371,10 +373,16 @@ mount; and the gate table for each of the bay's acts.
 | `core_shop` | `shop`, `cores[]`, `classes[]`, `fit`, `work_under_way`, `offers[]`, each with price and gate | `cores_in_hand:312`, `status:491`, `buy:593`, `fit:662`, `working:772` in `T/hardware/counter.rs`; `quote:282` in `T/hardware/sale.rs`; `offers:1346`, `accept:1256` in `T/hardware/sale/resale.rs` | `offers` walks every offer: index it by buyer |
 | `end_user` in `port.operations` | `status`, fee, `can_apply`, reason | `standing_line:109`, `end_user_cmd:165` in `T/launch/end_user.rs` | |
 | `mind.holdings` | `renewal_offer` {price, `term_days`, `expires_ic`}; `offers[]` made to the reader | `status_view:489` in `crates/mush-market/src/mind_renewal/mod.rs`; `resale_offers:1488` in `mind_commands.rs` | |
-| the typed mind requests | rate, file, update and claim, with an answer | `MindRequest` in `crates/mush-proto/src/invoke.rs` | without it the raw draft desk cannot go |
+| `mind.holdings` | the parameter `organization`; `attest` among the actions of an owner's row | `HoldingsParams` and `owner_actions:462` in `T/minds/market_commands/query.rs`; `org_for:257` in `mod.rs` beside it | |
+| the typed mind requests | rate, file, update and claim, with an answer | `MindRequest` in `crates/mush-proto/src/invoke.rs` | without these the raw draft desk cannot go |
+| the same | attest, fork, and an `organization` on each act whose command takes `org=` | `MarketAction` in `invoke.rs`; `attest:385`, `fork:411` in `T/minds/market_commands/author.rs` | without these the raw exchange cannot go. Attest renews the owner's license of a filed mind |
+
+`@mind/launch`, a button on the raw draft desk, gets no request. Only the publisher named in the server's settings can
+use it (`import:240` in `T/launch/registration.rs`). It stays a typed command.
 
 **Test:** `domain_economy/in3_order_contract.rs` for a quote of 3 against three quotes of 1, `in10_pools.rs` for the
-next purchase, `domain_field/ex2b_core_resale.rs` for the offers, `domain_field/m8_end_user.rs` for the register.
+next purchase, `domain_field/ex2b_core_resale.rs` for the offers, `domain_field/m8_end_user.rs` for the register. The
+tests of `T/minds/market_commands/` for each new act, once as a person and once for an organization.
 
 ### 3.7 CL.24 — `port.jobs`
 
@@ -423,9 +431,11 @@ Four parts, each with its own section file after CL.17.
 | | `owed_minor`, `terms_due`, `lease_ended` | `owed_of:3369`, `economy_lease_live:1587` | B-547 |
 | | `lease_offers[]`, `can_return` with the charge | `plan_take:4058`, `plan_return:4595` | |
 | | `loans[]`, `loan_offer`, `cab` | `loans:274` in `T/port/equipment.rs`; `console:26` in `T/port/boarding.rs` | |
+| | `quiet_soundings`, once for the list | `tv_quiet:1123` in `T/store.rs` | the Mute Soundings button turns it on or off |
 | **a. `stations`** (new) | unit id and name, station, role, focused, `can_focus`, `can_release`, `can_handoff` | `cmd_stations:2133` in `crates/mush-sim/src/commands.rs`; `station_handoff:478` in `station.rs`; `proxy_drive_of:408` in `focus.rs` | the printed row has no unit number (B-080) |
 | **b. Claims** | `worked_t`, `floor_t`, `renew_fee_minor`, `can_renew`, `can_release`, `can_contest`, `contest_until_ic` | `worked_and_floor:2270`, `plan_renew:1357`, `plan_release:1480`, `plan_contest:1586` in `T/port/claims.rs`; `contest_open:207` in `T/surface/tenure.rs` | B-548 |
-| | `is_personal`, `venue`, `claims_held`, `max_claims`, `can_stake` | `account_claims:882`, `plan_stake:1074` | `is_own` covers an organization's claim too, so Renew must not open on it |
+| | `venue`, `claims_held`, `max_claims`, `can_stake` | `account_claims:882`, `plan_stake:1074` | `is_own` covers an organization's claim too, so Renew opens on `can_renew`. The kind of `holder` tells the two apart |
+| | `sites[]` {`site`, `open_block_count`, `commons_block_count`} | `registry_lines:2358` | the last line of `+registry`. The rows are only the blocks that are held or under paper |
 | **b. License** | fee, term, `can_buy` | `plan_buy:776`, `fee_minor:552` in `T/port/licence.rs` | B-548 |
 | **b. `site.map`, `body.ground`** | hopper in kg; `grade` and `family` of a reading; the number of a thing on the ground; the passage and the tenure as figures | `rig_row:2508`, `best_reading:1563` in `site_map.rs`; `plan_at:469` in `chart.rs`; `tenure_parts_now:395` | added keys; their clients exist |
 | **c. Salvage** | `custody` `can_file`, `can_contest` | `claim_cmd:2748`, `open_window:2948`, `contest_cmd:2984` in `T/surface/claim.rs` | |
@@ -463,6 +473,7 @@ would tell them. New sample file `party.json`.
 | | `order_depth`: `last_trade_minor`, `traded_minor`, `window_utc_secs`, `band_low_minor`, `band_high_minor` | `projection:159` in `crates/mush-market/src/projection.rs` | `hidden_seller_orgs:157` must take a `World` |
 | | `net_unit_minor` of a bid, in `port.trade` too | `sale_fee_rows:192` in `fees.rs` | the clients hold the port's cuts as constants |
 | **a. `my_listings`** (new) | the reader's listings at every port and their organizations', with `expires_utc`, `private_to`, `can_withdraw`, `max_listings` | `personal_listings_of:490` in `store.rs`; `withdraw_own:1008` in `seller.rs` | `is_personal` in `port.trade` says that a person posted it, not that the reader did |
+| **a. `my_orders`** (new) | the reader's orders, the newest first: `state` `open`, `paid` or `settled`, `contract_id`, good, quantity, price, total | `orders:1657` in `crates/mush-market/src/commands.rs` | `open_quotes` drops an order when it is paid, so it would vanish before the goods land. Paid ones do not go in there: a client in use reads each row of it as open |
 | **a. Debts** | `in_debts`; for a charge that repeats, "taken from your account when it falls due" | `owed:1386`, `payable:1418` in `T/surface/retrieval.rs` | §1.3 |
 | **b. Co-op** | `in_force`, `title_is_own`, `can_buy_out`, `can_release` with what is forfeited | `live:998`, `release_cmd:671` in `T/port/recall.rs`; `titled_to:649` in `coop.rs`; `plan_buyout:331` in `buyout.rs` | B-532 |
 | **b. `coop_offer`** (new) | stake, share, buyout, free ships, the ship's class and hold, `can_enroll` | `terms_lines:1223`, `free_hulls:888`, `plan_enrolment:1476` in `T/port/coop.rs` | |
@@ -477,17 +488,24 @@ would tell them. New sample file `party.json`.
 **Test:** `port_feed_rules.rs` for a and d; `domain_economy/coop.rs` for b; `crates/mush-economy/tests/e4b2.rs` for c,
 with a treasury that needs two approvals.
 
-### 3.12 CL.29 — `port.network`
+### 3.12 CL.29 — `port.network`, the ticket and the scene
 
-| Field | Who knows it |
-|---|---|
-| `envelopes.rows[].can_acknowledge` | `order_ack:804` in `crates/mush-propagation/src/commands.rs` |
-| `relays.tariff` | the "Retail tariff" line of `+relay`, `crates/mush-propagation/src/service.rs:712` |
+| Section | Field | Who knows it | Note |
+|---|---|---|---|
+| `envelopes` | `rows[].can_acknowledge` | `order_ack:804` in `crates/mush-propagation/src/commands.rs` | |
+| `relays` | `tariff` | the "Retail tariff" line of `+relay`, `crates/mush-propagation/src/service.rs:712` | |
+| `factions`, when `faction` names one | `standing.receipts[]` {`delta`, `reason`, `cause`, `is_voided`} | `history:813` in `crates/mush-faction/src/reputation.rs` | why the standing changed. Ten at most, as now |
+| the same | `members[]` {name, `title`, `level`}, `voices[]`, `resources[]` | `cmd_faction_info:1455` in `crates/mush-faction/src/commands.rs`; `membership_visible:651` in `data.rs` | who reads what is as `+faction` has it: levels and resources are for officers and staff, voices for members too. Everybody else gets the names by the alphabet, because an order by rank gives the ranks away |
+| `regions` | `rows[].footprint` {`kind`, `name`, `width_m`, `height_m`, `x_m`, `y_m`} | `cmd_territory:1625`; `extent_m:91` in `crates/mush-atlas/src/place.rs` | `atlas` is only the id of the place |
+| `tickets` of `port.operations` | with the parameter `ticket_id`: `comments[]` {who, `at_utc`, text} | `job_detail:436` in `crates/mush-jobs/src/commands.rs` | what a player asked is the first comment, and the list sends only the latest, cut at 512 bytes. The first goes first and then the newest, because a frame that is too long loses its last rows |
+| `scenes` | `pause_reason`; `votes[]` {who, `about`, `choice`, `round`} | `show_scene:1766`, `consent_lines:1807` in `crates/mush-scenes/src/commands.rs`; the fields go into `keyframe:50` in `panel.rs` | the votes are for the facilitator and staff alone. The others keep the counts |
 
-Two values are dropped from the screens and not built: how many members of a faction are known, and the number of
-hops of an order.
+A faction's holdings are in `regions`, its stances in `stances` and its accounts in `port.finance`. Three values are
+dropped from the screens and not built: how many members are known, in the list of all factions; the relay losses
+that a faction condemns; and the number of hops of an order. The typed commands still print them.
 
-**Test:** the feed's own tests, and `domain_world/port_feed_samples.rs`.
+**Test:** the feed's own tests, and `domain_world/port_feed_samples.rs`. An officer, a member and a stranger each read
+of one faction what `+faction` tells them. In `mush-scenes`, a participant reads no voter's name.
 
 ## 4. How a client learns of a change
 
@@ -506,14 +524,17 @@ changed for this reader.
 1. A module registers each section by name and gets a handle. It marks a change with that handle and the reader. The
    count is kept in memory, for connected players only.
 2. **The mark is made where the record is written,** beside the single writer (the table below). That writer knows
-   whose record it is.
+   whose record it is. A crate below tacsim does not know tacsim's sections. For its records tacsim listens to what
+   that crate already tells: `ActionStateChanged` for goods, and an `EconomyObserver` for money
+   (`on_economic_event:52` in `crates/mush-economy/src/observer.rs`).
 3. **A hint is itself a fact.** Who gets one is decided by the function that decides who reads the row. The sender of
    an order gets none when it arrives, or the leak of B-482 is back.
 4. A tick once a second **(provisional)** sends one keyframe to each reader with a mark. It holds every revision of
    theirs and not only the new ones, so only the last frame matters. `retain: "latest"` keeps exactly one for a
    resume (`retained_latest_feed:364` in `crates/mush-session/src/manager.rs`), as `tv.status` does today.
 5. `started_utc` is when the server started. The counts begin again then.
-6. Each feed frame carries `revisions` for its own sections, from the same count.
+6. The header of each port feed, and of `port.trade`, carries `revisions`: a number for each section it sends, from
+   the same count. CL.19 adds it, because the count is its own.
 
 **On a client** (CL.20):
 1. Keep, for each section, the frame and its revision.
@@ -528,8 +549,15 @@ changed for this reader.
 
 | Section | Marked beside | For whom |
 |---|---|---|
-| `port.fleet/hulls` | `put_voyage:3229` in `T/store.rs`; `launch_step:4238`, `launch_verify:4464`, `launch_hold:4432`, `clear_cmd:4572` in `voyage.rs`; `boundary:96` and `arrived:176` in `T/composition/sim_routes.rs` | whoever may see the hull |
-| the same, for the plan | `put_orders:3263` in `T/store.rs` | the plan's author alone |
+| `port.fleet/hulls` | `put_voyage:3229` in `T/store.rs`, which every stage of a clearance and a launch goes through; `boundary:96` and `arrived:176` in `T/composition/sim_routes.rs`; each place in `T/space/` that puts her into `free_flights` or takes her out; `launch_hold:4432` in `voyage.rs`, which writes no record | whoever may see the hull |
+| `port.trade/ship`, for the voyage | the same places | everybody aboard, and whoever has her as their `ship` |
+| `port.trade/ship`, for the hold; `/locker`; `port.finance/lots` | `ActionStateChanged` for `inventory_pools` and `inventory_lot_tally` | who may view her stowage; the locker's owner; who may view the vault |
+| `port.trade/berth` | `put_voyage` and `arrived` | those who stand in the gallery |
+| `port.trade/balance`, which is in the header and so in every answer; `port.finance/credit`, `/accounts`, `/holds` | `TransactionPosted` and `HoldChanged` | who may view the account |
+| `port.trade/open_quotes`; `port.finance/my_orders`, `/my_listings`, `/contracts`, `/obligations` | `ContractChanged` and `ObligationChanged` | the buyer; the seller; the parties |
+| `port.finance/approvals` | `put_approval:1895` in `crates/mush-economy/src/api.rs`. It needs an event of its own | who may decide |
+| `port.finance/coop`; `port.operations/license` | `put_enrolment:2700`, `put_licence:2730` in `T/store.rs` | the pilot; the holder |
+| `port.fleet/hulls`, for the plan | `put_orders:3263` in `T/store.rs` | the plan's author alone |
 | `port.fleet/passengers` | `stage_transition:392` in `T/port/passenger/store.rs` | the captain |
 | `port.fleet/crew_status`, `/captives` | `put:591` in `T/field/crew.rs` | the person; the captor and the carrier's captain |
 | `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the counter's own writes | as each row's reader |
@@ -537,23 +565,36 @@ changed for this reader.
 | `port.operations/rigs`, `/claims`, `/salvage` | `put_tv_lease:3065`, `put_tv_rec:3097` in `T/store.rs`; `ActionStateChanged` for tenure and sites | the lessee; the holder; the roles in `custody` |
 | `port.operations/active_fields` | a field opens, takes a party in, settles, offers a void | each party's leader, pilots and crew aboard |
 | `port.operations/open_fields` | the same | by Q-53-32 |
-| `port.finance/contracts`, `/obligations`, `/approvals`, `/my_listings` | the economy's and the market's posts | the parties; who may decide; the seller |
 | `port.network/envelopes` | an order arrives | the one who gets it, never the sender |
 | `party/parties`, `/invitations` | every write of a party | members and the invited |
 
 `ActionStateChanged` already carries the keys of the records that changed (`crates/mush-core/src/module.rs:1021`), so
-a module can tell whose they are.
+a module can tell whose they are. **Goods are the exception.** Their key is a hash of the place and the good
+(`pool_key:110` in `crates/mush-inventory/src/pool.rs`), and nobody can read a place back out of it. So the feed notes
+the keys that it read for each reader, and the mark looks the changed keys up. It asks again whether the reader may
+still see the hold.
 
-**No hint, on purpose:** the board, the order book, price history, recipes, factions, regions and stances. They are
-public or slow. A client asks when the tab opens, and gives the player a Refresh button.
+**No hint, on purpose.** A client asks for these when the tab opens, and gives the player a Refresh button:
+- *Public or slow:* `listings` and `market_bulletins` of `port.trade`; `market_history` and `order_depth`; `recipes`
+  and `facilities`; `board` and `crew_for_hire`; `used_hulls`; `factions`, `my_memberships`, `regions`, `stances` and
+  `relays`; and `coop_offer`, whose terms are fixed.
+- *Changed by the reader's own act or by the clock:* `end_user` and `stations`. `tickets` too, and a reply of staff
+  comes with a notice.
+- `simulator` of `port.trade` keeps today's refresh. While a player stands in the lobby, the web asks again on any
+  line, but now for that section alone.
+
+A section that is in neither list may not ship. The unit that builds it adds its mark, or its line here.
 
 **What it replaces:** the voyage patterns on the web and in Unity, the field and void patterns, the pilot's condition
 lines, "Agreed. Contract #" in Unity, and the refresh of `port.trade` on any line at all
-(`tacsim.svelte.ts:2762`). `tv.status` and the mail notice stay as they are.
+(`tacsim.svelte.ts:2752`). The last two go with the first half of CL.31, when the marks of `port.trade` are in: a
+purchase lands in a later tick, and until then only they fill the gauges. `tv.status` and the mail notice stay as
+they are.
 
 **Test:** in `mush-core`, that two marks in one second give one frame. In `mush-session`, that a resume brings the last
 one only. In `port_feed_rules.rs`, that a voyage changes its pilot's `hulls` revision when she is cleared, sealed,
-under way and docked, that a stranger gets nothing, and that the sender of an order gets nothing on its arrival.
+under way and docked, that a guest aboard gets the same for `port.trade/ship`, that a stranger gets nothing, that a
+purchase changes the buyer's `ship` when the goods land, and that the sender of an order gets nothing on its arrival.
 
 ## 5. How the clients move
 
@@ -570,6 +611,18 @@ under way and docked, that a stranger gets nothing, and that the sender of an or
 6. **The commands keep their words.** The bot reads some of these lines (`crates/mush-bot/src/mine/minds.rs`), and so
    does `deploy/instance/launch-bringup.py`.
 7. **The terminal gets lists, gates and reasons.** It gets no planner (Q-53-26).
+
+**Some parsers have a reader outside the trade files.** A move that forgets one does not compile, so search for the
+name first:
+
+| Parser | Also read in | Goes with |
+|---|---|---|
+| `parseDebtLines` and its twin | `TacsimWorldModal.svelte:184`; `TacSimSceneAndIntelModal.cs:2351`. Both take the amount of a fine | CL.31 |
+| `ShipAtPortRegex`, through `IsHullAtPortLine` | `TacSimMissionOverlays.cs:1066` | CL.32 |
+| `ParseSailingPlanLines` | `TacSimHudController.cs:8322` | CL.33 |
+| `parseMiningClaimsLines` | `QuarryScreen.svelte` | CL.38b |
+| `parseAccountStandingLines` and its twin | for the license: `ChartScreen.svelte:108`, `TacsimSceneDeck.svelte:2094`, `TacSimMissionOverlays.cs:2865`, `TacSimSolarSystemMap.cs:1221`. For the credit line and the license: `TacSimCharacterSheet.cs:1265` | CL.31 the credit, CL.39 the rest |
+| `ParseCoopStatementLines` | `TacSimCharacterSheet.cs` | CL.39 |
 
 **The list that keeps it so.** CL.20 adds `crates/mush-contract-tests/client-text-readers.toml`: one row for each
 parser, listener and hidden command, with its client, its file and the unit that deletes it. A test in
@@ -617,29 +670,35 @@ that nobody answers shows "no answer" and not an empty list.
 
 ### 5.4 CL.31 — the exchange and the history tab
 
-These are not ruled desks. They fill the wait, prove the request layer on simple data, and hold up nothing.
+These are not ruled desks. They fill the wait, prove the request layer on simple data, and hold up nothing: CL.32 does
+not wait for them (§7.2).
 
 | | First half | Second half |
 |---|---|---|
-| Server must have | CL.17, CL.18; B-500 and B-534 mended, the first lines of CL.28a | the rest of CL.28a; berth debts from CL.21 |
-| Desks | board, quotes, price history, credit line, gauges, berth names, proving bench | depth, debts, my listings |
-| Web deletes | `parseMarketHistoryLines`, `parseMarketDirectoryLines`, `OPEN_QUOTE_ROW_RE`, `CREDIT_LINE_RE`, `MIND_PROVE_RUN_RE`, and the three commands that stand in for `port.trade` (`requestPortTrade` in `tacsim.svelte.ts`) | `parseMarketDepthLines`, `parseDebtLines`, `parsePersonalMarketLines` |
-| Unity deletes | the twins; the five gauge patterns and the listing rows in `TacSimTradeAndShipState.cs`; `ExtractBerthBoardHullNames`; the fallback commands in `TacSimGameCoordinator.cs:4791-4815` and `:4953` | the twins |
+| Server must have | CL.17, CL.18; CL.19 with its marks for `port.trade` and the credit line; B-500 and B-534 mended, the first lines of CL.28a | the rest of CL.28a; berth debts from CL.21 |
+| Desks | board, price history, credit line, gauges, berth names, proving bench | depth, debts, my listings, my orders |
+| Web deletes | `parseMarketHistoryLines`, `parseMarketDirectoryLines`, `CREDIT_LINE_RE`, `MIND_PROVE_RUN_RE`, the refresh of `port.trade` on any line (§4), and the three commands that stand in for it (`requestPortTrade` in `tacsim.svelte.ts`) | `parseMarketDepthLines`, `parsePersonalMarketLines` with `OPEN_QUOTE_ROW_RE`, `parseDebtLines` |
+| Unity deletes | the twins; the five gauge patterns and the listing rows in `TacSimTradeAndShipState.cs`; the refresh on "Agreed. Contract #"; `ExtractBerthBoardHullNames`; the fallback commands in `TacSimGameCoordinator.cs:4791-4815` and `:4953` | the twins |
+| In the World windows | nothing | a fine takes its amount from `port.finance` `obligations` by its number, one lookup on each client. If CL.40 has landed, this is done |
 | Terminal deletes | `parse_price_history_lines` | the raw rows for `+market/mine` and `+debts`, which become lists |
 | Lists | families `marketHistory`, `marketDirectory` | families `marketDepth`, `debts`, `personalMarket`; 8 hidden commands in all |
 | Tests | the history cases in `tacsim.test.ts` and `economy.test.ts`; half of `TacSimWavePATriangleLoopsAndHistorySignalTests` | `TacSimWaveNXTradingDepthTests`, `TacSimWavePDPersonalBookAndBaleLogisticsTests` |
-| Done when | a good whose bids stopped shows "none" and not last month's price | my listings at a second port show at the first |
+| Done when | a good whose bids stopped shows "none" and not last month's price; a purchase that lands in a later tick fills the gauge with no press | my listings at a second port show at the first; an order that is paid stays on the desk until its goods land; Pay Fine still names its amount and takes the second press |
 
 ### 5.5 CL.32 — the voyage strip (sailing plan, part one)
 
 | | |
 |---|---|
-| Server must have | CL.19 with its marks for `port.fleet/hulls`; from CL.21 `berth_state`, `passage` and `held_text` |
-| Web | the strip, the departure view and the arrival card read `port.fleet` `hulls` of the commanded ship. Deletes `UNDER_WAY_RE`, `CLEARANCE_RE`, `LOCK_SEALS_RE`, `AT_PORT_RES` |
-| Unity | the same. Deletes `ShipUnderWayRegex`, `ClearanceGrantedUnderWayRegex`, `ShipClearedRegex`, `ShipAtPortRegex` and their readers in `IngestServerLineScoped` |
-| Terminal | already reads a feed; takes `port.fleet` in place of `port.trade` for the passage, so one fact has one home |
-| Tests | the voyage cases in `web/src/lib/stores/tacsim.test.ts`; those of `IngestServerLine` in `TacSimDoc48EconomyTests` and `TacSimEditModeTests` |
-| Done when | a recorded voyage with its text removed gives the same strip: cleared, held, sealed, two legs, docked; and one that ends on a pad |
+| Server must have | CL.19 with its marks for `port.trade/ship`; from CL.21 `berth_state`, `arrival_ic` and `is_held` |
+| Web | the strip, the departure view and the arrival card read `port.trade` `ship`, and ask for that section alone. Deletes `UNDER_WAY_RE`, `CLEARANCE_RE`, `LOCK_SEALS_RE`, `AT_PORT_RES`. When she turns to docked or settled, the store clears free flight, guidance, autopilot, clamp and combat tally, which today only the arrival line does (`tacsim.svelte.ts:1886-1890`) |
+| Unity | the same. Deletes `ShipUnderWayRegex`, `ClearanceGrantedUnderWayRegex`, `ShipClearedRegex`, `ShipAtPortRegex` with `IsHullAtPortLine`, and their readers in `IngestServerLineScoped` and at `TacSimMissionOverlays.cs:1066`. The `[DOCKING]` line there stays until CL.8. The flight state is already cleared from the view of the room (`TacSimGameCoordinator.cs:5883`) |
+| Terminal | reads `port.trade` already, and now asks again on the hint |
+| Tests | the voyage cases in `web/src/lib/stores/tacsim.test.ts`; those of `IngestServerLine` and `IsHullAtPortLine` in `TacSimDoc48EconomyTests`, `TacSimEditModeTests` and `TacSimSecondPressTests` |
+| Done when | a recorded voyage with its text removed gives the same strip: cleared, held, sealed, two legs, docked; and one that ends on a pad. **A guest, and somebody seated aboard who owns a docked ship elsewhere, see the flight of the ship they are in.** A ship that docks with her autopilot on shows no autopilot |
+
+**The strip shows the ship that a player is aboard, and not the one they command.** That is why it reads `port.trade`
+and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (`may_see:552` in
+`T/port_fleet_feed.rs`), and for somebody who flies in another's ship the first row can be their own at a berth.
 
 ### 5.6 CL.33 — the filed plan (part two)
 
@@ -647,10 +706,10 @@ These are not ruled desks. They fill the wait, prove the request layer on simple
 |---|---|
 | Server must have | the rest of CL.21 |
 | Web | rows from `orders_plan`, with move, skip and strike from their gates. The profit line reads `what` and never `summary`. Deletes `parseSailingPlanLines`, `foldSailingOrderLines` and `resolveSailingPlanTerminalPortId` |
-| Unity | the same. Deletes `ParseSailingPlanLines` and the sentence half of `TryEvaluateSailingPlanPnl` |
+| Unity | the same, in the trade panels and in `TacSimHudController.cs:8322`. Deletes `ParseSailingPlanLines` and the sentence half of `TryEvaluateSailingPlanPnl` |
 | Terminal | rows, state and the gates. Deletes `parse_sailing_orders`. A held plan no longer looks like one that runs |
 | Lists | family `sailingOrders`; 2 hidden commands |
-| Tests | the plan cases in `economy.test.ts`, which call the two parsers 23 times; those in `TacSimDoc48EconomyTests` and `TacSimSecondPressTests` |
+| Tests | the plan cases in `economy.test.ts`, which call the two parsers 23 times; those in `TacSimDoc48EconomyTests`, `TacSimSecondPressTests` and `TacSimTradeMoneyTests`; the two calls of the parser in `TacSimWavePIClaimReserveAndLoopAutopilotTests`, whose other half goes with CL.34 |
 | Done when | a plan with a step of each kind, a held one and an empty one draw from the sample files, and each step shows the port where it runs |
 
 ### 5.7 CL.34 — choosing a passage (part three)
@@ -681,12 +740,12 @@ These are not ruled desks. They fill the wait, prove the request layer on simple
 | | |
 |---|---|
 | Server must have | CL.23; for the mind berth, CL.25 |
-| Web deletes | `parseIndustryOrderLines`, `parseIndustryQuoteLine`, `parseIndustryOrderShortfalls`, `YARD_COMMISSION_RE`, `PRIVATE_ASK_LISTED_RE`, `parseCoreLines`, `SHIP_MIND_*`; then the raw mind exchange and the raw draft desk, whole. The Market screen and the Mind Workshop stay |
+| Web deletes | `parseIndustryOrderLines`, `parseIndustryQuoteLine`, `parseIndustryOrderShortfalls`, `YARD_COMMISSION_RE`, `PRIVATE_ASK_LISTED_RE`, `parseCoreLines`, `SHIP_MIND_*`; then the raw mind exchange and the raw draft desk, whole. First the Market screen gets attest, fork and the choice of an organization, and the Mind Workshop gets rate, file, update and claim |
 | Unity deletes | the twins; `RxOwnBuyLine`, which reads the client's own echo; the line reader in `TacSimMindTerminal.cs:832` |
 | Terminal | own orders with their three gates in place of the raw reply. `+core` stays typed |
 | Lists | families `industry`, `coreDesk`, `mindMarket`; 16 hidden commands |
 | Tests | the works cases in `economy.test.ts`; `TacSimWaveOLMindMarketExchangeTests`, half of `TacSimWaveONJourneysAndMindWorkshopTests` |
-| Done when | three units in one order show the fee and the days that the order then takes, and Pay Bill names the seller and the price before the press |
+| Done when | three units in one order show the fee and the days that the order then takes, and Pay Bill names the seller and the price before the press. On the Market screen a player renews the owner's license of a filed mind, forks an open one, and buys for an organization |
 
 ### 5.10 CL.37 — jobs and crew
 
@@ -729,7 +788,7 @@ These are not ruled desks. They fill the wait, prove the request layer on simple
 
 | | |
 |---|---|
-| Server must have | CL.17, CL.29, `obligations` for fines, and `port.network` merged in its mended form |
+| Server must have | CL.17, CL.29, and `port.network` merged in its mended form. Fines read `obligations`, which is there |
 | Moves | factions, territory, relay board, orders, tickets, fines, scene, intel, contacts; the end-user register when CL.23 has it |
 | Shown as text | the reading matter (desks 62 and 63). **The window sends the command only when the player presses its button,** and shows the reply as it came |
 | Web deletes | those readers in `worldAffairs.ts`, `complianceAndTickets.ts`, `sceneAndNpcIntel.ts`, `quartersAndRelay.ts`, `travelSeatsOrders.ts` and `squadAndLog.ts`; the rest of `parseRecoveryAndContactsLines`; `parseCorridorAtlasAndClockLines` |
@@ -737,7 +796,7 @@ These are not ruled desks. They fill the wait, prove the request layer on simple
 | Terminal | the matching panes of `world_desk.rs` and `squad_desk.rs` draw rows |
 | Lists | families `recoveryAndContacts`, `corridorAtlas`, and those of the six files as far as round 2 allows; 14 hidden commands for the moved desks, and those of the reading matter, since a pressed button hides nothing |
 | Tests | the matching cases in the six web test files and their Unity twins |
-| Done when | an order's words, a note's words and a ticket's words make no button on any client |
+| Done when | an order's words, a note's words and a ticket's words make no button on any client; the dossier of a faction shows its receipts and its people; a player reads their own request after staff have replied; the facilitator sees who gave which consent |
 
 ### 5.14 CL.41 — last
 
@@ -762,7 +821,7 @@ text too.
 | Lines on each waypoint, wall gauges, notice boards | scenery. Nothing is decided from them |
 | What people say, and the gestures it causes | it is speech |
 | Offer chips and the space log | until typed offers (CL.10) and the cockpit's rows (CL.8) |
-| The history of one account, one lot's lineage, a ticket's older comments | typed commands. No button needs a value from them |
+| The history of one account, one lot's lineage | typed commands. No button needs a value from them |
 
 ## 6. Questions for the owner
 
@@ -774,12 +833,21 @@ is filed by one act (Q-53-8).
 - **Proposed default:** two groups.
   - *Shown as the server's text:* clocks, chronicle, recap, relationships, lore, notes, legal record, receipts, black
     box, corridor atlas, world clock, rules packs, teaching library. The player presses a button and reads the reply.
-  - *Deleted from the clients:* loaners, vendor list and custody sale, bare work orders, ore deposits and the
-    extraction license, order of battle, declared operations and muster. The typed commands stay. A desk comes back
-    when its system is in play.
-- **Alternative:** a typed section for each, with a decoder on each client.
-- **Why:** a player acts on no value in the first group, and cannot use the second. The price is that a few cards lose
-  their layout.
+  - *Deleted from the clients, for three different reasons.* The typed commands stay. A desk comes back when its
+    system is in play.
+    - *Off or empty:* loaners are switched off. The ore deposits that the game opens are for the rigs and for orbital
+      mining, and `@extract` refuses them. Only staff can open another, so the extraction license has nothing to work
+      on.
+    - *Another desk does it:* bare work orders, which `+works` does with more checks. The vendor list, whose rows only
+      fill in the search of the exchange.
+    - ***It works, and any player can use it,*** but it is no part of play now: declared operations, with the order of
+      battle and the muster, and selling one object to a vendor. The web has a form that declares an operation and
+      activates it.
+- **Alternative (a):** the first two reasons only. The desks of the third stay as they are, on their text parsers,
+  until round 2.
+- **Alternative (b):** a typed section for each, with a decoder on each client.
+- **Why:** a player acts on no value in the first group, so a few cards only lose their layout. The third reason is the
+  one to weigh: a player loses a form that works, and has the typed `@op` until operations are in play.
 - **Expensive to reverse:** no. Text can become a feed at any time.
 
 **Q-53-31 — What happens to the two sortie desks?**
@@ -814,6 +882,8 @@ is filed by one act (Q-53-8).
   The small desks that have no feed wait for a second round after the treasury: home and guests, travel, stakeout,
   seats, relay foundry and fleet, the Isidis operation, the site builder, carrier journeys, asset custody, simulator
   history. Until then they keep their parsers, held by a Rust test as Q-53-2 rules.
+  Two units are not in the order of Q-53-2: the subtraction (CL.30) and the exchange tab (CL.31). They run only while
+  the next ruled desk waits for its server part, and no ruled desk waits for them.
 - **Alternative (a):** strictly one desk at a time. Simpler to review, but the work on `port.network` stands idle until
   the treasury is done.
 - **Alternative (b):** the small desks in this round too, so that no desk parser is left at the end. It takes about
@@ -833,68 +903,75 @@ its own test still closes it: opening a moved tab sends no command, and its pars
 
 | Unit | What | Owns (one writer) | Waits on |
 |---|---|---|---|
-| **CL.17** | The wire (§3.1) | `T/port_feed_wire.rs`; the feed files; `client_sync.rs`; `manager.rs`; `service.rs` of the relays | the mended `port.operations` and `port.network` on main |
+| **CL.17** | The wire (§3.1), without `revisions` | `T/port_feed_wire.rs`; the feed files; `client_sync.rs`; `manager.rs`; `service.rs` of the relays | the mended `port.operations` and `port.network` on main |
 | **CL.18** | The cost of a pull (§3.2) | `T/port/coop.rs`; the indexes in `T/store.rs`, `crates/mush-economy/src/snapshot.rs` and `crates/mush-inventory/` | CL.17 |
-| **CL.19** | `panel.changed`, and the marks for `hulls` (§4). Later units add their own | new `crates/mush-core/src/panel_changes.rs`; then the writers in `T/store.rs` | the core half: nothing; its marks: CL.18 |
+| **CL.19** | `panel.changed`, in two parts (§4). a: the count and the frame. b: `revisions` in the header, and the marks for `port.trade`, for `hulls` and for the credit line. Later units add their own | a: new `crates/mush-core/src/panel_changes.rs`. b: `T/port_feed_wire.rs`; the writers in `T/store.rs` and of `free_flights` in `T/space/`; `T/composition/`, with a new observer of the economy | a: nothing. b: CL.17, CL.18, CL.19a |
 | **CL.20** | The request layer: a web, b Unity, c terminal; and the list of text readers (§5.1, §5.2) | the transport and store files of each client; `crates/mush-contract-tests/` | CL.17 |
-| **CL.21** | Plan and passage fields (§3.3) | `T/port/orders.rs`, `ship.rs`, `voyage.rs`, `executor.rs`; the `hulls` file | CL.17 |
+| **CL.21** | Plan and passage fields (§3.3), and the mark of a held launch | `T/port/orders.rs`, `ship.rs`, `voyage.rs`, `executor.rs`; the `hulls` file; the `ship` file of `port.trade` | CL.17; its mark after CL.19b |
 | **CL.7** | `port.passage`, and a plan filed whole (§3.4) | new `T/port_passage_feed.rs`; then `voyage.rs`, `orders.rs` | CL.21 |
 | **CL.22** | The bay (§3.5) | `T/port/bay_work/`; the `bay` file; `T/port/refit.rs` | CL.18 |
-| **CL.23** | Works, core shop, register, mind offers (§3.6) | `T/port/works.rs`, `pools.rs`, `commission.rs`; `T/hardware/`; `T/launch/end_user.rs`; `mind_renewal/` and `mind_commands.rs` of the market; `invoke.rs` | CL.18 |
+| **CL.23** | Works, core shop, register, mind offers (§3.6) | `T/port/works.rs`, `pools.rs`, `commission.rs`; `T/hardware/`; `T/launch/end_user.rs`; `T/minds/market_commands/`; `mind_renewal/` and `mind_commands.rs` of the market; `invoke.rs` | CL.18 |
 | **CL.24** | `port.jobs` (§3.7) | new `T/port_jobs_feed.rs`; `T/services/`; `T/port/survey.rs`; `T/surface/retrieval.rs`; `T/detachment/crew/` | CL.17 |
 | **CL.25** | People and the ship's mind (§3.8) | `T/field/crew.rs`; `T/port/passenger/`; `T/port/ship_mind.rs`; the `passengers`, `crew_status` and `captives` files | CL.17; its `hulls` fields after CL.21 |
 | **CL.26** | Rigs, claims, salvage, fields, in four parts (§3.9) | a: `T/port/tv.rs`, `equipment.rs`. b: `claims.rs`, `licence.rs`, `site_map.rs`. c: `T/surface/claim.rs`, `house_sale.rs`. d: `T/field/standing.rs`, `commands.rs` | CL.17 |
-| **CL.27** | `party` (§3.10) | `crates/mush-party/` | CL.19's core half |
-| **CL.28** | Finance, in four parts (§3.11) | a: `crates/mush-market/src/` `projection.rs`, `history.rs`, `seller.rs`, `fees.rs`. b: `T/port/buyout.rs`, `recall.rs`. c: `crates/mush-economy/`. d: `crates/mush-inventory/` | CL.17; b, c and d on CL.18 |
-| **CL.29** | Network (§3.12) | `crates/mush-propagation/`; `T/port_network_feed.rs` | CL.17 |
+| **CL.27** | `party` (§3.10) | `crates/mush-party/` | CL.19a |
+| **CL.28** | Finance, in four parts (§3.11) | a: `crates/mush-market/src/` `projection.rs`, `history.rs`, `seller.rs`, `fees.rs`; the `listings` file of `port.trade`. b: `T/port/buyout.rs`, `recall.rs`. c: `crates/mush-economy/`. d: `crates/mush-inventory/` | CL.17; b, c and d on CL.18 |
+| **CL.29** | Network, the ticket and the scene (§3.12) | `crates/mush-propagation/`; `crates/mush-faction/`; `crates/mush-scenes/src/panel.rs`; `T/port_network_feed.rs`; the `tickets` file | CL.17 |
 | **CL.30** | Subtraction (§5.3) | the trade files; the terminal's desk files; `relayFoundryAndMuster.ts` and its twin | Q-53-30, Q-53-31 |
-| **CL.31** | Exchange and history (§5.4) | the trade files | CL.18, CL.20, CL.30; then CL.28a |
-| **CL.32** | Voyage strip (§5.5) | the trade files; the scene deck; the bridge | CL.19, CL.21, the first half of CL.31 |
-| **CL.33** | The filed plan (§5.6) | the trade files | CL.32 |
+| **CL.31** | Exchange and history (§5.4) | the trade files; one lookup in each World window | the first half: CL.18, CL.19b, CL.20 and the first lines of CL.28a. The second: the rest of CL.28a, and CL.21 |
+| **CL.32** | Voyage strip (§5.5) | the trade files; the scene deck; the bridge with `TacSimMissionOverlays.cs` | CL.19b, CL.20, CL.21 |
+| **CL.33** | The filed plan (§5.6) | the trade files; `TacSimHudController.cs` | CL.32 |
 | **CL.34** | Choosing a passage (§5.7) | the trade files; the character sheet | CL.7, CL.33 |
 | **CL.35** | The bay (§5.8) | the trade files | CL.22, CL.34 |
-| **CL.36** | Works, core shop, minds (§5.9) | the trade files; the mind terminal | CL.23, CL.25, CL.35 |
+| **CL.36** | Works, core shop, minds (§5.9) | the trade files; the Market screen and the Mind Workshop on the web, the mind terminal in Unity | CL.23, CL.25, CL.35 |
 | **CL.37** | Jobs and crew (§5.10) | the trade files | CL.24, CL.25, CL.26c, CL.36 |
 | **CL.38** | Party and field, in two parts (§5.11) | a: the World and Squad files. b: the trade files; the quarry | a: CL.20, CL.26a, CL.26d, CL.27. b: CL.25, CL.26a, CL.26b, CL.37 |
-| **CL.39** | Co-op and treasury (§5.12) | the trade files | CL.26b, CL.28, CL.38b |
+| **CL.39** | Co-op and treasury (§5.12) | the trade files; the readers of the license in §5.1 | CL.26b, CL.28, CL.38b |
 | **CL.40** | World and Squad windows (§5.13) | the World and Squad files | CL.20, CL.29, Q-53-34 |
-| **CL.41** | Last (§5.14) | the stores and coordinators of all three clients | CL.38a, CL.39, CL.40, round 2 |
+| **CL.41** | Last (§5.14) | the stores and coordinators of all three clients | CL.30, CL.31, CL.38a, CL.39, CL.40, round 2 |
 
 **The trade files** are `economy.ts`, `trade.ts`, `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`,
 `TacSimEconomyPanels.cs`, `TacSimTradeAndShipState.cs`, `port_walk.rs` and `trade_desk.rs`. **The World and Squad
 files** are the nine readers beside `economy.ts` with their windows, their nine Unity twins with
-`TacSimSceneAndIntelModal.cs` and `TacSimSocialAndMailModal.cs`, and `world_desk.rs` and `squad_desk.rs`.
+`TacSimSceneAndIntelModal.cs` and `TacSimSocialAndMailModal.cs`, and `world_desk.rs` and `squad_desk.rs`. **The shared
+client files** are in neither group, and every move writes in them: `tacsim.svelte.ts`, `chatOffers.ts`,
+`TacSimGameCoordinator.cs`, `TacSimUiCommandSanitizer.cs`, `chat_offers.rs` and `app.rs` of the terminal.
 
 ### 7.2 What can run side by side
 
 | Step | Beside each other | Why they do not meet |
 |---|---|---|
-| 1 | **CL.17**; **CL.19**'s core half; **CL.30** | the feed files, one new core file, client files |
+| 1 | **CL.17**; **CL.19a**; **CL.30** | the feed files, one new core file, client files |
 | 2 | **CL.18**; **CL.20a**, **b** and **c** | four sets of files |
-| 3 | **CL.21**, **CL.22**, **CL.23**, **CL.24**, **CL.25**, **CL.26a** to **d**, **CL.27**, **CL.28a** to **d**, **CL.29** | after CL.17 each section has its own file. Three small overlaps are named below |
-| 4 | the **trade chain** and the **second chain** below | the two groups of client files |
+| 3 | **CL.19b**, **CL.21**, **CL.22**, **CL.23**, **CL.24**, **CL.25**, **CL.26a** to **d**, **CL.27**, **CL.28a** to **d**, **CL.29** | after CL.17 each section has its own file. The small overlaps are named below |
+| 4 | the **trade chain** and the **second chain** below | the two groups of client files. They do meet in the shared client files, by the rule below |
 
-- **The trade chain, one at a time:** CL.30, CL.31, CL.32, CL.33, CL.34, CL.35, CL.36, CL.37, CL.38b, CL.39. All of them
-  write the trade files. `economy.ts` has 29,764 lines and `TacsimPortModals.svelte` 23,101, so two writers there
-  would spend their time on merging. Within one move, the web, Unity and the terminal can each have a writer, and
-  they land together.
+- **The trade chain, one at a time:** CL.32, CL.33, CL.34, CL.35, CL.36, CL.37, CL.38b, CL.39. CL.30 and the two
+  halves of CL.31 go into its gaps. All of them write the trade files. `economy.ts` has 29,764 lines and
+  `TacsimPortModals.svelte` 23,101, so two writers there would spend their time on merging. Within one move, the web,
+  Unity and the terminal can each have a writer, and they land together.
 - **The second chain:** CL.40 and CL.38a, one at a time, because both write the World and Squad files. CL.40 is
   likely to be ready first. If Q-53-34 goes the other way, CL.38a joins the trade chain after CL.37, and CL.40 comes
-  last.
+  last. The one lookup that CL.31 changes in each World window goes in between two units of this chain.
 - **Some code of the second chain sits in the trade files:** the contact ledger, the envelopes, the atlas and the
   billets (`E:10379`, `:11485`, `:12686`). Those deletions are done by whoever holds the trade files then.
-- **Three overlaps on the server.** The `hulls` file is CL.21's, and `refit[]` (CL.22) and `mind` (CL.25) go in after
+- **Four overlaps on the server.** The `hulls` file is CL.21's, and `refit[]` (CL.22) and `mind` (CL.25) go in after
   it. `T/surface/retrieval.rs` is CL.24's, and CL.28a changes one sentence there. CL.7 follows CL.21 in the same
-  files.
-- **A ruled desk goes first.** If CL.21 is done before CL.28a, CL.32 overtakes the second half of CL.31.
-- **Three places have one writer at a time:** the feed page, the sample files and `client-text-readers.toml`. Each unit
-  adds its own rows in its last commit, and the lead merges one after another. The marks in `T/store.rs` are added
-  the same way.
+  files. CL.19b writes no line in `voyage.rs`: every stage but one goes through `put_voyage`, and the mark of the
+  held launch is CL.21's.
+- **A ruled desk goes first.** The first is CL.32. It waits for its own server part and for the request layer (CL.20),
+  and for no other client unit. CL.30 and CL.31 are for the time before that, and for later gaps. When a ruled desk is
+  ready, the unit under way lands, and the ruled desk is next.
+- **Some places have one writer at a time:** the feed page, the sample files, `client-text-readers.toml`, and the
+  shared client files of §7.1. Each unit adds or removes its own rows there in its last commit, and the lead merges
+  one after another. A family of parsers has its rows, its buffer and its fold to itself, so two units there touch
+  different lines. The marks in `T/store.rs` and `T/space/` are added the same way.
 - **Do not let the server run far ahead.** A section is built in the step before its tab moves. The first client that
   reads it settles its shape.
-- **CL.8, CL.10 and CL.11 of doc 53** touch the same client files. CL.8 can run beside the trade chain, except in the
-  scene deck and the bridge while CL.32 holds them. CL.11 takes its prices from CL.22 and CL.23, so it comes after
-  CL.36. CL.10 comes after CL.37, when the rows behind the chips exist.
+- **CL.8, CL.10 and CL.11 of doc 53** touch the same client files. CL.8 can run beside the trade chain, except while
+  CL.32 holds the scene deck, the bridge and the voyage patterns of `tacsim.svelte.ts`: the tow and clamp patterns
+  that CL.8 deletes stand right below them. CL.11 takes its prices from CL.22 and CL.23, so it comes after CL.36.
+  CL.10 comes after CL.37, when the rows behind the chips exist.
 
 ### 7.3 Risks
 
@@ -905,6 +982,7 @@ files** are the nine readers beside `economy.ts` with their windows, their nine 
 | Splitting a check from its act breaks live money or ship code | a pull request of its own, with no change of behavior, before the fields |
 | A desk reads both text and feed for a while and jumps between them | a move switches the source and deletes the parser in one pull request |
 | An empty list reads as "nothing" when the answer was lost | the timeout of CL.20, and `record_unreadable` |
+| A parser goes, and a screen in another file still read it | the table in §5.1, and a search for the name first |
 
 ## 8. What was checked, and what was not
 
@@ -914,6 +992,8 @@ files** are the nine readers beside `economy.ts` with their windows, their nine 
 - **The counts of §1.1** are from the source, except the readers of every line.
 - **Not timed:** what a frame costs in an old world. B-555 counts it from the code. Time it after CL.18, before a desk
   refreshes by itself.
+- **Two reviewers then held the map against what each desk shows on the screen.** That moved five desks from "ready" to
+  "fields" or "section", and put the ship that the player is aboard, not the one they command, behind the voyage strip.
 - **Not judged:** how a moved desk should look.
 - **The desks of `port.network`, and part of the salvage desk,** were mapped from the inventories of the three clients
   and the code of the feed. The four surveys did not cover them.
