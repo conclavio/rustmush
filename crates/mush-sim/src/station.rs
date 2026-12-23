@@ -235,7 +235,7 @@ pub fn vacate_station(
 /// `resolve_visible_unit` collapses the unit level; `station_handoff`'s
 /// `holds_billet` gate collapses the station level (an existing-but-not-held
 /// station and a non-existent one both refuse with this line to a non-holder).
-const NO_SUCH_STATION: &str = "No such station.";
+pub(crate) const NO_SUCH_STATION: &str = "No such station.";
 
 /// One declared station fallback — a bounded whole-document workflow record
 /// (family `sim.station_fallback`, a legacy-post-image exempt write). The
@@ -367,7 +367,13 @@ fn resolve_visible_unit(
         };
     }
     match_object_visible(ctx.w, ctx.actor, unit_ref, |id| {
-        crate::commands::can_see_station_unit(ctx, id, station)
+        crate::commands::can_see_station_unit(
+            ctx.w,
+            &|observer, subject| ctx.can_perceive(observer, subject),
+            ctx.actor,
+            id,
+            station,
+        )
     })
     .map_err(|_| CmdError::msg(NO_SUCH_STATION))
 }
@@ -388,19 +394,18 @@ fn parse_unit_station(ctx: &Ctx<'_>, lhs: &str) -> Result<(ObjId, StationId), Cm
 /// The requester's current control-generation on `unit`'s station — the exact
 /// grant epoch the subject query and the apply-time witness compare.
 fn requester_grant_epoch(ctx: &Ctx<'_>, unit: ObjId, station: &str) -> Option<u64> {
-    actor_grant_epoch(ctx, ctx.actor, unit, station)
+    actor_grant_epoch(ctx.w, ctx.actor, unit, station)
 }
 
 /// The same read for an arbitrary actor (E7c10 B4: the relief is staged as the
 /// departing actor, who is not always `ctx.actor`).
 pub(crate) fn actor_grant_epoch(
-    ctx: &Ctx<'_>,
+    w: &mush_core::World,
     actor: ObjId,
     unit: ObjId,
     station: &str,
 ) -> Option<u64> {
-    ctx.w
-        .command_subjects_of(actor)
+    w.command_subjects_of(actor)
         .iter()
         .find(|grant| grant.subject == unit && grant.station.as_str() == station)
         .map(|grant| grant.epoch)
@@ -465,6 +470,72 @@ pub(crate) fn cmd_station(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
 }
 
+/// Whether `actor` is at `station` of `unit`: they drive it, or are an NPC seated at its console.
+fn is_driving(w: &mush_core::World, actor: ObjId, unit: ObjId, station: &StationId) -> bool {
+    crate::commands::focused_station_of(w, actor).as_ref() == Some(&(unit, station.clone()))
+        || crate::handoff::physical_npc_station(w, actor, unit).as_ref() == Some(station)
+}
+
+/// Whether `actor` drives something by `+focus` whose console they have left.
+fn has_left_focus(w: &mush_core::World, actor: ObjId) -> bool {
+    w.module_state::<crate::focus::FocusState>()
+        .and_then(|state| state.focus_of_actor(actor))
+        .is_some_and(|focus| !focus.proxy && !focus.reach_is_current(w))
+}
+
+/// **Whether `@station/handoff` asks for `station` of `unit` for `actor` now**: with the epoch
+/// of their grant on it.
+///
+/// Existence hiding (B1): a station is refused with the SAME `NO_SUCH_STATION`
+/// line to any actor who does not hold that billet — whether the station is
+/// absent OR merely not this actor's seat. `holds_billet` is false in both
+/// cases, so a co-located non-holder can never distinguish an existing station
+/// from a missing one, and cannot enumerate a unit's station complement. Only a
+/// billet-holder (who already knows the seat exists) sees the "+focus" hint.
+pub(crate) fn may_hand_off(
+    w: &mush_core::World,
+    actor: ObjId,
+    unit: ObjId,
+    station: &StationId,
+) -> Result<u64, CmdError> {
+    if !holds_billet(w, actor, unit, station) {
+        return Err(CmdError::msg(NO_SUCH_STATION));
+    }
+    // Focus-gated for new handoffs: the offer is projected only for the actor's
+    // focused station (the billet that proves authority and fixes the one
+    // channel), with console reach revalidated (`P2-MOD-62`).
+    if has_left_focus(w, actor) {
+        return Err(CmdError::msg(format!(
+            "You are no longer at `{station}`'s console; move back and +focus it again."
+        )));
+    }
+    if !is_driving(w, actor, unit, station) {
+        return Err(CmdError::msg(format!(
+            "You are not driving `{station}` there; +focus it first."
+        )));
+    }
+    actor_grant_epoch(w, actor, unit, station.as_str())
+        .ok_or_else(|| CmdError::msg(NO_SUCH_STATION))
+}
+
+/// **Whether `@station/release` asks for the end of `actor`'s control of `station` now**: with
+/// the epoch of their grant on it.
+pub(crate) fn may_release(
+    w: &mush_core::World,
+    actor: ObjId,
+    unit: ObjId,
+    station: &StationId,
+) -> Result<u64, CmdError> {
+    if has_left_focus(w, actor)
+        || !holds_billet(w, actor, unit, station)
+        || !is_driving(w, actor, unit, station)
+    {
+        return Err(CmdError::msg(NO_SUCH_STATION));
+    }
+    actor_grant_epoch(w, actor, unit, station.as_str())
+        .ok_or_else(|| CmdError::msg(NO_SUCH_STATION))
+}
+
 /// `@station/handoff <unit>/<station>` (and `/cancel`) — select the migrated K6
 /// control-handoff action for the actor's focused station and submit it on cut
 /// 2's authoritative seam. A thin selector: no world/module mutation and no
@@ -486,36 +557,20 @@ fn station_handoff(ctx: &mut Ctx<'_>, cancel: bool) -> Result<(), CmdError> {
         {
             return Err(CmdError::msg(NO_SUCH_STATION));
         }
-    } else {
-        // Existence hiding (B1): a station is refused with the SAME `NO_SUCH_STATION`
-        // line to any actor who does not hold that billet — whether the station is
-        // absent OR merely not this actor's seat. `holds_billet` is false in both
-        // cases, so a co-located non-holder can never distinguish an existing station
-        // from a missing one, and cannot enumerate a unit's station complement. Only a
-        // billet-holder (who already knows the seat exists) sees the "+focus" hint.
-        if !holds_billet(ctx, ctx.actor, unit, &station) {
+    } else if cancel {
+        // Cancel allows an unfocused billet-holder to withdraw their own
+        // stale/pending handoff (P2-MOD-25), and hides a station as
+        // [`may_hand_off`] does.
+        if !holds_billet(ctx.w, ctx.actor, unit, &station) {
             return Err(CmdError::msg(NO_SUCH_STATION));
         }
-        // Focus-gated for new handoffs: the offer is projected only for the actor's
-        // focused station (the billet that proves authority and fixes the one
-        // channel), with console reach revalidated (`P2-MOD-62`). Cancel allows an
-        // unfocused billet-holder to withdraw their own stale/pending handoff
-        // (P2-MOD-25).
-        if !cancel {
-            if crate::commands::invalidate_stale_focus_for_actor(ctx, ctx.actor) {
-                return Err(CmdError::msg(format!(
-                    "You are no longer at `{station}`'s console; move back and +focus it again."
-                )));
-            }
-            if focused_station(ctx, ctx.actor) != Some((unit, station.clone()))
-                && crate::handoff::physical_npc_station(ctx.w, ctx.actor, unit)
-                    != Some(station.clone())
-            {
-                return Err(CmdError::msg(format!(
-                    "You are not driving `{station}` there; +focus it first."
-                )));
-            }
+    } else {
+        let refused = may_hand_off(ctx.w, ctx.actor, unit, &station);
+        // A focus that was left behind ends here, whatever the answer.
+        if holds_billet(ctx.w, ctx.actor, unit, &station) {
+            let _ = crate::commands::invalidate_stale_focus_for_actor(ctx, ctx.actor);
         }
+        refused?;
     }
     let action = if cancel {
         crate::handoff::cancel_action_ref(ctx.reg)
@@ -583,17 +638,10 @@ pub fn request_control_release(
     {
         return Err(CmdError::msg("A control request is already pending."));
     }
-    if crate::commands::invalidate_stale_focus_for_actor(ctx, actor) {
-        return Err(CmdError::msg(NO_SUCH_STATION));
-    }
-    if !holds_billet(ctx, actor, unit, station)
-        || (focused_station(ctx, actor) != Some((unit, station.clone()))
-            && crate::handoff::physical_npc_station(ctx.w, actor, unit) != Some(station.clone()))
-    {
-        return Err(CmdError::msg(NO_SUCH_STATION));
-    }
-    let revision = actor_grant_epoch(ctx, actor, unit, station.as_str())
-        .ok_or_else(|| CmdError::msg(NO_SUCH_STATION))?;
+    let revision = may_release(ctx.w, actor, unit, station);
+    // A focus that was left behind ends here, whatever the answer.
+    let _ = crate::commands::invalidate_stale_focus_for_actor(ctx, actor);
+    let revision = revision?;
     let action = crate::handoff::release_action_ref(ctx.reg)
         .ok_or_else(|| CmdError::msg("Station control unavailable."))?;
     let key = IdempotencyKeyText::parse_canonical(format!(
@@ -657,7 +705,7 @@ pub fn request_npc_control(
     {
         return Err(CmdError::msg("A control request is already pending."));
     }
-    let revision = actor_grant_epoch(ctx, npc, unit, station.as_str())
+    let revision = actor_grant_epoch(ctx.w, npc, unit, station.as_str())
         .ok_or_else(|| CmdError::msg(NO_SUCH_STATION))?;
     let action = crate::handoff::request_action_ref(ctx.reg)
         .ok_or_else(|| CmdError::msg("Station control unavailable."))?;
@@ -810,7 +858,7 @@ pub(crate) fn fire_station_fallback_as(
     let Some(action) = crate::handoff::request_action_ref(ctx.reg) else {
         return false;
     };
-    let Some(revision) = actor_grant_epoch(ctx, actor, unit, station.as_str()) else {
+    let Some(revision) = actor_grant_epoch(ctx.w, actor, unit, station.as_str()) else {
         return false;
     };
     // Deterministic over (unit, station, holder): the model's role would only be

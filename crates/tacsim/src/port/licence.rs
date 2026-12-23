@@ -773,9 +773,7 @@ struct BuyPlan {
 
 /// **`/buy`'s checks, in order, read-only** (`plan_enrolment`'s shape). `Err` carries
 /// the line.
-fn plan_buy(ctx: &Ctx<'_>) -> Result<BuyPlan, String> {
-    let w: &World = ctx.w;
-    let actor = ctx.actor;
+fn plan_buy(w: &World, actor: ObjId) -> Result<BuyPlan, String> {
     let now = w.world_ic_now().at;
     let Some((def, map, licence)) = licence_port(w) else {
         return Err(LICENCE_NOT_HERE.to_owned());
@@ -839,9 +837,10 @@ fn plan_buy(ctx: &Ctx<'_>) -> Result<BuyPlan, String> {
     };
     let available = credit.available().map_or(0, Amount::minor);
     if available < fee_minor {
+        let money = |minor| crate::port::board::money(w, Amount::from_minor(minor));
         return Err(LICENCE_FUNDS
-            .replace("{fee}", &money_minor(ctx, fee_minor))
-            .replace("{available}", &money_minor(ctx, available)));
+            .replace("{fee}", &money(fee_minor))
+            .replace("{available}", &money(available)));
     }
     // 4. The economy, the instrument and the Registry.
     let Some(economy) = w.module_state::<EconomyStore>() else {
@@ -921,9 +920,26 @@ fn plan_buy(ctx: &Ctx<'_>) -> Result<BuyPlan, String> {
     })
 }
 
+/// **What the license costs**: the fee in minor units, the term and the grace in IC days. `None` on
+/// a lane that sells none.
+pub(crate) fn licence_terms(w: &World) -> Option<(Option<i64>, u32, u32)> {
+    let (_, _, licence) = licence_port(w)?;
+    let (term, grace) = (licence.term_ic_days, licence.grace_ic_days);
+    Some((fee_minor(w, licence), term, grace))
+}
+
+/// **Whether `+license/buy` sells `pilot` a license, or more of theirs, now.**
+///
+/// # Errors
+///
+/// The refusal of the command.
+pub(crate) fn may_buy(w: &World, pilot: ObjId) -> Result<(), String> {
+    plan_buy(w, pilot).map(drop)
+}
+
 /// `/buy`: the preview. Writes nothing.
 fn preview(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let plan = plan_buy(ctx).map_err(CmdError::msg)?;
+    let plan = plan_buy(ctx.w, ctx.actor).map_err(CmdError::msg)?;
     let fee = money_minor(ctx, plan.fee_minor);
     let line = if plan.extends {
         LICENCE_PREVIEW_EXTEND
@@ -969,7 +985,7 @@ fn cancel_own(ctx: &mut Ctx<'_>, id: ContractId) -> bool {
 /// **`/buy go`** — ONE command (doc 20 §9.1; `enrol`'s order).
 #[allow(clippy::too_many_lines)] // one ordered write list with each step's residue
 fn buy(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let plan = plan_buy(ctx).map_err(CmdError::msg)?;
+    let plan = plan_buy(ctx.w, ctx.actor).map_err(CmdError::msg)?;
     let actor = ctx.actor;
     let fee = money_minor(ctx, plan.fee_minor);
     let refund_pending = LICENCE_REFUND_PENDING.replace("{fee}", &fee);

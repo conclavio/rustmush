@@ -565,6 +565,32 @@ Four parts, each with its own section file after CL.17.
 `mining.rs` in `domain_economy/`. One story sends `port.operations` ten times while a void offer is open, and
 `+field/void` still takes.
 
+**Parts a and b as built.** The rules for a client are in
+[the feed page](../interface/08-panel-feeds.md#rigs-billets-claims-and-the-license). They differ from the table above
+in this:
+
+- **The slots are not on a rig's row.** `rigs.bay` has the ship whose slots `+tv` numbers, and a row for each slot. Of
+  another person's rig in it the reader gets the mark and no number of the object.
+- **`can_stake` is asked for each rig,** in `claims.stakes`. With two rigs the bare command answers "Which rig?", which
+  is no gate.
+- **The two fees are beside the rows,** because they are the same for every claim.
+- **`can_contest` is false, with a text of its own, for a claim at another site than the ship's.** The command takes a
+  block and no site, so there it would be about another block.
+- **`loan_offer` is `can_sign_loans`,** null once the loans are on record.
+- **The number of a thing on the ground is that of a crate or of remains.** A wreck has none: no line tells whose it is
+  before a tug is beside it, and the number would.
+- **A field can read two words,** so a reading has `grade` and `grade_low`.
+- **The hint of `claims` goes to the holder, and to the one who lost the claim by a contest,** of that contest alone.
+  The holder gets another when the Registry takes the fee. Each change of a rig is a hint of `claims` too, because
+  `can_stake` and `can_renew` go by what the rig has read and mined. The pocket records could not tell of the tonnes:
+  their keys name no holder.
+- **A change of `stations` has no hint, and not all of them are the player's own act.** A captain, the command station
+  and staff can give a seat and take it away. The list in §4 says so now.
+- **The landing of a rig's loans is not told.** All unit grants of the world are one record of Org's, which answers for
+  nobody but its caller, so nobody can say whose grant changed. The client asks again after the command.
+- **`recall::mining_hull_of` says again what `coop::mining_hull` says,** because another unit held `coop.rs`. The second
+  should become one line that calls the first.
+
 ### 3.10 CL.27 — `party`
 
 New file `crates/mush-party/src/panel.rs`. The crate needs `mush-proto` as an ordinary dependency. Its `Cargo.toml`
@@ -998,7 +1024,6 @@ changed for this reader.
 | `port.operations/open_fields` | the same | by Q-53-32 |
 | `port.network/envelopes` | an order arrives | the one who gets it, never the sender |
 | `party/parties`, `/invitations` | `put_party` in `crates/mush-party/src/module.rs`, which every write of a party goes through | members; the invited when their own row changes |
-| `party/parties`, `/invitations` | every write of a party | members and the invited |
 | `home/homes`, `/guest_of` | `put_tenancy:662` in `crates/mush-housing/src/module.rs`; `revalidate:259` in `quarantine.rs`, for a home that goes under review or comes back | the tenants, before and after; a guest only when their own row changes |
 | `atlas.travel/journey`, `/watch` | `persist:947`, `abort:1997`, `retire:2089` and `on_moved:2916` in `crates/mush-atlas/src/travel.rs`. A watch, a hold and an order to wait are written in about ten places there and in `travel_cmd.rs`: they first get two functions that write and mark | the traveler, or the players aboard; the one who watches, holds or waits, and nobody else. **When a journey ends** (`abort`, `retire`), those who wait for its traveler get none: their order stays (§3.15) |
 | `campaign/operations`, `/seats` | `put_operation:982`, `put_seat_offer:1046`, `put_seat_grant:1066`, `put_muster:1103` in `crates/mush-campaign/src/store.rs` | each connected player whose own row reads differently after the write (`connected:1097` in `crates/mush-core/src/world.rs`). The public gets none for a public operation |
@@ -1019,9 +1044,11 @@ still see the hold.
   and `facilities`; `board` and `crew_for_hire`; `used_hulls`; `factions`, `my_memberships`, `regions`, `stances` and
   `relays`; `coop_offer`, whose terms are fixed; `relay_fleet` and `isidis_operation`; `simulator_history`; `places` of
   `build`.
-- *Changed by the reader's own act or by the clock:* `end_user` and `stations`. `tickets` too, and a reply of staff
-  comes with a notice. `unit_grants`: all grants are one record, so a change does not say whose. `muster`, because
-  `mush-sim` tells nobody who sits at a station. `vehicle_here` of `atlas.travel`, because the bus comes by the clock.
+- *Changed by the reader's own act or by the clock:* `end_user`. `tickets` too, and a reply of staff comes with a
+  notice. `unit_grants`: all grants are one record, so a change does not say whose. `muster`, because `mush-sim`
+  tells nobody who sits at a station. `vehicle_here` of `atlas.travel`, because the bus comes by the clock.
+- *Changed by the reader's own act, and now and then by a captain or staff:* `stations`. `mush-sim` writes the seats
+  and has no event for it.
 - `simulator` of `port.trade` keeps today's refresh. While a player stands in the lobby, the web asks again on any
   line, but now for that section alone.
 

@@ -1228,6 +1228,23 @@ fn vf_d8_a_driver_can_see_what_they_drive_and_an_unseated_actor_cannot() {
     let focus = ok(&mut tw, fx.driver, "+focus");
     assert!(focus.contains("Atlas"), "{focus}");
 
+    // A panel feed reads the same rows (doc 53, CL.26). None of the three commands on a billet is the
+    // driver's to give, and the feed says so in their words.
+    let billets = mush_sim::billets::billets_of(tw.world(), fx.driver);
+    assert_eq!((billets.total, billets.rows.len()), (1, 1));
+    let seat = &billets.rows[0];
+    assert_eq!((seat.directs, seat.focused), (Some(fx.ace), true));
+    let gates = mush_sim::billets::gates_of(tw.world(), &|_, _| true, fx.driver, seat);
+    let there = format!("#{}/{}", seat.unit.0, seat.station);
+    for (gate, line) in [
+        (gates.focus, "+focus"),
+        (gates.hand_off, "@station/handoff"),
+        (gates.release, "@station/release"),
+    ] {
+        let refusal = err(&mut tw, fx.driver, &format!("{line} {there}"));
+        assert_eq!(gate, Err(refusal), "{line}");
+    }
+
     // The bystander drives nothing, and nothing about their render moved.
     assert_eq!(ok(&mut tw, fx.bystander, "@station/show"), before_show);
     assert_eq!(ok(&mut tw, fx.bystander, "+stations"), before_list);
