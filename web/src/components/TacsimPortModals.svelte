@@ -470,7 +470,9 @@
     getOwnedQuantity,
     getSellableQuantity,
     sellableUnits,
+    isLockerUnread,
     lockerAsStowage,
+    LOCKER_UNREAD,
     cargoLineUnitCostMinor,
     estimateCargoLineNetProfitMinor,
     formatCargoNetPnl,
@@ -1632,6 +1634,7 @@
   );
   // A bid for bulk goods receives into a vault, never into a hold, and every good in the list is bulk.
   const bidLockerVaultId = $derived(trade.locker?.open ? (trade.locker.vaultId ?? null) : null);
+  const lockerUnread = $derived(isLockerUnread(trade));
   const personalBidPreviewCmd = $derived(
     formatPersonalBidCommand(
       bidGoodDraft,
@@ -4016,6 +4019,8 @@
                       <span class="muted">Deliver Into:</span>
                       {#if bidLockerVaultId}
                         <span>Port Locker (#{bidLockerVaultId})</span>
+                      {:else if lockerUnread}
+                        <span class="muted">{LOCKER_UNREAD}</span>
                       {:else}
                         <span class="muted">Open a port locker here first: a hold cannot receive a bid's goods.</span>
                       {/if}
@@ -10315,7 +10320,7 @@
                         {#if liveLockerEconomics.breakEvenHoldDays !== null}
                           {" "}· Break-even {liveLockerEconomics.breakEvenHoldDays}d
                         {/if}
-                      {:else}
+                      {:else if !lockerUnread}
                         Not open at this venue
                       {/if}
                     </span>
@@ -18582,6 +18587,8 @@
                   <span class="muted">
                     {(lk.massKg / 1000).toFixed(1)}/{(lk.massLimitKg / 1000).toFixed(0)} t ({lkMassPct}%) · {(lk.volumeL / 1000).toFixed(1)}/{(lk.volumeLimitL / 1000).toFixed(0)} m³ ({lkVolPct}%) · Rent {lk.rateText}/day · Arrears {lk.arrearsText}
                   </span>
+                {:else if lockerUnread}
+                  <span class="muted" role="status">{LOCKER_UNREAD}</span>
                 {:else}
                   <span class="muted">20 t · 40 m³ port storage vault · 1.00cr/t per IC day</span>
                 {/if}
@@ -18606,7 +18613,7 @@
                       {q === "all" ? "All" : `${q}`}
                     </button>
                   {/each}
-                {:else}
+                {:else if !lockerUnread}
                   <button
                     type="button"
                     class="buybtn"
@@ -18800,7 +18807,7 @@
                   {/if}
                 </div>
               </div>
-            {:else}
+            {:else if !lockerUnread}
               <p class="muted sailing-empty-hint">
                 Open a port locker here to store cargo off-ship, stage materials for Works/Shipyard orders, or receive goods when undocked.
               </p>

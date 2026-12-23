@@ -7118,9 +7118,11 @@ impl PortWalkState {
 
     fn execute_locker_transfer(&mut self, out: &mut WalkKeyOutcome) {
         let Some(ref locker) = self.locker else {
-            self.push_drawer_log(
-                "[Locker] No port locker data here (press o to open).".to_string(),
-            );
+            self.push_drawer_log(if self.current_venue.is_some() {
+                format!("[Locker] {}", super::trade_desk::LOCKER_UNREAD)
+            } else {
+                "[Locker] No port locker data here (press o to open).".to_string()
+            });
             return;
         };
         if !locker.open {
@@ -9051,6 +9053,9 @@ impl PortWalkState {
                             )
                         }
                         Some(_) => "Locker Closed (o: +locker/open)".to_string(),
+                        None if self.current_venue.is_some() => {
+                            super::trade_desk::LOCKER_UNREAD.to_string()
+                        }
                         None => "No port locker here (o: +locker/open)".to_string(),
                     };
                     let lock_badge = if self.hold_charter_locked {
@@ -9147,7 +9152,7 @@ impl PortWalkState {
                                 )));
                             }
                         }
-                    } else {
+                    } else if self.locker.is_some() || self.current_venue.is_none() {
                         lines.push(Line::from(Span::styled(
                             "Port locker is empty or closed (h/l: Ship Hold | o: +locker/open).",
                             Style::default().fg(Color::DarkGray),
@@ -15521,6 +15526,35 @@ mod tests {
         );
         let _ = st.handle_drawer_key(Key::Char('c'), &[], Instant::now());
         assert_eq!(st.drawer, Some(PortDrawerKind::Coop));
+    }
+
+    /// B-432: at a port, `locker: null` says that the goods do not read, not that there is no locker.
+    #[test]
+    fn a_locker_that_the_server_cannot_read_is_not_shown_as_none() {
+        use crate::tui::trade_desk::LOCKER_UNREAD;
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut st = PortWalkState::new();
+        st.drawer = Some(PortDrawerKind::Trade);
+        st.trade_subtab = 2;
+        st.locker_pane_right = true;
+        let mut drawn = |venue: Value| -> String {
+            let _ = st.observe_port_trade(
+                &json!({ "enabled": true, "venue": venue, "locker": null }),
+                Instant::now(),
+            );
+            let _ = st.handle_drawer_key(Key::Enter, &[], Instant::now());
+            let mut term = Terminal::new(TestBackend::new(140, 20)).expect("terminal");
+            term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+                .expect("draw");
+            let cells = term.backend().buffer().content();
+            cells.iter().map(ratatui::buffer::Cell::symbol).collect()
+        };
+        assert!(drawn(Value::Null).contains("No port locker here"));
+        let at_ceres = drawn(json!("ceres"));
+        assert!(at_ceres.contains(LOCKER_UNREAD), "{at_ceres}");
+        assert!(!at_ceres.contains("+locker/open"), "{at_ceres}");
+        let last = st.drawer_log.back().expect("an answer to Enter");
+        assert!(last.contains(LOCKER_UNREAD), "{last}");
     }
 
     #[test]

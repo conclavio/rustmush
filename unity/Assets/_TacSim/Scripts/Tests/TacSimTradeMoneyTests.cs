@@ -518,6 +518,26 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ALockerThatTheServerCannotReadIsNotShownAsNone()
+        {
+            Assert.IsFalse(new TacSimTradeAndShipState().PortLockerUnread, "no frame yet");
+            var trade = Apply(@"{ ""enabled"": true, ""venue"": ""ceres"", ""locker"": null }");
+            _root = new GameObject("UnreadLockerRoot");
+            var modal = _root.AddComponent<TacSimInventoryModal>();
+            modal.BuildModal(_root.transform, null);
+            modal.BindTradeState(trade);
+            modal.SetLockerViewOpen(true);
+            StringAssert.Contains(TacSimTradeAndShipState.LockerUnreadText, modal.LockerSummarySnapshot);
+            var open = _root.GetComponentsInChildren<UnityEngine.UI.Button>(true)
+                .Single(b => b.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text == "OPEN LOCKER");
+            Assert.IsFalse(open.gameObject.activeSelf);
+            var advice = TacSimEconomyParsers.BuildLockerEconomicsAdvisor(trade);
+            Assert.AreEqual("Not Known", advice.StatusLabel);
+            Assert.AreEqual(TacSimTradeAndShipState.LockerUnreadText, advice.AdvisoryNote);
+            Assert.IsEmpty(advice.OpenLockerCommand);
+        }
+
+        [Test]
         public void TheLockerSellsDirectlyIntoAPlayersBidAlone()
         {
             foreach (bool personal in new[] { false, true })

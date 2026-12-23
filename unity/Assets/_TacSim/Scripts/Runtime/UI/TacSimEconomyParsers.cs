@@ -13946,8 +13946,11 @@ namespace TacSim.UI
                 : null;
 
             string status = "closed";
-            string statusLabel = "No Locker";
-            string note = "Open a port locker (+locker/open) to stage up to 20 t / 40 m3 at 1 cr/t per IC day.";
+            bool unread = trade != null && trade.PortLockerUnread;
+            string statusLabel = unread ? "Not Known" : "No Locker";
+            string note = unread
+                ? TacSimTradeAndShipState.LockerUnreadText
+                : "Open a port locker (+locker/open) to stage up to 20 t / 40 m3 at 1 cr/t per IC day.";
             if (isOpen)
             {
                 if (arrears > 0L)
@@ -13998,7 +14001,7 @@ namespace TacSim.UI
                 StatusLabel = statusLabel,
                 AdvisoryNote = note,
                 CheckLockerCommand = "+locker",
-                OpenLockerCommand = !isOpen ? "+locker/open" : string.Empty,
+                OpenLockerCommand = !isOpen && !unread ? "+locker/open" : string.Empty,
                 CheckDebtsCommand = arrears > 0L ? "+debts" : string.Empty
             };
         }

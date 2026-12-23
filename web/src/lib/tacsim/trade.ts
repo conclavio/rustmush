@@ -385,6 +385,19 @@ export interface PortLockerSnapshot {
   items: CargoLine[];
 }
 
+/** What is shown in place of a locker while {@link isLockerUnread}. */
+export const LOCKER_UNREAD = "Your port locker cannot be read right now.";
+
+/**
+ * At a port the server sends a locker, open or not. It sends `null` there only when the goods in the
+ * locker do not read, so `null` does not mean that there is none (B-432).
+ */
+export function isLockerUnread(
+  trade: { venueId?: string | null; locker?: object | null } | null | undefined,
+): boolean {
+  return Boolean(trade?.venueId) && trade?.locker === null;
+}
+
 export interface PortTradeSnapshot {
   venueId: string;
   venueLabel: string;

@@ -8,6 +8,8 @@ import {
   deliverableUnits,
   formatOneClickSellCommand,
   formatVaultMoveCommand,
+  isLockerUnread,
+  LOCKER_UNREAD,
   priceFromBook,
   quotedBid,
   resolveCanonicalVenuePortId,
@@ -16189,8 +16191,11 @@ export function buildLockerEconomicsAdvisor(
       : null;
 
   let status: LockerEconomicsStatus = "closed";
-  let statusLabel = "No Locker";
-  let advisoryNote = "Open a port locker (+locker/open) to stage up to 20 t / 40 m³ at 1 cr/t per IC day.";
+  const unread = isLockerUnread(trade);
+  let statusLabel = unread ? "Not Known" : "No Locker";
+  let advisoryNote = unread
+    ? LOCKER_UNREAD
+    : "Open a port locker (+locker/open) to stage up to 20 t / 40 m³ at 1 cr/t per IC day.";
 
   if (isOpen) {
     if (arrearsMinor > 0) {
@@ -16234,7 +16239,7 @@ export function buildLockerEconomicsAdvisor(
     statusLabel,
     advisoryNote,
     checkLockerCommand: "+locker",
-    openLockerCommand: !isOpen ? "+locker/open" : null,
+    openLockerCommand: !isOpen && !unread ? "+locker/open" : null,
     checkDebtsCommand: arrearsMinor > 0 ? "+debts" : null,
   };
 }
