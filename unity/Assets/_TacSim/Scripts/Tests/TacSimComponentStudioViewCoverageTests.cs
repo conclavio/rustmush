@@ -336,15 +336,15 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(arenaDoc, "tacsim.arena.test", catalog);
                 Assert.IsNotNull(view.LastArenaReport);
-                view.TriggerAddArenaKeySpot("bravo", 20, 40);
+                view.TriggerAddArenaKeySpot("delta", 20, 40);
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
-                view.TriggerMoveArenaKeySpot("bravo", 24, 42);
+                view.TriggerMoveArenaKeySpot("delta", 24, 42);
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
                 view.TriggerAddArenaWaypoint("wp_2", 48, 48, "wp_1");
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
                 view.TriggerToggleArenaWaypointEdge("wp_1", "wp_2");
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
-                view.TriggerAddArenaHoldMode("bravo", 5, 90000);
+                view.TriggerAddArenaHoldMode("delta", 5, 90000);
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
                 view.TriggerUpdateArenaHoldMode(0, "alpha", 6, 120000);
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
@@ -354,7 +354,7 @@ namespace TacSim.Tests
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
                 view.TriggerRemoveArenaWaypoint("wp_2");
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
-                view.TriggerRemoveArenaKeySpot("bravo");
+                view.TriggerRemoveArenaKeySpot("delta");
                 view.Refresh(lastDoc, "tacsim.arena.test", catalog);
                 view.TriggerHealArenaGraphAndSpawns();
             }

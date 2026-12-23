@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -2117,6 +2118,16 @@ namespace TacSim.UI
             return (val ?? string.Empty).Replace("'", "''");
         }
 
+        /// <summary>The same JSON in ASCII, since Windows PowerShell reads a script without a byte order mark as ANSI text.</summary>
+        private static string AsciiJson(string json)
+        {
+            return Regex.Replace(json, "[\u0080-\uffff]", m => $"\\u{(int)m.Value[0]:x4}");
+        }
+
+        /// <summary>The second half of both scripts. A refusal stops the first half with nothing pushed, so the
+        /// whole script can be run again.</summary>
+        private const string PublishWavesNote = "# The waves are committed. Push them, and open the pull requests.";
+
         private static string BlockedWaveNote(StudioWorkspacePrWaveExportStep s)
         {
             return s.ReadyToOpen && s.UnsignedFileCount == 0
@@ -2198,7 +2209,7 @@ namespace TacSim.UI
                 StackedWaveCount = plan.StackedWaveCount,
             };
 
-            var filesOfStep = new List<List<(string path, string content)>>();
+            var bundleOfStep = new List<string>();
             var executableBranches = new HashSet<string>(StringComparer.Ordinal) { normBase };
             int executableWaveCount = 0;
             int unsignedTotalCount = 0;
@@ -2238,10 +2249,13 @@ namespace TacSim.UI
 
                     var waveFiles = new List<StagedContentFile>(w.FileIds.Count);
                     for (int fi = 0; fi < w.FileIds.Count; fi++) waveFiles.Add(fileById[w.FileIds[fi]]);
-                    var prFiles = TacSimContentPrCoordinator.BuildStagedPrFiles(waveFiles);
-                    filesOfStep.Add(prFiles);
+                    var prFiles = TacSimContentPrCoordinator.BuildPreflightFiles(waveFiles);
+                    var bundle = JsonNode.NewObject();
+                    bundle["schema"] = JsonNode.FromLong(1);
+                    bundle["files"] = prFiles;
+                    bundleOfStep.Add(bundle.ToJson());
                     var sourcePaths = new List<string>(prFiles.Count);
-                    for (int pi = 0; pi < prFiles.Count; pi++) sourcePaths.Add(prFiles[pi].path);
+                    for (int pi = 0; pi < prFiles.Count; pi++) sourcePaths.Add(prFiles[pi].Str("path"));
 
                     string commitMessage = $"content(studio): {w.SuggestedTitle}";
                     string after = w.RequiresWaveIds.Count > 0 ? $" (after {string.Join(", ", w.RequiresWaveIds)})" : string.Empty;
@@ -2334,7 +2348,9 @@ namespace TacSim.UI
             var bashSb = new StringBuilder();
             bashSb.Append("#!/usr/bin/env bash\n");
             bashSb.Append("set -euo pipefail\n");
-            bashSb.Append($"# Content Studio Stacked PR Wave Export ({totalWaves} wave(s), {plan.TotalFiles} file(s), base '{normBase}')");
+            bashSb.Append($"# Content Studio Stacked PR Wave Export ({totalWaves} wave(s), {plan.TotalFiles} file(s), base '{normBase}')\n");
+            bashSb.Append("bundle=\"$(mktemp)\"");
+            var bashPublish = new StringBuilder();
             for (int i = 0; i < rep.Steps.Count; i++)
             {
                 var s = rep.Steps[i];
@@ -2350,23 +2366,22 @@ namespace TacSim.UI
                     continue;
                 }
                 bashSb.Append($"\ngit checkout -B '{EscapeShellSingleQuote(s.SuggestedBranch)}' '{EscapeShellSingleQuote(s.BaseBranch)}'");
-                foreach (var (path, content) in filesOfStep[i])
-                {
-                    string target = EscapeShellSingleQuote(path);
-                    bashSb.Append($"\nmkdir -p '{target.Substring(0, target.LastIndexOf('/'))}'");
-                    bashSb.Append($"\nprintf '%s' '{EscapeShellSingleQuote(content)}' > '{target}'");
-                }
+                bashSb.Append($"\nprintf '%s' '{EscapeShellSingleQuote(bundleOfStep[i])}' > \"$bundle\"");
+                bashSb.Append($"\n{TacSimContentPrCoordinator.ApplyBundleProgram} \"$bundle\" .");
                 bashSb.Append($"\ngit add -- {string.Join(" ", addParts)}");
                 bashSb.Append($"\ngit commit -m '{EscapeShellSingleQuote(s.CommitMessage)}'");
-                bashSb.Append($"\ngit push -u '{EscapeShellSingleQuote(normRemote)}' '{EscapeShellSingleQuote(s.SuggestedBranch)}'");
-                bashSb.Append("\nsleep 3");
-                bashSb.Append($"\ngh pr create --base '{EscapeShellSingleQuote(s.BaseBranch)}' --head '{EscapeShellSingleQuote(s.SuggestedBranch)}' --title '{EscapeShellSingleQuote(s.SuggestedTitle)}' --body '{EscapeShellSingleQuote(bodySummary)}'{draftFlag}");
+                bashPublish.Append($"\ngit push -u '{EscapeShellSingleQuote(normRemote)}' '{EscapeShellSingleQuote(s.SuggestedBranch)}'");
+                bashPublish.Append("\nsleep 3");
+                bashPublish.Append($"\ngh pr create --base '{EscapeShellSingleQuote(s.BaseBranch)}' --head '{EscapeShellSingleQuote(s.SuggestedBranch)}' --title '{EscapeShellSingleQuote(s.SuggestedTitle)}' --body '{EscapeShellSingleQuote(bodySummary)}'{draftFlag}");
             }
+            if (bashPublish.Length > 0) bashSb.Append("\n\n").Append(PublishWavesNote).Append(bashPublish);
 
             // Windows PowerShell 5.1 script (LF)
             var psSb = new StringBuilder();
             psSb.Append("$ErrorActionPreference = 'Stop'\n");
-            psSb.Append($"# Content Studio Stacked PR Wave Export ({totalWaves} wave(s), {plan.TotalFiles} file(s), base '{normBase}')");
+            psSb.Append($"# Content Studio Stacked PR Wave Export ({totalWaves} wave(s), {plan.TotalFiles} file(s), base '{normBase}')\n");
+            psSb.Append("$bundle = [IO.Path]::GetTempFileName()");
+            var psPublish = new StringBuilder();
             for (int i = 0; i < rep.Steps.Count; i++)
             {
                 var s = rep.Steps[i];
@@ -2382,19 +2397,15 @@ namespace TacSim.UI
                     continue;
                 }
                 psSb.Append($"\ngit checkout -B '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' '{EscapePowerShellSingleQuote(s.BaseBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
-                foreach (var (path, content) in filesOfStep[i])
-                {
-                    string target = EscapePowerShellSingleQuote(path);
-                    psSb.Append($"\n[void](New-Item -ItemType Directory -Force -Path '{target.Substring(0, target.LastIndexOf('/'))}')");
-                    // Base64, since Windows PowerShell reads a script without a byte order mark as ANSI text.
-                    psSb.Append($"\n[IO.File]::WriteAllBytes((Join-Path $PWD '{target}'), [Convert]::FromBase64String('{Convert.ToBase64String(Encoding.UTF8.GetBytes(content))}'))");
-                }
+                psSb.Append($"\n[IO.File]::WriteAllText($bundle, '{EscapePowerShellSingleQuote(AsciiJson(bundleOfStep[i]))}')");
+                psSb.Append($"\n{TacSimContentPrCoordinator.ApplyBundleProgram} $bundle .; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psSb.Append($"\ngit add -- {string.Join(", ", addParts)}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psSb.Append($"\ngit commit -m '{EscapePowerShellSingleQuote(s.CommitMessage)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
-                psSb.Append($"\ngit push -u '{EscapePowerShellSingleQuote(normRemote)}' '{EscapePowerShellSingleQuote(s.SuggestedBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
-                psSb.Append("\nStart-Sleep -Seconds 3");
-                psSb.Append($"\ngh pr create --base '{EscapePowerShellSingleQuote(s.BaseBranch)}' --head '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' --title '{EscapePowerShellSingleQuote(s.SuggestedTitle)}' --body '{EscapePowerShellSingleQuote(bodySummary)}'{draftFlag}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psPublish.Append($"\ngit push -u '{EscapePowerShellSingleQuote(normRemote)}' '{EscapePowerShellSingleQuote(s.SuggestedBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psPublish.Append("\nStart-Sleep -Seconds 3");
+                psPublish.Append($"\ngh pr create --base '{EscapePowerShellSingleQuote(s.BaseBranch)}' --head '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' --title '{EscapePowerShellSingleQuote(s.SuggestedTitle)}' --body '{EscapePowerShellSingleQuote(bodySummary)}'{draftFlag}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
             }
+            if (psPublish.Length > 0) psSb.Append("\n\n").Append(PublishWavesNote).Append(psPublish);
 
             // Manifest JSON (matches JS JSON.stringify(obj, null, 2) byte-for-byte)
             var mj = new StringBuilder();

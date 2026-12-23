@@ -2169,8 +2169,10 @@ export class TacsimPortStore {
       this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
       this.#lastOrbitalClusterId = null;
     }
-    // Review B-22: Prefer structured bridge seat from the cockpit frame when provided.
     const obj = asObj(data);
+    // B-007: the frame says whether the ship flies free, to all the crew and after a reload.
+    if (typeof obj?.["free_flight"] === "boolean") this.spaceDecoupled = obj["free_flight"];
+    // Review B-22: Prefer structured bridge seat from the cockpit frame when provided.
     const rawSeat = obj
       ? (typeof obj["seat"] === "string"
           ? obj["seat"]

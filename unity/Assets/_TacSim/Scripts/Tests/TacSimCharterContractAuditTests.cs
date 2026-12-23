@@ -68,6 +68,11 @@ namespace TacSim.Tests
             var prefRep = TacSimCharterContractAuditModel.Audit(prefDoc);
             Assert.That(prefRep.Findings.Exists(f => f.Code == "ORPHAN_CONTRACT_NPC"), Is.False);
             Assert.That(prefRep.Findings.Exists(f => f.Code == "MISSING_CHARTER_COMMAND"), Is.True);
+
+            // B-350: the game has no `+crew`, so an NPC whose only command it is cannot tell a captain how to hire.
+            JsonNode Knows(string command) => JsonNode.Parse(prefDoc.ToJson().Replace("\"command_refs\":[]", "\"command_refs\":[\"" + command + "\"]"));
+            Assert.That(TacSimCharterContractAuditModel.Audit(Knows("+crew")).Findings.Exists(f => f.Code == "MISSING_CHARTER_COMMAND"), Is.True);
+            Assert.That(TacSimCharterContractAuditModel.Audit(Knows("+sortie")).Findings.Exists(f => f.Code == "MISSING_CHARTER_COMMAND"), Is.False);
         }
 
         [Test]
@@ -138,6 +143,7 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(view.LastCatalogCharterPortfolio);
                 Assert.AreEqual(1, view.LastCatalogCharterPortfolio.TotalCharterPacks);
+                StringAssert.Contains(view.LastCatalogCharterPortfolio.Summary + TacSimGunCatalogModel.SuiteScopeNote, view.TelemetryText);
 
                 var emptyPort = TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(
                     new System.Collections.Generic.List<TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput>(), cat.Ports);
@@ -165,7 +171,7 @@ namespace TacSim.Tests
             JsonNode Charters(string port, string destination) => JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.charters.venues"", ""version"": 1, ""kind"": ""campaign_seed"" },
                 ""entries"": {
-                    ""npc.solo"": { ""kind"": ""npc"", ""def"": { ""name"": ""Solo"", ""profile"": { ""command_refs"": [""+passage"", ""+crew""] } } },
+                    ""npc.solo"": { ""kind"": ""npc"", ""def"": { ""name"": ""Solo"", ""profile"": { ""command_refs"": [""+passage"", ""+sortie""] } } },
                     ""crew.solo"": { ""kind"": ""crew_offer"", ""def"": { ""npc"": ""npc.solo"", ""terms"": { ""schema"": 1, ""port"": ""PORT"", ""duties"": [""mining""] } } },
                     ""passenger.solo"": { ""kind"": ""passenger"", ""def"": { ""npc"": ""npc.solo"", ""origin"": ""ceres"", ""destination"": ""DEST"", ""opening_fare_minor"": 30000, ""max_fare_minor"": 50000, ""funding_minor"": 55000 } }
                 }

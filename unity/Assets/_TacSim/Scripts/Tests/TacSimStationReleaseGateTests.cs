@@ -1,8 +1,10 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -103,7 +105,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnalyzeAndHealBrokenStationReachesGradeAIdempotently()
+        public void AnalyzeAndHealBrokenStationMendsAllButTheMissingWordsIdempotently()
         {
             var doc = MakeBrokenStationDoc();
             var cat = MakeBrokenPortCatalog();
@@ -119,14 +121,25 @@ namespace TacSim.Tests
             Assert.Greater(healed.WalkabilityFixes, 0);
             Assert.Greater(healed.ProseFixes, 0);
             Assert.Greater(healed.DetailFixes, 0);
-            Assert.AreEqual(0, healed.ReportAfter.ErrorCount);
-            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
-            Assert.AreEqual("A", healed.ReportAfter.Grade);
-            Assert.GreaterOrEqual(healed.ReportAfter.ReadinessScore, 90);
+            // The market's description is short and it has no short description. Those are the author's to write (B-055).
+            var left = healed.ReportAfter.Findings.FindAll(f => f.Severity == "error");
+            Assert.AreEqual(1, left.Count);
+            Assert.AreEqual("DETAIL_READINESS_ERROR room.overlap_shop False", $"{left[0].Code} {left[0].FocusId} {left[0].AutoFixable}");
+
+            var market = healed.Doc["entries"]["room.overlap_shop"]["def"];
+            Assert.AreEqual("Tiny.", market.Str("desc", string.Empty));
+            string ProseOf(StudioStationReleaseGateReport report) => string.Join(", ",
+                report.Findings.Where(f => f.Pillar == "prose").Select(f => $"{f.Code} {f.AutoFixable}"));
+            Assert.AreEqual("PROSE_LINT_ERROR True, PROSE_LINT_WARNING False", ProseOf(before));
+            Assert.AreEqual("PROSE_LINT_WARNING False", ProseOf(healed.ReportAfter));
 
             var second = TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat);
             Assert.IsFalse(second.Healed);
             Assert.AreEqual(0, second.TotalActions);
+
+            market["desc"] = JsonNode.FromString(string.Empty);
+            Assert.AreEqual("PROSE_LINT_ERROR False", ProseOf(TacSimStationReleaseGateModel.AnalyzeReleaseGate(healed.Doc, cat)));
+            Assert.IsFalse(TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat).Healed);
         }
 
         [Test]
@@ -151,7 +164,7 @@ namespace TacSim.Tests
             Assert.IsTrue(healed.BootstrappedEmptyStation);
             Assert.AreEqual(1, healed.ReportAfter.RoomCount);
             Assert.AreEqual(100, healed.ReportAfter.ReadinessScore);
-            Assert.AreEqual("A", healed.ReportAfter.Grade);
+            StringAssert.Contains("The server's Check decides", healed.ReportAfter.NextPriorityAction);
             Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
             Assert.IsFalse(TacSimStationReleaseGateModel.HealStationFull(healed.Doc, null).Healed);
         }
@@ -183,14 +196,20 @@ namespace TacSim.Tests
                 Assert.IsTrue(res.Healed);
                 Assert.IsNotNull(committedDoc);
                 Assert.That(committedNote, Does.Contain("Healed station"));
+                Assert.That(committedNote, Does.Match(@"advice score \d+% -> \d+%\.$"));
 
                 view.Refresh(committedDoc, cat);
-                Assert.IsTrue(view.LastReleaseGateReport.ReadyForRelease);
-                Assert.AreEqual("A", view.LastReleaseGateReport.Grade);
-                Assert.AreEqual(0, view.LastReleaseGateReport.ErrorCount);
+                Assert.AreEqual(1, view.LastReleaseGateReport.ErrorCount);
+                // B-154: the scores are advice, with no letter and no claim that a station is ready.
+                string shown = string.Join("\n", host.GetComponentsInChildren<Text>(true).Select(t => t.text));
+                Assert.That(shown, Does.Contain("Station advice ("));
+                Assert.That(shown, Does.Contain("Station portfolio: advice score "));
+                Assert.That(shown, Does.Contain(TacSimGunCatalogModel.SuiteScopeNote)); // B-172
+                Assert.That(shown, Does.Contain("Port Roles "));
+                Assert.That(shown + view.LastCatalogStationPortfolio.MarkdownReport,
+                    Does.Not.Match(@"(?i)\bGrade\b|ready for|release-ready|\b[A-F] \(\d+%|\b[A-F] \d+%|\([A-F]\)"));
                 Assert.IsNotNull(view.LastCatalogStationPortfolio);
                 Assert.AreEqual(1, view.LastCatalogStationPortfolio.StationPackCount);
-                Assert.AreEqual(1, view.LastCatalogStationPortfolio.ReadyStationCount);
 
                 var emptyPort = TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(
                     new System.Collections.Generic.List<TacSimStationReleaseGateModel.StudioStationPortfolioPackInput>(), null);
@@ -203,6 +222,45 @@ namespace TacSim.Tests
             {
                 Object.DestroyImmediate(host);
             }
+        }
+
+        /// <summary>B-172: a station or a cast that is not among the files is looked up in the catalog.</summary>
+        [Test]
+        public void StationPortfolio_LooksShippedStationsAndCastsUpInTheCatalog()
+        {
+            JsonNode Pack(string path) => TacSimStationTestGround.Shipped(path);
+            var ceres = Pack("atlas/neighborhood.ceres_freeport.json");
+            var stickneyCast = Pack("cast/stickney_yards.json");
+            var live = TacSimStagedCatalogOverlayModel.BuildEffectiveCatalog(new[]
+            {
+                "atlas/neighborhood.ceres_freeport.json", "atlas/neighborhood.stickney_yards.json",
+                "cast/ceres_freeport.json", "cast/stickney_yards.json",
+            }.Select(path => new StagedContentFile { Id = Pack(path)["manifest"].Str("id", path), RepoPath = path, CurrentDoc = Pack(path) }).ToList()).Catalog;
+            TacSimStationReleaseGateModel.StudioCatalogStationPortfolioMatrixReport Audit(ContentStudioCatalog catalog, params JsonNode[] docs) =>
+                TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(
+                    docs.Select(d => new TacSimStationReleaseGateModel.StudioStationPortfolioPackInput { Doc = d }).ToList(), catalog);
+            string Codes(TacSimStationReleaseGateModel.StudioCatalogStationPortfolioMatrixReport rep) => string.Join(" ", rep.Findings.Select(f => f.Code));
+
+            // The cast stands in the shipped yards, and the shipped Ceres cast stands in the open Freeport.
+            var both = Audit(live, ceres, stickneyCast);
+            Assert.AreEqual(string.Empty, Codes(both));
+            Assert.AreEqual(both.TotalNpcs, both.PlacedNpcCount);
+            Assert.AreEqual(1, both.PopulatedHubCount);
+            Assert.AreEqual(string.Empty, Codes(Audit(live, ceres)));
+            Assert.AreEqual(string.Empty, Codes(Audit(live, stickneyCast)));
+
+            // A station or a room that nobody has is still an error.
+            var lost = stickneyCast.Clone();
+            var npcs = lost["entries"].AsObject().Where(kv => kv.Value.Str("kind", string.Empty) == "npc").Select(kv => kv.Value["def"]).ToList();
+            npcs[0]["room_pack"] = JsonNode.FromString("neighborhood.stickney_yrads");
+            npcs[1]["room"] = JsonNode.FromString("room.gone");
+            Assert.AreEqual("ORPHAN_NPC_ROOM_ID ORPHAN_NPC_STATION_PACK", Codes(Audit(live, ceres, lost)));
+
+            // Without a catalog the yards may exist, so their cast is not checked.
+            var offline = Audit(null, ceres, stickneyCast);
+            Assert.AreEqual(0, offline.OrphanNpcCount);
+            Assert.AreEqual(offline.TotalNpcs, offline.UncheckedNpcCount);
+            StringAssert.Contains($"({offline.TotalNpcs} not checked)", offline.Summary);
         }
 
         [Test]

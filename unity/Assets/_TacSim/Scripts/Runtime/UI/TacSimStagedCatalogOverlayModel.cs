@@ -883,6 +883,8 @@ namespace TacSim.UI
                                 if (item == null || !item.IsObject) continue;
                                 string comm = item.Str("commodity", string.Empty).Trim();
                                 if (string.IsNullOrEmpty(comm)) continue;
+                                // The relay foundry's own product is no market good (`OUTPUT`, crates/tacsim/src/relay_foundry.rs).
+                                if (lk == 1 && packId == "tacsim.relay.manufacture" && comm == "relay_pair") continue;
                                 rep.TotalLinksChecked++;
                                 if (!knownGoodIds.Contains(comm))
                                 {

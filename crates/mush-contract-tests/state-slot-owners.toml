@@ -232,7 +232,7 @@ module = "tacsim/tests::port_feed_samples"
 accessor = "World::module_state_mut"
 slot = "PropagationStore"
 owner = "propagation"
-reason = "B-557 test-only: puts one order in flight, as its sender reads it, for the port.network sample file. The feed itself only reads; production envelopes are written only by the propagation module."
+reason = "B-557 test-only: puts one order in flight, as its sender reads it, and a delivered order and a delivered report, as their recipient reads them, for the port.network sample file. The feed itself only reads; production envelopes are written only by the propagation module."
 
 [[site]]
 path = "crates/tacsim/src/minds/workshop/commands.rs"

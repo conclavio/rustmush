@@ -4501,12 +4501,21 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
 
     // 1. Decouple from the corridor leg into 3D heliocentric free flight (`+helm/decouple`).
-    let dec_out = run(&mut rig.tw, pilot_actor, "+helm/decouple");
+    let free_flight = |rig: &mut Rig| {
+        let feed = tacsim::space::SPACE_COCKPIT_FEED;
+        query_space_panel(&mut rig.tw, pilot_actor, feed)["free_flight"].clone()
+    };
+    assert_eq!(free_flight(&mut rig), serde_json::json!(false));
+    let dec_events = rig.tw.run(pilot_actor, "+helm/decouple");
+    let dec_out = said(&rig.tw, &dec_events, pilot_actor);
     assert!(
         dec_out.contains("Decoupled from corridor leg")
             && dec_out.contains("3D heliocentric free flight"),
         "decouple output: {dec_out}"
     );
+    // Review 53a B-007: the crew's cockpits hear at once that a guidance mode is taken now.
+    let frame = last_cockpit_frame(&dec_events, pilot_actor).expect("a frame as she decouples");
+    assert_eq!(frame["free_flight"], serde_json::json!(true), "{frame}");
     {
         let jbook = rig
             .tw
@@ -4594,11 +4603,15 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     // 4. Recouple onto a planned corridor passage via `+helm/autopilot stickney` (`D-35-6`)
     //    using the prepaid unflown fuel credit from the decoupled corridor leg (`35b` §5 #14) —
     //    no second `seed_pool` required!
-    let auto_out = run(&mut rig.tw, pilot_actor, "+helm/autopilot stickney");
+    let auto_events = rig.tw.run(pilot_actor, "+helm/autopilot stickney");
+    let auto_out = said(&rig.tw, &auto_events, pilot_actor);
     assert!(
         auto_out.contains("Autopilot engaged for Stickney Yards (`stickney_yards`)"),
         "autopilot output: {auto_out}"
     );
+    // Review 53a B-007: and at once that none is taken on the passage.
+    let frame = last_cockpit_frame(&auto_events, pilot_actor).expect("a frame as she recouples");
+    assert_eq!(frame["free_flight"], serde_json::json!(false), "{frame}");
     for s in drain(&mut rig.tw) {
         land(&mut rig, &s).expect("autopilot passage burn lands on hull vault");
     }
@@ -6368,6 +6381,15 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
         "Usage: +helm/dock tape <session_id> <rle_tape>",
         "mandatory <session_id> enforced on +helm/dock tape"
     );
+
+    // Review 53a B-118: every docking frame carries the seconds the server still gives.
+    for (spent, left) in [(0, 60), (20, 40)] {
+        rig.tw.set_now(rig.tw.world().now() + spent);
+        let events = rig.tw.run(pilot, "+helm/status");
+        let frame = last_space_frame(&events, pilot, tacsim::space::SPACE_DOCKING_FEED)
+            .expect("a docking frame");
+        assert_eq!(frame["seconds_left"], serde_json::json!(left), "{frame}");
+    }
 
     // Leave the docking session open past `DOCKING_SESSION_TIMEOUT_WALL_S` (`60 s`) and verify
     // `space_tick` automatically aborts it, debits RCS propellant, and unpauses the hull:
@@ -9869,6 +9891,16 @@ fn fly_on_to_stickney(rig: &mut Rig, hull: ObjId, total_secs: i64) {
     sweep(&mut rig.tw, 60);
 }
 
+/// What `port.operations` tells `who` of salvage.
+fn feed_salvage(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+        serde_json::json!({ "sections": ["salvage"] }),
+    )
+}
+
 /// **Doc 41 cut RS.8 (Q-36-46, Q-36-47; doc 35c §12), rewriting doc 35c cut SF.R19's story** —
 /// a derelict clamped, towed and docked under the one window, contested on the one path:
 /// 1. Disablement alone opens no custody; the clamp pins the Belt Raider's real title (her NPC
@@ -10049,6 +10081,32 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
         )
     };
 
+    // B-513 and B-514: the salvor's feed has the hull, in space and at no site, with the end of the
+    // contest window on the real clock. The other tug saw the tow, so her pilot has a part in it too,
+    // and somebody with none reads nothing, staff or not.
+    let held = feed_salvage(&mut rig, pilot_a);
+    let row = &held["salvage"]["custody"]["rows"][0];
+    assert_eq!(row["hull_id"], raider_hull.to_string(), "{held}");
+    assert_eq!(row["roles"], serde_json::json!(["custodian"]), "{row}");
+    assert_eq!(row["in_space"], true, "{row}");
+    assert!(row["site"].is_null(), "{row}");
+    assert_eq!(row["claim_contract_id"], contract, "{row}");
+    assert_eq!(row["claim_window_ends_utc"], deadline_real_s, "{row}");
+    assert_eq!(row["claim_window_paused"], false, "{row}");
+    assert_eq!(row["claim_contest_count"], 0, "{row}");
+    let saw = feed_salvage(&mut rig, pilot_b);
+    let row = &saw["salvage"]["custody"]["rows"][0];
+    assert_eq!(row["roles"], serde_json::json!(["evidence"]), "{saw}");
+    assert_eq!(row["in_space"], true, "{row}");
+    let others = feed_salvage(&mut rig, GOD);
+    assert_eq!(others["salvage"]["custody"]["total"], 0, "{others}");
+    let sample = crate::knowing::port_feed_samples::port_sample::hold_sample(
+        "port_operations_salvage.json",
+        &held,
+        &["/salvage/custody/rows/0/claim_window_ends_utc"],
+    );
+    sample.expect("the sample");
+
     // The custody is its domain's document: a full engine restart reads it back.
     rig = reboot_with(rig, Roster::default());
     {
@@ -10150,6 +10208,39 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
         contest_out.contains("You file your contest of the claim on the Belt Raider."),
         "expected +salvage/contest output, got: {contest_out}"
     );
+    // She is at the port now. Who holds only evidence reads of the claim what `+salvage` prints.
+    let brought_in = feed_salvage(&mut rig, pilot_a);
+    let row = &brought_in["salvage"]["custody"]["rows"][0];
+    assert_eq!(row["in_space"], false, "{row}");
+    assert_eq!(row["site"], "stickney_port", "{row}");
+    assert_eq!(row["recovered_by_id"], hull_a.to_string(), "{row}");
+    let told = feed_salvage(&mut rig, pilot_b);
+    let row = &told["salvage"]["custody"]["rows"][0];
+    assert_eq!(row["roles"], serde_json::json!(["evidence"]), "{told}");
+    assert_eq!(row["claim_contest_count"], 1, "{row}");
+    assert_eq!(row["claim_window_ends_utc"], deadline_real_s, "{row}");
+    for withheld in ["carrier_id", "recovered_by_id", "recovered_ic", "left_ic"] {
+        assert!(row[withheld].is_null(), "{withheld}: {row}");
+    }
+    // The tug flies on and docks elsewhere. The claim still runs, and she lies where she was brought.
+    let (filed, burn) = undock(&mut rig, pilot_a, "+ship/undock isidis");
+    assert!(filed.contains("Clearance filed for "), "{filed}");
+    land_all(&mut rig, &burn);
+    let _ = fire_quietly(&mut rig);
+    let landed = ic_now(&rig.tw) + 3_600;
+    let _ = to_ic(&mut rig, landed);
+    assert!(
+        matches!(
+            tacsim::port::ship::berth_of(rig.tw.world(), hull_a),
+            tacsim::port::ship::Berth::Docked { map, .. } if map.entry.as_str() == "isidis_port"
+        ),
+        "the tug docks at the next port"
+    );
+    let left_there = feed_salvage(&mut rig, pilot_a);
+    let row = &left_there["salvage"]["custody"]["rows"][0];
+    assert_eq!(row["hull_id"], raider_hull.to_string(), "{left_there}");
+    assert_eq!(row["in_space"], false, "{row}");
+    assert_eq!(row["site"], "stickney_port", "{row}");
 
     // 5. A lawful open-space recovery: past the one window the claim tick awards the title.
     let after_deadline = deadline_real_s + 10;
@@ -13399,12 +13490,21 @@ fn last_cockpit_frame(
     events: &[(mush_core::Audience, OutputEvent)],
     who: ObjId,
 ) -> Option<serde_json::Value> {
+    last_space_frame(events, who, tacsim::space::SPACE_COCKPIT_FEED)
+}
+
+/// The last `wanted` frame that `events` sent to `who`.
+fn last_space_frame(
+    events: &[(mush_core::Audience, OutputEvent)],
+    who: ObjId,
+    wanted: &str,
+) -> Option<serde_json::Value> {
     events
         .iter()
         .rev()
         .find_map(|(audience, event)| match (audience, event) {
             (mush_core::Audience::Actor(actor), OutputEvent::Panel { feed, data, .. })
-                if *actor == who && feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED =>
+                if *actor == who && feed.as_str() == wanted =>
             {
                 Some(data.clone())
             }

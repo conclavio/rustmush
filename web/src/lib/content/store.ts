@@ -229,7 +229,7 @@ export function emptyCatalog(): CatalogData {
     looks: [],
     models: [],
     interfaces: ["hire", "passenger", "quest", "help"],
-    command_refs: ["+crew", "+passage", "+ship", "+quest", "+market", "+coop"],
+    command_refs: ["+sortie", "+passage", "+ship", "+quest", "+market", "+coop"],
     space_clusters: [],
     outer_bodies: [],
     packs: [],

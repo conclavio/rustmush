@@ -1287,7 +1287,7 @@
     {/if}
     {#if wizardQualityPreview}
       <span class="file-chip" data-testid="wizard-quality-preview">
-        Advice only, not checked by the server: Grade {wizardQualityPreview.rollup.overallGrade} ({wizardQualityPreview.rollup.overallScore}% · {wizardQualityPreview.rollup.auditedFiles}/{wizardQualityPreview.rollup.totalFiles} audited · {wizardQualityPreview.rollup.totalErrors}e/{wizardQualityPreview.rollup.totalWarnings}w · Refs {wizardQualityPreview.crossPack.grade})
+        Advice only, not checked by the server: {wizardQualityPreview.rollup.overallScore}% ({wizardQualityPreview.rollup.auditedFiles}/{wizardQualityPreview.rollup.totalFiles} audited · {wizardQualityPreview.rollup.totalErrors}e/{wizardQualityPreview.rollup.totalWarnings}w · Refs {wizardQualityPreview.crossPack.consistencyScore}%)
       </span>
     {/if}
     {#if storefrontEconomics}

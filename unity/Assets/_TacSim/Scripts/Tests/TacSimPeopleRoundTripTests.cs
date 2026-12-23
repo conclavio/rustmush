@@ -232,6 +232,35 @@ namespace TacSim.Tests
             Assert.AreEqual("npc.nadia old ceres stickney", Wire("npc.nadia"));
         }
 
+        /// <summary>B-193: the catalog lists the names of a running station as the game folds them.</summary>
+        [Test]
+        public void AutoWire_LeavesAFilledInDetailAsTheAuthorWroteIt()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            var hall = new StudioRoomEntry { Id = "room.c07_exchange", Name = "Exchange Hall" };
+            hall.Details.AddRange(new[] { "price_board", "sample_tap" });
+            var station = new StudioStationEntry { PackId = Freeport };
+            station.Rooms.Add(hall);
+            catalog.Stations.Add(station);
+            string Wire(string detail, string room = "room.c07_exchange")
+            {
+                var quest = new StudioQuestModel { EntryId = "quest.a", Npc = "npc.akintola", NpcPack = Freeport };
+                quest.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_1", RoomPack = Freeport, RoomEntry = room, Detail = detail,
+                    Objective = new StudioQuestObjective { Kind = "observation" },
+                });
+                int changed = TacSimContentStudioModel.AutoWireQuestCheckpoints(quest, catalog);
+                return $"{changed} {quest.Checkpoints[0].Detail}";
+            }
+            Assert.AreEqual("0 sample tap", Wire("sample tap"));
+            // The audit reports an unknown one, and the author mends it.
+            Assert.AreEqual("0 sample tab", Wire("sample tab"));
+            Assert.AreEqual("1 price_board", Wire(" "));
+            Assert.AreEqual("1 Sample Tap", Wire("Sample Tap", "room.gone"));
+            Assert.AreEqual("1 price_board", Wire("sample tab", "room.gone"));
+        }
+
         [Test]
         public void Catalog_ReadsTheRouteOfATraveler()
         {
@@ -242,7 +271,7 @@ namespace TacSim.Tests
         /// <summary>What the server's assist sends for a whole NPC (`content_studio.rs`).</summary>
         internal const string FullDraft = @"{""slug"":""ito"",""name"":""Ito"",""room_pack"":""neighborhood.stickney_yards"",""room"":""room.p10_shift_board"",""tier"":""supporting"",
             ""profile"":{""persona"":""Counts bolts twice."",""background"":""Yard hand."",""speech_style"":""Short."",""goals"":[""Keep the rig running""],""knows"":[""Cradle 4""],
-            ""does_not_know"":[""The ledger""],""fallback"":[""Later.""],""watch"":[""hull""],""interfaces"":[""hire""],""command_refs"":[""+crew""]},
+            ""does_not_know"":[""The ledger""],""fallback"":[""Later.""],""watch"":[""hull""],""interfaces"":[""hire""],""command_refs"":[""+sortie""]},
             ""terms"":{""schema"":1,""port"":""stickney_port"",""mission_scope"":""subordinate_operator"",""duties"":[""recovery""]}}";
 
         [Test]
@@ -259,7 +288,7 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(crew, JsonNode.Parse(FullDraft), catalog));
             Assert.AreEqual("Ito|neighborhood.stickney_yards|room.p10_shift_board|minor|Counts bolts twice.|Yard hand.|Short.",
                 string.Join("|", crew.Name, crew.RoomPack, crew.Room, crew.Tier, crew.Persona, crew.Background, crew.SpeechStyle));
-            Assert.AreEqual("Keep the rig running|Cradle 4|The ledger|Later.|hull|hire|+crew|technician|stickney",
+            Assert.AreEqual("Keep the rig running|Cradle 4|The ledger|Later.|hull|hire|+sortie|technician|stickney",
                 string.Join("|", crew.Goals[0], crew.Knows[0], crew.DoesNotKnow[0], crew.Fallback[0], crew.Watch[0],
                     crew.Interfaces[0], crew.CommandRefs[0], crew.CrewTerms.Duties[0], crew.CrewTerms.Port));
             Assert.AreEqual(2, crew.CrewTerms.Duties.Count);

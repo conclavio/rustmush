@@ -155,6 +155,23 @@ namespace TacSim.Tests
             var refs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(view.LastResolutionAnalysis);
             Assert.AreEqual(6, refs.Count);
 
+            // B-389: the band's cone and the stock gunnery term of 1 mrad, on the packs' own silhouettes.
+            var stock = TacSimBallisticsPowerModel.AnalyzeResolution(
+                TacSimStationTestGround.Shipped("resolution.json")["entries"]["tacsim.resolution.stock"]["def"]);
+            var stockRefs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(stock);
+            Assert.AreEqual(4.0, stockRefs[1].ErrorConeMrad, 1e-9);
+            Assert.AreEqual(30.0, stockRefs[1].HitChancePct, 1e-9);
+            Assert.AreEqual(5.0, stockRefs[2].HitChancePct, 1e-9);
+            string[] packs = { "line_tank", "line_tank", "line_tank", "scout_mk1", "biped_mk1", "drone_mk1" };
+            for (int i = 0; i < packs.Length; i++)
+            {
+                foreach (var unit in TacSimStationTestGround.Shipped($"units/{packs[i]}.json")["entries"].AsObject().Values)
+                {
+                    foreach (var s in unit["def"]["silhouettes"].AsArray())
+                        if (s.Str("band", "") == "front") Assert.AreEqual(s.Double("width_cm", 0), stockRefs[i].TargetWidthCm, packs[i]);
+                }
+            }
+
             var brokenPlant = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.plants"", ""version"": 1, ""kind"": ""rules_definition"" },
                 ""entries"": {

@@ -559,18 +559,34 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void APurchaseAsksForThePortsFrame()
+        {
+            // The coordinator runs the follow-up only for a line that changed something.
+            Assert.IsTrue(Trade().IngestServerLine("Agreed. Contract #12 carries it; your payment is escrowed and the goods arrive in a moment.", 1f, out var next));
+            CollectionAssert.AreEqual(new[] { "ui:refresh_trade" }, next);
+        }
+
+        [Test]
         public void ABuyBidReceivesIntoTheLockerAlone()
         {
             var sent = new List<string>();
-            var panels = Hud(Trade(lockerOpen: false), sent).EconomyPanels;
+            var trade = Trade(lockerOpen: false);
+            var hud = Hud(trade, sent);
+            var panels = hud.EconomyPanels;
             panels.SetPersonalBidDraftForTests("metals", 1, 5m);
             StringAssert.Contains("Open a Port Locker here first", panels.BidEscrowHintSnapshot);
             Assert.IsFalse(panels.TriggerPersonalBidSubmitForTests());
-            Object.DestroyImmediate(_root);
 
-            panels = Hud(Trade(), sent).EconomyPanels;
-            panels.SetPersonalBidDraftForTests("metals", 1, 5m);
+            // The locker opens while the bid is on the screen. The server says so and pushes no frame, so
+            // the client asks for one.
+            Assert.IsTrue(trade.IngestServerLine("Your locker at ceres is open. Goods you buy here with no hold docked go into it.", 1f, out var next));
+            CollectionAssert.AreEqual(new[] { "ui:refresh_trade" }, next);
+            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""Ceres Freeport"",
+                ""balance_minor"": 2500000, ""balance_text"": ""25000.00cr"", ""listings"": [],
+                ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 77, ""items"": [] } }"));
+            hud.RefreshTradeTerminal();
             StringAssert.Contains("into vault#77", panels.BidEscrowHintSnapshot);
+            Assert.IsTrue(panels.TriggerPersonalBidSubmitForTests());
             Assert.IsFalse(_root.GetComponentsInChildren<UnityEngine.UI.Text>(true).Any(t => t.text.Contains("Into: Hold")));
         }
     }

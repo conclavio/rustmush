@@ -30,7 +30,7 @@ const SAMPLE_CREW_DOC = {
         name: "Sora Voss",
         profile: {
           background: "Freeport hull tech",
-          command_refs: ["+crew"],
+          command_refs: ["+sortie"],
           fallback: ["Give me a minute on this weld."],
           goals: ["Keep the drive sealed"],
           interfaces: ["hire"],
@@ -107,7 +107,7 @@ const FULL_DRAFT = {
     fallback: ["Later."],
     watch: ["hull"],
     interfaces: ["hire"],
-    command_refs: ["+crew"],
+    command_refs: ["+sortie"],
   },
   terms: { schema: 1, port: "stickney_port", mission_scope: "subordinate_operator", duties: ["mining"] },
 };

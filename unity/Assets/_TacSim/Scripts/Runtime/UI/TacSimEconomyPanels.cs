@@ -3914,6 +3914,9 @@ namespace TacSim.UI
             foreach (var (input, text) in _inputDefaults) input.text = text;
             _typedOnCards.Clear();
             _orderIsAtYard.Clear();
+            _salvageContestGround = string.Empty;
+            _crystallizeUseLockerVault = false;
+            if (_crystallizeVaultBtnLbl != null) _crystallizeVaultBtnLbl.text = "Cryst: Hold";
             _escortModeIndex = 0;
             _escortFieldSiteIndex = 0;
             RefreshEscortModeLabels();

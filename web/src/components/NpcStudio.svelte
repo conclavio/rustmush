@@ -27,6 +27,7 @@
     removeNpcFromDoc,
     utf8ByteLength,
   } from "$lib/content/npc-editor";
+  import { SUITE_SCOPE_NOTE } from "$lib/content/shipped-guns";
   import {
     buildNpcNetworkGraph,
     computeNpcByteBudgets,
@@ -43,7 +44,6 @@
     syncRecommendedCommands,
   } from "$lib/content/npc-dialogue-sim";
   import {
-    DEFAULT_CAST_DAILY_TOKEN_CAP,
     analyzeCastPackReleaseGate,
     analyzeCastTokenAndLoreBudget,
     auditCastPack,
@@ -93,10 +93,7 @@
   const lorePools = $derived<LorePoolEditorModel[]>(extractLorePools(documentJson));
   const networkGraph = $derived(buildNpcNetworkGraph(npcs, lorePools, catalog));
   const castAudit = $derived(auditCastPack(npcs, lorePools, catalog));
-  let castTokenCap = $state<number>(DEFAULT_CAST_DAILY_TOKEN_CAP);
-  const castReleaseGate = $derived(
-    analyzeCastPackReleaseGate(documentJson, catalog, castTokenCap),
-  );
+  const castReleaseGate = $derived(analyzeCastPackReleaseGate(documentJson, catalog));
   const catalogCastCoverage = $derived(auditCatalogCastCoverage(catalog));
   const castBudget = $derived(castReleaseGate.budget);
   const charterReadiness = $derived(
@@ -132,7 +129,7 @@
     if (!catalogCharterPortfolio) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogCharterPortfolio.markdownReport);
+        await navigator.clipboard.writeText(`${catalogCharterPortfolio.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         charterPortfolioCopyNote = "Copied Charter Portfolio (.md)";
         return;
       } catch {
@@ -231,7 +228,7 @@
             : ["npc.lore"],
       commandRefs:
         role === "crew"
-          ? ["+crew"]
+          ? ["+sortie"]
           : role === "passenger"
             ? ["+passage", "+ship"]
             : [],
@@ -346,8 +343,8 @@
       if (!next.interfaces.includes("hire")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "passenger"), "hire"];
       }
-      if (!next.commandRefs.includes("+crew")) {
-        next.commandRefs = ["+crew"];
+      if (!next.commandRefs.includes("+sortie")) {
+        next.commandRefs = ["+sortie"];
       }
     } else if (nextRole === "passenger") {
       next.passengerTerms = next.passengerTerms ?? newPassengerTerms(next.entryId, port);
@@ -460,7 +457,7 @@
           fallback: [],
           watch: [],
           interfaces: ["hire"],
-          commandRefs: ["+crew"],
+          commandRefs: ["+sortie"],
           tags: ["corridor_trade"],
           lore: [],
           role: "crew",
@@ -586,7 +583,7 @@
           Cast Pack Health: {castAudit.packScore}% ({castAudit.errorCount} error{castAudit.errorCount === 1 ? "" : "s"}, {castAudit.warningCount} warning{castAudit.warningCount === 1 ? "" : "s"})
         </strong>
         <span class="cast-audit-meta">
-          Tiers: {castAudit.tierCounts.major} major · {castAudit.tierCounts.minor} minor · {castAudit.tierCounts.extra} extra · ~{castAudit.totalDailyTokens} tok/day
+          Tiers: {castAudit.tierCounts.major} major · {castAudit.tierCounts.minor} minor · {castAudit.tierCounts.extra} extra 
         </span>
         {#if castAudit.driftedCommandCount > 0 && documentJson}
           <HealButton
@@ -613,7 +610,7 @@
 
       <div class="cast-audit-head" data-testid="cast-ops-budget-bar">
         <strong>
-          Upkeep advice score: {castBudget.opsReadinessScore}% · Tokens {castBudget.totalDailyTokens.toLocaleString()}/{castBudget.dailyTokenCap.toLocaleString()} ({castBudget.budgetUtilizationPct}%) · Fallbacks {castBudget.fallbackCoveragePct}% · Lore {castBudget.loreCoveragePct}%
+          Upkeep advice score: {castBudget.opsReadinessScore}% · {castBudget.totalDailyTokens.toLocaleString()} tok/day named · {castBudget.serverDefaultNpcCount} NPC(s) on the server's default · Fallbacks {castBudget.fallbackCoveragePct}% · Lore {castBudget.loreCoveragePct}%
         </strong>
       </div>
 
@@ -705,7 +702,8 @@
           <strong>{catalogCharterPortfolio.portfolioScore}%</strong> ·
           {catalogCharterPortfolio.readyPackCount}/{catalogCharterPortfolio.totalCharterPacks} packs ·
           {catalogCharterPortfolio.activeCrewCount} crew ({catalogCharterPortfolio.coveredDuties.length}/4 duties) ·
-          {catalogCharterPortfolio.activePassengerCount} passengers ({catalogCharterPortfolio.returnSymmetryPct}% return, {catalogCharterPortfolio.totalActiveFundingCr} cr)
+          {catalogCharterPortfolio.activePassengerCount} passengers ({catalogCharterPortfolio.returnSymmetryPct}% return, {catalogCharterPortfolio.totalActiveFundingCr} cr) ·
+          {SUITE_SCOPE_NOTE}
           <button
             type="button"
             class="sync-cmd-btn"

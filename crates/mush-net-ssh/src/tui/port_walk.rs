@@ -7041,8 +7041,11 @@ impl PortWalkState {
         let Some(bid) = self.bids.get(self.cursor_row).cloned() else {
             return;
         };
-        if bid.quantity_wanted <= 0 {
-            self.push_drawer_log(format!("[SELL] Bid #{} is already filled.", bid.listing_id));
+        if !bid.funded || bid.quantity_wanted <= 0 {
+            self.push_drawer_log(format!(
+                "[SELL] Bid #{} is not buying right now: the buyer cannot pay, or takes no more.",
+                bid.listing_id
+            ));
             return;
         }
         if !self.stowage_loaded {
@@ -8981,6 +8984,7 @@ impl PortWalkState {
                                     held_item,
                                 );
                                 let pl_suffix = match (&pl, held_item) {
+                                    _ if !bid.funded => " (unfunded)".to_string(),
                                     (Some(p), _) => format!(" [{}]", p.badge_text),
                                     (None, Some(_)) => " [Cost unknown]".to_string(),
                                     (None, None) => String::new(),
@@ -12097,6 +12101,32 @@ mod tests {
         st.cargo_lots.clear();
         let zero_sell = st.handle_key(Key::Char('s'), false, false, &[], now);
         assert!(zero_sell.commands.is_empty());
+    }
+
+    /// B-493: a bid whose buyer has no money comes with nothing to sell into it. It is not filled.
+    #[test]
+    fn a_bid_with_no_money_behind_it_is_marked_and_says_why_nothing_sells() {
+        let mut frame = live_port_trade_fixture();
+        frame["listings"][1]["available_qty"] = json!(0);
+        frame["listings"][1]["funded"] = json!(false);
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        let _ = st.observe_port_trade(&frame, now);
+        st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new(), now);
+        let _ = st.handle_key(Key::Right, false, false, &[], now);
+        let sell = st.handle_key(Key::Char('s'), false, false, &[], now);
+        assert!(sell.commands.is_empty(), "{:?}", sell.commands);
+        assert_eq!(
+            st.drawer_log.back().map(String::as_str),
+            Some("[SELL] Bid #43 is not buying right now: the buyer cannot pay, or takes no more.")
+        );
+        let backend = ratatui::backend::TestBackend::new(96, 24);
+        let mut term = ratatui::Terminal::new(backend).expect("test terminal");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw trade drawer");
+        let cells = term.backend().buffer().content.iter();
+        let drawn = cells.map(|c| c.symbol()).collect::<String>();
+        assert!(drawn.contains("(unfunded)"), "{drawn}");
     }
 
     #[test]

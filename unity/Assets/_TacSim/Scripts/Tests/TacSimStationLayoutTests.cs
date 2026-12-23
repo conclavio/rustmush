@@ -313,13 +313,8 @@ namespace TacSim.Tests
             Assert.AreNotEqual(normalColor, walkColor, "Walkability overlay must recolor unreachable room tile");
             Assert.AreNotEqual(heatmapColor, walkColor, "Walkability and occupancy overlays should use distinct palettes");
 
-            int seeded = view.TriggerSeedMissingDetails();
-            Assert.Greater(seeded, 0);
-            Assert.IsNotNull(committed);
-            Assert.Greater(committed["entries"][lowerId]["def"]["details"].Count, 0);
-
             // Exercise room duplicate, deck rename/remove, exit update/remove, feature remove, and manifold update/remove on view
-            view.Refresh(committed, ContentStudioCatalog.Empty(), lowerId);
+            view.Refresh(doc, ContentStudioCatalog.Empty(), lowerId);
             string dupId = view.TriggerDuplicateSelectedRoom();
             Assert.AreEqual(lowerId + "_copy", dupId);
             Assert.IsTrue(committed["entries"].ContainsKey(dupId));

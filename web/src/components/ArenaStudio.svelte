@@ -12,6 +12,7 @@
     MAX_KEY_SPOTS,
     addArenaHoldMode,
     addArenaKeySpot,
+    arenaSpotNameProblem,
     addArenaTankSpawn,
     addArenaWaypointNode,
     analyzeArenaPack,
@@ -64,6 +65,9 @@
   let suiteCopyNote = $state<string>("");
 
   const report = $derived.by(() => analyzeArenaPack(doc));
+  const newSpotProblem = $derived(
+    arenaSpotNameProblem(newSpotName.trim(), (report?.arena.keySpots ?? []).map((s) => s.name)),
+  );
   const routeAudit = $derived.by(() => auditArenaRoutes(doc));
   const fairnessReport = $derived.by(() => analyzeArenaMatchFairness(doc));
   const arenaReadiness = $derived.by(() => analyzeArenaReadiness(doc));
@@ -423,7 +427,7 @@
             <button
               type="button"
               class="mini-btn"
-              disabled={arena.keySpots.length === 0}
+              disabled={arena.keySpots.length === 0 || arena.modes.some((m) => m.mode === "hold")}
               onclick={() => onChange(addArenaHoldMode(doc))}
             >
               + Hold Mode
@@ -524,12 +528,15 @@
             <button
               type="button"
               class="mini-btn"
-              disabled={arena.keySpots.length >= MAX_KEY_SPOTS || newSpotName.trim().length < 2}
+              disabled={arena.keySpots.length >= MAX_KEY_SPOTS || newSpotProblem !== null}
               onclick={() =>
                 onChange(addArenaKeySpot(doc, newSpotName, newSpotX, newSpotY))}
             >
               Add Spot
             </button>
+            {#if newSpotName.trim() && newSpotProblem}
+              <span class="row-lbl" data-testid="spot-name-problem">{newSpotProblem}</span>
+            {/if}
           </div>
           {#each arena.keySpots as sp (sp.name)}
             {@const usedByMode = arena.modes.some((m) => m.spot === sp.name)}

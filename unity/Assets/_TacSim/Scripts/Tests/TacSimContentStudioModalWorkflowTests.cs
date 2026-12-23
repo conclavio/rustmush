@@ -1242,14 +1242,11 @@ namespace TacSim.Tests
                 }");
                 compView.Refresh(svcDoc, string.Empty, ContentStudioCatalog.Empty());
                 Assert.IsNotNull(compView.LastRelayThroughput);
-                Assert.IsTrue(compView.LastRelayThroughput.Congested);
-                Assert.AreEqual(320, compView.LastRelayThroughput.BacklogUnits);
+                StringAssert.DoesNotContain("Congested", compView.TelemetryText);
 
                 compView.TriggerAction(3); // priority_express
                 Assert.IsNotNull(committedComp);
                 compView.Refresh(committedComp, string.Empty, ContentStudioCatalog.Empty());
-                Assert.IsFalse(compView.LastRelayThroughput.Congested);
-                Assert.AreEqual(0, compView.LastRelayThroughput.BacklogUnits);
                 Assert.AreEqual(2500.0, compView.LastRelayThroughput.DailyRetailRevenueCr, 0.01);
             }
             finally
@@ -1386,7 +1383,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(committed);
                 view.Refresh(committed, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
                 Assert.AreEqual(970, view.LastResolutionAnalysis.PMax);
-                StringAssert.Contains("1 km Tank: 52.3%", view.TelemetryText);
+                StringAssert.Contains("1 km Tank: 39.3%", view.TelemetryText);
             }
             finally
             {

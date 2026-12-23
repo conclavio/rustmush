@@ -488,7 +488,7 @@ export const NPC_ROLE_PRESETS: readonly NpcRolePresetSpec[] = [
     ],
     watch: ["hull", "repair", "thruster"],
     interfaces: ["hire"],
-    commandRefs: ["+sortie", "+crew"],
+    commandRefs: ["+sortie"],
     tags: ["corridor_trade"],
   },
   {

@@ -1236,7 +1236,7 @@ namespace TacSim.UI
                 Rollup = rollup,
                 CrossPack = crossPack,
                 ClientAuditsClean = clientAuditsClean,
-                Summary = $"Advice only, not checked by the server: Quality {rollup.OverallGrade} {rollup.OverallScore}% ({rollup.AuditedFiles}/{previewFiles.Count} audited, {rollup.TotalErrors} err, {rollup.TotalWarnings} warn) · Refs {crossPack.Grade} {crossPack.ConsistencyScore}%",
+                Summary = $"Advice only, not checked by the server: Quality {rollup.OverallScore}% ({rollup.AuditedFiles}/{previewFiles.Count} audited, {rollup.TotalErrors} err, {rollup.TotalWarnings} warn) · Refs {crossPack.ConsistencyScore}%",
             };
         }
 
