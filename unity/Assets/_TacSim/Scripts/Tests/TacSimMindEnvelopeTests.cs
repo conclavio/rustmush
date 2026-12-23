@@ -194,6 +194,8 @@ namespace TacSim.Tests
             pinnedMan["source_sha256"] = JsonNode.FromString(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(pinnedScript));
             pinnedMan["envelope_sha256"] = JsonNode.FromString(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(offStepEnv.ToPrettyJson() + "\n"));
             Assert.AreEqual(0, TacSimMindEnvelopeModel.AuditDoctrineTriad(pinnedScript, offStepEnv, pinnedMan).Findings.Count);
+            // The pins are over the file that the pull request writes, whose last line ends.
+            Assert.AreEqual(0, TacSimMindEnvelopeModel.AuditDoctrineTriad(pinnedScript.TrimEnd(), offStepEnv, pinnedMan).Findings.Count);
         }
 
         [Test]

@@ -459,6 +459,17 @@ namespace TacSim.UI
             return rep;
         }
 
+        /// <summary>
+        /// The text that a pull request writes for a script. A pin holds the digest of this text, and the
+        /// server's Check compares the two.
+        /// </summary>
+        public static string ScriptFileText(string source)
+        {
+            return string.IsNullOrEmpty(source)
+                ? string.Empty
+                : TacSimContentPrCoordinator.FormatStagedFileContent("script.rhai", JsonNode.FromString(source));
+        }
+
         public static string ComputeSha256HexUtf8(string text)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(text ?? string.Empty);
@@ -478,7 +489,8 @@ namespace TacSim.UI
             JsonNode manifestDoc,
             string envelopeRawText = null)
         {
-            var script = TacSimMindScriptModel.Analyze(scriptSource ?? string.Empty);
+            scriptSource = ScriptFileText(scriptSource);
+            var script = TacSimMindScriptModel.Analyze(scriptSource);
             var env = AnalyzeEnvelope(envelopeDoc);
             var man = AnalyzeDoctrineManifest(manifestDoc);
 

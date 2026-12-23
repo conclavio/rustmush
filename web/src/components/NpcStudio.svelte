@@ -187,7 +187,7 @@
   function commitNpc(updated: NpcEditorModel): void {
     if (!documentJson) return;
     selectedEntryId = updated.entryId;
-    onChange(applyNpcModelToDoc(documentJson, updated));
+    onChange(applyNpcModelToDoc(documentJson, updated, catalog.packs));
   }
 
   function commitLorePool(updated: LorePoolEditorModel): void {
@@ -247,6 +247,7 @@
       selectedPresetId,
       activeNpc?.roomPack,
       activeNpc?.room,
+      catalog.packs,
     );
     roleFilter = "all";
     selectedEntryId = res.entryId;
@@ -466,7 +467,7 @@
       }
       if (target) {
         // The author may be on another NPC of this pack by now, and stays there.
-        onChange(applyNpcModelToDoc(documentJson!, drafted));
+        onChange(applyNpcModelToDoc(documentJson!, drafted, catalog.packs));
       } else {
         commitNpc(drafted);
       }
@@ -1176,7 +1177,7 @@
                     })}
                 >
                   {#each catalog.ports as port (port.id)}
-                    <option value={port.id}>{port.venue} ({port.id})</option>
+                    <option value={port.venue}>{port.venue} ({port.id})</option>
                   {/each}
                 </select>
               </label>
@@ -1194,7 +1195,7 @@
                     })}
                 >
                   {#each catalog.ports as port (port.id)}
-                    <option value={port.id}>{port.venue} ({port.id})</option>
+                    <option value={port.venue}>{port.venue} ({port.id})</option>
                   {/each}
                 </select>
               </label>

@@ -1018,10 +1018,9 @@ pub enum ContentStudioRequest {
         #[serde(default)]
         live_check: bool,
     },
-    /// Publish a validated pack to the running dev instance (D-34-2):
-    /// `campaign_seed` packs apply live via `mush_content::module::apply_pack`
-    /// and shelf into `AtlasState`; `rules_definition` packs write a studio
-    /// registry row loaded at next boot.
+    /// Publish a validated document to the running dev instance (D-34-2, Q-53-22):
+    /// a world pack applies live via `mush_content::module::apply_pack`, and a
+    /// `rules_definition` pack is kept for the next build.
     Publish {
         /// Pack id.
         id: String,
@@ -1164,7 +1163,8 @@ pub enum ContentStudioResponse {
         version: u32,
         /// Refusals when not published (empty on success).
         refusals: Vec<String>,
-        /// Summary line (`Applied ...: N created, M updated` or `Fieldable after restart`).
+        /// Summary line. It starts with the outcome (Q-53-22): `Applied to the world`,
+        /// `Live until restart`, `Stored for the next build` or `Refused`.
         summary: String,
         /// Signed pack JSON that was published.
         pack: Option<serde_json::Value>,

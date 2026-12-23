@@ -7,7 +7,7 @@ import {
   reconcileRequires,
   utf8ByteLength,
 } from "./npc-editor";
-import type { CatalogData, NpcCatalogEntry } from "./store";
+import type { CatalogData, NpcCatalogEntry, PackSummary } from "./store";
 
 export { utf8ByteLength };
 
@@ -369,6 +369,7 @@ function renderQuestEntry(model: QuestEditorModel, selfPackId: string): Record<s
 export function applyQuestModelToDoc(
   doc: JsonValue,
   model: QuestEditorModel,
+  packs: readonly PackSummary[] = [],
 ): JsonValue {
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const entries = asRecord(clone.entries);
@@ -383,7 +384,7 @@ export function applyQuestModelToDoc(
     renderQuestEntry(model, selfPackId),
   );
 
-  reconcileRequires(clone, doc);
+  reconcileRequires(clone, doc, packs);
   return clone as JsonValue;
 }
 
@@ -933,7 +934,7 @@ export function createQuestFromTemplate(
 
   const { quest: wired } = autoWireQuestCheckpoints(baseModel, catalog, trimmedPack);
   return {
-    doc: applyQuestModelToDoc(doc, wired),
+    doc: applyQuestModelToDoc(doc, wired, catalog?.packs),
     model: wired,
     entryId,
   };

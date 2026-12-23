@@ -476,14 +476,15 @@ export interface ExportFile {
   text: string;
 }
 
-/** Normalized file stem for a designed unit (`crates/tacsim/content/units/<slug>.json`). */
+/** Normalized file stem for a designed unit (`crates/tacsim/content/units/<slug>.json`). It says
+ * `design`, as the id does, so that a design named `heavy` does not take the shipped look's file. */
 export function designSlug(d: Draft): string {
   const raw = d.id.startsWith(DESIGN_PREFIX)
     ? d.id.slice(DESIGN_PREFIX.length)
     : d.id.startsWith(UNIT_PREFIX)
       ? d.id.slice(UNIT_PREFIX.length)
       : d.id;
-  return slugOf(raw) || "unnamed";
+  return `design_${slugOf(raw) || "unnamed"}`;
 }
 
 /** **The two files a checked design exports** (doc 31 D-31-8): the server's

@@ -137,7 +137,7 @@ namespace TacSim.UI
             if (changed > 0)
             {
                 _onCommitDoc?.Invoke(
-                    TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active),
+                    TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active, _catalog),
                     $"Auto-wired {changed} checkpoint(s) on {active.EntryId} from live catalog.");
             }
             return changed;
@@ -172,7 +172,8 @@ namespace TacSim.UI
                 presetId,
                 out StudioNpcModel created,
                 resolvedPack,
-                resolvedRoom);
+                resolvedRoom,
+                _catalog);
             if (created == null) return false;
             _selectedEntryId = created.EntryId;
             _onCommitDoc?.Invoke(nextDoc, $"Added {created.Name} ({created.EntryId}) from preset {presetId}.");
@@ -192,7 +193,7 @@ namespace TacSim.UI
             active.CommandRefs.Clear();
             active.CommandRefs.AddRange(synced);
             _onCommitDoc?.Invoke(
-                TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active),
+                TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active, _catalog),
                 $"Synced {added} command ref(s) onto {active.EntryId}.");
             return added;
         }
@@ -319,7 +320,7 @@ namespace TacSim.UI
             if (active == null) return false;
             if (!TacSimContentStudioModel.MoveQuestCheckpoint(active, index, delta)) return false;
             _onCommitDoc?.Invoke(
-                TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active),
+                TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active, _catalog),
                 $"Reordered checkpoint #{index + 1} on {active.EntryId}.");
             return true;
         }
@@ -359,7 +360,7 @@ namespace TacSim.UI
                         RoomEntry = "room.c05_registry",
                     });
                     _selectedEntryId = q.EntryId;
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, q), "Added chained quest " + q.EntryId + ".");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, q, _catalog), "Added chained quest " + q.EntryId + ".");
                 }
                 else if (slot == 2 && active != null && active.Checkpoints.Count < TacSimContentStudioModel.MaxQuestCheckpoints)
                 {
@@ -372,13 +373,13 @@ namespace TacSim.UI
                         RoomPack = "neighborhood.ceres_freeport",
                         RoomEntry = "room.c05_registry",
                     });
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), "Added checkpoint #" + idx + " to " + active.EntryId + ".");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active, _catalog), "Added checkpoint #" + idx + " to " + active.EntryId + ".");
                 }
                 else if (slot == 3 && active != null)
                 {
                     active.PrerequisiteKind = "open";
                     active.PrerequisiteQuest = string.Empty;
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), "Cleared prerequisite on " + active.EntryId + ".");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active, _catalog), "Cleared prerequisite on " + active.EntryId + ".");
                 }
             }
             else
@@ -408,7 +409,7 @@ namespace TacSim.UI
                     };
                     npc.Tags.Add("corridor_trade");
                     _selectedEntryId = npc.EntryId;
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, npc), "Added station NPC " + npc.EntryId + ".");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, npc, _catalog), "Added station NPC " + npc.EntryId + ".");
                 }
                 else if (slot == 2 && active != null)
                 {
@@ -420,7 +421,7 @@ namespace TacSim.UI
                     if (!active.Tags.Contains("corridor_trade")) active.Tags.Add("corridor_trade");
                     else if (!active.Tags.Contains("port_ceres")) active.Tags.Add("port_ceres");
                     else return;
-                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active), "Updated lore tags on " + active.EntryId + ".");
+                    _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active, _catalog), "Updated lore tags on " + active.EntryId + ".");
                 }
             }
         }

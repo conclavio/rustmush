@@ -2423,7 +2423,11 @@ fn sm5_occators_capital_rises_by_a_tranche_on_a_kept_world() {
     );
     assert!(!apply.contains(&format!("Applied {LANE_PACK}@")), "{apply}");
     assert_eq!(
-        store(&rig.tw).applied_in(rig.tw.world(), &lane_id()),
+        rig.tw
+            .world()
+            .module_state::<mush_content::ContentState>()
+            .and_then(|content| content.latches.applied(&lane_id()))
+            .map(mush_content::Applied::version),
         Some(LANE_VERSION)
     );
     assert_eq!(

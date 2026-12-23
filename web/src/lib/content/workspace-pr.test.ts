@@ -1,7 +1,12 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   ContentWorkspace,
+  OFFLINE_TEXT_OF_JS,
   buildOfflinePrBundle,
   buildPreflightPrFilesAsync,
   buildStagedPrFiles,
@@ -12,9 +17,11 @@ import {
   fullRepoPath,
   parseAndVerifyOfflinePrBundle,
   sanitizePrFilePayloads,
+  describePrResult,
   submitContentPr,
   verifyPrFilePayloads,
 } from "./workspace-pr";
+import { buildWorkspaceReleaseDossier } from "./release-dossier";
 
 describe("Content Studio multi-file workspace & PR coordinator", () => {
   it("computes unified line diffs with accurate added/removed counts", () => {
@@ -74,6 +81,52 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(bundle.applyScript).toContain("git checkout -b 'content-studio/ceres-trade-update' 'main'");
     expect(bundle.applyScript).toContain("gh pr create");
     expect(fullRepoPath("crates/mush-pixel/looks/dray.json")).toBe("crates/mush-pixel/looks/dray.json");
+  });
+
+  it("53a B-216: both offline scripts keep an old version as the checkout has it", () => {
+    const at = "crates/tacsim/content/lane/floats.json";
+    const shipped = '{ "manifest": { "version": 1, "id": "tacsim.lane.floats" },\n  "entries": { "speed": 10.0 } }\n';
+    const ws = new ContentWorkspace();
+    const base = JSON.parse(shipped) as JsonValue;
+    const next = { manifest: { version: 2, id: "tacsim.lane.floats" }, entries: { speed: 11 } };
+    ws.stageEdit("tacsim.lane.floats", "lane/floats.json", base, next, 1);
+    ws.setPreserveHistorical("tacsim.lane.floats", true);
+    const { bundleJson, applyScript } = buildOfflinePrBundle(ws.buildPrFiles(), {
+      branchSlug: "x", title: "x", body: "", baseBranch: "main",
+    });
+    const inline = /^node -e "([^"]*)"$/m.exec(applyScript)?.[1] ?? "";
+    // The shell reads these inside double quotes.
+    expect(inline).not.toMatch(/[$`\\]|!/);
+    const { offlineApplyScript } = buildWorkspaceReleaseDossier([ws.get("tacsim.lane.floats")!]);
+    for (const [name, script] of [["bundle.cjs", inline], ["apply.mjs", offlineApplyScript]] as const) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-offline-"));
+      try {
+        fs.mkdirSync(path.join(dir, path.dirname(at)), { recursive: true });
+        fs.writeFileSync(path.join(dir, at), shipped);
+        fs.writeFileSync(path.join(dir, "content-studio-pr-bundle.json"), bundleJson);
+        fs.writeFileSync(path.join(dir, name), script);
+        execFileSync(process.execPath, [name], { cwd: dir });
+        expect(fs.readFileSync(path.join(dir, at.replace(".json", "-v1.json")), "utf8"), name).toBe(shipped);
+        expect(JSON.parse(fs.readFileSync(path.join(dir, at), "utf8")), name).toEqual(next);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    const twin = "../../../../unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimReleaseDossierModel.cs";
+    expect(fs.readFileSync(new URL(twin, import.meta.url), "utf8")).toContain(`"${OFFLINE_TEXT_OF_JS}"`);
+  });
+
+  it("53a B-225: says that a branch was pushed when no pull request was opened", () => {
+    const res = {
+      ok: true, dry_run: false, branch: "content-studio/dray-1a2b3c4d", base_branch: "main", base_sha: "abc",
+      commit_sha: "deadbeef1234", files_changed: ["a", "b"], diff: "", diff_truncated: false,
+      pushed: true, pr_url: null, pr_error: "the server has no `gh` command", next_command: "gh pr create",
+    };
+    expect(describePrResult(res)).toBe(
+      "Pushed 2 file(s) to branch content-studio/dray-1a2b3c4d, but no pull request was opened: the server has no `gh` command",
+    );
+    expect(describePrResult({ ...res, pushed: false, pr_error: null })).toContain("Committed 2 file(s)");
+    expect(describePrResult({ ...res, pr_url: "https://example.test/1", pr_error: null })).toContain("Opened PR");
   });
 
   it("submits PR payload to same-origin /api/content-studio/pr with bearer auth", async () => {
@@ -392,6 +445,26 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(JSON.stringify(ws.get("dep")!.currentDoc)).toBe(before);
   });
 
+  it("releases the pins that a check raised when the checked pack leaves", () => {
+    const ws = new ContentWorkspace();
+    const follower = packDoc("follower", 1, [["root", 2]]);
+    const edited = packDoc("edited", 5, [["root", 2]]);
+    ws.stageEdit("root", "atlas/root.json", packDoc("root", 2, []), packDoc("root", 3, []));
+    ws.stageEdit("edited", "cast/edited.json", edited, packDoc("edited", 5, [["root", 2]], "author's text"));
+    ws.markChecked("root", "atlas/root.json", packDoc("root", 3, []), "r", [], [
+      cascadeEntry(packDoc("follower", 2, [["root", 3]]), follower, "f"),
+      cascadeEntry(packDoc("edited", 6, [["root", 3]]), edited, "e"),
+    ]);
+    ws.markChecked("edited", "cast/edited.json", ws.get("edited")!.currentDoc, "e2", [], []);
+    expect(ws.list().map((f) => f.checked)).toEqual([true, true, true]);
+
+    ws.revert("root");
+    expect(ws.list().map((f) => f.id)).toEqual(["edited"]);
+    expect(manifestIn(ws, "edited").requires).toEqual([{ id: "root", version: 2 }]);
+    expect(ws.get("edited")!.checked).toBe(false);
+    expect((ws.get("edited")!.currentDoc as { entries: { note: string } }).entries.note).toBe("author's text");
+  });
+
   it("B-044: names a kept copy after the text in it, and raises above the live version", () => {
     const ws = new ContentWorkspace();
     // Version 5 is in the repository, and version 6 was published live and never merged.
@@ -481,6 +554,19 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(ws.markChecked("a", "units/a.json", { n: 2 }, "old", [], [], again)).toBe(false);
     expect(ws.markChecked("a", "units/a.json", { n: 3 }, "new", [], [], ws.revisionOf("a"))).toBe(true);
     expect(ws.get("a")).toMatchObject({ currentDoc: { n: 3 }, checked: true, digest: "new" });
+  });
+
+  it("takes the signature away when a publish raised the version", () => {
+    const ws = new ContentWorkspace();
+    const doc = (version: number, digest: string): JsonValue => ({ manifest: { id: "a", version, digest }, entries: {} });
+    ws.stageEdit("a", "atlas/a.json", doc(4, "0"), doc(4, "0"));
+    ws.markChecked("a", "atlas/a.json", doc(4, "4"), "four", [], [], ws.revisionOf("a"));
+    // The text that was checked is the text that is live.
+    expect(ws.markPublished("a", doc(4, "4"), ws.revisionOf("a"))).toBe(true);
+    expect(ws.get("a")).toMatchObject({ checked: true, digest: "four" });
+    // The packs that pin version 4 must follow, and only a new check names them.
+    expect(ws.markPublished("a", doc(5, "5"), ws.revisionOf("a"))).toBe(true);
+    expect(ws.get("a")).toMatchObject({ currentDoc: doc(5, "5"), checked: false, digest: null });
   });
 
   it("verifies PR file payloads, detects security/syntax violations, sanitizes idempotently, and verifies offline PR bundles (PR 240)", () => {

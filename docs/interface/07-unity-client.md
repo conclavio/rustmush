@@ -101,7 +101,8 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
 - **It has eight tabs:** stations, NPCs, quests, units, looks, components, the corridor and the
   workspace.
 - **It uses the web's service.** Catalog, read, check, publish and assist are the same
-  `content_studio` operations. The server signs every pack.
+  `content_studio` operations. The server signs every pack. Its answer to a publish says which of
+  [four outcomes](../design/34-content-studio.md) it had.
 - **To get the files out**, submit the workspace to the
   [content pull request service](../ops.md#content-pull-requests). With no token, the window copies the
   whole bundle to the clipboard instead. There is no download button.

@@ -2240,7 +2240,7 @@ namespace TacSim.UI
                 case "look": return "A look for a vehicle, with starter sprites.";
                 case "component": return "A gun.";
                 case "arena": return "A crossroads ground with a spot to hold.";
-                case "mind": return "A picket's script, its controls and its manifest. They go out by pull request only.";
+                case "mind": return "A picket's script, its controls and its manifest. Publish the manifest last.";
                 case "storefront": return "A shop that sells structural alloys at the first port with rooms. It changes that station, its cast and the trade lane.";
                 default: return string.Empty;
             }
@@ -3132,7 +3132,10 @@ namespace TacSim.UI
                         _refusals.Clear();
                         _refusals.AddRange(pubRefusals);
                         if (pubPack != null && !kept)
+                        {
                             ActiveDocument = pubPack.Clone();
+                            ComputedDigest = Workspace.Get(pubId)?.Digest ?? string.Empty;
+                        }
                         if (_refusals.Count > 0)
                         {
                             ErrorMessage = $"Publish refused: {_refusals[0]}";
@@ -3245,7 +3248,7 @@ namespace TacSim.UI
                 var target = npcs.Find(n => string.Equals(n.EntryId, entryId, StringComparison.Ordinal));
                 if (target == null) return null;
                 if (!TacSimContentStudioModel.ApplyAssistPatchToNpc(target, patch, Catalog)) return false;
-                ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, target));
+                ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, target, Catalog));
             }
             else if (string.Equals(family, "quest", StringComparison.Ordinal))
             {
@@ -3256,7 +3259,7 @@ namespace TacSim.UI
                 if (patch.ContainsKey("title")) target.Title = patch.Str("title", target.Title);
                 if (patch.ContainsKey("introduction")) target.Introduction = patch.Str("introduction", target.Introduction);
                 if (patch.ContainsKey("completion")) target.Completion = patch.Str("completion", target.Completion);
-                ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, target));
+                ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, target, Catalog));
             }
             return true;
         }
@@ -3473,7 +3476,7 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(token))
                     {
                         GUIUtility.systemCopyBuffer = BuildCurrentPrBundleJson(slug, prTitle);
-                        StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. Provide PR token in Field C to submit to {PrBaseUrl}/api/content-studio/pr.";
+                        StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. It holds each edited file whole, in the studio's layout, so its diff is larger than the edit. Provide PR token in Field C to submit to {PrBaseUrl}/api/content-studio/pr.";
                         RefreshBanner();
                         return;
                     }
@@ -3529,7 +3532,7 @@ namespace TacSim.UI
                         return;
                     }
                     SelectedEntryId = npc.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc, Catalog));
                     StatusMessage = $"Updated NPC {npc.Name} ({npc.EntryId}).";
                     RefreshBanner();
                     break;
@@ -3547,7 +3550,7 @@ namespace TacSim.UI
                     quest.Destination = c.Trim();
                     quest.Introduction = body;
                     SelectedEntryId = quest.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest, Catalog));
                     StatusMessage = $"Updated Quest {quest.Title} ({quest.EntryId}).";
                     RefreshBanner();
                     break;
@@ -3657,9 +3660,7 @@ namespace TacSim.UI
                 ErrorMessage = string.Empty;
                 LastPrBranch = resp.Branch;
                 LastPrUrl = resp.PrUrl;
-                StatusMessage = !string.IsNullOrEmpty(resp.PrUrl)
-                    ? $"Opened PR on {resp.Branch}: {resp.PrUrl}"
-                    : $"Committed {resp.FilesChanged.Count} file(s) to branch {resp.Branch} ({resp.CommitSha}).";
+                StatusMessage = resp.Describe();
             }
         }
 
@@ -3718,7 +3719,7 @@ namespace TacSim.UI
                     npc.Tags.Add("corridor_trade");
                     npc.Tags.Add("port_ceres");
                     SelectedEntryId = npc.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyNpcModelToDoc(ActiveDocument, npc, Catalog));
                     StatusMessage = $"Added NPC {npc.EntryId}.";
                     break;
                 }
@@ -3746,7 +3747,7 @@ namespace TacSim.UI
                         Instructions = "Visit the Registry desk and verify your standing.",
                     });
                     SelectedEntryId = quest.EntryId;
-                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest));
+                    ApplyDocumentEdit(TacSimContentStudioModel.ApplyQuestModelToDoc(ActiveDocument, quest, Catalog));
                     StatusMessage = $"Added Quest {quest.EntryId}.";
                     break;
                 }
