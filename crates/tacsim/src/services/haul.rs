@@ -474,8 +474,12 @@ pub(crate) fn live_hauls(w: &World) -> impl Iterator<Item = &HaulJob> {
     })
 }
 
-/// **`hull` docked**: her pilot may be able to hand over the goods she carries now, and is told.
+/// **`hull` docked**, at any port and whichever way: her pilot may be able to hand over the goods she
+/// carries now, and is told.
 pub(crate) fn on_docked(w: &mut World, hull: ObjId) {
+    if super::docked_venue(w, hull).is_none() {
+        return;
+    }
     let pilots: Vec<ObjId> = live_hauls(w)
         .filter(|job| job.hull == Some(hull) && job.stage == HaulStage::Aboard)
         .filter_map(|job| job.pilot)

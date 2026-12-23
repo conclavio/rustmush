@@ -627,6 +627,77 @@ async fn port_feed_gates_match_the_commands() {
     assert!(left.all(|row| row["job"] != gone), "{seen}");
 }
 
+/// `who` docks their ship at `port` by hand, out of free flight, with the tape of a client.
+fn dock_by_hand(rig: &mut Rig, who: ObjId, port: &str) {
+    let out = run(&mut rig.tw, who, "+helm/decouple");
+    assert!(out.contains("Decoupled from corridor leg"), "{out}");
+    let events = rig.tw.run(who, &format!("+helm/dock {port}"));
+    let frame = events.iter().rev().find_map(|event| match event {
+        (Audience::Actor(to), OutputEvent::Panel { feed, data, .. })
+            if *to == who && feed.as_str() == tacsim::space::SPACE_DOCKING_FEED =>
+        {
+            Some(data)
+        }
+        _ => None,
+    });
+    let frame = frame.unwrap_or_else(|| panic!("{}", rig.tw.seen_by(&events, who).join("\n")));
+    let mut session = mush_pixel::docking::DockingClientSession::from_feed(frame);
+    session.play_to_clamp();
+    let id = frame["session_id"].as_str().expect("a session");
+    let line = format!("+helm/dock tape {id} {}", session.encode_rle());
+    let out = run(&mut rig.tw, who, &line);
+    assert!(out.contains("Hard dock and magnetic collar seal"), "{out}");
+}
+
+/// **A pilot hears of every docking with goods aboard** (doc 53c §4): at the port of a site too, and out
+/// of free flight, where the ship is still under way when the lane tells of her arrival.
+#[test]
+fn a_docking_at_a_site_or_by_hand_is_told_to_the_pilot_of_a_haul() {
+    let mut rig = stocked();
+    let shipper = crate::ex6_haul::shipper(&mut rig);
+    let _ = crate::driving_rig::open_site(&mut rig, "ahuna_port");
+    let mut heard = Heard::default();
+    for (port, name, ship, seed) in [
+        ("ahuna", "Hopper", "Wren", 62),
+        ("stickney", "Flier", "Stint", 65),
+    ] {
+        let line = format!("+haul/post 3 metals to={port} fee=200 go");
+        let out = run(&mut rig.tw, shipper, &line);
+        assert!(out.contains("posted: 3 "), "{out}");
+        let job = crate::ex6_haul::newest(&rig, shipper).contract;
+        let (who, ship) = prospector(&mut rig, name, seed, ship);
+        fund(&mut rig, who);
+        let _ = drain(&mut rig.tw);
+        let (out, queued) = command(&mut rig, who, &format!("+haul/accept {job} go"));
+        assert!(out.contains("You take haul"), "{out}");
+        land_all(&mut rig, &queued);
+        let _ = fire(&mut rig);
+        load(&mut rig, &ship, 60, 40, 0xe6b0 + seed.unsigned_abs() * 16);
+        crate::driving_rig::board(&mut rig, who);
+        let _ = drain(&mut rig.tw);
+        let line = format!("+ship/undock {port}");
+        let ticket = file_and_launch(&mut rig, who, ObjId(ship.hull), &line);
+        let arrival = ticket.plan.depart_ic + ticket.plan.total_s;
+        if port == "ahuna" {
+            let _ = heard.news(&mut rig);
+            let _ = to_ic(&mut rig, arrival);
+        } else {
+            let _ = to_ic(&mut rig, arrival - 7_200);
+            set_rate(&mut rig.tw, 1);
+            let _ = to_ic(&mut rig, arrival - 10);
+            let _ = heard.news(&mut rig);
+            dock_by_hand(&mut rig, who, port);
+        }
+        assert_eq!(heard.news(&mut rig).work, vec![who], "docked at {port}");
+        let seen = agree(&mut rig, who, "ceres");
+        assert_eq!(
+            row(&seen, "work", of_kind("haul"))["can_deliver"],
+            true,
+            "{port}: {seen}"
+        );
+    }
+}
+
 fn sorted<const N: usize>(mut who: [ObjId; N]) -> Vec<ObjId> {
     who.sort();
     who.to_vec()
