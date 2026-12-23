@@ -8765,8 +8765,7 @@ impl PortWalkState {
                         Style::default().fg(banner_col).add_modifier(Modifier::BOLD),
                     )));
                     if let Some(haul_dest) = self.quest_trade_ready_to_sail_dest() {
-                        let (haul_msg, haul_col) = if let Some(pf) =
-                            self.quest_sailing_preflight_readiness()
+                        let haul_msg = if let Some(pf) = self.quest_sailing_preflight_readiness()
                             && (!pf.propellant_ok || !pf.provisions_ok)
                         {
                             let topup = match (pf.propellant_ok, pf.provisions_ok) {
@@ -8774,25 +8773,20 @@ impl PortWalkState {
                                 (false, true) => "Fuel",
                                 _ => "Stores",
                             };
-                            (
-                                format!(
-                                    "[HAUL] -> {} (d:Sail | Top up {topup} first | do not sell here)",
-                                    haul_dest.port_label
-                                ),
-                                Color::LightYellow,
+                            format!(
+                                "[HAUL] -> {} (d:Sail | Top up {topup} first | do not sell here)",
+                                haul_dest.port_label
                             )
                         } else {
-                            (
-                                format!(
-                                    "[HAUL] -> {} (d:Sail | do not sell here)",
-                                    haul_dest.port_label
-                                ),
-                                Color::Green,
+                            format!(
+                                "[HAUL] -> {} {} (d:Sail | do not sell here)",
+                                haul_dest.port_label,
+                                preflight_tag(true)
                             )
                         };
                         lines.push(Line::from(Span::styled(
                             truncate_str(&haul_msg, inner_w),
-                            Style::default().fg(haul_col).add_modifier(Modifier::BOLD),
+                            PREFLIGHT_STYLE,
                         )));
                         if let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
                             && !self.asks.iter().any(|a| self.is_restock_ask(a))
@@ -15524,13 +15518,15 @@ mod tests {
             }),
         );
 
-        let render_trade = |st: &mut PortWalkState| -> String {
+        let draw_trade = |st: &mut PortWalkState| {
             st.drawer = Some(PortDrawerKind::Trade);
             let backend = TestBackend::new(120, 24);
             let mut term = Terminal::new(backend).expect("terminal");
             term.draw(|f| st.draw_drawer_box(f, f.area(), true))
                 .expect("draw");
-            let buf = term.backend().buffer();
+            term.backend().buffer().clone()
+        };
+        let text = |buf: &ratatui::buffer::Buffer| -> String {
             (0..buf.area.height)
                 .map(|y| {
                     (0..buf.area.width)
@@ -15541,12 +15537,23 @@ mod tests {
                 .join("\n")
         };
 
-        let ceres_txt = render_trade(&mut st);
+        let ceres_txt = text(&draw_trade(&mut st));
         assert!(
             ceres_txt.contains(
                 "[HAUL] -> Stickney Yards (d:Sail | Top up Stores first | do not sell here)"
             ),
             "expected cross-port haul guard with missing stores reminder:\n{ceres_txt}"
+        );
+
+        // Any stores above zero send the captain to the plan, and never in green
+        st.stowage.stores_days = 1;
+        let stocked = draw_trade(&mut st);
+        super::super::quests::assert_preflight_never_green(&stocked);
+        let stocked_txt = text(&stocked);
+        assert!(
+            stocked_txt
+                .contains("[HAUL] -> Stickney Yards [RUN +SHIP/PLAN] (d:Sail | do not sell here)"),
+            "expected the haul guard to send a stocked ship to its plan:\n{stocked_txt}"
         );
 
         // Pressing `d` switches to Sailing drawer with Stickney Yards selected
@@ -15556,7 +15563,7 @@ mod tests {
 
         // Once docked at Stickney Yards, haul guard clears
         st.current_venue = Some("stickney".into());
-        let stickney_txt = render_trade(&mut st);
+        let stickney_txt = text(&draw_trade(&mut st));
         assert!(
             !stickney_txt.contains("do not sell here"),
             "haul guard should clear at destination port:\n{stickney_txt}"
