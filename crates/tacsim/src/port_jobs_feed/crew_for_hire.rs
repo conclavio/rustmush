@@ -15,6 +15,7 @@ use crate::port_feed_wire::{NO_CAP, capped, marked, merged, principal_json};
 pub(super) fn build_crew_for_hire_json(hook: &HookReadContext<'_>, actor: ObjId) -> Value {
     let w = hook.world();
     let (offers, dark) = offers_to(hook, actor);
+    let allowed = wages::hiring_gate(w, actor);
     let list = capped(offers, NO_CAP, |offer| {
         let wage = wages::daily_wage(w, &offer.terms);
         let payee = wages::payee(w, &offer.terms)
@@ -28,8 +29,7 @@ pub(super) fn build_crew_for_hire_json(hook: &HookReadContext<'_>, actor: ObjId)
             "payee": payee,
             "terms_hash": offer.terms_hash.to_hex(),
         });
-        let hire = wages::hiring_allowed(w, actor, &offer.terms);
-        merged(row, gate_json("hire", Some(hire)))
+        merged(row, gate_json("hire", Some(allowed(&offer.terms))))
     });
     marked(list, dark)
 }

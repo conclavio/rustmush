@@ -27,6 +27,7 @@
 //!
 //! `tick` keeps every wage in step with the contracts on each port fire.
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mush_core::{Attr, AttrFlags, Ctx, ObjId, ObjKind, World};
@@ -95,10 +96,21 @@ pub(crate) fn hiring_allowed(
     employer: ObjId,
     terms: &HireTerms,
 ) -> Result<(), &'static str> {
-    if payee(w, terms).is_none() {
-        return Ok(());
+    hiring_gate(w, employer)(terms)
+}
+
+/// [`hiring_allowed`] for a list of offers. It reads what `employer` owes once, and not for each.
+pub(crate) fn hiring_gate(
+    w: &World,
+    employer: ObjId,
+) -> impl Fn(&HireTerms) -> Result<(), &'static str> {
+    let standing = LazyCell::new(move || hiring_standing(w, employer));
+    move |terms| {
+        if payee(w, terms).is_none() {
+            return Ok(());
+        }
+        *standing
     }
-    hiring_standing(w, employer)
 }
 
 fn hiring_standing(w: &World, employer: ObjId) -> Result<(), &'static str> {

@@ -7877,7 +7877,7 @@ pub fn job_bond(fee: Amount) -> Option<Amount> {
 fn job_budget_spent(store: &EconomyStore, principal: &PrincipalId) -> bool {
     store
         .snapshot()
-        .contracts()
+        .live_contracts()
         .filter(|c| {
             c.state.is_live() && job_shape(c).is_some() && c.consent.parties.contains(principal)
         })
