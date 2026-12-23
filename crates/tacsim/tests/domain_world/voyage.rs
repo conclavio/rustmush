@@ -1626,7 +1626,8 @@ fn feed_undock_refusal(rig: &mut Rig, who: ObjId) -> Option<String> {
     why
 }
 
-/// B-540: where `port.fleet` says the reader's one ship is, and whether it shows a passage.
+/// B-540: where `port.fleet` says the reader's one ship is, and whether it shows a passage. Its line
+/// for people names one only then.
 fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     let frame = support::pull_feed(
         &mut rig.tw,
@@ -1636,7 +1637,10 @@ fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     );
     let row = &frame["hulls"]["rows"][0];
     let berth = row["berth"].as_str().expect("a word").to_owned();
-    (berth, row["voyage"]["passage"].is_object())
+    let passage = row["voyage"]["passage"].is_object();
+    let line = row["status_line"].as_str().expect("a line");
+    assert_eq!(line.contains(", leg "), passage, "{row}");
+    (berth, passage)
 }
 
 /// B-541: the port where each step of the reader's plan will run, as `port.fleet` has it.

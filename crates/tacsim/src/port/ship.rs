@@ -700,10 +700,13 @@ pub fn status_line(w: &World, view: &HullView<'_>) -> String {
         .replace("{mark}", &view.row.mark)
 }
 
-/// `+ship`'s first line (doc 18 §2 step 5's form; L19). `port.fleet` sends it too.
+/// `+ship`'s first line (doc 18 §2 step 5's form; L19). `port.fleet` sends it too. Off the lanes it
+/// names no passage: hers is only paused, and its arrival moves back with the clock (B-540).
 pub(crate) fn ship_line(w: &World, view: &HullView<'_>) -> String {
     // Doc 18 cut IC9: departing and under way read the passage.
-    if let Some(passage) = crate::port::voyage::passage_of(w, view.hull()) {
+    if let Some(passage) = crate::port::voyage::passage_of(w, view.hull())
+        && !off_the_lanes(w, view.hull())
+    {
         return crate::port::voyage::ship_passage_line(w, &passage)
             .replace("{name}", &name_of(w, view.hull()))
             .replace("{class}", view.class_word());

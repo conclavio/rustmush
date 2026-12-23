@@ -122,8 +122,9 @@ and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/
 `/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
 is aboard, whichever that is. `hull_refused_text` is null, or a line that says why `hulls` has no row for
 the `hull_id` that was asked for. The line is the same when there is no such ship and when the player may
-not see her. A ship whose record cannot be read is marked in `hulls` instead
-([see below](#null-absent-and-unreadable)).
+not see her. When the record of a yard-built ship cannot be read, a player who would have her in the list
+gets the mark in `hulls` instead ([see below](#null-absent-and-unreadable)). Any other ship is listed in
+the map of a port, and when that map cannot be read the line comes for her too.
 
 ## A ship and her crew
 
@@ -142,8 +143,8 @@ not refuse there. They edit or launch that other ship, so send none for this row
   `voyage.passage` is null, because she is on no passage, and `voyage.departed` is the one she last left
   on.
 - **`aboard`**: whether the reader is aboard her.
-- **`status_line`** is the first line of `+ship`, for people. In free flight that line still names the
-  passage she left, so show `berth` then.
+- **`status_line`** is the first line of `+ship`, for people. In free flight it says only that she is
+  under way.
 - **`may_trade_hold`**: whether the reader may buy and sell from her hold, by `+market` or by a step of
   a plan. A pilot of an organization's ship may fly her without it.
 - **`berth_arrears`** is what is owed for her berths at every port. It is null for a reader who is not
@@ -154,7 +155,8 @@ not refuse there. They edit or launch that other ship, so send none for this row
   the steps after the next `depart` have one. `due_utc` is on the next step alone, and only when
   that step is a departure: it is what `+ship/orders` prints after "Next due", so it is null while the plan
   is paused or held and while the step is in flight. A `due_utc` that is not after `now_utc` is due now.
-  `departs_utc` of the plan is the hour that `status_line` names, so it is null when she is not docked.
+  `departs_utc` of the plan is the hour that `status_line` names, so it is null when she is neither docked
+  nor settled.
 - **`fare_reserved`, `paid`** in a row of `passengers`: whether the traveler's fare is held for the passage,
   and whether it was paid to the captain. A booking is `"booked"` before the fare is held, and
   `"delivered"` before it is paid. When a passage is canceled the fare goes back, and `paid` stays false.
