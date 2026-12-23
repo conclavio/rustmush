@@ -5225,7 +5225,9 @@ wanted later, send one row per line that names no recipient.
   `bid_take`, divides the available money by the price. Workaround: `+market/sell <listing>` shows
   what a bid would really take. Checked by reading. **Fix:** Work out the units a buyer can pay for
   as `bid_take` does, from available money or escrow divided by price and capped at the quantity.
-  Share one account's money across all of its bids.
+  Share one account's money across all of its bids. **Left:** Each bid still counts the whole account,
+  which is true for any one sale. The web's trade window words the figure as "wants 1 t", and "wants
+  0 t" for a buyer with no money.
   [port_finance_feed.rs:488](../../crates/tacsim/src/port_finance_feed.rs#L488),
   [commands.rs:460](../../crates/mush-market/src/commands.rs#L460),
   [trade.rs:2635](../../crates/mush-market/src/trade.rs#L2635)
