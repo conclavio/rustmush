@@ -638,7 +638,7 @@ fn depth(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             market = MarketId::new(rest);
         }
     }
-    let hidden = api::hidden_seller_orgs(ctx);
+    let hidden = api::hidden_seller_orgs(ctx.w);
     // Doc 18 §4.3 (cut IC7): with no `market=` word, the venue of the room the actor
     // stands in comes first, when a composition's presence gate names one — the same
     // answer for everyone in that room, so the projection stays viewer-free.

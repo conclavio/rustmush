@@ -154,8 +154,8 @@ pub fn account_instrument(ctx: &Ctx<'_>, account: AccountId) -> Option<Instrumen
 /// fires; the walk is bounded by `MAX_LISTINGS` + `MAX_QUOTES`, which are already the
 /// load caps.
 #[must_use]
-pub fn hidden_seller_orgs(ctx: &Ctx<'_>) -> Vec<OrgId> {
-    let Some(store) = ctx.w.module_state::<MarketStore>() else {
+pub fn hidden_seller_orgs(w: &World) -> Vec<OrgId> {
+    let Some(store) = w.module_state::<MarketStore>() else {
         return Vec::new();
     };
     let sellers: std::collections::BTreeSet<OrgId> = store
@@ -176,7 +176,7 @@ pub fn hidden_seller_orgs(ctx: &Ctx<'_>) -> Vec<OrgId> {
         .collect();
     sellers
         .into_iter()
-        .filter(|org| is_hidden_org(ctx.w, *org))
+        .filter(|org| is_hidden_org(w, *org))
         .collect()
 }
 
@@ -1262,6 +1262,31 @@ pub(crate) fn retry_withdrawn_release(ctx: &mut Ctx<'_>, id: ListingId) -> Resul
     Ok(())
 }
 
+/// **Whether `actor` may take `listing`'s goods back out of it**: they may take from where the
+/// goods lie, and no sale of them is under way. A listing that holds no lot has none to take.
+///
+/// # Errors
+///
+/// [`MarketError`]; render it with [`refuse_market`].
+pub(crate) fn may_release_lot(
+    w: &World,
+    actor: ObjId,
+    listing: &Listing,
+) -> Result<(), MarketError> {
+    let Some((endpoint, _, _)) = listing.source.lot() else {
+        return Ok(());
+    };
+    if !mush_inventory::may_take(w, actor, endpoint) {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    }
+    if crate::lot::sale_in_force(w, listing.id) {
+        return Err(MarketError::bad(
+            "That listing's stock is sold and on its way; it cannot be withdrawn.",
+        ));
+    }
+    Ok(())
+}
+
 /// Take a listing down.
 ///
 /// # Errors
@@ -1275,18 +1300,11 @@ pub fn withdraw_listing(ctx: &mut Ctx<'_>, id: ListingId) -> Result<(), MarketEr
     else {
         return retry_withdrawn_release(ctx, id);
     };
-    if let Some((endpoint, _, _)) = listing.source.lot() {
-        // P2-MOD-29: custody and authoritative-queue prechecks run BEFORE any state
-        // mutation so an actor who cannot take from the endpoint (or whose submission
-        // would collide/drop) never deletes the listing into an unreleasable state.
-        if !mush_inventory::may_take(ctx.w, ctx.actor, endpoint) {
-            return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-        }
-        if crate::lot::sale_in_force(ctx.w, id) {
-            return Err(MarketError::bad(
-                "That listing's stock is sold and on its way; it cannot be withdrawn.",
-            ));
-        }
+    // P2-MOD-29: custody and authoritative-queue prechecks run BEFORE any state
+    // mutation so an actor who cannot take from the endpoint (or whose submission
+    // would collide/drop) never deletes the listing into an unreleasable state.
+    may_release_lot(ctx.w, ctx.actor, &listing)?;
+    if listing.source.lot().is_some() {
         if ctx.authoritative_pending(ctx.actor) {
             return Err(MarketError::bad(crate::seller::POST_BUSY));
         }
