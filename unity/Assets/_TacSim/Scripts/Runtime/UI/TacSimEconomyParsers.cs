@@ -18336,11 +18336,14 @@ namespace TacSim.UI
 
                 long unitCraft = TacSimTradeAndShipState.RoundHalfUp((double)inCost / Math.Max(1, sp.OutQty));
                 long retail = sp.RetailRefMinor;
-                long buyback = sp.HasBuyback
-                    ? TacSimTradeAndShipState.RoundHalfUp(retail * 0.6)
-                    : TacSimTradeAndShipState.RoundHalfUp(retail * 0.5);
+                // No port buys a core module.
+                long buyback = 0L;
+                int sellable = 0;
+                long batchSale = sp.HasBuyback
+                    ? PortPartSaleMinor(trade, sp.OutPart, TacSimTradeAndShipState.RoundHalfUp(retail * 0.6), sp.OutQty, out buyback, out sellable)
+                    : 0L;
                 long batchRetailMargin = retail * sp.OutQty - inCost;
-                long batchBuybackMargin = buyback * sp.OutQty - inCost;
+                long batchBuybackMargin = batchSale - inCost;
                 long perWu = TacSimTradeAndShipState.RoundHalfUp((double)batchBuybackMargin / Math.Max(1, sp.Wu));
 
                 plan.Rows.Add(new ModuleCraftVsBuyRow
@@ -18355,6 +18358,7 @@ namespace TacSim.UI
                     UnitCraftCostMinor = unitCraft,
                     RetailPartValueMinor = retail,
                     DockmasterBuybackUnitMinor = buyback,
+                    SellableQty = sellable,
                     BatchRetailMarginMinor = batchRetailMargin,
                     BatchBuybackMarginMinor = batchBuybackMargin,
                     MarginPerWuMinor = perWu,
@@ -18387,17 +18391,20 @@ namespace TacSim.UI
             plan.TopBuybackModule = topMod;
             plan.TopCraftableNow = topCraft;
 
+            string Sells(ModuleCraftVsBuyRow r) =>
+                $"The Dockmaster buys {r.SellableQty} of {r.OutputQty} now{(r.SellableQty < r.OutputQty ? ", then 1 an IC day" : string.Empty)}.";
+
             if (topCraft != null)
             {
                 plan.Status = "inputs_ready";
                 plan.StatusLabel = $"{topCraft.RecipeId} ({FormatMinorCreditsCompact(topCraft.MarginPerWuMinor)}/WU {BeforeWorksFee})";
-                plan.AdvisoryNote = $"The inputs of {topCraft.Label} are here: {FormatMinorCreditsCompact(topCraft.InputCostMinor)} -> Dockmaster floor {FormatMinorCreditsCompact(topCraft.DockmasterBuybackUnitMinor * topCraft.OutputQty)}, a difference of {FormatMinorCreditsCompact(topCraft.BatchBuybackMarginMinor)} {BeforeWorksFee}. The quote has the fee.";
+                plan.AdvisoryNote = $"The inputs of {topCraft.Label} are here: {FormatMinorCreditsCompact(topCraft.InputCostMinor)} -> Dockmaster floor {FormatMinorCreditsCompact(topCraft.BatchBuybackMarginMinor + topCraft.InputCostMinor)}, a difference of {FormatMinorCreditsCompact(topCraft.BatchBuybackMarginMinor)} {BeforeWorksFee}. {Sells(topCraft)} The quote has the fee.";
             }
             else if (topMod != null)
             {
                 plan.Status = "buy_inputs";
                 plan.StatusLabel = $"Top {topMod.RecipeId} ({FormatMinorCreditsCompact(topMod.MarginPerWuMinor)}/WU {BeforeWorksFee})";
-                plan.AdvisoryNote = $"Highest-yield refit part: {topMod.Label} ({FormatMinorCreditsCompact(topMod.UnitCraftCostMinor)}/ea of inputs vs {FormatMinorCreditsCompact(topMod.RetailPartValueMinor)} retail, {FormatMinorCreditsCompact(topMod.MarginPerWuMinor)}/WU at Dockmaster floor {BeforeWorksFee}). The quote has the fee.";
+                plan.AdvisoryNote = $"Highest-yield refit part: {topMod.Label} ({FormatMinorCreditsCompact(topMod.UnitCraftCostMinor)}/ea of inputs vs {FormatMinorCreditsCompact(topMod.RetailPartValueMinor)} retail, {FormatMinorCreditsCompact(topMod.MarginPerWuMinor)}/WU at Dockmaster floor {BeforeWorksFee}). {Sells(topMod)} The quote has the fee.";
             }
             else
             {
@@ -18788,42 +18795,37 @@ namespace TacSim.UI
             return plan;
         }
 
-        public const long MarketListingFeePermille = 10L;
         public const long MarketSaleCutPermille = 30L;
         public const long MarketLevyPermille = 10L;
 
-        private static long CalcNetBidProceedsMinor(long unitBidMinor, int qty, long refMinor, int coopSharePermille)
-        {
-            long gross = unitBidMinor * qty;
-            if (coopSharePermille <= 0 || unitBidMinor <= refMinor) return gross;
-            long marginTotal = (unitBidMinor - refMinor) * qty;
-            long share = (marginTotal * coopSharePermille) / 1000L;
-            return Math.Max(0L, gross - share);
-        }
+        /// <summary>
+        /// The Co-op's part of a sale at <paramref name="unitMinor"/>. It takes a share of the <paramref name="sharedQty"/>
+        /// that lies in its own ship's hold (53a B-235).
+        /// </summary>
+        private static long CoopShareMinor(long unitMinor, int sharedQty, long refMinor, int coopSharePermille) =>
+            (Math.Max(0L, unitMinor - refMinor) * sharedQty * coopSharePermille) / 1000L;
 
-        private static long CalcNetPersonalAskProceedsMinor(long unitAskMinor, int qty, long refMinor, int coopSharePermille)
+        private static long CalcNetPersonalAskProceedsMinor(long unitAskMinor, int qty, int sharedQty, long refMinor, int coopSharePermille)
         {
             long gross = unitAskMinor * qty;
-            long listingFee = (gross * MarketListingFeePermille) / 1000L;
+            long listingFee = TacSimTradeAndShipState.PersonalListingFeeMinor(gross);
             long saleCut = (gross * MarketSaleCutPermille) / 1000L;
             long levy = (gross * MarketLevyPermille) / 1000L;
-            long coopShare = (coopSharePermille > 0 && unitAskMinor > refMinor)
-                ? ((unitAskMinor - refMinor) * qty * coopSharePermille) / 1000L
-                : 0L;
+            long coopShare = CoopShareMinor(unitAskMinor, sharedQty, refMinor, coopSharePermille);
             return Math.Max(0L, gross - listingFee - saleCut - levy - coopShare);
         }
 
-        private static long SolveBreakEvenAskUnitMinor(long targetNetTotalMinor, int qty, long refMinor, int coopSharePermille)
+        private static long SolveBreakEvenAskUnitMinor(long targetNetTotalMinor, int qty, int sharedQty, long refMinor, int coopSharePermille)
         {
             if (targetNetTotalMinor <= 0L || qty <= 0) return 100L;
             long lo = Math.Max(1L, targetNetTotalMinor / qty);
             long hi = Math.Max(lo + 100L, ((targetNetTotalMinor * 2L) / qty) + 1000L);
-            while (CalcNetPersonalAskProceedsMinor(hi, qty, refMinor, coopSharePermille) < targetNetTotalMinor && hi < 1000000000L)
+            while (CalcNetPersonalAskProceedsMinor(hi, qty, sharedQty, refMinor, coopSharePermille) < targetNetTotalMinor && hi < 1000000000L)
                 hi *= 2L;
             while (lo < hi)
             {
                 long mid = lo + ((hi - lo) / 2L);
-                if (CalcNetPersonalAskProceedsMinor(mid, qty, refMinor, coopSharePermille) >= targetNetTotalMinor)
+                if (CalcNetPersonalAskProceedsMinor(mid, qty, sharedQty, refMinor, coopSharePermille) >= targetNetTotalMinor)
                     hi = mid;
                 else
                     lo = mid + 1L;
@@ -18835,7 +18837,7 @@ namespace TacSim.UI
             TacSimTradeAndShipState trade,
             ParsedCoopStatement coopStatement = null)
         {
-            int sharePermille = (coopStatement != null && coopStatement.HasStatement &&
+            int sharePermille = (trade != null && trade.ShipHoldCharterLocked && coopStatement != null && coopStatement.HasStatement &&
                                  string.Equals(coopStatement.CharterStatus, "in_force", StringComparison.OrdinalIgnoreCase) &&
                                  coopStatement.SharePermille > 0)
                 ? coopStatement.SharePermille
@@ -18843,6 +18845,7 @@ namespace TacSim.UI
             var plan = new BidVsAskNetProceedsPlan { CoopSharePermille = sharePermille };
 
             var held = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var inCoopHold = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             if (trade?.CargoLots != null)
             {
                 for (int i = 0; i < trade.CargoLots.Count; i++)
@@ -18851,7 +18854,10 @@ namespace TacSim.UI
                     string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
                     if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
                     if (!string.IsNullOrEmpty(s) && s != "propellant" && s != "provisions" && c.Quantity > 0)
+                    {
                         held[s] = held.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                        if (sharePermille > 0) inCoopHold[s] = held[s];
+                    }
                 }
             }
             if (trade?.PortLockerItems != null)
@@ -18899,14 +18905,14 @@ namespace TacSim.UI
                 long? localBid = localBidMap.TryGetValue(slug, out long lb) ? (long?)lb : null;
                 long? localAsk = localAskMap.TryGetValue(slug, out long la) ? (long?)la : null;
                 // Only the Co-op's share is reckoned from the reference price.
-                long? knownRef = RefPriceMinor(slug);
-                if (!knownRef.HasValue && sharePermille > 0) continue;
-                long refMinor = knownRef ?? 0L;
+                int sharedQty = inCoopHold.TryGetValue(slug, out int sq) ? sq : 0;
+                long refMinor = trade.ResolveGoodReferencePriceMinor(slug);
+                if (refMinor <= 0L && sharedQty > 0) continue;
                 long? sugAsk = localAsk.HasValue ? (long?)Math.Max(100L, localAsk.Value - 100L) : null;
 
                 if (!localBid.HasValue)
                 {
-                    long netAsk = sugAsk.HasValue ? CalcNetPersonalAskProceedsMinor(sugAsk.Value, qty, refMinor, sharePermille) : 0L;
+                    long netAsk = sugAsk.HasValue ? CalcNetPersonalAskProceedsMinor(sugAsk.Value, qty, sharedQty, refMinor, sharePermille) : 0L;
                     plan.Rows.Add(new BidVsAskNetProceedsRow
                     {
                         GoodSlug = slug,
@@ -18925,9 +18931,9 @@ namespace TacSim.UI
                     continue;
                 }
 
-                long netBid = CalcNetBidProceedsMinor(localBid.Value, qty, refMinor, sharePermille);
-                long beAsk = SolveBreakEvenAskUnitMinor(netBid, qty, refMinor, sharePermille);
-                long netSug = sugAsk.HasValue ? CalcNetPersonalAskProceedsMinor(sugAsk.Value, qty, refMinor, sharePermille) : 0L;
+                long netBid = localBid.Value * qty - CoopShareMinor(localBid.Value, sharedQty, refMinor, sharePermille);
+                long beAsk = SolveBreakEvenAskUnitMinor(netBid, qty, sharedQty, refMinor, sharePermille);
+                long netSug = sugAsk.HasValue ? CalcNetPersonalAskProceedsMinor(sugAsk.Value, qty, sharedQty, refMinor, sharePermille) : 0L;
                 long extra = sugAsk.HasValue ? netSug - netBid : 0L;
 
                 string dec = "hit_bid_now";
@@ -19950,7 +19956,8 @@ namespace TacSim.UI
                 var spec = WavePROrbitalClusters[i];
                 var oreBid = ResolveGoodBestBidMinorWithRef(trade, spec.BestOreSlug, OrbitalDrayPHoldTonnes);
                 long bidMinor = oreBid.BidMinor;
-                long fullHoldGross = Math.Min(OrbitalDrayPHoldTonnes, oreBid.BidQty) * bidMinor;
+                int? bidTakes = oreBid.IsLive ? Math.Min(OrbitalDrayPHoldTonnes, oreBid.BidQty) : (int?)null;
+                long fullHoldGross = (bidTakes ?? 0) * bidMinor;
                 long crPerIcHr = (fullHoldGross * 60L) / Math.Max(1, laserMins);
                 int heatClaimed = OrbitalLaserBaseHeat;
                 int heatUnclaimed = spec.Zone == "Frontier" ? OrbitalLaserBaseHeat + OrbitalFrontierBloomHeat : OrbitalLaserBaseHeat;
@@ -19971,6 +19978,7 @@ namespace TacSim.UI
                     HeatPerCycleClaimed = heatClaimed,
                     HeatPerCycleUnclaimed = heatUnclaimed,
                     HoldCapacityTonnes = OrbitalDrayPHoldTonnes,
+                    BidTakesTonnes = bidTakes,
                     LaserCyclesToFill = laserCycles,
                     LaserIcMinutesToFill = laserMins,
                     FullHoldGrossMinor = fullHoldGross,
@@ -20003,17 +20011,21 @@ namespace TacSim.UI
             var topTarget = bestStrat ?? safestCore;
             plan.TopAutopilotCommand = topTarget != null ? topTarget.AutopilotCommand : "+helm/autopilot ceres_halo";
 
+            string orePrice = $"{(topTarget?.BidTakesTonnes == null ? "reference price " : string.Empty)}{FormatMinorCreditsCompact(topTarget?.BestOreBidMinor ?? 60000L)}/t";
+            string oreSale = topTarget?.BidTakesTonnes != null
+                ? $"the best bid takes {topTarget.BidTakesTonnes} t for {FormatMinorCreditsCompact(topTarget.FullHoldGrossMinor)}"
+                : $"no bid in view, {orePrice}";
             if (isProspector)
             {
                 plan.Status = "prospector_ready";
                 plan.StatusLabel = $"Dray-P Ready ({OrbitalDrayPHoldTonnes}t · {OrbitalMaxCollectorDrones} Drones)";
-                plan.AdvisoryNote = $"Best open M-TYPE target: {(topTarget?.Label ?? "Kirkwood 3:1 Gap")} Rock B ({FormatMinorCreditsCompact(topTarget?.FullHoldGrossMinor ?? 0L)} / 86t hold in {laserCycles} laser cycles; stake before mining to avoid +{OrbitalFrontierBloomHeat} frontier bloom heat). Safe Core option: Ceres Halo (+6 heat, commons).";
+                plan.AdvisoryNote = $"Best open M-TYPE target: {(topTarget?.Label ?? "Kirkwood 3:1 Gap")} Rock B ({oreSale}; {laserCycles} laser cycles fill the 86t hold; stake before mining to avoid +{OrbitalFrontierBloomHeat} frontier bloom heat). Name the ore, as in +mine/laser B strategic: without a name the laser cuts metal ore. Safe Core option: Ceres Halo (+6 heat, commons).";
             }
             else
             {
                 plan.Status = "need_dray_p_refit";
                 plan.StatusLabel = "Refit to Dray-P for Ore";
-                plan.AdvisoryNote = $"Standard Dray holds reject raw stow.ore — refit to Dray-P (86t ore hold, 4 collector drones) to mine {(topTarget?.Label ?? "Kirkwood 3:1 Gap")} M-TYPE strategic ore ({FormatMinorCreditsCompact(topTarget?.BestOreBidMinor ?? 60000L)}/t) or Ceres Halo commons.";
+                plan.AdvisoryNote = $"Standard Dray holds reject raw stow.ore — refit to Dray-P (86t ore hold, 4 collector drones) to mine {(topTarget?.Label ?? "Kirkwood 3:1 Gap")} M-TYPE strategic ore ({orePrice}) or Ceres Halo commons.";
             }
 
             return plan;
@@ -26601,7 +26613,10 @@ namespace TacSim.UI
         public long InputCostMinor;
         public long UnitCraftCostMinor;
         public long RetailPartValueMinor;
+        /// <summary>0 for a core module, which no port buys.</summary>
         public long DockmasterBuybackUnitMinor;
+        /// <summary>How many of the batch the port buys now. The rest sell at 1 an IC day (53a B-236).</summary>
+        public int SellableQty;
         public long BatchRetailMarginMinor;
         public long BatchBuybackMarginMinor;
         public long MarginPerWuMinor;
@@ -26919,6 +26934,8 @@ namespace TacSim.UI
         public int HeatPerCycleClaimed = 6;
         public int HeatPerCycleUnclaimed = 6;
         public int HoldCapacityTonnes = 86;
+        /// <summary>How much of a hold the best bid takes, or null when no bid is in view (53a B-238).</summary>
+        public int? BidTakesTonnes;
         public int LaserCyclesToFill = 22;
         public int LaserIcMinutesToFill = 22;
         public long FullHoldGrossMinor;

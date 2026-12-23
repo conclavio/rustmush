@@ -13,9 +13,11 @@ import {
   formatVaultMoveCommand,
   goodCodeNamed,
   lastVenueIn,
+  personalListingFeeMinor,
   priceFromBook,
   quotedBid,
   resolveCanonicalVenuePortId,
+  resolveGoodReferencePriceMinor,
   sellableUnits,
   venueNamed,
   type GoodItemDef,
@@ -13450,6 +13452,8 @@ export interface TradeAnalyzerCargoLike {
   movableQty?: number;
   unitMassKg?: number;
   unitVolumeL?: number;
+  /** The price that the Co-op's share is reckoned from, where the server sends one. */
+  referenceMinor?: number;
 }
 
 export interface TradeAnalyzerSnapshotLike {
@@ -13471,6 +13475,8 @@ export interface TradeAnalyzerSnapshotLike {
   bids?: readonly TradeAnalyzerListingLike[];
   stowage?: {
     vaultId?: number | null;
+    /** The ship is the Co-op's, so a sale from her hold pays its share. */
+    charterLocked?: boolean;
     cargoKg?: number;
     cargoMaxKg?: number;
     cargoL?: number;
@@ -21221,7 +21227,7 @@ interface ModuleCraftSpec {
   outputPartId: string;
   outputQty: number;
   retailRefMinor: number; // verbatim goods.json reference_major * 100
-  hasDockmasterBuyback: boolean; // ceres_phobos.json:2868-2880 buys weapons/sensors/plants at 60% ref
+  hasDockmasterBuyback: boolean; // ceres_phobos.json:2868-2880 buys weapons/sensors/plants at 60% ref, and no core
 }
 
 const MODULE_CRAFT_SPECS: readonly ModuleCraftSpec[] = [
@@ -21253,7 +21259,10 @@ export interface ModuleCraftVsBuyRow {
   inputCostMinor: number;
   unitCraftCostMinor: number;
   retailPartValueMinor: number;
+  /** 0 for a core module, which no port buys. */
   dockmasterBuybackUnitMinor: number;
+  /** How many of the batch the port buys now. The rest sell at 1 an IC day (53a B-236). */
+  sellableQty: number;
   batchRetailMarginMinor: number;
   batchBuybackMarginMinor: number;
   marginPerWuMinor: number;
@@ -21297,11 +21306,11 @@ export function buildModuleCraftVsBuyAdvisor(
     const stowedCraftableBatches = Number.isFinite(craftable) ? Math.max(0, craftable) : 0;
     const unitCraftCostMinor = Math.round(inputCostMinor / Math.max(1, sp.outputQty));
     const retailPartValueMinor = sp.retailRefMinor;
-    const dockmasterBuybackUnitMinor = sp.hasDockmasterBuyback
-      ? Math.round(retailPartValueMinor * 0.6)
-      : Math.round(retailPartValueMinor * 0.5);
+    const sale = sp.hasDockmasterBuyback
+      ? portPartSale(trade, sp.outputPartId, Math.round(retailPartValueMinor * 0.6), sp.outputQty)
+      : { buybackUnitMinor: 0, sellableQty: 0, batchBuybackMinor: 0 };
     const batchRetailMarginMinor = retailPartValueMinor * sp.outputQty - inputCostMinor;
-    const batchBuybackMarginMinor = dockmasterBuybackUnitMinor * sp.outputQty - inputCostMinor;
+    const batchBuybackMarginMinor = sale.batchBuybackMinor - inputCostMinor;
     const marginPerWuMinor = Math.round(batchBuybackMarginMinor / Math.max(1, sp.workUnits));
 
     rows.push({
@@ -21314,7 +21323,8 @@ export function buildModuleCraftVsBuyAdvisor(
       inputCostMinor,
       unitCraftCostMinor,
       retailPartValueMinor,
-      dockmasterBuybackUnitMinor,
+      dockmasterBuybackUnitMinor: sale.buybackUnitMinor,
+      sellableQty: sale.sellableQty,
       batchRetailMarginMinor,
       batchBuybackMarginMinor,
       marginPerWuMinor,
@@ -21333,6 +21343,9 @@ export function buildModuleCraftVsBuyAdvisor(
   const topCraftableNow =
     rows.find((r) => r.batchBuybackMarginMinor > 0 && r.stowedCraftableBatches > 0) ?? null;
 
+  const sells = (r: ModuleCraftVsBuyRow): string =>
+    `The Dockmaster buys ${r.sellableQty} of ${r.outputQty} now${r.sellableQty < r.outputQty ? ", then 1 an IC day" : ""}.`;
+
   let status: ModuleCraftVsBuyPlan["status"] = "none";
   let statusLabel = "No Margin";
   let advisoryNote = "Check raw materials to craft weapon, sensor, plant, or core refit modules.";
@@ -21340,11 +21353,11 @@ export function buildModuleCraftVsBuyAdvisor(
   if (topCraftableNow) {
     status = "inputs_ready";
     statusLabel = `${topCraftableNow.recipeId} (${formatMinorCreditsCompact(topCraftableNow.marginPerWuMinor)}/WU ${BEFORE_WORKS_FEE})`;
-    advisoryNote = `The inputs of ${topCraftableNow.label} are here: ${formatMinorCreditsCompact(topCraftableNow.inputCostMinor)} -> Dockmaster floor ${formatMinorCreditsCompact(topCraftableNow.dockmasterBuybackUnitMinor * topCraftableNow.outputQty)}, a difference of ${formatMinorCreditsCompact(topCraftableNow.batchBuybackMarginMinor)} ${BEFORE_WORKS_FEE}. The quote has the fee.`;
+    advisoryNote = `The inputs of ${topCraftableNow.label} are here: ${formatMinorCreditsCompact(topCraftableNow.inputCostMinor)} -> Dockmaster floor ${formatMinorCreditsCompact(topCraftableNow.batchBuybackMarginMinor + topCraftableNow.inputCostMinor)}, a difference of ${formatMinorCreditsCompact(topCraftableNow.batchBuybackMarginMinor)} ${BEFORE_WORKS_FEE}. ${sells(topCraftableNow)} The quote has the fee.`;
   } else if (topBuybackModule) {
     status = "buy_inputs";
     statusLabel = `Top ${topBuybackModule.recipeId} (${formatMinorCreditsCompact(topBuybackModule.marginPerWuMinor)}/WU ${BEFORE_WORKS_FEE})`;
-    advisoryNote = `Highest-yield refit part: ${topBuybackModule.label} (${formatMinorCreditsCompact(topBuybackModule.unitCraftCostMinor)}/ea of inputs vs ${formatMinorCreditsCompact(topBuybackModule.retailPartValueMinor)} retail, ${formatMinorCreditsCompact(topBuybackModule.marginPerWuMinor)}/WU at Dockmaster floor ${BEFORE_WORKS_FEE}). The quote has the fee.`;
+    advisoryNote = `Highest-yield refit part: ${topBuybackModule.label} (${formatMinorCreditsCompact(topBuybackModule.unitCraftCostMinor)}/ea of inputs vs ${formatMinorCreditsCompact(topBuybackModule.retailPartValueMinor)} retail, ${formatMinorCreditsCompact(topBuybackModule.marginPerWuMinor)}/WU at Dockmaster floor ${BEFORE_WORKS_FEE}). ${sells(topBuybackModule)} The quote has the fee.`;
   }
 
   return {
@@ -21825,7 +21838,6 @@ export function buildRigLeaseVsBuildAdvisor(
 }
 
 /** Verbatim server fee constants (`crates/mush-market/src/fees.rs:29-33`). */
-export const MARKET_LISTING_FEE_PERMILLE = 10;
 export const MARKET_SALE_CUT_PERMILLE = 30;
 export const MARKET_LEVY_PERMILLE = 10;
 
@@ -21859,52 +21871,43 @@ export interface BidVsAskNetProceedsPlan {
   checkMineCommand: string;
 }
 
-function calcNetBidProceedsMinor(
-  unitBidMinor: number,
-  qty: number,
-  refMinor: number,
-  coopSharePermille: number,
-): number {
-  const gross = unitBidMinor * qty;
-  if (coopSharePermille <= 0 || unitBidMinor <= refMinor) return gross;
-  const marginTotal = (unitBidMinor - refMinor) * qty;
-  const share = Math.floor((marginTotal * coopSharePermille) / 1000);
-  return Math.max(0, gross - share);
+/** The Co-op's part of a sale at `unitMinor`. It takes a share of the `sharedQty` that lies in its own ship's hold (53a B-235). */
+function coopShareMinor(unitMinor: number, sharedQty: number, refMinor: number, coopSharePermille: number): number {
+  return Math.floor((Math.max(0, unitMinor - refMinor) * sharedQty * coopSharePermille) / 1000);
 }
 
 function calcNetPersonalAskProceedsMinor(
   unitAskMinor: number,
   qty: number,
+  sharedQty: number,
   refMinor: number,
   coopSharePermille: number,
 ): number {
   const gross = unitAskMinor * qty;
-  const listingFee = Math.floor((gross * MARKET_LISTING_FEE_PERMILLE) / 1000);
+  const listingFee = personalListingFeeMinor(gross);
   const saleCut = Math.floor((gross * MARKET_SALE_CUT_PERMILLE) / 1000);
   const levy = Math.floor((gross * MARKET_LEVY_PERMILLE) / 1000);
-  let coopShare = 0;
-  if (coopSharePermille > 0 && unitAskMinor > refMinor) {
-    coopShare = Math.floor(((unitAskMinor - refMinor) * qty * coopSharePermille) / 1000);
-  }
+  const coopShare = coopShareMinor(unitAskMinor, sharedQty, refMinor, coopSharePermille);
   return Math.max(0, gross - listingFee - saleCut - levy - coopShare);
 }
 
 function solveBreakEvenAskUnitMinor(
   targetNetTotalMinor: number,
   qty: number,
+  sharedQty: number,
   refMinor: number,
   coopSharePermille: number,
 ): number {
   if (targetNetTotalMinor <= 0 || qty <= 0) return 100;
   let lo = Math.max(1, Math.floor(targetNetTotalMinor / qty));
   let hi = Math.max(lo + 100, Math.ceil((targetNetTotalMinor * 2) / qty) + 1000);
-  while (calcNetPersonalAskProceedsMinor(hi, qty, refMinor, coopSharePermille) < targetNetTotalMinor) {
+  while (calcNetPersonalAskProceedsMinor(hi, qty, sharedQty, refMinor, coopSharePermille) < targetNetTotalMinor) {
     hi *= 2;
     if (hi > 1_000_000_000) break;
   }
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    if (calcNetPersonalAskProceedsMinor(mid, qty, refMinor, coopSharePermille) >= targetNetTotalMinor) {
+    if (calcNetPersonalAskProceedsMinor(mid, qty, sharedQty, refMinor, coopSharePermille) >= targetNetTotalMinor) {
       hi = mid;
     } else {
       lo = mid + 1;
@@ -21918,15 +21921,17 @@ export function buildBidVsAskNetProceedsAdvisor(
   coopStatement?: ParsedCoopStatement | null,
 ): BidVsAskNetProceedsPlan {
   const sharePermille =
-    coopStatement && coopStatement.hasStatement && coopStatement.charterStatus === "in_force" && coopStatement.sharePermille > 0
-      ? coopStatement.sharePermille
+    trade?.stowage?.charterLocked && coopStatement?.hasStatement && coopStatement.charterStatus === "in_force"
+      ? Math.max(0, coopStatement.sharePermille)
       : 0;
 
   const held = new Map<string, number>();
+  const inCoopHold = new Map<string, number>();
   for (const c of trade?.stowage?.cargoLines ?? []) {
     const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
     if (s && s !== "propellant" && s !== "provisions" && c.qty > 0) {
       held.set(s, (held.get(s) ?? 0) + Math.trunc(c.qty));
+      if (sharePermille > 0) inCoopHold.set(s, held.get(s)!);
     }
   }
   for (const c of trade?.locker?.items ?? []) {
@@ -21964,13 +21969,14 @@ export function buildBidVsAskNetProceedsAdvisor(
     const localBid = localBidMap.get(slug) ?? null;
     const localAsk = localAskMap.get(slug) ?? null;
     // Only the Co-op's share is reckoned from the reference price.
-    const refMinor = refPriceMinor(slug) ?? (sharePermille > 0 ? null : 0);
-    if (refMinor === null) continue;
+    const sharedQty = inCoopHold.get(slug) ?? 0;
+    const refMinor = resolveGoodReferencePriceMinor(slug, trade?.stowage);
+    if (refMinor <= 0 && sharedQty > 0) continue;
     const suggestedAsk = localAsk !== null ? Math.max(100, localAsk - 100) : null;
 
     if (localBid === null) {
       const netAsk = suggestedAsk !== null
-        ? calcNetPersonalAskProceedsMinor(suggestedAsk, qty, refMinor, sharePermille)
+        ? calcNetPersonalAskProceedsMinor(suggestedAsk, qty, sharedQty, refMinor, sharePermille)
         : 0;
       rows.push({
         goodSlug: slug,
@@ -21989,11 +21995,11 @@ export function buildBidVsAskNetProceedsAdvisor(
       continue;
     }
 
-    const netBidTotal = calcNetBidProceedsMinor(localBid, qty, refMinor, sharePermille);
-    const breakEvenAsk = solveBreakEvenAskUnitMinor(netBidTotal, qty, refMinor, sharePermille);
+    const netBidTotal = localBid * qty - coopShareMinor(localBid, sharedQty, refMinor, sharePermille);
+    const breakEvenAsk = solveBreakEvenAskUnitMinor(netBidTotal, qty, sharedQty, refMinor, sharePermille);
     const netSuggestedAsk =
       suggestedAsk !== null
-        ? calcNetPersonalAskProceedsMinor(suggestedAsk, qty, refMinor, sharePermille)
+        ? calcNetPersonalAskProceedsMinor(suggestedAsk, qty, sharedQty, refMinor, sharePermille)
         : 0;
     const extraNet = suggestedAsk !== null ? netSuggestedAsk - netBidTotal : 0;
 
@@ -23174,8 +23180,11 @@ export interface OrbitalClusterMiningRow {
   heatPerCycleClaimed: number;
   heatPerCycleUnclaimed: number;
   holdCapacityTonnes: number;
+  /** How much of a hold the best bid takes, or null when no bid is in view (53a B-238). */
+  bidTakesTonnes: number | null;
   laserCyclesToFill: number;
   laserIcMinutesToFill: number;
+  /** What the best bid pays for a hold, or 0 when no bid is in view. */
   fullHoldGrossMinor: number;
   creditsPerIcHourMinor: number;
   autopilotCommand: string;
@@ -23204,8 +23213,9 @@ export function buildOrbitalClusterMiningPlanner(
   const laserIcMinutesToFill = Math.ceil((laserCyclesToFill * ORBITAL_LASER_CYCLE_SECS) / 60); // 22 min
 
   const rows: OrbitalClusterMiningRow[] = WAVE_PR_ORBITAL_CLUSTERS.map((spec) => {
-    const { bidMinor, bidQty } = resolveGoodBestBidMinorWithRef(trade, spec.bestOreSlug, ORBITAL_DRAY_P_HOLD_TONNES);
-    const fullHoldGrossMinor = Math.min(ORBITAL_DRAY_P_HOLD_TONNES, bidQty) * bidMinor;
+    const { bidMinor, bidQty, isLive } = resolveGoodBestBidMinorWithRef(trade, spec.bestOreSlug, ORBITAL_DRAY_P_HOLD_TONNES);
+    const bidTakesTonnes = isLive ? Math.min(ORBITAL_DRAY_P_HOLD_TONNES, bidQty) : null;
+    const fullHoldGrossMinor = (bidTakesTonnes ?? 0) * bidMinor;
     const creditsPerIcHourMinor = Math.floor((fullHoldGrossMinor * 60) / Math.max(1, laserIcMinutesToFill));
     const heatClaimed = ORBITAL_LASER_BASE_HEAT;
     const heatUnclaimed =
@@ -23226,6 +23236,7 @@ export function buildOrbitalClusterMiningPlanner(
       heatPerCycleClaimed: heatClaimed,
       heatPerCycleUnclaimed: heatUnclaimed,
       holdCapacityTonnes: ORBITAL_DRAY_P_HOLD_TONNES,
+      bidTakesTonnes,
       laserCyclesToFill,
       laserIcMinutesToFill,
       fullHoldGrossMinor,
@@ -23249,9 +23260,14 @@ export function buildOrbitalClusterMiningPlanner(
     ? `Dray-P Ready (${ORBITAL_DRAY_P_HOLD_TONNES}t · ${ORBITAL_MAX_COLLECTOR_DRONES} Drones)`
     : "Refit to Dray-P for Ore";
   const topTarget = bestStrategicCluster ?? safestCoreCluster;
+  const orePrice = `${topTarget?.bidTakesTonnes === null ? "reference price " : ""}${formatMinorCreditsCompact(topTarget?.bestOreBidMinor ?? 60_000)}/t`;
+  const oreSale =
+    topTarget && topTarget.bidTakesTonnes !== null
+      ? `the best bid takes ${topTarget.bidTakesTonnes} t for ${formatMinorCreditsCompact(topTarget.fullHoldGrossMinor)}`
+      : `no bid in view, ${orePrice}`;
   const advisoryNote = isProspectorHull
-    ? `Best open M-TYPE target: ${topTarget?.label ?? "Kirkwood 3:1 Gap"} Rock B (${formatMinorCreditsCompact(topTarget?.fullHoldGrossMinor ?? 0)} / 86t hold in ${laserCyclesToFill} laser cycles; stake before mining to avoid +${ORBITAL_FRONTIER_BLOOM_HEAT} frontier bloom heat). Safe Core option: Ceres Halo (+6 heat, commons).`
-    : `Standard Dray holds reject raw stow.ore — refit to Dray-P (86t ore hold, 4 collector drones) to mine ${topTarget?.label ?? "Kirkwood 3:1 Gap"} M-TYPE strategic ore (${formatMinorCreditsCompact(topTarget?.bestOreBidMinor ?? 60_000)}/t) or Ceres Halo commons.`;
+    ? `Best open M-TYPE target: ${topTarget?.label ?? "Kirkwood 3:1 Gap"} Rock B (${oreSale}; ${laserCyclesToFill} laser cycles fill the 86t hold; stake before mining to avoid +${ORBITAL_FRONTIER_BLOOM_HEAT} frontier bloom heat). Name the ore, as in +mine/laser B strategic: without a name the laser cuts metal ore. Safe Core option: Ceres Halo (+6 heat, commons).`
+    : `Standard Dray holds reject raw stow.ore — refit to Dray-P (86t ore hold, 4 collector drones) to mine ${topTarget?.label ?? "Kirkwood 3:1 Gap"} M-TYPE strategic ore (${orePrice}) or Ceres Halo commons.`;
 
   return {
     rows,

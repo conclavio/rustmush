@@ -475,6 +475,8 @@ namespace TacSim.World
         // `crates/tacsim/src/port/import_duty.rs:9-10`, `crates/tacsim/src/port/locker.rs:40-42`).
         public const int CoopDefaultSharePermille = 250;
         public const int PersonalListingFeePermille = 10;
+        /// <summary>The least listing fee at a port, 10 cr (`berth.rs`, `LISTING_FLOOR_CR`).</summary>
+        public const long PersonalListingFeeFloorMinor = 1000L;
         public const int PersonalSaleCutPermille = 30;
         public const int PersonalSaleLevyPermille = 10;
         public const long PortLockerMaxKg = 20000L;
@@ -518,6 +520,10 @@ namespace TacSim.World
             public long TotalDeductionsMinor;
             public long NetProceedsMinor;
         }
+
+        /// <summary>What a personal listing of <paramref name="grossMinor"/> costs to post (53a B-235).</summary>
+        public static long PersonalListingFeeMinor(long grossMinor) =>
+            grossMinor <= 0L ? 0L : Math.Max(PersonalListingFeeFloorMinor, (grossMinor * PersonalListingFeePermille) / 1000L);
 
         public long ResolveGoodReferencePriceMinor(string goodCodeOrName, long fallbackBidMinor = 0L)
         {
@@ -4399,7 +4405,7 @@ namespace TacSim.World
 
             // Review B-79: Show personal post hold proceeds net of 1% listing fee + 3% operator cut + 1% sink levy (+ Co-op share if chartered).
             long estGrossMinor = holdQty > 0 && draftMinor > 0L ? draftMinor * holdQty : 0L;
-            long estListingFeeMinor = estGrossMinor > 0L ? (estGrossMinor * PersonalListingFeePermille) / 1000L : 0L;
+            long estListingFeeMinor = PersonalListingFeeMinor(estGrossMinor);
             long estHoldProceedsMinor = 0L;
             if (estGrossMinor > 0L)
             {

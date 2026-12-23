@@ -3332,6 +3332,15 @@ export function cargoLineUnitCostMinor(
 
 export const COOP_DEFAULT_SHARE_PERMILLE = 250;
 export const PERSONAL_LISTING_FEE_PERMILLE = 10;
+/** The least listing fee at a port, 10 cr (`berth.rs`, `LISTING_FLOOR_CR`). */
+export const PERSONAL_LISTING_FEE_FLOOR_MINOR = 1_000;
+
+/** What a personal listing of `grossMinor` costs to post (53a B-235). */
+export function personalListingFeeMinor(grossMinor: number): number {
+  if (grossMinor <= 0) return 0;
+  return Math.max(PERSONAL_LISTING_FEE_FLOOR_MINOR, Math.floor((grossMinor * PERSONAL_LISTING_FEE_PERMILLE) / 1000));
+}
+
 export const PERSONAL_SALE_CUT_PERMILLE = 30;
 export const PERSONAL_SALE_LEVY_PERMILLE = 10;
 export const PORT_LOCKER_MAX_KG = 20_000;
@@ -3363,7 +3372,7 @@ const DEFAULT_GOOD_REFERENCE_MINOR: Readonly<Record<string, number>> = {
 
 export function resolveGoodReferencePriceMinor(
   goodSlug: string | null | undefined,
-  stowage?: StowageSnapshot | null,
+  stowage?: { cargoLines?: readonly { good: string; label?: string | null; referenceMinor?: number }[] } | null,
   goodsById?: ReadonlyMap<string, GoodItemDef> | null,
   fallbackBidMinor = 0,
 ): number {
@@ -5745,8 +5754,7 @@ export function evaluatePersonalPostPricing(
 
   // Review B-79: Show personal post hold proceeds net of 1% listing fee + 3% operator cut + 1% sink levy.
   const estGrossMinor = holdQty > 0 && draftMinor > 0 ? draftMinor * holdQty : 0;
-  const estListingFeeMinor =
-    estGrossMinor > 0 ? Math.floor((estGrossMinor * PERSONAL_LISTING_FEE_PERMILLE) / 1000) : 0;
+  const estListingFeeMinor = personalListingFeeMinor(estGrossMinor);
   const postSaleNet = computeSaleNetProceeds({
     unitPriceMinor: draftMinor,
     quantity: holdQty,

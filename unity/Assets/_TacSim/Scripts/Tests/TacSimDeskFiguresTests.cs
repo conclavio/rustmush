@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -36,12 +37,14 @@ namespace TacSim.Tests
             string bulletins = "",
             string balance = @"""balance_minor"": 2500000, ""balance_text"": ""25000.00cr"",",
             string stowage = "",
+            string more = "",
+            bool charter = false,
             bool ship = true)
         {
             var trade = new TacSimTradeAndShipState();
             string hull = ship
-                ? $@"{{ ""hull_id"": ""#91"", ""docked"": true, ""port"": ""{venue}_port"", ""stowage"": {{
-                    ""vault_id"": 41, ""charter_locked"": false, {stowage}
+                ? $@"{{ ""hull_id"": ""#91"", {more} ""docked"": true, ""port"": ""{venue}_port"", ""stowage"": {{
+                    ""vault_id"": 41, ""charter_locked"": {(charter ? "true" : "false")}, {stowage}
                     ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000,
                     ""items"": [{hold}], ""supplies"": [] }} }}"
                 : "null";
@@ -241,6 +244,92 @@ namespace TacSim.Tests
             Assert.AreEqual(("hull_known", false, "No ship of yours is here."), (none.Gates[0].GateId, none.Gates[0].Passed, none.Gates[0].Detail), "B-281");
             StringAssert.DoesNotContain("#<hull>", none.AdvisoryNote);
             Assert.AreEqual("Ready to List", TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(Trade()).StatusLabel);
+        }
+
+        private static BidVsAskNetProceedsRow BidVsAsk(bool charter, int hold, int locker) =>
+            TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(
+                Trade(
+                    hold: hold > 0 ? Lot("metal_ore", hold) : "",
+                    locker: locker > 0 ? Lot("metal_ore", locker) : "",
+                    listings: Listing(1, "bid", "metal_ore", 240, 7000L) + "," + Listing(2, "ask", "metal_ore", 5, 9100L),
+                    charter: charter),
+                TacSimEconomyParsers.ParseCoopStatementLines(new[]
+                {
+                    "The Slack Water (FPC-D-04-01).",
+                    "Charter: in force.",
+                    "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr."
+                })).Rows[0];
+
+        [Test]
+        public void TheCoopTakesItsShareFromItsOwnPriceAndItsOwnHold()
+        {
+            long reference = Ports["ceres"]["programme"]["reference_minor"].Long("metal_ore");
+            long Share(long unit, int qty) => ((unit - reference) * qty * 250L) / 1000L;
+            // 20 t at 70 cr, and the same at the 90 cr that undercuts the ask: 1% of that is above the least listing fee.
+            Assert.AreEqual(140000L - Share(7000L, 20), BidVsAsk(true, 20, 0).NetBidTotalMinor, "B-235");
+            Assert.AreEqual(180000L - 9000L - Share(9000L, 20), BidVsAsk(true, 20, 0).NetSuggestedAskTotalMinor, "B-235");
+            Assert.AreEqual(140000L - Share(7000L, 5), BidVsAsk(true, 5, 15).NetBidTotalMinor, "B-235");
+            Assert.AreEqual(140000L, BidVsAsk(false, 20, 0).NetBidTotalMinor, "B-235");
+        }
+
+        [Test]
+        public void AListingCostsAtLeastTheFloor()
+        {
+            long floor = long.Parse(Regex.Match(ShippedLane.Rust("tacsim/src/port/berth.rs"), @"LISTING_FLOOR_CR: u64 = (\d+);").Groups[1].Value) * 100L;
+            CollectionAssert.AreEqual(
+                new[] { 0L, floor, floor, floor * 2L },
+                new[] { 0L, 1L, floor * 100L, floor * 200L }.Select(TacSimTradeAndShipState.PersonalListingFeeMinor), "B-235");
+            // 4 t at 90 cr: 10 cr to list, not 3.60 cr, and 4% at the sale.
+            Assert.AreEqual(36000L - floor - 1440L, BidVsAsk(false, 4, 0).NetSuggestedAskTotalMinor, "B-235");
+        }
+
+        [Test]
+        public void ABatchOfPartsSellsOnlyIntoWhatTheBidTakes()
+        {
+            const string ecm = "tacsim.part.sensor.ecm_mk1";
+            var bid = Rows(Ports["ceres"], "bids").Single(row => row.Str("good") == ecm);
+            var card = TacSimEconomyParsers.BuildModuleCraftVsBuyAdvisor(Trade());
+            var pods = card.Rows.Single(row => row.RecipeId == "pod_ecm");
+            long price = bid.Long("price_major") * 100L;
+            Assert.AreEqual((10, bid.Int("intake"), price), (pods.OutputQty, pods.SellableQty, pods.DockmasterBuybackUnitMinor), "B-236");
+            Assert.AreEqual(bid.Int("intake") * price - pods.InputCostMinor, pods.BatchBuybackMarginMinor, "B-236");
+            var live = TacSimEconomyParsers.BuildModuleCraftVsBuyAdvisor(Trade(listings: Listing(1, "bid", ecm, 2, price)));
+            Assert.AreEqual(2, live.Rows.Single(row => row.RecipeId == "pod_ecm").SellableQty, "B-236");
+            Assert.AreEqual(1, bid["refresh"].Int("per_ic_day"));
+            var top = card.TopBuybackModule;
+            StringAssert.Contains(
+                $"The Dockmaster buys {top.SellableQty} of {top.OutputQty} now{(top.SellableQty < top.OutputQty ? ", then 1 an IC day" : "")}.",
+                card.AdvisoryNote, "B-236");
+
+            // No port buys a core module.
+            var cores = card.Rows.Where(row => row.Family == "core").ToList();
+            Assert.AreEqual(3, cores.Count);
+            foreach (var core in cores)
+            {
+                Assert.IsFalse(Ports.Values.SelectMany(port => Rows(port, "bids")).Any(row => row.Str("good") == core.OutputPartId));
+                Assert.AreEqual((0L, 0, -core.InputCostMinor), (core.DockmasterBuybackUnitMinor, core.SellableQty, core.BatchBuybackMarginMinor), "B-236");
+            }
+        }
+
+        [Test]
+        public void TheOrbitalCardSaysHowMuchTheBestBidTakes()
+        {
+            OrbitalClusterMiningPlan Card(int qty, string unit = "tacsim.unit.dray_p") =>
+                TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(Trade(
+                    listings: qty > 0 ? Listing(1, "bid", "strategic_ore", qty, 60000L) : "", more: $@"""unit"": ""{unit}"","));
+            int intake = Rows(Ports["ceres"], "bids").Single(row => row.Str("good") == "strategic_ore").Int("intake");
+            string note = Card(intake).AdvisoryNote;
+            StringAssert.Contains($"the best bid takes {intake} t for 7,200cr", note, "B-238");
+            StringAssert.DoesNotContain("/ 86t hold", note, "B-238");
+            StringAssert.Contains("+mine/laser B strategic", note, "B-238");
+            // The laser takes the word, and without one cuts the rock's own ore.
+            StringAssert.Contains("\"strategic_elements\" | \"strategic\"", ShippedLane.Rust("tacsim/src/space/mining.rs"));
+            StringAssert.Contains("None => spec.spectral.primary_family()", ShippedLane.Rust("tacsim/src/space/commands.rs"));
+
+            // With no bid in view the price is the catalog's, and a hold is promised nothing.
+            Assert.AreEqual(((int?)null, 0L), (Card(0).BestStrategicCluster.BidTakesTonnes, Card(0).BestStrategicCluster.FullHoldGrossMinor), "B-238");
+            StringAssert.Contains("no bid in view, reference price 600cr/t", Card(0).AdvisoryNote, "B-238");
+            StringAssert.Contains("(reference price 600cr/t)", Card(0, "tacsim.unit.dray").AdvisoryNote, "B-238");
         }
     }
 }

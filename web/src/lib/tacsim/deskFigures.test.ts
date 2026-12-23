@@ -6,9 +6,12 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  buildBidVsAskNetProceedsAdvisor,
   buildCorridorPassengerDirectoryAdvisor,
   buildGovernedCoreDieChainAdvisor,
   buildHullResaleReadinessAdvisor,
+  buildModuleCraftVsBuyAdvisor,
+  buildOrbitalClusterMiningPlanner,
   buildPolityCustomsDutyAdvisor,
   buildProcessMillFeedstockAdvisor,
   buildRelayTrunkCoverageAtlas,
@@ -18,9 +21,11 @@ import {
   buildWorkshopTariffAuditor,
   evaluateAndRankJobBoardCards,
   parseBayLines,
+  parseCoopStatementLines,
   parseJobBoardLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
+import { personalListingFeeMinor } from "./trade";
 
 const read = (path: string): string => readFileSync(resolve(__dirname, "../../../../crates/tacsim", path), "utf8");
 const content = <T>(path: string): T => JSON.parse(read(`content/${path}`)) as T;
@@ -238,5 +243,94 @@ describe("the hull resale card", () => {
     expect(none.gates[0]).toMatchObject({ gateId: "hull_known", passed: false, detail: "No ship of yours is here." });
     expect(none.advisoryNote).not.toContain("#<hull>");
     expect(buildHullResaleReadinessAdvisor({ venueId: "ceres", hullId: "#77" }).statusLabel).toBe("Ready to List");
+  });
+});
+
+describe("the bid versus ask card", () => {
+  const COOP = parseCoopStatementLines([
+    "The Slack Water (FPC-D-04-01).",
+    "Charter: in force.",
+    "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
+  ]);
+  const card = (charterLocked: boolean, hold: number, locker: number) =>
+    buildBidVsAskNetProceedsAdvisor(
+      {
+        venueId: "ceres",
+        stowage: { charterLocked, cargoLines: hold > 0 ? [{ good: "metal_ore", qty: hold }] : [] },
+        locker: { items: locker > 0 ? [{ good: "metal_ore", qty: locker }] : [] },
+        bids: [{ listingId: 1, goodId: "metal_ore", unitPriceMinor: 7_000, quantity: 240, funded: true }],
+        asks: [{ listingId: 2, goodId: "metal_ore", unitPriceMinor: 9_100, quantity: 5 }],
+      },
+      COOP,
+    ).rows[0]!;
+
+  it("takes the Co-op's share from the program's price, of the goods in its own hold (B-235)", () => {
+    const shipped = (LANE["ceres_port"]!.def as unknown as { programme: { reference_minor: Record<string, number> } }).programme;
+    const share = (unit: number, qty: number) => ((unit - shipped.reference_minor["metal_ore"]!) * qty * 250) / 1_000;
+    // 20 t at 70 cr, and the same at the 90 cr that undercuts the ask: 1% of that is above the least listing fee.
+    expect(card(true, 20, 0).netBidTotalMinor).toBe(140_000 - share(7_000, 20));
+    expect(card(true, 20, 0).netSuggestedAskTotalMinor).toBe(180_000 - 9_000 - share(9_000, 20));
+    expect(card(true, 5, 15).netBidTotalMinor).toBe(140_000 - share(7_000, 5));
+    expect(card(false, 20, 0).netBidTotalMinor).toBe(140_000);
+  });
+
+  it("counts the least listing fee (B-235)", () => {
+    const floor = Number(/LISTING_FLOOR_CR: u64 = (\d+);/.exec(read("src/port/berth.rs"))![1]) * 100;
+    expect([0, 1, floor * 100, floor * 200].map(personalListingFeeMinor)).toEqual([0, floor, floor, floor * 2]);
+    // 4 t at 90 cr: 10 cr to list, not 3.60 cr, and 4% at the sale.
+    expect(card(false, 4, 0).netSuggestedAskTotalMinor).toBe(36_000 - floor - 1_440);
+  });
+});
+
+describe("the part craft card", () => {
+  const rows = (bids: object[] = []) =>
+    buildModuleCraftVsBuyAdvisor({ venueId: "ceres", bids } as Parameters<typeof buildModuleCraftVsBuyAdvisor>[0]);
+  const bid = bidsAt("ceres", "tacsim.part.sensor.ecm_mk1")[0]!;
+
+  it("sells a batch only into what the bid takes, and says how the rest goes (B-236)", () => {
+    const pods = rows().rows.find((row) => row.recipeId === "pod_ecm")!;
+    expect(pods).toMatchObject({ outputQty: 10, sellableQty: bid.intake, dockmasterBuybackUnitMinor: bid.price_major * 100 });
+    expect(pods.batchBuybackMarginMinor).toBe(bid.intake * bid.price_major * 100 - pods.inputCostMinor);
+    const live = rows([{ listingId: 1, goodId: "tacsim.part.sensor.ecm_mk1", unitPriceMinor: 1_440_000, quantity: 2, funded: true }]);
+    expect(live.rows.find((row) => row.recipeId === "pod_ecm")!.sellableQty).toBe(2);
+    expect(bid.refresh!.per_ic_day).toBe(1);
+    const top = rows().topBuybackModule!;
+    expect(rows().advisoryNote).toContain(
+      `The Dockmaster buys ${top.sellableQty} of ${top.outputQty} now${top.sellableQty < top.outputQty ? ", then 1 an IC day" : ""}.`,
+    );
+  });
+
+  it("gives a core module no buyback, since no port buys one (B-236)", () => {
+    const cores = rows().rows.filter((row) => row.family === "core");
+    expect(cores).toHaveLength(3);
+    for (const core of cores) {
+      expect(PORTS.flatMap((port) => bidsAt(port.venue, core.outputPartId))).toHaveLength(0);
+      expect(core).toMatchObject({ dockmasterBuybackUnitMinor: 0, sellableQty: 0, batchBuybackMarginMinor: -core.inputCostMinor });
+    }
+  });
+});
+
+describe("the orbital mining card", () => {
+  const card = (bidQty: number, hullUnit = "tacsim.unit.dray_p") =>
+    buildOrbitalClusterMiningPlanner({
+      venueId: "ceres", hullUnit,
+      bids: bidQty > 0 ? [{ listingId: 1, goodId: "strategic_ore", unitPriceMinor: 60_000, quantity: bidQty, funded: true }] : [],
+    });
+
+  it("says how much of a hold the best bid takes, and names the ore to cut (B-238)", () => {
+    const { intake } = bidsAt("ceres", "strategic_ore")[0]!;
+    const note = card(intake).advisoryNote;
+    expect(note).toContain(`the best bid takes ${intake} t for 7,200cr`);
+    expect(note).not.toContain("/ 86t hold");
+    expect(note).toContain("+mine/laser B strategic");
+    // The laser takes the word, and without one cuts the rock's own ore.
+    expect(read("src/space/mining.rs")).toMatch(/"strategic_elements" \| "strategic"/);
+    expect(read("src/space/commands.rs")).toContain("None => spec.spectral.primary_family()");
+  });
+
+  it("promises nothing for a hold when no bid is in view (B-238)", () => {
+    expect(card(0).bestStrategicCluster).toMatchObject({ bidTakesTonnes: null, fullHoldGrossMinor: 0 });
+    expect(card(0).advisoryNote).toContain("no bid in view, reference price 600cr/t");
+    expect(card(0, "tacsim.unit.dray").advisoryNote).toContain("(reference price 600cr/t)");
   });
 });

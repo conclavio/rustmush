@@ -4795,6 +4795,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       creditsMinor: 700_000,
       stowage: {
+        charterLocked: true,
         cargoLines: [
           { good: "metals", qty: 10 }, // wide spread: bid 200cr, ask 240cr -> undercut 239cr beats 5% fee!
           { good: "volatiles", qty: 10 }, // tight spread: bid 100cr, ask 104cr -> undercut 103cr loses after 5% fee -> hit bid!
