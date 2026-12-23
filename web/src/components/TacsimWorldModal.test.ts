@@ -209,8 +209,59 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Pay Fine #44 (500.00cr)" }));
     expect(onCmd).not.toHaveBeenCalled();
     expect(screen.getByText(/Press again to send: pays 500\.00cr/)).toBeTruthy();
+    // B-344: the desk then reads the record again, and the paid fine leaves it.
+    const read = sentLineCommands(socket).filter((c) => c === "+record").length;
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Pay #44 (500.00cr)" }));
     expect(onCmd.mock.calls).toEqual([["+debts/pay #44"]]);
+    await vi.waitFor(() => expect(sentLineCommands(socket).filter((c) => c === "+record").length).toBe(read + 1));
+    sendSys("Your record:");
+    sendSys("Nothing is held against you.");
+    await tick();
+    expect(screen.queryByRole("button", { name: /Fine #44/ })).toBeNull();
+  });
+
+  it("B-339: the scene is read again after an order, also right after the tab was opened", async () => {
+    const { app, socket } = makeConnectedApp();
+    render(TacsimWorldModal, { props: { app, onCmd: vi.fn(), onClose: vi.fn() } });
+    await fireEvent.click(screen.getByRole("button", { name: /Scene & Recap/i }));
+    socket.deliver({ t: "sys", d: [{ text: "Dockside Accord (scene #9) — active" }] } as OutputEvent, 50);
+    await tick();
+    socket.sent.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: "Next Turn" }));
+    await vi.waitFor(() => expect(sentLineCommands(socket)).toEqual(["+scene", "+recap"]));
+  });
+
+  it("B-343: each site proposal keeps the words that were typed for it", async () => {
+    const { app, socket } = makeConnectedApp();
+    const onCmd = vi.fn();
+    let seq = 50;
+    render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
+    await fireEvent.click(screen.getByRole("button", { name: /Site Builder/i }));
+    const show = async (id: number) => {
+      app.tacsim.inspectBuildProposal(String(id));
+      for (const text of [
+        `Proposal ${id} — needs answers — by Kira — $0.10 over 1 call(s)`,
+        "  questions:",
+        "    1. Who works here? — (unanswered)",
+      ])
+        socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+      await tick();
+    };
+    const box = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+    const drafts = () => [box("Answer for proposal question 1").value, box("Site proposal feedback").value];
+    await show(14);
+    await fireEvent.input(box("Answer for proposal question 1"), { target: { value: "Two cooks" } });
+    await fireEvent.input(box("Site proposal feedback"), { target: { value: "Add a back door" } });
+    await show(15);
+    expect(drafts()).toEqual(["", ""]);
+    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await show(14);
+    expect(drafts()).toEqual(["Two cooks", "Add a back door"]);
+    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Send Feedback" }));
+    expect(onCmd.mock.calls).toEqual([["+build/answer 14/1=Two cooks"], ["+build/feedback 14=Add a back door"]]);
+    expect(drafts()).toEqual(["", ""]);
   });
 
   it.each(["squad", "world", "avatar"] as const)("B-131: the %s desk shows what the server refused", async (kind) => {
@@ -270,6 +321,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       await say(party);
 
       socket.sent.length = 0;
+      await fireEvent.click(screen.getByTitle("Remove Ilse (#11)"));
       await fireEvent.click(screen.getByTitle("Remove Ilse (#11)"));
       await say(["Only the leader may remove members."]);
       await vi.advanceTimersByTimeAsync(350);
@@ -336,7 +388,10 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     onCmd.mockClear();
     const sellBidBtn = screen.getByRole("button", { name: /Sell All/i });
     await fireEvent.click(sellBidBtn);
-    expect(onCmd).toHaveBeenCalledWith("+market/sell 91=all");
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(screen.getByText(/^Press again to send/).textContent).toContain("sells all that you hold into the bid at 240.00cr/t");
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Sell All" }));
+    expect(onCmd.mock.calls).toEqual([["+market/sell 91=all"]]);
 
     // B-187, B-185, B-165: Record & Tickets fine clause isolation, Showing footer suppression, and ticket offer fence
     await fireEvent.click(screen.getByRole("button", { name: /Record & Tickets/i }));

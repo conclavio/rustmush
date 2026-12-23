@@ -2720,6 +2720,7 @@
   }
 
   function resolveLotQty(row: PortListingRow, isBid = false): number {
+    if (row.soldWhole) return row.quantity;
     const custom = rowQtyOverrides[row.listingId];
     const limit = isBid ? bidSellLimit(row) : row.quantity;
     if (typeof custom === "number" && Number.isFinite(custom) && custom >= 1) {
@@ -4810,7 +4811,7 @@
                               {/if}
                             </strong>
                             <span class="muted">
-                              #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {fitsNow} {row.unit}{#if askPreview.exceedsHold}{" "}(Exceeds fit){/if}</span>{/if}
+                              #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if row.soldWhole}{" "}· sold whole{/if}{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {fitsNow} {row.unit}{#if askPreview.exceedsHold}{" "}(Exceeds fit){/if}</span>{/if}
                             </span>
                             {#if marginHint || (qty > 1 && askPreview.projectedProfitMinor) || askPreview.creditShortfallMinor > 0}
                               <div class="lmeta-badges">
@@ -4843,7 +4844,7 @@
                               type="button"
                               class="step-btn"
                               aria-label={`Decrease quantity for ${row.itemName}`}
-                              disabled={qty <= 1}
+                              disabled={row.soldWhole || qty <= 1}
                               onclick={() => stepRowQty(row, -1, false)}
                             >
                               -
@@ -4862,12 +4863,13 @@
                               type="button"
                               class="step-btn max"
                               aria-label={`Max quantity for ${row.itemName}`}
+                              disabled={row.soldWhole}
                               onclick={() => setRowMaxQty(row, false)}
                             >
                               Max
                             </button>
                           </div>
-                          {#if isTradeMatch && questTradeNeed?.wantsBuy && questTradeNeed.targetQuantity > 0}
+                          {#if isTradeMatch && !row.soldWhole && questTradeNeed?.wantsBuy && questTradeNeed.targetQuantity > 0}
                             {@const heldNow =
                               questTradeNeed.commoditySlug === "propellant"
                                 ? Math.floor((st.propellantKg ?? 0) / 1000)
