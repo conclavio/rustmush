@@ -3397,8 +3397,8 @@ impl QuestOverlayState {
     }
 }
 
-/// The server's word on what the quest needs next. It stands near the title, because a rail or a
-/// window too low for the whole quest cuts the last lines.
+/// The server's word on what the quest needs next. It is the first line of the rail and stands under
+/// the title in the dialog, because a pane too low for the whole quest cuts the last lines.
 fn next_step_line(q: &ActiveQuest) -> Option<Line<'static>> {
     (!q.next_step.is_empty()).then(|| {
         Line::from(vec![
@@ -3457,18 +3457,8 @@ pub fn render_quest_tracker_lines_full(
     let tracked = snap.ordered_active(tracked_key).into_iter().next();
 
     if let Some(q) = tracked {
+        lines.extend(next_step_line(q));
         let step_badge = guided_step_badge(&q.key);
-        // A side quest does not wear the count of the tour.
-        if let Some(ref t) = tour
-            && !step_badge.is_empty()
-        {
-            lines.push(Line::from(Span::styled(
-                format!("Tour {} {}/{}", t.progress_bar(), t.completed, t.total),
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            )));
-        }
         let hold_info = stowage.and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
         let needs_rig_recovery = hold_info
             .as_ref()
@@ -3507,7 +3497,17 @@ pub fn render_quest_tracker_lines_full(
                 Style::default().add_modifier(Modifier::DIM),
             ),
         ]));
-        lines.extend(next_step_line(q));
+        // A side quest does not wear the count of the tour.
+        if let Some(ref t) = tour
+            && !step_badge.is_empty()
+        {
+            lines.push(Line::from(Span::styled(
+                format!("Tour {} {}/{}", t.progress_bar(), t.completed, t.total),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )));
+        }
         for cp in &q.checkpoints {
             let live_badge = stowage.and_then(|st| QuestsSnapshot::checkpoint_live_badge(cp, st));
             let (mark, style) = if cp.checked {

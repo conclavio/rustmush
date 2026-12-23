@@ -10413,12 +10413,53 @@ impl TuiApp {
                 .map(|_| Constraint::Ratio(1, in_slot.len() as u32))
                 .collect();
             let areas = Layout::vertical(shares).split(column);
-            let mins: Vec<u16> = in_slot.iter().map(|p| p.min_h + 2).collect();
+            let mut mins: Vec<u16> = in_slot.iter().map(|p| p.min_h + 2).collect();
+            // The WHO pane takes from its neighbors the rows that the first two lines of the quest
+            // rail need, the next step and the title, under two people, a rule and the frame.
+            let spare = column.height.saturating_sub(mins.iter().sum());
+            for (spec, min) in in_slot.iter().zip(&mut mins) {
+                if matches!(spec.content, PaneContent::Who) {
+                    let width = usize::from(column.width.saturating_sub(2));
+                    let head: usize = self
+                        .quest_rail_lines()
+                        .iter()
+                        .take(2)
+                        .map(|line| wrap_spans_count(&line.spans, width))
+                        .sum();
+                    let want = u16::try_from(head + 5).unwrap_or(u16::MAX);
+                    *min += want.saturating_sub(*min).min(spare);
+                }
+            }
             let rects = honour_min_heights(&areas, &mins);
             for (spec, rect) in in_slot.iter().zip(rects.iter()) {
                 self.draw_pane(frame, *spec, *rect);
             }
         }
+    }
+
+    /// The quest rail under the WHO list, before it wraps.
+    fn quest_rail_lines(&self) -> Vec<Line<'static>> {
+        let route_hop = self.port_walk.next_quest_hop();
+        let stowage = self.port_walk.quest_stowage_telemetry();
+        let cur_port = self.port_walk.current_port_slug().or_else(|| {
+            self.panels.get(CHART_FEED).and_then(|v| {
+                v.pointer("/chart/vantage/port")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| {
+                        v.pointer("/chart/vantage/body")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                    })
+            })
+        });
+        render_quest_tracker_lines_full(
+            &self.quests_snap,
+            self.quests_overlay.tracked_key.as_deref(),
+            route_hop.as_ref(),
+            stowage.as_ref(),
+            cur_port,
+        )
     }
 
     fn pane_block(&self, spec: PaneSpec, focused: bool) -> Block<'static> {
@@ -10479,31 +10520,12 @@ impl TuiApp {
                 } else {
                     render_who_rail(&self.who, &self.theme, self.caps.color, self.caps.utf8)
                 };
-                let route_hop = self.port_walk.next_quest_hop();
-                let stowage = self.port_walk.quest_stowage_telemetry();
-                let cur_port = self.port_walk.current_port_slug().or_else(|| {
-                    self.panels.get(CHART_FEED).and_then(|v| {
-                        v.pointer("/chart/vantage/port")
-                            .and_then(Value::as_str)
-                            .filter(|s| !s.is_empty())
-                            .or_else(|| {
-                                v.pointer("/chart/vantage/body")
-                                    .and_then(Value::as_str)
-                                    .filter(|s| !s.is_empty())
-                            })
-                    })
-                });
-                let tracker_lines: Vec<Line<'static>> = render_quest_tracker_lines_full(
-                    &self.quests_snap,
-                    self.quests_overlay.tracked_key.as_deref(),
-                    route_hop.as_ref(),
-                    stowage.as_ref(),
-                    cur_port,
-                )
-                .iter()
-                .flat_map(|line| wrap_spans(&line.spans, usize::from(inner.width)))
-                .map(Line::from)
-                .collect();
+                let tracker_lines: Vec<Line<'static>> = self
+                    .quest_rail_lines()
+                    .iter()
+                    .flat_map(|line| wrap_spans(&line.spans, usize::from(inner.width)))
+                    .map(Line::from)
+                    .collect();
                 if !tracker_lines.is_empty() && inner.height >= 5 {
                     let max_tracker = inner.height.saturating_sub(2);
                     let tracker_h = (tracker_lines.len() as u16 + 1).min(max_tracker).max(3);
@@ -17158,6 +17180,50 @@ mod tests {
         app.feed_input(b"\x1b[23~");
         let dialog = painted(&mut app, 120, 40);
         assert!(find_in(&dialog, "Next: Record this step at The Slack Line", 0).is_some());
+    }
+
+    #[test]
+    fn a_low_terminal_shows_the_whole_next_step_of_the_tour_in_the_quest_rail() {
+        for height in [40, 30] {
+            let mut app = app();
+            app.manifest.panels.push(QUESTS_FEED.into());
+            app.apply_event(&OutputEvent::Panel {
+                feed: SmolStr::new_static(QUESTS_FEED),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({
+                    "schema": 1,
+                    "active": [{
+                        "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                        "title": "Metals Down the Corridor",
+                        "next_step": "Record this step with Jonas Achterberg-Nkemelu at Kasei Receiving Office, Stickney Yards (+quest/check)",
+                        "checkpoints": [{
+                            "id": "deliver_metals",
+                            "title": "Deliver 60t metals to Stickney Yards",
+                            "checked": false,
+                            "live_ready": true
+                        }]
+                    }],
+                }),
+            });
+            let rail = painted(&mut app, 120, height);
+            let (_, first) =
+                find_in(&rail, "Next: Record this step", 90).expect("the rail's next step");
+            let below = [
+                "with Jonas",
+                "Achterberg-Nkemelu at",
+                "Kasei Receiving",
+                "Office, Stickney Yards",
+                "(+quest/check)",
+                "[*] Metals Down the",
+            ];
+            for (row, words) in (first + 1..).zip(below) {
+                assert_eq!(
+                    find_in(&rail, words, 90).map(|(_, y)| y),
+                    Some(row),
+                    "{words} at 120x{height}"
+                );
+            }
+        }
     }
 
     #[test]
