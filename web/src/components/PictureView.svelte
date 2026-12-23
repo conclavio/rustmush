@@ -185,7 +185,8 @@
     }
   });
 
-  /** The seconds the server still gives this docking approach, counted on from its last frame (B-118). */
+  /** The seconds the server still gives this docking approach, counted on from when its last frame came
+   * (B-118). The view may have been closed and opened since. */
   let dockSecondsLeft = $state<number | null>(null);
   $effect(() => {
     const left = (app.picture.spaceDockingData as { seconds_left?: unknown } | null)?.seconds_left;
@@ -193,7 +194,7 @@
       dockSecondsLeft = null;
       return;
     }
-    const read = Date.now();
+    const read = app.picture.spaceDockingReadAtMs;
     const count = (): void => {
       dockSecondsLeft = Math.max(0, left - Math.floor((Date.now() - read) / 1_000));
     };
