@@ -143,7 +143,7 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "the voyage: cleared, sealed, under way, at port" = { functions = ["observeSys"], tests = 4, units = ["CL.32"] }
 "guidance, autopilot, seat, free flight, clamp and tow" = { functions = ["observeSys"], tests = 8, units = ["CL.8"] }
 "which shot flashes" = { functions = ["observeSys"], tests = 2, units = ["CL.8"] }
-marketHistory = { functions = ["observeSys"], tests = 1, units = ["CL.31"] }
+marketHistory = { functions = ["observeSys"], tests = 2, units = ["CL.31"] }
 journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
 [readers."web/src/lib/tacsim/chatOffers.ts"]

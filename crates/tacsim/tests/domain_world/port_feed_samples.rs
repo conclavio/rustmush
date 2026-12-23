@@ -371,11 +371,11 @@ fn port_feed_samples_match_the_live_frames() {
         tacsim::port_network_feed::PORT_NETWORK_FEED,
         every_network.clone(),
     );
-    orders(&mut rig, captain);
     let dossier = pull(
         tacsim::port_network_feed::PORT_NETWORK_FEED,
         json!({ "sections": ["factions"], "faction": "guild" }),
     );
+    orders(&mut rig, captain);
     // A region says where it lies as `+territory` does, and the prices of the relays are the board's.
     let at = &first(&network, "/regions")["footprint"];
     let word = |key: &str| at[key].as_str().expect("a word").to_owned();
