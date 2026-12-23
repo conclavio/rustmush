@@ -26,7 +26,7 @@ describe("complianceAndTickets parsers, command builders, and silent query rules
           "  Martian Republic: -15.",
           "The Registry holds the core fitted on the Phoenix impounded.",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.offenses).toHaveLength(1);
     expect(state.restrictions).toHaveLength(1);
@@ -40,7 +40,7 @@ describe("complianceAndTickets parsers, command builders, and silent query rules
       foldComplianceAndTicketsOutput(
         state,
         "The Registry does not list you as a Class III end user. +enduser/apply registers you: 2500.00cr, once.",
-      ) ?? state;
+      ).next;
     expect(state.endUserStatus).toBe("unlisted");
     expect(state.endUserFeeText).toBe("2500.00cr");
     expect(state.endUserPreviewArmed).toBe(false);
@@ -49,7 +49,7 @@ describe("complianceAndTickets parsers, command builders, and silent query rules
       foldComplianceAndTicketsOutput(
         state,
         "The Registry registers you as a Class III end user for 2500.00cr, once. To register, type: +enduser/apply go",
-      ) ?? state;
+      ).next;
     expect(state.endUserPreviewArmed).toBe(true);
     expect(buildEndUserApplyCommand(false)).toBe("+enduser/apply");
     expect(buildEndUserApplyCommand(true)).toBe("+enduser/apply go");
@@ -58,7 +58,7 @@ describe("complianceAndTickets parsers, command builders, and silent query rules
       foldComplianceAndTicketsOutput(
         state,
         "The Registry lists you as a Class III end user: 2500.00cr paid, account #309.",
-      ) ?? state;
+      ).next;
     expect(state.endUserStatus).toBe("registered");
     expect(state.endUserAccountId).toBe("309");
     expect(state.endUserPreviewArmed).toBe(false);
@@ -74,7 +74,7 @@ describe("complianceAndTickets parsers, command builders, and silent query rules
           "  12  REQ      Open         Stuck at Stickney dock         Nadia / -",
           "  15  REQ      In progress  Charter name typo              Nadia / Staffer",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.tickets).toHaveLength(2);
     expect(state.tickets[0]).toMatchObject({
@@ -98,7 +98,7 @@ describe("complianceAndTickets parsers, command builders, and silent query rules
           "  1. Nadia (10m ago): Airlock door did not release.",
           "  2. Staffer (5m ago): Checking berth clamps now.",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.selectedTicket).toMatchObject({
       id: "12",

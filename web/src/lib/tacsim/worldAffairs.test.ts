@@ -23,13 +23,13 @@ describe("worldAffairs parsers and command hygiene", () => {
           "  Ceres Freeport  (4 known members) — you are Dock Factor",
           "  Martian Republic  (12 known members)",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     state =
       foldWorldAffairsOutput(
         state,
         ["Ceres Freeport: Trusted (+42).", "Martian Republic: Cold (-28)."].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.factions).toHaveLength(2);
     expect(state.factions[0]).toMatchObject({
@@ -71,7 +71,7 @@ describe("worldAffairs parsers and command hygiene", () => {
           "  Holds Isidis Concession (de facto).",
           "  Your membership: level 2, Dock Factor",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     state =
       foldWorldAffairsOutput(
@@ -81,7 +81,7 @@ describe("worldAffairs parsers and command hygiene", () => {
           "  +15: Delivered emergency water to Isidis [haul:42]",
           "  -5: Late berth settlement [fine:7] (voided)",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.selectedFactionDossierLines).toHaveLength(4);
     expect(state.selectedFactionReceipts).toEqual([
@@ -111,7 +111,7 @@ describe("worldAffairs parsers and command hygiene", () => {
           "  Isidis Concession — Ceres Freeport (de facto since March 1, 2350, contested by Martian Republic); Martian Republic (de jure since January 1, 2348)  [map: locality Isidis Basin, 4000 m × 3000 m at (0, 0)]",
           "  Outer Belt — unclaimed",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.territories).toHaveLength(2);
     expect(state.territories[0]!.holdings).toHaveLength(2);
@@ -147,22 +147,22 @@ describe("worldAffairs parsers and command hygiene", () => {
       "  Operation 6, declared 2142-03-01 IC: the Freeport held the Concession.",
     ].join("\n");
 
-    const state = foldWorldAffairsOutput(emptyWorldAffairsState(), opText);
-    expect(state).not.toBeNull();
-    expect(state!.operation.isActive).toBe(true);
-    expect(state!.operation.operationId).toBe("7");
-    expect(state!.operation.tankFarmCurrentT).toBe(260);
-    expect(state!.operation.tankFarmThresholdT).toBe(400);
-    expect(state!.operation.tankFarmGood).toBe("propellant");
-    expect(state!.operation.clocks).toHaveLength(2);
-    expect(state!.operation.openWork).toHaveLength(2);
-    expect(buildOperationAcceptCommand(state!.operation.openWork[0]!, "#91")).toBe(
+    const { next: state, changed } = foldWorldAffairsOutput(emptyWorldAffairsState(), opText);
+    expect(changed).toBe(true);
+    expect(state.operation.isActive).toBe(true);
+    expect(state.operation.operationId).toBe("7");
+    expect(state.operation.tankFarmCurrentT).toBe(260);
+    expect(state.operation.tankFarmThresholdT).toBe(400);
+    expect(state.operation.tankFarmGood).toBe("propellant");
+    expect(state.operation.clocks).toHaveLength(2);
+    expect(state.operation.openWork).toHaveLength(2);
+    expect(buildOperationAcceptCommand(state.operation.openWork[0]!, "#91")).toBe(
       "+haul/accept 81",
     );
-    expect(buildOperationAcceptCommand(state!.operation.openWork[1]!, "#91")).toBe(
+    expect(buildOperationAcceptCommand(state.operation.openWork[1]!, "#91")).toBe(
       "+escort/accept 82 with=#91",
     );
-    expect(state!.operation.pastOperations).toHaveLength(1);
+    expect(state.operation.pastOperations).toHaveLength(1);
   });
 
   it("sanitizes faction names and classifies read-only world queries as silent without silencing stance mutations", () => {

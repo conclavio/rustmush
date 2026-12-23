@@ -35,7 +35,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
           "Invitations:",
           "  9 Isidis Run — from Ilse (#20) (+party/accept 9 or +party/decline 9)",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.parties).toHaveLength(2);
     expect(state.parties[0]).toMatchObject({
@@ -69,7 +69,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
           "  4 Stickney Escort — forming, led by Nadia (#10)",
           "      Nadia (#10) [Lead], Mitya (#12) [Gunner]",
         ].join("\n"),
-      ) ?? state;
+      ).next;
     expect(state.parties).toHaveLength(1);
     expect(state.invitations).toHaveLength(0);
 
@@ -81,7 +81,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
           "Invitations:",
           "  11 Ceres Convoy — from Ilse (#20) (+party/accept 11 or +party/decline 11)",
         ].join("\n"),
-      ) ?? state;
+      ).next;
     expect(state.parties).toHaveLength(0);
     expect(state.invitations).toHaveLength(1);
   });
@@ -96,7 +96,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
           "  sale 104: bought 5 munitions at stickney",
           "  sale 98: sold 2 explosives at ceres (reported)",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.lawReceipts).toEqual([
       {
@@ -123,7 +123,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
       foldSquadAndLogOutput(
         state,
         "Report Smuggler for that sale. You hand over the goods you bought. To file the report, type: +law/report <quote> go",
-      ) ?? state;
+      ).next;
     expect(state.pendingReportPreviewQuote).toBe("104");
     expect(state.pendingReportPreviewText).toContain("You hand over the goods you bought.");
     expect(buildLawReportCommand("104", false)).toBe("+law/report 104");
@@ -140,7 +140,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
           "  route           [approved]  Stickney propellant run pays best on Tuesday.",
           "  contacts        [unapproved]  Ask Ilse about Dray-P lease.",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.notes).toEqual([
       {

@@ -422,8 +422,8 @@ function foldSingleLine(
 export function foldSquadAndLogOutput(
   current: SquadAndLogState,
   rawBlock: string,
-): SquadAndLogState | null {
-  if (!rawBlock || !rawBlock.trim()) return null;
+): { next: SquadAndLogState; changed: boolean } {
+  if (!rawBlock || !rawBlock.trim()) return { next: current, changed: false };
   const lines = rawBlock.replace(/\r\n/g, "\n").split("\n");
   const nonEmpty = lines.map((l) => l.trim()).filter(Boolean);
   let state =
@@ -436,5 +436,5 @@ export function foldSquadAndLogOutput(
     state = res.next;
     if (res.changed) anyChanged = true;
   }
-  return anyChanged ? state : null;
+  return { next: state, changed: anyChanged };
 }

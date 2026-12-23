@@ -277,6 +277,34 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await asks("Ask Lore", "+npc/lore Ilse=ceres charter");
   });
 
+  // The tab before asked by itself, and its answer can end inside a list. The rows of what is read next are not in it.
+  it.each([
+    [/Territory & Operation/, ["No operation is declared at Isidis.\nPast operations:\n  Operation 6, declared 2142-03-01 IC: the Freeport held the Concession."]],
+    [/Scene & Recap/, ["Dockside Accord (scene #9) — active", "Participants (turn order):", "  Kira <="]],
+  ])("Q-53-30: a read after the tab %s keeps every row, and that tab gets none of them", async (tab, page) => {
+    const { app, socket } = makeConnectedApp();
+    app.tacsim.openModal("world");
+    render(TacsimWorldModal, { props: { app, onCmd: (cmd: string) => app.submit(cmd), onClose: vi.fn() } });
+    let seq = 50;
+    const say = (lines: string[]) => lines.forEach((text) => socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq));
+    await fireEvent.click(screen.getByRole("button", { name: tab }));
+    say(page);
+    const lists = () => [app.tacsim.worldAffairs.operation.pastOperations.length, app.tacsim.sceneAndNpcIntel.participants.length];
+    const before = lists();
+    expect(before[0]! + before[1]!).toBe(1);
+
+    await fireEvent.click(screen.getByRole("button", { name: /Clocks & Chronicle/ }));
+    for (const [button, line, answer] of [
+      ["Read Clocks", "+clocks", ["Faction clocks you know of:", "  Concession Review [2/6] — Martian Republic"]],
+      ["Read Chronicle", "+chronicle", ["Previously, in the chronicle:", "  The Freeport convoy broke the embargo on the Corridor. [Kira]"]],
+    ] as const) {
+      await fireEvent.click(screen.getByRole("button", { name: button }));
+      say([...answer]);
+      expect(app.tacsim.modalLog.slice(-3)).toEqual([`> ${line}`, ...answer]);
+      expect(lists()).toEqual(before);
+    }
+  });
+
   it("B-343: each site proposal keeps the words that were typed for it", async () => {
     const { app, socket } = makeConnectedApp();
     const onCmd = vi.fn();

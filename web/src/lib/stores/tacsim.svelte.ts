@@ -1669,20 +1669,20 @@ export class TacsimPortStore {
         markConsumed(pAssay);
       }
     }
+    // From here on each fold's state is kept also when it did not take the line: an unknown heading ends the list
+    // that it was in. The rows that follow belong to another answer.
     const pWorld = pending("worldAffairs");
     if (pWorld) {
       const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
-      if (nextWorld !== null) {
-        this.worldAffairs = nextWorld;
-        markConsumed(pWorld);
-      }
+      this.worldAffairs = nextWorld.next;
+      if (nextWorld.changed) markConsumed(pWorld);
     }
     let consumedPlayerAuthoredSys = false;
     const pSquad = pending("squadAndLog");
     if (pSquad) {
       const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);
-      if (nextSquad !== null) {
-        this.squadAndLog = nextSquad;
+      this.squadAndLog = nextSquad.next;
+      if (nextSquad.changed) {
         markConsumed(pSquad);
         // Review B-165: `+notes` and `+party` render player-authored strings as `Sys`.
         consumedPlayerAuthoredSys = true;
@@ -1691,22 +1691,20 @@ export class TacsimPortStore {
     const pQuarters = pending("quartersAndRelay");
     if (pQuarters) {
       const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
-      if (nextQuarters !== null) {
-        this.quartersAndRelay = nextQuarters;
-        markConsumed(pQuarters);
-      }
+      this.quartersAndRelay = nextQuarters.next;
+      if (nextQuarters.changed) markConsumed(pQuarters);
     }
     const pComp = pending("complianceAndTickets");
     if (pComp) {
       const prevCompStream = this.complianceAndTickets.stream;
       const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
-      if (nextComp !== null) {
-        this.complianceAndTickets = nextComp;
+      this.complianceAndTickets = nextComp.next;
+      if (nextComp.changed) {
         markConsumed(pComp);
         // Review B-165: `+jobs`/`+job` titles & comments carry player-authored prose as `Sys`.
         if (
-          nextComp.stream === "jobs_table" ||
-          nextComp.stream === "job_detail" ||
+          nextComp.next.stream === "jobs_table" ||
+          nextComp.next.stream === "job_detail" ||
           prevCompStream === "jobs_table" ||
           prevCompStream === "job_detail" ||
           /^Job\s+\d+/i.test(trimmed)
@@ -1718,17 +1716,15 @@ export class TacsimPortStore {
     const pTso = pending("travelSeatsOrders");
     if (pTso) {
       const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
-      if (nextTso.changed) {
-        this.travelSeatsOrders = nextTso.next;
-        markConsumed(pTso);
-      }
+      this.travelSeatsOrders = nextTso.next;
+      if (nextTso.changed) markConsumed(pTso);
     }
     const pSceneIntel = pending("sceneAndNpcIntel");
     if (pSceneIntel) {
       const prevSceneStream = this.sceneAndNpcIntel.stream;
       const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
+      this.sceneAndNpcIntel = nextSceneIntel.next;
       if (nextSceneIntel.changed) {
-        this.sceneAndNpcIntel = nextSceneIntel.next;
         markConsumed(pSceneIntel);
         // Review B-165: `+intel` records carry player-authored/quoted text as `Sys`.
         if (nextSceneIntel.next.stream === "intel_list" || prevSceneStream === "intel_list") {
@@ -1739,10 +1735,8 @@ export class TacsimPortStore {
     const pRfm = pending("relayFoundryAndMuster");
     if (pRfm) {
       const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
-      if (nextRfm.changed) {
-        this.relayFoundryAndMuster = nextRfm.next;
-        markConsumed(pRfm);
-      }
+      this.relayFoundryAndMuster = nextRfm.next;
+      if (nextRfm.changed) markConsumed(pRfm);
     }
     const pField = pending("fieldAndRigs");
     // Review B-162: Always admit exact server unsolicited `+field` / `VOID_OFFERED` / `VOID_WAITING`
@@ -1767,10 +1761,8 @@ export class TacsimPortStore {
     const pBuild = pending("worldgenBuilder");
     if (pBuild) {
       const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
-      if (nextBuilder.changed) {
-        this.worldgenBuilder = nextBuilder.next;
-        markConsumed(pBuild);
-      }
+      this.worldgenBuilder = nextBuilder.next;
+      if (nextBuilder.changed) markConsumed(pBuild);
     }
     // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
     // from unfenced voyage/tow/clamp state transitions.

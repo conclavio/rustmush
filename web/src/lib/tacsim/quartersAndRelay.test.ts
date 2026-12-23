@@ -24,7 +24,7 @@ describe("quartersAndRelay parsers, safe commands, and silent query rules", () =
           "  waiting for you: Rent due in 2 days.",
           "Foundry Loft: you are a guest here.",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.tenancies).toHaveLength(2);
     expect(state.tenancies[0]).toMatchObject({
@@ -59,7 +59,7 @@ describe("quartersAndRelay parsers, safe commands, and silent query rules", () =
           "  Rig 1 (#88) — `drill` (operator)",
           "  Escort 2 — `gunnery` (seat: you are directing Mitya) [FOCUSED]",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.billets).toHaveLength(3);
     expect(state.billets[0]).toMatchObject({
@@ -95,7 +95,7 @@ describe("quartersAndRelay parsers, safe commands, and silent query rules", () =
           "Online; your class standard; service Served; ceres-stickney rev 4 window 00:00-24:00",
           "Degraded; your class deferred; service Throttled; ceres-isidis rev 2 window 06:00-18:00",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.relayBoardHeader).toContain("Relay board v2");
     expect(state.relayTariffLine).toContain("Standard 25 / Priority 90");

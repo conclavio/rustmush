@@ -441,8 +441,8 @@ function foldSingleLine(
 export function foldComplianceAndTicketsOutput(
   current: ComplianceAndTicketsState,
   rawBlock: string,
-): ComplianceAndTicketsState | null {
-  if (!rawBlock || !rawBlock.trim()) return null;
+): { next: ComplianceAndTicketsState; changed: boolean } {
+  if (!rawBlock || !rawBlock.trim()) return { next: current, changed: false };
   let state = current;
   let anyChanged = false;
   for (const line of rawBlock.replace(/\r\n/g, "\n").split("\n")) {
@@ -450,5 +450,5 @@ export function foldComplianceAndTicketsOutput(
     state = res.next;
     if (res.changed) anyChanged = true;
   }
-  return anyChanged ? state : null;
+  return { next: state, changed: anyChanged };
 }
