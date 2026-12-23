@@ -134,7 +134,10 @@ export interface Receipt {
 
 export interface Dossier {
   standing: Standing | null;
-  /** What `+faction` says of it. The first line is its name. */
+  /**
+   * What `+faction` says of it, but for the accounts of its organization, which the feed does not tie to
+   * it, and the end of a long charter. The first line is its name.
+   */
   lines: string[];
   /** Why the reader stands as they do. Null when the server did not say. */
   receipts: Receipt[] | null;
@@ -474,6 +477,17 @@ export interface SceneCard {
 
 /** The last frame of a scene goes to everybody who was in it, and then there is none to act in. */
 export const sceneIsOver = (scene: unknown): boolean => asRow(scene)["status"] === "closed";
+
+/**
+ * What somebody reads who is in no scene. `glance` is the scene that the room shows to everybody who
+ * looks, and `last` is the reader's own that is over.
+ */
+export function noSceneLine(glance: unknown, last: unknown): string {
+  const id = asRow(glance)["id"];
+  return id === undefined || id === asRow(last)["id"]
+    ? "No active timestop scene in this room. Freeze the room into structured turn order to coordinate a scene."
+    : "A scene ran in this room when you last looked, and you are not in it.";
+}
 
 export function sceneCard(scene: unknown): SceneCard {
   const frame = asRow(scene);

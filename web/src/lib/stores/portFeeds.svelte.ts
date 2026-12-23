@@ -157,7 +157,11 @@ export class PortFeedStore {
       this.#close(ask);
       for (const slot of ask.slots) {
         if (slot.ask === ask) slot.ask = null;
-        this.#views.set(slot.key, wholeView(event.d.data, slot));
+        const held = this.#views.get(slot.key);
+        // A scene that is over is pushed again with each late vote, but no answer has it. The last
+        // push stays to be read until another scene begins.
+        const over = event.d.data === null && held?.state === "data" && held.frame["status"] === "closed";
+        this.#views.set(slot.key, wholeView(over ? held.frame : event.d.data, slot));
       }
       return;
     }

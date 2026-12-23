@@ -150,6 +150,19 @@ describe("a feed that has no sections", () => {
     expect(server.asked).toEqual([]);
   });
 
+  it("keeps the last push of a scene that is over, until another one begins", () => {
+    const push = (frame: unknown) => server.deliver("panel", { feed: "scenes", kind: "keyframe", data: frame });
+    const over = { ...sample("scenes.json"), status: "closed" };
+    push(over);
+    server.frames["scenes"] = null;
+    feeds().show("scenes", [WHOLE]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(1);
+    expect(data("scenes", WHOLE)).toMatchObject({ data: over, old: false });
+    push(sample("scenes.json"));
+    expect(data("scenes", WHOLE).data).toEqual(sample("scenes.json"));
+  });
+
   it("shows a refusal and a lost answer like any other section", () => {
     server.refusal = "No such panel.";
     feeds().show("intel", [WHOLE]);

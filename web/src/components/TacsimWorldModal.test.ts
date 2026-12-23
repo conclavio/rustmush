@@ -427,6 +427,12 @@ describe("TacsimWorldModal on the feeds", () => {
     const list = server.frames[feed]![section] as { rows: object[] };
     server.frames[feed]![section] = { ...list, rows: [{ ...list.rows[0], ...values }] };
   };
+  /** The room as the player last saw it, with the sample's scene going on in it. */
+  const lookAtTheScene = () => {
+    const { id, title, status } = sample("scenes.json");
+    const place = { id: "#2", name: "The Tap Room", desc: [], contents: [], exits: [], zone: null };
+    server.deliver("room", { ...place, ambient: { scene: { id, title, status } } });
+  };
   const refusal = async (text: string) => {
     server.deliver("sys", [{ text }]);
     await tick();
@@ -456,11 +462,15 @@ describe("TacsimWorldModal on the feeds", () => {
       expect(body()).toContain(line);
     }
     // Another one asks for that one alone.
+    expect(server.commands).toEqual([]);
     server.asked.length = 0;
     await press(/^Freeport/);
     expect(asked()).toEqual([{ sections: ["factions"], faction: "Freeport" }]);
     expect(body()).toContain("Holds Ceres station (de facto).");
     expect(server.commands).toEqual([]);
+    // What the feed leaves out of a faction is read in the server's words.
+    await press("Read Charter & Accounts");
+    expect(server.commands).toEqual(["+faction Freeport"]);
   });
 
   it("asks again for what is on the screen: on Refresh, and on a hint", async () => {
@@ -562,13 +572,38 @@ describe("TacsimWorldModal on the feeds", () => {
     server.frames["scenes"] = null;
     await press("Confirm End Scene?", 0);
     expect(server.commands.at(-1)).toBe("+timestop/end");
-    // The last frame of a scene is one that is over: there is nothing left to do in it.
-    server.deliver("panel", { feed: "scenes", kind: "keyframe", data: { ...sample("scenes.json"), status: "closed" } });
-    await tick();
-    expect(buttons()).toContain("Start Timestop");
     await pass();
     expect(buttons()).toContain("Start Timestop");
     expect(body()).toContain("No active timestop scene in this room.");
+  });
+
+  it("shows the facilitator who agreed with the end of a scene, and nothing to do in it", async () => {
+    lookAtTheScene();
+    await open(/Scene & Recap/);
+    server.frames["scenes"] = null;
+    await press("End Scene");
+    await press("Confirm End Scene?", 0);
+    const closed = { ...sample("scenes.json"), status: "closed", consent: {}, votes: [] };
+    server.deliver("panel", { feed: "scenes", kind: "keyframe", data: closed });
+    await pass();
+    // The answers come after the end, one push for each.
+    const votes = [{ who: { id: "#4", name: "Ann" }, about: "end", choice: "agree", round: 1 }];
+    const data = { ...closed, consent: { end: { agree: 1 } }, votes };
+    server.deliver("panel", { feed: "scenes", kind: "keyframe", data });
+    await press("Refresh");
+    expect(body()).toContain("Timestop in The Tap Room (#0) Closed Turn Order");
+    expect(body()).toContain("end: 1 agree Ann — agree (round 1) No active timestop scene in this room.");
+    expect(body()).not.toContain("'s turn.");
+    expect(buttons()).toContain("Start Timestop");
+    for (const act of ["Next Turn", "Pause", "Rewind", "Leave", "End Scene"]) expect(buttons()).not.toContain(act);
+  });
+
+  it("does not deny the scene of a room to somebody who is not in it", async () => {
+    server.frames["scenes"] = null;
+    lookAtTheScene();
+    await open(/Scene & Recap/);
+    expect(body()).toContain("A scene ran in this room when you last looked, and you are not in it.");
+    expect(body()).not.toContain("No active timestop scene");
   });
 
   it("reads the intel log, narrows it, and clears the player's own on the second press", async () => {
@@ -590,6 +625,16 @@ describe("TacsimWorldModal on the feeds", () => {
     await press("Confirm Clear Personal");
     expect(server.commands).toEqual(["+intel/clear"]);
     expect(server.asked).toEqual([{ feed: "intel", params: {} }]);
+  });
+
+  it("says whose tickets it lists, and reads the queues of staff on demand", async () => {
+    server.frames["port.operations"]!["tickets"] = { rows: [], total: 0, truncated: false };
+    await open(/Record & Tickets/);
+    expect(body()).toContain("You have opened no ticket, and none is assigned to you.");
+    await press("Read Queues");
+    expect(server.commands).toEqual(["+jobs"]);
+    await refusal("#3 [REQ] Stuck airlock");
+    expect(screen.getByLabelText("terminal output").textContent).toContain("Stuck airlock");
   });
 
   it("makes no button from what a ticket says", async () => {

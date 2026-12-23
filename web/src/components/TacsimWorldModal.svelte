@@ -44,6 +44,7 @@
     INTEL_FEED,
     intelCards,
     NETWORK_FEED,
+    noSceneLine,
     OPERATIONS_FEED,
     regionCards,
     sceneCard,
@@ -120,6 +121,8 @@
   const ticketCount = $derived(ticketCards(held(OPERATIONS_FEED, "tickets", EVERY_TICKET)).length);
   const sceneView = $derived(app.portFeeds.view(SCENES_FEED, WHOLE));
   const inScene = $derived(sceneView.state === "data" && !sceneIsOver(sceneView.data));
+  /** The scene that is over, or null. */
+  const lastScene = $derived(sceneView.state === "data" && !inScene ? sceneView.data : null);
   const intelCount = $derived(intelCards(held(INTEL_FEED, WHOLE), 0).length);
 
   /** Asks again for what the open tab shows. */
@@ -388,6 +391,68 @@
   {/if}
 {/snippet}
 
+<!-- A scene, and what its driver can do. One that is over is only read: people still answer how it ended. -->
+{#snippet sceneBox(scene: unknown)}
+  {@const card = sceneCard(scene)}
+  {@const over = sceneIsOver(scene)}
+  <div class="wm-op-card" class:live={!over}>
+    <div class="wm-card-top">
+      <span class="wm-card-name">{card.title}</span>
+      <span class="wm-badge" class:warn={card.paused} class:member={!card.paused && !over}>{card.status}</span>
+    </div>
+    {#if !over}
+      <p class="wm-prose accent">{card.turn}</p>
+      {#each card.notes as note, i (i)}
+        <p class="wm-prose">{note}</p>
+      {/each}
+    {/if}
+
+    {#if card.participants.length > 0}
+      <div class="wm-subhead">Turn Order</div>
+      <div class="wm-receipts">
+        {#each card.participants as p, idx (idx)}
+          <div class="wm-receipt">
+            <span class="wm-delta" class:pos={p.isCurrentTurn && !over}>#{idx + 1}</span>
+            <span class="wm-receipt-reason">{p.name}</span>
+            {#if p.isCurrentTurn && !over}
+              <span class="wm-badge member">Current Turn</span>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    {#if card.consent.length > 0}
+      <div class="wm-subhead">Consent Record</div>
+      {@render told(card.consent, false)}
+    {/if}
+
+    {#if !over}
+      <div class="wm-fine-actions">
+        <button type="button" class="wm-btn-accent" onclick={() => runTimestop("next")}>
+          Next Turn
+        </button>
+        <button
+          type="button"
+          class="wm-btn-ghost"
+          onclick={() => runTimestop(card.paused ? "resume" : "pause")}
+        >
+          {card.paused ? "Resume" : "Pause"}
+        </button>
+        <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("rewind")}>
+          Rewind
+        </button>
+        <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("leave")}>
+          {twice.armed(buildTimestopCommand("leave"), SCENE_ENDS.leave) ? "Confirm Leave?" : "Leave"}
+        </button>
+        <button type="button" class="wm-btn-close" onclick={() => runTimestop("end")}>
+          {twice.armed(buildTimestopCommand("end"), SCENE_ENDS.end) ? "Confirm End Scene?" : "End Scene"}
+        </button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="wm-shell" role="dialog" aria-modal="true" aria-label="World Affairs Desk">
   <header class="wm-header">
     <div class="wm-title-group">
@@ -553,6 +618,12 @@
                     <div class="wm-dossier-standing">{@render standingBar(one.standing, true)}</div>
                   {/if}
                   {@render told(one.lines, true)}
+                  <!-- The feed has neither the end of a long charter nor the accounts of the faction. -->
+                  <div class="wm-fine-actions">
+                    <button type="button" class="wm-btn-ghost" onclick={() => read(`+faction ${selectedFaction}`)}>
+                      Read Charter &amp; Accounts
+                    </button>
+                  </div>
                   <PortSection view={app.portFeeds.view(NETWORK_FEED, "regions")} onRefresh={refreshFeeds}>
                     {#snippet children(regions)}
                       {@render told(holdingLines(selectedFaction, regions), false)}
@@ -811,7 +882,11 @@
         </section>
 
         <section class="wm-pane detail">
-          <div class="wm-pane-title">Support Tickets &amp; Requests</div>
+          <div class="wm-chron-bar">
+            <div class="wm-pane-title">Support Tickets &amp; Requests</div>
+            <!-- The list below holds the reader's own. Staff read the rest of their queues here. -->
+            <button type="button" class="wm-btn-ghost" onclick={() => read("+jobs")}>Read Queues</button>
+          </div>
 
           <form
             class="wm-ticket-form"
@@ -852,7 +927,7 @@
               {@const cards = ticketCards(tickets)}
               {#if cards.length === 0}
                 <div class="wm-empty compact">
-                  No open or recent support tickets found. Use the form above to file one.
+                  You have opened no ticket, and none is assigned to you. Use the form above to file one.
                 </div>
               {:else}
                 <div class="wm-card-list">
@@ -961,10 +1036,9 @@
         <section class="wm-pane">
           <div class="wm-pane-title">Turn-Based Roleplay Scene</div>
 
-          {#if sceneView.state === "not_here" || (sceneView.state === "data" && !inScene)}
-            <div class="wm-empty compact">
-              No active timestop scene in this room. Freeze the room into structured turn order to coordinate a scene.
-            </div>
+          {#if sceneView.state === "not_here" || lastScene}
+            {#if lastScene}{@render sceneBox(lastScene)}{/if}
+            <div class="wm-empty compact">{noSceneLine(app.roomView?.ambient?.["scene"], lastScene)}</div>
             <div class="wm-fine-actions">
               <button
                 type="button"
@@ -977,59 +1051,7 @@
           {:else}
             <PortSection view={sceneView} onRefresh={refreshFeeds}>
               {#snippet children(scene)}
-                {@const card = sceneCard(scene)}
-                <div class="wm-op-card live">
-                  <div class="wm-card-top">
-                    <span class="wm-card-name">{card.title}</span>
-                    <span class="wm-badge" class:warn={card.paused} class:member={!card.paused}>{card.status}</span>
-                  </div>
-                  <p class="wm-prose accent">{card.turn}</p>
-                  {#each card.notes as note, i (i)}
-                    <p class="wm-prose">{note}</p>
-                  {/each}
-
-                  {#if card.participants.length > 0}
-                    <div class="wm-subhead">Turn Order</div>
-                    <div class="wm-receipts">
-                      {#each card.participants as p, idx (idx)}
-                        <div class="wm-receipt">
-                          <span class="wm-delta" class:pos={p.isCurrentTurn}>#{idx + 1}</span>
-                          <span class="wm-receipt-reason">{p.name}</span>
-                          {#if p.isCurrentTurn}
-                            <span class="wm-badge member">Current Turn</span>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
-
-                  {#if card.consent.length > 0}
-                    <div class="wm-subhead">Consent Record</div>
-                    {@render told(card.consent, false)}
-                  {/if}
-
-                  <div class="wm-fine-actions">
-                    <button type="button" class="wm-btn-accent" onclick={() => runTimestop("next")}>
-                      Next Turn
-                    </button>
-                    <button
-                      type="button"
-                      class="wm-btn-ghost"
-                      onclick={() => runTimestop(card.paused ? "resume" : "pause")}
-                    >
-                      {card.paused ? "Resume" : "Pause"}
-                    </button>
-                    <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("rewind")}>
-                      Rewind
-                    </button>
-                    <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("leave")}>
-                      {twice.armed(buildTimestopCommand("leave"), SCENE_ENDS.leave) ? "Confirm Leave?" : "Leave"}
-                    </button>
-                    <button type="button" class="wm-btn-close" onclick={() => runTimestop("end")}>
-                      {twice.armed(buildTimestopCommand("end"), SCENE_ENDS.end) ? "Confirm End Scene?" : "End Scene"}
-                    </button>
-                  </div>
-                </div>
+                {@render sceneBox(scene)}
               {/snippet}
             </PortSection>
           {/if}
