@@ -496,15 +496,25 @@ this:
   a quote, through a new ear that the composition installs (`MarketWatch` in `crates/mush-market/src/module.rs`), and
   not by `ContractChanged` as §4 has it. A post, a withdrawal and a listing that runs out change no contract, and a
   purchase that is called off leaves the buyer's orders some seconds after its contract ended. `open_quotes` of
-  `port.trade` can use the same ear. `obligations` is marked by `ObligationChanged`. A charge that repeats changes
-  nothing there when it is taken, so a client asks again when its `due` has passed.
+  `port.trade` can use the same ear. A sale into a person's bid is told to them when it is in force, and never when it
+  is refused.
+- **`obligations` is marked by `ObligationChanged`,** which the economy emits when the kind of the status changes. A
+  charge that is taken again, one that is missed again, the arrears that grow with it, and a new rate change no kind,
+  so nobody is told. **Part c must tell of each write of an obligation** that changes its amount, its `missed_total`
+  or its `next_due`, with an ear in `put_obligation` beside the event, or the inbox and the canon would have a line
+  for each payment. Until then the feed page says when a client asks again.
+- **A side has a latest price while a house has the good on the board,** and not while the week has a point: a house in
+  arrears records none though its bid stands, and one that is sold out records its weeks.
 - **`net_unit_minor`** has the import duty taken off too, which some goods pay in any sale at some ports. The clients
   hold that rate as a constant as well.
 - **`my_orders`** has the orders that are not settled first and then the newest, as the other lists of business have
   it. A quote whose terms no longer stand is not in it.
 - **`my_listings`** has `is_open`, the hull of a listing, and how many of their places the player has filled. A buyer
   whom an offer is made to is named to everybody who acts for the seller.
-- **The sentence for a charge that repeats** is the command's too: `+debts/pay` says it.
+- **The sentence for a charge that repeats** is the command's too: `+debts/pay` says it. One that was missed too often
+  and one that is stopped have their own.
+- **The web and Unity history tabs ask for the port here alone.** The venue that a player picks beside them is of the
+  public depth, which shows another port's bulletin.
 - **Of part b,** `in_force` is in (B-532). **Of part c,** the contracts have their parties, who has accepted, the
   reader's money, the extended deadline and a party's own staff-only contract (B-533, B-536, B-537). `conditions[]` and
   all the gates of contracts and obligations are still to do.

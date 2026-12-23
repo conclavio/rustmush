@@ -128,7 +128,13 @@ then carry the number of each section in it. Of a section that is not in the tab
 | --- | --- |
 | `port.finance/my_listings` | A listing or a bid that is the player's, or that of an organization they act for, was posted, sold from or taken down |
 | `port.finance/my_orders` | The player has asked a price, paid, or had the goods come, or a sale fell through. Also when nothing can come of an open order any more, because the listing changed or is gone |
-| `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, missed, paid or ended. That a charge which repeats was taken once more is not told: ask again when its `due` has passed |
+| `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, paid or ended, or its `status` changed. See below for what is not told |
+
+**Of a charge that repeats, three things change without a hint:** that it was taken once more, that it was
+missed once more after the first time, which also makes the debt in `+debts` larger that holds what was
+missed, and that its rate changed, as a locker's rent does with the goods in it. So ask for `obligations`
+again one real minute after the `due` of each charge, because the server takes what is due every half minute,
+and when the player opens the desk. `can_pay` moves with the money in the account too, which is not told here.
 
 The rules for a client:
 
@@ -372,8 +378,9 @@ side. It is null where no command names the other side to the player.
 | `missed_total` | How many payments were ever missed. A debt that does not repeat, is `"active"` and has one missed is overdue: it was put back for one more try |
 
 `in_debts` says whether `+debts` lists the debt, so it is what the player can pay by hand. `can_pay` is
-false for all the others: a charge that repeats, which is taken from the account when it falls due, as
-its text says, and an organization's debt. The lease of a chartered ship or a rig has a
+false for all the others: a charge that repeats, and an organization's debt. The text of a charge says what
+becomes of it: it is taken from the account when it falls due, or again once the account covers it when it
+was missed too often, or not at all while it is stopped. The lease of a chartered ship or a rig has a
 placeholder rent that never falls due. It is no debt, and not in the list.
 
 **A row of `contracts`** has all that `@contract/show` tells a party of who is in it and of the money:
@@ -425,8 +432,10 @@ a house. Whether the reader did is in `my_listings`.
 
 `market_history` has the price at which the port's houses offered each good and bid for it in each IC week,
 the oldest week first. `latest_ask_minor` and `latest_bid_minor`, with their `factor_permille`,
-are this week's. They are null for a side that nobody posts this week, and so is its trend,
-`ask_delta_minor` or `bid_delta_minor`. The weeks when somebody did are still in `periods`.
+are what a house asks or bids now. They are null while no house has that side on the board, because it is
+sold out or buys no more, and so is its trend, `ask_delta_minor` or `bid_delta_minor`. The weeks are still
+in `periods`. The newest one does not say whether the good can be had: a house that is sold out records
+its weeks, and one that is in arrears leaves its bid as it stands and records none.
 
 ## The order book
 
