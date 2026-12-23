@@ -10998,6 +10998,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(expStpm.Int("totalNpcs", -1), actStpm.TotalNpcs);
                     Assert.AreEqual(expStpm.Int("placedNpcCount", -1), actStpm.PlacedNpcCount);
                     Assert.AreEqual(expStpm.Int("orphanNpcCount", -1), actStpm.OrphanNpcCount);
+                    Assert.AreEqual(expStpm.Int("uncheckedNpcCount", -1), actStpm.UncheckedNpcCount);
                     Assert.AreEqual(expStpm.Int("errorCount", -1), actStpm.ErrorCount);
                     Assert.AreEqual(expStpm.Int("warningCount", -1), actStpm.WarningCount);
                     Assert.AreEqual(expStpm.Int("portfolioScore", -1), actStpm.PortfolioScore);

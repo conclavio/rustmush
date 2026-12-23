@@ -1044,6 +1044,8 @@ export interface CatalogStationPortfolioMatrixReport {
   totalNpcs: number;
   placedNpcCount: number;
   orphanNpcCount: number;
+  /** NPCs of a station that neither these files nor the server's catalog holds, when there is no catalog. */
+  uncheckedNpcCount: number;
   errorCount: number;
   warningCount: number;
   portfolioScore: number;
@@ -1095,7 +1097,8 @@ export function isCastPackDoc(doc: JsonValue | null | undefined): boolean {
  * Cross-audits a multi-pack portfolio of station neighborhood layouts (`atlas/neighborhood.*.json`)
  * and character cast packs (`cast/*.json`), verifying release-gate readiness across every station,
  * live cross-pack room-placement integrity for every cast member, major hub population coverage,
- * and duplicate pack/character IDs.
+ * and duplicate pack/character IDs. A station or a cast that is not among the files is looked up in the
+ * catalog, so a shipped one never counts as missing.
  */
 export function auditCatalogStationPortfolioMatrix(
   inputs: readonly StationPortfolioPackInput[],
@@ -1165,7 +1168,19 @@ export function auditCatalogStationPortfolioMatrix(
     });
   }
 
-  const hasStations = stationRows.length > 0;
+  const roomsByShippedPack = new Map<string, Set<string>>();
+  for (const st of catalog?.stations ?? []) {
+    if (!roomsByStationPack.has(st.pack_id)) roomsByShippedPack.set(st.pack_id, new Set(st.rooms.map((r) => r.id)));
+  }
+  const castPackIds = new Set(validPacks.filter((vp) => vp.hasNpcs).map((vp) => vp.manifestId || vp.packId));
+  const shippedNpcs = (catalog?.npcs ?? []).filter((n) => !castPackIds.has(n.pack_id));
+  const isPopulated = (sr: StationPortfolioRow): boolean =>
+    sr.placedNpcCount > 0 ||
+    shippedNpcs.some(
+      (n) => n.room_pack === sr.stationPackId && roomsByStationPack.get(sr.stationPackId)!.has(n.room),
+    );
+
+  const hasStations = stationRows.length > 0 || roomsByShippedPack.size > 0;
   const npcIdOwners = new Map<string, string[]>();
   const castRows: CastPortfolioRow[] = [];
   const crossNpcFindings: StationPortfolioFinding[] = [];
@@ -1212,7 +1227,9 @@ export function auditCatalogStationPortfolioMatrix(
 
       if (!hasStations) continue;
 
-      const stationRooms = roomPack ? roomsByStationPack.get(roomPack) : undefined;
+      const stationRooms = roomsByStationPack.get(roomPack) ?? roomsByShippedPack.get(roomPack);
+      // Without the server's stations, a station that is not among the files may well exist.
+      if (roomPack && !stationRooms && roomsByShippedPack.size === 0) continue;
       if (!roomPack || !stationRooms) {
         packOrphan += 1;
         orphanNpcCount += 1;
@@ -1282,7 +1299,7 @@ export function auditCatalogStationPortfolioMatrix(
     if (sr.readyForRelease) readyStationCount += 1;
     if (sr.isMajorHub) {
       majorHubCount += 1;
-      if (sr.placedNpcCount > 0) populatedHubCount += 1;
+      if (isPopulated(sr)) populatedHubCount += 1;
     }
     totalRooms += sr.roomCount;
     totalExits += sr.exitCount;
@@ -1350,9 +1367,9 @@ export function auditCatalogStationPortfolioMatrix(
     );
     findings.push(...crossNpcFindings);
 
-    if (stationPackCount > 0 && castPackCount > 0) {
+    if (stationPackCount > 0 && (castPackCount > 0 || shippedNpcs.length > 0)) {
       for (const sr of stationRows) {
-        if (sr.isMajorHub && sr.placedNpcCount === 0) {
+        if (sr.isMajorHub && !isPopulated(sr)) {
           findings.push({
             severity: "warning",
             code: "UNPOPULATED_MAJOR_STATION",
@@ -1363,14 +1380,14 @@ export function auditCatalogStationPortfolioMatrix(
       }
     }
 
-    if (stationPackCount > 0 && castPackCount === 0) {
+    if (stationPackCount > 0 && castPackCount === 0 && shippedNpcs.length === 0) {
       findings.push({
         severity: "warning",
         code: "MISSING_STATION_OR_CAST_HALF",
         targetId: "casts",
         message: "Station packs supplied without any cast packs; stage cast/*.json to cross-verify character room placement.",
       });
-    } else if (castPackCount > 0 && stationPackCount === 0) {
+    } else if (castPackCount > 0 && stationPackCount === 0 && roomsByShippedPack.size === 0) {
       findings.push({
         severity: "warning",
         code: "MISSING_STATION_OR_CAST_HALF",
@@ -1380,6 +1397,7 @@ export function auditCatalogStationPortfolioMatrix(
     }
   }
 
+  const uncheckedNpcCount = totalNpcs - placedNpcCount - orphanNpcCount;
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warningCount = findings.filter((f) => f.severity !== "error").length;
   const baseScore = stationPackCount > 0 ? averageStationScore : 100;
@@ -1389,14 +1407,14 @@ export function auditCatalogStationPortfolioMatrix(
       : Math.max(0, Math.min(100, baseScore - errorCount * 15 - warningCount * 5));
   const grade = gradeForScore(portfolioScore);
 
-  const summary = `Station portfolio: advice score ${portfolioScore}% · ${readyStationCount}/${stationPackCount} stations clear (${totalRooms} rooms, ${populatedHubCount}/${majorHubCount} hubs) · ${placedNpcCount}/${totalNpcs} cast placed · ${errorCount}e/${warningCount}w`;
+  const summary = `Station portfolio: advice score ${portfolioScore}% · ${readyStationCount}/${stationPackCount} stations clear (${totalRooms} rooms, ${populatedHubCount}/${majorHubCount} hubs) · ${placedNpcCount}/${totalNpcs} cast placed${uncheckedNpcCount > 0 ? ` (${uncheckedNpcCount} not checked)` : ""} · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Multi-Pack Station Portfolio & Cast Placement Matrix",
     "",
     `- **Advice score:** ${portfolioScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
     `- **Stations:** ${stationPackCount} pack(s) (${readyStationCount}/${stationPackCount} clear · ${majorHubCount} major hubs [${populatedHubCount} populated] / ${outpostCount} outposts · ${totalRooms} rooms · ${totalExits} exits · avg ${averageStationScore}%)`,
-    `- **Cast Roster:** ${totalNpcs} character(s) across ${castPackCount} pack(s) (${placedNpcCount}/${totalNpcs} placed · ${orphanNpcCount} orphan(s))`,
+    `- **Cast Roster:** ${totalNpcs} character(s) across ${castPackCount} pack(s) (${placedNpcCount}/${totalNpcs} placed · ${orphanNpcCount} orphan(s)${uncheckedNpcCount > 0 ? ` · ${uncheckedNpcCount} not checked` : ""})`,
   ];
 
   if (stationRows.length > 0) {
@@ -1451,6 +1469,7 @@ export function auditCatalogStationPortfolioMatrix(
     totalNpcs,
     placedNpcCount,
     orphanNpcCount,
+    uncheckedNpcCount,
     errorCount,
     warningCount,
     portfolioScore,

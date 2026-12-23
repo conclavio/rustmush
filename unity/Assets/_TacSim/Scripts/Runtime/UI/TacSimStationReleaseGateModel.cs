@@ -1134,6 +1134,8 @@ namespace TacSim.UI
             public int TotalNpcs;
             public int PlacedNpcCount;
             public int OrphanNpcCount;
+            /// <summary>NPCs of a station that neither these files nor the catalog holds, when there is no catalog.</summary>
+            public int UncheckedNpcCount;
             public int ErrorCount;
             public int WarningCount;
             public int PortfolioScore;
@@ -1290,7 +1292,27 @@ namespace TacSim.UI
                 });
             }
 
-            bool hasStations = rep.Stations.Count > 0;
+            // A station or a cast that is not among the files is looked up in the catalog, so a shipped one
+            // never counts as missing.
+            var roomsByShippedPack = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var shippedNpcs = new List<StudioNpcCatalogEntry>();
+            if (catalog != null)
+            {
+                foreach (var st in catalog.Stations)
+                {
+                    if (roomsByStationPack.ContainsKey(st.PackId)) continue;
+                    var ids = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var room in st.Rooms) ids.Add(room.Id);
+                    roomsByShippedPack[st.PackId] = ids;
+                }
+                shippedNpcs.AddRange(catalog.Npcs);
+                shippedNpcs.RemoveAll(n => validPacks.Exists(vp =>
+                    vp.HasNpcs && (!string.IsNullOrEmpty(vp.ManifestId) ? vp.ManifestId : vp.PackId) == n.PackId));
+            }
+            bool IsPopulated(StudioStationPortfolioRow sr) => sr.PlacedNpcCount > 0 ||
+                shippedNpcs.Exists(n => n.RoomPack == sr.StationPackId && roomsByStationPack[sr.StationPackId].Contains(n.Room));
+
+            bool hasStations = rep.Stations.Count > 0 || roomsByShippedPack.Count > 0;
             var npcIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             var crossNpcFindings = new List<StudioStationPortfolioFinding>();
             int totalNpcs = 0;
@@ -1346,7 +1368,11 @@ namespace TacSim.UI
 
                     if (!hasStations) continue;
 
-                    if (string.IsNullOrEmpty(roomPack) || !roomsByStationPack.TryGetValue(roomPack, out var stationRooms))
+                    if (!roomsByStationPack.TryGetValue(roomPack, out var stationRooms))
+                        roomsByShippedPack.TryGetValue(roomPack, out stationRooms);
+                    // Without the server's stations, a station that is not among the files may well exist.
+                    if (!string.IsNullOrEmpty(roomPack) && stationRooms == null && roomsByShippedPack.Count == 0) continue;
+                    if (string.IsNullOrEmpty(roomPack) || stationRooms == null)
                     {
                         packOrphan++;
                         orphanNpcCount++;
@@ -1435,7 +1461,7 @@ namespace TacSim.UI
                 if (sr.IsMajorHub)
                 {
                     majorHubCount++;
-                    if (sr.PlacedNpcCount > 0) populatedHubCount++;
+                    if (IsPopulated(sr)) populatedHubCount++;
                 }
                 totalRooms += sr.RoomCount;
                 totalExits += sr.ExitCount;
@@ -1523,12 +1549,12 @@ namespace TacSim.UI
                 });
                 rep.Findings.AddRange(crossNpcFindings);
 
-                if (stationPackCount > 0 && castPackCount > 0)
+                if (stationPackCount > 0 && (castPackCount > 0 || shippedNpcs.Count > 0))
                 {
                     for (int i = 0; i < rep.Stations.Count; i++)
                     {
                         var sr = rep.Stations[i];
-                        if (sr.IsMajorHub && sr.PlacedNpcCount == 0)
+                        if (sr.IsMajorHub && !IsPopulated(sr))
                         {
                             rep.Findings.Add(new StudioStationPortfolioFinding
                             {
@@ -1541,7 +1567,7 @@ namespace TacSim.UI
                     }
                 }
 
-                if (stationPackCount > 0 && castPackCount == 0)
+                if (stationPackCount > 0 && castPackCount == 0 && shippedNpcs.Count == 0)
                 {
                     rep.Findings.Add(new StudioStationPortfolioFinding
                     {
@@ -1551,7 +1577,7 @@ namespace TacSim.UI
                         Message = "Station packs supplied without any cast packs; stage cast/*.json to cross-verify character room placement.",
                     });
                 }
-                else if (castPackCount > 0 && stationPackCount == 0)
+                else if (castPackCount > 0 && stationPackCount == 0 && roomsByShippedPack.Count == 0)
                 {
                     rep.Findings.Add(new StudioStationPortfolioFinding
                     {
@@ -1591,17 +1617,18 @@ namespace TacSim.UI
             rep.TotalNpcs = totalNpcs;
             rep.PlacedNpcCount = placedNpcCount;
             rep.OrphanNpcCount = orphanNpcCount;
+            int uncheckedNpcCount = rep.UncheckedNpcCount = totalNpcs - placedNpcCount - orphanNpcCount;
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.PortfolioScore = portfolioScore;
             rep.Grade = grade;
-            rep.Summary = $"Station portfolio: advice score {portfolioScore}% · {readyStationCount}/{stationPackCount} stations clear ({totalRooms} rooms, {populatedHubCount}/{majorHubCount} hubs) · {placedNpcCount}/{totalNpcs} cast placed · {errorCount}e/{warningCount}w";
+            rep.Summary = $"Station portfolio: advice score {portfolioScore}% · {readyStationCount}/{stationPackCount} stations clear ({totalRooms} rooms, {populatedHubCount}/{majorHubCount} hubs) · {placedNpcCount}/{totalNpcs} cast placed{(uncheckedNpcCount > 0 ? $" ({uncheckedNpcCount} not checked)" : string.Empty)} · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();
             md.Append("## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n");
             md.Append($"- **Advice score:** {portfolioScore}% — {errorCount} error(s), {warningCount} warning(s)\n");
             md.Append($"- **Stations:** {stationPackCount} pack(s) ({readyStationCount}/{stationPackCount} clear · {majorHubCount} major hubs [{populatedHubCount} populated] / {outpostCount} outposts · {totalRooms} rooms · {totalExits} exits · avg {averageStationScore}%)\n");
-            md.Append($"- **Cast Roster:** {totalNpcs} character(s) across {castPackCount} pack(s) ({placedNpcCount}/{totalNpcs} placed · {orphanNpcCount} orphan(s))");
+            md.Append($"- **Cast Roster:** {totalNpcs} character(s) across {castPackCount} pack(s) ({placedNpcCount}/{totalNpcs} placed · {orphanNpcCount} orphan(s){(uncheckedNpcCount > 0 ? $" · {uncheckedNpcCount} not checked" : string.Empty)})");
 
             if (rep.Stations.Count > 0)
             {

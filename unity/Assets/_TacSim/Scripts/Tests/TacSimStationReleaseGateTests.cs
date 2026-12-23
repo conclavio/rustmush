@@ -193,6 +193,7 @@ namespace TacSim.Tests
                 string shown = string.Join("\n", host.GetComponentsInChildren<Text>(true).Select(t => t.text));
                 Assert.That(shown, Does.Contain("Station advice ("));
                 Assert.That(shown, Does.Contain("Station portfolio: advice score "));
+                Assert.That(shown, Does.Contain(TacSimGunCatalogModel.SuiteScopeNote)); // B-172
                 Assert.That(shown, Does.Contain("Port Roles "));
                 Assert.That(shown + view.LastCatalogStationPortfolio.MarkdownReport,
                     Does.Not.Match(@"(?i)\bGrade\b|ready for|release-ready|\b[A-F] \(\d+%|\b[A-F] \d+%|\([A-F]\)"));
@@ -210,6 +211,45 @@ namespace TacSim.Tests
             {
                 Object.DestroyImmediate(host);
             }
+        }
+
+        /// <summary>B-172: a station or a cast that is not among the files is looked up in the catalog.</summary>
+        [Test]
+        public void StationPortfolio_LooksShippedStationsAndCastsUpInTheCatalog()
+        {
+            JsonNode Pack(string path) => TacSimStationTestGround.Shipped(path);
+            var ceres = Pack("atlas/neighborhood.ceres_freeport.json");
+            var stickneyCast = Pack("cast/stickney_yards.json");
+            var live = TacSimStagedCatalogOverlayModel.BuildEffectiveCatalog(new[]
+            {
+                "atlas/neighborhood.ceres_freeport.json", "atlas/neighborhood.stickney_yards.json",
+                "cast/ceres_freeport.json", "cast/stickney_yards.json",
+            }.Select(path => new StagedContentFile { Id = Pack(path)["manifest"].Str("id", path), RepoPath = path, CurrentDoc = Pack(path) }).ToList()).Catalog;
+            TacSimStationReleaseGateModel.StudioCatalogStationPortfolioMatrixReport Audit(ContentStudioCatalog catalog, params JsonNode[] docs) =>
+                TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(
+                    docs.Select(d => new TacSimStationReleaseGateModel.StudioStationPortfolioPackInput { Doc = d }).ToList(), catalog);
+            string Codes(TacSimStationReleaseGateModel.StudioCatalogStationPortfolioMatrixReport rep) => string.Join(" ", rep.Findings.Select(f => f.Code));
+
+            // The cast stands in the shipped yards, and the shipped Ceres cast stands in the open Freeport.
+            var both = Audit(live, ceres, stickneyCast);
+            Assert.AreEqual(string.Empty, Codes(both));
+            Assert.AreEqual(both.TotalNpcs, both.PlacedNpcCount);
+            Assert.AreEqual(1, both.PopulatedHubCount);
+            Assert.AreEqual(string.Empty, Codes(Audit(live, ceres)));
+            Assert.AreEqual(string.Empty, Codes(Audit(live, stickneyCast)));
+
+            // A station or a room that nobody has is still an error.
+            var lost = stickneyCast.Clone();
+            var npcs = lost["entries"].AsObject().Where(kv => kv.Value.Str("kind", string.Empty) == "npc").Select(kv => kv.Value["def"]).ToList();
+            npcs[0]["room_pack"] = JsonNode.FromString("neighborhood.stickney_yrads");
+            npcs[1]["room"] = JsonNode.FromString("room.gone");
+            Assert.AreEqual("ORPHAN_NPC_ROOM_ID ORPHAN_NPC_STATION_PACK", Codes(Audit(live, ceres, lost)));
+
+            // Without a catalog the yards may exist, so their cast is not checked.
+            var offline = Audit(null, ceres, stickneyCast);
+            Assert.AreEqual(0, offline.OrphanNpcCount);
+            Assert.AreEqual(offline.TotalNpcs, offline.UncheckedNpcCount);
+            StringAssert.Contains($"({offline.TotalNpcs} not checked)", offline.Summary);
         }
 
         [Test]

@@ -95,6 +95,7 @@
     type StationPortAccessReadinessReport,
     type StationPortBindingReport,
   } from "$lib/content/station-port-binding-audit";
+  import { SUITE_SCOPE_NOTE } from "$lib/content/shipped-guns";
   import {
     analyzeStationReleaseGate,
     auditCatalogStationPortfolioMatrix,
@@ -333,7 +334,7 @@
     if (!catalogStationPortfolio) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogStationPortfolio.markdownReport);
+        await navigator.clipboard.writeText(`${catalogStationPortfolio.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         stationPortfolioCopyNote = "Copied Station Portfolio (.md)";
         return;
       } catch {
@@ -1666,7 +1667,7 @@
             <strong>
               Station portfolio advice score: {catalogStationPortfolio.portfolioScore}%
             </strong>
-            · {catalogStationPortfolio.readyStationCount}/{catalogStationPortfolio.stationPackCount} stations clear ({catalogStationPortfolio.totalRooms} rooms, {catalogStationPortfolio.populatedHubCount}/{catalogStationPortfolio.majorHubCount} hubs) · {catalogStationPortfolio.placedNpcCount}/{catalogStationPortfolio.totalNpcs} cast placed
+            · {catalogStationPortfolio.readyStationCount}/{catalogStationPortfolio.stationPackCount} stations clear ({catalogStationPortfolio.totalRooms} rooms, {catalogStationPortfolio.populatedHubCount}/{catalogStationPortfolio.majorHubCount} hubs) · {catalogStationPortfolio.placedNpcCount}/{catalogStationPortfolio.totalNpcs} cast placed{catalogStationPortfolio.uncheckedNpcCount > 0 ? ` (${catalogStationPortfolio.uncheckedNpcCount} not checked)` : ""} · {SUITE_SCOPE_NOTE}
           </span>
           <button
             type="button"

@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
+import { buildEffectiveWorkspaceCatalog } from "./staged-catalog-overlay";
 import type { CatalogData, PortCatalogEntry } from "./store";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import {
@@ -402,6 +403,42 @@ describe("station-release-gate", () => {
     expect(empty.portfolioScore).toBe(0);
     expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_STATION_PORTFOLIO"]);
+  });
+
+  it("looks a station or a cast that is not among the files up in the catalog (B-172)", () => {
+    const pack = (repoPath: string) => {
+      const doc = JSON.parse(readFileSync(resolve(process.cwd(), "../crates/tacsim/content", repoPath), "utf8"));
+      return { id: String(doc.manifest.id), packId: repoPath, repoPath, baselineDoc: doc, currentDoc: doc, doc };
+    };
+    const ceres = pack("atlas/neighborhood.ceres_freeport.json");
+    const stickney = pack("atlas/neighborhood.stickney_yards.json");
+    const ceresCast = pack("cast/ceres_freeport.json");
+    const stickneyCast = pack("cast/stickney_yards.json");
+    const live = buildEffectiveWorkspaceCatalog([ceres, stickney, ceresCast, stickneyCast], null).catalog;
+    const audit = (inputs: StationPortfolioPackInput[], catalog: CatalogData | null) => {
+      const rep = auditCatalogStationPortfolioMatrix(inputs, catalog);
+      return { ...rep, codes: rep.findings.map((f) => f.code) };
+    };
+
+    // The cast stands in the shipped yards, and the shipped Ceres cast stands in the open Freeport.
+    const both = audit([ceres, stickneyCast], live);
+    expect(both).toMatchObject({ codes: [], orphanNpcCount: 0, uncheckedNpcCount: 0, populatedHubCount: 1 });
+    expect(both.placedNpcCount).toBe(both.totalNpcs);
+    expect(audit([ceres], live).codes).toEqual([]);
+    expect(audit([stickneyCast], live).codes).toEqual([]);
+
+    // A station or a room that nobody has is still an error.
+    const lost = structuredClone(stickneyCast.doc);
+    const [first, second] = Object.keys(lost.entries).filter((id) => lost.entries[id].kind === "npc");
+    lost.entries[first!].def.room_pack = "neighborhood.stickney_yrads";
+    lost.entries[second!].def.room = "room.gone";
+    expect(audit([ceres, { packId: "lost", doc: lost }], live).codes).toEqual(["ORPHAN_NPC_ROOM_ID", "ORPHAN_NPC_STATION_PACK"]);
+
+    // Without a catalog the yards may exist, so their cast is not checked.
+    const offline = audit([ceres, stickneyCast], null);
+    expect(offline).toMatchObject({ orphanNpcCount: 0, uncheckedNpcCount: offline.totalNpcs });
+    expect(offline.codes).not.toContain("ORPHAN_NPC_STATION_PACK");
+    expect(offline.summary).toContain(`(${offline.totalNpcs} not checked)`);
   });
 
   it("B-380: the healer keeps an exit to Limbo, one with the pack's own prefix and one to a room that is not there", () => {

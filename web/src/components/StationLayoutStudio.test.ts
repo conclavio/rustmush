@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type RenderResult, cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { SUITE_SCOPE_NOTE } from "$lib/content/shipped-guns";
 import { parseCatalog } from "$lib/content/store";
 import type { JsonValue } from "$lib/proto";
 import StationLayoutStudio from "./StationLayoutStudio.svelte";
@@ -1043,6 +1044,7 @@ describe("StationLayoutStudio component", () => {
       expect(getByTestId(id).textContent).toMatch(/\d%/);
     }
     const shown = [container.textContent, getByTestId("station-geometry-pill").title, writeText.mock.calls[0]![0]].join("\n");
+    expect(shown.split(SUITE_SCOPE_NOTE)).toHaveLength(3); // On the bar and in the copy (B-172).
     expect(shown).not.toMatch(/\bGrade\b|ready for|release-ready|\b[A-F] \(\d+%|\([A-F]\)/i);
     vi.unstubAllGlobals();
   });
