@@ -87,6 +87,7 @@ use crate::hooks::{
     Admission, AuthResult, BlockReason, CharSummary, NewConn, PixelEvent, SshHooks,
 };
 use crate::kill::{KillSwitch, Killable};
+use crate::tui::port_feeds::{PANEL_CHANGED_FEED, PortRequest, is_port_ask};
 use crate::tui::{MAX_TUI_BURST_OPS, MAX_TUI_BURST_SUBMIT_BYTES, TuiManifest, TuiSession};
 use crate::welcome::{WelcomeCmd, parse_welcome};
 use crate::{caps, hostkey};
@@ -595,6 +596,7 @@ impl Ingress {
                 mode: Mode::Welcome,
                 tui: None,
                 manifest: TuiManifest::default(),
+                panel_changed: None,
                 repaint: Arc::new(Notify::new()),
                 output_fence: None,
                 history_rendered: Arc::new(Notify::new()),
@@ -778,6 +780,9 @@ struct Shared {
     /// TUI opened later knows the panel manifest and the character
     /// (interface plan I2).
     manifest: TuiManifest,
+    /// The last `panel.changed` frame. The server sends the first one of a
+    /// connection at once, and a TUI can open much later (doc 53 unit CL.20c).
+    panel_changed: Option<serde_json::Value>,
     /// Signals the output pump to repaint the TUI without a world event
     /// (resize, input edit). Only pulsed while `Mode::Tui`, so line mode is
     /// never woken by it (invariant T1).
@@ -826,6 +831,43 @@ impl Default for HistoryCursor {
 }
 
 impl Shared {
+    /// Keep what a TUI that opens later must know.
+    fn remember(&mut self, ev: &OutputEvent) {
+        remember_the_room(&mut self.manifest, ev);
+        if let OutputEvent::Panel { feed, data, .. } = ev
+            && feed == PANEL_CHANGED_FEED
+        {
+            self.panel_changed = Some(data.clone());
+        }
+    }
+
+    fn new_tui(&self) -> Box<TuiSession> {
+        let mut tui = Box::new(TuiSession::new(self.caps, self.manifest.clone()));
+        if let Some(frame) = &self.panel_changed {
+            tui.panel_changed(frame);
+        }
+        tui
+    }
+
+    /// **The clock of the port feeds** (doc 53 unit CL.20c). A request goes
+    /// behind the lines that the player has sent, so that one made after an
+    /// act shows what the act did. One that finds the queue full is lost, and
+    /// the store sends it once more.
+    fn port_feeds_tick(&mut self, commands: &mpsc::WeakSender<GameAction>, now: Instant) {
+        let Some(tui) = self.tui.as_mut() else {
+            return;
+        };
+        let (requests, repaint) = tui.port_feeds_tick(now);
+        for request in requests {
+            if let Some(commands) = commands.upgrade() {
+                let _ = commands.try_send(GameAction::PortFeed(request));
+            }
+        }
+        if repaint {
+            self.repaint.notify_one();
+        }
+    }
+
     fn record_view(&self, hooks: &dyn SshHooks, conn: u64) {
         if let Some((account, _, pane)) = &self.playing {
             hooks.cockpit_view(
@@ -2566,6 +2608,7 @@ enum GameAction {
         name: String,
         args: serde_json::Value,
     },
+    PortFeed(PortRequest),
     Respond {
         id: u64,
         epoch: String,
@@ -2731,6 +2774,7 @@ impl Player {
             worker.hooks,
             worker.conn_id,
             repaint,
+            self.tx.downgrade(),
             self.connected,
             self.cut,
         );
@@ -2814,6 +2858,10 @@ impl GameCommands {
                     )
                     .await;
                 }
+                GameAction::PortFeed(PortRequest { id, feed, params }) => {
+                    let feed = feed.to_owned();
+                    self.hooks.query(self.conn_id, id, feed, params).await;
+                }
                 GameAction::Respond { id, epoch, choice } => {
                     self.hooks.respond(self.conn_id, id, epoch, choice).await;
                 }
@@ -2857,8 +2905,7 @@ impl GameCommands {
         if !panels.is_empty() {
             sh.manifest.panels = panels;
         }
-        let caps = sh.caps;
-        let mut tui = Box::new(TuiSession::new(caps, sh.manifest.clone()));
+        let mut tui = sh.new_tui();
         if let Some(cell) = sh.cell_size {
             tui.set_cell_size(cell);
         }
@@ -3261,6 +3308,8 @@ fn render_line_event(sh: &mut Shared, ev: &OutputEvent, theme: &AnsiTheme, bytes
             }
             sh.editor.redraw(bytes);
         }
+        // Doc 53 unit CL.20c: an answer to a TUI that is closed by now.
+        OutputEvent::Reply { id, .. } if is_port_ask(*id) => {}
         // Interface plan I12: a `narrative` Delta reply is a page of this
         // viewer's own resume ring, not a panel frame. `mush-ansi` drops
         // every `Panel` (one arm per `OutputEvent` variant is its contract),
@@ -3499,6 +3548,7 @@ fn spawn_output_pump(
     hooks: Arc<dyn SshHooks>,
     conn_id: u64,
     repaint: Arc<Notify>,
+    commands: mpsc::WeakSender<GameAction>,
     connected: Arc<AtomicBool>,
     cut: Cut,
 ) {
@@ -3661,7 +3711,7 @@ fn spawn_output_pump(
                         // 16b cut B.3 (`B-66`): the room is remembered in
                         // EITHER mode, before the branch, so the next `@tui`
                         // opens on the room this connection was last shown.
-                        remember_the_room(&mut sh.manifest, &ev);
+                        sh.remember(&ev);
                         match sh.mode {
                             Mode::Tui if reply_wire_boundary(&ev) => {
                                 let mut bytes = Vec::new();
@@ -3693,7 +3743,7 @@ fn spawn_output_pump(
                                     if matches!(&*next, OutputEvent::Disconnect { .. }) {
                                         done = true;
                                     }
-                                    remember_the_room(&mut sh.manifest, &next);
+                                    sh.remember(&next);
                                     if let Some(t) = sh.tui.as_mut() {
                                         queries.extend(t.apply_event(&next));
                                     }
@@ -3712,7 +3762,7 @@ fn spawn_output_pump(
                                     if matches!(&next.event, OutputEvent::Disconnect { .. }) {
                                         done = true;
                                     }
-                                    remember_the_room(&mut sh.manifest, &next.event);
+                                    sh.remember(&next.event);
                                     if let Some(t) = sh.tui.as_mut() {
                                         queries.extend(
                                             t.apply_stamped_event(&next.event, Some(next.seq)),
@@ -3736,6 +3786,7 @@ fn spawn_output_pump(
                     // bytes, which are NOTHING unless the picture changed.
                     Wake::Frame => {
                         if matches!(sh.mode, Mode::Tui) {
+                            sh.port_feeds_tick(&commands, Instant::now());
                             match sh.tui.as_mut() {
                                 Some(t) if t.pixel_active() => {
                                     let render_started = std::time::Instant::now();
@@ -3983,6 +4034,8 @@ fn spawn_exec_pump(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::port_feeds::{ANSWER, GATHER, Params, PortSections, SectionView};
+    use futures::FutureExt as _;
     use mush_proto::{ExitRef, RoomView};
 
     fn room(name: &str) -> RoomView {
@@ -4167,6 +4220,7 @@ mod tests {
             mode: Mode::InGame,
             tui: None,
             manifest: TuiManifest::default(),
+            panel_changed: None,
             repaint: Arc::new(Notify::new()),
             output_fence: None,
             history_rendered: Arc::new(Notify::new()),
@@ -4467,6 +4521,93 @@ mod tests {
         fn auth_failed(&self, _addr: IpAddr) {}
     }
 
+    /// Doc 53 unit CL.20c: a request made after the player's own act is
+    /// answered after it, and an answer that comes after `@notui` prints
+    /// nothing.
+    #[tokio::test]
+    async fn a_request_for_a_port_feed_goes_behind_the_lines_that_were_sent() {
+        let (tx, mut rx) = mpsc::channel::<GameAction>(8);
+        let mut sh = line_mode_shared();
+        let mut tui = sh.new_tui();
+        let shown = vec![PortSections::new("port.fleet", &["hulls"])];
+        tui.port_feeds().show("desk", shown);
+        sh.tui = Some(tui);
+        let start = Instant::now();
+        sh.port_feeds_tick(&tx.downgrade(), start);
+        tx.try_send(GameAction::Line("+ship/undock".to_owned()))
+            .unwrap();
+        sh.port_feeds_tick(&tx.downgrade(), start + GATHER);
+        assert!(matches!(rx.try_recv(), Ok(GameAction::Line(_))));
+        let Ok(GameAction::PortFeed(request)) = rx.try_recv() else {
+            panic!("no request");
+        };
+        assert_eq!(request.feed, "port.fleet");
+        assert_eq!(request.params, serde_json::json!({ "sections": ["hulls"] }));
+
+        // Nobody answers: it is sent once more, and then the screen is painted.
+        let repaint = Arc::clone(&sh.repaint);
+        for (tries, painted) in [(1, false), (2, true)] {
+            sh.port_feeds_tick(&tx.downgrade(), start + GATHER + tries * ANSWER);
+            assert_eq!(repaint.notified().now_or_never().is_some(), painted);
+        }
+
+        sh.tui = None;
+        let mut printed = |id| {
+            let line = OutputEvent::Sys(RichText::plain("You're doing that too fast."));
+            let event = Box::new(line);
+            let mut bytes = Vec::new();
+            let reply = OutputEvent::Reply { id, event };
+            render_line_event(&mut sh, &reply, &AnsiTheme::default(), &mut bytes);
+            !bytes.is_empty()
+        };
+        assert!(!printed(request.id));
+        assert!(printed(0));
+    }
+
+    /// The first `panel.changed` of a connection comes at once, and a TUI can
+    /// open an hour later. It must still see that a later frame is from another
+    /// start of the server.
+    #[test]
+    fn a_tui_that_opens_late_knows_when_the_server_began_to_count() {
+        let panel = |feed: &str, data| OutputEvent::Panel {
+            feed: feed.into(),
+            kind: PanelFrameKind::Keyframe,
+            data,
+        };
+        let changed = |started: i64| {
+            let data = serde_json::json!({
+                "schema": { "id": PANEL_CHANGED_FEED, "version": 1 },
+                "started_utc": started,
+                "revisions": {},
+            });
+            panel(PANEL_CHANGED_FEED, data)
+        };
+        let mut sh = line_mode_shared();
+        sh.remember(&changed(100));
+        sh.remember(&OutputEvent::Sys(RichText::plain("x")));
+        let mut tui = sh.new_tui();
+        let shown = vec![PortSections::new("port.fleet", &["hulls"])];
+        tui.port_feeds().show("desk", shown);
+        let start = Instant::now();
+        let _ = tui.port_feeds_tick(start);
+        let (requests, _) = tui.port_feeds_tick(start + GATHER);
+        let frame = serde_json::json!({
+            "schema": { "id": "port.fleet", "version": 1 },
+            "params": requests[0].params,
+            "hulls": [],
+        });
+        let event = Box::new(panel("port.fleet", frame));
+        let id = requests[0].id;
+        tui.apply_event(&OutputEvent::Reply { id, event });
+        let hulls = |tui: &mut TuiSession| {
+            let store = tui.port_feeds();
+            store.view("port.fleet", "hulls", &Params::new()).clone()
+        };
+        assert!(matches!(hulls(&mut tui), SectionView::Data(_)));
+        tui.apply_event(&changed(200));
+        assert_eq!(hulls(&mut tui), SectionView::Loading);
+    }
+
     #[tokio::test]
     async fn dispatch_tui_input_result_queues_commands_strictly_before_followup_queries() {
         let hooks = RecordingHooks::new();
@@ -4509,6 +4650,7 @@ mod tests {
                 GameAction::Respond { id, epoch, choice } => {
                     hooks.respond(1, id, epoch, choice).await;
                 }
+                GameAction::PortFeed(request) => panic!("{request:?}"),
             }
         }
         assert_eq!(

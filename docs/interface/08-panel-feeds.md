@@ -62,8 +62,8 @@ not covered here.
   gets one fixed line, such as `Invalid port fleet query.`, and no frame.
 - **Requests have an allowance of their own**: 30 at once, and 10 a second after that, on one
   connection. Every query counts, one for a content pack or a page of history too, and typed commands
-  do not. A request beyond it gets one line over the web socket and no answer at all over SSH, so stop
-  waiting after some seconds.
+  do not. A request beyond it gets one line and no frame. An answer can also be lost, so stop waiting
+  after some seconds.
 
 ```json
 { "sections": ["passengers"], "include_completed_passengers": true }
