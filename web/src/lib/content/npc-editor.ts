@@ -52,17 +52,22 @@ export interface PassengerTermsModel {
   entryKey?: string;
 }
 
-/** The terms of a new crew hire. The port is a venue word, as the server matches it. */
-export function newCrewTerms(npc: string): CrewTermsModel {
-  return { schema: 1, npc, port: "ceres", duties: ["recovery"], fee_minor: 0 };
+/** The venue of the port of a station. The game offers a person only at the port of the station they stand in. */
+export function venueOfStation(ports: CatalogData["ports"], roomPack: string): string {
+  return ports.find((port) => port.area === roomPack)?.venue || "ceres";
 }
 
-/** The terms of a new passenger. The ports are venue words, as the server matches them. */
-export function newPassengerTerms(npc: string): PassengerTermsModel {
+/** The terms of a new crew hire. The port is a venue word, as the server matches it. */
+export function newCrewTerms(npc: string, port = "ceres"): CrewTermsModel {
+  return { schema: 1, npc, port, duties: ["recovery"], fee_minor: 0 };
+}
+
+/** The terms of a new passenger. The ports are venue words, as the server matches them, and they differ. */
+export function newPassengerTerms(npc: string, origin = "ceres"): PassengerTermsModel {
   return {
     npc,
-    origin: "ceres",
-    destination: "stickney",
+    origin,
+    destination: origin === "stickney" ? "ceres" : "stickney",
     opening_fare_minor: 45_000,
     max_fare_minor: 45_000,
     funding_minor: 45_000,
@@ -595,6 +600,7 @@ export function applyAssistPatchToNpc(
     // The server names a port by its entry id, and the terms hold its venue.
     const venue = (port: unknown): string | undefined =>
       ports.find((known) => known.id === port || known.venue === port)?.venue;
+    const home = venueOfStation(ports, edit.roomPack ?? model.roomPack);
     if (model.role === "crew") {
       if (Array.isArray(profile.interfaces)) edit.interfaces = asStringArray(profile.interfaces);
       if (Array.isArray(profile.command_refs)) edit.commandRefs = asStringArray(profile.command_refs);
@@ -602,7 +608,7 @@ export function applyAssistPatchToNpc(
       if (model.crewTerms) {
         if (port) edit.crewTerms = { ...model.crewTerms, port };
       } else if (Object.keys(edit).length > 0) {
-        const fresh = newCrewTerms(model.entryId);
+        const fresh = newCrewTerms(model.entryId, home);
         const duties = asStringArray(terms.duties).filter((d) => CREW_DUTIES.includes(d));
         edit.crewTerms = {
           ...fresh,
@@ -611,7 +617,7 @@ export function applyAssistPatchToNpc(
         };
       }
     } else if (model.role === "passenger" && typeof terms.opening_fare_minor === "number") {
-      const passenger = model.passengerTerms ?? newPassengerTerms(model.entryId);
+      const passenger = model.passengerTerms ?? newPassengerTerms(model.entryId, home);
       edit.passengerTerms = {
         ...passenger,
         origin: venue(terms.origin) ?? passenger.origin,

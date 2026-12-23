@@ -327,5 +327,41 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void B414_ANewContractStartsAtThePortOfTheStationThatThePersonStandsIn()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            catalog.Ports.Add(new StudioPortEntry { Id = "ceres_port", Venue = "ceres", Area = Freeport });
+            catalog.Ports.Add(new StudioPortEntry { Id = "stickney_port", Venue = "stickney", Area = "neighborhood.stickney_yards" });
+            var go = new UnityEngine.GameObject("B414Port");
+            try
+            {
+                JsonNode latest = null;
+                var view = new TacSimQuestNpcView(go.transform, null, (d, _) => latest = d, _ => { }, () => { });
+                var cast = TacSimStationTestGround.Shipped("cast/stickney_yards.json");
+                string Contract(Action act)
+                {
+                    view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.stickney_yards", cast, Person(cast).EntryId, catalog);
+                    act();
+                    var npc = TacSimContentStudioModel.ExtractNpcModels(latest).Find(n => n.Role != "station");
+                    return npc.Role == "crew" ? npc.CrewTerms.Port : npc.PassengerTerms.Origin + " " + npc.PassengerTerms.Destination;
+                }
+                Action Preset(string id) => () => view.TriggerAddNpcFromPreset(id);
+                Action Role(int slot) => () =>
+                {
+                    view.TriggerQuickAction(2);
+                    view.TriggerQuickAction(slot);
+                };
+                Assert.AreEqual("stickney", Contract(Preset("dockyard_mechanic")));
+                Assert.AreEqual("stickney ceres", Contract(Preset("corridor_courier")));
+                Assert.AreEqual("stickney", Contract(Role(2)));
+                Assert.AreEqual("stickney ceres", Contract(Role(3)));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

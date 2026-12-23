@@ -567,26 +567,34 @@ namespace TacSim.UI
             model.CommandRefs.AddRange(preset.CommandRefs);
             model.Tags.AddRange(preset.Tags);
 
+            string port = VenueOfStation(catalog, resolvedRoomPack);
             if (string.Equals(preset.Role, "crew", StringComparison.Ordinal))
             {
-                model.CrewTerms = StarterCrewTerms(entryId, slug);
+                model.CrewTerms = StarterCrewTerms(entryId, slug, port);
             }
             else if (string.Equals(preset.Role, "passenger", StringComparison.Ordinal))
             {
-                model.PassengerTerms = StarterPassengerTerms(entryId, slug);
+                model.PassengerTerms = StarterPassengerTerms(entryId, slug, port);
             }
 
             createdModel = model;
             return TacSimContentStudioModel.ApplyNpcModelToDoc(doc, model, catalog);
         }
 
-        private static StudioCrewTerms StarterCrewTerms(string entryId, string slug)
+        /// <summary>The venue of the port of a station. The game offers a person only at the port of the station they stand in.</summary>
+        private static string VenueOfStation(ContentStudioCatalog catalog, string roomPack)
+        {
+            string venue = catalog?.Ports.Find(p => p.Area == roomPack)?.Venue;
+            return string.IsNullOrEmpty(venue) ? "ceres" : venue;
+        }
+
+        private static StudioCrewTerms StarterCrewTerms(string entryId, string slug, string port)
         {
             var terms = new StudioCrewTerms
             {
                 Schema = 1,
                 Npc = entryId,
-                Port = "ceres",
+                Port = port,
                 EntryKey = "crew." + slug,
                 EntryKind = "crew_offer",
                 MissionScope = "subordinate_operator",
@@ -597,13 +605,13 @@ namespace TacSim.UI
             return terms;
         }
 
-        private static StudioPassengerTerms StarterPassengerTerms(string entryId, string slug)
+        private static StudioPassengerTerms StarterPassengerTerms(string entryId, string slug, string port)
         {
             return new StudioPassengerTerms
             {
                 Npc = entryId,
-                Origin = "ceres",
-                Destination = "stickney",
+                Origin = port,
+                Destination = port == "stickney" ? "ceres" : "stickney",
                 OpeningFareMinor = 48000,
                 MaxFareMinor = 62000,
                 FundingMinor = 75000,
@@ -615,20 +623,21 @@ namespace TacSim.UI
         /// Give an NPC another role. Crew and passengers get a contract entry with starter terms when they
         /// have none. `removed` names the contract entries that the new role takes out of the pack.
         /// </summary>
-        public static JsonNode ChangeNpcRole(JsonNode doc, StudioNpcModel npc, string role, out List<string> removed)
+        public static JsonNode ChangeNpcRole(JsonNode doc, StudioNpcModel npc, string role, out List<string> removed, ContentStudioCatalog catalog = null)
         {
+            string port = VenueOfStation(catalog, npc.RoomPack);
             npc.Role = role;
             npc.Interfaces.Remove("hire");
             npc.Interfaces.Remove("passenger");
             if (role == "crew")
             {
-                npc.CrewTerms = npc.CrewTerms ?? StarterCrewTerms(npc.EntryId, npc.Slug);
+                npc.CrewTerms = npc.CrewTerms ?? StarterCrewTerms(npc.EntryId, npc.Slug, port);
                 npc.Interfaces.Add("hire");
                 if (!npc.CommandRefs.Contains("+crew")) npc.CommandRefs.Add("+crew");
             }
             else if (role == "passenger")
             {
-                npc.PassengerTerms = npc.PassengerTerms ?? StarterPassengerTerms(npc.EntryId, npc.Slug);
+                npc.PassengerTerms = npc.PassengerTerms ?? StarterPassengerTerms(npc.EntryId, npc.Slug, port);
                 npc.Interfaces.Add("passenger");
                 if (!npc.CommandRefs.Contains("+passage")) npc.CommandRefs.Add("+passage");
             }

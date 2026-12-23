@@ -9,6 +9,7 @@ import {
   newCrewTerms,
   newPassengerTerms,
   nextUniqueEntryId,
+  venueOfStation,
   type LorePoolEditorModel,
   type NpcEditorModel,
 } from "./npc-editor";
@@ -599,6 +600,7 @@ export function createNpcFromRolePreset(
   roomPack?: string,
   room?: string,
   packs: readonly PackSummary[] = [],
+  ports: CatalogData["ports"] = [],
 ): { doc: JsonValue; model: NpcEditorModel; entryId: string } {
   const preset =
     NPC_ROLE_PRESETS.find((p) => p.id === presetId) ?? NPC_ROLE_PRESETS[0]!;
@@ -606,6 +608,7 @@ export function createNpcFromRolePreset(
   const resolvedRoomPack = roomPack?.trim() || inferDefaultRoomPack(doc);
   // An empty room is one that the author picks. Only a missing one has a stand-in.
   const resolvedRoom = room?.trim() ?? "room.c04_concourse";
+  const port = venueOfStation(ports, resolvedRoomPack);
 
   const model: NpcEditorModel = {
     slug,
@@ -633,7 +636,7 @@ export function createNpcFromRolePreset(
     crewTerms:
       preset.role === "crew"
         ? {
-            ...newCrewTerms(entryId),
+            ...newCrewTerms(entryId, port),
             duties: ["recovery", "mining"],
             entryKey: `crew.${slug}`,
             entryKind: "crew_offer",
@@ -643,7 +646,7 @@ export function createNpcFromRolePreset(
     passengerTerms:
       preset.role === "passenger"
         ? {
-            ...newPassengerTerms(entryId),
+            ...newPassengerTerms(entryId, port),
             opening_fare_minor: 48_000,
             max_fare_minor: 62_000,
             funding_minor: 75_000,

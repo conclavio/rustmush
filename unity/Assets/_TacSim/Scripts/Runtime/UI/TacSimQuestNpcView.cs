@@ -447,7 +447,7 @@ namespace TacSim.UI
                 RenderNpcNetwork();
                 return;
             }
-            var next = TacSimNpcDialogueSimModel.ChangeNpcRole(_doc, npc, role, out var removed);
+            var next = TacSimNpcDialogueSimModel.ChangeNpcRole(_doc, npc, role, out var removed, _catalog);
             string lost = string.Join(", ", removed);
             if (removed.Count > 0 && _armedRole != role + "|" + lost)
             {

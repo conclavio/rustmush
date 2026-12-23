@@ -17,6 +17,7 @@
     type LorePoolEditorModel,
     newCrewTerms,
     newPassengerTerms,
+    venueOfStation,
     nextUniqueEntryId,
     NPC_BOUNDS,
     type NpcEditorModel,
@@ -200,6 +201,7 @@
   function addNewNpc(role: "station" | "crew" | "passenger" = "crew"): void {
     const { slug, entryId } = nextUniqueEntryId(documentJson, "npc", "new_npc");
     const at = defaultRoomOf(documentJson, catalog.stations);
+    const port = venueOfStation(catalog.ports, at.roomPack);
     const model: NpcEditorModel = {
       slug,
       entryId,
@@ -236,8 +238,8 @@
       tags: ["corridor_trade", "port_ceres"],
       lore: [],
       role,
-      crewTerms: role === "crew" ? newCrewTerms(entryId) : null,
-      passengerTerms: role === "passenger" ? newPassengerTerms(entryId) : null,
+      crewTerms: role === "crew" ? newCrewTerms(entryId, port) : null,
+      passengerTerms: role === "passenger" ? newPassengerTerms(entryId, port) : null,
     };
     commitNpc(model);
   }
@@ -251,6 +253,7 @@
       at.roomPack,
       at.room,
       catalog.packs,
+      catalog.ports,
     );
     roleFilter = "all";
     selectedEntryId = res.entryId;
@@ -337,8 +340,9 @@
     nextRole: "station" | "crew" | "passenger",
   ): void {
     const next: NpcEditorModel = { ...npc, role: nextRole };
+    const port = venueOfStation(catalog.ports, npc.roomPack);
     if (nextRole === "crew") {
-      next.crewTerms = next.crewTerms ?? newCrewTerms(next.entryId);
+      next.crewTerms = next.crewTerms ?? newCrewTerms(next.entryId, port);
       if (!next.interfaces.includes("hire")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "passenger"), "hire"];
       }
@@ -346,7 +350,7 @@
         next.commandRefs = ["+crew"];
       }
     } else if (nextRole === "passenger") {
-      next.passengerTerms = next.passengerTerms ?? newPassengerTerms(next.entryId);
+      next.passengerTerms = next.passengerTerms ?? newPassengerTerms(next.entryId, port);
       if (!next.interfaces.includes("passenger")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "hire"), "passenger"];
       }
