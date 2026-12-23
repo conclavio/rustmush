@@ -668,10 +668,9 @@ export function formatJobCommand(verb: string, jobId: string, go: boolean): stri
   return go ? `${verb} ${id} go` : `${verb} ${id}`;
 }
 
-export function formatMarketHistoryCommand(goodCode: string, venueId?: string | null): string {
-  const clean = goodCode.trim().replace(/^tacsim:/i, "") || "volatiles";
-  const ven = (venueId ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-  return ven ? `+market/history tacsim:${clean} market=${ven}` : `+market/history tacsim:${clean}`;
+/** Past prices are read at the port here alone: of another the server tells only its daily bulletin (Q-53-10). */
+export function formatMarketHistoryCommand(goodCode: string): string {
+  return `+market/history tacsim:${goodCode.trim().replace(/^tacsim:/i, "") || "volatiles"}`;
 }
 
 export function formatMarketDepthCommand(goodCode: string, venueId?: string | null): string {
@@ -17715,6 +17714,9 @@ export type HistorySignalVerdict = "buy_dip" | "sell_peak" | "fair_band" | "no_h
 /** The answer when the server keeps no history of a good at that port (`HISTORY_NONE`). */
 export const MARKET_HISTORY_NONE_RE = /^No price history is kept here for (.+) yet\.$/;
 
+/** The first line of another port's daily bulletin, which a player gets there in place of its history (Q-53-10). */
+export const BULLETIN_HEAD_RE = /, from the daily bulletin, \d+ IC hours old\. /;
+
 /** What a loaded history is of: the good's code, and the venue that it was asked of. */
 export interface MarketHistorySource {
   goodId: string;
@@ -17859,7 +17861,7 @@ export function buildHistoryPriceSignalAdvisor(
       loadLockerQty: 0,
       loadLockerCommand: null,
       depthCommand: goodId ? formatMarketDepthCommand(goodId, at) : null,
-      refreshHistoryCommand: goodId ? formatMarketHistoryCommand(goodId, at) : null,
+      refreshHistoryCommand: goodId ? formatMarketHistoryCommand(goodId) : null,
       quickScanGoods,
     };
   }

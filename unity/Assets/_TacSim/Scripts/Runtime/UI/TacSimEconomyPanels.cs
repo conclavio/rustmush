@@ -36,8 +36,12 @@ namespace TacSim.UI
         /// <summary>The answer when the server keeps no history of a good at that port (`HISTORY_NONE`).</summary>
         private static readonly Regex RxNone = new Regex(@"^No price history is kept here for (.+) yet\.$", RegexOptions.Compiled);
 
+        /// <summary>The first line of another port's daily bulletin, which a player gets in place of its history (Q-53-10).</summary>
+        private static readonly Regex RxBulletin = new Regex(@", from the daily bulletin, \d+ IC hours old\. ", RegexOptions.Compiled);
+
         private readonly List<string> _lines = new List<string>();
         private readonly List<(string GoodId, string VenueId)> _asked = new List<(string, string)>();
+        private string _here = string.Empty;
         private float _askedUntil;
         private bool _capturing;
 
@@ -58,7 +62,8 @@ namespace TacSim.UI
             if (!asked.Success) return;
             if (Time.unscaledTime > _askedUntil) _asked.Clear();
             _askedUntil = Time.unscaledTime + TacSim.Core.TacSimGameCoordinator.PendingSysQueryWindowSeconds;
-            _asked.Add((asked.Groups[1].Value, (asked.Groups[2].Success ? asked.Groups[2].Value : venueHere ?? string.Empty).ToLowerInvariant()));
+            _here = (venueHere ?? string.Empty).ToLowerInvariant();
+            _asked.Add((asked.Groups[1].Value, asked.Groups[2].Success ? asked.Groups[2].Value.ToLowerInvariant() : _here));
         }
 
         /// <summary>
@@ -91,6 +96,8 @@ namespace TacSim.UI
             Match heading = TacSimEconomyPanels.RxHistoryHeader.Match(plain);
             Match none = RxNone.Match(plain);
             if (none.Success) Answered(none.Groups[1].Value);
+            // Who reads a bulletin reads no other port's history, so none of those questions gets one.
+            if (RxBulletin.IsMatch(plain)) _asked.RemoveAll(asked => asked.VenueId != _here);
             if (heading.Success)
             {
                 (GoodId, VenueId) = Answered(heading.Groups[1].Value);
@@ -1416,7 +1423,7 @@ namespace TacSim.UI
         {
             _selectedDepthVenueIndex = (_selectedDepthVenueIndex + 1) % DepthVenues.Length;
             if (_depthVenueBtnLbl != null)
-                _depthVenueBtnLbl.text = $"Venue: {DepthVenues[_selectedDepthVenueIndex].label}";
+                _depthVenueBtnLbl.text = $"Depth: {DepthVenues[_selectedDepthVenueIndex].label}";
             return SelectedDepthVenue;
         }
         public void SetDepthVenueForTests(string venueCode)
@@ -1428,7 +1435,7 @@ namespace TacSim.UI
                 {
                     _selectedDepthVenueIndex = i;
                     if (_depthVenueBtnLbl != null)
-                        _depthVenueBtnLbl.text = $"Venue: {DepthVenues[i].label}";
+                        _depthVenueBtnLbl.text = $"Depth: {DepthVenues[i].label}";
                     return;
                 }
             }
@@ -4606,7 +4613,7 @@ namespace TacSim.UI
             _historyLiveGoodSlug = string.Empty;
             _selectedDepthVenueIndex = 0;
             LatestMarketDepth = new ParsedMarketDepthBook();
-            if (_depthVenueBtnLbl != null) _depthVenueBtnLbl.text = "Venue: Here";
+            if (_depthVenueBtnLbl != null) _depthVenueBtnLbl.text = "Depth: Here";
             if (_historyDepthCard != null) _historyDepthCard.SetActive(false);
             if (_historyDepthText != null) _historyDepthText.text = string.Empty;
             if (_historyLiveStrip != null) _historyLiveStrip.SetActive(false);
@@ -5645,7 +5652,7 @@ namespace TacSim.UI
                     HighlightGoodButtons(idx);
                     ClearHistorySeries($"Fetching 24 IC-week house series for <b>{MushProtocol.EscapeUnityRichText(code)}</b>...");
                     RefreshHistoryLiveStrip();
-                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketHistoryCommand(code, SelectedDepthVenue));
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketHistoryCommand(code));
                 });
                 _goodBtnImages.Add(b.GetComponent<Image>());
             }
@@ -5656,10 +5663,10 @@ namespace TacSim.UI
             {
                 DisarmConfirm();
                 ClearHistorySeries($"Fetching 24 IC-week house series for <b>{MushProtocol.EscapeUnityRichText(SelectedHistoryGood)}</b>...");
-                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketHistoryCommand(SelectedHistoryGood, SelectedDepthVenue));
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketHistoryCommand(SelectedHistoryGood));
             });
             CreateButton(actRow, "Public Depth", new Color(0.16f, 0.36f, 0.48f), TriggerPublicDepthQueryForTests);
-            var depthVenBtn = CreateButton(actRow, "Venue: Here", new Color(0.14f, 0.28f, 0.40f), () => CycleDepthVenueForTests());
+            var depthVenBtn = CreateButton(actRow, "Depth: Here", new Color(0.14f, 0.28f, 0.40f), () => CycleDepthVenueForTests());
             _depthVenueBtnLbl = depthVenBtn.GetComponentInChildren<Text>();
             _remoteQuoteListingInput = CreateMiniInput(actRow, "List #", string.Empty);
             _remoteQuoteQtyInput = CreateMiniInput(actRow, "Qty", "1");

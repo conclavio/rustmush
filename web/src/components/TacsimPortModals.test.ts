@@ -169,7 +169,7 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(app.tacsim.journeyWorkshopLines).toHaveLength(1);
   });
 
-  it("asks every board question of the chosen port (B-265)", async () => {
+  it("asks every board question of the chosen port, and past prices of the port here (B-265, Q-53-10)", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1, active: [], available: [],
@@ -178,10 +178,13 @@ describe("TacsimPortModals desk buttons and lists", () => {
     const onCmd = vi.fn();
     render(TacsimPortModals, { props: { app: makeApp(quests, "trade"), onCmd } });
     await press("24-Week History");
+    onCmd.mockClear();
     await fireEvent.change(screen.getByLabelText("public depth venue"), { target: { value: "stickney" } });
+    expect(onCmd.mock.calls).toEqual([["+market/depth tacsim:volatiles market=stickney"]]);
     onCmd.mockClear();
     await press("24-Week History");
-    expect(onCmd.mock.calls).toEqual([["+market/history tacsim:volatiles market=stickney"]]);
+    await press("Load 24-Week Trend");
+    expect(onCmd.mock.calls).toEqual([["+market/history tacsim:volatiles"], ["+market/history tacsim:volatiles"]]);
     await press("Jobs & Crew");
     await fireEvent.change(screen.getByLabelText("job board venue"), { target: { value: "luna" } });
     onCmd.mockClear();
@@ -8544,20 +8547,19 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(within(spreadBox).getByRole("button", { name: "Confirm Load Plan" }));
     expect(onCmd).toHaveBeenCalledWith("+ship/order buy metals 20 max=210 short=hold");
 
-    // 3. 24-Week History includes Raw Ores & Munitions and honors Venue selection
+    // 3. 24-Week History includes Raw Ores & Munitions, and the venue is of the depth alone
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
     onCmd.mockClear();
     await fireEvent.change(screen.getByLabelText("public depth venue"), { target: { value: "stickney" } });
-    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:volatiles market=stickney");
-    expect(onCmd).toHaveBeenCalledWith("+market/depth tacsim:volatiles market=stickney");
+    expect(onCmd.mock.calls).toEqual([["+market/depth tacsim:volatiles market=stickney"]]);
 
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Metal Ore" }));
-    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:metal_ore market=stickney");
+    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:metal_ore");
 
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Space Torpedoes" }));
-    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:torpedo market=stickney");
+    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:torpedo");
 
     // 4. Jobs Board supports Crew Hiring filter and multi-venue board scanning
     await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));

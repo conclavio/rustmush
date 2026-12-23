@@ -691,7 +691,7 @@ describe("what a card says of a price", () => {
     expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "stickney" });
     expect(card()).toMatchObject({
       goodLabel: "metal concentrate at Stickney Yards", verdict: "other_port", liveAskVsAvgPct: null, buyDipQuoteCommand: null,
-      refreshHistoryCommand: "+market/history tacsim:metals market=stickney",
+      refreshHistoryCommand: "+market/history tacsim:metals",
     });
     // Two questions at once: each answer goes with its own, and the first can have none.
     port.recordOutboundCommand("+market/history tacsim:torpedo");
@@ -704,6 +704,13 @@ describe("what a card says of a price", () => {
     port.observeSys(say(one(HISTORY, /HISTORY_NONE: &str = "([^"]+)"/), { good: "metal concentrate" }));
     port.observeSys(head("metal concentrate"));
     expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "stickney" });
+    // A player gets another port's bulletin in place of its history, and the next answer is of the port here.
+    port.recordOutboundCommand("+market/history tacsim:metals market=stickney");
+    port.recordOutboundCommand("+market/history tacsim:metals");
+    const bulletin = one(rust("tacsim/src/port/bulletin.rs"), /"(\{\}, from the daily bulletin, [^"]+)"/);
+    port.observeSys(bulletin.replace("{}", "Stickney Yards").replace("{}", "5"));
+    port.observeSys(head("metal concentrate"));
+    expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "ceres" });
     // An answer to no question names no venue.
     port.recordOutboundCommand("+market/history tacsim:metals");
     port.observeSys(head("water ice"));
