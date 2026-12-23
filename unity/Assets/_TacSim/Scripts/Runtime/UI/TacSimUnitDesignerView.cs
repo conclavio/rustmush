@@ -681,7 +681,7 @@ namespace TacSim.UI
             sb.AppendLine($"Total Armor: {_model.TotalArmor}  |  Internals: {_model.TotalInternals}  |  Hardpoints: {_model.Components.Count}  |  Speed: {_model.MaxSpeedCms} cm/s");
             if (perf.HasDrive)
             {
-                string eta = perf.CeresStickneyDays.HasValue ? $"{perf.CeresStickneyDays.Value:0.1}d" : "n/a";
+                string eta = perf.CeresStickneyDays.HasValue ? $"{perf.CeresStickneyDays.Value:0.0}d" : "n/a";
                 sb.AppendLine($"Drive: {_model.DriveClass} ({perf.EffectiveAccelG:0.00}g)  |  Dry {perf.DryMassT:0}t / Wet {perf.WetMassT:0}t  |  Delta-V {perf.LoadedDeltaVKms:0} km/s  |  Ceres-Phobos {eta}");
             }
             sb.AppendLine($"Ship Interior: {_model.InteriorRooms.Count} room(s), {_model.InteriorExits.Count} hatch(es)  |  Checks: {(issues.Count == 0 ? "OK" : issues.Count + " issue(s): " + issues[0].Message)}");

@@ -161,7 +161,6 @@ src/
 │   ├── ChannelTabs.svelte    # the channel list, IC and OOC apart: color chips + unread badges (I7)
 │   ├── GenericView.svelte    # list/detail/form over a view schema, ruleset-blind (I9)
 │   ├── GenericViewScreen.svelte # a screen backed by a `.view` feed (I9)
-│   ├── RollBuilder.svelte    # trait pickers from the schema's categories -> one `+roll` line (I6)
 │   ├── VitalsBoard.svelte    # every `.vitals` frame as widgets + recent rolls (I6)
 │   ├── UnitScreen.svelte     # the unit screen: damage / unit layouts over the `.unit` frame (I8, probed)
 │   ├── UnitSectionMap.svelte # one block per section: state glyph + condition word + cell gauges (I8, probed)
@@ -226,9 +225,9 @@ That verb list (`RUN_ALLOWLIST`) is one of two hand-kept copies — the TUI's
 verb added to one and not the other fails a build instead of drifting in
 silence. The look-back took two entries off it: `@mail` marks the
 message read and `+orders` writes work orders, and neither belonged on a
-list whose whole promise is that a bare key mutates nothing. Eleven verbs are
-actually bound: `look`, `inventory`, `+roll/last` and `+contacts`, plus the
-cockpit screen's seven reading verbs (`view`, `contacts`, `status`,
+list whose whole promise is that a bare key mutates nothing. Ten verbs are
+actually bound: `look`, `inventory` and `+contacts`, plus the cockpit
+screen's seven reading verbs (`view`, `contacts`, `status`,
 `weaponstatus`, `range`, `bearing`, `scan`) since 16b cut Q.5; the rest are
 reserved for the screens a ruleset declares.
 
@@ -337,11 +336,8 @@ duplicates cannot squeeze real columns out.
 
 ## Ruleset screens on existing data (interface cut I6)
 
-The rolls screen is the dice-and-damage screen: `RollBuilder.svelte` builds
-one `+roll[/spec] <a>[+<b>] vs <d>` line from the sheet schema's
-`category`-tagged dotted fields (`$lib/rollbuilder.ts` — no trait name
-lives in the client), and `VitalsBoard.svelte` renders every `.vitals`
-frame through the shared widgets in `src/components/widgets/` (`Gauge`
+The rolls screen is the dice-and-damage screen: `VitalsBoard.svelte`
+renders every `.vitals` frame through the shared widgets in `src/components/widgets/` (`Gauge`
 `▰▱`, `TrackBoxes` in rows of three with the level and the frame's
 `detail`, `KeyValue` with condition glyphs, `Table`) plus the recent rolls.
 `vitalsboard.test.ts` greps those files for ruleset words; `widgets.ts`

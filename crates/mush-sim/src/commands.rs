@@ -2946,13 +2946,13 @@ fn journey_plan(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     for l in lines {
         info(ctx, l);
     }
-    info(
-        ctx,
-        format!(
-            "Nothing was written. @journey/depart #{}={spec} commits it.",
-            carrier.0
-        ),
-    );
+    // The dry run ends as `/depart` would (53a B-242): with the game layer's own words where
+    // it refuses the route.
+    let refused = journey::carrier_hooks(ctx.w)
+        .and_then(|hooks| hooks.refuse_manual_departure(ctx.w, carrier, probe.route()));
+    let end =
+        refused.unwrap_or_else(|| format!("@journey/depart #{}={spec} commits it.", carrier.0));
+    info(ctx, format!("Nothing was written. {end}"));
     Ok(())
 }
 

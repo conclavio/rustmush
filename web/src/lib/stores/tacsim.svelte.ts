@@ -57,6 +57,7 @@ import {
   foldSortiePlanningAndStationLines,
   foldJourneyAndMindWorkshopLines,
   formatMindInfoCommand,
+  MIND_JOB_QUEUED_RE,
   MIND_SAVED_RE,
   parseJourneyAndMindWorkshopLines,
   foldRecoveryAndContactsLines,
@@ -231,6 +232,8 @@ export interface TacsimTransportHooks {
   selfCharacterId: () => string | null;
   /** Optional active character display name for self-scoped system parsers (B-22). */
   selfCharacterName?: () => string | null;
+  /** Writes a line of the client's own in the main scrollback. */
+  notice?: (text: string) => void;
   /** Optional session/server/character scope key to partition pack caches across switches. */
   sessionScopeKey?: () => string | null;
 }
@@ -635,6 +638,7 @@ export class TacsimPortStore {
   coopStatementLines = $state<string[]>([]);
   /** Latest `+sortie/contract` & `+passage` lines for active crew and passenger roster cards. */
   activeRosterLines = $state<string[]>([]);
+  #crewDischarged = "";
   /** Latest `+haul`, `+escort`, `+survey`, & `+salvage/jobs` lines for Active Contracts Portfolio cards. */
   activeContractLines = $state<string[]>([]);
   /** Wave OA: Latest `+salvage` claims, legal recovery, & `+salvage/forsale` dealership lines. */
@@ -659,6 +663,9 @@ export class TacsimPortStore {
   sortiePlanningLines = $state<string[]>([]);
   /** Wave ON: Latest `@journey/*` & `@mind/*` workshop/filing/proving/doctrine lines. */
   journeyWorkshopLines = $state<string[]>([]);
+  /** The draft that the check reports on the desk are of. The server's own lines do not name it (53a B-248). */
+  mindCheckedDraft = $state("");
+  #mindJobDraft = "";
   /** Wave OO: Latest `@recovery/*`, `+contacts`, `+contact`, `+order/report`, & `@prop/envelopes` lines. */
   recoveryAndContactsLines = $state<string[]>([]);
   /** Wave OP: Latest `@formation/*`, `@force/*`, & `@op/*` fleet order-of-battle and operations lines. */
@@ -713,6 +720,8 @@ export class TacsimPortStore {
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
   /** Wave V: Structured Tactical Ground Field ROE (+field) and Dray-P Terrain Vehicle Rig Bay (+tv). */
   fieldAndRigs = $state<FieldAndRigsState>(emptyFieldAndRigsState());
+  /** The last `+tv` asked for the whole bay, and no row of the answer has come. */
+  #rigListAsked = false;
   /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
   worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
@@ -976,6 +985,7 @@ export class TacsimPortStore {
     this.mindMarketLines = [];
     this.sortiePlanningLines = [];
     this.journeyWorkshopLines = [];
+    this.mindCheckedDraft = "";
     this.recoveryAndContactsLines = [];
     this.campaignForcesOpsLines = [];
     this.personalMarketLines = [];
@@ -1078,7 +1088,11 @@ export class TacsimPortStore {
     }
     const list = deskListOf(rawCmd);
     if (list) this.#deskListsAsked.set(list, rawCmd.trim());
+    const mindJob = /^@mind\/(?:check|save)\s+([^=@]+)/i.exec(rawCmd.trim());
+    if (mindJob) this.#mindJobDraft = mindJob[1]!.trim();
+    this.#crewDischarged = /^\+sortie\/discharge\s+#?(\d+)$/i.exec(rawCmd.trim())?.[1] ?? this.#crewDischarged;
     const trimmed = rawCmd.trim().toLowerCase();
+    if (/^\+tv\b/.test(trimmed)) this.#rigListAsked = trimmed === "+tv";
     if (trimmed === "+party" || trimmed.startsWith("+party ")) {
       this.squadAndLog = prepareFreshPartyQuery(this.squadAndLog);
     }
@@ -1550,7 +1564,7 @@ export class TacsimPortStore {
     }
     const pRoster = pending("activeRoster");
     if (pRoster) {
-      const roster = foldActiveRosterLines(this.activeRosterLines, line);
+      const roster = foldActiveRosterLines(this.activeRosterLines, line, this.#crewDischarged);
       if (roster !== null) {
         this.activeRosterLines = roster;
         markConsumed(pRoster);
@@ -1652,6 +1666,7 @@ export class TacsimPortStore {
     } else if (pJourneyWorkshop) {
       const jw = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, line);
       if (jw !== null) {
+        if (MIND_JOB_QUEUED_RE.test(trimmed)) this.mindCheckedDraft = this.#mindJobDraft;
         this.journeyWorkshopLines = jw;
         markConsumed(pJourneyWorkshop);
       }
@@ -1674,7 +1689,7 @@ export class TacsimPortStore {
     }
     const pPersonal = pending("personalMarket");
     if (pPersonal) {
-      const personal = foldPersonalMarketLines(this.personalMarketLines, line);
+      const personal = foldPersonalMarketLines(this.#answerStart("personalMarket", this.personalMarketLines, line), line);
       if (personal !== null) {
         this.personalMarketLines = personal;
         markConsumed(pPersonal);
@@ -1836,7 +1851,12 @@ export class TacsimPortStore {
     // Review B-162: Always admit exact server unsolicited `+field` / `VOID_OFFERED` / `VOID_WAITING`
     // push notifications even outside a pending `+field` reply window.
     if (pField || (serverLine && isUnsolicitedFieldPushLine(trimmed))) {
-      const nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
+      let nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
+      if (this.#rigListAsked && nextFieldRigs.next.rigs !== this.fieldAndRigs.rigs) {
+        // The first row of a new list: what is no longer in the bay goes (53a B-348).
+        this.#rigListAsked = false;
+        nextFieldRigs = foldFieldAndRigsOutput({ ...this.fieldAndRigs, rigs: [] }, line);
+      }
       if (nextFieldRigs.changed) {
         const offered = nextFieldRigs.next.friendlyFireVoidPending && !this.fieldAndRigs.friendlyFireVoidPending;
         this.fieldAndRigs = nextFieldRigs.next;
@@ -2858,9 +2878,15 @@ export class TacsimPortStore {
     this.#askedInLog = cmd.trim();
   }
 
-  /** A run of commands ended early: say why, and how many were not sent. */
+  /**
+   * A run of commands ended early: say why, and how many were not sent. The scrollback has it too, since the
+   * run also ends when its dialog closes (53a B-229).
+   */
   logStoppedBatch(reason: string, dropped: number): void {
-    if (dropped > 0) this.#pushModalLine(`${reason} ${dropped} more ${dropped === 1 ? "command was" : "commands were"} not sent.`);
+    if (dropped === 0) return;
+    const said = `${reason} ${dropped} more ${dropped === 1 ? "command was" : "commands were"} not sent.`;
+    this.#pushModalLine(said);
+    this.#hooks.notice?.(said);
   }
 
   #pushModalLine(line: string): void {
@@ -3087,12 +3113,11 @@ export class TacsimPortStore {
 
   saveSelfAvatar(profile: AvatarProfile): void {
     const clean = clampAvatarProfile(profile);
-    const wire = encodeAvatarSpec(clean);
     this.#savedAvatar = clean;
     this.discardAvatarEdits();
-    this.avatarSyncedWire = wire;
     saveLocalAvatar(clean, this.#hooks.selfCharacterId());
-    this.#hooks.sendCommand(`+avatar/set ${wire}`);
+    // The avatar feed answers a save, and that answer is what sets `avatarSyncedWire` (B-342).
+    this.#hooks.sendCommand(`+avatar/set ${encodeAvatarSpec(clean)}`);
   }
 
   resetSelfAvatar(): void {

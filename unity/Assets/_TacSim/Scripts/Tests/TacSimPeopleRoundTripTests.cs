@@ -307,6 +307,25 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B417_ANewPersonIsWrittenWithoutTheFieldsThatAreEmpty()
+        {
+            var doc = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.people.test"",""version"":1,""requires"":[]},""entries"":{}}");
+            var npc = new StudioNpcModel { Slug = "new", EntryId = "npc.new", Name = "New" };
+            string Written() => TacSimContentStudioModel.ApplyNpcModelToDoc(doc, npc)["entries"]["npc.new"]["def"].ToJson();
+            string Same(string json) => JsonNode.Parse(json).ToJson();
+            Assert.AreEqual(
+                Same($@"{{""name"":""New"",""room"":""room.c04_concourse"",""room_pack"":""{Freeport}"",""tier"":""minor"",""profile"":{{}}}}"),
+                Written());
+
+            npc.Enabled = false;
+            npc.Watch.Add("arrivals");
+            npc.Tags.Add("dock");
+            Assert.AreEqual(
+                Same($@"{{""name"":""New"",""room"":""room.c04_concourse"",""room_pack"":""{Freeport}"",""tier"":""minor"",""tags"":[""dock""],""profile"":{{""watch"":[""arrivals""],""enabled"":false}}}}"),
+                Written());
+        }
+
+        [Test]
         public void B414_ANewEntryStartsInARoomOfTheOpenPack()
         {
             const string stickney = "neighborhood.stickney_yards";

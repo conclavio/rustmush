@@ -16,8 +16,10 @@ namespace TacSim.Tests
         {
             Assert.AreEqual("@journey", TacSimEconomyParsers.FormatJourneyListCommand());
             Assert.AreEqual("@journey/show #77", TacSimEconomyParsers.FormatJourneyShowCommand("#77"));
-            Assert.AreEqual("@journey/plan #77=ceres_stickney stickney:3600", TacSimEconomyParsers.FormatJourneyPlanCommand("#77", "ceres_stickney", "stickney:3600"));
-            Assert.AreEqual("@journey/depart #77=ceres_stickney stickney:3600", TacSimEconomyParsers.FormatJourneyDepartCommand("#77", "ceres_stickney", "stickney:3600"));
+            // The server refuses a place list on an authored route (53a B-242).
+            Assert.AreEqual("@journey/plan #77=ceres_stickney", TacSimEconomyParsers.FormatJourneyPlanCommand("#77", "ceres_stickney", " "));
+            Assert.AreEqual("@journey/plan #77=staff_hop #91:3600", TacSimEconomyParsers.FormatJourneyPlanCommand("#77", "staff_hop", "#91:3600"));
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatJourneyPlanCommand("#77", string.Empty, string.Empty));
             Assert.AreEqual("@mind/list", TacSimEconomyParsers.FormatMindListCommand());
             Assert.AreEqual("@mind/info scout", TacSimEconomyParsers.FormatMindInfoCommand("scout"));
             Assert.AreEqual("@mind/new scout FROM Standard", TacSimEconomyParsers.FormatMindNewCommand("scout", "Standard"));
@@ -125,7 +127,7 @@ namespace TacSim.Tests
                 panels.SetJourneyWorkshopInputsForTests(
                     carrier: "#77",
                     routeId: "ceres_stickney",
-                    legsSpec: "stickney:3600",
+                    legsSpec: string.Empty,
                     draftName: "scout",
                     sourceRef: "Standard",
                     rev: "4",
@@ -140,13 +142,7 @@ namespace TacSim.Tests
                     claimText: "Observed shared quirk");
 
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("journey_plan"));
-                Assert.AreEqual("@journey/plan #77=ceres_stickney stickney:3600", emitted[emitted.Count - 1]);
-
-                int beforeDepart = emitted.Count;
-                Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("journey_depart"));
-                Assert.AreEqual(beforeDepart, emitted.Count);
-                Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("journey_depart"));
-                Assert.AreEqual("@journey/depart #77=ceres_stickney stickney:3600", emitted[emitted.Count - 1]);
+                Assert.AreEqual("@journey/plan #77=ceres_stickney", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_rate"));
                 Assert.AreEqual("@mind/rate scout@4", emitted[emitted.Count - 1]);

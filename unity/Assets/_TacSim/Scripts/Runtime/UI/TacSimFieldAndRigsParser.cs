@@ -143,6 +143,14 @@ namespace TacSim.UI
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private int _lastRigSlot;
+        private bool _listAsked;
+
+        /// <summary>The player asked `+tv`. The first row of the whole list drops the old one, and with it what left the bay.</summary>
+        public void Asked(string command)
+        {
+            string asked = (command ?? string.Empty).Trim();
+            if (asked.StartsWith("+tv", StringComparison.OrdinalIgnoreCase)) _listAsked = asked.Length == "+tv".Length;
+        }
 
         /// <summary>
         /// Review B-162: Server pushes `FIELD_OPENED`, `FIELD_SETTLED`, `VOID_OFFERED`, and
@@ -190,6 +198,7 @@ namespace TacSim.UI
             Snapshot.RigsNotice = string.Empty;
             Snapshot.Rigs.Clear();
             _lastRigSlot = 0;
+            _listAsked = false;
         }
 
         public static string BuildFieldMarkContactCommand(string bearing, string band = null)
@@ -578,9 +587,12 @@ namespace TacSim.UI
         {
             Snapshot.HasRigsData = true;
             _lastRigSlot = entry.Slot;
+            if (_listAsked) Snapshot.Rigs.Clear();
+            _listAsked = false;
             for (int i = 0; i < Snapshot.Rigs.Count; i++)
             {
-                if (Snapshot.Rigs[i].Slot == entry.Slot)
+                // The rigs that the books do not list all have slot 0, and their marks tell them apart.
+                if (Snapshot.Rigs[i].Slot == entry.Slot && (entry.Slot != 0 || Snapshot.Rigs[i].Mark == entry.Mark))
                 {
                     Snapshot.Rigs[i] = entry;
                     return;

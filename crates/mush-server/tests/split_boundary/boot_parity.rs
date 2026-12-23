@@ -276,6 +276,9 @@ fn expected_roster() -> Vec<&'static str> {
 fn expected_panels() -> Vec<&'static str> {
     let mut panels = vec![
         "commands.list",
+        // Doc 53 unit CL.19a: core's pushed signal that a section changed, which the boot
+        // registers before the modules.
+        "panel.changed",
         "comsys",
         "scenes",
         "tactics.unit",
@@ -580,6 +583,50 @@ async fn the_roster_and_hello_manifest_are_golden_across_the_matrix() {
              the only thing it decides ({case})"
         );
     }
+}
+
+/// Doc 53 unit CL.19a: the booted server runs the `panel.changed` service. A section that a module
+/// counts is told to its reader within the second. No module of the game counts one yet, so the
+/// test brings its own.
+#[tokio::test]
+async fn the_booted_server_says_which_section_changed() {
+    let mut fx = boot_fixture("panel-changed", |_| {}).await;
+    let engine = &mut fx.booted.engine;
+    let section = mush_core::Registrar::new(&mut engine.registry, "toy")
+        .panel_section("toy/rows")
+        .expect("a free name");
+    let started = engine.world.now();
+    let (mut out, mut effects) = (Outbox::new(), Effects::new());
+    engine.step(
+        Inbound::ConnUp {
+            conn: 1,
+            actor: GOD,
+            caps_structured: true,
+            from_linkdead: false,
+        },
+        &mut out,
+        &mut effects,
+    );
+    section.mark(&mut engine.world, GOD);
+    engine.set_now(started + 1);
+    engine.fire_due((started + 1) * 1_000, &mut out, &mut effects);
+    let frames: Vec<_> = out
+        .events()
+        .iter()
+        .filter_map(|(audience, event)| match event {
+            mush_proto::OutputEvent::Panel { feed, data, .. } if feed == "panel.changed" => {
+                Some((audience.clone(), data["revisions"].clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        frames,
+        [(
+            mush_core::Audience::Actor(GOD),
+            serde_json::json!({ "toy/rows": 1 })
+        )]
+    );
 }
 
 // ---- doc 20 cut SM.1: the geology key ----------------------------------------
