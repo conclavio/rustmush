@@ -82,14 +82,16 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use mush_config::config::Config;
-use mush_core::{CanonicalId, Effects, GOD, GameModule, Inbound, Outbox};
+use mush_core::{CanonicalId, Effects, GOD, GameModule, Inbound, ObjId, ObjKind, Outbox};
 use mush_llm::LlmService;
+use mush_proto::OutputEvent;
 use mush_server::boot::{self, BootedEngine};
 use mush_server::quarantine::QuarantineSpool;
 use mush_server::sim_routes::TacsimRouteCatalog;
 use mush_server::staff::StaffOpKind;
 use mush_sim::RouteCatalog;
 use mush_store::{InMemoryStore, ObjectStore};
+use serde_json::{Value, json};
 use tacsim::TacsimStore;
 use tracing::instrument::WithSubscriber;
 
@@ -290,6 +292,8 @@ fn expected_panels() -> Vec<&'static str> {
         // frame is the feed it publishes.
         "atlas.map",
         "weather",
+        // Doc 53 unit CL.27: the reader's parties and invitations, a pulled feed.
+        "party",
         "worldgen.draft",
         "llm.dashboard",
         "npc.thinking",
@@ -585,16 +589,12 @@ async fn the_roster_and_hello_manifest_are_golden_across_the_matrix() {
     }
 }
 
-/// Doc 53 unit CL.19a: the booted server runs the `panel.changed` service. A section that a module
-/// counts is told to its reader within the second. No module of the game counts one yet, so the
-/// test brings its own.
+/// Doc 53 units CL.19a and CL.27: the booted server runs the `panel.changed` service. A section
+/// that a module counts is told to its reader within the second.
 #[tokio::test]
 async fn the_booted_server_says_which_section_changed() {
     let mut fx = boot_fixture("panel-changed", |_| {}).await;
     let engine = &mut fx.booted.engine;
-    let section = mush_core::Registrar::new(&mut engine.registry, "toy")
-        .panel_section("toy/rows")
-        .expect("a free name");
     let started = engine.world.now();
     let (mut out, mut effects) = (Outbox::new(), Effects::new());
     engine.step(
@@ -607,7 +607,8 @@ async fn the_booted_server_says_which_section_changed() {
         &mut out,
         &mut effects,
     );
-    section.mark(&mut engine.world, GOD);
+    let answer = run(engine, "+party/create Night Shift");
+    assert!(answer.contains("You lead it."), "{answer}");
     engine.set_now(started + 1);
     engine.fire_due((started + 1) * 1_000, &mut out, &mut effects);
     let frames: Vec<_> = out
@@ -624,9 +625,121 @@ async fn the_booted_server_says_which_section_changed() {
         frames,
         [(
             mush_core::Audience::Actor(GOD),
-            serde_json::json!({ "toy/rows": 1 })
+            serde_json::json!({ "party/invitations": 1, "party/parties": 1 })
         )]
     );
+}
+
+/// Doc 53 unit CL.27: `mush-party` has its own copy of the rules for a request, the header and the
+/// shape of a list, because it has no edge to the crate that has those of the port feeds. The same
+/// requests go to both here, and one that only one of them takes fails, and so does a header or a
+/// list that differs.
+#[tokio::test]
+async fn the_party_feed_answers_by_the_rules_of_the_port_feeds() {
+    /// A request of `bytes` bytes that names the two sections over and over.
+    fn request_of(bytes: usize, [one, two]: [&str; 2]) -> Value {
+        let named = |n: usize, m: usize| {
+            let names = std::iter::repeat_n(one, n).chain(std::iter::repeat_n(two, m));
+            json!({ "sections": names.collect::<Vec<_>>() })
+        };
+        (0..40)
+            .flat_map(|n| (0..40).map(move |m| (n, m)))
+            .map(|(n, m)| named(n, m))
+            .find(|args| args.to_string().len() == bytes)
+            .expect("a request of that length")
+    }
+    fn requests(sections: [&str; 2]) -> Vec<Value> {
+        let [one, two] = sections;
+        vec![
+            Value::Null,
+            json!({}),
+            json!({ "sections": null }),
+            json!({ "sections": [] }),
+            json!({ "sections": [one] }),
+            json!({ "sections": [two, one, one] }),
+            request_of(256, sections),
+            request_of(258, sections),
+            json!({ "sections": ["no_such_section"] }),
+            json!({ "sections": [one, "no_such_section"] }),
+            json!({ "sections": [one.to_uppercase()] }),
+            json!({ "sections": one }),
+            json!({ "sections": [1] }),
+            json!({ "no_such_parameter": true }),
+            json!([]),
+            json!(7),
+        ]
+    }
+    fn ask(engine: &mut mush_core::Engine, actor: ObjId, feed: &str, args: Value) -> Option<Value> {
+        let (mut out, mut effects) = (Outbox::new(), Effects::new());
+        let query = Inbound::Query {
+            conn: 1,
+            actor,
+            id: 1,
+            name: feed.into(),
+            args,
+        };
+        engine.step(query, &mut out, &mut effects);
+        out.events().iter().find_map(|(_, event)| match event {
+            OutputEvent::Reply { event, .. } => match event.as_ref() {
+                OutputEvent::Panel { data, .. } => Some(data.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    let mut fx = boot_fixture("party-wire", enable_tacsim).await;
+    let engine = &mut fx.booted.engine;
+    let world = &mut engine.world;
+    let mut create = |kind, name| world.create(kind, name, GOD, None).expect("an object");
+    let player = create(ObjKind::Player, "Ann");
+    let npc = create(ObjKind::Npc, "Guard");
+    let gone = create(ObjKind::Player, "Bob");
+    let flags = &mut world.get_mut(gone).expect("Bob").flags;
+    flags.insert(mush_core::Flags::GOING);
+
+    let ours = ["parties", "invitations"];
+    let theirs = ["hulls", "crew_status"];
+    let mut answered = 0;
+    for actor in [player, npc, gone] {
+        for (party, port) in requests(ours).into_iter().zip(requests(theirs)) {
+            let what = format!("{actor}: {party}");
+            let ours = ask(engine, actor, "party", party.clone());
+            let theirs = ask(engine, actor, "port.fleet", port.clone());
+            assert_eq!(ours.is_some(), theirs.is_some(), "{what}");
+            let (Some(ours), Some(theirs)) = (ours, theirs) else {
+                continue;
+            };
+            answered += 1;
+            for key in ["enabled", "now_ic", "now_utc"] {
+                assert!(!ours[key].is_null(), "{what}: {key}");
+                assert_eq!(ours[key], theirs[key], "{what}: {key}");
+            }
+            assert_eq!(ours["schema"], json!({ "id": "party", "version": 1 }));
+            assert_eq!(
+                theirs["schema"],
+                json!({ "id": "port.fleet", "version": 1 })
+            );
+            for (frame, asked) in [(&ours, &party), (&theirs, &port)] {
+                let asked = if asked.is_null() { &json!({}) } else { asked };
+                assert_eq!(&frame["params"], asked, "{what}");
+            }
+            let asks = |args: &Value, name: &str| {
+                let names = args["sections"].as_array();
+                names.is_some_and(|names| names.iter().any(|asked| asked == name))
+            };
+            for name in ["parties", "invitations"] {
+                assert_eq!(ours.get(name).is_some(), asks(&party, name), "{what}");
+            }
+            if let (Some(ours), Some(theirs)) = (ours.get("parties"), theirs.get("hulls")) {
+                for key in ["rows", "total", "truncated"] {
+                    assert_eq!(ours[key], theirs[key], "{what}: {key}");
+                }
+            }
+        }
+    }
+    // The player's, down to the request of 256 bytes, and the empty array.
+    assert_eq!(answered, 8);
 }
 
 // ---- doc 20 cut SM.1: the geology key ----------------------------------------
