@@ -856,13 +856,19 @@ fn port_feed_gates_match_the_commands() {
     let why = finished["move_blocked_text"].as_str().expect("a reason");
     assert!(why.contains("cannot go ahead of order"), "{why}");
     check(&mut rig);
-    // What she trades after it is another port's, and is not counted here.
+    // What she trades after it is another port's: neither the feed nor `+ship/plan` counts it here.
     let _ = order(&mut rig, "sell metals all");
     let shown = ships(&mut rig, captain);
     let sale = &shown["hulls"]["rows"][0]["orders_plan"]["steps"]["rows"][1];
     assert_eq!(sale["what"]["kind"], "sell", "{sale}");
     assert_eq!(sale["forecast"], Value::Null, "{sale}");
     assert_eq!([&sale["move_min"], &sale["move_max"]], [3, 3], "{sale}");
+    let said = run(&mut rig.tw, captain, "+ship/plan");
+    let there = format!(
+        "Order {} runs at Stickney Yards; it is planned there.",
+        sale["id"]
+    );
+    assert!(said.contains(&there), "{there}: {said}");
 
     // Under way nothing crosses the lock.
     land_quietly(&mut rig, &burn);

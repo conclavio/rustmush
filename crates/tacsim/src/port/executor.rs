@@ -1679,6 +1679,10 @@ pub(crate) fn plan_queue(
         let id = order.id;
         if order.state == OrderState::Inflight {
             lines.push(format!("  Order {id} is at the counter."));
+            // The orders after a departure at the counter run where she is bound.
+            if let What::Depart { to, .. } = &order.what {
+                depart_port = Some(crate::port::voyage::venue_name(w, to));
+            }
             continue;
         }
         match &order.what {
