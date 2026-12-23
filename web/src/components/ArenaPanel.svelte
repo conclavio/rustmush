@@ -63,7 +63,7 @@
     /** The spawn that the map's Tanks tool moves, by its place in the file. */
     selectedSpawn?: number;
     onSelectSpawn?: (index: number) => void;
-    /** Muster six tanks a side anew on ground that they can stand on. */
+    /** Muster six tanks a side anew on ground that they can stand on. Left out while there is no ground. */
     onMuster?: () => void;
     /** Look from a cell in the preview. */
     onLook?: (x: number, y: number, headingDeg?: number) => void;
@@ -534,16 +534,15 @@
           >
             + Blue Spawn
           </button>
-          {#if onMuster}
-            <button
-              type="button"
-              class="mini-btn"
-              title="Replace all spawns by six line tanks a side, on ground that they can stand on"
-              onclick={onMuster}
-            >
-              Auto-Muster Tanks
-            </button>
-          {/if}
+          <button
+            type="button"
+            class="mini-btn"
+            title="Replace all spawns by six line tanks a side, on ground that they can stand on"
+            disabled={!onMuster}
+            onclick={onMuster}
+          >
+            Auto-Muster Tanks
+          </button>
         </div>
       </div>
       <div class="spawn-list">

@@ -184,6 +184,8 @@
   let groundHere = $state(false);
   let groundNote = $state('');
   const builtFromDraft = $derived(fileOpen && SHIPPED_ARENA_IDS.some((a) => a.id === editorState.id));
+  /** Whether a test holds that draft to what its generator writes, so that no edit of it can be merged. */
+  const draftIsGenerated = $derived(GENERATOR_PRESETS.some((p) => p.id === editorState.id));
 
   // As text, so that a stroke that leaves the arena alone does not judge the arena anew.
   const draftArena = $derived.by(() => {
@@ -219,8 +221,9 @@
       editorState = flat;
       previewPin = { x: Math.floor(flat.width / 2), y: Math.floor(flat.height / 2), headingDeg: 90 };
       groundHere = false;
-      groundNote = `Asked the server for the ground ${groundId}. The map is flat until it is here.`;
-      controller?.requestGroundDraft?.(groundId);
+      groundNote = controller?.requestGroundDraft?.(groundId)
+        ? `Asked the server for the ground ${groundId}. The map is flat until it is here.`
+        : `Not connected, so the server was not asked for the ground ${groundId}. The map is flat. Open the file again later.`;
       takeGround(controller?.groundDraftFrame ?? null);
     }
     shownArena = JSON.stringify(arenaPartsOf(editorState));
@@ -230,6 +233,10 @@
   /** Lay the server's draft under the open arena, if it is the draft of its ground. */
   function takeGround(frame: Record<string, unknown> | null): void {
     if (!frame || frame.id !== groundId) return;
+    if (typeof frame.error === 'string') {
+      groundNote = `The server cannot give the ground ${groundId}, so the map is flat: ${frame.error}`;
+      return;
+    }
     try {
       groundHere = layGround(editorState, frame as unknown as GroundDraftJson);
       groundNote = groundHere ? '' : `The ground ${groundId} has another window than this arena, so the map is flat.`;
@@ -1471,7 +1478,11 @@
     {#if groundNote || builtFromDraft}
       <p class="file-note" role="status" data-testid="arena-file-note">
         {groundNote}
-        {#if builtFromDraft}
+        {#if builtFromDraft && draftIsGenerated}
+          In the repository a generator writes this file and its ground: <code>crates/tacsim/src/ground.rs</code>.
+          A pull request must change it there, because the tests refuse an edit of the files alone. Publish
+          tries an edit in the running world.
+        {:else if builtFromDraft}
           The repository builds this file from <code>ground/{editorState.id}.draft.json</code>, so a pull
           request needs that draft with the same edit: Export Draft writes it.
         {/if}
@@ -1924,7 +1935,7 @@
           selectedTankIdx = idx;
           activeTool = 'tanks';
         }}
-        onMuster={handleAutoMusterTanks}
+        onMuster={fileOpen && !groundHere ? undefined : handleAutoMusterTanks}
         onLook={lookFrom}
       />
 

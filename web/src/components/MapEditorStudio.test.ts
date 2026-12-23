@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameApp } from "$lib/game.svelte";
@@ -210,8 +210,8 @@ describe("MapEditorStudio on an arena's file (Q-53-24)", () => {
   afterEach(() => vi.restoreAllMocks());
 
   /** The studio as the Content Studio mounts it: an accepted edit comes back as the open file. */
-  async function open(doc: JsonValue, groundDraftFrame: unknown = null, take = true) {
-    const requestGroundDraft = vi.fn();
+  async function open(doc: JsonValue, groundDraftFrame: unknown = null, take = true, sent = true) {
+    const requestGroundDraft = vi.fn(() => sent);
     const app = { requestGroundDraft, groundDraftFrame } as unknown as GameApp;
     const edits: JsonValue[] = [];
     const props = {
@@ -271,7 +271,7 @@ describe("MapEditorStudio on an arena's file (Q-53-24)", () => {
   });
 
   it("writes a new label and a new muster to the file", async () => {
-    const { edits } = await open(FILE);
+    const { edits } = await open(FILE, json("ground/mars_canyon.draft.json"));
     await fireEvent.input(screen.getByLabelText("Arena label"), { target: { value: "Red Gulch" } });
     const want = JSON.parse(JSON.stringify(FILE)) as JsonValue;
     defOf(want).label = "Red Gulch";
@@ -305,7 +305,6 @@ describe("MapEditorStudio on an arena's file (Q-53-24)", () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${saved.push(b)}`, revokeObjectURL: () => {} }));
     await open(FILE, json("ground/mars_canyon.draft.json"));
     expect(screen.getByTestId("ground-check-report")).toBeTruthy();
-    expect(screen.getByTestId("arena-file-note").textContent).toContain("ground/mars_canyon.draft.json");
     await fireEvent.click(screen.getByRole("button", { name: "Export Draft" }));
     const reader = new FileReader();
     const read = new Promise((resolve) => (reader.onload = resolve));
@@ -324,5 +323,38 @@ describe("MapEditorStudio on an arena's file (Q-53-24)", () => {
     await open(FILE, json("ground/proving_ground.draft.json"));
     expect(screen.queryByTestId("ground-check-report")).toBeNull();
     expect(flatMapOf(FILE)!.originM).toEqual([40_000, 40_000]);
+  });
+
+  it("says why there is no ground, and offers no tool that needs it", async () => {
+    // As `arena.map` answers for a draft that the server cannot make.
+    const refused = (id: string) => ({ schema: "ground.draft.v1", id, error: "its tile is missing" });
+    const note = () => screen.getByTestId("arena-file-note").textContent;
+    await open(FILE, refused("mars_canyon"));
+    expect(note()).toContain("cannot give the ground mars_canyon, so the map is flat: its tile is missing");
+    for (const name of ["Export Draft", "Auto-Route", "Auto-Muster Tanks"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    }
+    cleanup();
+    await open(FILE, refused("proving_ground"));
+    expect(note(), "the answer about another arena").toContain("Asked the server");
+    cleanup();
+    await open(FILE, null, true, false);
+    expect(note()).toContain("Not connected");
+  });
+
+  it("sends an author to the generator for a draft that a generator writes, and to the draft for another", async () => {
+    const note = () => screen.getByTestId("arena-file-note").textContent;
+    for (const id of ["proving_ground", "mars_canyon"]) {
+      // The rule of `the_shipped_draft_is_this_generators_output` in crates/tacsim/tests/domain_arena/content.rs.
+      expect((json(`ground/${id}.draft.json`) as any).provenance.source).toBe("generator");
+      await open(json(`arenas/${id}.json`), json(`ground/${id}.draft.json`));
+      expect(note()).toContain("crates/tacsim/src/ground.rs");
+      expect(note()).not.toContain("Export Draft");
+      cleanup();
+    }
+    expect((json("ground/winter_valley.draft.json") as any).provenance.source).toBe("extractor");
+    await open(json("arenas/winter_valley.json"), json("ground/winter_valley.draft.json"));
+    expect(note()).toContain("ground/winter_valley.draft.json");
+    expect(note()).toContain("Export Draft writes it");
   });
 });
