@@ -130,6 +130,12 @@ impl ChartRateLimiter {
         }
         true
     }
+
+    /// The real UTC second from which `actor`, whom [`Self::admit`] has just refused, is admitted again.
+    pub(crate) fn admits_from(&self, actor: ObjId) -> Option<i64> {
+        let bucket = self.actors.get(&actor)?;
+        Some(bucket.last_at.saturating_add(Self::REFILL_SECS))
+    }
 }
 
 /// Single-day entry produced by a `0..=WINDOW_DAYS` passage scan.

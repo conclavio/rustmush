@@ -38,6 +38,7 @@
           "can_resume": false,
           "cursor_step_id": 4,
           "departs_utc": null,
+          "forecasts_from_utc": null,
           "hold": null,
           "inflight": {
             "attempt": 1,

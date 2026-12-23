@@ -41,6 +41,14 @@ const MAX_RECENT_ORDER_LOGS: usize = 8;
 #[derive(Clone, Debug, Default)]
 pub(super) struct ForecastLimiter(Arc<Mutex<ChartRateLimiter>>);
 
+/// The dry run of a plan for its reader.
+#[derive(Default)]
+struct Forecasts {
+    by_step: BTreeMap<u32, Result<Trade, String>>,
+    /// When they asked too often: the second from which they get one again.
+    from_utc: Option<i64>,
+}
+
 fn plan_state_label(state: PlanState) -> &'static str {
     match state {
         PlanState::Running => "running",
@@ -302,7 +310,7 @@ fn build_step_gates_json(plan: &Orders, id: u32, blocked: Option<&str>) -> Value
 /// The hull's sailing plan as `+ship/orders` reads it to `actor`: only its author may read it, so
 /// the next captain, a crew member and staff get null (B-503). The steps still to do go before the
 /// finished ones, which a cut may take, and each says its place in the queue. `blocked` is why
-/// `+ship/order` takes nothing for this ship from them now, and `forecasts` are by step.
+/// `+ship/order` takes nothing for this ship from them now.
 fn build_orders_plan_json(
     w: &World,
     store: &TacsimStore,
@@ -310,7 +318,7 @@ fn build_orders_plan_json(
     hull: ObjId,
     include_completed: bool,
     blocked: Option<&str>,
-    mut forecasts: BTreeMap<u32, Result<Trade, String>>,
+    mut forecasts: Forecasts,
 ) -> Option<Value> {
     let doc = match store.orders_state(hull).read_by(actor) {
         OrdersState::Absent => return None,
@@ -348,7 +356,7 @@ fn build_orders_plan_json(
             "awaited_ic": step.awaited,
             "summary": summary,
             "what": build_step_what_json(w, &step.what),
-            "forecast": forecasts.remove(&step.id).map(|trade| build_forecast_json(w, trade)),
+            "forecast": forecasts.by_step.remove(&step.id).map(|trade| build_forecast_json(w, trade)),
         });
         let row = merged(row, build_step_gates_json(doc, step.id, blocked));
         merged(row, port)
@@ -405,6 +413,7 @@ fn build_orders_plan_json(
         "next_step_id": doc.next_id,
         "next_due": build_next_due_json(w, hull, orders::next_due(w, doc, &ports)),
         "departs_utc": orders::departs_at(w, hull),
+        "forecasts_from_utc": forecasts.from_utc,
         "can_pause": blocked.is_none(),
         "pause_blocked_text": blocked,
         "can_resume": resume_blocked.is_none(),
@@ -539,26 +548,32 @@ fn build_commands_json(
 }
 
 /// The dry run of the reader's plan for `view`'s ship. It tells the prices on the board where she
-/// lies, so it is for whoever may amend her plan: they are aboard, or in that port (Q-53-10). It has
-/// nothing for one who asks too often.
+/// lies, so it is for whoever may amend her plan: they are aboard, or in that port (Q-53-10). One who
+/// asks too often is told when to ask again.
 fn forecasts_of(
     ctx: Option<&HookReadContext<'_>>,
     store: &TacsimStore,
     actor: ObjId,
     view: &HullView<'_>,
-) -> BTreeMap<u32, Result<Trade, String>> {
+) -> Forecasts {
     let (Some(ctx), OrdersState::Present(plan)) =
         (ctx, store.orders_state(view.hull()).read_by(actor))
     else {
-        return BTreeMap::new();
+        return Forecasts::default();
     };
     let w = ctx.world();
-    executor::forecasts(ctx, view, plan, || {
+    let mut from_utc = None;
+    let by_step = executor::forecasts(ctx, view, plan, || {
         w.module_state::<ForecastLimiter>().is_some_and(|limiter| {
             let mut limiter = limiter.0.lock().unwrap_or_else(PoisonError::into_inner);
-            limiter.admit(actor, w.now())
+            let admitted = limiter.admit(actor, w.now());
+            if !admitted {
+                from_utc = limiter.admits_from(actor);
+            }
+            admitted
         })
-    })
+    });
+    Forecasts { by_step, from_utc }
 }
 
 fn build_hull_json(
@@ -583,7 +598,7 @@ fn build_hull_json(
     let forecasts = if order_blocked.is_none() {
         forecasts_of(ctx, store, actor, &view)
     } else {
-        BTreeMap::new()
+        Forecasts::default()
     };
     let plan = build_orders_plan_json(
         w,
@@ -730,7 +745,7 @@ pub(super) mod tests {
         };
 
         let plan = |finished| {
-            build_orders_plan_json(w, store, alice, hull, finished, None, BTreeMap::new())
+            build_orders_plan_json(w, store, alice, hull, finished, None, Forecasts::default())
         };
         let active_only = plan(false).ok_or("missing active orders plan")?;
         check_eq!(active_only["state"], json!("held"));

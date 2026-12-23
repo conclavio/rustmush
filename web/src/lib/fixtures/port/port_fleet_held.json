@@ -92,6 +92,7 @@
           "can_resume": false,
           "cursor_step_id": 1,
           "departs_utc": null,
+          "forecasts_from_utc": null,
           "hold": {
             "reason": "The hold is full.",
             "retry": false,

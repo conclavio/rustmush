@@ -4257,31 +4257,36 @@ fn nothing_is_forecast_behind_a_trade_at_the_counter() {
     );
 }
 
-/// **A reader who asks too often gets no forecast** (CL.21), and the rest of the plan all the same: it
-/// works out a passage for each buy. A plan with no trade ahead costs nothing and is not counted.
+/// **A reader who asks too often gets no forecast** (CL.21), the second from which they get one, and the
+/// rest of the plan all the same: it works out a passage for each buy. A plan with no trade ahead costs
+/// nothing and is not counted.
 #[test]
 fn a_reader_who_asks_too_often_gets_no_forecast() {
     let mut rig = stocked();
     let (pilot, _) = docked_at_stickney(&mut rig, &[("metals", 20)]);
     let _ = order(&mut rig, pilot, "stop");
     for _ in 0..9 {
-        let _ = feed_plan(&mut rig, pilot);
+        let plan = feed_plan(&mut rig, pilot);
+        assert_eq!(plan["forecasts_from_utc"], serde_json::Value::Null);
     }
     let _ = order(&mut rig, pilot, "clear");
     let _ = order(&mut rig, pilot, "sell metals all");
     let told = |rig: &mut Rig| {
         let plan = feed_plan(rig, pilot);
         assert_eq!(plan["next_due"]["state"], "next_tick", "{plan}");
-        plan["steps"]["rows"][0]["forecast"]["units"].as_u64()
+        let units = plan["steps"]["rows"][0]["forecast"]["units"].as_u64();
+        (units, plan["forecasts_from_utc"].as_i64())
     };
     for _ in 0..8 {
-        assert_eq!(told(&mut rig), Some(20));
+        assert_eq!(told(&mut rig), (Some(20), None));
     }
-    assert_eq!(told(&mut rig), None);
     let now = rig.tw.world().now();
+    assert_eq!(told(&mut rig), (None, Some(now + 2)));
+    rig.tw.set_now(now + 1);
+    assert_eq!(told(&mut rig), (None, Some(now + 2)));
     rig.tw.set_now(now + 2);
-    assert_eq!(told(&mut rig), Some(20));
-    assert_eq!(told(&mut rig), None);
+    assert_eq!(told(&mut rig), (Some(20), None));
+    assert_eq!(told(&mut rig), (None, Some(now + 4)));
 }
 
 /// **The status line names the departure hour** (doc 18 §2 step 15): `look` aboard
