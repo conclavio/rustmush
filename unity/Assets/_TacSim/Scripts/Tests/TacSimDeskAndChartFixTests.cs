@@ -200,7 +200,7 @@ namespace TacSim.Tests
                 ""ship"": { ""hull_id"": ""#411"", ""docked"": true, ""port"": ""ceres_port"", ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
                     ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""items"": [] } },
                 ""market_bulletins"": { ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"",
-                    ""best_bid_minor"": 31000, ""bid_qty"": " + bidQty + @" }] } } }"));
+                    ""best_bid_minor"": 31000, ""best_bid_qty"": " + bidQty + @" }] } } }"));
             Feed(10);
             trade.SelectedTradeQuantity = 10;
             hud.OpenTradeAndSailingModal("EXCHANGE", false);
@@ -282,7 +282,7 @@ namespace TacSim.Tests
             }
             Assert.AreEqual("10t Yard Fittings — Reference prices at Ceres Freeport Exchange, no bid was read", Sale(""));
             Assert.AreEqual("10t Yard Fittings — Funded bids in the daily bulletin at Ceres Freeport Exchange", Sale(@",
-                ""market_bulletins"": { ""by_good"": { ""industrial_parts"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 20000, ""bid_qty"": 50 }] } }"));
+                ""market_bulletins"": { ""by_good"": { ""industrial_parts"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 20000, ""best_bid_qty"": 50 }] } }"));
         }
 
         private static MushServerRequest Prompt(ulong id, string kind = "confirm") => MushProtocol.ParseRequest(JsonNode.Parse(

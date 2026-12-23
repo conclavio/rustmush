@@ -3748,8 +3748,8 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       return row?.detail;
     };
     const bid = (venue: string, port_name: string) => ({
-      venue, port_id: venue, port_name, best_bid_minor: 20_000, best_bid_text: "200.00cr", bid_qty: 50,
-      best_ask_minor: null, best_ask_text: null, ask_qty: 0, is_current_port: venue === "ceres",
+      venue, port_id: venue, port_name, best_bid_minor: 20_000, best_bid_text: "200.00cr", best_bid_qty: 50, bid_qty: 50,
+      best_ask_minor: null, best_ask_text: null, best_ask_qty: 0, ask_qty: 0, is_current_port: venue === "ceres",
     });
     expect(trade(undefined)).toBe(
       "10t Yard Fittings — Reference prices at Ceres Freeport Exchange, no bid was read",
