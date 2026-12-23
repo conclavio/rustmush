@@ -658,7 +658,7 @@ describe("StationLayoutStudio component", () => {
     const fixedDoc = onChange.mock.calls[0]![0] as JsonValue;
 
     await rerender({ documentJson: fixedDoc, catalog: null, rpc: null, onChange });
-    expect(getByTestId("station-evac-pill").textContent).toContain("Evac A (100%");
+    expect(getByTestId("station-evac-pill").textContent).toContain("Evac 100% (max");
     expect(getByTestId("station-evac-pill").textContent).not.toContain("trapped");
   });
 
@@ -873,11 +873,10 @@ describe("StationLayoutStudio component", () => {
     });
 
     const pill = getByTestId("station-release-gate-pill");
-    expect(pill.textContent).toContain("Release Gate");
+    expect(pill.textContent).toContain("Station advice (");
     await fireEvent.click(pill);
     const drawer = getByTestId("station-release-gate-drawer");
-    expect(drawer.textContent).toContain("Station Release Gate:");
-    expect(drawer.textContent).toContain("Blocked");
+    expect(drawer.textContent).toContain("errors found");
 
     await fireEvent.click(getByTestId("station-heal-full-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -886,6 +885,7 @@ describe("StationLayoutStudio component", () => {
     const healedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: healedDoc, catalog: null, rpc: null, onChange, onStatus });
     expect(getByTestId("station-release-gate-pill").textContent).toContain("0 err");
+    expect(getByTestId("station-release-gate-drawer").textContent).toContain("no error found here");
     expect(queryByTestId("station-heal-full-btn")).toBeNull();
   });
 
@@ -934,7 +934,7 @@ describe("StationLayoutStudio component", () => {
 
     const repairedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: repairedDoc, catalog: null, rpc: null, onChange, onStatus });
-    expect(getByTestId("station-geometry-pill").textContent).toContain("Geo A (100%)");
+    expect(getByTestId("station-geometry-pill").textContent).toContain("Geo 100%");
     expect(queryByTestId("station-geometry-repair-btn")).toBeNull();
   });
 
@@ -1008,10 +1008,43 @@ describe("StationLayoutStudio component", () => {
 
     await fireEvent.click(getByRole("button", { name: /Details /i }));
     const atmosBar = getByTestId("catalog-station-atmosphere-bar");
-    expect(atmosBar.textContent).toContain("Catalog Atmosphere D (50%)");
+    expect(atmosBar.textContent).toContain("Catalog Atmosphere 50%");
     expect(atmosBar.textContent).toContain("1 flagship / 0 solid / 0 sparse / 1 hollow");
     expect(atmosBar.textContent).toContain("Top: neighborhood.ceres_freeport");
     expect(atmosBar.textContent).toContain("Needs polish: neighborhood.empty_depot");
+  });
+
+  it("shows its scores as advice, with no letter and no claim that a station is ready (B-154)", async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const catalog = parseCatalog({
+      ports: [{ id: "ceres", venue: "Ceres", location: "ceres", area: "neighborhood.ceres_freeport", gallery: "neighborhood.ceres_freeport.room.c01_berth", rooms: {}, orgs: [], vendors: [] }],
+      stations: [{ pack_id: "neighborhood.ceres_freeport", version: 4, latched_version: 4, rooms: [] }],
+    });
+    const { container, getByTestId, getByRole } = render(StationLayoutStudio, {
+      props: { documentJson: makeStationDoc(), catalog, rpc: null, onChange: vi.fn() },
+    });
+    for (const id of ["station-release-gate-pill", "station-evac-pill", "station-resilience-pill"]) {
+      await fireEvent.click(getByTestId(id));
+    }
+    await fireEvent.click(getByRole("button", { name: /^Details /i }));
+    await fireEvent.click(getByRole("button", { name: /^Port Roles /i }));
+    await fireEvent.click(getByTestId("copy-station-portfolio-md-btn"));
+    for (const id of [
+      "station-release-gate-drawer",
+      "station-evac-drawer",
+      "station-resilience-drawer",
+      "station-detail-readiness-bar",
+      "catalog-station-atmosphere-bar",
+      "station-port-access-readiness-bar",
+      "catalog-station-portfolio-bar",
+      "station-geometry-pill",
+    ]) {
+      expect(getByTestId(id).textContent).toMatch(/\d%/);
+    }
+    const shown = [container.textContent, getByTestId("station-geometry-pill").title, writeText.mock.calls[0]![0]].join("\n");
+    expect(shown).not.toMatch(/\bGrade\b|ready for|release-ready|\b[A-F] \(\d+%|\([A-F]\)/i);
+    vi.unstubAllGlobals();
   });
 
   it("renders Multi-Pack Station Portfolio bar across active station + staged cast pack and copies Markdown (PR 273)", async () => {
@@ -1088,8 +1121,8 @@ describe("StationLayoutStudio component", () => {
     });
 
     const bar = getByTestId("catalog-station-portfolio-bar");
-    expect(bar.textContent).toContain("Station Portfolio Matrix:");
-    expect(bar.textContent).toContain("1/1 stations");
+    expect(bar.textContent).toContain("Station portfolio advice score: 100%");
+    expect(bar.textContent).toContain("1/1 stations clear");
     expect(bar.textContent).toContain("1/1 cast placed");
 
     await fireEvent.click(getByTestId("copy-station-portfolio-md-btn"));

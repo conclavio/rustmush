@@ -1,8 +1,10 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -151,7 +153,7 @@ namespace TacSim.Tests
             Assert.IsTrue(healed.BootstrappedEmptyStation);
             Assert.AreEqual(1, healed.ReportAfter.RoomCount);
             Assert.AreEqual(100, healed.ReportAfter.ReadinessScore);
-            Assert.AreEqual("A", healed.ReportAfter.Grade);
+            StringAssert.Contains("The server's Check decides", healed.ReportAfter.NextPriorityAction);
             Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
             Assert.IsFalse(TacSimStationReleaseGateModel.HealStationFull(healed.Doc, null).Healed);
         }
@@ -183,9 +185,17 @@ namespace TacSim.Tests
                 Assert.IsTrue(res.Healed);
                 Assert.IsNotNull(committedDoc);
                 Assert.That(committedNote, Does.Contain("Healed station"));
+                Assert.That(committedNote, Does.Match(@"advice score \d+% -> \d+%\.$"));
 
                 view.Refresh(committedDoc, cat);
                 Assert.AreEqual(1, view.LastReleaseGateReport.ErrorCount);
+                // B-154: the scores are advice, with no letter and no claim that a station is ready.
+                string shown = string.Join("\n", host.GetComponentsInChildren<Text>(true).Select(t => t.text));
+                Assert.That(shown, Does.Contain("Station advice ("));
+                Assert.That(shown, Does.Contain("Station portfolio: advice score "));
+                Assert.That(shown, Does.Contain("Port Roles "));
+                Assert.That(shown + view.LastCatalogStationPortfolio.MarkdownReport,
+                    Does.Not.Match(@"(?i)\bGrade\b|ready for|release-ready|\b[A-F] \(\d+%|\b[A-F] \d+%|\([A-F]\)"));
                 Assert.IsNotNull(view.LastCatalogStationPortfolio);
                 Assert.AreEqual(1, view.LastCatalogStationPortfolio.StationPackCount);
 

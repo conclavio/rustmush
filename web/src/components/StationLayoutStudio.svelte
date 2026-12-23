@@ -1172,12 +1172,12 @@
     if (!documentJson) return;
     const res = autoPackAndRepairStationGeometry(documentJson);
     if (!res.changed) {
-      onStatus?.(`All station decks pass spatial geometry & lift alignment (${res.afterReport.grade} ${res.afterReport.geometryScore}%).`);
+      onStatus?.(`All station decks pass spatial geometry & lift alignment (${res.afterReport.geometryScore}%).`);
       return;
     }
     onChange(res.doc);
     onStatus?.(
-      `Repaired station geometry (${res.fixesApplied} fix(es): ${res.packedDecks} deck(s) packed, ${res.addedLiftExits} lift(s), ${res.alignedShafts} shaft(s) -> Grade ${res.afterReport.grade} ${res.afterReport.geometryScore}%).`,
+      `Repaired station geometry (${res.fixesApplied} fix(es): ${res.packedDecks} deck(s) packed, ${res.addedLiftExits} lift(s), ${res.alignedShafts} shaft(s) -> ${res.afterReport.geometryScore}%).`,
     );
   }
 
@@ -1317,7 +1317,7 @@
             data-testid="station-geometry-pill"
             title={geometryAudit.summary}
           >
-            Geo {geometryAudit.grade} ({geometryAudit.geometryScore}%)
+            Geo {geometryAudit.geometryScore}%
           </span>
           {#if geometryAudit.autoFixableCount > 0}
             <button
@@ -1440,7 +1440,7 @@
             data-testid="station-release-gate-pill"
             onclick={() => (showReleaseGateDrawer = !showReleaseGateDrawer)}
           >
-            Release Gate {releaseGate.grade} ({releaseGate.readinessScore}% · {releaseGate.errorCount} err · {releaseGate.warningCount} warn)
+            Station advice ({releaseGate.readinessScore}% · {releaseGate.errorCount} err · {releaseGate.warningCount} warn)
           </button>
           {#if releaseGate.autoFixableCount > 0 && documentJson}
             <button
@@ -1470,7 +1470,7 @@
           data-testid="station-evac-pill"
           onclick={() => (showEvacuationDrawer = !showEvacuationDrawer)}
         >
-          Evac {evacuation.safetyGrade} ({evacuation.safetyScore}% · max {evacuation.maxEvacuationS}s{evacuation.trappedRoomIds.length > 0 ? ` · ${evacuation.trappedRoomIds.length} trapped` : ""})
+          Evac {evacuation.safetyScore}% (max {evacuation.maxEvacuationS}s{evacuation.trappedRoomIds.length > 0 ? ` · ${evacuation.trappedRoomIds.length} trapped` : ""})
         </button>
         <button
           type="button"
@@ -1479,7 +1479,7 @@
           data-testid="station-resilience-pill"
           onclick={() => (showResilienceDrawer = !showResilienceDrawer)}
         >
-          Resilience {resilience.resilienceGrade} ({resilience.resilienceScore}% · {resilience.articulationPoints.length} choke{resilience.articulationPoints.length === 1 ? "" : "s"} · {resilience.bridgeCorridors.length} bridge{resilience.bridgeCorridors.length === 1 ? "" : "s"})
+          Resilience {resilience.resilienceScore}% ({resilience.articulationPoints.length} choke{resilience.articulationPoints.length === 1 ? "" : "s"} · {resilience.bridgeCorridors.length} bridge{resilience.bridgeCorridors.length === 1 ? "" : "s"})
         </button>
         <button
           type="button"
@@ -1613,7 +1613,7 @@
       <div class="prose-lint-drawer" data-testid="station-release-gate-drawer" aria-label="Station unified release gate scorecard and full healer">
         <div class="prose-drawer-head">
           <strong>
-            Station Release Gate: Grade {releaseGate.grade} ({releaseGate.readinessScore}% · {releaseGate.readyForRelease ? "Ready for PR" : "Blocked"}) · Layout {releaseGate.layoutScore}% · Topology {releaseGate.topologyScore}% · Prose {releaseGate.proseScore}% · Details {releaseGate.detailScore}% · Port {releaseGate.portAccessScore}% · Advisory Resilience {releaseGate.resilienceGrade} ({releaseGate.resilienceScore}%)
+            Station advice: {releaseGate.readinessScore}% · {releaseGate.errorCount === 0 ? "no error found here" : "errors found"} · Layout {releaseGate.layoutScore}% · Topology {releaseGate.topologyScore}% · Prose {releaseGate.proseScore}% · Details {releaseGate.detailScore}% · Port {releaseGate.portAccessScore}% · Resilience {releaseGate.resilienceScore}%
           </strong>
           {#if releaseGate.autoFixableCount > 0 && documentJson}
             <button
@@ -1664,9 +1664,9 @@
         <div class="prose-drawer-head">
           <span>
             <strong>
-              Station Portfolio Matrix: Grade {catalogStationPortfolio.grade} ({catalogStationPortfolio.portfolioScore}%)
+              Station portfolio advice score: {catalogStationPortfolio.portfolioScore}%
             </strong>
-            · {catalogStationPortfolio.readyStationCount}/{catalogStationPortfolio.stationPackCount} stations ({catalogStationPortfolio.totalRooms} rooms, {catalogStationPortfolio.populatedHubCount}/{catalogStationPortfolio.majorHubCount} hubs) · {catalogStationPortfolio.placedNpcCount}/{catalogStationPortfolio.totalNpcs} cast placed
+            · {catalogStationPortfolio.readyStationCount}/{catalogStationPortfolio.stationPackCount} stations clear ({catalogStationPortfolio.totalRooms} rooms, {catalogStationPortfolio.populatedHubCount}/{catalogStationPortfolio.majorHubCount} hubs) · {catalogStationPortfolio.placedNpcCount}/{catalogStationPortfolio.totalNpcs} cast placed
           </span>
           <button
             type="button"
@@ -1687,7 +1687,7 @@
       <div class="prose-lint-drawer" data-testid="station-evac-drawer" aria-label="Station emergency evacuation and airlock bottleneck simulator">
         <div class="prose-drawer-head">
           <strong>
-            Emergency Evacuation Safety: Grade {evacuation.safetyGrade} ({evacuation.safetyScore}%) · Egress: {evacuation.egressRoomIds.join(", ") || "none"} · Max {evacuation.maxEvacuationS}s (Avg {evacuation.averageEvacuationS}s){evacuation.bottleneckRoomId ? ` · Choke-point: ${evacuation.bottleneckRoomId} (${evacuation.bottleneckTrafficCount} rooms, ${evacuation.bottleneckSharePct}%)` : ""}
+            Emergency Evacuation Safety: {evacuation.safetyScore}% · Egress: {evacuation.egressRoomIds.join(", ") || "none"} · Max {evacuation.maxEvacuationS}s (Avg {evacuation.averageEvacuationS}s){evacuation.bottleneckRoomId ? ` · Choke-point: ${evacuation.bottleneckRoomId} (${evacuation.bottleneckTrafficCount} rooms, ${evacuation.bottleneckSharePct}%)` : ""}
           </strong>
           {#if evacuation.priorityFixRoomId && documentJson}
             <button
@@ -1735,7 +1735,7 @@
       <div class="prose-lint-drawer" data-testid="station-resilience-drawer" aria-label="Station structural resilience, choke rooms, and bypass corridor linker">
         <div class="prose-drawer-head">
           <strong>
-            Structural Resilience: Grade {resilience.resilienceGrade} ({resilience.resilienceScore}%) · {resilience.articulationPoints.length} choke room(s) · {resilience.bridgeCorridors.length} bridge corridor(s) · {resilience.redundancyPct}% 2-connected{resilience.singleEgressRisk ? " · Single-egress risk" : ""}
+            Structural Resilience: {resilience.resilienceScore}% · {resilience.articulationPoints.length} choke room(s) · {resilience.bridgeCorridors.length} bridge corridor(s) · {resilience.redundancyPct}% 2-connected{resilience.singleEgressRisk ? " · Single-egress risk" : ""}
           </strong>
           {#if resilience.recommendedBypass && documentJson}
             <button
@@ -1933,7 +1933,7 @@
           </div>
         </div>
         <div class="hint" data-testid="station-port-access-readiness-bar">
-          Port Access {portAccessReadiness.readinessGrade} ({portAccessReadiness.readinessScore}%) ·
+          Port Access {portAccessReadiness.readinessScore}% ·
           Berth Hops: max {portAccessReadiness.maxHopsFromBerth} (avg {portAccessReadiness.avgHopsFromBerth})
           {#if portAccessReadiness.farthestRole}
             · Farthest: {portAccessReadiness.farthestRole}
@@ -1983,7 +1983,7 @@
           </strong>
         </div>
         <div class="hint" data-testid="station-detail-readiness-bar">
-          Detail Readiness {detailReadiness.readinessGrade} ({detailReadiness.readinessScore}%) ·
+          Detail Readiness {detailReadiness.readinessScore}% ·
           Tiers: {detailReadiness.richRoomCount} rich / {detailReadiness.standardRoomCount} std / {detailReadiness.sparseRoomCount} sparse / {detailReadiness.emptyRoomCount} empty ·
           Uniqueness {detailReadiness.uniquenessPct}%
           {#if detailReadiness.crossRoomDuplicateCount > 0}
@@ -1992,7 +1992,7 @@
         </div>
         {#if catalogAtmosphere && catalogAtmosphere.totalStations > 0}
           <div class="hint" data-testid="catalog-station-atmosphere-bar">
-            Catalog Atmosphere {catalogAtmosphere.overallGrade} ({catalogAtmosphere.meanAtmosphereScore}%) ·
+            Catalog Atmosphere {catalogAtmosphere.meanAtmosphereScore}% ·
             {catalogAtmosphere.flagshipCount} flagship / {catalogAtmosphere.solidCount} solid / {catalogAtmosphere.sparseCount} sparse / {catalogAtmosphere.hollowCount} hollow ·
             Top: {catalogAtmosphere.topStationPackId} · Needs polish: {catalogAtmosphere.weakestStationPackId}
           </div>

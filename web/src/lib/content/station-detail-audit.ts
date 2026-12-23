@@ -651,7 +651,7 @@ export function auditCatalogStationAtmosphere(
   const summary =
     totalStations === 0
       ? "No stations in catalog to benchmark."
-      : `Catalog Station Atmosphere ${overallGrade} (${meanAtmosphereScore}%): ${totalStations} station(s) (${flagshipCount} flagship / ${solidCount} solid / ${sparseCount} sparse / ${hollowCount} hollow) · ${totalDetailKeywords} examine kw across ${totalRooms} room(s) (${totalEmptyRooms} empty).`;
+      : `Catalog Station Atmosphere ${meanAtmosphereScore}%: ${totalStations} station(s) (${flagshipCount} flagship / ${solidCount} solid / ${sparseCount} sparse / ${hollowCount} hollow) · ${totalDetailKeywords} examine kw across ${totalRooms} room(s) (${totalEmptyRooms} empty).`;
 
   const mdLines: string[] = [
     "### Catalog Station Atmosphere Benchmark",
@@ -666,7 +666,7 @@ export function auditCatalogStationAtmosphere(
     );
     for (const row of rows) {
       mdLines.push(
-        `| ${row.packId} | ${row.category} | ${row.atmosphereScore}% (${row.grade}) | ${row.tier} | ${row.roomCount} (${row.emptyRoomCount}) | ${row.totalDetailKeywords} (${row.avgDetailsPerRoom.toFixed(1)}) | ${row.npcCount} | ${row.priorityAction} |`,
+        `| ${row.packId} | ${row.category} | ${row.atmosphereScore}% | ${row.tier} | ${row.roomCount} (${row.emptyRoomCount}) | ${row.totalDetailKeywords} (${row.avgDetailsPerRoom.toFixed(1)}) | ${row.npcCount} | ${row.priorityAction} |`,
       );
     }
   }

@@ -232,6 +232,6 @@ describe("station-detail-audit", () => {
     expect(rep.stations[1]!.priorityAction).toBe("Assign station cast NPCs");
     expect(rep.stations[2]!.priorityAction).toBe("Atmosphere benchmark met");
     expect(rep.markdown).toContain("### Catalog Station Atmosphere Benchmark");
-    expect(rep.markdown).toContain("| neighborhood.flagship_hub | station | 100% (A) | flagship |");
+    expect(rep.markdown).toContain("| neighborhood.flagship_hub | station | 100% | flagship |");
   });
 });

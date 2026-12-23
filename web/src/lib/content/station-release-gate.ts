@@ -96,7 +96,6 @@ export interface StationReleaseGateReport {
   detailScore: number;
   portAccessScore: number;
   resilienceScore: number;
-  resilienceGrade: StationReleaseGrade;
   layoutErrorCount: number;
   errorCount: number;
   warningCount: number;
@@ -127,8 +126,6 @@ export interface StationReleaseGateHealResult {
   totalActions: number;
   scoreBefore: number;
   scoreAfter: number;
-  gradeBefore: StationReleaseGrade;
-  gradeAfter: StationReleaseGrade;
   reportBefore: StationReleaseGateReport;
   reportAfter: StationReleaseGateReport;
   summary: string;
@@ -226,7 +223,7 @@ function resolveNextPriorityAction(
   findings: readonly StationReleaseGateFinding[],
 ): string {
   if (findings.length === 0) {
-    return "Station passes release gate — ready for PR";
+    return "No fault found here. The server's Check decides whether the station can go live";
   }
   const has = (code: StationReleaseGateFindingCode): boolean =>
     findings.some((f) => f.code === code);
@@ -326,7 +323,6 @@ export function analyzeStationReleaseGate(
       detailScore: 0,
       portAccessScore: portAccess.matchedPort ? portAccess.readinessScore : 0,
       resilienceScore: 0,
-      resilienceGrade: "F",
       layoutErrorCount: 1,
       errorCount: 1,
       warningCount: 0,
@@ -587,7 +583,6 @@ export function analyzeStationReleaseGate(
     detailScore,
     portAccessScore,
     resilienceScore: resilience.resilienceScore,
-    resilienceGrade: resilience.resilienceGrade,
     layoutErrorCount: layoutSchemaErrors.length,
     errorCount,
     warningCount,
@@ -949,11 +944,9 @@ export function healStationReleaseGateFull(
       totalActions: 0,
       scoreBefore: reportBefore.readinessScore,
       scoreAfter: reportBefore.readinessScore,
-      gradeBefore: reportBefore.grade,
-      gradeAfter: reportBefore.grade,
       reportBefore,
       reportAfter,
-      summary: `Station "${reportBefore.stationName}" already passes all automated release-gate checks (Grade ${reportBefore.grade} ${reportBefore.readinessScore}%).`,
+      summary: `Nothing in station "${reportBefore.stationName}" can be mended here (advice score ${reportBefore.readinessScore}%).`,
     };
   }
 
@@ -979,11 +972,9 @@ export function healStationReleaseGateFull(
     totalActions,
     scoreBefore: reportBefore.readinessScore,
     scoreAfter: reportAfter.readinessScore,
-    gradeBefore: reportBefore.grade,
-    gradeAfter: reportAfter.grade,
     reportBefore,
     reportAfter,
-    summary: `Healed station "${reportAfter.stationName}" (${totalActions} action(s): ${parts.join(", ")}) — Grade ${reportBefore.grade} (${reportBefore.readinessScore}%) -> Grade ${reportAfter.grade} (${reportAfter.readinessScore}%).`,
+    summary: `Healed station "${reportAfter.stationName}" (${totalActions} action(s): ${parts.join(", ")}) — advice score ${reportBefore.readinessScore}% -> ${reportAfter.readinessScore}%.`,
   };
 }
 
@@ -1318,7 +1309,7 @@ export function auditCatalogStationPortfolioMatrix(
           severity: "error",
           code: "STATION_PACK_NOT_READY",
           targetId: sr.stationPackId,
-          message: `Station '${sr.stationPackId}' (${sr.stationName}) is not release-ready (Grade ${sr.grade} ${sr.readinessScore}%, ${sr.errorCount}e/${sr.warningCount}w).`,
+          message: `Station '${sr.stationPackId}' (${sr.stationName}) needs work (advice score ${sr.readinessScore}%, ${sr.errorCount}e/${sr.warningCount}w).`,
         });
       }
     }
@@ -1398,13 +1389,13 @@ export function auditCatalogStationPortfolioMatrix(
       : Math.max(0, Math.min(100, baseScore - errorCount * 15 - warningCount * 5));
   const grade = gradeForScore(portfolioScore);
 
-  const summary = `Station Portfolio Grade ${grade} (${portfolioScore}%) · ${readyStationCount}/${stationPackCount} stations (${totalRooms} rooms, ${populatedHubCount}/${majorHubCount} hubs) · ${placedNpcCount}/${totalNpcs} cast placed · ${errorCount}e/${warningCount}w`;
+  const summary = `Station portfolio: advice score ${portfolioScore}% · ${readyStationCount}/${stationPackCount} stations clear (${totalRooms} rooms, ${populatedHubCount}/${majorHubCount} hubs) · ${placedNpcCount}/${totalNpcs} cast placed · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Multi-Pack Station Portfolio & Cast Placement Matrix",
     "",
-    `- **Score:** Grade ${grade} (${portfolioScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Stations:** ${stationPackCount} pack(s) (${readyStationCount}/${stationPackCount} release-ready · ${majorHubCount} major hubs [${populatedHubCount} populated] / ${outpostCount} outposts · ${totalRooms} rooms · ${totalExits} exits · avg ${averageStationScore}%)`,
+    `- **Advice score:** ${portfolioScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Stations:** ${stationPackCount} pack(s) (${readyStationCount}/${stationPackCount} clear · ${majorHubCount} major hubs [${populatedHubCount} populated] / ${outpostCount} outposts · ${totalRooms} rooms · ${totalExits} exits · avg ${averageStationScore}%)`,
     `- **Cast Roster:** ${totalNpcs} character(s) across ${castPackCount} pack(s) (${placedNpcCount}/${totalNpcs} placed · ${orphanNpcCount} orphan(s))`,
   ];
 
@@ -1413,12 +1404,12 @@ export function auditCatalogStationPortfolioMatrix(
       "",
       "### Station Neighborhoods (Weakest First)",
       "",
-      "| Station | Tier | Rooms / Exits | Cast Placed | Readiness | Status |",
+      "| Station | Tier | Rooms / Exits | Cast Placed | Advice Score | Status |",
       "| :--- | :---: | :---: | :---: | :---: | :---: |",
     );
     for (const sr of stationRows) {
       mdLines.push(
-        `| \`${sr.stationPackId}\` (${sr.stationName}) | ${sr.isMajorHub ? "hub" : "outpost"} | ${sr.roomCount} / ${sr.exitCount} | ${sr.placedNpcCount} | ${sr.grade} (${sr.readinessScore}%) | ${sr.readyForRelease ? "ready" : "blocked"} |`,
+        `| \`${sr.stationPackId}\` (${sr.stationName}) | ${sr.isMajorHub ? "hub" : "outpost"} | ${sr.roomCount} / ${sr.exitCount} | ${sr.placedNpcCount} | ${sr.readinessScore}% | ${sr.readyForRelease ? "clear" : "needs work"} |`,
       );
     }
   }

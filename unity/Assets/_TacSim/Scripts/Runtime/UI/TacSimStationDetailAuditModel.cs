@@ -613,7 +613,7 @@ namespace TacSim.UI
 
             rep.Summary = rep.TotalStations == 0
                 ? "No stations in catalog to benchmark."
-                : $"Catalog Station Atmosphere {rep.OverallGrade} ({rep.MeanAtmosphereScore}%): {rep.TotalStations} station(s) ({rep.FlagshipCount} flagship / {rep.SolidCount} solid / {rep.SparseCount} sparse / {rep.HollowCount} hollow) · {rep.TotalDetailKeywords} examine kw across {rep.TotalRooms} room(s) ({rep.TotalEmptyRooms} empty).";
+                : $"Catalog Station Atmosphere {rep.MeanAtmosphereScore}%: {rep.TotalStations} station(s) ({rep.FlagshipCount} flagship / {rep.SolidCount} solid / {rep.SparseCount} sparse / {rep.HollowCount} hollow) · {rep.TotalDetailKeywords} examine kw across {rep.TotalRooms} room(s) ({rep.TotalEmptyRooms} empty).";
 
             var sb = new StringBuilder();
             sb.Append("### Catalog Station Atmosphere Benchmark\n\n");
@@ -625,7 +625,7 @@ namespace TacSim.UI
                 for (int i = 0; i < rep.Stations.Count; i++)
                 {
                     var row = rep.Stations[i];
-                    sb.Append($"\n| {row.PackId} | {row.Category} | {row.AtmosphereScore}% ({row.Grade}) | {row.Tier} | {row.RoomCount} ({row.EmptyRoomCount}) | {row.TotalDetailKeywords} ({row.AvgDetailsPerRoom.ToString("0.0", CultureInfo.InvariantCulture)}) | {row.NpcCount} | {row.PriorityAction} |");
+                    sb.Append($"\n| {row.PackId} | {row.Category} | {row.AtmosphereScore}% | {row.Tier} | {row.RoomCount} ({row.EmptyRoomCount}) | {row.TotalDetailKeywords} ({row.AvgDetailsPerRoom.ToString("0.0", CultureInfo.InvariantCulture)}) | {row.NpcCount} | {row.PriorityAction} |");
                 }
             }
             rep.Markdown = sb.ToString();

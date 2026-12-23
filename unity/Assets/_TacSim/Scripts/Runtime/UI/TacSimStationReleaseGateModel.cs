@@ -37,7 +37,6 @@ namespace TacSim.UI
         public int DetailScore;
         public int PortAccessScore;
         public int ResilienceScore;
-        public string ResilienceGrade = "A";
         public int LayoutErrorCount;
         public int ErrorCount;
         public int WarningCount;
@@ -69,8 +68,6 @@ namespace TacSim.UI
         public int TotalActions;
         public int ScoreBefore;
         public int ScoreAfter;
-        public string GradeBefore = "A";
-        public string GradeAfter = "A";
         public StudioStationReleaseGateReport ReportBefore;
         public StudioStationReleaseGateReport ReportAfter;
         public string Summary = string.Empty;
@@ -178,7 +175,7 @@ namespace TacSim.UI
 
         private static string ResolveNextPriorityAction(List<StudioStationReleaseGateFinding> findings)
         {
-            if (findings.Count == 0) return "Station passes release gate — ready for PR";
+            if (findings.Count == 0) return "No fault found here. The server's Check decides whether the station can go live";
             if (HasFinding(findings, "EMPTY_STATION_LAYOUT"))
                 return "Bootstrap starter berth room and dock layout";
             if (HasFinding(findings, "LAYOUT_SCHEMA_ERROR"))
@@ -238,7 +235,6 @@ namespace TacSim.UI
                     DetailScore = 0,
                     PortAccessScore = portAccess != null && portAccess.MatchedPort ? portAccess.ReadinessScore : 0,
                     ResilienceScore = 0,
-                    ResilienceGrade = "F",
                     LayoutErrorCount = 1,
                     ErrorCount = 1,
                     WarningCount = 0,
@@ -594,7 +590,6 @@ namespace TacSim.UI
                 DetailScore = detailScore,
                 PortAccessScore = portAccessScore,
                 ResilienceScore = resilience.ResilienceScore,
-                ResilienceGrade = resilience.ResilienceGrade,
                 LayoutErrorCount = layoutSchemaErrors.Count,
                 ErrorCount = errorCount,
                 WarningCount = warningCount,
@@ -1043,11 +1038,9 @@ namespace TacSim.UI
                     Healed = false,
                     ScoreBefore = reportBefore.ReadinessScore,
                     ScoreAfter = reportBefore.ReadinessScore,
-                    GradeBefore = reportBefore.Grade,
-                    GradeAfter = reportBefore.Grade,
                     ReportBefore = reportBefore,
                     ReportAfter = reportAfter,
-                    Summary = $"Station \"{reportBefore.StationName}\" already passes all automated release-gate checks (Grade {reportBefore.Grade} {reportBefore.ReadinessScore}%).",
+                    Summary = $"Nothing in station \"{reportBefore.StationName}\" can be mended here (advice score {reportBefore.ReadinessScore}%).",
                 };
             }
 
@@ -1074,11 +1067,9 @@ namespace TacSim.UI
                 TotalActions = totalActions,
                 ScoreBefore = reportBefore.ReadinessScore,
                 ScoreAfter = reportAfter.ReadinessScore,
-                GradeBefore = reportBefore.Grade,
-                GradeAfter = reportAfter.Grade,
                 ReportBefore = reportBefore,
                 ReportAfter = reportAfter,
-                Summary = $"Healed station \"{reportAfter.StationName}\" ({totalActions} action(s): {string.Join(", ", parts)}) — Grade {reportBefore.Grade} ({reportBefore.ReadinessScore}%) -> Grade {reportAfter.Grade} ({reportAfter.ReadinessScore}%).",
+                Summary = $"Healed station \"{reportAfter.StationName}\" ({totalActions} action(s): {string.Join(", ", parts)}) — advice score {reportBefore.ReadinessScore}% -> {reportAfter.ReadinessScore}%.",
             };
         }
 
@@ -1477,7 +1468,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "STATION_PACK_NOT_READY",
                             TargetId = sr.StationPackId,
-                            Message = $"Station '{sr.StationPackId}' ({sr.StationName}) is not release-ready (Grade {sr.Grade} {sr.ReadinessScore}%, {sr.ErrorCount}e/{sr.WarningCount}w).",
+                            Message = $"Station '{sr.StationPackId}' ({sr.StationName}) needs work (advice score {sr.ReadinessScore}%, {sr.ErrorCount}e/{sr.WarningCount}w).",
                         });
                     }
                 }
@@ -1604,23 +1595,23 @@ namespace TacSim.UI
             rep.WarningCount = warningCount;
             rep.PortfolioScore = portfolioScore;
             rep.Grade = grade;
-            rep.Summary = $"Station Portfolio Grade {grade} ({portfolioScore}%) · {readyStationCount}/{stationPackCount} stations ({totalRooms} rooms, {populatedHubCount}/{majorHubCount} hubs) · {placedNpcCount}/{totalNpcs} cast placed · {errorCount}e/{warningCount}w";
+            rep.Summary = $"Station portfolio: advice score {portfolioScore}% · {readyStationCount}/{stationPackCount} stations clear ({totalRooms} rooms, {populatedHubCount}/{majorHubCount} hubs) · {placedNpcCount}/{totalNpcs} cast placed · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();
             md.Append("## Multi-Pack Station Portfolio & Cast Placement Matrix\n\n");
-            md.Append($"- **Score:** Grade {grade} ({portfolioScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
-            md.Append($"- **Stations:** {stationPackCount} pack(s) ({readyStationCount}/{stationPackCount} release-ready · {majorHubCount} major hubs [{populatedHubCount} populated] / {outpostCount} outposts · {totalRooms} rooms · {totalExits} exits · avg {averageStationScore}%)\n");
+            md.Append($"- **Advice score:** {portfolioScore}% — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Stations:** {stationPackCount} pack(s) ({readyStationCount}/{stationPackCount} clear · {majorHubCount} major hubs [{populatedHubCount} populated] / {outpostCount} outposts · {totalRooms} rooms · {totalExits} exits · avg {averageStationScore}%)\n");
             md.Append($"- **Cast Roster:** {totalNpcs} character(s) across {castPackCount} pack(s) ({placedNpcCount}/{totalNpcs} placed · {orphanNpcCount} orphan(s))");
 
             if (rep.Stations.Count > 0)
             {
                 md.Append("\n\n### Station Neighborhoods (Weakest First)\n\n");
-                md.Append("| Station | Tier | Rooms / Exits | Cast Placed | Readiness | Status |\n");
+                md.Append("| Station | Tier | Rooms / Exits | Cast Placed | Advice Score | Status |\n");
                 md.Append("| :--- | :---: | :---: | :---: | :---: | :---: |");
                 for (int i = 0; i < rep.Stations.Count; i++)
                 {
                     var sr = rep.Stations[i];
-                    md.Append($"\n| `{sr.StationPackId}` ({sr.StationName}) | {(sr.IsMajorHub ? "hub" : "outpost")} | {sr.RoomCount} / {sr.ExitCount} | {sr.PlacedNpcCount} | {sr.Grade} ({sr.ReadinessScore}%) | {(sr.ReadyForRelease ? "ready" : "blocked")} |");
+                    md.Append($"\n| `{sr.StationPackId}` ({sr.StationName}) | {(sr.IsMajorHub ? "hub" : "outpost")} | {sr.RoomCount} / {sr.ExitCount} | {sr.PlacedNpcCount} | {sr.ReadinessScore}% | {(sr.ReadyForRelease ? "clear" : "needs work")} |");
                 }
             }
 

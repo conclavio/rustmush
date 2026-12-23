@@ -186,6 +186,9 @@ describe("station-release-gate", () => {
     expect(left).toMatchObject([{ code: "DETAIL_READINESS_ERROR", focusId: "room.overlap_shop", autoFixable: false }]);
     expect(healed.doc).toMatchObject({ entries: { "room.overlap_shop": { def: { short_desc: "", details: {} } } } });
 
+    // The scores are advice: no letter, and only the server's Check says what can go live (B-154).
+    expect(healed.summary).toMatch(/advice score \d+% -> \d+%\.$/);
+
     // Strictly idempotent on second pass
     const second = healStationReleaseGateFull(healed.doc, cat);
     expect(second.healed).toBe(false);
@@ -234,7 +237,7 @@ describe("station-release-gate", () => {
     expect(healed.bootstrappedEmptyStation).toBe(true);
     expect(healed.reportAfter.roomCount).toBe(1);
     expect(healed.reportAfter.readinessScore).toBe(100);
-    expect(healed.reportAfter.grade).toBe("A");
+    expect(healed.reportAfter.nextPriorityAction).toContain("The server's Check decides");
     expect(healed.reportAfter.readyForRelease).toBe(true);
 
     expect(healStationReleaseGateFull(healed.doc, null).healed).toBe(false);
