@@ -55,6 +55,7 @@
     evaluateGroundChartSites,
     formatMinorCredits,
     resolveSurfaceReadingOreMarket,
+    oreSaleMinor,
     resolveWashFamilyOreMarket,
   } from "$lib/tacsim/trade";
   import { expandRows } from "$lib/stores/map.svelte";
@@ -574,7 +575,7 @@
       remToFillT > 0 && unitCapT > 0 ? Math.ceil(remToFillT / unitCapT) : 0;
     const fleetValueCr =
       siteOreMarket && siteOreMarket.bestBidMinor > 0 && fleetLoadedT > 0
-        ? Math.round((fleetLoadedT * siteOreMarket.bestBidMinor) / 100)
+        ? Math.round(oreSaleMinor(siteOreMarket, fleetLoadedT) / 100)
         : 0;
     return {
       fleetLoadedT,
@@ -876,7 +877,7 @@
     const refMarket = siteOreMarket ?? washFamilyOreMarket;
     const estFloorWorkCr =
       remainingFloorT > 0 && refMarket && refMarket.bestBidMinor > 0
-        ? Math.round((remainingFloorT * refMarket.bestBidMinor) / 100)
+        ? Math.round(oreSaleMinor(refMarket, remainingFloorT) / 100)
         : 0;
     return {
       claimCount: orderedClaims.length,
@@ -1880,6 +1881,7 @@
       {/if}
       {#if block}
         {@const activeSlot = q.selectedRig ?? 1}
+        {@const surfaceMindLaunchCmd = formatSurfaceMindLaunchCommand(activeSlot, surfaceMindDraft, surfaceMindOrgDraft, true)}
         {@const scrapWreckCmd = formatSurfaceFieldRecoveryCommand(activeSlot, "scrap", surfaceRecoveryTargetDraft, true)}
         {@const forgetSiteCmd = formatSurfaceForgetCommand(activeRegistrySiteSlug, true)}
         {@const parsedCycles = Number.parseInt(surfaceMineCyclesDraft, 10)}
@@ -2021,10 +2023,8 @@
             <button
               type="button"
               class="mini-pin-btn mine"
-              onclick={() =>
-                prefill(
-                  formatSurfaceMindLaunchCommand(activeSlot, surfaceMindDraft, surfaceMindOrgDraft, true),
-                )}
+              disabled={surfaceMindLaunchCmd === null}
+              onclick={() => surfaceMindLaunchCmd && prefill(surfaceMindLaunchCmd)}
             >
               Launch Sealed
             </button>

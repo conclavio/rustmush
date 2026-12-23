@@ -292,4 +292,14 @@ describe("a price that only the server has (B-065, B-073, B-074, B-086)", () => 
     expect(plan).toContain("without the hull's parts and the yard fee");
     expect(document.body.textContent).not.toMatch(/Smelt Profit|Craft Cheaper|Refine First|All materials stowed|value-add|\d+ profitable|Hull Affordable|Pair Funded/);
   });
+
+  it("is not called local stock when nobody here sells the inputs (B-041)", async () => {
+    open("trade");
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
+    await fireEvent.change(screen.getByLabelText("Procurement recipe"), { target: { value: "fittings" } });
+    const plan = screen.getByLabelText("active bom procurement plan").textContent!;
+    expect(plan).toContain("None sold here, priced from the bulletin and the catalog");
+    expect(plan).not.toContain("Partial local stock");
+  });
 });

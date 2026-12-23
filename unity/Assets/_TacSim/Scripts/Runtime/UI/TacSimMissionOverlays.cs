@@ -3419,7 +3419,7 @@ namespace TacSim.UI
                 if (laserYield > 0 && !string.IsNullOrEmpty(laserFam) && _tradeState != null &&
                     _tradeState.TryResolveWashFamilyOreMarket(laserFam, out var lq) && lq.BestBidMinor > 0)
                 {
-                    long estCr = (long)Math.Round((lq.BestBidMinor * laserYield) / 100.0);
+                    long estCr = (long)Math.Round((lq.BestBidMinor * Math.Min(laserYield, lq.WantedQty)) / 100.0);
                     string portPart = !string.IsNullOrEmpty(lq.BestPortLabel) ? $" @ {lq.BestPortLabel}" : string.Empty;
                     valPart = $" (~{estCr:0}cr{portPart})";
                 }
@@ -3604,7 +3604,7 @@ namespace TacSim.UI
                     spectralTxt = $" [{specVal.SpectralCode}: {specVal.CompositionSummary} · {specVal.TopOreLabel} {specVal.BestBidMinor / 100}cr/t @ {specVal.BestPortLabel}]";
                     if (!holdFull && freeT > 0 && specVal.BestBidMinor > 0)
                     {
-                        long estUpsideCr = (long)Math.Round((freeT * (double)specVal.BestBidMinor) / 100.0);
+                        long estUpsideCr = (long)Math.Round((Math.Min(freeT, specVal.WantedQty) * (double)specVal.BestBidMinor) / 100.0);
                         upsideOrAlertTxt = $" · Free Hold Upside: ~{estUpsideCr:0}cr";
                     }
                 }
@@ -6700,19 +6700,21 @@ namespace TacSim.UI
             SurfaceOreMarketSnapshot = string.Empty;
             SurfaceFleetExtractionSnapshot = string.Empty;
             long siteBestBidMinor = 0;
+            int siteWantedT = 0;
             if (_tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(_surface.ActiveOreFamily, out var siteOreQ))
             {
                 siteBestBidMinor = siteOreQ.BestBidMinor;
+                siteWantedT = siteOreQ.WantedQty;
                 long crPerT = (long)Math.Round(siteOreQ.BestBidMinor / 100.0);
                 string hopperClause = string.Empty;
                 if (_surface.HopperLoadedTonnes > 0)
                 {
-                    long hopCr = (long)Math.Round(siteOreQ.BestBidMinor * _surface.HopperLoadedTonnes / 100.0);
+                    long hopCr = (long)Math.Round(siteOreQ.BestBidMinor * Math.Min(_surface.HopperLoadedTonnes, siteWantedT) / 100.0);
                     hopperClause = $" · Hopper ({_surface.HopperLoadedTonnes}t): ~{hopCr:0}cr";
                 }
                 else if (_surface.HopperCapacityTonnes > 0)
                 {
-                    long capCr = (long)Math.Round(siteOreQ.BestBidMinor * _surface.HopperCapacityTonnes / 100.0);
+                    long capCr = (long)Math.Round(siteOreQ.BestBidMinor * Math.Min(_surface.HopperCapacityTonnes, siteWantedT) / 100.0);
                     hopperClause = $" · Full {_surface.HopperCapacityTonnes}t Hopper: ~{capCr:0}cr";
                 }
                 string holdClause = siteOreQ.EstFullHoldMinor > 0
@@ -6750,7 +6752,7 @@ namespace TacSim.UI
                     ? (int)Math.Ceiling(remToFillT / (double)unitCapT)
                     : 0;
                 string fleetValPart = (fleetLoadedT > 0 && siteBestBidMinor > 0)
-                    ? $" (~{Math.Round(siteBestBidMinor * fleetLoadedT / 100.0):0}cr)"
+                    ? $" (~{Math.Round(siteBestBidMinor * Math.Min(fleetLoadedT, siteWantedT) / 100.0):0}cr)"
                     : string.Empty;
                 string loadsPart = freeHoldEstT > 0
                     ? (estLoads > 0

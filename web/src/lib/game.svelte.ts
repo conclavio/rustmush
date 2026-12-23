@@ -416,6 +416,7 @@ export class GameApp {
     sendSilentQuery: (line) => this.submitUiQuery(line),
     selfCharacterId: () => this.session.character?.id ?? null,
     selfCharacterName: () => this.session.character?.name ?? null,
+    notice: (text) => this.#localNotice(text),
   });
   /** The sections of the port feeds that the open windows show (doc 53 unit CL.20a). */
   portFeeds = new PortFeedStore((ask, feed, params) => {
@@ -482,7 +483,7 @@ export class GameApp {
         // connection carried go with it.
         if (s !== "connected") {
           this.picture.clear();
-          this.tacsim.batchDispatcher.clear();
+          this.tacsim.logStoppedBatch("The connection was lost.", this.tacsim.batchDispatcher.clear());
         }
         if (s === "closed") {
           // A clean close never reconnects on its own: nothing will answer
@@ -542,7 +543,7 @@ export class GameApp {
         // may be reminted for something else — drop it so a stale answer is
         // never sent.
         this.requests.clear();
-        this.tacsim.batchDispatcher.clear();
+        this.tacsim.logStoppedBatch("The session started again.", this.tacsim.batchDispatcher.clear());
         // Channel tabs have the same seam: their cached backlog may now be
         // missing the same messages, but `backlogFetched` would otherwise
         // block ever re-requesting it. Clear it (applyBacklog dedups by seq,

@@ -8136,6 +8136,7 @@ namespace TacSim.UI
             EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
             EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
             EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
+            EconomyPanels?.RefreshIndustryCards();
             if (EconomyPanels != null && EconomyPanels.IsPersonalBidOpen) EconomyPanels.RefreshPersonalBidEscrowPreview();
             RefreshSailingLegPreview();
             if (_quickActionsContainer != null &&
@@ -11017,6 +11018,7 @@ namespace TacSim.UI
                 {
                     _twice.Disarm();
                     OnCommandSubmitted?.Invoke(skipCmd);
+                    OnCommandSubmitted?.Invoke("+ship/orders");
                 };
                 void ShowStrikeWaits(bool waits)
                 {
