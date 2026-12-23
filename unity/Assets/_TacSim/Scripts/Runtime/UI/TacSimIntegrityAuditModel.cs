@@ -540,7 +540,15 @@ namespace TacSim.UI
 
                     if (hasStaged)
                     {
-                        if ((stagedVersion ?? 0) <= ceiling)
+                        if (liveV > d.ShippedVersion && stagedVersion == liveV)
+                        {
+                            // A publish raised it to this version. Check raises it again if the text changes.
+                            driftKind = "synced_staged";
+                            severity = "info";
+                            plan.SyncedStagedCount++;
+                            actionHint = $"Staged '{d.PackId}' is at v{liveV}, the version that the running world is trying out.";
+                        }
+                        else if ((stagedVersion ?? 0) <= ceiling)
                         {
                             driftKind = "staged_version_collision";
                             severity = "blocker";

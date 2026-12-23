@@ -465,7 +465,10 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
     expect(syncStagedRequiresVersions([file], PACKS).updates).toEqual([]);
     expect(syncStagedRequiresVersions([file], []).updates).toEqual([]);
     const { version } = requires[1];
+    // The base branch may hold a newer version than the server was built with.
     requires[1].version = version + 7;
+    expect(syncStagedRequiresVersions([file], PACKS).updates).toEqual([]);
+    requires[1].version = version - 1;
     const synced = syncStagedRequiresVersions([file], PACKS).updates[0]!.nextDoc as any;
     requires[1].version = version;
     expect(synced).toEqual(file.currentDoc);

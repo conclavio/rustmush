@@ -103,7 +103,7 @@
 >   - A pin may also name a version that the server was not built with, or a pack that only the running
 >     world has. The clients cannot tell whether the base branch has it, so they warn. The preflight and
 >     the pull request itself are refused when it does not.
->   - Syncing or healing the pins never lowers one to the version of the server's build.
+>   - Neither the pin sync nor Prepare PR lowers a pin to the version of the server's build.
 > - **There is a third exit.** With the content pull request service switched on
 >   ([ops.md](../ops.md#content-pull-requests)), the workspace is committed to a branch of a
 >   checkout and can be pushed as a pull request.
@@ -162,7 +162,9 @@ Every file in `crates/tacsim/content/` (20 directories and 2 root files) is part
 > stored for the next boot. Publish names one of four outcomes; the note at the top of this page has
 > them. Items 1 and 2 below are the draft as it was ruled.
 
-Every studio slice supports both **Publish to Running World** (for immediate testing on the dev instance) and **Download for Repo**:
+Every studio slice supports both **Publish to Running World** (for immediate testing on the dev instance) and **Download for Repo**.
+To keep an old version beside a downloaded file, copy it in the checkout: the studio names the command, because a
+browser cannot write the old text byte for byte.
 1. **Live Dev-World Publish for `campaign_seed` packs (`cast`, `crew`, `passengers`, `quests`, `relays`, `lane`)**:
    - `@atlas/pack apply` and `@tacsim/seed` only read packs that were pre-loaded into `AtlasState::shelf` or `TacsimStore` at server boot.
    - Instead, the `content_studio` invoke's `Publish` op takes the validated `mush_content::Pack` in memory, bumps `manifest.version` to `max(shipped_version, latched_version) + 1`, inserts/updates the pack in `AtlasState::shelf` (so `@atlas/pack show|plan` sees it), persists a studio shelf record `tacsim:studio_seed:{id}@{version}`, and calls `mush_content::module::apply_pack(ctx, &pack)` directly — the exact live-apply seam used by `mush_worldgen::proposal::go`.

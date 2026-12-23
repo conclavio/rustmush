@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.Net;
@@ -9,6 +10,21 @@ namespace TacSim.Tests
     [TestFixture]
     public sealed class TacSimIntegrityAuditTests
     {
+        [Test]
+        public void DriftPlan_CallsNoCollision_WhenTheStagedPackIsTheTextThatAPublishRaised()
+        {
+            var report = new EvaluatedAuditReport();
+            report.Drift.Add(new StudioAuditDrift { PackId = "tacsim.cast.ceres", RepoPath = "cast/ceres.json", Status = "version_drift", ShippedVersion = 1, LiveVersion = 2 });
+            TacSimIntegrityAuditModel.StudioLiveWorldDriftSyncPlan At(int version) => TacSimIntegrityAuditModel.PlanLiveWorldDriftSync(report, new List<StagedContentFile>
+            {
+                new StagedContentFile { Id = "tacsim.cast.ceres", RepoPath = "cast/ceres.json", CurrentDoc = JsonNode.Parse("{\"manifest\":{\"id\":\"tacsim.cast.ceres\",\"version\":" + version + "}}") },
+            });
+            Assert.AreEqual(0, At(2).StagedCollisionCount);
+            Assert.AreEqual(1, At(2).SyncedStagedCount);
+            // The shipped version again, under a trial, is a collision as before.
+            Assert.AreEqual(1, At(1).StagedCollisionCount);
+        }
+
         [Test]
         public void IntegrityAudit_ParsesServerAuditAndOverlaysUncheckedWorkspaceEdits()
         {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.World;
 using UnityEngine;
 
 namespace TacSim.Arena
@@ -82,6 +83,9 @@ namespace TacSim.Arena
         public string Outcome = string.Empty;
         public string Reason = string.Empty;
         public string Mode = string.Empty;
+        /// <summary>The capture zone of a hold match, or null. The tape names the arena and the mode only.</summary>
+        public ArenaKeySpotDef HoldSpot;
+        public int HoldRadiusCells;
         public bool Truncated;
         public readonly List<string> Cut = new List<string>();
         public bool ShotsTruncated => Cut.Contains("shots");

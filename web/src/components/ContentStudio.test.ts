@@ -695,6 +695,30 @@ describe("ContentStudio.svelte", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: `Download for Repo (${path})` })).toBeTruthy());
   };
 
+  it("downloads the edited file alone, and names the copy that keeps the old version", async () => {
+    const client = new FakeStudioClient();
+    const reads = answerReads(SAMPLE_DOCS);
+    client.autoRespond = (req) =>
+      req.op === "check"
+        ? { status: "checked", id: req.id, repo_path: "crew/ceres.json", refusals: [], pack: req.content, digest: "1".repeat(64), cascade: [] }
+        : reads(req);
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+    try {
+      await openRawCrew(client);
+      await fireEvent.click(screen.getByRole("checkbox", { name: /keep historical/ }));
+      await fireEvent.click(screen.getByRole("button", { name: "Download for Repo (crew/ceres.json)" }));
+      await waitFor(() => expect(screen.getByText(/cp crew\/ceres\.json crew\/ceres-v\d+\.json/)).toBeTruthy());
+      expect(saved).toEqual(["ceres.json"]);
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("B-048: a pack published from the map keeps what was edited in another tab meanwhile", async () => {
     // Edited before the check's reply, and between that and the reply to the publish.
     for (const editBefore of ["check", "publish"] as const) {

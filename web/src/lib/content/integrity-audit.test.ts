@@ -211,6 +211,19 @@ describe("integrity-audit", () => {
     expect(rec2.reconciledCount).toBe(0);
   });
 
+  it("calls no collision when the staged pack is the text that a publish raised", () => {
+    const drift = { pack_id: "tacsim.cast.ceres", repo_path: "cast/ceres.json", status: "version_drift" as const, shipped_version: 1, live_version: 2, detail: "" };
+    const report = { drift: [drift] } as unknown as Parameters<typeof planLiveWorldDriftSync>[0];
+    const at = (version: number) => {
+      const staged = [{ id: drift.pack_id, repoPath: drift.repo_path, currentDoc: { manifest: { id: drift.pack_id, version }, entries: {} }, preserveHistorical: false }];
+      return planLiveWorldDriftSync(report, staged);
+    };
+    expect(at(2)).toMatchObject({ stagedCollisionCount: 0, syncedStagedCount: 1, autoFixableCount: 0 });
+    expect(at(2).items[0]!.actionHint).toContain("trying out");
+    // The shipped version again, under a trial, is a collision as before.
+    expect(at(1)).toMatchObject({ stagedCollisionCount: 1, syncedStagedCount: 0 });
+  });
+
   it("53a B-162: leaves a standalone table without a manifest, and calls no collision", () => {
     const report = {
       ...evaluateProjectAudit(null),
