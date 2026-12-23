@@ -129,6 +129,29 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AWholePageOfAnArchiveShowsFromItsFirstLine()
+        {
+            var world = _coord.Hud.SceneIntelModal;
+            world.SetOpen(true);
+            world.SelectTab(SceneIntelTab.TerritoryChronicle);
+            Press(world, "OLDER ARCHIVE");
+            string[] page = Enumerable.Range(1, 500).Select(n => $"  Event {501 - n}: {new string('x', 100)}.").ToArray();
+            Server("Previously, in the chronicle (archive page 0):");
+            Server(page);
+            string shown = world.ChronicleSnapshot;
+            StringAssert.StartsWith("<color=#66CCFF>> +chronicle/archive 0</color>", shown);
+            CollectionAssert.AreEqual(page.Select(line => $"<color=#BBD8EE>{line}</color>"), shown.Split('\n').Where(line => line.Contains("Event ")));
+            // A Unity text stops at 65,000 vertices, four for a character.
+            Assert.Less(world.GetComponentsInChildren<Text>(true).Max(text => text.text.Length), 16000);
+
+            // The next answer begins in an empty pane.
+            Press(world, "RECENT");
+            Server("The chronicle is empty so far.");
+            StringAssert.StartsWith("<color=#66CCFF>> +chronicle</color>", world.ChronicleSnapshot);
+            StringAssert.DoesNotContain("Event ", world.ChronicleSnapshot);
+        }
+
+        [Test]
         public void ATradeQueryStillWaitingHidesNoLineOfTheAnswer()
         {
             var world = _coord.Hud.SceneIntelModal;

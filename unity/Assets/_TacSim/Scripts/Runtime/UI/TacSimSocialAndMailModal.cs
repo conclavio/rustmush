@@ -1206,7 +1206,7 @@ namespace TacSim.UI
         private TacSimReadingPane CreateReadingPane(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, string intro)
         {
             var viewport = CreatePanel(parent, name, aMin, aMax, oMin, oMax, new Color(0.02f, 0.05f, 0.09f, 0.90f));
-            return new TacSimReadingPane(viewport, CreateText(viewport.transform, intro, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f)), intro);
+            return new TacSimReadingPane(viewport, at => CreateText(at, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f)), intro);
         }
 
         public void ShowInReadingPanes(string richLine, bool begins)

@@ -12056,23 +12056,34 @@ namespace TacSim.UI
         /// <summary>Makes a text that is longer than its viewport scroll in it.</summary>
         internal static void MakeScrolling(GameObject viewport, Text txt)
         {
-            viewport.AddComponent<RectMask2D>();
-            var sr = viewport.AddComponent<ScrollRect>();
-            sr.scrollSensitivity = ScrollSpeed;
+            LetGrow(txt);
+            MakeScrolling(viewport, txt.rectTransform);
+        }
+
+        /// <summary>Makes a text wrap at its width and be as high as its lines.</summary>
+        internal static void LetGrow(Text txt)
+        {
             txt.supportRichText = true;
             txt.horizontalOverflow = HorizontalWrapMode.Wrap;
             txt.verticalOverflow = VerticalWrapMode.Overflow;
-            var csf = txt.gameObject.AddComponent<ContentSizeFitter>();
+        }
+
+        internal static void MakeScrolling(GameObject viewport, RectTransform content)
+        {
+            viewport.AddComponent<RectMask2D>();
+            var sr = viewport.AddComponent<ScrollRect>();
+            sr.scrollSensitivity = ScrollSpeed;
+            var csf = content.gameObject.AddComponent<ContentSizeFitter>();
             csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            txt.rectTransform.anchorMin = new Vector2(0f, 1f);
-            txt.rectTransform.anchorMax = new Vector2(1f, 1f);
-            txt.rectTransform.pivot = new Vector2(0.5f, 1f);
-            txt.rectTransform.offsetMin = new Vector2(12f, 0f);
-            txt.rectTransform.offsetMax = new Vector2(-12f, 0f);
+            content.anchorMin = new Vector2(0f, 1f);
+            content.anchorMax = new Vector2(1f, 1f);
+            content.pivot = new Vector2(0.5f, 1f);
+            content.offsetMin = new Vector2(12f, 0f);
+            content.offsetMax = new Vector2(-12f, 0f);
 
             sr.viewport = viewport.GetComponent<RectTransform>();
-            sr.content = txt.rectTransform;
+            sr.content = content;
             sr.horizontal = false;
             sr.vertical = true;
             sr.movementType = ScrollRect.MovementType.Clamped;
