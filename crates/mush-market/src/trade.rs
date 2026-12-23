@@ -292,6 +292,91 @@ pub struct QuoteRequest {
     pub presence: crate::module::Presence,
 }
 
+/// **Whether `buyer` may be quoted `listing` at all**, whatever the quantity: [`quote`] asks this
+/// first, and a feed that shows an ask before the purchase asks it too. Whether the listing still
+/// has the goods and its hold is what a quote finds.
+///
+/// # Errors
+///
+/// [`MarketError`], as [`quote`]'s.
+pub fn may_quote(
+    w: &World,
+    buyer: ObjId,
+    listing: ListingId,
+    presence: crate::module::Presence,
+) -> Result<(), MarketError> {
+    quotable(w, buyer, listing, presence).map(drop)
+}
+
+/// The listing, when `actor` may be quoted it.
+fn quotable(
+    w: &World,
+    actor: ObjId,
+    listing: ListingId,
+    presence: crate::module::Presence,
+) -> Result<Listing, MarketError> {
+    let buyer = PrincipalId::Object(actor);
+    let store = w.module_state::<MarketStore>();
+    let Some(listing) = store.and_then(|s| s.listing(listing).cloned()) else {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    };
+    // The existence-hiding gate comes first, and it is the same answer a nonexistent
+    // listing gets.
+    if !may_view_listing(w, actor, &listing) {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    }
+    // Doc 18 cut IC8 (lead ruling L14): a standing bid buys and sells nothing, so it is
+    // never quoted — refused before any write (the lapsed-quote sweep of `quote` writes).
+    if listing.source.is_wanted() {
+        return Err(MarketError::bad(WANTED_IS_A_BID));
+    }
+    // Doc 48 cut EX.1a (Q-48-5, doc 48a A-14): a private offer is quoted to its one buyer
+    // and nobody else. Its seller and staff may see it; neither may take it up.
+    if listing.private_to.as_ref().is_some_and(|to| *to != buyer) {
+        return Err(MarketError::bad(crate::seller::PRIVATE_TO_OTHER));
+    }
+    if listing.is_personal() {
+        // A personal seller has no vendor row (Q-48-44). Their own listing is theirs to
+        // withdraw, not to buy; and a seller gone stops honouring it, as a retired vendor
+        // does.
+        if mush_economy::acts_for(w, actor, &listing.seller) {
+            return Err(MarketError::bad(
+                crate::seller::OWN_LISTING.replace("{listing}", &listing.id.0.to_string()),
+            ));
+        }
+        if !crate::seller::personal_trading(w, &listing) {
+            return Err(MarketError::bad(STALE_QUOTE));
+        }
+    } else {
+        let Some(vendor) = store.and_then(|s| s.vendor(listing.vendor)) else {
+            return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+        };
+        // A retired vendor and an organization DL-06 has stopped both refuse the same
+        // way — one `STALE_QUOTE`, one family (independent verify fold, M4).
+        if !vendor.is_trading() || !crate::api::org_may_trade(w, vendor.org) {
+            return Err(MarketError::bad(STALE_QUOTE));
+        }
+    }
+    // **The presence gate** (doc 18 §4.3, cut IC7): a governed venue says in its own
+    // words why the asker cannot trade there, and no quote is written. No gate is the
+    // pre-IC7 behaviour exactly.
+    if let Some(gate) = crate::module::venue_gate(w) {
+        gate.admit(w, actor, &listing.market, None, presence)
+            .map_err(|r| MarketError::bad(r.line))?;
+    }
+    // Doc 50 unit LW.1 (Q-50-65): the public board asks the law of the buyer too.
+    if let Ok(commodity) = mush_core::CanonicalId::new(listing.catalog.code.as_str()) {
+        crate::module::law_of_trade(
+            w,
+            &buyer,
+            &listing.market,
+            &commodity,
+            listing.private_to.is_some(),
+        )?;
+    }
+    Ok(listing)
+}
+
 /// **Issue a quote** (B6, B7, B8).
 ///
 /// A maker's budgets are checked **here**, before the quote is issued — never at
@@ -306,71 +391,7 @@ pub struct QuoteRequest {
 /// [`MarketError`]; render it with [`crate::refuse_market`].
 pub fn quote(ctx: &mut Ctx<'_>, req: &QuoteRequest) -> Result<QuoteId, MarketError> {
     let buyer = PrincipalId::Object(ctx.actor);
-    let Some(listing) = ctx
-        .w
-        .module_state::<MarketStore>()
-        .and_then(|s| s.listing(req.listing).cloned())
-    else {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    };
-    // The existence-hiding gate comes first, and it is the same answer a nonexistent
-    // listing gets.
-    if !may_view_listing(ctx.w, ctx.actor, &listing) {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    }
-    // Doc 18 cut IC8 (lead ruling L14): a standing bid buys and sells nothing, so it is
-    // never quoted — refused before any write (the lapsed-quote sweep below writes).
-    if listing.source.is_wanted() {
-        return Err(MarketError::bad(WANTED_IS_A_BID));
-    }
-    // Doc 48 cut EX.1a (Q-48-5, doc 48a A-14): a private offer is quoted to its one buyer
-    // and nobody else. Its seller and staff may see it; neither may take it up.
-    if listing.private_to.as_ref().is_some_and(|to| *to != buyer) {
-        return Err(MarketError::bad(crate::seller::PRIVATE_TO_OTHER));
-    }
-    if listing.is_personal() {
-        // A personal seller has no vendor row (Q-48-44). Their own listing is theirs to
-        // withdraw, not to buy; and a seller gone stops honouring it, as a retired vendor
-        // does.
-        if mush_economy::acts_for(ctx.w, ctx.actor, &listing.seller) {
-            return Err(MarketError::bad(
-                crate::seller::OWN_LISTING.replace("{listing}", &listing.id.0.to_string()),
-            ));
-        }
-        if !crate::seller::personal_trading(ctx.w, &listing) {
-            return Err(MarketError::bad(STALE_QUOTE));
-        }
-    } else {
-        let Some(vendor) = ctx
-            .w
-            .module_state::<MarketStore>()
-            .and_then(|s| s.vendor(listing.vendor).cloned())
-        else {
-            return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-        };
-        // A retired vendor and an organization DL-06 has stopped both refuse the same
-        // way — one `STALE_QUOTE`, one family (independent verify fold, M4).
-        if !vendor.is_trading() || !crate::api::org_may_trade(ctx.w, vendor.org) {
-            return Err(MarketError::bad(STALE_QUOTE));
-        }
-    }
-    // **The presence gate** (doc 18 §4.3, cut IC7): a governed venue says in its own
-    // words why the asker cannot trade there, and no quote is written. No gate is the
-    // pre-IC7 behaviour exactly.
-    if let Some(gate) = crate::module::venue_gate(ctx.w) {
-        gate.admit(ctx.w, ctx.actor, &listing.market, None, req.presence)
-            .map_err(|r| MarketError::bad(r.line))?;
-    }
-    // Doc 50 unit LW.1 (Q-50-65): the public board asks the law of the buyer too.
-    if let Ok(commodity) = mush_core::CanonicalId::new(listing.catalog.code.as_str()) {
-        crate::module::law_of_trade(
-            ctx.w,
-            &buyer,
-            &listing.market,
-            &commodity,
-            listing.private_to.is_some(),
-        )?;
-    }
+    let listing = quotable(ctx.w, ctx.actor, req.listing, req.presence)?;
     let Some(entry) = ctx
         .w
         .module_state::<MarketStore>()
