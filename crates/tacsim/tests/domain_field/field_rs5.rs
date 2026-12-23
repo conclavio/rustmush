@@ -362,6 +362,11 @@ fn charter_on(ground: &Ground) {
     );
     let bay = run(&mut rig.tw, b, &format!("+bay #{}", prospect.0));
     assert!(bay.contains("Your right: retrieval"), "{bay}");
+    // Their client shows her too, with no more than that (B-489).
+    let args = serde_json::json!({});
+    let seen = crate::support::bay_block(&mut rig.tw, b, prospect, args).expect("in B's bay");
+    assert_eq!(seen["standing"], "retrieval", "{seen}");
+    assert!(seen["orders_total"].is_null(), "{seen}");
     let t = file_and_launch(&mut rig, b, b_carrier, "+ship/undock ceres leave=1");
     let _ = to_ic(&mut rig, t.plan.depart_ic + t.plan.total_s);
     assert!(

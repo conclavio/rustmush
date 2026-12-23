@@ -62,12 +62,13 @@ namespace TacSim.UI
             @"^(\d+)\s+proposal\(s\):$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        // The server parts these fields with " — " (`proposal.rs`). A field may hold a hyphen, as in Mary-Ann.
         private static readonly Regex StatusRowRx = new Regex(
-            @"^(\d+)\s+[—-]+\s+([^—-]+?)\s+[—-]+\s+(.+)$",
+            @"^(\d+) — (.+?) — (.+)$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private static readonly Regex DetailHeaderRx = new Regex(
-            @"^Proposal\s+(\d+)\s+[—-]+\s+([^—-]+?)\s+[—-]+\s+by\s+([^—-]+?)\s+[—-]+\s+(.+)$",
+            @"^Proposal (\d+) — (.+?) — by (.+?) — (.+)$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private static readonly Regex FindingsHeaderRx = new Regex(

@@ -201,6 +201,8 @@ namespace TacSim.UI
         public TravelSeatsOrdersSnapshot Snapshot { get; } = new TravelSeatsOrdersSnapshot();
         private StreamMode _stream = StreamMode.None;
         private bool _freshOrdersPending;
+        // The seats this player held when a new list began. The server's list says "(taken)", not by whom.
+        private readonly HashSet<string> _acceptedSeats = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public void Reset()
         {
@@ -599,6 +601,9 @@ namespace TacSim.UI
             if (trimmed == "Seats offered to you:")
             {
                 Snapshot.HasSeatsData = true;
+                _acceptedSeats.Clear();
+                foreach (var seat in Snapshot.Seats)
+                    if (seat.IsAcceptedByMe) _acceptedSeats.Add($"{seat.OperationId}/{seat.SeatId}");
                 Snapshot.Seats.Clear();
                 Snapshot.SeatsNotice = string.Empty;
                 _stream = StreamMode.SeatsList;
@@ -610,12 +615,16 @@ namespace TacSim.UI
                 Match sr = SeatRowRx.Match(trimmed);
                 if (sr.Success)
                 {
+                    string seatId = sr.Groups[1].Value.Trim();
+                    string opId = sr.Groups[2].Value.Trim();
+                    bool taken = sr.Groups[4].Success;
                     Snapshot.Seats.Add(new ProxySeatOfferEntry
                     {
-                        SeatId = sr.Groups[1].Value.Trim(),
-                        OperationId = sr.Groups[2].Value.Trim(),
+                        SeatId = seatId,
+                        OperationId = opId,
                         Station = sr.Groups[3].Value.Trim(),
-                        IsTaken = sr.Groups[4].Success
+                        IsTaken = taken,
+                        IsAcceptedByMe = taken && _acceptedSeats.Contains($"{opId}/{seatId}")
                     });
                     return true;
                 }

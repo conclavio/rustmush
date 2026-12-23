@@ -1903,7 +1903,12 @@ mod tests {
         let opened = open_pull_request(git(&["--version"]), REMOTE_CMD_TIMEOUT).await;
         assert!(opened.is_ok_and(|url| url.starts_with("git version")));
         for (cmd, limit, reason) in [
-            (git(&["--version"]), Duration::ZERO, "timed out"),
+            (
+                // A quick command may be over before the limit is looked at.
+                git(&["-c", "alias.wait=!sleep 5", "wait"]),
+                Duration::ZERO,
+                "timed out",
+            ),
             (
                 git(&["no-such-command"]),
                 REMOTE_CMD_TIMEOUT,

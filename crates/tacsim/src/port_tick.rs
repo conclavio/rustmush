@@ -74,7 +74,7 @@ use mush_core::{
     DefinitionKind, DefinitionRef, EventHook, Flags, GOD, HookPoint, IdempotencyKeyText,
     ModuleActionStateReadError, ObjId, ObjKind, PerceivedRef, ProjectedParameter,
     ProjectedParameterKind, ProjectedParameterSchema, ProjectedTargetSchema, ProviderOfferDraft,
-    RevisionSet, RulesValue, SceneId, StateFamilyHandle, SubjectKey, World,
+    RevisionSet, RulesValue, SceneId, StateFamilyHandle, StateFamilyPage, SubjectKey, World,
 };
 use mush_inventory::{InventoryFamilies, InventoryHandleCell};
 use serde::{Deserialize, Serialize};
@@ -2654,6 +2654,155 @@ pub enum PoolReadError {
     Unreadable(String),
     /// The scalar does not fit `u64`.
     Corrupt,
+}
+
+/// **What the port's records are read through**: a command's or the tick's context, or the one a
+/// panel feed is pulled with. A rule written over it answers both, so what a feed says an order may
+/// do is what the command does with it.
+pub trait Reads {
+    /// The world.
+    fn world(&self) -> &World;
+    /// One record of `family`, `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// The record does not read, or this module may not read it.
+    fn record<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        key: &K,
+    ) -> Result<Option<&V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static;
+    /// One page of `family`, from after `after`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::record`]'s.
+    fn page<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<StateFamilyPage<'_, V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static;
+    /// One pool's balance, by [`read_pool`]'s rule.
+    ///
+    /// # Errors
+    ///
+    /// [`PoolReadError`], as [`read_pool`]'s.
+    fn pool(
+        &self,
+        endpoint: mush_inventory::record::EndpointRef,
+        commodity: &CanonicalId,
+    ) -> Result<u64, PoolReadError>;
+    /// What another module's read service answers the one who asked.
+    ///
+    /// # Errors
+    ///
+    /// The service is not there, or refuses.
+    fn owner<S: mush_core::read_service::OwnerReadService>(
+        &self,
+        handle: &mush_core::read_service::OwnerReadHandle<S>,
+        request: S::Request,
+    ) -> Result<S::Output, mush_core::read_service::OwnerReadError>;
+}
+
+impl Reads for Ctx<'_> {
+    fn world(&self) -> &World {
+        self.w
+    }
+
+    fn record<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        key: &K,
+    ) -> Result<Option<&V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        self.action_state(family, key)
+    }
+
+    fn page<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<StateFamilyPage<'_, V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        self.scan_action_state(family, after, limit)
+    }
+
+    fn pool(
+        &self,
+        endpoint: mush_inventory::record::EndpointRef,
+        commodity: &CanonicalId,
+    ) -> Result<u64, PoolReadError> {
+        read_pool(self, endpoint, commodity)
+    }
+
+    fn owner<S: mush_core::read_service::OwnerReadService>(
+        &self,
+        handle: &mush_core::read_service::OwnerReadHandle<S>,
+        request: S::Request,
+    ) -> Result<S::Output, mush_core::read_service::OwnerReadError> {
+        self.read_owner(handle, request)
+    }
+}
+
+impl Reads for mush_core::HookReadContext<'_> {
+    fn world(&self) -> &World {
+        mush_core::HookReadContext::world(self)
+    }
+
+    fn record<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        key: &K,
+    ) -> Result<Option<&V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        self.action_state(family, key)
+    }
+
+    fn page<K, V>(
+        &self,
+        family: &StateFamilyHandle<K, V>,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<StateFamilyPage<'_, V>, ModuleActionStateReadError>
+    where
+        K: Send + Sync + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        self.scan_action_state(family, after, limit)
+    }
+
+    fn pool(
+        &self,
+        endpoint: mush_inventory::record::EndpointRef,
+        commodity: &CanonicalId,
+    ) -> Result<u64, PoolReadError> {
+        read_pool_in(self, endpoint, commodity)
+    }
+
+    fn owner<S: mush_core::read_service::OwnerReadService>(
+        &self,
+        handle: &mush_core::read_service::OwnerReadHandle<S>,
+        request: S::Request,
+    ) -> Result<S::Output, mush_core::read_service::OwnerReadError> {
+        self.read_owner(handle, request)
+    }
 }
 
 /// One pool's balance — and, for a part, which never pools, the units held in lots there (doc 39

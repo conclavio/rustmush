@@ -78,6 +78,8 @@ export interface TravelSeatsOrdersState {
   activeSeatNpc: string;
   activeSeatStation: string;
   seats: ProxySeatOfferEntry[];
+  /** The seats this player held when a new list began. The server's list says "(taken)", not by whom. */
+  acceptedSeats: string[];
 
   hasOrdersData: boolean;
   ordersNotice: string;
@@ -115,6 +117,7 @@ export function emptyTravelSeatsOrdersState(): TravelSeatsOrdersState {
     activeSeatNpc: "",
     activeSeatStation: "",
     seats: [],
+    acceptedSeats: [],
 
     hasOrdersData: false,
     ordersNotice: "",
@@ -124,6 +127,10 @@ export function emptyTravelSeatsOrdersState(): TravelSeatsOrdersState {
     stream: "none",
     freshOrdersPending: false,
   };
+}
+
+function seatKey(seat: Pick<ProxySeatOfferEntry, "operationId" | "seatId">): string {
+  return `${seat.operationId}/${seat.seatId}`.toLowerCase();
 }
 
 export function canAcknowledgeEnvelope(env: OrderEnvelopeEntry): boolean {
@@ -591,7 +598,14 @@ function foldLine(
 
   if (trimmed === "Seats offered to you:") {
     return {
-      next: { ...state, hasSeatsData: true, seats: [], seatsNotice: "", stream: "seats_list" },
+      next: {
+        ...state,
+        hasSeatsData: true,
+        seats: [],
+        acceptedSeats: state.seats.filter((s) => s.isAcceptedByMe).map(seatKey),
+        seatsNotice: "",
+        stream: "seats_list",
+      },
       changed: true,
     };
   }
@@ -599,20 +613,11 @@ function foldLine(
   if (indented && state.stream === "seats_list") {
     const sr = trimmed.match(SEAT_ROW_RE);
     if (sr) {
+      const seat = { seatId: grp(sr, 1), operationId: grp(sr, 2), station: grp(sr, 3) };
+      const isTaken = Boolean(sr[4]);
+      const isAcceptedByMe = isTaken && state.acceptedSeats.includes(seatKey(seat));
       return {
-        next: {
-          ...state,
-          seats: [
-            ...state.seats,
-            {
-              seatId: grp(sr, 1),
-              operationId: grp(sr, 2),
-              station: grp(sr, 3),
-              isTaken: Boolean(sr[4]),
-              isAcceptedByMe: false,
-            },
-          ],
-        },
+        next: { ...state, seats: [...state.seats, { ...seat, isTaken, isAcceptedByMe }] },
         changed: true,
       };
     }

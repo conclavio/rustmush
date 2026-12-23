@@ -506,6 +506,9 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("<color=red>", modalBody.text);
                 StringAssert.Contains("‹color=red›raw‹/color›", modalBody.text);
                 hud.CloseDetailModal(cancelServerRequest: false);
+                // The second prompt took the place of the first, which was canceled (B-476).
+                CollectionAssert.AreEqual(new[] { (77UL, "confirm", "__cancel__") }, submitted);
+                submitted.Clear();
 
                 // 2. Confirm modal paths: Confirm -> "true", Decline/No -> "false", Close/Esc/CANCEL -> "__cancel__" (independent of "false").
                 hud.ShowServerRequestModal(confirmReq);
