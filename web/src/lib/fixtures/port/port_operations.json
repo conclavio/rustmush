@@ -158,6 +158,7 @@
         "remaining_term_ic_secs": 14510462,
         "repossessed": false,
         "slot": 1,
+        "standing": "lease",
         "status": "active",
         "telemetry": {
           "act": {
@@ -207,14 +208,21 @@
         {
           "carrier_id": "#411",
           "carrier_name": "Salt Moth",
+          "claim_contest_count": null,
           "claim_contract_id": null,
           "claim_status": "owed",
+          "claim_window_ends_utc": null,
+          "claim_window_paused": null,
           "hull_id": "#892",
           "hull_name": "Grey Tern",
+          "in_space": false,
           "left_ic": 4654,
           "port_name": "Occator Rim",
           "recovered_by_id": "#890",
           "recovered_ic": 4804,
+          "roles": [
+            "custodian"
+          ],
           "site": "occator_port"
         }
       ],
