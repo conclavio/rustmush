@@ -148,12 +148,17 @@
     "rows": [
       {
         "accepted_ic": 292421,
+        "board_blocked_text": "The passage must be booked and its fare reserved before boarding.",
+        "can_board": false,
+        "can_cancel": false,
+        "cancel_blocked_text": "Cancel before departure, alongside the original port.",
         "canceled_at_ic": null,
         "captain_id": "#893",
         "contract_id": 12,
         "deadline_ic": 31828421,
         "delivered_at_ic": null,
         "fare_minor": 35000,
+        "fare_reserved": true,
         "fare_text": "350.00cr",
         "from": {
           "port": "stickney_port",
@@ -166,6 +171,7 @@
         "journey": null,
         "npc_id": "#801",
         "npc_name": "Leila Mensah-Kovács",
+        "paid": false,
         "phase": "aboard",
         "remaining_deadline_ic_secs": 31535874,
         "to": {

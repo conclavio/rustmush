@@ -275,12 +275,17 @@
     "rows": [
       {
         "accepted_ic": 100,
+        "board_blocked_text": "The passage must be booked and its fare reserved before boarding.",
+        "can_board": false,
+        "can_cancel": false,
+        "cancel_blocked_text": "Cancel before departure, alongside the original port.",
         "canceled_at_ic": null,
         "captain_id": "#2",
         "contract_id": 12,
         "deadline_ic": 90000,
         "delivered_at_ic": 2100,
         "fare_minor": 35000,
+        "fare_reserved": false,
         "fare_text": "35000",
         "from": {
           "port": "ceres_port",
@@ -297,6 +302,7 @@
         },
         "npc_id": "#4",
         "npc_name": "Leila",
+        "paid": false,
         "phase": "delivered",
         "remaining_deadline_ic_secs": 90000,
         "to": {

@@ -1116,3 +1116,102 @@ fn the_feed_says_which_ship_the_commands_take_and_why_not() {
     let why = row["undock_blocked_text"].as_str().expect("a reason");
     assert!(why.contains("Board your booked passenger"), "{why}");
 }
+
+/// **B-538: a booking in `port.fleet` says whether its fare is held and whether it is paid**, as
+/// `+passage` does, and whether `+passage/board` and `+passage/cancel` are open, with the line of
+/// the command when they are not.
+#[test]
+fn the_feed_tells_a_fare_that_is_held_from_one_that_is_paid() {
+    let (mut rig, captain, row, npc) = at_stickney();
+    let hull = ObjId(row.hull);
+    let says = |rig: &mut Rig, status: &str| {
+        let (_, frame) = fleet_row(rig, captain, hull);
+        let row = &frame["passengers"]["rows"][0];
+        for (can, why, line) in [
+            ("can_board", "board_blocked_text", "+passage/board"),
+            ("can_cancel", "cancel_blocked_text", "+passage/cancel"),
+        ] {
+            assert_eq!(row[can], row[why].is_null(), "{row}");
+            if let Some(why) = row[why].as_str() {
+                let (said, queued) = command(rig, captain, &format!("{line} #{}", npc.0));
+                assert!(said.contains(why), "{line}: {said}, not {why}");
+                assert!(queued.is_empty(), "{line}: {said}");
+            }
+        }
+        let said = run(&mut rig.tw, captain, "+passage");
+        assert!(said.contains(status), "{said}, not {status}");
+        let flags = ["phase", "fare_reserved", "paid", "can_board", "can_cancel"];
+        json!(flags.map(|flag| row[flag].clone()))
+    };
+
+    // Accepted by the captain, and not yet by the traveler.
+    let (quote, _) = command(&mut rig, captain, &format!("+passage/offer #{}=350", npc.0));
+    let contract = next_contract(&rig.tw);
+    let (_, queued) = command(&mut rig, captain, &acceptance(&quote));
+    land_all(&mut rig, &queued);
+    assert_eq!(
+        says(&mut rig, "awaiting fare reservation"),
+        json!(["booked", false, false, false, true])
+    );
+    // The money can hold a cancellation too: here the contract is for another fare.
+    let family = handles(&rig.tw).families.passengers;
+    let key = serde_json::from_value(json!(contract)).expect("booking key");
+    let booked = typed(&mut rig.tw, &family, &key).expect("the booking");
+    let mut other = booked.clone();
+    other.fare_minor += 1;
+    super::port_feed_samples::put(&mut rig, &family, &key, other);
+    assert_eq!(
+        says(&mut rig, "awaiting fare reservation"),
+        json!(["booked", false, false, false, false])
+    );
+    super::port_feed_samples::put(&mut rig, &family, &key, booked);
+    pump(&mut rig, 4);
+    assert_eq!(
+        says(&mut rig, "fare reserved; ready to board"),
+        json!(["booked", true, false, true, true])
+    );
+
+    // Canceled: the contract settles too, and nobody was paid.
+    let (out, queued) = command(&mut rig, captain, &format!("+passage/cancel #{}", npc.0));
+    assert_eq!(queued.len(), 1, "{out}");
+    land_all(&mut rig, &queued);
+    for _ in 0..8 {
+        survey_sweep(&mut rig);
+    }
+    pump(&mut rig, 2);
+    assert!(matches!(
+        survey_contract(&rig.tw, contract),
+        mush_economy::ContractState::Settled { .. }
+    ));
+    assert_eq!(
+        says(&mut rig, "canceled"),
+        json!(["canceled", false, false, false, false])
+    );
+
+    // Aboard, she may still be put ashore until the ship leaves.
+    let (contract, _) = book(&mut rig, captain, npc, "350");
+    invite(&mut rig, captain, npc, contract);
+    assert_eq!(
+        says(&mut rig, "aboard"),
+        json!(["aboard", true, false, false, true])
+    );
+    captain_boards_at_stickney(&mut rig, captain);
+    let ticket = file_and_launch(&mut rig, captain, hull, "+ship/undock ceres");
+    assert_eq!(
+        says(&mut rig, "aboard"),
+        json!(["aboard", true, false, false, false])
+    );
+    arrive(&mut rig, &ticket, "ceres_port");
+    assert_eq!(
+        says(&mut rig, "arrived; payment settling"),
+        json!(["delivered", true, false, false, false])
+    );
+    for _ in 0..8 {
+        survey_sweep(&mut rig);
+    }
+    pump(&mut rig, 3);
+    assert_eq!(
+        says(&mut rig, "arrived and paid"),
+        json!(["delivered", false, true, false, false])
+    );
+}

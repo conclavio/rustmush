@@ -36,6 +36,7 @@ use crate::port::coop::{helm_of, name_of, titled_to, trade_hulls};
 use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, What};
 use crate::port::owned;
 use crate::port::passenger::store::{self as passenger_store, Booking, Phase as PassengerPhase};
+use crate::port::passenger::{boarding_open, cancellation_open, economy as fare};
 use crate::port::ship::{
     Berth, HullView, berth_of, command_refusal, damage_line, hull_view, may_view_stowage, operates,
     resolve_actor_hull, standing_for_hull, status_line,
@@ -408,6 +409,8 @@ fn build_orders_plan_json(
     }))
 }
 
+/// One of the captain's agreements, with what `+passage` says of its fare and whether
+/// `+passage/board` and `+passage/cancel` are open (B-538).
 fn build_passenger_json(w: &World, now_ic: i64, b: &Booking) -> Value {
     let remaining_deadline_ic_secs = b.deadline_ic.saturating_sub(now_ic).max(0);
     let journey_json = b.journey.as_ref().map(|j| {
@@ -417,6 +420,8 @@ fn build_passenger_json(w: &World, now_ic: i64, b: &Booking) -> Value {
             "arrival_ic": j.arrival_ic,
         })
     });
+    let board_blocked = boarding_open(w, b).err();
+    let cancel_blocked = cancellation_open(w, b).err();
     json!({
         "id": b.id,
         "npc_id": b.npc.to_string(),
@@ -429,6 +434,13 @@ fn build_passenger_json(w: &World, now_ic: i64, b: &Booking) -> Value {
         "fare_minor": b.fare_minor,
         "fare_text": money(w, Amount::from_minor(b.fare_minor)),
         "phase": passenger_phase_label(b.phase),
+        "fare_reserved": fare::active(w, b),
+        // The contract of a canceled passage settles too, with the fare back to the traveler.
+        "paid": b.phase == PassengerPhase::Delivered && fare::settled(w, b),
+        "can_board": board_blocked.is_none(),
+        "board_blocked_text": board_blocked,
+        "can_cancel": cancel_blocked.is_none(),
+        "cancel_blocked_text": cancel_blocked,
         "accepted_ic": b.accepted_ic,
         "deadline_ic": b.deadline_ic,
         "remaining_deadline_ic_secs": remaining_deadline_ic_secs,

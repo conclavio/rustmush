@@ -47,8 +47,12 @@ fn say(rig: &mut Rig, who: ObjId, line: &str) -> String {
 }
 
 /// Write one typed record, as an authoritative action would.
-fn put<K, V>(rig: &mut Rig, family: &mush_core::StateFamilyHandle<K, V>, key: &K, value: V)
-where
+pub(super) fn put<K, V>(
+    rig: &mut Rig,
+    family: &mush_core::StateFamilyHandle<K, V>,
+    key: &K,
+    value: V,
+) where
     K: Send + Sync + 'static,
     V: Clone + Send + Sync + 'static,
 {

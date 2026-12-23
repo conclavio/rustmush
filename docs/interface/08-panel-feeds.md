@@ -129,6 +129,12 @@ not refuse there. They edit or launch that other ship, so send none for this row
 - **`berth_arrears`** is what is owed for her berths at every port. It is null for a reader who is not
   the debtor and does not act for the organization that is. `+debts` lists only a player's own debts,
   so an organization's arrears show here and not there.
+- **`fare_reserved`, `paid`** in a row of `passengers`: whether the traveler's fare is held for the passage,
+  and whether it was paid to the captain. A booking is `"booked"` before the fare is held, and
+  `"delivered"` before it is paid. When a passage is canceled the fare goes back, and `paid` stays false.
+- **`can_board`, `can_cancel`** in the same row, with `board_blocked_text` and `cancel_blocked_text`:
+  whether `+passage/board` and `+passage/cancel` are open. Whether the traveler finds a way to the berth and
+  a free bunk is checked later.
 - **`can_extract`** in `crew_status`: whether `+sortie/extract` is open. For a captive it opens at
   `extract_from_ic` of the `location`.
 - **A captive** still sees the ships that are theirs, and none that they only had a station on.
