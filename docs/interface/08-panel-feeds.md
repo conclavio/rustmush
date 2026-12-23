@@ -313,7 +313,7 @@ job. What it is about is in the field that has the name of its `kind`:
 | A row of `work` | `can_deliver` | `deliver_blocked_text` | `+haul/deliver <job> go`. It is the pilot's alone, and null for other kinds, which no command delivers |
 | | `can_withdraw` | `withdraw_blocked_text` | `+haul/withdraw <job> go`, `+escort/withdraw <job> go` or `+survey/cancel <job> go`. Null for a retrieval |
 | A row of `crew_for_hire` | `can_hire` | `hire_blocked_text` | `+sortie/hire <person.id>=<terms_hash>` |
-| A row of `crew` | `can_board` | `board_blocked_text` | `+sortie/board <person.id>` |
+| A row of `crew` | `can_board` | `board_blocked_text` | `+sortie/board <person.id>`. The flag does not ask the walk to the ship, so a locked way there can still refuse it |
 | | `can_unseat` | `unseat_blocked_text` | `+sortie/unseat <person.id>`. It can ask for the controls first, and must be sent again then |
 | | `can_discharge` | `discharge_blocked_text` | `+sortie/discharge <person.id>` |
 
