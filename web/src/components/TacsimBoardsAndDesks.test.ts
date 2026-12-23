@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+// The trade dialog's tabs, its reply log, the job board and the mind workshop (review 53a, unit TD-3).
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { flushSync } from "svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import TacsimPortModals from "./TacsimPortModals.svelte";
+import { GameApp } from "$lib/game.svelte";
+import type { TacsimModalKind } from "$lib/stores/tacsim.svelte";
+
+afterEach(cleanup);
+
+function open(modal: TacsimModalKind, prepare: (app: GameApp) => void = () => undefined) {
+  const app = new GameApp();
+  const onCmd = vi.fn();
+  app.tacsim.activeModal = modal;
+  prepare(app);
+  render(TacsimPortModals, { props: { app, onCmd } });
+  flushSync();
+  return { app, onCmd };
+}
+const button = (name: string | RegExp): HTMLButtonElement => screen.getByRole("button", { name });
+const tab = (): string | undefined => document.querySelector(".tab-switch .tbtn.active")?.textContent?.trim();
+
+/** Two goods in the hold. */
+function stock(app: GameApp): void {
+  const line = (good: string, name: string) => ({ good, label: name, qty: 5, unit: "t", massKg: 5_000, volumeL: 2_000 });
+  app.tacsim.trade = {
+    ...app.tacsim.trade,
+    stowage: { ...app.tacsim.trade.stowage, cargoLines: [line("metals", "metal concentrate"), line("volatiles", "water ice")] as never },
+  };
+}
+
+describe("the cargo hold", () => {
+  it("opens the trade dialog on the tab that its button names (B-069)", async () => {
+    for (const [name, wanted] of [["Works & Shipyard", "Works & Yard"], ["Crew Roster", "Jobs & Crew"]] as const) {
+      const { app } = open("inventory");
+      await fireEvent.click(button(name));
+      expect(app.tacsim.activeModal).toBe("trade");
+      expect(tab(), name).toBe(wanted);
+      // The next plain opening starts at the exchange again.
+      app.tacsim.activeModal = null;
+      flushSync();
+      app.tacsim.activeModal = "trade";
+      flushSync();
+      expect(tab(), name).toBe("Commodity Exchange");
+      cleanup();
+    }
+  });
+
+  it("opens each tab of the trade dialog from the sailing desk (B-069)", async () => {
+    for (const name of ["24-Week History", "Jobs & Crew", "Works & Yard"]) {
+      open("sailing");
+      await fireEvent.click(button(name));
+      expect(tab()).toBe(name);
+      cleanup();
+    }
+  });
+
+  it("keeps the search and the category when an item is picked (B-070)", async () => {
+    const { app } = open("inventory", stock);
+    const searchBox = () => screen.getByLabelText<HTMLInputElement>("filter inventory items");
+    await fireEvent.input(searchBox(), { target: { value: "e" } });
+    const card = (label: string) =>
+      [...document.querySelectorAll<HTMLElement>(".inv-card")].find((el) => el.querySelector("strong")?.textContent === label)!;
+    for (const label of ["water ice", "metal concentrate"]) {
+      await fireEvent.click(card(label));
+      expect(card(label).className).toContain("selected");
+      expect(searchBox().value, label).toBe("e");
+    }
+    // Opening it again does start it again.
+    app.tacsim.openInventoryModal("metals");
+    app.tacsim.activeModal = null;
+    flushSync();
+    app.tacsim.openInventoryModal("metals");
+    flushSync();
+    expect(searchBox().value).toBe("");
+  });
+});
+
+describe("a button whose answer is in another tab", () => {
+  it("shows the line it sent and the answer in the log at the foot of the dialog (B-088)", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const { app } = open("trade");
+    await fireEvent.click(button("Works & Yard"));
+    app.tacsim.modalLog = [];
+    await fireEvent.click(button("Core Shop"));
+    flushSync();
+    const log = screen.getByLabelText("terminal output");
+    expect(log.textContent).toContain("> +core");
+    app.tacsim.observeSys("The desk answers.");
+    flushSync();
+    expect(log.lastElementChild?.textContent).toBe("The desk answers.");
+    expect(log.scrollTop).toBe(900);
+    // The dock is the last thing in the dialog and stays at its foot while the cards scroll.
+    const dock = log.parentElement!;
+    expect(dock.className).toContain("reply-dock");
+    expect(screen.getByRole("dialog", { name: "port terminal dialog" }).lastElementChild).toBe(dock);
+    height.mockRestore();
+  });
+});
+
+describe("the job board", () => {
+  it("puts the start of a page in the input line for a person who lists themselves for hire (B-060)", async () => {
+    const { app, onCmd } = open("trade", (it) => {
+      it.tacsim.jobBoardLines = [
+        "Crew: rating for hire (mining). Pays 10.00cr to open.",
+        "paid by the IC day; posted by Mara Vale. Take it: page Mara Vale",
+      ];
+    });
+    const fill = vi.spyOn(app, "fillComposer").mockImplementation(() => undefined);
+    await fireEvent.click(button("Jobs & Crew"));
+    onCmd.mockClear();
+    await fireEvent.click(button("Page"));
+    // The dialog covers the input line, so it closes. The player finishes the page and sends it.
+    expect(fill.mock.calls).toEqual([["page Mara Vale="]]);
+    expect(app.tacsim.activeModal).toBeNull();
+    expect(onCmd).not.toHaveBeenCalled();
+  });
+});
+
+describe("the mind workshop", () => {
+  it("files the revision that the server named, and none before it is read (B-093)", async () => {
+    const { app, onCmd } = open("trade");
+    await fireEvent.click(button("Works & Yard"));
+    await fireEvent.click(button("Journeys & Mind Bench"));
+    app.tacsim.journeyWorkshopLines = ["scout, rook"];
+    flushSync();
+    const rate = () => button(/^Rate/);
+    expect(rate().disabled).toBe(true);
+    expect(rate().title).toContain("info");
+    app.tacsim.journeyWorkshopLines = ["scout, rook", "scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions."];
+    flushSync();
+    expect(screen.getByLabelText<HTMLInputElement>("mind revision").value).toBe("");
+    expect(screen.getByLabelText<HTMLInputElement>("mind revision").placeholder).toBe("Rev 4");
+    await fireEvent.input(screen.getByPlaceholderText("Filed #"), { target: { value: "12" } });
+    onCmd.mockClear();
+    await fireEvent.click(button("Rate @4"));
+    await fireEvent.click(button("File Revision @4"));
+    await fireEvent.click(button("Confirm File Revision @4"));
+    await fireEvent.click(button("Update Filed @4"));
+    await fireEvent.click(button("Confirm Update Line @4"));
+    expect(onCmd.mock.calls).toEqual([["@mind/rate scout@4"], ["@mind/file scout@4"], ["@mind/update 12 scout@4"]]);
+    // Another draft's revision is not this one's.
+    await fireEvent.click(button("rook"));
+    expect(rate().disabled).toBe(true);
+    await fireEvent.input(screen.getByLabelText("mind revision"), { target: { value: "2" } });
+    expect(rate().textContent?.trim()).toBe("Rate @2");
+  });
+});

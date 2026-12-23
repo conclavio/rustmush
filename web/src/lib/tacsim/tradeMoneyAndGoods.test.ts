@@ -263,6 +263,7 @@ describe("a best price covers only the units at it (B-041)", () => {
       const bulletin = (cargo["market_bulletins"] as { by_good: Record<string, Json[]> }).by_good;
       const rows = [...bulletin["structural_alloys"]!, cheap];
       const trade = decode({ ...cargo, market_bulletins: { by_good: { structural_alloys: rows } } });
+      trade.clearedVenues = ["stickney"];
       expect(buildCommoditySpreadMatrixAdvisor(trade).rows[0]).toMatchObject({
         cheapestAskPortId: "ceres",
         bestBidPortId: "stickney",
@@ -502,7 +503,7 @@ describe("a zero balance is a balance (B-043)", () => {
 
   it("stacks no job whose bond the player cannot pay", () => {
     const job = {
-      id: "1", kind: "Haul", subject: "10 t to stickney", payText: "100.00cr", bondText: "50.00cr",
+      id: "1", kind: "Haul", subject: "carry 10 metal concentrate to Stickney Yards", payText: "100.00cr", bondText: "50.00cr",
       termText: "", poster: "", takeCommand: "", primaryLabel: "", primaryCommand: "", previewCommand: null,
     };
     expect(buildJobAndTradeStackPlan([job], trade(0), "stickney").matchedJobCount).toBe(0);

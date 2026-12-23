@@ -10,10 +10,12 @@ import {
   deliverableUnits,
   formatOneClickSellCommand,
   formatVaultMoveCommand,
+  lastVenueIn,
   priceFromBook,
   quotedBid,
   resolveCanonicalVenuePortId,
   sellableUnits,
+  venueNamed,
   type PricedUnits,
 } from "./trade";
 
@@ -1184,7 +1186,10 @@ export interface PriceChartGeometry {
 
 const JOB_LINE_RE =
   /^\s*([A-Za-z][A-Za-z0-9 _-]{1,24}):\s*(.+?)\.\s*Pays\s+(.+?)(?:,\s*bond\s+(.+?))?\.?\s*$/i;
-const JOB_TAKE_RE = /^\s*(.+?);\s*posted by\s+(.+?)\.\s*Take it:\s*(\+\S+(?:\s+.*)?)$/i;
+/** A person who lists themselves for hire is taken on by a page to them: `Take it: page <name>` (`BOARD_TAKE`). */
+const JOB_TAKE_RE = /^\s*(.+?);\s*posted by\s+(.+?)\.\s*Take it:\s*(\+\S+(?:\s+.*)?|page\s+\S.*)$/i;
+/** The start of a page. A button puts it in the input line, for the player to finish. */
+export const isPageTo = (command: string): boolean => /^page\s/i.test(command);
 const CREW_HEADER_RE = /^\s*([^:()\r\n]{2,60}?)\s+\(#(\d+)\):\s*(.+)$/;
 const CREW_HIRE_CMD_RE = /^\s*Accept:\s*(\+sortie\/hire\s+#\d+)\s*$/i;
 const CREW_BOARD_CMD_RE = /^\s*Board:\s*(\+sortie\/board\s+#\d+)\s*$/i;
@@ -1227,6 +1232,9 @@ function resolveJobActionButtons(
       low.startsWith("+salvage/accept ")) &&
     !/\s+go$/i.test(trimmed);
 
+  if (isPageTo(trimmed)) {
+    return { primaryLabel: "Page", primaryCommand: `${trimmed}=`, previewCommand: null };
+  }
   const primaryCommand = needsGo ? `${trimmed} go` : trimmed;
   const previewCommand = needsGo ? trimmed : null;
   if (low.startsWith("+haul/accept")) {
@@ -1294,7 +1302,7 @@ export function parseJobBoardLines(lines: readonly string[]): ParsedJobBoardCard
             pendingJob.kind,
             takeCommand,
           );
-          const idTok = takeCommand.split(/\s+/)[1] ?? String(out.length + 1);
+          const idTok = isPageTo(takeCommand) ? takeCommand : takeCommand.split(/\s+/)[1] ?? String(out.length + 1);
           out.push({
             id: `${pendingJob.kind.toLowerCase()}-${idTok}`,
             kind: pendingJob.kind,
@@ -1396,7 +1404,6 @@ const JOB_PAY_NUMBER_RE = /([\d,]+(?:\.\d+)?)/;
 const HAUL_CARRY_SUBJECT_RE = /\bcarry\s+(\d+)\s+(.+?)\s+to\s+([^([]+)/i;
 const HAUL_TONNES_EXPLICIT_RE = /\b(\d+)\s*(?:t\b|tonnes?\b)/i;
 const HAUL_TONNES_LEADING_RE = /^\s*(\d+)\s+[a-z]/i;
-const JOB_DEST_TO_RE = /\bto\s+([^([]{2,48})/i;
 
 /**
  * Review B-66: Shipped `si.mass_kg` per unit (`crates/tacsim/content/market/goods.json`)
@@ -1653,49 +1660,8 @@ function hullClassRejectsOreStowage(hullClass?: string | null, hullUnit?: string
  * (`crates/tacsim/content/lane/ceres_phobos.json`).
  */
 export function normalizeJobPortToken(raw: string | null | undefined): { id: string; label: string } | null {
-  if (!raw) return null;
-  const low = raw.trim().toLowerCase();
-  if (!low) return null;
-  if (low === "stickney" || low.includes("stickney") || low === "phobos") {
-    return { id: "stickney", label: "Stickney Yards" };
-  }
-  if (low === "ceres" || low.includes("ceres") || low.includes("ceres_freeport") || (low.includes("freeport") && !low.includes("commons"))) {
-    return { id: "ceres", label: "Ceres Freeport" };
-  }
-  if (low === "luna" || low.includes("aitken") || low.includes("luna_port")) {
-    return { id: "luna", label: "Aitken Highport" };
-  }
-  if (low === "deimos" || low.includes("voltaire") || low.includes("deimos_port")) {
-    return { id: "deimos", label: "Voltaire Anchorage" };
-  }
-  if (low === "isidis" || low.includes("isidis")) {
-    return { id: "isidis", label: "Isidis Concession" };
-  }
-  if (low === "titan" || low.includes("ligeia") || low.includes("titan_port")) {
-    return { id: "titan", label: "Ligeia Terminal" };
-  }
-  if (low === "commons" || low.includes("commons")) {
-    return { id: "commons", label: "Freeport Commons" };
-  }
-  if (low === "kerwan" || low.includes("kerwan")) {
-    return { id: "kerwan", label: "Kerwan Floor" };
-  }
-  if (low === "ahuna" || low.includes("ahuna")) {
-    return { id: "ahuna", label: "Ahuna Flank" };
-  }
-  if (low === "juling" || low.includes("juling")) {
-    return { id: "juling", label: "Juling Shadow" };
-  }
-  if (low === "occator" || low.includes("occator")) {
-    return { id: "occator", label: "Occator Rim" };
-  }
-  if (low === "rheasilvia" || low.includes("rheasilvia")) {
-    return { id: "rheasilvia", label: "Rheasilvia Commons" };
-  }
-  if (low === "urvara" || low.includes("urvara")) {
-    return { id: "urvara", label: "Urvara Reach" };
-  }
-  return null;
+  const venue = venueNamed(raw);
+  return venue ? { id: venue.id, label: venue.label } : null;
 }
 
 /**
@@ -1788,13 +1754,11 @@ export function evaluateAndRankJobBoardCards(params: {
     let haulVolumeLExact = 0;
     let haulQtyUnits = 0;
     let haulStowage = "stow.bulk";
-    let carryDestRaw: string | null = null;
     if (isHaul && card.subject) {
       const cm = HAUL_CARRY_SUBJECT_RE.exec(card.subject);
       if (cm && cm[1] && cm[2]) {
         const qtyUnits = Number(cm[1]);
         const spec = resolveHaulGoodSpec(cm[2], goodsById);
-        carryDestRaw = cm[3] ?? null;
         if (Number.isFinite(qtyUnits) && qtyUnits > 0 && spec.massKg > 0) {
           haulQtyUnits = Math.trunc(qtyUnits);
           haulMassKgExact = qtyUnits * spec.massKg;
@@ -1828,15 +1792,7 @@ export function evaluateAndRankJobBoardCards(params: {
         ? Math.max(1, Math.round(payMajor / haulMassTonnesExact))
         : 0;
 
-    let dest: { id: string; label: string } | null = null;
-    if (carryDestRaw) {
-      dest = normalizeJobPortToken(carryDestRaw);
-    }
-    if (!dest && card.subject) {
-      const dm = JOB_DEST_TO_RE.exec(card.subject);
-      if (dm && dm[1]) dest = normalizeJobPortToken(dm[1]);
-      if (!dest) dest = normalizeJobPortToken(card.subject);
-    }
+    const dest = lastVenueIn(card.subject);
 
     let isRouteSynergy = false;
     let synergyReason: string | null = null;
@@ -2598,7 +2554,8 @@ export function foldJobBoardLines(
   for (const l of trimmed.split(/\r?\n/)) {
     const command =
       JOB_TAKE_RE.exec(l)?.[3] ?? CREW_HIRE_CMD_RE.exec(l)?.[1] ?? CREW_BOARD_CMD_RE.exec(l)?.[1];
-    if (command && !serverOffers.includes(command.trim())) return null;
+    // The server marks no page as its offer: it is a talk, and the button only writes its first words.
+    if (command && !isPageTo(command) && !serverOffers.includes(command.trim())) return null;
   }
   if (/^Jobs on this board \(\d+\):/i.test(trimmed) || /^No jobs are posted on this board/i.test(trimmed)) {
     return [trimmed];
@@ -3272,17 +3229,6 @@ const SURVEY_ROW_RE =
 const RETRIEVAL_ROW_RE =
   /^([A-Za-z0-9_#-]+)\s+(.+?)\s+[—-]\s+lies\s+([^;]+);\s*to\s+([^;]+);\s*fee\s+([^;]+);\s*(\d+)\s+IC\s+days\s+left(.*)$/i;
 
-function normalizeContractPortId(portName: string): string | null {
-  const low = (portName ?? "").trim().toLowerCase();
-  if (!low) return null;
-  if (low.includes("ceres") || low.includes("freeport")) return "ceres";
-  if (low.includes("stickney") || low.includes("phobos")) return "stickney";
-  if (low.includes("luna") || low.includes("aitken")) return "luna";
-  if (low.includes("deimos") || low.includes("voltaire")) return "deimos";
-  if (low.includes("titan") || low.includes("ligeia")) return "titan";
-  if (low.includes("isidis")) return "isidis";
-  return low.split(/\s+/)[0] ?? null;
-}
 
 /**
  * Wave G: Rolling accumulator for `+haul`, `+escort`, `+survey`, and `+salvage/jobs` replies.
@@ -3385,7 +3331,7 @@ export function parseActiveContractsLines(
           title: `${hm[2].trim()} ${hm[3].trim()} (${hm[4].trim()} → ${dest})`,
           stage,
           destinationPort: dest,
-          destinationPortId: normalizeContractPortId(dest),
+          destinationPortId: venueNamed(dest)?.id ?? null,
           primaryLabel: low.includes("aboard")
             ? "Deliver Haul"
             : low.startsWith("posted")
@@ -3459,7 +3405,7 @@ export function parseActiveContractsLines(
           title: `Retrieve ${rm[2].trim()} (${rm[3].trim()} → ${port}) · ${rm[5].trim()}`,
           stage: `${rm[6].trim()} IC days left${tail ? ` ${tail}` : ""}`,
           destinationPort: port,
-          destinationPortId: normalizeContractPortId(port),
+          destinationPortId: venueNamed(port)?.id ?? null,
           primaryLabel: taken ? null : "Accept Retrieval",
           primaryCommand: taken ? null : `+salvage/accept ${id} go`,
           isUrgentOrActive: !taken,
@@ -6783,6 +6729,8 @@ const SAILING_ORDER_CMD_RE = /^\+ship\/order\s+(?:buy|sell|depart|await|stop)\b/
 const SAILING_ORDER_FILED_RE = /^Order \d+ filed: /;
 const BATCH_QUEUED_RE = /^queued\.?$/i;
 const BATCH_DONE_RE = /^done\.?$/i;
+/** `BID_WITHDRAWN` in `crates/mush-market/src/seller.rs`. A withdrawn bid stages nothing, so no "Queued." follows. */
+const BATCH_BID_WITHDRAWN_RE = /^Withdrew bid #\d+;/;
 const BATCH_REFUSAL_RE =
   /(?:your earlier action is still committing|too many commands|doing that too fast|too many actions are committing|still settling|insufficient|not enough|no room|cannot\b|refused|usage:|no such\b|that order\b|that hold\b|you have no\b|is already\b|not docked|expired\b|closed\b|not found\b|not allowed\b|permission denied|error:|could not\b|failed\b)/i;
 const BATCH_NOISE_RE = /^(?:>\s|\S+\s+(?:says|whispers|pages),|\S+\s+(?:arrives|leaves)\b)/i;
@@ -6873,7 +6821,7 @@ export class SequentialBatchDispatcher {
     }
 
     if (this.#currentIsAuthoritative) {
-      if (BATCH_DONE_RE.test(trimmed) || this.#seenQueued) {
+      if (BATCH_DONE_RE.test(trimmed) || this.#seenQueued || BATCH_BID_WITHDRAWN_RE.test(trimmed)) {
         return this.#finishCurrentAndAdvance();
       }
       // Pre-Queued synchronous handler info line: keep waiting for `"Queued."` -> `"Done."`.
@@ -7654,6 +7602,16 @@ export function formatContractActionCommand(
   return `@contract/${action} #${id}`;
 }
 
+/** Adds the lines of one message that belong to a desk. The server can put several lines in one message (53a B-079). */
+function foldDeskLines(
+  prev: readonly string[],
+  raw: string,
+  belongs: (line: string) => boolean,
+): string[] | null {
+  const lines = (raw ?? "").split(/\r?\n/).map((line) => line.trim()).filter(belongs);
+  return lines.length > 0 ? [...prev, ...lines].slice(-80) : null;
+}
+
 export interface ParsedTreasuryAccountRow {
   id: string;
   name: string;
@@ -7753,16 +7711,8 @@ export function isTreasuryGovernanceLine(rawLine: string): boolean {
   );
 }
 
-export function foldTreasuryGovernanceLines(
-  prev: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!isTreasuryGovernanceLine(s)) return null;
-  const next = prev.slice(-79);
-  next.push(s);
-  return next;
-}
+export const foldTreasuryGovernanceLines = (prev: readonly string[], raw: string): string[] | null =>
+  foldDeskLines(prev, raw, isTreasuryGovernanceLine);
 
 export function parseTreasuryGovernanceLines(
   lines: readonly string[],
@@ -8261,16 +8211,8 @@ export function isFleetCustodyLine(rawLine: string): boolean {
   );
 }
 
-export function foldFleetCustodyLines(
-  prev: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!isFleetCustodyLine(s)) return null;
-  const next = prev.slice(-79);
-  next.push(s);
-  return next;
-}
+export const foldFleetCustodyLines = (prev: readonly string[], raw: string): string[] | null =>
+  foldDeskLines(prev, raw, isFleetCustodyLine);
 
 function tryParseUnitGrantJson(line: string): ParsedUnitGrantRow | null {
   if (!isUnitGrantJsonLine(line)) return null;
@@ -8718,16 +8660,8 @@ export function isFacilityWorkOrderLine(rawLine: string): boolean {
   );
 }
 
-export function foldFacilityWorkOrderLines(
-  prev: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!isFacilityWorkOrderLine(s)) return null;
-  const next = prev.slice(-79);
-  next.push(s);
-  return next;
-}
+export const foldFacilityWorkOrderLines = (prev: readonly string[], raw: string): string[] | null =>
+  foldDeskLines(prev, raw, isFacilityWorkOrderLine);
 
 function makeWorkOrderRow(
   id: string,
@@ -9101,16 +9035,8 @@ export function isExtractionDeskLine(rawLine: string): boolean {
   );
 }
 
-export function foldExtractionDeskLines(
-  prev: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!isExtractionDeskLine(s)) return null;
-  const next = prev.slice(-79);
-  next.push(s);
-  return next;
-}
+export const foldExtractionDeskLines = (prev: readonly string[], raw: string): string[] | null =>
+  foldDeskLines(prev, raw, isExtractionDeskLine);
 
 export function parseExtractionDeskLines(lines: readonly string[]): ParsedExtractionDesk {
   const depById = new Map<string, ParsedOreDepositRow>();
@@ -9425,16 +9351,8 @@ export function isWreckAndLedgerLine(rawLine: string): boolean {
   );
 }
 
-export function foldWreckAndLedgerLines(
-  prev: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!isWreckAndLedgerLine(s)) return null;
-  const next = prev.slice(-79);
-  next.push(s);
-  return next;
-}
+export const foldWreckAndLedgerLines = (prev: readonly string[], raw: string): string[] | null =>
+  foldDeskLines(prev, raw, isWreckAndLedgerLine);
 
 export function parseWreckAndLedgerLines(lines: readonly string[]): ParsedWreckAndLedgerDesk {
   const wreckMap = new Map<string, ParsedWreckSalvageSite>();
@@ -9811,19 +9729,22 @@ export function formatShipReleaseCaptiveCommand(target: string): string | null {
   return `+ship/release ${clean}`;
 }
 
-export function formatStationFocusCommand(unitId: string, station: string): string | null {
-  const mId = (unitId ?? "").trim().match(/^#?(\d+)$/);
+/**
+ * A command on one station of a unit. `+stations` prints the unit's name alone, and the server takes the name
+ * where it takes the number. A name with a mark that the command itself uses can not be sent.
+ */
+function formatStationCommand(verb: string, unit: string, station: string): string | null {
+  const ref = (unit ?? "").trim().replace(/^#?(\d+)$/, "#$1");
   const st = (station ?? "").trim();
-  if (!mId || !st || !/^[A-Za-z0-9_.-]{1,32}$/.test(st)) return null;
-  return `+focus #${mId[1]}/${st}`;
+  if (!/^[^/=\r\n]{1,64}$/.test(ref) || !/^[A-Za-z0-9_.-]{1,32}$/.test(st)) return null;
+  return `${verb} ${ref}/${st}`;
 }
 
-export function formatStationHandoffCommand(unitId: string, station: string): string | null {
-  const mId = (unitId ?? "").trim().match(/^#?(\d+)$/);
-  const st = (station ?? "").trim();
-  if (!mId || !st || !/^[A-Za-z0-9_.-]{1,32}$/.test(st)) return null;
-  return `@station/handoff #${mId[1]}/${st}`;
-}
+export const formatStationFocusCommand = (unit: string, station: string): string | null =>
+  formatStationCommand("+focus", unit, station);
+
+export const formatStationHandoffCommand = (unit: string, station: string): string | null =>
+  formatStationCommand("@station/handoff", unit, station);
 
 export interface ParsedShipPostureState {
   unitName: string | null;
@@ -11377,19 +11298,11 @@ export function formatStationShowCommand(): string {
   return "@station/show";
 }
 
-export function formatStationReleaseCommand(unitId: string, station: string): string | null {
-  const mId = (unitId ?? "").trim().match(/^#?(\d+)$/);
-  const st = (station ?? "").trim();
-  if (!mId || !st || !/^[A-Za-z0-9_.-]{1,32}$/.test(st)) return null;
-  return `@station/release #${mId[1]}/${st}`;
-}
+export const formatStationReleaseCommand = (unit: string, station: string): string | null =>
+  formatStationCommand("@station/release", unit, station);
 
-export function formatStationCancelCommand(unitId: string, station: string): string | null {
-  const mId = (unitId ?? "").trim().match(/^#?(\d+)$/);
-  const st = (station ?? "").trim();
-  if (!mId || !st || !/^[A-Za-z0-9_.-]{1,32}$/.test(st)) return null;
-  return `@station/cancel #${mId[1]}/${st}`;
-}
+export const formatStationCancelCommand = (unit: string, station: string): string | null =>
+  formatStationCommand("@station/cancel", unit, station);
 
 export interface ParsedSortiePresetRow {
   id: string;
@@ -11434,7 +11347,6 @@ export interface ParsedSortieActiveRoster {
 
 export interface ParsedStationBilletRow {
   unitLabel: string;
-  unitId: string | null;
   station: string;
   role: string;
   focused: boolean;
@@ -11457,7 +11369,8 @@ export interface ParsedSortiePlanningAndStationDesk {
   billets: ParsedStationBilletRow[];
   billetsEmpty: boolean;
   drivingStatusText: string | null;
-  drivingUnitId: string | null;
+  /** The unit of the station the player drives. A seat of a crew member is left with `+seat/leave`, so it has none. */
+  drivingUnit: string | null;
   drivingStation: string | null;
   latestNotice: string | null;
   hasData: boolean;
@@ -11545,7 +11458,7 @@ export function parseSortiePlanningAndStationLines(
   const billetMap = new Map<string, ParsedStationBilletRow>();
   let billetsEmpty = false;
   let drivingStatusText: string | null = null;
-  let drivingUnitId: string | null = null;
+  let drivingUnit: string | null = null;
   let drivingStation: string | null = null;
   let latestNotice: string | null = null;
 
@@ -11682,7 +11595,7 @@ export function parseSortiePlanningAndStationLines(
 
     if (/^You are driving no station\.$/i.test(s)) {
       drivingStatusText = s;
-      drivingUnitId = null;
+      drivingUnit = null;
       drivingStation = null;
       continue;
     }
@@ -11691,8 +11604,7 @@ export function parseSortiePlanningAndStationLines(
     if (mDrv) {
       drivingStatusText = s;
       drivingStation = mDrv[1]!.trim();
-      const mUid = mDrv[2]!.match(/#(\d+)/);
-      drivingUnitId = mUid ? mUid[1]! : null;
+      drivingUnit = /^You are directing /i.test(s) ? null : mDrv[2]!.trim();
       continue;
     }
 
@@ -11701,17 +11613,17 @@ export function parseSortiePlanningAndStationLines(
       billetsEmpty = false;
       const unitLabel = mBillet[1]!.trim();
       const station = mBillet[2]!.trim();
-      const mUid = unitLabel.match(/#(\d+)/);
-      const unitId = mUid ? mUid[1]! : null;
+      const role = mBillet[3]!.trim();
+      // A crew member's seat that the player directs is listed too. It is left with `+seat/leave`.
+      const ownBillet = !/^seat: /i.test(role);
       billetMap.set(`${unitLabel}:${station}`, {
         unitLabel,
-        unitId,
         station,
-        role: mBillet[3]!.trim(),
+        role,
         focused: Boolean(mBillet[4]),
-        focusCommand: unitId ? formatStationFocusCommand(unitId, station) : null,
-        releaseCommand: unitId ? formatStationReleaseCommand(unitId, station) : null,
-        cancelCommand: unitId ? formatStationCancelCommand(unitId, station) : null,
+        focusCommand: ownBillet ? formatStationFocusCommand(unitLabel, station) : null,
+        releaseCommand: ownBillet ? formatStationReleaseCommand(unitLabel, station) : null,
+        cancelCommand: ownBillet ? formatStationCancelCommand(unitLabel, station) : null,
       });
       continue;
     }
@@ -11750,7 +11662,7 @@ export function parseSortiePlanningAndStationLines(
     billets,
     billetsEmpty,
     drivingStatusText,
-    drivingUnitId,
+    drivingUnit,
     drivingStation,
     latestNotice,
     hasData,
@@ -13221,6 +13133,66 @@ export function foldCampaignForcesAndOpsLines(
   return next;
 }
 
+/**
+ * The desk lists whose answer starts with no line of its own. A desk keeps the lines of many answers, so the
+ * first line of a new answer drops the old one: its rows, its empty word and the line that offers the next page
+ * (53a B-081).
+ */
+const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegExp[]; more?: RegExp }[] = [
+  { desk: "treasuryDesk", command: "@account/list", rows: [TREASURY_ACCOUNT_ROW_RE, /^No accounts\.$/i] },
+  { desk: "treasuryDesk", command: "@econ/approvals", rows: [TREASURY_APPROVAL_ROW_RE, /^No approval requests await you\.$/i] },
+  { desk: "treasuryDesk", command: "@hold/list", rows: [TREASURY_HOLD_ROW_RE, /^No holds\.$/i] },
+  { desk: "treasuryDesk", command: "@obligation/list", rows: [TREASURY_OBLIGATION_ROW_RE, /^No obligations\.$/i] },
+  { desk: "treasuryDesk", command: "@contract/list", rows: [TREASURY_CONTRACT_ROW_RE, /^No contracts\.$/i] },
+  { desk: "fleetCustody", command: "@asset/list", rows: [FLEET_ASSET_ROW_RE, /^No assets\.$/i], more: FLEET_ASSET_MORE_RE },
+  { desk: "fleetCustody", command: "@vault/list", rows: [FLEET_VAULT_ROW_RE, /^No vaults\.$/i] },
+  { desk: "fleetCustody", command: "@unitgrant/list", rows: [/^\{.*"grantee".*\}$/, /^No visible unit grants\.$/i], more: FLEET_GRANT_MORE_RE },
+  { desk: "facilityWorkOrders", command: "@facility/list", rows: [FACILITY_LIST_RE, /^\(no facilities\)$/i], more: FACILITY_MORE_RE },
+  { desk: "facilityWorkOrders", command: "@wo/list", rows: [WO_LIST_RE, /^\(no work orders\)$/i], more: WO_MORE_RE },
+  { desk: "extractionDesk", command: "@deposit/list", rows: [DEPOSIT_ROW_RE, /^\(nothing here\)$/i], more: DEPOSIT_MORE_RE },
+  { desk: "wreckAndLedger", command: "@salvage/status", rows: [WRECK_SITE_RE, WRECK_TRUNC_RE, /^\(nothing to recover\)$/i] },
+  { desk: "autonomyAndCaptives", command: "+ship/captives", rows: [AUTONOMY_CAPTIVE_ROW_RE, AUTONOMY_NO_CAPTIVES_RE] },
+  { desk: "sortiePlanning", command: "+sortie/plans", rows: [SORTIE_PRESET_ROW_RE, /^No saved plans\./i] },
+  { desk: "recoveryAndContacts", command: "+contacts", rows: [SENSOR_CONTACT_ROW_RE, /^\d+\s+contact\(s\):/i, /^You hold no contacts\.$/i] },
+  { desk: "recoveryAndContacts", command: "@prop/envelopes", rows: [PROP_ENVELOPE_ROW_RE, PROP_OLDER_HIDDEN_RE] },
+  { desk: "campaignForcesOps", command: "@formation/list", rows: [FORMATION_SHOW_ROW_RE, /^No formations exist\.$/i] },
+  { desk: "campaignForcesOps", command: "@op/list", rows: [OP_HEAD_ROW_RE, /^No operations are declared\.$/i] },
+];
+
+/** The list a command asks for, if its answer needs `startDeskList`. */
+export function deskListOf(rawCmd: string): string | null {
+  const head = (rawCmd ?? "").trim().split(/\s+/)[0]!.toLowerCase();
+  return DESK_LISTS.some((list) => list.command === head) ? head : null;
+}
+
+/**
+ * The lines a desk keeps when `rawLine` arrives: without the old answer, when this is the first line of the
+ * answer to a list in `asked` (from each list's command to the whole line sent). The next page of a list keeps
+ * the rows before it.
+ */
+export function startDeskList(
+  desk: string,
+  kept: readonly string[],
+  rawLine: string,
+  asked: Map<string, string>,
+): readonly string[] {
+  let lines = kept;
+  const fresh = (rawLine ?? "").split(/\r?\n/).map((line) => line.trim());
+  for (const list of DESK_LISTS) {
+    const sent = list.desk === desk ? asked.get(list.command) : undefined;
+    if (sent === undefined || !fresh.some((line) => list.rows.some((row) => row.test(line)))) continue;
+    asked.delete(list.command);
+    const cursor = sent.split(/\s+/).slice(1).at(-1);
+    const isMore = (line: string): boolean => list.more?.test(line) ?? false;
+    const nextPage = cursor !== undefined && lines.some((line) => isMore(line.trim()) && line.includes(cursor));
+    lines = lines.filter((line) => {
+      const s = line.trim();
+      return !isMore(s) && (nextPage || !list.rows.some((row) => row.test(s)));
+    });
+  }
+  return lines;
+}
+
 export function parseCampaignForcesAndOpsLines(
   lines: readonly string[],
 ): ParsedCampaignForcesAndOpsDesk {
@@ -13467,6 +13439,8 @@ export interface TradeAnalyzerSnapshotLike {
   hullDocked?: boolean;
   /** The port entry where the ship is docked, such as `ceres_port`. */
   hullPort?: string | null;
+  /** The venue words this port clears a ship for, from the sky chart. None while the chart is of another port. */
+  clearedVenues?: readonly string[] | null;
   creditsMinor?: number;
   /** False until the server has sent a balance: `creditsMinor` then says nothing. */
   hasCreditBalance?: boolean;
@@ -14101,16 +14075,26 @@ export interface CorridorTradeOpportunity {
   plotRouteCommand: string | null;
 }
 
+/**
+ * `+ship/plan` to the first of `wanted` that the port here clears a ship for, or "" when it clears for none of them.
+ * The server plans no other passage (53a B-063).
+ */
+function planTo(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  ...wanted: readonly (string | null | undefined)[]
+): string {
+  const cleared = trade?.clearedVenues ?? [];
+  const venue = wanted.find((word) => word && cleared.includes(word));
+  return venue ? `+ship/plan ${venue}` : "";
+}
+
+/** What a plan button reads: the port that its command names. */
+export function planLabel(command: string): string {
+  return `Plan ${venueNamed(/^\+ship\/plan (\S+)/.exec(command)?.[1])?.label ?? "Passage"}`;
+}
+
 function normalizeCorridorHubId(raw: string | null | undefined): string {
-  const s = (raw ?? "").trim().toLowerCase();
-  if (s.includes("ceres") || s.includes("freeport")) return "ceres";
-  if (s.includes("stickney") || s.includes("phobos")) return "stickney";
-  if (s.includes("luna") || s.includes("aitken")) return "luna";
-  if (s.includes("deimos") || s.includes("voltaire")) return "deimos";
-  if (s.includes("titan") || s.includes("ligeia")) return "titan";
-  if (s.includes("kirkwood")) return "kirkwood";
-  if (s.includes("isidis")) return "isidis";
-  return s.replace(/[^a-z0-9_]/g, "");
+  return venueNamed(raw)?.id ?? (raw ?? "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
 }
 
 function corridorEndpointAliases(hub: string): string[] {
@@ -14204,7 +14188,6 @@ export function rankCorridorTradeOpportunities(
       const tripProfitMinor = unitMarginMinor * recommendedQty;
       const roiPct = Math.round((unitMarginMinor * 100) / Math.max(1, ask.askMinor));
       const risk = resolveCorridorRisk(originHub, destHub);
-      const validVenue = CORRIDOR_VENUE_WORD_SET.has(destHub) ? destHub : null;
 
       opps.push({
         goodId: slug,
@@ -14222,7 +14205,7 @@ export function rankCorridorTradeOpportunities(
         tripProfitMinor,
         roiPct,
         inspectCorridorCommand: risk.corridorId ? `@corridor/rules ${risk.corridorId}` : null,
-        plotRouteCommand: validVenue ? `+ship/plan ${validVenue}` : null,
+        plotRouteCommand: planTo(trade, destHub) || null,
       });
     }
   }
@@ -15125,7 +15108,6 @@ export function buildRoundTripCircuitPlan(
     const netTakeHomeMinor = grossLoopProfitMinor - operatingCostMinor - coopShareDeductionMinor;
     const netMinorPerIcDay = Math.round(netTakeHomeMinor / Math.max(1, flight.roundTripDays));
     const risk = resolveCorridorRisk(originHub, destHub);
-    const validVenue = CORRIDOR_VENUE_WORD_SET.has(destHub) ? destHub : null;
 
     circuits.push({
       id: `${originHub}_${destHub}`,
@@ -15149,7 +15131,7 @@ export function buildRoundTripCircuitPlan(
       coopShareDeductionMinor,
       netTakeHomeMinor,
       netMinorPerIcDay,
-      plotRouteCommand: validVenue ? `+ship/plan ${validVenue}` : null,
+      plotRouteCommand: planTo(trade, destHub) || null,
       inspectCorridorCommand: risk.corridorId ? `@corridor/rules ${risk.corridorId}` : null,
     });
   }
@@ -16140,10 +16122,7 @@ export function buildCargoLiquidationPlan(
     const bestActionLabel =
       bestAction === "haul_remote" ? "Haul Remote" : bestAction === "sell_local" ? "Sell Local" : "No Local Bid";
 
-    const plotHaulCommand =
-      remoteBestPortId && CORRIDOR_VENUE_WORD_SET.has(remoteBestPortId)
-        ? `+ship/plan ${remoteBestPortId}`
-        : null;
+    const plotHaulCommand = planTo(trade, remoteBestPortId) || null;
     const refineQuoteCommand =
       refineRecipeId && refineBatches > 0 ? `+works/quote ${refineRecipeId} ${refineBatches}` : null;
 
@@ -16750,7 +16729,7 @@ export function buildVoyagePreflightChecklist(
   const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
   const rawDest = normalizeCorridorHubId(destPortId);
   const destHub = rawDest && rawDest !== originHub ? rawDest : originHub === "ceres" ? "stickney" : "ceres";
-  const plotRouteCommand = CORRIDOR_VENUE_WORD_SET.has(destHub) ? `+ship/plan ${destHub}` : null;
+  const plotRouteCommand = planTo(trade, destHub) || null;
 
   const hullDamaged = Boolean(bay?.hasReport && bay.hasDamage);
   const ordnanceShort = Boolean(bay?.hasReport && bay.hasShortAmmo);
@@ -17141,19 +17120,14 @@ export function buildOptimalCargoMixPlan(
     singleGoodBestProfitMinor,
     mixProfitBonusMinor: Math.max(0, bestPlan.profit - singleGoodBestProfitMinor),
     allocations,
-    plotRouteCommand: CORRIDOR_VENUE_WORD_SET.has(destHub) ? `+ship/plan ${destHub}` : null,
+    plotRouteCommand: planTo(trade, destHub) || null,
   };
 }
 
 const JOB_HAUL_TONNES_RE = /\b(\d+)\s*t\b/i;
 
 function jobMatchesDestinationHub(subject: string, destHub: string): boolean {
-  const s = (subject ?? "").toLowerCase();
-  if (!s || !destHub) return false;
-  const aliases = [destHub, ...corridorEndpointAliases(destHub)];
-  if (destHub === "ceres") aliases.push("freeport");
-  if (destHub === "stickney") aliases.push("phobos");
-  return aliases.some((a) => s.includes(a));
+  return lastVenueIn(subject)?.id === destHub;
 }
 
 export function buildJobAndTradeStackPlan(
@@ -17851,7 +17825,7 @@ export function buildTriangleTradeLoopPlan(
         netTakeHomeMinor,
         netMinorPerIcDay,
         leg1QuoteCommand: leg1.marketQuoteCommand,
-        leg1PlotCommand: CORRIDOR_VENUE_WORD_SET.has(portB) ? `+ship/plan ${portB}` : null,
+        leg1PlotCommand: planTo(trade, portB) || null,
         leg1CorridorRulesCommand: risk1.corridorId ? `@corridor/rules ${risk1.corridorId}` : null,
       });
     }
@@ -19620,8 +19594,6 @@ export function buildCommoditySpreadMatrixAdvisor(
         ask?.portId && bid?.portId && ask.portId !== bid.portId ? bid.unitMinor - ask.unitMinor : 0;
       const spreadPct = ask && unitSpreadMinor > 0 ? Math.round((unitSpreadMinor * 100) / ask.unitMinor) : 0;
       const executableUnits = Math.min(maxHoldUnits, ask?.qty ?? maxHoldUnits, bid?.qty ?? maxHoldUnits);
-      const planTo = (portId: string | null | undefined): string | null =>
-        portId && CORRIDOR_VENUE_WORD_SET.has(portId) ? `+ship/plan ${portId}` : null;
 
       const { role, label: roleLabel } = classifyCommoditySpreadRole(slug);
       rows.push({
@@ -19643,8 +19615,8 @@ export function buildCommoditySpreadMatrixAdvisor(
         executableUnits,
         estFullHoldProfitMinor: Math.max(0, unitSpreadMinor) * maxHoldUnits,
         estExecutableProfitMinor,
-        plotSourceCommand: planTo(ask?.portId),
-        plotSellCommand: planTo(bid?.portId),
+        plotSourceCommand: planTo(trade, ask?.portId) || null,
+        plotSellCommand: planTo(trade, bid?.portId) || null,
         depthCommand: `+market/depth tacsim:${slug}`,
       });
     }
@@ -19897,7 +19869,7 @@ export function buildSupplyChainBottleneckAdvisor(
       shortfallMaterialCount += 1;
       if (estLocalFillCostMinor !== null) totalLocalProcurementMinor += estLocalFillCostMinor;
       actionLabel = `Plan -> ${cheapestSystemPortName || cheapestSystemPortId}`;
-      actionCommand = `+ship/plan ${cheapestSystemPortId}`;
+      actionCommand = planTo(trade, cheapestSystemPortId) || null;
     } else {
       coverageStatus = "mine_or_craft";
       coverageLabel = isRawOre ? "Mine Ore" : "Check Depth";
@@ -20085,7 +20057,7 @@ export function buildClaimWorkFloorReserveAdvisor(
       canRenew,
       renewalFeeMinor: CLAIM_TERM_FEE_MINOR,
       status: canRenew ? "ready_to_renew" : "needs_work",
-      plotCommand: c.plotCommand,
+      plotCommand: planTo(trade, resolveGroundSiteVenueKey(c.site)),
       renewPreviewCommand: baseRenew,
       renewCommitCommand: baseRenew ? `${baseRenew} go` : "",
     });
@@ -20733,11 +20705,11 @@ export interface WorkshopTariffAuditPlan {
 
 export function buildWorkshopTariffAuditor(
   bayReport: ParsedBayReport | null | undefined,
-  currentVenueId?: string | null,
+  trade?: TradeAnalyzerSnapshotLike | null,
   fallbackHullRef?: string | null,
 ): WorkshopTariffAuditPlan {
   const hullRef = (bayReport?.hullRef || fallbackHullRef || "ship").trim() || "ship";
-  const curPort = normalizeSpreadPortKey(currentVenueId, null);
+  const curPort = normalizeSpreadPortKey(trade?.venueId, null);
   const altPort = curPort === "ceres" ? "stickney" : "ceres";
 
   let structuralPointsMissing = 0;
@@ -20829,7 +20801,7 @@ export function buildWorkshopTariffAuditor(
       } else {
         verdict = "markup";
         verdictLabel = `High Markup (${impliedMultiplierLabel})`;
-        altWorkshopPlanCommand = `+ship/plan ${altPort}`;
+        altWorkshopPlanCommand = planTo(trade, altPort) || null;
         advisoryNote = `Quoted labor ${formatMinorCreditsCompact(actualQuotedLaborMinor!)} is ${impliedMultiplierLabel} of baseline (${formatMinorCreditsCompact(baselineTariffMinor)}) — consider limping to ${altPort} if flight-safe.`;
       }
     } else {
@@ -21634,7 +21606,7 @@ export function buildFuelBunkeringAdvisor(
     advisoryNote,
     buyFuelCommand: buyFuelQty > 0 ? `+market/buy propellant ${buyFuelQty}` : null,
     buyStoresCommand: storesMissingDays > 0 ? `+market/buy provisions ${storesMissingDays}` : null,
-    planCheapestFuelPortCommand: diffCheapestPort ? `+ship/plan ${cheapestFuelPortId}` : null,
+    planCheapestFuelPortCommand: planTo(trade, cheapestFuelPortId) || null,
   };
 }
 
@@ -22550,11 +22522,7 @@ export function buildEmergencyReachPremiumAdvisor(
     const actionableQty = Math.min(bid.bidQty, askCap, EMERGENCY_BID_INTAKE_UNITS);
     const estimatedProfitMinor = unitSpreadMinor > 0 ? unitSpreadMinor * actionableQty : 0;
 
-    const canPlanRoute =
-      Boolean(bid.portId) &&
-      bid.portId !== localPortId &&
-      CORRIDOR_VENUE_WORD_SET.has(bid.portId);
-    const planRouteCommand = canPlanRoute ? `+ship/plan ${bid.portId}` : "";
+    const planRouteCommand = planTo(trade, bid.portId);
 
     const pctLabel = `+${Math.round(premiumPermille / 10)}%`;
     const tierLabel = tier === "emergency_cap" ? `Emergency Cap (${pctLabel})` : `Reach Premium (${pctLabel})`;
@@ -23718,10 +23686,6 @@ export function buildNpcHaulerCompetitionAdvisor(
       playerUncontestedCount += 1;
     }
 
-    const canPlan =
-      Boolean(bestBid.portId) &&
-      bestBid.portId !== localPortId &&
-      CORRIDOR_VENUE_WORD_SET.has(bestBid.portId);
     rows.push({
       goodSlug: slug,
       originPortId: bestAsk.portId,
@@ -23737,7 +23701,7 @@ export function buildNpcHaulerCompetitionAdvisor(
       isVestaManifestGood: isVesta,
       competitionTier: tier,
       tierLabel,
-      planDestCommand: canPlan ? `+ship/plan ${bestBid.portId}` : "",
+      planDestCommand: planTo(trade, bestBid.portId),
     });
   }
 
@@ -24140,7 +24104,7 @@ export function buildSurfaceMiningSiteDirectoryAdvisor(
       paperContract: spec.paperContract,
       affordableNow,
       isCurrentSite,
-      planCommand: isCurrentSite ? "" : `+ship/plan ${spec.portWord}`,
+      planCommand: planTo(trade, spec.portWord),
       note: spec.note,
     };
   });
@@ -24487,7 +24451,6 @@ export function buildExportFaucetDemandSinkAdvisor(
     const dailyMarginMinor = unitMarginMinor > 0 ? unitMarginMinor * spec.perIcDay : 0;
     const playerStowedQty = stowed.get(spec.goodSlug) ?? 0;
     const stowedSinkValueMinor = Math.min(playerStowedQty, sinkBid.qty) * effectiveBidMinor;
-    const canPlan = spec.portId !== localPortId && CORRIDOR_VENUE_WORD_SET.has(spec.portId);
     return {
       portId: spec.portId,
       portName: spec.portName,
@@ -24502,7 +24465,7 @@ export function buildExportFaucetDemandSinkAdvisor(
       dailyMarginMinor,
       playerStowedQty,
       stowedSinkValueMinor,
-      planSinkCommand: canPlan ? `+ship/plan ${spec.portId}` : "",
+      planSinkCommand: planTo(trade, spec.portId),
     };
   });
 
@@ -24646,8 +24609,7 @@ export function buildLandingTwrAndThrottleOptimizer(
   });
 
   const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
-  const ceresTarget = localPortId === "ahuna" ? "occator" : "ahuna";
-  const ecoTarget = localPortId === "stickney" ? "ceres" : "stickney";
+  const withThrottle = (plan: string, permille: number): string => (plan ? `${plan} throttle=${permille}` : "");
 
   const status: LandingTwrAndThrottlePlan["status"] = ceresMin >= 550 ? "heavy_throttle_floor" : "light_eco_ready";
   const statusLabel = `Ceres Min ${ceresMin}‰ · Vesta ${vestaMin}‰`;
@@ -24663,8 +24625,8 @@ export function buildLandingTwrAndThrottleOptimizer(
     status,
     statusLabel,
     advisoryNote,
-    planCeresSafeCommand: `+ship/plan ${ceresTarget} throttle=${ceresMin}`,
-    planEcoOrbitalCommand: `+ship/plan ${ecoTarget} throttle=250`,
+    planCeresSafeCommand: withThrottle(planTo(trade, "ahuna", "occator"), ceresMin),
+    planEcoOrbitalCommand: withThrottle(planTo(trade, localPortId === "stickney" ? "ceres" : "stickney"), 250),
     checkChartCommand: "+chart",
   };
 }
@@ -25355,7 +25317,7 @@ export function buildPortServicesAndReleaseFeeAdvisor(
     advisoryNote,
     checkBayCommand: "+bay ship",
     checkLockerCommand: "+locker",
-    planWorkshopPortCommand: localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
+    planWorkshopPortCommand: planTo(trade, "stickney", "ceres"),
   };
 }
 
@@ -25743,7 +25705,7 @@ export function buildCoopDormancyAndReleaseGuard(
     advisoryNote,
     checkCoopCommand: "+coop",
     checkOrdersCommand: "+ship/orders",
-    planCeresCommand: !isAtCeres ? "+ship/plan ceres" : "",
+    planCeresCommand: planTo(trade, "ceres"),
   };
 }
 
@@ -25937,7 +25899,6 @@ export function buildProcessMillFeedstockAdvisor(
     const dailySpreadValueMinor = unitSpreadMinor > 0 ? unitSpreadMinor * m.refreshPerIcDay : 0;
     const stowedQty = stowed.get(m.feedstockSlug) ?? 0;
     const stowedRevenueMinor = Math.min(stowedQty, millBid.qty) * effectiveBidMinor;
-    const canPlan = m.portId !== localPortId && CORRIDOR_VENUE_WORD_SET.has(m.portId);
     return {
       id: m.id,
       portId: m.portId,
@@ -25953,7 +25914,7 @@ export function buildProcessMillFeedstockAdvisor(
       dailySpreadValueMinor,
       stowedQty,
       stowedRevenueMinor,
-      planCommand: canPlan ? `+ship/plan ${m.portId}` : "",
+      planCommand: planTo(trade, m.portId),
     };
   });
 
@@ -26717,7 +26678,7 @@ export function buildWorkshopLaborScheduleAdvisor(
     advisoryNote,
     inspectBayCommand: "+bay ship",
     quoteBayCommand: "+bay/quote ship",
-    planWorkshopCommand: localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
+    planWorkshopCommand: planTo(trade, "stickney", "ceres"),
   };
 }
 
@@ -27044,7 +27005,7 @@ export function buildSurfaceRaiderThreatAdvisor(
     advisoryNote,
     checkGroundChartCommand: "+chart/ground",
     checkTvCommand: "+tv",
-    planSafeSiteCommand: localPortId === "kerwan" ? "+ship/plan juling" : "+ship/plan kerwan",
+    planSafeSiteCommand: planTo(trade, "kerwan", "juling"),
   };
 }
 
@@ -27324,7 +27285,7 @@ export function buildSpaceInterdictionThreatAdvisor(
 
   const haulerDefenseRule =
     "Dray starts with both dual-mode lasers in offense: 2 rotary PD alone leak 1 torpedo in 2 (180 dmg). Switch at least 1 laser to defense (45 km / 4s cycle) to stop a twin salvo.";
-  const planDirectCommand = localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney";
+  const planDirectCommand = planTo(trade, "stickney", "ceres");
 
   let status: SpaceInterdictionThreatPlan["status"] = "corridor_advisory";
   let statusLabel = `Direct Saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h · 0 Hazard`;
@@ -27520,7 +27481,7 @@ export function buildShipyardHullCommissionScheduler(
     advisoryNote,
     quoteBestHullCommand: `+yard/quote ${recommendedHullId}`,
     checkAlloysDepthCommand: "+market/depth tacsim:structural_alloys",
-    planHeavyYardCommand: localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
+    planHeavyYardCommand: planTo(trade, "stickney"),
   };
 }
 
@@ -28055,7 +28016,7 @@ export function buildInterplanetaryCorridorMatrixPlanner(
     statusLabel,
     advisoryNote: `Stores: ${storesCrewDays}d / ${drayLockerMaxCrewDays}d locker (${soloClearedCount}/${rows.length} solo legs cleared). Ceres local sites are 1.0h, but Vesta/Rheasilvia is ${(vestaTransitDaysTenths / 10).toFixed(1)}d one-way! Returning from Titan via Deimos/Voltaire (75.0d) saves ${(titanReturnSavingsDaysTenths / 10).toFixed(1)}d vs Luna/Aitken (78.7d); Titan solo needs 79d (2 crew = 158d > 120d Dray cap).`,
     checkChartCommand: "+chart",
-    planCoreLegCommand: localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
+    planCoreLegCommand: planTo(trade, "stickney", "ceres"),
     checkShipCommand: "+ship",
   };
 }
@@ -28687,7 +28648,7 @@ export function buildCorridorPassengerDirectoryAdvisor(
   const localTraveler = travelers.find((t) => t.isAtCurrentPort) ?? null;
   const roundTripOpeningNetMinor = travelers.reduce((sum, t) => sum + t.openingNetMarginMinor, 0);
   const roundTripMaxNetMinor = travelers.reduce((sum, t) => sum + t.maxNetMarginMinor, 0);
-  const planPassageLegCommand = localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney";
+  const planPassageLegCommand = planTo(trade, "stickney", "ceres");
 
   return {
     localPortId,
@@ -29488,12 +29449,7 @@ export function buildOuterSystemArbitragePlanner(
     : localPortId === "titan"
       ? "titan_backhaul_ready"
       : "regional_arbitrage_ready";
-  const planTopRunCommand =
-    localPortId === "luna" || localPortId === "titan"
-      ? "+ship/plan deimos"
-      : localPortId === "stickney"
-        ? "+ship/plan isidis"
-        : "+ship/plan stickney";
+  const planTopRunCommand = planTo(trade, "deimos", "isidis", "stickney");
 
   return {
     localPortId,

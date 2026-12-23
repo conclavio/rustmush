@@ -2,6 +2,7 @@
 // Lazily syncs `tacsim.content` packs and `port.trade` over the existing WebSocket
 // without altering `GameApp`'s pinned `hydrationQueries` sequence.
 
+import { SKY_CHART_FEED, type ChartFrame } from "../chart";
 import type { NarrativeKind, ObjRef, RichText, RoomView } from "../proto";
 import { plainText } from "../render";
 import { storageGet, storageSet } from "../storage";
@@ -57,8 +58,10 @@ import {
   foldJourneyAndMindWorkshopLines,
   foldRecoveryAndContactsLines,
   foldCampaignForcesAndOpsLines,
+  deskListOf,
   isValidHullDbref,
   SequentialBatchDispatcher,
+  startDeskList,
 } from "../tacsim/economy";
 import {
   mergeSimHistoryReplays,
@@ -103,6 +106,7 @@ import {
   PORT_TRADE_FEED,
   resolvePendingQuoteFromFeed,
   suggestUniqueHullName,
+  venueNamed,
   TACSIM_CONTENT_FEED,
   type GoodItemDef,
   type PendingQuoteLatch,
@@ -784,6 +788,8 @@ export class TacsimPortStore {
   #lastAutoTradeRefreshAt = 0;
   #playerChoseBridgeInterior = false;
   #pendingSysQueries = new Map<PendingSysParserFamily, { expiresAtMs: number; silent: boolean }>();
+  /** The desk lists asked for whose answer has not started, each with the line sent. */
+  #deskListsAsked = new Map<string, string>();
   #recentQuerySentAtMs = new Map<string, number>();
   #mailReadState: "idle" | "header" | "body" = "idle";
   #inRecapStream = false;
@@ -997,6 +1003,9 @@ export class TacsimPortStore {
     this.#pendingQuote = null;
     this.#awaitingAppendTradePage = false;
     this.#pendingSysQueries.clear();
+    this.#deskListsAsked.clear();
+    this.#chart = null;
+    this.#chartAskedFor = null;
     this.#recentQuerySentAtMs.clear();
     this.#mailReadState = "idle";
     this.#inRecapStream = false;
@@ -1033,6 +1042,8 @@ export class TacsimPortStore {
   recordOutboundCommand(rawCmd: string, silent = false, nowMs = Date.now()): void {
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
+    const list = deskListOf(rawCmd);
+    if (list) this.#deskListsAsked.set(list, rawCmd.trim());
     const trimmed = rawCmd.trim().toLowerCase();
     if (trimmed === "+party" || trimmed.startsWith("+party ")) {
       this.squadAndLog = prepareFreshPartyQuery(this.squadAndLog);
@@ -1047,6 +1058,11 @@ export class TacsimPortStore {
         silent: keepSilent,
       });
     }
+  }
+
+  /** A desk's kept lines, without the old answer when `line` starts the new one. */
+  #answerStart(desk: PendingSysParserFamily, kept: readonly string[], line: string): readonly string[] {
+    return startDeskList(desk, kept, line, this.#deskListsAsked);
   }
 
   #pendingQueryEntry(
@@ -1491,7 +1507,7 @@ export class TacsimPortStore {
     }
     const pTreasury = pending("treasuryDesk");
     if (pTreasury) {
-      const treasury = foldTreasuryGovernanceLines(this.treasuryDeskLines, line);
+      const treasury = foldTreasuryGovernanceLines(this.#answerStart("treasuryDesk", this.treasuryDeskLines, line), line);
       if (treasury !== null) {
         this.treasuryDeskLines = treasury;
         markConsumed(pTreasury);
@@ -1499,7 +1515,7 @@ export class TacsimPortStore {
     }
     const pCustody = pending("fleetCustody");
     if (pCustody) {
-      const custody = foldFleetCustodyLines(this.fleetCustodyLines, line);
+      const custody = foldFleetCustodyLines(this.#answerStart("fleetCustody", this.fleetCustodyLines, line), line);
       if (custody !== null) {
         this.fleetCustodyLines = custody;
         markConsumed(pCustody);
@@ -1507,7 +1523,7 @@ export class TacsimPortStore {
     }
     const pFacWo = pending("facilityWorkOrders");
     if (pFacWo) {
-      const facWo = foldFacilityWorkOrderLines(this.facilityWorkOrderLines, line);
+      const facWo = foldFacilityWorkOrderLines(this.#answerStart("facilityWorkOrders", this.facilityWorkOrderLines, line), line);
       if (facWo !== null) {
         this.facilityWorkOrderLines = facWo;
         markConsumed(pFacWo);
@@ -1515,7 +1531,7 @@ export class TacsimPortStore {
     }
     const pExtract = pending("extractionDesk");
     if (pExtract) {
-      const ext = foldExtractionDeskLines(this.extractionDeskLines, line);
+      const ext = foldExtractionDeskLines(this.#answerStart("extractionDesk", this.extractionDeskLines, line), line);
       if (ext !== null) {
         this.extractionDeskLines = ext;
         markConsumed(pExtract);
@@ -1523,7 +1539,7 @@ export class TacsimPortStore {
     }
     const pWreckLedger = pending("wreckAndLedger");
     if (pWreckLedger) {
-      const wl = foldWreckAndLedgerLines(this.wreckAndLedgerLines, line);
+      const wl = foldWreckAndLedgerLines(this.#answerStart("wreckAndLedger", this.wreckAndLedgerLines, line), line);
       if (wl !== null) {
         this.wreckAndLedgerLines = wl;
         markConsumed(pWreckLedger);
@@ -1531,7 +1547,7 @@ export class TacsimPortStore {
     }
     const pAutonomy = pending("autonomyAndCaptives");
     if (pAutonomy) {
-      const au = foldAutonomyAndCaptivesLines(this.autonomyAndCaptivesLines, line);
+      const au = foldAutonomyAndCaptivesLines(this.#answerStart("autonomyAndCaptives", this.autonomyAndCaptivesLines, line), line);
       if (au !== null) {
         this.autonomyAndCaptivesLines = au;
         markConsumed(pAutonomy);
@@ -1555,7 +1571,7 @@ export class TacsimPortStore {
     }
     const pSortiePlan = pending("sortiePlanning");
     if (pSortiePlan) {
-      const sp = foldSortiePlanningAndStationLines(this.sortiePlanningLines, line);
+      const sp = foldSortiePlanningAndStationLines(this.#answerStart("sortiePlanning", this.sortiePlanningLines, line), line);
       if (sp !== null) {
         this.sortiePlanningLines = sp;
         markConsumed(pSortiePlan);
@@ -1571,7 +1587,7 @@ export class TacsimPortStore {
     }
     const pRecoveryContacts = pending("recoveryAndContacts");
     if (pRecoveryContacts) {
-      const rc = foldRecoveryAndContactsLines(this.recoveryAndContactsLines, line);
+      const rc = foldRecoveryAndContactsLines(this.#answerStart("recoveryAndContacts", this.recoveryAndContactsLines, line), line);
       if (rc !== null) {
         this.recoveryAndContactsLines = rc;
         markConsumed(pRecoveryContacts);
@@ -1579,7 +1595,7 @@ export class TacsimPortStore {
     }
     const pCampaignOps = pending("campaignForcesOps");
     if (pCampaignOps) {
-      const co = foldCampaignForcesAndOpsLines(this.campaignForcesOpsLines, line);
+      const co = foldCampaignForcesAndOpsLines(this.#answerStart("campaignForcesOps", this.campaignForcesOpsLines, line), line);
       if (co !== null) {
         this.campaignForcesOpsLines = co;
         markConsumed(pCampaignOps);
@@ -1934,6 +1950,32 @@ export class TacsimPortStore {
     return { consumedBySilentQuery };
   }
 
+  /** The sky chart as last read: the port it is of, and the ports that one clears for. */
+  #chart: { port: string; venues: readonly string[] } | null = null;
+  /** The port the chart was last asked for, so that one port asks once. */
+  #chartAskedFor: string | null = null;
+
+  observeSkyChart(frame: ChartFrame): void {
+    this.#chart = {
+      port: venueNamed(frame.chart.vantage.port)?.id ?? "",
+      venues: frame.chart.routes.map((route) => route.venue),
+    };
+    this.trade = this.#withClearedVenues(this.trade);
+  }
+
+  /**
+   * `trade` with the ports that this one clears for. The chart is a pull feed, read from the port where the ship is
+   * docked, so an arrival asks for it again.
+   */
+  #withClearedVenues(trade: PortTradeSnapshot): PortTradeSnapshot {
+    const here = venueNamed((trade.hullDocked && trade.hullPort) || trade.portName)?.id ?? null;
+    const known = here !== null && this.#chart?.port === here;
+    if (here !== null && !known && this.#chartAskedFor !== here && this.#hooks.hasPanel(SKY_CHART_FEED)) {
+      if (this.#hooks.subscribePanel(SKY_CHART_FEED)) this.#chartAskedFor = here;
+    }
+    return { ...trade, clearedVenues: known ? this.#chart!.venues : null };
+  }
+
   observePortTrade(data: unknown): void {
     const append = this.#awaitingAppendTradePage;
     this.#awaitingAppendTradePage = false;
@@ -1944,7 +1986,7 @@ export class TacsimPortStore {
     if (prevTrade.voyage?.destination) {
       this.#lastVoyageDestination = prevTrade.voyage.destination;
     }
-    const updated = decodePortTradeFeed(data, this.goodsById, prevTrade, append);
+    const updated = this.#withClearedVenues(decodePortTradeFeed(data, this.goodsById, prevTrade, append));
     if (updated.voyage?.destination) {
       this.#lastVoyageDestination = updated.voyage.destination;
     }
@@ -2705,6 +2747,10 @@ export class TacsimPortStore {
         this.#hooks.sendCommand(cmd);
       },
       () => this.requestPortTrade(),
+      (reason, dropped) => {
+        this.logStoppedBatch(reason, dropped);
+        this.requestPortTrade();
+      },
     );
   }
 
@@ -2721,6 +2767,16 @@ export class TacsimPortStore {
     tacsimAudio.playMarketFillChime();
     this.#hooks.sendCommand(cmd);
     this.requestPortTrade();
+  }
+
+  /** A dialog's button asks the server something: its line goes in the dialog's log, over the answer. */
+  logAsk(cmd: string): void {
+    this.#pushModalLine(`> ${cmd.trim()}`);
+  }
+
+  /** A run of commands ended early: say why, and how many were not sent. */
+  logStoppedBatch(reason: string, dropped: number): void {
+    if (dropped > 0) this.#pushModalLine(`${reason} ${dropped} more ${dropped === 1 ? "command was" : "commands were"} not sent.`);
   }
 
   #pushModalLine(line: string): void {

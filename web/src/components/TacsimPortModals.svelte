@@ -4,6 +4,8 @@
   // Preserves `Game.test.ts`'s single `"command input"` invariant by naming every
   // modal field distinctly.
 
+  import { untrack } from "svelte";
+
   import type { GameApp } from "$lib/game.svelte";
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
@@ -399,6 +401,8 @@
     parseSailingPlanLines,
     parseSalvageDeskLines,
     parseSortieBoardLines,
+    isPageTo,
+    planLabel,
     resolveJobCommandWithHull,
     SequentialBatchDispatcher,
     SIM_UNIT_CHASSIS,
@@ -506,9 +510,23 @@
     onSilentCmd?: (cmd: string) => void;
   } = $props();
 
+  /**
+   * Sends a read. The scrollback leaves such a reply out, and its card can be in another tab, so the dialog's own log
+   * shows the line and what the server answers (53a B-088).
+   */
   function runQuery(cmd: string): void {
     twice.disarm();
+    app.tacsim.logAsk(cmd);
     (onSilentCmd ?? sendCmd)(cmd);
+  }
+
+  /** Keeps the newest line of a log in view. */
+  function followTail(node: HTMLElement, _lines: readonly string[]) {
+    const toEnd = (): void => {
+      node.scrollTop = node.scrollHeight;
+    };
+    toEnd();
+    return { update: toEnd };
   }
 
   // Q-53-7: an act that spends or ends something asks again through this one. Unit CL.11 gives the
@@ -660,7 +678,7 @@
   let mindSourceRefDraft = $state<string>("Standard");
   let mindTargetNameDraft = $state<string>("");
   let mindSaveNoteDraft = $state<string>("checkpoint");
-  let mindRevDraft = $state<string>("1");
+  let mindRevDraft = $state<string>("");
   let mindCharterDraft = $state<string>("");
   let mindFiledIdDraft = $state<string>("");
   let mindLaunchRecipeDraft = $state<MindLaunchRecipe>("meridiani");
@@ -831,29 +849,47 @@
 
   let lastAutoSailingPort = "";
 
+  /** The tab that the button which opens the trade dialog asked for. */
+  let wantedTradeView: TradeSubView | null = null;
+  function openTrade(view: TradeSubView = "book"): void {
+    if (app.tacsim.activeModal !== "trade") wantedTradeView = view;
+    app.tacsim.activeModal = "trade";
+    tradeSubView = view;
+  }
+
+  // What a dialog starts with. Only a change of dialog runs this: it reads the rest untracked, so that picking an
+  // item or a tab does not start the dialog again (53a B-069, B-070).
   $effect(() => {
-    if (app.tacsim.activeModal !== null) {
-      modalEl?.focus();
-    }
-    if (app.tacsim.activeModal === "coop") {
-      hullNameDraft = app.tacsim.coopSuggestedHull;
-    } else if (app.tacsim.activeModal === "npc") {
-      npcSayDraft = "";
-    } else if (app.tacsim.activeModal === "trade") {
-      tradeSubView = "book";
-      rowQtyOverrides = {};
-      exchangeSearchQuery = "";
-      exchangeQuickFilter = "all";
-      exchangeShowSpreads = false;
-      exchangeSpreadsFromHere = false;
-    } else if (app.tacsim.activeModal === "inventory") {
-      selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
-      invCategory = "all";
-      invSearchQuery = "";
-      invSortMode = "default";
-      invSubView = "hold";
-      lockerSearchQuery = "";
-    } else if (
+    if (app.tacsim.activeModal !== null) modalEl?.focus();
+  });
+  $effect(() => {
+    const opened = app.tacsim.activeModal;
+    untrack(() => {
+      if (opened === "coop") {
+        hullNameDraft = app.tacsim.coopSuggestedHull;
+      } else if (opened === "npc") {
+        npcSayDraft = "";
+      } else if (opened === "trade") {
+        tradeSubView = wantedTradeView ?? "book";
+        rowQtyOverrides = {};
+        exchangeSearchQuery = "";
+        exchangeQuickFilter = "all";
+        exchangeShowSpreads = false;
+        exchangeSpreadsFromHere = false;
+      } else if (opened === "inventory") {
+        selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
+        invCategory = "all";
+        invSearchQuery = "";
+        invSortMode = "default";
+        invSubView = "hold";
+        lockerSearchQuery = "";
+      }
+      wantedTradeView = null;
+    });
+  });
+
+  $effect(() => {
+    if (
       app.tacsim.activeModal === "sailing" &&
       questDestPort &&
       lastAutoSailingPort !== questDestPort.portId
@@ -1004,7 +1040,10 @@
       return;
     }
     const disp = app.tacsim.batchDispatcher ?? localBatchDispatcher;
-    disp.enqueue(clean, sendCmd, onComplete, () => onComplete?.());
+    disp.enqueue(clean, sendCmd, onComplete, (reason, dropped) => {
+      app.tacsim.logStoppedBatch(reason, dropped);
+      onComplete?.();
+    });
   }
   const FORFEITS_ORDER = "ends the order and forfeits its booking fee and finished work";
   const FORFEITS_LISTING_FEE = "ends the listing and forfeits its fee";
@@ -1312,12 +1351,16 @@
       parsedJourneyWorkshop.draftNames[0] ||
       "",
   );
-  const effectiveMindRev = $derived(
-    mindRevDraft.trim() ||
-      (parsedJourneyWorkshop.draftInfo?.revision &&
+  /** The saved revision that the server named for the chosen draft, or "" when it is not read yet. */
+  const readMindRev = $derived(
+    parsedJourneyWorkshop.draftInfo?.name === effectiveMindDraft &&
       parsedJourneyWorkshop.draftInfo.revision !== "unsaved"
-        ? parsedJourneyWorkshop.draftInfo.revision
-        : "1"),
+      ? parsedJourneyWorkshop.draftInfo.revision
+      : "",
+  );
+  const effectiveMindRev = $derived(mindRevDraft.trim() || readMindRev);
+  const mindRevTitle = $derived(
+    effectiveMindRev ? undefined : "Read the draft's info, or give its saved revision",
   );
   const parsedRecoveryContacts = $derived(
     parseRecoveryAndContactsLines(app.tacsim.recoveryAndContactsLines ?? []),
@@ -2362,7 +2405,7 @@
   const liveWorkshopTariffAudit = $derived(
     buildWorkshopTariffAuditor(
       parsedBayReport,
-      app.tacsim.trade.venueId,
+      app.tacsim.trade,
       app.tacsim.trade.hullId || "ship",
     ),
   );
@@ -2947,7 +2990,7 @@
 <!-- What the server answered. Every dialog draws it, since it covers the scrollback. -->
 {#snippet serverLines()}
   {#if app.tacsim.modalLog.length > 0}
-    <div class="modal-log" aria-label="terminal output">
+    <div class="modal-log" aria-label="terminal output" use:followTail={app.tacsim.modalLog}>
       {#each app.tacsim.modalLog as ln, idx (idx)}
         <div>{ln}</div>
       {/each}
@@ -3036,8 +3079,7 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "book"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "book";
+                openTrade();
               }}
             >
               Commodity Exchange
@@ -3047,8 +3089,7 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "history"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "history";
+                openTrade("history");
                 if (questHistoryCode) {
                   historyGood = questHistoryCode;
                 }
@@ -3062,8 +3103,7 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "jobs"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "jobs";
+                openTrade("jobs");
                 runQuery("+market/jobs");
               }}
             >
@@ -3074,8 +3114,7 @@
               class="tbtn"
               class:active={modal === "trade" && tradeSubView === "industry"}
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "industry";
+                openTrade("industry");
                 runQuery("+works");
               }}
             >
@@ -5783,9 +5822,15 @@
                               ? overHold
                                 ? econ.holdFitText ?? "Insufficient hold space"
                                 : econ.bondFitText ?? "Insufficient credits for hauler bond"
-                              : resolvedPrimaryCmd ?? undefined}
+                              : isPageTo(job.primaryCommand)
+                                ? `Writes a page to ${job.poster} in the input line, for you to finish`
+                                : resolvedPrimaryCmd ?? undefined}
                           onclick={() => {
-                            if (canSubmitJob && resolvedPrimaryCmd) onCmd(resolvedPrimaryCmd);
+                            if (!canSubmitJob || !resolvedPrimaryCmd) return;
+                            if (isPageTo(job.primaryCommand)) {
+                              app.tacsim.closeModal();
+                              app.fillComposer(resolvedPrimaryCmd);
+                            } else onCmd(resolvedPrimaryCmd);
                           }}
                         >
                           {missingHullForJob
@@ -8190,19 +8235,19 @@
                 {#if parsedSortiePlanning.drivingStatusText}
                   <div class="bay-alert" aria-label="active driving station lease">
                     <strong>Station Control:</strong> {parsedSortiePlanning.drivingStatusText}
-                    {#if parsedSortiePlanning.drivingUnitId && parsedSortiePlanning.drivingStation}
+                    {#if parsedSortiePlanning.drivingUnit && parsedSortiePlanning.drivingStation}
                       <button
                         type="button"
                         class="sellbtn sm"
                         onclick={() =>
                           sendTwice(
                             formatStationReleaseCommand(
-                              parsedSortiePlanning.drivingUnitId!,
+                              parsedSortiePlanning.drivingUnit!,
                               parsedSortiePlanning.drivingStation!,
                             ),
                           )}
                       >
-                        {twice.armed(formatStationReleaseCommand( parsedSortiePlanning.drivingUnitId, parsedSortiePlanning.drivingStation, ))
+                        {twice.armed(formatStationReleaseCommand( parsedSortiePlanning.drivingUnit, parsedSortiePlanning.drivingStation, ))
                           ? "Confirm Release Lease"
                           : "Release Lease"}
                       </button>
@@ -8211,7 +8256,7 @@
                         class="ghost sm"
                         onclick={() => {
                           const c = formatStationCancelCommand(
-                            parsedSortiePlanning.drivingUnitId!,
+                            parsedSortiePlanning.drivingUnit!,
                             parsedSortiePlanning.drivingStation!,
                           );
                           if (c) onCmd(c);
@@ -8837,7 +8882,13 @@
                   >
                     Import Launch Draft
                   </button>
-                  <input type="text" class="mini-input" placeholder="Rev #" bind:value={mindRevDraft} />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    aria-label="mind revision"
+                    placeholder={readMindRev ? `Rev ${readMindRev}` : "Rev #"}
+                    bind:value={mindRevDraft}
+                  />
                   <input
                     type="text"
                     class="mini-input"
@@ -8849,32 +8900,35 @@
                     type="button"
                     class="ghost sm"
                     disabled={!formatMindRateCommand(effectiveMindDraft, effectiveMindRev)}
+                    title={mindRevTitle}
                     onclick={() => {
                       const c = formatMindRateCommand(effectiveMindDraft, effectiveMindRev);
                       if (c) onCmd(c);
                     }}
                   >
-                    Rate @{effectiveMindRev}
+                    Rate{effectiveMindRev ? ` @${effectiveMindRev}` : ""}
                   </button>
                   <button
                     type="button"
                     class="buybtn sm"
                     disabled={!formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft)}
+                    title={mindRevTitle}
                     onclick={() =>
                       sendTwice(formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft))}
                   >
                     {twice.armed(formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft))
-                      ? "Confirm File Revision"
-                      : "File Revision"}
+                      ? `Confirm File Revision @${effectiveMindRev}`
+                      : `File Revision${effectiveMindRev ? ` @${effectiveMindRev}` : ""}`}
                   </button>
                   <button
                     type="button"
                     class="ghost sm"
                     disabled={!formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)}
+                    title={mindRevTitle}
                     onclick={() =>
                       sendTwice(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev))}
                   >
-                    {twice.armed(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)) ? "Confirm Update Line" : "Update Filed"}
+                    {twice.armed(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)) ? `Confirm Update Line @${effectiveMindRev}` : `Update Filed${effectiveMindRev ? ` @${effectiveMindRev}` : ""}`}
                   </button>
                   <button
                     type="button"
@@ -11641,9 +11695,11 @@
                             {/if}
                           </span>
                           <div class="act-row">
-                            <button type="button" class="ghost sm" onclick={() => runQuery(cl.plotCommand)}>
-                              Plot
-                            </button>
+                            {#if cl.plotCommand}
+                              <button type="button" class="ghost sm" onclick={() => runQuery(cl.plotCommand)}>
+                                Plot
+                              </button>
+                            {/if}
                             {#if cl.canRenew}
                               <button
                                 type="button"
@@ -12377,12 +12433,16 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.checkChartCommand)}>
                       Chart
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.planCeresSafeCommand)}>
-                      Ceres Safe ({liveLandingTwrThrottle.ceresMinThrottlePermille}‰)
-                    </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveLandingTwrThrottle.planEcoOrbitalCommand)}>
-                      Eco 250‰
-                    </button>
+                    {#if liveLandingTwrThrottle.planCeresSafeCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.planCeresSafeCommand)}>
+                        Ceres Safe ({liveLandingTwrThrottle.ceresMinThrottlePermille}‰)
+                      </button>
+                    {/if}
+                    {#if liveLandingTwrThrottle.planEcoOrbitalCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveLandingTwrThrottle.planEcoOrbitalCommand)}>
+                        Eco 250‰
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="surface landing twr and brachistochrone throttle fuel optimizer">
@@ -12490,9 +12550,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(livePortServicesRelease.checkLockerCommand)}>
                       Locker Rent
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortServicesRelease.planWorkshopPortCommand)}>
-                      {livePortServicesRelease.localPortId === "stickney" ? "Plan Ceres" : "Plan Stickney"}
-                    </button>
+                    {#if livePortServicesRelease.planWorkshopPortCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(livePortServicesRelease.planWorkshopPortCommand)}>
+                        {planLabel(livePortServicesRelease.planWorkshopPortCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="port release fee locker arrears and workshop tariff advisor">
@@ -12683,9 +12745,11 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopLaborSchedule.quoteBayCommand)}>
                       Quote Work
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.planWorkshopCommand)}>
-                      {liveWorkshopLaborSchedule.localPortId === "stickney" ? "Plan Ceres" : "Plan Stickney"}
-                    </button>
+                    {#if liveWorkshopLaborSchedule.planWorkshopCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.planWorkshopCommand)}>
+                        {planLabel(liveWorkshopLaborSchedule.planWorkshopCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="workshop labor tariff schedule and rebuild estimator">
@@ -12737,9 +12801,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceRaiderThreat.checkTvCommand)}>
                       Rig Fleet
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceRaiderThreat.planSafeSiteCommand)}>
-                      Plan Safe Site
-                    </button>
+                    {#if liveSurfaceRaiderThreat.planSafeSiteCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceRaiderThreat.planSafeSiteCommand)}>
+                        {planLabel(liveSurfaceRaiderThreat.planSafeSiteCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="surface raider threat and raid director trigger advisor">
@@ -12788,9 +12854,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceInterdictionThreat.checkShipCommand)}>
                       Ship Fit
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceInterdictionThreat.planDirectCommand)}>
-                      Plan Direct
-                    </button>
+                    {#if liveSpaceInterdictionThreat.planDirectCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceInterdictionThreat.planDirectCommand)}>
+                        {planLabel(liveSpaceInterdictionThreat.planDirectCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="space interdiction threat and kirkwood route advisor">
@@ -12815,9 +12883,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.checkAlloysDepthCommand)}>
                       Alloys Book
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.planHeavyYardCommand)}>
-                      Plan Yard
-                    </button>
+                    {#if liveShipyardHullCommission.planHeavyYardCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.planHeavyYardCommand)}>
+                        {planLabel(liveShipyardHullCommission.planHeavyYardCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="shipyard light vs heavy hull commission scheduler">
@@ -12863,9 +12933,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveInterplanetaryCorridors.checkChartCommand)}>
                       Sky Chart
                     </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInterplanetaryCorridors.planCoreLegCommand)}>
-                      Plan Core Leg
-                    </button>
+                    {#if liveInterplanetaryCorridors.planCoreLegCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveInterplanetaryCorridors.planCoreLegCommand)}>
+                        {planLabel(liveInterplanetaryCorridors.planCoreLegCommand)}
+                      </button>
+                    {/if}
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveInterplanetaryCorridors.checkShipCommand)}>
                       Ship Stores
                     </button>
@@ -12965,9 +13037,11 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.checkQuestCommand)}>
                       Quest Log
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.planPassageLegCommand)}>
-                      Plan Leg
-                    </button>
+                    {#if liveCorridorPassengers.planPassageLegCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.planPassageLegCommand)}>
+                        {planLabel(liveCorridorPassengers.planPassageLegCommand)}
+                      </button>
+                    {/if}
                   </div>
                 </div>
                 <div class="order-card" aria-label="corridor passenger fares and follow-up opportunity directory">
@@ -13010,9 +13084,11 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveOuterSystemArbitrage.checkMarketCommand)}>
                       Market
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.planTopRunCommand)}>
-                      Plan Top Leg
-                    </button>
+                    {#if liveOuterSystemArbitrage.planTopRunCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.planTopRunCommand)}>
+                        {planLabel(liveOuterSystemArbitrage.planTopRunCommand)}
+                      </button>
+                    {/if}
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.checkDepthBoardsCommand)}>
                       Boards Depth
                     </button>
@@ -15133,7 +15209,7 @@
                       <button
                         type="button"
                         class="buybtn"
-                        onclick={() => (app.tacsim.activeModal = "trade")}
+                        onclick={() => openTrade()}
                       >
                         Open Exchange
                       </button>
@@ -15261,7 +15337,7 @@
                       <button
                         type="button"
                         class="qbtn-gold"
-                        onclick={() => (app.tacsim.activeModal = "trade")}
+                        onclick={() => openTrade()}
                       >
                         Open Exchange
                       </button>
@@ -15333,7 +15409,7 @@
                     <button
                       type="button"
                       class="qbtn-gold"
-                      onclick={() => (app.tacsim.activeModal = "trade")}
+                      onclick={() => openTrade()}
                     >
                       Open Exchange
                     </button>
@@ -15499,7 +15575,7 @@
                         type="button"
                         class="ghost sm"
                         onclick={() => {
-                          app.tacsim.activeModal = "trade";
+                          openTrade();
                           onCmd("+market/list");
                         }}
                       >
@@ -15553,7 +15629,7 @@
                       type="button"
                       class="qbtn-gold"
                       onclick={() => {
-                        app.tacsim.activeModal = "trade";
+                        openTrade();
                         onCmd("+market/list");
                       }}
                     >
@@ -16142,7 +16218,7 @@
                   type="button"
                   class="qbtn-gold"
                   onclick={() => {
-                    app.tacsim.activeModal = "trade";
+                    openTrade();
                     onCmd("+market/list");
                   }}
                 >
@@ -16254,7 +16330,7 @@
                 type="button"
                 class="buybtn"
                 onclick={() => {
-                  app.tacsim.activeModal = "trade";
+                  openTrade();
                   app.tacsim.requestPortTrade?.();
                 }}
               >
@@ -17382,7 +17458,7 @@
               <button
                 type="button"
                 class="qbtn-gold"
-                onclick={() => (app.tacsim.activeModal = "trade")}
+                onclick={() => openTrade()}
               >
                 Open Exchange
               </button>
@@ -17391,7 +17467,7 @@
                 <button
                   type="button"
                   class="qbtn-gold"
-                  onclick={() => (app.tacsim.activeModal = "trade")}
+                  onclick={() => openTrade()}
                 >
                   Clear Hold at Exchange
                 </button>
@@ -17419,7 +17495,7 @@
               <button
                 type="button"
                 class="qbtn-gold"
-                onclick={() => (app.tacsim.activeModal = "trade")}
+                onclick={() => openTrade()}
               >
                 Open Exchange
               </button>
@@ -17427,7 +17503,7 @@
               <button
                 type="button"
                 class="buybtn"
-                onclick={() => (app.tacsim.activeModal = "trade")}
+                onclick={() => openTrade()}
               >
                 Sell at Exchange
               </button>
@@ -18199,7 +18275,7 @@
                 <button
                   type="button"
                   class="ghost sm"
-                  onclick={() => (app.tacsim.activeModal = "trade")}
+                  onclick={() => openTrade()}
                 >
                   Open Exchange
                 </button>
@@ -18339,7 +18415,7 @@
                 <button
                   type="button"
                   class="ghost sm"
-                  onclick={() => (app.tacsim.activeModal = "trade")}
+                  onclick={() => openTrade()}
                 >
                   Open Exchange
                 </button>
@@ -18394,8 +18470,7 @@
               type="button"
               class="tbtn"
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "book";
+                openTrade();
               }}
             >
               Commodity Exchange
@@ -18512,8 +18587,7 @@
                     type="button"
                     class="turn-btn ghost-turn"
                     onclick={() => {
-                      app.tacsim.activeModal = "trade";
-                      tradeSubView = "book";
+                      openTrade();
                     }}
                   >
                     Fuel -{inventoryTurnaroundPlan.fuel.missingQty}t (Open Exchange)
@@ -18534,8 +18608,7 @@
                     type="button"
                     class="turn-btn ghost-turn"
                     onclick={() => {
-                      app.tacsim.activeModal = "trade";
-                      tradeSubView = "book";
+                      openTrade();
                     }}
                   >
                     Stores -{inventoryTurnaroundPlan.stores.missingQty}d (Open Exchange)
@@ -18572,8 +18645,7 @@
               type="button"
               class="sys-jump-btn"
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "industry";
+                openTrade("industry");
                 runQuery("+works");
               }}
             >
@@ -18583,8 +18655,7 @@
               type="button"
               class="sys-jump-btn"
               onclick={() => {
-                app.tacsim.activeModal = "trade";
-                tradeSubView = "jobs";
+                openTrade("jobs");
                 runQuery("+market/jobs");
               }}
             >
@@ -18996,8 +19067,7 @@
                   type="button"
                   class="buybtn"
                   onclick={() => {
-                    app.tacsim.activeModal = "trade";
-                    tradeSubView = "book";
+                    openTrade();
                   }}
                 >
                   Open Commodity Exchange
@@ -19139,8 +19209,7 @@
                       type="button"
                       class="buybtn sm"
                       onclick={() => {
-                        app.tacsim.activeModal = "trade";
-                        tradeSubView = "industry";
+                        openTrade("industry");
                         runQuery("+works");
                       }}
                     >
@@ -19221,8 +19290,7 @@
                                 type="button"
                                 class="sellbtn sm"
                                 onclick={() => {
-                                  app.tacsim.activeModal = "trade";
-                                  tradeSubView = "book";
+                                  openTrade();
                                 }}
                               >
                                 Sell Here
@@ -19271,15 +19339,18 @@
         <p class="prose">{app.tacsim.detailModal.body}</p>
       {/if}
 
-      <div class="second-press-dock"><SecondPressLine {twice} /></div>
-      {@render serverLines()}
+      <!-- The cards above can be longer than the window, so what waits and what the server answered stay in view. -->
+      <div class="reply-dock">
+        <SecondPressLine {twice} />
+        {@render serverLines()}
+      </div>
     </div>
     {/if}
   </div>
 {/if}
 
 <style>
-  .second-press-dock {
+  .reply-dock {
     position: sticky;
     bottom: 0;
     z-index: 2;
