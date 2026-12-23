@@ -143,6 +143,117 @@ namespace TacSim.Tests
             }
         }
 
+        /// <summary>
+        /// The hair of these two bodies comes with no color of its own for a root or a tip, so the one that it has is painted,
+        /// with tips picked or without. The packs' ready colors differ from the names: one Silver was dark gray.
+        /// </summary>
+        [Test]
+        public void TheHairOfAstraAndCeleste_IsPaintedInTheColorOfTheLook()
+        {
+            var root = new GameObject("LooksHair");
+            var catalog = ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+            Material pack = UrpMaterialFactory.GetOpaque("LooksPackHair", Color.white, 0.5f, 0.5f);
+            catalog.astraHairMaterials.Add(pack);
+            catalog.celesteHairMaterials.Add(pack);
+            catalog.stellarGirlAstraModular = new GameObject("MockAstra");
+            catalog.stellarGirlCelesteModular = new GameObject("MockCeleste");
+            try
+            {
+                foreach (var (model, hair) in new[]
+                {
+                    (catalog.stellarGirlAstraModular, "SK_STELLARGIRL_HAIR_LONG"), (catalog.stellarGirlCelesteModular, "SK_CELESTE_HAIR_02")
+                })
+                {
+                    var go = new GameObject(hair);
+                    go.transform.SetParent(model.transform, false);
+                    go.AddComponent<MeshRenderer>().sharedMaterials = new[] { pack };
+                }
+                var spawner = root.AddComponent<CharacterVisualSpawner>();
+                var painted = new List<string>();
+                foreach (JsonNode look in Sample()["looks"].AsArray())
+                {
+                    TacSimAvatarProfile.TryParse(look.Str("saved", string.Empty), out var profile);
+                    if (profile.Archetype != PlayerAvatarPreset.StellarGirlAstra && profile.Archetype != PlayerAvatarPreset.StellarGirlCeleste) continue;
+                    foreach (int tip in new[] { 0, 5 })
+                    {
+                        profile.HairTip = tip;
+                        spawner.BuildAvatarVisual(catalog, profile);
+                        Material shown = root.GetComponentsInChildren<MeshRenderer>(true).First(r => r.name.Contains("_HAIR_")).sharedMaterials[0];
+                        Assert.AreEqual(look["picture"].Str("hair", string.Empty), Hex(shown.GetColor("_BaseColor")), look.Str("saved", string.Empty));
+                        painted.Add(TacSimAvatarProfile.GetArchetypeWireId(profile.Archetype));
+                    }
+                }
+                CollectionAssert.IsSubsetOf(new[] { "astra", "celeste" }, painted);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(catalog.stellarGirlAstraModular);
+                UnityEngine.Object.DestroyImmediate(catalog.stellarGirlCelesteModular);
+                UnityEngine.Object.DestroyImmediate(catalog);
+            }
+        }
+
+        /// <summary>
+        /// The other bodies' eyes are named by color in their packs. These have numbers, and here is what each of the plain
+        /// ones looks like. The last five of the list are patterns, for which the game's line names no color.
+        /// </summary>
+        [Test]
+        public void TheStreetFightersEyes_HaveTheColorsOfTheirNames()
+        {
+            var seen = new Dictionary<string, string>
+            {
+                { "MAT_EYES_01", "yellow" }, { "MAT_EYES_05", "blue" }, { "MAT_EYES_06", "green" }, { "MAT_EYES_10", "green" },
+                { "MAT_EYES_15", "brown" }, { "MAT_EYES_16", "gray" }, { "MAT_EYES_17", "gray" }, { "MAT_EYES_19", "gray" },
+                { "MAT_EYES_28", "crimson" }, { "MAT_EYES_29", "amber" }, { "MAT_EYES_30", "violet" }
+            };
+            List<string> words = Column(Sample(), "eyes", "words");
+            Assert.AreEqual(words.Count, TacSimAssetCatalog.CyberEyes.Length);
+            CollectionAssert.AllItemsAreUnique(TacSimAssetCatalog.CyberEyes);
+            CollectionAssert.AreEqual(words.Take(7), TacSimAssetCatalog.CyberEyes.Take(7).Select(name => seen.TryGetValue(name, out string color) ? color : name));
+        }
+
+        /// <summary>Every socket starts with a hello, also after a short drop of the network.</summary>
+        [Test]
+        public void ADescriptionInTheMaking_OutlivesAReconnect_AndNotAChangeOfCharacter()
+        {
+            var root = new GameObject("LooksReconnect");
+            try
+            {
+                var coord = root.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var ws = (MushWsClient)typeof(TacSimGameCoordinator).GetField("_ws", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(coord);
+                void Connect(string id, string own)
+                {
+                    foreach (string json in new[]
+                    {
+                        @"{ ""t"": ""hello"", ""d"": { ""server"": ""t"", ""panels"": [""tacsim.avatar""] } }",
+                        @"{ ""t"": ""session_info"", ""d"": { ""character"": { ""id"": """ + id + @""", ""name"": ""Ann"" } } }",
+                        @"{ ""t"": ""panel"", ""d"": { ""feed"": ""tacsim.avatar"", ""kind"": ""keyframe"", ""data"": { ""self_id"": """ + id +
+                            @""", ""self_avatar"": null, ""self_line"": null, ""self_description"": """ + own + @""", ""avatars"": {} } } }"
+                    })
+                    {
+                        ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope(@"{ ""seq"": 0, ""ts"": 1, " + json.Substring(1)));
+                        ws.PumpMainThread();
+                    }
+                }
+                coord.Hud.CharacterSheet.SetOpen(true);
+                Connect("#7", "A scar.");
+                var bodies = typeof(TacSimCharacterSheet).GetField("_subTabBodies", BindingFlags.Instance | BindingFlags.NonPublic);
+                var box = ((GameObject[])bodies.GetValue(coord.Hud.CharacterSheet))[3].GetComponentInChildren<InputField>(true);
+                Assert.AreEqual("A scar.", box.text);
+                box.text = "A scar, and half a sent";
+                Connect("#7", "A scar.");
+                Assert.AreEqual("A scar, and half a sent", box.text);
+                Connect("#8", "Tall.");
+                Assert.AreEqual("Tall.", box.text);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
         [Test]
         public void TheSheet_ShowsBothPartsOfWhatPeopleRead_AndSavesOnlyThePlayersOwn()
         {

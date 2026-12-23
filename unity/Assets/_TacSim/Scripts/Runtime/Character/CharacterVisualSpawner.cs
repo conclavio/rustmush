@@ -1729,9 +1729,10 @@ namespace TacSim.Character
             Material clothMat = p.Archetype == PlayerAvatarPreset.StellarGirlCeleste
                 ? PickIndexed(catalog?.celesteClothMaterials, 0)
                 : null;
+            // The hair materials of these two bodies differ in their color alone, and it is painted here.
             Material presetHairMat = p.Archetype == PlayerAvatarPreset.StellarGirlAstra
-                ? PickIndexed(catalog?.astraHairMaterials, p.HairColor)
-                : (p.Archetype == PlayerAvatarPreset.StellarGirlCeleste ? PickIndexed(catalog?.celesteHairMaterials, p.HairColor) : null);
+                ? PickIndexed(catalog?.astraHairMaterials, 0)
+                : (p.Archetype == PlayerAvatarPreset.StellarGirlCeleste ? PickIndexed(catalog?.celesteHairMaterials, 0) : null);
 
             for (int i = 0; i < renderers.Length; i++)
             {
@@ -1811,11 +1812,8 @@ namespace TacSim.Character
                 _ownedCustomMaterials.Add(clone);
                 if (clone.HasProperty("_Root_Color")) clone.SetColor("_Root_Color", rootCol);
                 if (clone.HasProperty("_Tip_Color")) clone.SetColor("_Tip_Color", useOmbre ? tipCol : rootCol);
-                if (presetOverride == null || useOmbre)
-                {
-                    if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", rootCol);
-                    if (clone.HasProperty("_Color")) clone.SetColor("_Color", rootCol);
-                }
+                if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", rootCol);
+                if (clone.HasProperty("_Color")) clone.SetColor("_Color", rootCol);
                 next[i] = clone;
             }
             r.sharedMaterials = next;
