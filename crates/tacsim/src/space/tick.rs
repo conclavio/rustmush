@@ -1495,6 +1495,19 @@ impl SpaceBubbleBook {
     }
 }
 
+/// **Put `hull` in free flight, or end it with `None`**: the one writer of a flight that begins or
+/// ends, so whoever reads her voyage in a port feed is told each time.
+pub(crate) fn set_free_flight(w: &mut World, hull: ObjId, flight: Option<SpaceFreeFlightRecord>) {
+    let Some(book) = w.module_state_mut::<SpaceBubbleBook>() else {
+        return;
+    };
+    match flight {
+        Some(record) => book.free_flights.insert(hull, record),
+        None => book.free_flights.remove(&hull),
+    };
+    crate::panel_marks::voyage_changed(w, hull);
+}
+
 /// Apply an authoritative [`BubbleInputCommand`] to the active interdiction bubble for `hull`,
 /// recording the command on its deterministic [`BubbleInputTape`], appending a snapshot, and
 /// logging any resulting combat impacts to both hulls' black-box flight recorders in
@@ -4224,6 +4237,7 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             let _ = check_in_space_unit(ctx, ch, &ship, now.at);
         }
         let _ = resume_carrier_journey(ctx, ch, now);
+        crate::panel_marks::voyage_changed(ctx.w, ch);
         if let Some(new_cursor) = ctx
             .w
             .module_state::<JourneyBook>()
@@ -4342,6 +4356,7 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
 
         for (ch, _, _, _) in &carrier_entries {
             let _ = resume_carrier_journey(ctx, *ch, now);
+            crate::panel_marks::voyage_changed(ctx.w, *ch);
             if let Some(new_cursor) = ctx
                 .w
                 .module_state::<JourneyBook>()
@@ -4454,6 +4469,7 @@ fn settle_disabled_carrier_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             hull,
             "carrier hull disabled into an open-epoch derelict",
         );
+        crate::panel_marks::voyage_changed(ctx.w, hull);
         let line = "[SPACE] Drive offline; hull adrift as an open-epoch derelict with 48 hours of life support.";
         crate::port::voyage::narrate_hull(ctx, hull, line);
         // Her crew's last frame is one of a fight that is over (review 53a B-215).
@@ -4582,6 +4598,7 @@ fn settle_disabled_carrier_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                 hull,
                 "carrier hull disabled into an open-epoch derelict",
             );
+            crate::panel_marks::voyage_changed(ctx.w, hull);
             let line = "[SPACE] Drive offline; hull adrift as an open-epoch derelict with 48 hours of life support.";
             crate::port::voyage::narrate_hull(ctx, hull, line);
             // Her crew's last frame is one of a fight that is over (review 53a B-215).
@@ -5207,8 +5224,8 @@ fn step_free_flight_records(ctx: &mut Ctx<'_>, now: &ClockStamp) {
         .unwrap_or_default();
     for (hull, cluster) in arrived_clusters {
         let _ = super::mining::ensure_cluster_laid_up(ctx, &cluster, hull);
+        set_free_flight(ctx.w, hull, None);
         if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
-            book.free_flights.remove(&hull);
             let existing_drones = book
                 .cluster_sessions
                 .get(&hull)

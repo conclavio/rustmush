@@ -120,18 +120,43 @@ which sections changed for this player:
 | `started_utc` | When the server began to count for this player. |
 | `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
 
-**No section is counted yet, so the server sends no such frame today.** When sections are, the
-header of an answer will carry the number of each section in it. The table fills up as they come:
+The header of an answer carries `revisions` too, with the number of each section in it, and
+`started_utc`. They were read together with the data. These sections have a number:
 
 | Section | Its number goes up when |
 | --- | --- |
-| none yet | |
+| `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. The header of every answer of `port.trade` holds the balance |
+| `port.trade/open_quotes` | The contract of a purchase of the player's begins, settles or falls through |
+| `port.trade/ship` | The voyage of the ship changes: she is cleared, leaves, passes a waypoint, stops or docks. For those who may read her hold, also when goods come aboard, leave or are set aside |
+| `port.trade/locker` | Goods come into the locker of the port where the player stands, leave or are set aside |
+| `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it |
+| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her |
+| `port.finance/credit` | As `port.trade/balance` |
 
-The rules for a client:
+A number counts only what its row says. Something else in the section can change without it: the
+damage or the berth debts of a ship, a ship that somebody else tows in, what goods cost, or everything
+that depends on where the player stands when they walk on. Ask after the player's own act, and when a
+time on the screen has passed.
 
-- **Keep the number beside each section, and compare for "different", not for "larger".** When the
-  frame shows another number than the one you hold, the section is old. Ask for it if it is on the
-  screen, and otherwise when it next is.
+### Sections with no number
+
+Nothing counts these sections, so their number is always 0 and `panel.changed` never names them. Ask
+for them when a window opens, and give the player a Refresh button.
+
+| Feed | Sections |
+| --- | --- |
+| `port.trade` | `listings`, `market_bulletins`, `simulator` |
+| `port.industry` | `facilities`, `recipes`, `orders`, `bay` |
+| `port.finance` | `accounts`, `coop`, `obligations`, `contracts`, `market_history`, `order_depth` |
+| `port.fleet` | `passengers`, `crew_status` |
+| `port.operations` | `license`, `rigs`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
+| `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
+
+### The rules for a client
+
+- **Keep the number beside each section, and compare for "different", not for "larger".** The number
+  to keep is the one in the header of the answer. When a frame shows another, the section is old. Ask
+  for it if it is on the screen, and otherwise when it next is.
 - **When `started_utc` is another one than before, everything you hold is old,** even where the
   numbers agree. The count begins again when a player comes back after they left the game, and when
   the server restarts.
@@ -140,8 +165,8 @@ The rules for a client:
   nothing has changed since `started_utc`. Compare what you hold with it as with any other frame.
 - **While the server cannot write its store, no frame comes.** After a new login or a refused resume,
   take what you hold for old until the first frame has come.
-- **Before the first frame you have no `started_utc` to compare with.** Take the one in that frame as
-  the start for what you asked for while you waited, and compare only the numbers.
+- **An answer from before the first frame has a `started_utc` of its own.** When that frame brings
+  another one, the server was restarted in between, and the answer is old too.
 - **An answer is at least as new as the frame that you ask on,** even when you ask at once.
 - **At most one frame comes in a second.** Apart from the first frame of a new connection, which goes
   to the player's other connections too, none comes when nothing has changed.
@@ -159,6 +184,8 @@ Every frame starts with the same keys, whatever sections were asked for.
 | `schema` | `{ "id": "port.fleet", "version": 1 }`. Refuse a version you do not know. |
 | `enabled` | `false` where the game is switched off. Then nothing but `schema` follows. |
 | `params` | The parameters as the client sent them, or `{}`. They say which request this answers, when a client asks one feed for two things at once. |
+| `revisions` | The number of each section in this answer, by the names of [`panel.changed`](#when-to-ask-again-panelchanged). It is 0 for a section that has not changed or has no number. |
+| `started_utc` | When the server began to count for this player, as in `panel.changed`. |
 | `now_ic`, `now_utc` | The two clocks when the frame was made. |
 | `port`, `venue`, `port_name` | The port the player stands in, or three nulls. |
 | `aboard_docked_port_name` | The name of the port, when the player is aboard a ship that is docked there. |
@@ -503,9 +530,11 @@ A frame that is too large even with every list empty is refused with one line, s
 `port.trade` keeps the names its clients read. Its sections are `listings`, `open_quotes`,
 `market_bulletins`, `ship`, `locker`, `berth` and `simulator`. It breaks these rules:
 
-- **Asking.** A request without `sections` gets every section, and no `params` in the header. One that
-  names some gets those and `params`, and `[]` gives the header alone. `next_after` comes with
-  `listings`.
+- **Asking.** A request without `sections` gets every section, and neither `params` nor `revisions` nor
+  `started_utc` in the header. One that names some gets those and the three, and `[]` gives the header
+  alone. `next_after` comes with `listings`.
+- **The balance** is in the header. Its number is in `revisions` as `port.trade/balance`, whatever was
+  asked for, and it cannot be named in `sections`.
 - **Ports.** The header has `venue` and `port_name` but no `port`, and `aboard_docked_port` is a name.
   An open quote's port is `market`, which is the `venue` word. The `port` key is `port_entry` in
   `berth` and `port_id` in a market bulletin.

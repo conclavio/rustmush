@@ -3220,10 +3220,12 @@ pub(crate) fn put_tv_prefs(ctx: &mut Ctx<'_>, prefs: &crate::port::tv::TvPrefs) 
 /// and refuses that hull's undock until staff repair it.
 pub(crate) fn put_voyage(ctx: &mut Ctx<'_>, voyage: &crate::port::voyage::Voyage) {
     let key = crate::port::voyage::voyage_key(voyage.hull);
+    let mut before = None;
     if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
         store.voyage_keys.insert(key.clone());
-        store.voyages.insert(voyage.hull, voyage.clone());
+        before = store.voyages.insert(voyage.hull, voyage.clone());
     }
+    crate::panel_marks::voyage_written(ctx.w, before.as_ref(), voyage);
     let value = match serde_json::to_value(voyage) {
         Ok(value) => value,
         Err(error) => {
@@ -3264,10 +3266,15 @@ pub(crate) fn put_orders(
         return Err(error);
     }
     let key = crate::port::orders::orders_key(orders.hull);
+    let hour = crate::port::orders::departs_at(ctx.w, orders.hull);
+    let mut authors = BTreeSet::from([orders.author]);
     if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
         store.orders_keys.insert(key.clone());
-        store.orders.insert(orders.hull, orders.clone());
+        let before = store.orders.insert(orders.hull, orders.clone());
+        authors.extend(before.map(|plan| plan.author));
     }
+    let new_hour = hour != crate::port::orders::departs_at(ctx.w, orders.hull);
+    crate::panel_marks::plan_written(ctx.w, orders.hull, authors, new_hour);
     let value = match serde_json::to_value(orders) {
         Ok(value) => value,
         Err(error) => {

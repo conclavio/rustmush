@@ -2121,25 +2121,23 @@ pub fn step_clusters_on_tick(ctx: &mut Ctx<'_>, now: ClockStamp) {
             };
             if let Some(book) = ctx.w.module_state_mut::<super::tick::SpaceBubbleBook>() {
                 book.end_cluster_session(hull);
-                book.free_flights.insert(
-                    hull,
-                    super::tick::SpaceFreeFlightRecord {
-                        hull,
-                        origin_place: anchor_body.clone(),
-                        target_place: anchor_body,
-                        pos_km,
-                        vel_mps,
-                        thrust_mmps2: [0, 0, 0],
-                        burn_remaining_ic_s: None,
-                        guidance: super::tick::FreeFlightGuidanceMode::Manual,
-                        braking_flipped: false,
-                        decoupled_at_ic_s: now.at,
-                        last_ic_s: now.at,
-                        cluster_arrival_ic_s: None,
-                        prepaid_unflown_t: 0,
-                    },
-                );
             }
+            let record = super::tick::SpaceFreeFlightRecord {
+                hull,
+                origin_place: anchor_body.clone(),
+                target_place: anchor_body,
+                pos_km,
+                vel_mps,
+                thrust_mmps2: [0, 0, 0],
+                burn_remaining_ic_s: None,
+                guidance: super::tick::FreeFlightGuidanceMode::Manual,
+                braking_flipped: false,
+                decoupled_at_ic_s: now.at,
+                last_ic_s: now.at,
+                cluster_arrival_ic_s: None,
+                prepaid_unflown_t: 0,
+            };
+            super::tick::set_free_flight(ctx.w, hull, Some(record));
             super::commands::push_space_panels(ctx, hull);
             continue;
         }

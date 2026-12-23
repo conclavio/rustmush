@@ -590,6 +590,7 @@ fn econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
         Arc::new(mush_housing::HousingEconomyObserver),
         Arc::new(self::econ_inbox::OrgInbox),
         Arc::new(self::econ_alerts::StaffAlerts::default()),
+        Arc::new(tacsim::panel_marks::PanelMoney),
         Arc::new(mush_market::MarketObserver),
         Arc::new(tacsim::port::coop::CoopObserver),
         // Doc 48 cut EX.2: a sold hull's hold goes with her.

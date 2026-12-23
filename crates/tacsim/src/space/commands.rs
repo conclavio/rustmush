@@ -3305,9 +3305,7 @@ fn decouple_carrier_into_free_flight(
         cluster_arrival_ic_s: None,
         prepaid_unflown_t,
     };
-    if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
-        book.free_flights.insert(hull, record);
-    }
+    super::tick::set_free_flight(ctx.w, hull, Some(record));
     Ok((origin_place, target_place, pos_km, vel_mps))
 }
 
@@ -3746,11 +3744,11 @@ pub(crate) fn promote_departed_hull_to_space_free_flight(
     };
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         book.end_cluster_session(hull);
-        book.free_flights.insert(hull, record);
         let _ = book
             .propellant_ledger_mut(hull)
             .record_burn_kg(post_burn_tank_t, 0);
     }
+    super::tick::set_free_flight(ctx.w, hull, Some(record));
     super::tick::persist_space_state(ctx);
     push_space_panels(ctx, hull);
 }
@@ -3937,10 +3935,10 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         };
         if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
             book.end_cluster_session(hull);
-            book.free_flights.insert(hull, record);
             book.propellant_ledger_mut(hull)
                 .record_passage_burn_t(basis.tank, burn_t);
         }
+        super::tick::set_free_flight(ctx.w, hull, Some(record));
         let _ = submit_passage_burn(ctx, hull, basis.vault.0, burn_t, plan.crew_days)?;
         update_departed_burn(ctx, hull, plan.burn_t, plan.crew_days);
 
@@ -4103,10 +4101,10 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         };
         if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
             book.end_cluster_session(hull);
-            book.free_flights.insert(hull, record);
             book.propellant_ledger_mut(hull)
                 .record_passage_burn_t(basis.tank, burn_t);
         }
+        super::tick::set_free_flight(ctx.w, hull, Some(record));
         let _ = submit_passage_burn(ctx, hull, basis.vault.0, burn_t, crew_days)?;
         update_departed_burn(ctx, hull, plan.burn_t, plan.crew_days);
 
@@ -4476,11 +4474,11 @@ pub(crate) fn engage_port_autopilot(
         .map_err(|e| CmdError::msg(e.to_string()))?;
 
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
-        book.free_flights.remove(&hull);
         book.end_cluster_session(hull);
         book.propellant_ledger_mut(hull)
             .record_passage_burn_t(basis.tank, charge_burn_t);
     }
+    super::tick::set_free_flight(ctx.w, hull, None);
     let _ = submit_passage_burn(ctx, hull, basis.vault.0, charge_burn_t, plan.crew_days)?;
 
     if let Some(mut voyage) =
@@ -6763,9 +6761,10 @@ fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                             push_space_panels(ctx, hull);
                             return Ok(());
                         }
+                        super::tick::set_free_flight(ctx.w, hull, None);
+                        crate::panel_marks::docked(ctx.w, hull);
                         let (removed_bubble, was_last) =
                             if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
-                                book.free_flights.remove(&hull);
                                 let removed = book.remove_carrier_from_active(hull);
                                 let last = removed
                                     .as_ref()

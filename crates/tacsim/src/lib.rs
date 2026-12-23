@@ -182,6 +182,7 @@ pub mod op_page;
 // module's own docs say how).
 pub mod operations;
 pub mod pack;
+pub mod panel_marks;
 pub mod polity;
 pub mod port;
 pub mod port_tick;
@@ -1018,6 +1019,8 @@ impl GameModule for TacsimRuleset {
         content_studio::register(reg)?;
         // Structured graphical client sync & port trade feeds (`port.trade`, `tacsim.content`).
         client_sync::register(reg)?;
+        // Doc 53 unit CL.19b: who is told that a section of a port feed changed.
+        panel_marks::register(reg)?;
         // 16b cut T.2: the arena's world side — the `arena.cockpit` and
         // `arena.map` feeds (16b cut Q.3 named the first for doc 16 and added the
         // second), the

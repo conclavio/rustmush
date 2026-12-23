@@ -1702,6 +1702,22 @@ impl Sails {
         crate::commands::is_staff(w, self.actor) || self.crews(w, hull)
     }
 
+    /// Whether `port.fleet` may tell them of `hull`. A captive sees the ships that are theirs, as
+    /// `+ship` has it, and not one they had a station on (B-504).
+    pub(crate) fn may_see(&self, w: &World, hull: ObjId) -> bool {
+        self.operates(hull) || self.may_view_stowage(w, hull)
+    }
+
+    /// Whether `hull` is the ship that `port.trade` shows them, or can become it when she docks or
+    /// leaves: [`Self::active`] chooses among these.
+    pub(crate) fn may_have_active(&self, w: &World, hull: ObjId) -> bool {
+        self.trade.contains(&hull)
+            || self.helm.is_some_and(|helm| helm.hull == hull)
+            || w.get(self.actor)
+                .and_then(|person| hull_of_room(w, person.location?))
+                .is_some_and(|(view, _)| view.hull() == hull)
+    }
+
     /// Resolve their active hull using contextual priority (`CS-H3`):
     /// 1. The hull they are physically aboard (`hull_of_room`), including crew aboard another
     ///    captain's ship.
@@ -1799,19 +1815,33 @@ fn docked_hulls_at_gallery(
         .collect();
     hulls.sort_unstable();
     hulls.dedup();
-    let staff = crate::commands::is_staff(w, looker);
     let trade = crate::port::coop::trade_hulls(w, looker);
     hulls.retain(|&h| {
-        let is_own = own_hull == Some(h) || trade.contains(&h);
-        w.get(h).is_some_and(|o| {
-            !o.flags.contains(mush_core::Flags::GOING)
-                && (staff || is_own || !o.flags.contains(mush_core::Flags::DARK))
-        }) && matches!(
-            berth_of(w, h),
-            Berth::Docked { map: bm, .. } if bm.presentation == Some(room.0)
-        )
+        gallery_names(w, looker, own_hull, &trade, h)
+            && matches!(
+                berth_of(w, h),
+                Berth::Docked { map: bm, .. } if bm.presentation == Some(room.0)
+            )
     });
     hulls
+}
+
+/// Whether the roster of a berth gallery may name `hull` to `looker`: a dark one only to staff and
+/// to those who have her as `own_hull` or in `trade`, the hulls they trade from.
+pub(crate) fn gallery_names(
+    w: &World,
+    looker: ObjId,
+    own_hull: Option<ObjId>,
+    trade: &[ObjId],
+    hull: ObjId,
+) -> bool {
+    w.get(hull).is_some_and(|o| {
+        !o.flags.contains(mush_core::Flags::GOING)
+            && (!o.flags.contains(mush_core::Flags::DARK)
+                || own_hull == Some(hull)
+                || trade.contains(&hull)
+                || crate::commands::is_staff(w, looker))
+    })
 }
 
 /// Structured berth gallery roster (`docked_hulls` and actor charter summary)
