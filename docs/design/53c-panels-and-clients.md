@@ -418,6 +418,10 @@ typed rows, 32 at most.
   command takes them.
 - The board is ranked as the clients rank it, but for the route that a player is planning, which the server does not
   know. A client puts the jobs for that port on top by itself.
+- `services_at` answers with the whole board, and its readers cut it to 32. The feed ranks it first, and a kind that
+  is asked for is found behind any number of other jobs, by `+market/jobs` too.
+- A haul or an escort that a member posted for an organization is in that member's `work` alone, as in `+haul` and
+  `+escort`. The other officers may withdraw it by its number, and none of their own lists shows it to them.
 - `crew_for_hire` is what `+sortie/crew` offers in the room where the reader stands, and not the whole port's.
 - The index of the hires is in RAM, `T/detachment/crew/hires.rs`. It is filled at the first port fire after a boot.
 - The captor and the place of a hire in custody are left out, and so is a ship that is not the employer's. Where a

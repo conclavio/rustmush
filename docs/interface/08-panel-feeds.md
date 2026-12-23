@@ -268,12 +268,14 @@ These rules are for `port.jobs`.
 
 **`board`** is the job board of one port, as `+market/jobs` prints it: the one where the player stands,
 or the one that `venue` names. Its `port`, `venue` and `port_name` say whose it is. Away from every
-market, and with no `venue`, they are null and it is empty. It shows 32 jobs at most, and `more_posted`
-is true when the port has more than that.
+market, and with no `venue`, they are null and it is empty. It shows 32 jobs at most, the best ranked of
+those asked for. `total` counts them all, and `more_posted` is true when there are more than 32.
 
 **`work`** is the player's own jobs that are not over, whichever port they are for. They posted them or
-took them, or an organization that they act for did, and `roles` says which, with `"poster"`, `"taker"`
-or both.
+took them, or an organization that they act for took them, and `roles` says which, with `"poster"`,
+`"taker"` or both. **A haul or an escort that somebody posted for an organization is in the list of that
+one member,** who is its `poster`, and not in the lists of the others who act for it. `+haul` and
+`+escort` list them so too. A retrieval that an organization posted is in the lists of all who act for it.
 
 A row of either has a `kind`, and `job`, the word by which the commands know it. The two together name a
 job. What it is about is in the field that has the name of its `kind`:
