@@ -804,18 +804,10 @@ pub(super) mod tests {
             [1, 0, 0, 0]
         );
         // A faction that hides itself has no name here, as nowhere else.
-        let hide = |tw: &mut mush_testkit::TestWorld, hidden| {
-            let state = tw
-                .world_mut()
-                .module_state_mut::<mush_faction::FactionState>();
-            if let Some(row) = state.and_then(|state| state.factions.get_mut(&faction)) {
-                row.hidden = hidden;
-            }
-        };
-        hide(&mut tw, true);
+        tw.exec_ok(mush_core::GOD, "@faction/set Skulk Syndicate=hidden:true");
         let effect = &offer(&mut tw, ada)["changes"][0]["effects"][0];
         check_eq!(*effect, json!({ "faction_name": null, "delta": -4 }));
-        hide(&mut tw, false);
+        tw.exec_ok(mush_core::GOD, "@faction/set Skulk Syndicate=hidden:false");
 
         // The void is the first thing that she types.
         let run = |tw: &mut mush_testkit::TestWorld, line: &str| {
