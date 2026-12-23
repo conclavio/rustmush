@@ -3087,12 +3087,11 @@ export class TacsimPortStore {
 
   saveSelfAvatar(profile: AvatarProfile): void {
     const clean = clampAvatarProfile(profile);
-    const wire = encodeAvatarSpec(clean);
     this.#savedAvatar = clean;
     this.discardAvatarEdits();
-    this.avatarSyncedWire = wire;
     saveLocalAvatar(clean, this.#hooks.selfCharacterId());
-    this.#hooks.sendCommand(`+avatar/set ${wire}`);
+    // The avatar feed answers a save, and that answer is what sets `avatarSyncedWire` (B-342).
+    this.#hooks.sendCommand(`+avatar/set ${encodeAvatarSpec(clean)}`);
   }
 
   resetSelfAvatar(): void {

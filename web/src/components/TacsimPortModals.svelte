@@ -7,6 +7,7 @@
   import { untrack } from "svelte";
 
   import type { GameApp } from "$lib/game.svelte";
+  import { copyText } from "./copyText";
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
@@ -868,14 +869,8 @@
     formatSalvageRefuseConsentCommand(salvageAuthTargetDraft, salvageAuthWhoDraft, true),
   );
 
-  function copySimReceipt(receipt: string): void {
-    if (!receipt) return;
-    copiedSimReceipt = true;
-    try {
-      void navigator?.clipboard?.writeText?.(receipt);
-    } catch {
-      // Clipboard may be unavailable in non-secure / headless contexts
-    }
+  async function copySimReceipt(receipt: string): Promise<void> {
+    if (receipt) copiedSimReceipt = await copyText(receipt);
   }
 
   function formatTourClock(ms: number): string {
@@ -17712,6 +17707,8 @@
               </div>
             </div>
             <div class="sim-debrief-actions">
+              <!-- B-471: the server flies a drill only in a ship's own simulator bay. -->
+              {#if isShipSimBay}
               <button
                 type="button"
                 class="buybtn"
@@ -17731,6 +17728,7 @@
                 >
                   Next: {lastDebrief.nextDrillId.replaceAll("_", " ").toUpperCase()}
                 </button>
+              {/if}
               {/if}
               <button
                 type="button"
@@ -17770,7 +17768,7 @@
                 <span class="muted">· Run your first transit drill</span>
               {/if}
             </div>
-            {#if simCareer.recommendedDrillId}
+            {#if isShipSimBay && simCareer.recommendedDrillId}
               <button
                 type="button"
                 class="qbtn-gold"
@@ -17789,10 +17787,14 @@
         {/if}
         <div class="act-row" aria-label="async tournament drills">
           <span class="muted">Async Drills:</span>
+          {#if isShipSimBay}
           <button type="button" class="buybtn" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL gunnery"); } }}>Drill: Gunnery (1v3)</button>
           <button type="button" class="buybtn" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL gauntlet"); } }}>Drill: Gauntlet (1v2)</button>
           <button type="button" class="ghost" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL ford_hold"); } }}>Drill: Hold Ford (2v2)</button>
           <button type="button" class="ghost" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL biped_duel"); } }}>Drill: Biped Duel (1v1)</button>
+          {:else}
+          <span class="muted">Drills launch from the simulator bay in your ship's Engineering.</span>
+          {/if}
           <button type="button" class="qchip" onclick={() => onCmd("SIM TOURNAMENT")}>Leaderboard</button>
         </div>
         {#if tourDrills.length > 0}
@@ -17899,8 +17901,8 @@
                 {#if filteredDetailRows.length === 0}
                   <p class="muted">
                     {selectedSimTourScope === "all"
-                      ? "No verified runs posted yet. Launch this drill above to post the first cryptographic digest."
-                      : `No verified runs matching ${selectedSimTourScope === "this_hull" ? "This Hull" : "My Best"} yet. Switch scope or launch this drill above.`}
+                      ? `No verified runs posted yet.${isShipSimBay ? " Launch this drill above to post the first cryptographic digest." : ""}`
+                      : `No verified runs matching ${selectedSimTourScope === "this_hull" ? "This Hull" : "My Best"} yet. Switch scope${isShipSimBay ? " or launch this drill above" : ""}.`}
                   </p>
                 {:else}
                   <table class="sim-tour-table">
@@ -18144,13 +18146,13 @@
                 if (simLaunchBlocked) return;
                 selectedSimMode = preset.mode;
                 selectedSimAiFillOverride = effectiveAi;
-                const [aiCmd, modeCmd] = buildSimQuickPresetCommands(
+                const [modeCmd, aiCmd] = buildSimQuickPresetCommands(
                   preset.aiCount,
                   preset.mode,
                   simMaxAi,
                 );
-                onCmd(aiCmd);
                 onCmd(modeCmd);
+                onCmd(aiCmd);
               }}>{presetLabel}</button
             >
           {/each}

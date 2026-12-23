@@ -1502,7 +1502,11 @@ describe("interactive cockpit controls", () => {
 
   it("Wave CK: post-combat wreck debrief 1-click Copy Debrief copies summary and updates label", async () => {
     const { cockpit } = await seated();
-    const writeText = vi.fn().mockResolvedValue(undefined);
+    // jsdom draws no `<dialog>`.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    const writeText = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
       configurable: true,
@@ -1523,13 +1527,19 @@ describe("interactive cockpit controls", () => {
 
     const copyBtn = screen.getByLabelText("copy ground combat debrief");
     expect(copyBtn.textContent).toBe("Copy Debrief");
+    // B-319: a refused copy shows the text, and the button does not say that it was copied.
     await fireEvent.click(copyBtn);
-    await tick();
-    expect(writeText).toHaveBeenCalledTimes(1);
+    const byHand = (await screen.findByLabelText("text to copy")) as HTMLTextAreaElement;
+    expect(byHand.value).toBe(writeText.mock.calls[0]?.[0]);
+    expect(copyBtn.textContent).toBe("Copy Debrief");
+
+    await fireEvent.click(copyBtn);
+    expect(writeText).toHaveBeenCalledTimes(2);
     expect(writeText.mock.calls[0]?.[0]).toContain("Match 88 Debrief (skirmish)");
     expect(writeText.mock.calls[0]?.[0]).toContain("Time 01:35");
     expect(writeText.mock.calls[0]?.[0]).toContain("Heat 74/100");
-    expect(screen.getByLabelText("copy ground combat debrief").textContent).toBe("Copied Debrief");
+    await vi.waitFor(() => expect(copyBtn.textContent).toBe("Copied Debrief"));
+    document.querySelector("dialog[aria-label='Copy by hand']")!.dispatchEvent(new Event("close"));
   });
 
   it("Wave CM: renders live ground throttle gauge bar and gear state across flank, reverse, and immobile", async () => {

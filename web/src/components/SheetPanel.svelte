@@ -493,7 +493,8 @@
                   : `${simCareerHonors.clearedDrills}/${simCareerHonors.totalDrills} Cleared`}
               </span>
             </h3>
-            {#if simCareerHonors.recommendedDrillId}
+            <!-- B-471: the server flies a drill only in a ship's own simulator bay. -->
+            {#if simCareerHonors.recommendedDrillId && (app.tacsim?.trade?.simulator?.isShipSim || app.tacsim?.ambient?.hasShipSim)}
               <button
                 type="button"
                 class="qlog-btn"

@@ -338,6 +338,17 @@ describe("ReplayScreen mounted", () => {
       const keysStrip = screen.getByLabelText("replay keyboard shortcuts");
       expect(keysStrip.textContent).toContain("Play/Pause");
 
+      // B-319: a refused copy shows the report, and the button does not say that it was copied.
+      // jsdom draws no `<dialog>`.
+      HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+        this.open = true;
+      };
+      Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+      await fireEvent.click(screen.getByLabelText("copy replay after action report"));
+      expect(((await screen.findByLabelText("text to copy")) as HTMLTextAreaElement).value).toContain("Match #");
+      expect(screen.getByLabelText("copy replay after action report").textContent).toBe("Copy AAR");
+      document.querySelector("dialog[aria-label='Copy by hand']")!.dispatchEvent(new Event("close"));
+
       // Wave CF: 1-click Copy AAR button formats and copies battle after-action report
       let copiedText = "";
       Object.defineProperty(navigator, "clipboard", {
@@ -365,7 +376,7 @@ describe("ReplayScreen mounted", () => {
       expect(copiedText).toContain("Red");
       expect(copiedText).toContain("Blue");
       expect(copiedText).toContain("Top Gun:");
-      expect(copyBtn.textContent).toBe("Copied AAR");
+      await vi.waitFor(() => expect(copyBtn.textContent).toBe("Copied AAR"));
       expect(copyBtn.classList.contains("active")).toBe(true);
       expect(copyBtn.getAttribute("aria-pressed")).toBe("true");
 
