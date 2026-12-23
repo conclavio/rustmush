@@ -395,29 +395,77 @@ fn tick(ctx: &mut Ctx<'_>) -> Result<(), String> {
     }
     finish(ctx, p)
 }
+/// Whether `actor` may authorize the monthly payments.
+pub(crate) fn may_fund(w: &World, actor: ObjId, p: &Programme) -> Result<(), String> {
+    if !mush_economy::acts_for(w, actor, &PrincipalId::Organization(p.fleet)) {
+        return Err("Fleet treasury authority required".into());
+    }
+    if p.payments.len() == 6 || p.next_payment.is_some() {
+        return Err("Monthly appropriation already authorized or complete".into());
+    }
+    Ok(())
+}
+/// Whether `actor` may record the Postmaster's consent.
+pub(crate) fn may_consent(w: &World, actor: ObjId, p: &Programme) -> Result<(), String> {
+    let exchange = mush_propagation::routing::registry(w)
+        .ok_or("Exchange absent")?
+        .operator;
+    if !mush_economy::acts_for(w, actor, &PrincipalId::Organization(exchange)) {
+        return Err("The Postmaster's Exchange authority is required".into());
+    }
+    if p.consent.is_some() {
+        return Err("The Postmaster's consent is already recorded".into());
+    }
+    Ok(())
+}
+/// Whether `actor` has the cruiser and may act for the Fleet.
+fn commands_fleet(w: &World, actor: ObjId, p: &Programme) -> Result<(), String> {
+    if commander(w, p.hull) != Some(actor)
+        || !mush_economy::acts_for(w, actor, &PrincipalId::Organization(p.fleet))
+    {
+        return Err("Assigned Fleet command and organization authority are required".into());
+    }
+    Ok(())
+}
+/// Whether `actor` may take the pair out of the cruiser.
+pub(crate) fn may_remove(
+    w: &World,
+    actor: ObjId,
+    p: &Programme,
+) -> Result<crate::relay_foundry::Removal, String> {
+    commands_fleet(w, actor, p)?;
+    crate::relay_foundry::may_remove(w, actor, p.refit.ok_or("Fleet refit absent")?, p.hull)
+}
+/// Whether `order` is the cruiser's own pair, which was removed and may go back.
+fn remounts(w: &World, p: &Programme, order: u64) -> bool {
+    p.refit == Some(order)
+        && crate::relay_foundry::current(w)
+            .and_then(|f| f.machines.get(&order))
+            .is_some_and(|m| m.dismounted.is_some())
+}
+/// Whether `actor` may fit the pair of `order` to the cruiser.
+pub(crate) fn may_refit(
+    w: &World,
+    actor: ObjId,
+    p: &Programme,
+    order: u64,
+) -> Result<crate::relay_foundry::Fit, String> {
+    if p.refit.is_some() && !remounts(w, p, order) {
+        return Err("Fleet relay refit already completed".into());
+    }
+    commands_fleet(w, actor, p)?;
+    crate::relay_foundry::may_fit(w, actor, order, p.hull, p.fleet)
+}
 fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
     let mut p = current(ctx.w).cloned().ok_or("Fleet program not present")?;
     clock_ok(ctx.w, &p)?;
     if ctx.switches.has("fund") {
-        if !mush_economy::acts_for(ctx.w, ctx.actor, &PrincipalId::Organization(p.fleet)) {
-            return Err("Fleet treasury authority required".into());
-        }
-        if p.payments.len() == 6 || p.next_payment.is_some() {
-            return Err("Monthly appropriation already authorized or complete".into());
-        }
+        may_fund(ctx.w, ctx.actor, &p)?;
         p.next_payment = Some(ctx.w.world_ic_now().at);
         save(ctx, p)?;
         ctx.out.info(ctx.actor,"Monthly Fleet appropriation authorized: six payments of 10000 cr, at most one per 30 IC days.");
     } else if ctx.switches.has("consent") {
-        let exchange = mush_propagation::routing::registry(ctx.w)
-            .ok_or("Exchange absent")?
-            .operator;
-        if !mush_economy::acts_for(ctx.w, ctx.actor, &PrincipalId::Organization(exchange)) {
-            return Err("The Postmaster's Exchange authority is required".into());
-        }
-        if p.consent.is_some() {
-            return Err("The Postmaster's consent is already recorded".into());
-        }
+        may_consent(ctx.w, ctx.actor, &p)?;
         if ctx.args.lhs().trim() != "yes" {
             return Err(
                 "Use +relayfleet/consent yes to record the Postmaster's affirmative decision"
@@ -430,30 +478,16 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
         finish(ctx, p)?;
         ctx.out.info(ctx.actor, "Postmaster consent recorded.");
     } else if ctx.switches.has("remove") {
-        if commander(ctx.w, p.hull) != Some(ctx.actor)
-            || !mush_economy::acts_for(ctx.w, ctx.actor, &PrincipalId::Organization(p.fleet))
-        {
-            return Err("Assigned Fleet command and organization authority are required".into());
-        }
-        crate::relay_foundry::remove_mobile(ctx, p.refit.ok_or("Fleet refit absent")?, p.hull)?;
+        let removal = may_remove(ctx.w, ctx.actor, &p)?;
+        crate::relay_foundry::remove_mobile(ctx, removal)?;
         ctx.out.info(ctx.actor,"Fleet pair removed to the Lunar dock; its original halves and cradles are retained for refit.");
     } else if ctx.switches.has("refit") {
         let order = mush_industry::WorkOrderId::parse(ctx.args.lhs().trim())
             .ok_or("Name a completed fabricated pair work order (wo#<16 hex>)")?
             .0;
-        let remount = p.refit == Some(order)
-            && crate::relay_foundry::current(ctx.w)
-                .and_then(|f| f.machines.get(&order))
-                .is_some_and(|m| m.dismounted.is_some());
-        if p.refit.is_some() && !remount {
-            return Err("Fleet relay refit already completed".into());
-        }
-        if commander(ctx.w, p.hull) != Some(ctx.actor)
-            || !mush_economy::acts_for(ctx.w, ctx.actor, &PrincipalId::Organization(p.fleet))
-        {
-            return Err("Assigned Fleet command and organization authority are required".into());
-        }
-        crate::relay_foundry::fit_mobile(ctx, order, p.hull, p.fleet)?;
+        let fit = may_refit(ctx.w, ctx.actor, &p, order)?;
+        let remount = remounts(ctx.w, &p, order);
+        crate::relay_foundry::fit_mobile(ctx, fit)?;
         if remount {
             ctx.out.info(ctx.actor,"Fleet refit restored using the original halves and cradles; no new front segment or first-launch record.");
             return Ok(());

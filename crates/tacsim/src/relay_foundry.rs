@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+use crate::port_tick::Reads;
+
 pub const ACTION: &str = "tacsim_relay_fabricate";
 pub const OUTCOME: &str = "tacsim_relay_fabricate_result";
 pub const FAMILY: &str = "tacsim.relay_fabrications";
@@ -259,7 +261,16 @@ fn ready(w: &World, f: &Foundry) -> bool {
                     && v.status == mush_economy::VaultStatus::Active
             })
 }
-fn authorized(w: &World, actor: ObjId, f: &Foundry) -> bool {
+/// The foundry while it works: what every command there asks first.
+pub(crate) fn working(w: &World) -> Result<&Foundry, String> {
+    let f = current(w).ok_or("The lunar relay foundry is unavailable")?;
+    if !ready(w, f) {
+        return Err("The lunar relay foundry needs repair".into());
+    }
+    Ok(f)
+}
+/// An official of the foundry, who stands there.
+pub(crate) fn authorized(w: &World, actor: ObjId, f: &Foundry) -> bool {
     ready(w, f)
         && w.get(actor).is_some_and(|o| o.location == Some(f.place))
         && mush_economy::acts_for(w, actor, &PrincipalId::Organization(f.owner))
@@ -577,19 +588,53 @@ impl ActionProvider for Provider {
 fn id(s: &str) -> Result<CanonicalId, String> {
     CanonicalId::new(s).map_err(|e| e.to_string())
 }
-fn book(ctx: &Ctx<'_>, f: &Foundry) -> Result<Option<Fabrications>, String> {
+pub(crate) fn book(ctx: &impl Reads, f: &Foundry) -> Result<Option<Fabrications>, String> {
     let handles = ctx
-        .w
+        .world()
         .module_state::<crate::port::families::PortHandles>()
         .ok_or("Foundry unwired")?;
     let found = ctx
-        .action_state(&handles.families.relay_fabrications, &f.facility)
+        .record(&handles.families.relay_fabrications, &f.facility)
         .map_err(|e| e.to_string())?
         .cloned();
     if found.as_ref().is_some_and(|b| b.facility != f.facility) {
         return Err("Foundry receipt identity drift".into());
     }
     Ok(found)
+}
+/// **What the book holds**, as bare `+relaypair` counts it to an official.
+pub(crate) struct Counts {
+    pub(crate) stocked: bool,
+    pub(crate) received: u64,
+    pub(crate) issued: u64,
+    pub(crate) fabricated: usize,
+    /// [`installable`].
+    pub(crate) limit: usize,
+}
+pub(crate) fn counts(w: &World, f: &Foundry, book: Option<&Fabrications>) -> Counts {
+    Counts {
+        stocked: book.is_some_and(|b| b.stocked),
+        // Doc 48e, production G32: the blanks themselves, not their receipts.
+        received: book.map_or(0, |b| b.blanks.values().map(|r| r.qty).sum()),
+        issued: book.map_or(0, Fabrications::issued),
+        fabricated: book.map_or(0, |b| b.receipts.len()),
+        limit: installable(w, f),
+    }
+}
+/// Whether `+relaypair/stock` is open to `actor`.
+pub(crate) fn may_issue_stock(ctx: &impl Reads, actor: ObjId, f: &Foundry) -> Result<(), String> {
+    if !authorized(ctx.world(), actor, f) {
+        return Err("Lunar foundry authority and presence required.".into());
+    }
+    // Doc 48 unit PL.2b: the staff's stock is eight of the registry's room too.
+    let limit = installable(ctx.world(), f) as u64;
+    let issued = book(ctx, f)?.as_ref().map_or(0, Fabrications::issued);
+    if issued.saturating_add(STOCK_BLANKS) > limit {
+        return Err(BLANKS_PAST_LIMIT
+            .replace("{limit}", &limit.to_string())
+            .replace("{issued}", &issued.to_string()));
+    }
+    Ok(())
 }
 /// **The blanks `f`'s completed `relay_blank` orders delivered into its vault** (doc 48 unit
 /// PL.2b): industry's own book of them, each order its receipt.
@@ -940,29 +985,37 @@ fn take_output(ctx: &mut Ctx<'_>, f: &Foundry, recipe: &str) -> Result<(), Strin
         submit(ctx, "receive", lot.0)
     }
 }
+/// Whether `+relaypair/collect` gives `actor` the pair of `order`: its receipt.
+pub(crate) fn may_collect(
+    ctx: &impl Reads,
+    actor: ObjId,
+    f: &Foundry,
+    order: u64,
+) -> Result<Receipt, String> {
+    let w = ctx.world();
+    let receipt = book(ctx, f)?
+        .and_then(|b| b.receipts.get(&order).cloned())
+        .ok_or("No committed fabrication receipt")?;
+    if !mush_economy::acts_for(w, actor, &receipt.owner)
+        || w.get(actor).and_then(|o| o.location) != Some(f.place)
+    {
+        return Err("Output owner must collect at the lunar foundry.".into());
+    }
+    let economy = w.module_state::<EconomyStore>().ok_or("Economy missing")?;
+    if economy.is_frozen() {
+        return Err("Economy held for repair".into());
+    }
+    if !economy.is_title_issuer(&mush_industry::industry_title_issuer()) {
+        return Err("Foundry title issuer unavailable".into());
+    }
+    Ok(receipt)
+}
 fn collect(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
     let order = mush_industry::WorkOrderId::parse(ctx.args.lhs().trim())
         .ok_or("Expected a work-order id")?
         .0;
-    let receipt = book(ctx, &f)?
-        .and_then(|b| b.receipts.get(&order).cloned())
-        .ok_or("No committed fabrication receipt")?;
-    if !mush_economy::acts_for(ctx.w, ctx.actor, &receipt.owner)
-        || ctx.w.get(ctx.actor).and_then(|o| o.location) != Some(f.place)
-    {
-        return Err("Output owner must collect at the lunar foundry.".into());
-    }
-    let economy = ctx
-        .w
-        .module_state::<EconomyStore>()
-        .ok_or("Economy missing")?;
-    if economy.is_frozen() {
-        return Err("Economy held for repair".into());
-    }
+    let receipt = may_collect(ctx, ctx.actor, &f, order)?;
     let issuer = mush_industry::industry_title_issuer();
-    if !economy.is_title_issuer(&issuer) {
-        return Err("Foundry title issuer unavailable".into());
-    }
     if !f.machines.contains_key(&order) {
         ctx.w
             .next_id()
@@ -1047,40 +1100,63 @@ fn owns(w: &World, actor: ObjId, half: ObjId) -> bool {
                 && mush_economy::acts_for(w, actor, &a.title_owner)
         })
 }
-fn freight(ctx: &mut Ctx<'_>, load: bool) -> Result<(), String> {
-    let half = object(ctx.args.lhs())?;
-    if !cargo(ctx.w, half) || !owns(ctx.w, ctx.actor, half) {
+/// The two ends of a half's way between a dock and the carrier's bay.
+pub(crate) struct Freight {
+    gallery: ObjId,
+    room: ObjId,
+    slot: mush_sim::SlotId,
+}
+/// Whether `+relaypair/load`, or `/unload`, moves `half` for `actor`.
+pub(crate) fn may_move(
+    w: &World,
+    actor: ObjId,
+    half: ObjId,
+    load: bool,
+) -> Result<Freight, String> {
+    if !cargo(w, half) || !owns(w, actor, half) {
         return Err("No usable titled relay cargo.".into());
     }
-    let helm =
-        crate::port::coop::helm_of(ctx.w, ctx.actor).ok_or("A real carrier helm is required")?;
-    let view = crate::port::ship::hull_view(ctx.w, helm.hull).ok_or("Carrier unavailable")?;
-    if crate::port::voyage::voyage_blocks(ctx.w, helm.hull) {
+    let helm = crate::port::coop::helm_of(w, actor).ok_or("A real carrier helm is required")?;
+    let view = crate::port::ship::hull_view(w, helm.hull).ok_or("Carrier unavailable")?;
+    if crate::port::voyage::voyage_blocks(w, helm.hull) {
         return Err("Cancel the filed clearance before moving cargo".into());
     }
-    let crate::port::ship::Berth::Docked { map, .. } =
-        crate::port::ship::berth_of(ctx.w, helm.hull)
+    let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(w, helm.hull)
     else {
         return Err("Cargo moves only at a real dock".into());
     };
     let gallery = ObjId(map.presentation.ok_or("Dock gallery missing")?);
     let (bay, room) = view.bay().ok_or("A checked cargo bay is required")?;
     let slot = mush_sim::SlotId::new(bay.slot.id.as_str()).ok_or("Invalid bay slot")?;
-    if ctx.w.get(ctx.actor).and_then(|o| o.location) != Some(gallery) {
+    if w.get(actor).and_then(|o| o.location) != Some(gallery) {
         return Err("Stand at the carrier's dock gallery".into());
     }
     if load {
-        if ctx.w.get(half).and_then(|o| o.location) != Some(gallery) {
+        if w.get(half).and_then(|o| o.location) != Some(gallery) {
             return Err("Relay cargo is not at this dock".into());
         }
+    } else if !crate::port::vehicle::rigs_in_bay(w, &view)
+        .iter()
+        .any(|r| r.tv == half)
+    {
+        return Err("Relay cargo is not aboard this carrier".into());
+    }
+    Ok(Freight {
+        gallery,
+        room,
+        slot,
+    })
+}
+fn freight(ctx: &mut Ctx<'_>, load: bool) -> Result<(), String> {
+    let half = object(ctx.args.lhs())?;
+    let Freight {
+        gallery,
+        room,
+        slot,
+    } = may_move(ctx.w, ctx.actor, half, load)?;
+    if load {
         mush_sim::place_interior(ctx, half, room, Some(slot)).map_err(|e| e.to_string())?;
     } else {
-        if !crate::port::vehicle::rigs_in_bay(ctx.w, &view)
-            .iter()
-            .any(|r| r.tv == half)
-        {
-            return Err("Relay cargo is not aboard this carrier".into());
-        }
         mush_sim::unplace(ctx, half, "Relay cargo discharged at dock")
             .map_err(|e| e.to_string())?;
         ctx.w.move_to(half, gallery).map_err(|e| e.to_string())?;
@@ -1116,12 +1192,7 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
         }
         boot(ctx)?;
     }
-    let f = current(ctx.w)
-        .cloned()
-        .ok_or("The lunar relay foundry is unavailable")?;
-    if !ready(ctx.w, &f) {
-        return Err("The lunar relay foundry needs repair".into());
-    }
+    let f = working(ctx.w)?.clone();
     if ctx.switches.has("install") {
         return install_half(ctx, f);
     }
@@ -1129,17 +1200,7 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
         return discover(ctx, f);
     }
     if ctx.switches.has("stock") {
-        if !authorized(ctx.w, ctx.actor, &f) {
-            return Err("Lunar foundry authority and presence required.".into());
-        }
-        // Doc 48 unit PL.2b: the staff's stock is eight of the registry's room too.
-        let limit = installable(ctx.w, &f) as u64;
-        let issued = book(ctx, &f)?.as_ref().map_or(0, Fabrications::issued);
-        if issued.saturating_add(STOCK_BLANKS) > limit {
-            return Err(BLANKS_PAST_LIMIT
-                .replace("{limit}", &limit.to_string())
-                .replace("{issued}", &issued.to_string()));
-        }
+        may_issue_stock(ctx, ctx.actor, &f)?;
         return submit(ctx, "stock", 0);
     }
     if ctx.switches.has("claim") {
@@ -1160,17 +1221,17 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
     ctx.out.info(ctx.actor,format!("Lunar relay foundry #{} at #{}; org:{}; vault {}. Recipe {PACK}/{RECIPE}/{PACK_VERSION} consumes one relay blank and two instrument boards; {PACK}/{BLANK_RECIPE}/{PACK_VERSION} makes the blanks. No installed link is produced.",f.facility.0,f.place.0,f.owner.0,f.vault.0));
     if authorized(ctx.w, ctx.actor, &f) {
         let b = book(ctx, &f)?;
-        let limit = installable(ctx.w, &f);
+        let Counts {
+            stocked,
+            received,
+            issued,
+            fabricated,
+            limit,
+        } = counts(ctx.w, &f, b.as_ref());
         ctx.out.info(
             ctx.actor,
             format!(
-                "Original blank stock issued: {}; blanks received: {}; blanks issued: {} / {limit}; fabrication receipts: {} / {limit}.",
-                b.as_ref().is_some_and(|b| b.stocked),
-                // Doc 48e, production G32: the blanks themselves, not their receipts.
-                b.as_ref()
-                    .map_or(0, |b| b.blanks.values().map(|r| r.qty).sum::<u64>()),
-                b.as_ref().map_or(0, Fabrications::issued),
-                b.as_ref().map_or(0, |b| b.receipts.len())
+                "Original blank stock issued: {stocked}; blanks received: {received}; blanks issued: {issued} / {limit}; fabrication receipts: {fabricated} / {limit}."
             ),
         );
         if let Some(b) = b {
@@ -1582,52 +1643,55 @@ impl mush_core::DetachGate for CargoGate {
     }
 }
 
-/// The Fleet yard fits both actually fabricated halves while the real hull is
-/// docked at Luna. This moves local hardware into mounts; it never creates output.
-pub(crate) fn fit_mobile(
-    ctx: &mut Ctx<'_>,
+/// What a refit fits, and where: the pair of `order` to the hull and the Lunar dock.
+pub(crate) struct Fit {
+    order: u64,
+    operator: OrgId,
+    machines: Machines,
+    registry: mush_sim::relay::RelayRegistry,
+    revision: u64,
+    pair: CanonicalId,
+    node_ids: [CanonicalId; 2],
+    places: [ObjId; 2],
+}
+/// Whether `actor` may fit the pair of `order` to `hull` for `operator`.
+pub(crate) fn may_fit(
+    w: &World,
+    actor: ObjId,
     order: u64,
     hull: ObjId,
     operator: OrgId,
-) -> Result<(), String> {
-    let mut f = current(ctx.w).cloned().ok_or("Foundry missing")?;
-    let mut m = f
-        .machines
-        .get(&order)
-        .cloned()
-        .ok_or("Fabricated pair missing")?;
-    let (_, room) = crate::relay_mobile::capability(ctx.w, hull)
+) -> Result<Fit, String> {
+    let f = current(w).ok_or("Foundry missing")?;
+    let m = f.machines.get(&order).ok_or("Fabricated pair missing")?;
+    let (_, room) = crate::relay_mobile::capability(w, hull)
         .ok_or("A checked capital relay socket is required")?;
-    let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(ctx.w, hull)
-    else {
+    let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(w, hull) else {
         return Err("Refit requires the real Lunar berth".into());
     };
     if map.entry.as_str() != "luna_port"
         || map.presentation != Some(f.place.0)
-        || ctx.w.get(ctx.actor).and_then(|o| o.location) != Some(f.place)
-        || crate::port::voyage::voyage_blocks(ctx.w, hull)
+        || w.get(actor).and_then(|o| o.location) != Some(f.place)
+        || crate::port::voyage::voyage_blocks(w, hull)
         || m.installed.iter().any(Option::is_some)
         || m.halves.iter().any(|h| {
-            !cargo(ctx.w, *h)
-                || !owns(ctx.w, ctx.actor, *h)
-                || ctx.w.get(*h).and_then(|o| o.location) != Some(f.place)
+            !cargo(w, *h)
+                || !owns(w, actor, *h)
+                || w.get(*h).and_then(|o| o.location) != Some(f.place)
         })
-        || !mush_economy::acts_for(ctx.w, ctx.actor, &PrincipalId::Organization(operator))
+        || !mush_economy::acts_for(w, actor, &PrincipalId::Organization(operator))
     {
         return Err("Refit needs both titled, usable halves on the Lunar dock, an idle cruiser and Fleet authority".into());
     }
-    let unit = mush_tactics::module::unit_of(ctx.w, hull).ok_or("Capital structure missing")?;
+    let unit = mush_tactics::module::unit_of(w, hull).ok_or("Capital structure missing")?;
     if ["hull", "power"]
         .into_iter()
         .any(|s| crate::relay_loss::internals(unit, s).is_none_or(|n| n == 0))
     {
         return Err("Repair the cruiser before refitting".into());
     }
-    let mut r = mush_propagation::routing::registry(ctx.w)
-        .cloned()
-        .ok_or("Registry missing")?;
-    r.reconcile(ctx.w)?;
-    mush_sim::relay::check_installer(ctx)?;
+    let r = mush_propagation::routing::registry(w).ok_or("Registry missing")?;
+    r.reconcile(w)?;
     let pair = id(&format!("private_{order:016x}"))?;
     if r.pairs.contains_key(&pair)
         || r.pairs.len() + 1 > mush_sim::relay::MAX_PAIRS
@@ -1640,11 +1704,6 @@ pub(crate) fn fit_mobile(
         .revision
         .checked_add(1)
         .ok_or("Relay revisions exhausted")?;
-    let catalog = crate::builtin_definitions()?;
-    let spec = catalog
-        .units
-        .get(crate::relay_loss::STATION)
-        .ok_or("Station schema missing")?;
     let node_ids = [
         id(&format!("private_{order:016x}_0"))?,
         id(&format!("private_{order:016x}_1"))?,
@@ -1658,13 +1717,43 @@ pub(crate) fn fit_mobile(
     let places = [f.place, room];
     if let Some(nodes) = m.dismounted {
         for (n, mount) in nodes.into_iter().enumerate() {
-            if ctx.w.get(mount).and_then(|o| o.location) != Some(places[n])
-                || !healthy(ctx.w, mount)
-            {
+            if w.get(mount).and_then(|o| o.location) != Some(places[n]) || !healthy(w, mount) {
                 return Err("The original Fleet cradle needs repair".into());
             }
         }
     }
+    Ok(Fit {
+        order,
+        operator,
+        machines: m.clone(),
+        registry: r.clone(),
+        revision,
+        pair,
+        node_ids,
+        places,
+    })
+}
+
+/// The Fleet yard fits both actually fabricated halves while the real hull is
+/// docked at Luna. This moves local hardware into mounts; it never creates output.
+pub(crate) fn fit_mobile(ctx: &mut Ctx<'_>, fit: Fit) -> Result<(), String> {
+    let Fit {
+        order,
+        operator,
+        machines: mut m,
+        registry: mut r,
+        revision,
+        pair,
+        node_ids,
+        places,
+    } = fit;
+    mush_sim::relay::check_installer(ctx)?;
+    let mut f = current(ctx.w).cloned().ok_or("Foundry missing")?;
+    let catalog = crate::builtin_definitions()?;
+    let spec = catalog
+        .units
+        .get(crate::relay_loss::STATION)
+        .ok_or("Station schema missing")?;
     let mut halves = Vec::new();
     for (n, place) in places.into_iter().enumerate() {
         let node_id = node_ids[n].clone();
@@ -1736,33 +1825,39 @@ pub(crate) fn fit_mobile(
     save(ctx, f)
 }
 
-/// Remove at the original yard, retaining the manufactured identities and cradles.
+/// What a removal takes out: the pair of `order`, from its two mounts.
+pub(crate) struct Removal {
+    order: u64,
+    machines: Machines,
+    mounts: [ObjId; 2],
+    registry: mush_sim::relay::RelayRegistry,
+    pair_id: CanonicalId,
+    pair: mush_sim::relay::RelayPair,
+}
+/// Whether `actor` may remove the pair of `order` from `hull`.
 /// Lost hardware cannot be removed and remounted to erase a terminal loss.
-pub(crate) fn remove_mobile(ctx: &mut Ctx<'_>, order: u64, hull: ObjId) -> Result<(), String> {
-    let mut f = current(ctx.w).cloned().ok_or("Foundry absent")?;
-    let mut m = f
-        .machines
-        .get(&order)
-        .cloned()
-        .ok_or("Fabrication absent")?;
+pub(crate) fn may_remove(
+    w: &World,
+    actor: ObjId,
+    order: u64,
+    hull: ObjId,
+) -> Result<Removal, String> {
+    let f = current(w).ok_or("Foundry absent")?;
+    let m = f.machines.get(&order).ok_or("Fabrication absent")?;
     let [Some(a), Some(b)] = m.installed else {
         return Err("Fleet pair is already removed".into());
     };
-    let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(ctx.w, hull)
-    else {
+    let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(w, hull) else {
         return Err("Removal requires the real Lunar berth".into());
     };
     if map.entry.as_str() != "luna_port"
-        || ctx.w.get(ctx.actor).and_then(|o| o.location) != Some(f.place)
-        || crate::port::voyage::voyage_blocks(ctx.w, hull)
+        || w.get(actor).and_then(|o| o.location) != Some(f.place)
+        || crate::port::voyage::voyage_blocks(w, hull)
     {
         return Err("Removal requires an idle cruiser and its commander on the Lunar dock".into());
     }
-    let mut r = mush_propagation::routing::registry(ctx.w)
-        .cloned()
-        .ok_or("Registry absent")?;
-    r.reconcile(ctx.w)?;
-    mush_sim::relay::check_installer(ctx)?;
+    let r = mush_propagation::routing::registry(w).ok_or("Registry absent")?;
+    r.reconcile(w)?;
     let pair_id = id(&format!("private_{order:016x}"))?;
     let pair = r.pairs.get(&pair_id).cloned().ok_or("Fleet pair absent")?;
     if pair.halves.iter().enumerate().any(|(n, h)| {
@@ -1775,6 +1870,28 @@ pub(crate) fn remove_mobile(ctx: &mut Ctx<'_>, order: u64, hull: ObjId) -> Resul
     }) {
         return Err("Lost or inconsistent Fleet hardware cannot be removed for reuse".into());
     }
+    Ok(Removal {
+        order,
+        machines: m.clone(),
+        mounts: [a, b],
+        registry: r.clone(),
+        pair_id,
+        pair,
+    })
+}
+
+/// Remove at the original yard, retaining the manufactured identities and cradles.
+pub(crate) fn remove_mobile(ctx: &mut Ctx<'_>, removal: Removal) -> Result<(), String> {
+    let Removal {
+        order,
+        machines: mut m,
+        mounts,
+        registry: mut r,
+        pair_id,
+        pair,
+    } = removal;
+    mush_sim::relay::check_installer(ctx)?;
+    let mut f = current(ctx.w).cloned().ok_or("Foundry absent")?;
     r.revision = r
         .revision
         .checked_add(1)
@@ -1783,7 +1900,7 @@ pub(crate) fn remove_mobile(ctx: &mut Ctx<'_>, order: u64, hull: ObjId) -> Resul
         mush_core::BehaviorId::new(mush_sim::relay::NODE_BEHAVIOR).map_err(|e| e.to_string())?;
     let half_binding =
         mush_core::BehaviorId::new(mush_sim::relay::HALF_BEHAVIOR).map_err(|e| e.to_string())?;
-    for (n, mount) in [a, b].into_iter().enumerate() {
+    for (n, mount) in mounts.into_iter().enumerate() {
         ctx.w
             .detach_behavior(mount, &node_binding)
             .map_err(|e| e.to_string())?;
@@ -1798,7 +1915,7 @@ pub(crate) fn remove_mobile(ctx: &mut Ctx<'_>, order: u64, hull: ObjId) -> Resul
     r.pairs.remove(&pair_id);
     m.installed = [None, None];
     m.operator = None;
-    m.dismounted = Some([a, b]);
+    m.dismounted = Some(mounts);
     f.machines.insert(order, m);
     mush_sim::relay::install(ctx, r)?;
     save(ctx, f)
