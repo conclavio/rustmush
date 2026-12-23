@@ -21,7 +21,7 @@ function studioSources(): Array<{ name: string; text: string }> {
   return [...models, ...components].map((p) => ({
     name: path.basename(p),
     text: readFileSync(p, "utf8")
-      .replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, "")
+      .replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, " ")
       .replace(/(^|\s)\/\/.*$/gm, "$1"),
   }));
 }
