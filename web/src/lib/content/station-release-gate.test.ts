@@ -182,10 +182,19 @@ describe("station-release-gate", () => {
     expect(healed.walkabilityFixes).toBeGreaterThan(0);
     expect(healed.proseFixes).toBeGreaterThan(0);
     expect(healed.detailFixes).toBeGreaterThan(0);
-    // The market has no short description, and that is the author's to write (B-055).
+    // The market's description is short and it has no short description. Those are the author's to write (B-055).
     const left = healed.reportAfter.findings.filter((f) => f.severity === "error");
     expect(left).toMatchObject([{ code: "DETAIL_READINESS_ERROR", focusId: "room.overlap_shop", autoFixable: false }]);
-    expect(healed.doc).toMatchObject({ entries: { "room.overlap_shop": { def: { short_desc: "", details: {} } } } });
+    expect(healed.doc).toMatchObject({
+      entries: { "room.overlap_shop": { def: { desc: "Tiny.", short_desc: "", details: {} } } },
+    });
+    const proseOf = (report: typeof before) =>
+      report.findings.filter((f) => f.pillar === "prose").map((f) => `${f.code} ${f.autoFixable}`);
+    expect(proseOf(before)).toEqual(["PROSE_LINT_ERROR true", "PROSE_LINT_WARNING false"]);
+    expect(proseOf(healed.reportAfter)).toEqual(["PROSE_LINT_WARNING false"]);
+    const blank = structuredClone(healed.doc) as { entries: Record<string, { def: { desc: string } }> };
+    blank.entries["room.overlap_shop"]!.def.desc = "";
+    expect(proseOf(analyzeStationReleaseGate(blank as unknown as JsonValue, cat))).toEqual(["PROSE_LINT_ERROR false"]);
 
     // The scores are advice: no letter, and only the server's Check says what can go live (B-154).
     expect(healed.summary).toMatch(/advice score \d+% -> \d+%\.$/);

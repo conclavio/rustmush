@@ -2618,8 +2618,6 @@ namespace TacSim.Tests
                 var psSanDoc = TacSimStationProseLinterModel.AutoSanitizeStationProse(dirtyPsDoc, out var psRes);
                 Assert.AreEqual(psSec.Int("roomsTouched", -1), psRes.RoomsTouched);
                 Assert.AreEqual(psSec.Int("termsReplaced", -1), psRes.TermsReplaced);
-                Assert.AreEqual(psSec.Int("stubsFilled", -1), psRes.StubsFilled);
-                Assert.AreEqual(psSec.Int("shortExpanded", -1), psRes.ShortExpanded);
                 Assert.AreEqual(psSec.Int("truncatedCount", -1), psRes.TruncatedCount);
                 Assert.AreEqual(psSec.Int("totalFixes", -1), psRes.TotalFixes);
 

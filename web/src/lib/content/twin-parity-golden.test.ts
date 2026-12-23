@@ -3426,8 +3426,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     const psRes = autoSanitizeStationProse(dirtyProseDoc);
     expect(psRes.roomsTouched).toBe(psSec.roomsTouched);
     expect(psRes.termsReplaced).toBe(psSec.termsReplaced);
-    expect(psRes.stubsFilled).toBe(psSec.stubsFilled);
-    expect(psRes.shortExpanded).toBe(psSec.shortExpanded);
     expect(psRes.truncatedCount).toBe(psSec.truncatedCount);
     expect(psRes.totalFixes).toBe(psSec.totalFixes);
 

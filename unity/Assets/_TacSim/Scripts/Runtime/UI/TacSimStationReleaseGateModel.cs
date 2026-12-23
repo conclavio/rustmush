@@ -380,6 +380,7 @@ namespace TacSim.UI
             }
             if (proseErrCount > 0)
             {
+                TacSimStationProseLinterModel.AutoSanitizeStationProse(doc, out var mendable);
                 findings.Add(new StudioStationReleaseGateFinding
                 {
                     Severity = "error",
@@ -387,18 +388,13 @@ namespace TacSim.UI
                     Code = "PROSE_LINT_ERROR",
                     FocusId = firstProseErrRoom,
                     Count = proseErrCount,
-                    AutoFixable = true,
+                    // An empty description is the author's to write.
+                    AutoFixable = mendable.TotalFixes > 0,
                     Message = $"{proseErrCount} blocking theme prose error(s) (banned terms, empty desc, or byte overflow).",
                 });
             }
             if (proseWarnCount > 0)
             {
-                int shortStubCount = 0;
-                for (int i = 0; i < bp.Rooms.Count; i++)
-                {
-                    string d = (bp.Rooms[i].Desc ?? string.Empty).Trim();
-                    if (d.Length > 0 && d.Length < 24) shortStubCount++;
-                }
                 findings.Add(new StudioStationReleaseGateFinding
                 {
                     Severity = "warning",
@@ -406,7 +402,7 @@ namespace TacSim.UI
                     Code = "PROSE_LINT_WARNING",
                     FocusId = firstProseWarnRoom,
                     Count = proseWarnCount,
-                    AutoFixable = shortStubCount > 0,
+                    AutoFixable = false,
                     Message = $"{proseWarnCount} theme prose style warning(s) across station rooms.",
                 });
             }

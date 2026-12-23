@@ -29,6 +29,7 @@ import { healShipFlightLogistics } from "./ship-logistics-rail-audit";
 import { healSpaceFitPack } from "./space-fit-audit";
 import { healSpaceMountPack } from "./space-mount-ballistics";
 import { healStationDetails } from "./station-detail-audit";
+import { autoSanitizeStationProse } from "./station-prose-linter";
 import { healStationReleaseGateFull } from "./station-release-gate";
 import { healUnitHardpointLoadout } from "./unit-hardpoint-audit";
 import { healUnitReleaseGateFull } from "./unit-release-gate";
@@ -102,6 +103,7 @@ const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
   healQuestPackIntegrity: { domains: ["quest"], run: (doc, f) => healQuestPackIntegrity(doc, LIVE, f.id).doc },
   healStationReleaseGateFull: { domains: ["station"], run: (doc) => healStationReleaseGateFull(doc, LIVE).doc },
   healStationDetails: { domains: ["station"], run: (doc) => healStationDetails(doc).doc },
+  autoSanitizeStationProse: { domains: ["station"], run: (doc) => autoSanitizeStationProse(doc).doc },
   healUnitReleaseGateFull: { domains: ["unit"], run: (doc) => healUnitReleaseGateFull(doc).doc },
   healUnitHardpointLoadout: { domains: ["unit"], run: (doc) => healUnitHardpointLoadout(doc).doc },
   healUnitVulnerabilityIntegrity: { domains: ["unit"], run: (doc) => healUnitVulnerabilityIntegrity(doc).doc },
@@ -298,9 +300,10 @@ const LEFT_ALONE_BY_A_BUTTON: Array<[string, (doc: any) => void]> = [
   // Room prose and details: short, repeated or missing is the author's choice (B-055).
   ["atlas/neighborhood.ceres_freeport.json", (d) => {
     const { def } = d.entries["room.c05_registry"];
+    def.desc = "Tiny.";
     def.short_desc = "";
     def.details = { "lay board": "Chalk.", pigeonholes: "Full of paper notices.", stamps: "Full of paper notices." };
-    d.entries["room.c07_exchange"].def.details = {};
+    Object.assign(d.entries["room.c07_exchange"].def, { desc: "", details: {} });
   }],
   ["atlas/neighborhood.ceres_freeport.json", (d) => {
     d.entries["exit.c05_c16"].def.to = "neighborhood.ceres_freeport.room.c16_authority";
@@ -338,7 +341,7 @@ describe("the healers of the Content Studio (Q-53-21)", () => {
     const modules = import.meta.glob("./*.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
     const names = Object.entries(modules)
       .filter(([file]) => !file.endsWith(".test.ts"))
-      .flatMap(([, source]) => [...source.matchAll(/^export function ((?:heal|normalize)\w+)\(/gm)].map((m) => m[1]!));
+      .flatMap(([, source]) => [...source.matchAll(/^export function ((?:heal|normalize|autoSanitize)\w+)\(/gm)].map((m) => m[1]!));
     const elsewhere = [
       "healWorkspaceStagedPacks",
       // One entry of a pack that a healer above mends whole.

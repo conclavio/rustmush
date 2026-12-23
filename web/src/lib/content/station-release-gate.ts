@@ -433,23 +433,20 @@ export function analyzeStationReleaseGate(
       code: "PROSE_LINT_ERROR",
       focusId: proseErrors[0]!.roomId,
       count: proseErrors.length,
-      autoFixable: true,
+      // An empty description is the author's to write.
+      autoFixable: autoSanitizeStationProse(doc).totalFixes > 0,
       message: `${proseErrors.length} blocking theme prose error(s) (banned terms, empty desc, or byte overflow).`,
     });
   }
   const proseWarnings = proseLint.findings.filter((f) => f.severity === "warning");
   if (proseWarnings.length > 0) {
-    const shortStubCount = bp.rooms.filter((r) => {
-      const d = r.desc.trim();
-      return d.length > 0 && d.length < 24;
-    }).length;
     findings.push({
       severity: "warning",
       pillar: "prose",
       code: "PROSE_LINT_WARNING",
       focusId: proseWarnings[0]!.roomId,
       count: proseWarnings.length,
-      autoFixable: shortStubCount > 0,
+      autoFixable: false,
       message: `${proseWarnings.length} theme prose style warning(s) across station rooms.`,
     });
   }

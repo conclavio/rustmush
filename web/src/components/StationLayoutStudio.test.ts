@@ -766,7 +766,7 @@ describe("StationLayoutStudio component", () => {
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Rebalanced 1 NPC(s)"));
   });
 
-  it("auto-sanitizes banned theme prose cliches and restores 100% prose score in one click", async () => {
+  it("auto-sanitizes banned theme prose cliches in one click and leaves a short description", async () => {
     const doc = makeStationDoc() as {
       entries: Record<string, { def: { desc: string; short_desc: string } }>;
     };
@@ -788,7 +788,8 @@ describe("StationLayoutStudio component", () => {
     );
 
     await rerender({ documentJson: fixedDoc as unknown as JsonValue, catalog: null, rpc: null, onChange });
-    expect(getByRole("button", { name: /Prose 100%/i })).toBeTruthy();
+    expect(fixedDoc.entries["room.c03_arrivals"]!.def.desc).toBe("Customs desk.");
+    expect(getByRole("button", { name: /Prose 94%/i })).toBeTruthy();
   });
 
   it("renders structural resilience choke/bridge drawer and wires a redundant bypass corridor in one click", async () => {
@@ -863,7 +864,7 @@ describe("StationLayoutStudio component", () => {
 
     const onChange = vi.fn();
     const onStatus = vi.fn();
-    const { getByTestId, queryByTestId, rerender } = render(StationLayoutStudio, {
+    const { getByRole, getByTestId, getByText, queryByTestId, rerender } = render(StationLayoutStudio, {
       props: {
         documentJson: doc as unknown as JsonValue,
         catalog: null,
@@ -888,6 +889,11 @@ describe("StationLayoutStudio component", () => {
     expect(getByTestId("station-release-gate-pill").textContent).toContain("0 err");
     expect(getByTestId("station-release-gate-drawer").textContent).toContain("no error found here");
     expect(queryByTestId("station-heal-full-btn")).toBeNull();
+    // Short descriptions are the author's to write, so no button offers to (B-055).
+    expect(healedDoc).toMatchObject({ entries: { "room.orphan_bay": { def: { desc: "Tiny." } } } });
+    await fireEvent.click(getByRole("button", { name: /^Prose \d+%/ }));
+    expect(getByText(/description is very short \(5 chars\)/)).toBeTruthy();
+    expect(queryByTestId("station-prose-sanitize-btn")).toBeNull();
   });
 
   it("renders multi-deck geometry health pill and packs overlapping decks in one click", async () => {

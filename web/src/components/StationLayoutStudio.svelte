@@ -2084,7 +2084,7 @@
           <strong>
             Theme Prose Linter ({proseLint.roomsChecked} rooms, {proseLint.detailsChecked} details · Score {proseLint.proseScore}%)
           </strong>
-          {#if proseLint.findings.length > 0 && documentJson}
+          {#if documentJson && autoSanitizeStationProse(documentJson).totalFixes > 0}
             <button
               type="button"
               class="mini-btn"

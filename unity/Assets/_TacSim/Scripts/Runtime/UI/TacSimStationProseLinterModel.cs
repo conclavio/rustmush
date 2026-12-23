@@ -675,6 +675,10 @@ namespace TacSim.UI
             return current;
         }
 
+        /// <summary>
+        /// Replace the banned clichés and cut a text over its mush-atlas byte limit. An empty or a short
+        /// description is the author's to write.
+        /// </summary>
         public static JsonNode AutoSanitizeStationProse(JsonNode doc, out StudioStationProseSanitizeResult result)
         {
             result = new StudioStationProseSanitizeResult();
@@ -691,38 +695,15 @@ namespace TacSim.UI
                 if (raw == null || !raw.IsObject || !string.Equals(raw.Str("kind", string.Empty), "room", StringComparison.Ordinal) || !raw["def"].IsObject)
                     continue;
                 var def = raw["def"];
-                string roomName = def.Str("name", id).Trim();
-                if (string.IsNullOrEmpty(roomName)) roomName = id;
                 bool touched = false;
 
                 // 1. desc
                 string origDesc = def.ContainsKey("desc") && def["desc"].Kind == JsonKind.String ? def.Str("desc", string.Empty) : string.Empty;
                 string nextDesc = SanitizeProseText(origDesc, out int descRep);
-                if (descRep > 0)
-                {
-                    result.TermsReplaced += descRep;
-                    touched = true;
-                }
-                string trimmedDesc = nextDesc.Trim();
-                if (trimmedDesc.Length == 0)
-                {
-                    nextDesc = $"{roomName} occupies a pressurized bay along the station deck, fitted with deck plates and service conduits.";
-                    result.StubsFilled++;
-                    touched = true;
-                }
-                else if (trimmedDesc.Length < 24)
-                {
-                    nextDesc = $"{trimmedDesc} Deck plates and service conduits line the pressurized bay.";
-                    result.ShortExpanded++;
-                    touched = true;
-                }
+                result.TermsReplaced += descRep;
                 nextDesc = TruncateUtf8Bytes(nextDesc, TacSimStationLayoutModel.MaxAtlasTextBytes, out bool descTrunc);
-                if (descTrunc)
-                {
-                    result.TruncatedCount++;
-                    touched = true;
-                }
-                if (!string.Equals(origDesc, nextDesc, StringComparison.Ordinal) || !def.ContainsKey("desc"))
+                if (descTrunc) result.TruncatedCount++;
+                if (!string.Equals(origDesc, nextDesc, StringComparison.Ordinal))
                 {
                     def["desc"] = JsonNode.FromString(nextDesc);
                     touched = true;
@@ -775,7 +756,7 @@ namespace TacSim.UI
                 if (touched) result.RoomsTouched++;
             }
 
-            result.TotalFixes = result.TermsReplaced + result.StubsFilled + result.ShortExpanded + result.TruncatedCount;
+            result.TotalFixes = result.TermsReplaced + result.TruncatedCount;
             return result.TotalFixes > 0 ? clone : doc;
         }
     }
@@ -784,8 +765,6 @@ namespace TacSim.UI
     {
         public int RoomsTouched;
         public int TermsReplaced;
-        public int StubsFilled;
-        public int ShortExpanded;
         public int TruncatedCount;
         public int TotalFixes;
     }

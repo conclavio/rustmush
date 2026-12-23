@@ -1415,11 +1415,11 @@
   },
   "stationReleaseGateAndFullHealer": {
     "brokenBefore": {
-      "autoFixableCount": 10
+      "autoFixableCount": 9
     },
     "brokenAfter": {
       "layoutSchemaFixes": 8,
-      "totalActions": 22,
+      "totalActions": 21,
       "layoutScoreAfter": 80,
       "errorCountAfter": 2,
       "readinessScoreAfter": 89,
@@ -1427,8 +1427,19 @@
       "readyForReleaseAfter": false,
       "detailFixes": 1,
       "detailScoreAfter": 69,
-      "warningCountAfter": 1
+      "warningCountAfter": 2,
+      "proseFixes": 3,
+      "proseScoreAfter": 94
     }
+  },
+  "stationProseAutoSanitizer": {
+    "roomsTouched": 2,
+    "stubsFilled": "(removed)",
+    "shortExpanded": "(removed)",
+    "totalFixes": 11,
+    "afterProseScore": 80,
+    "afterFindingCount": 2,
+    "r2DescAfter": ""
   },
   "castPackHygieneAndTokenBudget": {
     "beforeHeal": {
@@ -1481,7 +1492,7 @@
           "readyForRelease": false,
           "errorCount": 3,
           "warningCount": 1,
-          "autoFixableCount": 2
+          "autoFixableCount": 1
         },
         {
           "packId": "atlas/neighborhood.dup_b.json",

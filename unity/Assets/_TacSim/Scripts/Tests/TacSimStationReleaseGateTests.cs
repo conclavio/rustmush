@@ -121,14 +121,25 @@ namespace TacSim.Tests
             Assert.Greater(healed.WalkabilityFixes, 0);
             Assert.Greater(healed.ProseFixes, 0);
             Assert.Greater(healed.DetailFixes, 0);
-            // The market has no short description, and that is the author's to write (B-055).
+            // The market's description is short and it has no short description. Those are the author's to write (B-055).
             var left = healed.ReportAfter.Findings.FindAll(f => f.Severity == "error");
             Assert.AreEqual(1, left.Count);
             Assert.AreEqual("DETAIL_READINESS_ERROR room.overlap_shop False", $"{left[0].Code} {left[0].FocusId} {left[0].AutoFixable}");
 
+            var market = healed.Doc["entries"]["room.overlap_shop"]["def"];
+            Assert.AreEqual("Tiny.", market.Str("desc", string.Empty));
+            string ProseOf(StudioStationReleaseGateReport report) => string.Join(", ",
+                report.Findings.Where(f => f.Pillar == "prose").Select(f => $"{f.Code} {f.AutoFixable}"));
+            Assert.AreEqual("PROSE_LINT_ERROR True, PROSE_LINT_WARNING False", ProseOf(before));
+            Assert.AreEqual("PROSE_LINT_WARNING False", ProseOf(healed.ReportAfter));
+
             var second = TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat);
             Assert.IsFalse(second.Healed);
             Assert.AreEqual(0, second.TotalActions);
+
+            market["desc"] = JsonNode.FromString(string.Empty);
+            Assert.AreEqual("PROSE_LINT_ERROR False", ProseOf(TacSimStationReleaseGateModel.AnalyzeReleaseGate(healed.Doc, cat)));
+            Assert.IsFalse(TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat).Healed);
         }
 
         [Test]

@@ -912,8 +912,10 @@ section it does not know. So Heal All leaves these four out.
 A web test runs every healer that a button calls over every shipped file
 (`web/src/lib/content/healers.test.ts`), and over a list of legal but unusual values and misspelled names. Heal
 All finds no change, and no single heal does, but for the pin sync, which moves a pin of one old version.
-The two station buttons that wrote room prose are withdrawn. The full station heal drops a blank detail
-keyword and cuts a text that is too long, and leaves the words to the author.
+The two station buttons that wrote room prose are withdrawn. The full station heal and the prose button leave
+an empty or a short description to the author. They cut a text that is over the server's limit, and they put a
+stock word in place of a banned one, which the server only warns of. The full heal also drops a blank detail
+keyword, and it gives a station that has no room a first one with stock text.
 Some of the audits show no letter, those of stations and the wizard previews among them. Those of units,
 hulls, sensors, guns, fits, mounts, goods and hardware still do.
 
