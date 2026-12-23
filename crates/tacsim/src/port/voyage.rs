@@ -2194,6 +2194,25 @@ pub(crate) fn settled_stores_line(ctx: &Ctx<'_>, view: &HullView<'_>) -> Option<
     )
 }
 
+/// **The places that `via=` takes for `routes`**: those that a listed route calls at before its end.
+pub(crate) fn via_options(w: &World, routes: &[CanonicalId]) -> Vec<CanonicalId> {
+    let pack = w
+        .module_state::<TacsimStore>()
+        .and_then(|store| report_ports(store, w).0);
+    let mut places: Vec<CanonicalId> = pack
+        .into_iter()
+        .flat_map(|pack| {
+            routes
+                .iter()
+                .flat_map(|route| crate::port::passage::waypoints_of(pack, route))
+        })
+        .cloned()
+        .collect();
+    places.sort();
+    places.dedup();
+    places
+}
+
 /// The display names of a plan's intermediate places (the lane's location
 /// labels), joined `, `.
 fn waypoints(w: &World, plan: &PassagePlan) -> Option<String> {

@@ -916,13 +916,22 @@ pub(crate) fn follows(pack: &RulesPack, route: &RouteEntry, plan: &PassagePlan) 
         })
 }
 
+/// The places that a listed route calls at before its destination.
+pub(crate) fn waypoints_of<'p>(
+    pack: &'p RulesPack,
+    route: &CanonicalId,
+) -> impl Iterator<Item = &'p CanonicalId> {
+    let legs = match pack.entry(route) {
+        Some(PackEntry::Route(entry)) => entry.legs.as_slice(),
+        _ => &[],
+    };
+    let waypoints = legs.len().saturating_sub(1);
+    legs.iter().take(waypoints).map(|leg| &leg.to)
+}
+
 /// Whether a listed route calls at `via` before its destination.
 fn calls_at(pack: &RulesPack, route: &CanonicalId, via: &CanonicalId) -> bool {
-    let Some(PackEntry::Route(entry)) = pack.entry(route) else {
-        return false;
-    };
-    let waypoints = entry.legs.len().saturating_sub(1);
-    entry.legs.iter().take(waypoints).any(|leg| &leg.to == via)
+    waypoints_of(pack, route).any(|place| place == via)
 }
 
 /// **Choose a route to a destination** (D-18-47; D-19-13): plan each listed
