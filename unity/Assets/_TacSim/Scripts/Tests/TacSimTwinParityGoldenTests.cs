@@ -7874,7 +7874,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(cfrCodeExp.Str("summary", ""), cfrCode.Summary);
             }
 
-            // Unified Content Studio Release Dossier & Offline Patch Bundle Exporter (engine #111)
+            // Unified Content Studio Release Dossier (engine #111)
             {
                 var urdSec = fx["unifiedReleaseDossierExporter"];
                 Assert.AreEqual(
@@ -7926,7 +7926,6 @@ namespace TacSim.Tests
                 }
                 Assert.AreEqual(urdRExp.Str("summary", ""), urdReady.Summary);
                 Assert.AreEqual(urdRExp.Str("schema", ""), JsonNode.Parse(urdReady.AuditManifestJson).Str("schema", ""));
-                Assert.That(urdReady.OfflineApplyScript, Does.Contain("fnv1a32Hex"));
 
                 var urdBlockedStaged = new List<StagedContentFile>
                 {

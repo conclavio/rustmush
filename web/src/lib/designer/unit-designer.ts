@@ -444,9 +444,9 @@ const SUBMISSIONS_KEY = "mush.unitDesigner.submissions";
 const MAX_SUBMISSIONS = 24;
 
 /**
- * The pull requests sent from this browser that held `path`, newest first. A revision needs the text
- * that the base branch has now, and the designer reads none from the server: these are the texts its
- * author has seen there. Which of them is merged only the server can tell.
+ * The pull requests and bundles sent from this browser that held `path`, newest first. A revision needs
+ * the text that the base branch has now, and the designer reads none from the server: these are the texts
+ * its author has seen there. Which of them is merged only the server can tell.
  */
 export function loadSubmissions(storage: Pick<Storage, "getItem"> | null, path: string): Submission[] {
   try {
@@ -457,7 +457,7 @@ export function loadSubmissions(storage: Pick<Storage, "getItem"> | null, path: 
   }
 }
 
-/** Remember a pull request for {@link loadSubmissions}; storage that refuses is ignored. */
+/** Remember a pull request or a bundle for {@link loadSubmissions}; storage that refuses is ignored. */
 export function saveSubmission(
   storage: Pick<Storage, "getItem" | "setItem"> | null,
   files: ReadonlyArray<{ path: string; content: string }>,

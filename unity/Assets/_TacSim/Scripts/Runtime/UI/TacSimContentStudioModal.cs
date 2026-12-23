@@ -3514,7 +3514,7 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(token))
                     {
                         GUIUtility.systemCopyBuffer = BuildCurrentPrBundleJson(slug, prTitle);
-                        StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. It holds each edited file whole, in the studio's layout, so its diff is larger than the edit. Provide PR token in Field C to submit to {PrBaseUrl}/api/content-studio/pr.";
+                        StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. Save it at the root of a checkout as content-studio-pr-bundle.json, and run there: {TacSimContentPrCoordinator.OfflineApplyCommand}. Or provide PR token in Field C to submit to {PrBaseUrl}/api/content-studio/pr.";
                         RefreshBanner();
                         return;
                     }

@@ -9097,7 +9097,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(cfrCode.summary).toBe(cfrSec.expectedCodeBound.summary);
     }
 
-    // Unified Content Studio Release Dossier & Offline Patch Bundle Exporter (engine #111)
+    // Unified Content Studio Release Dossier (engine #111)
     {
       const urdSec = FIXTURE.unifiedReleaseDossierExporter;
       expect(computeFnv1a32Hex(urdSec.fnvTestInput)).toBe(urdSec.expectedFnvTestHex);
@@ -9135,7 +9135,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(urdReady.files).toEqual(urdSec.expectedReady.files);
       expect(urdReady.summary).toBe(urdSec.expectedReady.summary);
       expect(JSON.parse(urdReady.auditManifestJson).schema).toBe(urdSec.expectedReady.schema);
-      expect(urdReady.offlineApplyScript).toContain("fnv1a32Hex");
 
       const urdBlockedStaged: StagedWorkspaceFile[] = [
         {

@@ -582,6 +582,14 @@ namespace TacSim.UI
             return req;
         }
 
+        /// <summary>What applies a bundle at the root of a checkout. It changes only the edited lines, and it
+        /// stops before it writes when a file there is not the one that the edit started from. The same text
+        /// as web `OFFLINE_APPLY_COMMAND`.</summary>
+        public const string OfflineApplyCommand =
+            "cargo run -q -p mush-net-web --bin apply-content-bundle -- content-studio-pr-bundle.json .";
+
+        /// <summary>A pull request for the time that the service is off. Its files are those of
+        /// <see cref="BuildPrRequestPayload"/>, each with its baseline.</summary>
         public static string BuildOfflineBundleJson(
             ContentWorkspaceChangeSet workspace,
             string branchSlug,
@@ -596,10 +604,6 @@ namespace TacSim.UI
             payload["branch"] = JsonNode.FromString("content-studio/" + (slug.Length > 0 ? slug : "content-studio-edit"));
             payload.RemoveKey("branch_slug");
             payload.RemoveKey("dry_run");
-            // The bundle is applied by hand, with no server to compare a base.
-            var files = payload["files"].AsArray();
-            for (int i = 0; i < files.Count; i++)
-                files[i].RemoveKey("baseline_sha256");
             return payload.ToPrettyJson() + "\n";
         }
 

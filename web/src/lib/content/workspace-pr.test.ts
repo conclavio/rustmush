@@ -1,12 +1,9 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   ContentWorkspace,
-  OFFLINE_TEXT_OF_JS,
+  OFFLINE_APPLY_COMMAND,
   buildOfflinePrBundle,
   buildPreflightPrFilesAsync,
   buildStagedPrFiles,
@@ -21,7 +18,6 @@ import {
   submitContentPr,
   verifyPrFilePayloads,
 } from "./workspace-pr";
-import { buildWorkspaceReleaseDossier } from "./release-dossier";
 
 describe("Content Studio multi-file workspace & PR coordinator", () => {
   it("computes unified line diffs with accurate added/removed counts", () => {
@@ -83,37 +79,30 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(fullRepoPath("crates/mush-pixel/looks/dray.json")).toBe("crates/mush-pixel/looks/dray.json");
   });
 
-  it("53a B-216: both offline scripts keep an old version as the checkout has it", () => {
-    const at = "crates/tacsim/content/lane/floats.json";
-    const shipped = '{ "manifest": { "version": 1, "id": "tacsim.lane.floats" },\n  "entries": { "speed": 10.0 } }\n';
+  it("53a B-044 & B-045: the offline bundle goes to the program that holds it to the checkout", async () => {
     const ws = new ContentWorkspace();
-    const base = JSON.parse(shipped) as JsonValue;
-    const next = { manifest: { version: 2, id: "tacsim.lane.floats" }, entries: { speed: 11 } };
-    ws.stageEdit("tacsim.lane.floats", "lane/floats.json", base, next, 1);
-    ws.setPreserveHistorical("tacsim.lane.floats", true);
-    const { bundleJson, applyScript } = buildOfflinePrBundle(ws.buildPrFiles(), {
+    ws.stageEdit("tacsim.pack.dray", "units/dray.json", { label: "Dray" }, { label: "Dray Mk2" }, 1);
+    ws.setPreserveHistorical("tacsim.pack.dray", true);
+    const files = await buildPreflightPrFilesAsync(ws.list());
+    const { bundleJson, applyScript } = buildOfflinePrBundle(files, {
       branchSlug: "x", title: "x", body: "", baseBranch: "main",
     });
-    const inline = /^node -e "([^"]*)"$/m.exec(applyScript)?.[1] ?? "";
-    // The shell reads these inside double quotes.
-    expect(inline).not.toMatch(/[$`\\]|!/);
-    const { offlineApplyScript } = buildWorkspaceReleaseDossier([ws.get("tacsim.lane.floats")!]);
-    for (const [name, script] of [["bundle.cjs", inline], ["apply.mjs", offlineApplyScript]] as const) {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-offline-"));
-      try {
-        fs.mkdirSync(path.join(dir, path.dirname(at)), { recursive: true });
-        fs.writeFileSync(path.join(dir, at), shipped);
-        fs.writeFileSync(path.join(dir, "content-studio-pr-bundle.json"), bundleJson);
-        fs.writeFileSync(path.join(dir, name), script);
-        execFileSync(process.execPath, [name], { cwd: dir });
-        expect(fs.readFileSync(path.join(dir, at.replace(".json", "-v1.json")), "utf8"), name).toBe(shipped);
-        expect(JSON.parse(fs.readFileSync(path.join(dir, at), "utf8")), name).toEqual(next);
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
-    }
-    const twin = "../../../../unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimReleaseDossierModel.cs";
-    expect(fs.readFileSync(new URL(twin, import.meta.url), "utf8")).toContain(`"${OFFLINE_TEXT_OF_JS}"`);
+    // As /api/content-studio/pr takes them, so the same comparison can refuse a stale one.
+    const bundled = (JSON.parse(bundleJson) as { files: typeof files }).files;
+    expect(bundled).toEqual(files);
+    expect(bundled[0]!.baseline_sha256).toMatch(/^[0-9a-f]{64}$/);
+
+    const steps = applyScript.split("\n").slice(1);
+    expect(steps[1]).toBe(`${OFFLINE_APPLY_COMMAND} &&`);
+    // When the program refuses, no step after it may run.
+    expect(steps.filter((s) => !s.endsWith(" &&"))).toEqual([steps.at(-1)]);
+
+    const [, crate, bin] = /-p (\S+) --bin (\S+) -- /.exec(OFFLINE_APPLY_COMMAND) ?? [];
+    const repoFile = (at: string): string => fs.readFileSync(new URL(`../../../../${at}`, import.meta.url), "utf8");
+    expect(repoFile(`crates/${crate}/src/bin/${bin}.rs`)).toContain("fn main()");
+    expect(repoFile("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimContentPrCoordinator.cs")).toContain(
+      `"${OFFLINE_APPLY_COMMAND}"`,
+    );
   });
 
   it("53a B-225: says that a branch was pushed when no pull request was opened", () => {
