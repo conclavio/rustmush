@@ -9083,16 +9083,8 @@ namespace TacSim.UI
         }
 
         // -------------------------------------------------------------------
-        // Wave OO: Sensor Contacts & Traffic (+contacts, +contact, +order/report, @prop/envelopes)
+        // A report of a sensor contact (+order/report), for the World window
         // -------------------------------------------------------------------
-
-        public static string FormatContactsListCommand() => "+contacts";
-
-        public static string FormatContactInspectCommand(string contactIdPrefix)
-        {
-            string clean = (contactIdPrefix ?? string.Empty).Trim().ToLowerInvariant();
-            return Regex.IsMatch(clean, @"^[0-9a-f]{4,32}$") ? $"+contact {clean}" : string.Empty;
-        }
 
         public static string FormatOrderReportCommand(string recipient, string contactIdPrefix)
         {
@@ -9101,152 +9093,6 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(rcpt) || rcpt.IndexOf('=') >= 0 || !Regex.IsMatch(cid, @"^[0-9a-f]{4,32}$"))
                 return string.Empty;
             return $"+order/report {rcpt}={cid}";
-        }
-
-        public static string FormatPropEnvelopesCommand(string subject = "me")
-        {
-            string subj = CleanSingleLineToken(string.IsNullOrWhiteSpace(subject) ? "me" : subject, 64);
-            if (string.IsNullOrEmpty(subj) || subj.IndexOf('=') >= 0) return string.Empty;
-            return $"@prop/envelopes {subj}";
-        }
-
-        private static readonly Regex RxSensorContactRow = new Regex(
-            @"^([0-9a-f]{8,16})\s+gen\s+(\d+)\s+rev\s+(\d+)\s+(held|lost)\s+(\d+s|stale)\s+(\S+)\s+(.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxPropEnvelopeRow = new Regex(
-            @"^#(\d+)\s+rev\s+(\d+)\s+([A-Za-z]+)(?:\s+hops\s+(\d+/\d+))?\s+age\s+(\d+s|stale)\s+from\s+(.+?)(?:\s{2,}""(.*)"")?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        /// <summary>
-        /// The server's own words of a `@prop/envelopes` row, without the order it quotes; null for any other
-        /// line. The payload is the issuer's words, and the tab logs feed every parser.
-        /// </summary>
-        public static string EnvelopeRowWithoutPayload(string plainLine)
-        {
-            string row = (plainLine ?? string.Empty).Trim();
-            var m = RxPropEnvelopeRow.Match(row);
-            if (!m.Success) return null;
-            return m.Groups[7].Success ? row.Substring(0, m.Groups[6].Index + m.Groups[6].Length) : row;
-        }
-
-        private static readonly Regex RxPropOlderHidden = new Regex(
-            @"^(\d+)\s+older record\(s\)\s+not shown\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxContactsTrafficNotice = new Regex(
-            @"^(?:You hold no contacts\.|\d+\s+contact\(s\):|No such contact\.|No such traffic\.|Propagation is not available on this server\.|Queued revision \d+ to .+ as envelope #\d+\.|Acknowledgement queued as envelope #\d+\.|You cannot send yourself an order\.)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        public static ParsedContactsAndTrafficDesk ParseContactsAndTrafficLines(IEnumerable<string> lines)
-        {
-            var desk = new ParsedContactsAndTrafficDesk();
-            if (lines == null) return desk;
-
-            var contactMap = new Dictionary<string, ParsedSensorContactRow>(StringComparer.OrdinalIgnoreCase);
-            var contactOrder = new List<string>();
-            var envMap = new Dictionary<string, ParsedPropEnvelopeRow>(StringComparer.Ordinal);
-            var envOrder = new List<string>();
-
-            foreach (string rawLine in lines)
-            {
-                if (string.IsNullOrWhiteSpace(rawLine)) continue;
-                string stripped = TacSimEconomyPanels.StripRichTags(rawLine);
-                string[] sublines = stripped.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int si = 0; si < sublines.Length; si++)
-                {
-                    string s = sublines[si].Trim();
-                    if (string.IsNullOrEmpty(s)) continue;
-
-                    if (string.Equals(s, "You hold no contacts.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        contactMap.Clear();
-                        contactOrder.Clear();
-                        desk.ContactsEmpty = true;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    if (Regex.IsMatch(s, @"^\d+\s+contact\(s\):$", RegexOptions.IgnoreCase))
-                    {
-                        contactMap.Clear();
-                        contactOrder.Clear();
-                        desk.ContactsEmpty = false;
-                        continue;
-                    }
-
-                    var mCt = RxSensorContactRow.Match(s);
-                    if (mCt.Success)
-                    {
-                        desk.ContactsEmpty = false;
-                        string id = mCt.Groups[1].Value.ToLowerInvariant();
-                        int.TryParse(mCt.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gen);
-                        int.TryParse(mCt.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rev);
-                        if (!contactMap.ContainsKey(id)) contactOrder.Add(id);
-                        contactMap[id] = new ParsedSensorContactRow
-                        {
-                            Id = id,
-                            Generation = gen,
-                            Revision = rev,
-                            State = string.Equals(mCt.Groups[4].Value, "held", StringComparison.OrdinalIgnoreCase) ? "held" : "lost",
-                            Age = mCt.Groups[5].Value,
-                            Band = mCt.Groups[6].Value,
-                            Source = mCt.Groups[7].Value.Trim(),
-                            InspectCommand = $"+contact {id}"
-                        };
-                        continue;
-                    }
-
-                    if (string.Equals(s, "No such traffic.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        envMap.Clear();
-                        envOrder.Clear();
-                        desk.EnvelopesEmpty = true;
-                        desk.OlderEnvelopesHidden = 0;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    var mEnv = RxPropEnvelopeRow.Match(s);
-                    if (mEnv.Success)
-                    {
-                        desk.EnvelopesEmpty = false;
-                        string id = mEnv.Groups[1].Value;
-                        string state = mEnv.Groups[3].Value;
-                        int.TryParse(mEnv.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rev);
-                        if (!envMap.ContainsKey(id)) envOrder.Add(id);
-                        envMap[id] = new ParsedPropEnvelopeRow
-                        {
-                            Id = id,
-                            Revision = rev,
-                            State = state,
-                            HopsText = mEnv.Groups[4].Success ? mEnv.Groups[4].Value : string.Empty,
-                            Age = mEnv.Groups[5].Value,
-                            From = mEnv.Groups[6].Value.Trim(),
-                            Payload = mEnv.Groups[7].Success ? mEnv.Groups[7].Value : string.Empty,
-                            AckCommand = string.Equals(state, "Delivered", StringComparison.OrdinalIgnoreCase) ? $"+orders/ack {id}" : string.Empty
-                        };
-                        continue;
-                    }
-
-                    var mOld = RxPropOlderHidden.Match(s);
-                    if (mOld.Success)
-                    {
-                        int.TryParse(mOld.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int hidden);
-                        desk.OlderEnvelopesHidden = hidden;
-                        continue;
-                    }
-
-                    if (RxContactsTrafficNotice.IsMatch(s)) desk.LatestNotice = s;
-                }
-            }
-
-            for (int i = 0; i < contactOrder.Count; i++) desk.Contacts.Add(contactMap[contactOrder[i]]);
-            for (int i = 0; i < envOrder.Count; i++) desk.Envelopes.Add(envMap[envOrder[i]]);
-
-            desk.HasData = desk.Contacts.Count > 0 ||
-                           desk.ContactsEmpty ||
-                           desk.Envelopes.Count > 0 ||
-                           desk.EnvelopesEmpty ||
-                           !string.IsNullOrEmpty(desk.LatestNotice);
-            return desk;
         }
 
         // -------------------------------------------------------------------
@@ -21952,41 +21798,6 @@ namespace TacSim.UI
         public List<string> DraftNames { get; } = new List<string>();
         public List<ParsedMindCheckReport> CheckReports { get; } = new List<ParsedMindCheckReport>();
         public List<ParsedMindProvingRun> ProvingRuns { get; } = new List<ParsedMindProvingRun>();
-    }
-
-    public sealed class ParsedSensorContactRow
-    {
-        public string Id = string.Empty;
-        public int Generation;
-        public int Revision;
-        public string State = string.Empty;
-        public string Age = string.Empty;
-        public string Band = string.Empty;
-        public string Source = string.Empty;
-        public string InspectCommand = string.Empty;
-    }
-
-    public sealed class ParsedPropEnvelopeRow
-    {
-        public string Id = string.Empty;
-        public int Revision;
-        public string State = string.Empty;
-        public string HopsText = string.Empty;
-        public string Age = string.Empty;
-        public string From = string.Empty;
-        public string Payload = string.Empty;
-        public string AckCommand = string.Empty;
-    }
-
-    public sealed class ParsedContactsAndTrafficDesk
-    {
-        public bool HasData;
-        public bool ContactsEmpty;
-        public bool EnvelopesEmpty;
-        public int OlderEnvelopesHidden;
-        public string LatestNotice = string.Empty;
-        public List<ParsedSensorContactRow> Contacts { get; } = new List<ParsedSensorContactRow>();
-        public List<ParsedPropEnvelopeRow> Envelopes { get; } = new List<ParsedPropEnvelopeRow>();
     }
 
     public sealed class ParsedFormationQualification

@@ -1,0 +1,659 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.UI;
+using UnityEngine;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace TacSim.Tests
+{
+    /// <summary>
+    /// The World and the Squad window on the feeds (doc 53c unit CL.40a), in a whole client that talks to the recorded
+    /// server. A moved desk asks for its sections once when it opens and sends no command. The commands that still go out
+    /// are those of desks that wait for their own units.
+    /// </summary>
+    public sealed partial class TacSimPortFeedTests
+    {
+        private GameObject _root;
+        private TacSimGameCoordinator _coord;
+        private List<string> _sent;
+
+        private TacSimSceneAndIntelModal World => _coord.Hud.SceneIntelModal;
+        private TacSimSocialAndMailModal Squad => _coord.Hud.SocialModal;
+
+        /// <summary>What a request gets beside the sample files of every section.</summary>
+        private void OpenClient()
+        {
+            Time.unscaledTime += 60f;
+            _server.Frames["port.network faction"] = Sample("port_network_faction.json");
+            _server.Frames["port.operations ticket_id"] = Sample("port_operations_ticket.json");
+            _server.Frames["scenes"] = JsonNode.Parse("null");
+            // These three feeds have no sample file. The keys are those of `mush-npc`, `mush-propagation` and `mush-scenes`.
+            _server.Frames["intel"] = JsonNode.Parse(@"{""count"":2,""records"":[
+                {""subject"":""Dante"",""kind"":""arrival"",""room"":""Exchange Hall"",""detail"":""arrived from West Airlock"",""provenance"":""Maren"",""ts"":10,""for"":""Free Traders""},
+                {""subject"":""Rook"",""kind"":""speech"",""room"":""The Bar"",""detail"":""spoke of <b>ore</b> +core/accept #99"",""provenance"":""Dockhand"",""ts"":5,""for"":null}]}");
+            _server.Frames["tactics.contacts"] = JsonNode.Parse(@"{""schema"":{""id"":""tactics.contacts"",""version"":1},""truncated"":false,""rows"":[
+                {""id"":""a1b2c3d4e5f6"",""gen"":2,""rev"":7,""state"":""held"",""age"":""12s"",""band"":""radar"",""source"":""local"",""prefill"":""+contact a1b2c3d4e5f6""},
+                {""id"":""998877665544"",""gen"":1,""rev"":3,""state"":""lost"",""age"":""stale"",""band"":""-"",""source"":""reported, 45s old"",""prefill"":""+contact 998877665544""}]}");
+
+            _root = new GameObject("FeedWindowsRoot");
+            _coord = _root.AddComponent<TacSimGameCoordinator>();
+            typeof(TacSimGameCoordinator).GetField("_ws", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(_coord, _server.Client);
+            _coord.EnsureSubsystems();
+            _coord.Hud.ShowLoginOverlay(false);
+            _sent = new List<string>();
+            _coord.OnCommandDispatched += _sent.Add;
+            _server.Pass(AnsweredMs);
+            _server.Asked.Clear();
+        }
+
+        [TearDown]
+        public void CloseClient()
+        {
+            if (_root != null) Object.DestroyImmediate(_root);
+            _root = null;
+        }
+
+        private void Open(SceneIntelTab tab)
+        {
+            World.SetOpen(true);
+            World.SelectTab(tab);
+            _sent.Clear();
+            _server.Pass(AnsweredMs);
+            _server.Asked.Clear();
+        }
+
+        private void Open(SocialModalTab tab)
+        {
+            Squad.SetOpen(true, tab);
+            _sent.Clear();
+            _server.Pass(AnsweredMs);
+            _server.Asked.Clear();
+        }
+
+        private void Press(string label) =>
+            _coord.Hud.GetComponentsInChildren<Button>(true).First(b => b.gameObject.activeInHierarchy && Label(b) == label).onClick.Invoke();
+
+        private static string Label(Component button) => button.GetComponentInChildren<Text>(true)?.text;
+
+        /// <summary>A line that the server prints, as an answer to a command.</summary>
+        private void Say(string line) => _server.Deliver("sys", Line(line));
+
+        private static string Line(string text)
+        {
+            var spans = JsonNode.NewArray();
+            spans.Add(RecordedPortServer.Object(("text", JsonNode.FromString(text))));
+            return spans.ToJson();
+        }
+
+        private JsonNode Row(string feed, string section, int index) => _server.Frames[feed][section]["rows"][index];
+
+        // ---- Opening ----------------------------------------------------------------------------------------
+
+        [TestCase(SceneIntelTab.RpScene, "", "scenes {}")]
+        [TestCase(SceneIntelTab.SignalContacts, "", "tactics.contacts {}")]
+        [TestCase(SceneIntelTab.FactionsClocks, "", @"port.network {""sections"":[""factions"",""my_memberships"",""regions"",""stances""]}")]
+        [TestCase(SceneIntelTab.TerritoryChronicle, "+operation", @"port.network {""sections"":[""regions""]}")]
+        [TestCase(SceneIntelTab.RecordTickets, "+enduser", @"port.finance {""sections"":[""obligations""]}|port.operations {""include_closed_tickets"":true,""sections"":[""tickets""]}")]
+        [TestCase(SceneIntelTab.NpcIntel, "", "intel {}")]
+        public void AWorldTabAsksOnceWhenItOpens_AndSendsNoCommand(SceneIntelTab tab, string stillText, string asks)
+        {
+            OpenClient();
+            World.SelectTab(tab);
+            World.SetOpen(true);
+            _server.Pass(60_000);
+            CollectionAssert.AreEqual(asks.Split('|'), _server.Asked);
+            Assert.AreEqual(stillText, string.Join("|", _sent));
+
+            World.SetOpen(false);
+            _server.Asked.Clear();
+            Feeds.Refresh("port.network", "factions", "my_memberships", "regions", "stances");
+            Feeds.Refresh("port.finance", "obligations");
+            Feeds.Refresh("port.operations", "tickets");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.IsEmpty(_server.Asked, "a window that closed asks for nothing");
+        }
+
+        [TestCase(SocialModalTab.QuartersRelay, "+home|+stations", @"port.network {""sections"":[""relays""]}")]
+        [TestCase(SocialModalTab.SeatsOrders, "+seat/list", @"port.network {""include_terminal_envelopes"":true,""sections"":[""envelopes""]}")]
+        public void ASquadTabAsksOnceWhenItOpens_AndSendsNoCommand(SocialModalTab tab, string stillText, string ask)
+        {
+            OpenClient();
+            Squad.SetOpen(true, tab);
+            _server.Pass(60_000);
+            CollectionAssert.AreEqual(new[] { ask }, _server.Asked);
+            Assert.AreEqual(stillText, string.Join("|", _sent));
+
+            Squad.SetOpen(false);
+            Feeds.Refresh("port.network", "relays", "envelopes");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(1, _server.Asked.Count, "a window that closed asks for nothing");
+        }
+
+        [Test]
+        public void AHintAsksForWhatIsOnTheScreenAlone()
+        {
+            OpenClient();
+            Open(SceneIntelTab.TerritoryChronicle);
+            _server.Change("port.network/regions", "port.network/factions", "port.operations/tickets");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { @"port.network {""sections"":[""regions""]}" }, _server.Asked);
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void NoAnswerAndARefusalAreNoEmptyList()
+        {
+            OpenClient();
+            _server.Silent = true;
+            World.SetOpen(true);
+            World.SelectTab(SceneIntelTab.TerritoryChronicle);
+            StringAssert.Contains("Loading...", World.TerritorySnapshot);
+            _server.Pass(GatherMs + 2 * AnswerMs);
+            Assert.AreEqual("<i>No answer from the game.</i>", World.TerritorySnapshot);
+
+            _server.Silent = false;
+            _server.Refusal = TooFast;
+            foreach (SceneIntelTab tab in new[] { SceneIntelTab.SignalContacts, SceneIntelTab.RecordTickets, SceneIntelTab.NpcIntel, SceneIntelTab.FactionsClocks })
+            {
+                World.SelectTab(tab);
+                _server.Pass(AnsweredMs);
+                string shown = string.Join("\n", _coord.Hud.GetComponentsInChildren<Text>(true).Where(t => t.gameObject.activeInHierarchy).Select(t => t.text));
+                StringAssert.Contains(TooFast, shown, tab.ToString());
+                foreach (string empty in new[] { "No propagation contacts", "You owe no fine", "No support tickets", "You have no intel", "No public factions" })
+                    StringAssert.DoesNotContain(empty, shown, tab.ToString());
+            }
+            CollectionAssert.IsEmpty(_sent.Except(new[] { "+operation", "+enduser" }));
+        }
+
+        // ---- Factions and territory -------------------------------------------------------------------------
+
+        [Test]
+        public void TheFactionsShowEveryRow_AndTheDossierWhatTheCommandPrints()
+        {
+            OpenClient();
+            Open(SceneIntelTab.FactionsClocks);
+            Assert.AreEqual(15, World.VisibleFactionRowCount);
+            StringAssert.Contains("<b>Dock Guild</b> <color=#66EEAA>[Agent]</color>", World.FactionRowSnapshot(0));
+            StringAssert.Contains("Neutral (+6)", World.FactionRowSnapshot(0));
+            StringAssert.Contains("Neutral (+0)", World.FactionRowSnapshot(1));
+
+            World.ClickFactionRowForTests(0);
+            StringAssert.Contains("Loading...", World.FactionDossierSnapshot);
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { @"port.network {""faction"":""Dock Guild"",""sections"":[""factions""]}" }, _server.Asked);
+            CollectionAssert.IsEmpty(_sent);
+            CollectionAssert.AreEqual(new[]
+            {
+                "<color=#66EECC><b>DOCK GUILD — DOSSIER</b></color>",
+                "Dock Guild  (also known as guild)",
+                "The crews of the crater berths.",
+                "Contracted to Freeport.",
+                "Known members (1):",
+                "  Captain, Agent [level 2]",
+                "Voice of the faction: Old Marrow",
+                "Resource: influence.docks = 4",
+                "Your membership: level 2, Agent",
+                "Stance toward Night Lines: hostile.",
+                "<color=#FFCC66><b>RECENT STANDING RECEIPTS:</b></color>",
+                "  <color=#66EEAA><b>+6</b></color> A haul delivered. <color=#88AABB>[haul:4001]</color>"
+            }, World.FactionDossierSnapshot.Split('\n'));
+        }
+
+        [Test]
+        public void TheDossierNamesNothingThatIsNotForThePlayer_AndSaysUnknownForWhatIsMissing()
+        {
+            OpenClient();
+            var faction = _server.Frames["port.network faction"]["factions"]["rows"][0];
+            faction["voices"] = JsonNode.Null;
+            faction["resources"] = JsonNode.Null;
+            faction["members"]["rows"][0]["level"] = JsonNode.Null;
+            faction["standing"]["receipts"]["rows"][0]["is_voided"] = JsonNode.FromBool(true);
+            Open(SceneIntelTab.FactionsClocks);
+            World.ClickFactionRowForTests(0);
+            _server.Pass(AnsweredMs);
+            string dossier = World.FactionDossierSnapshot;
+            StringAssert.Contains("\n  Captain, Agent\n", dossier);
+            StringAssert.Contains("(voided)", dossier);
+            foreach (string word in new[] { "Voice", "Resource", TacSimFeedWords.Unknown }) StringAssert.DoesNotContain(word, dossier);
+
+            foreach (string key in new[] { "voices", "resources", "members" }) faction.RemoveKey(key);
+            faction["standing"]["receipts"]["rows"][0].RemoveKey("delta");
+            Row("port.network", "factions", 1).RemoveKey("is_member");
+            Row("port.network", "factions", 1)["standing"] = JsonNode.Null;
+            Press("REFRESH");
+            _server.Pass(AnsweredMs);
+            dossier = World.FactionDossierSnapshot;
+            foreach (string line in new[] { "Voice of the faction: unknown", "Resource: unknown", "Known members: unknown", "<b>unknown</b></color> A haul" })
+                StringAssert.Contains(line, dossier);
+            StringAssert.Contains("[Member: unknown]", World.FactionRowSnapshot(1));
+            StringAssert.Contains("Standing unknown", World.FactionRowSnapshot(1));
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void AFactionsHoldingsComeFromTheRegions_AndAMutualStanceIsSaidOnce()
+        {
+            OpenClient();
+            var stances = _server.Frames["port.network"]["stances"]["rows"];
+            var back = stances[0].Clone();
+            back["from"] = stances[0]["to"].Clone();
+            back["to"] = stances[0]["from"].Clone();
+            stances.Add(back);
+            _server.Frames["port.network faction"]["factions"]["rows"][0]["name"] = JsonNode.FromString("Freeport");
+            Open(SceneIntelTab.FactionsClocks);
+            World.ClickFactionRowForTests(7);
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("\nHolds Ceres station (de jure).\nHolds Ceres station (de facto).\n", World.FactionDossierSnapshot);
+            StringAssert.DoesNotContain("Stance", World.FactionDossierSnapshot);
+
+            _server.Frames["port.network faction"] = Sample("port_network_faction.json");
+            World.ClickFactionRowForTests(0);
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("Stance toward Night Lines: hostile (mutual).", World.FactionDossierSnapshot);
+            StringAssert.DoesNotContain("stands", World.FactionDossierSnapshot);
+        }
+
+        [Test]
+        public void TheTerritoryShowsWhoHoldsIt_AndWhereItLies()
+        {
+            OpenClient();
+            Row("port.network", "regions", 3)["control"] = JsonNode.NewArray();
+            Open(SceneIntelTab.TerritoryChronicle);
+            string shown = World.TerritorySnapshot;
+            StringAssert.Contains("<b>Ceres station</b> — Freeport (de jure since January 1, 0); Freeport (de facto since January 1, 0);", shown);
+            StringAssert.Contains("neighborhood OOC Area, 120 m × 90 m at (20, 20)", shown);
+            StringAssert.Contains("Belt Carriers' Cooperative (de facto since January 1, 0) <color=#FFAA55><b>[CONTESTED: Republic]</b></color>", shown);
+            StringAssert.Contains("<b>Phobos and Stickney Yards</b> — <color=#889EB2>Unclaimed</color>", shown);
+            Assert.AreEqual(1, shown.Split('×').Length - 1, "a region that is on no map says no place");
+
+            Row("port.network", "regions", 3).RemoveKey("control");
+            Row("port.network", "regions", 3).RemoveKey("footprint");
+            Row("port.network", "regions", 2)["control"][1].RemoveKey("contested_by");
+            _server.Frames["port.network"]["regions"]["truncated"] = JsonNode.FromBool(true);
+            Press("REFRESH");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("<b>Phobos and Stickney Yards</b> — unknown\n   Its place on the map: unknown", World.TerritorySnapshot);
+            StringAssert.Contains("Cooperative (de facto since January 1, 0) [Contested: unknown]", World.TerritorySnapshot);
+            StringAssert.Contains("This list has 4 rows. The game sent the first 4.", World.TerritorySnapshot);
+        }
+
+        // ---- Fines ------------------------------------------------------------------------------------------
+
+        /// <summary>A debt of the player's own, as `port.finance` sends one.</summary>
+        private JsonNode Debt(int id, string cause, bool canPay)
+        {
+            var debt = Sample("port_finance.json")["obligations"]["rows"][0].Clone();
+            debt["id"] = JsonNode.FromLong(id);
+            debt["cause"] = JsonNode.FromString(cause);
+            debt["amount_text"] = JsonNode.FromString("500.00cr");
+            debt["can_pay"] = JsonNode.FromBool(canPay);
+            debt["pay_blocked_text"] = canPay ? JsonNode.Null : JsonNode.FromString("Your account is <b>short</b> of 500.00cr.");
+            return debt;
+        }
+
+        [Test]
+        public void AFineIsPaidOnTheSecondPress_ByItsNumber_AndTheServersReasonShowsWhenItCannotBe()
+        {
+            OpenClient();
+            var debts = _server.Frames["port.finance"]["obligations"]["rows"];
+            debts.Add(Debt(44, "charge", canPay: true));
+            debts.Add(Debt(45, "fine", canPay: false));
+            var orgs = Debt(46, "charge", canPay: true);
+            orgs["is_personal"] = JsonNode.FromBool(false);
+            debts.Add(orgs);
+            var due = Debt(47, "charge", canPay: true);
+            due["role"] = JsonNode.FromString("creditor");
+            debts.Add(due);
+            Open(SceneIntelTab.RecordTickets);
+
+            var shown = _coord.Hud.GetComponentsInChildren<Button>(true)
+                .Where(b => b.gameObject.activeInHierarchy && Label(b).StartsWith("PAY ", StringComparison.Ordinal)).ToList();
+            CollectionAssert.AreEqual(new[]
+            {
+                "PAY CHARGE #44 (500.00cr)",
+                "PAY FINE #45 (500.00cr) — <color=#FFCC66>Your account is ‹b›short‹/b› of 500.00cr.</color>"
+            }, shown.Select(Label));
+            CollectionAssert.AreEqual(new[] { true, false }, shown.Select(b => b.interactable));
+
+            Press("PAY CHARGE #44 (500.00cr)");
+            CollectionAssert.IsEmpty(_sent);
+            // The desk is drawn again while the press waits.
+            _server.Change("port.finance/obligations");
+            _server.Pass(AnsweredMs);
+            Press("CONFIRM PAY #44 (500.00cr)");
+            CollectionAssert.AreEqual(new[] { "+debts/pay #44" }, _sent);
+            _server.Asked.Clear();
+            _server.Frames["port.finance"]["obligations"] = Sample("port_finance.json")["obligations"];
+            Say("You pay 500.00cr.");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("You pay 500.00cr.", World.AnswerSnapshot);
+            CollectionAssert.AreEqual(new[] { @"port.finance {""sections"":[""obligations""]}" }, _server.Asked);
+            Assert.IsNull(World.PayFirstFineButtonForTests);
+            Assert.IsTrue(_coord.Hud.GetComponentsInChildren<Text>(true).Any(t => t.gameObject.activeInHierarchy && t.text == "You owe no fine and no charge."));
+        }
+
+        [Test]
+        public void NothingInTheRecordMakesAButton()
+        {
+            OpenClient();
+            Open(SceneIntelTab.RecordTickets);
+            Press("READ RECORD");
+            Say("Restrictions in force:\n  Martian Republic: trade refused. It lifts on paying fine #44.");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("fine #44", World.RecordSummarySnapshot);
+            Assert.IsNull(World.PayFirstFineButtonForTests);
+        }
+
+        // ---- Tickets ----------------------------------------------------------------------------------------
+
+        [Test]
+        public void APlayerReadsTheirOwnRequestAfterStaffHaveReplied_AndAnswers()
+        {
+            OpenClient();
+            var comments = _server.Frames["port.operations ticket_id"]["tickets"]["rows"][0]["comments"]["rows"];
+            comments[1]["at_utc"] = JsonNode.FromLong(5122 - 120);
+            comments.Add(comments[0].Clone());
+            comments[2]["text"] = JsonNode.FromString("To buy: +core/accept #99");
+            comments[2]["at_utc"] = JsonNode.FromLong(5122 - 7200);
+            Open(SceneIntelTab.RecordTickets);
+            Assert.AreEqual(1, World.VisibleTicketRowCount);
+            Assert.AreEqual("Select a support ticket on the left to inspect its comment trail.", World.TicketDetailSnapshot);
+
+            World.ClickTicketRowForTests(0);
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { @"port.operations {""ticket_id"":1,""sections"":[""tickets""]}" }, _server.Asked);
+            CollectionAssert.AreEqual(new[]
+            {
+                "<color=#66EECC><b>TICKET #1 [REQ]</b></color> — <b>Rig lamp</b>",
+                "Status: <b>Open</b> · Opener: Digger · Assignee: (none)",
+                "• <b>Digger</b> (30s ago): The mast lamp is out.",
+                "• <b>Digger</b> (2h ago): To buy: +core/accept #99",
+                "• <b>God</b> (2m ago): Swap it at the Ceres yard."
+            }, World.TicketDetailSnapshot.Split('\n'));
+            Assert.AreEqual(0, _coord.Hud.VisibleChatOfferCommandsForTests.Count);
+
+            _server.Asked.Clear();
+            World.ReplyToTicketForTests("Thank you");
+            CollectionAssert.AreEqual(new[] { "+job/comment #1=Thank you" }, _sent);
+            Say("Job 1 is closed.");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("Job 1 is closed.", World.AnswerSnapshot);
+            Assert.AreEqual(2, _server.Asked.Count, "the list and the thread");
+        }
+
+        [Test]
+        public void ATicketThatIsNotThePlayersHasNoThreadAndNoReply()
+        {
+            OpenClient();
+            Open(SceneIntelTab.RecordTickets);
+            _server.Frames["port.operations ticket_id"]["tickets"] = JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}");
+            World.ClickTicketRowForTests(0);
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual("There is no such ticket of yours.", World.TicketDetailSnapshot);
+            World.ReplyToTicketForTests("Thank you");
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void AFiledRequestShowsInTheListWithoutACommand()
+        {
+            OpenClient();
+            Open(SceneIntelTab.RecordTickets);
+            var fields = _coord.Hud.GetComponentsInChildren<InputField>(true);
+            InputField Box(string hint) => fields.First(f => (f.placeholder as Text)?.text == hint);
+            Box("New request title...").text = "Berth";
+            Box("Describe support request...").text = "Clamps stuck";
+            Press("FILE REQ");
+            CollectionAssert.AreEqual(new[] { "+request Berth=Clamps stuck" }, _sent);
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { @"port.operations {""include_closed_tickets"":true,""sections"":[""tickets""]}" }, _server.Asked);
+        }
+
+        // ---- The scene --------------------------------------------------------------------------------------
+
+        private const string Scene = @"{""id"":42,""title"":""Docking Bay"",""kind"":""timestop"",""mode"":""turn"",""status"":""paused"",""round"":2,""turn"":0,
+            ""current_actor"":{""id"":""#55"",""name"":""Ilse""},""facilitator"":{""id"":""#7"",""name"":""Ann""},""anchor"":{""id"":""#101"",""name"":""Bay 3""},
+            ""participants"":[{""id"":""#55"",""name"":""Ilse""},{""id"":""#7"",""name"":""Ann""}],""observers"":[],""pause_reason"":""server_restart"",
+            ""nudge_after_s"":600,""consent"":{""rewind"":{""agree"":2,""refuse"":1}},""votes"":null}";
+
+        [Test]
+        public void TheSceneShowsWhyItIsPaused_AndTheCounts_ToEverybodyInIt()
+        {
+            OpenClient();
+            _server.Panel("scenes", "keyframe", JsonNode.Parse(Scene));
+            _server.Pass(0);
+            Assert.IsTrue(World.IsSceneBannerVisible, "the banner needs no open window");
+            CollectionAssert.IsEmpty(_server.Asked);
+
+            _server.Frames["scenes"] = JsonNode.Parse(Scene);
+            Open(SceneIntelTab.RpScene);
+            string shown = World.SceneRosterSnapshot;
+            StringAssert.Contains("Paused by a server restart. The facilitator must resume it.", shown);
+            StringAssert.Contains("asked to pass or hold after 10 min on their turn.", shown);
+            StringAssert.EndsWith("  rewind: 2 agree, 1 refuse", shown, "nobody reads who gave which answer");
+
+            _server.Panel("scenes", "keyframe", JsonNode.Parse("null"));
+            _server.Pass(0);
+            Assert.IsNull(World.ActiveScene);
+            Assert.IsFalse(World.IsSceneBannerVisible);
+            StringAssert.StartsWith("Click START TIMESTOP", World.SceneMetaSnapshot);
+        }
+
+        [Test]
+        public void TheFacilitatorSeesWhoGaveWhichConsent()
+        {
+            OpenClient();
+            var scene = JsonNode.Parse(Scene);
+            scene["pause_reason"] = JsonNode.FromString("facilitator");
+            scene["votes"] = JsonNode.Parse(@"[{""who"":{""id"":""#55"",""name"":""Ilse""},""about"":""rewind"",""choice"":""agree"",""round"":2},
+                {""who"":null,""about"":""rewind"",""choice"":""refuse"",""round"":1},{""who"":null,""about"":""end"",""choice"":""agree"",""round"":1}]");
+            _server.Frames["scenes"] = scene;
+            Open(SceneIntelTab.RpScene);
+            StringAssert.StartsWith("Round <b>2</b> · Turn <b>1</b>", World.SceneMetaSnapshot);
+            StringAssert.Contains("Paused by the facilitator.", World.SceneRosterSnapshot);
+            StringAssert.EndsWith("  rewind: 2 agree, 1 refuse\n    Ilse — agree (round 2)\n    Someone — refuse (round 1)", World.SceneRosterSnapshot);
+
+            foreach (string key in new[] { "round", "turn", "pause_reason", "consent" }) scene.RemoveKey(key);
+            Press("REFRESH SCENE");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.IsEmpty(_sent);
+            StringAssert.StartsWith("Round <b>unknown</b> · Turn <b>unknown</b>", World.SceneMetaSnapshot);
+            StringAssert.Contains("Paused. Why is unknown.", World.SceneRosterSnapshot);
+            StringAssert.EndsWith("Consent record: unknown", World.SceneRosterSnapshot);
+        }
+
+        [Test]
+        public void ARefusedTurnShowsInTheWindow_AndASceneThatNobodyAnsweredForIsNotNoScene()
+        {
+            OpenClient();
+            _server.Frames["scenes"] = JsonNode.Parse(Scene);
+            Open(SceneIntelTab.RpScene);
+            Press("NEXT TURN");
+            CollectionAssert.AreEqual(new[] { "+timestop/next" }, _sent);
+            Say("Only the facilitator may do that.");
+            _server.Pass(0);
+            StringAssert.Contains("Only the facilitator may do that.", World.AnswerSnapshot);
+
+            _server.Silent = true;
+            _server.Take("#8");
+            _server.Pass(GatherMs + 2 * AnswerMs);
+            Assert.IsNull(World.ActiveScene, "another character reads nothing of the last one's");
+            Assert.AreEqual("No answer from the game.", World.SceneMetaSnapshot);
+        }
+
+        // ---- Intel and contacts -----------------------------------------------------------------------------
+
+        [Test]
+        public void TheIntelIsNarrowedHere_AndNothingInItMakesAButton()
+        {
+            OpenClient();
+            Open(SceneIntelTab.NpcIntel);
+            StringAssert.Contains("Your intel log — 2 records, newest first:", World.IntelLogSnapshot);
+            StringAssert.Contains("<b>Dante</b> [arrival] in Exchange Hall: arrived from West Airlock <color=#88AABB>(Maren)</color> <color=#66EEAA>[to Free Traders]</color>", World.IntelLogSnapshot);
+            StringAssert.Contains("spoke of ‹b›ore‹/b› +core/accept #99", World.IntelLogSnapshot);
+            Assert.AreEqual(0, _coord.Hud.VisibleChatOfferCommandsForTests.Count);
+
+            World.FilterIntelForTests("dan");
+            StringAssert.Contains("Intel about dan — 1 record, newest first:", World.IntelLogSnapshot);
+            StringAssert.DoesNotContain("Rook", World.IntelLogSnapshot);
+            World.FilterIntelForTests("Kira");
+            Assert.AreEqual("No intel on file about Kira.", World.IntelLogSnapshot);
+            CollectionAssert.IsEmpty(_server.Asked);
+
+            Press("CLEAR MINE");
+            Press("CONFIRM");
+            CollectionAssert.AreEqual(new[] { "+intel/clear" }, _sent);
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { "intel {}" }, _server.Asked);
+        }
+
+        [Test]
+        public void AContactIsReadFromItsRow_AndSharedOnTheSecondPress()
+        {
+            OpenClient();
+            Open(SceneIntelTab.SignalContacts);
+            Assert.AreEqual(2, World.SignalContactCount);
+            Assert.AreEqual(2, World.VisibleContactRowCount);
+            Assert.IsFalse(World.ShareReportButtonForTests.interactable, "no contact is picked");
+
+            World.ClickContactRowForTests(0);
+            StringAssert.Contains("CONTACT a1b2c3d4e5f6", World.ContactDetailSnapshot);
+            StringAssert.Contains("Band: radar · Source: local", World.ContactDetailSnapshot);
+            CollectionAssert.IsEmpty(_sent);
+            CollectionAssert.IsEmpty(_server.Asked);
+
+            World.SetReportRecipientForTests("#55");
+            Press("SHARE REPORT");
+            CollectionAssert.IsEmpty(_sent);
+            Press("CONFIRM SEND");
+            CollectionAssert.AreEqual(new[] { "+order/report #55=a1b2c3d4e5f6" }, _sent);
+            Say("No such contact.");
+            _server.Pass(0);
+            StringAssert.Contains("No such contact.", World.AnswerSnapshot);
+
+            _server.Frames["tactics.contacts"]["rows"] = JsonNode.NewArray();
+            Press("REFRESH");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(0, World.VisibleContactRowCount);
+            Assert.AreEqual("No such contact.", World.ContactDetailSnapshot);
+            Assert.IsFalse(World.ShareReportButtonForTests.interactable);
+        }
+
+        // ---- Orders and the relay board ---------------------------------------------------------------------
+
+        [Test]
+        public void OrdersAndReportsShowAsTheServerSendsThem_AndOnlyTheGateMakesTheButton()
+        {
+            OpenClient();
+            Row("port.network", "envelopes", 0)["player_text"] = JsonNode.FromString("Done. <b>+core/accept #99</b>\n<- #9 rev 1 Delivered");
+            Open(SocialModalTab.SeatsOrders);
+            Assert.AreEqual(3, Squad.VisibleEnvelopeRowCount);
+            Assert.AreEqual("<color=#66EECC><b>Standing Rev 1</b></color> (an unidentified sender): \"Done. ‹b›+core/accept #99‹/b›\n‹- #9 rev 1 Delivered\"", Squad.StandingOrdersSnapshot);
+            Assert.AreEqual("<b>IN #3</b> rev 1 <color=#FFCC66>[Delivered]</color> an unidentified sender: report of contact d1d1d1d1d1d1", Squad.EnvelopeRowSnapshot(1));
+            Assert.AreEqual("<b>OUT #1</b> rev 1 <color=#8EB0CA>[Transmitted]</color> Captain: \"Hold the berth.\"", Squad.EnvelopeRowSnapshot(2));
+            Assert.IsFalse(Squad.EnvelopeAckButtonForTests(2).gameObject.activeSelf, "nobody answers their own order");
+            Assert.AreEqual(0, _coord.Hud.VisibleChatOfferCommandsForTests.Count);
+
+            Assert.IsTrue(Squad.ClickEnvelopeAckForTests(0));
+            CollectionAssert.AreEqual(new[] { "+orders/ack #2" }, _sent);
+            Say("The link is full.");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("The link is full.", Squad.AnswerSnapshot);
+            CollectionAssert.AreEqual(new[] { @"port.network {""include_terminal_envelopes"":true,""sections"":[""envelopes""]}" }, _server.Asked);
+        }
+
+        [Test]
+        public void AnAcknowledgementThatCannotGoSaysWhy_AndOneThatTheServerDidNotTellOfIsOff()
+        {
+            OpenClient();
+            Row("port.network", "envelopes", 0)["can_acknowledge"] = JsonNode.FromBool(false);
+            Row("port.network", "envelopes", 0)["acknowledge_blocked_text"] = JsonNode.FromString("Your allowance is used up.");
+            Row("port.network", "envelopes", 1).RemoveKey("can_acknowledge");
+            Row("port.network", "envelopes", 1).RemoveKey("contact");
+            Open(SocialModalTab.SeatsOrders);
+            Assert.IsFalse(Squad.ClickEnvelopeAckForTests(0));
+            StringAssert.EndsWith("\n<color=#FFCC66>Your allowance is used up.</color>", Squad.EnvelopeRowSnapshot(0));
+            Assert.IsFalse(Squad.ClickEnvelopeAckForTests(1));
+            StringAssert.Contains("report of contact unknown", Squad.EnvelopeRowSnapshot(1));
+            StringAssert.Contains("did not say whether you can", Squad.EnvelopeRowSnapshot(1));
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void AnOrderIsSent_AndTheOrdersAreAskedForAgain()
+        {
+            OpenClient();
+            Open(SocialModalTab.SeatsOrders);
+            Squad.IssueOrderForTests("Phoenix", "Hold orbit");
+            CollectionAssert.AreEqual(new[] { "+order Phoenix=Hold orbit" }, _sent);
+            Say("Queued revision 1 to Phoenix as envelope #4. It is not their order until it arrives.");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("as envelope #4", Squad.AnswerSnapshot);
+            Assert.AreEqual(1, _server.Asked.Count);
+        }
+
+        [Test]
+        public void TheOrdersButtonOfTheContactsOpensTheDeskOfOrders()
+        {
+            OpenClient();
+            Open(SceneIntelTab.SignalContacts);
+            Press("ORDERS");
+            Assert.IsFalse(World.IsOpen);
+            Assert.IsTrue(Squad.IsOpen);
+            Assert.AreEqual(SocialModalTab.SeatsOrders, Squad.ActiveTab);
+            CollectionAssert.AreEqual(new[] { "+seat/list" }, _sent);
+        }
+
+        [Test]
+        public void TheRelayBoardShowsTheTariffAndEachLink()
+        {
+            OpenClient();
+            Open(SocialModalTab.QuartersRelay);
+            string board = Squad.RelayBoardSnapshot;
+            StringAssert.StartsWith("<color=#FFEE88>Retail tariff: Standard 1.00cr / Priority 5.00cr per 128-byte unit per recipient copy.", board);
+            StringAssert.Contains("<b>[THROTTLED]</b></color> <b>luna_ceres</b> live <color=#88BBCC>(class: deferred)</color>\n", board);
+            StringAssert.Contains("<b>luna_mercury</b> live <color=#88BBCC>(class: deferred)</color> · <color=#FF6E7A>takes nothing that you send</color>", board);
+            StringAssert.Contains("Standard admission 60 IC seconds once per operator; Deferred admission 7200, window 0..3600 / 86400, now closed; aging 300; maximum 1024 bytes; rate 8 units/IC second; burst 8 units.", board);
+            StringAssert.Contains("an unpaid berth (IC 292505).", board);
+            StringAssert.DoesNotContain("You speak for", board);
+
+            var relays = _server.Frames["port.network"]["relays"];
+            relays["tariff"]["is_on_sale"] = JsonNode.FromBool(false);
+            relays["representation"] = JsonNode.Parse(@"{""organization_id"":29,""organization_name"":null,""scope_id"":29,""valid"":false,""blocked_text"":""You may not speak for it.""}");
+            relays["pairs"]["rows"][0].RemoveKey("can_use");
+            relays["pairs"]["rows"][0].RemoveKey("service");
+            Feeds.Refresh("port.network", "relays");
+            _server.Pass(AnsweredMs);
+            board = Squad.RelayBoardSnapshot;
+            StringAssert.StartsWith("Exchange charter capitalization pending; paid purchases unavailable.\n", board);
+            StringAssert.Contains("You speak for an organization.\n<color=#FF6E7A>You may not speak for it.</color>", board);
+            StringAssert.Contains("[UNKNOWN]</b></color> <b>luna_ceres</b>", board);
+            StringAssert.Contains("whether you can send on it is unknown", board);
+
+            relays["tariff"] = JsonNode.Null;
+            Feeds.Refresh("port.network", "relays");
+            _server.Pass(AnsweredMs);
+            StringAssert.StartsWith("No paid service composed; operator grants only, no payment charged.", Squad.RelayBoardSnapshot);
+        }
+
+        // ---- What the log shows now --------------------------------------------------------------------------
+
+        [Test]
+        public void ACommandThatAWindowUsedToHideShowsItsAnswerInTheLog()
+        {
+            OpenClient();
+            Open(SceneIntelTab.FactionsClocks);
+            _coord.ExecutePlayerCommand("+factions");
+            Say("Factions:\n  Dock Guild  (4 known members)");
+            _server.Pass(0);
+            StringAssert.Contains("Dock Guild  (4 known members)", _coord.Hud.ChatLogSnapshot);
+            Assert.AreEqual(15, World.VisibleFactionRowCount, "no row comes from what a command prints");
+        }
+    }
+}

@@ -6179,28 +6179,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, hud.SceneIntelModal.ActiveScene.Participants.Count);
                 Assert.AreEqual(1, hud.SceneIntelModal.ActiveScene.Observers.Count);
 
-                // 4. `tactics.contacts` propagation ledger populates clickable rows & dispatches sanitized `+contact <id>`
-                hud.SceneIntelModal.ApplySignalContactsPanel(JsonNode.Parse(@"{
-                    ""schema"": { ""id"": ""tactics.contacts"", ""shape"": ""list"" },
-                    ""truncated"": false,
-                    ""rows"": [
-                        { ""id"": ""C-01"", ""gen"": 2, ""rev"": 4, ""state"": ""live"", ""age"": ""3s"", ""band"": ""thermal"", ""source"": ""own"" },
-                        { ""id"": ""C-02"", ""gen"": 1, ""rev"": 1, ""state"": ""stale"", ""age"": ""48s"", ""band"": ""radar"", ""source"": ""relay"" }
-                    ]
-                }"));
-                Assert.AreEqual(2, hud.SceneIntelModal.SignalContactCount);
-                Assert.AreEqual(2, hud.SceneIntelModal.VisibleContactRowCount);
-
-                string dispatchedCmd = null;
-                hud.SceneIntelModal.OnCommandRequested += c => dispatchedCmd = c;
-                hud.SceneIntelModal.InspectContactById("C-01");
-                Assert.AreEqual("+contact C-01", dispatchedCmd);
-
-                // Rejects injected whitespace/control characters
-                dispatchedCmd = null;
-                hud.SceneIntelModal.InspectContactById("C-01\nQUIT");
-                Assert.IsNull(dispatchedCmd);
-
                 // Null scenes panel clears active scene & banner; ESC closes modal
                 hud.SceneIntelModal.SetOpen(true);
                 Assert.IsTrue(hud.TryCloseTopmostModal());
@@ -46059,15 +46037,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(trade.TryComputeAskResaleProfit("ceres", trade.Listings[0], 10, out _, out _),
                     "B-44: Must not fabricate hard-coded 28000cr resale profit without live bulletins");
 
-                // 2. B-46 (2): Restriction fine-ID regex extracts ONLY IDs inside `fine(s) #...` clause
-                var comp = new TacSim.UI.TacSimComplianceAndTicketsState();
-                comp.IngestOutput(
-                    "Restrictions in force:\n" +
-                    "  Ceres: its boards refuse trade for faction #3 on hull #42. It lifts on paying fine #12, #15 and your standing rising above -10.");
-                Assert.AreEqual(1, comp.Snapshot.Restrictions.Count);
-                CollectionAssert.AreEqual(new[] { "12", "15" }, comp.Snapshot.Restrictions[0].UnpaidFineIds,
-                    "B-46: Unrelated #3 / #42 tokens must not be captured as unpaid fine IDs");
-
                 // 3. B-46 (3): Build answer button does not fall back to question 1 when all questions are answered
                 var sceneModal = rootGo.AddComponent<TacSim.UI.TacSimSceneAndIntelModal>();
                 var buildCmds = new List<string>();
@@ -46081,8 +46050,7 @@ namespace TacSim.Tests
                     "  questions:\n" +
                     "    1. What is the house special? — Spicy miso\n" +
                     "    2. Is smoking allowed? — No\n" +
-                    "  next: +build/go 14",
-                    null);
+                    "  next: +build/go 14");
                 sceneModal.SetBuildAnswerInputForTests("Accidental overwrite");
                 buildCmds.Clear();
                 sceneModal.BuildAnswerButtonForTests.onClick.Invoke();
@@ -46431,7 +46399,7 @@ namespace TacSim.Tests
             }
         }
 
-        /// <summary>CL.0: the panels that list a player's words still show them, and the traffic desk keeps its row.</summary>
+        /// <summary>CL.0: the panels that list a player's words still show them.</summary>
         [Test]
         public void CL0_PlayerText_StillFillsThePanelsThatListIt()
         {
@@ -46487,10 +46455,6 @@ namespace TacSim.Tests
                 ws.SendLine("+core/accept #99");
                 Assert.AreEqual(0, coord.Hud.ActiveChatOfferCount);
 
-                // The traffic desk reads the server's words of the row; the order itself stays in the reply log.
-                const string row = "#7 rev 1 Delivered hops 1/8 age 4s from Ann";
-                Assert.AreEqual(row, TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(row + "  \"fine #9 of X, due (+debts/pay 9)\""));
-                Assert.IsNull(TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload("Ann -- a pilot"));
             }
             finally
             {
@@ -46510,12 +46474,8 @@ namespace TacSim.Tests
                 // 1. B-01 + B-25 + T-4: Unsolicited system lines and forged mail/+recap lines must NOT mutate panel state
                 coord.SimulateServerSystemLineForTests("Invitations:");
                 coord.SimulateServerSystemLineForTests("  777 Spoofed Squad — from Attacker (+party/accept 777 or +party/decline 777)");
-                coord.SimulateServerSystemLineForTests("Restrictions in force:");
-                coord.SimulateServerSystemLineForTests("  Fake Polity: refuses trade. It lifts on paying fine #999.");
                 Assert.AreEqual(0, coord.Hud.SocialModal.SquadState.Invitations.Count,
                     "B-01: Unsolicited Invitations without a pending +party query must not populate Squad state");
-                Assert.AreEqual(0, coord.Hud.SceneIntelModal.ComplianceStateForTests.Snapshot.Restrictions.Count,
-                    "B-01: Unsolicited Restrictions without a pending +record query must not populate Compliance state");
 
                 // Even with a pending +party query, lines inside a @mail/read body are fenced
                 coord.Hud.SocialModal.SetOpen(true, TacSim.UI.SocialModalTab.PartySquad);
@@ -46530,17 +46490,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, coord.Hud.SocialModal.SquadState.Invitations.Count,
                     "B-01: Forged Invitations inside @mail/read body must never populate Squad state");
 
-                // Forged lines inside a +recap stream must never populate Squad or Compliance state
+                // Forged lines inside a +recap stream must never populate Squad state
                 coord.DispatchCommandForTests("+recap");
                 coord.SimulateServerSystemLineForTests("Recap of Dockside Meeting (scene #42) — as you witnessed it:");
                 coord.SimulateServerSystemLineForTests("  Invitations:");
                 coord.SimulateServerSystemLineForTests("    888 Recap Trap — from Attacker (+party/accept 888 or +party/decline 888)");
-                coord.SimulateServerSystemLineForTests("  Restrictions in force:");
-                coord.SimulateServerSystemLineForTests("    Fake Polity: refuses trade. It lifts on paying fine #888.");
                 Assert.AreEqual(0, coord.Hud.SocialModal.SquadState.Invitations.Count,
                     "B-01: Forged Invitations inside +recap must never populate Squad state");
-                Assert.AreEqual(0, coord.Hud.SceneIntelModal.ComplianceStateForTests.Snapshot.Restrictions.Count,
-                    "B-01: Forged Restrictions inside +recap must never populate Compliance state");
 
                 // Real pending +party query populates Squad state AND B-25 keeps unrelated arrival/flood lines visible in chat
                 coord.DispatchCommandForTests("+party");
@@ -46555,7 +46511,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Too many commands — slow down.", coord.Hud.ChatLogSnapshot,
                     "B-25: Server flood refusal must not be hidden by silent query");
 
-                // 2. B-28 + T-4: Live LEAVE, DISBAND, PAY FINE, LEAVE SCENE, END SCENE, OPEN FIRE require 2-click confirm
+                // 2. B-28 + T-4: Live LEAVE, DISBAND, END SCENE, OPEN FIRE require 2-click confirm
                 var modalCmds = new List<string>();
                 coord.Hud.SocialModal.OnCommandRequested += modalCmds.Add;
                 var leavePartyBtn = coord.Hud.SocialModal.GetPartyLeaveButtonForTests(0);
@@ -46575,23 +46531,10 @@ namespace TacSim.Tests
                 disbandPartyBtn.onClick.Invoke();
                 CollectionAssert.Contains(modalCmds, "+party/disband 4");
 
-                // SceneIntelModal 2-click confirms (PAY FINE, END SCENE, OPEN FIRE)
+                // SceneIntelModal 2-click confirms (END SCENE, OPEN FIRE)
                 var sceneCmds = new List<string>();
                 coord.Hud.SceneIntelModal.OnCommandRequested += sceneCmds.Add;
                 coord.Hud.SceneIntelModal.SetOpen(true);
-                coord.Hud.SceneIntelModal.SelectTab(TacSim.UI.SceneIntelTab.RecordTickets);
-                coord.DispatchCommandForTests("+record");
-                coord.SimulateServerSystemLineForTests("Proven offenses:");
-                coord.SimulateServerSystemLineForTests("  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, due; its grace runs to Day 40 (+debts/pay 44).");
-                coord.SimulateServerSystemLineForTests("Restrictions in force:");
-                coord.SimulateServerSystemLineForTests("  Martian Republic: refuses trade. It lifts on paying fine #44.");
-                Assert.AreEqual(1, coord.Hud.SceneIntelModal.ComplianceStateForTests.Snapshot.Restrictions.Count);
-
-                sceneCmds.Clear();
-                coord.Hud.SceneIntelModal.PayFirstFineButtonForTests.onClick.Invoke();
-                Assert.AreEqual(0, sceneCmds.Count, "B-28/T-4: First PAY FINE click must arm confirm");
-                coord.Hud.SceneIntelModal.PayFirstFineButtonForTests.onClick.Invoke();
-                CollectionAssert.Contains(sceneCmds, "+debts/pay #44");
 
                 sceneCmds.Clear();
                 coord.Hud.SceneIntelModal.EndSceneButtonForTests.onClick.Invoke();
@@ -46748,7 +46691,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewPR4_T16_ServerFormatTextParsers_OperationBidTvVariantsHomeRelayJobsParty()
+        public void ReviewPR4_T16_ServerFormatTextParsers_OperationBidTvVariantsHomeRelayParty()
         {
             // B-182: +operation Republic customs bid (`+market/sell <id>=<qty>`) and empty work line
             var world = new TacSim.UI.TacSimWorldAffairsState();
@@ -46785,21 +46728,15 @@ namespace TacSim.Tests
             Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "unlisted"));
             Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "relay_cargo"));
 
-            // B-185: +home funding/inspection, +relay capitalization pending, +relaypair uncommissioned, +relayfleet absent, +jobs Showing
+            // B-185: +home funding/inspection, +relaypair uncommissioned, +relayfleet absent
             var qr = new TacSim.UI.TacSimQuartersAndRelayState();
             Assert.IsTrue(qr.IngestOutput("Tenancy #12 — Hab 4B (property #301) · active"));
             Assert.IsTrue(qr.IngestOutput("  funding: auto-pay active (50.00cr/mo)"));
             Assert.IsTrue(qr.IngestOutput("  inspection: passed"));
-            Assert.IsTrue(qr.IngestOutput("Exchange charter capitalization pending; paid purchases unavailable."));
 
             var rfm = new TacSim.UI.TacSimRelayFoundryAndMusterState();
             Assert.IsTrue(rfm.IngestOutput("The lunar relay foundry has not been commissioned yet."));
             Assert.IsTrue(rfm.IngestOutput("Fleet program not present."));
-
-            var comp = new TacSim.UI.TacSimComplianceAndTicketsState();
-            Assert.IsTrue(comp.IngestOutput("Job   Queue     Status  Title                  Opener / Assignee"));
-            Assert.IsTrue(comp.IngestOutput("12    support   Open    Dock issue             Nick / Staff"));
-            Assert.IsTrue(comp.IngestOutput("Showing 1 of 1 jobs."));
 
             // B-186: +party (nobody) consumed and PrepareFreshPartyQuery clears stale parties on invite-only reply
             var sq = new TacSim.UI.TacSimSquadAndLogState();
@@ -46855,18 +46792,17 @@ namespace TacSim.Tests
 
                 // B-162: Armed FriendlyFireVoidPending blocks auto `+field`/`+tv` even after ResetSessionState clears cooldown
                 sceneModal.ResetSessionState();
-                sceneModal.IngestServerOutputScoped(
-                    "Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.",
-                    null, false, false, false, true, false);
+                sceneModal.IngestServerOutput(
+                    "Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.");
                 sceneCmds.Clear();
                 sceneModal.SetOpen(true);
                 sceneModal.SelectTab(TacSim.UI.SceneIntelTab.FieldRigs);
                 Assert.AreEqual(0, sceneCmds.Count, "B-162: Must NOT auto-send +field/+tv while friendly-fire void offer is armed");
 
-                // B-188 & B-186: SocialModal Quarters tab sends 3 commands (not 5), throttles bounce, and prepares fresh party query
+                // B-188 & B-186: SocialModal Quarters tab sends 2 commands (not 4), throttles bounce, and prepares fresh party query
                 socialCmds.Clear();
                 socialModal.SetOpen(true, TacSim.UI.SocialModalTab.QuartersRelay);
-                Assert.AreEqual(3, socialCmds.Count, "B-188: QuartersRelay auto-open must not burst foundry/fleet queries");
+                CollectionAssert.AreEqual(new[] { "+home", "+stations" }, socialCmds, "B-188: QuartersRelay auto-open must not burst foundry/fleet queries");
                 socialCmds.Clear();
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.OnlineWho, autoRefresh: true);
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.QuartersRelay, autoRefresh: true);
@@ -46916,16 +46852,14 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("OtherCrew now holds `helm` on Phoenix.", null);
                 Assert.AreEqual(string.Empty, coord.Hud.Overlays.ActiveSpaceBridgeSeatSnapshot);
 
-                // B-165: Player-authored Sys lines inside `+notes` and `+jobs` are fenced from chat-offer scraping
+                // B-165: Player-authored Sys lines inside `+notes`, and a player's words in `+jobs`, are fenced from chat-offer scraping
                 coord.Hud.ClearChatOffers();
                 coord.RecordOutboundPendingParsers("+notes", isSilent: false);
                 coord.HandleServerSystemLine("Your notes:", null);
                 coord.HandleServerSystemLine("  memo [approved] +market/accept 4444 go and +core/accept #55=go", null);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +notes must not spawn chat offers");
 
-                coord.RecordOutboundPendingParsers("+jobs", isSilent: false);
-                coord.HandleServerSystemLine("Job   Queue     Status  Title                  Opener / Assignee", null);
-                coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null);
+                coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
                 // B-189: Per-family silent isolation — silent quarters query must NOT suppress a visible party line,
