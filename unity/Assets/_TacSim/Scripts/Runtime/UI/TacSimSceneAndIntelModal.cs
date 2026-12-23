@@ -241,6 +241,7 @@ namespace TacSim.UI
         private Text _buildListText;
         private Text _buildDetailText;
         private InputField _buildAnswerInput;
+        private string _buildAnswerFor = string.Empty;
         private Button _buildGoBtn;
         private Button _buildWithdrawBtn;
 
@@ -568,6 +569,7 @@ namespace TacSim.UI
         }
 
         private Button _fieldOpenFireBtn;
+        private Button _fieldMarkHostileBtn;
         /// <summary>The second press of every button in this window that spends or ends something.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
 
@@ -575,6 +577,7 @@ namespace TacSim.UI
         public Button LeaveSceneButtonForTests => _leaveBtn;
         public Button EndSceneButtonForTests => _endBtn;
         public Button FieldOpenFireButtonForTests => _fieldOpenFireBtn;
+        public Button FieldMarkHostileButtonForTests => _fieldMarkHostileBtn;
         public TacSimComplianceAndTicketsState ComplianceStateForTests => _compliance;
         public TacSimFieldAndRigsState FieldRigsStateForTests => _fieldRigs;
 
@@ -1137,7 +1140,14 @@ namespace TacSim.UI
             var engRow = CreatePanel(fPane.transform, "EngageRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 42f), new Vector2(-8f, 72f), Color.clear);
             var ehlg = engRow.AddComponent<HorizontalLayoutGroup>();
             ehlg.spacing = 4f; ehlg.childControlWidth = true; ehlg.childControlHeight = true; ehlg.childForceExpandWidth = true;
-            CreateButton(engRow.transform, "MARK HOSTILE", new Color(0.56f, 0.38f, 0.14f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldMarkContactCommand(_selectedBearing)); RequestFieldAndRigsRefresh(); });
+            _fieldMarkHostileBtn = CreateButton(engRow.transform, "MARK HOSTILE", new Color(0.56f, 0.38f, 0.14f), () =>
+            {
+                string cmd = TacSimFieldAndRigsState.BuildFieldMarkContactCommand(_selectedBearing);
+                if (!_twice.Press(cmd, string.Empty, _fieldMarkHostileBtn, "MARK HOSTILE", $"CONFIRM: OPEN FIELD {_selectedBearing.ToUpperInvariant()}"))
+                    return;
+                OnCommandRequested?.Invoke(cmd);
+                RequestFieldAndRigsRefresh();
+            });
             _fieldOpenFireBtn = CreateButton(engRow.transform, "OPEN FIRE", new Color(0.56f, 0.18f, 0.22f), () =>
             {
                 string brg = _selectedBearing;
@@ -1431,10 +1441,19 @@ namespace TacSim.UI
             string cmd = TacSimWorldAffairsState.BuildOperationAcceptCommand(slot.BoundOffer, _activeHullId);
             if (string.IsNullOrEmpty(cmd)) return;
             // A haul or an escort: the first press shows the server's preview, the second takes the job.
-            string go = cmd + " go";
-            if (slot.BoundOffer.Kind != "bid" && _twice.Press(go, slot.BoundOffer.Pay, waits => ShowOpWorkLabel(slot, waits)))
-                cmd = go;
-            OnCommandRequested?.Invoke(cmd);
+            // A bid has no preview: the sale goes out on the second press.
+            bool isBid = slot.BoundOffer.Kind == "bid";
+            string go = OpWorkGoCommand(slot.BoundOffer);
+            bool second = _twice.Press(go, slot.BoundOffer.Pay, waits => ShowOpWorkLabel(slot, waits));
+            if (isBid && !second) return;
+            OnCommandRequested?.Invoke(second ? go : cmd);
+        }
+
+        /// <summary>What takes the work: the sale into a bid, or the job's own command with `go`.</summary>
+        private string OpWorkGoCommand(OperationWorkOffer offer)
+        {
+            string cmd = TacSimWorldAffairsState.BuildOperationAcceptCommand(offer, _activeHullId);
+            return string.IsNullOrEmpty(cmd) || offer.Kind == "bid" ? cmd : cmd + " go";
         }
 
         private static void ShowOpWorkLabel(PooledOpWorkButton slot, bool waits)
@@ -1879,6 +1898,12 @@ namespace TacSim.UI
             }
 
             var sel = snap.Selected;
+            if (sel != null && sel.Id != _buildAnswerFor)
+            {
+                // One box serves every proposal: words for the last one must not go to this one.
+                if (_buildAnswerFor.Length > 0 && _buildAnswerInput != null) _buildAnswerInput.text = string.Empty;
+                _buildAnswerFor = sel.Id;
+            }
             if (_buildDetailText != null)
             {
                 if (sel == null)
@@ -1950,6 +1975,9 @@ namespace TacSim.UI
             }
             if (_fieldVoidBtn != null)
                 _fieldVoidBtn.interactable = snap.FriendlyFireVoidPending;
+            // These two open a field. Inside one the server refuses the fire, and reads N, E, S and W as parties.
+            if (_fieldMarkHostileBtn != null) _fieldMarkHostileBtn.interactable = !snap.InField;
+            if (_fieldOpenFireBtn != null) _fieldOpenFireBtn.interactable = !snap.InField;
 
             if (_rigsSummaryText != null)
             {
@@ -2256,7 +2284,7 @@ namespace TacSim.UI
                 var slot = _opWorkPool[i];
                 slot.BoundOffer = offer;
                 ShowOpWorkLabel(slot, false);
-                _twice.Redrawn(TacSimWorldAffairsState.BuildOperationAcceptCommand(offer, _activeHullId) + " go", offer.Pay, waits => ShowOpWorkLabel(slot, waits));
+                _twice.Redrawn(OpWorkGoCommand(offer), offer.Pay, waits => ShowOpWorkLabel(slot, waits));
                 if (!slot.Root.activeSelf) slot.Root.SetActive(true);
             }
             for (int i = shownWork; i < _opWorkPool.Count; i++)
