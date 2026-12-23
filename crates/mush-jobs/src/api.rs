@@ -313,22 +313,6 @@ pub fn jobs_for_actor(w: &World, actor: ObjId, include_closed: bool) -> Vec<&Job
         .collect()
 }
 
-/// Read all player-visible (non-staff-only) notes on `owner`, in category order.
-///
-/// Staff-only notes are strictly excluded so callers can safely expose this
-/// view to the character themselves.
-#[must_use]
-pub fn public_notes_for(w: &World, owner: ObjId) -> Vec<&Note> {
-    let Some(st) = w.module_state::<JobsState>() else {
-        return Vec::new();
-    };
-    st.notes
-        .range((owner, false, SmolStr::default())..)
-        .take_while(|((o, staff_only, _), _)| *o == owner && !*staff_only)
-        .map(|(_, note)| note)
-        .collect()
-}
-
 /// The registered queue spec for `name` (case-insensitive), if any.
 #[must_use]
 pub(crate) fn queue_spec<'r>(reg: &'r Registry, name: &str) -> Option<&'r mush_core::JobQueueSpec> {
