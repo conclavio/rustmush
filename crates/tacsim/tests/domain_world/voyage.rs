@@ -841,6 +841,17 @@ pub(crate) fn undock_and_burn(
 // The verify lens, end to end
 // ---------------------------------------------------------------------------
 
+/// The port that the star chart of `who` is drawn from, and the venues its routes lead to.
+fn chart_vantage(tw: &TestWorld, who: ObjId) -> (String, Vec<String>) {
+    let frame = tacsim::port::chart_frame(tw.world(), who).expect("a chart");
+    let word = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+    let routes = frame["chart"]["routes"].as_array().expect("the routes");
+    (
+        word(&frame["chart"]["vantage"]["port"]),
+        routes.iter().map(|route| word(&route["venue"])).collect(),
+    )
+}
+
 /// **The verify lens** (the IC9 brief §1): plan, undock, the burn, the launch, the
 /// Kirkwood boundary and the docking heard in the Crew Compartment, the under-way
 /// renders, and `+ship/leave` into P01.
@@ -1011,6 +1022,8 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         row.mark
     );
     assert!(look.contains(&status_prefix), "{look}");
+    // Under way she lies at no port, so the chart is the first station's.
+    assert_eq!(chart_vantage(&rig.tw, pilot).0, "Ceres Freeport");
     let travel = run(&mut rig.tw, pilot, "+travel/status");
     assert!(
         travel.contains("You are aboard the Salt Moth, under way: leg 1 of 2, bound for Stickney Yards; it arrives in "),
@@ -1086,6 +1099,14 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         tacsim::port::ship::Berth::Docked { def, .. } => assert_eq!(def.venue.as_str(), "stickney"),
         other => panic!("the hull is not docked at Stickney: {other:?}"),
     }
+    // B-562: from inside her, the star chart is drawn from the port where she is docked.
+    assert_eq!(location(&rig.tw, pilot), Some(crew));
+    let (from, routes) = chart_vantage(&rig.tw, pilot);
+    assert_eq!(from, "Stickney Yards");
+    assert!(
+        routes.iter().any(|to| to == "ceres") && routes.iter().all(|to| to != "stickney"),
+        "{routes:?}"
+    );
     // +ship/leave from the Airlock lands in P01, stamped Stickney.
     let _ = run(&mut rig.tw, pilot, "passage");
     let _ = run(&mut rig.tw, pilot, "airlock");

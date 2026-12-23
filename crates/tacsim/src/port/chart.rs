@@ -405,7 +405,8 @@ pub(crate) fn vantage_reading<'w>(
 
 /// **The vantage without a helm** (doc 19 cut A.3b, for the `sky.chart` panel,
 /// which answers from a `World` and an actor): the port whose domain host or
-/// gallery the actor stands in (the port map's rooms), else the lane's first
+/// gallery the actor stands in (the port map's rooms), else the port where the ship they are
+/// aboard is docked (B-562), else the lane's first
 /// station (never a site, doc 20 cut SM.2), planned with the port's programme hull — else the game's Dray — empty.
 /// `+chart` from a docked charter's helm plans the charter's load instead
 /// ([`vantage`]); the panel never reads a hold.
@@ -429,7 +430,14 @@ pub(crate) fn vantage_for_world(w: &World, actor: mush_core::ObjId) -> Result<Va
                 here.is_some_and(|room| map.host == Some(room) || map.presentation == Some(room))
             })
         })
-        .map(|(def, _)| def);
+        .map(|(def, _)| def)
+        .or_else(|| {
+            let (ship, _) = crate::port::ship::hull_of_room(w, mush_core::ObjId(here?))?;
+            match berth_of(w, ship.hull()) {
+                Berth::Docked { def, .. } => Some(def),
+                Berth::UnderWay | Berth::Elsewhere => None,
+            }
+        });
     // Doc 20 cut SM.2: the fallback is the lane's first **station** — the site ports'
     // ids sort before `ceres_port`, and a walker nowhere reads the sky from a port.
     let def = match standing {
