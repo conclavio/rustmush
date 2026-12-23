@@ -347,6 +347,27 @@ describe("a new connection", () => {
     expect(data("port.fleet", "hulls").old).toBe(false);
   });
 
+  it.each([null, "Not now."])("keeps the answer to itself when the request went out before hello (%s)", (refusal) => {
+    const whole = vi.spyOn(server.app.tacsim, "observePortTrade");
+    const lines = server.app.scrollback.entries.length;
+    // The socket is open while the server still attaches the player, so a request can go out first.
+    server.refusal = refusal;
+    feeds().show("port.trade", ["ship"]);
+    vi.advanceTimersByTime(GATHER_MS);
+    server.login("#7");
+    vi.advanceTimersByTime(LATENCY_MS);
+    expect(server.asked).toHaveLength(1);
+    // Half of `port.trade` would empty the market for everything that reads the whole feed.
+    expect(whole).not.toHaveBeenCalled();
+    expect(server.app.scrollback.entries).toHaveLength(lines);
+    expect(view("port.trade", "ship")).toEqual({ state: "loading" });
+
+    server.refusal = null;
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
+    expect(data("port.trade", "ship").old).toBe(false);
+  });
+
   it("shows another character nothing of the last one's, not even an answer on its way", () => {
     const close = feeds().show("port.finance", ["credit"]);
     vi.advanceTimersByTime(ANSWERED_MS);

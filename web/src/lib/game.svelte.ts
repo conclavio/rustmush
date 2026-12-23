@@ -470,6 +470,9 @@ export class GameApp {
       caps: () => this.#caps(),
       onStatus: (s) => {
         this.session.status = s;
+        // Ids from a previous socket never resolve. Not on `hello`: a request can go out on the
+        // new socket before it, and its answer still comes.
+        if (s === "connected") this.#pending.clear();
         if (s !== "connected") this.#clearMinds();
         // The picture is drawn here from the feeds (doc 21 cut G.8), so a
         // reconnect asks the gateway for nothing; the space feeds the old
@@ -910,7 +913,6 @@ export class GameApp {
    * scenes feed — each gated on the hello's panel manifest — plus legal
    * actions through its own resync guard. */
   #hydrate(): void {
-    this.#pending.clear(); // ids from a previous socket never resolve
     this.portFeeds.connected();
     // Likewise a backlog page requested on a previous socket never arrives
     // (I12): release the in-flight latch on every hello. Same rule for the
