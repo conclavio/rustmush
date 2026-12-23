@@ -952,8 +952,8 @@ pub(crate) fn world_rigs(w: &World) -> Vec<ObjId> {
                 store
                     .yard
                     .owned
-                    .values()
-                    .filter_map(crate::port::owned::Held::present)
+                    .iter()
+                    .filter_map(|(_, held)| held.present())
                     .filter_map(|row| row.rig().map(|rig| ObjId(rig.tv))),
             );
             rigs.sort_unstable();

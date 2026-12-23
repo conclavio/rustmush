@@ -2,8 +2,9 @@
 //! now (doc 53c §3.2). It counts records and not time, so the answer is the same on every machine.
 //!
 //! The readers of the tables that grow with the age of a world call [`note`] for each record they
-//! hand out: the typed families here, the economy's snapshot and the order contracts. The count
-//! belongs to the thread, so two tests at once do not mix.
+//! hand out: the typed families here, the economy's snapshot, and in TacSim the order contracts, the
+//! rig leases and the register of yard-built craft. The count belongs to the thread, so two tests
+//! at once do not mix.
 
 use std::cell::Cell;
 

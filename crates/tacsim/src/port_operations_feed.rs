@@ -1482,15 +1482,7 @@ mod tests {
         let bay = tw
             .world_mut()
             .create(ObjKind::Room, "Bay", ObjId(1), None)?;
-        let store = tw.world_mut().module_state_mut::<TacsimStore>();
-        let held = store.and_then(|store| store.yard.owned.get_mut(&ship));
-        let Some(crate::port::owned::Held::Present(owned)) = held else {
-            return Err("the ship's row".into());
-        };
-        let crate::port::owned::OwnedBody::Ship(row) = &mut owned.body else {
-            return Err("a ship".into());
-        };
-        row.rooms.insert(CanonicalId::new("bay")?, bay.0);
+        crate::port_feed_wire::test_rig::lay_room(tw.world_mut(), ship, "bay", bay)?;
         let slot = mush_sim::SlotId::new("rigs").ok_or("a slot")?;
         with_ctx(tw, |ctx| -> Result<(), String> {
             let anchor = mush_sim::SpaceAnchor::MovingObject { host: ship };

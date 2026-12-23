@@ -139,16 +139,7 @@ impl Reader {
         if self.every_organization {
             return None;
         }
-        let organizations = w
-            .module_state::<OrgStore>()
-            .map(|orgs| orgs.state().orgs_in_reach(self.actor))
-            .unwrap_or_default();
-        let organizations = organizations.into_iter().map(PrincipalId::Organization);
-        Some(
-            std::iter::once(PrincipalId::Object(self.actor))
-                .chain(organizations)
-                .collect(),
-        )
+        Some(crate::port::owned::parties_in_reach(w, self.actor))
     }
 
     /// The share in a thing of an organization's, where `holds` is whether the reader has the power
@@ -595,6 +586,26 @@ pub(crate) mod test_rig {
             .owned
             .insert(hull, Held::Present(Box::new(owned)));
         Ok(hull)
+    }
+
+    /// Give the yard-built `ship` a room.
+    pub(crate) fn lay_room(
+        w: &mut World,
+        ship: ObjId,
+        name: &str,
+        room: ObjId,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let store = w.module_state_mut::<TacsimStore>().ok_or("the store")?;
+        let mut held = store.yard.owned.get(ship).ok_or("her row")?.clone();
+        let crate::port::owned::Held::Present(owned) = &mut held else {
+            return Err("her row does not read".into());
+        };
+        let crate::port::owned::OwnedBody::Ship(row) = &mut owned.body else {
+            return Err("a ship".into());
+        };
+        row.rooms.insert(CanonicalId::new(name)?, room.0);
+        store.yard.owned.insert(ship, held);
+        Ok(())
     }
 
     /// `act`, run in a staff context.

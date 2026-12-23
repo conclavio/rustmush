@@ -8013,6 +8013,8 @@ fn block_distance(a: char, b: char) -> i64 {
 
 /// How much finished business the old world has, of each kind.
 const FINISHED: u64 = 5_000;
+/// The most records that one more craft of the reader's may cost a pull of the fleet feed.
+const MAX_READS_A_CRAFT: u64 = 10;
 
 /// **The records that a pull of each feed reads for `who`**, every section asked for, and what is
 /// over too when `finished`.
@@ -8166,19 +8168,51 @@ fn works_order(id: u64, requester: ObjId, closed: bool) -> tacsim::port::works::
     }
 }
 
+/// The register row of the `n`th ship that a yard built, among those the next boot reads.
+fn put_ship(rig: &mut Rig, n: u32) {
+    use tacsim::port::owned::{OwnedBody, OwnedHull};
+    let id = 1_000_000 + n * 10;
+    let mark = format!("SYN-{n:05}");
+    let row = HullRow {
+        n,
+        mark: mark.clone(),
+        hull: id,
+        rooms: [("bay", id + 1), ("stowage", id + 2)]
+            .map(|(room, at)| (cid(room), at))
+            .into(),
+        exits: Vec::new(),
+    };
+    let ship = OwnedHull {
+        hull: ObjId(id),
+        design: cid("tacsim.unit.dray"),
+        mark,
+        home: cid("ceres_port"),
+        provenance: 1,
+        body: OwnedBody::Ship(row),
+    };
+    put_doc(rig, tacsim::NS, ship.key(), &ship);
+}
+
 /// **A pull costs what the reader has now and not what the world has ever done** (doc 53c §3.2,
-/// B-555). A captain with a charter, a debt, an order at the works and one that waits there to be
-/// collected pulls the fleet, the industry and the finance feed, in a fresh world and in one with
-/// 5,000 finished contracts, orders and debts, half of them their own, and 5,000 lots in other
-/// places. Both pulls read as many records. So do those of somebody with no business at all who asks
-/// for finished business too: other people's costs them nothing.
+/// B-555). A captain with a charter, a leased rig in its bay, a debt, an order at the works and one
+/// that waits there to be collected pulls the fleet, the industry and the finance feed. They do it
+/// in a fresh world and in one with 5,000 finished contracts, orders, debts and rig leases, half of
+/// them their own, 5,000 lots in other places and 5,000 yard-built ships that are none of theirs.
+/// Both pulls read as many records. So do those of somebody with no business at all who asks for
+/// finished business too: other people's costs them nothing.
+///
+/// Each ship or rig more that the captain holds title to costs the fleet feed a few records and no
+/// more: what they sail is worked out once.
 #[test]
 fn a_pull_does_not_read_finished_business() {
     let _lane = shared();
     let mut rig = stocked(Roster::default());
-    let (captain, _) = prospector(&mut rig, "Captain", 1, "Salt Moth");
+    let (captain, ship) = prospector(&mut rig, "Captain", 1, "Salt Moth");
+    lease_one(&mut rig, captain);
     let stranger = pilot(&mut rig, "Stranger", 2);
     let own = PrincipalId::Object(captain);
+    let rented = store(&rig.tw).tv_leases_of(captain).next().cloned();
+    let rented = rented.expect("the rig's lease");
     let snapshot = |rig: &Rig| {
         let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
         economy.expect("economy").snapshot().clone()
@@ -8212,6 +8246,23 @@ fn a_pull_does_not_read_finished_business() {
     put_lots(&mut rig, order.id, 2_000_000, 3);
 
     let mut rig = reboot_with_lots(rig);
+    let fleet = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let mut reads = vec![feed_reads(&mut rig, captain, false)[fleet]];
+    let ships = port_map(&rig.tw, "ceres_port").hulls.into_iter();
+    let ships = ships.map(|row| row.hull).filter(|hull| *hull != ship.hull);
+    // The programme's list of ships has no rig: that is seen without a walk of the register.
+    let rigs = yard(&rig.tw).rigs.into_iter().map(|row| row.tv);
+    let spare: Vec<u32> = ships.take(2).chain(rigs.take(1)).collect();
+    for craft in spare {
+        let line = format!("@asset/transfer #{craft}=#{}", captain.0);
+        let _ = run(&mut rig.tw, GOD, &line);
+        reads.push(feed_reads(&mut rig, captain, false)[fleet]);
+    }
+    assert_eq!(reads.len(), 4);
+    let each: Vec<u64> = reads.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let few = 1..=MAX_READS_A_CRAFT;
+    assert!(each.iter().all(|more| few.contains(more)), "{reads:?}");
+
     let fresh = [
         feed_reads(&mut rig, captain, false),
         feed_reads(&mut rig, stranger, true),
@@ -8247,6 +8298,17 @@ fn a_pull_does_not_read_finished_business() {
         );
         let order = works_order(id, whose, true);
         put_doc(&mut rig, tacsim::NS, order.key(), &order);
+        // The captain's rig was theirs before, and another's in between.
+        let returned = tacsim::port::tv::TvLease {
+            lease: id,
+            pilot: whose,
+            status: tacsim::port::tv::TvLeaseStatus::Returned,
+            ended_at_ic: Some(rented.leased_at_ic),
+            ..rented.clone()
+        };
+        let key = tacsim::port::tv::tv_lease_key(id);
+        put_doc(&mut rig, tacsim::NS, key, &returned);
+        put_ship(&mut rig, u32::try_from(n).expect("small"));
     }
     for n in 0..FINISHED / 500 {
         put_lots(&mut rig, 3_000_000 + n, 3_000_000 + n * 500, 500);
@@ -8257,6 +8319,13 @@ fn a_pull_does_not_read_finished_business() {
     assert_eq!(store(&rig.tw).works_contracts().len(), finished + 2);
     assert!(books.contracts().filter(|c| c.state.is_terminal()).count() >= finished);
     assert!(books.obligations().count() > finished);
+    // The count sees a walk of the leases or of the register: neither feed may do one.
+    let _ = mush_core::read_count::take();
+    let mine = store(&rig.tw).tv_leases_of(captain).count();
+    assert_eq!(mine, finished / 2 + 1);
+    assert!(mush_core::read_count::take() > FINISHED);
+    assert!(tacsim::port::owned::ships(rig.tw.world()).len() >= finished);
+    assert!(mush_core::read_count::take() >= FINISHED);
 
     let old = [
         feed_reads(&mut rig, captain, false),

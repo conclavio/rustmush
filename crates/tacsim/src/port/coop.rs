@@ -600,8 +600,7 @@ pub struct Charter {
 /// programme's Trust that names `pilot` among its parties and pledges one of
 /// the programme port's hulls as the Trust's collateral — the lowest contract id
 /// if several. **Never reads the enrolment document.** It looks among the pilot's own live
-/// contracts, so it costs what they have under way: `helm_of` asks for it, and the fleet desk asks
-/// that several times for each hull.
+/// contracts, so it costs what they have under way.
 #[must_use]
 pub fn live_charter(w: &World, pilot: ObjId) -> Option<Charter> {
     let port = programme_port(w)?;
@@ -612,12 +611,20 @@ pub fn live_charter(w: &World, pilot: ObjId) -> Option<Charter> {
         .contracts_of(&tenant, false)
         .filter(|c| c.state == ContractState::Active && c.issuer == trust)
         .filter_map(|c| {
-            programme_rows(w, &port)
-                .map(|row| ObjId(row.hull))
-                .find(|hull| pledges(c, &trust, *hull))
-                .map(|hull| Charter {
-                    contract: c.id,
-                    hull,
+            c.consent
+                .terms
+                .deliverables
+                .iter()
+                .find_map(|pledge| match pledge {
+                    Deliverable::Collateral { object, from }
+                        if *from == trust && row_of(w, &port, *object).is_some() =>
+                    {
+                        Some(Charter {
+                            contract: c.id,
+                            hull: *object,
+                        })
+                    }
+                    _ => None,
                 })
         })
         .min_by_key(|charter| charter.contract)
@@ -696,15 +703,18 @@ pub fn helm_of(w: &World, pilot: ObjId) -> Option<Helm> {
         })
 }
 
-/// Every programme hull titled to `pilot`.
+/// Every programme hull titled to `pilot`, in hull order: those among what they hold title to.
 pub(crate) fn programme_titles(w: &World, pilot: ObjId) -> Vec<ObjId> {
-    let owner = PrincipalId::Object(pilot);
-    programme_port(w).map_or_else(Vec::new, |port| {
-        programme_rows(w, &port)
-            .map(|row| ObjId(row.hull))
-            .filter(|hull| titled_to(w, *hull, &owner))
-            .collect()
-    })
+    let (Some(port), Some(economy)) = (programme_port(w), w.module_state::<EconomyStore>()) else {
+        return Vec::new();
+    };
+    economy
+        .snapshot()
+        .assets_of(&PrincipalId::Object(pilot))
+        .filter(|asset| asset.lifecycle == mush_economy::AssetLifecycle::Active)
+        .map(|asset| asset.object)
+        .filter(|hull| row_of(w, &port, *hull).is_some())
+        .collect()
 }
 
 /// **Every hull whose hold `actor` may trade from** (doc 48 cut EX.1b; Q-48-49, doc 48b G-6):
@@ -797,9 +807,7 @@ pub fn helm_holder(w: &World, hull: ObjId) -> Option<ObjId> {
     // yard-commissioned carrier included: its title holder commands it when no charter does.
     if crate::port::owned::owned(w, hull).is_none() {
         let port = programme_port(w)?;
-        if !programme_rows(w, &port).any(|row| row.hull == hull.0) {
-            return None;
-        }
+        row_of(w, &port, hull)?;
     }
     let asset = w.module_state::<EconomyStore>()?.snapshot().asset(hull)?;
     match &asset.title_owner {
@@ -1148,9 +1156,14 @@ pub(crate) fn account_books<'a>(
     }
 }
 
-/// The row of `hull` among the programme's rows (the map's and the register's).
+/// The row of `hull` among the [`programme_rows`] (the map's and the register's).
 fn row_of<'a>(w: &'a World, port: &ProgrammePort<'a>, hull: ObjId) -> Option<&'a HullRow> {
-    programme_rows(w, port).find(|row| row.hull == hull.0)
+    let on_map = port.map.hulls.iter().find(|row| row.hull == hull.0);
+    on_map.or_else(|| {
+        crate::port::owned::owned(w, hull)
+            .filter(|owned| owned.design == port.programme.unit)?
+            .ship()
+    })
 }
 
 /// **Every hull row of the programme** (doc 38a/b F-06, the one reader): the port map's rows,

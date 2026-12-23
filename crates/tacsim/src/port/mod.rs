@@ -212,6 +212,8 @@ pub mod recall;
 // Doc 50 unit LW.4: the standing loss, the trading restriction and `+record`.
 pub mod record;
 pub mod refit;
+/// Doc 53c §3.2: the table of the yard-built craft, by room.
+pub(crate) mod register;
 pub(crate) mod relationships;
 // Doc 50 unit LW.5 (Q-50-44): seized goods go to the enforcing authority, which offers them.
 pub mod seized;

@@ -1194,12 +1194,7 @@ mod tests {
         let w = tw.world_mut();
         let cabin = w.create(ObjKind::Room, "Cabin", ObjId(1), None)?;
         let dock = w.create(ObjKind::Room, "Dock", ObjId(1), None)?;
-        let yard = &mut w.module_state_mut::<TacsimStore>().ok_or("the store")?.yard;
-        if let Some(owned::Held::Present(row)) = yard.owned.get_mut(&hull)
-            && let owned::OwnedBody::Ship(row) = &mut row.body
-        {
-            row.rooms.insert(CanonicalId::new("cabin")?, cabin.0);
-        }
+        test_rig::lay_room(w, hull, "cabin", cabin)?;
         w.move_to(who, cabin)?;
         let station = mates_station()?;
         let posture = mush_sim::passive_rules_value(json!({}))?;
@@ -1418,6 +1413,48 @@ mod tests {
             let list = &frame["hulls"];
             check_eq!(rows(list)?.len(), 1);
             check_eq!((who, &list["record_unreadable"]), (who, &json!(unreadable)));
+        }
+        Ok(())
+    }
+
+    /// **B-555**: somebody's yard-built craft are looked up by who holds the title. That gives every
+    /// one that a walk of the whole register would: their own, those that an office or a grant lets
+    /// them act for, and to staff every organization's.
+    #[test]
+    fn the_craft_of_a_pilot_are_those_a_walk_of_the_register_finds() -> TestResult {
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let staff = ObjId(1);
+        let _ = tw.run(staff, "@org/create Harbor House");
+        let house = tw
+            .world()
+            .module_state::<mush_org::OrgStore>()
+            .and_then(|store| store.state().orgs().find(|org| org.name == "Harbor House"))
+            .map(|org| org.id)
+            .ok_or("the house")?;
+        let who = ["Pilot", "Officer", "Clerk", "Rival"].map(|name| tw.spawn_player(name));
+        let [pilot, officer, clerk, rival] = who;
+        for (who, capability) in [
+            (pilot, "unit.deploy"),
+            (officer, "economy.account.post"),
+            (clerk, "relay.speak"),
+        ] {
+            let _ = tw.run(staff, &format!("@org/grant {who}={} {capability}", house.0));
+        }
+        let own = PrincipalId::Object;
+        yard_ship(&mut tw, 1, "Grey Tern", own(rival))?;
+        yard_ship(&mut tw, 2, "Dray 1", PrincipalId::Organization(house))?;
+        yard_ship(&mut tw, 3, "Salt Moth", own(pilot))?;
+        yard_ship(&mut tw, 4, "Dray 2", PrincipalId::Organization(house))?;
+        test_rig::yard_rig(&mut tw, 5, "Escort", own(pilot))?;
+        for (who, many) in [(pilot, 3), (officer, 2), (clerk, 0), (rival, 1), (staff, 2)] {
+            let w = tw.world();
+            let walked: Vec<ObjId> = owned::ships(w)
+                .into_iter()
+                .filter(|hull| owned::may_take_out(w, *hull, who))
+                .collect();
+            check_eq!((who, walked.len()), (who, many));
+            check_eq!((who, owned::helm_hulls(w, who)), (who, walked));
         }
         Ok(())
     }

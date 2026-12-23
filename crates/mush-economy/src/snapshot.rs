@@ -167,11 +167,12 @@ impl EconomySnapshot {
     /// Look up an asset by the object it titles.
     #[must_use]
     pub fn asset(&self, object: ObjId) -> Option<&EconomicAsset> {
-        self.assets.get(&object)
+        self.assets.get(&object).map(read)
     }
-    /// Every asset, in object order.
+    /// Every asset, in object order. One that is written off is kept for good, so this grows with
+    /// the age of the world: a reader of one owner's takes [`Self::assets_of`].
     pub fn assets(&self) -> impl Iterator<Item = &EconomicAsset> {
-        self.assets.values()
+        self.assets.values().map(read)
     }
     /// Every asset strictly after `after`, in object order (O(log N) seek, P2-MOD-44).
     pub(crate) fn assets_after(
@@ -189,6 +190,7 @@ impl EconomySnapshot {
             .get(owner)
             .into_iter()
             .flat_map(|set| set.iter().filter_map(|o| self.assets.get(o)))
+            .map(read)
     }
     /// A bounded continuation of the existing current-title index. Seeking the
     /// cursor uses the ordered index; it never scans another owner's assets or
