@@ -414,79 +414,6 @@ export function expandSupplyChainBom(
   };
 }
 
-export interface UnderwaterRebalanceResult {
-  doc: JsonValue;
-  fixedRecipeCount: number;
-  fixedRecipeIds: string[];
-}
-
-/**
- * 1-click repair for underwater (negative-margin) priced non-kit recipes: raises
- * primary output units to the minimum integer achieving `targetMarginPct` (default +25%).
- */
-export function rebalanceUnderwaterRecipes(
-  doc: JsonValue,
-  goodsCatalog: ReadonlyArray<GoodCatalogEntry>,
-  targetMarginPct = 25,
-): UnderwaterRebalanceResult {
-  if (!isRecord(doc) || !isRecord(doc.entries)) {
-    return { doc, fixedRecipeCount: 0, fixedRecipeIds: [] };
-  }
-  const goodById = new Map<string, GoodCatalogEntry>();
-  for (const g of goodsCatalog) goodById.set(g.id, g);
-  const safeMargin = Math.max(1, targetMarginPct);
-  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = clone.entries as Record<string, unknown>;
-  const fixedRecipeIds: string[] = [];
-
-  for (const id of Object.keys(entries).sort(compareOrdinal)) {
-    const raw = entries[id];
-    if (!isRecord(raw) || raw.kind !== "recipe" || !isRecord(raw.def)) continue;
-    const def = raw.def;
-    const econ = computeRecipeEconomics(def as JsonValue, [...goodsCatalog]);
-    const outputsKit = econ.outputs.some((o) => isKitCommodity(o.commodity, goodById));
-    if (outputsKit || econ.inputCostCr <= 0 || econ.outputValueCr <= 0 || econ.grossMarginCr >= 0) {
-      continue;
-    }
-    const rawOutputs = Array.isArray(def.outputs) ? def.outputs : [];
-    if (rawOutputs.length === 0) continue;
-
-    // Find first output line with a positive catalog reference price
-    let primaryIdx = -1;
-    let primaryPrice = 0;
-    let otherOutValue = 0;
-    for (let i = 0; i < rawOutputs.length; i++) {
-      const line = rawOutputs[i];
-      if (!isRecord(line)) continue;
-      const comm = String(line.commodity ?? "");
-      const price = goodById.get(comm)?.reference_major ?? 0;
-      const units = typeof line.units === "number" && Number.isFinite(line.units) ? line.units : 0;
-      if (primaryIdx < 0 && price > 0) {
-        primaryIdx = i;
-        primaryPrice = price;
-      } else if (price > 0) {
-        otherOutValue += units * price;
-      }
-    }
-    if (primaryIdx < 0 || primaryPrice <= 0) continue;
-
-    const targetOutCr = econ.inputCostCr * (1 + safeMargin / 100);
-    const neededPrimaryCr = Math.max(0, targetOutCr - otherOutValue);
-    const nextUnits = Math.max(1, Math.ceil(neededPrimaryCr / primaryPrice));
-    const primaryLine = rawOutputs[primaryIdx] as Record<string, unknown>;
-    if (primaryLine.units !== nextUnits) {
-      primaryLine.units = nextUnits;
-      fixedRecipeIds.push(id);
-    }
-  }
-
-  return {
-    doc: fixedRecipeIds.length > 0 ? (clone as JsonValue) : doc,
-    fixedRecipeCount: fixedRecipeIds.length,
-    fixedRecipeIds,
-  };
-}
-
 export type SupplyChainResilienceFindingCode =
   | "CIRCULAR_CRAFT_CYCLE"
   | "UNDERWATER_RECIPE"
@@ -706,7 +633,7 @@ export function auditSupplyChainResilience(
   const resilient = errorCount === 0 && cycleCommodityIds.length === 0;
   const recipeCount = graph.recipes.length;
   const totalEdgeCount = graph.edges.length;
-  const summary = `Supply Chain ${grade} (${resilienceScore}%) · ${recipeCount} recipes · depth ${maxChainDepth} · ${chokepointCommodityIds.length} chokepoints · ${cycleCommodityIds.length} cycles · ${errorCount}e/${warnCount}w`;
+  const summary = `Supply chain: advice score ${resilienceScore}% · ${recipeCount} recipes · depth ${maxChainDepth} · ${chokepointCommodityIds.length} chokepoints · ${cycleCommodityIds.length} cycles · ${errorCount}e/${warnCount}w`;
 
   return {
     recipeCount,
@@ -739,7 +666,7 @@ export function formatSupplyChainResilienceMarkdown(
   const lines: string[] = [
     "## Supply-Chain Resilience Audit",
     "",
-    `- **Score**: Grade ${report.grade} (${report.resilienceScore}%) — ${report.resilient ? "Resilient" : "Action Required"}`,
+    `- **Advice score**: ${report.resilienceScore}%`,
     `- **Topology**: ${report.recipeCount} recipes, ${report.rawCount} raw / ${report.intermediateCount} intermediate / ${report.finishedCount} finished commodities, max BOM depth ${report.maxChainDepth}${report.deepestCommodityId ? ` (${report.deepestCommodityId})` : ""}`,
     `- **Diagnostics**: ${report.errorCount} error(s), ${report.warnCount} warning(s) (${report.cycleCommodityIds.length} cycles, ${report.chokepointCommodityIds.length} chokepoints)`,
   ];
@@ -1183,12 +1110,12 @@ export function auditCatalogEconomyNetwork(
   const cycleCount = resilience.cycleCommodityIds.length;
   const unpricedCount = resilience.unpricedCommodities.length;
 
-  const summary = `Economy Network Grade ${grade} (${networkScore}%) · ${totalGoods} goods × ${totalRecipes} recipes (${standardRecipeCount} mfg / ${hullKitRecipeCount} hull) · Depth ${resilience.maxChainDepth} · ${chokepointCount} chokepoint(s) · ${underwaterCount} underwater · ${errorCount}e/${warningCount}w`;
+  const summary = `Economy network: advice score ${networkScore}% · ${totalGoods} goods × ${totalRecipes} recipes (${standardRecipeCount} mfg / ${hullKitRecipeCount} hull) · Depth ${resilience.maxChainDepth} · ${chokepointCount} chokepoint(s) · ${underwaterCount} underwater · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Cross-Catalog Goods & Industry Economy Network Matrix",
     "",
-    `- **Score:** Grade ${grade} (${networkScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Advice score:** ${networkScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
     `- **Packs:** ${totalPacks} pack(s) (${goodsPackCount} goods / ${recipePackCount} recipe / ${hullPackCount} hull layup)`,
     `- **Commodities:** ${totalGoods} total (${activeGoodCount} active in crafting / ${unusedGoodCount} trade-only) · ${resilience.rawCount} raw / ${resilience.intermediateCount} intermediate / ${resilience.finishedCount} finished`,
     `- **Supply Topology:** ${totalRecipes} recipe(s) (${standardRecipeCount} manufacturing / ${hullKitRecipeCount} hull kits) · max depth ${resilience.maxChainDepth}${resilience.deepestCommodityId ? ` (${resilience.deepestCommodityId})` : ""} · ${chokepointCount} chokepoint(s) · ${underwaterCount} underwater · ${cycleCount} cycle(s) · facilities: ${facilityTags.length > 0 ? facilityTags.join(", ") : "none"}`,

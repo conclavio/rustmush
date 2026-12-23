@@ -975,7 +975,10 @@ pub(crate) fn stock_step(
                 .map(|store| ask_reading(store, row.vault, &ask.good))
                 .unwrap_or_default();
             // Doc 39 cut IN.5: a works' house purchase lowered the ask by the lot it is moving.
-            let net = net.saturating_sub(crate::port::supply::moving(ctx, row.vault, &ask.good));
+            let Ok(moving) = crate::port::supply::moving(ctx, row.vault, &ask.good) else {
+                continue;
+            };
+            let net = net.saturating_sub(moving);
             // A haul's landed leg the clerk has not squared the ask with yet (it waits out a Draw
             // in flight): the pool reads as its ask knows it meanwhile.
             let (hauled_out, hauled_back) =

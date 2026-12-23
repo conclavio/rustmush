@@ -1080,6 +1080,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
   it("shows cargo status in tracker preflight, suppresses premature preflight during Step 6 rig recovery, and hides Recover Rig prep once ore is stowed", () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_id: "#19",
@@ -1229,7 +1230,10 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     await fireEvent.click(screen.getByRole("button", { name: /^Complete$/ }));
     expect(onCmd).toHaveBeenCalledWith("+quest/finish #31=tok6");
 
-    // With the giver elsewhere, the rig's own status decides.
+    // With the giver elsewhere, the rig's own status decides. A new session has none.
+    apply(false);
+    await tick();
+    expect(screen.queryByRole("button", { name: /^Recover Rig$/ })).toBeNull();
     quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     apply(false);
     expect(await screen.findByRole("button", { name: /^Recover Rig$/ })).toBeTruthy();
@@ -1243,6 +1247,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
   it("guards QuestTrackerPanel Complete button and secondary ready-here pill against premature Step 6 turn-in", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_id: "#19",

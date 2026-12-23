@@ -1,0 +1,1523 @@
+{
+  "aboard_docked_port_name": null,
+  "accounts": {
+    "rows": [
+      {
+        "available_minor": 2415300,
+        "available_text": "24153.00cr",
+        "held_minor": 84700,
+        "held_text": "847.00cr",
+        "id": 41,
+        "instrument": "tacsim.credit",
+        "is_personal": true,
+        "name": "Captain",
+        "posted_minor": 2500000,
+        "posted_text": "25000.00cr",
+        "scope_id": null,
+        "status": "active"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "contracts": {
+    "rows": [
+      {
+        "accepted_count": 2,
+        "conditions_satisfied": 0,
+        "conditions_total": 2,
+        "deadline": {
+          "at": 31914821,
+          "clock": "ic"
+        },
+        "escrow_hold_count": 1,
+        "id": 12,
+        "is_terminal": false,
+        "name": "Passenger #801 to ceres",
+        "party_count": 2,
+        "state": "active",
+        "visibility": "parties"
+      },
+      {
+        "accepted_count": 2,
+        "conditions_satisfied": 0,
+        "conditions_total": 1,
+        "deadline": null,
+        "escrow_hold_count": 0,
+        "id": 7,
+        "is_terminal": false,
+        "name": "First Captain charter, FPC-D-0402",
+        "party_count": 2,
+        "state": "active",
+        "visibility": "parties"
+      }
+    ],
+    "total": 2,
+    "truncated": false
+  },
+  "coop": {
+    "buyout_contract_id": null,
+    "buyout_gap_minor": 6584700,
+    "buyout_gap_text": "65847.00cr",
+    "buyout_minor": 9000000,
+    "buyout_text": "90000.00cr",
+    "credit_account_id": 41,
+    "ended_utc": null,
+    "enrolled_utc": 5110,
+    "hull_id": "#430",
+    "hull_name": "Passenger Moth",
+    "lease_contract_id": 7,
+    "leased_utc": 5110,
+    "margin_minor": 0,
+    "margin_text": "0.00cr",
+    "mark": "FPC-D-0402",
+    "port": "ceres_port",
+    "port_name": "Ceres Freeport",
+    "record_unreadable": false,
+    "sales": 0,
+    "share_permille": 250,
+    "share_words": "a quarter",
+    "shares_minor": 0,
+    "shares_text": "0.00cr",
+    "stake_minor": 2500000,
+    "stake_text": "25000.00cr",
+    "status": "active",
+    "vault_id": 168,
+    "venue": "ceres"
+  },
+  "credit": {
+    "available_minor": 2415300,
+    "available_text": "24153.00cr",
+    "held_minor": 84700,
+    "held_text": "847.00cr",
+    "id": 41,
+    "instrument": "tacsim.credit",
+    "is_personal": true,
+    "name": "Captain",
+    "posted_minor": 2500000,
+    "posted_text": "25000.00cr",
+    "scope_id": null,
+    "status": "active"
+  },
+  "enabled": true,
+  "good_filter": null,
+  "history_period_ic_secs": 604800,
+  "history_window_periods": 24,
+  "market_history": {
+    "rows": [
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "ammo_ap_30",
+        "good_label": "30 mm AP rounds",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 1200,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 1200,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "ammo_ball_762",
+        "good_label": "7.62 mm ball, boxed",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 2500,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 2500,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "ammo_he_105",
+        "good_label": "105 mm HE rounds",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 15000,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 15000,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "ammo_missile",
+        "good_label": "anti-armor missiles, canistered",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 150000,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 150000,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "carbon_ore",
+        "good_label": "carbon ore, run-of-mine",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 6000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 6000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "industrial_parts",
+        "good_label": "yard fittings, crated",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 52000,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 52000,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "instrument_boards",
+        "good_label": "instrument boards, crated",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 100000,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 100000,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 28000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 28000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "pd_box",
+        "good_label": "point-defense rounds, boxed",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 25000,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 25000,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "propellant",
+        "good_label": "reaction mass",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 6000,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 6000,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "provisions",
+        "good_label": "voyage provisions",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 1000,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 1000,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "spinal_round",
+        "good_label": "spinal gun rounds",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 60000,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 60000,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "strategic_ore",
+        "good_label": "strategic ore, run-of-mine",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 85000,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 70000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 85000,
+            "bid_factor_permille": 1000,
+            "bid_minor": 70000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "structural_alloys",
+        "good_label": "structural alloy stock",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 45000,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 44900,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 45000,
+            "bid_factor_permille": 1000,
+            "bid_minor": 44900,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.plant.hauler_mk1",
+        "good_label": "hauler power plant",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 1800000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 1800000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.plant.light_mk1",
+        "good_label": "light power plant",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 300000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 300000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.plant.vehicle_mk1",
+        "good_label": "vehicle power plant",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 1320000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 1320000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.plant.walker_mk1",
+        "good_label": "walker power plant",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 1560000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 1560000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.sensor.eccm_mk1",
+        "good_label": "counter-jamming pod, mark 1",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 1200000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 1200000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.sensor.ecm_mk1",
+        "good_label": "jamming pod, mark 1",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 1440000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 1440000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.sensor.thermal_mk1",
+        "good_label": "thermal sight, mark 1",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 1080000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 1080000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.sensor.visual_mk1",
+        "good_label": "visual sight, mark 1",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 540000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 540000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.weapon.autocannon_30",
+        "good_label": "30 mm autocannon mount",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 720000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 720000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.weapon.cannon_105",
+        "good_label": "105 mm cannon mount",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 1680000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 1680000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.weapon.laser_mk1",
+        "good_label": "laser mount, mark 1",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 2160000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 2160000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.weapon.mg_coax",
+        "good_label": "coaxial machine gun",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 150000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 150000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "tacsim.part.weapon.missile_lr",
+        "good_label": "long-range missile rack",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 1080000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 1080000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "torpedo",
+        "good_label": "space torpedoes, canistered",
+        "latest_ask_factor_permille": 1000,
+        "latest_ask_minor": 400000,
+        "latest_bid_factor_permille": null,
+        "latest_bid_minor": null,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": 1000,
+            "ask_minor": 400000,
+            "bid_factor_permille": null,
+            "bid_minor": null,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      },
+      {
+        "ask_delta_minor": null,
+        "bid_delta_minor": null,
+        "good": "volatiles",
+        "good_label": "water ice",
+        "latest_ask_factor_permille": null,
+        "latest_ask_minor": null,
+        "latest_bid_factor_permille": 1000,
+        "latest_bid_minor": 20000,
+        "period_count": 1,
+        "periods": [
+          {
+            "ask_factor_permille": null,
+            "ask_minor": null,
+            "bid_factor_permille": 1000,
+            "bid_minor": 20000,
+            "start_ic": 0
+          }
+        ],
+        "venue": "stickney"
+      }
+    ],
+    "total": 29,
+    "truncated": false
+  },
+  "now_ic": 292493,
+  "now_utc": 292493,
+  "obligations": {
+    "rows": [
+      {
+        "amount_minor": 500,
+        "amount_text": "5.00cr",
+        "credit_account_id": null,
+        "debit_account_id": 41,
+        "grace_deadline": null,
+        "grace_missed": 0,
+        "id": 51,
+        "role": "debtor",
+        "status": "active"
+      },
+      {
+        "amount_minor": 1,
+        "amount_text": "0.01cr",
+        "credit_account_id": null,
+        "debit_account_id": 41,
+        "grace_deadline": null,
+        "grace_missed": 0,
+        "id": 50,
+        "role": "debtor",
+        "status": "active"
+      }
+    ],
+    "total": 2,
+    "truncated": false
+  },
+  "order_depth": {
+    "rows": [
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 4800,
+              "listing_count": 1,
+              "price_text": "12.00cr",
+              "qty": 4800,
+              "unit_price_minor": 1200
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 1200,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "ammo_ap_30",
+        "good_label": "30 mm AP rounds",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 400,
+              "listing_count": 1,
+              "price_text": "25.00cr",
+              "qty": 400,
+              "unit_price_minor": 2500
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 2500,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "ammo_ball_762",
+        "good_label": "7.62 mm ball, boxed",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 800,
+              "listing_count": 1,
+              "price_text": "150.00cr",
+              "qty": 800,
+              "unit_price_minor": 15000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 15000,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "ammo_he_105",
+        "good_label": "105 mm HE rounds",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 120,
+              "listing_count": 1,
+              "price_text": "1500.00cr",
+              "qty": 120,
+              "unit_price_minor": 150000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 150000,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "ammo_missile",
+        "good_label": "anti-armor missiles, canistered",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 6000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 20,
+              "funded_qty": 20,
+              "listing_count": 1,
+              "price_text": "60.00cr",
+              "qty": 20,
+              "unit_price_minor": 6000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "carbon_ore",
+        "good_label": "carbon ore, run-of-mine",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 5400,
+              "listing_count": 1,
+              "price_text": "520.00cr",
+              "qty": 5400,
+              "unit_price_minor": 52000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 52000,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "industrial_parts",
+        "good_label": "yard fittings, crated",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 120,
+              "listing_count": 1,
+              "price_text": "1000.00cr",
+              "qty": 120,
+              "unit_price_minor": 100000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 100000,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "instrument_boards",
+        "good_label": "instrument boards, crated",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 28000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 2150,
+              "funded_qty": 2150,
+              "listing_count": 1,
+              "price_text": "280.00cr",
+              "qty": 2150,
+              "unit_price_minor": 28000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 12,
+              "listing_count": 1,
+              "price_text": "250.00cr",
+              "qty": 12,
+              "unit_price_minor": 25000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 25000,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "pd_box",
+        "good_label": "point-defense rounds, boxed",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 5000,
+              "listing_count": 1,
+              "price_text": "60.00cr",
+              "qty": 5000,
+              "unit_price_minor": 6000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 6000,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "propellant",
+        "good_label": "reaction mass",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 2600,
+              "listing_count": 1,
+              "price_text": "10.00cr",
+              "qty": 2600,
+              "unit_price_minor": 1000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 1000,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "provisions",
+        "good_label": "voyage provisions",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 48,
+              "listing_count": 1,
+              "price_text": "600.00cr",
+              "qty": 48,
+              "unit_price_minor": 60000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 60000,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "spinal_round",
+        "good_label": "spinal gun rounds",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 120,
+              "listing_count": 1,
+              "price_text": "850.00cr",
+              "qty": 120,
+              "unit_price_minor": 85000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 85000,
+        "best_bid_minor": 70000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 12,
+              "funded_qty": 12,
+              "listing_count": 1,
+              "price_text": "700.00cr",
+              "qty": 12,
+              "unit_price_minor": 70000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "strategic_ore",
+        "good_label": "strategic ore, run-of-mine",
+        "spread_minor": 15000
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 6990,
+              "listing_count": 1,
+              "price_text": "450.00cr",
+              "qty": 6990,
+              "unit_price_minor": 45000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 45000,
+        "best_bid_minor": 44900,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 10,
+              "funded_qty": 10,
+              "listing_count": 1,
+              "price_text": "449.00cr",
+              "qty": 10,
+              "unit_price_minor": 44900
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "structural_alloys",
+        "good_label": "structural alloy stock",
+        "spread_minor": 100
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 1800000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "18000.00cr",
+              "qty": 4,
+              "unit_price_minor": 1800000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.plant.hauler_mk1",
+        "good_label": "hauler power plant",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 300000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "3000.00cr",
+              "qty": 4,
+              "unit_price_minor": 300000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.plant.light_mk1",
+        "good_label": "light power plant",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 1320000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "13200.00cr",
+              "qty": 4,
+              "unit_price_minor": 1320000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.plant.vehicle_mk1",
+        "good_label": "vehicle power plant",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 1560000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "15600.00cr",
+              "qty": 4,
+              "unit_price_minor": 1560000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.plant.walker_mk1",
+        "good_label": "walker power plant",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 1200000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "12000.00cr",
+              "qty": 4,
+              "unit_price_minor": 1200000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.sensor.eccm_mk1",
+        "good_label": "counter-jamming pod, mark 1",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 1440000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "14400.00cr",
+              "qty": 4,
+              "unit_price_minor": 1440000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.sensor.ecm_mk1",
+        "good_label": "jamming pod, mark 1",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 1080000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "10800.00cr",
+              "qty": 4,
+              "unit_price_minor": 1080000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.sensor.thermal_mk1",
+        "good_label": "thermal sight, mark 1",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 540000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "5400.00cr",
+              "qty": 4,
+              "unit_price_minor": 540000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.sensor.visual_mk1",
+        "good_label": "visual sight, mark 1",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 720000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "7200.00cr",
+              "qty": 4,
+              "unit_price_minor": 720000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.weapon.autocannon_30",
+        "good_label": "30 mm autocannon mount",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 1680000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "16800.00cr",
+              "qty": 4,
+              "unit_price_minor": 1680000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.weapon.cannon_105",
+        "good_label": "105 mm cannon mount",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 2160000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "21600.00cr",
+              "qty": 4,
+              "unit_price_minor": 2160000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.weapon.laser_mk1",
+        "good_label": "laser mount, mark 1",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 150000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "1500.00cr",
+              "qty": 4,
+              "unit_price_minor": 150000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.weapon.mg_coax",
+        "good_label": "coaxial machine gun",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 1080000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 4,
+              "funded_qty": 4,
+              "listing_count": 1,
+              "price_text": "10800.00cr",
+              "qty": 4,
+              "unit_price_minor": 1080000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "tacsim.part.weapon.missile_lr",
+        "good_label": "long-range missile rack",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [
+            {
+              "cumulative_qty": 8,
+              "listing_count": 1,
+              "price_text": "4000.00cr",
+              "qty": 8,
+              "unit_price_minor": 400000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "best_ask_minor": 400000,
+        "best_bid_minor": null,
+        "bids": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "good": "torpedo",
+        "good_label": "space torpedoes, canistered",
+        "spread_minor": null
+      },
+      {
+        "asks": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "best_ask_minor": null,
+        "best_bid_minor": 20000,
+        "bids": {
+          "rows": [
+            {
+              "cumulative_qty": 9600,
+              "funded_qty": 9600,
+              "listing_count": 1,
+              "price_text": "200.00cr",
+              "qty": 9600,
+              "unit_price_minor": 20000
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "good": "volatiles",
+        "good_label": "water ice",
+        "spread_minor": null
+      }
+    ],
+    "total": 29,
+    "truncated": false
+  },
+  "port": "stickney_port",
+  "port_name": "Stickney Yards",
+  "schema": {
+    "id": "port.finance",
+    "version": 1
+  },
+  "venue": "stickney"
+}

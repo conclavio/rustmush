@@ -1,12 +1,11 @@
-// Industry Recipe Facility Load, Margin, Canonical Schema & Credit-Per-Hour Balance Auditor
-// + 1-Click Pack-Wide Industry Healer for `industry/recipes-v2.json` and `relays/manufacture-v1.json`.
+// Industry Recipe Facility Load, Margin, Canonical Schema & Credit-Per-Hour Balance Auditor for
+// `industry/recipes-v2.json` and `relays/manufacture-v1.json`. The scores here are advice.
 import type { JsonValue } from "../proto";
 import { computeRecipeEconomics } from "./catalog-editor";
 import type { GoodCatalogEntry } from "./store";
 import {
   buildSupplyChainGraph,
   expandSupplyChainBom,
-  rebalanceUnderwaterRecipes,
   type SupplyChainGraph,
 } from "./supply-chain-graph";
 
@@ -412,140 +411,6 @@ export function auditIndustryPack(
   };
 }
 
-/** Rebalance a recipe's `work_units` to target a steady cr/IC-hour economy band. */
-export function rebalanceRecipeWorkUnits(
-  doc: JsonValue,
-  recipeId: string,
-  goodsCatalog: ReadonlyArray<GoodCatalogEntry>,
-  targetCrPerHour = 120,
-): { updated: JsonValue; nextWorkUnits: number } {
-  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(next.entries);
-  const entry = asRecord(entries[recipeId]);
-  const def = asRecord(entry.def);
-  if (entry.kind !== "recipe") {
-    return { updated: doc, nextWorkUnits: 1 };
-  }
-  const econ = computeRecipeEconomics(def as JsonValue, [...goodsCatalog]);
-  const baseValue = econ.grossMarginCr > 0 ? econ.grossMarginCr : econ.outputValueCr;
-  const nextWorkUnits = Math.max(
-    1,
-    Math.round(baseValue / Math.max(10, targetCrPerHour)),
-  );
-  def.work_units = nextWorkUnits;
-  entry.def = def;
-  entries[recipeId] = entry;
-  next.entries = entries;
-  return {
-    updated: next as JsonValue,
-    nextWorkUnits,
-  };
-}
-
-function mergeRecipeIoLines(lines: unknown): {
-  merged: Array<{ commodity: string; units: number }>;
-  changed: boolean;
-} {
-  if (!Array.isArray(lines)) return { merged: [], changed: false };
-  const byComm = new Map<string, number>();
-  let changed = false;
-  for (const raw of lines) {
-    const rec = asRecord(raw);
-    const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
-    const rawUnits = typeof rec.units === "number" && Number.isFinite(rec.units) ? rec.units : 0;
-    const units = Math.max(1, Math.min(MAX_RECIPE_UNITS, Math.round(rawUnits)));
-    if (!comm) {
-      changed = true;
-      continue;
-    }
-    if (rec.units !== units) changed = true;
-    if (byComm.has(comm)) changed = true;
-    byComm.set(comm, Math.min(MAX_RECIPE_UNITS, (byComm.get(comm) ?? 0) + units));
-  }
-  const merged = [...byComm.entries()].map(([commodity, units]) => ({ commodity, units }));
-  return { merged, changed };
-}
-
-/**
- * 1-click pack-wide industry recipe healer: merges duplicate I/O lines, fixes
- * non-positive work_units, normalizes output_lots, seeds `tacsim.works` on
- * unassigned recipes, and rebalances cr/hr outliers.
- */
-export function repairIndustryPack(
-  doc: JsonValue,
-  goodsCatalog: ReadonlyArray<GoodCatalogEntry>,
-  targetCrPerHour = 120,
-): { doc: JsonValue; fixedCount: number } {
-  const beforeAudit = auditIndustryPack(doc, goodsCatalog);
-  const outlierIds = new Set(
-    beforeAudit.findings
-      .filter((f) => f.code === "CR_PER_HOUR_OUTLIER")
-      .map((f) => f.recipeId),
-  );
-
-  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(next.entries);
-  let fixedCount = 0;
-
-  for (const [id, raw] of Object.entries(entries)) {
-    const entry = asRecord(raw);
-    if (entry.kind !== "recipe") continue;
-    const def = asRecord(entry.def);
-
-    const inRes = mergeRecipeIoLines(def.inputs);
-    if (inRes.changed && inRes.merged.length > 0) {
-      def.inputs = inRes.merged;
-      fixedCount++;
-    }
-    const outRes = mergeRecipeIoLines(def.outputs);
-    if (outRes.changed && outRes.merged.length > 0) {
-      def.outputs = outRes.merged;
-      fixedCount++;
-    }
-
-    if (typeof def.output_lots === "string" && def.output_lots !== "pooled" && def.output_lots !== "each") {
-      const hasSerialOut = outRes.merged.some(
-        (l) => l.commodity.startsWith("tacsim.part.") || l.commodity.startsWith("tacsim.hull_kit."),
-      );
-      def.output_lots = hasSerialOut ? "each" : "pooled";
-      fixedCount++;
-    }
-
-    const reqs = Array.isArray(def.requires)
-      ? Array.from(
-          new Set(
-            def.requires
-              .filter((r): r is string => typeof r === "string" && r.trim().length > 0)
-              .map((r) => r.trim()),
-          ),
-        )
-      : [];
-    if (reqs.length === 0) {
-      const isHull = outRes.merged.some((l) => l.commodity.startsWith("tacsim.hull_kit."));
-      def.requires = [isHull ? "tacsim.yard" : "tacsim.works"];
-      fixedCount++;
-    }
-
-    const rawWu = typeof def.work_units === "number" && Number.isFinite(def.work_units) ? def.work_units : 0;
-    if (rawWu <= 0 || rawWu > MAX_RECIPE_UNITS || outlierIds.has(id)) {
-      const econ = computeRecipeEconomics(def as JsonValue, [...goodsCatalog]);
-      const baseValue = econ.grossMarginCr > 0 ? econ.grossMarginCr : econ.outputValueCr;
-      const nextWu =
-        rawWu > MAX_RECIPE_UNITS && !outlierIds.has(id)
-          ? MAX_RECIPE_UNITS
-          : baseValue > 0
-            ? Math.max(1, Math.min(MAX_RECIPE_UNITS, Math.round(baseValue / Math.max(10, targetCrPerHour))))
-            : 1;
-      if (nextWu !== rawWu) {
-        def.work_units = nextWu;
-        fixedCount++;
-      }
-    }
-  }
-
-  return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
-}
-
 // =========================================================================
 // Industry Recipe Archetype Presets & Supply-Chain Bottleneck Balancer (PR 151)
 // =========================================================================
@@ -806,63 +671,6 @@ export function analyzeSupplyChainBottlenecks(
   };
 }
 
-export interface AutoBalancePackResult {
-  doc: JsonValue;
-  adjustedCount: number;
-  previousMedianCrPerHour: number;
-  nextMedianCrPerHour: number;
-}
-
-/**
- * Rebalances `work_units` across every priced, positive-margin, non-kit recipe
- * in an industry pack to target a steady `targetCrPerHour` economy band.
- */
-export function autoBalanceAllRecipeWorkUnits(
-  doc: JsonValue,
-  goodsCatalog: ReadonlyArray<GoodCatalogEntry>,
-  targetCrPerHour = 120,
-): AutoBalancePackResult {
-  const before = auditIndustryPack(doc, goodsCatalog);
-  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-  const entries = asRecord(next.entries);
-  const goodById = new Map<string, GoodCatalogEntry>();
-  for (const g of goodsCatalog) goodById.set(g.id, g);
-  const safeTarget = Math.max(10, targetCrPerHour);
-  let adjustedCount = 0;
-
-  for (const [, raw] of Object.entries(entries)) {
-    const entry = asRecord(raw);
-    if (entry.kind !== "recipe") continue;
-    const def = asRecord(entry.def);
-    const econ = computeRecipeEconomics(def as JsonValue, [...goodsCatalog]);
-    const outputsKit = econ.outputs.some((o) => isKitCommodity(o.commodity, goodById));
-    if (outputsKit || econ.unknownCommodities.length > 0 || econ.grossMarginCr <= 0) {
-      continue;
-    }
-    const nextWu = Math.max(
-      1,
-      Math.min(MAX_RECIPE_UNITS, roundAwayFromZero(econ.grossMarginCr / safeTarget)),
-    );
-    const curWu =
-      typeof def.work_units === "number" && Number.isFinite(def.work_units)
-        ? def.work_units
-        : 0;
-    if (nextWu !== curWu) {
-      def.work_units = nextWu;
-      adjustedCount += 1;
-    }
-  }
-
-  const outDoc = adjustedCount > 0 ? (next as JsonValue) : doc;
-  const after = auditIndustryPack(outDoc, goodsCatalog);
-  return {
-    doc: outDoc,
-    adjustedCount,
-    previousMedianCrPerHour: before.medianCrPerHour,
-    nextMedianCrPerHour: after.medianCrPerHour,
-  };
-}
-
 // =========================================================================
 // Unified Industry Facility & Supply-Chain Readiness Scorecard &
 // 1-Click 4-Stage Full Industry Healer (PR 213, Engine #95)
@@ -894,7 +702,6 @@ export interface IndustryReadinessFinding {
   recipeId: string;
   label: string;
   message: string;
-  autoFixable: boolean;
 }
 
 export interface IndustryPackReadinessReport {
@@ -916,44 +723,12 @@ export interface IndustryPackReadinessReport {
   medianCrPerHour: number;
   totalErrors: number;
   totalWarnings: number;
-  autoFixableCount: number;
   readinessScore: number;
   grade: IndustryReadinessGrade;
   readyForRelease: boolean;
   findings: IndustryReadinessFinding[];
   nextPriorityAction: string;
 }
-
-export interface IndustryPackFullHealResult {
-  doc: JsonValue;
-  changed: boolean;
-  stampedStarterChain: boolean;
-  seededRecipesCount: number;
-  structuralFixCount: number;
-  schemaFixCount: number;
-  underwaterFixedCount: number;
-  convergenceFixCount: number;
-  totalFixes: number;
-  beforeScore: number;
-  afterScore: number;
-  beforeGrade: IndustryReadinessGrade;
-  afterGrade: IndustryReadinessGrade;
-}
-
-const ALWAYS_AUTOFIX_CODES = new Set<string>([
-  "EMPTY_INDUSTRY_PACK",
-  "EMPTY_RECIPE_IO",
-  "TOO_MANY_RECIPE_LINES",
-  "NON_POSITIVE_WORK_UNITS",
-  "WORK_UNITS_EXCEEDS_MAX",
-  "DUPLICATE_RECIPE_IO",
-  "NON_POSITIVE_IO_UNITS",
-  "IO_UNITS_EXCEEDS_MAX",
-  "SELF_CYCLE_RECIPE",
-  "INVALID_OUTPUT_LOTS",
-  "MISSING_FACILITY_REQ",
-  "CR_PER_HOUR_OUTLIER",
-]);
 
 function gradeFromIndustryScore(score: number): IndustryReadinessGrade {
   if (score >= 90) return "A";
@@ -987,19 +762,14 @@ export function analyzeIndustryPackReadiness(
   const supply = buildSupplyChainGraph(doc, [...goodsCatalog]);
   const bottlenecks = analyzeSupplyChainBottlenecks(doc);
 
-  const goodById = new Map<string, GoodCatalogEntry>();
-  for (const g of goodsCatalog) goodById.set(g.id, g);
-
   const root = asRecord(doc);
   const entries = asRecord(root.entries);
 
   // Identify self-cycle commodities across all recipes so we don't double-flag
   // a single-recipe self-cycle as a multi-hop BOM cycle.
   const selfCycleCommsAll = new Set<string>();
-  const underwaterFixableIds = new Set<string>();
-  const underwaterSet = new Set(supply.underwaterRecipeIds);
 
-  for (const [id, raw] of Object.entries(entries)) {
+  for (const raw of Object.values(entries)) {
     const entry = asRecord(raw);
     if (entry.kind !== "recipe") continue;
     const def = asRecord(entry.def);
@@ -1008,17 +778,11 @@ export function analyzeIndustryPackReadiness(
     for (const c of outComms) {
       if (inComms.has(c)) selfCycleCommsAll.add(c);
     }
-    if (underwaterSet.has(id)) {
-      const hasPricedOutput = outComms.some(
-        (c) => (goodById.get(c)?.reference_major ?? 0) > 0,
-      );
-      if (hasPricedOutput) underwaterFixableIds.add(id);
-    }
   }
 
   // Evaluate BOM depth & true multi-hop cycles across every produced commodity.
-  // Exclude same-recipe self-loop edges (already flagged as auto-fixable SELF_CYCLE_RECIPE)
-  // so downstream commodities of a self-looping recipe are not falsely marked as unfixable multi-hop cycles.
+  // Exclude same-recipe self-loop edges (already flagged as SELF_CYCLE_RECIPE)
+  // so downstream commodities of a self-looping recipe are not falsely marked as multi-hop cycles.
   const supplyNoSelfLoop: SupplyChainGraph =
     selfCycleCommsAll.size === 0
       ? supply
@@ -1053,16 +817,12 @@ export function analyzeIndustryPackReadiness(
   const findings: IndustryReadinessFinding[] = [];
   for (const f of audit.findings) {
     const code = f.code as IndustryReadinessFindingCode;
-    const autoFixable =
-      ALWAYS_AUTOFIX_CODES.has(code) ||
-      (code === "UNDERWATER_RECIPE" && underwaterFixableIds.has(f.recipeId));
     findings.push({
       severity: f.severity,
       code,
       recipeId: f.recipeId,
       label: f.label,
       message: f.message,
-      autoFixable,
     });
   }
 
@@ -1072,8 +832,7 @@ export function analyzeIndustryPackReadiness(
       code: "EMPTY_INDUSTRY_PACK",
       recipeId: "",
       label: "Industry Pack",
-      message: "Industry pack contains no recipes; stamp starter smelting/alloy chain.",
-      autoFixable: true,
+      message: "Industry pack contains no recipes.",
     });
   }
 
@@ -1085,7 +844,6 @@ export function analyzeIndustryPackReadiness(
       recipeId: "",
       label: row.commodity,
       message: `${row.commodity} supply bottleneck (${row.producedPerHour}/hr produced vs ${row.consumedPerHour}/hr consumed, ${row.coveragePct}% coverage).`,
-      autoFixable: false,
     });
   }
 
@@ -1096,17 +854,14 @@ export function analyzeIndustryPackReadiness(
       recipeId: "",
       label: comm,
       message: `Multi-hop cyclic BOM detected for ${comm}; break circular recipe dependency.`,
-      autoFixable: false,
     });
   }
 
   let totalErrors = 0;
   let totalWarnings = 0;
-  let autoFixableCount = 0;
   for (const f of findings) {
     if (f.severity === "error") totalErrors += 1;
     else totalWarnings += 1;
-    if (f.autoFixable) autoFixableCount += 1;
   }
 
   const readinessScore = Math.max(0, 100 - totalErrors * 15 - totalWarnings * 6);
@@ -1115,13 +870,9 @@ export function analyzeIndustryPackReadiness(
 
   let nextPriorityAction: string;
   if (totalErrors === 0 && totalWarnings === 0) {
-    nextPriorityAction =
-      "Industry pack is release-ready with balanced margins and clean supply flow.";
+    nextPriorityAction = "This audit found nothing to change.";
   } else if (audit.recipeCount === 0) {
-    nextPriorityAction =
-      "Run Heal Industry Pack to stamp the starter ore-milling and alloy-smelting chain.";
-  } else if (autoFixableCount > 0) {
-    nextPriorityAction = `Run Heal Industry Pack to auto-repair ${autoFixableCount} structural, margin, and outlier issue(s).`;
+    nextPriorityAction = "Add a recipe.";
   } else if (bomCycleCommodities.length > 0) {
     nextPriorityAction = `Break circular multi-hop BOM dependency on ${bomCycleCommodities[0]}.`;
   } else if (bottlenecks.bottleneckCount > 0) {
@@ -1151,212 +902,10 @@ export function analyzeIndustryPackReadiness(
     medianCrPerHour: audit.medianCrPerHour,
     totalErrors,
     totalWarnings,
-    autoFixableCount,
     readinessScore,
     grade,
     readyForRelease,
     findings,
     nextPriorityAction,
-  };
-}
-
-/**
- * 1-click 4-stage full industry pack healer:
- * 1) Bootstrap empty packs with starter smelting/alloy chain + backfill empty I/O & break self-cycles
- * 2) Canonical schema/bounds/facility/outlier repair + post-merge 16-line cap trim
- * 3) Rebalance underwater priced non-kit recipes to positive target margin
- * 4) Post-rebalance outlier convergence loop (up to 3 passes) for guaranteed idempotency
- */
-export function healIndustryPackFull(
-  doc: JsonValue,
-  goodsCatalog: ReadonlyArray<GoodCatalogEntry>,
-  targetCrPerHour = 120,
-  targetMarginPct = 25,
-): IndustryPackFullHealResult {
-  const before = analyzeIndustryPackReadiness(doc, goodsCatalog);
-  if (typeof doc !== "object" || doc === null || Array.isArray(doc)) {
-    return {
-      doc,
-      changed: false,
-      stampedStarterChain: false,
-      seededRecipesCount: 0,
-      structuralFixCount: 0,
-      schemaFixCount: 0,
-      underwaterFixedCount: 0,
-      convergenceFixCount: 0,
-      totalFixes: 0,
-      beforeScore: before.readinessScore,
-      afterScore: before.readinessScore,
-      beforeGrade: before.grade,
-      afterGrade: before.grade,
-    };
-  }
-
-  let workDoc: JsonValue = JSON.parse(JSON.stringify(doc)) as JsonValue;
-  const workRoot = workDoc as Record<string, unknown>;
-  if (
-    typeof workRoot.entries !== "object" ||
-    workRoot.entries === null ||
-    Array.isArray(workRoot.entries)
-  ) {
-    workRoot.entries = {};
-  }
-
-  let stampedStarterChain = false;
-  let seededRecipesCount = 0;
-  let structuralFixCount = 0;
-
-  // Stage 1a: Empty pack bootstrap
-  const initialEntries = workRoot.entries as Record<string, unknown>;
-  let recipeCount = 0;
-  for (const raw of Object.values(initialEntries)) {
-    if (asRecord(raw).kind === "recipe") recipeCount += 1;
-  }
-  if (recipeCount === 0) {
-    workDoc = stampIndustryRecipePreset(workDoc, "ore_milling").doc;
-    workDoc = stampIndustryRecipePreset(workDoc, "alloy_smelting").doc;
-    stampedStarterChain = true;
-    seededRecipesCount = 2;
-  }
-
-  // Stage 1b: Structural I/O backfill & self-cycle break
-  const s1Entries = (workDoc as Record<string, unknown>).entries as Record<string, unknown>;
-  const s1Keys = Object.keys(s1Entries).sort(compareOrdinal);
-  for (const id of s1Keys) {
-    const raw = s1Entries[id];
-    const entry = asRecord(raw);
-    if (entry.kind !== "recipe") continue;
-    if (typeof entry.def !== "object" || entry.def === null || Array.isArray(entry.def)) {
-      entry.def = {
-        label: id,
-        requires: ["tacsim.works"],
-        work_units: 1,
-        output_lots: "pooled",
-        inputs: [{ commodity: "carbon_ore", units: 2 }],
-        outputs: [{ commodity: "structural_alloys", units: 1 }],
-      };
-      structuralFixCount += 1;
-      continue;
-    }
-    const def = entry.def as Record<string, unknown>;
-    let inComms = extractValidCommodities(def.inputs);
-    let outComms = extractValidCommodities(def.outputs);
-
-    if (inComms.length === 0) {
-      const outSet = new Set(outComms);
-      const fallbackIn =
-        ["carbon_ore", "metal_ore", "metals"].find((c) => !outSet.has(c)) ?? "carbon_ore";
-      def.inputs = [{ commodity: fallbackIn, units: 2 }];
-      inComms = [fallbackIn];
-      structuralFixCount += 1;
-    }
-
-    if (outComms.length === 0) {
-      const inSet = new Set(inComms);
-      const fallbackOut =
-        ["structural_alloys", "industrial_parts", "metals"].find((c) => !inSet.has(c)) ??
-        "structural_alloys";
-      def.outputs = [{ commodity: fallbackOut, units: 1 }];
-      outComms = [fallbackOut];
-      structuralFixCount += 1;
-    }
-
-    const inSet = new Set(inComms);
-    const outSet = new Set(outComms);
-    const overlapSet = new Set<string>();
-    for (const c of outSet) {
-      if (inSet.has(c)) overlapSet.add(c);
-    }
-    if (overlapSet.size > 0) {
-      const hasNonOverlapIn = inComms.some((c) => !overlapSet.has(c));
-      const hasNonOverlapOut = outComms.some((c) => !overlapSet.has(c));
-      if (hasNonOverlapIn && Array.isArray(def.inputs)) {
-        def.inputs = def.inputs.filter((item) => {
-          const rec = asRecord(item);
-          const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
-          return comm.length > 0 && !overlapSet.has(comm);
-        });
-        structuralFixCount += 1;
-      } else if (hasNonOverlapOut && Array.isArray(def.outputs)) {
-        def.outputs = def.outputs.filter((item) => {
-          const rec = asRecord(item);
-          const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
-          return comm.length > 0 && !overlapSet.has(comm);
-        });
-        structuralFixCount += 1;
-      } else {
-        const replacementOut = inSet.has("structural_alloys")
-          ? "industrial_parts"
-          : "structural_alloys";
-        def.outputs = [{ commodity: replacementOut, units: 1 }];
-        structuralFixCount += 1;
-      }
-    }
-  }
-
-  // Stage 2a: Canonical schema, duplicate merge, unit bounds, facility & outlier repair
-  const s2 = repairIndustryPack(workDoc, goodsCatalog, targetCrPerHour);
-  workDoc = s2.doc;
-  const schemaFixCount = s2.fixedCount;
-
-  // Stage 2b: Post-merge 16-line cap trim
-  const s2Clone = JSON.parse(JSON.stringify(workDoc)) as Record<string, unknown>;
-  const s2Entries = asRecord(s2Clone.entries);
-  let trimmedAny = false;
-  for (const id of Object.keys(s2Entries).sort(compareOrdinal)) {
-    const entry = asRecord(s2Entries[id]);
-    if (entry.kind !== "recipe") continue;
-    const def = asRecord(entry.def);
-    if (Array.isArray(def.inputs) && def.inputs.length > MAX_RECIPE_LINES) {
-      def.inputs = def.inputs.slice(0, MAX_RECIPE_LINES);
-      structuralFixCount += 1;
-      trimmedAny = true;
-    }
-    if (Array.isArray(def.outputs) && def.outputs.length > MAX_RECIPE_LINES) {
-      def.outputs = def.outputs.slice(0, MAX_RECIPE_LINES);
-      structuralFixCount += 1;
-      trimmedAny = true;
-    }
-  }
-  if (trimmedAny) workDoc = s2Clone as JsonValue;
-
-  // Stage 3: Underwater margin rebalance
-  const s3 = rebalanceUnderwaterRecipes(workDoc, goodsCatalog, targetMarginPct);
-  workDoc = s3.doc;
-  const underwaterFixedCount = s3.fixedRecipeCount;
-
-  // Stage 4: Post-rebalance outlier & bounds convergence (up to 3 passes)
-  let convergenceFixCount = 0;
-  for (let pass = 0; pass < 3; pass += 1) {
-    const conv = repairIndustryPack(workDoc, goodsCatalog, targetCrPerHour);
-    if (conv.fixedCount === 0) break;
-    workDoc = conv.doc;
-    convergenceFixCount += conv.fixedCount;
-  }
-
-  const totalFixes =
-    seededRecipesCount +
-    structuralFixCount +
-    schemaFixCount +
-    underwaterFixedCount +
-    convergenceFixCount;
-  const changed = totalFixes > 0;
-  const finalDoc = changed ? workDoc : doc;
-  const after = analyzeIndustryPackReadiness(finalDoc, goodsCatalog);
-
-  return {
-    doc: finalDoc,
-    changed,
-    stampedStarterChain,
-    seededRecipesCount,
-    structuralFixCount,
-    schemaFixCount,
-    underwaterFixedCount,
-    convergenceFixCount,
-    totalFixes,
-    beforeScore: before.readinessScore,
-    afterScore: after.readinessScore,
-    beforeGrade: before.grade,
-    afterGrade: after.grade,
   };
 }

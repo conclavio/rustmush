@@ -6,8 +6,6 @@ import {
   auditCabTemplates,
   auditWorkshopTariff,
   clampTariffToBayCeiling,
-  healCabTemplatesFull,
-  healWorkshopTariffCompliance,
   repairCabTemplateConflicts,
 } from "./workshop-cab-audit";
 
@@ -178,7 +176,7 @@ describe("auditCabTemplates & repairCabTemplateConflicts", () => {
     expect(cabRep.findings.some((f) => f.code === "UNKNOWN_TEMPLATE_CLASS")).toBe(true);
   });
 
-  it("synthesizes missing canonical walker_cab template and heals workshop tariff compliance idempotently", () => {
+  it("reports a missing tariff field and an uncovered walker", () => {
     const partialTariff: JsonValue = {
       version: 2,
       tariff: {
@@ -198,15 +196,6 @@ describe("auditCabTemplates & repairCabTemplateConflicts", () => {
     const tBefore = analyzeWorkshopTariffReadiness(partialTariff);
     expect(tBefore.grade).toBe("F");
     expect(tBefore.missingFieldKeys).toEqual(["duration_ic_rearm_component"]);
-    const tHeal = healWorkshopTariffCompliance(partialTariff);
-    expect(tHeal.changed).toBe(true);
-    expect(tHeal.versionFixed).toBe(true);
-    expect(tHeal.missingFieldsAdded).toBe(1);
-    expect(tHeal.bayCeilingClamped).toBe(true);
-    const tAfter = analyzeWorkshopTariffReadiness(tHeal.doc);
-    expect(tAfter.readinessScore).toBe(100);
-    expect(tAfter.readyForRelease).toBe(true);
-    expect(healWorkshopTariffCompliance(tHeal.doc).changed).toBe(false);
 
     // Cab table missing walker_cab completely with an uncovered walker unit
     const armorOnlyCab: JsonValue = {
@@ -225,14 +214,5 @@ describe("auditCabTemplates & repairCabTemplateConflicts", () => {
     ];
     const cBefore = analyzeCabTemplatesReadiness(armorOnlyCab, catalogUnits);
     expect(cBefore.fleetCoveragePct).toBe(50);
-    const cHeal = healCabTemplatesFull(armorOnlyCab, catalogUnits);
-    expect(cHeal.changed).toBe(true);
-    expect(cHeal.templatesSynthesized).toBe(1);
-    expect(cHeal.uncoveredAssigned).toBe(1);
-    const cAfter = analyzeCabTemplatesReadiness(cHeal.doc, catalogUnits);
-    expect(cAfter.fleetCoveragePct).toBe(100);
-    expect(cAfter.readinessScore).toBe(100);
-    expect(cAfter.readyForRelease).toBe(true);
-    expect(healCabTemplatesFull(cHeal.doc, catalogUnits).changed).toBe(false);
   });
 });

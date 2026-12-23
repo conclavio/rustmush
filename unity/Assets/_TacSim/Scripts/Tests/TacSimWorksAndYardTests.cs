@@ -324,7 +324,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildSpaceRcsAndMagazineAtlas(drayP).ActiveEntry.FitId);
                 Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(drayP).FitId);
                 Assert.IsTrue(TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(drayP).IsProspectorHull);
-                Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildSpacecraftHullComparisonMatrix(drayP).ActiveHullClass);
                 Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildSpaceCombatMountAndScreenPlanner(drayP).ActiveHullClass);
                 Assert.AreEqual("dray_p", TacSimEconomyParsers.BuildOuterSystemBodiesAtlas(drayP).HullClass);
             }
@@ -409,8 +408,7 @@ namespace TacSim.Tests
                 (TacSimEconomyParsers.BuildTwoStageRelayChainPlanner(rich).StatusLabel, TacSimEconomyParsers.BuildTwoStageRelayChainPlanner(rich).AdvisoryNote),
                 (TacSimEconomyParsers.BuildRelayServiceTariffAdvisor(rich).StatusLabel, TacSimEconomyParsers.BuildRelayServiceTariffAdvisor(rich).AdvisoryNote),
                 (TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(rich).StatusLabel, TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(rich).AdvisoryNote),
-                (TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(rich).StatusLabel, TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(rich).AdvisoryNote),
-                (TacSimEconomyParsers.BuildWorksRefiningAndAmmoMatrix(rich).StatusLabel, TacSimEconomyParsers.BuildWorksRefiningAndAmmoMatrix(rich).AdvisoryNote)
+                (TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(rich).StatusLabel, TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(rich).AdvisoryNote)
             };
             foreach (var (label, note) in craft)
             {

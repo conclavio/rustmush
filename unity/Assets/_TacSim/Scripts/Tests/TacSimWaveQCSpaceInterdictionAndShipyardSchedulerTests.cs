@@ -53,7 +53,6 @@ namespace TacSim.Tests
 
             Assert.AreEqual("kirkwood_exposure", highRisk.Status);
             Assert.AreEqual(1080000L, highRisk.StowedCargoValueMinor);
-            Assert.AreEqual(21600L, highRisk.EstimatedKirkwoodDutyMinor);
             Assert.AreEqual(145, highRisk.DirectTimeSavedHoursTenths);
             Assert.AreEqual(3, highRisk.EncounterCast.Count);
             Assert.AreEqual("Kaelen Vane", highRisk.EncounterCast[0].Commander);
@@ -67,8 +66,30 @@ namespace TacSim.Tests
             var fromStickney = TacSimEconomyParsers.BuildSpaceInterdictionThreatAdvisor(
                 BuildWaveQCTradeFixture("stickney", 500000L, string.Empty));
             Assert.AreEqual("direct_recommended", fromStickney.Status);
-            Assert.AreEqual(5000L, fromStickney.EstimatedKirkwoodDutyMinor);
             Assert.AreEqual("+ship/plan ceres", fromStickney.PlanDirectCommand);
+        }
+
+        [Test]
+        public void SpaceInterdictionThreatAdvisor_QuotesNoKirkwoodDuty()
+        {
+            // No feed says who holds the approach (53a B-108).
+            const string stores = @"{ ""good"": ""propellant"", ""qty"": 20 }, { ""good"": ""provisions"", ""qty"": 30 }";
+            const string laden = @"{ ""good"": ""carbon_feedstock"", ""qty"": 80 }";
+            foreach (string venue in new[] { "ceres", "stickney", "kirkwood", "luna" })
+            {
+                foreach (string hold in new[] { string.Empty, stores, laden })
+                {
+                    var plan = TacSimEconomyParsers.BuildSpaceInterdictionThreatAdvisor(BuildWaveQCTradeFixture(venue, 500000L, hold));
+                    string said = $"{plan.StatusLabel} {plan.AdvisoryNote}";
+                    StringAssert.Contains("+ship/plan names any transit duty before you file (help law).", said);
+                    StringAssert.DoesNotMatch("(?i)duty|2%|50cr", said.Replace("any transit duty", string.Empty));
+                }
+            }
+            // The cargo at risk is valued at the catalog price: 80 t at 250 cr.
+            Assert.AreEqual(2000000L, TacSimEconomyParsers.BuildSpaceInterdictionThreatAdvisor(
+                BuildWaveQCTradeFixture("ceres", 500000L, laden)).StowedCargoValueMinor);
+            var viaKirkwood = TacSimEconomyParsers.BuildInterplanetaryCorridorMatrixPlanner(null).Rows.Find(r => r.RouteId == "ceres_stickney");
+            StringAssert.DoesNotContain("2%", viaKirkwood.Note);
         }
 
         [Test]

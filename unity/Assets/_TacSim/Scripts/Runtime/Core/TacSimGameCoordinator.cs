@@ -410,6 +410,7 @@ namespace TacSim.Core
                 string safeId = MushProtocol.EscapeUnityRichText(safeToken);
                 if (isRock)
                 {
+                    if (RefusedAsMatchedAlready(safeToken)) return;
                     SpaceStage.NotifyApproachOrdered(safeToken);
                     RefreshOrbitalReadout();
                     if (Hud != null)
@@ -732,15 +733,18 @@ namespace TacSim.Core
                     if (profile == null) return;
                     _activeAvatarProfile = profile.Clone();
                     _activeAvatarPreset = _activeAvatarProfile.Archetype;
-                    _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
-                    _ownAvatarSent = true;
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
                     string wire = _activeAvatarProfile.ToWireSpec();
-                    if (_ws != null && _ws.IsConnected)
+                    _ownAvatarSent = _ws != null && _ws.IsConnected;
+                    if (_ownAvatarSent)
+                    {
+                        _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
                         ExecutePlayerCommand($"+avatar/set {wire}");
-                    else
-                        Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved customized look locally (connect to sync with other players).");
+                        return;
+                    }
+                    Hud.CharacterSheet.AdoptServerAvatar(_activeAvatarProfile, string.Empty);
+                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved customized look locally (connect to sync with other players).");
                 };
                 Hud.CharacterSheet.OnAvatarProfileResetRequested += () =>
                 {
@@ -1183,8 +1187,11 @@ namespace TacSim.Core
             if (look != null)
                 look.SaveLocal(characterId);
             else
+            {
                 TacSimAvatarProfile.ClearLocal(characterId);
-            look ??= TacSimAvatarProfile.CreateDefault();
+                look = TacSimAvatarProfile.CreateDefault();
+                Hud?.SelectAvatar(look.Archetype);
+            }
             if (Hud?.CharacterSheet != null && !Hud.CharacterSheet.AdoptServerAvatar(look, storedWire)) return;
             _activeAvatarProfile = look;
             _activeAvatarPreset = look.Archetype;
@@ -1192,13 +1199,19 @@ namespace TacSim.Core
         }
 
         /// <summary>
-        /// The server holds no look for this character: the one picked at login or saved here stays, and goes to
-        /// the server once.
+        /// The server holds no look for this character. One picked at login stays, and goes to the server once. One
+        /// that the server held before was reset, perhaps on another device, and goes here as well.
         /// </summary>
-        private void SendOwnAvatarOnce()
+        private void AnswerNoStoredAvatar(string characterId)
         {
+            if (_ownAvatarSent) return;
+            if (Hud?.CharacterSheet != null && !Hud.CharacterSheet.HasUnsentAvatar)
+            {
+                AdoptOwnAvatar(null, characterId);
+                return;
+            }
             string wire = (Hud?.CharacterSheet?.CommittedAvatarProfile ?? _activeAvatarProfile).ToWireSpec();
-            if (_ownAvatarSent || wire == TacSimAvatarProfile.CreateDefault().ToWireSpec()) return;
+            if (wire == TacSimAvatarProfile.CreateDefault().ToWireSpec()) return;
             if (Hud?.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
             _ownAvatarSent = true;
             string line = $"+avatar/set {wire}";
@@ -2098,8 +2111,18 @@ namespace TacSim.Core
 
         private void HandleCycleTarget() => HandleCycleTargetDirection(1);
 
+        /// <summary>The server charges 12 m/s for an approach and drops the match, even for the rock that is
+        /// matched already, so a click on that rock only says so (B-321).</summary>
+        private bool RefusedAsMatchedAlready(string rockId)
+        {
+            if (SpaceStage == null || !SpaceStage.IsVelocityMatchedToRock(rockId)) return false;
+            Hud?.FloatingCallouts?.ShowCallout($"ALREADY MATCHED TO ROCK {rockId.ToUpperInvariant()}", new Color(1f, 0.80f, 0.32f, 1f), 1.4f);
+            return true;
+        }
+
         private bool TryOrderSpaceRockApproach(string safeId)
         {
+            if (RefusedAsMatchedAlready(safeId)) return false;
             if (SpaceStage != null && SpaceStage.IsHullWrecked)
             {
                 Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
@@ -2649,7 +2672,7 @@ namespace TacSim.Core
                             () => SpaceStage.TriggerDockingAbort(),
                             action1Interactable: !ownSpaceWrecked && dock.VzMmps > 0,
                             action2Interactable: !ownSpaceWrecked,
-                            action3Interactable: true);
+                            action3Interactable: !SpaceStage.IsDockingTapeWithServer);
                     }
                     else if (SpaceStage?.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
                     {
@@ -3473,10 +3496,11 @@ namespace TacSim.Core
                 _ownAvatarSent = false;
                 _activeAvatarPreset = avatar;
                 _activeAvatarProfile = TacSimAvatarProfile.LoadLocalOrDefault(avatar, chosen.Key);
+                bool pickedNow = _activeAvatarProfile.Archetype != avatar || !TacSimAvatarProfile.HasLocal(chosen.Key);
                 if (_activeAvatarProfile.Archetype != avatar)
                     _activeAvatarProfile.SwitchArchetype(avatar);
                 Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                Hud.CharacterSheet?.SetAvatarProfile(_activeAvatarProfile, markSynced: false);
+                Hud.CharacterSheet?.AdoptServerAvatar(_activeAvatarProfile, pickedNow ? string.Empty : _activeAvatarProfile.ToWireSpec());
                 Hud.CharacterSheet?.SetPilotContext(chosen.Name, "Ceres Freeport", _currentHullBadge, ActiveStage, avatar);
                 await _ws.ConnectAsync(session, chosen.Key, resetResume: true);
                 Hud.SetConnectionBadge(_ws.State);
@@ -5239,10 +5263,7 @@ namespace TacSim.Core
                 if (MushProtocol.TryValidateSafeCommandToken(rawRock, out string validRock))
                 {
                     string rId = validRock.ToUpperInvariant();
-                    // Review B-94: Never re-send `+helm/approach` for a rock we are already velocity-matched to,
-                    // since the server burns 12 m/s dV and drops `matched_rock = None`.
-                    if (SpaceStage != null && SpaceStage.HasClusterMiningTelemetry && SpaceStage.IsVelocityMatchedToRock(rId))
-                        return;
+                    if (RefusedAsMatchedAlready(rId)) return;
                     if (Audio != null) Audio.PlayUiClick();
                     SpaceStage.NotifyApproachOrdered(rId);
                     RefreshOrbitalReadout();
@@ -5819,6 +5840,9 @@ namespace TacSim.Core
                 {
                     _navWalker.Cancel();
                     _pendingLeaveShipAtAirlock = false;
+                    // Going ashore forgot the hull, and the server pushes no space frame at boarding (B-324).
+                    if (!firstSync && _ws != null && _ws.HasAdvertisedPanel("space.cockpit"))
+                        _ws.SendPanelSubscribe("space.cockpit");
                 }
                 else
                 {
@@ -5949,6 +5973,7 @@ namespace TacSim.Core
                 if (!firstSync && wasAboard)
                     Audio?.PlayAirlockCycle();
                 SpaceStage?.StopDockingSession();
+                SpaceStage?.ClearHullState();
                 Player.IsSeatedAtHelm = false;
                 _serverStationRoomEntry = matchedStationEntry;
                 _serverShipCompartment = null;
@@ -6591,6 +6616,15 @@ namespace TacSim.Core
                 return;
             }
 
+            // No desk reads a help page. The open trade terminal shows it in a view of its own.
+            if (serverLine && Hud.TryShowTradeHelp(plainLine))
+            {
+                Hud.AppendLogLine(!string.IsNullOrEmpty(richMarkup)
+                    ? $"<color=#BBD8EE>{richMarkup}</color>"
+                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
+                return;
+            }
+
             bool allowSquad = TryGetPendingParser("squadAndLog", out bool silentSquad);
             bool allowQuarters = TryGetPendingParser("quartersAndRelay", out bool silentQuarters);
             bool allowTravel = TryGetPendingParser("travelSeatsOrders", out bool silentTravel);
@@ -6802,7 +6836,6 @@ namespace TacSim.Core
             if (!string.IsNullOrEmpty(selfId))
                 _pendingAvatarCharacterKey = selfId;
 
-            // `null` in a keyframe says only that no look is stored. A reset arrives in `updates`.
             if (data.ContainsKey("self_avatar"))
             {
                 var selfNode = data["self_avatar"];
@@ -6810,7 +6843,7 @@ namespace TacSim.Core
                 if (!string.IsNullOrEmpty(selfSpec) && TacSimAvatarProfile.TryParse(selfSpec, out var parsedSelf))
                     AdoptOwnAvatar(parsedSelf, selfId);
                 else
-                    SendOwnAvatarOnce();
+                    AnswerNoStoredAvatar(selfId);
             }
 
             var avatarsMap = data["avatars"]?.AsObject();

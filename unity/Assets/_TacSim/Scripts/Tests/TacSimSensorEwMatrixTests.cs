@@ -40,14 +40,13 @@ namespace TacSim.Tests
             Assert.That(rep.PiercesHeavyWoodsClear, Is.False);
             Assert.That(rep.Findings.Exists(f => f.Code == "STOPPED_EXCEEDS_MOVING"), Is.True);
 
-            var fixedDoc = TacSimSensorEwMatrixModel.NormalizeBounds(doc, "tacsim.sensor.visual_mk1", out int fixedCount);
-            Assert.That(fixedCount, Is.EqualTo(2));
-            var after = TacSimSensorEwMatrixModel.Analyze(fixedDoc["entries"]["tacsim.sensor.visual_mk1"]["def"]);
-            Assert.That(after.Findings.Count, Is.EqualTo(0));
+            // The server takes the row and the share radius, so they are the author's to change.
+            Assert.AreSame(doc, TacSimSensorEwMatrixModel.NormalizeBounds(doc, "tacsim.sensor.visual_mk1", out int fixedCount));
+            Assert.AreEqual(0, fixedCount);
         }
 
         [Test]
-        public void SensorEwMatrix_FlagsOverRecoveryFilterAndClamps()
+        public void SensorEwMatrix_FlagsOverRecoveryFilterAndMendsOnlyARecoveryPast1000()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.eccm_mk1"", ""version"": 1 },
@@ -67,10 +66,12 @@ namespace TacSim.Tests
             Assert.That(rep.Role, Is.EqualTo("filter"));
             Assert.That(rep.Findings.Exists(f => f.Code == "OVER_RECOVERY_FILTER"), Is.True);
 
-            var fixedDoc = TacSimSensorEwMatrixModel.NormalizeBounds(doc, "tacsim.sensor.eccm_mk1", out int fixedCount);
-            Assert.That(fixedCount, Is.EqualTo(1));
-            var after = TacSimSensorEwMatrixModel.Analyze(fixedDoc["entries"]["tacsim.sensor.eccm_mk1"]["def"]);
-            Assert.That(after.Findings.Count, Is.EqualTo(0));
+            Assert.AreSame(doc, TacSimSensorEwMatrixModel.NormalizeBounds(doc, "tacsim.sensor.eccm_mk1", out int fixedCount));
+            Assert.AreEqual(0, fixedCount);
+            doc["entries"]["tacsim.sensor.eccm_mk1"]["def"]["emission"]["signature_recovery_permille"] = JsonNode.FromLong(1200);
+            var mended = TacSimSensorEwMatrixModel.NormalizeBounds(doc, "tacsim.sensor.eccm_mk1", out fixedCount);
+            Assert.AreEqual(1, fixedCount);
+            Assert.AreEqual(1000, mended["entries"]["tacsim.sensor.eccm_mk1"]["def"]["emission"].Int("signature_recovery_permille", -1));
         }
 
         [Test]
@@ -107,9 +108,9 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "SIGNATURE_OVER_1000"));
 
             var fixedDoc = TacSimSensorEwMatrixModel.NormalizeBounds(doc, "tacsim.sensor.broken_sight", out int fixedCount);
-            Assert.GreaterOrEqual(fixedCount, 6);
+            Assert.AreEqual(6, fixedCount);
             var after = TacSimSensorEwMatrixModel.Analyze(fixedDoc["entries"]["tacsim.sensor.broken_sight"]["def"]);
-            Assert.AreEqual(0, after.Findings.Count);
+            Assert.AreEqual(0, after.ErrorCount);
             Assert.AreEqual(4, after.Scenarios.Count);
         }
 
@@ -144,7 +145,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SensorEwPackReadinessAndFourStageHealerWireThroughComponentStudioView()
+        public void SensorEwPackReadinessAndHealerWireThroughComponentStudioView()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.ew_suite"", ""version"": 1 },
@@ -174,21 +175,21 @@ namespace TacSim.Tests
             var heal = view.TriggerHealSensorEwPack();
             Assert.IsNotNull(heal);
             Assert.IsTrue(heal.Changed);
-            Assert.AreEqual(1, heal.ResolvedDualRoleConflicts);
-            Assert.AreEqual(1, heal.RepairedEwFloorFields);
+            Assert.AreEqual(1, heal.TotalActions);
             Assert.IsNotNull(committed);
-            Assert.IsTrue(committed["entries"]["tacsim.sensor.eccm_dual"]["def"]["jamming"].IsNull);
+            Assert.AreEqual(1, committed["entries"]["tacsim.sensor.eccm_dual"]["def"].Int("max_range_cells", -1));
+            // The server takes a sensor with both blocks.
+            Assert.IsTrue(committed["entries"]["tacsim.sensor.eccm_dual"]["def"]["jamming"].IsObject);
             Assert.IsTrue(committed["entries"]["tacsim.sensor.eccm_dual"]["def"]["emission"].IsObject);
 
             view.Refresh(committed, "tacsim.sensor.eccm_dual", new ContentStudioCatalog());
-            Assert.AreEqual(100, view.LastSensorEwPackReadiness.ReadinessScore);
-            Assert.IsTrue(view.LastSensorEwPackReadiness.ReadyForRelease);
+            Assert.AreEqual(85, view.LastSensorEwPackReadiness.ReadinessScore);
             Assert.AreEqual(0, view.LastSensorEwPackReadiness.AutoFixableCount);
             Assert.IsFalse(TacSimSensorEwMatrixModel.HealPack(committed).Changed);
 
             Assert.IsNotNull(view.LastCatalogSensorEwSuite);
             Assert.AreEqual(1, view.LastCatalogSensorEwSuite.TotalPacks);
-            Assert.AreEqual(1, view.LastCatalogSensorEwSuite.FilterCount);
+            Assert.AreEqual(1, view.LastCatalogSensorEwSuite.JammerCount);
             StringAssert.Contains("Sensor EW Suite Grade", view.TelemetryText);
 
             var jamDoc = JsonNode.Parse(@"{

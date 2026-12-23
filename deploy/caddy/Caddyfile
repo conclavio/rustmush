@@ -30,6 +30,10 @@
 		file_server
 	}
 	handle {
+		# The web client and the API's answers. The gateway gzips the client's
+		# files itself and Caddy passes those on as they are; this covers the
+		# rest, and a gateway from before it did. The archives above are zips.
+		encode zstd gzip
 		reverse_proxy http://127.0.0.1:{args[0]}
 	}
 }

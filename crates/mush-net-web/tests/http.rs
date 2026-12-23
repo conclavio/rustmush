@@ -362,6 +362,19 @@ async fn spa_embed_and_fallback_smoke() {
         .unwrap();
     assert_eq!(resp.status(), 404);
 
+    // The page is gzipped for a browser, and so is the line that says it is
+    // not built. The API's answers are not.
+    for (path, encoding) in [("/", Some("gzip")), ("/healthz", None)] {
+        let resp = c
+            .get(format!("http://{addr}{path}"))
+            .header("accept-encoding", "gzip")
+            .send()
+            .await
+            .unwrap();
+        let got = resp.headers().get("content-encoding");
+        assert_eq!(got.map(|v| v.to_str().unwrap()), encoding, "{path}");
+    }
+
     let index = c.get(format!("http://{addr}/")).send().await.unwrap();
     if index.status() == 404 {
         // web/dist not built in this checkout; nothing more to assert.
@@ -371,6 +384,14 @@ async fn spa_embed_and_fallback_smoke() {
     let ct = index.headers()["content-type"].to_str().unwrap().to_owned();
     assert!(ct.starts_with("text/html"), "index content-type: {ct}");
     assert_eq!(index.headers()["cache-control"], "no-cache");
+
+    // A hashed file of an earlier build is gone; the page is no answer for it.
+    let gone = c
+        .get(format!("http://{addr}/assets/index-0ld.js"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(gone.status(), 404);
 
     // SPA deep link falls back to index.html.
     let deep = c
@@ -410,6 +431,19 @@ async fn spa_embed_and_fallback_smoke() {
         resp.headers()["content-type"],
         "text/javascript; charset=utf-8"
     );
+    assert!(!resp.headers().contains_key("content-encoding"));
+    let plain = resp.bytes().await.unwrap().len();
+
+    // The same file is far smaller for a browser, which asks for gzip.
+    let resp = c
+        .get(format!("http://{addr}/assets/{asset}"))
+        .header("accept-encoding", "gzip")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.headers()["content-encoding"], "gzip");
+    let gzipped = resp.bytes().await.unwrap().len();
+    assert!(gzipped < plain / 2, "{asset}: {gzipped} of {plain} bytes");
 }
 
 /// LOW finding: every response carries a baseline security header set.

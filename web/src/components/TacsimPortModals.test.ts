@@ -1437,6 +1437,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("distinguishes [RECOVER RIG FIRST] vs [ORE HOLD READY] and ready turn-in inside Step 6 Rig Bay", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -1592,6 +1593,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("guards Step 6 post-mine Sailing Plan with [RECOVER RIG FIRST] until ore is stowed, then shows [ORE HOLD READY]", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -1755,6 +1757,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("suppresses premature [QUEST READY] and shows crimson [RECOVER RIG FIRST] across Exchange, Jobs, Works, and Co-op modals until mined ore is stowed", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -1953,6 +1956,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("guards NPC Talk modal against premature Step 6 turn-in and shows crimson Recover Rig CTA until ore is stowed", async () => {
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       room_markers: [
@@ -5028,8 +5032,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: /Turnaround All/i })).toBeNull();
     rWreck.unmount();
 
-    // 2. Active docking via spaceMode="docking" blocks Inventory turnaround controls
-    const rDock = render(TacsimPortModals, { props: { app: makeInvApp({ hullPct: 90, spaceMode: "docking" }), onCmd } });
+    // 2. A live docking frame blocks Inventory turnaround controls
+    const rDock = render(TacsimPortModals, { props: { app: makeInvApp({ hullPct: 90, spaceMode: "docking", spaceDockingData: { active: true } }), onCmd } });
     expect(screen.getByLabelText("docked turnaround bar").textContent).toContain("Docking Active — turnaround unavailable");
     expect(screen.queryByRole("button", { name: /Top Up Fuel/i })).toBeNull();
     rDock.unmount();
@@ -5049,7 +5053,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: /Top Up Fuel/i })).toBeNull();
     rWay.unmount();
 
-    // 5. Sailing Plan respects spaceMode="docking" and hides Step Ashore (+ship/leave) while docking
+    // 5. Sailing Plan respects a live docking frame and hides Step Ashore (+ship/leave) while docking
     quests.applyFrame({
       schema: 1,
       active: [
@@ -5077,7 +5081,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     sailDockApp.tacsim.isAboardShip = true;
     (sailDockApp as unknown as { picture?: { spaceMode?: string; spaceDockingData?: unknown } }).picture = {
       spaceMode: "docking",
-      spaceDockingData: null,
+      spaceDockingData: { active: true },
     };
     const rSailDock = render(TacsimPortModals, { props: { app: sailDockApp, onCmd } });
     expect((screen.getByRole("button", { name: "Docking Active" }) as HTMLButtonElement).disabled).toBe(true);
@@ -7968,6 +7972,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       "  hull           damaged   42/100",
       "      laser_mount  broken",
       "      torpedo_bay  nominal   2/6 rounds",
+      "      drive        intact",
       "  armor hull                           120.00cr  2h30",
       "  replace laser_mount                  600.00cr  4h00",
       "    the part                           320.00cr  from the workshop's stores",
@@ -7989,6 +7994,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(bayPanel.textContent).toContain("Berth floor: 210.00cr");
     expect(bayPanel.textContent).toContain("Bale after: 450 kg alloys · 600 kg fittings");
     expect(bayPanel.textContent).toContain("Part in stores: 320.00cr");
+    // B-034: the server calls a sound component intact.
+    expect([...bayPanel.querySelectorAll(".bay-comp-chip")].map((c) => c.classList.contains("warn"))).toEqual([true, true, false]);
 
     // 1. Selective work order via quoted job checkboxes
     const jobsBox = screen.getByLabelText("bay quoted jobs");

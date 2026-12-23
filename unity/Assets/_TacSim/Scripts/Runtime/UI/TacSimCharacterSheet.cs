@@ -601,6 +601,8 @@ namespace TacSim.UI
 
         /// <summary>The look the player last saved, or the server's. The draft may hold an edit on top of it.</summary>
         public TacSimAvatarProfile CommittedAvatarProfile => _committedAvatar;
+        /// <summary>The committed look was picked here, and the server has not held it.</summary>
+        public bool HasUnsentAvatar => _committedAvatar.ToWireSpec() != _syncedAvatarWire;
         public bool IsEditingAvatar => IsOpen && _draftAvatar.ToWireSpec() != _committedAvatar.ToWireSpec();
 
         /// <summary>False when the player is in the middle of an edit: the draft stays until Save or close.</summary>

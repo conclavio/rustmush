@@ -266,11 +266,13 @@ export function parseSimHistoryMatchLines(text: string): SimHistoryReplayEntry[]
       low.includes("aborted") ||
       low.includes("void");
     if (!looksLikeHistory) continue;
+    // The winner leads the row; the reason in brackets names the other side too.
+    const winner = low.split(/\s+/, 1)[0];
     const badge: SimHistoryReplayEntry["badge"] = low.includes("[hold]")
       ? "HOLD"
-      : low.includes("red")
+      : winner === "red"
         ? "RED"
-        : low.includes("blue")
+        : winner === "blue"
           ? "BLUE"
           : "MATCH";
     seen.add(matchId);
@@ -954,6 +956,9 @@ export function summarizeCombatEvents(
         break;
       case "struck":
         out.push({ tone: "incoming", tag: "Incoming", summary: `Struck${sec}` });
+        break;
+      case "struck_spent":
+        out.push({ tone: "incoming", tag: "Incoming", summary: `Hit on a dead section${sec}` });
         break;
       case "section_lost":
         out.push({ tone: "incoming", tag: "Damage", summary: `Section lost${sec}` });
@@ -2732,7 +2737,7 @@ export function extractGroundVisorCombatFeedback(
 
     if (n.kind === "destroyed" || n.kind === "section_lost") {
       incomingFlash = "breach";
-    } else if (n.kind === "struck" && incomingFlash === "none") {
+    } else if ((n.kind === "struck" || n.kind === "struck_spent") && incomingFlash === "none") {
       incomingFlash = "struck";
     }
   }

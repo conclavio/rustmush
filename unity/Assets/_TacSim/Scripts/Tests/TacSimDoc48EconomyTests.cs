@@ -5546,7 +5546,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("BAY FULL (4/4)", hud.Overlays.OrbitalCollarFullDronesLabelSnapshot);
                 StringAssert.Contains("Bay Full", hud.Overlays.OrbitalCollarSnapshot);
 
-                // 3. Inside 250m standoff (180m) with 0 drones out -> blocks drone launches and offers 1-click Reset 600m Standoff (space:rock:A)
+                // 3. Inside 250m standoff (180m) with 0 drones out -> blocks drone launches and offers 1-click Reset 600m Standoff (+helm/approach A)
                 emitted.Clear();
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
@@ -5562,7 +5562,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetVisible);
                 Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetInteractable);
                 Assert.IsTrue(hud.Overlays.TriggerOrbitalStandoffResetForTests());
-                Assert.AreEqual("space:rock:A", emitted[emitted.Count - 1]);
+                Assert.AreEqual("+helm/approach A", emitted[emitted.Count - 1]);
 
                 // 4. Inside 250m standoff while 1 drone is still out -> station-hold disables Reset 600m Standoff
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{

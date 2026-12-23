@@ -35,7 +35,6 @@ import {
   buildSensorEwRefitAdvisor,
   buildShipInteriorAndStowageAtlas,
   buildShipyardHullCommissionScheduler,
-  buildSpacecraftHullComparisonMatrix,
   buildSpaceCombatMountAndScreenPlanner,
   buildSpaceOrdnanceReadinessAdvisor,
   buildSpaceOrdnanceWorksEstimator,
@@ -44,7 +43,6 @@ import {
   buildVendorOreIntakeSaturationAdvisor,
   buildVoyagePreflightChecklist,
   buildWorkshopThroughputOptimizer,
-  buildWorksRefiningAndAmmoMatrix,
   foldBayLines,
   foldRecoveryAndContactsLines,
   parseBayLines,
@@ -55,7 +53,6 @@ import {
   SHIPPED_REFIT_PARTS,
   YARD_RECIPES,
 } from "./economy";
-import { RULES_CARDS } from "./rulesCards";
 import { BEFORE_WORKS_FEE, BULK_MATERIALS_ONLY } from "./trade";
 
 /** The server's own source, so a sentence that changes there fails here. */
@@ -321,7 +318,7 @@ describe("the player's ship on the cards (B-062)", () => {
     expect(buildSpaceOrdnanceReadinessAdvisor(drayP).fitId).toBe("dray_p");
     expect(buildOrbitalClusterMiningPlanner(drayP).isProspectorHull).toBe(true);
     expect(buildCargoDensityCubeOutOptimizer(drayP).holdCapTonnes).toBe(86);
-    for (const card of [buildSpacecraftHullComparisonMatrix(drayP), buildSpaceCombatMountAndScreenPlanner(drayP)])
+    for (const card of [buildSpaceCombatMountAndScreenPlanner(drayP)])
       expect(card.activeHullClass).toBe("dray_p");
     expect(buildOuterSystemBodiesAtlas(drayP).hullClass).toBe("dray_p");
   });
@@ -417,18 +414,11 @@ describe("a price that only the server has", () => {
       relayTariff: buildRelayServiceTariffAdvisor(rich),
       reload: buildSpaceOrdnanceReadinessAdvisor(rich),
       smelt: buildHullSelfSmeltAdvisor(rich),
-      refining: buildWorksRefiningAndAmmoMatrix(rich),
     };
     for (const [name, card] of Object.entries(cards)) {
       expect(card.advisoryNote, name).toContain(BEFORE_WORKS_FEE);
       expect(`${card.statusLabel} ${card.advisoryNote}`, name).not.toMatch(VERDICT);
     }
-    // The rule cards that speak of a batch. The others use these words of insurance, shares and orders.
-    const batches = RULES_CARDS.map((card) => ({ name: card.name, ...card.read() })).filter(
-      (card) => card.asks.some((ask) => ask.command.startsWith("+works/quote")) || /\bBOM\b/.test(card.statusLabel + card.advisoryNote),
-    );
-    expect(batches.map((card) => card.name)).toContain("Works Refining & Ammo");
-    for (const card of batches) expect(`${card.statusLabel} ${card.advisoryNote}`, card.name).not.toMatch(VERDICT);
     const intake = buildVendorOreIntakeSaturationAdvisor(rich).rows.find((row) => row.verdict === "refine_beats_bid");
     if (intake) expect(intake.verdictLabel).toContain(BEFORE_WORKS_FEE);
     expect(analyzeRefiningMargins(rich).find((row) => row.recipeId === "metals")?.verdict).toBe("ask_fee");

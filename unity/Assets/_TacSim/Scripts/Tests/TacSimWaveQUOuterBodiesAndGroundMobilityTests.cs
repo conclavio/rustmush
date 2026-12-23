@@ -8,7 +8,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave QU: Outer Solar System Bodies & Frontier Belt Gravity Atlas + Ground Fleet Mobility & Stowage Matrix.
+    /// Wave QU: Outer Solar System Bodies & Frontier Belt Gravity Atlas.
     /// </summary>
     public sealed class TacSimWaveQUOuterBodiesAndGroundMobilityTests
     {
@@ -58,25 +58,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void GroundFleetMobilityMatrix_ComparesAll12GroundChassisSpeedsAndStowage()
-        {
-            var fleet = TacSimEconomyParsers.BuildGroundFleetMobilityMatrix(BuildWaveQUTradeFixture("dray"));
-            Assert.AreEqual("ground_fleet_matrix_ready", fleet.Status);
-            Assert.AreEqual(12, fleet.ChassisCount);
-            Assert.AreEqual(12, fleet.Chassis.Count);
-            Assert.AreEqual("scout_mk1", fleet.FastestUnitId);
-            Assert.AreEqual(30.0f, fleet.FastestSpeedMs, 0.01f);
-            Assert.AreEqual(2, fleet.WalkerCount);
-            Assert.AreEqual(5, fleet.EscortToProspectorSpeedRatio);
-            Assert.AreEqual(12000, fleet.ProspectorHopperKg);
-            Assert.AreEqual(13200, fleet.ProspectorHopperL);
-            Assert.AreEqual(2.0f, fleet.Chassis.Find(c => c.UnitId == "tycho_crawler").MaxSpeedMs, 0.01f);
-            Assert.AreEqual("+tv", fleet.CheckTvCommand);
-            Assert.AreEqual("+chart/ground", fleet.CheckGroundChartCommand);
-            Assert.AreEqual("+bay ship", fleet.CheckBayCommand);
-        }
-
-        [Test]
         public void EconomyPanels_WiresWaveQUButtonsAndResetsState()
         {
             var root = new GameObject("WaveQURoot");
@@ -94,32 +75,23 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(panels.LatestOuterSystemBodies);
                 Assert.AreEqual("outer_moons_landable", panels.LatestOuterSystemBodies.Status);
-                Assert.IsNotNull(panels.LatestGroundFleetMobility);
-                Assert.AreEqual("ground_fleet_matrix_ready", panels.LatestGroundFleetMobility.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("outer_bodies_chart", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("outer_bodies_ship", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("outer_bodies_survey", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ground_mob_tv", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ground_mob_chart", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("ground_mob_bay", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+chart",
                         "+ship",
-                        "+survey",
-                        "+tv",
-                        "+chart/ground",
-                        "+bay ship"
+                        "+survey"
                     },
                     emitted);
 
                 panels.ResetSessionState();
                 Assert.IsNull(panels.LatestOuterSystemBodies);
-                Assert.IsNull(panels.LatestGroundFleetMobility);
             }
             finally
             {

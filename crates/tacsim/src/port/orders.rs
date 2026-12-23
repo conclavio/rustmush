@@ -1579,6 +1579,49 @@ fn may_file_edit(w: &World, hull: ObjId, actor: ObjId, edit: &Edit) -> bool {
         || crate::port::owned::may_trade_hold(w, hull, actor)
 }
 
+/// **Whether `actor`, whose ship `hull` is, may file on her sailing plan now** (steps 3 and 4 of
+/// [`order_cmd`]): their own plan as it stands, or none. `port.fleet` asks it too.
+///
+/// # Errors
+///
+/// The refusal line.
+pub(crate) fn filing_open(
+    w: &World,
+    actor: ObjId,
+    hull: ObjId,
+) -> Result<Option<&Orders>, CmdError> {
+    let refused = |line: &str| CmdError::msg(line.replace("{name}", &name_of(w, hull)));
+    // 3. The document: an unreadable one fails closed; another author's reads as
+    // absent (a new tenant files a fresh plan, L14) unless its step is in flight or
+    // an organization officer's active plan is protected from a deploy-only pilot (`P2-TSW-48`).
+    let existing = match orders_state(w, hull) {
+        OrdersState::Unreadable => return Err(refused(ORDERS_DARK)),
+        OrdersState::Present(orders) if orders.author == actor => Some(orders),
+        OrdersState::Present(orders) => {
+            if let Some(inflight) = &orders.inflight {
+                return Err(inflight_refusal(inflight.order));
+            }
+            if officer_plan_protected(w, hull, actor, orders) {
+                return Err(refused(ORDERS_OFFICER_PLAN));
+            }
+            None
+        }
+        OrdersState::Absent => None,
+    };
+    // 4. Where (Q-18-28): aboard, or in a room of the port where she is docked.
+    let here = w.get(actor).and_then(|o| o.location);
+    let in_port = match berth_of(w, hull) {
+        Berth::Docked { def, .. } => {
+            here.is_some_and(|room| crate::port::market::port_rooms(w, def).contains(&room))
+        }
+        Berth::UnderWay | Berth::Elsewhere => false,
+    };
+    if !aboard(w, hull, actor) && !in_port {
+        return Err(refused(ORDERS_WHERE));
+    }
+    Ok(existing)
+}
+
 /// **`+ship/order <sub-verb> …`** (doc 18 §4.4 "Verbs"; the IC11 brief's item 3):
 /// every gate in the brief's order — the charter, the document, where, the grammar and
 /// the document's rules — then ONE `put_orders` with `rev` bumped and the reply. Every
@@ -1598,34 +1641,8 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let hull = charter.hull;
     let name = name_of(ctx.w, hull);
     let dark = || CmdError::msg(ORDERS_DARK.replace("{name}", &name));
-    // 3. The document: an unreadable one fails closed; another author's reads as
-    // absent (a new tenant files a fresh plan, L14) unless its step is in flight or
-    // an organization officer's active plan is protected from a deploy-only pilot (`P2-TSW-48`).
-    let existing: Option<Orders> = match orders_state(ctx.w, hull) {
-        OrdersState::Unreadable => return Err(dark()),
-        OrdersState::Present(orders) if orders.author == actor => Some(orders.clone()),
-        OrdersState::Present(orders) => {
-            if let Some(inflight) = &orders.inflight {
-                return Err(inflight_refusal(inflight.order));
-            }
-            if officer_plan_protected(ctx.w, hull, actor, orders) {
-                return Err(CmdError::msg(ORDERS_OFFICER_PLAN.replace("{name}", &name)));
-            }
-            None
-        }
-        OrdersState::Absent => None,
-    };
-    // 4. Where (Q-18-28): aboard, or in a room of the port where she is docked.
-    let here = ctx.w.get(actor).and_then(|o| o.location);
-    let in_port = match berth_of(ctx.w, hull) {
-        Berth::Docked { def, .. } => {
-            here.is_some_and(|room| crate::port::market::port_rooms(ctx.w, def).contains(&room))
-        }
-        Berth::UnderWay | Berth::Elsewhere => false,
-    };
-    if !aboard(ctx.w, hull, actor) && !in_port {
-        return Err(CmdError::msg(ORDERS_WHERE.replace("{name}", &name)));
-    }
+    // 3 and 4. The document, and where.
+    let existing = filing_open(ctx.w, actor, hull)?.cloned();
     // 5. The grammar.
     let Some(goods) = goods_of(ctx.w).cloned() else {
         return Err(dark());

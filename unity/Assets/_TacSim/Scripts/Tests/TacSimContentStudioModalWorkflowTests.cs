@@ -946,8 +946,9 @@ namespace TacSim.Tests
                             ""def"": {
                                 ""venue"": ""Pallas Outpost"",
                                 ""area"": ""neighborhood.pallas_outpost"",
-                                ""orgs"": [],
-                                ""vendors"": []
+                                ""orgs"": [{ ""id"": ""pallas_yards"", ""name"": ""Pallas Yards"", ""capital_major"": 1000000, ""faction"": ""freeport"" }],
+                                ""vendors"": [],
+                                ""refinery"": { ""operator"": ""pallas_yards"" }
                             }
                         }
                     }
@@ -960,7 +961,8 @@ namespace TacSim.Tests
 
                 view.Refresh(latest, "pallas_port", ContentStudioCatalog.Empty());
                 string org2 = view.TriggerStampStorefrontPreset("alloy_foundry");
-                Assert.AreEqual("alloy_foundry", org2);
+                // The server lets only the operator of the port's refinery refine.
+                Assert.AreEqual("pallas_yards", org2);
 
                 view.Refresh(latest, "pallas_port", ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastStorefrontEconomics);
@@ -1045,13 +1047,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastSupplyBottlenecks);
                 Assert.AreEqual(1, view.LastSupplyBottlenecks.BottleneckCount);
                 Assert.AreEqual(80, view.LastSupplyBottlenecks.BalancedChainScore);
-
-                var balRep = view.TriggerAutoBalanceIndustryWorkUnits(120.0);
-                Assert.AreEqual(2, balRep.AdjustedCount);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "ore_milling", cat);
-                Assert.AreEqual(0, view.LastSupplyBottlenecks.BottleneckCount);
-                Assert.AreEqual(100, view.LastSupplyBottlenecks.BalancedChainScore);
 
                 string stampedId = view.TriggerStampIndustryRecipePreset("cannon_assembly");
                 Assert.AreEqual("cannon_assembly", stampedId);
@@ -2151,13 +2146,6 @@ namespace TacSim.Tests
                 Assert.IsNotNull(view.LastSupplyChainBom);
                 Assert.AreEqual(2, view.LastSupplyChainBom.ChainDepth);
                 Assert.AreEqual(4.0, view.LastSupplyChainBom.RawFeedstock[0].Units, 1e-6);
-
-                int fixedCount = view.TriggerRebalanceUnderwaterRecipes(25.0);
-                Assert.AreEqual(1, fixedCount);
-                Assert.IsNotNull(committed);
-                view.Refresh(committed, "rec.alloy", cat);
-                Assert.AreEqual(0, view.LastSupplyChainGraph.UnderwaterRecipeIds.Count);
-                Assert.AreEqual(2.0, view.LastSupplyChainBom.RawFeedstock[0].Units, 1e-6);
             }
             finally
             {

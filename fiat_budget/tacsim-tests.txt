@@ -4,35 +4,41 @@
 # Regenerate with:
 #   FIAT_BUDGET_BLESS=1 cargo test -p mush-contract-tests --test ci_policy fiat_budget::
 # A raise names the as-built section that allows the seed.
-1 1 tests/harness.rs
-1 1 tests/domain_field/crew_treatment.rs
-1 1 tests/domain_world/s9_corridor.rs
-1 1 tests/domain_economy/commerce.rs
-2 2 tests/domain_economy/coop.rs
-5 5 tests/domain_arena/deliberation.rs
-2 2 tests/domain_economy/plumbing.rs
-4 4 tests/domain_economy/reset.rs
-1 1 tests/domain_world/voyage.rs
-1 1 tests/domain_arena/definitions.rs
-2 2 tests/domain_economy/deposits.rs
-3 3 tests/domain_economy/drones.rs
-1 1 tests/domain_economy/orders.rs
-1 1 tests/domain_world/geology.rs
-4 4 tests/domain_world/knowing.rs
-1 1 tests/domain_world/quest_commissions.rs
-1 1 tests/domain_arena/resolution.rs
-1 1 tests/domain_economy/sites.rs
-1 1 tests/domain_economy/plans.rs
-1 1 tests/domain_world/vehicles.rs
+# raised tests/domain_economy/in3_order_contract.rs to 3: docs/interface/08-panel-feeds.md § Null, absent and unreadable (53a B-552): a record that does not read, which no verb can make
+# raised tests/domain_economy/port_feed_rules.rs to 1: docs/interface/08-panel-feeds.md § Lists (53a B-553): a book and a price history longer than the feed's caps, which no story could trade up in its run
+# raised tests/domain_world/port_feed_samples.rs to 1: docs/interface/08-panel-feeds.md § Null, absent and unreadable (53a B-557): an order caught in flight, a state that no verb leaves standing
 26 26 tests/domain_arena/cockpit.rs
-2 2 tests/domain_economy/mining.rs
+1 1 tests/domain_arena/definitions.rs
+5 5 tests/domain_arena/deliberation.rs
 6 6 tests/domain_arena/match_lifecycle.rs
 1 1 tests/domain_arena/match_lifecycle/resume_watch.rs
+1 1 tests/domain_arena/resolution.rs
+1 1 tests/domain_economy/commerce.rs
+2 2 tests/domain_economy/coop.rs
+2 2 tests/domain_economy/deposits.rs
+3 3 tests/domain_economy/drones.rs
+3 0 tests/domain_economy/in3_order_contract.rs
+2 2 tests/domain_economy/mining.rs
+1 1 tests/domain_economy/orders.rs
+1 1 tests/domain_economy/plans.rs
+2 2 tests/domain_economy/plumbing.rs
+1 0 tests/domain_economy/port_feed_rules.rs
+1 1 tests/domain_economy/quarry.rs
+4 4 tests/domain_economy/reset.rs
+1 1 tests/domain_economy/sale.rs
+1 1 tests/domain_economy/sites.rs
 1 1 tests/domain_economy/unloading.rs
+1 1 tests/domain_field/crew_treatment.rs
 3 3 tests/domain_field/excursions.rs
 1 1 tests/domain_field/ic_sortie_surface.rs
-1 1 tests/domain_economy/quarry.rs
-1 1 tests/domain_economy/sale.rs
+1 1 tests/domain_world/geology.rs
+4 4 tests/domain_world/knowing.rs
+1 0 tests/domain_world/port_feed_samples.rs
+1 1 tests/domain_world/quest_commissions.rs
+1 1 tests/domain_world/s9_corridor.rs
+1 1 tests/domain_world/vehicles.rs
+1 1 tests/domain_world/voyage.rs
+1 1 tests/harness.rs
 1 1 tests/support/claims.rs
 2 2 tests/support/field/driving_rig.rs
 1 1 tests/support/holdings.rs

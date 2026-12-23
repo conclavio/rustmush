@@ -555,7 +555,7 @@ fn chartered_as(rig: &mut Rig, who: &str, seed: i64, ship: &str) -> (ObjId, Hull
 }
 
 /// The hold vault of a chartered hull.
-fn hold_vault(tw: &TestWorld, row: &HullRow) -> VaultId {
+pub(crate) fn hold_vault(tw: &TestWorld, row: &HullRow) -> VaultId {
     let stowage = ObjId(row.rooms[&cid("stowage")]);
     economy(tw)
         .snapshot()
@@ -1576,6 +1576,21 @@ fn ic9_an_unreadable_sailing_plan_fails_closed() {
 // Goods not yet aboard
 // ---------------------------------------------------------------------------
 
+/// B-505: what `port.fleet` says of `+ship/undock` for the reader's one ship: nothing while the
+/// command takes her, or the line with which it refuses.
+fn feed_undock_refusal(rig: &mut Rig, who: ObjId) -> Option<String> {
+    let frame = support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({}),
+    );
+    let row = &frame["hulls"]["rows"][0];
+    let why = row["undock_blocked_text"].as_str().map(str::to_owned);
+    assert_eq!(row["can_undock"], why.is_none(), "{row}");
+    why
+}
+
 /// **Promised goods hold the hull** (L13): an accepted, undrawn Draw into the hold
 /// refuses; once it lands and mirrors, undock files; a hold-backed listing from
 /// the hold refuses.
@@ -1632,6 +1647,8 @@ fn ic9_goods_not_yet_aboard_hold_the_hull() {
         "{out}"
     );
     assert!(queued.is_empty());
+    let why = feed_undock_refusal(&mut rig, pilot).expect("a reason");
+    assert!(out.contains(&why), "{out}, not {why}");
     // The draw lands and the market sweep mirrors it.
     land_all(&mut rig, &draw);
     for _ in 0..30 {
@@ -1650,6 +1667,7 @@ fn ic9_goods_not_yet_aboard_hold_the_hull() {
         "mirrored"
     );
     assert_eq!(pool(&mut rig.tw, vault, "metals"), 10);
+    assert_eq!(feed_undock_refusal(&mut rig, pilot), None);
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock stickney");
     assert!(out.contains("Clearance filed for Stickney Yards"), "{out}");
     assert_eq!(queued.len(), 1);
@@ -1689,6 +1707,8 @@ fn ic9_goods_not_yet_aboard_hold_the_hull() {
         "{out}"
     );
     assert!(queued.is_empty());
+    let why = feed_undock_refusal(&mut rig, pilot).expect("a reason");
+    assert!(out.contains(&why), "{out}, not {why}");
 }
 
 /// **IC9 T8 (doc 18 cut IC12 item 1.9): the goods-not-yet-aboard rule releases a

@@ -11,6 +11,9 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Game from "./Game.svelte";
+// Fetched when they first open: here they are loaded with the file.
+import "./MindWorkshop.svelte";
+import "./TacsimPortModals.svelte";
 import { COCKPIT_FEED, NOT_IN_A_COCKPIT } from "$lib/cockpit";
 import { GameApp } from "$lib/game.svelte";
 import { REPLAY_FEED, WAITING_FOR_THE_REPLAY } from "$lib/replay";
@@ -55,7 +58,7 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 };
 
 /** A connected app past its hello. */
-async function mountGame(): Promise<{ app: GameApp; ws: FakeSocket }> {
+async function mountGame(panels: string[] = PANELS): Promise<{ app: GameApp; ws: FakeSocket }> {
   let ws: FakeSocket | null = null;
   const app = new GameApp({
     url: "ws://test/ws",
@@ -67,7 +70,7 @@ async function mountGame(): Promise<{ app: GameApp; ws: FakeSocket }> {
   socket.readyState = 1;
   socket.onopen?.();
   socket.deliver(
-    { t: "hello", d: { proto: 1, server: "test", features: [], panels: PANELS } } as OutputEvent,
+    { t: "hello", d: { proto: 1, server: "test", features: [], panels } } as OutputEvent,
     0,
   );
   render(Game, { props: { app } });
@@ -336,7 +339,7 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
   });
 
   it("shell top-bar quests badge shows crimson quest-recover (!) until Step 6 mined ore is stowed, then flips to quest-turnin (?)", async () => {
-    const { ws } = await mountGame();
+    const { app, ws } = await mountGame();
     ws.deliver(
       {
         t: "panel",
@@ -410,6 +413,7 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
       seq,
     );
     quests(false, 2);
+    app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     await tick();
 
     const blockedBtn = screen.getByRole("button", { name: /^quests\s*\(!\)$/ });
@@ -451,5 +455,38 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
     const readyBtn = screen.getByRole("button", { name: /^quests\s*\(\?\)$/ });
     expect(readyBtn.classList.contains("quest-turnin")).toBe(true);
     expect(readyBtn.classList.contains("quest-recover")).toBe(false);
+  });
+});
+
+describe("a window whose code is fetched when it first opens (doc 53 unit CL.15)", () => {
+  it("draws the cargo desk after its button, and keeps it through a close", async () => {
+    const { app } = await mountGame([...PANELS, "port.trade"]);
+    // `find` waits on the real clock.
+    vi.useRealTimers();
+    expect(document.querySelector(".tac-backdrop")).toBeNull();
+    await fireEvent.click(screen.getByTitle("Open Cargo Hold & Inventory Manifest [I]"));
+    expect(screen.getByRole("dialog", { name: "this window" }).textContent).toContain("Loading this window…");
+    expect(await screen.findByRole("dialog", { name: "port terminal dialog" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "this window" })).toBeNull();
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(app.tacsim.activeModal).toBeNull();
+    // Now it is there at once.
+    app.tacsim.openInventoryModal();
+    await tick();
+    expect(screen.getByRole("dialog", { name: "port terminal dialog" })).toBeTruthy();
+  });
+
+  it("draws the mind workshop after F10, and the scene behind it takes no keys", async () => {
+    const { app } = await mountGame([...PANELS, "arena.mind", "port.trade"]);
+    vi.useRealTimers();
+    await fireEvent.keyDown(window, { key: "F10" });
+    expect(app.minds.open).toBe(true);
+    const workshop = await screen.findByRole("dialog", { name: "Mind workshop" });
+    expect((workshop as HTMLDialogElement).open).toBe(true);
+    const close = within(workshop).getByRole("button", { name: "Close" });
+    await fireEvent.keyDown(close, { key: "i" });
+    expect(app.tacsim.activeModal).toBeNull();
+    await fireEvent.click(close);
+    expect(app.minds.open).toBe(false);
   });
 });

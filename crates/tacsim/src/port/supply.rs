@@ -71,20 +71,22 @@ pub(crate) fn owed_moves(w: &World, actor: ObjId) -> Vec<(u64, WorksAct)> {
 /// **The units of `good` a house purchase is moving out of the storefront `vault`** this fire: the
 /// lot its ask was lowered by, which the pool still holds until the move lands under the works
 /// ledger (the drift check's and the readiness report's reading).
-pub(crate) fn moving(ctx: &Ctx<'_>, vault: u64, good: &CanonicalId) -> u64 {
-    ctx.w.module_state::<PortTickState>().map_or(0, |state| {
-        state
-            .supply_owed
-            .iter()
-            .filter(|(stores, owed)| {
-                owed.from == vault && crate::port::works::landed(ctx, **stores) < owed.act
-            })
-            .map(|(_, owed)| owed)
-            .flat_map(|owed| owed.goods.iter())
-            .filter(|g| &g.good == good)
-            .map(|g| g.units)
-            .sum()
-    })
+///
+/// # Errors
+///
+/// A move's ledger does not read, so whether its lot is still in the pool is not known.
+pub(crate) fn moving(ctx: &Ctx<'_>, vault: u64, good: &CanonicalId) -> Result<u64, String> {
+    let mut units = 0_u64;
+    let Some(state) = ctx.w.module_state::<PortTickState>() else {
+        return Ok(units);
+    };
+    for (stores, owed) in state.supply_owed.iter().filter(|(_, o)| o.from == vault) {
+        if crate::port::works::landed(ctx, *stores)? < owed.act {
+            let lots = owed.goods.iter().filter(|g| &g.good == good);
+            units = units.saturating_add(lots.map(|g| g.units).sum());
+        }
+    }
+    Ok(units)
 }
 
 /// Warn once a boot under `(stores, good)`.

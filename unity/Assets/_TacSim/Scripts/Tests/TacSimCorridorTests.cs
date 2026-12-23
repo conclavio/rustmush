@@ -325,7 +325,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CorridorArbitrageStability_AuditsAndStabilizesShippedCorridorAndModalView()
+        public void CorridorArbitrageStability_AuditsTheShippedCorridorAndShowsIt()
         {
             var repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "..", ".."));
             string lanePath = System.IO.Path.Combine(repoRoot, "crates", "tacsim", "content", "lane", "ceres_phobos.json");
@@ -341,18 +341,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, before.IntraPortLoopCount);
             Assert.IsFalse(before.Ready);
 
-            var stab1 = TacSimCorridorArbitrageModel.StabilizeArbitrage(shippedDoc);
-            Assert.IsTrue(stab1.Changed);
-            Assert.IsTrue(stab1.AfterReport.Ready);
-            Assert.AreEqual("A", stab1.AfterReport.Grade);
-            Assert.AreEqual(0, stab1.AfterReport.ErrorCount);
-            Assert.AreEqual(0, stab1.AfterReport.IntraPortLoopCount);
-            Assert.AreEqual(0, stab1.AfterReport.RunawaySpreadCount);
-
-            var stab2 = TacSimCorridorArbitrageModel.StabilizeArbitrage(stab1.Doc);
-            Assert.IsFalse(stab2.Changed);
-            Assert.AreEqual(0, stab2.FixesApplied);
-
             // Verify TacSimCorridorView wiring
             var go = new GameObject("CorridorArbitrageStabilityHost");
             var view = new TacSimCorridorView(go.transform, null, (next, msg) => { }, id => { }, () => { });
@@ -360,12 +348,35 @@ namespace TacSim.Tests
             view.SetMode(CorridorVisualMode.Arbitrage);
             Assert.IsNotNull(view.LastArbitrageStability);
             Assert.AreEqual(1, view.LastArbitrageStability.IntraPortLoopCount);
-
-            var viewStab = view.TriggerAutoStabilizeArbitrage();
-            Assert.IsTrue(viewStab.Changed);
-            Assert.AreEqual("A", view.LastArbitrageStability.Grade);
-            Assert.IsTrue(view.LastArbitrageStability.Ready);
             UnityEngine.Object.DestroyImmediate(go);
+        }
+
+        // B-184: Titan sells water cheaply, but no route joins Titan to Stickney.
+        [Test]
+        public void CorridorArbitrage_ComparesABidOnlyWithAsksAtPortsARouteJoinsToIt()
+        {
+            JsonNode Lane(bool joined) => JsonNode.Parse(@"{ ""entries"": {
+                ""titan"": { ""kind"": ""port"", ""def"": { ""location"": ""titan_loc"", ""vendors"": [{ ""asks"": [{ ""good"": ""volatiles"", ""price_major"": 40 }], ""bids"": [] }] } },
+                ""ceres"": { ""kind"": ""port"", ""def"": { ""location"": ""ceres_loc"", ""vendors"": [{ ""asks"": [{ ""good"": ""volatiles"", ""price_major"": 100 }], ""bids"": [] }] } },
+                ""stickney"": { ""kind"": ""port"", ""def"": { ""location"": ""stickney_loc"", ""vendors"": [{ ""asks"": [], ""bids"": [{ ""good"": ""volatiles"", ""price_major"": 200, ""intake"": 10 }] }] } },
+                ""ceres_stickney"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres_loc"", ""to"": ""stickney_loc"", ""legs"": [{ ""to"": ""stickney_loc"", ""base_s"": 86400 }] } }"
+                + (joined ? @", ""titan_stickney"": { ""kind"": ""route"", ""def"": { ""from"": ""titan_loc"", ""to"": ""stickney_loc"", ""legs"": [{ ""to"": ""stickney_loc"", ""base_s"": 86400 }] } }" : string.Empty)
+                + "} }");
+
+            var goods = new List<StudioGoodEntry>();
+            var apart = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(Lane(false), goods)[0];
+            Assert.AreEqual("ceres", apart.BuyPortId);
+            Assert.AreEqual("stickney", apart.SellPortId);
+            Assert.AreEqual(100, apart.MarginPct, 0.01);
+            Assert.AreEqual(0, TacSimCorridorArbitrageModel.AuditArbitrageStability(Lane(false)).RunawaySpreadCount);
+            Assert.AreEqual("titan", TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(Lane(true), goods)[0].BuyPortId);
+            Assert.AreEqual(1, TacSimCorridorArbitrageModel.AuditArbitrageStability(Lane(true)).RunawaySpreadCount);
+
+            // Nothing joins the only two ports that trade: the row shows no route, and it is not a finding.
+            var alone = Lane(false);
+            alone["entries"].RemoveKey("ceres");
+            Assert.IsFalse(TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(alone, goods)[0].RouteDays.HasValue);
+            Assert.AreEqual(0, TacSimCorridorArbitrageModel.AuditArbitrageStability(alone).RunawaySpreadCount);
         }
     }
 }

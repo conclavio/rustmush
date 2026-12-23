@@ -443,22 +443,26 @@ namespace TacSim.UI
             }
         }
 
-        private bool _rigInBay;
+        private bool _rigOut;
 
-        /// <summary>Reads where rig 1, which the recover command names, is from a `tv.status` frame.</summary>
+        /// <summary>
+        /// Reads where rig 1, which the recover command names, is from a `tv.status` frame. The server sends one
+        /// only when a rig changes, so until then no rig is asked for.
+        /// </summary>
         public void ObserveRigStatus(JsonNode frame)
         {
             if (frame == null || !frame.IsObject || frame["rig"].Int("slot", 0) != 1) return;
-            _rigInBay = frame["rig"].Str("state", string.Empty) == "bay";
-            MarkRigInBay(LatestPanel);
+            string state = frame["rig"].Str("state", string.Empty);
+            _rigOut = state.Length > 0 && state != "bay";
+            MarkRigOut(LatestPanel);
             SyncStructuredTrackerCard();
         }
 
-        private void MarkRigInBay(MushQuestsPanel panel)
+        private void MarkRigOut(MushQuestsPanel panel)
         {
             if (panel == null) return;
             foreach (var q in panel.Active)
-                if (q != null) q.RigInBay = _rigInBay;
+                if (q != null) q.RigOut = _rigOut;
         }
 
         private bool IsAboardHullWrecked => _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
@@ -1827,7 +1831,7 @@ namespace TacSim.UI
         {
             if (panel == null) return;
             LatestPanel = panel;
-            MarkRigInBay(panel);
+            MarkRigOut(panel);
             _twice.Disarm();
 
             // Detect genuine server-side quest transitions after initial login hydration
@@ -2461,7 +2465,7 @@ namespace TacSim.UI
                     hasMine,
                     mineDone,
                     q.NextStep,
-                    mineDone && !q.CanFinishNow && !q.CanCheckNow && !q.RigInBay);
+                    mineDone && !q.CanFinishNow && !q.CanCheckNow && q.RigOut);
                 return true;
             }
             return false;
@@ -3151,7 +3155,7 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
-            _rigInBay = false;
+            _rigOut = false;
             for (int i = 0; i < _tabLines.Length; i++)
             {
                 _tabLines[i].Clear();

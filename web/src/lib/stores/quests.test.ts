@@ -790,6 +790,7 @@ describe("QuestsStore", () => {
 
   it("routes Step 6 surface expeditions to Berth Gallery ashore, Bridge while docked at station, Bay on settled pad, Bridge post-mine, and Airlock back at Ceres", () => {
     const store = new QuestsStore();
+    store.observeRigStatus({ rig: { slot: 1, state: "out" } });
     store.applyFrame({
       schema: 1,
       active: [

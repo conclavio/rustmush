@@ -638,10 +638,10 @@ these deviations and details:
    (`tests/tui_line_proptest.rs`) feeds the same key bytes to both drivers
    and compares text, cursor and submissions.
 3. **Panes carry rows, rows carry their prefill** (`PaneRows` /
-   `PaneRow { prefill, row_key }`): a mail row prefills `@mail <n>`, an
+   `PaneRow { prefill, row_key }`): a mail row prefills `@mail id:<id>`, an
    action `+act <verb>`, a channel its alias. `KeyAction::PrefillRow(prefix)`
    was added beside `Prefill` so `d` on the mail screen becomes
-   `@mail/delete <n>` of the highlighted row. `KeyAction::Local` covers
+   `@mail/delete id:<id>` of the highlighted row. `KeyAction::Local` covers
    `Refresh`, `Backlog` and `ClearScrollback`.
 4. **The scene screen's right column** is the WHO rail, the `scenes` glance
    and the legal-actions pane (the vitals live on the gauge row above the

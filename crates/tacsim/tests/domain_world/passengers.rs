@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 const PASSENGER_PACK: &str = "tacsim.passengers.stickney";
 const PASSENGER_ENTRY: &str = "npc.leila_mensah_kovacs";
 
-fn leila(tw: &TestWorld) -> ObjId {
+pub(super) fn leila(tw: &TestWorld) -> ObjId {
     mush_atlas::travel::latched_object(
         tw.world(),
         &mush_atlas::RecordKey::new(cid(PASSENGER_PACK), cid(PASSENGER_ENTRY)),
@@ -157,7 +157,7 @@ pub(super) fn invite(rig: &mut Rig, captain: ObjId, npc: ObjId, contract: u64) {
     ));
 }
 
-fn captain_boards_at_stickney(rig: &mut Rig, captain: ObjId) {
+pub(super) fn captain_boards_at_stickney(rig: &mut Rig, captain: ObjId) {
     let gallery = station_room(&rig.tw, "stickney_port", "room.p01_berth_gallery");
     teleport(&mut rig.tw, captain, gallery);
     let out = run(&mut rig.tw, captain, "+ship/board");
@@ -909,9 +909,10 @@ fn fleet_row(rig: &mut Rig, reader: ObjId, hull: ObjId) -> (Value, Value) {
         &mut rig.tw,
         reader,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
-        json!({ "hull_id": hull.0, "include_completed_passengers": true }),
+        // As a frame writes the id (B-511).
+        json!({ "hull_id": hull.to_string(), "include_completed_passengers": true }),
     );
-    let rows = frame["hulls"].as_array().expect("hull rows");
+    let rows = frame["hulls"]["rows"].as_array().expect("hull rows");
     assert_eq!(rows.len(), 1, "the reader may see the hull: {frame}");
     (rows[0].clone(), frame)
 }
@@ -944,17 +945,28 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
     assert_eq!(own["voyage"]["departed"], Value::Null, "she has arrived");
     assert_eq!(own["orders_plan"]["author_id"], json!(captain.to_string()));
     assert_eq!(
-        own["orders_plan"]["steps"].as_array().map(Vec::len),
+        own["orders_plan"]["steps"]["rows"].as_array().map(Vec::len),
         Some(1)
     );
-    assert_eq!(frame["passengers"][0]["contract_id"], json!(contract));
+    let fare = &frame["passengers"]["rows"][0];
+    assert_eq!(fare["contract_id"], json!(contract));
+    // A port has the same three names wherever the feed sends one.
+    let stickney = json!([own["port"], own["venue"], own["port_name"]]);
+    assert_eq!(stickney[0], "stickney_port", "{own}");
+    let from = &fare["from"];
+    assert_eq!(
+        json!([from["port"], from["venue"], from["port_name"]]),
+        stickney
+    );
+    let deadline = &fare["deadline_ic"];
+    assert!(deadline.is_i64(), "{fare}");
 
     let (seen, frame) = fleet_row(&mut rig, mate, hull);
     assert_eq!(seen["voyage"]["departed"], Value::Null, "nor for the mate");
     assert_eq!(seen["orders_plan"], Value::Null, "the plan is its author's");
     assert_eq!(
         frame["passengers"],
-        json!([]),
+        json!({ "rows": [], "total": 0, "truncated": false, "record_unreadable": false }),
         "the fares are the captain's"
     );
 
@@ -976,13 +988,16 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
     }
     let (own, _) = fleet_row(&mut rig, captain, hull);
     let filed = &own["voyage"]["pending"];
-    assert_eq!(filed["order_id"], own["orders_plan"]["steps"][0]["id"]);
-    assert!(filed["order_id"].is_u64(), "the plan filed it: {filed}");
+    assert_eq!(
+        filed["step_id"],
+        own["orders_plan"]["steps"]["rows"][0]["id"]
+    );
+    assert!(filed["step_id"].is_u64(), "the plan filed it: {filed}");
     assert_eq!(filed["attempt"], json!(1));
     let (seen, _) = fleet_row(&mut rig, mate, hull);
     let shown = &seen["voyage"]["pending"];
     assert_eq!(shown["filed_ic"], filed["filed_ic"], "the clearance shows");
-    assert_eq!(shown["order_id"], Value::Null, "nothing says a plan did it");
+    assert_eq!(shown["step_id"], Value::Null, "nothing says a plan did it");
     assert_eq!(shown["attempt"], Value::Null);
 
     // Under way, the passage is a live fact and both read it.
@@ -997,5 +1012,85 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
         let departed = &row["voyage"]["departed"];
         assert_eq!(departed["pilot_id"], json!(captain.to_string()));
         assert_eq!(departed["depart_ic"], json!(ticket.plan.depart_ic));
+        assert_eq!(departed["from"]["port"], "stickney_port", "{departed}");
+        assert_eq!(departed["to"]["port"], "ceres_port", "{departed}");
+        let passage = &row["voyage"]["passage"];
+        assert!(passage["remaining_utc_secs"].is_u64(), "{passage}");
+        assert_eq!(passage["from_port_name"], departed["from"]["port_name"]);
     }
+}
+
+/// **B-505: `port.fleet` names the ship that `+ship/order` and `+ship/undock` act on**, which need
+/// not be the one the reader is aboard, and says of each row what the two commands would answer. A
+/// mate at a station of the captain's ship has a charter of their own, docked at another port.
+#[test]
+fn the_feed_says_which_ship_the_commands_take_and_why_not() {
+    let (mut rig, captain, row, npc) = at_stickney();
+    let hull = ObjId(row.hull);
+    let (mate, own) = charter(&mut rig, "Mate", 202, "Tally Moth");
+    let own = ObjId(own.hull);
+    support::with_ctx(&mut rig.tw, |ctx| {
+        let station = mush_sim::StationId::new("mate").expect("a station id");
+        let channels = [mush_core::ChannelId::new("comms").expect("a channel id")].into();
+        mush_sim::declare_station(ctx, hull, &station, "mate", &channels, None, 1)
+            .expect("the station");
+        mush_sim::commands::assign_station(ctx, hull, &station, mate).expect("the seat");
+    });
+    let bridge = ObjId(row.rooms[&cid("bridge")]);
+
+    // What each row says, held to what the commands answer.
+    let answers = |rig: &mut Rig, who: ObjId, hull: ObjId| {
+        let (row, frame) = fleet_row(rig, who, hull);
+        for (can, why, line) in [
+            ("can_order", "order_blocked_text", "+ship/order pause"),
+            ("can_undock", "undock_blocked_text", "+ship/undock nowhere"),
+        ] {
+            let said = run(&mut rig.tw, who, line);
+            match row[why].as_str() {
+                Some(why) => assert!(said.contains(why), "{line}: {said}, not {why}"),
+                // Taken as far as this ship goes: only what was typed is wrong.
+                None => assert!(
+                    said.contains("No sailing plan is filed") || said.contains("No passage leaves"),
+                    "{line}: {said}"
+                ),
+            }
+            assert_eq!(row[can], row[why].is_null(), "{row}");
+        }
+        (json!([row["can_order"], row["can_undock"]]), row, frame)
+    };
+
+    // The mate stands aboard the captain's ship. Their commands go to their own, at Ceres.
+    teleport(&mut rig.tw, mate, bridge);
+    let (can, _, frame) = answers(&mut rig, mate, own);
+    assert_eq!(can, json!([false, false]));
+    assert_eq!(frame["active_hull_id"], json!(hull.to_string()));
+    assert_eq!(frame["commanded_hull_id"], json!(own.to_string()));
+    let (aboard, _) = fleet_row(&mut rig, mate, hull);
+    let is = |row: &Value| json!([row["is_active"], row["is_commanded"], row["standing"]]);
+    assert_eq!(is(&aboard), json!([true, false, "crew"]));
+    assert_eq!(
+        json!([aboard["can_order"], aboard["can_undock"]]),
+        json!([false, false])
+    );
+    for why in ["order_blocked_text", "undock_blocked_text"] {
+        assert_eq!(aboard[why], "Your +ship commands go to the Tally Moth.");
+    }
+    let (theirs, _) = fleet_row(&mut rig, mate, own);
+    assert_eq!(is(&theirs), json!([false, true, "charter"]));
+
+    // In a room of her port the plan can be filed, and she undocks only from aboard.
+    let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    teleport(&mut rig.tw, mate, exchange);
+    assert_eq!(answers(&mut rig, mate, own).0, json!([true, false]));
+    board(&mut rig, mate);
+    let (can, row, _) = answers(&mut rig, mate, own);
+    assert_eq!(can, json!([true, true]), "{row}");
+
+    // A passenger who is not aboard yet holds the captain's departure, and says so.
+    let _ = book(&mut rig, captain, npc, "350");
+    captain_boards_at_stickney(&mut rig, captain);
+    let (can, row, _) = answers(&mut rig, captain, hull);
+    assert_eq!(can, json!([true, false]));
+    let why = row["undock_blocked_text"].as_str().expect("a reason");
+    assert!(why.contains("Board your booked passenger"), "{why}");
 }

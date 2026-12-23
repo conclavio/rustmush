@@ -123,6 +123,7 @@ describe("QuarryScreen's side pane", () => {
     const quarry = new QuarryStore();
     quarry.applySite(raw, Date.now());
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
@@ -388,6 +389,7 @@ describe("QuarryScreen's side pane", () => {
     const quarry = new QuarryStore();
     quarry.rig = 1;
     const quests = new QuestsStore();
+    quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [

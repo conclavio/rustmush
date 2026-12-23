@@ -306,16 +306,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("mount_1", latest["entries"]["tacsim.unit.tank"]["def"]["components"][1].Str("id"));
                 view.Refresh(latest);
 
-                // Auto-tune thermal sink & sync manifest.requires directly from Unity view
-                // The mounted laser brought a sink that suits it, so the tool only raises a smaller one.
-                Assert.IsFalse(view.TriggerAutoTuneThermalSink());
-                latest["entries"]["tacsim.unit.tank"]["def"]["heat_max"] = JsonNode.FromLong(20);
-                view.Refresh(latest);
-                Assert.IsTrue(view.TriggerAutoTuneThermalSink());
-                Assert.AreEqual(60, latest["entries"]["tacsim.unit.tank"]["def"].Long("heat_max", 0));
-                Assert.AreEqual(10, latest["entries"]["tacsim.unit.tank"]["def"].Long("heat_dissipation_per_s", 0));
-                view.Refresh(latest);
-
+                // Sync manifest.requires directly from Unity view
                 int synced = view.TriggerSyncUnitRequires();
                 Assert.Greater(synced, 0);
                 view.Refresh(latest);

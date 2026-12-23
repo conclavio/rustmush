@@ -476,15 +476,6 @@ namespace TacSim.UI
             public int HoldOutlierCount;
             public int ValueChainScore = 100;
             public string ValueChainGrade = "A";
-            public bool NeedsNormalization;
-        }
-
-        public sealed class StudioGoodsPriceNormalizeResult
-        {
-            public int AdjustedCount;
-            public readonly List<string> AdjustedGoodIds = new List<string>();
-            public int ScoreBefore = 100;
-            public int ScoreAfter = 100;
         }
 
         private sealed class ParsedValueGood
@@ -678,97 +669,12 @@ namespace TacSim.UI
             int penalty = rep.InvertedLinkCount * 25 + rep.UnderBreakEvenCount * 15 + rep.HoldOutlierCount * 12;
             rep.ValueChainScore = Math.Max(0, Math.Min(100, 100 - penalty));
             rep.ValueChainGrade = rep.ValueChainScore >= 90 ? "A" : rep.ValueChainScore >= 75 ? "B" : rep.ValueChainScore >= 60 ? "C" : rep.ValueChainScore >= 40 ? "D" : "F";
-            rep.NeedsNormalization = rep.InvertedLinkCount > 0 || rep.UnderBreakEvenCount > 0 || rep.HoldOutlierCount > 0;
             return rep;
-        }
-
-        public static JsonNode NormalizePriceTiers(JsonNode doc, out StudioGoodsPriceNormalizeResult result)
-        {
-            var before = AnalyzeValueChain(doc);
-            result = new StudioGoodsPriceNormalizeResult
-            {
-                ScoreBefore = before.ValueChainScore,
-                ScoreAfter = before.ValueChainScore,
-            };
-            if (!before.NeedsNormalization || doc == null || !doc.IsObject) return doc;
-
-            var cloned = doc.Clone();
-            var goods = cloned["goods"].AsArray();
-            if (goods == null) return doc;
-
-            var goodById = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
-            for (int i = 0; i < goods.Count; i++)
-            {
-                var g = goods[i];
-                if (!g.IsObject) continue;
-                string id = g.Str("id", string.Empty).Trim();
-                if (!string.IsNullOrEmpty(id) && !goodById.ContainsKey(id)) goodById[id] = g;
-            }
-
-            var adjusted = new HashSet<string>(StringComparer.Ordinal);
-
-            // Phase 1: Raise inverted / sub-break-even refined goods to recommended 2.85x tier
-            var targetRefFloor = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (int i = 0; i < before.Links.Count; i++)
-            {
-                var link = before.Links[i];
-                if (link.Status == "healthy") continue;
-                if (!targetRefFloor.TryGetValue(link.RefinedId, out int prev) || link.RecommendedRefMajor > prev)
-                    targetRefFloor[link.RefinedId] = link.RecommendedRefMajor;
-            }
-            foreach (var kv in targetRefFloor)
-            {
-                if (!goodById.TryGetValue(kv.Key, out var g)) continue;
-                double cur = g.StrictDouble("reference_major", 0.0);
-                if (cur < kv.Value)
-                {
-                    g.AsObject()["reference_major"] = JsonNode.FromLong(kv.Value);
-                    adjusted.Add(kv.Key);
-                }
-            }
-
-            // Phase 2: Clamp any Dray hold-value outlier <= 250,000 cr
-            var afterP1 = AnalyzeValueChain(cloned);
-            for (int i = 0; i < afterP1.HoldOutliers.Count; i++)
-            {
-                var o = afterP1.HoldOutliers[i];
-                if (!goodById.TryGetValue(o.GoodId, out var g)) continue;
-                if (g.StrictDouble("reference_major", 0.0) > o.MaxSafeRefMajor)
-                {
-                    g.AsObject()["reference_major"] = JsonNode.FromLong(o.MaxSafeRefMajor);
-                    adjusted.Add(o.GoodId);
-                }
-            }
-
-            // Phase 3: If clamping a refined outlier re-compressed its family ore spread, step ore down cleanly
-            var afterP2 = AnalyzeValueChain(cloned);
-            for (int i = 0; i < afterP2.Links.Count; i++)
-            {
-                var link = afterP2.Links[i];
-                if (link.Status == "healthy") continue;
-                if (!goodById.TryGetValue(link.OreId, out var ore)) continue;
-                double oreMassKg = ore["measures"].IsObject ? ore["measures"].StrictDouble("si.mass_kg", 1000.0) : 1000.0;
-                int maxOreCr = FloorTick5((link.RefinedCrPerTonne / TargetRefinedMarginMult) * (oreMassKg / 1000.0));
-                if (ore.StrictDouble("reference_major", 0.0) > maxOreCr)
-                {
-                    ore.AsObject()["reference_major"] = JsonNode.FromLong(maxOreCr);
-                    adjusted.Add(link.OreId);
-                }
-            }
-
-            result.AdjustedGoodIds.AddRange(adjusted);
-            result.AdjustedGoodIds.Sort(StringComparer.Ordinal);
-            result.AdjustedCount = result.AdjustedGoodIds.Count;
-            if (result.AdjustedCount == 0) return doc;
-
-            var after = AnalyzeValueChain(cloned);
-            result.ScoreAfter = after.ValueChainScore;
-            return cloned;
         }
 
         // =========================================================================
         // Unified Goods Catalog Economy, Measures & Value-Chain Readiness Scorecard
-        // & 1-Click 4-Stage Full Catalog Healer (PR 212 / Engine #94)
+        // (PR 212 / Engine #94)
         // =========================================================================
 
         public sealed class StudioGoodsCatalogReadinessFinding
@@ -802,19 +708,6 @@ namespace TacSim.UI
             public string Grade = "F";
             public bool ReadyForRelease;
             public readonly List<StudioGoodsCatalogReadinessFinding> Findings = new List<StudioGoodsCatalogReadinessFinding>();
-        }
-
-        public sealed class StudioGoodsCatalogFullHealResult
-        {
-            public JsonNode Doc;
-            public bool Changed;
-            public int SynthesizedMeasuresAndConsumables;
-            public int RepairedMeasuresAndIds;
-            public int ClampedExtremeDensities;
-            public int NormalizedPriceTiers;
-            public int TotalActions;
-            public StudioGoodsCatalogReadinessReport BeforeReadiness;
-            public StudioGoodsCatalogReadinessReport AfterReadiness;
         }
 
         private static string ComputeGoodsReadinessGrade(int score)
@@ -911,14 +804,14 @@ namespace TacSim.UI
             {
                 var link = valueChain.Links[i];
                 if (link.Status == "inverted")
-                    Push(true, "INVERTED_VALUE_CHAIN", link.RefinedId, true, $"{link.Family}: refined '{link.RefinedId}' is priced at or below raw ore '{link.OreId}'.", 18);
+                    Push(true, "INVERTED_VALUE_CHAIN", link.RefinedId, false, $"{link.Family}: refined '{link.RefinedId}' is priced at or below raw ore '{link.OreId}'.", 18);
                 else if (link.Status == "under_break_even")
-                    Push(false, "UNDER_BREAK_EVEN_VALUE_CHAIN", link.RefinedId, true, $"{link.Family}: '{link.OreId}' -> '{link.RefinedId}' spread ({link.MillRatio}x) is below 2.5x milling break-even.", 10);
+                    Push(false, "UNDER_BREAK_EVEN_VALUE_CHAIN", link.RefinedId, false, $"{link.Family}: '{link.OreId}' -> '{link.RefinedId}' spread ({link.MillRatio}x) is below 2.5x milling break-even.", 10);
             }
             for (int i = 0; i < valueChain.HoldOutliers.Count; i++)
             {
                 var outlier = valueChain.HoldOutliers[i];
-                Push(false, "HOLD_VALUE_OUTLIER", outlier.GoodId, true, $"{outlier.Label} fills a Dray hold to {outlier.DrayHoldValueCr} cr (> 250,000 cr trade ceiling).", 10);
+                Push(false, "HOLD_VALUE_OUTLIER", outlier.GoodId, false, $"{outlier.Label} fills a Dray hold to {outlier.DrayHoldValueCr} cr (> 250,000 cr trade ceiling).", 10);
             }
 
             int errs = 0;
@@ -936,186 +829,6 @@ namespace TacSim.UI
             res.Grade = ComputeGoodsReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
-        }
-
-        public static StudioGoodsCatalogFullHealResult HealCatalogFull(JsonNode doc)
-        {
-            var before = AnalyzeCatalogReadiness(doc);
-            if (!before.IsGoodsTable || before.AutoFixableCount == 0)
-            {
-                return new StudioGoodsCatalogFullHealResult
-                {
-                    Doc = doc != null ? doc.Clone() : JsonNode.NewObject(),
-                    Changed = false,
-                    BeforeReadiness = before,
-                    AfterReadiness = before,
-                };
-            }
-
-            var workingDoc = doc.Clone();
-            int synthesizedMeasuresAndConsumables = 0;
-            int repairedMeasuresAndIds = 0;
-            int clampedExtremeDensities = 0;
-            int normalizedPriceTiers = 0;
-
-            // Stage 1: Required measures, empty starter set, and voyage consumables
-            {
-                if (!workingDoc["measures"].IsArray) workingDoc["measures"] = JsonNode.NewArray();
-                var measures = workingDoc["measures"].AsArray();
-                var mIds = new HashSet<string>(StringComparer.Ordinal);
-                for (int i = 0; i < measures.Count; i++)
-                    if (measures[i].IsObject) mIds.Add(measures[i].Str("id", string.Empty).Trim());
-                if (!mIds.Contains("si.mass_kg"))
-                {
-                    var m = JsonNode.NewObject();
-                    m["id"] = JsonNode.FromString("si.mass_kg");
-                    m["unit"] = JsonNode.FromString("kg");
-                    m["word"] = JsonNode.FromString("mass");
-                    measures.Add(m);
-                    synthesizedMeasuresAndConsumables++;
-                }
-                if (!mIds.Contains("si.volume_l"))
-                {
-                    var m = JsonNode.NewObject();
-                    m["id"] = JsonNode.FromString("si.volume_l");
-                    m["unit"] = JsonNode.FromString("L");
-                    m["word"] = JsonNode.FromString("packed volume");
-                    measures.Add(m);
-                    synthesizedMeasuresAndConsumables++;
-                }
-
-                if (!workingDoc["goods"].IsArray) workingDoc["goods"] = JsonNode.NewArray();
-                if (workingDoc["goods"].AsArray().Count == 0)
-                {
-                    workingDoc = StampGoodPreset(workingDoc, "dense_bulk_trade", out _);
-                    workingDoc = StampGoodPreset(workingDoc, "bulky_crated_trade", out _);
-                    workingDoc = StampGoodPreset(workingDoc, "raw_hopper_ore", out _);
-                    synthesizedMeasuresAndConsumables += 3;
-                }
-
-                var goods = workingDoc["goods"].AsArray();
-                bool hasProp = false;
-                bool hasProv = false;
-                var usedIds = new HashSet<string>(StringComparer.Ordinal);
-                for (int i = 0; i < goods.Count; i++)
-                {
-                    if (!goods[i].IsObject) continue;
-                    string id = goods[i].Str("id", string.Empty).Trim();
-                    if (!string.IsNullOrEmpty(id)) usedIds.Add(id);
-                    string cons = goods[i].Str("consumable", string.Empty).Trim();
-                    if (cons == "propellant") hasProp = true;
-                    if (cons == "provisions") hasProv = true;
-                }
-                string PickUnique(string baseId)
-                {
-                    string cand = baseId;
-                    int n = 2;
-                    while (usedIds.Contains(cand)) cand = $"{baseId}_{n++}";
-                    usedIds.Add(cand);
-                    return cand;
-                }
-
-                if (!hasProp)
-                {
-                    var g = JsonNode.NewObject();
-                    g["id"] = JsonNode.FromString(PickUnique("propellant"));
-                    g["label"] = JsonNode.FromString("reaction mass");
-                    g["family"] = JsonNode.FromString("propellant");
-                    g["class"] = JsonNode.FromString("trade");
-                    g["ledger_unit"] = JsonNode.FromString("t");
-                    g["quote_unit"] = JsonNode.FromString("t");
-                    var gm = JsonNode.NewObject();
-                    gm["si.mass_kg"] = JsonNode.FromLong(1000);
-                    gm["si.volume_l"] = JsonNode.FromLong(1000);
-                    g["measures"] = gm;
-                    g["stowage"] = JsonNode.FromString("stow.propellant");
-                    g["consumable"] = JsonNode.FromString("propellant");
-                    g["reference_major"] = JsonNode.FromLong(40);
-                    g["note"] = JsonNode.FromString("Reaction mass burned at departure.");
-                    goods.Add(g);
-                    synthesizedMeasuresAndConsumables++;
-                }
-                if (!hasProv)
-                {
-                    var g = JsonNode.NewObject();
-                    g["id"] = JsonNode.FromString(PickUnique("provisions"));
-                    g["label"] = JsonNode.FromString("voyage provisions");
-                    g["family"] = JsonNode.Null;
-                    g["class"] = JsonNode.FromString("ship_supply");
-                    g["ledger_unit"] = JsonNode.FromString("crew_day");
-                    g["quote_unit"] = JsonNode.FromString("crew_day");
-                    var gm = JsonNode.NewObject();
-                    gm["si.mass_kg"] = JsonNode.FromLong(4);
-                    gm["si.volume_l"] = JsonNode.FromLong(10);
-                    g["measures"] = gm;
-                    g["stowage"] = JsonNode.FromString("stow.provisions");
-                    g["consumable"] = JsonNode.FromString("provisions");
-                    g["reference_major"] = JsonNode.FromLong(10);
-                    g["note"] = JsonNode.FromString("One crew-day of voyage provisions.");
-                    goods.Add(g);
-                    synthesizedMeasuresAndConsumables++;
-                }
-            }
-
-            // Stage 2: Repair blank/dup IDs, non-canonical stowage, non-positive prices & measures
-            workingDoc = RepairInvalidMeasures(workingDoc, out int repFixes);
-            repairedMeasuresAndIds += repFixes;
-
-            // Stage 3: Clamp extreme bulk densities (< 0.01 or > 25 kg/L)
-            {
-                var goods = workingDoc["goods"].AsArray();
-                if (goods != null)
-                {
-                    for (int i = 0; i < goods.Count; i++)
-                    {
-                        var g = goods[i];
-                        if (!g.IsObject) continue;
-                        string stow = g.Str("stowage", "stow.bulk").Trim();
-                        string cls = g.Str("class", "trade");
-                        if (cls == "kit" || stow == "stow.kit") continue;
-                        if (!g["measures"].IsObject) continue;
-                        double massKg = g["measures"].StrictDouble("si.mass_kg", 0.0);
-                        double volL = g["measures"].StrictDouble("si.volume_l", 0.0);
-                        if (massKg <= 0.0 || volL <= 0.0) continue;
-                        double density = massKg / volL;
-                        if (density > 25.0)
-                        {
-                            long nextVol = Math.Max(1L, (long)Math.Ceiling(massKg / 20.0));
-                            g["measures"]["si.volume_l"] = JsonNode.FromLong(nextVol);
-                            clampedExtremeDensities++;
-                        }
-                        else if (density < 0.01)
-                        {
-                            long nextVol = Math.Max(1L, (long)Math.Floor(massKg / 0.05));
-                            g["measures"]["si.volume_l"] = JsonNode.FromLong(nextVol);
-                            clampedExtremeDensities++;
-                        }
-                    }
-                }
-            }
-
-            // Stage 4: Normalize value-chain price tiers and hold-value outliers
-            workingDoc = NormalizePriceTiers(workingDoc, out var normRes);
-            normalizedPriceTiers += normRes.AdjustedCount;
-
-            var after = AnalyzeCatalogReadiness(workingDoc);
-            int totalActions =
-                synthesizedMeasuresAndConsumables +
-                repairedMeasuresAndIds +
-                clampedExtremeDensities +
-                normalizedPriceTiers;
-            return new StudioGoodsCatalogFullHealResult
-            {
-                Doc = workingDoc,
-                Changed = totalActions > 0,
-                SynthesizedMeasuresAndConsumables = synthesizedMeasuresAndConsumables,
-                RepairedMeasuresAndIds = repairedMeasuresAndIds,
-                ClampedExtremeDensities = clampedExtremeDensities,
-                NormalizedPriceTiers = normalizedPriceTiers,
-                TotalActions = totalActions,
-                BeforeReadiness = before,
-                AfterReadiness = after,
-            };
         }
 
         public sealed class StudioGoodsDensityEntryMetric

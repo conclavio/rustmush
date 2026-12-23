@@ -343,6 +343,12 @@ server figures. The faults above are all in text parsing, copied figures or unty
 
 ### 3.4 Rules text: the rule cards and the help pages
 
+**Since then (2026-12-22): the cards are gone.** Unit CL.5 wrote what players need into the help pages and
+deleted all 510 cards on both clients, with two more of the same kind. Each trade tab has a help link in
+their place, and the trade window shows that page in a panel. Unity redraws its Industry tab only when its
+data changes. This section keeps the present tense of the survey, and describes the clients at `2f8cec7a2`.
+[53b](53b-rule-cards-sorted.md) has the sorting list and the counts.
+
 A rule card is a fixed paragraph in a client that restates a server rule. There were none at the base
 commit. There are now 510 in the web client, each with a C# twin in Unity, and no design doc mentions
 them. The server's own rules text, the help pages, had one page edited in the same two weeks
@@ -892,6 +898,23 @@ design: they add routes to the lane, raise payload ceilings on five terrain vehi
 spacecraft drives, drop shared lore tags from the casts, and invent speech styles. The corridor healer's
 new routes are ones the loader refuses.
 
+Since this survey, the healers of the corridor, storefront, charter, cast, industry, supply chain and region
+packs were withdrawn on both clients. So were the full heals of the goods, hardware, look, arena, relay network,
+tariff, cab, resource and tool packs, the release graph's heal, and the buttons that wrote cast dialogue, evened
+hit weights and raised heat figures. The healers of units, hulls,
+sensors, encounters, mind scripts, the relay service, the proving conduct and outer bodies were rewritten, and
+now change only what the loader refuses, or a pin that is out of date. So do the single repairs of arenas,
+hardware, tools and resource codes. A name that the loader does not know stays as written. Heal All mends quests, resolution tables,
+rounds, cores, plants, sensors, hull recipes, encounters, the relay service, the proving conduct and outer
+bodies. The web shows each change and asks, and one Undo takes them all back. The healers of guns, ship fits and
+space mounts put a stock name or stock figures in place of an unknown one, and that of units moves a part whose
+section it does not know. So Heal All leaves these four out.
+A web test runs every healer that a button calls over every shipped file
+(`web/src/lib/content/healers.test.ts`), and over a list of legal but unusual values and misspelled names. Heal
+All finds no change. One single heal still changes shipped files:
+`healStationDetails` writes prose in four stations. Its mend belongs to the station tools.
+Some of the audits show no letter. Those of units, hulls, sensors, guns, fits, mounts, goods and hardware still do.
+
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust
 test loads the output of some of them (`content_studio.rs:6454`), offline.
 
@@ -1219,6 +1242,8 @@ compile in the editor. Nothing in the repository records an editor build of this
   stylesheet from 183 kB to 420 kB. Neither the server nor Caddy compresses, so the larger figure is what
   travels. The login page loads all of it, Content Studio included, because no part of the script is loaded
   on demand. Hashed assets are cached, so the cost falls on a first visit and after each deploy.
+  *(Note, 2026-12-22: unit CL.15 cured this. The main script is 2,186 kB, 648 kB gzipped, and all that
+  the login page loads is 2,959 kB, 822 kB gzipped. `web/README.md` says what loads when.)*
 - **Web rendering.** The review timed the trade panel in jsdom, which has no layout or paint. Opening
   "Smelt & Route Advisor" took 0.8 to 1.0 s and made 7,693 nodes. While it is open, each trade update
   takes about 115 ms.
@@ -1768,7 +1793,7 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CL.12** | Market facts | `port/bulletin.rs`; `port/proceeds.rs`; `mush-market/src/commands.rs` | Q-53-10, Q-53-11 | One cheap unit no longer prices a port. A story each for burn, delivery, locker move and a new captain shows the right cost |
 | **CL.13** | Damage control and decoys | `space/bubble.rs`, `custody.rs`, `applier.rs`; `port/bay_work/`; `docs/help/space.md` | Q-53-12, Q-53-13; CL.8 | A patch is undone at check-in and quoted by the bay. Spent decoys survive a restart |
 | **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests. `look` shows the server's line above the player's own section |
-| **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB |
+| **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB. **Built 2026-12-22** (B-135): the budget counts minified bytes, the stricter reading of 5 MB, and the login page loads 2.96 MB. The studios, the windows over the scene and the mind workshop load when they are opened. The gateway gzips the client's files, and the Caddy file compresses. **Left:** the trade parsers and planners still load with the login page, and the file-length check comes with them, after the trade desks |
 | **CL.16** | One score for a match | `crates/tacsim/src/match_/replay.rs`; each client's replay and tally code | Q-53-19; CL.2 | One recorded match gives the same shots, hits and kills on all three clients, and the tally survives a reload |
 
 ### 7.2 Waves and chains
@@ -1834,9 +1859,9 @@ was checked.
 
 | Where | It says | What is true |
 |---|---|---|
-| `02-connectivity.md:52` | `tower-http` with `compression-gzip` | The feature is enabled and no compression layer is installed. |
+| `02-connectivity.md:52` | `tower-http` with `compression-gzip` | The feature is enabled and no compression layer is installed. Since 2026-12-22 one is, on the web client's files (CL.15). |
 | `02-connectivity.md:151` | "`Req` exists only for panel hydration" | the new desks are hydrated by `Line`. |
-| `02-connectivity.md:161` | "the web client lazy-loads a panel component per module id" | No panel is loaded on demand. The app is one script. |
+| `02-connectivity.md:161` | "the web client lazy-loads a panel component per module id" | No panel is loaded on demand. The app is one script. Since 2026-12-22 the studios and the heavy windows are (CL.15). |
 | `15-comms-relay-backbone.md:81` and `:190` | market ticks travel on relay links, and Titan sees Luna's prices late | The bulletin reaches every port at the same moment, without the relay |
 | `15c-comms-relay-retrospective.md:315` | market bulletins are a "Next" item, carried by the relay | A bulletin exists and does not use the relay. |
 | `16-combat-arena.md:1170` | the replay picture "has its own five-key table" | Both clients have many more keys. |
