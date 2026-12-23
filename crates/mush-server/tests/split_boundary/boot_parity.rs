@@ -586,8 +586,7 @@ async fn the_roster_and_hello_manifest_are_golden_across_the_matrix() {
 }
 
 /// Doc 53 unit CL.19a: the booted server runs the `panel.changed` service. A section that a module
-/// counts is told to its reader within the second. No module of the game counts one yet, so the
-/// test brings its own.
+/// counts is told to its reader within the second. The test brings a section of its own.
 #[tokio::test]
 async fn the_booted_server_says_which_section_changed() {
     let mut fx = boot_fixture("panel-changed", |_| {}).await;

@@ -440,7 +440,10 @@ impl IndustrySurfaceExt for mush_industry::IndustryModule {
     }
 }
 
-fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
+/// Who hears of what the economy does. The server's own root takes this list whole and adds housing's,
+/// so one that is added here is heard there too.
+#[must_use]
+pub fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
     vec![
         Arc::new(self::econ_canon::CanonEvidenceBridge),
         Arc::new(self::econ_inbox::OrgInbox),
@@ -449,6 +452,8 @@ fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
         Arc::new(crate::port::coop::CoopObserver),
         // Doc 48 cut EX.2: a sold hull's hold goes with her.
         Arc::new(crate::port::hull_sale::HullSaleObserver),
+        // Doc 53 unit CL.25: a fare that is held or paid is told to its captain.
+        Arc::new(crate::port_fleet_feed::FareObserver),
     ]
 }
 
