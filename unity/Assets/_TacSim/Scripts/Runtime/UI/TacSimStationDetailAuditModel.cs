@@ -133,8 +133,8 @@ namespace TacSim.UI
                             });
                         }
                         string trimmed = (kv.Value ?? string.Empty).Trim();
-                        int byteLen = System.Text.Encoding.UTF8.GetByteCount(trimmed);
-                        if (byteLen > TacSimStationLayoutModel.MaxAtlasTextBytes)
+                        int byteLen = Utf8ByteCount(kv.Value);
+                        if (byteLen > TacSimStationLayoutModel.MaxAtlasDetailBytes)
                         {
                             errors++;
                             rep.Findings.Add(new StudioStationDetailFinding
@@ -144,7 +144,7 @@ namespace TacSim.UI
                                 RoomId = rm.Id,
                                 RoomName = rm.Name,
                                 DeckIndex = rm.FloorIndex,
-                                Message = $"{rm.Name} detail '{kv.Key}' exceeds mush-atlas limit ({byteLen}/{TacSimStationLayoutModel.MaxAtlasTextBytes} bytes).",
+                                Message = $"{rm.Name} detail '{kv.Key}' exceeds mush-atlas limit ({byteLen}/{TacSimStationLayoutModel.MaxAtlasDetailBytes} bytes).",
                             });
                         }
                         else if (trimmed.Length < 20)
@@ -367,15 +367,15 @@ namespace TacSim.UI
                 int before = result.BlankKeywordsDropped + result.LongDetailsClamped;
                 foreach (string keyword in new List<string>(details.Keys))
                 {
-                    string text = details[keyword].AsString(string.Empty).Trim();
+                    string text = details[keyword].AsString(string.Empty);
                     if (string.IsNullOrWhiteSpace(keyword))
                     {
                         details.Remove(keyword);
                         result.BlankKeywordsDropped++;
                     }
-                    else if (Utf8ByteCount(text) > TacSimStationLayoutModel.MaxAtlasTextBytes)
+                    else if (Utf8ByteCount(text) > TacSimStationLayoutModel.MaxAtlasDetailBytes)
                     {
-                        details[keyword] = JsonNode.FromString(ClampUtf8WithEllipsis(text, TacSimStationLayoutModel.MaxAtlasTextBytes));
+                        details[keyword] = JsonNode.FromString(ClampUtf8WithEllipsis(text.Trim(), TacSimStationLayoutModel.MaxAtlasDetailBytes));
                         result.LongDetailsClamped++;
                     }
                 }

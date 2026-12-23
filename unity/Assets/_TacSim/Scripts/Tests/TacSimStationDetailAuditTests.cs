@@ -93,12 +93,18 @@ namespace TacSim.Tests
                 }
             }");
 
-            doc["entries"]["room.concourse"]["def"]["details"]["ledger"] = JsonNode.FromString(new string('\u00e9', 4200));
+            // The server counts the bytes of the text as written, up to 2048 for one detail.
+            var details = doc["entries"]["room.concourse"]["def"]["details"];
+            details["ledger"] = JsonNode.FromString(new string('\u00e9', 1025));
+            details["padded"] = JsonNode.FromString(new string('p', 2040) + new string(' ', 9));
+            details["longest"] = JsonNode.FromString(new string('l', 2048));
+            Assert.AreEqual(2, TacSimStationDetailAuditModel.AnalyzeReadiness(TacSimStationLayoutModel.ParseBlueprint(doc)).OverflowDetailCount);
             var healed = TacSimStationDetailAuditModel.HealDetails(doc, out var res);
-            Assert.AreEqual("1 1 1 2", $"{res.RoomsTouched} {res.BlankKeywordsDropped} {res.LongDetailsClamped} {res.TotalFixes}");
-            string ledger = healed["entries"]["room.concourse"]["def"]["details"].Str("ledger", string.Empty);
-            StringAssert.EndsWith("...", ledger);
-            Assert.LessOrEqual(System.Text.Encoding.UTF8.GetByteCount(ledger), 8192);
+            Assert.AreEqual("1 1 2 3", $"{res.RoomsTouched} {res.BlankKeywordsDropped} {res.LongDetailsClamped} {res.TotalFixes}");
+            var mended = healed["entries"]["room.concourse"]["def"]["details"];
+            Assert.AreEqual(new string('\u00e9', 1022) + "...", mended.Str("ledger", string.Empty));
+            Assert.AreEqual(new string('p', 2040), mended.Str("padded", string.Empty));
+            Assert.AreEqual(new string('l', 2048), mended.Str("longest", string.Empty));
 
             // B-055: the missing short description, the stub and the room without details stay, for the author to write.
             var left = TacSimStationDetailAuditModel.AnalyzeReadiness(TacSimStationLayoutModel.ParseBlueprint(healed));

@@ -135,7 +135,10 @@ describe("station-detail-audit", () => {
             surface: { floor: ["structure.hub", 0] },
             footprint: { rect: [[20, 0], [35, 15]] },
             details: {
-              ledger: "é".repeat(4200),
+              // The server counts the bytes of the text as written, up to 2048 for one detail.
+              ledger: "é".repeat(1025),
+              padded: `${"p".repeat(2040)}         `,
+              longest: "l".repeat(2048),
             },
           },
         },
@@ -143,20 +146,19 @@ describe("station-detail-audit", () => {
     };
     const bp = extractStationBlueprint(doc)!;
     const before = analyzeStationDetailReadiness(bp);
-    expect(before.overflowDetailCount).toBe(1);
+    expect(before.overflowDetailCount).toBe(2);
     expect(before.emptyKeywordCount).toBe(1);
 
     const res = healStationDetails(doc);
-    expect(res).toMatchObject({ roomsTouched: 2, blankKeywordsDropped: 1, longDetailsClamped: 1, totalFixes: 2 });
+    expect(res).toMatchObject({ roomsTouched: 2, blankKeywordsDropped: 1, longDetailsClamped: 2, totalFixes: 3 });
 
     // The missing short description and the room without details stay, for the author to write.
     const after = analyzeStationDetailReadiness(extractStationBlueprint(res.doc));
     expect(after.audit.findings.map((f) => f.code)).toEqual(["MISSING_ROOM_PROSE", "EMPTY_ROOM_DETAILS"]);
-    const { ledger } = (
-      res.doc as { entries: { "room.utf8_long": { def: { details: { ledger: string } } } } }
-    ).entries["room.utf8_long"].def.details;
-    expect(new TextEncoder().encode(ledger).length).toBeLessThanOrEqual(8192);
-    expect(ledger.endsWith("...")).toBe(true);
+    const { details } = (
+      res.doc as { entries: { "room.utf8_long": { def: { details: Record<string, string> } } } }
+    ).entries["room.utf8_long"].def;
+    expect(details).toEqual({ ledger: `${"é".repeat(1022)}...`, padded: "p".repeat(2040), longest: "l".repeat(2048) });
 
     expect(healStationDetails(res.doc).doc).toBe(res.doc);
   });

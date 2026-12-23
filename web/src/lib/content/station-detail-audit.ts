@@ -2,7 +2,7 @@
 // (Content Studio PR 42) + Multi-Station Catalog Atmosphere Benchmark (PR 251).
 import type { JsonValue } from "../proto";
 import type { CatalogData } from "./store";
-import { MAX_ATLAS_TEXT_BYTES, type StationBlueprint } from "./station-layout-editor";
+import { MAX_ATLAS_DETAIL_BYTES, type StationBlueprint } from "./station-layout-editor";
 
 export interface StationDetailFinding {
   severity: "error" | "warning";
@@ -135,15 +135,15 @@ export function auditStationDetails(
           });
         }
         const trimmed = text.trim();
-        const byteLen = new TextEncoder().encode(trimmed).length;
-        if (byteLen > MAX_ATLAS_TEXT_BYTES) {
+        const byteLen = utf8Bytes(text);
+        if (byteLen > MAX_ATLAS_DETAIL_BYTES) {
           findings.push({
             severity: "error",
             code: "DETAIL_TOO_LONG",
             roomId: room.id,
             roomName: room.name,
             deckIndex: room.floorIndex,
-            message: `${room.name} detail '${kw}' exceeds mush-atlas limit (${byteLen}/${MAX_ATLAS_TEXT_BYTES} bytes).`,
+            message: `${room.name} detail '${kw}' exceeds mush-atlas limit (${byteLen}/${MAX_ATLAS_DETAIL_BYTES} bytes).`,
           });
         } else if (trimmed.length < 20) {
           findings.push({
@@ -415,8 +415,8 @@ export function healStationDetails(doc: JsonValue): StationDetailHealResult {
       if (!keyword.trim()) {
         delete details[keyword];
         blankKeywordsDropped++;
-      } else if (typeof value === "string" && utf8Bytes(value.trim()) > MAX_ATLAS_TEXT_BYTES) {
-        details[keyword] = clampUtf8WithEllipsis(value.trim(), MAX_ATLAS_TEXT_BYTES);
+      } else if (typeof value === "string" && utf8Bytes(value) > MAX_ATLAS_DETAIL_BYTES) {
+        details[keyword] = clampUtf8WithEllipsis(value.trim(), MAX_ATLAS_DETAIL_BYTES);
         longDetailsClamped++;
       }
     }

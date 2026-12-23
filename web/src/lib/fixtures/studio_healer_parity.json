@@ -1453,7 +1453,8 @@
       "findingCountAfter": 5,
       "crossRoomDuplicateCountAfter": 1,
       "readinessScoreAfter": 59,
-      "readinessGradeAfter": "D"
+      "readinessGradeAfter": "D",
+      "manualBytesAfter": 2048
     }
   },
   "catalogStationPortfolioMatrix": {
