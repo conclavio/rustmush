@@ -567,7 +567,7 @@ describe("pr-readiness", () => {
         currentDoc: { manifest: { id, version: 1, requires: requires.map((r) => ({ id: r, version: 1 })) }, entries: {} },
         ...more,
       });
-    const old = { manifest: { id: "tacsim.cast.a", version: 1 }, entries: { n: { note: "It's dark" } } };
+    const old = { manifest: { id: "tacsim.cast.a", version: 1 }, entries: { n: { note: "It's dark, 5 °C" } } };
     const files = [
       pack("tacsim.arena.solo", "arenas/solo.json", []),
       pack("tacsim.cast.a", "cast/a.json", [], {
@@ -597,7 +597,9 @@ describe("pr-readiness", () => {
     ]);
     expect(exp.bashScript).toMatch(/git add -- [^\n]*'crates\/tacsim\/content\/cast\/a-v1\.json'/);
     expect(exp.bashScript).toContain("It'\"'\"'s dark");
-    const bundles = [...exp.powershellScript.matchAll(/WriteAllBytes\(\$bundle, \[Convert\]::FromBase64String\('([^']+)'\)\)/g)].map((m) => atob(m[1]!));
+    // Windows PowerShell reads such a script as ANSI text, and the author may have to edit the bundle in it.
+    expect(exp.powershellScript).toContain(String.raw`It''s dark, 5 \u00b0C`);
+    const bundles = [...exp.powershellScript.matchAll(/^\[IO\.File\]::WriteAllText\(\$bundle, '(\{[\x20-\x7e]+\})'\)$/gm)].map((m) => m[1]!.replace(/''/g, "'"));
     const written = bundles.flatMap((text) => (JSON.parse(text) as { files: PreflightPrFile[] }).files);
     expect(written.map((f) => f.path)).toEqual(exp.steps.flatMap((s) => s.sourcePaths));
     expect(written.find((f) => f.path === snapshot)!.content).toBe(`${JSON.stringify(old, null, 2)}\n`);
@@ -611,13 +613,19 @@ describe("pr-readiness", () => {
     expect(bash).toContain("set -euo pipefail");
     exp.steps.forEach((step, wave) => {
       const at = bash.findIndex((line) => line.startsWith(`git checkout -B '${step.suggestedBranch}'`));
-      expect(bash[at + 1]).toBe(`printf '%s' '${bundles[wave]!.replace(/'/g, "'\"'\"'")}' > "$bundle"`);
+      const inBash = JSON.stringify(JSON.parse(bundles[wave]!)).replace(/'/g, "'\"'\"'");
+      expect(bash[at + 1]).toBe(`printf '%s' '${inBash}' > "$bundle"`);
       expect(bash[at + 2]).toBe(`${APPLY_BUNDLE_PROGRAM} "$bundle" .`);
       expect(bash[at + 3]).toMatch(/^git add -- /);
       const ps = powershell.findIndex((line) => line.startsWith(`git checkout -B '${step.suggestedBranch}'`));
       expect(powershell[ps + 2]).toBe(`${APPLY_BUNDLE_PROGRAM} $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
       expect(powershell[ps + 3]).toMatch(/^git add -- /);
     });
+    // A wave that is refused stops the script with nothing pushed, so the script can be run again.
+    for (const lines of [bash, powershell]) {
+      const order = lines.flatMap((line) => /^(git commit|git push|gh pr create) /.exec(line)?.[1] ?? []);
+      expect(order).toEqual([...exp.steps.map(() => "git commit"), ...exp.steps.flatMap(() => ["git push", "gh pr create"])]);
+    }
 
     // A wave on a blocked one cannot run either.
     const blocked = buildWorkspacePrWaveStackExport(
@@ -627,6 +635,7 @@ describe("pr-readiness", () => {
     expect(blocked.steps.filter((s) => !s.executable).map((s) => s.waveIndex)).toContain(quest.waveIndex);
     expect(blocked.bashScript).toContain("which is blocked.");
     expect(blocked.bashScript).not.toContain(`git checkout -B '${bottom.suggestedBranch}'`);
+    expect(blocked.bashScript).not.toContain(`git push -u 'origin' '${bottom.suggestedBranch}'`);
   });
 
   it("B-378: each test command that the notes recommend names a test that is there", () => {

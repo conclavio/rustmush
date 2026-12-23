@@ -1,6 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.Text;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
@@ -298,7 +296,7 @@ namespace TacSim.Tests
             {
                 var modal = modalGo.AddComponent<TacSimContentStudioModal>();
                 var stBase = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":4,""requires"":[]},""entries"":{""room.c01"":{""def"":{""name"":""Old""}}}}");
-                var stEdit = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":4,""requires"":[]},""entries"":{""room.c01"":{""def"":{""name"":""New""}}}}");
+                var stEdit = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":4,""requires"":[]},""entries"":{""room.c01"":{""def"":{""name"":""Dock 5’s 'Rim'""}}}}");
                 var castBase = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.ceres_freeport"",""version"":1,""requires"":[{""id"":""neighborhood.ceres_freeport"",""version"":4}]},""entries"":{""npc.a"":{""def"":{""name"":""A""}}}}");
                 var castEdit = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.ceres_freeport"",""version"":1,""requires"":[{""id"":""neighborhood.ceres_freeport"",""version"":4}]},""entries"":{""npc.a"":{""def"":{""name"":""A2""}}}}");
                 var noopDoc = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.noop"",""version"":1,""requires"":[]},""entries"":{}}");
@@ -366,12 +364,22 @@ namespace TacSim.Tests
                 const string snapshot = "crates/tacsim/content/world/neighborhood.ceres_freeport-v4.json";
                 CollectionAssert.Contains(signedExp.Steps[0].SourcePaths, snapshot);
                 // 53a, B-044 and B-045: they come as a bundle with the baselines, and the program puts it into the checkout.
-                var bundle = Regex.Match(signedExp.PowershellScript, @"WriteAllBytes\(\$bundle, \[Convert\]::FromBase64String\('([^']+)'\)\)\n(.*)\ngit add -- ");
+                // Windows PowerShell reads such a script as ANSI text, and the author may have to edit the bundle in it.
+                var bundle = Regex.Match(signedExp.PowershellScript, @"\[IO\.File\]::WriteAllText\(\$bundle, '(\{[\x20-\x7e]+\})'\)\n(.*)\ngit add -- ");
                 Assert.AreEqual(TacSimContentPrCoordinator.ApplyBundleProgram + " $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", bundle.Groups[2].Value);
-                var files = JsonNode.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(bundle.Groups[1].Value)))["files"];
+                var files = JsonNode.Parse(bundle.Groups[1].Value.Replace("''", "'"))["files"];
                 Assert.AreEqual(64, files[0].Str("baseline_sha256").Length);
+                StringAssert.Contains("Dock 5\\u2019s ''Rim''", bundle.Groups[1].Value);
+                StringAssert.Contains("Dock 5’s 'Rim'", files[0].Str("content"));
                 Assert.AreEqual(snapshot, files[1].Str("path"));
                 StringAssert.Contains($"> \"$bundle\"\n{TacSimContentPrCoordinator.ApplyBundleProgram} \"$bundle\" .\ngit add -- ", signedExp.BashScript);
+                // A wave that is refused stops the script with nothing pushed, so the script can be run again.
+                foreach (string script in new[] { signedExp.BashScript, signedExp.PowershellScript })
+                {
+                    var order = new List<string>();
+                    foreach (Match m in Regex.Matches(script, "^(git commit|git push|gh pr create) ", RegexOptions.Multiline)) order.Add(m.Groups[1].Value);
+                    CollectionAssert.AreEqual(new[] { "git commit", "git commit", "git push", "gh pr create", "git push", "gh pr create" }, order);
+                }
                 StringAssert.Contains("\"schema\": \"tacsim.studio.pr_wave_stack.v1\"", signedExp.ManifestJson);
             }
             finally

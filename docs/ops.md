@@ -3770,12 +3770,15 @@ author's server was built from, and merge. A bundle can hold any number of files
 4 MiB in all are for a request to the service.
 
 "PR Waves" in the workspace drawer splits a large set over several branches. Its two scripts, one for bash and one
-for Windows PowerShell 5.1, call the same program once for each wave. A script stops at the first wave that is
-refused, and the waves before it are pushed by then.
+for Windows PowerShell 5.1, call the same program once for each wave. A script first commits each wave to its
+branch, and then pushes the branches and opens the pull requests. It stops at the first wave that is refused.
+Nothing is pushed by then, so the script can be run again. When a push or a pull request fails, run the lines that
+are left by hand, since a second run makes the commits again and their push is rejected.
 
 The program runs no git, so two things differ from the service:
 - It cannot tell a deleted file from one that was never merged. So it refuses the edit of a file that is not in
-  the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle. A design from the
+  the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle. In a script of
+  "PR Waves" the bundle is the JSON in the line above the program. A design from the
   Unit Designer names only the texts that were sent before. So it is written as a new file, and a note says that
   this brings the file back if it was deleted.
 - It does not look for a pin on a version that is in no file. Such a pack fails later, when it is loaded.
