@@ -900,6 +900,33 @@ enum StaffFlag {
     Clear,
 }
 
+/// Which of the notes `cat` on `who` a write or a deletion is for: true for the staff-only one.
+/// `staff` says whether the writer is.
+fn written_note(
+    st: &JobsState,
+    staff: bool,
+    who: ObjId,
+    target_name: &str,
+    cat: &SmolStr,
+    flag: StaffFlag,
+) -> Result<bool, String> {
+    if !staff {
+        // Strictly the public partition, so that private moderator notes can
+        // neither be deleted nor inferred (EXT-P3-1).
+        return Ok(false);
+    }
+    let there = |staff_only| st.notes.contains_key(&(who, staff_only, cat.clone()));
+    match flag {
+        StaffFlag::Set => Ok(true),
+        StaffFlag::Clear => Ok(false),
+        StaffFlag::Keep if there(false) && there(true) => Err(format!(
+            "Both a public and a staff-only '{cat}' note exist on {target_name}; use \
+             +note/public or +note/staff."
+        )),
+        StaffFlag::Keep => Ok(there(true)),
+    }
+}
+
 fn note_write(
     ctx: &mut Ctx<'_>,
     who: ObjId,
@@ -920,32 +947,11 @@ fn note_write(
             .w
             .module_state_mut::<JobsState>()
             .ok_or_else(|| CmdError::msg("The jobs module is not loaded."))?;
-        let has_public = st.notes.contains_key(&(who, false, cat.clone()));
-        let has_staff = st.notes.contains_key(&(who, true, cat.clone()));
+        let target = written_note(st, staff, who, &target_name, &cat, flag).map_err(CmdError::msg);
 
         if deleted {
             // Deletion: `+note <char>/<category>=` (or `/staff` / `/public` for staff).
-            // Non-staff operates strictly on the public partition so private
-            // moderator notes can neither be deleted nor inferred (EXT-P3-1).
-            let target_staff_only = if !staff {
-                false
-            } else {
-                match flag {
-                    StaffFlag::Set => true,
-                    StaffFlag::Clear => false,
-                    StaffFlag::Keep => match (has_public, has_staff) {
-                        (true, true) => {
-                            return Err(CmdError::msg(format!(
-                                "Both a public and a staff-only '{cat}' note exist on \
-                                 {target_name}; use +note/public or +note/staff."
-                            )));
-                        }
-                        (false, true) => true,
-                        (true, false) => false,
-                        (false, false) => return Err(CmdError::msg("No such note.")),
-                    },
-                }
-            };
+            let target_staff_only = target?;
             if st
                 .notes
                 .remove(&(who, target_staff_only, cat.clone()))
@@ -966,24 +972,7 @@ fn note_write(
             }
         } else {
             validate_note_text(&text).map_err(CmdError::msg)?;
-            let target_staff_only = if !staff {
-                false
-            } else {
-                match flag {
-                    StaffFlag::Set => true,
-                    StaffFlag::Clear => false,
-                    StaffFlag::Keep => match (has_public, has_staff) {
-                        (true, true) => {
-                            return Err(CmdError::msg(format!(
-                                "Both a public and a staff-only '{cat}' note exist on \
-                                 {target_name}; use +note/public or +note/staff."
-                            )));
-                        }
-                        (false, true) => true,
-                        (true, false) | (false, false) => false,
-                    },
-                }
-            };
+            let target_staff_only = target?;
             let is_new = !st
                 .notes
                 .contains_key(&(who, target_staff_only, cat.clone()));
@@ -1129,34 +1118,36 @@ fn cmd_notes(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// The note-list rows for `who` that `viewer` may see: the game's words, then
-/// the note's own text.
-fn note_rows(w: &World, viewer: ObjId, who: ObjId) -> Vec<(String, String)> {
+/// The notes on `who` that `viewer` may see, by category.
+fn visible_notes(w: &World, viewer: ObjId, who: ObjId) -> Vec<&Note> {
     let Some(st) = w.module_state::<JobsState>() else {
         return Vec::new();
     };
-    let mut rows: Vec<(&SmolStr, bool, (String, String))> = st
+    let mut notes: Vec<&Note> = st
         .notes
         .range((who, false, SmolStr::default())..)
         .take_while(|((owner, _, _), _)| *owner == who)
-        .filter(|(_, n)| may_see_note(w, viewer, n))
-        .map(|((_, staff_only, cat), n)| {
-            let mut markers = String::new();
-            if n.staff_only {
-                markers.push_str(" [staff-only]");
-            }
-            if n.approved.is_some() {
-                markers.push_str(" [approved]");
-            } else {
-                markers.push_str(" [unapproved]");
-            }
-            (
-                cat,
-                *staff_only,
-                (format!("  {cat:<16}{markers}  "), n.text.to_string()),
-            )
-        })
+        .map(|(_, note)| note)
+        .filter(|note| may_see_note(w, viewer, note))
         .collect();
-    rows.sort_by(|a, b| a.0.cmp(b.0).then_with(|| a.1.cmp(&b.1)));
-    rows.into_iter().map(|(_, _, row)| row).collect()
+    notes.sort_by(|a, b| (&a.category, a.staff_only).cmp(&(&b.category, b.staff_only)));
+    notes
+}
+
+/// The note-list rows for `who` that `viewer` may see: the game's words, then
+/// the note's own text.
+fn note_rows(w: &World, viewer: ObjId, who: ObjId) -> Vec<(String, String)> {
+    let row = |n: &Note| {
+        let mut markers = String::new();
+        if n.staff_only {
+            markers.push_str(" [staff-only]");
+        }
+        if n.approved.is_some() {
+            markers.push_str(" [approved]");
+        } else {
+            markers.push_str(" [unapproved]");
+        }
+        (format!("  {:<16}{markers}  ", n.category), n.text.clone())
+    };
+    visible_notes(w, viewer, who).into_iter().map(row).collect()
 }
