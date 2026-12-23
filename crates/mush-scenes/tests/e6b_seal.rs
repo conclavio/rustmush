@@ -18,7 +18,7 @@ use mush_core::engine::{Effects, Engine, Inbound};
 use mush_core::module::{EventHook, HookPoint, HookReadContext};
 use mush_core::output::Audience;
 use mush_core::{
-    ClockProviderFailure, ClockReadError, ClockRef, Flags, GOD, GameModule, ModError, ObjId,
+    ClockProviderFailure, ClockReadError, ClockRef, Flags, GOD, GameModule, LIMBO, ModError, ObjId,
     ObjKind, Outbox, Perceive, Registrar, Registry, World, register_core_commands,
     register_engine_commands,
 };
@@ -1472,6 +1472,120 @@ fn timestop_log_anonymizes_other_participants_consent_votes() {
     );
 }
 
+/// The first `scenes` keyframe that `out` pushes to `who`.
+fn sent(out: &Outbox, who: ObjId) -> serde_json::Value {
+    let frame = out.events().iter().find_map(|(aud, e)| match (aud, e) {
+        (Audience::Actor(a), OutputEvent::Panel { feed, data, .. })
+            if *a == who && feed == "scenes" =>
+        {
+            Some(data.clone())
+        }
+        _ => None,
+    });
+    frame.expect("a keyframe")
+}
+
+/// What the `scenes` query answers `who`.
+fn asked_for(r: &Rig, who: ObjId) -> serde_json::Value {
+    let (_, handler) = r.engine.registry.query_handler("scenes").unwrap();
+    match handler.query(&r.engine.world, who, &serde_json::json!({})) {
+        Ok(OutputEvent::Panel { data, .. }) => data,
+        other => panic!("the scenes query answers: {other:?}"),
+    }
+}
+
+/// Staff who walk in on a frozen room read its scene, as `+scene` shows it to them, and end it. A
+/// player who is not in it reads nothing.
+#[test]
+fn staff_read_the_scene_of_the_room_they_stand_in_and_end_it() {
+    let mut r = rig();
+    run(&mut r.engine, r.nick, "+timestop");
+    let zed = r
+        .engine
+        .world
+        .create(ObjKind::Player, "Zed", GOD, Some(r.bar))
+        .unwrap();
+    let id = scene(&r).id.0;
+    assert_eq!(asked_for(&r, zed), serde_json::Value::Null);
+    assert_eq!(asked_for(&r, GOD)["id"], id);
+    r.engine.world.set_flag(zed, Flags::ROYALTY, true).unwrap();
+    let frame = asked_for(&r, zed);
+    assert_eq!(
+        (&frame["id"], &frame["status"]),
+        (&id.into(), &"active".into())
+    );
+    // From another room nothing of it is theirs.
+    r.engine.world.move_to(zed, LIMBO).unwrap();
+    assert_eq!(asked_for(&r, zed), serde_json::Value::Null);
+    r.engine.world.move_to(zed, r.bar).unwrap();
+    run(&mut r.engine, zed, "+timestop/end");
+    assert_eq!(scene(&r).status, SceneStatus::Closed);
+    assert_eq!(asked_for(&r, zed), serde_json::Value::Null);
+}
+
+/// The answers to a scene's last question come after it has closed. They do not take the scene that
+/// the same people are in by then off their screens.
+#[test]
+fn a_late_answer_to_an_old_scene_leaves_the_new_one_on_the_screen() {
+    let mut r = rig();
+    run(&mut r.engine, r.nick, "+timestop");
+    let ended = run(&mut r.engine, r.nick, "+timestop/end");
+    assert_eq!(sent(&ended, r.nick)["status"], "closed");
+    let question = requests(&ended)[0].1;
+    run(&mut r.engine, r.nick, "+timestop");
+    let answer = RespondChoice::Confirm(true);
+    let out = respond(&mut r.engine, r.ann, question, answer);
+    assert!(
+        texts(&out).contains("Recorded: agree (end"),
+        "{}",
+        texts(&out)
+    );
+    for who in [r.nick, r.ann] {
+        assert_eq!(sent(&out, who), asked_for(&r, who), "#{}", who.0);
+        assert_eq!(sent(&out, who)["status"], "active", "#{}", who.0);
+    }
+}
+
+#[path = "../../tacsim/tests/support/port_sample.rs"]
+mod port_sample;
+
+/// `scenes.json` and `scenes_participant.json`, the clients' samples: one scene as its facilitator
+/// and as a participant read it, after staff turned it back and everybody was asked.
+#[test]
+fn the_clients_samples_match_the_live_frames() {
+    let mut r = rig();
+    let bob = r
+        .engine
+        .world
+        .create(ObjKind::Player, "Bob", GOD, Some(r.bar))
+        .unwrap();
+    r.engine.world.set_connected(bob, true);
+    r.engine.world.set_live_conns(bob, 1);
+    for line in [
+        "+timestop",
+        "+timestop/release Barkeep",
+        "+timestop/nudge 5",
+        "+timestop/next",
+        "+timestop/next",
+    ] {
+        run(&mut r.engine, r.nick, line);
+    }
+    let asked = requests(&run(&mut r.engine, GOD, "+timestop/rewind"));
+    for (who, id, _) in asked {
+        respond(&mut r.engine, who, id, RespondChoice::Confirm(who != bob));
+    }
+    let shown = [
+        "/current_actor",
+        "/participants",
+        "/facilitator",
+        "/nudge_after_s",
+    ];
+    let to_nick = [&shown[..], &["/votes"]].concat();
+    port_sample::hold_sample("scenes.json", &asked_for(&r, r.nick), &to_nick).expect("the sample");
+    port_sample::hold_sample("scenes_participant.json", &asked_for(&r, r.ann), &shown)
+        .expect("the sample");
+}
+
 /// The keyframe names who gave which answer to the facilitator and staff alone, as `+timestop/who`
 /// does, in the frame that is pushed and in the one that is asked for. A participant reads the counts,
 /// and not even which vote is their own.
@@ -1492,24 +1606,6 @@ fn the_keyframe_names_the_voters_to_the_facilitator_and_staff_alone() {
     let id = asked.iter().find(|(who, _, _)| *who == r.ann).unwrap().1;
     let pushed = respond(&mut r.engine, r.ann, id, RespondChoice::Confirm(false));
 
-    let sent = |out: &Outbox, who: ObjId| {
-        let frame = out.events().iter().find_map(|(aud, e)| match (aud, e) {
-            (Audience::Actor(a), OutputEvent::Panel { feed, data, .. })
-                if *a == who && feed == "scenes" =>
-            {
-                Some(data.clone())
-            }
-            _ => None,
-        });
-        frame.expect("a keyframe")
-    };
-    let asked_for = |r: &Rig, who: ObjId| {
-        let (_, handler) = r.engine.registry.query_handler("scenes").unwrap();
-        match handler.query(&r.engine.world, who, &serde_json::json!({})) {
-            Ok(OutputEvent::Panel { data, .. }) => data,
-            other => panic!("the scenes query answers: {other:?}"),
-        }
-    };
     for (who, told) in [(r.nick, true), (dee, true), (r.ann, false)] {
         let frame = asked_for(&r, who);
         assert_eq!(sent(&pushed, who), frame, "#{}", who.0);

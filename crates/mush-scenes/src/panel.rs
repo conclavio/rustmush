@@ -6,7 +6,7 @@
 //! - [`glance`] — what fits on a status line (`RoomView.ambient["scene"]`),
 //!   contributed by [`SceneAmbient`] for the room the scene is anchored to;
 //! - [`keyframe`] — the full scene screen payload, answered by
-//!   [`ScenesQuery`] for the actor's own active scene and **pushed to every
+//!   [`ScenesQuery`] for the actor's [`current_scene`] and **pushed to every
 //!   member** by [`publish`] after each lifecycle command (start, next,
 //!   pause, resume, release, end) has mutated and persisted the record;
 //! - `null`, pushed by [`publish_none`] to a member released mid-scene so
@@ -18,7 +18,7 @@ use mush_core::output::obj_ref;
 use mush_core::{Ctx, EventHook, HookReadContext, ObjId, QueryHandler, World};
 use mush_proto::{OutputEvent, PanelFrameKind, RichText, SmolStr};
 
-use crate::commands::{can_see_actor, reads_votes};
+use crate::commands::{can_see_actor, current_scene, reads_votes};
 use crate::data::{SceneRecord, ScenesState};
 
 /// The panel feed and query name.
@@ -132,10 +132,14 @@ fn panel(data: serde_json::Value) -> OutputEvent {
 /// Push the scene's keyframe to every current member (participants and
 /// observers), filtered per recipient for `Flags::DARK` privacy. Call after
 /// the mutation and its persist, never before.
+///
+/// People answer a scene's last questions after it has closed. Whoever is in
+/// another scene by then gets that one again: a frame of the old one would
+/// take the new one off their screen.
 pub(crate) fn publish(ctx: &mut Ctx<'_>, rec: &SceneRecord) {
     let members: Vec<ObjId> = rec.members().collect();
     for member in members {
-        let data = keyframe(ctx.w, member, rec);
+        let data = keyframe(ctx.w, member, current_scene(ctx.w, member).unwrap_or(rec));
         ctx.out.to_actor(member, panel(data));
     }
 }
@@ -145,8 +149,8 @@ pub(crate) fn publish_none(ctx: &mut Ctx<'_>, who: ObjId) {
     ctx.out.to_actor(who, panel(serde_json::Value::Null));
 }
 
-/// The `scenes` query: the actor's active scene as a keyframe, or `null`
-/// when they are in none.
+/// The `scenes` query: the actor's [`current_scene`] as a keyframe, or `null`
+/// when they have none.
 pub(crate) struct ScenesQuery;
 
 impl QueryHandler for ScenesQuery {
@@ -156,10 +160,8 @@ impl QueryHandler for ScenesQuery {
         actor: ObjId,
         _params: &serde_json::Value,
     ) -> Result<OutputEvent, RichText> {
-        let data = w
-            .module_state::<ScenesState>()
-            .and_then(|st| st.active_scene_of(actor))
-            .map_or(serde_json::Value::Null, |rec| keyframe(w, actor, rec));
+        let data =
+            current_scene(w, actor).map_or(serde_json::Value::Null, |rec| keyframe(w, actor, rec));
         Ok(panel(data))
     }
 }

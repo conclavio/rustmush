@@ -3786,6 +3786,38 @@ fn i8_rows(tw: &TestWorld, actor: ObjId) -> Vec<serde_json::Value> {
         .expect("rows")
 }
 
+#[path = "../../tacsim/tests/support/port_sample.rs"]
+mod port_sample;
+
+/// `tactics_contacts.json`, the clients' sample: a contact that is lost and that nobody accounts
+/// for, and one that a crewmate reported.
+#[test]
+fn the_clients_sample_matches_the_live_table() {
+    let (mut tw, fx) = scene();
+    let at = stamp(&tw);
+    let rows = [([0x1a; 16], false, 100), ([0x5a; 16], true, 940)]
+        .map(|(id, held, seen_at)| row_at(&at.clock, fx.ann, id, held, seen_at, None));
+    install_ledger(&mut tw, rows.into());
+    let reported = mush_propagation::ContactProvenance::new(
+        ContactId::from_bytes([0x5a; 16]),
+        mush_core::CanonicalId::new("radar").unwrap(),
+        mush_propagation::Provenance::Reported {
+            source: fx.bravo,
+            age: 5,
+            via: 7,
+        },
+        1,
+        at,
+    );
+    tw.world_mut()
+        .module_state_mut::<PropagationStore>()
+        .unwrap()
+        .put_provenance(reported.unwrap())
+        .unwrap();
+    let table = i8_table(&tw, fx.ann, serde_json::json!({}));
+    port_sample::hold_sample("tactics_contacts.json", &table, &["/rows/1"]).expect("the sample");
+}
+
 fn i8_line_of(row: &serde_json::Value) -> String {
     format!(
         "{}  gen {} rev {}  {}  {}  {}  {}",
