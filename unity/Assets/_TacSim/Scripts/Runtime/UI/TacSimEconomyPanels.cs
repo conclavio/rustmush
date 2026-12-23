@@ -8955,7 +8955,7 @@ namespace TacSim.UI
                 string bondFitClause = econ.HasBondCheck && !string.IsNullOrEmpty(econ.BondFitText) ? $" · {econ.BondFitText}" : string.Empty;
                 string synTag = econ.IsRouteSynergy ? "[ROUTE SYNERGY] " : string.Empty;
                 string yieldClause = econ.PayPerTonneCr > 0 ? $" · {econ.PayPerTonneCr}cr/t" : string.Empty;
-                string fitClause = econ.HasHoldCheck && !string.IsNullOrEmpty(econ.HoldFitText) ? $" · {econ.HoldFitText}" : string.Empty;
+                string fitClause = !string.IsNullOrEmpty(econ.HoldFitText) ? $" · {econ.HoldFitText}" : string.Empty;
                 string cardText = $"{synTag}[{job.Kind.ToUpperInvariant()}] {job.Subject}\nPays {job.PayText}{yieldClause}{fitClause}{bondFitClause}{bondClause} · {job.TermText} · {job.Poster}";
                 if (i == 0) FirstJobCardTextSnapshot = cardText;
                 if (jobSummarySb.Length > 0) jobSummarySb.Append("\n");
@@ -12931,7 +12931,7 @@ namespace TacSim.UI
                 // Wave QA: Workshop Labor Tariff Schedule Estimator + Governed Hardware Core Integration & Monthly Die Quota Advisor
                 LatestWorkshopLaborSchedule = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(tradeForIndustry, bay.HasReport ? bay : null);
                 var wls = LatestWorkshopLaborSchedule;
-                var wlsc = CreateCardRow(_industryOrderCardsRoot, "WorkshopLaborScheduleCard", wls.Status == "active_damage_billed" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var wlsc = CreateCardRow(_industryOrderCardsRoot, "WorkshopLaborScheduleCard", wls.Status != "tariff_reference_ready" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
                 var wlsl = CreateText(wlsc.transform, $"[LABOR SCHEDULE: {wls.StatusLabel}] {wls.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(wlsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                 string wlsBayCmd = wls.InspectBayCommand;

@@ -5851,8 +5851,8 @@
                           {#if econ.payPerTonneCr > 0}
                             <span class="job-pill yield">{econ.payPerTonneCr}cr/t</span>
                           {/if}
-                          {#if econ.hasHoldCheck && econ.holdFitText}
-                            <span class="job-pill {econ.fitsHold ? 'fit' : 'warn'}">{econ.holdFitText}</span>
+                          {#if econ.holdFitText}
+                            <span class="job-pill {econ.hasHoldCheck && econ.fitsHold ? 'fit' : 'warn'}">{econ.holdFitText}</span>
                           {/if}
                           {#if econ.hasBondCheck && econ.bondFitText}
                             <span class="job-pill {econ.affordsBond ? 'fit' : 'warn'}">{econ.bondFitText}</span>
@@ -12804,7 +12804,7 @@
                     <strong>Workshop Labor Schedule</strong>
                     <span
                       class="badge"
-                      data-tone={liveWorkshopLaborSchedule.status === "active_damage_billed" ? "warn" : "ok"}
+                      data-tone={liveWorkshopLaborSchedule.status === "tariff_reference_ready" ? "ok" : "warn"}
                     >
                       {liveWorkshopLaborSchedule.statusLabel}
                     </span>

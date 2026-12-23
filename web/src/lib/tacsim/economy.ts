@@ -1523,30 +1523,30 @@ const DEFAULT_GOOD_UNIT_VOLUME_L: Record<string, number> = {
   "105 mm he rounds": 30,
   ammo_missile: 100,
   "anti-armor missiles, canistered": 100,
-  torpedo: 500,
-  "space torpedoes, canistered": 500,
-  spinal_round: 120,
-  "spinal gun rounds": 120,
-  pd_box: 80,
-  "point-defense rounds, boxed": 80,
-  relay_blank: 2000,
-  "relay blanks, crated": 2000,
+  torpedo: 600,
+  "space torpedoes, canistered": 600,
+  spinal_round: 150,
+  "spinal gun rounds": 150,
+  pd_box: 120,
+  "point-defense rounds, boxed": 120,
+  relay_blank: 1500,
+  "relay blanks, crated": 1500,
   "105 mm cannon mount": 2400,
   "30 mm autocannon mount": 500,
   "laser mount, mark 1": 1200,
   "long-range missile rack": 800,
   "coaxial machine gun": 40,
-  "visual sight, mark 1": 90,
-  "thermal sight, mark 1": 130,
-  "jamming pod, mark 1": 160,
-  "counter-jamming pod, mark 1": 120,
+  "visual sight, mark 1": 180,
+  "thermal sight, mark 1": 260,
+  "jamming pod, mark 1": 320,
+  "counter-jamming pod, mark 1": 240,
   "light power plant": 300,
   "vehicle power plant": 1800,
   "walker power plant": 2500,
   "hauler power plant": 30000,
-  "doctrine core module": 150,
-  "line core module": 250,
-  "command core module": 500,
+  "doctrine core module": 300,
+  "line core module": 500,
+  "command core module": 1000,
 };
 
 const DEFAULT_GOOD_STOWAGE: Record<string, string> = {
@@ -1598,12 +1598,13 @@ function extractGoodVolumeL(def: JobBoardGoodMassRef | undefined): number {
       : 0;
 }
 
+/** A good's size and stowage. The mass and the volume are 0 when neither the goods feed nor the table has the good. */
 function resolveHaulGoodSpec(
   rawGoodText: string,
   goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
 ): { massKg: number; volumeL: number; stowage: string } {
   const clean = rawGoodText.trim().toLowerCase().replace(/^tacsim:/, "");
-  if (!clean) return { massKg: 1000, volumeL: 1000, stowage: "stow.bulk" };
+  if (!clean) return { massKg: 0, volumeL: 0, stowage: "stow.bulk" };
   const slugGuess = clean.replace(/,.*$/, "").replace(/[\s-]+/g, "_");
   let matchedDef: JobBoardGoodMassRef | undefined;
   if (goodsById) {
@@ -1623,12 +1624,12 @@ function resolveHaulGoodSpec(
   const massKg =
     massFromDef > 0
       ? massFromDef
-      : (DEFAULT_GOOD_UNIT_MASS_KG[clean] ?? DEFAULT_GOOD_UNIT_MASS_KG[slugGuess] ?? 1000);
+      : (DEFAULT_GOOD_UNIT_MASS_KG[clean] ?? DEFAULT_GOOD_UNIT_MASS_KG[slugGuess] ?? 0);
   const volFromDef = extractGoodVolumeL(matchedDef);
   const volumeL =
     volFromDef > 0
       ? volFromDef
-      : (DEFAULT_GOOD_UNIT_VOLUME_L[clean] ?? DEFAULT_GOOD_UNIT_VOLUME_L[slugGuess] ?? massKg);
+      : (DEFAULT_GOOD_UNIT_VOLUME_L[clean] ?? DEFAULT_GOOD_UNIT_VOLUME_L[slugGuess] ?? 0);
   const stowage =
     (matchedDef?.stowage && matchedDef.stowage.trim().toLowerCase()) ||
     DEFAULT_GOOD_STOWAGE[clean] ||
@@ -1819,7 +1820,9 @@ export function evaluateAndRankJobBoardCards(params: {
     let holdFitText: string | null = null;
     // Review B-176: Mirror server `PortCapacity::plan_check` (`market.rs:1030-1060`):
     // check compartment stowage tag, exact mass (kg), and exact packed volume (L).
-    if (isHaul && haulMassKgExact > 0 && hasHoldCapacity) {
+    if (isHaul && haulVolumeLExact <= 0 && hasHoldCapacity) {
+      holdFitText = "Fit not known";
+    } else if (isHaul && haulMassKgExact > 0 && hasHoldCapacity) {
       hasHoldCheck = true;
       if (haulStowage === "stow.provisions") {
         if (hasStoresCheck) {
@@ -14892,6 +14895,7 @@ function clampLegQuantity(
   goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
 ): { qty: number; reason: LoadLimitReason; volL: number } {
   const { massKg, volumeL: volL } = resolveHaulGoodSpec(goodSlug, goodsById);
+  if (massKg <= 0 || volL <= 0) return { qty: 0, reason: "volume", volL };
   const byMass = Math.floor(Math.max(0, freeKg) / massKg);
   const byVol = Math.floor(Math.max(0, freeVolumeLiters) / volL);
   const byBook = Math.max(0, bookCapQty);
@@ -15695,9 +15699,9 @@ export const SHIPPED_MUNITIONS: readonly ShippedMunitionDef[] = [
   { goodId: "ammo_ball_762", label: "7.62 mm ball, boxed", ledgerUnit: "box", roundsPerUnit: 100, massKg: 3, volumeL: 3, referenceMinor: 2_500, worksRecipeId: "ball_762", worksOutputUnits: 240, matchKeywords: ["coax", "mg", "762", "machine"] },
   { goodId: "ammo_he_105", label: "105 mm HE rounds", ledgerUnit: "round", roundsPerUnit: 1, massKg: 21, volumeL: 30, referenceMinor: 15_000, worksRecipeId: "he_105", worksOutputUnits: 40, matchKeywords: ["105", "cannon", "main_gun", "he_105"] },
   { goodId: "ammo_missile", label: "Anti-armor missiles", ledgerUnit: "round", roundsPerUnit: 1, massKg: 50, volumeL: 100, referenceMinor: 150_000, worksRecipeId: "missile", worksOutputUnits: 4, matchKeywords: ["missile", "rack", "launcher", "atgm"] },
-  { goodId: "pd_box", label: "Point-defense rounds, boxed", ledgerUnit: "box", roundsPerUnit: 500, massKg: 40, volumeL: 40, referenceMinor: 25_000, worksRecipeId: "pd_box", worksOutputUnits: 24, matchKeywords: ["pdc", "pd_", "point_defense", "rotary"] },
-  { goodId: "spinal_round", label: "Spinal gun rounds", ledgerUnit: "round", roundsPerUnit: 1, massKg: 200, volumeL: 250, referenceMinor: 60_000, worksRecipeId: "spinal_round", worksOutputUnits: 10, matchKeywords: ["spinal", "rail"] },
-  { goodId: "torpedo", label: "Space torpedoes", ledgerUnit: "round", roundsPerUnit: 1, massKg: 1000, volumeL: 1500, referenceMinor: 400_000, worksRecipeId: "torpedo", worksOutputUnits: 2, matchKeywords: ["torp", "torpedo"] },
+  { goodId: "pd_box", label: "Point-defense rounds, boxed", ledgerUnit: "box", roundsPerUnit: 500, massKg: 80, volumeL: 120, referenceMinor: 25_000, worksRecipeId: "pd_box", worksOutputUnits: 24, matchKeywords: ["pdc", "pd_", "point_defense", "rotary"] },
+  { goodId: "spinal_round", label: "Spinal gun rounds", ledgerUnit: "round", roundsPerUnit: 1, massKg: 120, volumeL: 150, referenceMinor: 60_000, worksRecipeId: "spinal_round", worksOutputUnits: 10, matchKeywords: ["spinal", "rail"] },
+  { goodId: "torpedo", label: "Space torpedoes", ledgerUnit: "round", roundsPerUnit: 1, massKg: 400, volumeL: 600, referenceMinor: 400_000, worksRecipeId: "torpedo", worksOutputUnits: 2, matchKeywords: ["torp", "torpedo"] },
 ];
 
 export interface MunitionsRestockRow {
@@ -20584,6 +20588,13 @@ function bayLaborMinor(bay: ParsedBayReport | null | undefined): number {
   return (bay?.quotedJobs ?? []).reduce((sum, job) => sum + parseBayQuoteCreditsMinor(job.costText), 0);
 }
 
+/** What the workshop tariff bills for a part in this condition (53a B-239). The server's words are damaged, jammed, destroyed and missing. */
+function componentWork(condition: string | null | undefined): "replace" | "repair" | null {
+  const cond = (condition ?? "").toLowerCase();
+  if (/destroy|wreck|ruin|missing/.test(cond)) return "replace";
+  return /damag|degrad|impair|jam|fault/.test(cond) ? "repair" : null;
+}
+
 export function buildWorkshopTariffAuditor(
   bayReport: ParsedBayReport | null | undefined,
   trade?: TradeAnalyzerSnapshotLike | null,
@@ -20610,12 +20621,9 @@ export function buildWorkshopTariffAuditor(
       }
     }
     for (const comp of bayReport.components ?? []) {
-      const cond = (comp.condition || "").toLowerCase();
-      if (cond.includes("destroy") || cond.includes("ruin") || cond.includes("missing")) {
-        destroyedComponentsCount += 1;
-      } else if (cond.includes("damag") || cond.includes("jam") || cond.includes("fault")) {
-        damagedComponentsCount += 1;
-      }
+      const work = componentWork(comp.condition);
+      if (work === "replace") destroyedComponentsCount += 1;
+      else if (work === "repair") damagedComponentsCount += 1;
       if (comp.ammoCurrent !== null && comp.ammoMax !== null && comp.ammoMax > comp.ammoCurrent) {
         missingAmmoRounds += comp.ammoMax - comp.ammoCurrent;
         rearmCompCount += 1;
@@ -22091,7 +22099,7 @@ export interface CustomsDutyLotRow {
   isCeresRestricted: boolean;
 }
 
-export type RestrictedComplianceStatus = "clear" | "papers_ready" | "verify_papers" | "blocked";
+export type RestrictedComplianceStatus = "clear" | "verify_papers" | "blocked";
 export type PolityCustomsStatus = "clear" | "duty_exposure" | "restricted_risk";
 
 export interface PolityCustomsDutyPlan {
@@ -22135,17 +22143,13 @@ export function buildPolityCustomsDutyAdvisor(
   licenseState?: string | null,
   claims?: ParsedClaimsPortfolio | readonly ParsedMiningClaim[] | null,
 ): PolityCustomsDutyPlan {
+  // Only what the player could sell: the ship's own tank and stores are not cargo (53a B-279).
   const holdMap = new Map<string, number>();
   const lockerMap = new Map<string, number>();
 
   for (const c of trade?.stowage?.cargoLines ?? []) {
     const slug = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
     const qty = Math.max(0, Math.trunc(c.qty || 0));
-    if (slug && qty > 0) holdMap.set(slug, (holdMap.get(slug) ?? 0) + qty);
-  }
-  for (const sLine of trade?.stowage?.supplyLines ?? []) {
-    const slug = (sLine.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
-    const qty = Math.max(0, Math.trunc(sLine.qty || 0));
     if (slug && qty > 0) holdMap.set(slug, (holdMap.get(slug) ?? 0) + qty);
   }
   for (const c of trade?.locker?.items ?? []) {
@@ -22236,12 +22240,11 @@ export function buildPolityCustomsDutyAdvisor(
     if (lic.valid === false) {
       restrictedStatus = "blocked";
       restrictedLabel = `Blocked (${lic.label} License)`;
-    } else if (lic.valid === true && activeClaimsCount > 0) {
-      restrictedStatus = "papers_ready";
-      restrictedLabel = `Papers Active (${activeClaimsCount} Claim)`;
     } else {
+      // The claim list does not say that a claim is on a strategic rock of an orbital cluster (53a B-241).
       restrictedStatus = "verify_papers";
-      restrictedLabel = lic.valid === null ? "Verify License + Claim" : "Need Strategic Claim";
+      restrictedLabel =
+        lic.valid === null ? "Verify License + Claim" : activeClaimsCount > 0 ? "Claim Not Checked" : "Need Strategic Claim";
     }
   }
 
@@ -22250,7 +22253,7 @@ export function buildPolityCustomsDutyAdvisor(
   let advisoryNote =
     "No dutiable cargo loaded. Kirkwood transit duty (2%, 50cr floor under Republic hold) and Isidis 5% Belt import duty are currently 0.00cr.";
 
-  if (restrictedStatus === "blocked" || restrictedStatus === "verify_papers") {
+  if (restrictedStatus !== "clear") {
     status = "restricted_risk";
     statusLabel = restrictedLabel;
     advisoryNote = `${strategicOreQty}t strategic_ore on board/locker requires Freeport prospecting license + live strategic-rock claim for public Ceres trade (private sales emit 24h reportable +law receipts). Only under Republic hold: Kirkwood transit duty ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)}, Isidis import duty ${formatMinorCreditsCompact(isidisImportDutyMinor)}.`;
@@ -23927,7 +23930,7 @@ const WAVE_PT_SURFACE_SITES: readonly SurfaceSiteSpec[] = [
     workFloorTonnes: 0,
     preWorkedPct: 40,
     paperContract: "",
-    note: "Blocks A-D 40% pre-worked; free starter commons.",
+    note: "Every block 40% pre-worked; free starter commons.",
   },
   {
     portWord: "rheasilvia",
@@ -24048,9 +24051,10 @@ export function buildSurfaceMiningSiteDirectoryAdvisor(
   let affordableCount = 0;
   const rows: SurfaceMiningSiteRow[] = WAVE_PT_SURFACE_SITES.map((spec) => {
     const upfrontMinor = spec.stakeMinor + spec.bondMinor;
+    // A claim needs the license, the commons do not. Until a license is read, its fee counts (53a B-240, B-280).
     const totalWithLicenseMinor =
-      lic.valid === true ? upfrontMinor : upfrontMinor + PROSPECTING_LICENSE_FEE_MINOR;
-    const affordableNow = cashMinor >= upfrontMinor;
+      lic.valid === true || spec.tenureTier === "commons" ? upfrontMinor : upfrontMinor + PROSPECTING_LICENSE_FEE_MINOR;
+    const affordableNow = cashMinor >= totalWithLicenseMinor;
     if (affordableNow) affordableCount += 1;
     const isCurrentSite = localPortId === spec.portWord;
     const tierLabel =
@@ -24087,18 +24091,21 @@ export function buildSurfaceMiningSiteDirectoryAdvisor(
   let status: SurfaceMiningSiteDirectoryPlan["status"] = "commons_starter";
   let statusLabel = "Commons Tier (0cr Stake)";
   let advisoryNote =
-    "Start at Rheasilvia Commons (fresh) or Freeport Commons (A-D 40% worked) with 0cr stake; save 2,000cr for open Registry claims or 7,000cr for Occator Rim bonded blocks.";
+    "Start at Rheasilvia Commons (fresh) or Freeport Commons (every block 40% worked) with 0cr stake; save 2,000cr for open Registry claims or 7,000cr for Occator Rim bonded blocks.";
 
-  if (lic.valid !== false && occatorRow && cashMinor >= occatorRow.upfrontMinor) {
+  if (lic.valid !== false && occatorRow && cashMinor >= occatorRow.totalWithLicenseMinor) {
     recommendedSite = occatorRow;
     status = "bonded_tier_ready";
     statusLabel = "Bonded Occator Ready (7/7 Sites)";
     advisoryNote = `Bankroll (${formatMinorCreditsCompact(cashMinor)}) covers Occator Rim bonded papered blocks (5,000cr occator_outer bond + 2,000cr stake, 100t work floor, higher prospectivity) plus all 4 open 50t sites and 2 free commons.`;
-  } else if (lic.valid !== false && ahunaRow && cashMinor >= ahunaRow.upfrontMinor) {
+  } else if (lic.valid !== false && ahunaRow && cashMinor >= ahunaRow.totalWithLicenseMinor) {
     recommendedSite = ahunaRow;
     status = "open_claim_ready";
     statusLabel = `Open Claims Ready (${affordableCount}/7 Sites)`;
-    advisoryNote = `Bankroll (${formatMinorCreditsCompact(cashMinor)}) covers 2,000cr Registry claims at Ahuna Flank, Kerwan Floor, Juling Shadow, or Urvara Reach (50t work floor); need ${formatMinorCreditsCompact(Math.max(0, 700_000 - cashMinor))} more for Occator Rim bonded blocks.`;
+    advisoryNote = `Bankroll (${formatMinorCreditsCompact(cashMinor)}) covers 2,000cr Registry claims at Ahuna Flank, Kerwan Floor, Juling Shadow, or Urvara Reach (50t work floor); need ${formatMinorCreditsCompact(Math.max(0, (occatorRow?.totalWithLicenseMinor ?? 0) - cashMinor))} more for Occator Rim bonded blocks.`;
+  }
+  if (lic.valid === null) {
+    advisoryNote += ` Your license is not read yet (+license), so its ${formatMinorCreditsCompact(PROSPECTING_LICENSE_FEE_MINOR)} fee is counted.`;
   }
 
   return {
@@ -24183,6 +24190,12 @@ export function buildHullResaleReadinessAdvisor(
 
   const gates: HullResaleGateRow[] = [
     {
+      gateId: "hull_known",
+      label: "Your Ship Is Here",
+      passed: hullId !== "",
+      detail: hullId !== "" ? `Hull ${hullId}.` : "No ship of yours is here.",
+    },
+    {
       gateId: "title_unencumbered",
       label: "Private Title (No Co-op Charter)",
       passed: !isCharterLocked,
@@ -24222,7 +24235,7 @@ export function buildHullResaleReadinessAdvisor(
           .filter((g) => !g.passed)
           .map((g) => g.label)
           .join(", ")}. Remember: hulls with a governed core sell only via private +core/offer.`
-      : `Hold, bay, and title gates clear for +market/post ${hullId || "#<hull>"} price=<n> (ensure no governed core fitted, no leased rig aboard, and clear occupants ashore; cored hulls use +core/offer).${forfeitText}`;
+      : `Hold, bay, and title gates clear for +market/post ${hullId} price=<n> (ensure no governed core fitted, no leased rig aboard, and clear occupants ashore; cored hulls use +core/offer).${forfeitText}`;
 
   return {
     hullId,
@@ -25149,6 +25162,13 @@ const WAVE_PW_PORT_SERVICES: readonly PortServiceSpec[] = [
   },
 ];
 
+/** The workshop's rate at a port, per mille of the base tariff, or 0 where there is no workshop (53a B-232). */
+function workshopMultiplierAt(portId: string): number {
+  return WAVE_PW_PORT_SERVICES.find((p) => p.portId === portId)?.workshopMultiplierPermille ?? 0;
+}
+
+const NO_WORKSHOP_HERE = "There is no workshop here. Stickney works at 1.00x of the base tariff and Ceres at 1.20x.";
+
 export interface PortServiceTariffRow {
   portId: string;
   portName: string;
@@ -25691,7 +25711,7 @@ const WAVE_PY_PROCESS_MILLS: readonly ProcessMillFeedstockSpec[] = [
     intakeCap: 12,
     refreshPerIcDay: 2,
     cheapestSourcePort: "ceres",
-    cheapestSourceAskMinor: 60_000,
+    cheapestSourceAskMinor: 80_000,
   },
   {
     id: "luna_strategic",
@@ -25704,7 +25724,7 @@ const WAVE_PY_PROCESS_MILLS: readonly ProcessMillFeedstockSpec[] = [
     intakeCap: 12,
     refreshPerIcDay: 2,
     cheapestSourcePort: "ceres",
-    cheapestSourceAskMinor: 60_000,
+    cheapestSourceAskMinor: 80_000,
   },
   {
     id: "stickney_metals",
@@ -25741,7 +25761,7 @@ const WAVE_PY_PROCESS_MILLS: readonly ProcessMillFeedstockSpec[] = [
     outputSummary: "Mars refinery volatiles sink (9,600t cap)",
     authoredBidMinor: 20_000,
     intakeCap: 9_600,
-    refreshPerIcDay: 40,
+    refreshPerIcDay: 0,
     cheapestSourcePort: "ceres",
     cheapestSourceAskMinor: 10_000,
   },
@@ -25769,7 +25789,7 @@ const WAVE_PY_PROCESS_MILLS: readonly ProcessMillFeedstockSpec[] = [
     intakeCap: 120,
     refreshPerIcDay: 20,
     cheapestSourcePort: "ceres",
-    cheapestSourceAskMinor: 5_000,
+    cheapestSourceAskMinor: 6_000,
   },
 ];
 
@@ -25887,13 +25907,17 @@ export function buildProcessMillFeedstockAdvisor(
       })[0] ?? null;
 
   const target = matchedStowedRow ?? topArbitrageRow;
+  const topIntake =
+    topArbitrageRow.refreshPerIcDay > 0
+      ? `${topArbitrageRow.refreshPerIcDay}t/d intake`
+      : `takes ${topArbitrageRow.intakeCap.toLocaleString("en-US")} t, no refill`;
   const status: ProcessMillFeedstockPlan["status"] = matchedStowedRow ? "stowed_mill_match" : "mill_arbitrage_open";
   const statusLabel = matchedStowedRow
     ? `Stowed Mill Match (${formatMinorCreditsCompact(matchedStowedRow.stowedRevenueMinor)})`
     : `Top Mill +${formatMinorCreditsCompact(Math.max(0, topArbitrageRow.unitSpreadMinor))}/t`;
   const advisoryNote = matchedStowedRow
     ? `Your ${matchedStowedRow.stowedQty}t ${matchedStowedRow.feedstockSlug} fetches ${formatMinorCreditsCompact(matchedStowedRow.effectiveBidMinor)}/t (${formatMinorCreditsCompact(matchedStowedRow.stowedRevenueMinor)} total) at ${matchedStowedRow.orgName} (${matchedStowedRow.portName}: ${matchedStowedRow.outputSummary}).`
-    : `Top outer-port mill spread: ${topArbitrageRow.feedstockSlug} to ${topArbitrageRow.orgName} (${topArbitrageRow.portName}) @ ${formatMinorCreditsCompact(topArbitrageRow.effectiveBidMinor)}/t (+${formatMinorCreditsCompact(Math.max(0, topArbitrageRow.unitSpreadMinor))}/t, ${topArbitrageRow.refreshPerIcDay}t/d intake). Stickney also pays 700cr/t for strategic_ore (+100cr vs Ceres).`;
+    : `Top outer-port mill spread: ${topArbitrageRow.feedstockSlug} to ${topArbitrageRow.orgName} (${topArbitrageRow.portName}) @ ${formatMinorCreditsCompact(topArbitrageRow.effectiveBidMinor)}/t (+${formatMinorCreditsCompact(Math.max(0, topArbitrageRow.unitSpreadMinor))}/t, ${topIntake}). Stickney also pays 700cr/t for strategic_ore (+100cr vs Ceres).`;
 
   return {
     rows,
@@ -26493,7 +26517,7 @@ export interface WorkshopLaborSchedulePlan {
   estimatedStickneySavingsMinor: number;
   estimatedTurnaroundIcMinutes: number;
   rateRows: WorkshopLaborRateRow[];
-  status: "active_damage_billed" | "tariff_reference_ready";
+  status: "active_damage_billed" | "tariff_reference_ready" | "no_workshop";
   statusLabel: string;
   advisoryNote: string;
   inspectBayCommand: string;
@@ -26506,7 +26530,8 @@ export function buildWorkshopLaborScheduleAdvisor(
   bayReport?: ParsedBayReport | null,
 ): WorkshopLaborSchedulePlan {
   const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName) || "ceres";
-  const localMultiplierPermille = localPortId === "ceres" ? 1_200 : 1_000;
+  const localMultiplierPermille = workshopMultiplierAt(localPortId);
+  const hasWorkshop = localMultiplierPermille > 0;
 
   const scaleLocal = (baseMinor: number): number =>
     Math.round((baseMinor * localMultiplierPermille) / 1_000);
@@ -26528,12 +26553,9 @@ export function buildWorkshopLaborScheduleAdvisor(
       }
     }
     for (const comp of bayReport.components ?? []) {
-      const cond = (comp.condition || "").toLowerCase();
-      if (cond.includes("destroyed") || cond.includes("wreck") || cond.includes("missing")) {
-        destroyedComponentsCount++;
-      } else if (cond.includes("damaged") || cond.includes("degraded") || cond.includes("impaired")) {
-        damagedComponentsCount++;
-      }
+      const work = componentWork(comp.condition);
+      if (work === "replace") destroyedComponentsCount++;
+      else if (work === "repair") damagedComponentsCount++;
       if (comp.ammoMax && comp.ammoMax > 0 && comp.ammoCurrent !== null && comp.ammoCurrent < comp.ammoMax) {
         missingAmmoRounds += comp.ammoMax - Math.max(0, comp.ammoCurrent);
         rearmComponentCount++;
@@ -26599,18 +26621,26 @@ export function buildWorkshopLaborScheduleAdvisor(
   ];
 
   const hasDamage = estimatedBaseLaborMinor > 0;
-  const status: WorkshopLaborSchedulePlan["status"] = hasDamage ? "active_damage_billed" : "tariff_reference_ready";
+  const status: WorkshopLaborSchedulePlan["status"] = !hasWorkshop
+    ? "no_workshop"
+    : hasDamage
+      ? "active_damage_billed"
+      : "tariff_reference_ready";
   const multStr = `${(localMultiplierPermille / 1000).toFixed(2)}x`;
-  const statusLabel = hasDamage
-    ? `Est. Labor ${formatMinorCreditsCompact(estimatedLocalLaborMinor)} (${(estimatedTurnaroundIcMinutes / 60).toFixed(1)}h)`
-    : `Tariff ${multStr} (100cr/h Base)`;
+  const statusLabel = !hasWorkshop
+    ? "No Workshop Here"
+    : hasDamage
+      ? `Est. Labor ${formatMinorCreditsCompact(estimatedLocalLaborMinor)} (${(estimatedTurnaroundIcMinutes / 60).toFixed(1)}h)`
+      : `Tariff ${multStr} (100cr/h Base)`;
   const savingsHint =
     estimatedStickneySavingsMinor > 0
       ? ` Stickney (1.00x) saves ${formatMinorCreditsCompact(estimatedStickneySavingsMinor)}.`
       : "";
-  const advisoryNote = hasDamage
-    ? `Parsed hull damage (${missingStructuralPoints} pts, ${destroyedSectionsCount} shell rebuild, ${damagedComponentsCount} comp repair, ${destroyedComponentsCount} replace, ${missingAmmoRounds} rds rearm): est. ${formatMinorCreditsCompact(estimatedLocalLaborMinor)} labor @ ${multStr} (${(estimatedTurnaroundIcMinutes / 60).toFixed(1)} IC hrs).${savingsHint}`
-    : `Workshop schedule (${multStr}): 1.00cr/pt (100 pts/h), component repair ${formatMinorCreditsCompact(scaleLocal(TARIFF_REPAIR_COMP_BASE_MINOR))} (2h), replace/refit ${formatMinorCreditsCompact(scaleLocal(TARIFF_REPLACE_COMP_BASE_MINOR))} (4h), section rebuild ${formatMinorCreditsCompact(scaleLocal(TARIFF_RECONSTRUCT_SECTION_BASE_MINOR))} (8h), rearm 0.25cr/rd.`;
+  const advisoryNote = !hasWorkshop
+    ? `${NO_WORKSHOP_HERE}${hasDamage ? ` The labor on the hull damage is about ${formatMinorCreditsCompact(estimatedStickneyLaborMinor)} at Stickney.` : ""}`
+    : hasDamage
+      ? `Parsed hull damage (${missingStructuralPoints} pts, ${destroyedSectionsCount} shell rebuild, ${damagedComponentsCount} comp repair, ${destroyedComponentsCount} replace, ${missingAmmoRounds} rds rearm): est. ${formatMinorCreditsCompact(estimatedLocalLaborMinor)} labor @ ${multStr} (${(estimatedTurnaroundIcMinutes / 60).toFixed(1)} IC hrs).${savingsHint}`
+      : `Workshop schedule (${multStr}): 1.00cr/pt (100 pts/h), component repair ${formatMinorCreditsCompact(scaleLocal(TARIFF_REPAIR_COMP_BASE_MINOR))} (2h), replace/refit ${formatMinorCreditsCompact(scaleLocal(TARIFF_REPLACE_COMP_BASE_MINOR))} (4h), section rebuild ${formatMinorCreditsCompact(scaleLocal(TARIFF_RECONSTRUCT_SECTION_BASE_MINOR))} (8h), rearm 0.25cr/rd.`;
 
   return {
     localPortId,
@@ -26655,7 +26685,6 @@ interface GovernedCoreClassSpec {
 /** Shipped governed hardware catalogue verbatim from `crates/tacsim/content/hardware/governed_hardware.json` & `cores/cores.json`. */
 const CORE_INTEGRATION_PERMILLE = 100;
 const CORE_FITTING_MINOR = 10_000;
-const CORE_UNGOVERN_MINOR = 10_000;
 
 const WAVE_QA_GOVERNED_CORES: readonly GovernedCoreClassSpec[] = [
   {
@@ -26716,7 +26745,6 @@ export interface GovernedCoreClassRow {
   integrationFeeMinor: number;
   fittingFeeMinor: number;
   totalTurnkeyMinor: number;
-  ungovernFeeMinor: number;
   monthlyDies: number;
   dieChainBomMinor: number;
   integrateWu: number;
@@ -26770,7 +26798,6 @@ export function buildGovernedCoreDieChainAdvisor(
       integrationFeeMinor,
       fittingFeeMinor: CORE_FITTING_MINOR,
       totalTurnkeyMinor,
-      ungovernFeeMinor: CORE_UNGOVERN_MINOR,
       monthlyDies: c.monthlyDies,
       dieChainBomMinor,
       integrateWu: c.integrateWu,
@@ -26809,7 +26836,7 @@ export function buildGovernedCoreDieChainAdvisor(
     status = "class_i_funded";
     statusLabel = `Class I Funded (64/mo Quota)`;
     quoteRecipe = "module_doctrine";
-    advisoryNote = `Cash covers Class I Doctrine Core turnkey (${formatMinorCreditsCompact(c1.totalTurnkeyMinor)}: 3k core + 300cr cert + 100cr fit; 1,500 ops/1s, 64 dies/mo). Ungoverning refit adds 100cr + 1-4 WU.`;
+    advisoryNote = `Cash covers Class I Doctrine Core turnkey (${formatMinorCreditsCompact(c1.totalTurnkeyMinor)}: 3k core + 300cr cert + 100cr fit; 1,500 ops/1s, 64 dies/mo).`;
   }
 
   return {
@@ -28355,8 +28382,9 @@ export function buildCorridorPassengerDirectoryAdvisor(
     }
   }
 
-  const directTransitDays = 11;
-  const provCostMinor = directTransitDays * provAsk; // 11 * 1,000 = 11,000 minor (110cr)
+  // The leg is 952,534 s, and the server charges stores for each whole IC day begun (`passage.rs`, `crew_days`).
+  const directTransitDays = 12;
+  const provCostMinor = directTransitDays * provAsk;
 
   const travelers: CorridorPassengerOpportunityRow[] = [
     {
@@ -28409,7 +28437,7 @@ export function buildCorridorPassengerDirectoryAdvisor(
       ? `${localTraveler.name} Here · ${formatMinorCreditsCompact(localTraveler.openingFareMinor)}–${formatMinorCreditsCompact(localTraveler.maxFareMinor)}`
       : `2 Persistent Travelers · +${formatMinorCreditsCompact(roundTripMaxNetMinor)} RT Max`,
     advisoryNote: localTraveler
-      ? `${localTraveler.name} (${localTraveler.loungeLocation} -> ${localTraveler.destinationPortId}): 300cr opening / 500cr max funded (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor)} net after ${formatMinorCreditsCompact(provCostMinor)} 11d provisions). Follow-up: ${localTraveler.followUpQuestTitle}. Persistent traveler — negotiate & board before departure.`
+      ? `${localTraveler.name} (${localTraveler.loungeLocation} -> ${localTraveler.destinationPortId}): 300cr opening / 500cr max funded (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor)} net after ${formatMinorCreditsCompact(provCostMinor)} ${directTransitDays}d provisions). Follow-up: ${localTraveler.followUpQuestTitle}. Persistent traveler — negotiate & board before departure.`
       : `Two persistent corridor travelers: Nadia Okafor-Sato (Ceres Slack Line -> Stickney, Ma's favor) & Leila Mensah-Kovács (Stickney Shift Board -> Ceres, Exchange sample tap + Trade/Survey branch). Both fund 300–500cr (${formatMinorCreditsCompact(roundTripOpeningNetMinor)}–${formatMinorCreditsCompact(roundTripMaxNetMinor)} RT net after provisions).`,
     checkPassageCommand: "+passage",
     checkQuestCommand: "+quest",
@@ -29479,7 +29507,7 @@ export interface WorkshopLaborTariffPlan {
   readonly bayRefitFeeCeilingCr: number;
   readonly localRefitCostCr: number;
   readonly operations: readonly WorkshopLaborOperationRow[];
-  readonly status: "base_rate_workshop" | "premium_rate_workshop";
+  readonly status: "base_rate_workshop" | "premium_rate_workshop" | "no_workshop";
   readonly statusLabel: string;
   readonly advisoryNote: string;
   readonly checkBayCommand: string;
@@ -29491,7 +29519,8 @@ export function buildWorkshopLaborTariffSchedule(
   trade?: TradeAnalyzerSnapshotLike | null,
 ): WorkshopLaborTariffPlan {
   const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
-  const localMultiplierPermille = localPortId === "stickney" ? 1000 : 1200;
+  const localMultiplierPermille = workshopMultiplierAt(localPortId);
+  const hasWorkshop = localMultiplierPermille > 0;
   const localRefitCostCr = Math.round((400 * localMultiplierPermille) / 1000);
 
   const operations: readonly WorkshopLaborOperationRow[] = [
@@ -29512,12 +29541,15 @@ export function buildWorkshopLaborTariffSchedule(
     bayRefitFeeCeilingCr: 1000,
     localRefitCostCr,
     operations,
-    status: isBaseRate ? "base_rate_workshop" : "premium_rate_workshop",
-    statusLabel: isBaseRate
-      ? "Stickney 1.0x Base Labor (400 cr Refit / 800 cr Rebuild)"
-      : `Port ${(localMultiplierPermille / 1000).toFixed(1)}x Labor (${localRefitCostCr} cr Refit vs 400 cr Stickney)`,
-    advisoryNote:
-      "Workshop tariff basis is 100 cr/IC-hr bay labor (0.5x-2.0x operator range, 1,000 cr refit fee cap): structural repair 1 cr/pt (36 s/pt), component repair 200 cr (2 hr), component replace or bay refit 400 cr (4 hr), section rebuild 800 cr (8 hr), ammo load 0.25 cr/rd (0.5 hr rearm). Refit at Stickney (1.0x) to save 17% vs Ceres (1.2x).",
+    status: !hasWorkshop ? "no_workshop" : isBaseRate ? "base_rate_workshop" : "premium_rate_workshop",
+    statusLabel: !hasWorkshop
+      ? "No Workshop Here"
+      : isBaseRate
+        ? "Stickney 1.0x Base Labor (400 cr Refit / 800 cr Rebuild)"
+        : `Port ${(localMultiplierPermille / 1000).toFixed(1)}x Labor (${localRefitCostCr} cr Refit vs 400 cr Stickney)`,
+    advisoryNote: !hasWorkshop
+      ? NO_WORKSHOP_HERE
+      : "Workshop tariff basis is 100 cr/IC-hr bay labor (0.5x-2.0x operator range, 1,000 cr refit fee cap): structural repair 1 cr/pt (36 s/pt), component repair 200 cr (2 hr), component replace or bay refit 400 cr (4 hr), section rebuild 800 cr (8 hr), ammo load 0.25 cr/rd (0.5 hr rearm). Refit at Stickney (1.0x) to save 17% vs Ceres (1.2x).",
     checkBayCommand: "+bay ship",
     quoteBayCommand: "+bay/quote ship",
     checkMarketCommand: "+market",
@@ -29554,11 +29586,14 @@ export interface RelayTrunkCoveragePlan {
   readonly checkChartCommand: string;
 }
 
+/** The lane's ports whose rooms the fixed relays cover (`content/relays/luna_ceres.json`). The mining sites are dark too (53a B-233). */
+const RELAY_COVERED_PORTS: ReadonlySet<string> = new Set(["ceres", "stickney", "luna", "deimos"]);
+
 export function buildRelayTrunkCoverageAtlas(
   trade?: TradeAnalyzerSnapshotLike | null,
 ): RelayTrunkCoveragePlan {
   const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
-  const isLocalPortCovered = localPortId !== "titan" && localPortId !== "isidis";
+  const isLocalPortCovered = RELAY_COVERED_PORTS.has(localPortId);
 
   const nodes: readonly RelayTrunkNodeRow[] = [
     { nodeId: "phobos", label: "Phobos Relay Endpoint", coveredRoomCount: 25, trunkPairId: "luna_phobos", capacityUnitsPerSec: 8, coverageNote: "Covers both Stickney Yards (12 rooms) and Voltaire Anchorage on Deimos (11 rooms) plus Phobos Exchange (2)." },
@@ -29585,8 +29620,8 @@ export function buildRelayTrunkCoverageAtlas(
       ? "Fixed Malapert Trunk Live · 4 Pairs / 57 Rooms (8 u/s = 1,024 B/s)"
       : "Dark Port (Zero Fixed Trunk) · Private Entangled Pair Required",
     advisoryNote: isLocalPortCovered
-      ? "Malapert Exchange runs 4 hub-and-spoke trunk pairs from Luna (luna_ceres, luna_phobos, luna_kirkwood, luna_mercury) at 8 u/s (1,024 B/s) across 57 rooms — note Phobos covers both Stickney and Deimos. Titan and Isidis are dark ports requiring a private relay pair (48 WU blank + 120 WU pair)."
-      : "Ligeia Terminal (Titan) and Isidis Concession (Mars) have zero fixed Malapert trunk coverage! Manufacture a private entangled pair at Luna (relay_blank 48 WU: 2 alloys + 1 board; private_pair 120 WU: 1 blank + 2 boards) for instant outer-system links.",
+      ? "Malapert Exchange runs 4 hub-and-spoke trunk pairs from Luna (luna_ceres, luna_phobos, luna_kirkwood, luna_mercury) at 8 u/s (1,024 B/s) across 57 rooms — note Phobos covers both Stickney and Deimos. Titan, Isidis and the mining sites are dark and need a private relay pair (48 WU blank + 120 WU pair)."
+      : "Ligeia Terminal (Titan), Isidis Concession (Mars) and the mining sites have no fixed Malapert trunk coverage. Manufacture a private entangled pair at Luna (relay_blank 48 WU: 2 alloys + 1 board; private_pair 120 WU: 1 blank + 2 boards) for instant outer-system links.",
     checkRelayPairCommand: "+relaypair",
     checkRelayFleetCommand: "+relayfleet",
     checkChartCommand: "+chart",

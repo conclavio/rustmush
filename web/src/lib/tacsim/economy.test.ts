@@ -4891,17 +4891,17 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(blocked.holdDutiableUnits).toBe(12);
     expect(blocked.holdDutiableCatalogMinor).toBe(320_000);
     expect(blocked.kirkwoodTransitDutyMinor).toBe(6_400);
-    // Isidis 5% Belt exports: strategic_ore 2*60k*5%=6,000 + propellant 20*4k*5%=4,000 + volatiles 10*10k*5%=5,000 = 15,000
-    expect(blocked.isidisDutiableUnits).toBe(32);
-    expect(blocked.isidisImportDutyMinor).toBe(15_000);
+    // Isidis 5% Belt exports: strategic_ore 2*60k*5%=6,000 + volatiles 10*10k*5%=5,000. The 20 t in the tank are not cargo.
+    expect(blocked.isidisDutiableUnits).toBe(12);
+    expect(blocked.isidisImportDutyMinor).toBe(11_000);
     expect(blocked.restrictedStatus).toBe("blocked");
     expect(blocked.status).toBe("restricted_risk");
     expect(blocked.checkTerritoryCommand).toBe("+territory");
     expect(blocked.checkLawCommand).toBe("+law");
     expect(blocked.checkLicenseCommand).toBe("+license");
 
-    // With active license + registered claim -> papers_ready, duty_exposure status
-    const cleared = buildPolityCustomsDutyAdvisor(trade, "active", [
+    // An active license and a claim on the ground: the claim is not one on a strategic rock.
+    const claimed = buildPolityCustomsDutyAdvisor(trade, "active", [
       {
         site: "ahuna_mons",
         block: "A",
@@ -4915,14 +4915,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         releaseCommand: "+claim/release ahuna_mons A",
       },
     ]);
-    expect(cleared.restrictedStatus).toBe("papers_ready");
-    expect(cleared.status).toBe("duty_exposure");
-    expect(cleared.statusLabel).toMatch(/^If the Republic Holds: Kirkwood /);
+    expect(claimed.restrictedStatus).toBe("verify_papers");
+    expect(claimed.status).toBe("restricted_risk");
+    expect(claimed.statusLabel).toBe("Claim Not Checked");
     expect(blocked.advisoryNote).toContain("Only under Republic hold: Kirkwood transit duty ");
 
     // Small hold hits 50.00cr (5,000 minor) Kirkwood floor
     const smallHold = buildPolityCustomsDutyAdvisor({ stowage: { cargoLines: [{ good: "metals", qty: 1 }] } });
     expect(smallHold.kirkwoodTransitDutyMinor).toBe(5_000);
+    expect(smallHold.statusLabel).toMatch(/^If the Republic Holds: Kirkwood /);
 
     // 2. Emergency Stockout & Reach Premium Scanner
     const spikes = buildEmergencyReachPremiumAdvisor(trade);
@@ -5457,11 +5458,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stowedOre.checkDepthCommand).toBe("+market/depth tacsim:strategic_ore");
     expect(stowedOre.checkMarketCommand).toBe("+market");
 
-    // Empty hold -> ranks by daily spread (Stickney volatiles 40t/d * 100cr = 400k/d > Stickney metals 40t/d * 80cr = 320k/d)
+    // Empty hold -> ranks by daily spread: Stickney metals 40t/d * 80cr = 320k/d. The volatiles bid there never refills.
     const emptyHold = buildProcessMillFeedstockAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres });
     expect(emptyHold.status).toBe("mill_arbitrage_open");
-    expect(emptyHold.topArbitrageRow.id).toBe("stickney_volatiles");
-    expect(emptyHold.topArbitrageRow.dailySpreadValueMinor).toBe(400_000);
+    expect(emptyHold.topArbitrageRow.id).toBe("stickney_metals");
+    expect(emptyHold.topArbitrageRow.dailySpreadValueMinor).toBe(320_000);
 
     // 2. Sensor & EW Refit Pod Comparison
     const ewPlan = buildSensorEwRefitAdvisor({
@@ -5834,9 +5835,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const atCeres = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres });
     expect(atCeres.status).toBe("local_traveler_available");
     expect(atCeres.localTraveler?.name).toBe("Nadia Okafor-Sato");
-    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(19_000); // 300 - 110 = 190cr
-    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(39_000); // 500 - 110 = 390cr
-    expect(atCeres.roundTripMaxNetMinor).toBe(78_000); // 780cr round-trip max net
+    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(18_000); // 300 - 120 = 180cr
+    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(38_000); // 500 - 120 = 380cr
+    expect(atCeres.roundTripMaxNetMinor).toBe(76_000); // 760cr round-trip max net
     expect(atCeres.checkPassageCommand).toBe("+passage");
     expect(atCeres.checkQuestCommand).toBe("+quest");
     expect(atCeres.planPassageLegCommand).toBe("+ship/plan stickney");

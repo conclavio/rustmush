@@ -3081,13 +3081,13 @@ namespace TacSim.Tests
                     "  4 IC days from acceptance; posted by Vesta Trade. Take it: +haul/accept 101",
                     "Haul: 30 t metals to Stickney Yards. Pays 1200.00cr, bond 200.00cr.",
                     "  5 IC days from acceptance; posted by Phobos Dock. Take it: +haul/accept 102",
-                    "Haul: 15 t alloys to Stickney Yards. Pays 900.00cr, bond 150.00cr.",
+                    "Haul: 15 t structural alloy stock to Stickney Yards. Pays 900.00cr, bond 150.00cr.",
                     "  5 IC days from acceptance; posted by Stickney Yard. Take it: +haul/accept 103"
                 });
 
                 StringAssert.Contains("[ROUTE SYNERGY] 2 contracts -> Stickney Yards (+2100cr stackable)", hud.EconomyPanels.JobsSynergySummarySnapshot);
                 StringAssert.Contains("[ROUTE SYNERGY]", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                StringAssert.Contains("15 t alloys to Stickney Yards", hud.EconomyPanels.FirstJobCardTextSnapshot);
+                StringAssert.Contains("15 t structural alloy stock to Stickney Yards", hud.EconomyPanels.FirstJobCardTextSnapshot);
                 StringAssert.Contains("60cr/t", hud.EconomyPanels.FirstJobCardTextSnapshot);
                 StringAssert.Contains("Fits hold (15/20t free)", hud.EconomyPanels.FirstJobCardTextSnapshot);
                 StringAssert.Contains("Over hold (+10t short)", hud.EconomyPanels.JobsCardsSummarySnapshot);
@@ -6297,7 +6297,7 @@ namespace TacSim.Tests
 
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
                 {
-                    "Haul: 15 t alloys to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
+                    "Haul: 15 t structural alloy stock to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
                     "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201",
                     "Haul: 10 t metals to Stickney Yards. Pays 900.00cr, bond 500.00cr.",
                     "  5 IC days from acceptance; posted by Yard B. Take it: +haul/accept 202",
@@ -6318,7 +6318,7 @@ namespace TacSim.Tests
                 hud.EconomyPanels.SetJobsTakeableOnlyForTests(true);
                 Assert.IsTrue(hud.EconomyPanels.IsJobsTakeableOnly);
                 Assert.AreEqual(1, hud.EconomyPanels.VisibleJobCardCountSnapshot);
-                StringAssert.Contains("15 t alloys to Stickney Yards", hud.EconomyPanels.JobsCardsSummarySnapshot);
+                StringAssert.Contains("15 t structural alloy stock to Stickney Yards", hud.EconomyPanels.JobsCardsSummarySnapshot);
                 StringAssert.DoesNotContain("Short Bond", hud.EconomyPanels.JobsCardsSummarySnapshot);
                 StringAssert.DoesNotContain("Over hold", hud.EconomyPanels.JobsCardsSummarySnapshot);
 
@@ -6333,7 +6333,7 @@ namespace TacSim.Tests
                 }"));
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
                 {
-                    "Haul: 15 t alloys to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
+                    "Haul: 15 t structural alloy stock to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
                     "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201"
                 });
                 Assert.AreEqual(0, hud.EconomyPanels.TakeableJobCountSnapshot);

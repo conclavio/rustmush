@@ -1,0 +1,242 @@
+// The figures on the trade desks' cards (review 53a, unit T-1). A rule of the game is read from the shipped
+// content or from the server's source, so a figure that changes there fails here.
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import {
+  buildCorridorPassengerDirectoryAdvisor,
+  buildGovernedCoreDieChainAdvisor,
+  buildHullResaleReadinessAdvisor,
+  buildPolityCustomsDutyAdvisor,
+  buildProcessMillFeedstockAdvisor,
+  buildRelayTrunkCoverageAtlas,
+  buildSurfaceMiningSiteDirectoryAdvisor,
+  buildWorkshopLaborScheduleAdvisor,
+  buildWorkshopLaborTariffSchedule,
+  buildWorkshopTariffAuditor,
+  evaluateAndRankJobBoardCards,
+  parseBayLines,
+  parseJobBoardLines,
+  SHIPPED_MUNITIONS,
+} from "./economy";
+
+const read = (path: string): string => readFileSync(resolve(__dirname, "../../../../crates/tacsim", path), "utf8");
+const content = <T>(path: string): T => JSON.parse(read(`content/${path}`)) as T;
+
+interface ShippedGood {
+  id: string;
+  label: string;
+  measures: { "si.mass_kg"?: number; "si.volume_l"?: number };
+  reference_major: number;
+}
+interface ShippedBid {
+  good: string;
+  price_major: number;
+  intake: number;
+  refresh?: { per_ic_day: number; cap: number };
+}
+interface ShippedPort {
+  location: string;
+  venue: string;
+  vendors?: { asks?: { good: string; price_major: number }[]; bids?: ShippedBid[] }[];
+  workshop?: { multiplier_permille: number };
+  site?: { blocks?: Record<string, { worked_permille?: number }> };
+}
+
+const GOODS = content<{ goods: ShippedGood[] }>("market/goods.json").goods;
+const LANE = content<{ entries: Record<string, { kind: string; def: ShippedPort & { legs?: { base_s: number }[] } }> }>(
+  "lane/ceres_phobos.json",
+).entries;
+const PORTS = Object.values(LANE)
+  .filter((entry) => entry.kind === "port")
+  .map((entry) => entry.def);
+const portAt = (venue: string): ShippedPort => PORTS.find((port) => port.venue === venue)!;
+const bidsAt = (venue: string, good: string): ShippedBid[] =>
+  (portAt(venue).vendors ?? []).flatMap((vendor) => vendor.bids ?? []).filter((bid) => bid.good === good);
+
+/** One haul on the job board, in the server's own words, against a hold with `kg` and `liters` free. */
+const haul = (label: string, qty: number, kg: number, liters: number) =>
+  evaluateAndRankJobBoardCards({
+    cards: parseJobBoardLines([
+      `Haul: carry ${qty} ${label} to Stickney Yards. Pays 100.00cr, bond 10.00cr.`,
+      "  due today; posted by Station. Take it: +haul/accept 7",
+    ]),
+    hasHoldCapacity: true,
+    freeHoldKg: kg,
+    freeHoldL: liters,
+    freeTankKg: kg,
+    availCreditsMinor: 1_000_000,
+  }).cards[0]!.economics;
+
+describe("the size of a good", () => {
+  it("is the shipped one while the goods feed is not read (B-230)", () => {
+    const sized = GOODS.filter((good) => good.measures["si.mass_kg"] && good.id !== "provisions" && !good.id.endsWith("_ore"));
+    expect(sized.length).toBeGreaterThan(25);
+    for (const { label, measures } of sized) {
+      const kg = measures["si.mass_kg"]!;
+      const liters = measures["si.volume_l"]!;
+      expect(haul(label, 1, kg, liters).fitsHold, label).toBe(true);
+      expect(haul(label, 1, kg - 1, liters).fitsHold, `${label}, a kilogram short`).toBe(false);
+      if (label !== "reaction mass") {
+        expect(haul(label, 1, kg, liters - 1).fitsHold, `${label}, a liter short`).toBe(false);
+      }
+    }
+    for (const munition of SHIPPED_MUNITIONS) {
+      const good = GOODS.find((g) => g.id === munition.goodId)!;
+      expect([munition.massKg, munition.volumeL, munition.referenceMinor], munition.goodId).toEqual([
+        good.measures["si.mass_kg"],
+        good.measures["si.volume_l"],
+        good.reference_major * 100,
+      ]);
+    }
+  });
+
+  it("is not made up for a good that no table has (B-230)", () => {
+    const kit = GOODS.find((good) => good.id === "tacsim.hull_kit.dray")!;
+    expect(kit.measures).toEqual({});
+    expect(haul(kit.label, 1, 5_000, 5_000)).toMatchObject({ hasHoldCheck: false, haulTonnes: 0, holdFitText: "Fit not known" });
+  });
+});
+
+describe("the workshop cards", () => {
+  const JAMMED = [
+    "Line Tank (#44) stands in a workshop.",
+    "  hull      intact     100/100",
+    "      cannon    jammed",
+  ];
+
+  it("give a rate only where there is a workshop (B-232, B-239)", () => {
+    for (const { venue, workshop } of PORTS) {
+      const rate = workshop?.multiplier_permille ?? 0;
+      const tariff = buildWorkshopLaborTariffSchedule({ venueId: venue });
+      const schedule = buildWorkshopLaborScheduleAdvisor({ venueId: venue });
+      expect([tariff.localMultiplierPermille, schedule.localMultiplierPermille], venue).toEqual([rate, rate]);
+      expect([tariff.status === "no_workshop", schedule.status === "no_workshop"], venue).toEqual([!workshop, !workshop]);
+      if (!workshop) expect(`${tariff.statusLabel} ${schedule.statusLabel}`, venue).toBe("No Workshop Here No Workshop Here");
+    }
+    const away = buildWorkshopLaborScheduleAdvisor({ venueId: "isidis" }, parseBayLines(JAMMED));
+    expect(away).toMatchObject({ status: "no_workshop", estimatedLocalLaborMinor: 0, estimatedStickneyLaborMinor: 20_000 });
+    expect(away.advisoryNote).toContain("about 200cr at Stickney");
+  });
+
+  it("bill a jammed part as a repair, on both cards (B-239)", () => {
+    const bay = parseBayLines(JAMMED);
+    const schedule = buildWorkshopLaborScheduleAdvisor({ venueId: "ceres" }, bay);
+    expect(schedule).toMatchObject({ damagedComponentsCount: 1, estimatedLocalLaborMinor: 24_000 });
+    expect(buildWorkshopTariffAuditor(bay).damagedComponentsCount).toBe(1);
+  });
+});
+
+describe("the reference cards", () => {
+  it("say that the fixed trunk is live only where a relay covers the port (B-233)", () => {
+    const nodes = content<{
+      entries: { network: { def: { nodes: Record<string, { coverage: { pack: string }[] }> } } };
+    }>("relays/luna_ceres.json").entries.network.def.nodes;
+    const covered = new Set(Object.values(nodes).flatMap((node) => node.coverage.map((room) => room.pack)));
+    const live = PORTS.filter((port) => covered.has(`neighborhood.${port.location}`)).map((port) => port.venue);
+    expect(live).not.toHaveLength(0);
+    for (const { venue } of PORTS) {
+      expect(buildRelayTrunkCoverageAtlas({ venueId: venue }).isLocalPortCovered, venue).toBe(live.includes(venue));
+    }
+  });
+
+  it("count each whole day begun of the leg as a day of stores (B-234)", () => {
+    const secs = LANE["ceres_stickney_direct"]!.def.legs!.reduce((sum, leg) => sum + leg.base_s, 0);
+    const days = Math.ceil(secs / 86_400);
+    const card = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres" });
+    expect(card.directTransitDays).toBe(days);
+    expect(card.localTraveler!.provisionsCostMinor).toBe(days * 1_000);
+    expect(card.advisoryNote).toContain(`${days}d provisions`);
+  });
+
+  it("give each mill the intake, the refill and the source price that content has (B-237)", () => {
+    const card = buildProcessMillFeedstockAdvisor({ venueId: "ceres" });
+    for (const row of card.rows) {
+      const shipped = bidsAt(row.portId, row.feedstockSlug).map((bid) => [
+        bid.price_major * 100, bid.intake, bid.refresh?.per_ic_day ?? 0,
+      ]);
+      expect(shipped, row.id).toContainEqual([row.effectiveBidMinor, row.intakeCap, row.refreshPerIcDay]);
+      const asks = PORTS.flatMap((port) => port.vendors ?? [])
+        .flatMap((vendor) => vendor.asks ?? [])
+        .filter((ask) => ask.good === row.feedstockSlug && ask.price_major * 100 !== row.effectiveBidMinor);
+      expect(asks.map((ask) => ask.price_major * 100), row.id).toContain(row.sourceAskMinor);
+    }
+    // The volatiles bid at Stickney is the best spread left once metals sell for less than they cost.
+    const flat = buildProcessMillFeedstockAdvisor({
+      venueId: "ceres",
+      asks: ["metals", "carbon_feedstock"].map((goodId, i) => ({ listingId: i, goodId, unitPriceMinor: 90_000, quantity: 5 })),
+    } as Parameters<typeof buildProcessMillFeedstockAdvisor>[0]);
+    expect(flat.topArbitrageRow).toMatchObject({ id: "stickney_volatiles", dailySpreadValueMinor: 0 });
+    expect(flat.advisoryNote).toContain("takes 9,600 t, no refill");
+  });
+
+  it("quote no fee for ungoverning a core, which a shop sets itself (B-306)", () => {
+    const card = buildGovernedCoreDieChainAdvisor({ venueId: "ceres", creditsMinor: 400_000 });
+    expect(card.status).toBe("class_i_funded");
+    expect(card.advisoryNote).not.toMatch(/ungovern/i);
+  });
+});
+
+describe("the mining site card", () => {
+  const card = (creditsMinor: number, license?: string) =>
+    buildSurfaceMiningSiteDirectoryAdvisor({ venueId: "ceres", creditsMinor }, license);
+
+  it("counts the license until a valid one is read (B-240, B-280)", () => {
+    const unread = card(200_000);
+    expect(unread.status).toBe("commons_starter");
+    expect(unread.affordableCount).toBe(2);
+    expect(unread.advisoryNote).toContain("license is not read yet");
+    expect(card(200_000, "active").status).toBe("open_claim_ready");
+    expect(card(450_000).status).toBe("open_claim_ready");
+    expect(card(700_000)).toMatchObject({ status: "open_claim_ready", affordableCount: 6 });
+    expect(card(950_000).status).toBe("bonded_tier_ready");
+  });
+
+  it("says that every block of the Freeport Commons is 40% worked (B-240)", () => {
+    const blocks = Object.values(portAt("commons").site!.blocks!);
+    expect(blocks.length).toBeGreaterThan(4);
+    const commons = card(0).rows.find((row) => row.portWord === "commons")!;
+    for (const block of blocks) expect(block.worked_permille).toBe(commons.preWorkedPct * 10);
+    expect(commons.note).toMatch(/^Every block 40%/);
+    expect(card(0).advisoryNote).toContain("every block 40% worked");
+  });
+});
+
+describe("the customs card", () => {
+  const claim = {
+    site: "kerwan_floor", block: "A", untilText: "140 IC days", workedT: 0, floorT: 50, workedPct: 0,
+    canRenew: false, plotCommand: "", renewCommand: "", releaseCommand: "",
+  };
+
+  it("keeps its warning on strategic ore whatever claims the player holds (B-241)", () => {
+    const trade = { stowage: { cargoLines: [{ good: "strategic_ore", qty: 2 }] } };
+    const card = buildPolityCustomsDutyAdvisor(trade, "active", [claim] as Parameters<typeof buildPolityCustomsDutyAdvisor>[2]);
+    expect(card).toMatchObject({ status: "restricted_risk", restrictedStatus: "verify_papers", statusLabel: "Claim Not Checked" });
+    expect(buildPolityCustomsDutyAdvisor(trade, "active", []).statusLabel).toBe("Need Strategic Claim");
+  });
+
+  it("counts cargo and the locker, and not the ship's own tank and stores (B-279)", () => {
+    const card = buildPolityCustomsDutyAdvisor({
+      stowage: {
+        cargoLines: [{ good: "propellant", qty: 4 }],
+        supplyLines: [{ good: "propellant", qty: 30 }, { good: "provisions", qty: 9 }],
+      },
+      locker: { items: [{ good: "propellant", qty: 3 }] },
+    } as Parameters<typeof buildPolityCustomsDutyAdvisor>[0]);
+    // 7 t at 40 cr, 5% of it.
+    expect(card).toMatchObject({ isidisDutiableUnits: 7, isidisImportDutyMinor: 1_400 });
+    expect(card.rows).toHaveLength(1);
+  });
+});
+
+describe("the hull resale card", () => {
+  it("is not ready for a player with no hull (B-281)", () => {
+    const none = buildHullResaleReadinessAdvisor({ venueId: "ceres", hullId: null });
+    expect(none).toMatchObject({ status: "blocked", statusLabel: "1 Resale Blocker(s)" });
+    expect(none.gates[0]).toMatchObject({ gateId: "hull_known", passed: false, detail: "No ship of yours is here." });
+    expect(none.advisoryNote).not.toContain("#<hull>");
+    expect(buildHullResaleReadinessAdvisor({ venueId: "ceres", hullId: "#77" }).statusLabel).toBe("Ready to List");
+  });
+});

@@ -837,18 +837,18 @@ namespace TacSim.UI
             ["ammo_ball_762"] = 3.0, ["7.62 mm ball, boxed"] = 3.0,
             ["ammo_he_105"] = 30.0, ["105 mm he rounds"] = 30.0,
             ["ammo_missile"] = 100.0, ["anti-armor missiles, canistered"] = 100.0,
-            ["torpedo"] = 500.0, ["space torpedoes, canistered"] = 500.0,
-            ["spinal_round"] = 120.0, ["spinal gun rounds"] = 120.0,
-            ["pd_box"] = 80.0, ["point-defense rounds, boxed"] = 80.0,
-            ["relay_blank"] = 2000.0, ["relay blanks, crated"] = 2000.0,
+            ["torpedo"] = 600.0, ["space torpedoes, canistered"] = 600.0,
+            ["spinal_round"] = 150.0, ["spinal gun rounds"] = 150.0,
+            ["pd_box"] = 120.0, ["point-defense rounds, boxed"] = 120.0,
+            ["relay_blank"] = 1500.0, ["relay blanks, crated"] = 1500.0,
             ["105 mm cannon mount"] = 2400.0, ["30 mm autocannon mount"] = 500.0,
             ["laser mount, mark 1"] = 1200.0, ["long-range missile rack"] = 800.0,
-            ["coaxial machine gun"] = 40.0, ["visual sight, mark 1"] = 90.0,
-            ["thermal sight, mark 1"] = 130.0, ["jamming pod, mark 1"] = 160.0,
-            ["counter-jamming pod, mark 1"] = 120.0, ["light power plant"] = 300.0,
+            ["coaxial machine gun"] = 40.0, ["visual sight, mark 1"] = 180.0,
+            ["thermal sight, mark 1"] = 260.0, ["jamming pod, mark 1"] = 320.0,
+            ["counter-jamming pod, mark 1"] = 240.0, ["light power plant"] = 300.0,
             ["vehicle power plant"] = 1800.0, ["walker power plant"] = 2500.0,
-            ["hauler power plant"] = 30000.0, ["doctrine core module"] = 150.0,
-            ["line core module"] = 250.0, ["command core module"] = 500.0,
+            ["hauler power plant"] = 30000.0, ["doctrine core module"] = 300.0,
+            ["line core module"] = 500.0, ["command core module"] = 1000.0,
         };
 
         private static readonly Dictionary<string, string> DefaultGoodStowage = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -861,6 +861,7 @@ namespace TacSim.UI
             ["strategic_ore"] = "stow.ore", ["strategic ore, run-of-mine"] = "stow.ore", ["strategic ore"] = "stow.ore",
         };
 
+        /// <summary>A good's size and stowage. The mass and the volume are 0 when neither the goods feed nor the table has the good.</summary>
         private static (double massKg, double volumeL, string stowage) ResolveHaulGoodSpec(
             string rawGoodText,
             Func<string, double> resolveGoodMassKg,
@@ -868,7 +869,7 @@ namespace TacSim.UI
         {
             string clean = (rawGoodText ?? string.Empty).Trim().ToLowerInvariant();
             if (clean.StartsWith("tacsim:", StringComparison.Ordinal)) clean = clean.Substring(7);
-            if (string.IsNullOrEmpty(clean)) return (1000.0, 1000.0, "stow.bulk");
+            if (string.IsNullOrEmpty(clean)) return (0.0, 0.0, "stow.bulk");
             int commaIdx = clean.IndexOf(',');
             string slugGuess = (commaIdx >= 0 ? clean.Substring(0, commaIdx) : clean).Trim().Replace('-', '_').Replace(' ', '_');
             while (slugGuess.Contains("__")) slugGuess = slugGuess.Replace("__", "_");
@@ -896,13 +897,11 @@ namespace TacSim.UI
             {
                 if (DefaultGoodUnitMassKg.TryGetValue(clean, out double byClean)) massKg = byClean;
                 else if (DefaultGoodUnitMassKg.TryGetValue(slugGuess, out double bySlug)) massKg = bySlug;
-                else massKg = 1000.0;
             }
             if (volumeL <= 0.0)
             {
                 if (DefaultGoodUnitVolumeL.TryGetValue(clean, out double byCleanV)) volumeL = byCleanV;
                 else if (DefaultGoodUnitVolumeL.TryGetValue(slugGuess, out double bySlugV)) volumeL = bySlugV;
-                else volumeL = massKg;
             }
             if (string.IsNullOrEmpty(stowage))
             {
@@ -1103,7 +1102,12 @@ namespace TacSim.UI
                 }
 
                 // Review B-176: Mirror server `PortCapacity::plan_check` (compartment stowage, exact mass kg, packed volume L).
-                if (isHaul && haulMassKgExact > 0.0 && hasHoldCapacity)
+                if (isHaul && haulVolumeLExact <= 0.0 && hasHoldCapacity)
+                {
+                    econ.FitsHold = true;
+                    econ.HoldFitText = "Fit not known";
+                }
+                else if (isHaul && haulMassKgExact > 0.0 && hasHoldCapacity)
                 {
                     econ.HasHoldCheck = true;
                     if (string.Equals(haulStowage, "stow.provisions", StringComparison.Ordinal))
@@ -12813,6 +12817,7 @@ namespace TacSim.UI
             long? creditsMinor)
         {
             var spec = ResolveHaulGoodSpec(goodSlug, null, good => GoodSpecIn(trade, good));
+            if (spec.massKg <= 0.0 || spec.volumeL <= 0.0) return (0, "volume", 0);
             int byMass = (int)Math.Min(int.MaxValue, Math.Max(0L, freeKg) / spec.massKg);
             int byVol = (int)Math.Min(int.MaxValue, Math.Max(0L, freeL) / spec.volumeL);
             int byCredits = AffordableUnits(creditsMinor, buyUnitMinor);
@@ -13487,9 +13492,9 @@ namespace TacSim.UI
             new ShippedMunitionDef("ammo_ball_762", "7.62 mm ball, boxed", "box", 100, 3, 3, 2500L, "ball_762", 240, new[] { "coax", "mg", "762", "machine" }),
             new ShippedMunitionDef("ammo_he_105", "105 mm HE rounds", "round", 1, 21, 30, 15000L, "he_105", 40, new[] { "105", "cannon", "main_gun", "he_105" }),
             new ShippedMunitionDef("ammo_missile", "Anti-armor missiles", "round", 1, 50, 100, 150000L, "missile", 4, new[] { "missile", "rack", "launcher", "atgm" }),
-            new ShippedMunitionDef("pd_box", "Point-defense rounds, boxed", "box", 500, 40, 40, 25000L, "pd_box", 24, new[] { "pdc", "pd_", "point_defense", "rotary" }),
-            new ShippedMunitionDef("spinal_round", "Spinal gun rounds", "round", 1, 200, 250, 60000L, "spinal_round", 10, new[] { "spinal", "rail" }),
-            new ShippedMunitionDef("torpedo", "Space torpedoes", "round", 1, 1000, 1500, 400000L, "torpedo", 2, new[] { "torp", "torpedo" })
+            new ShippedMunitionDef("pd_box", "Point-defense rounds, boxed", "box", 500, 80, 120, 25000L, "pd_box", 24, new[] { "pdc", "pd_", "point_defense", "rotary" }),
+            new ShippedMunitionDef("spinal_round", "Spinal gun rounds", "round", 1, 120, 150, 60000L, "spinal_round", 10, new[] { "spinal", "rail" }),
+            new ShippedMunitionDef("torpedo", "Space torpedoes", "round", 1, 400, 600, 400000L, "torpedo", 2, new[] { "torp", "torpedo" })
         };
 
         private static ShippedMunitionDef MatchMunitionDef(string rawComponentName)
@@ -17697,6 +17702,13 @@ namespace TacSim.UI
             return labor;
         }
 
+        /// <summary>What the workshop tariff bills for a part in this condition (53a B-239). The server's words are damaged, jammed, destroyed and missing.</summary>
+        private static string ComponentWork(string condition)
+        {
+            if (Regex.IsMatch(condition ?? string.Empty, "destroy|wreck|ruin|missing", RegexOptions.IgnoreCase)) return "replace";
+            return Regex.IsMatch(condition ?? string.Empty, "damag|degrad|impair|jam|fault", RegexOptions.IgnoreCase) ? "repair" : string.Empty;
+        }
+
         public static WorkshopTariffAuditPlan BuildWorkshopTariffAuditor(
             ParsedBayReport bayReport,
             TacSimTradeAndShipState trade = null,
@@ -17728,11 +17740,9 @@ namespace TacSim.UI
                 for (int i = 0; i < bayReport.Components.Count; i++)
                 {
                     var comp = bayReport.Components[i];
-                    string cond = (comp.Condition ?? string.Empty).ToLowerInvariant();
-                    if (cond.Contains("destroy") || cond.Contains("ruin") || cond.Contains("missing"))
-                        destComps++;
-                    else if (cond.Contains("damag") || cond.Contains("jam") || cond.Contains("fault"))
-                        dmgComps++;
+                    string work = ComponentWork(comp.Condition);
+                    if (work == "replace") destComps++;
+                    else if (work == "repair") dmgComps++;
                     if (comp.HasAmmo && comp.AmmoMax > comp.AmmoCurrent)
                     {
                         missingRounds += comp.AmmoMax - comp.AmmoCurrent;
@@ -19034,6 +19044,7 @@ namespace TacSim.UI
                 KirkwoodRepublicCoopSharePermille = KirkwoodRepublicCoopSharePermille
             };
 
+            // Only what the player could sell: the ship's own tank and stores are not cargo (53a B-279).
             var holdMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var lockerMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var allSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -19052,16 +19063,6 @@ namespace TacSim.UI
                         allSlugs.Add(s);
                     }
                 }
-            }
-            if (trade != null && trade.TankTonnes > 0 && !holdMap.ContainsKey("propellant"))
-            {
-                holdMap["propellant"] = trade.TankTonnes;
-                allSlugs.Add("propellant");
-            }
-            if (trade != null && trade.StoresCrewDays > 0 && !holdMap.ContainsKey("provisions"))
-            {
-                holdMap["provisions"] = trade.StoresCrewDays;
-                allSlugs.Add("provisions");
             }
             if (trade?.PortLockerItems != null)
             {
@@ -19160,15 +19161,11 @@ namespace TacSim.UI
                     rStatus = "blocked";
                     rLabel = $"Blocked ({lic.Label} License)";
                 }
-                else if (lic.Valid == true && activeClaims > 0)
-                {
-                    rStatus = "papers_ready";
-                    rLabel = $"Papers Active ({activeClaims} Claim)";
-                }
                 else
                 {
+                    // The claim list does not say that a claim is on a strategic rock of an orbital cluster (53a B-241).
                     rStatus = "verify_papers";
-                    rLabel = lic.Valid == null ? "Verify License + Claim" : "Need Strategic Claim";
+                    rLabel = lic.Valid == null ? "Verify License + Claim" : (activeClaims > 0 ? "Claim Not Checked" : "Need Strategic Claim");
                 }
             }
 
@@ -19184,7 +19181,7 @@ namespace TacSim.UI
             plan.RestrictedStatus = rStatus;
             plan.RestrictedLabel = rLabel;
 
-            if (rStatus == "blocked" || rStatus == "verify_papers")
+            if (rStatus != "clear")
             {
                 plan.Status = "restricted_risk";
                 plan.StatusLabel = rLabel;
@@ -20508,7 +20505,7 @@ namespace TacSim.UI
 
         private static readonly SurfaceSiteSpec[] WavePTSurfaceSites =
         {
-            new SurfaceSiteSpec("commons", "Freeport Commons", "commons", 0L, 0L, 0, 40, string.Empty, "Blocks A-D 40% pre-worked; free starter commons."),
+            new SurfaceSiteSpec("commons", "Freeport Commons", "commons", 0L, 0L, 0, 40, string.Empty, "Every block 40% pre-worked; free starter commons."),
             new SurfaceSiteSpec("rheasilvia", "Rheasilvia Commons", "commons", 0L, 0L, 0, 0, string.Empty, "Fresh unworked commons; zero stake required."),
             new SurfaceSiteSpec("kerwan", "Kerwan Floor", "open_claim", 200000L, 0L, 50, 0, string.Empty, "Open Registry blocks (2,000cr stake, 50t work floor)."),
             new SurfaceSiteSpec("ahuna", "Ahuna Flank", "open_claim", 200000L, 0L, 50, 0, string.Empty, "Open Registry blocks (2,000cr stake, 50t work floor)."),
@@ -20540,8 +20537,9 @@ namespace TacSim.UI
             {
                 var spec = WavePTSurfaceSites[i];
                 long upfront = spec.StakeMinor + spec.BondMinor;
-                long totalWithLic = lic.Valid == true ? upfront : upfront + ProspectingLicenseFeeMinor;
-                bool affordable = cashMinor >= upfront;
+                // A claim needs the license, the commons do not. Until a license is read, its fee counts (53a B-240, B-280).
+                long totalWithLic = lic.Valid == true || spec.TenureTier == "commons" ? upfront : upfront + ProspectingLicenseFeeMinor;
+                bool affordable = cashMinor >= totalWithLic;
                 if (affordable) affordableCount++;
                 bool isCurrent = string.Equals(localPortId, spec.PortWord, StringComparison.OrdinalIgnoreCase);
                 string tierLbl = spec.TenureTier == "bonded_paper"
@@ -20576,22 +20574,24 @@ namespace TacSim.UI
             var rec = rheasilviaRow ?? (plan.Rows.Count > 0 ? plan.Rows[0] : null);
             plan.Status = "commons_starter";
             plan.StatusLabel = "Commons Tier (0cr Stake)";
-            plan.AdvisoryNote = "Start at Rheasilvia Commons (fresh) or Freeport Commons (A-D 40% worked) with 0cr stake; save 2,000cr for open Registry claims or 7,000cr for Occator Rim bonded blocks.";
+            plan.AdvisoryNote = "Start at Rheasilvia Commons (fresh) or Freeport Commons (every block 40% worked) with 0cr stake; save 2,000cr for open Registry claims or 7,000cr for Occator Rim bonded blocks.";
 
-            if (lic.Valid != false && occatorRow != null && cashMinor >= occatorRow.UpfrontMinor)
+            if (lic.Valid != false && occatorRow != null && cashMinor >= occatorRow.TotalWithLicenseMinor)
             {
                 rec = occatorRow;
                 plan.Status = "bonded_tier_ready";
                 plan.StatusLabel = "Bonded Occator Ready (7/7 Sites)";
                 plan.AdvisoryNote = $"Bankroll ({FormatMinorCreditsCompact(cashMinor)}) covers Occator Rim bonded papered blocks (5,000cr occator_outer bond + 2,000cr stake, 100t work floor, higher prospectivity) plus all 4 open 50t sites and 2 free commons.";
             }
-            else if (lic.Valid != false && ahunaRow != null && cashMinor >= ahunaRow.UpfrontMinor)
+            else if (lic.Valid != false && ahunaRow != null && cashMinor >= ahunaRow.TotalWithLicenseMinor)
             {
                 rec = ahunaRow;
                 plan.Status = "open_claim_ready";
                 plan.StatusLabel = $"Open Claims Ready ({affordableCount}/7 Sites)";
-                plan.AdvisoryNote = $"Bankroll ({FormatMinorCreditsCompact(cashMinor)}) covers 2,000cr Registry claims at Ahuna Flank, Kerwan Floor, Juling Shadow, or Urvara Reach (50t work floor); need {FormatMinorCreditsCompact(Math.Max(0L, 700000L - cashMinor))} more for Occator Rim bonded blocks.";
+                plan.AdvisoryNote = $"Bankroll ({FormatMinorCreditsCompact(cashMinor)}) covers 2,000cr Registry claims at Ahuna Flank, Kerwan Floor, Juling Shadow, or Urvara Reach (50t work floor); need {FormatMinorCreditsCompact(Math.Max(0L, (occatorRow?.TotalWithLicenseMinor ?? 0L) - cashMinor))} more for Occator Rim bonded blocks.";
             }
+            if (lic.Valid == null)
+                plan.AdvisoryNote += $" Your license is not read yet (+license), so its {FormatMinorCreditsCompact(ProspectingLicenseFeeMinor)} fee is counted.";
 
             plan.RecommendedSite = rec;
             plan.RecommendedPlanCommand = rec != null ? rec.PlanCommand : string.Empty;
@@ -20660,6 +20660,13 @@ namespace TacSim.UI
 
             plan.Gates.Add(new HullResaleGateRow
             {
+                GateId = "hull_known",
+                Label = "Your Ship Is Here",
+                Passed = hullId.Length > 0,
+                Detail = hullId.Length > 0 ? $"Hull {hullId}." : "No ship of yours is here."
+            });
+            plan.Gates.Add(new HullResaleGateRow
+            {
                 GateId = "title_unencumbered",
                 Label = "Private Title (No Co-op Charter)",
                 Passed = !isCharterLocked,
@@ -20704,8 +20711,7 @@ namespace TacSim.UI
                 string forfeitTxt = forfeitMinor > 0L
                     ? $" Include {FormatMinorCreditsCompact(forfeitMinor)} of onboard fuel/stores ({fuelTonnes}t + {provDays}d transfer with hull) in your price."
                     : string.Empty;
-                string refTxt = string.IsNullOrEmpty(hullId) ? "#<hull>" : hullId;
-                plan.AdvisoryNote = $"Hold, bay, and title gates clear for +market/post {refTxt} price=<n> (ensure no governed core fitted, no leased rig aboard, and clear occupants ashore; cored hulls use +core/offer).{forfeitTxt}";
+                plan.AdvisoryNote = $"Hold, bay, and title gates clear for +market/post {hullId} price=<n> (ensure no governed core fitted, no leased rig aboard, and clear occupants ashore; cored hulls use +core/offer).{forfeitTxt}";
             }
 
             return plan;
@@ -21376,6 +21382,16 @@ namespace TacSim.UI
             new PortServiceSpec("titan", "Ligeia Terminal", "Titan Concession", PortReleaseFeeMinor, string.Empty, 0, 0, 0)
         };
 
+        /// <summary>The workshop's rate at a port, per mille of the base tariff, or 0 where there is no workshop (53a B-232).</summary>
+        private static int WorkshopMultiplierAt(string portId)
+        {
+            foreach (var port in WavePWPortServices)
+                if (port.PortId == portId) return port.WorkshopMultiplierPermille;
+            return 0;
+        }
+
+        private const string NoWorkshopHere = "There is no workshop here. Stickney works at 1.00x of the base tariff and Ceres at 1.20x.";
+
         public static PortServicesAndReleaseFeePlan BuildPortServicesAndReleaseFeeAdvisor(
             TacSimTradeAndShipState trade,
             ParsedBayReport bayReport = null)
@@ -21871,13 +21887,13 @@ namespace TacSim.UI
 
         private static readonly ProcessMillFeedstockSpec[] WavePYProcessMills =
         {
-            new ProcessMillFeedstockSpec("stickney_strategic", "stickney", "Stickney Yards", "Stickney Yards", "strategic_ore", "Yard heavy refit & parts mill (+100cr vs Ceres)", 70000L, 12, 2, 60000L),
-            new ProcessMillFeedstockSpec("luna_strategic", "luna", "Aitken Highport", "Crisium Instruments", "strategic_ore", "1 strategic_ore + 2 metals -> 2 instrument_boards", 65000L, 12, 2, 60000L),
+            new ProcessMillFeedstockSpec("stickney_strategic", "stickney", "Stickney Yards", "Stickney Yards", "strategic_ore", "Yard heavy refit & parts mill (+100cr vs Ceres)", 70000L, 12, 2, 80000L),
+            new ProcessMillFeedstockSpec("luna_strategic", "luna", "Aitken Highport", "Crisium Instruments", "strategic_ore", "1 strategic_ore + 2 metals -> 2 instrument_boards", 65000L, 12, 2, 80000L),
             new ProcessMillFeedstockSpec("stickney_metals", "stickney", "Stickney Yards", "Kasei Metals", "metals", "5 metals -> 4 structural_alloys refinery (40t/d)", 28000L, 4000, 40, 20000L),
             new ProcessMillFeedstockSpec("luna_metals", "luna", "Aitken Highport", "Crisium Instruments", "metals", "Co-feeds instrument_boards process mill (8t/d)", 26000L, 40, 8, 20000L),
-            new ProcessMillFeedstockSpec("stickney_volatiles", "stickney", "Stickney Yards", "Kasei Metals", "volatiles", "Mars refinery volatiles sink (9,600t cap)", 20000L, 9600, 40, 10000L),
+            new ProcessMillFeedstockSpec("stickney_volatiles", "stickney", "Stickney Yards", "Kasei Metals", "volatiles", "Mars refinery volatiles sink (9,600t cap)", 20000L, 9600, 0, 10000L),
             new ProcessMillFeedstockSpec("luna_carbon_feedstock", "luna", "Aitken Highport", "Lunar Habitat Board", "carbon_feedstock", "5 volatiles + 1 carbon_feedstock -> 1,000 provisions", 38000L, 300, 1, 25000L),
-            new ProcessMillFeedstockSpec("titan_carbon_ore", "titan", "Ligeia Terminal", "Titan Concession", "carbon_ore", "5 carbon_ore -> 4 carbon_feedstock mill (+5cr vs Ceres)", 5500L, 120, 20, 5000L)
+            new ProcessMillFeedstockSpec("titan_carbon_ore", "titan", "Ligeia Terminal", "Titan Concession", "carbon_ore", "5 carbon_ore -> 4 carbon_feedstock mill (+5cr vs Ceres)", 5500L, 120, 20, 6000L)
         };
 
         public static ProcessMillFeedstockPlan BuildProcessMillFeedstockAdvisor(TacSimTradeAndShipState trade)
@@ -22018,9 +22034,12 @@ namespace TacSim.UI
             }
             else
             {
+                string topIntake = top.RefreshPerIcDay > 0
+                    ? $"{top.RefreshPerIcDay}t/d intake"
+                    : $"takes {top.IntakeCap.ToString("N0", CultureInfo.InvariantCulture)} t, no refill";
                 plan.Status = "mill_arbitrage_open";
                 plan.StatusLabel = $"Top Mill +{FormatMinorCreditsCompact(Math.Max(0L, top.UnitSpreadMinor))}/t";
-                plan.AdvisoryNote = $"Top outer-port mill spread: {top.FeedstockSlug} to {top.OrgName} ({top.PortName}) @ {FormatMinorCreditsCompact(top.EffectiveBidMinor)}/t (+{FormatMinorCreditsCompact(Math.Max(0L, top.UnitSpreadMinor))}/t, {top.RefreshPerIcDay}t/d intake). Stickney also pays 700cr/t for strategic_ore (+100cr vs Ceres).";
+                plan.AdvisoryNote = $"Top outer-port mill spread: {top.FeedstockSlug} to {top.OrgName} ({top.PortName}) @ {FormatMinorCreditsCompact(top.EffectiveBidMinor)}/t (+{FormatMinorCreditsCompact(Math.Max(0L, top.UnitSpreadMinor))}/t, {topIntake}). Stickney also pays 700cr/t for strategic_ore (+100cr vs Ceres).";
             }
 
             return plan;
@@ -22452,7 +22471,7 @@ namespace TacSim.UI
         {
             string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
             if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
-            int mult = string.Equals(localPortId, "ceres", StringComparison.OrdinalIgnoreCase) ? 1200 : 1000;
+            int mult = WorkshopMultiplierAt(localPortId);
 
             long ScaleLocal(long baseMinor) =>
                 TacSimTradeAndShipState.RoundHalfUp((baseMinor * mult) / 1000.0);
@@ -22483,11 +22502,9 @@ namespace TacSim.UI
                     for (int i = 0; i < bayReport.Components.Count; i++)
                     {
                         var comp = bayReport.Components[i];
-                        string cond = (comp.Condition ?? string.Empty).ToLowerInvariant();
-                        if (cond.Contains("destroyed") || cond.Contains("wreck") || cond.Contains("missing"))
-                            destroyedComps++;
-                        else if (cond.Contains("damaged") || cond.Contains("degraded") || cond.Contains("impaired"))
-                            damagedComps++;
+                        string work = ComponentWork(comp.Condition);
+                        if (work == "replace") destroyedComps++;
+                        else if (work == "repair") damagedComps++;
                         if (comp.HasAmmo && comp.AmmoMax > 0 && comp.AmmoCurrent < comp.AmmoMax)
                         {
                             missingRds += comp.AmmoMax - Math.Max(0, comp.AmmoCurrent);
@@ -22537,7 +22554,15 @@ namespace TacSim.UI
             plan.RateRows.Add(new WorkshopLaborRateRow { OpId = "rearm_40rds", Label = "Rearm 40 Rounds (30m)", BaseCostMinor = 1000L, LocalCostMinor = ScaleLocal(1000L), DurationIcMinutes = 30 });
 
             string multStr = string.Format(CultureInfo.InvariantCulture, "{0:0.00}x", mult / 1000.0);
-            if (baseLabor > 0L)
+            if (mult == 0)
+            {
+                plan.Status = "no_workshop";
+                plan.StatusLabel = "No Workshop Here";
+                plan.AdvisoryNote = NoWorkshopHere + (baseLabor > 0L
+                    ? $" The labor on the hull damage is about {FormatMinorCreditsCompact(baseLabor)} at Stickney."
+                    : string.Empty);
+            }
+            else if (baseLabor > 0L)
             {
                 plan.Status = "active_damage_billed";
                 plan.StatusLabel = string.Format(CultureInfo.InvariantCulture, "Est. Labor {0} ({1:0.0}h)", FormatMinorCreditsCompact(localLabor), turnaroundMins / 60.0);
@@ -22560,7 +22585,6 @@ namespace TacSim.UI
 
         private const int CoreIntegrationPermille = 100;
         private const long CoreFittingMinor = 10000L;
-        private const long CoreUngovernMinor = 10000L;
 
         private readonly struct GovernedCoreClassSpec
         {
@@ -22645,7 +22669,6 @@ namespace TacSim.UI
                     IntegrationFeeMinor = intFee,
                     FittingFeeMinor = CoreFittingMinor,
                     TotalTurnkeyMinor = turnkey,
-                    UngovernFeeMinor = CoreUngovernMinor,
                     MonthlyDies = c.MonthlyDies,
                     DieChainBomMinor = dieBom,
                     IntegrateWu = c.IntegrateWu,
@@ -22686,7 +22709,7 @@ namespace TacSim.UI
                 plan.Status = "class_i_funded";
                 plan.StatusLabel = "Class I Funded (64/mo Quota)";
                 plan.QuoteModuleCommand = "+works/quote module_doctrine";
-                plan.AdvisoryNote = $"Cash covers Class I Doctrine Core turnkey ({FormatMinorCreditsCompact(c1.TotalTurnkeyMinor)}: 3k core + 300cr cert + 100cr fit; 1,500 ops/1s, 64 dies/mo). Ungoverning refit adds 100cr + 1-4 WU.";
+                plan.AdvisoryNote = $"Cash covers Class I Doctrine Core turnkey ({FormatMinorCreditsCompact(c1.TotalTurnkeyMinor)}: 3k core + 300cr cert + 100cr fit; 1,500 ops/1s, 64 dies/mo).";
             }
             else
             {
@@ -23585,7 +23608,8 @@ namespace TacSim.UI
                 }
             }
 
-            const int directDays = 11;
+            // The leg is 952,534 s, and the server charges stores for each whole IC day begun (`passage.rs`, `crew_days`).
+            const int directDays = 12;
             long provCost = directDays * provAsk;
             var nadia = new CorridorPassengerOpportunityRow
             {
@@ -23637,7 +23661,7 @@ namespace TacSim.UI
                     ? $"{localTrav.Name} Here · {FormatMinorCreditsCompact(localTrav.OpeningFareMinor)}–{FormatMinorCreditsCompact(localTrav.MaxFareMinor)}"
                     : $"2 Persistent Travelers · +{FormatMinorCreditsCompact(rtMax)} RT Max",
                 AdvisoryNote = localTrav != null
-                    ? $"{localTrav.Name} ({localTrav.LoungeLocation} -> {localTrav.DestinationPortId}): 300cr opening / 500cr max funded ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor)}–{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor)} net after {FormatMinorCreditsCompact(provCost)} 11d provisions). Follow-up: {localTrav.FollowUpQuestTitle}. Persistent traveler — negotiate & board before departure."
+                    ? $"{localTrav.Name} ({localTrav.LoungeLocation} -> {localTrav.DestinationPortId}): 300cr opening / 500cr max funded ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor)}–{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor)} net after {FormatMinorCreditsCompact(provCost)} {directDays}d provisions). Follow-up: {localTrav.FollowUpQuestTitle}. Persistent traveler — negotiate & board before departure."
                     : $"Two persistent corridor travelers: Nadia Okafor-Sato (Ceres Slack Line -> Stickney, Ma's favor) & Leila Mensah-Kovács (Stickney Shift Board -> Ceres, Exchange sample tap + Trade/Survey branch). Both fund 300–500cr ({FormatMinorCreditsCompact(rtOpen)}–{FormatMinorCreditsCompact(rtMax)} RT net after provisions).",
                 CheckPassageCommand = "+passage",
                 CheckQuestCommand = "+quest",
@@ -24114,7 +24138,7 @@ namespace TacSim.UI
                 !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
                 (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
             if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
-            int mult = localPortId == "stickney" ? 1000 : 1200;
+            int mult = WorkshopMultiplierAt(localPortId);
             int localRefit = (400 * mult) / 1000;
             bool isBase = mult <= 1000;
 
@@ -24127,11 +24151,15 @@ namespace TacSim.UI
                 MaxMultiplierPermille = 2000,
                 BayRefitFeeCeilingCr = 1000,
                 LocalRefitCostCr = localRefit,
-                Status = isBase ? "base_rate_workshop" : "premium_rate_workshop",
-                StatusLabel = isBase
-                    ? "Stickney 1.0x Base Labor (400 cr Refit / 800 cr Rebuild)"
-                    : $"Port {mult / 1000.0:0.0}x Labor ({localRefit} cr Refit vs 400 cr Stickney)",
-                AdvisoryNote = "Workshop tariff basis is 100 cr/IC-hr bay labor (0.5x-2.0x operator range, 1,000 cr refit fee cap): structural repair 1 cr/pt (36 s/pt), component repair 200 cr (2 hr), component replace or bay refit 400 cr (4 hr), section rebuild 800 cr (8 hr), ammo load 0.25 cr/rd (0.5 hr rearm). Refit at Stickney (1.0x) to save 17% vs Ceres (1.2x).",
+                Status = mult == 0 ? "no_workshop" : (isBase ? "base_rate_workshop" : "premium_rate_workshop"),
+                StatusLabel = mult == 0
+                    ? "No Workshop Here"
+                    : isBase
+                        ? "Stickney 1.0x Base Labor (400 cr Refit / 800 cr Rebuild)"
+                        : $"Port {mult / 1000.0:0.0}x Labor ({localRefit} cr Refit vs 400 cr Stickney)",
+                AdvisoryNote = mult == 0
+                    ? NoWorkshopHere
+                    : "Workshop tariff basis is 100 cr/IC-hr bay labor (0.5x-2.0x operator range, 1,000 cr refit fee cap): structural repair 1 cr/pt (36 s/pt), component repair 200 cr (2 hr), component replace or bay refit 400 cr (4 hr), section rebuild 800 cr (8 hr), ammo load 0.25 cr/rd (0.5 hr rearm). Refit at Stickney (1.0x) to save 17% vs Ceres (1.2x).",
                 CheckBayCommand = "+bay ship",
                 QuoteBayCommand = "+bay/quote ship",
                 CheckMarketCommand = "+market"
@@ -24147,13 +24175,16 @@ namespace TacSim.UI
 
         // ── Wave QX: Malapert Relay Trunk Network Coverage Atlas ──
 
+        /// <summary>The lane's ports whose rooms the fixed relays cover (`content/relays/luna_ceres.json`). The mining sites are dark too (53a B-233).</summary>
+        private static readonly HashSet<string> RelayCoveredPorts = new HashSet<string>(StringComparer.Ordinal) { "ceres", "stickney", "luna", "deimos" };
+
         public static RelayTrunkCoveragePlan BuildRelayTrunkCoverageAtlas(TacSimTradeAndShipState trade)
         {
             string localPortId = NormalizeCorridorHubId(
                 !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
                 (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
             if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
-            bool covered = localPortId != "titan" && localPortId != "isidis";
+            bool covered = RelayCoveredPorts.Contains(localPortId);
 
             var plan = new RelayTrunkCoveragePlan
             {
@@ -24171,8 +24202,8 @@ namespace TacSim.UI
                     ? "Fixed Malapert Trunk Live · 4 Pairs / 57 Rooms (8 u/s = 1,024 B/s)"
                     : "Dark Port (Zero Fixed Trunk) · Private Entangled Pair Required",
                 AdvisoryNote = covered
-                    ? "Malapert Exchange runs 4 hub-and-spoke trunk pairs from Luna (luna_ceres, luna_phobos, luna_kirkwood, luna_mercury) at 8 u/s (1,024 B/s) across 57 rooms — note Phobos covers both Stickney and Deimos. Titan and Isidis are dark ports requiring a private relay pair (48 WU blank + 120 WU pair)."
-                    : "Ligeia Terminal (Titan) and Isidis Concession (Mars) have zero fixed Malapert trunk coverage! Manufacture a private entangled pair at Luna (relay_blank 48 WU: 2 alloys + 1 board; private_pair 120 WU: 1 blank + 2 boards) for instant outer-system links.",
+                    ? "Malapert Exchange runs 4 hub-and-spoke trunk pairs from Luna (luna_ceres, luna_phobos, luna_kirkwood, luna_mercury) at 8 u/s (1,024 B/s) across 57 rooms — note Phobos covers both Stickney and Deimos. Titan, Isidis and the mining sites are dark and need a private relay pair (48 WU blank + 120 WU pair)."
+                    : "Ligeia Terminal (Titan), Isidis Concession (Mars) and the mining sites have no fixed Malapert trunk coverage. Manufacture a private entangled pair at Luna (relay_blank 48 WU: 2 alloys + 1 board; private_pair 120 WU: 1 blank + 2 boards) for instant outer-system links.",
                 CheckRelayPairCommand = "+relaypair",
                 CheckRelayFleetCommand = "+relayfleet",
                 CheckChartCommand = "+chart"
@@ -27571,7 +27602,6 @@ namespace TacSim.UI
         public long IntegrationFeeMinor;
         public long FittingFeeMinor;
         public long TotalTurnkeyMinor;
-        public long UngovernFeeMinor;
         public int MonthlyDies;
         public long DieChainBomMinor;
         public int IntegrateWu;
