@@ -16,7 +16,7 @@ to obey. A test holds the keys and the kinds of value in each file to the frame 
 today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of, or did not ask for, is in nine more files, each with only the sections
+What that captain has none of, or did not ask for, is in ten more files, each with only the sections
 it is about:
 
 | File | Shows |
@@ -30,6 +30,7 @@ it is about:
 | `port_operations_ticket.json` | One ticket by its `ticket_id`, with its thread in `comments` |
 | `port_network_operator.json` | The relays to a reader who acts for the organization that operates them: `representation`, and the `endpoints` of each link |
 | `port_network_faction.json` | One faction by its name, to an officer of it: `members`, `voices`, `resources`, and the `receipts` of their standing |
+| `port_network_foundry.json` | `relay_foundry` and `relay_fleet` to an official of the foundry who stands there, owns three pairs and commands the relief cruiser |
 
 `party.json` beside them is the sample of `party`, by somebody who leads one party, is in a locked
 one, and holds two invitations. `the_clients_sample_matches_the_live_frame` in
@@ -86,7 +87,7 @@ before it](#scenes) is about two keys of `scenes`. The others are not covered he
 | `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `captives`, `crew_status` |
 | `port.operations` | `license`, `rigs`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
-| `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
+| `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `relay_foundry`, `relay_fleet` |
 | `party` | `parties`, `invitations` |
 
 Every other parameter changes only the sections named here. The other sections stay as they are.
@@ -142,6 +143,7 @@ feeds will carry it too.
 | `port.fleet/passengers` | A booking of the player's as captain is made, boarded, delivered or canceled, and when its fare is held, paid or given back. That the ship or the captain moved is not told, though `can_board` and `can_cancel` depend on it: ask when `hulls` changes too |
 | `port.fleet/captives` | Somebody is taken captive by the player or held aboard the ship that they command, is hurt or healed there, or is let go, handed over or lifted out. Also when the player is taken captive themselves, or is free again, and when the last crew record that could not be read is replaced. That a captive has asked for extraction is not told. Neither is that the ship docked, which can change `released_to`, nor that the player commands another ship now, or none, which changes who is in the list: ask when `hulls` changes too, and when `commanded_hull_id` is not the one that you hold |
 | `port.fleet/crew_status` | Anything in the player's own record is written: hurt, stranded, held, under treatment, on the way to a port, fit again. Which carrier an open field has them aboard is told when the field settles |
+| `port.network/relay_foundry` | A pair of the player's is claimed, collected, installed or removed. For an official who stands at the foundry, also when its book is written. That a half was loaded, unloaded, sold or lost is not told, nor that somebody discovered it, nor what stands in the player's room: ask after the player's own act and when they come into a room |
 | `party/parties` | A party that the player is in changes in any way, or they join, leave or lose one |
 | `party/invitations` | An invitation of theirs comes or goes, its party gets another leader, or it fills up. Also when they join or leave a party, because that can change what they may accept |
 
@@ -308,6 +310,39 @@ These rules are for `port.network`.
   Traffic that nobody pays for goes as `"deferred"`. `is_on_sale` is false until the Exchange has its capital,
   and nothing can be bought before that. `tariff` is null where no paid service is.
 
+## The relay foundry and the relief cruiser
+
+These rules are for `relay_foundry` and `relay_fleet` in `port.network`. The foundry on Luna makes private relay
+pairs. A pair is two halves, and each is put up at a place of its own. The relief cruiser carries one half of
+a pair for the Concord Fleet.
+
+- **`relay_foundry` has three parts for three readers.** The first keys, where the foundry is and whether it
+  works, are for everybody. `blanks` and `can_issue_stock` are for an official of the foundry, or staff, while
+  they stand there. To everybody else both are null, so show no count then, and not zero. `pairs` are the player's own.
+- **How many private pairs there are is a secret.** No key tells it to anybody but an official, and `total` of
+  `pairs` counts the player's own.
+- **A row of `pairs`** is a pair that waits for the player at the foundry, with `state` `"to_collect"`, or one of
+  which they hold a half, `"collected"`. An organization's pair goes to those who act for it. Staff read no more here
+  than anybody. `can_collect` is null once there is nothing left to collect.
+- **`halves`** are the player's own halves of that pair. When there is one and not two, the other is somebody
+  else's or lost, and the feed does not say which. `place_name` is the room it is in, or the name of the ship
+  when `is_aboard` is true.
+- **`mounts_here`** are the halves that stand installed in the player's room, whoever's they are, when `look` at the
+  mount shows them the half. A row does not say whose it is, where the other half stands or whether the pair
+  works, so do not guess at it on the screen. `can_discover` does not say either that the pair may not be complete:
+  `+relaypair/discover` says it to somebody who tries.
+- **One answer for every wrong number.** `+relaypair` says the same of a number that is no half and of a half that is
+  somebody else's.
+- **`relay_fleet`** is null when there is no such program. How far it is goes to everybody, as with `+relayfleet`.
+  `repair_text` is why it stands still, and null while it does not.
+- **`next_ic`** of `payments` is when the next payment is due. It goes to those who act for the Fleet. For them
+  null means that nobody has authorized the payments, or that all are made.
+- **`is_relaying`** is whether the cruiser relays now. While the pair is aboard it goes to those who act for the Fleet
+  or may know of the link, and it is null for everybody else.
+- **`refits`** are the whole pairs of the player who commands the cruiser. For everybody else it is empty.
+  `can_refit` does not say that the relays have no room for one more pair. The command does.
+- **Ask the player twice** before the consent and before a removal. The consent cannot be taken back.
+
 ## Factions and territory
 
 These rules are for `port.network` too.
@@ -395,12 +430,12 @@ several.
 Three places need a rule of their own:
 
 - **A list can carry the flag**: `orders` in `port.industry`, `hulls`, `passengers`, `captives`, `rigs`, `claims`,
-  `known_salvage`, `custody`, `open_fields` and `active_fields`. When it is true, `total` is null
-  and rows may be missing, so do not say how many there are. The rows that were sent are good. With
+  `known_salvage`, `custody`, `open_fields`, `active_fields`, and `pairs` in `relay_foundry`. When it is
+  true, `total` is null and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
   be booked by somebody else.
-  In `active_fields`, `open_fields`, `claims`, `salvage`, `passengers` and `captives` nobody can tell whose the missing row is,
-  so every player gets the flag, and it does not mean that the row is theirs. While the server
+  In `active_fields`, `open_fields`, `claims`, `salvage`, `passengers`, `captives` and `pairs` nobody can
+  tell whose the missing row is, so every player gets the flag, and it does not mean that the row is theirs. While the server
   holds its records of space for repair, `custody` alone is marked, because the hulls under tow are
   missing. With `passengers` no row is sent then, because one booking that cannot be read makes the
   whole book unreadable.
@@ -420,8 +455,8 @@ a failure until they are collected. The work uses them up, so an order that is r
 `bill` as delivered in full. A closed one shows null.
 
 In `facilities` only `free_slots` is null then. `may_order` still holds, because an order waits in
-line for a slot. A `coop` that is `{ "record_unreadable": true }` and nothing else is not a player who
-never enrolled.
+line for a slot. `blanks` in `relay_foundry` is `{ "record_unreadable": true }` and nothing else. So is
+`coop`, and that is not a player who never enrolled.
 
 Some records that cannot be read are still left out without a word. The server drops them when it
 starts and logs each one, or can no longer tell whose they are:
@@ -437,8 +472,8 @@ starts and logs each one, or can no longer tell whose they are:
 ## What the player may do
 
 Each of these flags is the answer of the command's own check. When it is false, the text beside it is
-the reason, in the words of the command. All but the last two are in `port.industry`, and [those of
-`party`](#parties) have a table of their own:
+the reason, in the words of the command. Where the table names no feed it is `port.industry`, and
+[those of `party`](#parties) have a table of their own:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -449,6 +484,15 @@ the reason, in the words of the command. All but the last two are in `port.indus
 | | `may_order_for_operator` | `order_for_operator_blocked_text` | The same with `=<org>`, for the facility's operator. Null to those who do not act for it |
 | A row of `obligations` in `port.finance` | `can_pay` | `pay_blocked_text` | `+debts/pay <id>` |
 | A row of `envelopes` in `port.network` | `can_acknowledge` | `acknowledge_blocked_text` | `+orders/ack <id>` |
+| `relay_foundry` in `port.network` | `can_issue_stock` | `issue_stock_blocked_text` | `+relaypair/stock` |
+| A row of its `pairs` | `can_collect` | `collect_blocked_text` | `+relaypair/collect <work_order>` |
+| A row of the `halves` of a pair | `can_load` | `load_blocked_text` | `+relaypair/load <id>` |
+| | `can_unload` | `unload_blocked_text` | `+relaypair/unload <id>` |
+| A row of its `mounts_here` | `can_discover` | `discover_blocked_text` | `+relaypair/discover <half_id>` |
+| `relay_fleet` in `port.network` | `can_fund` | `fund_blocked_text` | `+relayfleet/fund` |
+| | `can_consent` | `consent_blocked_text` | `+relayfleet/consent yes` |
+| | `can_remove` | `remove_blocked_text` | `+relayfleet/remove` |
+| A row of its `refits` | `can_refit` | `refit_blocked_text` | `+relayfleet/refit <work_order>` |
 
 `recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
 and almost never changes, so ask for it once at each port. A recipe's `max_order_qty` is the most that
@@ -513,6 +557,8 @@ A field whose name is `id` or ends in `_id` holds an id, or null. The name befor
   region or party) is a JSON number: `901`.
 - **A code from the game's content** (a good, recipe, site, relay link or ship design) is a word:
   `"water_ice"`. Its field is named for the thing, `good` or `site`, and never ends in `_id`.
+- **A work order of the foundry** is a word, `"wo#00000000000000d1"`, because its number is too long for a JSON
+  number. The commands take it as it is. Its field is `work_order`.
 - **A sensor contact** is a word too, 32 letters and digits long. `+contacts` shows the first 12, and
   `+contact` takes them.
 - **Where a field can hold different kinds of holder**, it is an object, and `kind` says which:
@@ -627,6 +673,9 @@ cap is cut only when the frame is too large.
 | `members` of a faction | none | Highest level for officers and staff, else by name |
 | `regions` | 64 | Held by an own faction, then by name |
 | `stances` | 128 | Own, then no order to rely on |
+| `pairs` of `relay_foundry` | none | To collect first, then no order to rely on |
+| `mounts_here` | none | Lowest number |
+| `refits` | none | No order to rely on |
 | `party` `parties`, `invitations` | 20 | Lowest number of the party |
 
 ## A frame that is too large

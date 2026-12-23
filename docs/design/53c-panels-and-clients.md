@@ -636,8 +636,8 @@ same store as the port feeds (CL.20).
 
 **A flag may cover less than the command checks, for two reasons only.** The rest of the check would build something or
 needs the act itself: `can_build`, `can_watch`, `can_replay`. Or the rest would give away what the command tells only to
-somebody who tries: `can_activate` and `can_lock` (§3.16), `can_discover` (§3.18). The table test names each of the six.
-The window shows the sentence when the server refuses all the same.
+somebody who tries: `can_activate` and `can_lock` (§3.16), `can_discover` and `can_refit` (§3.18). The table test names
+each of the seven. The window shows the sentence when the server refuses all the same.
 
 **A frame also speaks by what it stops saying, and by when the hint comes.** So a row that ends because of somebody
 else is held against the same question as a field: may this reader know that it happened? The order to wait for
@@ -802,6 +802,30 @@ no frame, by whoever starts first.
 stands at one end of a finished pair, and the other place is not in their frame.
 `domain_economy/op7_operation.rs` for b, through the notice, the window and the result.
 
+**Part a is built, with these differences:**
+- `order_id` is `work_order`, the word that the commands take. The number has 64 bits, and a JSON number loses its end.
+- `mount_here` is a list, `mounts_here`. Halves of several pairs can stand in one room, and each has its Discover.
+- A pair has two states, `to_collect` and `collected`, and each half says `is_installed`. A half can be sold, so a pair can
+  have two owners. A state of the whole pair would tell one of them what the other did.
+- So a pair is in the list of everybody who has it to collect or holds the title of a half of it, with their own halves
+  alone. `can_collect` is null once it is collected. Staff own none, though every command takes them for the owner.
+- **`is_relaying` is not for everybody.** `+relayfleet` does not print it. The other half of that pair stands at the Lunar
+  dock, where everybody can look at it. While the pair is aboard it goes to those who act for the Fleet or may know of
+  the link, by `discoverable:136`.
+- `can_refit` leaves out that the registry is full, because that tells how many private pairs there are. It is the seventh
+  flag that covers less than its command (§3.13). `refits` has rows for the cruiser's commander alone.
+- When the relay registry does not agree with the world, the commands said which pair is at fault. Now they say that it
+  needs repair, and the log has the rest.
+- **The commands give one answer now** to a number that nothing has and to somebody else's half: `/discover`, `/install`,
+  `/collect` and `+relayfleet/refit` did not. `/load` and `/unload` did already. `/discover` takes a half only when `look`
+  at its mount shows it, or a number could be tried for a hidden one. `/refit` asks for the command of the cruiser first.
+- `/load` says of a full bay what `+tv/lease` says of it.
+- A discovery gives the owner no hint, and changes nothing in their row.
+- The gates are held to the commands by `port_feed_gates_match_the_commands` in
+  `crates/tacsim/tests/domain_world/port_feed_gates_relay.rs`. There is one such test for each group of sections, and not
+  one for all (§3, rule 3).
+- One new sample file, `port_network_foundry.json`.
+
 ### 3.19 CL.48 — assets, vaults and unit grants
 
 **First the fault, and it waits for nothing:** `@vault/close` refuses while goods lie in the vault, and it refuses a
@@ -957,7 +981,7 @@ changed for this reader.
 | `build/proposals`, `/standing` | `persist:742`, `del_proposal_keys:785` in `crates/mush-worldgen/src/proposal.rs`; `request:724`, `update_request:988`, `add_strike:547`, `set_cap:521` in `crates/mush-atlas/src/hydrate.rs` | the author. Planning ends minutes after the press, and today no client learns of it |
 | `port.finance/assets` | `AssetTitleChanged`, which `emit_post_events:4202` in `crates/mush-economy/src/api.rs` sends for every change of an asset, a theft report too. It says neither which change nor to whom the thing was assigned before, so it gets both. `set_asset_frozen:1154` there sends nothing today, and needs it too | those who act for the owner, whoever it is or was assigned to, and the officers who may see it, each only when their own row reads differently after the write. A covert theft report changes nothing that the assignee reads, neither when it is filed nor when it is lifted, so they get no hint |
 | `port.finance/vaults` | `create_vault:1134`, `set_vault_status:1257`, `rehome_vault:1286` in `crates/mush-economy/src/api.rs`. They need an event of their own | who may view the vault |
-| `port.network/relay_foundry` | `save:271` in `T/relay_foundry.rs`; `ActionStateChanged` for its book | the one who acted, and the owner whom the receipt names. Somebody who only stands at a mount gets none |
+| `port.network/relay_foundry` | `save` in `T/relay_foundry.rs`; `ActionStateChanged` for its book | each player whose own pair reads differently after the write. For the book, the officials who stand there, and the owner of the pair that was claimed. Somebody who only stands at a mount gets none |
 | `port.fleet/hulls`, for a voyage that stops | the two calls in `T/space/tick.rs:4452` and `:4580` | whoever may see the hull. The owner of her vaults gets one for `port.finance/vaults` too |
 
 `ActionStateChanged` already carries the keys of the records that changed (`crates/mush-core/src/module.rs:1021`), so

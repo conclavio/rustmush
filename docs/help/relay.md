@@ -331,8 +331,9 @@ Exchange's eight. Each station covers its own room and uses its operator's polic
 Its power and structural loss follow the ordinary installed-station rules.
 
 `+relaypair/discover #half` requires physical inspection of a completed private
-installation: stand in its room, where `look` at its mount shows you the half. It files intelligence and advances the Concord's anti-proliferation
-front once per pair. Repeated inspections and restarts do not advance it again.
+installation: stand in its room, where `look` at its mount shows you the half. It
+files intelligence and advances the Concord's anti-proliferation front once per
+pair. Repeated inspections and restarts do not advance it again.
 
 
 ## Concord Fleet mobile program
