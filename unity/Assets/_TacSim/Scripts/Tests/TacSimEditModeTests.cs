@@ -30941,16 +30941,14 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave ES: Space live Helm Guidance mode & Decoupled free-flight highlights + Ground armed Auto-Fire Odds highlight & rule sync
-                hud.Overlays.ObserveSpaceSysLine("Helm guidance mode set: `intercept`.");
-                Assert.AreEqual("INTERCEPT", hud.Overlays.ActiveSpaceGuidanceModeSnapshot);
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"", ""bridge"": { ""seat"": ""command"", ""guidance"": ""intercept"", ""autopilot"": null } }"));
+                hud.Overlays.RefreshSpaceFireCard();
                 StringAssert.Contains("GUID: INTERCEPT", hud.Overlays.SpaceFireHeaderSnapshot);
-                hud.Overlays.ObserveSpaceSysLine("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.");
-                Assert.IsTrue(hud.Overlays.IsSpaceDecoupledSnapshot);
                 Assert.AreEqual("DECOUPLED", hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
-                hud.Overlays.ObserveSpaceSysLine("07:55 UTC Phoenix docked at Ceres Freeport, Berth Gallery.");
-                Assert.IsFalse(hud.Overlays.IsSpaceDecoupledSnapshot);
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""docked"", ""bridge"": { ""seat"": ""command"", ""guidance"": null, ""autopilot"": null } }"));
+                hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("DECOUPLE", hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
-                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceGuidanceModeSnapshot);
+                StringAssert.DoesNotContain("GUID", hud.Overlays.SpaceFireHeaderSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -31004,12 +31002,12 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EU: Space Salvage Tow live lock/release telemetry & Ground Flank L / Flank R / Break hull aspect highlights
-                hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).");
-                Assert.AreEqual("#42", hud.Overlays.ActiveSpaceTowTargetSnapshot);
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
+                hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("TOW #42", hud.Overlays.SpaceTowButtonLabelSnapshot);
                 StringAssert.Contains("TOW #42", hud.Overlays.SpaceFireHeaderSnapshot);
-                hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line and collar clamp released from derelict #42.");
-                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceTowTargetSnapshot);
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": null }"));
+                hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("TOW", hud.Overlays.SpaceTowButtonLabelSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -31036,11 +31034,12 @@ namespace TacSim.Tests
                 arena.ResetSessionState();
 
                 // Wave EV: Space Free-Flight Autopilot destination telemetry (`AP: CERES`) & Ground Armor-Angling live alignment highlight
-                hud.Overlays.ObserveSpaceSysLine("Autopilot engaged for Ceres Freeport (`ceres`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).");
-                Assert.AreEqual("CERES", hud.Overlays.ActiveSpaceAutopilotDestSnapshot);
-                StringAssert.Contains("AP: CERES", hud.Overlays.SpaceFireHeaderSnapshot);
-                hud.Overlays.ObserveSpaceSysLine("07:55 UTC Phoenix docked at Ceres Freeport, Berth Gallery.");
-                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceAutopilotDestSnapshot);
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""passage"", ""bridge"": { ""seat"": ""command"", ""guidance"": null, ""autopilot"": ""Ceres Freeport"" } }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("AP: CERES FREEPORT", hud.Overlays.SpaceFireHeaderSnapshot);
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""docked"", ""bridge"": { ""seat"": ""command"", ""guidance"": null, ""autopilot"": null } }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.DoesNotContain("AP:", hud.Overlays.SpaceFireHeaderSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -31068,14 +31067,15 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsArenaArmorAngledSnapshot);
                 arena.ResetSessionState();
 
-                // Wave EW + Review B-164: Bridge station seat telemetry scoped to local actor (ignoring other crew).
-                hud.Overlays.ObserveSpaceSysLine("OtherCrew now holds `helm` on Phoenix.", "Nick");
-                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceBridgeSeatSnapshot);
-                hud.Overlays.ObserveSpaceSysLine("Nick now holds `tactical` on Phoenix.", "Nick");
-                Assert.AreEqual("TACTICAL", hud.Overlays.ActiveSpaceBridgeSeatSnapshot);
+                // Wave EW + Review B-164: the frame names the reader's own station and nobody else's.
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true } }"));
+                hud.Overlays.RefreshSpaceFireCard();
                 StringAssert.Contains("SEAT: TACTICAL", hud.Overlays.SpaceFireHeaderSnapshot);
-                hud.Overlays.ObserveSpaceSysLine("You vacate your bridge station aboard Phoenix.");
-                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceBridgeSeatSnapshot);
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": null }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("SEAT: NONE", hud.Overlays.SpaceFireHeaderSnapshot);
+                Assert.IsFalse(TacSim.Space.TacSimSpaceCombatTactics.BridgeSeatHasChannel(space.ActiveBridgeSeat, "movement"));
+                space.ApplyBridgeState(null);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -31322,14 +31322,14 @@ namespace TacSim.Tests
                         { ""id"": ""hulk_fc"", ""label"": ""Wreck"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
-                hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (`hulk_fc`).");
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(hud.Overlays.IsSpaceLockFoeInteractable);
                 Assert.IsTrue(hud.Overlays.IsSpaceLockHulkInteractable);
                 Assert.IsTrue(hud.Overlays.IsSpaceApproachInteractable);
                 Assert.IsTrue(hud.Overlays.IsSpaceDockInteractable);
                 Assert.IsTrue(hud.Overlays.IsSpaceRelTowInteractable);
-                hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": null }"));
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -34185,7 +34185,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("TOW", coord.Hud.UnitFrames.TargetAction1Label);
 
                 // Engage tow line -> Target UnitFrame transitions from TOW to RELEASE
-                coord.Hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #812 (120 t <= 2x 200 t tug cap).");
+                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#812"", ""name"": ""Hulk"" } }"));
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
                 Assert.AreEqual("TOWING HULK", coord.Hud.UnitFrames.TargetBarText);
                 Assert.AreEqual("RELEASE", coord.Hud.UnitFrames.TargetAction1Label);
@@ -35707,11 +35707,11 @@ namespace TacSim.Tests
                 }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(overlays.IsSpaceTowInteractable);
-                overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (`hulk_hq`).");
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(overlays.IsSpaceTowInteractable, "TOW must disable while a salvage tow line is already attached");
                 Assert.IsTrue(overlays.IsSpaceRelTowInteractable);
-                overlays.ObserveSpaceSysLine("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": null }"));
                 overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(overlays.IsSpaceTowInteractable, "TOW must re-enable after tow line is released");
 
@@ -36640,7 +36640,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("TOW", overview.GetRowSecondaryLabelSnapshotForTests(0));
 
                 // Active tow disables derelict TOW button, tags [TOWED]/TOWED, and swaps Command Palette to Release Salvage Tow
-                overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42.");
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
                 Assert.AreEqual("#42", space.ActiveTowTargetId);
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
                 StringAssert.Contains("[TOWED]", overview.GetRowLabelSnapshotForTests(0));
@@ -37713,7 +37713,7 @@ namespace TacSim.Tests
                     ]
                 }"));
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 0,
+                    ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 95, ""delta_v_mps"": 0,
                     ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
                     ""fire"": {
                         ""lock_id"": ""raider_in"",
@@ -37759,7 +37759,13 @@ namespace TacSim.Tests
 
                 // 3. Bridge Station live Sys tracking + cycle/vacate buttons + palette parity
                 Assert.IsFalse(overlays.IsSpaceVacateSeatInteractable);
-                overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.", "Kestrel");
+                // A captain who holds the command only because nobody else does has no station to vacate.
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""command"", ""assigned"": false } }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("SEAT:CMD", overlays.SpaceBridgeSeatButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsSpaceVacateSeatInteractable);
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true } }"));
+                overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("tactical", space.ActiveBridgeSeat);
                 Assert.AreEqual("SEAT:TAC", overlays.SpaceBridgeSeatButtonLabelSnapshot);
                 Assert.IsTrue(overlays.IsSpaceVacateSeatInteractable);
@@ -37778,8 +37784,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(seatedTitles.Contains("Vacate Bridge Station"),
                     "Active bridge station must expose Vacate Bridge Station in Command Palette");
 
-                overlays.ObserveSpaceSysLine("You vacate your bridge station aboard Drift Kestrel.");
-                Assert.AreEqual(string.Empty, space.ActiveBridgeSeat);
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": null }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("none", space.ActiveBridgeSeat);
                 Assert.AreEqual("SEAT", overlays.SpaceBridgeSeatButtonLabelSnapshot);
                 Assert.IsFalse(overlays.IsSpaceVacateSeatInteractable);
             }
@@ -38166,7 +38173,6 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "+tac/beam raider_is" }, sent, "Space Target Unit Frame BEAM must target locked contact ID");
 
                 // While already towing hulk_a, locking hulk_b disables TOW on Target Unit Frame
-                coord.Hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (`hulk_a`).");
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_b"",
                     ""contacts"": [
@@ -38177,6 +38183,7 @@ namespace TacSim.Tests
                 }"));
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200,
+                    ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter A"" },
                     ""fire"": {
                         ""lock_id"": ""hulk_b"",
                         ""lock"": { ""id"": ""hulk_b"", ""label"": ""Drifter B"", ""range_m"": 8000, ""facet"": ""front"" },
@@ -38703,7 +38710,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("70%"), "70% button must enable with propellant");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
-                coord.SimulateServerSystemLineForTests("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight.");
+                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
+                coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
 
@@ -38715,6 +38723,7 @@ namespace TacSim.Tests
                         { ""id"": ""raider_iy"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
                     ]
                 }"));
+                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""bubble"" }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
@@ -39222,9 +39231,8 @@ namespace TacSim.Tests
                 var space = coord.SpaceStage;
                 var overlays = coord.Hud.Overlays;
 
-                // 1. Live holotank ticks must NOT wipe ActiveTowTargetId or ActiveBridgeSeat set by sys lines
-                overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (`hulk_jf`).");
-                overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.", "Kestrel");
+                // 1. Live holotank ticks must NOT wipe ActiveTowTargetId or ActiveBridgeSeat set by the cockpit frame
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true }, ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
                 Assert.AreEqual("#42", space.ActiveTowTargetId);
                 Assert.AreEqual("tactical", space.ActiveBridgeSeat);
 
@@ -40849,7 +40857,7 @@ namespace TacSim.Tests
                         ""mounts"": [{ ""id"": ""laser_jx"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
                     }
                 }"));
-                coord.Hud.Overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.", "Kestrel");
+                space.ApplyBridgeState(JsonNode.Parse(@"{ ""bridge"": { ""seat"": ""tactical"", ""assigned"": true } }"));
                 pal.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
                 pal.SetOpen(false);
                 pal.SetOpen(true);
@@ -45631,7 +45639,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
                 CollectionAssert.AreEqual(new[] { "+helm/thrust 500,0,0,1000" }, cmds);
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }] }"));
-                coord.Hud.Overlays.ObserveSpaceSysLine("Decoupled from corridor leg; free flight active.");
+                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
                 cmds.Clear();
                 Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
                 CollectionAssert.AreEqual(new[] { "+helm/burn 0,0,5 10" }, cmds);
@@ -46391,11 +46399,10 @@ namespace TacSim.Tests
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
                 var overlays = coord.Hud.Overlays;
-                overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).");
-                string held = overlays.ActiveSpaceTowTargetSnapshot;
-                StringAssert.Contains("#42", held);
-                foreach (string line in Lines("K. Tow line and collar clamp released from derelict #42.")) overlays.ObserveSpaceSysLine(line);
-                Assert.AreEqual(held, overlays.ActiveSpaceTowTargetSnapshot);
+                // No line of text ties a tow line or lets one go: the cockpit frame alone does.
+                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""tow"": { ""hull_id"": ""#42"", ""name"": ""Drifter"" } }"));
+                foreach (string line in Lines("[SALVAGE] Tow line and collar clamp released from derelict #42.")) coord.SimulateServerSystemLineForTests(line);
+                Assert.AreEqual("#42", coord.SpaceStage.ActiveTowTargetId);
             }
             finally
             {
@@ -46704,6 +46711,10 @@ namespace TacSim.Tests
                 space.ApplyHolotankFeed(combatHolo);
                 space.ApplyCockpitFeed(combatCockpit);
                 Assert.IsFalse(space.IsHullWrecked, "Operational server frame must not flag wreck");
+                Assert.AreEqual("bubble", space.FlightMode);
+                Assert.IsTrue(space.IsInActiveSpaceBubble());
+                Assert.AreEqual("tactical", space.ActiveBridgeSeat);
+                Assert.IsTrue(space.BridgeSeatAssigned);
                 Assert.AreEqual(91, space.HullIntegrityPct);
                 Assert.AreEqual("combat", space.EmconPosture);
                 Assert.AreEqual("MAN", space.PdcModeLabel);
@@ -46909,7 +46920,7 @@ namespace TacSim.Tests
 
                 // B-164: Cross-crew bridge seat hijack ignored by HandleServerSystemLine
                 coord.HandleServerSystemLine("OtherCrew now holds `helm` on Phoenix.", null);
-                Assert.AreEqual(string.Empty, coord.Hud.Overlays.ActiveSpaceBridgeSeatSnapshot);
+                Assert.AreEqual(string.Empty, coord.SpaceStage.ActiveBridgeSeat);
 
                 // B-165: Player-authored Sys lines inside `+notes` and `+jobs` are fenced from chat-offer scraping
                 coord.Hud.ClearChatOffers();

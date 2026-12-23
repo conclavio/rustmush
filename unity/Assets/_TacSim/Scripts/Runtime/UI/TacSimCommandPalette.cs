@@ -996,15 +996,14 @@ namespace TacSim.UI
                         $"bridge station seat claim {tok} {seatSpecs[si].title.ToLowerInvariant()}"));
                 }
                 }
-                string activeSeat = (_space.ActiveBridgeSeat ?? string.Empty).Trim().ToLowerInvariant();
-                if (!string.IsNullOrEmpty(activeSeat))
+                if (_space.BridgeSeatAssigned)
                 {
                     _allEntries.Add(new PaletteEntry(
                         "BRIDGE SEAT",
                         "Vacate Bridge Station",
                         "+helm/station off",
                         () => OnCommandRequested?.Invoke("+helm/station off"),
-                        $"bridge station seat vacate leave off {activeSeat}"));
+                        $"bridge station seat vacate leave off {_space.ActiveBridgeSeat}"));
                 }
             }
 

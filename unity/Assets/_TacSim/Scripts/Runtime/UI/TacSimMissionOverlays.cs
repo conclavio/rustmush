@@ -585,11 +585,9 @@ namespace TacSim.UI
         private Button _spaceRowTacSubmitPicketBtn;
         private Button _spaceRowTacRunPicketBtn;
         private Button _spacePicketSubmitBtn;
-        private string _spaceGuidanceMode = string.Empty;
-        private string _spaceTowTarget = string.Empty;
-        private string _spaceAutopilotDest = string.Empty;
-        private string _spaceBridgeSeat = string.Empty;
-        private bool _spaceDecoupled;
+        private string SpaceTowTarget => _space != null ? _space.ActiveTowTargetId : string.Empty;
+        private string SpaceBridgeSeat => _space != null ? _space.ActiveBridgeSeat : string.Empty;
+        private bool SpaceFliesFree => _space != null && _space.IsInFreeFlight;
         // Wave NZ: Space Engineering & Countermeasures strip (+helm/repair, +helm/coolant, +tac/decoy)
         private GameObject _spaceEngineeringBar;
         private RectTransform _spaceMountsAreaRect;
@@ -907,12 +905,7 @@ namespace TacSim.UI
         public string ActiveSpaceRollPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveSpaceVectorAlignmentSnapshot { get; private set; } = string.Empty;
         public string ActiveSpaceDoctrinePresetSnapshot { get; private set; } = string.Empty;
-        public string ActiveSpaceGuidanceModeSnapshot => _spaceGuidanceMode;
-        public string ActiveSpaceTowTargetSnapshot => _spaceTowTarget;
-        public string ActiveSpaceAutopilotDestSnapshot => _spaceAutopilotDest;
-        public string ActiveSpaceBridgeSeatSnapshot => _spaceBridgeSeat;
         public string SpaceTowButtonLabelSnapshot => _spaceTowLabel != null ? _spaceTowLabel.text : string.Empty;
-        public bool IsSpaceDecoupledSnapshot => _spaceDecoupled;
         public string SpaceDecoupleButtonLabelSnapshot => _spaceDecoupleLabel != null ? _spaceDecoupleLabel.text : string.Empty;
         public string SpaceEngineeringSummarySnapshot => _spaceEngineeringText != null ? _spaceEngineeringText.text : string.Empty;
         public string SpaceCritRepairCommandSnapshot => _boundSpaceCritRepairCmd;
@@ -934,7 +927,7 @@ namespace TacSim.UI
         public bool TryTriggerSpaceCritRepair(string explicitSlug = null)
         {
             if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
-            if (!TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control")) return false;
+            if (!TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "damage_control")) return false;
             string slug = !string.IsNullOrWhiteSpace(explicitSlug)
                 ? explicitSlug.Trim().ToLowerInvariant()
                 : (_space.RepairableSubsystems() is { Count: > 0 } open ? open[0] : string.Empty);
@@ -946,8 +939,8 @@ namespace TacSim.UI
         public bool TryTriggerSpaceCoolant()
         {
             if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
-            bool canCool = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control") ||
-                           TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "movement");
+            bool canCool = TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "damage_control") ||
+                           TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "movement");
             if (!canCool || !_space.BubbleActionsAllowed || _space.HeatPermille <= 0) return false;
             if (_space.HasPropellantKg && _space.PropellantKg < 250) return false;
             OnCommandRequested?.Invoke("+helm/coolant");
@@ -956,157 +949,38 @@ namespace TacSim.UI
         public bool TryTriggerSpaceDecoy()
         {
             if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
-            bool canDecoy = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "fire") ||
-                            TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "sensors");
+            bool canDecoy = TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "fire") ||
+                            TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "sensors");
             if (!canDecoy || !_space.BubbleActionsAllowed || !_space.HasDecoysRemaining || _space.DecoysRemaining <= 0) return false;
             OnCommandRequested?.Invoke("+tac/decoy");
             return true;
         }
         public bool IsAutoFireOddsArmedHighlight { get; private set; }
-        public void ObserveSpaceSysLine(string plainLine, string selfActorName = null)
+        /// <summary>The posture of a rig, which the surface desk shows. No frame carries it yet.</summary>
+        public void ObserveRigPostureLine(string plainLine)
         {
             if (string.IsNullOrWhiteSpace(plainLine)) return;
-            string trimmed = plainLine.Trim();
-            if (TacSimEconomyParsers.TryReadRigPosture(trimmed, out int rigSlot, out string rigPosture))
-            {
-                _surfPostures[RigKey(rigSlot)] = rigPosture;
-                RefreshSurfacePostureLabel();
-                return;
-            }
-            string low = trimmed.ToLowerInvariant();
-            bool changed = false;
-            const string guidPrefix = "helm guidance mode set:";
-            if (low.StartsWith(guidPrefix, StringComparison.Ordinal))
-            {
-                string rest = trimmed.Substring(guidPrefix.Length).Trim().TrimEnd('.').Trim('`', '\'', '"', ' ');
-                if (!string.IsNullOrEmpty(rest))
-                {
-                    _spaceGuidanceMode = rest.ToUpperInvariant();
-                    changed = true;
-                }
-            }
-            else if (low.StartsWith("decoupled from corridor leg", StringComparison.Ordinal) ||
-                     low.StartsWith("ship is already decoupled in free flight", StringComparison.Ordinal))
-            {
-                _spaceDecoupled = true;
-                _spaceAutopilotDest = string.Empty;
-                changed = true;
-            }
-            else if (low.StartsWith("autopilot engaged for ", StringComparison.Ordinal))
-            {
-                // Autopilot to a cluster or a body flies free. Autopilot to a port couples the ship to the corridor.
-                _spaceDecoupled = low.StartsWith("autopilot engaged for orbital cluster ", StringComparison.Ordinal) ||
-                                  low.StartsWith("autopilot engaged for celestial body ", StringComparison.Ordinal);
-                int bt1 = trimmed.IndexOf('`');
-                int bt2 = bt1 >= 0 ? trimmed.IndexOf('`', bt1 + 1) : -1;
-                if (bt2 > bt1 + 1)
-                {
-                    _spaceAutopilotDest = trimmed.Substring(bt1 + 1, bt2 - bt1 - 1).Trim().ToUpperInvariant();
-                    changed = true;
-                }
-            }
-            else if (low.StartsWith("[salvage] tow line locked to disabled derelict", StringComparison.Ordinal))
-            {
-                int hashIdx = trimmed.IndexOf('#');
-                if (hashIdx >= 0)
-                {
-                    int end = hashIdx + 1;
-                    while (end < trimmed.Length && char.IsDigit(trimmed[end])) end++;
-                    if (end > hashIdx + 1)
-                    {
-                        _spaceTowTarget = trimmed.Substring(hashIdx, end - hashIdx);
-                        if (_space != null) _space.ActiveTowTargetId = _spaceTowTarget;
-                        changed = true;
-                    }
-                }
-            }
-            else if (low.StartsWith("[salvage] tow line and collar clamp released", StringComparison.Ordinal) ||
-                     low.StartsWith("no active tow line or collar clamp", StringComparison.Ordinal))
-            {
-                if (!string.IsNullOrEmpty(_spaceTowTarget))
-                {
-                    _spaceTowTarget = string.Empty;
-                    if (_space != null) _space.ActiveTowTargetId = string.Empty;
-                    changed = true;
-                }
-            }
-            else if (low.StartsWith("you vacate your bridge station", StringComparison.Ordinal))
-            {
-                if (!string.IsNullOrEmpty(_spaceBridgeSeat))
-                {
-                    _spaceBridgeSeat = string.Empty;
-                    if (_space != null) _space.ActiveBridgeSeat = string.Empty;
-                    changed = true;
-                }
-            }
-            else if (low.Contains(" now holds `"))
-            {
-                // Review B-164 (B-22 parity): Server emits `{actor} now holds \`{station}\` on {ship}.`
-                // to the whole bridge. Only update the local HUD seat pill when the actor is "You"
-                // or matches our active character name.
-                int holdsIdx = low.IndexOf(" now holds `", StringComparison.Ordinal);
-                string actorPrefix = holdsIdx > 0 ? trimmed.Substring(0, holdsIdx).Trim() : string.Empty;
-                bool isSelfActor = string.Equals(actorPrefix, "You", StringComparison.OrdinalIgnoreCase) ||
-                    (!string.IsNullOrWhiteSpace(selfActorName) &&
-                     string.Equals(actorPrefix, selfActorName.Trim(), StringComparison.OrdinalIgnoreCase));
-                int bt1 = trimmed.IndexOf('`');
-                int bt2 = bt1 >= 0 ? trimmed.IndexOf('`', bt1 + 1) : -1;
-                if (isSelfActor && bt2 > bt1 + 1)
-                {
-                    string seat = trimmed.Substring(bt1 + 1, bt2 - bt1 - 1).Trim().ToLowerInvariant();
-                    if (seat == "command" || seat == "helm" || seat == "tactical" ||
-                        seat == "ew" || seat == "engineering" || seat == "flight_ops")
-                    {
-                        _spaceBridgeSeat = seat.ToUpperInvariant();
-                        if (_space != null) _space.ActiveBridgeSeat = seat;
-                        changed = true;
-                    }
-                }
-            }
-            else if (TacSimTradeAndShipState.IsHullAtPortLine(trimmed, _tradeState?.ShipHullName) ||
-                     trimmed.StartsWith("[DOCKING] Hard dock and magnetic collar seal confirmed at ", System.StringComparison.Ordinal))
-            {
-                ObserveSpaceShipDocked();
-            }
-            if (changed) RefreshSpaceFlightState();
-        }
-
-        /// <summary>The cockpit frame says whether the ship flies free, to all the crew and after a reconnect.</summary>
-        public void ObserveSpaceFreeFlight(bool free)
-        {
-            if (_spaceDecoupled == free) return;
-            _spaceDecoupled = free;
-            RefreshSpaceFlightState();
-        }
-
-        /// <summary>A docked ship flies neither free nor under guidance or autopilot.</summary>
-        public void ObserveSpaceShipDocked()
-        {
-            if (!_spaceDecoupled && string.IsNullOrEmpty(_spaceGuidanceMode) && string.IsNullOrEmpty(_spaceAutopilotDest)) return;
-            _spaceDecoupled = false;
-            _twice.Disarm();
-            _spaceGuidanceMode = string.Empty;
-            _spaceAutopilotDest = string.Empty;
-            RefreshSpaceFlightState();
+            if (!TacSimEconomyParsers.TryReadRigPosture(plainLine.Trim(), out int rigSlot, out string rigPosture)) return;
+            _surfPostures[RigKey(rigSlot)] = rigPosture;
+            RefreshSurfacePostureLabel();
         }
 
         private void RefreshSpaceFlightState()
         {
             if (_spaceDecoupleBg != null)
-                _spaceDecoupleBg.color = _spaceDecoupled ? new Color(0.14f, 0.56f, 0.56f) : new Color(0.20f, 0.30f, 0.44f);
+                _spaceDecoupleBg.color = SpaceFliesFree ? new Color(0.14f, 0.56f, 0.56f) : new Color(0.20f, 0.30f, 0.44f);
             if (_spaceDecoupleLabel != null)
-                _spaceDecoupleLabel.text = _spaceDecoupled ? "DECOUPLED" : "DECOUPLE";
-            bool hasTow = !string.IsNullOrEmpty(_spaceTowTarget);
+                _spaceDecoupleLabel.text = SpaceFliesFree ? "DECOUPLED" : "DECOUPLE";
+            bool hasTow = !string.IsNullOrEmpty(SpaceTowTarget);
             if (_spaceTowBg != null)
                 _spaceTowBg.color = hasTow ? new Color(0.12f, 0.62f, 0.46f) : new Color(0.14f, 0.42f, 0.34f);
             if (_spaceTowLabel != null)
-                _spaceTowLabel.text = hasTow ? $"TOW {_spaceTowTarget}" : "TOW";
+                _spaceTowLabel.text = hasTow ? $"TOW {SpaceTowTarget}" : "TOW";
             if (_spaceRelTowBg != null)
                 _spaceRelTowBg.color = hasTow ? new Color(0.66f, 0.28f, 0.16f) : new Color(0.32f, 0.22f, 0.22f);
             if (_spaceRelTowBtn != null)
                 _spaceRelTowBtn.interactable = hasTow;
             RefreshSpaceBridgeSeatButtons();
-            RefreshSpaceFireCard();
         }
         public string SpaceBridgeSeatButtonLabelSnapshot => _spaceSeatCycleLabel != null ? _spaceSeatCycleLabel.text : string.Empty;
         public bool IsSpaceVacateSeatInteractable => _spaceSeatVacateBtn != null && _spaceSeatVacateBtn.interactable;
@@ -1116,26 +990,26 @@ namespace TacSim.UI
 
         public void ClickCycleBridgeSeatForTests()
         {
-            string nextSeat = TacSimSpaceCombatTactics.NextSpaceBridgeSeat(_spaceBridgeSeat);
+            string nextSeat = TacSimSpaceCombatTactics.NextSpaceBridgeSeat(SpaceBridgeSeat);
             OnCommandRequested?.Invoke($"+helm/station {nextSeat}");
         }
 
         public void ClickVacateBridgeSeatForTests()
         {
-            if (string.IsNullOrEmpty(_spaceBridgeSeat)) return;
+            if (_space == null || !_space.BridgeSeatAssigned) return;
             OnCommandRequested?.Invoke("+helm/station off");
         }
 
         private void RefreshSpaceBridgeSeatButtons()
         {
-            bool hasSeat = !string.IsNullOrEmpty(_spaceBridgeSeat);
-            string shortSeat = TacSimSpaceCombatTactics.FormatBridgeSeatShortLabel(_spaceBridgeSeat);
+            string shortSeat = TacSimSpaceCombatTactics.FormatBridgeSeatShortLabel(SpaceBridgeSeat);
+            bool hasSeat = !string.IsNullOrEmpty(shortSeat);
             if (_spaceSeatCycleLabel != null)
-                _spaceSeatCycleLabel.text = hasSeat && !string.IsNullOrEmpty(shortSeat) ? $"SEAT:{shortSeat}" : "SEAT";
+                _spaceSeatCycleLabel.text = hasSeat ? $"SEAT:{shortSeat}" : "SEAT";
             if (_spaceSeatCycleBg != null)
                 _spaceSeatCycleBg.color = hasSeat ? new Color(0.14f, 0.44f, 0.54f) : new Color(0.18f, 0.28f, 0.40f);
             if (_spaceSeatVacateBtn != null)
-                _spaceSeatVacateBtn.interactable = hasSeat;
+                _spaceSeatVacateBtn.interactable = _space != null && _space.BridgeSeatAssigned;
         }
         public bool IsSpaceLockInPdcRangeSnapshot { get; private set; }
         public bool IsSpaceNextHostileInteractable => _spaceNextHostileBtn != null && _spaceNextHostileBtn.interactable;
@@ -1202,12 +1076,9 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(180));
             return true;
         }
-        private bool IsSpaceInDecoupledFreeFlight() =>
-            _spaceDecoupled && (_space == null || !_space.IsInActiveSpaceBubble());
-
         /// <summary>The burn line for a push along the ship's own nose, starboard side and top.</summary>
         private string SpaceManeuverBurn(int ahead, int starboard, int up) =>
-            TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(ahead, starboard, up, 10, IsSpaceInDecoupledFreeFlight(),
+            TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(ahead, starboard, up, 10, SpaceFliesFree,
                 _space != null ? _space.ShipYawDeg : 0f, _space != null ? _space.ShipPitchDeg : 0f);
 
         public bool ClickSpaceEvadeUpForTests()
@@ -1241,7 +1112,7 @@ namespace TacSim.UI
         public bool ClickSpaceBrakeBurnForTests()
         {
             if (_space == null) return false;
-            OnCommandRequested?.Invoke(IsSpaceInDecoupledFreeFlight()
+            OnCommandRequested?.Invoke(SpaceFliesFree
                 ? SpaceManeuverBurn(-5, 0, 0)
                 : TacSimSpaceCombatTactics.BuildBubbleBrakeCommand(_space.OwnVelocityUnityMps));
             return true;
@@ -1293,7 +1164,7 @@ namespace TacSim.UI
         }
         private void HandleSpaceTowButtonClick()
         {
-            if (!string.IsNullOrEmpty(_spaceTowTarget)) return;
+            if (!string.IsNullOrEmpty(SpaceTowTarget)) return;
             if (!TryResolveSpaceTowTargetId(out string targetId)) return;
             string cmd = TacSimSpaceCombatTactics.BuildSalvageTowCommand(targetId, release: false);
             if (!string.IsNullOrEmpty(cmd))
@@ -1302,7 +1173,7 @@ namespace TacSim.UI
         public bool ClickSpaceTowButtonForTests()
         {
             if (_spaceTowBtn != null && !_spaceTowBtn.interactable) return false;
-            if (!string.IsNullOrEmpty(_spaceTowTarget)) return false;
+            if (!string.IsNullOrEmpty(SpaceTowTarget)) return false;
             if (!TryResolveSpaceTowTargetId(out _)) return false;
             HandleSpaceTowButtonClick();
             return true;
@@ -2607,17 +2478,9 @@ namespace TacSim.UI
             _boundSpaceSlewLockCmd = string.Empty;
             if (_spaceSlewLockBtn != null) _spaceSlewLockBtn.gameObject.SetActive(false);
             _spaceCombatLog.Clear();
-            _spaceGuidanceMode = string.Empty;
-            _spaceTowTarget = string.Empty;
-            if (_space != null) _space.ActiveTowTargetId = string.Empty;
-            _spaceAutopilotDest = string.Empty;
-            _spaceBridgeSeat = string.Empty;
-            if (_space != null) _space.ActiveBridgeSeat = string.Empty;
-            RefreshSpaceBridgeSeatButtons();
-            _spaceDecoupled = false;
+            if (_space != null) _space.ApplyBridgeState(null);
             _twice.Disarm();
-            if (_spaceDecoupleBg != null) _spaceDecoupleBg.color = new Color(0.20f, 0.30f, 0.44f);
-            if (_spaceDecoupleLabel != null) _spaceDecoupleLabel.text = "DECOUPLE";
+            RefreshSpaceFlightState();
             if (_spaceTowBg != null) _spaceTowBg.color = new Color(0.14f, 0.42f, 0.34f);
             if (_spaceTowLabel != null) _spaceTowLabel.text = "TOW";
             if (_spaceRelTowBg != null) _spaceRelTowBg.color = new Color(0.32f, 0.22f, 0.22f);
@@ -4952,6 +4815,7 @@ namespace TacSim.UI
         public void RefreshSpaceFireCard()
         {
             if (_spaceFireCard == null) return;
+            RefreshSpaceFlightState();
             RefreshOrbitalOpsBarInteractivity();
             bool show = _seatedAtHelm &&
                         _space != null &&
@@ -5267,17 +5131,17 @@ namespace TacSim.UI
                         _space.AuthoritativeActiveDroneCount)
                     : string.Empty;
                 string miningPart = !string.IsNullOrEmpty(miningRaw) ? $"  ·  {miningRaw}" : string.Empty;
-                string guidPart = !string.IsNullOrEmpty(_spaceGuidanceMode)
-                    ? $"  ·  <color=#66EEFF><b>GUID: {MushProtocol.EscapeUnityRichText(_spaceGuidanceMode)}</b></color>"
+                string guidPart = !string.IsNullOrEmpty(_space.GuidanceMode)
+                    ? $"  ·  <color=#66EEFF><b>GUID: {MushProtocol.EscapeUnityRichText(_space.GuidanceMode.ToUpperInvariant())}</b></color>"
                     : string.Empty;
-                string towPart = !string.IsNullOrEmpty(_spaceTowTarget)
-                    ? $"  ·  <color=#44EEBB><b>TOW {MushProtocol.EscapeUnityRichText(_spaceTowTarget)}</b></color>"
+                string towPart = !string.IsNullOrEmpty(SpaceTowTarget)
+                    ? $"  ·  <color=#44EEBB><b>TOW {MushProtocol.EscapeUnityRichText(SpaceTowTarget)}</b></color>"
                     : string.Empty;
-                string apPart = !string.IsNullOrEmpty(_spaceAutopilotDest)
-                    ? $"  ·  <color=#88EEFF><b>AP: {MushProtocol.EscapeUnityRichText(_spaceAutopilotDest)}</b></color>"
+                string apPart = !string.IsNullOrEmpty(_space.AutopilotDestination)
+                    ? $"  ·  <color=#88EEFF><b>AP: {MushProtocol.EscapeUnityRichText(_space.AutopilotDestination.ToUpperInvariant())}</b></color>"
                     : string.Empty;
-                string seatPart = !string.IsNullOrEmpty(_spaceBridgeSeat)
-                    ? $"  ·  <color=#99DDFF><b>SEAT: {MushProtocol.EscapeUnityRichText(_spaceBridgeSeat)}</b></color>"
+                string seatPart = !string.IsNullOrEmpty(SpaceBridgeSeat)
+                    ? $"  ·  <color=#99DDFF><b>SEAT: {MushProtocol.EscapeUnityRichText(SpaceBridgeSeat.ToUpperInvariant())}</b></color>"
                     : string.Empty;
                 string dockPart = _space.IsDockingActive
                     ? "  ·  <color=#FFCC55><b>[6-DOF DOCKING]</b></color>"
@@ -5388,10 +5252,10 @@ namespace TacSim.UI
                     _spaceMountsAreaRect.offsetMax = new Vector2(-8f, showEng ? -186f : -162f);
                 if (showEng)
                 {
-                    bool canDc = !hullWrecked && !dockingActiveEarly && TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control");
-                    bool canCoolSeat = !hullWrecked && !dockingActiveEarly && (TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "damage_control") || TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "movement"));
+                    bool canDc = !hullWrecked && !dockingActiveEarly && TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "damage_control");
+                    bool canCoolSeat = !hullWrecked && !dockingActiveEarly && (TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "damage_control") || TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "movement"));
                     bool canCoolNow = canCoolSeat && _space.BubbleActionsAllowed && _space.HeatPermille > 0 && (!_space.HasPropellantKg || _space.PropellantKg >= 250);
-                    bool canDecoySeat = !hullWrecked && !dockingActiveEarly && (TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "fire") || TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "sensors"));
+                    bool canDecoySeat = !hullWrecked && !dockingActiveEarly && (TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "fire") || TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "sensors"));
                     bool canDecoyNow = canDecoySeat && _space.BubbleActionsAllowed && _space.HasDecoysRemaining && _space.DecoysRemaining > 0;
                     int decoySec = _space.ActiveDecoyMs > 0 ? (_space.ActiveDecoyMs + 999) / 1000 : 0;
 
@@ -5592,9 +5456,9 @@ namespace TacSim.UI
                     _spaceBandDiagramText.text = "<color=#667B90>F L R A T</color>  NO LOCK";
                 }
             }
-            bool seatCanMove = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "movement");
-            bool seatCanSensors = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "sensors");
-            bool seatCanFire = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_spaceBridgeSeat, "fire");
+            bool seatCanMove = TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "movement");
+            bool seatCanSensors = TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "sensors");
+            bool seatCanFire = TacSimSpaceCombatTactics.BridgeSeatHasChannel(SpaceBridgeSeat, "fire");
             bool spaceDocked = _tradeState != null && !string.IsNullOrEmpty(_tradeState.ShipDockedPort) && !_tradeState.HasActiveVoyage;
             if (_spaceManeuverCutThrustLabel != null || _spaceManeuverCutThrustBtn != null)
             {
@@ -5642,7 +5506,7 @@ namespace TacSim.UI
             if (_spaceFlipRetroBg != null)
                 _spaceFlipRetroBg.color = (canAlignVector && retroAligned) ? new Color(0.62f, 0.44f, 0.14f) : new Color(0.24f, 0.34f, 0.48f);
             // In a bubble the push is a standing order at half thrust until CUT. Only free flight takes a short burn.
-            bool shortBurn = IsSpaceInDecoupledFreeFlight();
+            bool shortBurn = SpaceFliesFree;
             if (_spaceAheadLabel != null) _spaceAheadLabel.text = shortBurn ? "BURN +5" : "AHEAD 50%";
             if (_spaceBrakeLabel != null) _spaceBrakeLabel.text = shortBurn ? "BRK -5" : "BRAKE 50%";
             for (int bi = 0; bi < _spaceCombatBurnBtns.Count; bi++)
@@ -5881,8 +5745,8 @@ namespace TacSim.UI
             if (_spaceDockLabel != null) _spaceDockLabel.text = dockingActive ? "ABORT DOCK" : "DOCK TGT";
             if (_spaceDockBg != null) _spaceDockBg.color = dockingActive ? new Color(0.68f, 0.20f, 0.18f) : new Color(0.16f, 0.36f, 0.52f);
             bool hasTowTarget = TryResolveSpaceTowTargetId(out _);
-            if (_spaceTowBtn != null) _spaceTowBtn.interactable = !hullWrecked && !dockingActive && !spaceDocked && seatCanMove && hasTowTarget && string.IsNullOrEmpty(_spaceTowTarget);
-            if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = !hullWrecked && seatCanMove && !string.IsNullOrEmpty(_spaceTowTarget);
+            if (_spaceTowBtn != null) _spaceTowBtn.interactable = !hullWrecked && !dockingActive && !spaceDocked && seatCanMove && hasTowTarget && string.IsNullOrEmpty(SpaceTowTarget);
+            if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = !hullWrecked && seatCanMove && !string.IsNullOrEmpty(SpaceTowTarget);
             if (_spaceScanSlotBtn != null) _spaceScanSlotBtn.interactable = !hullWrecked && seatCanSensors;
             if (_spaceEmconToggleBtn != null) _spaceEmconToggleBtn.interactable = !hullWrecked && seatCanSensors;
             if (_spacePdcToggleBtn != null) _spacePdcToggleBtn.interactable = !hullWrecked && seatCanFire;

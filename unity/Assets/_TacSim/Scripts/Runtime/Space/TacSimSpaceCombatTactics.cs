@@ -176,8 +176,8 @@ namespace TacSim.Space
         }
 
         /// <summary>
-        /// Review B-196 / B-30: Mirrors `crates/tacsim/src/space/commands.rs:208-223` bridge station
-        /// channel permissions. Unassigned/solo seat permits all channels.
+        /// Review B-196 / B-30: Mirrors `BridgeRole::channel_names` in `crates/tacsim/src/space/commands.rs`.
+        /// The station `none` controls nothing. Before a frame says which one the player holds, all are open.
         /// </summary>
         public static bool BridgeSeatHasChannel(string seat, string channel)
         {
@@ -189,7 +189,7 @@ namespace TacSim.Space
             if (norm == "ew") return ch == "sensors";
             if (norm == "engineering") return ch == "damage_control";
             if (norm == "flight_ops") return ch == "flight_ops";
-            return true;
+            return false;
         }
 
         public static string BuildSalvageTowCommand(string targetId, bool release = false)
