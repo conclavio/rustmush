@@ -9152,9 +9152,15 @@ impl PortWalkState {
                                 )));
                             }
                         }
-                    } else if self.locker.is_some() || self.current_venue.is_none() {
+                    } else {
+                        // The header is cut at 120 columns, so an unread locker says so here too.
+                        let empty = if self.locker.is_none() && self.current_venue.is_some() {
+                            super::trade_desk::LOCKER_UNREAD
+                        } else {
+                            "Port locker is empty or closed (h/l: Ship Hold | o: +locker/open)."
+                        };
                         lines.push(Line::from(Span::styled(
-                            "Port locker is empty or closed (h/l: Ship Hold | o: +locker/open).",
+                            empty,
                             Style::default().fg(Color::DarkGray),
                         )));
                     }
@@ -15542,17 +15548,18 @@ mod tests {
                 &json!({ "enabled": true, "venue": venue, "locker": null }),
                 Instant::now(),
             );
-            let _ = st.handle_drawer_key(Key::Enter, &[], Instant::now());
-            let mut term = Terminal::new(TestBackend::new(140, 20)).expect("terminal");
-            term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            // The drawer has three fifths of the 120-column floor.
+            let mut term = Terminal::new(TestBackend::new(120, 20)).expect("terminal");
+            term.draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| {}))
                 .expect("draw");
             let cells = term.backend().buffer().content();
             cells.iter().map(ratatui::buffer::Cell::symbol).collect()
         };
-        assert!(drawn(Value::Null).contains("No port locker here"));
+        assert!(drawn(Value::Null).contains("Port locker is empty or closed"));
         let at_ceres = drawn(json!("ceres"));
         assert!(at_ceres.contains(LOCKER_UNREAD), "{at_ceres}");
         assert!(!at_ceres.contains("+locker/open"), "{at_ceres}");
+        let _ = st.handle_drawer_key(Key::Enter, &[], Instant::now());
         let last = st.drawer_log.back().expect("an answer to Enter");
         assert!(last.contains(LOCKER_UNREAD), "{last}");
     }

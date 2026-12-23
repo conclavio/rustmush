@@ -528,6 +528,8 @@ namespace TacSim.Tests
             modal.BindTradeState(trade);
             modal.SetLockerViewOpen(true);
             StringAssert.Contains(TacSimTradeAndShipState.LockerUnreadText, modal.LockerSummarySnapshot);
+            var title = _root.GetComponentsInChildren<UnityEngine.UI.Text>(true).Single(t => t.text.StartsWith("PORT LOCKER ("));
+            Assert.AreEqual("PORT LOCKER (not known)", title.text);
             var open = _root.GetComponentsInChildren<UnityEngine.UI.Button>(true)
                 .Single(b => b.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text == "OPEN LOCKER");
             Assert.IsFalse(open.gameObject.activeSelf);

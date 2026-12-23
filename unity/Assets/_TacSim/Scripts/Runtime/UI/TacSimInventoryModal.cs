@@ -1152,7 +1152,8 @@ namespace TacSim.UI
             {
                 var vaultHeaderRow = CreatePanel(_lockerVaultListRoot, "LockerTransferHeaderRow", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
                 vaultHeaderRow.AddComponent<LayoutElement>().preferredHeight = 24f;
-                var lTitle = CreateText(vaultHeaderRow.transform, $"PORT LOCKER ({_trade.PortLockerItems.Count} lots)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.96f, 0.78f));
+                string lotsText = _trade.PortLockerUnread ? "not known" : $"{_trade.PortLockerItems.Count} lots";
+                var lTitle = CreateText(vaultHeaderRow.transform, $"PORT LOCKER ({lotsText})", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.96f, 0.78f));
                 SetRect(lTitle.rectTransform, Vector2.zero, Vector2.one, new Vector2(2f, 0f), new Vector2(-170f, 0f));
 
                 long holdMaxKg = _trade.HoldMassLimitTonnes > 0 ? _trade.HoldMassLimitTonnes * 1000L : 0L;
