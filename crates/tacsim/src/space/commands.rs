@@ -885,6 +885,9 @@ impl mush_core::QueryHandler for SpaceCockpitQuery {
 
 /// Emit viewer-filtered `space.holotank`, `space.cockpit`, and `space.docking` panel frames to
 /// every crew member aboard `hull` (`SF.R13`, `SF.R16`, `D-35-10`, `D-35-14`, `D-35-15`).
+///
+/// A hull with neither a berth nor a passage has no frame, and her crew get `{ "active": false }`
+/// as the queries answer them, so no client keeps the frame before it.
 pub(crate) fn push_space_panels(ctx: &mut Ctx<'_>, hull: ObjId) {
     let mut recipients = all_aboard_crew_for_hull(ctx.w, hull);
     if hull_aboard_for_actor(ctx.w, ctx.actor) == Some(hull) && !recipients.contains(&ctx.actor) {
@@ -911,22 +914,21 @@ pub(crate) fn push_space_panels(ctx: &mut Ctx<'_>, hull: ObjId) {
         } else {
             shared.clone()
         };
-        if let Some((holotank, mut cockpit)) = pair {
-            cockpit.bridge = bridge_feed(ctx.w, hull, actor, cockpit.mode);
+        let inactive = || serde_json::json!({ "active": false });
+        let (holotank, cockpit) = pair.map_or_else(
+            || (inactive(), inactive()),
+            |(holotank, mut cockpit)| {
+                cockpit.bridge = bridge_feed(ctx.w, hull, actor, cockpit.mode);
+                (holotank, serde_json::json!(cockpit))
+            },
+        );
+        for (feed, data) in [(HOLOTANK_FEED, holotank), (SPACE_COCKPIT_FEED, cockpit)] {
             ctx.out.push(
                 Audience::Actor(actor),
                 OutputEvent::Panel {
-                    feed: HOLOTANK_FEED.into(),
+                    feed: feed.into(),
                     kind: PanelFrameKind::Keyframe,
-                    data: holotank,
-                },
-            );
-            ctx.out.push(
-                Audience::Actor(actor),
-                OutputEvent::Panel {
-                    feed: SPACE_COCKPIT_FEED.into(),
-                    kind: PanelFrameKind::Keyframe,
-                    data: serde_json::json!(cockpit),
+                    data,
                 },
             );
         }
@@ -1905,7 +1907,7 @@ fn helm_station(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .map_err(|e| CmdError::msg(e.to_string()))?;
     }
 
-    // Each of these writes tells her crew by itself (`TacsimCarrierHooks::crew_changed`).
+    // Each of these writes tells her crew by itself (`TacsimCarrierHooks::helm_changed`).
     mush_sim::commands::assign_station(ctx, hull, &station_id, assignee)?;
     Ok(())
 }

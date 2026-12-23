@@ -4741,12 +4741,50 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
     for submit in drain(&mut rig.tw) {
         land(&mut rig, &submit).expect("the passage's burn lands");
     }
+    // Staff send her to the Moon: the autopilot's port is the new one at once.
+    let luna = port_map(&rig.tw, "luna_port").host.expect("its host");
+    let divert = format!("@journey/divert #{}=to_luna #{luna}:600", hull.0);
+    let events = rig.tw.run(GOD, &divert);
+    let diverted = bridge("command", false, None, Some("Aitken Highport"));
+    told(&events, captain, "passage", &diverted);
+    told(&events, guest, "passage", &Value::Null);
     let arrival = journey(&rig.tw, hull)
         .and_then(|journey| journey.arrival_at())
         .expect("an arrival");
     let events = to_ic(&mut rig, arrival);
     told(&events, captain, "docked", &by_right);
     told(&events, guest, "docked", &Value::Null);
+
+    // Staff take her out of the port, where she has no frame, and put her back.
+    let events = rig.tw.run(GOD, &format!("@spatial/unplace #{}", hull.0));
+    for feed in ["space.cockpit", "space.holotank"] {
+        let frame = last_space_frame(&events, captain, feed).expect("a frame without asking");
+        assert_eq!(frame, json!({ "active": false }), "{feed}");
+    }
+    let berth = domain_of(&rig.tw, "ceres_port");
+    let events = rig
+        .tw
+        .run(GOD, &format!("@spatial/place/domain #{}={berth}", hull.0));
+    told(&events, captain, "docked", &by_right);
+
+    // A client that kept its link through a restart asks for nothing, and is told all the same.
+    disconnect(&mut rig.tw, captain);
+    let mut out = mush_core::Outbox::new();
+    rig.tw.engine_mut().reattach(9_001, captain, true, &mut out);
+    told(&out.take(), captain, "docked", &by_right);
+
+    // A dispute stops the charter, and the command with it. Then the charter ends.
+    let lease = tacsim::port::live_charter(rig.tw.world(), captain)
+        .expect("a live charter")
+        .contract;
+    for order in ["dispute", "cancel"] {
+        let events = rig.tw.run(GOD, &format!("@contract/{order} #{}", lease.0));
+        told(&events, captain, "docked", &Value::Null);
+    }
+    // Her title gives it back.
+    let title = format!("@asset/transfer #{}=#{}", hull.0, captain.0);
+    let events = rig.tw.run(GOD, &title);
+    told(&events, captain, "docked", &by_right);
 }
 
 /// The matter census line's terms, by name (doc 48 cut EX.0).

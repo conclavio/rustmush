@@ -3108,6 +3108,13 @@ impl mush_core::EventHook for SpacePresenceHook {
         handle_crew_revived_or_connected(ctx, player);
     }
 
+    /// A passage that fell due while the server was down ended at boot, where no hook runs.
+    fn reattached(&self, ctx: &mut Ctx<'_>, player: ObjId) {
+        if let Some(hull) = super::commands::hull_aboard_for_actor(ctx.w, player) {
+            super::commands::push_space_panels(ctx, hull);
+        }
+    }
+
     fn linkdead(&self, ctx: &mut Ctx<'_>, player: ObjId) {
         handle_crew_linkdead(ctx, player);
     }

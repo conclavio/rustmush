@@ -679,8 +679,10 @@ pub trait CarrierHooks: Send + Sync {
         None
     }
 
-    /// A station of `host` has another holder, or none. Called once for each change, after it.
-    fn crew_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
+    /// The helm of `host` changed: a station has another holder, or none; or the passage that
+    /// steers her was diverted or has stopped; or staff placed her somewhere else. Called after
+    /// the change, and never at boot (R9). A boundary and an arrival have their own calls above.
+    fn helm_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
         let _ = (ctx, host);
     }
 
@@ -698,11 +700,11 @@ pub(crate) fn operator_restraint(w: &World, actor: ObjId) -> Option<String> {
     carrier_hooks(w).and_then(|hooks| hooks.restrains_operator(w, actor))
 }
 
-/// Tell the installed carrier hooks that a station of `host` changed hands
-/// ([`CarrierHooks::crew_changed`]). Every writer of a seat calls this.
-pub(crate) fn crew_changed(ctx: &mut Ctx<'_>, host: ObjId) {
+/// Tell the installed carrier hooks that the helm of `host` changed
+/// ([`CarrierHooks::helm_changed`]). Every writer of a seat calls this.
+pub(crate) fn helm_changed(ctx: &mut Ctx<'_>, host: ObjId) {
     if let Some(hooks) = carrier_hooks(ctx.w) {
-        hooks.crew_changed(ctx, host);
+        hooks.helm_changed(ctx, host);
     }
 }
 
@@ -1367,10 +1369,11 @@ fn step(ctx: &mut Ctx<'_>, root: ObjId, now: &ClockStamp, source: Source) -> Ste
     }
 
     let Some(due) = journey.due_cursor(now.at) else {
-        return fail(
+        return fail_and_tell(
             ctx,
             journey,
             "a leg boundary overflowed i64; the journey is stopped, not silently stalled",
+            source,
         );
     };
     if due <= journey.cursor {
@@ -1379,10 +1382,11 @@ fn step(ctx: &mut Ctx<'_>, root: ObjId, now: &ClockStamp, source: Source) -> Ste
     // ONE boundary (R13): the catch-up after a downtime observes every leg it
     // crossed, one slice each, instead of collapsing them into a single jump.
     let Some(target) = journey.cursor.checked_add(1) else {
-        return fail(
+        return fail_and_tell(
             ctx,
             journey,
             "the leg cursor overflowed; the journey is stopped, not silently stalled",
+            source,
         );
     };
     let total = u32::try_from(journey.route.legs().len()).unwrap_or(u32::MAX);
@@ -1799,6 +1803,16 @@ fn fail(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str) -> Step {
     Step::Worked
 }
 
+/// [`fail`] as the clock finds it, so nobody else tells her crew.
+fn fail_and_tell(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str, source: Source) -> Step {
+    let root = journey.root;
+    let step = fail(ctx, journey, why);
+    if source == Source::Tick {
+        helm_changed(ctx, root);
+    }
+    step
+}
+
 /// Fail an active (`Cruising` or `Promoted`) carrier journey for `root` (e.g. when
 /// a bubble's carrier hull is disabled into a derelict, doc 35b §3 #4).
 ///
@@ -1862,10 +1876,11 @@ fn apply_arrival(
         && let Err(error) =
             crate::transition::move_carrier_subtree(ctx, root, Some(destination.clone()))
     {
-        return fail(
+        return fail_and_tell(
             ctx,
             journey,
             &format!("the carrier could not be placed at its destination ({error})"),
+            source,
         );
     }
     let arrival_at = journey.arrival_at().unwrap_or(now.at);

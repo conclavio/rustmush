@@ -94,8 +94,9 @@ impl CarrierHooks for TacsimCarrierHooks {
     }
 
     /// Doc 53 unit CL.8: each reader's `space.cockpit` names their own station, and a captain
-    /// who holds none has the command only while nobody else does.
-    fn crew_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
+    /// who holds none has the command only while nobody else does. It names the port of her
+    /// passage too.
+    fn helm_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
         if crate::port::ship::hull_view(ctx.w, host).is_some() {
             crate::space::commands::push_space_panels(ctx, host);
         }

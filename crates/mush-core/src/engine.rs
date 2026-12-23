@@ -4520,7 +4520,8 @@ impl Engine {
     /// so an exit carrying that alias could otherwise turn transport reattach
     /// into movement during an integrity freeze. The render addresses the actor,
     /// so a multi-connected session renders once and the gateway fans it out to
-    /// every held connection.
+    /// every held connection. After it, the modules send the frames that the
+    /// restart made old ([`EventHook::reattached`](crate::EventHook::reattached)).
     ///
     /// It touches no `OUTPUTPREFIX`/`OUTPUTSUFFIX` row (16b cut AP.4): the
     /// brackets are World state, and `ReAttachRec` carries a connection, its
@@ -4548,6 +4549,14 @@ impl Engine {
                     crate::action_state::TypedStateLens::Live(&self.action_state),
                 );
             }
+            module::fire_conn_hook(
+                &self.registry,
+                &mut self.world,
+                out,
+                actor,
+                module::ConnTransition::Reattached,
+                crate::action_state::TypedStateLens::Live(&self.action_state),
+            );
             if let Some(notice) = self.world.world_clock_freeze_notice(self.world.now()) {
                 out.to_actor(actor, OutputEvent::Sys(RichText::tag("system", notice)));
             }

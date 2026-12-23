@@ -2025,6 +2025,9 @@ fn finish_enrol(
 /// economy (never the event alone) and graduates, re-charters, or waits.
 /// `Graduated` and `Revoked` enrolments, `Disputed` and every non-terminal state:
 /// nothing. Never panics, no `?`; a no-op on a roster without the TacSim layer.
+///
+/// **Doc 53 unit CL.8**: [`helm_of`] reads the leases and the titles, so when one of them changes
+/// the people aboard get the `space.cockpit` frame that names their station.
 #[derive(Debug, Default)]
 pub struct CoopObserver;
 
@@ -2034,20 +2037,36 @@ impl EconomyObserver for CoopObserver {
         // stamp exists before the optional lesson retains a permanent copy.
         crate::quest::evidence::on_economic_event(ctx, ev);
         match ev {
-            EconomicEvent::ContractChanged { id, state, .. } => match state {
-                ContractStateKind::Settled
-                | ContractStateKind::Cancelled
-                | ContractStateKind::Expired => on_terminal(ctx, *id),
-                ContractStateKind::Draft
-                | ContractStateKind::Offered
-                | ContractStateKind::Active
-                | ContractStateKind::ReadyToSettle
-                | ContractStateKind::Disputed => {}
-            },
+            EconomicEvent::ContractChanged { id, state, .. } => {
+                let hull = ctx.w.module_state::<TacsimStore>().and_then(|store| {
+                    store
+                        .enrolment_for_lease(id.0)
+                        .or_else(|| store.enrolment_for_buyout(id.0))
+                        .map(|e| e.hull)
+                });
+                match state {
+                    ContractStateKind::Settled
+                    | ContractStateKind::Cancelled
+                    | ContractStateKind::Expired => on_terminal(ctx, *id),
+                    ContractStateKind::Draft
+                    | ContractStateKind::Offered
+                    | ContractStateKind::Active
+                    | ContractStateKind::ReadyToSettle
+                    | ContractStateKind::Disputed => {}
+                }
+                // In every state: a disputed lease is no live charter either.
+                if let Some(hull) = hull {
+                    crate::space::commands::push_space_panels(ctx, hull);
+                }
+            }
+            EconomicEvent::AssetTitleChanged { object, .. } => {
+                if crate::port::ship::hull_view(ctx.w, *object).is_some() {
+                    crate::space::commands::push_space_panels(ctx, *object);
+                }
+            }
             EconomicEvent::TransactionPosted { .. }
             | EconomicEvent::HoldChanged { .. }
             | EconomicEvent::ObligationChanged { .. }
-            | EconomicEvent::AssetTitleChanged { .. }
             | EconomicEvent::EscalationOpened { .. } => {}
         }
     }

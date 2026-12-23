@@ -463,10 +463,11 @@ A frame that is too large even with every list empty is refused with one line, s
 ## The bridge in space.cockpit
 
 `space.cockpit` goes to everybody aboard a ship: at once when one of these keys changes, once a second
-while she is in a bubble, in free flight or at a cluster, and as the answer to a `PanelSubscribe`. It
-is always a whole keyframe, so a client forgets what the frame before it said. A reader who is aboard
-no ship gets `{ "active": false }`. No line of text is needed for any of these keys, and none should set
-them.
+while she is in a bubble, in free flight or at a cluster, when a held link is attached again after a
+restart, and as the answer to a `PanelSubscribe`. It is always a whole keyframe, so a client forgets
+what the frame before it said. A reader who is aboard no ship gets `{ "active": false }`, and so does one
+aboard a ship that has neither a berth nor a passage. No line of text is needed for any of these keys,
+and none should set them.
 
 | Key | Meaning |
 | --- | --- |
@@ -482,6 +483,9 @@ them.
 
 A person with no station is told what the ship does and what she tows, as the room tells them. The guidance mode
 and the autopilot are the crew's, as in `+helm/status`.
+
+One change waits for the next frame: a person aboard an organization's ship, with no station, gains or loses the
+right to fly her because a grant is given or taken back, or because their assignment to her reaches its end.
 
 Samples of whole frames are in `web/src/lib/fixtures/space/`: `space_cockpit.json` in a bubble, and
 `space_cluster_cockpit.json` at a cluster.
