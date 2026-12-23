@@ -831,7 +831,7 @@ fn space_panel_pair_for_hull(
         None => build_tier1_space_panel_payloads(w, hull, viewer, ctx)?,
     };
     cockpit.picket = super::customs::picket_feed(w, hull);
-    (cockpit.tow, cockpit.clamp) = tow_and_clamp(w, hull);
+    (cockpit.tow, cockpit.clamp) = tow_and_clamp(w, hull, &cockpit.contacts);
     Some((holotank, cockpit))
 }
 

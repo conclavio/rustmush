@@ -5948,11 +5948,24 @@ fn sfr7_docking_session_pauses_ship_replays_valid_tape_into_berth_docked_rejects
         "expected hard dock on derelict: {clamp_derelict_out}"
     );
     // Doc 53 unit CL.8a: the frame names the derelict in the collar, then on the line.
+    // A client finds her among the contacts, whose ids are the bubble's own words.
+    let frame = last_cockpit_frame(&clamp_events, pilot).expect("a frame at the clamp");
+    let contact_id = frame["contacts"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["kind"] == "derelict"))
+        .map(|row| row["id"].clone())
+        .expect("the derelict among the contacts");
+    assert!(
+        contact_id
+            .as_str()
+            .is_some_and(|id| id.starts_with("raider.")),
+        "{contact_id}"
+    );
     let hulk = serde_json::json!({
         "hull_id": interdictor_hull.to_string(),
         "name": mush_core::output::display_name(rig.tw.world(), interdictor_hull),
+        "contact_id": contact_id,
     });
-    let frame = last_cockpit_frame(&clamp_events, pilot).expect("a frame at the clamp");
     assert_eq!(
         (&frame["clamp"], &frame["tow"]),
         (&hulk, &serde_json::Value::Null)

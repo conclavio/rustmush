@@ -38,15 +38,9 @@ pub struct HullRef {
     pub hull_id: String,
     /// Her name.
     pub name: String,
-}
-
-impl HullRef {
-    fn of(w: &World, hull: ObjId) -> Self {
-        Self {
-            hull_id: hull.to_string(),
-            name: display_name(w, hull),
-        }
-    }
+    /// Her `id` among the frame's `contacts`, which in a bubble is another word than `hull_id`.
+    /// `None` when no contact there is hers.
+    pub contact_id: Option<String>,
 }
 
 /// What the bridge tells its own crew: the reader's station, and the helm that `+helm/status`
@@ -97,18 +91,35 @@ pub(crate) fn bridge_feed(
 }
 
 /// The derelict on `hull`'s tow line and the one in her collar, which are the same hull once the
-/// line is on. Everybody aboard is told of both.
-pub(crate) fn tow_and_clamp(w: &World, hull: ObjId) -> (Option<HullRef>, Option<HullRef>) {
+/// line is on. Everybody aboard is told of both. `contacts` are the frame's own rows, so a
+/// `contact_id` names nothing that the reader does not see there.
+pub(crate) fn tow_and_clamp(
+    w: &World,
+    hull: ObjId,
+    contacts: &[Value],
+) -> (Option<HullRef>, Option<HullRef>) {
     let Some(book) = w.module_state::<SpaceBubbleBook>() else {
         return (None, None);
+    };
+    let active = book.active_for_hull(hull);
+    let hull_ref = |derelict: ObjId| HullRef {
+        hull_id: derelict.to_string(),
+        name: display_name(w, derelict),
+        contact_id: active.and_then(|active| {
+            contacts
+                .iter()
+                .filter_map(|contact| contact["id"].as_str())
+                .find(|id| active.hull_for_ship_id(id) == Some(derelict))
+                .map(str::to_owned)
+        }),
     };
     (
         book.active_tows
             .get(&hull)
-            .map(|tow| HullRef::of(w, tow.derelict_hull)),
+            .map(|tow| hull_ref(tow.derelict_hull)),
         book.clamped_derelicts
             .get(&hull)
-            .map(|derelict| HullRef::of(w, *derelict)),
+            .map(|derelict| hull_ref(*derelict)),
     )
 }
 

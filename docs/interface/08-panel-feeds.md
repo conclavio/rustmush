@@ -476,7 +476,8 @@ them.
 | `bridge.assigned` | `false` for a captain who has the command only because nobody else holds it. `+helm/station off` then has nothing to vacate |
 | `bridge.guidance` | The guidance mode, by the word that `+helm/guidance` takes. Null out of free flight, where no mode is taken |
 | `bridge.autopilot` | The name of the place where the ship flies by herself: the port of a passage, or the cluster or body of a free flight. Null when only the crew flies her |
-| `tow` | The derelict on the tow line: `{ "hull_id": "#42", "name": "Drifter" }`, or null |
+| `tow` | The derelict on the tow line: `{ "hull_id": "#42", "name": "Drifter", "contact_id": "picket.14.1" }`, or null |
+| `tow.contact_id` | Her `id` among the `contacts` of this frame and of `space.holotank`, which is another word than `hull_id`. Null when no contact is hers, as out of a bubble |
 | `clamp` | The derelict in the collar, in the same form. `+helm/tow` takes no other, and it stays while she is on the line |
 
 A person with no station is told what the ship does and what she tows, as the room tells them. The guidance mode
