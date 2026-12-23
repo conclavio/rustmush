@@ -20,6 +20,7 @@ use mush_core::{CanonicalId, Flags, HookReadContext, ObjId, QueryHandler, World}
 use mush_economy::Amount;
 use mush_industry::{WorkOrder, WorkOrderState};
 use mush_inventory::record::EndpointRef;
+use mush_market::MarketId;
 use mush_org::PrincipalId;
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
@@ -874,6 +875,38 @@ fn build_bay_json(
     bay
 }
 
+/// The `bay` section: a block for each of [`bay_hulls`]. `venue` and `entry` are of the port the
+/// reader stands in, and `named` is the hull the client asked for.
+fn build_bay_section(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    reader: Reader,
+    venue: Option<&MarketId>,
+    entry: Option<&CanonicalId>,
+    named: Option<ObjId>,
+) -> Value {
+    let actor = reader.actor;
+    let actor_room = w.get(actor).and_then(|o| o.location);
+    let ship = resolve_actor_hull(w, actor, actor_room, venue)
+        .filter(|ship| may_view_stowage(w, actor, ship.hull));
+    let hulls = bay_hulls(
+        ctx,
+        w,
+        store,
+        reader,
+        actor_room,
+        ship.map(|ship| ship.hull),
+        named,
+    );
+    capped(hulls, MAX_BAY_HULLS, |hull| {
+        let standing = ship
+            .filter(|ship| ship.hull == hull)
+            .map(|ship| ship.standing_word);
+        build_bay_json(ctx, w, store, actor, hull, standing, entry)
+    })
+}
+
 /// Whose an order is to the reader: the one who booked it, and one who acts for the organization
 /// it is for.
 fn share_in_order(
@@ -908,6 +941,36 @@ fn orders_in_view<'a>(
     seen.into_iter().map(|(_, c)| c).collect()
 }
 
+/// The `orders` section. `dark` are the reader's orders whose own contract does not read.
+fn build_orders_section(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    reader: Reader,
+    desks: &Desks,
+    dark: &[&DarkContract],
+    include_closed: bool,
+) -> Value {
+    let contracts = store.works_contracts();
+    let open_dark = dark.iter().any(|body| !body.closed);
+    let seen = orders_in_view(w, reader, &contracts, include_closed);
+    // Read once for every order that waits to be collected: each read may walk all the lots.
+    let waiting = seen.iter().take(MAX_ORDERS).filter(|c| {
+        let bound = bound_order_in(ctx, c);
+        to_collect(c, bound.as_ref().map(Option::as_ref).or(Err(())))
+    });
+    let lots = FrameLots {
+        escrows: ctx.map_or_else(EscrowLots::new, |hook| {
+            works::lots_of(hook, waiting.map(|c| c.escrow()))
+        }),
+        ..FrameLots::default()
+    };
+    let list = capped(seen, MAX_ORDERS, |c| {
+        build_order_json(ctx, w, store, reader.actor, desks, &lots, c)
+    });
+    marked(list, open_dark || (include_closed && !dark.is_empty()))
+}
+
 /// Build the structured `port.industry` keyframe JSON for `actor`.
 #[must_use]
 fn build_port_industry_frame(
@@ -928,7 +991,6 @@ fn build_port_industry_frame(
         &params.sections,
     );
     let venue = frame.venue.clone();
-    let actor_room = w.get(actor).and_then(|o| o.location);
 
     let desks = Desks {
         works: works::here(w, actor, Front::Works),
@@ -943,7 +1005,6 @@ fn build_port_industry_frame(
         frame.stand_at(port_of_entry(w, entry.as_ref()));
     }
 
-    let contracts = store.works_contracts();
     frame.put(
         "storage_grace_ic_days",
         json!(STORAGE_GRACE_SECS / DAY_SECS),
@@ -958,7 +1019,6 @@ fn build_port_industry_frame(
             share_in_order(w, reader, body.requester, body.beneficiary.as_ref()).is_some()
         })
         .collect();
-    let open_dark = dark.iter().any(|body| !body.closed);
     let own_dark = dark
         .iter()
         .any(|body| !body.closed && body.requester.is_none_or(|who| who == actor));
@@ -975,41 +1035,11 @@ fn build_port_industry_frame(
     });
     frame.section("orders", || {
         let include_closed = params.include_closed.unwrap_or(false);
-        let seen = orders_in_view(w, reader, &contracts, include_closed);
-        // Read once for every order that waits to be collected: each read may walk all the lots.
-        let waiting = seen.iter().take(MAX_ORDERS).filter(|c| {
-            let bound = bound_order_in(ctx, c);
-            to_collect(c, bound.as_ref().map(Option::as_ref).or(Err(())))
-        });
-        let lots = FrameLots {
-            escrows: ctx.map_or_else(EscrowLots::new, |hook| {
-                works::lots_of(hook, waiting.map(|c| c.escrow()))
-            }),
-            ..FrameLots::default()
-        };
-        let list = capped(seen, MAX_ORDERS, |c| {
-            build_order_json(ctx, w, store, actor, &desks, &lots, c)
-        });
-        marked(list, open_dark || (include_closed && !dark.is_empty()))
+        build_orders_section(ctx, w, store, reader, &desks, &dark, include_closed)
     });
     frame.section("bay", || {
-        let ship = resolve_actor_hull(w, actor, actor_room, venue.as_ref())
-            .filter(|ship| may_view_stowage(w, actor, ship.hull));
-        let hulls = bay_hulls(
-            ctx,
-            w,
-            store,
-            reader,
-            actor_room,
-            ship.map(|ship| ship.hull),
-            params.hull_id,
-        );
-        capped(hulls, MAX_BAY_HULLS, |hull| {
-            let standing = ship
-                .filter(|ship| ship.hull == hull)
-                .map(|ship| ship.standing_word);
-            build_bay_json(ctx, w, store, actor, hull, standing, entry.as_ref())
-        })
+        let (venue, entry) = (venue.as_ref(), entry.as_ref());
+        build_bay_section(ctx, w, store, reader, venue, entry, params.hull_id)
     });
     frame.finish()
 }

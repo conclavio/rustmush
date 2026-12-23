@@ -596,6 +596,13 @@ fn build_membership_json(
     })
 }
 
+/// The `my_memberships` section.
+fn build_memberships_section(state: &FactionState, actor: ObjId, is_staff: bool) -> Value {
+    capped(state.memberships_of(actor).collect(), NO_CAP, |m| {
+        build_membership_json(state, actor, is_staff, m)
+    })
+}
+
 fn build_control_json(
     state: &FactionState,
     actor: ObjId,
@@ -757,9 +764,7 @@ fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams)
         build_factions_json(w, state, actor, is_staff, params)
     });
     frame.section("my_memberships", || {
-        capped(state.memberships_of(actor).collect(), NO_CAP, |m| {
-            build_membership_json(state, actor, is_staff, m)
-        })
+        build_memberships_section(state, actor, is_staff)
     });
     frame.section("regions", || {
         build_regions_json(state, actor, is_staff, params.region_id)

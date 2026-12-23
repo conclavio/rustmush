@@ -218,6 +218,11 @@ fn build_account_json(w: &World, actor: ObjId, account: &Account) -> Value {
     })
 }
 
+/// The `credit` section: the reader's own account, as `accounts` has it.
+fn build_credit_section(w: &World, actor: ObjId) -> Value {
+    json!(own_account(w, actor).map(|account| build_account_json(w, actor, account)))
+}
+
 /// The accounts that are the reader's to follow: open before closed, by [`Share`], then the lowest
 /// number.
 fn build_accounts_json(w: &World, reader: Reader, include_closed: bool) -> Value {
@@ -287,6 +292,18 @@ fn build_coop_json(w: &World, actor: ObjId, enrolment: &Enrolment) -> Value {
         "ended_utc": enrolment.ended_at,
     });
     merged(coop, port_of_entry(w, Some(&enrolment.entry)))
+}
+
+/// The `coop` section.
+fn build_coop_section(w: &World, store: &TacsimStore, actor: ObjId) -> Value {
+    // The reader's own enrolment, or that the account's books do not read, which `+coop` says
+    // too. Never another character's enrolment on the account.
+    let own = store.enrolment_of(actor);
+    match (own, account_books(w, actor, own)) {
+        (Some(enrolment), _) => build_coop_json(w, actor, enrolment),
+        (None, Books::Unreadable) => json!({ "record_unreadable": true }),
+        (None, Books::Absent | Books::Present(_)) => Value::Null,
+    }
 }
 
 /// An account number, when `actor` may view the account; `@obligation/list` prints "an account"
@@ -724,22 +741,11 @@ fn build_port_finance_frame(w: &World, reader: Reader, params: &PortFinanceParam
     frame.put("history_window_periods", json!(HISTORY_PERIODS));
     frame.put("history_period_ic_secs", json!(PERIOD_IC_SECS));
 
-    frame.section("credit", || {
-        json!(own_account(w, actor).map(|account| build_account_json(w, actor, account)))
-    });
+    frame.section("credit", || build_credit_section(w, actor));
     frame.section("accounts", || {
         build_accounts_json(w, reader, params.include_closed_accounts.unwrap_or(false))
     });
-    frame.section("coop", || {
-        // The reader's own enrolment, or that the account's books do not read, which `+coop` says
-        // too. Never another character's enrolment on the account.
-        let own = store.enrolment_of(actor);
-        match (own, account_books(w, actor, own)) {
-            (Some(enrolment), _) => build_coop_json(w, actor, enrolment),
-            (None, Books::Unreadable) => json!({ "record_unreadable": true }),
-            (None, Books::Absent | Books::Present(_)) => Value::Null,
-        }
-    });
+    frame.section("coop", || build_coop_section(w, store, actor));
     frame.section("obligations", || build_obligations_json(w, reader));
     frame.section("contracts", || {
         build_contracts_json(

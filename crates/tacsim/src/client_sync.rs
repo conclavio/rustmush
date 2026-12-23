@@ -2245,6 +2245,40 @@ fn build_ship_json(
     }))
 }
 
+/// The `market_bulletins` section: the daily bulletin, which marks the port the reader stands in.
+fn build_bulletins_section(w: &World, venue_word: Option<&str>) -> Value {
+    json!(crate::port::bulletin::project_bulletin_json(w, venue_word))
+}
+
+/// The `locker` section: the reader's locker at the port they stand in.
+fn build_locker_section(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    venue: Option<&mush_market::MarketId>,
+) -> Value {
+    json!(
+        ctx.zip(venue)
+            .and_then(|(c, v)| locker_stowage_json(c, w, store, actor, v))
+    )
+}
+
+/// The `berth` section: the ships at the berths, for a reader in the port's gallery.
+fn build_berth_section(
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    actor_room: Option<ObjId>,
+) -> Value {
+    json!(actor_room.and_then(|room| berth_gallery_json(w, store, actor, room)))
+}
+
+/// The `simulator` section: the match, for a reader in the simulator center or a ship's own bay.
+fn build_simulator_section(w: &World, actor: ObjId, actor_room: Option<ObjId>) -> Value {
+    json!(actor_room.and_then(|room| simulator_lobby_json(w, actor, room)))
+}
+
 fn build_port_trade_frame(
     ctx: Option<&HookReadContext<'_>>,
     w: &World,
@@ -2291,22 +2325,17 @@ fn build_port_trade_frame(
     });
     let actor_room = w.get(actor).and_then(|o| o.location);
     frame.section("market_bulletins", || {
-        json!(crate::port::bulletin::project_bulletin_json(w, venue_word))
+        build_bulletins_section(w, venue_word)
     });
     frame.section("ship", || {
         json!(build_ship_json(ctx, w, store, actor, actor_room, venue))
     });
     frame.section("locker", || {
-        json!(
-            ctx.zip(venue)
-                .and_then(|(c, v)| locker_stowage_json(c, w, store, actor, v))
-        )
+        build_locker_section(ctx, w, store, actor, venue)
     });
-    frame.section("berth", || {
-        json!(actor_room.and_then(|room| berth_gallery_json(w, store, actor, room)))
-    });
+    frame.section("berth", || build_berth_section(w, store, actor, actor_room));
     frame.section("simulator", || {
-        json!(actor_room.and_then(|room| simulator_lobby_json(w, actor, room)))
+        build_simulator_section(w, actor, actor_room)
     });
     frame.finish()
 }
