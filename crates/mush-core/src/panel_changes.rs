@@ -19,6 +19,9 @@
 //!   for nothing.
 //! - **A mark for somebody who is not on does nothing,** so a writer need not look first.
 //!
+//! The header of an answer carries [`revision`] for each section in it, and [`started_utc`], both
+//! read from the world that the sections are read from.
+//!
 //! The counts belong to the character, whatever the number of their connections. A player whose
 //! link dropped is still on, so their counts go on, and the session keeps the newest frame for
 //! the resume. Every new connection brings a frame: it tells a second client where the counts
@@ -66,17 +69,31 @@ impl PanelSectionHandle {
         }
     }
 
-    /// The number of this section for `reader` now, which the next frame will carry: 0 when
-    /// nothing changed since the count began, or when nobody counts for them.
+    /// [`revision`] of this section.
     #[must_use]
     pub fn revision(&self, w: &World, reader: ObjId) -> u64 {
-        w.panel_changes
-            .readers
-            .get(&reader)
-            .and_then(|counts| counts.revisions.get(&self.section))
-            .copied()
-            .unwrap_or(0)
+        revision(w, reader, &self.section)
     }
+}
+
+/// The number of `section` for `reader` now, which the next frame will carry: 0 when nothing
+/// changed since the count began, when nobody counts for them, and always for a section that no
+/// module registers.
+#[must_use]
+pub fn revision(w: &World, reader: ObjId, section: &str) -> u64 {
+    w.panel_changes
+        .readers
+        .get(&reader)
+        .and_then(|counts| counts.revisions.get(section))
+        .copied()
+        .unwrap_or(0)
+}
+
+/// When the count for `reader` began, as every frame says, or `None` when nobody counts for them.
+#[must_use]
+pub fn started_utc(w: &World, reader: ObjId) -> Option<i64> {
+    let counts = w.panel_changes.readers.get(&reader)?;
+    Some(counts.started_utc)
 }
 
 /// The counts of every player who is on. The [`World`] holds them, because a mark and a query
