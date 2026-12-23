@@ -3476,7 +3476,7 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(token))
                     {
                         GUIUtility.systemCopyBuffer = BuildCurrentPrBundleJson(slug, prTitle);
-                        StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. Provide PR token in Field C to submit to {PrBaseUrl}/api/content-studio/pr.";
+                        StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. It holds each edited file whole, in the studio's layout, so its diff is larger than the edit. Provide PR token in Field C to submit to {PrBaseUrl}/api/content-studio/pr.";
                         RefreshBanner();
                         return;
                     }
@@ -3660,9 +3660,7 @@ namespace TacSim.UI
                 ErrorMessage = string.Empty;
                 LastPrBranch = resp.Branch;
                 LastPrUrl = resp.PrUrl;
-                StatusMessage = !string.IsNullOrEmpty(resp.PrUrl)
-                    ? $"Opened PR on {resp.Branch}: {resp.PrUrl}"
-                    : $"Committed {resp.FilesChanged.Count} file(s) to branch {resp.Branch} ({resp.CommitSha}).";
+                StatusMessage = resp.Describe();
             }
         }
 

@@ -61,6 +61,21 @@ namespace TacSim.Tests
             Assert.IsTrue(prResp.Pushed);
             Assert.AreEqual("https://github.com/conclavio/rustmush/pull/9999", prResp.PrUrl);
             Assert.AreEqual(1, prResp.FilesChanged.Count);
+            Assert.That(prResp.Describe(), Does.StartWith("Opened PR on content-studio/dray-mk2"));
+
+            // 53a, B-225: a push whose pull request could not be opened is neither a success nor a failure.
+            var pushedOnly = ContentPrResponse.Parse(JsonNode.Parse(@"{
+                ""ok"": true,
+                ""branch"": ""content-studio/dray-mk2-1a2b3c4d"",
+                ""files_changed"": [""crates/tacsim/content/units/dray.json""],
+                ""pushed"": true,
+                ""pr_url"": null,
+                ""pr_error"": ""gh pr create timed out after 60s"",
+                ""next_command"": ""gh pr create --base 'main'"",
+                ""notes"": [""`crates/tacsim/content/units/dray.json` is written whole""]
+            }"));
+            foreach (string part in new[] { "Pushed 1 file(s)", "timed out after 60s", "Next: gh pr create", "is written whole" })
+                Assert.That(pushedOnly.Describe(), Does.Contain(part));
 
             var status = ContentRepoStatus.Parse(JsonNode.Parse(@"{
                 ""enabled"": true,
@@ -198,16 +213,17 @@ namespace TacSim.Tests
                 unitPackBaseline: unitPack,
                 lookBaseline: null,
                 out string regSnippet);
-            Assert.AreEqual("unit-line-tank-mk2", pairedReq.Str("branch_slug"));
+            Assert.AreEqual("unit-design-line-tank-mk2", pairedReq.Str("branch_slug"));
             Assert.AreEqual(true, pairedReq.Bool("dry_run"));
             Assert.AreEqual(2, pairedReq["files"].Count);
-            Assert.AreEqual("crates/tacsim/content/units/line_tank_mk2.json", pairedReq["files"][0].Str("path"));
-            Assert.AreEqual("crates/mush-pixel/looks/line_tank_mk2.json", pairedReq["files"][1].Str("path"));
+            // 53a, B-163: the file name says "design", so it is never a shipped unit's or look's.
+            Assert.AreEqual("crates/tacsim/content/units/design_line_tank_mk2.json", pairedReq["files"][0].Str("path"));
+            Assert.AreEqual("crates/mush-pixel/looks/design_line_tank_mk2.json", pairedReq["files"][1].Str("path"));
             // The server refuses a file that is on the base branch and has no baseline.
             Assert.AreEqual(pairedReq["files"][0].Str("content"), pairedReq["files"][0].Str("baseline_content"));
             Assert.IsFalse(pairedReq["files"][1].ContainsKey("baseline_content"));
             Assert.That(regSnippet, Does.Contain("tacsim.pack.line_tank_mk2"));
-            Assert.That(regSnippet, Does.Contain("units/line_tank_mk2.json"));
+            Assert.That(regSnippet, Does.Contain("units/design_line_tank_mk2.json"));
         }
 
         [Test]

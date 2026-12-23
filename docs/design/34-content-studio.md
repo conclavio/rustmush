@@ -94,6 +94,7 @@
 >   - An arena needs its ground. If this world does not have the ground pack yet, publish that first.
 > - **To change a house mind's envelope and its manifest,** publish the envelope first. Check then
 >   compares the manifest's digest with the text that a pull request writes for the stored envelope.
+>   Send both in one pull request, so that the envelope is written as that text.
 > - **A person keeps the quest service.** A quest pack gives it to the people of another pack that it
 >   names. A new text of such a person, published or applied, leaves it with them.
 > - **A pull request must hold together.** Both clients block it when a pin differs from the version of
