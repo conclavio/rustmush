@@ -101,6 +101,21 @@ describe("the bay desk", () => {
     }
   });
 
+  it("says that a dead order button on the top row comes from the last report, and how to read a new one (B-071)", async () => {
+    const quote = "  Condition: operational.\n  rearm cannon (10 rounds, 10 ammo_he_105)   30.00cr  0h30\n  all                                    30.00cr  0h30";
+    const { app } = await openDesk(["Phoenix (#77) stands in a workshop.\n  Condition: operational.\n  Nothing needs doing."]);
+    for (const name of ["Rearm Magazines", "Full Repair"]) {
+      expect(button(name).disabled, name).toBe(true);
+      expect(button(name).title, name).toContain("in the last bay report. Read Bay & Magazines again.");
+    }
+    app.tacsim.bayReportLines = [`Phoenix (#77) stands in a workshop.\n${quote}`];
+    flushSync();
+    for (const name of ["Rearm Magazines", "Full Repair"]) {
+      expect(button(name).disabled, name).toBe(false);
+      expect(button(name).title, name).not.toContain("last bay report");
+    }
+  });
+
   it("shows the hull that was asked for, and a workshop's buttons only in a workshop (B-058, B-059)", async () => {
     const doll = "  Condition: operational.\n    hull                         intact       100/100\n      cannon                     intact\n  Your right: title (everything).";
     const { app } = await openDesk([`Phoenix (#77) stands in a workshop.\n${doll}`]);

@@ -286,6 +286,20 @@ namespace TacSim.Tests
             foreach (string label in new[] { "CANCEL BAY", "STOW", "ARMOR", "FULL SVC" }) Assert.IsNotNull(Find(report, label), label);
         }
 
+        [Test]
+        public void ADeadOrderOnTheTopRow_SaysThatTheLastReportHasNone_AndHowToReadANewOne()
+        {
+            var hud = Hud();
+            hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { Stands("Phoenix", 88, Workshop), "  Condition: operational.", "  Nothing needs doing." });
+            var desk = hud.EconomyPanels.IndustryTabBody;
+            desk.GetComponentsInChildren<InputField>(true).Single(i => i.name == "Input_Ship").text = "#88";
+            foreach (string label in new[] { "Rearm Magazines", "Full Repair" })
+            {
+                Find(desk, label).onClick.Invoke();
+                Assert.IsTrue(desk.GetComponentsInChildren<Text>(true).Any(t => t.text.Contains("to order for #88 in the last bay report. Read Bay Status again.")), label);
+            }
+        }
+
         private static TacSimTradeAndShipState Ship(string hullId, string unit, string cls, params string[] hold)
         {
             string items = string.Join(",", hold.Select(good => $@"{{ ""good"": ""{good}"", ""label"": ""{good}"", ""qty"": 1, ""unit"": ""each"" }}"));

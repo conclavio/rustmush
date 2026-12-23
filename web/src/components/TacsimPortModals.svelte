@@ -7001,6 +7001,7 @@
                 type="button"
                 class="ghost sm"
                 disabled={!rearmMagazines}
+                title={rearmMagazines ? "Order every reload" : "No reload to order in the last bay report. Read Bay & Magazines again."}
                 onclick={() => rearmMagazines && onCmd(rearmMagazines)}
               >
                 Rearm Magazines
@@ -7009,7 +7010,11 @@
                 type="button"
                 class="ghost sm"
                 disabled={!fullRepair.command}
-                title={fullRepair.leftOut ? `Leaves out ${fullRepair.leftOut}` : "Order all the work"}
+                title={fullRepair.leftOut
+                  ? `Leaves out ${fullRepair.leftOut}`
+                  : fullRepair.command
+                    ? "Order all the work"
+                    : "No work to order in the last bay report. Read Bay & Magazines again."}
                 onclick={() => fullRepair.command && onCmd(fullRepair.command)}
               >
                 Full Repair
