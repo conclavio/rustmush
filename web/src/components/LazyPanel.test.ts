@@ -15,6 +15,7 @@ const line = [{ text: "the desk", cls: "", css: "", cmd: null }];
 const props = { line, onCmd: () => {} };
 const desk = () => screen.queryByText("the desk");
 const NOT_FETCHED = new TypeError("Failed to fetch dynamically imported module");
+const DROPS = "A reload drops what you typed and did not send or save.";
 
 /** The page's own script, and the page that the server sends now. */
 function serve(own: string, now: string): void {
@@ -58,6 +59,7 @@ describe("a panel in its place on the screen", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("could not fetch the desk panel");
+    expect(alert.textContent).toContain(DROPS);
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     const again = document.querySelector<HTMLLinkElement>('link[href="/assets/Panel-A.css"]')!;
@@ -76,6 +78,7 @@ describe("a panel in its place on the screen", () => {
     render(LazyPanel, { props: { name: "the desk panel", load, props } });
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Reload the page to open the desk panel.");
+    expect(alert.textContent).toContain(DROPS);
     expect(screen.queryByRole("button", { name: "Try again" }), "it cannot help").toBeNull();
     expect(screen.getByRole("button", { name: "Reload the page" })).toBeTruthy();
   });

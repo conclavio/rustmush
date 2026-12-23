@@ -55,6 +55,7 @@
       {:else}
         The page could not fetch {name}. Check the connection and try again. If it still fails, reload the page.
       {/if}
+      A reload drops what you typed and did not send or save.
     </p>
     <div class="lazy-row">
       {#if !outdated}<button type="button" onclick={retry}>Try again</button>{/if}
