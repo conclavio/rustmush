@@ -60,7 +60,8 @@ describe("space-fit-audit", () => {
     const rep = analyzeSpaceFit(def);
     expect(rep.screenRating).toBe("hauler");
     expect(rep.screenCapacity).toBe(1.0);
-    expect(rep.pdcBurstEnduranceS).toBe(40);
+    // B-390: two rotaries of 2,000 rounds, each a burst of 50 every 0.5 s from its own magazine.
+    expect(rep.pdcBurstEnduranceS).toBe(20);
     expect(rep.rcsBalanced).toBe(false);
     expect(rep.findings.some((f) => f.code === "RCS_DAMPING_UNBALANCED")).toBe(true);
 

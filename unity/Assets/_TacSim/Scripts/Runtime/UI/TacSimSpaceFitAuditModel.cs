@@ -122,9 +122,10 @@ namespace TacSim.UI
             var mounts = def["mounts"].AsArray();
             rep.MountCount = mounts != null ? mounts.Count : 0;
 
-            int totalPdc = 0;
             int totalTorp = 0;
-            int totalSpinal = 0;
+            // Every mount fires from its own magazine, so the first one to run dry sets the time.
+            int? pdcEnduranceS = null;
+            int? spinalEnduranceS = null;
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
             int errors = 0;
             int warnings = 0;
@@ -151,7 +152,11 @@ namespace TacSim.UI
                     rep.Findings.AddRange(slotFaults);
                     bool emptyMagazine = m["magazine"].IsNumber && m["magazine"].AsDouble() == 0.0;
 
-                    string family = TacSimGunCatalogModel.MountRow(mRef, guns)?.Family;
+                    var row = TacSimGunCatalogModel.MountRow(mRef, guns);
+                    string family = row?.Family;
+                    int firesForS = row != null && row.BurstRounds > 0.0
+                        ? (int)Math.Round(Math.Floor(Math.Max(0, mag) / row.BurstRounds) * row.CycleMs / 1000.0, MidpointRounding.AwayFromZero)
+                        : 0;
                     if (family == "laser")
                     {
                         if (mode == "defence") rep.DefenseLasers++;
@@ -160,7 +165,7 @@ namespace TacSim.UI
                     else if (family == "point_defence")
                     {
                         rep.RotaryPds++;
-                        totalPdc += Math.Max(0, mag);
+                        pdcEnduranceS = Math.Min(pdcEnduranceS ?? firesForS, firesForS);
                         if (emptyMagazine)
                         {
                             warnings++;
@@ -185,7 +190,7 @@ namespace TacSim.UI
                     else if (family == "spinal")
                     {
                         rep.SpinalGuns++;
-                        totalSpinal += Math.Max(0, mag);
+                        spinalEnduranceS = Math.Min(spinalEnduranceS ?? firesForS, firesForS);
                         if (emptyMagazine)
                         {
                             warnings++;
@@ -232,9 +237,9 @@ namespace TacSim.UI
                 rep.Findings.Add(new StudioSpaceFitFinding { Severity = "warning", Code = "RCS_DAMPING_UNBALANCED", Message = $"RCS damping ({rep.TransDampPct}%/{rep.AttitudeDampPct}%/{rep.RollDampPct}%) outside 35-75% band." });
             }
 
-            rep.PdcBurstEnduranceS = (int)Math.Round((totalPdc / 50.0) * 0.5, MidpointRounding.AwayFromZero);
+            rep.PdcBurstEnduranceS = pdcEnduranceS ?? 0;
             rep.TorpedoSalvos = totalTorp / 2;
-            rep.SpinalEnduranceS = totalSpinal * 6;
+            rep.SpinalEnduranceS = spinalEnduranceS ?? 0;
             rep.ReadinessScore = Math.Max(0, 100 - errors * 20 - warnings * 10);
             return rep;
         }

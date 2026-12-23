@@ -42,6 +42,12 @@ namespace TacSim.Tests
             Assert.AreEqual("hauler", rep.ScreenRating);
             Assert.AreEqual(1.0, rep.ScreenCapacity, 0.01);
             Assert.IsFalse(rep.RcsBalanced);
+            // B-390: two rotaries of 2,000 rounds, each a burst of 50 every 0.5 s from its own magazine.
+            Assert.AreEqual(20, rep.PdcBurstEnduranceS);
+            var corvette = TacSimSpaceFitAuditModel.Analyze(
+                TacSimStationTestGround.Shipped("space/fits.json")["entries"]["tacsim.space_fit.corvette"]["def"]);
+            Assert.AreEqual(30, corvette.PdcBurstEnduranceS);
+            Assert.AreEqual(144, corvette.SpinalEnduranceS);
 
             var balanced = TacSimSpaceFitAuditModel.BalanceRcsDamping(doc, "tacsim.space_fit.dray");
             var flipped = TacSimSpaceFitAuditModel.FlipDualModeLaserPosture(balanced, "tacsim.space_fit.dray", "defence");
