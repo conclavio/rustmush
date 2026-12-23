@@ -71,6 +71,7 @@
         "remaining_term_ic_secs": 10000,
         "repossessed": false,
         "slot": 1,
+        "standing": "lease",
         "status": "active",
         "telemetry": {
           "act": null,
@@ -124,9 +125,69 @@
         "tv_name": "OWP-TV-01",
         "wreck_aboard_ic": null,
         "written_off": false
+      },
+      {
+        "deposit_minor": null,
+        "deposit_text": null,
+        "ended_at_ic": null,
+        "fee_minor": null,
+        "fee_text": null,
+        "hull_id": "#6",
+        "hull_name": "Brine Lark",
+        "lease_id": null,
+        "leased_at_ic": null,
+        "loans_issued": null,
+        "mark": "SYN-02",
+        "past_term": null,
+        "remaining_term_ic_secs": null,
+        "repossessed": null,
+        "slot": 1,
+        "standing": "title",
+        "status": null,
+        "telemetry": {
+          "act": null,
+          "plan": null,
+          "port_name": "Occator Rim",
+          "pose": {
+            "heading_mdeg": 90000,
+            "x_cm": 12500,
+            "y_cm": 24500
+          },
+          "recent_log": {
+            "rows": [
+              {
+                "at_ic": 1100,
+                "text": "a reading"
+              }
+            ],
+            "total": 1,
+            "truncated": false
+          },
+          "record_unreadable": false,
+          "run": {
+            "blind": false,
+            "cycle": 2,
+            "cycles": 6,
+            "due_ic": 3600,
+            "good": "metal_ore",
+            "ordinal": 4,
+            "pocket": "C117",
+            "remaining_ic_secs": 3600,
+            "stopping": false
+          },
+          "site": "occator_port",
+          "state": "out",
+          "waypoint_count": 0
+        },
+        "term_ends_ic": null,
+        "terms_paid": null,
+        "tv_id": "#7",
+        "tv_name": "SYN-02",
+        "wreck_aboard_ic": null,
+        "written_off": null
       }
     ],
-    "total": 1,
+    "total": 2,
     "truncated": false
   },
   "schema": {
