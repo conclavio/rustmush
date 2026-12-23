@@ -25,6 +25,7 @@
 #[cfg_attr(test, macro_use)]
 mod test_checks;
 
+pub mod billets;
 pub mod boot;
 pub mod commands;
 pub mod crew_control;

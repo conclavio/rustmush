@@ -6,6 +6,7 @@ use std::sync::Arc;
 use mush_core::output::display_name;
 use std::collections::BTreeSet;
 
+use crate::billets::{Billet, Billets, billets_of};
 use crate::data::{
     CapacitySpec, DomainId, DomainStatus, HostAssignments, HostMounts, HostStations, MountId,
     MountSpec, PASSIVE_DRIVER, Pose, RECOVERY_LOG, RulesValue, SlotId, SpaceAnchor,
@@ -2159,81 +2160,54 @@ fn focus_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// on records **visited** (D-LBK-5) and disclosing nothing about a unit's
 /// location the viewer may not perceive.
 fn cmd_stations(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let actor = ctx.actor;
-    let focused = focused_station(ctx, actor);
-    let mut lines: Vec<String> = Vec::new();
-    let mut truncated = false;
-    {
-        let s = st(ctx);
-        // B3: iterate the actor's OWN seats via `seats_by_actor`, so the scan cost
-        // is bounded by their own billet count and the `MAX_BILLETS_LISTED` cap —
-        // never a walk of every unit's whole (uncapped) `seats` map to skip other
-        // actors' seats.
-        let own: Vec<(ObjId, StationId)> = s
-            .derived
-            .seats_by_actor
-            .get(&actor)
-            .map(|seats| seats.iter().cloned().collect())
-            .unwrap_or_default();
-        for (unit, station) in own {
-            if lines.len() >= MAX_BILLETS_LISTED {
-                truncated = true;
-                break;
-            }
-            let role = s
-                .stations
-                .get(&unit)
-                .and_then(|hs| hs.stations.get(&station))
-                .map_or_else(|| "?".to_string(), |spec| spec.role.to_string());
-            let mark = if focused.as_ref() == Some(&(unit, station.clone())) {
-                " [FOCUSED]"
-            } else {
-                ""
-            };
-            // Name the unit (the crew member knows their own billet) but never its
-            // location. The number goes with it: from inside a cab or a bridge the
-            // unit's name matches nothing in the room, so `+focus` and `@station`
-            // find it by number alone (53a B-080).
-            lines.push(format!(
-                "  {} (#{}) — `{station}` ({role}){mark}",
-                display_name(ctx.w, unit),
-                unit.0
-            ));
-        }
+    let Billets { rows, total } = billets_of(ctx.w, ctx.actor);
+    if rows.is_empty() {
+        info(ctx, "You hold no billets.");
+        return Ok(());
     }
+    info(ctx, "Your billets:");
+    let shown = rows.len();
+    for billet in rows {
+        let line = billet_line(ctx.w, &billet);
+        info(ctx, line);
+    }
+    if shown < total {
+        info(
+            ctx,
+            format!("(only the first {MAX_BILLETS_LISTED} billets are shown.)"),
+        );
+    }
+    Ok(())
+}
+
+/// One row of `+stations`.
+fn billet_line(w: &mush_core::World, billet: &Billet) -> String {
+    let Billet { unit, station, .. } = billet;
     // ---- E7c11 independent verify fold, D8 ----
     // A live proxy seat is not one of the driver's OWN billets — it is keyed on
     // the NPC — so cut 11 rendered the driver's own list with `[FOCUSED]` on
     // nothing and the thing they were actually steering nowhere on it, while
     // `+focus` reported the seat and `@station/show` denied it. The seat is
-    // named here, with the represented NPC identified (T12). An actor with no
-    // proxy drive gets byte-identical output.
-    let seat_line = crate::focus::proxy_drive_of(ctx.w, ctx.actor).map(|drive| {
-        format!(
+    // named here, with the represented NPC identified (T12).
+    if let Some(npc) = billet.directs {
+        return format!(
             "  {} — `{}` (seat: you are directing {}) [FOCUSED]",
-            display_name(ctx.w, drive.unit),
-            drive.station,
-            display_name(ctx.w, drive.npc)
-        )
-    });
-    if lines.is_empty() && seat_line.is_none() {
-        info(ctx, "You hold no billets.");
-    } else {
-        info(ctx, "Your billets:");
-        for l in lines {
-            info(ctx, l);
-        }
-        if let Some(l) = seat_line {
-            info(ctx, l);
-        }
-        if truncated {
-            info(
-                ctx,
-                format!("(only the first {MAX_BILLETS_LISTED} billets are shown.)"),
-            );
-        }
+            display_name(w, *unit),
+            station,
+            display_name(w, npc)
+        );
     }
-    Ok(())
+    let role = billet.role.as_deref().unwrap_or("?");
+    let mark = if billet.focused { " [FOCUSED]" } else { "" };
+    // Name the unit (the crew member knows their own billet) but never its
+    // location. The number goes with it: from inside a cab or a bridge the
+    // unit's name matches nothing in the room, so `+focus` and `@station`
+    // find it by number alone (53a B-080).
+    format!(
+        "  {} (#{}) — `{station}` ({role}){mark}",
+        display_name(w, *unit),
+        unit.0
+    )
 }
 
 /// `@identity/audit <a>=<b>` — staff: do two characters share an account?

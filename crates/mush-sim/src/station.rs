@@ -235,7 +235,7 @@ pub fn vacate_station(
 /// `resolve_visible_unit` collapses the unit level; `station_handoff`'s
 /// `holds_billet` gate collapses the station level (an existing-but-not-held
 /// station and a non-existent one both refuse with this line to a non-holder).
-const NO_SUCH_STATION: &str = "No such station.";
+pub(crate) const NO_SUCH_STATION: &str = "No such station.";
 
 /// One declared station fallback — a bounded whole-document workflow record
 /// (family `sim.station_fallback`, a legacy-post-image exempt write). The
