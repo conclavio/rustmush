@@ -349,7 +349,7 @@ fn a_license_and_a_rig_are_told_to_their_own() {
     let (digger, _, tvs) = on_pad_as(&mut rig, "Digger", 302, "Salt Moth", 1);
     let _ = hints(&mut rig.tw);
     launched(&mut rig, digger, tvs[0]);
-    let told = hints(&mut rig.tw);
+    let mut told = hints(&mut rig.tw);
     assert!(told.contains_key(&digger), "{told:?}");
     for (who, numbers) in &told {
         let before = u64::from(*who == captain) * signed;
@@ -365,15 +365,13 @@ fn a_license_and_a_rig_are_told_to_their_own() {
         first(&frame, "/claims/stakes")["can_stake"].clone()
     };
     let _ = act_go(&mut rig, digger, "+tv/1/scan go");
-    let before = hints(&mut rig.tw).remove(&digger).unwrap_or_default();
+    told.extend(hints(&mut rig.tw));
+    let before = told[&digger].get("claims").copied();
     assert_eq!(can_stake(&mut rig), false);
     let _ = finish(&mut rig, tvs[0], digger);
     let told = hints(&mut rig.tw);
     assert_eq!(told.keys().copied().collect::<Vec<_>>(), [digger]);
-    assert!(
-        told[&digger].get("claims") > before.get("claims"),
-        "{told:?}"
-    );
+    assert!(told[&digger].get("claims").copied() > before, "{told:?}");
     assert_eq!(can_stake(&mut rig), true);
 
     // A posture is told to the lessee too, whoever set it: here the host's own pass, as it does for
