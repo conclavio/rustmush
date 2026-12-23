@@ -143,6 +143,54 @@ fn look_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
 }
 
+/// What `look <target>` lists inside a target that is no room: the contents of a **thing** that is not
+/// `OPAQUE` (a shop shelf), and an actor's carry only for whoever controls them.
+fn contents_in_view(
+    reg: &Registry,
+    w: &World,
+    looker: ObjId,
+    target: ObjId,
+    lens: crate::action_state::TypedStateLens<'_>,
+) -> Vec<ObjId> {
+    let Some(o) = w.get(target) else {
+        return Vec::new();
+    };
+    let shown = !o.contents.is_empty()
+        && !o.flags.contains(Flags::OPAQUE)
+        && (o.kind == ObjKind::Thing || perm::controls(w, looker, target));
+    if !shown {
+        return Vec::new();
+    }
+    let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
+    o.contents
+        .iter()
+        .copied()
+        .filter(|&c| {
+            w.get(c).is_some_and(|co| {
+                !co.flags.contains(Flags::GOING)
+                    && (!co.flags.contains(Flags::DARK)
+                        || see_hidden
+                        || perm::controls(w, looker, c))
+            }) && perceives_via(reg.hooks(HookPoint::Perceive), w, looker, c, lens)
+        })
+        .collect()
+}
+
+/// Whether `looker` finds `item` by looking at `holder`, a thing near them: `look <holder>` takes it and
+/// lists the item.
+pub(crate) fn look_shows(
+    reg: &Registry,
+    w: &World,
+    looker: ObjId,
+    holder: ObjId,
+    item: ObjId,
+    lens: crate::action_state::TypedStateLens<'_>,
+) -> bool {
+    is_nearby(w, looker, holder)
+        && look_target_visible(reg, w, looker, holder, false, lens)
+        && contents_in_view(reg, w, looker, holder, lens).contains(&item)
+}
+
 /// Show one object to a looker: rooms render as a full [`mush_proto::RoomView`];
 /// everything else shows its desc plus (for non-`OPAQUE` **things**)
 /// contents. An actor's carry is private — `look <player>` never lists
@@ -172,33 +220,13 @@ fn look_at(
                 .tagged(mush_proto::PLAYER_TEXT_TAG, desc),
         ),
     );
-    // Visible contents of things (a shop shelf); actors' carry only shows
-    // to whoever controls them.
-    let contents_visible = !o.contents.is_empty()
-        && !o.flags.contains(Flags::OPAQUE)
-        && (o.kind == ObjKind::Thing || perm::controls(w, looker, target));
-    if contents_visible {
-        let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
-        let visible_contents: Vec<ObjId> = o
-            .contents
-            .iter()
-            .copied()
-            .filter(|&c| {
-                w.get(c).is_some_and(|co| {
-                    !co.flags.contains(Flags::GOING)
-                        && (!co.flags.contains(Flags::DARK)
-                            || see_hidden
-                            || perm::controls(w, looker, c))
-                }) && perceives_via(reg.hooks(HookPoint::Perceive), w, looker, c, lens)
-            })
-            .collect();
-        if !visible_contents.is_empty() {
-            let mut text = RichText::plain("Contents:");
-            for c in visible_contents {
-                text = text.text(" ").span(name_span(w, c));
-            }
-            out.to_actor(looker, OutputEvent::Sys(text));
+    let contents = contents_in_view(reg, w, looker, target, lens);
+    if !contents.is_empty() {
+        let mut text = RichText::plain("Contents:");
+        for c in contents {
+            text = text.text(" ").span(name_span(w, c));
         }
+        out.to_actor(looker, OutputEvent::Sys(text));
     }
 }
 
