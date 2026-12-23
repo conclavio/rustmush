@@ -139,7 +139,6 @@ namespace TacSim.UI
             "invalid_room_marker",
             "duplicate_room_marker",
             "empty_exit_names",
-            "dangling_exit",
             "self_loop_exit",
             "cross_deck_missing_portal_at",
             "non_touching_missing_portal_distance",
@@ -826,7 +825,9 @@ namespace TacSim.UI
                 if (def == null || !def.IsObject) continue;
                 var defObj = def.AsObject();
 
-                if (string.Equals(ex.From, ex.To, StringComparison.Ordinal))
+                string from = TacSimStationAtlasRules.LocalEntryRef(ex.From, bp1.PackId);
+                string to = TacSimStationAtlasRules.LocalEntryRef(ex.To, bp1.PackId);
+                if (string.Equals(from, to, StringComparison.Ordinal))
                 {
                     entriesObj.Remove(ex.Id);
                     fixedCount++;
@@ -840,57 +841,17 @@ namespace TacSim.UI
                     if (trimmed.Length > 0) validNames.Add(trimmed);
                 }
 
-                if (string.Equals(ex.From, "limbo", StringComparison.Ordinal))
-                {
-                    if (!roomById.ContainsKey(ex.To))
-                    {
-                        entriesObj.Remove(ex.Id);
-                        fixedCount++;
-                        continue;
-                    }
-                    if (validNames.Count == 0 || ex.Names.Count > 2)
-                    {
-                        var nArr = JsonNode.NewArray();
-                        if (validNames.Count == 0) { nArr.AsArray().Add(JsonNode.FromString("enter")); nArr.AsArray().Add(JsonNode.FromString("out")); }
-                        else { for (int k = 0; k < Math.Min(2, validNames.Count); k++) nArr.AsArray().Add(JsonNode.FromString(validNames[k])); }
-                        defObj["names"] = nArr;
-                        fixedCount++;
-                    }
-                    continue;
-                }
-
-                bool hasFrom = roomById.ContainsKey(ex.From);
-                bool hasTo = roomById.ContainsKey(ex.To);
-                bool fromCross = !hasFrom && TacSimStationLayoutModel.IsCrossPackRoomRef(ex.From, bp1.PackId);
-                bool toCross = !hasTo && TacSimStationLayoutModel.IsCrossPackRoomRef(ex.To, bp1.PackId);
-                if ((fromCross && hasTo) || (toCross && hasFrom))
-                {
-                    if (validNames.Count == 0 || ex.Names.Count > 2)
-                    {
-                        var nArr = JsonNode.NewArray();
-                        if (validNames.Count == 0) { nArr.AsArray().Add(JsonNode.FromString("passage")); nArr.AsArray().Add(JsonNode.FromString("back")); }
-                        else { for (int k = 0; k < Math.Min(2, validNames.Count); k++) nArr.AsArray().Add(JsonNode.FromString(validNames[k])); }
-                        defObj["names"] = nArr;
-                        fixedCount++;
-                    }
-                    continue;
-                }
-
-                if (!hasFrom || !hasTo)
-                {
-                    entriesObj.Remove(ex.Id);
-                    fixedCount++;
-                    continue;
-                }
-
                 if (validNames.Count == 0 || ex.Names.Count > 2)
                 {
+                    if (validNames.Count == 0) validNames.AddRange(from == "limbo" ? new[] { "enter", "out" } : new[] { "passage", "back" });
                     var nArr = JsonNode.NewArray();
-                    if (validNames.Count == 0) { nArr.AsArray().Add(JsonNode.FromString("passage")); nArr.AsArray().Add(JsonNode.FromString("back")); }
-                    else { for (int k = 0; k < Math.Min(2, validNames.Count); k++) nArr.AsArray().Add(JsonNode.FromString(validNames[k])); }
+                    for (int k = 0; k < Math.Min(2, validNames.Count); k++) nArr.AsArray().Add(JsonNode.FromString(validNames[k]));
                     defObj["names"] = nArr;
                     fixedCount++;
                 }
+                // Limbo and the rooms of another pack have no geometry here. A room that is nowhere stays as it
+                // is written, for the author to mend: the finding `dangling_exit` names it.
+                if (!roomById.TryGetValue(from, out var rA) || !roomById.TryGetValue(to, out var rB)) continue;
 
                 if (openToRestricted.Contains(ex.Id))
                 {
@@ -898,8 +859,6 @@ namespace TacSim.UI
                     fixedCount++;
                 }
 
-                var rA = roomById[ex.From];
-                var rB = roomById[ex.To];
                 bool sameSurface = string.Equals(rA.StructureId, rB.StructureId, StringComparison.Ordinal) &&
                     rA.FloorIndex == rB.FloorIndex;
                 if (!ex.HasPortalAt)

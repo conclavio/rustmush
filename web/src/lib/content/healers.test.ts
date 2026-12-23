@@ -309,6 +309,11 @@ const LEFT_ALONE_BY_A_BUTTON: Array<[string, (doc: any) => void]> = [
   }],
   ["resources.json", (d) => { d.resources[0].code = "ALLOYS"; }],
   ["resources.json", (d) => { d.resources[0].code = d.resources[1].code; }],
+  ["atlas/neighborhood.ceres_freeport.json", (d) => { d.entries["exit.c05_c16"].def.to = "room.c16_authorty"; }],
+  ["atlas/neighborhood.ceres_freeport.json", (d) => { d.entries["exit.c05_c16"].def.to = "limbo"; }],
+  ["atlas/neighborhood.ceres_freeport.json", (d) => {
+    d.entries["exit.c05_c16"].def.to = "neighborhood.ceres_freeport.room.c16_authority";
+  }],
 ];
 /** The heals that put stock content or a mounted section in place of an unknown name. Heal All leaves them out. */
 const NAMES_STILL_REPLACED: Record<string, string[]> = {

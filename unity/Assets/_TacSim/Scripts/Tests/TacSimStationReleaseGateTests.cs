@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -71,10 +72,6 @@ namespace TacSim.Tests
                     ""exit.one_way"": {
                         ""kind"": ""exit"",
                         ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.overlap_shop"", ""names"": [""east""], ""portal"": { ""mode"": ""door"" } }
-                    },
-                    ""exit.dangling"": {
-                        ""kind"": ""exit"",
-                        ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.ghost_chamber"", ""names"": [""north"", ""south""], ""portal"": { ""mode"": ""door"" } }
                     },
                     ""exit.self_loop"": {
                         ""kind"": ""exit"",
@@ -206,6 +203,30 @@ namespace TacSim.Tests
             {
                 Object.DestroyImmediate(host);
             }
+        }
+
+        [Test]
+        public void B380_TheHealerKeepsAnExitToLimboOneWithThePacksOwnPrefixAndOneToARoomThatIsNotThere()
+        {
+            var doc = MakeBrokenStationDoc();
+            doc["entries"]["room.overlap_shop"]["def"]["footprint"] = JsonNode.Parse("{ \"rect\": [[40, 15], [70, 40]] }");
+            var kept = new Dictionary<string, string>
+            {
+                ["exit.limbo"] = "limbo",
+                ["exit.prefixed"] = "neighborhood.broken_freeport.room.overlap_shop",
+                ["exit.dangling"] = "room.ghost_chamber",
+            };
+            foreach (var kv in kept)
+                doc["entries"][kv.Key] = JsonNode.Parse($@"{{""kind"":""exit"",""def"":{{""from"":""room.arrivals"",""to"":""{kv.Value}"",""names"":[""{kv.Key}"",""back""],""portal"":{{""mode"":""door""}}}}}}");
+            List<string> Dangling(JsonNode d) =>
+                TacSimStationLayoutModel.Validate(TacSimStationLayoutModel.ParseBlueprint(d)).FindAll(i => i.Code == "dangling_exit").ConvertAll(i => i.FocusId);
+            CollectionAssert.AreEqual(new[] { "exit.dangling" }, Dangling(doc));
+
+            var healed = TacSimStationReleaseGateModel.HealStationFull(doc, MakeBrokenPortCatalog());
+            foreach (var kv in kept)
+                Assert.AreEqual(kv.Value, healed.Doc["entries"][kv.Key]["def"].Str("to", string.Empty), kv.Key);
+            CollectionAssert.AreEqual(new[] { "exit.dangling" }, Dangling(healed.Doc));
+            Assert.AreEqual(0, healed.ReportAfter.AutoFixableCount);
         }
     }
 }

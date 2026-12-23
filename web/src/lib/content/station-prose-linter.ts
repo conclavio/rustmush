@@ -276,6 +276,8 @@ export const VALID_REGION_SURFACES = [
   "water_deep",
   "woods_light",
   "woods_heavy",
+  "wall",
+  "door",
   "void",
 ] as const;
 

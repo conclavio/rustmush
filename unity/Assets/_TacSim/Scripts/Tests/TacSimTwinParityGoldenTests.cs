@@ -6451,7 +6451,7 @@ namespace TacSim.Tests
                             }
                         },
                         ""exit.one_way"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.overlap_shop"", ""names"": [""east""], ""portal"": { ""mode"": ""door"" } } },
-                        ""exit.dangling"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.ghost_chamber"", ""names"": [""north"", ""south""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.other_loop"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.overlap_shop"", ""to"": ""room.overlap_shop"", ""names"": [""north"", ""south""], ""portal"": { ""mode"": ""door"" } } },
                         ""exit.self_loop"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.arrivals"", ""names"": [""spin""], ""portal"": { ""mode"": ""door"" } } },
                         ""item.dangling_kiosk"": { ""kind"": ""item"", ""def"": { ""name"": ""Customs Kiosk"", ""desc"": ""A brass-framed customs manifold."", ""room"": ""room.ghost_chamber"" } }
                     }
