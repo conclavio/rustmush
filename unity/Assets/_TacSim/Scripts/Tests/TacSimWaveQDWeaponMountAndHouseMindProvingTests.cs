@@ -41,9 +41,8 @@ namespace TacSim.Tests
         {
             var mounts = TacSimEconomyParsers.BuildGroundWeaponMountCraftAdvisor(BuildWaveQDTradeFixture(500000L));
             Assert.AreEqual(5, mounts.Rows.Count);
-            Assert.AreEqual("mount_mg", mounts.BestProfitPerWuRecipeId);
-            Assert.AreEqual("mount_laser", mounts.HighestBatchNetRecipeId);
-            Assert.AreEqual("works_profit_ready", mounts.Status);
+            Assert.AreEqual("mount_mg", mounts.TopPerWuRecipeId);
+            Assert.AreEqual("mount_laser", mounts.TopBatchRecipeId);
             Assert.AreEqual(20, mounts.BeamArmorMultiplierPct);
             Assert.AreEqual(100, mounts.BeamInternalMultiplierPct);
             Assert.AreEqual(20, mounts.LaserHeatPerShot);
@@ -52,15 +51,16 @@ namespace TacSim.Tests
             var mg = mounts.Rows.Find(r => r.RecipeId == "mount_mg");
             Assert.IsNotNull(mg);
             Assert.AreEqual(40000L, mg.BomCostMinor);
-            Assert.AreEqual(1500000L, mg.BatchBuybackMinor);
-            Assert.AreEqual(1460000L, mg.BatchNetProfitMinor);
-            Assert.AreEqual(60833L, mg.ProfitPerWuMinor);
+            Assert.AreEqual(4, mg.SellableQty); // the port buys 4 of the 10
+            Assert.AreEqual(600000L, mg.BatchBuybackMinor);
+            Assert.AreEqual(560000L, mg.BatchOverInputsMinor);
+            Assert.AreEqual(23333L, mg.OverInputsPerWuMinor);
 
             var laser = mounts.Rows.Find(r => r.RecipeId == "mount_laser");
             Assert.IsNotNull(laser);
             Assert.AreEqual(250000L, laser.BomCostMinor);
             Assert.AreEqual(2160000L, laser.BatchBuybackMinor);
-            Assert.AreEqual(1910000L, laser.BatchNetProfitMinor);
+            Assert.AreEqual(1910000L, laser.BatchOverInputsMinor);
 
             Assert.AreEqual("+works/quote mount_mg", mounts.QuoteTopMarginCommand);
             Assert.AreEqual("+works/quote mount_laser", mounts.QuoteLaserMountCommand);
@@ -84,7 +84,6 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestGroundWeaponMountCraft);
-                Assert.AreEqual("works_profit_ready", panels.LatestGroundWeaponMountCraft.Status);
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("weapon_mount_top", string.Empty));

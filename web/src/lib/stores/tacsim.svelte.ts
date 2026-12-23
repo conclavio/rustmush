@@ -98,6 +98,7 @@ import {
   emptyPortTradeSnapshot,
   formatOneClickAtomicBuyCommand,
   formatOneClickSellCommand,
+  isPartGood,
   parseGoodsJson,
   PORT_TRADE_FEED,
   resolvePendingQuoteFromFeed,
@@ -787,7 +788,8 @@ export class TacsimPortStore {
   #packDrainTimer: ReturnType<typeof setTimeout> | null = null;
   #packRetryTimer: ReturnType<typeof setTimeout> | null = null;
   #pendingQuote: PendingQuoteLatch | null = null;
-  #awaitingAppendTradePage = false;
+  /** The highest listing id that a further market page was asked after. Such a page holds only lower ids. */
+  #tradePageAskedAfter = 0;
   #hasHydratedTrade = false;
   #deltaCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   #voidOfferTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1005,7 +1007,7 @@ export class TacsimPortStore {
     this.#lastVoyageDestination = null;
     this.#activeSessionScopeKey = null;
     this.#pendingQuote = null;
-    this.#awaitingAppendTradePage = false;
+    this.#tradePageAskedAfter = 0;
     this.#pendingSysQueries.clear();
     this.#recentQuerySentAtMs.clear();
     this.#mailReadState = "idle";
@@ -1953,8 +1955,6 @@ export class TacsimPortStore {
   }
 
   observePortTrade(data: unknown): void {
-    const append = this.#awaitingAppendTradePage;
-    this.#awaitingAppendTradePage = false;
     const prevTrade = this.trade;
     const prevHullId = prevTrade.hullId;
     const prevDocked = prevTrade.hullDocked;
@@ -1962,7 +1962,12 @@ export class TacsimPortStore {
     if (prevTrade.voyage?.destination) {
       this.#lastVoyageDestination = prevTrade.voyage.destination;
     }
-    const updated = decodePortTradeFeed(data, this.goodsById, prevTrade, append);
+    const alone = decodePortTradeFeed(data, this.goodsById, prevTrade);
+    if (alone.venueId !== prevTrade.venueId) this.#tradePageAskedAfter = 0;
+    // The reply to a refresh may land before the further page. It begins at the newest listing, so its ids tell.
+    const after = this.#tradePageAskedAfter;
+    const append = after > 0 && [...alone.asks, ...alone.bids].every((r) => r.listingId < after);
+    const updated = append ? decodePortTradeFeed(data, this.goodsById, prevTrade, true) : alone;
     if (updated.voyage?.destination) {
       this.#lastVoyageDestination = updated.voyage.destination;
     }
@@ -2248,10 +2253,9 @@ export class TacsimPortStore {
   requestPortTrade(afterListingId?: number): void {
     if (this.#hooks.hasPanel(PORT_TRADE_FEED)) {
       if (afterListingId && afterListingId > 0) {
-        this.#awaitingAppendTradePage = true;
+        this.#tradePageAskedAfter = Math.max(this.#tradePageAskedAfter, afterListingId);
         this.#hooks.subscribePanel(PORT_TRADE_FEED, { after: afterListingId });
       } else {
-        this.#awaitingAppendTradePage = false;
         this.#hooks.subscribePanel(PORT_TRADE_FEED);
       }
     } else if (!this.fieldAndRigs.friendlyFireVoidPending) {
@@ -2733,7 +2737,9 @@ export class TacsimPortStore {
     sellAll = false,
     fromVaultId?: number | null,
   ): void {
-    const cmd = formatOneClickSellCommand(row.listingId, qty, sellAll, fromVaultId);
+    // Parts sell one at a time: the server refuses a count of them, and `=all` of two or more.
+    const part = isPartGood(row.goodId);
+    const cmd = formatOneClickSellCommand(row.listingId, part ? 1 : qty, sellAll && !part, fromVaultId);
     this.#pushModalLine(`> ${cmd}`);
     tacsimAudio.playMarketFillChime();
     this.#hooks.sendCommand(cmd);

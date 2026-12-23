@@ -719,8 +719,7 @@ pub(crate) async fn submit_content_pr(
         return refusal.into_response();
     }
     for ((file, norm_path), base) in req.files.iter().zip(&paths).zip(&base_texts) {
-        let text = base_copy(file, base, &req.files, &base_texts).unwrap_or(&file.content);
-        if let Err(msg) = verify_staged_pack(norm_path, text) {
+        if let Some(msg) = pack_refusal(norm_path, file, base, &req.files, &base_texts) {
             return err_json(StatusCode::BAD_REQUEST, &msg);
         }
     }
@@ -1129,6 +1128,39 @@ fn kept_from(file: &BaselinedPrFile, files: &[BaselinedPrFile]) -> Option<usize>
     files.iter().position(|edited| {
         edited.baseline_hash().as_ref() == Some(&hash)
             || edited.baseline_text().and_then(client_reading).as_ref() == Some(&sent)
+    })
+}
+
+/// Why a pack cannot go into a pull request as it was sent. `/pr` and preflight both ask this first,
+/// and then check the pins.
+fn pack_refusal(
+    norm_path: &str,
+    file: &BaselinedPrFile,
+    base: &BaseText,
+    files: &[BaselinedPrFile],
+    base_texts: &[BaseText],
+) -> Option<String> {
+    let copy = base_copy(file, base, files, base_texts);
+    let text = copy.unwrap_or(&file.content);
+    if let Err(msg) = verify_staged_pack(norm_path, text) {
+        // Check cannot sign an old version again.
+        return Some(if copy.is_none() && kept_from(file, files).is_some() {
+            format!(
+                "`{norm_path}`: the base branch no longer has this old version, so its exact text cannot be copied. Leave the kept copy out, or restore the file from the history."
+            )
+        } else {
+            msg
+        });
+    }
+    // A world that holds the newer version refuses the older one, and the newer text would be lost.
+    let read = |text: &str| serde_json::from_str(text).ok().as_ref().and_then(pack_pins);
+    let held = read(base.as_ref().ok()?.as_deref()?)?;
+    let sent = read(text)?;
+    (sent.id == held.id && sent.version < held.version).then(|| {
+        format!(
+            "`{norm_path}`: Version {} of {} is older than the base branch's version {}. Go on from the base branch's text, or raise the version above it and sign with Check.",
+            sent.version, sent.id, held.version
+        )
     })
 }
 
@@ -1799,6 +1831,25 @@ pub(crate) async fn preflight_content_pr(
         has_errors |= invalid;
         reports.push(rep);
     }
+    for (idx, (file, base)) in req.files.iter().zip(&base_texts).enumerate() {
+        let drifted = |at: usize| {
+            reports
+                .get(at)
+                .is_some_and(|rep| rep.status == "upstream_drift")
+        };
+        let refused = reports.get(idx).is_none_or(|rep| rep.status == "invalid");
+        if refused || drifted(idx) || kept_from(file, &req.files).is_some_and(drifted) {
+            continue;
+        }
+        if let Some(rep) = reports.get_mut(idx)
+            && let Some(msg) = pack_refusal(&rep.path, file, base, &req.files, &base_texts)
+        {
+            has_errors = true;
+            "invalid".clone_into(&mut rep.status);
+            rep.detail = msg;
+        }
+    }
+
     let submitted = reports
         .iter()
         .zip(&req.files)
@@ -1814,26 +1865,6 @@ pub(crate) async fn preflight_content_pr(
             has_errors = true;
             report.status = "invalid".to_owned();
             report.detail.clone_from(detail);
-        }
-    }
-
-    for (idx, (file, base)) in req.files.iter().zip(&base_texts).enumerate() {
-        let drifted = |at: usize| {
-            reports
-                .get(at)
-                .is_some_and(|rep| rep.status == "upstream_drift")
-        };
-        let refused = reports.get(idx).is_none_or(|rep| rep.status == "invalid");
-        if refused || drifted(idx) || kept_from(file, &req.files).is_some_and(drifted) {
-            continue;
-        }
-        let text = base_copy(file, base, &req.files, &base_texts).unwrap_or(&file.content);
-        if let Some(rep) = reports.get_mut(idx)
-            && let Err(msg) = verify_staged_pack(&rep.path, text)
-        {
-            has_errors = true;
-            "invalid".clone_into(&mut rep.status);
-            rep.detail = msg;
         }
     }
 
@@ -1872,7 +1903,12 @@ mod tests {
         let opened = open_pull_request(git(&["--version"]), REMOTE_CMD_TIMEOUT).await;
         assert!(opened.is_ok_and(|url| url.starts_with("git version")));
         for (cmd, limit, reason) in [
-            (git(&["--version"]), Duration::ZERO, "timed out"),
+            (
+                // A quick command may be over before the limit is looked at.
+                git(&["-c", "alias.wait=!sleep 5", "wait"]),
+                Duration::ZERO,
+                "timed out",
+            ),
             (
                 git(&["no-such-command"]),
                 REMOTE_CMD_TIMEOUT,

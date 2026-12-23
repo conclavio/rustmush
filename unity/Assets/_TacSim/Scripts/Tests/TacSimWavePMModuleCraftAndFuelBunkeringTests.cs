@@ -33,8 +33,8 @@ namespace TacSim.Tests
                     ""cadence"": ""daily"",
                     ""by_good"": {
                         ""propellant"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 4000, ""ask_qty"": 500, ""best_bid_minor"": 3600, ""bid_qty"": 200, ""is_current_port"": false },
-                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 6000, ""ask_qty"": 100, ""best_bid_minor"": 5000, ""bid_qty"": 100, ""is_current_port"": true }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 4000, ""best_ask_qty"": 500, ""best_bid_minor"": 3600, ""best_bid_qty"": 200, ""is_current_port"": false },
+                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 6000, ""best_ask_qty"": 100, ""best_bid_minor"": 5000, ""best_bid_qty"": 100, ""is_current_port"": true }
                         ]
                     }
                 },
@@ -70,7 +70,7 @@ namespace TacSim.Tests
             var mods = TacSimEconomyParsers.BuildModuleCraftVsBuyAdvisor(trade);
 
             Assert.AreEqual(16, mods.Rows.Count);
-            Assert.AreEqual("craft_ready", mods.Status);
+            Assert.AreEqual("inputs_ready", mods.Status);
             Assert.IsNotNull(mods.TopCraftableNow);
             Assert.AreEqual("mount_mg", mods.TopCraftableNow.RecipeId);
             Assert.AreEqual(5, mods.TopCraftableNow.StowedCraftableBatches);
@@ -110,7 +110,7 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestModuleCraftVsBuy);
-                Assert.AreEqual("craft_ready", panels.LatestModuleCraftVsBuy.Status);
+                Assert.AreEqual("inputs_ready", panels.LatestModuleCraftVsBuy.Status);
                 Assert.IsNotNull(panels.LatestFuelBunkering);
                 Assert.AreEqual("buy_minimum_only", panels.LatestFuelBunkering.Verdict);
 

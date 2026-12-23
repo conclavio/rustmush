@@ -15,6 +15,7 @@ use mush_inventory::LotId;
 use mush_org::PrincipalId;
 use mush_tactics::UnitMutationOp;
 use mush_tactics::field_ops::ComponentCondition;
+use serde_json::json;
 use tacsim::port::HullRow;
 use tacsim::port::bay_work::{BayHull, BayHullState, OrderStatus, Right};
 use tacsim::surface::salvage::{ClaimSeam, SalvageCustody};
@@ -477,6 +478,15 @@ async fn b36a_3_a_custody_caps_the_owner_and_binds_the_berth() {
     // S, the salvor, berths her out of S's own bay and orders the repair; S neither strips nor
     // scraps.
     put(&mut rig, s, workshop, false);
+    // Their client shows her before they have done anything with her, and O's does not (B-489).
+    let block = |rig: &mut Rig, who| crate::support::bay_block(&mut rig.tw, who, hull, json!({}));
+    let seen = block(&mut rig, s).expect("the hull in their bay");
+    assert_eq!(seen["standing"], "salvor", "{seen}");
+    // Custody is not title: `+bay` tells S nothing of what else the bays did to her.
+    for kept in ["under_sale", "bale", "orders_total", "repaired_kg", "unit"] {
+        assert!(seen[kept].is_null(), "{kept}: {seen}");
+    }
+    assert!(block(&mut rig, o).is_none());
     let quote = run(&mut rig.tw, s, &format!("+bay #{}", hull.0));
     assert!(quote.contains("Your right: salvage custody"), "{quote}");
     let berthed = run(&mut rig.tw, s, &format!("+bay/berth #{}", hull.0));

@@ -610,7 +610,7 @@ fn crit14_over_32_unfunded_orders_never_bypass_deliver_and_truncated_scan_fails_
         }
     }
     // Open a clean facility #8 (not quarantined by the seeded running orders on #7)
-    // so `@wo/draft` reaches `active_work_orders` and fails closed on `orders_truncated`.
+    // so `@wo/draft` reaches `check_open_orders` and fails closed on `orders_truncated`.
     tw.modules_loaded(HashMap::new());
     ok(&mut tw, GOD, "@instrument/register gold=0");
     ok(&mut tw, GOD, "@account/system faucet=gold");

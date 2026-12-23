@@ -1901,25 +1901,30 @@ namespace TacSim.UI
                         var sp = grid.KeySpots[i];
                         Vector2 spUv = CellToUv(sp.CellX + 0.5f, sp.CellY + 0.5f);
                         if (spUv.x < 0f || spUv.x > 1f || spUv.y < 0f || spUv.y > 1f) continue;
-                        bool isHold = string.Equals(sp.Letter, grid.HoldSpotLetter, StringComparison.OrdinalIgnoreCase);
-                        Color32 spCol = isHold ? holdRingCol : new Color32(92, 224, 248, 255);
-                        Vector2 spPx = UvToPx(spUv);
-                        DrawFilledCircle(spPx, 2.5f, spCol);
-                        if (isHold && (isSpectator || st == null || !st.HasDynamicObjective))
-                        {
-                            float holdRadPx = Mathf.Clamp((grid.HoldRadiusCells * span / _arenaSpanCellsX) * MapTexSize, 6f, MapTexSize * 0.4f);
-                            DrawCircleOutline(spPx, holdRadPx, holdRingCol);
-                            LastArenaMinimapHasObjective = true;
-                            LastArenaMinimapHoldOwner = holdOwner;
-                        }
+                        DrawFilledCircle(UvToPx(spUv), 2.5f, new Color32(92, 224, 248, 255));
                     }
                 }
+            }
+
+            // The capture zone, in the color of who is in it
+            void DrawHoldZone(int cellX, int cellY, int radiusCells)
+            {
+                Vector2 objUv = CellToUv(cellX + 0.5f, cellY + 0.5f);
+                if (objUv.x < -0.1f || objUv.x > 1.1f || objUv.y < -0.1f || objUv.y > 1.1f) return;
+                Vector2 objPx = UvToPx(objUv);
+                float radPx = Mathf.Clamp((radiusCells * span / _arenaSpanCellsX) * MapTexSize, 7f, MapTexSize * 0.42f);
+                DrawCircleOutline(objPx, radPx, holdRingCol);
+                DrawFilledCircle(objPx, 2.5f, holdRingCol);
+                LastArenaMinimapHasObjective = true;
+                LastArenaMinimapHoldOwner = holdOwner;
             }
 
             if (isSpectator)
             {
                 var doc = _arena.ActiveReplayDoc;
                 var frame = _arena.LatestReplayFrame;
+                if (doc?.HoldSpot != null)
+                    DrawHoldZone(doc.HoldSpot.CellX, doc.HoldSpot.CellY, doc.HoldRadiusCells);
                 if (doc != null && frame != null)
                 {
                     int n = Mathf.Min(doc.Roster.Count, frame.Units.Length);
@@ -1980,20 +1985,8 @@ namespace TacSim.UI
                 Vector2 ownUv = new Vector2(Mathf.Clamp01(CellToUv(ownCellX, ownCellY).x), Mathf.Clamp01(CellToUv(ownCellX, ownCellY).y));
                 Vector2 ownPx = UvToPx(ownUv);
 
-                // Dynamic Hold Objective perimeter (faction-tinted)
                 if (st.HasDynamicObjective)
-                {
-                    Vector2 objUv = CellToUv(st.ObjectiveCellX + 0.5f, st.ObjectiveCellY + 0.5f);
-                    if (objUv.x >= -0.1f && objUv.x <= 1.1f && objUv.y >= -0.1f && objUv.y <= 1.1f)
-                    {
-                        Vector2 objPx = UvToPx(objUv);
-                        float radPx = Mathf.Clamp((st.ObjectiveRadiusCells * span / _arenaSpanCellsX) * MapTexSize, 7f, MapTexSize * 0.42f);
-                        DrawCircleOutline(objPx, radPx, holdRingCol);
-                        DrawFilledCircle(objPx, 2.5f, holdRingCol);
-                        LastArenaMinimapHasObjective = true;
-                        LastArenaMinimapHoldOwner = holdOwner;
-                    }
-                }
+                    DrawHoldZone(st.ObjectiveCellX, st.ObjectiveCellY, st.ObjectiveRadiusCells);
 
                 // Active Autopilot Drive Waypoint + Route Line
                 if (st.HasDriveWaypoint && !st.IsWreck && !st.Immobile && !arenaPowerNotOnline)

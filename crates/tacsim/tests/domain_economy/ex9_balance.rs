@@ -451,6 +451,16 @@ async fn ex9_the_running_cost_follows_the_work_and_an_insolvent_house_mothballs(
         own.contains(tacsim::port::works::MOTHBALLED),
         "a mothballed facility's house places no order of its own: {own}"
     );
+    // A client of theirs is told both (B-486): the works still takes the captain's own.
+    let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let frame = crate::support::pull_feed(&mut rig.tw, captain, feed, serde_json::json!({}));
+    let told = &frame["facilities"]["works"];
+    assert_eq!(told["may_order"], true, "{told}");
+    assert_eq!(told["may_order_for_operator"], false);
+    assert_eq!(
+        told["order_for_operator_blocked_text"],
+        tacsim::port::works::MOTHBALLED
+    );
     let quiet = into_next_day(&mut rig, 600);
     let r = row(&rig, STICKNEY, works);
     assert_eq!(r.day, quiet - 1, "the day just closed");

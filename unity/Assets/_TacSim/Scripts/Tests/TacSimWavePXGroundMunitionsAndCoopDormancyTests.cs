@@ -66,7 +66,7 @@ namespace TacSim.Tests
             Assert.AreEqual(1550000L, plan.HeavyTankFullLoadMarketMinor); // 6,000 + 500 + 9,000 = 15,500cr
             Assert.IsNotNull(plan.BestCraftAmmo);
             Assert.AreEqual(545000L, plan.BestCraftAmmo.BatchSavingsMinor); // 600k - 55k
-            Assert.AreEqual("works_craft_saves", plan.Status);
+            Assert.AreEqual("restock", plan.Status);
             Assert.AreEqual($"+works/quote {plan.BestCraftAmmo.WorksRecipeId}", plan.QuoteWorksCommand);
             Assert.AreEqual("+market", plan.CheckMarketCommand);
             Assert.AreEqual("+bay ship", plan.CheckBayCommand);
@@ -132,7 +132,7 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestGroundMunitionsRefit);
-                Assert.AreEqual("works_craft_saves", panels.LatestGroundMunitionsRefit.Status);
+                Assert.AreEqual("restock", panels.LatestGroundMunitionsRefit.Status);
                 Assert.IsNotNull(panels.LatestCoopDormancyGuard);
                 Assert.AreEqual("release_blocked", panels.LatestCoopDormancyGuard.Status);
 

@@ -1185,6 +1185,15 @@ async fn content_pr_refuses_a_pin_on_a_version_that_is_in_no_file() {
     let dep =
         |version: u32, pins: &[(&str, u32)]| make_signed_pack_with_pins("cast.dep", version, pins);
     let station = make_signed_pack_json("station.new", 1);
+    let newer = make_signed_pack_with_pins("cast.old", 3, &[("lane.up", 3)]);
+    // A browser reads 10.0 as 10, so what it sends of a signed text may not verify.
+    let gone = {
+        let mut doc: Value =
+            serde_json::from_str(&make_signed_pack_json("cast.old", 1)).expect("json");
+        doc["manifest"]["digest"] = json!("0".repeat(64));
+        pretty(&doc)
+    };
+    commit_file(&repo, "cast/old.json", &newer);
     for (case, files, fault) in [
         (
             "the base branch's version",
@@ -1230,6 +1239,23 @@ async fn content_pr_refuses_a_pin_on_a_version_that_is_in_no_file() {
             ]),
             None,
         ),
+        (
+            "a text older than the base branch's, over it",
+            json!([{
+                "path": "cast/old.json",
+                "content": make_signed_pack_with_pins("cast.old", 2, &[("lane.up", 2)]),
+                "baseline_content": newer,
+            }]),
+            Some("Version 2 of cast.old is older than the base branch's version 3"),
+        ),
+        (
+            "an old version whose text the base branch no longer has",
+            json!([
+                { "path": "cast/old-v1.json", "content": gone },
+                { "path": "cast/old.json", "content": newer, "baseline_content": gone },
+            ]),
+            Some("the base branch no longer has this old version"),
+        ),
     ] {
         let send = |route: &str| {
             client
@@ -1257,8 +1283,9 @@ async fn content_pr_refuses_a_pin_on_a_version_that_is_in_no_file() {
                 assert!(detail.contains(fault), "{case}: {detail}");
                 assert_eq!(status, StatusCode::BAD_REQUEST, "{case}");
                 let error = submitted["error"].as_str().expect("error text");
+                let path = files[0]["path"].as_str().expect("path");
                 assert!(
-                    error.contains("cast/dep.json") && error.contains(fault),
+                    error.contains(path) && error.contains(fault),
                     "{case}: {error}"
                 );
             }

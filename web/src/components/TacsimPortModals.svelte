@@ -36,12 +36,15 @@
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
     auditIndustryOrder,
+    deskStockLines,
+    shipDockedHere,
     buildArbitrageLoopCommands,
     buildBayBerthCommand,
     buildBayFitCommand,
     buildBayReturnBaleCommand,
     buildBayScrapCommand,
     buildBayBulkOrder,
+    buildQuotedBayOrder,
     buildBaySelectiveOrderCommand,
     buildBayStowCommand,
     buildBayStripCommand,
@@ -89,6 +92,10 @@
     formatMarketJobsCommand,
     formatMarketQuoteCommand,
     formatPersonalBidCommand,
+    optionWordProblem,
+    ORG_WORD_HINT,
+    PLAYER_WORD_HINT,
+    VENUE_WORD_HINT,
     formatPersonalPostCommand,
     isValidPersonalPostTarget,
     formatSailingOrderLegCommand,
@@ -274,6 +281,7 @@
     type OperationTermField,
     analyzeRefiningMargins,
     buildActiveContractPortfolioAdvisor,
+    bayPartsNeeded,
     buildBayRefitPartsPlan,
     buildBayStripVsRepairPlan,
     buildBayTriagePlan,
@@ -440,6 +448,8 @@
     evaluateSailingOrderLegPreview,
     evaluateSailingPlanPnl,
     evaluateSailingTripEconomics,
+    BEFORE_WORKS_FEE,
+    BULK_MATERIALS_ONLY,
     evaluateWorksRecipeMargin,
     filterAndSortInventoryItems,
     findBestOutboundArbitrageForPort,
@@ -462,6 +472,12 @@
     getBulletinQuotesForGood,
     getCommodityBadge,
     getOwnedQuantity,
+    getSellableQuantity,
+    sellableUnits,
+    lockerAsStowage,
+    cargoLineUnitCostMinor,
+    estimateCargoLineNetProfitMinor,
+    formatCargoNetPnl,
     matchesExchangeSearchAndFilter,
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
@@ -696,7 +712,6 @@
   let bidQtyDraft = $state<number>(10);
   let bidPriceCrDraft = $state<number>(200);
   let bidDaysDraft = $state<number>(7);
-  let bidVaultChoice = $state<"locker" | "hold">("locker");
   let bidPrivateToDraft = $state<string>("");
   let bidMarketVenueDraft = $state<string>("");
   let lotInspectorOpen = $state<boolean>(false);
@@ -1367,6 +1382,7 @@
       8,
     ),
   );
+  const bayPartsUnnamed = $derived(bayPartsNeeded(parsedBayReport, app.tacsim.trade).unnamed);
   const liveBayStripVsRepair = $derived(
     buildBayStripVsRepairPlan(
       parsedBayReport,
@@ -1406,7 +1422,11 @@
     ),
   );
   const liveDebtSolvency = $derived(
-    buildDebtSolvencyPlan(parsedDebtLedger.debts, app.tacsim.trade, liveRoundTripCircuits),
+    buildDebtSolvencyPlan(
+      parsedDebtLedger.settledEmpty || parsedDebtLedger.debts.length > 0 ? parsedDebtLedger.debts : null,
+      app.tacsim.trade,
+      liveRoundTripCircuits,
+    ),
   );
   const liveJobAndTradeStack = $derived(
     buildJobAndTradeStackPlan(
@@ -1508,6 +1528,13 @@
       postMarketVenueDraft,
     ),
   );
+  const personalPostWordProblem = $derived(
+    optionWordProblem(
+      ["Private To", postPrivateToDraft, PLAYER_WORD_HINT],
+      ["Org Seller", postAsOrgDraft, ORG_WORD_HINT],
+      ["Venue", postMarketVenueDraft, VENUE_WORD_HINT],
+    ),
+  );
   const legBuilderIsConsumable = $derived(
     legGoodDraft === "propellant" || legGoodDraft === "provisions",
   );
@@ -1543,6 +1570,15 @@
     asOrg: haulAsOrgDraft,
     intoOrg: haulIntoOrgDraft,
   });
+  const haulPostWordProblem = $derived(
+    optionWordProblem(
+      ["As org", haulAsOrgDraft, ORG_WORD_HINT],
+      ["Into org", haulAsOrgDraft.trim() ? haulIntoOrgDraft : "", ORG_WORD_HINT],
+    ),
+  );
+  const escortWordProblem = $derived(
+    optionWordProblem(["Escort as org", escortAsOrgDraft, ORG_WORD_HINT]),
+  );
   const haulPostPreviewLine = $derived(
     formatHaulPostCommand(
       haulQtyDraft,
@@ -1599,21 +1635,14 @@
   const parsedMarketDirectory = $derived(
     parseMarketDirectoryLines(app.tacsim.marketDirectoryLines ?? []),
   );
-  const activeBidTargetVaultId = $derived.by((): number | null => {
-    const lkId =
-      trade.locker?.open && typeof trade.locker.vaultId === "number" && trade.locker.vaultId > 0
-        ? trade.locker.vaultId
-        : null;
-    const holdId = typeof st.vaultId === "number" && st.vaultId > 0 ? st.vaultId : null;
-    if (bidVaultChoice === "locker") return lkId ?? holdId;
-    return holdId ?? lkId;
-  });
+  // A bid for bulk goods receives into a vault, never into a hold, and every good in the list is bulk.
+  const bidLockerVaultId = $derived(trade.locker?.open ? (trade.locker.vaultId ?? null) : null);
   const personalBidPreviewCmd = $derived(
     formatPersonalBidCommand(
       bidGoodDraft,
       bidQtyDraft,
       bidPriceCrDraft,
-      activeBidTargetVaultId,
+      bidLockerVaultId,
       bidDaysDraft,
       bidPrivateToDraft,
       bidMarketVenueDraft,
@@ -1625,9 +1654,13 @@
     return Math.round(q * p * 100);
   });
   const personalBidAffordable = $derived(
-    personalBidEscrowMinor <= 0 ||
-      trade.creditsMinor <= 0 ||
-      personalBidEscrowMinor <= trade.creditsMinor,
+    !hasKnownTradeBalance || personalBidEscrowMinor <= trade.creditsMinor,
+  );
+  const personalBidWordProblem = $derived(
+    optionWordProblem(
+      ["Private To", bidPrivateToDraft, PLAYER_WORD_HINT],
+      ["Venue", bidMarketVenueDraft, VENUE_WORD_HINT],
+    ),
   );
   const activeCrystallizeVaultId = $derived.by((): number | null => {
     const lkId =
@@ -1652,21 +1685,12 @@
     const lk = trade.locker;
     return lk?.open && typeof lk.vaultId === "number" && lk.vaultId > 0 ? lk.vaultId : null;
   });
-  function getLockerOwnedQuantity(goodId: string, itemName: string): number {
-    const lk = trade.locker;
-    if (!lk?.open || !lk.items || lk.items.length === 0) return 0;
-    const wantG = normalizeGoodSlug(goodId);
-    const wantN = normalizeGoodSlug(itemName);
-    let total = 0;
-    for (const item of lk.items) {
-      const g = normalizeGoodSlug(item.good);
-      const l = normalizeGoodSlug(item.label);
-      if ((wantG && (g === wantG || l === wantG)) || (wantN && (g === wantN || l === wantN))) {
-        total += Math.max(0, item.qty);
-      }
-    }
-    return total;
-  }
+  // A sale takes goods from a hold only while the ship is docked at this port.
+  const holdSellsHere = $derived(shipDockedHere(trade));
+  // What a sale takes from: every sell quantity, limit and profit is read from this one stock.
+  const sellStock = $derived(
+    activeSellFromVaultId ? lockerAsStowage(st, trade.locker?.items ?? []) : st,
+  );
   function toggleMergeLot(lotId: string): void {
     const id = lotId.toLowerCase();
     if (selectedMergeLotIds.includes(id)) {
@@ -1693,8 +1717,9 @@
     ),
   );
   const haulPostCanSubmit = $derived(
-    Boolean(haulAsOrgDraft.trim()) ||
-      Boolean(haulPostReadiness !== null && haulPostReadiness.isReady),
+    haulPostCommitLine !== null &&
+      (Boolean(haulAsOrgDraft.trim()) ||
+        Boolean(haulPostReadiness !== null && haulPostReadiness.isReady)),
   );
   const sailingLegPreview = $derived.by(() => {
     if (legActionDraft !== "buy" && legActionDraft !== "sell") return null;
@@ -2053,16 +2078,17 @@
   }
   const refitClearActions = $derived.by(
     (): Array<{ bid: PortListingRow; qty: number; revText: string }> => {
-      if (!refitHoldReadiness || refitHoldReadiness.ready || refitClearSlugs.size === 0) {
+      if (!holdSellsHere || !refitHoldReadiness || refitHoldReadiness.ready || refitClearSlugs.size === 0) {
         return [];
       }
       const heldBySlug = new Map<string, number>();
       for (const line of st.cargoLines ?? []) {
-        if (line.qty <= 0) continue;
+        const sellable = sellableUnits(line);
+        if (sellable <= 0) continue;
         const g = normalizeGoodSlug(line.good);
         const l = normalizeGoodSlug(line.label);
-        if (g) heldBySlug.set(g, (heldBySlug.get(g) ?? 0) + line.qty);
-        if (l && l !== g) heldBySlug.set(l, (heldBySlug.get(l) ?? 0) + line.qty);
+        if (g) heldBySlug.set(g, (heldBySlug.get(g) ?? 0) + sellable);
+        if (l && l !== g) heldBySlug.set(l, (heldBySlug.get(l) ?? 0) + sellable);
       }
       const seen = new Set<string>();
       const out: Array<{ bid: PortListingRow; qty: number; revText: string }> = [];
@@ -2089,7 +2115,7 @@
   // Wave 172: 1-click `[SELL CARGO]` payday strip for held non-consumable cargo with funded Port Bids
   // (suppressed while Step 5 Refit hold-clearing banner is active to avoid duplicate sell prompts).
   const sellableCargoOffers = $derived.by(() => {
-    if (refitClearActions.length > 0) return [];
+    if (!holdSellsHere || refitClearActions.length > 0) return [];
     return computeSellableCargoOffers(trade.bids, st);
   });
   const holdLiquidation = $derived.by(() =>
@@ -2156,7 +2182,7 @@
             r,
             exchangeSearchQuery,
             exchangeQuickFilter,
-            st,
+            sellStock,
             trade,
             currentVenueId || trade.venueId || trade.venueLabel,
           ),
@@ -2240,6 +2266,7 @@
     bayTargetOverrideDraft.trim() || bayHullTarget,
   );
   const fullRepair = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget));
+  const rearmMagazines = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget, ["rearm"]).command);
   const effectiveCoreFitTarget = $derived(
     coreFitTargetDraft.trim() || effectiveBayInspectTarget,
   );
@@ -2379,10 +2406,10 @@
     buildVendorOreIntakeSaturationAdvisor(app.tacsim.trade),
   );
   const liveSpaceOrdnanceReadiness = $derived(
-    buildSpaceOrdnanceReadinessAdvisor(app.tacsim.trade, app.tacsim.trade.hullClass),
+    buildSpaceOrdnanceReadinessAdvisor(app.tacsim.trade),
   );
   const liveOrbitalClusterMining = $derived(
-    buildOrbitalClusterMiningPlanner(app.tacsim.trade, app.tacsim.trade.hullClass),
+    buildOrbitalClusterMiningPlanner(app.tacsim.trade),
   );
   const liveRefitPlantAndCore = $derived(
     buildRefitPlantAndCoreBudgetAdvisor(app.tacsim.trade),
@@ -2693,20 +2720,23 @@
   });
   const departLegBlocked = $derived(legActionDraft === "depart" && sailingUndockBlock !== null);
 
+  /** The most one press can sell into a bid: what it wants, and what a sale can take from the source. */
+  function bidSellLimit(row: PortListingRow): number {
+    return Math.max(1, Math.min(row.quantity, getSellableQuantity(sellStock, row.goodId, row.itemName)));
+  }
+
   function resolveLotQty(row: PortListingRow, isBid = false): number {
+    if (row.soldWhole) return row.quantity;
     const custom = rowQtyOverrides[row.listingId];
+    const limit = isBid ? bidSellLimit(row) : row.quantity;
     if (typeof custom === "number" && Number.isFinite(custom) && custom >= 1) {
-      return Math.max(1, Math.min(row.quantity || custom, Math.trunc(custom)));
+      return Math.max(1, Math.min(limit || custom, Math.trunc(custom)));
     }
     const preset = app.tacsim.selectedQtyPreset;
     if (preset === "max") {
-      if (isBid) {
-        const owned = getOwnedQuantity(st, row.goodId, row.itemName);
-        return Math.max(1, Math.min(row.quantity || 1, owned > 0 ? owned : row.quantity || 1));
-      }
-      return computeMaxFitQuantity(row, app.tacsim.goodsById, st, trade.creditsMinor);
+      return isBid ? limit : computeMaxFitQuantity(row, app.tacsim.goodsById, st, trade.creditsMinor);
     }
-    return Math.max(1, Math.min(row.quantity || preset, preset));
+    return Math.max(1, Math.min(limit || preset, preset));
   }
 
   function applyGlobalQtyPreset(preset: number | "max"): void {
@@ -2716,19 +2746,15 @@
 
   function stepRowQty(row: PortListingRow, delta: number, isBid = false): void {
     const current = resolveLotQty(row, isBid);
-    const maxCap = Math.max(1, row.quantity || 1);
+    const maxCap = isBid ? bidSellLimit(row) : Math.max(1, row.quantity || 1);
     const next = Math.max(1, Math.min(maxCap, current + delta));
     rowQtyOverrides = { ...rowQtyOverrides, [row.listingId]: next };
   }
 
   function setRowMaxQty(row: PortListingRow, isBid = false): void {
-    let target: number;
-    if (isBid) {
-      const owned = getOwnedQuantity(st, row.goodId, row.itemName);
-      target = Math.max(1, Math.min(row.quantity || 1, owned > 0 ? owned : row.quantity || 1));
-    } else {
-      target = computeMaxFitQuantity(row, app.tacsim.goodsById, st, trade.creditsMinor);
-    }
+    const target = isBid
+      ? bidSellLimit(row)
+      : computeMaxFitQuantity(row, app.tacsim.goodsById, st, trade.creditsMinor);
     rowQtyOverrides = { ...rowQtyOverrides, [row.listingId]: target };
   }
 
@@ -2820,6 +2846,10 @@
     return best;
   }
 
+  const HOUSE_NEEDS_HOLD_HINT = "A port house buys only from a hold docked here: load the goods into the hold first";
+  const NO_SHIP_HERE_HINT = "Your ship is not docked at this port, so a sale cannot take goods from its hold";
+  const CANNOT_MOVE_HINT = "Parts and sealed lots stay where they are: only loose goods move";
+
   function formatCostBasisSourceLabel(source: string | undefined): string {
     switch ((source ?? "").toLowerCase()) {
       case "purchased":
@@ -2829,7 +2859,7 @@
       case "mined":
         return "Mined";
       default:
-        return "Untracked";
+        return "Cost unknown";
     }
   }
 
@@ -3446,7 +3476,7 @@
                   {sellableCargoOffers[0]!.sellQty} {sellableCargoOffers[0]!.unit} {sellableCargoOffers[0]!.bid.itemName} → {sellableCargoOffers[0]!.bid.vendorName}
                 </strong>
                 <span class="muted">
-                  +{(sellableCargoOffers[0]!.grossMinor / 100).toFixed(2)}cr ({sellableCargoOffers[0]!.bid.unitPriceText}){#if !sellableCargoOffers[0]!.sellAll}{" "}· bid cap {sellableCargoOffers[0]!.sellQty}/{sellableCargoOffers[0]!.heldQty} {sellableCargoOffers[0]!.unit}{/if}
+                  +{(sellableCargoOffers[0]!.grossMinor / 100).toFixed(2)}cr ({sellableCargoOffers[0]!.bid.unitPriceText}){#if !sellableCargoOffers[0]!.sellAll}{" "}· {sellableCargoOffers[0]!.sellQty} of {sellableCargoOffers[0]!.heldQty} {sellableCargoOffers[0]!.unit} aboard{/if}
                 </span>
                 {#if holdLiquidation?.hasCostBasis}
                   <span
@@ -3456,6 +3486,9 @@
                   >
                     Est. Net {holdLiquidation.estRealizedNetPnlMinor >= 0 ? "+" : "-"}{Math.round(Math.abs(holdLiquidation.estRealizedNetPnlMinor) / 100)}cr
                   </span>
+                {/if}
+                {#if holdLiquidation?.hasUnknownCost}
+                  <span class="muted">Cost unknown for {holdLiquidation.hasCostBasis ? "some of it" : "this cargo"}</span>
                 {/if}
                 {#if holdLiquidation && holdLiquidation.totalLotCount >= 2}
                   <span class="liq-total-pill">
@@ -3768,6 +3801,7 @@
                     type="button"
                     class="buybtn sm"
                     disabled={personalPostPreviewCmd === null}
+                    title={personalPostPreviewCmd ?? personalPostWordProblem ?? undefined}
                     onclick={() => {
                       if (personalPostPreviewCmd) {
                         onCmd(personalPostPreviewCmd);
@@ -3778,6 +3812,9 @@
                     Post Ask
                   </button>
                 </div>
+                {#if personalPostWordProblem}
+                  <div class="post-listing-row muted" role="alert">{personalPostWordProblem}</div>
+                {/if}
                 <div class="post-listing-row" aria-label="post ask private otc and org options">
                   <label class="post-num-field">
                     <span class="muted">Private To (optional)</span>
@@ -3984,28 +4021,10 @@
                   <div class="post-listing-row">
                     <div class="act-row" role="group" aria-label="buy bid destination vault">
                       <span class="muted">Deliver Into:</span>
-                      {#if trade.locker?.open && trade.locker.vaultId}
-                        <button
-                          type="button"
-                          class="qchip"
-                          class:on={activeBidTargetVaultId === trade.locker.vaultId}
-                          onclick={() => (bidVaultChoice = "locker")}
-                        >
-                          Port Locker (#{trade.locker.vaultId})
-                        </button>
-                      {/if}
-                      {#if st.vaultId}
-                        <button
-                          type="button"
-                          class="qchip"
-                          class:on={activeBidTargetVaultId === st.vaultId}
-                          onclick={() => (bidVaultChoice = "hold")}
-                        >
-                          Ship Hold (#{st.vaultId})
-                        </button>
-                      {/if}
-                      {#if !activeBidTargetVaultId}
-                        <span class="muted">Dock a ship or open a port locker for a vault ID.</span>
+                      {#if bidLockerVaultId}
+                        <span>Port Locker (#{bidLockerVaultId})</span>
+                      {:else}
+                        <span class="muted">Open a port locker here first: a hold cannot receive a bid's goods.</span>
                       {/if}
                     </div>
                     <label class="post-num-field">
@@ -4032,7 +4051,7 @@
                       type="button"
                       class="buybtn sm"
                       disabled={personalBidPreviewCmd === null || !personalBidAffordable}
-                      title={personalBidPreviewCmd ?? "Requires valid commodity, qty, price, and vault"}
+                      title={personalBidPreviewCmd ?? personalBidWordProblem ?? "Requires valid commodity, qty, price, and an open port locker"}
                       onclick={() => {
                         if (personalBidPreviewCmd && personalBidAffordable) {
                           onCmd(personalBidPreviewCmd);
@@ -4043,11 +4062,14 @@
                       {!personalBidAffordable ? "Insufficient Credits" : "Post Buy Bid"}
                     </button>
                   </div>
+                  {#if personalBidWordProblem}
+                    <div class="ppa-row muted" role="alert">{personalBidWordProblem}</div>
+                  {/if}
                   {#if personalBidEscrowMinor > 0}
                     <div class="ppa-row">
                       <span class="muted">
                         Escrow Hold: <strong class="cr">{formatMinorCredits(personalBidEscrowMinor)}</strong>
-                        {#if trade.creditsMinor > 0}
+                        {#if hasKnownTradeBalance}
                           {" "}· Available: <strong>{formatMinorCredits(trade.creditsMinor)}</strong>
                         {/if}
                       </span>
@@ -4653,7 +4675,7 @@
                               {" "}· ~{(sp.routeDays ?? 0).toFixed(1)}d ({Math.ceil(sp.estBurnTonnes ?? 0)}t fuel, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr) → Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerDayMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.netProfitPerDayMinor ?? 0) / 100)}cr/d</strong>)
                             {/if}
                             {#if sp.refinedProductLabel && (sp.refinedExtraPerInputMinor ?? 0) > 0}
-                              {" "}· <span class="ppa-pill">Refine → {sp.refinedProductLabel} (+{Math.floor((sp.refinedExtraPerInputMinor ?? 0) / 100)}cr/t)</span>
+                              {" "}· <span class="ppa-pill">Refine → {sp.refinedProductLabel} (+{Math.floor((sp.refinedExtraPerInputMinor ?? 0) / 100)}cr/t {BEFORE_WORKS_FEE})</span>
                             {/if}
                           </div>
                         </div>
@@ -4795,7 +4817,7 @@
                               {/if}
                             </strong>
                             <span class="muted">
-                              #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {fitsNow} {row.unit}{#if askPreview.exceedsHold}{" "}(Exceeds fit){/if}</span>{/if}
+                              #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if row.soldWhole}{" "}· sold whole{/if}{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {fitsNow} {row.unit}{#if askPreview.exceedsHold}{" "}(Exceeds fit){/if}</span>{/if}
                             </span>
                             {#if marginHint || (qty > 1 && askPreview.projectedProfitMinor) || askPreview.creditShortfallMinor > 0}
                               <div class="lmeta-badges">
@@ -4828,7 +4850,7 @@
                               type="button"
                               class="step-btn"
                               aria-label={`Decrease quantity for ${row.itemName}`}
-                              disabled={qty <= 1}
+                              disabled={row.soldWhole || qty <= 1}
                               onclick={() => stepRowQty(row, -1, false)}
                             >
                               -
@@ -4847,12 +4869,13 @@
                               type="button"
                               class="step-btn max"
                               aria-label={`Max quantity for ${row.itemName}`}
+                              disabled={row.soldWhole}
                               onclick={() => setRowMaxQty(row, false)}
                             >
                               Max
                             </button>
                           </div>
-                          {#if isTradeMatch && questTradeNeed?.wantsBuy && questTradeNeed.targetQuantity > 0}
+                          {#if isTradeMatch && !row.soldWhole && questTradeNeed?.wantsBuy && questTradeNeed.targetQuantity > 0}
                             {@const heldNow =
                               questTradeNeed.commoditySlug === "propellant"
                                 ? Math.floor((st.propellantKg ?? 0) / 1000)
@@ -4932,6 +4955,9 @@
                     </div>
                   {/if}
                 </div>
+                {#if activeSellFromVaultId}
+                  <p class="muted">{HOUSE_NEEDS_HOLD_HINT}. A player's own bid takes them from the locker.</p>
+                {/if}
                 {#if filteredBids.length === 0}
                   {#if hasExchangeFilterActive && orderedBids.length > 0}
                     <p class="muted">
@@ -4954,14 +4980,19 @@
                   <div class="rows">
                     {#each filteredBids as row (row.listingId)}
                       {@const qty = resolveLotQty(row, true)}
-                      {@const ownedQty = activeSellFromVaultId
-                        ? getLockerOwnedQuantity(row.goodId, row.itemName)
-                        : getOwnedQuantity(st, row.goodId, row.itemName)}
+                      {@const ownedQty = getOwnedQuantity(sellStock, row.goodId, row.itemName)}
                       {@const badge = getCommodityBadge(row.goodId)}
                       {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, true)}
                       {@const isRefitClear = !isTradeMatch && isRefitClearBid(row)}
                       {@const isQuestMatch = isTradeMatch || isRefitClear}
-                      {@const bidPreview = computeBidProfitPreview(row, qty, st)}
+                      {@const bidPreview = computeBidProfitPreview(row, qty, sellStock)}
+                      {@const sellBlock = !row.funded
+                        ? "Buyer is not currently funded"
+                        : activeSellFromVaultId && !row.isPersonal
+                          ? HOUSE_NEEDS_HOLD_HINT
+                          : !activeSellFromVaultId && !holdSellsHere
+                            ? NO_SHIP_HERE_HINT
+                            : null}
                       <div class="lrow" class:quest-match={isQuestMatch} class:unfunded={!row.funded}>
                         <div class="lrow-head">
                           <span class="item-badge" data-tone={badge.tone} title={badge.tag} aria-hidden="true">
@@ -5002,7 +5033,7 @@
                               type="button"
                               class="step-btn"
                               aria-label={`Decrease sell quantity for ${row.itemName}`}
-                              disabled={!row.funded || qty <= 1}
+                              disabled={sellBlock !== null || qty <= 1}
                               onclick={() => stepRowQty(row, -1, true)}
                             >
                               -
@@ -5012,7 +5043,7 @@
                               type="button"
                               class="step-btn"
                               aria-label={`Increase sell quantity for ${row.itemName}`}
-                              disabled={!row.funded || qty >= row.quantity}
+                              disabled={sellBlock !== null || qty >= bidSellLimit(row)}
                               onclick={() => stepRowQty(row, 1, true)}
                             >
                               +
@@ -5021,7 +5052,7 @@
                               type="button"
                               class="step-btn max"
                               aria-label={`Max sell quantity for ${row.itemName}`}
-                              disabled={!row.funded}
+                              disabled={sellBlock !== null || getSellableQuantity(sellStock, row.goodId, row.itemName) <= 0}
                               onclick={() => setRowMaxQty(row, true)}
                             >
                               Max
@@ -5030,17 +5061,17 @@
                           <button
                             type="button"
                             class="sellbtn"
-                            disabled={!row.funded}
-                            title={row.funded ? (bidPreview.grossMinor > 0 ? `Sell ${qty} ${row.unit} for +${formatMinorCredits(bidPreview.grossMinor)}${activeSellFromVaultId ? ` from locker #${activeSellFromVaultId}` : ""}` : undefined) : "Buyer is not currently funded"}
+                            disabled={sellBlock !== null}
+                            title={sellBlock ?? (bidPreview.grossMinor > 0 ? `Sell ${qty} ${row.unit} for +${formatMinorCredits(bidPreview.grossMinor)}${activeSellFromVaultId ? ` from locker #${activeSellFromVaultId}` : ""}` : undefined)}
                             onclick={() => app.tacsim.sellListing(row, qty, false, activeSellFromVaultId)}
                           >
-                            {row.funded ? (activeSellFromVaultId ? `Sell ${qty} (Locker)` : `Sell ${qty}`) : "Unfunded"}
+                            {!row.funded ? "Unfunded" : sellBlock ? (activeSellFromVaultId ? "Hold Only" : "No Ship Here") : activeSellFromVaultId ? `Sell ${qty} (Locker)` : `Sell ${qty}`}
                           </button>
                           <button
                             type="button"
                             class="ghost sm"
-                            disabled={!row.funded}
-                            title={row.funded ? (activeSellFromVaultId ? `Sell all matching stock from locker #${activeSellFromVaultId}` : undefined) : "Buyer is not currently funded"}
+                            disabled={sellBlock !== null}
+                            title={sellBlock ?? (activeSellFromVaultId ? `Sell all matching stock from locker #${activeSellFromVaultId}` : undefined)}
                             onclick={() => app.tacsim.sellListing(row, qty, true, activeSellFromVaultId)}
                           >
                             All
@@ -5088,8 +5119,8 @@
                   {#each allStowedItems as item (`${item.isSupply ? "s" : "c"}-${item.good}`)}
                     {@const badge = getCommodityBadge(item.good, item.category, item.stowage)}
                     {@const localBid = findLocalFundedBidForItem(item)}
-                    {@const bestRemote = getBestBulletinBid(trade, item.good, true)}
-                    {@const localSellQty = localBid ? Math.min(item.qty, localBid.quantity) : 0}
+                    {@const bestRemote = getBestBulletinBid(trade, item.good, true, item.qty)}
+                    {@const localSellQty = localBid && holdSellsHere ? Math.min(sellableUnits(item), localBid.quantity) : 0}
                     {@const localBidPreview = localBid && localSellQty > 0 ? computeBidProfitPreview(localBid, localSellQty, st) : null}
                     <div class="hold-row">
                       <div class="hold-row-top">
@@ -5099,12 +5130,14 @@
                           <span class="muted">
                             {item.qty} {item.unit} · {formatMassKg(item.massKg)}{#if (item.volumeL ?? 0) > 0}{" "}· {formatVolumeL(item.volumeL ?? 0)}{/if}
                           </span>
-                          {#if item.avgCostText}
+                          {#if item.costSource === "mined"}
+                            <span class="hold-cost-line mined">Mined (0.00cr basis)</span>
+                          {:else if item.avgCostText}
                             <span class="hold-cost-line">
                               Paid {item.avgCostText}/u ({formatCostBasisSourceLabel(item.costSource)})
                             </span>
-                          {:else if item.costSource === "mined"}
-                            <span class="hold-cost-line mined">Mined (0.00cr basis)</span>
+                          {:else}
+                            <span class="hold-cost-line">Cost unknown</span>
                           {/if}
                           {#if localBidPreview && localBidPreview.label}
                             <span class="hold-pnl-line" data-tone={localBidPreview.tone}>
@@ -5126,7 +5159,7 @@
                         >
                           Details
                         </button>
-                        {#if localBid}
+                        {#if localBid && localSellQty > 0}
                           {@const sellAllGrossMinor = localBid.unitPriceMinor > 0 ? localBid.unitPriceMinor * localSellQty : 0}
                           <button
                             type="button"
@@ -6679,7 +6712,7 @@
                     disabled={!haulPostCanSubmit}
                     title={haulPostPreviewLine}
                     onclick={() => {
-                      if (!haulPostCanSubmit) return;
+                      if (!haulPostCanSubmit || haulPostPreviewLine === null) return;
                       onCmd(haulPostPreviewLine);
                     }}
                   >
@@ -6690,16 +6723,21 @@
                     class="buybtn"
                     disabled={!haulPostCanSubmit}
                     title={!haulPostCanSubmit
-                      ? (haulPostReadiness?.statusText ?? "Enter a positive haul quantity and fee to post")
+                      ? (haulPostWordProblem ??
+                        haulPostReadiness?.statusText ??
+                        "Enter a positive haul quantity and fee to post")
                       : haulPostCommitLine}
                     onclick={() => {
-                      if (!haulPostCanSubmit) return;
+                      if (!haulPostCanSubmit || haulPostCommitLine === null) return;
                       onCmd(haulPostCommitLine);
                     }}
                   >
                     Post Haul ({historyGood} → {app.tacsim.selectedDestination})
                   </button>
                 </div>
+                {#if haulPostWordProblem ?? escortWordProblem}
+                  <div class="act-row muted" role="alert">{haulPostWordProblem ?? escortWordProblem}</div>
+                {/if}
                 {#if haulCustomBondMinor > 0}
                   <div class="act-row muted" role="status" aria-label="custom declared haul bond">
                     Declared Value: {haulDeclaredValueNum}cr · 25% Hauler Bond: {formatMinorCredits(haulCustomBondMinor)}
@@ -6745,7 +6783,7 @@
                     type="button"
                     class="ghost sm"
                     disabled={escortPostPreviewLine === null}
-                    title={escortPostPreviewLine ?? "Provide valid hull or haul job id to preview"}
+                    title={escortPostPreviewLine ?? escortWordProblem ?? "Provide valid hull or haul job id to preview"}
                     onclick={() => {
                       if (escortPostPreviewLine !== null) onCmd(escortPostPreviewLine);
                     }}
@@ -6757,7 +6795,7 @@
                     class="sellbtn"
                     disabled={escortPostLine === null}
                     title={escortPostLine === null
-                      ? (escortModeDraft === "haul"
+                      ? escortWordProblem ?? (escortModeDraft === "haul"
                           ? "Enter a positive haul job ID (#id) to bind a freight convoy escort."
                           : "No active ship docked here — board or refresh vessel status first.")
                       : escortPostLine}
@@ -6978,7 +7016,9 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => onCmd(`+bay/order ${effectiveBayInspectTarget}=rearm`)}
+                disabled={!rearmMagazines}
+                title={rearmMagazines ? "Order every reload" : "No reload to order in the last bay report. Read Bay & Magazines again."}
+                onclick={() => rearmMagazines && onCmd(rearmMagazines)}
               >
                 Rearm Magazines
               </button>
@@ -6986,7 +7026,11 @@
                 type="button"
                 class="ghost sm"
                 disabled={!fullRepair.command}
-                title={fullRepair.leftOut ? `Leaves out ${fullRepair.leftOut}` : "Order all the work"}
+                title={fullRepair.leftOut
+                  ? `Leaves out ${fullRepair.leftOut}`
+                  : fullRepair.command
+                    ? "Order all the work"
+                    : "No work to order in the last bay report. Read Bay & Magazines again."}
                 onclick={() => fullRepair.command && onCmd(fullRepair.command)}
               >
                 Full Repair
@@ -9627,10 +9671,10 @@
                         <strong>{rm.label}</strong>
                         <span
                           class="badge"
-                          data-tone={rm.verdict === "smelt" ? "ok" : rm.verdict === "sell_raw" ? "warn" : "neutral"}
+                          data-tone={rm.verdict === "sell_raw" ? "warn" : "neutral"}
                         >
-                          {rm.verdict === "smelt"
-                            ? "Smelt Profit"
+                          {rm.verdict === "ask_fee"
+                            ? "Quote Works Fee"
                             : rm.verdict === "sell_raw"
                               ? "Sell Raw"
                               : "No Quote"}
@@ -9655,13 +9699,13 @@
                       <div class="muted">
                         {#if rm.smeltVsRawDeltaMinor !== null}
                           Smelt vs Raw: <strong>{rm.smeltVsRawDeltaMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(rm.smeltVsRawDeltaMinor)}/batch</strong>
-                          {#if rm.valuePerWorkUnitMinor !== null} ({formatMinorCreditsCompact(rm.valuePerWorkUnitMinor)}/WU){/if}
+                          {#if rm.valuePerWorkUnitMinor !== null} ({formatMinorCreditsCompact(rm.valuePerWorkUnitMinor)}/WU){/if} {BEFORE_WORKS_FEE}
                         {:else}
                           Awaiting live market bids for raw input / output spread.
                         {/if}
                         {#if rm.bestOutputPort} · Best buyer: {rm.bestOutputPort}{/if}
                         {#if rm.buyAndSmeltDeltaMinor !== null}
-                          {" "}· Buy-Input Margin: {rm.buyAndSmeltDeltaMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(rm.buyAndSmeltDeltaMinor)}
+                          {" "}· Buy-Input Margin: {rm.buyAndSmeltDeltaMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(rm.buyAndSmeltDeltaMinor)} {BEFORE_WORKS_FEE}
                         {/if}
                       </div>
                     </div>
@@ -9725,7 +9769,7 @@
                         <strong>{pipe.label}</strong>
                         <span
                           class="badge"
-                          data-tone={pipe.bestStage === "stage2" || pipe.bestStage === "stage1" ? "ok" : pipe.bestStage === "raw" ? "warn" : "neutral"}
+                          data-tone={pipe.bestStage === "raw" ? "warn" : "neutral"}
                         >
                           {pipe.bestStageLabel}
                         </span>
@@ -9761,7 +9805,7 @@
                           ? `-${pipe.stage1VolumeSavedLiters.toLocaleString("en-US")} L volume`
                           : `+${Math.abs(pipe.stage1VolumeSavedLiters).toLocaleString("en-US")} L volume`}
                         {#if pipe.stage1DeltaVsRawMinor !== null}
-                          {" "}· vs Raw: <strong>{pipe.stage1DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage1DeltaVsRawMinor)}</strong>
+                          {" "}· vs Raw: <strong>{pipe.stage1DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage1DeltaVsRawMinor)}</strong> {BEFORE_WORKS_FEE}
                         {/if}
                         {#if pipe.stage2RecipeId && pipe.stage2Batches > 0}
                           {" "}· Stage 2 ({pipe.stage2OutputQty} t {pipe.stage2OutputGood}, {pipe.stage2TotalWorkUnits} WU total{#if pipe.stage2AuxInputNote} {pipe.stage2AuxInputNote}{/if}):
@@ -9770,7 +9814,7 @@
                             ? `-${pipe.stage2VolumeSavedLiters.toLocaleString("en-US")} L`
                             : `+${Math.abs(pipe.stage2VolumeSavedLiters).toLocaleString("en-US")} L`}
                           {#if pipe.stage2DeltaVsRawMinor !== null}
-                            {" "}· vs Raw: <strong>{pipe.stage2DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage2DeltaVsRawMinor)}</strong>
+                            {" "}· vs Raw: <strong>{pipe.stage2DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage2DeltaVsRawMinor)}</strong> {BEFORE_WORKS_FEE}
                           {/if}
                         {/if}
                       </div>
@@ -9814,7 +9858,7 @@
                         bomBatchesDraft = "1";
                       }}
                     >
-                      {topP.label} ({topP.readinessPct}%)
+                      {topP.label} ({topP.readinessPct}%{topP.isYard ? " of bulk" : ""})
                     </button>
                   {/each}
                 </div>
@@ -9825,14 +9869,14 @@
                       <strong>{liveBomProcurementPlan.label}</strong>
                       <span
                         class="badge"
-                        data-tone={liveBomProcurementPlan.allStowed ? "ok" : liveBomProcurementPlan.allLocallyBuyable && liveBomProcurementPlan.affordable ? "neutral" : "warn"}
+                        data-tone={liveBomProcurementPlan.allStowed && !liveBomProcurementPlan.isYard ? "ok" : liveBomProcurementPlan.allLocallyBuyable && liveBomProcurementPlan.affordable ? "neutral" : "warn"}
                       >
-                        {liveBomProcurementPlan.readinessPct}% Stowed
+                        {liveBomProcurementPlan.readinessPct}% {liveBomProcurementPlan.isYard ? "of Bulk Materials" : ""} Stowed
                       </span>
                       <span class="muted">
                         {liveBomProcurementPlan.totalWorkUnits} WU · {liveBomProcurementPlan.outputSummary}
                         {#if liveBomProcurementPlan.allStowed}
-                          {" "}· All materials stowed
+                          {" "}· {liveBomProcurementPlan.isYard ? "Bulk materials" : "All materials"} stowed
                         {:else if liveBomProcurementPlan.estimatedShortfallCostMinor !== null}
                           {" "}· Shortfall buy est: <strong>{formatMinorCreditsCompact(liveBomProcurementPlan.estimatedShortfallCostMinor)}</strong>
                           {#if !liveBomProcurementPlan.affordable}
@@ -9844,6 +9888,7 @@
                         {:else}
                           {" "}· Missing local ask quotes
                         {/if}
+                        {" "}({liveBomProcurementPlan.leavesOut})
                       </span>
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveBomProcurementPlan.quoteRecipeCommand)}>
                         Quote Build
@@ -10002,6 +10047,11 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Refit Hardware Sourcing Matrix (Stowed vs Buy Local vs Craft at Works)</h4>
                 </div>
+                {#if bayPartsUnnamed.length > 0}
+                  <p class="muted" style="margin: 0.25rem 0;">
+                    The hull in the bay also needs a part for: {bayPartsUnnamed.join(", ")}. The report does not say which one fits.
+                  </p>
+                {/if}
                 <div class="order-cards" aria-label="refit hardware sourcing matrix">
                   {#each liveBayRefitParts as rp (`refitpart-${rp.partId}`)}
                     <div class="order-card">
@@ -10009,7 +10059,7 @@
                         <strong>{rp.label}</strong>
                         <span
                           class="badge"
-                          data-tone={rp.verdict === "stowed" || rp.verdict === "craft_cheaper" ? "ok" : rp.neededByCurrentBay ? "warn" : "neutral"}
+                          data-tone={rp.verdict === "stowed" ? "ok" : rp.neededByCurrentBay ? "warn" : "neutral"}
                         >
                           {rp.verdictLabel}
                         </span>
@@ -10021,10 +10071,7 @@
                           {#if rp.localAskUnitMinor !== null}
                             {" "}· Local {formatMinorCreditsCompact(rp.localAskUnitMinor)} ({rp.localAskQty} avail)
                           {/if}
-                          {" "}· Works {rp.worksBomReadinessPct}% BOM ({rp.worksWorkUnits} WU{#if rp.worksEstimatedCostMinor !== null}, {formatMinorCreditsCompact(rp.worksEstimatedCostMinor)} buy-in{/if})
-                          {#if rp.buyVsCraftSavingsMinor !== null && rp.buyVsCraftSavingsMinor > 0}
-                            {" "}· <strong>Save {formatMinorCreditsCompact(rp.buyVsCraftSavingsMinor)} crafting</strong>
-                          {/if}
+                          {" "}· Works {rp.worksBomReadinessPct}% BOM ({rp.worksWorkUnits} WU{#if rp.worksEstimatedCostMinor !== null}, {formatMinorCreditsCompact(rp.worksEstimatedCostMinor)} buy-in {BEFORE_WORKS_FEE}{/if})
                         </span>
                         {#if rp.fitCommand}
                           <button type="button" class="buybtn sm" onclick={() => onCmd(rp.fitCommand!)}>
@@ -10084,11 +10131,14 @@
                     <div class="order-card">
                       <div class="order-card-head">
                         <strong>{ore.label}</strong>
-                        <span class="badge" data-tone={ore.recommendRefine ? "ok" : "neutral"}>
-                          {ore.recommendRefine ? "Refine Hold" : "Sell Raw"} · {formatMinorCreditsCompact(ore.bestFullHoldValueMinor)}/hold
+                        <span class="badge" data-tone="neutral">
+                          Raw {formatMinorCreditsCompact(ore.fullHoldRawValueMinor)}/hold
                         </span>
                         <span class="muted">
                           {formatMinorCreditsCompact(ore.liveBidUnitMinor)}/t ({ore.bestBuyerPort}) · Max {ore.maxFullHoldTonnes}t ({ore.volumeLPerTonne} L/t)
+                          {#if ore.fullHoldRefinedValueMinor !== null}
+                            {" "}· Refined {formatMinorCreditsCompact(ore.fullHoldRefinedValueMinor)}/hold {BEFORE_WORKS_FEE}
+                          {/if}
                           {#if ore.stowedTonnes > 0}
                             {" "}· <strong>{ore.stowedTonnes}t stowed ({formatMinorCreditsCompact(ore.stowedRawValueMinor)})</strong>
                           {/if}
@@ -10131,7 +10181,7 @@
                         <strong>{mun.label}</strong>
                         <span
                           class="badge"
-                          data-tone={mun.verdict === "stowed" || mun.verdict === "craft_cheaper" ? "ok" : mun.shortfallUnits > 0 ? "warn" : "neutral"}
+                          data-tone={mun.verdict === "stowed" ? "ok" : mun.shortfallUnits > 0 ? "warn" : "neutral"}
                         >
                           {mun.verdictLabel}
                         </span>
@@ -10179,20 +10229,20 @@
                           <strong>{cr.label}</strong>
                           <span
                             class="badge"
-                            data-tone={cr.bestAction === "refine_first" || cr.bestAction === "haul_remote" ? "ok" : cr.bestAction === "sell_local" ? "neutral" : "warn"}
+                            data-tone={cr.bestAction === "haul_remote" ? "ok" : cr.bestAction === "sell_local" ? "neutral" : "warn"}
                           >
                             {cr.bestActionLabel} · {formatMinorCreditsCompact(cr.bestValueMinor)}
                           </span>
                           <span class="muted">
                             {cr.totalQty}t ({cr.holdQty} hold{#if cr.lockerQty > 0}, {cr.lockerQty} locker{/if})
                             {#if cr.localValueMinor > 0}
-                              {" "}· Local {formatMinorCreditsCompact(cr.localValueMinor)}
+                              {" "}· Local {formatMinorCreditsCompact(cr.localValueMinor)}{#if cr.localUnsoldQty > 0}{" "}({cr.localUnsoldQty} unsold){/if}
                             {/if}
                             {#if cr.remoteBestPortName && cr.remoteValueMinor !== null}
-                              {" "}· {cr.remoteBestPortName} {formatMinorCreditsCompact(cr.remoteValueMinor)}
+                              {" "}· {cr.remoteBestPortName} {formatMinorCreditsCompact(cr.remoteValueMinor)}{#if cr.remoteUnsoldQty > 0}{" "}({cr.remoteUnsoldQty} unsold){/if}
                             {/if}
                             {#if cr.refinedValueMinor !== null}
-                              {" "}· Refined {formatMinorCreditsCompact(cr.refinedValueMinor)}
+                              {" "}· Refined {formatMinorCreditsCompact(cr.refinedValueMinor)} {BEFORE_WORKS_FEE}
                             {/if}
                           </span>
                           {#if cr.sellLocalCommand}
@@ -10202,6 +10252,28 @@
                               onclick={() => sendTwice(cr.sellLocalCommand)}
                             >
                               {twice.armed(cr.sellLocalCommand) ? `Confirm Sell ×${cr.localSellQty}` : `Sell Local ×${cr.localSellQty}`}
+                            </button>
+                          {/if}
+                          {#if cr.sellLockerCommand}
+                            <button
+                              type="button"
+                              class={twice.armed(cr.sellLockerCommand) ? "sellbtn sm" : "ghost sm"}
+                              onclick={() => sendTwice(cr.sellLockerCommand)}
+                            >
+                              {twice.armed(cr.sellLockerCommand) ? `Confirm Sell Locker ×${cr.lockerSellQty}` : `Sell Locker ×${cr.lockerSellQty}`}
+                            </button>
+                          {/if}
+                          {#if cr.loadLockerCommand}
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              title={HOUSE_NEEDS_HOLD_HINT}
+                              onclick={() => {
+                                onCmd(cr.loadLockerCommand!);
+                                app.tacsim.requestPortTrade();
+                              }}
+                            >
+                              Load ×{cr.loadLockerQty} to Sell
                             </button>
                           {/if}
                           {#if cr.refineQuoteCommand}
@@ -10541,7 +10613,7 @@
                       {liveFacilityRouter.availableSlots}/{liveFacilityRouter.totalSlots} Open Slots ({liveFacilityRouter.saturationPct}% Busy)
                     </span>
                     <span class="muted">
-                      Active WOs: {liveFacilityRouter.activeWorkOrderCount} (Ready {liveFacilityRouter.readyWorkOrderCount} · Draft {liveFacilityRouter.draftWorkOrderCount} · Halted {liveFacilityRouter.interruptedWorkOrderCount})
+                      Active WOs: {liveFacilityRouter.activeWorkOrderCount} (To deliver {liveFacilityRouter.readyWorkOrderCount} · Draft {liveFacilityRouter.draftWorkOrderCount} · Halted {liveFacilityRouter.interruptedWorkOrderCount})
                     </span>
                     {#if liveFacilityRouter.priorityActionCommand && liveFacilityRouter.priorityActionLabel}
                       <button
@@ -10614,15 +10686,10 @@
                       {#each liveSalvageAdvisor.forSaleDeals as hd (`hdeal-${hd.hullRef}`)}
                         <div class="act-row muted">
                           <strong>{hd.hullName} ({hd.hullRef})</strong>
-                          <span class="badge" data-tone={hd.dealVerdict === "bargain" ? "ok" : hd.dealVerdict === "premium" ? "warn" : "neutral"}>
-                            {hd.dealLabel} · {hd.priceText}
-                          </span>
+                          <span class="badge" data-tone="neutral">{hd.priceText}</span>
                           {#if hd.estNewBuildMaterialMinor !== null}
                             <span>
-                              vs New-Build Mat. {formatMinorCreditsCompact(hd.estNewBuildMaterialMinor)}
-                              {#if hd.savingsVsNewBuildMinor !== null && hd.savingsVsNewBuildMinor > 0}
-                                {" "}(<strong>Save {formatMinorCreditsCompact(hd.savingsVsNewBuildMinor)}</strong>)
-                              {/if}
+                              A new build takes {formatMinorCreditsCompact(hd.estNewBuildMaterialMinor)} of {BULK_MATERIALS_ONLY}
                             </span>
                           {/if}
                           <button type="button" class="ghost sm" onclick={() => runQuery(hd.previewCommand)}>Preview</button>
@@ -10759,6 +10826,30 @@
                         {twice.armed(liveHistoryPriceSignal.sellPeakCommand)
                           ? `Confirm Sell Peak x${liveHistoryPriceSignal.recommendedSellQty}`
                           : `Sell Peak x${liveHistoryPriceSignal.recommendedSellQty}`}
+                      </button>
+                    {/if}
+                    {#if liveHistoryPriceSignal.sellLockerCommand}
+                      <button
+                        type="button"
+                        class={twice.armed(liveHistoryPriceSignal.sellLockerCommand) ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => sendTwice(liveHistoryPriceSignal.sellLockerCommand)}
+                      >
+                        {twice.armed(liveHistoryPriceSignal.sellLockerCommand)
+                          ? `Confirm Sell Locker x${liveHistoryPriceSignal.lockerSellQty}`
+                          : `Sell Locker x${liveHistoryPriceSignal.lockerSellQty}`}
+                      </button>
+                    {/if}
+                    {#if liveHistoryPriceSignal.loadLockerCommand}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        title={HOUSE_NEEDS_HOLD_HINT}
+                        onclick={() => {
+                          onCmd(liveHistoryPriceSignal.loadLockerCommand!);
+                          app.tacsim.requestPortTrade();
+                        }}
+                      >
+                        Load x{liveHistoryPriceSignal.loadLockerQty} to Sell
                       </button>
                     {/if}
                   </div>
@@ -11770,12 +11861,12 @@
                 <div class="order-card" aria-label="shipyard hull self smelt vs buy bom advisor">
                   <div class="order-card-head">
                     <strong>Self-Smelt BOM</strong>
-                    <span class="badge" data-tone={liveHullSelfSmelt.status === "smelt_saves" ? "ok" : "neutral"}>
+                    <span class="badge" data-tone="neutral">
                       {liveHullSelfSmelt.statusLabel}
                     </span>
                     {#if liveHullSelfSmelt.bestProspectorRow}
                       <span class="muted">
-                        Prospector: {formatMinorCreditsCompact(liveHullSelfSmelt.bestProspectorRow.buyRawOreSmeltMinor)} raw vs {formatMinorCreditsCompact(liveHullSelfSmelt.bestProspectorRow.buyFinishedBomMinor)} BOM ({liveHullSelfSmelt.bestProspectorRow.prospectorTripsToMine} trips)
+                        Prospector: {formatMinorCreditsCompact(liveHullSelfSmelt.bestProspectorRow.buyRawOreSmeltMinor)} of ore {BEFORE_WORKS_FEE} vs {formatMinorCreditsCompact(liveHullSelfSmelt.bestProspectorRow.buyFinishedBomMinor)} BOM ({liveHullSelfSmelt.bestProspectorRow.prospectorTripsToMine} trips)
                       </span>
                     {/if}
                   </div>
@@ -11798,10 +11889,10 @@
                 </div>
                 <div class="order-card" aria-label="workshop recipe throughput optimizer">
                   <div class="order-card-head">
-                    <strong>Works cr/WU ({liveWorkshopThroughput.profitableCount} profitable)</strong>
+                    <strong>Works cr/WU ({liveWorkshopThroughput.aboveInputCount} above input cost)</strong>
                     <span
                       class="badge"
-                      data-tone={liveWorkshopThroughput.status === "profitable_ready" ? "ok" : liveWorkshopThroughput.status === "profitable_buy_inputs" ? "neutral" : "warn"}
+                      data-tone={liveWorkshopThroughput.status === "below_input_cost" ? "warn" : "neutral"}
                     >
                       {liveWorkshopThroughput.statusLabel}
                     </span>
@@ -11825,8 +11916,8 @@
                 </div>
                 <div class="order-card" aria-label="refit module craft vs buy margin advisor">
                   <div class="order-card-head">
-                    <strong>Part Manufacturing ({liveModuleCraftVsBuy.profitableCount}/16)</strong>
-                    <span class="badge" data-tone={liveModuleCraftVsBuy.status === "craft_ready" ? "ok" : "neutral"}>
+                    <strong>Part Manufacturing ({liveModuleCraftVsBuy.aboveInputCount}/16 above input cost)</strong>
+                    <span class="badge" data-tone="neutral">
                       {liveModuleCraftVsBuy.statusLabel}
                     </span>
                   </div>
@@ -11921,7 +12012,7 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Rig Lease vs Shipyard Build Break-Even</h4>
+                  <h4>Rig Lease vs Shipyard Build</h4>
                   <div class="act-row">
                     {#if liveRigLeaseVsBuild.prospectorRow}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveRigLeaseVsBuild.prospectorRow!.leasePreviewCommand)}>
@@ -11933,10 +12024,10 @@
                     {/if}
                   </div>
                 </div>
-                <div class="order-card" aria-label="rig lease vs shipyard build break even advisor">
+                <div class="order-card" aria-label="rig lease vs shipyard build advisor">
                   <div class="order-card-head">
                     <strong>Rig CapEx vs Lease</strong>
-                    <span class="badge" data-tone={liveRigLeaseVsBuild.status === "build_beats_lease" ? "ok" : "neutral"}>
+                    <span class="badge" data-tone="neutral">
                       {liveRigLeaseVsBuild.statusLabel}
                     </span>
                   </div>
@@ -12140,7 +12231,7 @@
                     <strong>Plants &amp; Cores</strong>
                     <span
                       class="badge"
-                      data-tone={liveRefitPlantAndCore.status === "craft_ready_now" ? "ok" : "neutral"}
+                      data-tone="neutral"
                     >
                       {liveRefitPlantAndCore.statusLabel}
                     </span>
@@ -12335,7 +12426,7 @@
                     <strong>Relay Tariff ROI</strong>
                     <span
                       class="badge"
-                      data-tone={liveRelayServiceTariff.status === "pair_bom_funded" ? "ok" : "neutral"}
+                      data-tone="neutral"
                     >
                       {liveRelayServiceTariff.statusLabel}
                     </span>
@@ -12581,10 +12672,10 @@
                 </div>
                 <div class="order-card" aria-label="heavy recovery and salvage fleet comparison advisor">
                   <div class="order-card-head">
-                    <strong>Recovery Fleet ROI</strong>
+                    <strong>Recovery Fleet</strong>
                     <span
                       class="badge"
-                      data-tone={liveHeavyRecoveryFleet.status === "tycho_pair_funded" || liveHeavyRecoveryFleet.status === "crawler_funded" ? "ok" : liveHeavyRecoveryFleet.status === "wrecker_lease_funded" ? "warn" : "neutral"}
+                      data-tone="neutral"
                     >
                       {liveHeavyRecoveryFleet.statusLabel}
                     </span>
@@ -12768,7 +12859,7 @@
                 <div class="order-card" aria-label="ground weapon mount craft vs buyback and beam refit advisor">
                   <div class="order-card-head">
                     <strong>Weapon Mount Economics</strong>
-                    <span class="badge" data-tone={liveGroundWeaponMountCraft.status === "works_profit_ready" ? "ok" : "warn"}>
+                    <span class="badge" data-tone="neutral">
                       {liveGroundWeaponMountCraft.statusLabel}
                     </span>
                   </div>
@@ -12843,7 +12934,7 @@
                 <div class="order-card" aria-label="power plant works production and refit economics advisor">
                   <div class="order-card-head">
                     <strong>Power Plant Economics</strong>
-                    <span class="badge" data-tone={livePowerPlantWorks.status === "works_plant_ready" ? "ok" : "warn"}>
+                    <span class="badge" data-tone="neutral">
                       {livePowerPlantWorks.statusLabel}
                     </span>
                   </div>
@@ -12867,7 +12958,7 @@
                 <div class="order-card" aria-label="space ordnance works production and reload cost estimator">
                   <div class="order-card-head">
                     <strong>Space Ordnance Works</strong>
-                    <span class="badge" data-tone="ok">
+                    <span class="badge" data-tone="neutral">
                       {liveSpaceOrdnanceWorks.statusLabel}
                     </span>
                   </div>
@@ -13520,7 +13611,7 @@
                             {twice.armed(wo.submitCommand) ? "Confirm Submit" : "Submit"}
                           </button>
                         {/if}
-                        {#if wo.isReadyOrCompleted}
+                        {#if wo.isDeliverable}
                           <button type="button" class="buybtn sm" onclick={() => onCmd(wo.deliverCommand)}>
                             Deliver
                           </button>
@@ -13537,7 +13628,7 @@
                             {twice.armed(formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft)) ? "Confirm Restamp" : "Restamp"}
                           </button>
                         {/if}
-                        {#if !wo.isTerminal}
+                        {#if wo.isCancelable}
                           <button
                             type="button"
                             class="sellbtn sm"
@@ -13555,10 +13646,15 @@
             {/if}
 
             {#if parsedBayReport.hasReport}
-              {@const bayTarget = parsedBayReport.hullRef ?? effectiveBayInspectTarget}
+              <!-- The reply to an order or a berth names no hull, and then no button here acts on the default one. -->
+              {@const bayTarget = parsedBayReport.hullRef ?? ""}
               {@const selectiveBayCmd = buildBaySelectiveOrderCommand(bayTarget, selectedBayWorkTokens)}
               {@const fullService = buildBayBulkOrder(parsedBayReport, bayTarget)}
+              {@const fullServiceCmd = buildQuotedBayOrder(parsedBayReport)}
               {@const rebuildReplace = buildBayBulkOrder(parsedBayReport, bayTarget, ["rebuild", "replace"])}
+              {@const rearm = buildQuotedBayOrder(parsedBayReport, ["rearm"])}
+              {@const repairArmor = buildQuotedBayOrder(parsedBayReport, ["armor"])}
+              {@const mendUnjam = buildQuotedBayOrder(parsedBayReport, ["mend", "unjam"])}
               {@const bayBerthCmd = buildBayBerthCommand(bayTarget)}
               {@const bayStowCmd = buildBayStowCommand(
                 bayTarget,
@@ -13570,7 +13666,7 @@
               <section class="card-section bay-panel" aria-label="ship bay and ordnance status">
                 <div class="card-section-head">
                   <h3>
-                    Ship Bay &amp; Ordnance — {parsedBayReport.hullName ?? bayTarget}{#if parsedBayReport.hullRef}{" "}({parsedBayReport.hullRef}){/if}
+                    Ship Bay &amp; Ordnance{#if bayTarget}{" "}— {parsedBayReport.hullName ?? bayTarget} ({bayTarget}){/if}
                   </h3>
                   <div class="act-row">
                     {#if parsedBayReport.conditionState}
@@ -13614,7 +13710,7 @@
                 {#if parsedBayReport.activeOrderSummary}
                   <div class="bay-order-strip">
                     <span>{parsedBayReport.activeOrderSummary}</span>
-                    {#if parsedBayReport.activeOrderStatus === "open"}
+                    {#if bayTarget && parsedBayReport.activeOrderStatus === "open"}
                       <button
                         type="button"
                         class="sellbtn sm"
@@ -13889,7 +13985,7 @@
                       <strong>Strip vs Repair Hardware Appraisal</strong>
                       <span
                         class="badge"
-                        data-tone={liveBayStripVsRepair.verdict === "strip_first" ? "warn" : "ok"}
+                        data-tone={liveBayStripVsRepair.verdict === "strip_first" ? "warn" : liveBayStripVsRepair.verdict === "unknown" ? "neutral" : "ok"}
                       >
                         {liveBayStripVsRepair.verdictLabel}
                       </span>
@@ -13936,47 +14032,50 @@
                     {/if}
                   </span>
                   <div class="act-row">
-                    {#if parsedBayReport.hasShortAmmo}
+                    {#if rearm}
                       <button
                         type="button"
                         class="qbtn-gold"
-                        onclick={() => onCmd(`+bay/order ${bayTarget}=rearm`)}
+                        onclick={() => onCmd(rearm)}
                       >
                         Rearm ({bayTarget})
                       </button>
                     {/if}
-                    {#if parsedBayReport.hasDamage}
+                    {#if repairArmor}
                       <button
                         type="button"
                         class="buybtn sm"
-                        onclick={() => onCmd(`+bay/order ${bayTarget}=armor`)}
+                        onclick={() => onCmd(repairArmor)}
                       >
                         Repair Armor
                       </button>
+                    {/if}
+                    {#if mendUnjam}
                       <button
                         type="button"
                         class="ghost sm"
-                        onclick={() => onCmd(`+bay/order ${bayTarget}=mend,unjam`)}
+                        onclick={() => onCmd(mendUnjam)}
                       >
                         Mend &amp; Unjam
                       </button>
-                      {#if parsedBayReport.inWorkshop}
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          disabled={!rebuildReplace.command}
-                          title={rebuildReplace.leftOut ? `Leaves out ${rebuildReplace.leftOut}` : "Order the rebuilds and the replacements"}
-                          onclick={() => rebuildReplace.command && onCmd(rebuildReplace.command)}
-                        >
-                          Rebuild &amp; Replace
-                        </button>
-                      {/if}
+                    {/if}
+                    {#if parsedBayReport.hasDamage && parsedBayReport.inWorkshop}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        disabled={!rebuildReplace.command}
+                        title={rebuildReplace.leftOut ? `Leaves out ${rebuildReplace.leftOut}` : "Order the rebuilds and the replacements"}
+                        onclick={() => rebuildReplace.command && onCmd(rebuildReplace.command)}
+                      >
+                        Rebuild &amp; Replace
+                      </button>
                     {/if}
                     <button
                       type="button"
                       class="buybtn sm"
-                      disabled={!fullService.command}
-                      onclick={() => fullService.command && onCmd(fullService.command)}
+                      disabled={!fullServiceCmd}
+                      title={bayTarget ? "Order all the work" : "The last reply names no hull. Read Bay & Magazines again."}
+                      onclick={() => fullServiceCmd && onCmd(fullServiceCmd)}
                     >
                       {#if fullService.leftOut}
                         Full Service ({liveBayTriagePlan.fullOverhaul.estimatedCostText}{leavesOut(fullService)})
@@ -13987,7 +14086,7 @@
                     <button
                       type="button"
                       class="ghost sm"
-                      onclick={() => runQuery(`+bay ${bayTarget}`)}
+                      onclick={() => runQuery(`+bay ${bayTarget || effectiveBayInspectTarget}`)}
                     >
                       Refresh Bay
                     </button>
@@ -14497,7 +14596,7 @@
                       {@const orderKey = `${ord.facility}-${ord.orderId}`}
                       {@const orderAudit = auditIndustryOrder(
                         ord,
-                        app.tacsim.trade.stowage?.cargoLines,
+                        deskStockLines(app.tacsim.trade),
                         app.tacsim.trade.asks,
                         app.tacsim.trade.creditsMinor,
                         hasKnownTradeBalance,
@@ -14542,7 +14641,7 @@
                             <button
                               type="button"
                               class="buybtn sm deliver-hold-btn"
-                              title={`Deliver from docked ship hold (${orderAudit.deliverAllCommands.join(" · ")})`}
+                              title={`Deliver from the hold docked here, or from your locker without one (${orderAudit.deliverAllCommands.join(" · ")})`}
                               onclick={() => {
                                 dispatchPacedBatch(orderAudit.deliverAllCommands);
                               }}
@@ -14670,7 +14769,7 @@
             <section class="card-section refining-chains-card" aria-label="ore refining chains">
               <div class="card-section-head">
                 <h3>Ore-to-Goods Refining Value Chains</h3>
-                <span class="muted">Compare raw ore sale vs milling &amp; alloy smelting</span>
+                <span class="muted">Compare raw ore sale vs milling &amp; alloy smelting, {BEFORE_WORKS_FEE}</span>
               </div>
               <div class="chain-grid">
                 {#each oreRefiningChains as ch (ch.oreSlug)}
@@ -14685,18 +14784,18 @@
                     </div>
                     <div class="chain-stages">
                       {#each ch.stages as st, idx (st.stageLabel)}
-                        <span class="chain-stage" class:best={st.stageLabel === ch.bestStage.stageLabel && st.upliftVsRawMinor > 0}>
+                        <span>
                           {#if idx > 0}→ {/if}{st.stageLabel}: <strong>{formatMinorCredits(st.valueMinor)}</strong>
                           {#if st.upliftVsRawMinor !== 0}
-                            <em class={st.upliftVsRawMinor > 0 ? "pos-txt" : "neg-txt"}>
+                            <span class:neg-txt={st.upliftVsRawMinor < 0}>
                               ({st.upliftVsRawMinor > 0 ? "+" : "−"}{formatMinorCredits(Math.abs(st.upliftVsRawMinor))})
-                            </em>
+                            </span>
                           {/if}
                         </span>
                       {/each}
                     </div>
                     <div class="chain-foot">
-                      <span class="muted">Best @ {ch.bestStage.bestPortName}</span>
+                      <span class="muted">Highest sale @ {ch.bestStage.bestPortName}</span>
                       <div class="chain-btns">
                         <button
                           type="button"
@@ -14796,15 +14895,15 @@
                               <span class="works-pill ready">Inputs Ready</span>
                               {#if margin.maxCraftableBatches >= 2}
                                 <span class="works-pill batch">
-                                  Hold fits {margin.maxCraftableBatches}x{#if margin.hasOutputValuation && margin.maxBatchValueAddMinor > 0}{" "}(+{formatMinorCredits(margin.maxBatchValueAddMinor)} total){/if}
+                                  Hold fits {margin.maxCraftableBatches}x{#if margin.hasOutputValuation && margin.maxBatchValueAddMinor > 0}{" "}(+{formatMinorCredits(margin.maxBatchValueAddMinor)} total {BEFORE_WORKS_FEE}){/if}
                                 </span>
                               {/if}
                             {:else if margin.holdProgressText}
                               <span class="works-pill partial">{margin.holdProgressText}</span>
                             {/if}
                             {#if margin.hasOutputValuation}
-                              <span class="works-pill {margin.valueAddMinor >= 0 ? 'pos' : 'neg'}">
-                                {margin.valueAddMinor >= 0 ? "+" : "−"}{formatMinorCredits(Math.abs(margin.valueAddMinor))} value-add
+                              <span class="works-pill {margin.valueAddMinor >= 0 ? 'batch' : 'neg'}">
+                                {margin.valueAddMinor >= 0 ? "+" : "−"}{formatMinorCredits(Math.abs(margin.valueAddMinor))} {BEFORE_WORKS_FEE}
                               </span>
                               <span class="muted">
                                 ({formatMinorCredits(margin.inputValueMinor)} in → {formatMinorCredits(margin.outputValueMinor)} @ {margin.bestSellPortName})
@@ -15328,7 +15427,7 @@
                 {/if}
                 {#if selectedDestCargoPayout}
                   <span class="ok">
-                    Cargo: {selectedDestCargoPayout.itemSummary} → Est. ~{Math.floor(selectedDestCargoPayout.estGrossMinor / 100)}cr{#if selectedDestCargoNetPnl?.hasBasis}{" "}({selectedDestCargoNetPnl.netPnlMinor > 0 ? `+${Math.floor(selectedDestCargoNetPnl.netPnlMinor / 100)}cr net` : selectedDestCargoNetPnl.netPnlMinor < 0 ? `-${Math.floor(Math.abs(selectedDestCargoNetPnl.netPnlMinor) / 100)}cr net` : "break-even"}){/if} at {selectedDestCargoPayout.destLabel}
+                    Cargo: {selectedDestCargoPayout.itemSummary} → Est. ~{Math.floor(selectedDestCargoPayout.estGrossMinor / 100)}cr{#if selectedDestCargoNetPnl}{" "}({formatCargoNetPnl(selectedDestCargoNetPnl)}){/if} at {selectedDestCargoPayout.destLabel}
                   </span>
                   {#if selectedRouteTripEcon && selectedRouteTripEcon.totalBurnCostMinor > 0}
                     <span
@@ -17075,7 +17174,7 @@
               ? pickCheapestVendorAsk(trade.asks, vendorPreferredSlug)
               : null))
           : null}
-        {@const vendorQuickBid = isVendorNpc
+        {@const vendorQuickBid = isVendorNpc && holdSellsHere
           ? pickBestFundedVendorBid(
               trade.bids,
               st,
@@ -18600,7 +18699,7 @@
                           : sailingPlanBlock
                             ? sailingPlanBlock.reason
                             : lkBulk.stowCommands.length === 0
-                              ? "Port locker has no remaining capacity for hold cargo"
+                              ? "No loose goods in the hold fit into the port locker"
                               : `Stow ${lkBulk.stowLotCount} fitting lot(s) (${lkBulk.stowTonnes}t) into port locker`}
                         onclick={() => {
                           if (st.charterLocked || sailingPlanBlock || lkBulk.stowCommands.length === 0) return;
@@ -18611,7 +18710,7 @@
                           ? "Charter Locked"
                           : lkBulk.stowCommands.length > 0
                             ? `Stow All (${lkBulk.stowLotCount} · ${lkBulk.stowTonnes}t) →`
-                            : "Locker Full"}
+                            : "Nothing to Stow"}
                       </button>
                     {/if}
                   </div>
@@ -18619,7 +18718,8 @@
                     <p class="muted sailing-empty-hint">{lkQ ? "No matching hold lots." : "Cargo hold is empty."}</p>
                   {:else}
                     {#each filteredHoldItems as item (`lk-hold-${item.isSupply ? "s" : "c"}-${item.good}`)}
-                      {@const moveQty = lockerTransferQty === "all" ? item.qty : Math.min(item.qty, lockerTransferQty)}
+                      {@const movableQty = item.movableQty ?? 0}
+                      {@const moveQty = lockerTransferQty === "all" ? movableQty : Math.min(movableQty, lockerTransferQty)}
                       {@const moveCmd = formatVaultMoveCommand(st.vaultId, lk.vaultId, item.good, moveQty)}
                       <div class="locker-row">
                         <div class="locker-row-meta">
@@ -18630,7 +18730,11 @@
                           type="button"
                           class="buybtn sm"
                           disabled={Boolean(st.charterLocked) || moveCmd === null}
-                          title={st.charterLocked ? "Chartered hold cargo cannot be moved to locker" : "Move cargo to port locker"}
+                          title={st.charterLocked
+                            ? "Chartered hold cargo cannot be moved to locker"
+                            : movableQty <= 0
+                              ? CANNOT_MOVE_HINT
+                              : "Move cargo to port locker"}
                           onclick={() => {
                             if (moveCmd) {
                               onCmd(moveCmd);
@@ -18655,7 +18759,7 @@
                         title={sailingPlanBlock
                           ? sailingPlanBlock.reason
                           : lkBulk.loadCommands.length === 0
-                            ? "Dock with free hold capacity to load locker cargo"
+                            ? "Dock with free hold capacity to load loose goods from the locker"
                             : `Load ${lkBulk.loadLotCount} fitting lot(s) (${lkBulk.loadTonnes}t) into ship hold`}
                         onclick={() => {
                           if (sailingPlanBlock || lkBulk.loadCommands.length === 0) return;
@@ -18664,7 +18768,7 @@
                       >
                         {lkBulk.loadCommands.length > 0
                           ? `← Load All (${lkBulk.loadLotCount} · ${lkBulk.loadTonnes}t)`
-                          : "Hold Full"}
+                          : "Nothing to Load"}
                       </button>
                     {/if}
                   </div>
@@ -18672,7 +18776,8 @@
                     <p class="muted sailing-empty-hint">{lkQ ? "No matching locker lots." : "Port locker is empty."}</p>
                   {:else}
                     {#each filteredLockerItems as item (`lk-vault-${item.good}`)}
-                      {@const moveQty = lockerTransferQty === "all" ? item.qty : Math.min(item.qty, lockerTransferQty)}
+                      {@const movableQty = item.movableQty ?? 0}
+                      {@const moveQty = lockerTransferQty === "all" ? movableQty : Math.min(movableQty, lockerTransferQty)}
                       {@const moveCmd = formatVaultMoveCommand(lk.vaultId, st.vaultId, item.good, moveQty)}
                       {@const lotVal = lkVal.byGood.get(item.good)}
                       {@const lockerBid = findLocalFundedBidForItem(item)}
@@ -18684,12 +18789,12 @@
                           </span>
                         </div>
                         <div class="act-row">
-                          {#if lockerBid && lk.vaultId}
+                          {#if lockerBid?.isPersonal && lk.vaultId && sellableUnits(item) > 0}
                             <button
                               type="button"
                               class="sellbtn sm"
                               title={`Sell directly from port locker #${lk.vaultId} into #${lockerBid.listingId} (${lockerBid.unitPriceText})`}
-                              onclick={() => app.tacsim.sellListing(lockerBid, Math.min(item.qty, lockerBid.quantity), true, lk.vaultId)}
+                              onclick={() => app.tacsim.sellListing(lockerBid, Math.min(sellableUnits(item), lockerBid.quantity), true, lk.vaultId)}
                             >
                               Sell Locker
                             </button>
@@ -18698,7 +18803,11 @@
                             type="button"
                             class="buybtn sm"
                             disabled={moveCmd === null}
-                            title={moveCmd === null ? "Dock your ship at this port to load into hold" : "Load cargo into ship hold"}
+                            title={movableQty <= 0
+                              ? CANNOT_MOVE_HINT
+                              : moveCmd === null
+                                ? "Dock your ship at this port to load into hold"
+                                : "Load cargo into ship hold"}
                             onclick={() => {
                               if (moveCmd) {
                                 onCmd(moveCmd);
@@ -18738,6 +18847,9 @@
                 <span class="pnl-pill" data-tone={inventoryPortfolio.estimatedNetPnlMinor > 0 ? "profit" : inventoryPortfolio.estimatedNetPnlMinor < 0 ? "loss" : "even"}>
                   Est. Net {inventoryPortfolio.estimatedNetPnlMinor >= 0 ? "+" : "-"}{formatMinorCredits(Math.abs(inventoryPortfolio.estimatedNetPnlMinor))}
                 </span>
+              {/if}
+              {#if inventoryPortfolio.unknownCostLotCount > 0}
+                <span class="muted">Cost unknown for {inventoryPortfolio.unknownCostLotCount} of {inventoryPortfolio.lotCount}</span>
               {/if}
               {#if inventoryPortfolio.bestPort}
                 <span class="muted">
@@ -18859,7 +18971,7 @@
               {#each filteredInventoryItems as item (`inv-${item.isSupply ? "s" : "c"}-${item.good}`)}
                 {@const badge = getCommodityBadge(item.good, item.category, item.stowage)}
                 {@const isSelected = activeInventoryItem?.good === item.good}
-                {@const bestBid = getBestBulletinBid(trade, item.good, false)}
+                {@const bestBid = getBestBulletinBid(trade, item.good, false, item.qty)}
                 <button
                   type="button"
                   class="inv-card"
@@ -18874,17 +18986,17 @@
                     </div>
                     <div class="inv-card-sub">
                       <span>{formatMassKg(item.massKg)} · {formatVolumeL(item.volumeL ?? 0)}</span>
-                      {#if item.avgCostText}
-                        <span class="inv-paid-tag">Paid {item.avgCostText}/u</span>
-                      {:else if item.costSource === "mined"}
+                      {#if item.costSource === "mined"}
                         <span class="inv-paid-tag mined">Mined (0cr)</span>
+                      {:else if item.avgCostText}
+                        <span class="inv-paid-tag">Paid {item.avgCostText}/u</span>
+                      {:else}
+                        <span class="inv-paid-tag">Cost unknown</span>
                       {/if}
                     </div>
                     {#if bestBid && bestBid.bestBidMinor !== null}
-                      {@const unitDelta =
-                        item.avgCostMinor !== null && item.avgCostMinor !== undefined
-                          ? bestBid.bestBidMinor - item.avgCostMinor
-                          : null}
+                      {@const unitCostMinor = cargoLineUnitCostMinor(item)}
+                      {@const unitDelta = unitCostMinor !== null ? bestBid.bestBidMinor - unitCostMinor : null}
                       <div class="inv-card-offer">
                         Best bid: {bestBid.portName} {bestBid.bestBidText ?? formatMinorCredits(bestBid.bestBidMinor)}
                         {#if unitDelta !== null}
@@ -18904,17 +19016,9 @@
             {#if activeInventoryItem}
               {@const item = activeInventoryItem}
               {@const badge = getCommodityBadge(item.good, item.category, item.stowage)}
-              {@const bestAnyBid = getBestBulletinBid(trade, item.good, false)}
-              {@const bestStackRevenueMinor =
-                bestAnyBid && bestAnyBid.bestBidMinor !== null
-                  ? bestAnyBid.bestBidMinor * item.qty
-                  : null}
-              {@const bestStackPnlMinor =
-                bestStackRevenueMinor !== null &&
-                item.avgCostMinor !== null &&
-                item.avgCostMinor !== undefined
-                  ? bestStackRevenueMinor - item.avgCostMinor * item.qty
-                  : null}
+              {@const bestAnyBid = getBestBulletinBid(trade, item.good, false, item.qty)}
+              {@const itemUnitCostMinor = cargoLineUnitCostMinor(item)}
+              {@const bestStackPnlMinor = bestAnyBid ? estimateCargoLineNetProfitMinor(item, trade) : null}
               <div class="inv-detail-head">
                 <span class="item-badge lg" data-tone={badge.tone} aria-hidden="true">{badge.glyph}</span>
                 <div>
@@ -18942,7 +19046,7 @@
 
                 <div class="inv-metric-card">
                   <span class="inv-metric-k">Acquisition Cost Basis</span>
-                  {#if item.avgCostMinor !== null && item.avgCostMinor !== undefined}
+                  {#if itemUnitCostMinor !== null && item.avgCostMinor !== null && item.avgCostMinor !== undefined}
                     <strong>
                       {item.avgCostText ?? formatMinorCredits(item.avgCostMinor)} / {item.unit}
                     </strong>
@@ -18951,7 +19055,7 @@
                       · <span class="basis-pill">{formatCostBasisSourceLabel(item.costSource)}</span>
                     </span>
                   {:else}
-                    <strong>Untracked basis</strong>
+                    <strong>Cost unknown</strong>
                     <span class="muted">
                       {#if item.referenceMinor && item.referenceMinor > 0}
                         Catalog ref: {formatMinorCredits(item.referenceMinor)}/{item.unit}
@@ -18972,7 +19076,6 @@
                 {@const refOpp = activeItemRefining}
                 <div
                   class="inv-refining-bar"
-                  class:profit={refOpp.valueAddMinor > 0}
                   role="status"
                   aria-label="ore refining value-add advisor"
                 >
@@ -18984,12 +19087,12 @@
                       <span>
                         {refOpp.convertibleInputQty}t → <strong>{refOpp.refinedOutputQty}t {refOpp.outputLabel}</strong> (~{Math.round(refOpp.refinedSaleMinor / 100)}cr @ {refOpp.refinedBestPortName} vs ~{Math.round(refOpp.rawSaleMinor / 100)}cr raw)
                       </span>
-                      <span class="irb-delta" class:pos={refOpp.valueAddMinor > 0} class:neg={refOpp.valueAddMinor < 0}>
+                      <span class="irb-delta" class:neg={refOpp.valueAddMinor < 0}>
                         {refOpp.valueAddMinor > 0
-                          ? `+${Math.round(refOpp.valueAddMinor / 100)}cr value-add`
+                          ? `+${Math.round(refOpp.valueAddMinor / 100)}cr ${BEFORE_WORKS_FEE}`
                           : refOpp.valueAddMinor < 0
                             ? `−${Math.round(Math.abs(refOpp.valueAddMinor) / 100)}cr (Sell Raw)`
-                            : "Break-even"}
+                            : `Even ${BEFORE_WORKS_FEE}`}
                       </span>
                     {:else}
                       <span>{refOpp.convertibleInputQty}t → <strong>{refOpp.refinedOutputQty}t {refOpp.outputLabel}</strong> at Port Works</span>
@@ -19005,7 +19108,7 @@
                         runQuery("+works");
                       }}
                     >
-                      Open Works (+{Math.round(refOpp.valueAddMinor / 100)}cr)
+                      Open Works
                     </button>
                   {/if}
                 </div>
@@ -19034,12 +19137,11 @@
                     <tbody>
                       {#each activeItemBulletins as quote (`${quote.portId}-${quote.venue}`)}
                         {@const unitPnl =
-                          quote.bestBidMinor !== null &&
-                          item.avgCostMinor !== null &&
-                          item.avgCostMinor !== undefined
-                            ? quote.bestBidMinor - item.avgCostMinor
+                          quote.bestBidMinor !== null && itemUnitCostMinor !== null
+                            ? quote.bestBidMinor - itemUnitCostMinor
                             : null}
-                        {@const stackPnl = unitPnl !== null ? unitPnl * item.qty : null}
+                        {@const wantedQty = Math.min(item.qty, quote.bidQty)}
+                        {@const stackPnl = unitPnl !== null ? unitPnl * wantedQty : null}
                         <tr class:here-row={quote.isCurrentPort}>
                           <td>
                             <strong>{quote.portName}</strong>
@@ -19072,7 +19174,7 @@
                                 ({stackPnl >= 0 ? "+" : "-"}{formatMinorCredits(Math.abs(stackPnl))})
                               </div>
                             {:else if quote.bestBidMinor !== null}
-                              <span class="muted">Gross {formatMinorCredits(quote.bestBidMinor * item.qty)}</span>
+                              <span class="muted">Gross {formatMinorCredits(quote.bestBidMinor * wantedQty)}</span>
                             {:else}
                               <span class="muted">—</span>
                             {/if}
@@ -21404,8 +21506,7 @@
     border-radius: 4px;
   }
 
-  .works-pill.ready,
-  .works-pill.pos {
+  .works-pill.ready {
     color: #6ee7b7;
     background: rgba(6, 78, 59, 0.48);
     border: 1px solid rgba(52, 211, 153, 0.5);
@@ -21500,18 +21601,8 @@
     font-size: 0.74rem;
   }
 
-  .chain-stage.best {
-    color: #6ee7b7;
-  }
-
-  .pos-txt {
-    color: #6ee7b7;
-    font-style: normal;
-  }
-
   .neg-txt {
     color: #fca5a5;
-    font-style: normal;
   }
 
   .chain-btns,
@@ -22838,12 +22929,6 @@
     font-size: 0.76rem;
   }
 
-  .inv-refining-bar.profit {
-    border-color: rgba(52, 211, 153, 0.58);
-    background: rgba(10, 48, 38, 0.85);
-    color: #d1fae5;
-  }
-
   .irb-copy {
     display: flex;
     flex-wrap: wrap;
@@ -22863,10 +22948,6 @@
   .irb-delta {
     font-family: var(--font-mono);
     font-weight: 800;
-  }
-
-  .irb-delta.pos {
-    color: #6ee7b7;
   }
 
   .irb-delta.neg {

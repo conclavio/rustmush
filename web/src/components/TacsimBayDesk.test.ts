@@ -76,6 +76,66 @@ describe("the bay desk", () => {
       expect(button(name).disabled, String(name)).toBe(true);
   });
 
+  it("offers a kind of work only when the quote has it, and orders those kinds alone (B-071)", async () => {
+    const { onCmd } = await openDesk([HEAD, "  unjam machine_gun                       15.00cr  0h30", ALL]);
+    onCmd.mockClear();
+    for (const name of ["Repair Armor", /^Rearm \(/]) expect(screen.queryByRole("button", { name }), String(name)).toBeNull();
+    expect(button("Rearm Magazines").disabled).toBe(true);
+    await fireEvent.click(button("Mend & Unjam"));
+    expect(onCmd.mock.calls).toEqual([["+bay/order #77=unjam"]]);
+  });
+
+  it("offers no kind of work from a reply that has no quote (B-071)", async () => {
+    for (const reply of ["Phoenix is towed out of her carrier's bay and berthed in the workshop.", "Order 5 taken in the workshop: armor hull. 120.00cr is held until the work is done, in 4h00 IC time."]) {
+      await openDesk([reply]);
+      expect(screen.getByLabelText("ship bay and ordnance status")).toBeTruthy();
+      // No button in the card acts on the default hull in its place.
+      for (const name of ["Repair Armor", /^Rearm \(/, "Mend & Unjam", "Cancel Bay Order", "Stow to Carrier"])
+        expect(screen.queryByRole("button", { name }), `${reply}: ${name}`).toBeNull();
+      expect(button("Full Service").disabled, reply).toBe(true);
+      expect(button("Full Service").title).toContain("names no hull");
+      expect(document.querySelector(".bay-panel h3")?.textContent, reply).not.toContain("#77");
+      // No quote is read yet, so the server decides.
+      expect(button("Rearm Magazines").disabled).toBe(false);
+      cleanup();
+    }
+  });
+
+  it("says that a dead order button on the top row comes from the last report, and how to read a new one (B-071)", async () => {
+    const quote = "  Condition: operational.\n  rearm cannon (10 rounds, 10 ammo_he_105)   30.00cr  0h30\n  all                                    30.00cr  0h30";
+    const { app } = await openDesk(["Phoenix (#77) stands in a workshop.\n  Condition: operational.\n  Nothing needs doing."]);
+    for (const name of ["Rearm Magazines", "Full Repair"]) {
+      expect(button(name).disabled, name).toBe(true);
+      expect(button(name).title, name).toContain("in the last bay report. Read Bay & Magazines again.");
+    }
+    app.tacsim.bayReportLines = [`Phoenix (#77) stands in a workshop.\n${quote}`];
+    flushSync();
+    for (const name of ["Rearm Magazines", "Full Repair"]) {
+      expect(button(name).disabled, name).toBe(false);
+      expect(button(name).title, name).not.toContain("last bay report");
+    }
+  });
+
+  it("shows the hull that was asked for, and a workshop's buttons only in a workshop (B-058, B-059)", async () => {
+    const doll = "  Condition: operational.\n    hull                         intact       100/100\n      cannon                     intact\n  Your right: title (everything).";
+    const { app } = await openDesk([`Phoenix (#77) stands in a workshop.\n${doll}`]);
+    expect(button("Scrap Hull").disabled).toBe(false);
+    for (const head of [
+      "Salt Moth (#99): That hull is in no bay and no workshop.",
+      "Salt Moth (#99) stands in a carrier bay (at 2x the workshop's time).",
+      "Salt Moth (#99) stands in a carrier bay away from port (at 2x the workshop's time, from her hold; no fee).",
+    ]) {
+      app.tacsim.recordOutboundCommand("+bay #99");
+      app.tacsim.observeSys(`${head}\n${doll}`, false);
+      flushSync();
+      const panel = screen.getByLabelText("ship bay and ordnance status");
+      expect(panel.querySelector("h3")?.textContent, head).toContain("Salt Moth (#99)");
+      expect(panel.textContent, head).not.toContain("#77");
+      for (const name of [/Strip/, "Return Bale", "Scrap Hull"])
+        expect(screen.queryByRole("button", { name }), `${head}: ${name}`).toBeNull();
+    }
+  });
+
   it("keeps the quote as it was when an order is refused", async () => {
     const { app } = await openDesk([HEAD, NO_SIGHT, "  rearm hull.cannon (4 rounds, 4 shells)  30.00cr  0h30", ALL]);
     app.tacsim.recordOutboundCommand("+bay/order #77=all");

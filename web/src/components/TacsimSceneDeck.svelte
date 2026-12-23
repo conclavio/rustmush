@@ -5,7 +5,7 @@
 
   import { untrack } from "svelte";
   import type { GameApp } from "$lib/game.svelte";
-  import { isInteractiveControl, isTextField } from "$lib/keys";
+  import { dialogIsOpen, isInteractiveControl, isTextField } from "$lib/keys";
   import { PICTURE_PREF_KEY } from "$lib/picture";
   import { storageGet, storageSet } from "$lib/storage";
   import { tacsimAudio } from "$lib/tacsim/audio";
@@ -123,6 +123,7 @@
   } from "$lib/tacsim/space-fire";
   import { parseAccountStandingLines } from "$lib/tacsim/economy";
   import {
+    bulletinSaleValueMinor,
     classifyFlipBurnPhase,
     computeCorridorLightLagSeconds,
     computeFlipBurnCountdown,
@@ -131,7 +132,6 @@
     formatLightLagText,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
-    getBestBulletinBid,
     getSpectralOreFamilyOptions,
     resolveSpectralOreMarket,
     resolveWashFamilyOreMarket,
@@ -140,7 +140,7 @@
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
   import PictureView from "./PictureView.svelte";
   import TacsimMinimap from "./TacsimMinimap.svelte";
-  import TacsimPortModals from "./TacsimPortModals.svelte";
+  import LazyPanel from "./LazyPanel.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import ContextActionBar, {
@@ -880,7 +880,7 @@
         app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort,
       );
       if (dockedPort) {
-        const localPayout = estimateDestinationCargoPayout(dockedPort, liveStowage);
+        const localPayout = estimateDestinationCargoPayout(dockedPort, liveStowage, app.tacsim.trade.marketBulletins);
         if (localPayout && localPayout.estGrossMinor > 0) {
           dockedLocalCargoSellCr = Math.floor(localPayout.estGrossMinor / 100);
         } else if (!needsOriginRestock && !stepAshoreReason) {
@@ -1400,7 +1400,7 @@
     const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
     const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
     const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
-    const cargoPayout = estimateDestinationCargoPayout(destPort, liveStowage);
+    const cargoPayout = estimateDestinationCargoPayout(destPort, liveStowage, app.tacsim.trade.marketBulletins);
     const holdEmpty = Boolean(
       (liveStowage.cargoKg ?? 0) <= 0 && !cargoPayout && !questMining,
     );
@@ -1432,7 +1432,7 @@
       : inferStationPortFromRoomEntry(currentStationRoomEntry) ??
         normalizePortVenueTarget(app.tacsim.trade?.venueId ?? app.tacsim.ambient?.port);
     if (curPort && (curPort === "ceres" || curPort === "stickney")) {
-      const localPayout = estimateDestinationCargoPayout(curPort, liveStowage);
+      const localPayout = estimateDestinationCargoPayout(curPort, liveStowage, app.tacsim.trade.marketBulletins);
       if (localPayout && localPayout.estGrossMinor > 0) {
         const cr = Math.floor(localPayout.estGrossMinor / 100);
         return {
@@ -2153,16 +2153,14 @@
       showButton: true,
     };
   });
-  const lookupOrbitalOreBidMinor = (goodId: string): number | null => {
-    const q = getBestBulletinBid(app.tacsim.trade, goodId, false);
-    return q && q.bestBidMinor !== null && q.bestBidMinor > 0 ? q.bestBidMinor : null;
-  };
+  const orbitalOreSaleMinor = (goodId: string, tonnes: number): number =>
+    bulletinSaleValueMinor(app.tacsim.trade, goodId, tonnes);
   const activeCollarAssay = $derived.by(() => {
     if (!orbitalCollar || !orbitalAssay?.rocks) return null;
     const assay = orbitalAssay.rocks[orbitalCollar.rockId.toUpperCase()];
     if (!assay) return null;
     const reservesShort = formatOrbitalRockReservesShort(assay);
-    const valMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupOrbitalOreBidMinor);
+    const valMinor = evaluateOrbitalRockAssayValueMinor(assay, orbitalOreSaleMinor);
     return {
       assay,
       reservesShort,
@@ -2207,7 +2205,7 @@
     ),
   );
   const orbitalAssayRanking = $derived(
-    rankOrbitalClusterAssays(orbitalAssay, lookupOrbitalOreBidMinor),
+    rankOrbitalClusterAssays(orbitalAssay, orbitalOreSaleMinor),
   );
   const bestAssayedRockAction = $derived.by(() => {
     const best = orbitalAssayRanking?.bestPick;
@@ -2245,7 +2243,7 @@
     return Object.values(rocks)
       .sort((a, b) => a.rockId.localeCompare(b.rockId))
       .map((assay) => {
-        const valMinor = evaluateOrbitalRockAssayValueMinor(assay, lookupOrbitalOreBidMinor);
+        const valMinor = evaluateOrbitalRockAssayValueMinor(assay, orbitalOreSaleMinor);
         return {
           assay,
           reservesShort: formatOrbitalRockReservesShort(assay),
@@ -2394,8 +2392,7 @@
       app.requests.current !== null ||
       app.screens.helpOpen ||
       app.screens.paletteOpen ||
-      (typeof document !== "undefined" &&
-        document.querySelector('[role="dialog"], .tac-backdrop') !== null)
+      dialogIsOpen()
     ) {
       return;
     }
@@ -3384,9 +3381,8 @@
             {#if orbitalOreReturn.recommendedWorksSummary}
               <span
                 class="or-works-bonus"
-                class:uplift={orbitalOreReturn.refinedUpliftMinor > 0}
                 title={orbitalOreReturn.recommendedWorksCommand
-                  ? `Post-dock Works milling command: ${orbitalOreReturn.recommendedWorksCommand}`
+                  ? `The works quotes its fee once docked: ${orbitalOreReturn.recommendedWorksCommand}`
                   : "Live raw ore vs Works milling comparison"}
               >
                 {orbitalOreReturn.recommendedWorksSummary}
@@ -5393,7 +5389,7 @@
             orbitalLockFacet={app.tacsim.spaceFire.lock?.facet ?? null}
             orbitalYawDeg={app.tacsim.spaceFire.yawDeg}
             orbitalLeadFlightMs={orbitalLeadFlightMs}
-            orbitalRadarActive={showBridgeVisor}
+            orbitalRadarActive={app.tacsim.isAboardShip && app.tacsim.spaceFire.bubbleActive === true}
             orbitalDryDv={spaceBurnDry}
             orbitalDockingActive={dockingActive}
             orbitalHullWrecked={spaceHullWrecked}
@@ -5818,7 +5814,14 @@
     ariaLabel="unified context action bar"
   />
 
-  <TacsimPortModals {app} {onCmd} onSilentCmd={(cmd) => app.submitUiQuery(cmd)} />
+  <!-- The trade desk, the sailing plan and the other windows over the scene. -->
+  <LazyPanel
+    name="this window"
+    load={() => import("./TacsimPortModals.svelte")}
+    props={{ app, onCmd, onSilentCmd: (cmd: string) => app.submitUiQuery(cmd) }}
+    open={app.tacsim.activeModal !== null}
+    onClose={() => app.tacsim.closeModal()}
+  />
 {/if}
 
 <style>
@@ -8006,13 +8009,6 @@
     border: 1px solid rgb(148 163 184 / 48%);
     color: #cbd5e1;
     font-weight: 600;
-  }
-
-  .or-works-bonus.uplift {
-    background: rgb(6 78 59 / 82%);
-    border-color: rgb(52 211 153 / 68%);
-    color: #a7f3d0;
-    font-weight: 700;
   }
 
   .oc-drone-qty-group {

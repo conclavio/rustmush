@@ -3666,6 +3666,23 @@ advertises (who / channels / mail / `<ruleset>.sheet`) — carried from the
 server's boot `Hello` over the `[ipc]` boundary and cached in the gateway,
 refreshed on every server restart.
 
+**What a visit downloads** (doc 53 unit CL.15). The login page loads about 3 MB of script and styles, and
+the studios, the trade desk and the mind workshop come when they are opened. CI fails when the login page
+passes 5 MB (`web/README.md`, "What loads when"). The files are compressed in two places:
+
+- **The gateway and `mushd`** gzip the web client's files for a browser that accepts it, so a box without a
+  proxy is served well too. Their API answers are not compressed.
+- **Caddy** (`encode zstd gzip` in `deploy/caddy/Caddyfile`) passes those files on as they are, and
+  compresses the rest. The live file on the box changes only when somebody installs it
+  (`deploy/README.md`, "Behind Caddy").
+
+Files under `/assets/` have a hash in their name and are cached for a year. `index.html` is `no-cache`, so
+a deploy is picked up on the next load. A hashed file that a deploy removed answers 404. A page that was
+open since before the deploy then says that it must be reloaded.
+
+To check a box: `curl -sk -o /dev/null -D - -H 'Accept-Encoding: gzip' https://<name>/` should show
+`content-encoding: gzip` and `cache-control: no-cache`.
+
 Because a WS session attaches as a structured connection into the same
 transport-agnostic session manager an SSH session does, **the connection-holding
 hot restart covers web players too**: a WS connection is never sent a Close frame
@@ -3725,6 +3742,14 @@ The `notes` of the reply say where that has an effect on the author:
   `10.0` stays in the file, the service checks the author's digest and then writes the one of the new text.
 
 An old version that the author keeps (`-vN`) is a copy of the file on the base branch, byte for byte.
+
+**A pack never goes back to an older version.** A text whose version is lower than that of the file on the base
+branch is refused, also when the author has just compared it with the base branch.
+
+**One warning at boot can be harmless.** An author tries out an edit in the running world, and the same edit is
+then merged and built. The world keeps the digest over `10`, and the file has the one over `10.0`, under one
+version. The boot then says that the world holds another text under the version of the shipped pack. The values
+are the same. Only the lane pack has such numbers today. The warning ends with the next version of that pack.
 
 **Without the service, files are written whole.** The bundle that a client gives out, and the scripts that
 apply it, hold what the studio sent. So a small edit makes a large diff there, in the studio's own layout. Only

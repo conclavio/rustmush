@@ -77,9 +77,12 @@ Every other parameter changes only the sections named here. The other sections s
 | Feed | Parameter | Changes | What it does |
 | --- | --- | --- | --- |
 | `port.industry` | `include_closed` | `orders` | Adds closed orders |
+| | `hull_id` | `bay` | Only this hull, if `+bay` would tell the player of her |
+| | `include_every_organization` | `orders`, `bay` | Adds the business of every organization. Staff only |
 | `port.finance` | `good` | `market_history`, `order_depth` | Only this good, by its code |
 | | `include_closed_accounts` | `accounts` | Adds closed accounts |
 | | `include_terminal_contracts` | `contracts` | Adds finished contracts |
+| | `include_every_organization` | `accounts`, `obligations`, `contracts` | Adds the business of every organization. Staff only |
 | `port.fleet` | `hull_id` | `hulls` | Only this hull, if the player may see it |
 | | `include_completed_orders` | `hulls` | Adds the finished steps of each sailing plan |
 | | `include_completed_passengers` | `passengers` | Adds finished bookings |
@@ -137,14 +140,15 @@ not refuse there. They edit or launch that other ship, so send none for this row
 - **`"record_unreadable": true` means that the server could not read the record behind that object.**
   Show "cannot be read". Every field that comes from the record is then null or absent, and nobody
   knows its value, so never show zero, "no" or "none". A field that comes from somewhere else still
-  holds: in `bay` the ship's name, port, standing and damage, and in `voyage` the `passage`.
+  holds: in a row of `bay` the hull's name, port, standing and damage, and in `voyage` the `passage`.
 
 Three places need a rule of their own:
 
 - **A list can carry the flag**: `orders` in `port.industry`, `hulls`, `passengers`, `rigs`, `claims`,
   `known_salvage`, `custody`, `promoted_sites` and `active_fields`. When it is true, `total` is null
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
-  `orders`, `open_contract_count` is null too, unless the missing order is known to be closed.
+  `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
+  be booked by somebody else.
   In `active_fields`, `claims`, `salvage` and `passengers` nobody can tell whose the missing row is,
   so every player gets the flag, and it does not mean that the row is theirs. With `passengers` no
   row is sent then, because one booking that cannot be read makes the whole book unreadable.
@@ -153,11 +157,15 @@ Three places need a rule of their own:
   be one of them. Do not show the block as open ground.
 - **A row of `orders` in `port.industry`** is made from several records, and the flag says that at
   least one of them cannot be read: the work order, the materials delivered to it, or, once there is
-  something to collect, the goods. Every `can_*` is then false, and `blocked_text` says why. Only what
-  comes from the lost record is null: `delivered` and `shortfall` of a line of the `bill` when the
-  materials do not read, and `phase`, `phase_text`, `progress_units` and `total_units` when what
-  decides them does not. A value that is not null is good. So a running order whose materials do not
-  read still shows its progress, and a closed or delivered one keeps its `phase` whatever is lost.
+  something to collect, the goods. Every `can_*` is then false. Only what comes from the lost record is
+  null: `delivered` and `shortfall` of a line of the `bill` when the materials or the work order do
+  not read, and `phase`, `phase_text`, `progress_units` and `total_units` when what decides them does
+  not. A value that is not null is good. A closed or delivered order keeps its `phase` whatever is
+  lost.
+
+The materials are read only while they lie in the escrow: before the work starts, and after a cancel or
+a failure until they are collected. The work uses them up, so an order that is running or done shows its
+`bill` as delivered in full. A closed one shows null.
 
 In `facilities` only `free_slots` is null then. `may_order` still holds, because an order waits in
 line for a slot. A `coop` that is `{ "record_unreadable": true }` and nothing else is not a player who
@@ -173,6 +181,29 @@ starts and logs each one, or can no longer tell whose they are:
 - `port.network`: a faction, a membership, a stance, who holds a region, a relay link, and an order or
   report.
 - In every feed, a port whose own map does not read, with the ships and rooms that are listed in it.
+
+## What the player may do
+
+In `port.industry` each of these flags is the answer of the command's own check. When it is false, the
+text beside it is the reason, in the words of the command:
+
+| Object | Flag | Reason | The command |
+| --- | --- | --- | --- |
+| A row of `orders` | `can_deliver` | `deliver_blocked_text` | `+works/deliver <order>=all`, or `+yard` |
+| | `can_collect` | `collect_blocked_text` | `+works/collect <order>` |
+| | `can_cancel` | `cancel_blocked_text` | `+works/cancel <order>` |
+| A facility | `may_order` | `order_blocked_text` | `+works/order <recipe>`, for the player |
+| | `may_order_for_operator` | `order_for_operator_blocked_text` | The same with `=<org>`, for the facility's operator. Null to those who do not act for it |
+
+A recipe's `max_order_qty` is the most that one order takes. `open_contract_count` is the player's own
+orders, which `max_open_contracts` limits, and not the colleagues' orders that are in `orders` too. An
+order's `requester` is null to a colleague, because no command names them.
+
+`bay` has a row for the ship that the player acts from, for each rig in a bay or a workshop that they
+hold a right over, and for each other rig in the room. `standing` is their right, and null when they
+only stand by the hull. The whole row is for the ship's crew, a rig's title holder and staff. To
+anybody else what `+bay` would not tell them is null, except that the one who booked the last order
+reads that order whole.
 
 ## Ids
 
@@ -256,13 +287,16 @@ A list that can be cut has one shape:
 Finished rows are left out unless a parameter asks for them, and so are claims that have lapsed. A
 block that is under another issuer's paper still has its row then, with a null `claim`.
 
-"Own" is the player's own before an organization's or a stranger's. A list with no cap is cut only
-when the frame is too large.
+"Own" is the player's own before an organization's or a stranger's. Staff may act for every
+organization, but their lists hold what anybody's would: their own, and that of the organizations that
+gave them the right. The rest comes last, and only with `include_every_organization`. A list with no
+cap is cut only when the frame is too large.
 
 | List | Cap | Order |
 | --- | --- | --- |
 | `port.industry` `orders` | 64 | Open before closed, own, newest |
 | `recipes` of a facility | none | By pack and code |
+| `bay` | 16 | The ship, then rigs under the player's right (by a grant last), then other rigs in the room |
 | `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
 | `contracts` | 48 | Live before finished, own, newest |

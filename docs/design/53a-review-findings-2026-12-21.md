@@ -3794,7 +3794,9 @@ server. §2 gives the order to fix them.
   list refresh 350 ms later rebuilds every row as not accepted by the player. The server says only
   `(taken)`. A seat that someone else holds also shows Activate. Read only. **Fix:** Have the server
   mark the caller's own seats in the list. Until then, carry the accepted flag over by seat and
-  operation id. [travelSeatsOrders.ts:612](../../web/src/lib/tacsim/travelSeatsOrders.ts#L612),
+  operation id. **Left:** Both clients carry the flag over, but forget it on a reload, because the
+  server's list still does not say whose seat it is. So a taken seat keeps its Activate button.
+  [travelSeatsOrders.ts:612](../../web/src/lib/tacsim/travelSeatsOrders.ts#L612),
   [TacsimSquadModal.svelte:244](../../web/src/components/TacsimSquadModal.svelte#L244)
 - **B-342. Closing the web avatar dialog without saving leaves the unsaved look on the player's own
   screen.** (web; since [#1366](https://github.com/conclavio/rustmush/pull/1366)) The dialog edits the
@@ -4798,7 +4800,9 @@ one command.
   (Unity; before the period) Skirmish, the default mode, has no hold objective. The live map never
   sets the hold spot, so it stays at a hard-coded B. A bare `order all advance` also goes to B.
   **Fix:** Take the hold spot from the cockpit frame's objective, and draw no hold ring when that
-  objective is null. Remove the B default.
+  objective is null. Remove the B default. **Left:** A replay of a hold match draws the zone of
+  its arena, but staff who watch a running match see none, because `arena.observer` names neither the
+  mode nor the objective.
   [TacSimTerrainDecoder.cs:116](../../unity/Assets/_TacSim/Scripts/Runtime/World/TacSimTerrainDecoder.cs#L116),
   [OocArenaController.cs:1773](../../unity/Assets/_TacSim/Scripts/Runtime/Arena/OocArenaController.cs#L1773)
 - **B-469. Recover Rig buttons always address rig 1, whichever rig is out.** (web, Unity; before the
@@ -4832,7 +4836,9 @@ one command.
   (web, Unity; before the period) Both clients ignore `is_exact_lot`. Buying 10 of a 40-unit exact lot
   is refused with "That lot is sold whole: quote it at 40." Nothing is charged. It mainly affects
   player listings. **Fix:** Read `is_exact_lot` in both clients, lock the quantity to the full lot and
-  label it as sold whole. [trade.ts:1572](../../web/src/lib/tacsim/trade.ts#L1572),
+  label it as sold whole. **Left:** The planners of the market desk (recipes, refit parts, cargo mixes,
+  round trips, crew stores) still ask for a quote of a part when such a lot is the cheapest ask. The
+  server then names the whole amount. [trade.ts:1572](../../web/src/lib/tacsim/trade.ts#L1572),
   [trade.ts:1501](../../web/src/lib/tacsim/trade.ts#L1501)
 - **B-474. The web command palette says `Funded bids ready` without looking at any bids.** (web;
   before the period) The payout estimate gets no market bulletins, so it uses fixed prices for

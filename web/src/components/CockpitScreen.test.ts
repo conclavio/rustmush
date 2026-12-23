@@ -192,6 +192,22 @@ function texts(op: "fillText" | "strokeText"): unknown[] {
   return calls(op).map((c) => c.args[0]);
 }
 
+/** A one-slot detachment block as the server projects it (`detachment/live.rs`), with the
+ * leader's standing order in the words of `directive_words`, or none. */
+function detachmentWithOrder(objective: string | null): Record<string, unknown> {
+  return {
+    id: "7", revision: "8", term: "9", leader_slot: 1,
+    slots: [
+      { slot: 1, callsign: "RA", pilot: "Aster", controller: "player", order_prefill: "ORDER DT:7:8:9 1 " },
+    ],
+    all_order_prefill: "ORDER DT:7:8:9 ALL ",
+    my_order:
+      objective === null ? null : { sequence: "10", from: "Aster", objective, response: null },
+    wilco_command: objective === null ? null : "WILCO DT:7:8 10",
+    negative_command: objective === null ? null : "NEGATIVE DT:7:8 10",
+  };
+}
+
 function zoomButton(label: "zoom in" | "zoom out"): HTMLElement {
   return screen.getByRole("button", { name: label });
 }
@@ -842,6 +858,14 @@ describe("interactive cockpit controls", () => {
 
     const cycleBtn = screen.getByRole("button", { name: /Cycle Lock/i });
     expect(cycleBtn.textContent).toContain("1/2 · 84%");
+
+    // The sealed mind card is a native dialog, and Tab is its own while it is open.
+    const native = document.createElement("dialog");
+    native.open = true;
+    document.body.append(native);
+    await fireEvent.keyDown(window, { key: "Tab" });
+    expect(app.focusComposer).not.toHaveBeenCalled();
+    native.remove();
 
     await fireEvent.keyDown(window, { key: "Tab" });
     expect(app.focusComposer).toHaveBeenLastCalledWith("lock H2");
@@ -2184,26 +2208,56 @@ describe("interactive cockpit controls", () => {
     expect(eastBtn.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("Wave EL: Ground Drive Hold and Drive Off buttons reflect active autopilot hold vs waypoint navigation", async () => {
+  it("a drive to a named spot marks that spot, and Drive Hold claims no state (B-316)", async () => {
     const { cockpit } = await seated();
     const raw = json("cockpit_frame.json");
-    raw["wreck"] = false;
-    raw["motor"] = { goal: "hold", outcome: null };
+    // The server's drive goal is a cell or null: The Woods, spot C of the fixture map.
+    raw["motor"] = { goal: [50, 25], outcome: null };
     cockpit.applyFrame(raw);
     await tick();
-    const holdBtn = screen.getByRole("button", { name: "Drive Hold" });
+    const pressedSpots = () =>
+      [...document.querySelectorAll('button.legend-btn[data-kind="spot"][aria-pressed="true"]')].map(
+        (b) => b.getAttribute("title"),
+      );
     const offBtn = screen.getByRole("button", { name: "Drive Off" });
-    expect(holdBtn.classList.contains("active")).toBe(true);
-    expect(holdBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(pressedSpots()).toEqual(["DRIVE C"]);
+    expect(offBtn.getAttribute("aria-pressed")).toBe("true");
     expect(offBtn.getAttribute("data-driving")).toBe("true");
-    expect(offBtn.classList.contains("active")).toBe(false);
+    expect(screen.getByRole("button", { name: "Drive Hold" }).hasAttribute("aria-pressed")).toBe(
+      false,
+    );
 
-    raw["motor"] = { goal: "B", outcome: null };
+    raw["motor"] = { goal: null, outcome: null };
     cockpit.applyFrame(raw);
     await tick();
-    expect(holdBtn.classList.contains("active")).toBe(false);
-    expect(offBtn.classList.contains("active")).toBe(true);
-    expect(offBtn.getAttribute("data-driving")).toBe("true");
+    expect(pressedSpots()).toEqual([]);
+    expect(offBtn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("an immobilized hull blocks each heading and flank button and says why (B-315)", async () => {
+    const { app, cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["lock_designator"] = "BA";
+    raw["immobile"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    vi.mocked(app.helm).mockClear();
+    for (const name of [
+      "Face Target",
+      "Flank L",
+      "Flank R",
+      "Break",
+      "Heading North",
+      "Heading East",
+      "Heading South",
+      "Heading West",
+    ]) {
+      const btn = screen.getByRole("button", { name }) as HTMLButtonElement;
+      expect(btn.disabled, name).toBe(true);
+      expect(btn.title, name).toBe("Drivetrain disabled");
+      btn.click();
+    }
+    expect(app.helm).not.toHaveBeenCalled();
   });
 
   it("Wave EM: Ground Ambush and Assault stance buttons reflect active stealth-hold vs assault posture", async () => {
@@ -2296,11 +2350,12 @@ describe("interactive cockpit controls", () => {
     expect(faceBtn.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("Wave EQ: Squad order buttons highlight the active standing order objective", async () => {
+  it("squad order buttons mark the leader's order from the detachment block (B-316)", async () => {
     const { cockpit } = await seated();
     const raw = json("cockpit_frame.json");
-    raw["wreck"] = false;
-    raw["order"] = { squad: "ALPHA", objective: "screen", hold_fire: false, expires_in_ms: 60_000 };
+    // A piloted hull's own `order` is null.
+    raw["order"] = null;
+    raw["detachment"] = detachmentWithOrder("SCREEN 90 degrees");
     cockpit.applyFrame(raw);
     await tick();
 
@@ -2312,17 +2367,27 @@ describe("interactive cockpit controls", () => {
     expect(withdrawBtn.classList.contains("active")).toBe(false);
     expect(freeBtn.classList.contains("active")).toBe(false);
 
-    raw["order"] = { squad: "ALPHA", objective: "withdraw", hold_fire: false, expires_in_ms: 45_000 };
+    raw["detachment"] = detachmentWithOrder("WITHDRAW");
     cockpit.applyFrame(raw);
     await tick();
     expect(screenBtn.classList.contains("active")).toBe(false);
     expect(withdrawBtn.classList.contains("active")).toBe(true);
     expect(withdrawBtn.getAttribute("aria-pressed")).toBe("true");
 
-    raw["order"] = null;
+    raw["detachment"] = detachmentWithOrder("ADVANCE 14,18");
     cockpit.applyFrame(raw);
     await tick();
     expect(withdrawBtn.classList.contains("active")).toBe(false);
+    expect(
+      screen.getByRole("button", { name: /^Squad Advance/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    raw["detachment"] = detachmentWithOrder(null);
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(
+      document.querySelectorAll('.squad-tactics-bar button[aria-pressed="true"][title^="ORDER"]'),
+    ).toHaveLength(0);
   });
 
   it("Wave ER: Ground combat event flash supports All / Hits / Incoming / Alerts category filter tabs", async () => {
@@ -3123,22 +3188,18 @@ describe("interactive cockpit controls", () => {
     const raw = json("cockpit_frame.json");
     raw["wreck"] = false;
     raw["immobile"] = false;
-    raw["lock_designator"] = "B1";
-    raw["motor"] = { goal: "A", outcome: null };
+    raw["lock_designator"] = "BA";
+    raw["motor"] = { goal: [25, 3], outcome: null }; // The Ford, spot A
     cockpit.applyFrame(raw);
     await tick();
 
     const legendBtns = [...document.querySelectorAll("button.legend-btn")] as HTMLButtonElement[];
     const spotA = legendBtns.find((b) => b.title === "DRIVE A");
-    const lockB1 = legendBtns.find((b) => b.title === "LOCK B1");
-    if (spotA) {
-      expect(spotA.classList.contains("active")).toBe(true);
-      expect(spotA.getAttribute("aria-pressed")).toBe("true");
-    }
-    if (lockB1) {
-      expect(lockB1.classList.contains("active")).toBe(true);
-      expect(lockB1.getAttribute("aria-pressed")).toBe("true");
-    }
+    const lockBA = legendBtns.find((b) => b.title === "LOCK BA");
+    expect(spotA?.classList.contains("active")).toBe(true);
+    expect(spotA?.getAttribute("aria-pressed")).toBe("true");
+    expect(lockBA?.classList.contains("active")).toBe(true);
+    expect(lockBA?.getAttribute("aria-pressed")).toBe("true");
     expect((screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Hold Here" }) as HTMLButtonElement).disabled).toBe(false);
 
@@ -3820,7 +3881,7 @@ describe("interactive cockpit controls", () => {
     });
     await tick();
     expect((screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Heading North" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Heading North" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement).disabled).toBe(true);
 
@@ -3902,17 +3963,7 @@ describe("interactive cockpit controls", () => {
       wreck: false,
       power: "online",
       objective: { cell: [10, 10], letter: "B", radius_cells: 4 },
-      order: {
-        squad: "ALL",
-        objective: "advance",
-        target: null,
-        to: [10, 10],
-        facing_mdeg: null,
-        of: null,
-        hold_fire: false,
-        max_range_band: null,
-        expires_in_ms: 120000,
-      },
+      detachment: detachmentWithOrder("ADVANCE 10,10"),
     });
     await tick();
 
@@ -3920,7 +3971,7 @@ describe("interactive cockpit controls", () => {
     expect(advObjBtn.disabled).toBe(false);
     expect(advObjBtn.getAttribute("aria-pressed")).toBe("true");
     await fireEvent.click(advObjBtn);
-    expect(app.helm).toHaveBeenLastCalledWith("ORDER ALL ADVANCE B");
+    expect(app.helm).toHaveBeenLastCalledWith("ORDER DT:7:8:9 ALL ADVANCE B");
 
     // Without active objective, falls back to first map spot A
     cockpit.applyFrame({
@@ -4601,7 +4652,6 @@ describe("interactive cockpit controls", () => {
       immobile: false,
       heading_deg: 90,
       lock_designator: "B1",
-      motor: { goal: "HOLD", outcome: null },
       contacts: [
         {
           designator: "B1",
@@ -4632,8 +4682,6 @@ describe("interactive cockpit controls", () => {
     expect(faceBtn.getAttribute("aria-pressed")).toBe("false");
     const holdBtn = screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement;
     expect(holdBtn.disabled).toBe(true);
-    expect(holdBtn.classList.contains("active")).toBe(false);
-    expect(holdBtn.getAttribute("aria-pressed")).toBe("false");
     const interceptBtn = screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement;
     expect(interceptBtn.disabled).toBe(true);
     expect(interceptBtn.title).toContain("Reactor offline");
@@ -5447,7 +5495,7 @@ describe("interactive cockpit controls", () => {
     const raw = JSON.parse(JSON.stringify(cockpit.frame)) as Record<string, unknown>;
     const baseWeapon = (raw.weapons as Array<Record<string, unknown>>)[0]!;
 
-    // 1. Cold reactor with ECM on & parked speed_kph=0 + active motor hold: EMCON disabled & unpressed, Assault disabled, Ambush not active, Drive Hold not active
+    // 1. Cold reactor with ECM on & parked speed_kph=0: EMCON disabled & unpressed, Assault disabled, Ambush not active
     cockpit.applyFrame({
       ...raw,
       power: "off",
@@ -5456,7 +5504,6 @@ describe("interactive cockpit controls", () => {
       speed_kph: 0,
       ecm: "on",
       weapons_free: false,
-      motor: { goal: "hold", outcome: null },
       weapons: [{ ...baseWeapon, id: "cannon", ready: true, rounds: 8, rounds_max: 12 }],
     });
     await tick();
@@ -5472,9 +5519,6 @@ describe("interactive cockpit controls", () => {
     expect(assaultBtn.disabled).toBe(true);
     expect(assaultBtn.getAttribute("aria-pressed")).toBe("false");
     expect(assaultBtn.title).toContain("Reactor offline");
-
-    const driveHoldBtn = screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement;
-    expect(driveHoldBtn.getAttribute("aria-pressed")).toBe("false");
 
     const bar = screen.getByLabelText("ground combat action bar");
     const coldBarEmcon = Array.from(bar.querySelectorAll("button")).find((b) =>

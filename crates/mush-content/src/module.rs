@@ -243,7 +243,7 @@ impl GameModule for ContentModule {
                     tracing::warn!(
                         pack = %id,
                         version = latch.version(),
-                        "content: this world holds another text under the version of the shipped pack, and the shipped text is not in it; `@atlas/pack plan` shows the diff"
+                        "content: this world holds another text under the version of the shipped pack; if that is a trial that was merged since, only the spelling of its numbers may differ (docs/ops.md, content pull requests)"
                     );
                 }
                 Some(_) => {}

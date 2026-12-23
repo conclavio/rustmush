@@ -12,7 +12,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWaveQZSpaceRcsAndWorks28CatalogTests
     {
-        private static TacSimTradeAndShipState BuildWaveQZTradeFixture(string hullClass = "halcyon")
+        private static TacSimTradeAndShipState BuildWaveQZTradeFixture(string unit = "halcyon")
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{
@@ -24,7 +24,7 @@ namespace TacSim.Tests
                 ""ship"": {{
                     ""hull_id"": ""#12"",
                     ""hull_name"": ""Long Vigil"",
-                    ""hull_class"": ""{hullClass}"",
+                    ""unit"": ""tacsim.unit.{unit}"",
                     ""docked"": true,
                     ""port"": ""ceres""
                 }}

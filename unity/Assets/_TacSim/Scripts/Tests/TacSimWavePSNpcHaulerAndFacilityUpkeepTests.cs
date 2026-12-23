@@ -28,12 +28,12 @@ namespace TacSim.Tests
                 ""market_bulletins"": {
                     ""by_good"": {
                         ""volatiles"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 10000, ""ask_qty"": 100 },
-                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 12500, ""bid_qty"": 80 }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 10000, ""best_ask_qty"": 100 },
+                            { ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 12500, ""best_bid_qty"": 80 }
                         ],
                         ""metals"": [
-                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""ask_qty"": 100 },
-                            { ""port_id"": ""luna"", ""port_name"": ""Luna Port"", ""best_bid_minor"": 24000, ""bid_qty"": 60 }
+                            { ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": 20000, ""best_ask_qty"": 100 },
+                            { ""port_id"": ""luna"", ""port_name"": ""Luna Port"", ""best_bid_minor"": 24000, ""best_bid_qty"": 60 }
                         ]
                     }
                 }
