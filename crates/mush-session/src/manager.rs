@@ -47,9 +47,11 @@ pub struct SessionConfig {
     /// How long a session stays linkdead after its last connection drops
     /// uncleanly before [`SessionManager::take_expired`] will reap it.
     pub linkdead_grace: Duration,
-    /// Sustained input lines per second per connection.
+    /// Sustained input lines per second per connection. What a client reads for
+    /// its screen has an allowance of its own, as large as this one.
     pub flood_rate: f64,
-    /// Input burst allowance per connection (token-bucket capacity).
+    /// Input burst allowance per connection (token-bucket capacity), and that
+    /// of the reads.
     pub flood_burst: f64,
     /// Capacity of the per-session resume ring buffer (stamped envelopes
     /// retained for web `Resume { last_seq }` replay). Recording is
@@ -297,7 +299,27 @@ struct SessEntry {
 struct ConnEntry {
     handle: Arc<ConnectionHandle>,
     sess: SessId,
-    bucket: Mutex<FloodBucket>,
+    allowances: Allowances,
+}
+
+/// How much one connection may still send. A client asks for panels by itself,
+/// so what it reads and what its player does are counted apart: neither uses
+/// up the other's.
+struct Allowances {
+    /// Typed lines and every other act of the player.
+    input: Mutex<FloodBucket>,
+    /// Queries.
+    queries: Mutex<FloodBucket>,
+}
+
+impl Allowances {
+    fn new(config: &SessionConfig, at: Instant) -> Self {
+        let full = || Mutex::new(FloodBucket::new(config.flood_rate, config.flood_burst, at));
+        Self {
+            input: full(),
+            queries: full(),
+        }
+    }
 }
 
 /// A **bare connection** (doc 44 unit MW.24): a transport bound to a
@@ -306,7 +328,7 @@ struct ConnEntry {
 struct BareEntry {
     handle: Arc<ConnectionHandle>,
     character: CharKey,
-    bucket: Mutex<FloodBucket>,
+    allowances: Allowances,
 }
 
 /// The invariant the interface plan I12 narrative backlog leans on: a
@@ -491,11 +513,7 @@ impl SessionManager {
             return (sess, AttachOutcome::Duplicate);
         }
         let handle = Arc::new(conn);
-        let bucket = Mutex::new(FloodBucket::new(
-            self.config.flood_rate,
-            self.config.flood_burst,
-            attached_at,
-        ));
+        let allowances = Allowances::new(&self.config, attached_at);
 
         // Lock order: by_char entry held across sessions/conns access — the
         // one sanctioned two-map hold (see the struct docs). Re-check `conns`
@@ -530,11 +548,7 @@ impl SessionManager {
                             vac_conn.insert(ConnEntry {
                                 handle: Arc::clone(&handle),
                                 sess,
-                                bucket: Mutex::new(FloodBucket::new(
-                                    self.config.flood_rate,
-                                    self.config.flood_burst,
-                                    attached_at,
-                                )),
+                                allowances: Allowances::new(&self.config, attached_at),
                             });
                             Ok((others, from_linkdead))
                         }
@@ -565,7 +579,7 @@ impl SessionManager {
                                 vac_conn.insert(ConnEntry {
                                     handle,
                                     sess,
-                                    bucket,
+                                    allowances,
                                 });
                                 (sess, AttachOutcome::New)
                             }
@@ -596,7 +610,7 @@ impl SessionManager {
                         vac_conn.insert(ConnEntry {
                             handle,
                             sess,
-                            bucket,
+                            allowances,
                         });
                         (sess, AttachOutcome::New)
                     }
@@ -645,7 +659,7 @@ impl SessionManager {
 
     /// Register a **bare connection**: one bound to `character` and to no
     /// session. It can be sent to by its id
-    /// ([`send_to_conn`](Self::send_to_conn)), it has a flood bucket, and
+    /// ([`send_to_conn`](Self::send_to_conn)), it has its flood buckets, and
     /// [`character_of_conn`](Self::character_of_conn) answers for it. That is
     /// all. It creates no session and joins none; it does not revive a
     /// linkdead session or move its epoch; it receives nothing addressed to
@@ -666,11 +680,7 @@ impl SessionManager {
             tracing::error!(conn = conn_id.0, "attach_bare: duplicate connection id");
             return false;
         }
-        let bucket = Mutex::new(FloodBucket::new(
-            self.config.flood_rate,
-            self.config.flood_burst,
-            conn.connected_at,
-        ));
+        let allowances = Allowances::new(&self.config, conn.connected_at);
         match self.bare.entry(conn_id) {
             Entry::Occupied(_) => {
                 tracing::error!(conn = conn_id.0, "attach_bare: duplicate connection id");
@@ -680,7 +690,7 @@ impl SessionManager {
                 vacant.insert(BareEntry {
                     handle: Arc::new(conn),
                     character,
-                    bucket,
+                    allowances,
                 });
                 true
             }
@@ -1401,37 +1411,50 @@ impl SessionManager {
                 return FloodVerdict::Ok;
             }
         }
-        if let Some(e) = self.conns.get(&conn) {
-            return locked(&e.bucket, "flood bucket").check(now);
-        }
-        match self.bare.get(&conn) {
-            Some(e) => locked(&e.bucket, "flood bucket").check(now),
-            None => FloodVerdict::Ok,
-        }
+        self.check_act_flood_at(conn, now)
     }
 
-    /// [`check_query_flood`](Self::check_query_flood) at an explicit instant,
-    /// so the strict bucket is testable with a manual clock like
-    /// [`check_input_at`](Self::check_input_at).
-    pub fn check_query_flood_at(&self, conn: ConnId, now: Instant) -> FloodVerdict {
-        if let Some(e) = self.conns.get(&conn) {
-            return locked(&e.bucket, "flood bucket").check(now);
-        }
-        match self.bare.get(&conn) {
-            Some(e) => locked(&e.bucket, "flood bucket").check(now),
-            None => FloodVerdict::Ok,
-        }
+    /// Like [`check_input`](Self::check_input), on the same bucket, but **does
+    /// not honor flood-exempt**: for the player's acts that are no composed
+    /// line, such as an answer to a prompt or a structured request. The exempt
+    /// (mail compose, chargen) protects a multi-line paste and nothing else.
+    pub fn check_act_flood(&self, conn: ConnId) -> FloodVerdict {
+        self.check_act_flood_at(conn, Instant::now())
     }
 
-    /// Like [`check_input`](Self::check_input) but **does not honour
-    /// flood-exempt**: a flood-exempt character (mail compose, chargen) still
-    /// has its bucket charged. Used by locally-answered gateway queries
-    /// (interface plan I12 narrative backlog) that have no world-side
-    /// backpressure — the exempt exists to protect composed input *lines*, not
-    /// background panel pulls, so a mail-composing connection must not be able
-    /// to fire unthrottled ring scans.
+    /// [`check_act_flood`](Self::check_act_flood) at an explicit instant.
+    pub fn check_act_flood_at(&self, conn: ConnId, now: Instant) -> FloodVerdict {
+        self.charge(conn, now, |allowances| &allowances.input)
+    }
+
+    /// Charge one query against `conn`'s bucket of its own for them, which no
+    /// typed line draws on. Every kind of query counts, a panel, a content pack
+    /// and a page of history alike, and flood-exempt is not honored: some are
+    /// answered in the gateway, where nothing else holds them back.
     pub fn check_query_flood(&self, conn: ConnId) -> FloodVerdict {
         self.check_query_flood_at(conn, Instant::now())
+    }
+
+    /// [`check_query_flood`](Self::check_query_flood) at an explicit instant.
+    pub fn check_query_flood_at(&self, conn: ConnId, now: Instant) -> FloodVerdict {
+        self.charge(conn, now, |allowances| &allowances.queries)
+    }
+
+    /// Charge the bucket of `conn` that `which` picks. An unknown connection
+    /// is not throttled.
+    fn charge(
+        &self,
+        conn: ConnId,
+        now: Instant,
+        which: fn(&Allowances) -> &Mutex<FloodBucket>,
+    ) -> FloodVerdict {
+        if let Some(e) = self.conns.get(&conn) {
+            return locked(which(&e.allowances), "flood bucket").check(now);
+        }
+        match self.bare.get(&conn) {
+            Some(e) => locked(which(&e.allowances), "flood bucket").check(now),
+            None => FloodVerdict::Ok,
+        }
     }
 
     /// Whether `character` is currently [flood-exempt](Self::set_flood_exempt)
@@ -1578,17 +1601,13 @@ impl SessionManager {
             return Err(ResumeRefusal::Busy);
         };
         entry.last_addr = handle.addr;
-        let bucket = Mutex::new(FloodBucket::new(
-            self.config.flood_rate,
-            self.config.flood_burst,
-            handle.connected_at,
-        ));
+        let allowances = Allowances::new(&self.config, handle.connected_at);
         entry.state = SessState::Online;
         entry.conns.push(conn);
         vacant.insert(ConnEntry {
             handle: Arc::new(handle),
             sess: session,
-            bucket,
+            allowances,
         });
         Ok(ResumeWindow {
             session,
@@ -1740,7 +1759,7 @@ mod tests {
             let Some(entry) = entry else {
                 panic!("the attached connection has a bucket");
             };
-            poison_mutex(&entry.bucket);
+            poison_mutex(&entry.allowances.input);
         }
 
         assert_eq!(

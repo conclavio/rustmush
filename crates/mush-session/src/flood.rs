@@ -3,9 +3,12 @@
 //! No clock of its own — every operation takes an explicit `now: Instant`,
 //! so the math is testable with a fake clock and the manager can share one
 //! `Instant::now()` across a batch. [`SessionManager`](crate::SessionManager)
-//! keeps one bucket per attached connection (checked via
-//! [`check_input`](crate::SessionManager::check_input)); transports can run
-//! their own standalone bucket for pre-auth input (welcome screen, login).
+//! keeps two buckets per attached connection: one for what the player types and
+//! does ([`check_input`](crate::SessionManager::check_input)) and one for what
+//! their client reads
+//! ([`check_query_flood`](crate::SessionManager::check_query_flood)).
+//! Transports can run their own standalone bucket for pre-auth input (welcome
+//! screen, login).
 
 use std::time::{Duration, Instant};
 
