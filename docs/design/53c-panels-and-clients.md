@@ -406,6 +406,27 @@ typed rows, 32 at most.
 **Test:** `domain_economy/ex5_jobs.rs`, `ex6_haul.rs`, `ex7_wages.rs`, `ex7b_discharge.rs` and
 `domain_field/ex6_escort.rs`, one row of each kind; and a new sample file, `port_jobs.json`.
 
+**Built, with these differences:**
+- It is a folder, `T/port_jobs_feed/`, with a file for each section, as the others are since CL.17.
+- A row has `job`, the word that its commands take, and not `id`. A survey is known by a word and a retrieval by
+  her hull.
+- `work` has no `can_accept`. Whatever is in it was posted or taken by the reader, so nobody has it to accept. The
+  open retrievals of other ports, which `+salvage/jobs` lists too, are on those ports' boards.
+- `can_take` counts the bond and the account as well, and not only the checks inside the four commands. The join that
+  they all end in made those checks after its first write, so they left it as `may_join_job` in `mush-economy`.
+- A fare has its gate too, from the check behind `+passage/offer`. A person who offers to work has none, because no
+  command takes them.
+- The board is ranked as the clients rank it, but for the route that a player is planning, which the server does not
+  know. A client puts the jobs for that port on top by itself.
+- `crew_for_hire` is what `+sortie/crew` offers in the room where the reader stands, and not the whole port's.
+- The index of the hires is in RAM, `T/detachment/crew/hires.rs`. It is filled at the first port fire after a boot.
+- The captor and the place of a hire in custody are left out, and so is a ship that is not the employer's. Where a
+  lost hull lies is left out once Tycho Mutual has the job, because no command tells it then.
+- Whose board a player reads (Q-53-33) is one function, `board_to_read` in `crates/mush-market/src/services.rs`, for
+  the command and the feed. It is the proposed default until the owner rules.
+- The gates are held to the commands by `domain_economy/port_feed_gates_jobs.rs`, and the samples are three:
+  `port_jobs.json`, `port_jobs_passage.json` and `port_jobs_crew.json`.
+
 ### 3.8 CL.25 — the people of `port.fleet`, and the ship's mind
 
 | Section | Field | Who knows it | Note |
@@ -561,7 +582,8 @@ changed for this reader.
 | `port.fleet/passengers` | `stage_transition:392` in `T/port/passenger/store.rs` | the captain |
 | `port.fleet/crew_status`, `/captives` | `put:591` in `T/field/crew.rs` | the person; the captor and the carrier's captain |
 | `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the counter's own writes | as each row's reader |
-| `port.jobs/work`, `/crew` | `ActionStateChanged` for the four job families; the crew contracts | the parties; the employer |
+| `port.jobs/work` | `put` and `delete` in `T/services/haul.rs` and `escort.rs`, `put_retrieval` in `T/store.rs`; `ActionStateChanged` for the surveys, and `ContractChanged` for their pay; a docking with goods aboard | who posted it and who took it; of a docking the pilot |
+| `port.jobs/crew` | `ActionStateChanged` for the crew contracts; `ObligationChanged` for a wage and its debt | the employer |
 | `port.operations/rigs`, `/claims`, `/salvage` | `put_tv_lease:3065`, `put_tv_rec:3097` in `T/store.rs`; `ActionStateChanged` for tenure and sites | the lessee; the holder; the roles in `custody` |
 | `port.operations/active_fields` | a field opens, takes a party in, settles, offers a void | each party's leader, pilots and crew aboard |
 | `port.operations/open_fields` | the same | by Q-53-32 |
