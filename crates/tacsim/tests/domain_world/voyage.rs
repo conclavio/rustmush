@@ -1627,7 +1627,7 @@ fn feed_undock_refusal(rig: &mut Rig, who: ObjId) -> Option<String> {
 }
 
 /// B-540: where `port.fleet` says the reader's one ship is, and whether it shows a passage. Its line
-/// for people names one only then.
+/// for people names one only then, and so does the line of the room that the reader stands in, aboard.
 fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     let frame = support::pull_feed(
         &mut rig.tw,
@@ -1640,6 +1640,10 @@ fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     let passage = row["voyage"]["passage"].is_object();
     let line = row["status_line"].as_str().expect("a line");
     assert_eq!(line.contains(", leg "), passage, "{row}");
+    let look = run(&mut rig.tw, who, "look");
+    let mut status = look.lines().filter(|line| line.starts_with("Aboard the "));
+    let line = status.next().expect("the line of a room aboard");
+    assert_eq!(line.contains(", leg "), passage, "{line}");
     (berth, passage)
 }
 

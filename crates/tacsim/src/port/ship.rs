@@ -661,15 +661,14 @@ fn readings_with(
 }
 
 /// **The hull room's status line** (18a §3; L18): `{name}` is the hull Thing's
-/// current name.
+/// current name. Off the lanes it names no passage, as `ship_line` does not (B-540).
 #[must_use]
 pub fn status_line(w: &World, view: &HullView<'_>) -> String {
     // Doc 18 cut IC9: a hull on passage — departing (a clearance filed) or under
     // way (its leg and ETA) — reads its passage first.
-    let template = match (
-        crate::port::voyage::passage_of(w, view.hull()),
-        berth_of(w, view.hull()),
-    ) {
+    let passage =
+        crate::port::voyage::passage_of(w, view.hull()).filter(|_| !off_the_lanes(w, view.hull()));
+    let template = match (passage, berth_of(w, view.hull())) {
         (Some(passage), _) => crate::port::voyage::status_passage_line(w, &passage),
         (None, Berth::Docked { def, .. }) => {
             // Doc 20 cut SM.2: on a site's pad the hull is settled, not docked.
