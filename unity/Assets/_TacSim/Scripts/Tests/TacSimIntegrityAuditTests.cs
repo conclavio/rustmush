@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.Net;
@@ -9,6 +10,21 @@ namespace TacSim.Tests
     [TestFixture]
     public sealed class TacSimIntegrityAuditTests
     {
+        [Test]
+        public void DriftPlan_CallsNoCollision_WhenTheStagedPackIsTheTextThatAPublishRaised()
+        {
+            var report = new EvaluatedAuditReport();
+            report.Drift.Add(new StudioAuditDrift { PackId = "tacsim.cast.ceres", RepoPath = "cast/ceres.json", Status = "version_drift", ShippedVersion = 1, LiveVersion = 2 });
+            TacSimIntegrityAuditModel.StudioLiveWorldDriftSyncPlan At(int version) => TacSimIntegrityAuditModel.PlanLiveWorldDriftSync(report, new List<StagedContentFile>
+            {
+                new StagedContentFile { Id = "tacsim.cast.ceres", RepoPath = "cast/ceres.json", CurrentDoc = JsonNode.Parse("{\"manifest\":{\"id\":\"tacsim.cast.ceres\",\"version\":" + version + "}}") },
+            });
+            Assert.AreEqual(0, At(2).StagedCollisionCount);
+            Assert.AreEqual(1, At(2).SyncedStagedCount);
+            // The shipped version again, under a trial, is a collision as before.
+            Assert.AreEqual(1, At(1).StagedCollisionCount);
+        }
+
         [Test]
         public void IntegrityAudit_ParsesServerAuditAndOverlaysUncheckedWorkspaceEdits()
         {
@@ -182,6 +198,28 @@ namespace TacSim.Tests
             {
                 UnityEngine.Object.DestroyImmediate(go);
             }
+        }
+
+        /// <summary>53a, B-162: a table has no manifest, and the server refuses one that is given one.</summary>
+        [Test]
+        public void B162_ReconcileLeavesAStandaloneTableWithoutAManifest()
+        {
+            var table = JsonNode.Parse(@"{ ""goods"": [] }");
+            var report = new EvaluatedAuditReport();
+            report.Drift.Add(new StudioAuditDrift
+            {
+                PackId = "market/goods.json",
+                RepoPath = "market/goods.json",
+                Status = "table_override",
+                ShippedVersion = 1,
+            });
+            var staged = new[] { new StagedContentFile { Id = "market/goods.json", RepoPath = "market/goods.json", CurrentDoc = table } };
+
+            var res = TacSimIntegrityAuditModel.ReconcileStagedDriftVersions(report, staged);
+            Assert.AreEqual(0, res.ReconciledCount);
+            Assert.IsTrue(res.BeforePlan.ReadyForPr);
+            Assert.AreEqual("live_table_differs", res.BeforePlan.Items[0].DriftKind);
+            Assert.That(res.BeforePlan.Items[0].ActionHint, Does.Contain("differs from source"));
         }
     }
 }

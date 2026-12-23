@@ -1214,7 +1214,7 @@
         "edges": 7,
         "redCount": 4,
         "blueCount": 4,
-        "modes": 2
+        "modes": 1
       },
       {
         "id": "citadel_siege",
@@ -16950,8 +16950,8 @@
           "declared_class": "I",
           "ops_ceiling": 1500,
           "mind_abi": "rhai=1.26.0;api=10;stock=3",
-          "source_sha256": "dddad20a18f77f3f8fd2e384989ecf6e8dad8449c2ac09887c2421f3dda083be",
-          "source_bytes": 176,
+          "source_sha256": "5edd7eb82cba22d87642b3f89f1abc1b52dbfaa1e9954fc0525af1a84c8ed6a5",
+          "source_bytes": 177,
           "envelope_sha256": "9074bf312807ef3716db2b0082565f7b00d906e238e475096f3c9827686f7ad9",
           "profiles": [
             {
@@ -17020,8 +17020,8 @@
           "declared_class": "II",
           "ops_ceiling": 3000,
           "mind_abi": "rhai=1.26.0;api=10;stock=3",
-          "source_sha256": "dddad20a18f77f3f8fd2e384989ecf6e8dad8449c2ac09887c2421f3dda083be",
-          "source_bytes": 176,
+          "source_sha256": "5edd7eb82cba22d87642b3f89f1abc1b52dbfaa1e9954fc0525af1a84c8ed6a5",
+          "source_bytes": 177,
           "envelope_sha256": "bce335c8bf879135541eaed981c43f7f9836cadedbaa6e8570be7694f8129959",
           "profiles": [
             {
@@ -17090,8 +17090,8 @@
           "declared_class": "III",
           "ops_ceiling": 4500,
           "mind_abi": "rhai=1.26.0;api=10;stock=3",
-          "source_sha256": "dddad20a18f77f3f8fd2e384989ecf6e8dad8449c2ac09887c2421f3dda083be",
-          "source_bytes": 176,
+          "source_sha256": "5edd7eb82cba22d87642b3f89f1abc1b52dbfaa1e9954fc0525af1a84c8ed6a5",
+          "source_bytes": 177,
           "envelope_sha256": "9d36dc97ffd2e24972e91c47e1ccd41c7a27108539fe16e7cd07712e3a9bf63a",
           "profiles": [
             {
@@ -17469,7 +17469,7 @@
           "repoPath": "minds/house/iron_picket.manifest.json",
           "envelopeRepoPath": "minds/house/iron_picket.envelope.json",
           "scriptRepoPath": "minds/house/iron_picket.rhai",
-          "summary": "Generated skirmish_picket mind doctrine triad Iron Picket (Class I, 1500 ops, 2 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
+          "summary": "Generated skirmish_picket mind doctrine triad Iron Picket (Class I, 1500 ops, 2 presets, 3 files). Publish the envelope and the script before you check the manifest, which pins both.",
           "declaredClass": "I",
           "opsCeiling": 1500,
           "sourceBytes": 861,
@@ -17499,7 +17499,7 @@
           "repoPath": "minds/house/cobalt_vanguard.manifest.json",
           "envelopeRepoPath": "minds/house/cobalt_vanguard.envelope.json",
           "scriptRepoPath": "minds/house/cobalt_vanguard.rhai",
-          "summary": "Generated armored_vanguard mind doctrine triad Cobalt Vanguard (Class II, 3000 ops, 3 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
+          "summary": "Generated armored_vanguard mind doctrine triad Cobalt Vanguard (Class II, 3000 ops, 3 presets, 3 files). Publish the envelope and the script before you check the manifest, which pins both.",
           "declaredClass": "II",
           "opsCeiling": 3000,
           "sourceBytes": 947,
@@ -17529,7 +17529,7 @@
           "repoPath": "minds/house/aegis_overwatch.manifest.json",
           "envelopeRepoPath": "minds/house/aegis_overwatch.envelope.json",
           "scriptRepoPath": "minds/house/aegis_overwatch.rhai",
-          "summary": "Generated command_overwatch mind doctrine triad Aegis Overwatch (Class III, 4500 ops, 4 presets, 3 files). Send the files by pull request and do not publish them: the server refuses the manifest once its envelope is published.",
+          "summary": "Generated command_overwatch mind doctrine triad Aegis Overwatch (Class III, 4500 ops, 4 presets, 3 files). Publish the envelope and the script before you check the manifest, which pins both.",
           "declaredClass": "III",
           "opsCeiling": 4500,
           "sourceBytes": 1080,

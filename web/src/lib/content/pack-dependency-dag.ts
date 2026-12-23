@@ -100,6 +100,20 @@ function extractManifestMeta(
   return { packId, version, requires };
 }
 
+/** The version of a pack: of the text that is staged here, or of the one that the catalog lists. */
+export interface HeldPackVersion {
+  version: number;
+  staged: boolean;
+}
+
+/**
+ * Whether a pin is out of date. The catalog lists what the server was built with, and the base branch
+ * may have a newer version of a pack that is not staged, so a newer pin on it is left to the author.
+ */
+export function isStalePin(pinned: number, held: HeldPackVersion): boolean {
+  return held.staged ? pinned !== held.version : pinned < held.version;
+}
+
 export function buildPackDependencyDag(
   stagedFiles: ReadonlyArray<{
     id: string;
@@ -164,7 +178,7 @@ export function buildPackDependencyDag(
         selfCycleCount += 1;
       } else if (actualVersion === null) {
         status = "missing";
-      } else if (actualVersion !== req.version) {
+      } else if (isStalePin(req.version, { version: actualVersion, staged: stagedTarget !== undefined })) {
         status = "version_drift";
       }
 
@@ -352,14 +366,14 @@ export function syncStagedRequiresVersions(
   }>,
   catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">> = [],
 ): SyncRequiresResult {
-  const versionMap = new Map<string, number>();
+  const versionMap = new Map<string, HeldPackVersion>();
   for (const cp of catalogPacks) {
-    versionMap.set(cp.id, cp.version);
+    versionMap.set(cp.id, { version: cp.version, staged: false });
   }
   for (const f of stagedFiles) {
     const meta = extractManifestMeta(f);
     if (meta.version !== null) {
-      versionMap.set(meta.packId, meta.version);
+      versionMap.set(meta.packId, { version: meta.version, staged: true });
     }
   }
 
@@ -392,9 +406,9 @@ export function syncStagedRequiresVersions(
         continue;
       }
       seenIds.add(reqId);
-      const actual = versionMap.get(reqId);
-      if (actual !== undefined && asNumber(req.version, 0) !== actual) {
-        req.version = actual;
+      const held = versionMap.get(reqId);
+      if (held !== undefined && isStalePin(asNumber(req.version, 0), held)) {
+        req.version = held.version;
         touched = true;
         syncedPins += 1;
       }

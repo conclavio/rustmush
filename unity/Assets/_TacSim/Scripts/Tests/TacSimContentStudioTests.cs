@@ -248,7 +248,7 @@ namespace TacSim.Tests
             TacSimContentStudioModel.RelocateNpcToPort(npcs[0], "stickney_port", cat);
             Assert.AreEqual("neighborhood.stickney_yards", npcs[0].RoomPack);
             Assert.AreEqual("room.p10_shift_board", npcs[0].Room);
-            Assert.AreEqual("stickney_port", npcs[0].CrewTerms.Port);
+            Assert.AreEqual("stickney", npcs[0].CrewTerms.Port);
             Assert.Contains("port_stickney", npcs[0].Tags);
 
             var patchedNpcDoc = TacSimContentStudioModel.ApplyNpcModelToDoc(npcDoc, npcs[0]);
@@ -433,7 +433,7 @@ namespace TacSim.Tests
                 ""manifest"": { ""id"": ""tacsim.passengers.ceres"", ""version"": 1, ""requires"": [] },
                 ""entries"": {
                     ""npc.pax"": { ""kind"": ""npc"", ""def"": { ""name"": ""Pax"", ""room"": ""room.c01"", ""room_pack"": ""neighborhood.ceres_freeport"", ""profile"": {} } },
-                    ""passenger.pax"": { ""kind"": ""passenger"", ""def"": { ""npc"": ""npc.pax"", ""origin"": ""ceres_port"", ""destination"": ""stickney_port"", ""opening_fare_minor"": 30000, ""max_fare_minor"": 50000, ""funding_minor"": 55000 } }
+                    ""passenger.pax"": { ""kind"": ""passenger"", ""def"": { ""npc"": ""npc.pax"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""opening_fare_minor"": 30000, ""max_fare_minor"": 50000, ""funding_minor"": 55000 } }
                 }
             }");
             var paxList = TacSimContentStudioModel.ExtractNpcModels(passDoc);
@@ -442,16 +442,20 @@ namespace TacSim.Tests
                 ""stations"": [{ ""pack_id"": ""neighborhood.stickney_yards"", ""rooms"": [{ ""id"": ""room.p01"", ""name"": ""Dock"" }] }]
             }"));
             TacSimContentStudioModel.RelocateNpcToPort(paxList[0], "stickney_port", cat);
-            Assert.AreEqual("stickney_port", paxList[0].PassengerTerms.Origin);
-            Assert.AreEqual("ceres_port", paxList[0].PassengerTerms.Destination);
+            Assert.AreEqual("stickney", paxList[0].PassengerTerms.Origin);
+            Assert.AreEqual("ceres", paxList[0].PassengerTerms.Destination);
             var savedPax = TacSimContentStudioModel.ApplyNpcModelToDoc(passDoc, paxList[0]);
             Assert.AreEqual(30000L, savedPax["entries"]["passenger.pax"]["def"].Long("opening_fare_minor", 0));
 
-            // 3. ApplyQuestModelToDoc omits self npc_pack, adds cross-pack prereq & objective npc_pack with version 2 for stickney passengers
+            // 3. ApplyQuestModelToDoc omits self npc_pack, and adds a pin for a cross-pack prereq & objective npc_pack at the
+            // version the world has applied, or else the catalog's own. A pin that is there already stands (B-443).
             var qDoc = JsonNode.Parse(@"{
-                ""manifest"": { ""id"": ""tacsim.quests.demo"", ""version"": 1, ""requires"": [] },
+                ""manifest"": { ""id"": ""tacsim.quests.demo"", ""version"": 1, ""requires"": [{ ""id"": ""neighborhood.ceres_freeport"", ""version"": 9 }] },
                 ""entries"": {}
             }");
+            cat.Packs.Add(new StudioPackSummary { Id = "tacsim.passengers.stickney", Version = 2 });
+            cat.Packs.Add(new StudioPackSummary { Id = "tacsim.cast.ceres_freeport", Version = 1, LatchedVersion = 3 });
+            cat.Packs.Add(new StudioPackSummary { Id = "neighborhood.ceres_freeport", Version = 4 });
             var qm = new StudioQuestModel
             {
                 EntryId = "quest.demo",
@@ -469,12 +473,13 @@ namespace TacSim.Tests
                 Detail = "ignored_on_non_obs",
                 Objective = new StudioQuestObjective { Kind = "contact", NpcPack = "tacsim.cast.ceres_freeport", Npc = "npc.oduya" },
             });
-            var savedQ = TacSimContentStudioModel.ApplyQuestModelToDoc(qDoc, qm);
+            var savedQ = TacSimContentStudioModel.ApplyQuestModelToDoc(qDoc, qm, cat);
             Assert.IsFalse(savedQ["entries"]["quest.demo"]["def"].ContainsKey("npc_pack"));
             Assert.IsFalse(savedQ["entries"]["quest.demo"]["def"]["checkpoints"][0].ContainsKey("detail"));
             var reqs = savedQ["manifest"]["requires"].AsArray();
             Assert.IsTrue(reqs.Exists(r => r.Str("id") == "tacsim.passengers.stickney" && r.Int("version") == 2));
-            Assert.IsTrue(reqs.Exists(r => r.Str("id") == "tacsim.cast.ceres_freeport"));
+            Assert.IsTrue(reqs.Exists(r => r.Str("id") == "tacsim.cast.ceres_freeport" && r.Int("version") == 1));
+            Assert.IsTrue(reqs.Exists(r => r.Str("id") == "neighborhood.ceres_freeport" && r.Int("version") == 9));
 
             // 4. Corridor region entry extraction + NaN stowage guard + no-op RemoveRoomDetail
             var regDoc = JsonNode.Parse(@"{

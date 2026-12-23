@@ -13,6 +13,7 @@ import {
   type NpcEditorModel,
 } from "./npc-editor";
 import type { QuestEditorModel } from "./quest-editor";
+import type { PackSummary } from "./store";
 
 export interface NpcPromptPreview {
   assembledPrompt: string;
@@ -575,6 +576,7 @@ export function createNpcFromRolePreset(
   presetId: NpcRolePresetId | string,
   roomPack?: string,
   room?: string,
+  packs: readonly PackSummary[] = [],
 ): { doc: JsonValue; model: NpcEditorModel; entryId: string } {
   const preset =
     NPC_ROLE_PRESETS.find((p) => p.id === presetId) ?? NPC_ROLE_PRESETS[0]!;
@@ -628,7 +630,7 @@ export function createNpcFromRolePreset(
   };
 
   return {
-    doc: applyNpcModelToDoc(doc, model),
+    doc: applyNpcModelToDoc(doc, model, packs),
     model,
     entryId,
   };

@@ -254,6 +254,16 @@ fn stuck_word(status: &mush_economy::ObligationStatus) -> Option<&'static str> {
     }
 }
 
+/// The latch's own number for the lane, loaded here or not. [`TacsimStore::applied_in`] gives the
+/// version of the text that the game reads in its place.
+fn latched_number(store: &TacsimStore, w: &World, lane: &CanonicalId) -> Option<u32> {
+    w.module_state::<mush_content::ContentState>()
+        .and_then(|content| content.latches.applied(lane))
+        .filter(|latch| !latch.is_retired())
+        .map(mush_content::Applied::version)
+        .or_else(|| store.applied_version(lane))
+}
+
 /// **The report** (doc 18 §4.7). A pure read: nothing is written.
 #[must_use]
 pub fn readiness(w: &World) -> Readiness {
@@ -270,7 +280,7 @@ pub fn readiness(w: &World) -> Readiness {
         );
         return report;
     };
-    let latched = store.applied_in(w, &lane);
+    let latched = latched_number(store, w, &lane);
 
     // ---- the lane ----
     let (state, text) = match latched {
@@ -1298,8 +1308,7 @@ pub(crate) fn report_ports<'a>(
     let Ok(lane) = CanonicalId::new(LANE_PACK) else {
         return (None, Vec::new());
     };
-    let pack: Option<&RulesPack> = store
-        .applied_in(w, &lane)
+    let pack: Option<&RulesPack> = latched_number(store, w, &lane)
         .and_then(|v| store.pack(&lane, v))
         .or_else(|| store.pack(&lane, LANE_VERSION))
         .map(|loaded| &loaded.pack);

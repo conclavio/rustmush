@@ -126,7 +126,21 @@ export interface SubmitContentPrResponse {
   diff_truncated: boolean;
   pushed: boolean;
   pr_url: string | null;
+  /** Why the pushed branch has no pull request yet. */
+  pr_error?: string | null;
+  /** What is left to do by hand; empty once the pull request is open. */
   next_command: string;
+  /** Where a file differs from what was sent, or is written whole. */
+  notes?: string[];
+}
+
+/** Say what a real submission did, and what it did not get done. */
+export function describePrResult(res: SubmitContentPrResponse): string {
+  if (res.pr_url) return `Opened PR on ${res.branch}: ${res.pr_url}`;
+  const files = `${res.files_changed.length} file(s)`;
+  return res.pushed
+    ? `Pushed ${files} to branch ${res.branch}, but no pull request was opened: ${res.pr_error ?? "the server gave no reason"}`
+    : `Committed ${files} to branch ${res.branch} (${res.commit_sha?.slice(0, 8)}).`;
 }
 
 export type PreflightFileStatus =
@@ -664,12 +678,19 @@ export class ContentWorkspace {
 
   /**
    * Take the server's answer to a publish, under the same rule as {@link markChecked}. It gives no
-   * signature: a publish names no cascade, so a pack that was not checked must still be.
+   * signature: a publish names no cascade, so a pack that was not checked must still be. It takes one
+   * away when the server raised the version, because the packs that pin this one must then follow.
    */
   markPublished(id: string, publishedDoc: JsonValue, sentRevision: number): boolean {
     if (sentRevision !== this.revisionOf(id)) return false;
     const entry = this.#files.get(id);
-    if (entry) entry.currentDoc = cloneJson(publishedDoc);
+    if (entry) {
+      if (!sameApartFromDigest(entry.currentDoc, publishedDoc)) {
+        entry.checked = false;
+        entry.digest = null;
+      }
+      entry.currentDoc = cloneJson(publishedDoc);
+    }
     return true;
   }
 
@@ -682,7 +703,40 @@ export class ContentWorkspace {
     const entry = this.#files.get(id) ?? null;
     const hadDraft = this.#rawDrafts.delete(id);
     if (this.#files.delete(id) || hadDraft) this.#touch(id);
+    if (entry) this.#releasePins(entry);
     return entry;
+  }
+
+  /**
+   * A check raises the pins of the packs that require the checked one. When that one leaves, they go
+   * back to the repository's version of it, and a pack in which nothing else changed leaves too.
+   */
+  #releasePins(gone: StagedWorkspaceFile): void {
+    const version = manifestOf(gone.baselineDoc)?.version;
+    const goneManifest = manifestOf(gone.currentDoc);
+    if (typeof version !== "number" || !goneManifest) return;
+    const goneId = manifestId(goneManifest, gone.id);
+    for (const { id } of this.list()) {
+      const f = this.#files.get(id);
+      if (!f) continue;
+      const nextDoc = cloneJson(f.currentDoc);
+      const manifest = manifestOf(nextDoc);
+      if (!manifest || !Array.isArray(manifest.requires)) continue;
+      let released = false;
+      for (const req of manifest.requires as Array<Record<string, unknown> | null>) {
+        if (req?.id !== goneId || req.version === version) continue;
+        req.version = version;
+        released = true;
+      }
+      if (!released) continue;
+      manifest.digest = "0".repeat(64);
+      this.#rewriteDependent(id, nextDoc);
+      const baselineVersion = manifestOf(f.baselineDoc)?.version;
+      if (typeof baselineVersion !== "number" || this.#rawDrafts.has(id)) continue;
+      const atBaselineVersion = cloneJson(nextDoc);
+      manifestOf(atBaselineVersion)!.version = baselineVersion;
+      if (sameApartFromDigest(atBaselineVersion, f.baselineDoc!)) this.revert(id);
+    }
   }
 
   clear(): void {
@@ -1027,6 +1081,21 @@ function shellSingleQuote(raw: string): string {
   return `'${raw.replace(/'/g, "'\\''")}'`;
 }
 
+/**
+ * JavaScript for the offline apply scripts: `textOf(f)` is what to write for an entry of `FILES`. A file
+ * that repeats the values of one in the checkout, as a kept `-vN` copy does, takes its text. The browser
+ * reads `10.0` as `10`, and the digest inside the old version is over the `10.0`.
+ *
+ * It stands inside `node -e "..."`, so it holds no double quote, dollar sign, backtick or `!`. Unity's
+ * `TacSimReleaseDossierModel.OfflineTextOfJs` is the same text.
+ */
+export const OFFLINE_TEXT_OF_JS =
+  "const sorted=(k,v)=>v&&typeof v==='object'&&Array.isArray(v)===false?Object.fromEntries(Object.keys(v).sort().map(n=>[n,v[n]])):v,reading=t=>{try{return JSON.stringify(JSON.parse(t),sorted)}catch{return t}},here=new Map(FILES.filter(f=>fs.existsSync(f.path)).map(f=>fs.readFileSync(f.path,'utf8')).map(t=>[reading(t),t])),textOf=f=>here.get(reading(f.content))??f.content;";
+
+/** What an author must know of every offline route: it has no server that edits the text in place. */
+export const OFFLINE_WHOLE_FILES_NOTE =
+  "It writes each edited file whole, in the studio's layout, so its diff is larger than the edit.";
+
 export function buildOfflinePrBundle(
   files: Array<{ path: string; content: string }>,
   opts: { branchSlug: string; title: string; body: string; baseBranch: string },
@@ -1054,7 +1123,7 @@ export function buildOfflinePrBundle(
   const applyScript = [
     `# Apply downloaded content-studio-pr-bundle.json and open a GitHub PR`,
     `git checkout -b ${safeBranch} ${safeBase}`,
-    `node -e "const fs=require('fs'),p=require('path'),b=JSON.parse(fs.readFileSync('content-studio-pr-bundle.json','utf8'));for(const f of b.files){fs.mkdirSync(p.dirname(f.path),{recursive:true});fs.writeFileSync(f.path,f.content);}"`,
+    `node -e "const fs=require('fs'),p=require('path'),FILES=JSON.parse(fs.readFileSync('content-studio-pr-bundle.json','utf8')).files;${OFFLINE_TEXT_OF_JS}for(const f of FILES){fs.mkdirSync(p.dirname(f.path),{recursive:true});fs.writeFileSync(f.path,textOf(f));}"`,
     `git add -- ${safePaths}`,
     `git commit -m ${safeTitle}`,
     `git push -u origin ${safeBranch}`,

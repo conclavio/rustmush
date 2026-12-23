@@ -554,6 +554,45 @@ impl Pack {
     pub fn computed_digest(&self) -> Result<DefinitionDigest, PackError> {
         pack_digest(&self.canonical_value())
     }
+
+    /// This pack as a world that holds a newer version of a required pack can apply it. Each pin
+    /// that `newer` answers for names that version, and `version` is the pack's own. The digest
+    /// is computed again.
+    ///
+    /// # Errors
+    ///
+    /// As [`PackManifest::new`] and [`Pack::computed_digest`].
+    pub fn raised(
+        &self,
+        version: u32,
+        newer: impl Fn(&PackRequirement) -> Option<u32>,
+    ) -> Result<Pack, PackError> {
+        let requires = self
+            .manifest
+            .requires
+            .iter()
+            .map(|pin| match newer(pin) {
+                Some(version) => PackRequirement {
+                    id: pin.id.clone(),
+                    version,
+                    digest: None,
+                },
+                None => pin.clone(),
+            })
+            .collect();
+        let mut pack = Pack {
+            manifest: PackManifest::new(
+                self.manifest.id.clone(),
+                version,
+                self.manifest.kind,
+                self.manifest.digest,
+                requires,
+            )?,
+            ..self.clone()
+        };
+        pack.manifest.digest = pack.computed_digest()?;
+        Ok(pack)
+    }
 }
 
 impl From<Pack> for PackWire {

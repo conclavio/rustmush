@@ -114,6 +114,62 @@ namespace TacSim.Tests
             return TacSimRelayConductModel.HealSuite(broken, "relay_service").Doc;
         });
 
+        /// <summary>The parts of the server's catalog that a move to another port reads.</summary>
+        private static ContentStudioCatalog ShippedCatalog()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            foreach (var kv in TacSimStationTestGround.Shipped("lane/ceres_phobos.json")["entries"].AsObject())
+            {
+                if (kv.Value.Str("kind") != "port") continue;
+                string area = kv.Value["def"].Str("area");
+                catalog.Ports.Add(new StudioPortEntry { Id = kv.Key, Venue = kv.Value["def"].Str("venue"), Area = area });
+                var atlas = TacSimStationTestGround.Shipped("atlas/" + area + ".json");
+                catalog.Packs.Add(new StudioPackSummary { Id = area, Version = atlas["manifest"].Int("version") });
+                var station = new StudioStationEntry { PackId = area };
+                foreach (var entry in atlas["entries"].AsObject())
+                    if (entry.Value.Str("kind") == "room") station.Rooms.Add(new StudioRoomEntry { Id = entry.Key });
+                catalog.Stations.Add(station);
+            }
+            return catalog;
+        }
+
+        [Test]
+        public void People()
+        {
+            var catalog = ShippedCatalog();
+            foreach (var one in TacSimContentWizardGoldenTests.Read("tests", "support", "studio_presets", "people.json")["cases"].AsArray())
+            {
+                bool moved = one.Str("name") == "moved";
+                foreach (var file in one["files"].AsArray())
+                {
+                    var doc = TacSimStationTestGround.Shipped(file.Str("repo_path"));
+                    foreach (var npc in TacSimContentStudioModel.ExtractNpcModels(doc))
+                    {
+                        if (!moved) npc.Persona += " Keeps a spare seal.";
+                        else if (npc.Role != "station")
+                        {
+                            // Only this client also renames the `port_` tag of the person.
+                            var tags = new List<string>(npc.Tags);
+                            string at = npc.CrewTerms != null ? npc.CrewTerms.Port : npc.PassengerTerms.Origin;
+                            TacSimContentStudioModel.RelocateNpcToPort(npc, at == "ceres" ? "stickney_port" : "ceres_port", catalog);
+                            npc.Tags.Clear();
+                            npc.Tags.AddRange(tags);
+                        }
+                        doc = TacSimContentStudioModel.ApplyNpcModelToDoc(doc, npc, catalog);
+                    }
+                    foreach (var quest in TacSimContentStudioModel.ExtractQuestModels(doc))
+                    {
+                        if (moved) continue;
+                        quest.Title += " again";
+                        quest.Checkpoints[0].Title += " again";
+                        doc = TacSimContentStudioModel.ApplyQuestModelToDoc(doc, quest, catalog);
+                    }
+                    TacSimContentWizardGoldenTests.AssertSame(
+                        TacSimContentWizardGoldenTests.Whole(file), doc, one.Str("name") + " " + file.Str("repo_path"));
+                }
+            }
+        }
+
         [Test]
         public void StarterMinds()
         {

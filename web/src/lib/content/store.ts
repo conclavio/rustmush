@@ -132,6 +132,8 @@ export interface PackSummary {
   entry_count: number;
   latched_version: number | null;
   retired: boolean;
+  /** Only this world has the pack: the repository that the server was built from does not. */
+  live_only?: boolean;
 }
 
 export interface SpaceClusterCatalogEntry {

@@ -131,7 +131,7 @@
   function commitQuest(updated: QuestEditorModel): void {
     if (!documentJson) return;
     selectedEntryId = updated.entryId;
-    onChange(applyQuestModelToDoc(documentJson, updated));
+    onChange(applyQuestModelToDoc(documentJson, updated, catalog.packs));
   }
 
   function addNewQuest(): void {
@@ -315,7 +315,13 @@
         `Assisted ${scope} (${res.model}, prompt ${res.prompt_hash.slice(0, 8)}…)`,
       );
       // The author may be on another quest of this pack by now, and stays there.
-      onChange(applyQuestModelToDoc(documentJson, applyAssistPatchToQuest(target, scope, res.patch)));
+      onChange(
+        applyQuestModelToDoc(
+          documentJson,
+          applyAssistPatchToQuest(target, scope, res.patch),
+          catalog.packs,
+        ),
+      );
     }
   }
 </script>

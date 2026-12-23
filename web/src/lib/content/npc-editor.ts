@@ -2,7 +2,7 @@
 // for Cut CS.1 — NPC Studio (Station Cast, Crew, Passengers, and Lore Pools)
 // (doc 34 §3, D-34-3, D-34-4, D-34-8, D-34-9).
 import type { JsonValue } from "../proto";
-import type { CatalogData } from "./store";
+import type { CatalogData, PackSummary } from "./store";
 
 export type NpcRoleFilter = "all" | "station" | "crew" | "passenger" | "lore";
 
@@ -107,11 +107,6 @@ export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-function requiredPackVersion(packId: string): number {
-  if (packId === "neighborhood.ceres_freeport" || packId === "neighborhood.stickney_yards") return 4;
-  return packId === "tacsim.passengers.stickney" ? 2 : 1;
-}
-
 /** Every pack that the people and quests of `entries` name. */
 function neededPacks(entries: Record<string, unknown>): Set<string> {
   const needed = new Set<string>();
@@ -138,8 +133,15 @@ function neededPacks(entries: Record<string, unknown>): Set<string> {
 /**
  * Bring `requires` in `doc` in step with an edit of its entries: a pack that they name now is added,
  * and one that only the text before the edit named goes. Every other pin stays as the author wrote it.
+ * A new pin takes the catalog's version, which is the repository's. The live world may be ahead of it
+ * with a trial, which is in no file. The server raises a pin that is too old when it checks the pack, so
+ * an unknown pack starts at 1.
  */
-export function reconcileRequires(doc: Record<string, unknown>, before: JsonValue): void {
+export function reconcileRequires(
+  doc: Record<string, unknown>,
+  before: JsonValue,
+  packs: readonly PackSummary[] = [],
+): void {
   const manifest = asRecord(doc.manifest);
   doc.manifest = manifest;
   const needed = neededPacks(asRecord(doc.entries));
@@ -150,7 +152,7 @@ export function reconcileRequires(doc: Record<string, unknown>, before: JsonValu
   });
   for (const id of [...needed].sort()) {
     if (id !== manifest.id && !pins.some((pin) => asRecord(pin).id === id)) {
-      pins.push({ id, version: requiredPackVersion(id) });
+      pins.push({ id, version: packs.find((pack) => pack.id === id)?.version ?? 1 });
     }
   }
   manifest.requires = pins;
@@ -357,7 +359,8 @@ export function extractLorePools(doc: JsonValue | null): LorePoolEditorModel[] {
  * Relocate an NPC model to a target corridor port (`portId`) using the live catalog:
  * updates `roomPack`, picks the first room in that station neighborhood (or keeps
  * the current room if already in that neighborhood), and updates `crewTerms.port`
- * or `passengerTerms.origin` (D-34-9).
+ * or `passengerTerms.origin` (D-34-9). Those terms name the port by its venue word (`ceres`), which
+ * is what the server matches, and never by its entry id (`ceres_port`).
  */
 export function relocateNpcToPort(
   model: NpcEditorModel,
@@ -366,6 +369,7 @@ export function relocateNpcToPort(
 ): NpcEditorModel {
   const port = catalog.ports.find((p) => p.id === portId);
   const area = port?.area ?? "neighborhood.ceres_freeport";
+  const venue = port?.venue ?? "ceres";
   const station = catalog.stations.find((s) => s.pack_id === area);
   const firstRoom =
     station?.rooms[0]?.id ??
@@ -381,19 +385,19 @@ export function relocateNpcToPort(
   if (next.crewTerms) {
     next.crewTerms = {
       ...next.crewTerms,
-      port: portId,
+      port: venue,
     };
   }
   if (next.passengerTerms) {
     const nextDest =
-      next.passengerTerms.destination === portId
-        ? portId === "ceres_port"
-          ? "stickney_port"
-          : "ceres_port"
+      next.passengerTerms.destination === venue
+        ? venue === "ceres"
+          ? "stickney"
+          : "ceres"
         : next.passengerTerms.destination;
     next.passengerTerms = {
       ...next.passengerTerms,
-      origin: portId,
+      origin: venue,
       destination: nextDest,
     };
   }
@@ -484,6 +488,7 @@ function renderTermsEntry(model: NpcEditorModel): Record<string, unknown> | unde
 export function applyNpcModelToDoc(
   doc: JsonValue,
   model: NpcEditorModel,
+  packs: readonly PackSummary[] = [],
 ): JsonValue {
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const entries = asRecord(clone.entries);
@@ -519,7 +524,7 @@ export function applyNpcModelToDoc(
       : mergeEdit(stored, before && renderTermsEntry(before), terms);
   }
 
-  reconcileRequires(clone, doc);
+  reconcileRequires(clone, doc, packs);
   return clone as JsonValue;
 }
 
