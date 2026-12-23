@@ -358,8 +358,6 @@ namespace TacSim.Arena
 
         public int RedAliveCount = 6;
         public int BlueAliveCount = 6;
-        public bool HasHoldControlScore;
-        public int HoldControlScore;
         public string SquadPosture = "ENGAGE";
         public string Posture = "return"; // "return" | "guard" | "hold"
         public string MatchBanner = string.Empty;
@@ -420,6 +418,8 @@ namespace TacSim.Arena
         public string ShipSimVoyageSummary = string.Empty;
 
         public readonly List<ArenaWeaponSlotState> Weapons = new List<ArenaWeaponSlotState>();
+        /// <summary>When the frame of `Weapons` arrived, on the helm's clock: their `ReadyInMs` run from here.</summary>
+        public long WeaponsReadAtMs;
         public readonly List<ArenaContactState> Contacts = new List<ArenaContactState>();
         public readonly List<ArenaSectionState> Sections = new List<ArenaSectionState>();
         public readonly List<ArenaStandingRule> Rules = new List<ArenaStandingRule>(6);
@@ -874,7 +874,7 @@ namespace TacSim.Arena
 
         private bool SteerRelativeToLockedTarget(int deltaDeg)
         {
-            if (State == null || State.IsWreck || IsPowerNotOnline || !TryGetLockedContactBearingDeg(out float bearingDeg))
+            if (State == null || State.IsWreck || State.Immobile || IsPowerNotOnline || !TryGetLockedContactBearingDeg(out float bearingDeg))
                 return false;
             int rounded = (((Mathf.RoundToInt(bearingDeg) + deltaDeg) % 360) + 360) % 360;
             Helm.Steer(rounded * 1000, CurrentHelmClockMs());
@@ -938,7 +938,7 @@ namespace TacSim.Arena
 
         public bool SteerCardinalHeading(int headingDeg)
         {
-            if (State == null || State.IsWreck || IsPowerNotOnline) return false;
+            if (State == null || State.IsWreck || State.Immobile || IsPowerNotOnline) return false;
             int norm = ((headingDeg % 360) + 360) % 360;
             Helm.Steer(norm * 1000, CurrentHelmClockMs());
             var orders = Helm.TakeOrders();
@@ -995,26 +995,10 @@ namespace TacSim.Arena
             label = string.Empty;
             if (TerrainGrid == null || State == null) return false;
 
-            if (State.HasDynamicObjective)
-            {
-                worldPos = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 6f);
-                label = !string.IsNullOrEmpty(State.ObjectiveLetter) ? State.ObjectiveLetter : "OBJ";
-                return true;
-            }
-            if (!string.IsNullOrWhiteSpace(TerrainGrid.HoldSpotLetter) && TerrainGrid.KeySpots != null)
-            {
-                for (int i = 0; i < TerrainGrid.KeySpots.Count; i++)
-                {
-                    var sp = TerrainGrid.KeySpots[i];
-                    if (string.Equals(sp.Letter, TerrainGrid.HoldSpotLetter, StringComparison.OrdinalIgnoreCase))
-                    {
-                        worldPos = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(sp.CellX, sp.CellY, 6f);
-                        label = sp.Letter;
-                        return true;
-                    }
-                }
-            }
-            return false;
+            if (!State.HasDynamicObjective) return false;
+            worldPos = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 6f);
+            label = !string.IsNullOrEmpty(State.ObjectiveLetter) ? State.ObjectiveLetter : "OBJ";
+            return true;
         }
 
         public bool TryGetActiveObjectiveBearingDeg(out float bearingDeg, out float rangeM, out string label)
@@ -1022,33 +1006,10 @@ namespace TacSim.Arena
             bearingDeg = 0f;
             rangeM = 0f;
             label = string.Empty;
-            if (TerrainGrid == null || State == null) return false;
+            if (TerrainGrid == null || State == null || !State.HasDynamicObjective) return false;
 
-            Vector3 targetLocal;
-            if (State.HasDynamicObjective)
-            {
-                targetLocal = TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 0f);
-                label = !string.IsNullOrEmpty(State.ObjectiveLetter) ? State.ObjectiveLetter : "OBJ";
-            }
-            else if (!string.IsNullOrWhiteSpace(TerrainGrid.HoldSpotLetter) && TerrainGrid.KeySpots != null)
-            {
-                ArenaKeySpotDef found = null;
-                for (int i = 0; i < TerrainGrid.KeySpots.Count; i++)
-                {
-                    if (string.Equals(TerrainGrid.KeySpots[i].Letter, TerrainGrid.HoldSpotLetter, StringComparison.OrdinalIgnoreCase))
-                    {
-                        found = TerrainGrid.KeySpots[i];
-                        break;
-                    }
-                }
-                if (found == null) return false;
-                targetLocal = TerrainGrid.SiteCellToLocalPos(found.CellX, found.CellY, 0f);
-                label = found.Letter;
-            }
-            else
-            {
-                return false;
-            }
+            Vector3 targetLocal = TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 0f);
+            label = !string.IsNullOrEmpty(State.ObjectiveLetter) ? State.ObjectiveLetter : "OBJ";
 
             Vector3 ownLocal = PlayerRig?.Root != null
                 ? PlayerRig.Root.transform.position - ArenaStageOrigin
@@ -1103,19 +1064,36 @@ namespace TacSim.Arena
             return true;
         }
 
-        public bool HasNoReadyArenaWeapon()
+        public bool HasNoReadyArenaWeapon() =>
+            State?.Weapons != null && State.Weapons.Count > 0 && MsUntilAMountIsReady() != 0;
+
+        /// <summary>How long until the first loaded mount can fire, counted on from its frame: 0 when one can fire
+        /// now, -1 when none has a time.</summary>
+        private long MsUntilAMountIsReady()
         {
-            if (State == null || State.Weapons == null || State.Weapons.Count == 0)
-                return false;
+            long soonest = -1;
+            long sinceFrameMs = CurrentHelmClockMs() - State.WeaponsReadAtMs;
             for (int i = 0; i < State.Weapons.Count; i++)
             {
                 var w = State.Weapons[i];
-                if (w == null) continue;
-                bool dry = w.RoundsMax > 0 && w.Rounds <= 0;
-                if (w.Ready && !dry)
-                    return false;
+                if (w == null || (w.RoundsMax > 0 && w.Rounds <= 0)) continue;
+                if (w.Ready) return 0;
+                if (w.ReadyInMs <= 0) continue;
+                long left = Math.Max(0L, w.ReadyInMs - sinceFrameMs);
+                if (soonest < 0 || left < soonest) soonest = left;
             }
-            return true;
+            return soonest;
+        }
+
+        /// <summary>True when a mount can fire. If not, says when, so that a fire key is never dropped in silence.</summary>
+        private bool HasReadyMountOrSaysWhen()
+        {
+            if (!HasNoReadyArenaWeapon()) return true;
+            long ms = MsUntilAMountIsReady();
+            OnFireHeldBack?.Invoke(ms > 0
+                ? $"Reloading: ready in {ms / 1000f:0.0} s. Nothing was fired."
+                : (AreAllArenaWeaponsDry() ? "Out of ammunition. Nothing was fired." : "No mount is ready. Nothing was fired."));
+            return false;
         }
 
         /// <summary>
@@ -1135,7 +1113,7 @@ namespace TacSim.Arena
             switch (key)
             {
                 case KeyCode.Space:
-                    if (wrecked || powerNotOnline || unarmed || HasNoReadyArenaWeapon() || !MayFireAtLock()) return false;
+                    if (wrecked || powerNotOnline || unarmed || !HasReadyMountOrSaysWhen() || !MayFireAtLock()) return false;
                     ExecuteCockpitAction("fire");
                     return true;
                 case KeyCode.V:
@@ -1183,7 +1161,7 @@ namespace TacSim.Arena
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
-                    if (wrecked || powerNotOnline || unarmed || HasNoReadyArenaWeapon() || !MayFireAtLock()) return false;
+                    if (wrecked || powerNotOnline || unarmed || !HasReadyMountOrSaysWhen() || !MayFireAtLock()) return false;
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:
@@ -1312,15 +1290,7 @@ namespace TacSim.Arena
             State = new ArenaCockpitState();
             _neutralAsked = string.Empty;
 
-            foreach (var kv in _contactRigs)
-            {
-                if (kv.Value?.Root != null)
-                {
-                    if (Application.isPlaying) Destroy(kv.Value.Root);
-                    else DestroyImmediate(kv.Value.Root);
-                }
-            }
-            _contactRigs.Clear();
+            ClearContactRigs();
             ClearReplayRigs();
             OnArenaStateUpdated?.Invoke();
             OnReplayStateChanged?.Invoke();
@@ -1438,11 +1408,8 @@ namespace TacSim.Arena
             public string DisplayName = string.Empty;
             public int CellX;
             public int CellY;
-            public bool IsHoldSpot;
             public Vector3 WorldPos;
             public TextMeshPro Label;
-            public MeshRenderer PillarRenderer;
-            public MeshRenderer HoldRingRenderer;
         }
 
         private sealed class PooledImpactBurst
@@ -1568,7 +1535,7 @@ namespace TacSim.Arena
 
             _beaconsRoot = new GameObject("KeySpotBeacons").transform;
             _beaconsRoot.SetParent(transform, false);
-            BuildKeySpotsAndHoldRing();
+            BuildKeySpots();
             BuildDynamicObjectiveBeacon();
 
             _unitsRoot = new GameObject("ArenaCombatUnits").transform;
@@ -1801,7 +1768,7 @@ namespace TacSim.Arena
             }
         }
 
-        private void BuildKeySpotsAndHoldRing()
+        private void BuildKeySpots()
         {
             if (TerrainGrid == null || _beaconsRoot == null) return;
             _keySpotBeacons.Clear();
@@ -1812,8 +1779,7 @@ namespace TacSim.Arena
                 Vector3 localPos = TerrainGrid.SiteCellToLocalPos(sp.CellX, sp.CellY, 0f);
                 Vector3 worldPos = ArenaStageOrigin + localPos;
 
-                bool isHold = string.Equals(sp.Letter, TerrainGrid.HoldSpotLetter, StringComparison.OrdinalIgnoreCase);
-                Color col = isHold ? new Color(1.0f, 0.82f, 0.25f) : new Color(0.35f, 0.90f, 1.0f);
+                Color col = new Color(0.35f, 0.90f, 1.0f);
 
                 var spotRoot = new GameObject($"KeySpot_{sp.Letter}");
                 spotRoot.transform.SetParent(_beaconsRoot, false);
@@ -1828,23 +1794,7 @@ namespace TacSim.Arena
                 pillar.transform.localScale = new Vector3(1.4f, 14f, 1.4f);
                 var pc = pillar.GetComponent<Collider>();
                 if (pc != null) { if (Application.isPlaying) Destroy(pc); else DestroyImmediate(pc); }
-                var pillarRenderer = pillar.GetComponent<MeshRenderer>();
-                pillarRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"SpotBeam_{sp.Letter}", new Color(col.r, col.g, col.b, 0.42f));
-
-                MeshRenderer holdRingRenderer = null;
-                if (isHold)
-                {
-                    float ringDiameter = Mathf.Max(20f, TerrainGrid.HoldRadiusCells * TerrainGrid.CellSizeM * 2f);
-                    var capRing = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    capRing.name = "HoldCaptureZone";
-                    capRing.transform.SetParent(spotRoot.transform, false);
-                    capRing.transform.localPosition = new Vector3(0f, 0.35f, 0f);
-                    capRing.transform.localScale = new Vector3(ringDiameter, 0.12f, ringDiameter);
-                    var cc = capRing.GetComponent<Collider>();
-                    if (cc != null) { if (Application.isPlaying) Destroy(cc); else DestroyImmediate(cc); }
-                    holdRingRenderer = capRing.GetComponent<MeshRenderer>();
-                    holdRingRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoldRing_NEUTRAL", new Color(1f, 0.78f, 0.18f, 0.18f));
-                }
+                pillar.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"SpotBeam_{sp.Letter}", new Color(col.r, col.g, col.b, 0.42f));
 
                 var bbGo = new GameObject("SpotLabel");
                 bbGo.transform.SetParent(spotRoot.transform, false);
@@ -1870,11 +1820,8 @@ namespace TacSim.Arena
                     DisplayName = safeSpotName,
                     CellX = sp.CellX,
                     CellY = sp.CellY,
-                    IsHoldSpot = isHold,
                     WorldPos = worldPos,
-                    Label = tmp,
-                    PillarRenderer = pillarRenderer,
-                    HoldRingRenderer = holdRingRenderer
+                    Label = tmp
                 });
             }
         }
@@ -2069,6 +2016,12 @@ namespace TacSim.Arena
                 ActiveObserverPicture = null;
                 IsReplayModeActive = true;
                 ActiveSpectatorMatchId = doc.MatchId;
+                if (doc.Mode == "hold")
+                {
+                    var arena = TacSimTerrainDecoder.LoadStaticArena(doc.ArenaName.Substring(doc.ArenaName.LastIndexOf('.') + 1));
+                    doc.HoldSpot = arena.HoldSpot;
+                    doc.HoldRadiusCells = arena.HoldRadiusCells;
+                }
                 ActiveReplayDoc = doc;
                 if (TerrainGrid == null)
                     BuildArenaTerrain(Catalog, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
@@ -2338,6 +2291,10 @@ namespace TacSim.Arena
 
             if (PlayerRig?.Root != null && PlayerRig.Root.activeSelf)
                 PlayerRig.Root.SetActive(false);
+            var hold = ActiveReplayDoc.HoldSpot;
+            PlaceObjectiveBeacon(hold != null, hold?.CellX ?? 0, hold?.CellY ?? 0, ActiveReplayDoc.HoldRadiusCells, hold?.Letter);
+            // The live match may have left its last color on the zone. A tape does not say who holds it.
+            PaintHoldZone("NEUTRAL");
 
             int n = ActiveReplayDoc.Roster.Count;
             for (int i = 0; i < n; i++)
@@ -2654,17 +2611,6 @@ namespace TacSim.Arena
                 State.HasDynamicObjective = false;
             }
 
-            if (d["hold_score"].Kind == JsonKind.Int || d["hold_score"].Kind == JsonKind.Float)
-            {
-                State.HasHoldControlScore = true;
-                State.HoldControlScore = d.Int("hold_score", State.HoldControlScore);
-            }
-            else if (d["hold_control_score"].Kind == JsonKind.Int || d["hold_control_score"].Kind == JsonKind.Float)
-            {
-                State.HasHoldControlScore = true;
-                State.HoldControlScore = d.Int("hold_control_score", State.HoldControlScore);
-            }
-
             // Live frames.rs:633 emits "ecm": "on" (radiating) | "off" (silent) | null (no pod); keep object fallback too.
             var ecmNode = d["ecm"];
             if (ecmNode.Kind == JsonKind.String)
@@ -2747,6 +2693,7 @@ namespace TacSim.Arena
             State.WeaponsFree = d.Bool("weapons_free", true);
 
             State.Weapons.Clear();
+            State.WeaponsReadAtMs = CurrentHelmClockMs();
             var wArr = d["weapons"].AsArray();
             if (wArr != null)
             {
@@ -3435,29 +3382,15 @@ namespace TacSim.Arena
             return new Vector3(lx, ly, lz);
         }
 
-        private string ResolveDefaultAdvanceSpot()
+        /// <summary>Where a bare advance goes: the match's objective, or else the first named spot of the map.</summary>
+        private bool TryResolveDefaultAdvanceSpot(out string spot)
         {
-            if (TerrainGrid != null)
-            {
-                if (TerrainGrid.KeySpots != null && TerrainGrid.KeySpots.Count > 0)
-                {
-                    if (!string.IsNullOrWhiteSpace(TerrainGrid.HoldSpotLetter))
-                    {
-                        string hold = TerrainGrid.HoldSpotLetter.Trim();
-                        for (int i = 0; i < TerrainGrid.KeySpots.Count; i++)
-                        {
-                            if (string.Equals(TerrainGrid.KeySpots[i].Letter, hold, StringComparison.OrdinalIgnoreCase) &&
-                                MushProtocol.TryValidateSafeCommandToken(TerrainGrid.KeySpots[i].Letter, out string matchedHold, maxLen: 16))
-                                return matchedHold;
-                        }
-                    }
-                    if (MushProtocol.TryValidateSafeCommandToken(TerrainGrid.KeySpots[0].Letter, out string firstSpot, maxLen: 16))
-                        return firstSpot;
-                }
-                if (MushProtocol.TryValidateSafeCommandToken(TerrainGrid.HoldSpotLetter, out string holdFallback, maxLen: 16))
-                    return holdFallback;
-            }
-            return "B";
+            spot = string.Empty;
+            if (State != null && State.HasDynamicObjective &&
+                MushProtocol.TryValidateSafeCommandToken(State.ObjectiveLetter, out spot, maxLen: 16))
+                return true;
+            return TerrainGrid?.KeySpots != null && TerrainGrid.KeySpots.Count > 0 &&
+                   MushProtocol.TryValidateSafeCommandToken(TerrainGrid.KeySpots[0].Letter, out spot, maxLen: 16);
         }
 
         private void EnsurePlayerRigSpawned(string unitType, string callsign, string party)
@@ -3562,6 +3495,19 @@ namespace TacSim.Arena
             }
         }
 
+        private void ClearContactRigs()
+        {
+            foreach (var kv in _contactRigs)
+            {
+                if (kv.Value?.Root != null)
+                {
+                    if (Application.isPlaying) Destroy(kv.Value.Root);
+                    else DestroyImmediate(kv.Value.Root);
+                }
+            }
+            _contactRigs.Clear();
+        }
+
         public void ExitArena()
         {
             IsArenaActive = false;
@@ -3592,6 +3538,8 @@ namespace TacSim.Arena
                 _playerTurretAimLine.enabled = false;
             if (_playerDustRoot != null)
                 _playerDustRoot.gameObject.SetActive(false);
+            // The ground stays for a replay of this match, which draws every unit itself (B-467).
+            ClearContactRigs();
             ClearActiveTracers();
             DeactivatePooledImpactsAndPopups();
             Helm.Reset();
@@ -3663,7 +3611,7 @@ namespace TacSim.Arena
             else if (low == "order all advance")
             {
                 // ORDER <squad|ALL> ADVANCE <spot> requires a spot argument (orders.rs:191-193).
-                trimmed = $"order all advance {ResolveDefaultAdvanceSpot()}";
+                if (TryResolveDefaultAdvanceSpot(out string advanceSpot)) trimmed = $"order all advance {advanceSpot}";
             }
             else if (low.StartsWith("lock ", StringComparison.Ordinal))
             {
@@ -4223,30 +4171,26 @@ namespace TacSim.Arena
             }
         }
 
+        private void PlaceObjectiveBeacon(bool show, int cellX, int cellY, int radiusCells, string letter)
+        {
+            if (_dynamicObjectiveRoot == null || TerrainGrid == null) return;
+            if (_dynamicObjectiveRoot.gameObject.activeSelf != show)
+                _dynamicObjectiveRoot.gameObject.SetActive(show);
+            if (!show) return;
+            _dynamicObjectiveRoot.position = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(cellX, cellY, 0f);
+            if (_dynamicObjectiveRing != null)
+            {
+                float dia = Mathf.Max(20f, radiusCells * TerrainGrid.CellSizeM * 2f);
+                _dynamicObjectiveRing.localScale = new Vector3(dia, 0.14f, dia);
+            }
+            if (_dynamicObjectiveLabel != null)
+                _dynamicObjectiveLabel.text = !string.IsNullOrEmpty(letter) ? $"[{letter}] HOLD ZONE" : "HOLD OBJECTIVE";
+        }
+
         public void SyncArenaTacticalVisuals()
         {
-            if (_dynamicObjectiveRoot != null && TerrainGrid != null)
-            {
-                bool showObj = State != null && State.HasDynamicObjective;
-                if (_dynamicObjectiveRoot.gameObject.activeSelf != showObj)
-                    _dynamicObjectiveRoot.gameObject.SetActive(showObj);
-                if (showObj)
-                {
-                    Vector3 objWorld = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 0f);
-                    _dynamicObjectiveRoot.position = objWorld;
-                    if (_dynamicObjectiveRing != null)
-                    {
-                        float dia = Mathf.Max(20f, State.ObjectiveRadiusCells * TerrainGrid.CellSizeM * 2f);
-                        _dynamicObjectiveRing.localScale = new Vector3(dia, 0.14f, dia);
-                    }
-                    if (_dynamicObjectiveLabel != null)
-                    {
-                        _dynamicObjectiveLabel.text = !string.IsNullOrEmpty(State.ObjectiveLetter)
-                            ? $"[{State.ObjectiveLetter}] HOLD ZONE"
-                            : "HOLD OBJECTIVE";
-                    }
-                }
-            }
+            if (State != null)
+                PlaceObjectiveBeacon(State.HasDynamicObjective, State.ObjectiveCellX, State.ObjectiveCellY, State.ObjectiveRadiusCells, State.ObjectiveLetter);
 
             if (PlayerRig?.Root == null || TerrainGrid == null || State == null || State.IsWreck)
             {
@@ -4554,44 +4498,45 @@ namespace TacSim.Arena
             }
         }
 
+        private void PaintHoldZone(string owner)
+        {
+            ActiveHoldZoneVisualOwner = owner;
+
+            Color holdColor;
+            switch (owner)
+            {
+                case "RED":
+                    holdColor = new Color(0.98f, 0.26f, 0.22f);
+                    break;
+                case "BLUE":
+                    holdColor = new Color(0.24f, 0.64f, 1.0f);
+                    break;
+                case "CONTESTED":
+                    holdColor = new Color(1.0f, 0.86f, 0.20f);
+                    break;
+                default:
+                    holdColor = new Color(0.98f, 0.78f, 0.26f);
+                    break;
+            }
+
+            if (_dynamicObjectiveRingRenderer != null)
+                _dynamicObjectiveRingRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"DynamicObjRing_{owner}", new Color(holdColor.r, holdColor.g, holdColor.b, owner == "NEUTRAL" ? 0.22f : 0.30f));
+            if (_dynamicObjectivePillarRenderer != null)
+                _dynamicObjectivePillarRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"DynamicObjPillar_{owner}", new Color(holdColor.r, holdColor.g, holdColor.b, 0.48f));
+            if (_dynamicObjectiveLabel != null)
+                _dynamicObjectiveLabel.color = holdColor;
+        }
+
         private void SyncKeySpotBeaconsAndHoldZoneTint(Vector3 ownPos)
         {
             if (TerrainGrid == null || State == null) return;
 
-            bool hasHoldZone = false;
-            Vector3 holdCenterWorld = Vector3.zero;
-            float holdRadiusM = 40f;
-
-            if (State.HasDynamicObjective)
-            {
-                hasHoldZone = true;
-                holdCenterWorld = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 0f);
-                holdRadiusM = Mathf.Max(15f, State.ObjectiveRadiusCells * TerrainGrid.CellSizeM);
-            }
-            else
-            {
-                for (int i = 0; i < _keySpotBeacons.Count; i++)
-                {
-                    if (_keySpotBeacons[i].IsHoldSpot)
-                    {
-                        hasHoldZone = true;
-                        holdCenterWorld = _keySpotBeacons[i].WorldPos;
-                        holdRadiusM = Mathf.Max(15f, TerrainGrid.HoldRadiusCells * TerrainGrid.CellSizeM);
-                        break;
-                    }
-                }
-            }
+            // The server sends no score. The zone takes the color of the units that this pilot sees in it.
+            Vector3 holdCenterWorld = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 0f);
+            float holdRadiusM = Mathf.Max(15f, State.ObjectiveRadiusCells * TerrainGrid.CellSizeM);
 
             string owner = "NEUTRAL";
-            if (State.HasHoldControlScore && State.HoldControlScore > 5)
-            {
-                owner = "RED";
-            }
-            else if (State.HasHoldControlScore && State.HoldControlScore < -5)
-            {
-                owner = "BLUE";
-            }
-            else if (hasHoldZone)
+            if (State.HasDynamicObjective)
             {
                 int redIn = 0;
                 int blueIn = 0;
@@ -4627,24 +4572,7 @@ namespace TacSim.Arena
                 else if (blueIn > 0) owner = "BLUE";
             }
 
-            ActiveHoldZoneVisualOwner = owner;
-
-            Color holdColor;
-            switch (owner)
-            {
-                case "RED":
-                    holdColor = new Color(0.98f, 0.26f, 0.22f);
-                    break;
-                case "BLUE":
-                    holdColor = new Color(0.24f, 0.64f, 1.0f);
-                    break;
-                case "CONTESTED":
-                    holdColor = new Color(1.0f, 0.86f, 0.20f);
-                    break;
-                default:
-                    holdColor = new Color(0.98f, 0.78f, 0.26f);
-                    break;
-            }
+            PaintHoldZone(owner);
 
             string ownerSuffix = owner != "NEUTRAL" ? $" [{owner}]" : string.Empty;
 
@@ -4657,18 +4585,7 @@ namespace TacSim.Arena
 
                 if (b.Label != null)
                 {
-                    b.Label.text = b.IsHoldSpot
-                        ? $"[{b.Letter}] {b.DisplayName} · {distM}m{ownerSuffix}"
-                        : $"[{b.Letter}] {b.DisplayName} · {distM}m";
-                    if (b.IsHoldSpot)
-                        b.Label.color = holdColor;
-                }
-                if (b.IsHoldSpot)
-                {
-                    if (b.HoldRingRenderer != null)
-                        b.HoldRingRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"HoldRing_{owner}", new Color(holdColor.r, holdColor.g, holdColor.b, owner == "NEUTRAL" ? 0.18f : 0.28f));
-                    if (b.PillarRenderer != null)
-                        b.PillarRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"HoldBeam_{owner}", new Color(holdColor.r, holdColor.g, holdColor.b, 0.48f));
+                    b.Label.text = $"[{b.Letter}] {b.DisplayName} · {distM}m";
                 }
             }
 
@@ -4677,17 +4594,12 @@ namespace TacSim.Arena
                 float dx = holdCenterWorld.x - ownPos.x;
                 float dz = holdCenterWorld.z - ownPos.z;
                 int distM = Mathf.RoundToInt(Mathf.Sqrt(dx * dx + dz * dz));
-                if (_dynamicObjectiveRingRenderer != null)
-                    _dynamicObjectiveRingRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"DynamicObjRing_{owner}", new Color(holdColor.r, holdColor.g, holdColor.b, owner == "NEUTRAL" ? 0.22f : 0.30f));
-                if (_dynamicObjectivePillarRenderer != null)
-                    _dynamicObjectivePillarRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit($"DynamicObjPillar_{owner}", new Color(holdColor.r, holdColor.g, holdColor.b, 0.48f));
                 if (_dynamicObjectiveLabel != null)
                 {
                     string baseTxt = !string.IsNullOrEmpty(State.ObjectiveLetter)
                         ? $"[{State.ObjectiveLetter}] HOLD ZONE"
                         : "HOLD OBJECTIVE";
                     _dynamicObjectiveLabel.text = $"{baseTxt} · {distM}m{ownerSuffix}";
-                    _dynamicObjectiveLabel.color = holdColor;
                 }
             }
         }

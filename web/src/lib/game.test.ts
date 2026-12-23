@@ -4213,8 +4213,8 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/release salvage");
     expect(app.paletteEntries.some((e) => e.insert === "+helm/tow release")).toBe(true);
 
-    // 2. Active 6-DOF Docking mode surfaces dampeners, closure brake, and abort dock
-    app.picture.spaceMode = "docking";
+    // 2. A live 6-DOF docking frame surfaces dampeners, closure brake, and abort dock
+    app.picture.observeSpaceDocking({ active: true, session_id: "dock.gf.1" });
     app.paletteQuery("/dock");
     const dockCmds = app.paletteEntries.map((e) => e.insert);
     expect(dockCmds).toContain("+helm/dock DOCK DAMPENERS TOGGLE");
@@ -4222,7 +4222,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(dockCmds).toContain("+helm/dock abort");
 
     // 3. Live Observer mode surfaces Follow Unit and Stop Live Match Watch
-    app.picture.spaceMode = null;
+    app.picture.clear();
     app.tacsim.seatedAtBridgeHelm = false;
     app.replay.applyObserver(
       {
