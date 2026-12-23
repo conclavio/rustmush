@@ -8201,6 +8201,9 @@ fn put_ship(rig: &mut Rig, n: u32) {
 /// Both pulls read as many records. So do those of somebody with no business at all who asks for
 /// finished business too: other people's costs them nothing.
 ///
+/// Staff may take out the ship of any organization, so what they sail is looked for in the whole
+/// register: once for the helm and once for the holds, and never again for each rig in a bay.
+///
 /// Each ship or rig more that the captain holds title to costs the fleet feed a few records and no
 /// more: what they sail is worked out once.
 #[test]
@@ -8267,6 +8270,8 @@ fn a_pull_does_not_read_finished_business() {
         feed_reads(&mut rig, captain, false),
         feed_reads(&mut rig, stranger, true),
     ];
+    let industry = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let fresh_staff = feed_reads(&mut rig, GOD, false)[industry];
     for (feed, read) in &fresh[0] {
         assert!(*read > 0, "{feed} reads nothing");
     }
@@ -8332,6 +8337,18 @@ fn a_pull_does_not_read_finished_business() {
         feed_reads(&mut rig, stranger, true),
     ];
     assert_eq!(old, fresh, "a pull reads what is over");
+    let w = rig.tw.world();
+    let stowed: usize = [ship.hull, yard(&rig.tw).hulls[0].hull]
+        .into_iter()
+        .filter_map(|hull| tacsim::port::ship::hull_view(w, ObjId(hull)))
+        .map(|view| tacsim::port::vehicle::rigs_in_bay(w, &view).len())
+        .sum();
+    assert!(stowed > 2, "{stowed} rigs in bays");
+    let old_staff = feed_reads(&mut rig, GOD, false)[industry];
+    assert!(
+        old_staff <= fresh_staff + 2 * FINISHED,
+        "staff read {fresh_staff} and then {old_staff}, with {stowed} rigs in bays"
+    );
     // The count does see those tables: the captain's own finished business is read when asked for.
     let all = feed_reads(&mut rig, captain, true);
     for feed in [

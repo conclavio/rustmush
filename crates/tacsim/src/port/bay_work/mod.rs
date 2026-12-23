@@ -719,8 +719,11 @@ fn right_by(
     if unit_grant(ctx, hull, UnitCapability::MaintainRefit) {
         return Some(Right::Grant);
     }
+    // Only a ship has a helm. Of a rig it is not asked, because to find the helm of staff takes a
+    // walk of the whole register, and the bay list asks about every rig in a bay (B-555).
     if leases(w, actor, hull)
-        || crate::port::coop::helm_of(w, actor).is_some_and(|h| h.hull == hull)
+        || (crate::port::ship::hull_view(w, hull).is_some()
+            && crate::port::coop::helm_of(w, actor).is_some_and(|h| h.hull == hull))
     {
         return Some(Right::Lessee);
     }
