@@ -3168,36 +3168,37 @@ fn vf_k13a_no_sighting_key_or_phantom_id_carries_a_dbref() {
     }
 }
 
+/// `source` has reported the contact, which they had on their radar five seconds before.
+fn report_on_radar(tw: &mut TestWorld, contact: [u8; 16], source: ObjId) {
+    let row = mush_propagation::ContactProvenance::new(
+        ContactId::from_bytes(contact),
+        mush_core::CanonicalId::new("radar").unwrap(),
+        mush_propagation::Provenance::Reported {
+            source,
+            age: 5,
+            via: 7,
+        },
+        1,
+        stamp(tw),
+    )
+    .unwrap();
+    let slot = tw
+        .world_mut()
+        .module_state_mut::<PropagationStore>()
+        .unwrap();
+    slot.put_provenance(row).unwrap();
+}
+
 /// **K15.** A `Provenance::Reported` row names no dbref on any render.
 #[test]
 fn vf_k15_a_reported_provenance_names_no_dbref() {
     let (mut tw, fx) = scene();
     let clock = stamp(&tw).clock;
-    let contact = ContactId::from_bytes([0x5a; 16]);
     install_ledger(
         &mut tw,
         vec![row_at(&clock, fx.ann, [0x5a; 16], true, 1_000, None)],
     );
-    let at = stamp(&tw);
-    let row = mush_propagation::ContactProvenance::new(
-        contact,
-        mush_core::CanonicalId::new("radar").unwrap(),
-        mush_propagation::Provenance::Reported {
-            source: fx.bravo,
-            age: 5,
-            via: 7,
-        },
-        1,
-        at,
-    )
-    .unwrap();
-    {
-        let slot = tw
-            .world_mut()
-            .module_state_mut::<PropagationStore>()
-            .unwrap();
-        slot.put_provenance(row).unwrap();
-    }
+    report_on_radar(&mut tw, [0x5a; 16], fx.bravo);
     let seen = ok(&mut tw, fx.ann, "+contacts");
     assert!(
         seen.contains("reported"),
@@ -3794,26 +3795,11 @@ mod port_sample;
 #[test]
 fn the_clients_sample_matches_the_live_table() {
     let (mut tw, fx) = scene();
-    let at = stamp(&tw);
+    let clock = stamp(&tw).clock;
     let rows = [([0x1a; 16], false, 100), ([0x5a; 16], true, 940)]
-        .map(|(id, held, seen_at)| row_at(&at.clock, fx.ann, id, held, seen_at, None));
+        .map(|(id, held, seen_at)| row_at(&clock, fx.ann, id, held, seen_at, None));
     install_ledger(&mut tw, rows.into());
-    let reported = mush_propagation::ContactProvenance::new(
-        ContactId::from_bytes([0x5a; 16]),
-        mush_core::CanonicalId::new("radar").unwrap(),
-        mush_propagation::Provenance::Reported {
-            source: fx.bravo,
-            age: 5,
-            via: 7,
-        },
-        1,
-        at,
-    );
-    tw.world_mut()
-        .module_state_mut::<PropagationStore>()
-        .unwrap()
-        .put_provenance(reported.unwrap())
-        .unwrap();
+    report_on_radar(&mut tw, [0x5a; 16], fx.bravo);
     let table = i8_table(&tw, fx.ann, serde_json::json!({}));
     port_sample::hold_sample("tactics_contacts.json", &table, &["/rows/1"]).expect("the sample");
 }
