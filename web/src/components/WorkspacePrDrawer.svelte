@@ -775,7 +775,7 @@
       try {
         await navigator.clipboard.writeText(applyScript);
         localError = "";
-        localNotice = `Copied git branch + gh pr create commands to clipboard. They need the downloaded bundle at the root of the checkout.`;
+        localNotice = `Copied git branch + gh pr create commands to clipboard. Run them in Git Bash or another POSIX shell, at the root of the checkout that has the downloaded bundle.`;
       } catch (err) {
         localError =
           err instanceof Error

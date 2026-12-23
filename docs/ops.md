@@ -3759,10 +3759,13 @@ files and a hash of the text that each edit started from. Save it at the root of
 cargo run -q -p mush-net-web --bin apply-content-bundle -- content-studio-pr-bundle.json .
 ```
 
-"Copy PR Commands" in the web client gives this line with the `git` and `gh` steps around it. The program keeps
-the rules above for what is accepted, for stale files, packs and old versions. It changes only the edited lines,
-signs the digest again, and prints the notes. When it refuses, it names the file, writes nothing and fails, so the steps
-after it do not run. To keep both a stale edit and the newer work, apply the bundle to the commit that the
+"Copy PR Commands" in the web client gives this line with the `git` and `gh` steps around it. They are for Git
+Bash or another POSIX shell, since Windows PowerShell 5.1 cannot read them. Each run starts a new branch, so they
+can be run again after a refusal, which leaves an empty branch behind.
+
+The program keeps the rules above for what is accepted, for stale files, packs and old versions. It changes only
+the edited lines, signs the digest again, and prints the notes. When it refuses, it names the file, writes nothing
+and fails, so the steps after it do not run. To keep both a stale edit and the newer work, apply the bundle to the commit that the
 author's server was built from, and merge. A bundle can hold any number of files: the limits of 32 files and
 4 MiB in all are for a request to the service.
 

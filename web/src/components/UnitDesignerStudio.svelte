@@ -346,7 +346,7 @@
     });
     try {
       await navigator.clipboard?.writeText(applyScript);
-      prStatus = "Copied git and PR commands to clipboard. They need the downloaded bundle at the root of the checkout.";
+      prStatus = "Copied git and PR commands to clipboard. Run them in Git Bash or another POSIX shell, at the root of the checkout that has the downloaded bundle.";
     } catch {
       prStatus = "Clipboard unavailable; download the PR bundle instead.";
     }

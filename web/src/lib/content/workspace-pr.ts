@@ -1115,16 +1115,17 @@ export function buildOfflinePrBundle(
   const safeTitle = shellSingleQuote(bundle.title.replace(/\r\n|\r|\n/g, " "));
   const safeBody = shellSingleQuote(bundle.body);
   const safePaths = files.map((f) => shellSingleQuote(f.path)).join(" ");
-  // Each step needs the one before it: nothing may be pushed when the bundle is refused.
+  // Each step needs the one before it: nothing may be pushed when the bundle is refused. The time makes
+  // the branch a new one, so the commands can be run again after that.
   const steps = [
-    `git checkout -b ${safeBranch} ${safeBase}`,
+    `git checkout -b ${safeBranch}-$(date +%s) ${safeBase}`,
     OFFLINE_APPLY_COMMAND,
     `git add -- ${safePaths}`,
     `git commit -m ${safeTitle}`,
-    `git push -u origin ${safeBranch}`,
-    `gh pr create --base ${safeBase} --head ${safeBranch} --title ${safeTitle} --body ${safeBody}`,
+    `git push -u origin HEAD`,
+    `gh pr create --base ${safeBase} --title ${safeTitle} --body ${safeBody}`,
   ];
-  const applyScript = `# Apply downloaded content-studio-pr-bundle.json and open a GitHub PR\n${steps.join(" &&\n")}`;
+  const applyScript = `# Apply downloaded content-studio-pr-bundle.json and open a GitHub PR. Run in Git Bash or another POSIX shell.\n${steps.join(" &&\n")}`;
   return {
     bundleJson: `${JSON.stringify(bundle, null, 2)}\n`,
     applyScript,

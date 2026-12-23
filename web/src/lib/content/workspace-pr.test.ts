@@ -74,7 +74,7 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
       body: "Updated via Content Studio.",
       baseBranch: "main",
     });
-    expect(bundle.applyScript).toContain("git checkout -b 'content-studio/ceres-trade-update' 'main'");
+    expect(bundle.applyScript).toContain("git checkout -b 'content-studio/ceres-trade-update'-$(date +%s) 'main'");
     expect(bundle.applyScript).toContain("gh pr create");
     expect(fullRepoPath("crates/mush-pixel/looks/dray.json")).toBe("crates/mush-pixel/looks/dray.json");
   });
@@ -92,10 +92,14 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(bundled).toEqual(files);
     expect(bundled[0]!.baseline_sha256).toMatch(/^[0-9a-f]{64}$/);
 
-    const steps = applyScript.split("\n").slice(1);
+    const [note, ...steps] = applyScript.split("\n");
+    // Windows PowerShell 5.1 has no `&&`.
+    expect(note).toContain("Git Bash or another POSIX shell");
     expect(steps[1]).toBe(`${OFFLINE_APPLY_COMMAND} &&`);
     // When the program refuses, no step after it may run.
     expect(steps.filter((s) => !s.endsWith(" &&"))).toEqual([steps.at(-1)]);
+    // After a refusal the commands are run again, so the branch is a new one, and no later step names it.
+    expect(steps.filter((s) => s.includes("content-studio/x"))).toEqual(["git checkout -b 'content-studio/x'-$(date +%s) 'main' &&"]);
 
     const [, crate, bin] = /-p (\S+) --bin (\S+) -- /.exec(OFFLINE_APPLY_COMMAND) ?? [];
     const repoFile = (at: string): string => fs.readFileSync(new URL(`../../../../${at}`, import.meta.url), "utf8");
