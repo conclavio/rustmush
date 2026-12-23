@@ -250,8 +250,7 @@ impl SpaceBridge {
         !matches!(self.mode.as_str(), "" | "free_flight")
     }
 
-    /// Who the player is on the bridge and what the ship is doing, or `None` before a frame. The
-    /// name of the place comes last, because the strip is cut at its right end.
+    /// Who the player is on the bridge and what the ship is doing, or `None` before a frame.
     #[must_use]
     pub fn text(&self) -> Option<String> {
         let mode = match self.mode.as_str() {
