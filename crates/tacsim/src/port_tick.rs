@@ -2851,12 +2851,12 @@ pub fn read_pool(
 ///
 /// [`PoolReadError`], as [`read_pool`]'s.
 pub fn read_held(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     endpoint: mush_inventory::record::EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, PoolReadError> {
     let Some(inventory) = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .and_then(|handles| handles.inventory.as_ref())
     else {
@@ -2864,9 +2864,8 @@ pub fn read_held(
     };
     let key = mush_inventory::pool_key(endpoint, commodity)
         .map_err(|error| PoolReadError::Key(error.to_string()))?;
-    let pooled = pool_value(ctx.action_state(&inventory.pools, &key))?;
-    tally_value(ctx.action_state(&inventory.lot_tally, &key))
-        .map(|held| pooled.saturating_add(held))
+    let pooled = pool_value(ctx.record(&inventory.pools, &key))?;
+    tally_value(ctx.record(&inventory.lot_tally, &key)).map(|held| pooled.saturating_add(held))
 }
 
 /// [`read_held`] from a hook ([`read_pool_in`]'s rule).
@@ -2879,18 +2878,7 @@ pub fn read_held_in(
     endpoint: mush_inventory::record::EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, PoolReadError> {
-    let Some(inventory) = hook
-        .world()
-        .module_state::<PortHandles>()
-        .and_then(|handles| handles.inventory.as_ref())
-    else {
-        return Err(PoolReadError::Unwired);
-    };
-    let key = mush_inventory::pool_key(endpoint, commodity)
-        .map_err(|error| PoolReadError::Key(error.to_string()))?;
-    let pooled = pool_value(hook.action_state(&inventory.pools, &key))?;
-    tally_value(hook.action_state(&inventory.lot_tally, &key))
-        .map(|held| pooled.saturating_add(held))
+    read_held(hook, endpoint, commodity)
 }
 
 /// **The parts are indivisible** (doc 39 cut IN.2, Q-39-27): the inventory's split, merge and

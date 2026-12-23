@@ -1087,18 +1087,6 @@ pub(crate) fn depart_due(w: &World, hull: ObjId, order: &Order) -> Option<i64> {
     }
 }
 
-/// **When the plan's next departure is due, as `Next due:` prints it**: `None` while the plan is
-/// paused or held, and while the order at its cursor is at the counter or is no departure. A time
-/// that is past is due now.
-#[must_use]
-pub(crate) fn next_departure(w: &World, orders: &Orders) -> Option<i64> {
-    let order = orders.order(orders.cursor?)?;
-    if orders.state != PlanState::Running || order.state == OrderState::Inflight {
-        return None;
-    }
-    depart_due(w, orders.hull, order)
-}
-
 /// **The departure hour the status renders name** (doc 18 §2 step 15, §4.4: "the
 /// real-time … departure clock (UTC) appear only in these renders, in `+ship` and in
 /// the `look` status line"): `Some(due)` when the hull is docked with no passage, its
@@ -1204,7 +1192,10 @@ fn render_orders(w: &World, goods: &GoodsTable, orders: &Orders) -> Vec<String> 
             order_summary(w, goods, &order.what)
         ));
     }
-    lines.push(format!("Next due: {}", next_due(w, orders, &ports)));
+    lines.push(format!(
+        "Next due: {}",
+        next_due(w, orders, &ports).text(w, hull)
+    ));
     if let Some(note) = &orders.hold {
         let head = if note.retry { "Waiting" } else { "Held" };
         lines.push(format!("{head}: {}", note.reason));
@@ -1227,49 +1218,98 @@ fn render_orders(w: &World, goods: &GoodsTable, orders: &Orders) -> Vec<String> 
     lines
 }
 
-/// The `Next due:` clause.
-fn next_due(w: &World, orders: &Orders, ports: &[Option<RunsAt>]) -> String {
-    let Some(id) = orders.cursor else {
-        return "nothing; the plan is done.".to_owned();
-    };
-    match orders.state {
-        PlanState::Paused => {
-            return format!("nothing while the plan is paused (order {id} is next).");
-        }
-        PlanState::Held => return format!("nothing while order {id} is held."),
-        PlanState::Running => {}
-    }
-    let Some(order) = orders.order(id) else {
-        return "nothing; the plan is done.".to_owned();
-    };
-    if order.state == OrderState::Inflight {
-        return format!("order {id} is at the counter.");
-    }
-    let hull = orders.hull;
-    match (&order.what, berth_of(w, hull)) {
-        (What::Depart { to, .. }, _) => {
-            let due = next_departure(w, orders).unwrap_or_else(|| w.now());
-            format!(
+/// **What a sailing plan does next**, and when.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NextDue<'a> {
+    /// Nothing: no order is left.
+    Done,
+    /// Nothing while the plan is paused. The order would be next.
+    Paused(u32),
+    /// Nothing while the order is held.
+    Held(u32),
+    /// The order is being carried out.
+    Inflight(u32),
+    /// The order departs for `to` at the real second `due`. One that is past is due now.
+    Departs {
+        id: u32,
+        to: &'a CanonicalId,
+        due: i64,
+    },
+    /// The order runs on the next tick.
+    NextTick(u32),
+    /// The order waits for the rig in `slot`, or for every rig, to park (doc 20 cut SM.11).
+    Parking { id: u32, slot: Option<u8> },
+    /// The order runs when the ship docks, at `port` when that is known.
+    Docking { id: u32, port: Option<&'a RunsAt> },
+}
+
+impl NextDue<'_> {
+    /// The `Next due:` clause, for the plan of `hull`.
+    pub(crate) fn text(&self, w: &World, hull: ObjId) -> String {
+        match *self {
+            NextDue::Done => "nothing; the plan is done.".to_owned(),
+            NextDue::Paused(id) => {
+                format!("nothing while the plan is paused (order {id} is next).")
+            }
+            NextDue::Held(id) => format!("nothing while order {id} is held."),
+            NextDue::Inflight(id) => format!("order {id} is at the counter."),
+            NextDue::Departs { id, to, due } => format!(
                 "order {id}, departure for {}, {}",
                 venue_name(w, to),
                 render_due(w, due)
-            )
+            ),
+            NextDue::NextTick(id) => format!("order {id} on the next tick."),
+            NextDue::Parking { id, slot } => {
+                format!("order {id}, waiting for {} to park.", await_which(slot))
+            }
+            NextDue::Docking { id, port } => {
+                let name = name_of(w, hull);
+                match port {
+                    Some(port) => format!("order {id} when the {name} docks at {}.", port.name),
+                    None => format!("order {id} when the {name} docks."),
+                }
+            }
         }
+    }
+}
+
+/// **What `orders` does next**, as `Next due:` prints it. `ports` are [`ports_of_orders`]'s.
+pub(crate) fn next_due<'a>(
+    w: &World,
+    orders: &'a Orders,
+    ports: &'a [Option<RunsAt>],
+) -> NextDue<'a> {
+    let Some(id) = orders.cursor else {
+        return NextDue::Done;
+    };
+    match orders.state {
+        PlanState::Paused => return NextDue::Paused(id),
+        PlanState::Held => return NextDue::Held(id),
+        PlanState::Running => {}
+    }
+    let Some(order) = orders.order(id) else {
+        return NextDue::Done;
+    };
+    if order.state == OrderState::Inflight {
+        return NextDue::Inflight(id);
+    }
+    let hull = orders.hull;
+    match (&order.what, berth_of(w, hull)) {
+        (What::Depart { to, .. }, _) => NextDue::Departs {
+            id,
+            to,
+            due: depart_due(w, hull, order).unwrap_or_else(|| w.now()),
+        },
         (What::Stop, _) | (What::Buy { .. } | What::Sell { .. }, Berth::Docked { .. }) => {
-            format!("order {id} on the next tick.")
+            NextDue::NextTick(id)
         }
-        // Doc 20 cut SM.11.
-        (What::AwaitTv { slot, .. }, _) => {
-            format!("order {id}, waiting for {} to park.", await_which(*slot))
-        }
+        (What::AwaitTv { slot, .. }, _) => NextDue::Parking { id, slot: *slot },
         (What::Buy { .. } | What::Sell { .. }, Berth::UnderWay | Berth::Elsewhere) => {
-            let port = orders
-                .position(id)
-                .and_then(|index| ports.get(index)?.as_ref());
-            let name = name_of(w, hull);
-            match port {
-                Some(port) => format!("order {id} when the {name} docks at {}.", port.name),
-                None => format!("order {id} when the {name} docks."),
+            NextDue::Docking {
+                id,
+                port: orders
+                    .position(id)
+                    .and_then(|index| ports.get(index)?.as_ref()),
             }
         }
     }
@@ -1650,6 +1690,83 @@ pub(crate) fn filing_open(
     Ok(existing)
 }
 
+/// **Whether `+ship/order del <n>` strikes order `n` from `orders`**: any but the one being carried
+/// out, which no edit touches. Its place in the queue, from 0.
+///
+/// # Errors
+///
+/// [`NO_SUCH_ORDER`], [`ORDER_INFLIGHT`].
+pub(crate) fn strike_open(orders: &Orders, n: u32) -> Result<usize, CmdError> {
+    let index = orders
+        .position(n)
+        .ok_or_else(|| CmdError::msg(NO_SUCH_ORDER.replace("{n}", &n.to_string())))?;
+    if orders.inflight.as_ref().is_some_and(|step| step.order == n) {
+        return Err(inflight_refusal(n));
+    }
+    Ok(index)
+}
+
+/// **Whether `+ship/order skip <n>` passes order `n` of `orders` over**: one that is still to run,
+/// or held. For one already run or passed over it is a true refusal, and nothing is written.
+///
+/// # Errors
+///
+/// [`strike_open`]'s; [`ORDER_FINISHED`].
+pub(crate) fn skip_open(orders: &Orders, n: u32) -> Result<(), CmdError> {
+    strike_open(orders, n)?;
+    if orders
+        .order(n)
+        .is_some_and(|order| !unfinished(order.state))
+    {
+        return Err(CmdError::msg(ORDER_FINISHED.replace("{n}", &n.to_string())));
+    }
+    Ok(())
+}
+
+/// The first place, from 1, that an order of `orders` may move to: behind the one being carried out.
+fn first_place(orders: &Orders) -> usize {
+    orders
+        .inflight
+        .as_ref()
+        .and_then(|step| orders.position(step.order))
+        .map_or(1, |place| place.saturating_add(2))
+}
+
+/// Whether `+ship/order move <n>=<pos>` takes order `n` of `orders` to place `pos`, from 1. The
+/// place where it stands now, from 0.
+///
+/// # Errors
+///
+/// [`strike_open`]'s; the usage for a place past the last; [`AHEAD_OF_INFLIGHT`].
+fn move_open(orders: &Orders, n: u32, pos: usize) -> Result<usize, CmdError> {
+    let from = strike_open(orders, n)?;
+    if pos > orders.orders.len() {
+        return Err(CmdError::msg(ORDER_USAGE));
+    }
+    if let Some(step) = &orders.inflight
+        && pos < first_place(orders)
+    {
+        return Err(CmdError::msg(
+            AHEAD_OF_INFLIGHT
+                .replace("{n}", &n.to_string())
+                .replace("{m}", &step.order.to_string()),
+        ));
+    }
+    Ok(from)
+}
+
+/// **Whether `+ship/order resume` has anything to resume.**
+///
+/// # Errors
+///
+/// [`NOT_HELD`].
+pub(crate) fn resume_open(orders: &Orders) -> Result<(), CmdError> {
+    match orders.state {
+        PlanState::Running => Err(CmdError::msg(NOT_HELD)),
+        PlanState::Paused | PlanState::Held => Ok(()),
+    }
+}
+
 /// **`+ship/order <sub-verb> …`** (doc 18 §4.4 "Verbs"; the IC11 brief's item 3):
 /// every gate in the brief's order — the charter, the document, where, the grammar and
 /// the document's rules — then ONE `put_orders` with `rev` bumped and the reply. Every
@@ -1685,7 +1802,6 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         (None, Edit::File(_)) => Orders::fresh(hull, actor, seed_next_id(ctx, hull)),
         (None, _) => return Err(CmdError::msg(NO_PLAN.replace("{name}", &name))),
     };
-    let no_such = |n: u32| CmdError::msg(NO_SUCH_ORDER.replace("{n}", &n.to_string()));
     let inflight_id = orders.inflight.as_ref().map(|inflight| inflight.order);
     let mut replies: Vec<String> = Vec::new();
     match edit {
@@ -1772,24 +1888,13 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             }
         }
         Edit::Del(n) => {
-            let index = orders.position(n).ok_or_else(|| no_such(n))?;
-            if inflight_id == Some(n) {
-                return Err(inflight_refusal(n));
-            }
+            let index = strike_open(&orders, n)?;
             orders.clear_hold_naming(n);
             orders.orders.remove(index);
             replies.push(DELETED.replace("{n}", &n.to_string()));
         }
         Edit::Skip(n) => {
-            let order = orders.order(n).ok_or_else(|| no_such(n))?;
-            if inflight_id == Some(n) {
-                return Err(inflight_refusal(n));
-            }
-            if matches!(order.state, OrderState::Done | OrderState::Skipped) {
-                // Already run or passed over: a true refusal, nothing written (the
-                // brief scopes `skip` to a pending or held order).
-                return Err(CmdError::msg(ORDER_FINISHED.replace("{n}", &n.to_string())));
-            }
+            skip_open(&orders, n)?;
             orders.clear_hold_naming(n);
             if let Some(order) = orders.order_mut(n) {
                 order.state = OrderState::Skipped;
@@ -1800,23 +1905,7 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             replies.push(SKIPPED.replace("{n}", &n.to_string()));
         }
         Edit::Move(n, pos) => {
-            let from = orders.position(n).ok_or_else(|| no_such(n))?;
-            if inflight_id == Some(n) {
-                return Err(inflight_refusal(n));
-            }
-            if pos > orders.orders.len() {
-                return Err(CmdError::msg(ORDER_USAGE));
-            }
-            if let Some(m) = inflight_id
-                && let Some(place) = orders.position(m)
-                && pos <= place.saturating_add(1)
-            {
-                return Err(CmdError::msg(
-                    AHEAD_OF_INFLIGHT
-                        .replace("{n}", &n.to_string())
-                        .replace("{m}", &m.to_string()),
-                ));
-            }
+            let from = move_open(&orders, n, pos)?;
             let order = orders.orders.remove(from);
             let to = pos.saturating_sub(1).min(orders.orders.len());
             orders.orders.insert(to, order);
@@ -1867,8 +1956,9 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             replies.push(PAUSED.to_owned());
         }
         Edit::Resume => {
+            resume_open(&orders)?;
             match orders.state {
-                PlanState::Running => return Err(CmdError::msg(NOT_HELD)),
+                PlanState::Running => {}
                 PlanState::Paused => {
                     orders.state = PlanState::Running;
                     // Doc 18 cut IC14 row 27: a pause over a stopped hold on the step

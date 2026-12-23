@@ -58,7 +58,7 @@ use crate::port::ship::{Berth, HullView, berth_of, hull_view};
 use crate::port::voyage::PassageOptions;
 use crate::port::voyage::{NO_ROUTE, OVERLOADED, narrate_hull, tonnes_one_decimal};
 use crate::port::when::{plan_instant, resolve_due};
-use crate::port_tick::{Fire, PortTickState, Step, SwapRefused, gone, notify, read_held};
+use crate::port_tick::{Fire, PortTickState, Reads, Step, SwapRefused, gone, notify, read_held};
 use crate::sky::Sky;
 use crate::store::{TacsimStore, put_orders, put_voyage};
 
@@ -959,7 +959,11 @@ pub(crate) fn planner<'w>(w: &'w World, view: &HullView<'_>) -> Result<Planner<'
 impl Planner<'_> {
     /// **The planner with the bay's rigs aboard** (doc 20 cut SM.3a): `view`'s
     /// [`crate::port::voyage::carried_of`] weight added to every plan.
-    pub(crate) fn carrying(mut self, ctx: &Ctx<'_>, view: &HullView<'_>) -> Result<Self, String> {
+    pub(crate) fn carrying(
+        mut self,
+        ctx: &impl Reads,
+        view: &HullView<'_>,
+    ) -> Result<Self, String> {
         self.carried_kg = crate::port::voyage::carried_of(ctx, view)?.1;
         Ok(self)
     }
@@ -1270,22 +1274,10 @@ fn qty_text(goods: &GoodsTable, good: &CanonicalId, n: u64) -> String {
 }
 
 /// `; short of {want} {unit}: {bounds}` when short.
-fn short_text(
-    goods: &GoodsTable,
-    good: &CanonicalId,
-    want: u64,
-    got: u64,
-    bounds: &[Bound],
-) -> String {
-    if got >= want || bounds.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "; short of {}: {}",
-            qty_text(goods, good, want),
-            join_bounds(bounds)
-        )
-    }
+fn short_text(goods: &GoodsTable, good: &CanonicalId, trade: &Trade) -> String {
+    trade.cut_by().map_or_else(String::new, |bounds| {
+        format!("; short of {}: {bounds}", qty_text(goods, good, trade.want))
+    })
 }
 
 /// A price per unit (`280.00cr/t`).
@@ -1326,6 +1318,263 @@ fn payload_of(
     Some(total)
 }
 
+/// **What one buy or sell would trade as things stand.**
+#[derive(Clone, Debug)]
+pub(crate) struct Trade {
+    /// What the order asks for, in the good's units.
+    want: u64,
+    /// What it would get.
+    pub(crate) units: u64,
+    /// The price per unit, and the house or person at the other side; `None` for a buy where nobody
+    /// sells.
+    pub(crate) at: Option<(Amount, String)>,
+    /// What cuts it short.
+    bounds: Vec<Bound>,
+    /// Of a `fill`: the tonnes it is sized for.
+    cargo_t: Option<u64>,
+}
+
+impl Trade {
+    /// The bounds that leave it short of what the order asks for.
+    pub(crate) fn cut_by(&self) -> Option<String> {
+        (self.units < self.want && !self.bounds.is_empty()).then(|| join_bounds(&self.bounds))
+    }
+
+    /// The price per unit, zero where nobody sells.
+    fn price(&self) -> Amount {
+        self.at
+            .as_ref()
+            .map_or(Amount::from_minor(0), |(price, _)| *price)
+    }
+}
+
+/// Why an order of the dry run would trade nothing.
+#[derive(Clone, Debug)]
+pub(crate) enum NoTrade {
+    /// The dry run cannot go on: what is aboard does not read.
+    Dark,
+    /// The sentence that says why.
+    Because(String),
+}
+
+/// **A dry run of a plan's trades, one order after another** (doc 18 §4.4): the hold, the money and
+/// the boards as they stand, less what the orders before would take.
+struct DryRun<'w> {
+    w: &'w World,
+    planner: Planner<'w>,
+    def: &'w PortDef,
+    map: &'w PortMap,
+    orders: &'w Orders,
+    readings: Vec<Reading>,
+    occupants: u32,
+    funds: i128,
+    /// What the orders before took of each ask.
+    drawn: BTreeMap<ListingId, u64>,
+    /// What the orders before filled of each bid.
+    taken: BTreeMap<ListingId, u64>,
+}
+
+impl<'w> DryRun<'w> {
+    /// The run for the plan of `view`'s hull at the port she is docked at; `None` when what is
+    /// aboard or her passage cannot be read.
+    fn start(
+        reads: &'w impl Reads,
+        view: &HullView<'_>,
+        (def, map): (&'w PortDef, &'w PortMap),
+        orders: &'w Orders,
+    ) -> Option<Self> {
+        let w = reads.world();
+        let planner = planner(w, view)
+            .and_then(|planner| planner.carrying(reads, view))
+            .ok()?;
+        let readings = crate::port::ship::readings_of(reads, view).ok()?;
+        let occupants = view
+            .airlock()
+            .map_or(0, |airlock| {
+                u32::try_from(crate::port::voyage::souls_aboard(w, airlock).len())
+                    .unwrap_or(u32::MAX)
+            })
+            .max(1);
+        let funds = available_to(w, orders.author).minor();
+        Some(Self {
+            w,
+            planner,
+            def,
+            map,
+            orders,
+            readings,
+            occupants,
+            funds: i128::from(funds),
+            drawn: BTreeMap::new(),
+            taken: BTreeMap::new(),
+        })
+    }
+
+    /// Sell `qty` of `good` into the best bid here.
+    fn sell(
+        &mut self,
+        good: &CanonicalId,
+        qty: Qty,
+        min_major: Option<u64>,
+    ) -> Result<Trade, NoTrade> {
+        let (w, goods) = (self.w, self.planner.goods);
+        let Some(bid) = bid_at(w, self.def, self.map, good) else {
+            let line = NO_BID.replace("{label}", &label_of(goods, good));
+            return Err(NoTrade::Because(line));
+        };
+        let aboard = self
+            .readings
+            .iter()
+            .filter_map(|(_, _, contents)| contents.get(good))
+            .sum::<u64>();
+        let want = match qty {
+            Qty::Units(n) => n,
+            Qty::All | Qty::Fill => aboard,
+        };
+        let remaining = bid
+            .remaining
+            .saturating_sub(self.taken.get(&bid.listing).copied().unwrap_or(0));
+        let under = min_major.is_some_and(|min| {
+            crate::port::apply::minor_of(min, crate::port::apply::credit_scale(w))
+                .is_some_and(|floor| bid.price.minor() < floor)
+        });
+        let (units, bounds) = clamp_sell(want, under, aboard, remaining, bid.house_units);
+        let gross = i128::from(bid.price.minor()).saturating_mul(i128::from(units));
+        let net = sale_net(w, self.orders, self.def, good, &bid, units).map_or(gross, i128::from);
+        self.funds = self.funds.saturating_add(net);
+        let slot = self.taken.entry(bid.listing).or_insert(0);
+        *slot = slot.saturating_add(units);
+        load_into(goods, &mut self.readings, good, -i128::from(units));
+        Ok(Trade {
+            want,
+            units,
+            at: Some((bid.price, bid.house)),
+            bounds,
+            cargo_t: None,
+        })
+    }
+
+    /// How much `fill` at queue place `index` buys of a consumable, and the tonnes of cargo that it
+    /// is sized for.
+    fn fill(&self, index: usize, kind: Consumable) -> Result<(u64, u64), NoTrade> {
+        let goods = self.planner.goods;
+        let next = next_depart_targets(
+            self.w,
+            &self.planner,
+            self.def,
+            self.orders,
+            index,
+            &self.readings,
+            self.occupants,
+        );
+        match next {
+            Ok(Some(next)) => {
+                let target = match kind {
+                    Consumable::Propellant => next.targets.tank,
+                    Consumable::Provisions => next.targets.locker,
+                };
+                let aboard = aboard_of(goods, &self.readings, kind);
+                Ok((target.saturating_sub(aboard), next.targets.cargo_t))
+            }
+            Ok(None) => Err(NoTrade::Because(HELD_NO_DEPART.to_owned())),
+            Err(TargetError::NoRoute(line)) => Err(NoTrade::Because(line)),
+            Err(TargetError::Fill(error, port)) => {
+                Err(NoTrade::Because(fill_reason(goods, &error, &port)))
+            }
+        }
+    }
+
+    /// Buy `qty` of `good` at the best ask here, as the order at queue place `index`.
+    fn buy(
+        &mut self,
+        index: usize,
+        good: &CanonicalId,
+        qty: Qty,
+        max_major: Option<u64>,
+        on_short: OnShort,
+    ) -> Result<Trade, NoTrade> {
+        let (w, goods) = (self.w, self.planner.goods);
+        let consumable = goods.good(good).and_then(|row| row.consumable);
+        let ceiling = max_major
+            .and_then(|max| crate::port::apply::minor_of(max, crate::port::apply::credit_scale(w)));
+        let room = room_for(goods, &self.readings, good).map_err(|_| NoTrade::Dark)?;
+        // The fill targets (and the reserve's), over the projection.
+        let reserve = match reserve_at(
+            w,
+            &self.planner,
+            self.def,
+            self.map,
+            self.orders,
+            index,
+            &self.readings,
+            self.occupants,
+            consumable,
+        ) {
+            Ok(reserve) => reserve,
+            Err(TargetError::NoRoute(_) | TargetError::Fill(..)) => Amount::from_minor(0),
+        };
+        let (want, cargo_t) = match (qty, consumable) {
+            (Qty::Fill, Some(kind)) => {
+                let (want, cargo_t) = self.fill(index, kind)?;
+                (want, Some(cargo_t))
+            }
+            (Qty::Units(n), _) => (n, None),
+            (Qty::Fill | Qty::All, _) => (0, None),
+        };
+        let funds = Amount::from_minor(i64::try_from(self.funds.max(0)).unwrap_or(i64::MAX));
+        // Doc 48 cut EX.1b (Q-48-56): the step's choice, over the projection: a personal
+        // ask only under a named ceiling, whole, and not already drawn by an earlier order.
+        let takes = |a: &Ask| {
+            a.quantity <= want
+                && a.quantity <= room.0
+                && self.drawn.get(&a.listing).is_none_or(|n| *n == 0)
+                && funds_units(funds, reserve, a.price) >= a.quantity
+                && personal_takeable(w, self.orders.author, a, want, on_short)
+        };
+        let ask = ask_for_order(
+            w,
+            self.def,
+            self.map,
+            good,
+            ceiling.map(Amount::from_minor),
+            &takes,
+        );
+        let stock = ask.as_ref().map_or(0, |ask| {
+            ask.quantity
+                .saturating_sub(self.drawn.get(&ask.listing).copied().unwrap_or(0))
+        });
+        let price = ask.as_ref().map_or(Amount::from_minor(0), |ask| ask.price);
+        let over = ceiling.is_some_and(|ceiling| price.minor() > ceiling);
+        // No live ask: stock alone bites (the step's rule).
+        let affordable = ask
+            .as_ref()
+            .map_or(u64::MAX, |_| funds_units(funds, reserve, price));
+        let (units, bounds) = clamp_buy(want, over, stock, room, affordable);
+        if let Some(ask) = &ask {
+            let slot = self.drawn.entry(ask.listing).or_insert(0);
+            *slot = slot.saturating_add(units);
+        }
+        self.funds = self
+            .funds
+            .saturating_sub(i128::from(price.minor()).saturating_mul(i128::from(units)));
+        load_into(goods, &mut self.readings, good, i128::from(units));
+        Ok(Trade {
+            want,
+            units,
+            at: ask.map(|ask| (ask.price, ask.house)),
+            bounds,
+            cargo_t,
+        })
+    }
+}
+
+/// The money that `pilot`'s orders can spend.
+fn available_to(w: &World, pilot: ObjId) -> Amount {
+    crate::port::credit::own_account(w, pilot)
+        .and_then(mush_economy::Account::available)
+        .unwrap_or(Amount::from_minor(0))
+}
+
 /// **`+ship/plan`'s queue block** (doc 18 §4.4 "`+ship/plan [<port>]` (a dry run of the
 /// queue against live listings, pools, funds, burn and ETA; writes nothing)"; the §5
 /// row "each buy's clamp and bound, the affordable tonnage at this board"): the orders
@@ -1354,31 +1603,14 @@ pub(crate) fn plan_queue(
             .replace("{name}", &name)
             .replace(crate::port::voyage::NOTHING_BURNED, ""),
     ];
-    let Ok(planner) = planner(w, view).and_then(|planner| planner.carrying(ctx, view)) else {
+    let Some(mut run) = DryRun::start(ctx, view, (def, map), orders) else {
         return dark;
     };
-    let goods = planner.goods;
-    let Ok(mut readings) = crate::port::ship::readings_of(ctx, view) else {
-        return dark;
-    };
-    let live_readings = readings.clone();
-    let occupants = view
-        .airlock()
-        .map_or(0, |airlock| {
-            u32::try_from(crate::port::voyage::souls_aboard(w, airlock).len()).unwrap_or(u32::MAX)
-        })
-        .max(1);
-    let available = crate::port::credit::own_account(w, orders.author)
-        .and_then(mush_economy::Account::available)
-        .unwrap_or(Amount::from_minor(0));
-    let mut funds = i128::from(available.minor());
-    let funds_amount =
-        |funds: i128| Amount::from_minor(i64::try_from(funds.max(0)).unwrap_or(i64::MAX));
+    let (goods, occupants) = (run.planner.goods, run.occupants);
+    let live_readings = run.readings.clone();
     let mut lines = vec![format!(
         "The sailing plan from order {cursor}, as it stands now:"
     )];
-    let mut drawn: BTreeMap<ListingId, u64> = BTreeMap::new();
-    let mut taken: BTreeMap<ListingId, u64> = BTreeMap::new();
     let mut after_depart: Vec<u32> = Vec::new();
     let mut depart_port: Option<String> = None;
     // Doc 20 cut SM.11: an await before the depart narrows its bay gate.
@@ -1426,41 +1658,20 @@ pub(crate) fn plan_queue(
                 ..
             } => {
                 let label = label_of(goods, good);
-                let Some(bid) = bid_at(w, def, map, good) else {
-                    lines.push(format!(
-                        "  Order {id}, sell {label}: {}",
-                        NO_BID.replace("{label}", &label)
-                    ));
-                    continue;
+                let trade = match run.sell(good, *qty, *min_major) {
+                    Ok(trade) => trade,
+                    Err(NoTrade::Dark) => return dark,
+                    Err(NoTrade::Because(why)) => {
+                        lines.push(format!("  Order {id}, sell {label}: {why}"));
+                        continue;
+                    }
                 };
-                let aboard = readings
-                    .iter()
-                    .filter_map(|(_, _, contents)| contents.get(good))
-                    .sum::<u64>();
-                let want = match qty {
-                    Qty::Units(n) => *n,
-                    Qty::All | Qty::Fill => aboard,
-                };
-                let remaining = bid
-                    .remaining
-                    .saturating_sub(taken.get(&bid.listing).copied().unwrap_or(0));
-                let under = min_major.is_some_and(|min| {
-                    crate::port::apply::minor_of(min, crate::port::apply::credit_scale(w))
-                        .is_some_and(|floor| bid.price.minor() < floor)
-                });
-                let (q, bounds) = clamp_sell(want, under, aboard, remaining, bid.house_units);
-                let gross = i128::from(bid.price.minor()).saturating_mul(i128::from(q));
-                let net = sale_net(w, ctx, orders, def, good, &bid, q).map_or(gross, i128::from);
-                funds = funds.saturating_add(net);
-                let slot = taken.entry(bid.listing).or_insert(0);
-                *slot = slot.saturating_add(q);
-                load_into(goods, &mut readings, good, -i128::from(q));
+                let house = trade.at.as_ref().map_or("", |(_, house)| house.as_str());
                 lines.push(format!(
-                    "  Order {id}, sell {label}: {} to {} at {}{}.",
-                    qty_text(goods, good, q),
-                    bid.house,
-                    per_unit(w, goods, good, bid.price),
-                    short_text(goods, good, want, q, &bounds)
+                    "  Order {id}, sell {label}: {} to {house} at {}{}.",
+                    qty_text(goods, good, trade.units),
+                    per_unit(w, goods, good, trade.price()),
+                    short_text(goods, good, &trade)
                 ));
             }
             What::Buy {
@@ -1470,114 +1681,44 @@ pub(crate) fn plan_queue(
                 on_short,
             } => {
                 let label = label_of(goods, good);
-                let consumable = goods.good(good).and_then(|row| row.consumable);
-                let ceiling = max_major.and_then(|max| {
-                    crate::port::apply::minor_of(max, crate::port::apply::credit_scale(w))
-                });
-                let room = match room_for(goods, &readings, good) {
-                    Ok(room) => room,
-                    Err(_) => return dark,
-                };
-                // The fill targets (and the reserve's), over the projection.
-                let reserve = match reserve_at(
-                    w, &planner, def, map, orders, index, &readings, occupants, consumable,
-                ) {
-                    Ok(reserve) => reserve,
-                    Err(TargetError::NoRoute(_) | TargetError::Fill(..)) => Amount::from_minor(0),
-                };
-                let (want, fill_line) = match (qty, consumable) {
-                    (Qty::Fill, Some(kind)) => {
-                        match next_depart_targets(
-                            w, &planner, def, orders, index, &readings, occupants,
-                        ) {
-                            Ok(Some(next)) => {
-                                let target = match kind {
-                                    Consumable::Propellant => next.targets.tank,
-                                    Consumable::Provisions => next.targets.locker,
-                                };
-                                let aboard = aboard_of(goods, &readings, kind);
-                                (
-                                    target.saturating_sub(aboard),
-                                    Some((next.targets.cargo_t, target)),
-                                )
-                            }
-                            Ok(None) => {
-                                lines.push(format!(
-                                    "  Order {id}, buy {label}, fill: it would hold: {}",
-                                    HELD_NO_DEPART
-                                ));
-                                continue;
-                            }
-                            Err(TargetError::NoRoute(line)) => {
-                                lines.push(format!(
-                                    "  Order {id}, buy {label}, fill: it would hold: {line}"
-                                ));
-                                continue;
-                            }
-                            Err(TargetError::Fill(error, port)) => {
-                                lines.push(format!(
-                                    "  Order {id}, buy {label}, fill: it would hold: {}",
-                                    fill_reason(goods, &error, &port)
-                                ));
-                                continue;
-                            }
-                        }
+                let trade = match run.buy(index, good, *qty, *max_major, *on_short) {
+                    Ok(trade) => trade,
+                    Err(NoTrade::Dark) => return dark,
+                    Err(NoTrade::Because(why)) => {
+                        lines.push(format!(
+                            "  Order {id}, buy {label}, fill: it would hold: {why}"
+                        ));
+                        continue;
                     }
-                    (Qty::Units(n), _) => (*n, None),
-                    (Qty::Fill | Qty::All, _) => (0, None),
                 };
-                // Doc 48 cut EX.1b (Q-48-56): the step's choice, over the projection: a personal
-                // ask only under a named ceiling, whole, and not already drawn by an earlier order.
-                let takes = |a: &Ask| {
-                    a.quantity <= want
-                        && a.quantity <= room.0
-                        && drawn.get(&a.listing).is_none_or(|n| *n == 0)
-                        && funds_units(funds_amount(funds), reserve, a.price) >= a.quantity
-                        && personal_takeable(w, ctx.actor, a, want, *on_short)
-                };
-                let ask = ask_for_order(w, def, map, good, ceiling.map(Amount::from_minor), &takes);
-                let stock = ask.as_ref().map_or(0, |ask| {
-                    ask.quantity
-                        .saturating_sub(drawn.get(&ask.listing).copied().unwrap_or(0))
-                });
-                let price = ask.as_ref().map_or(Amount::from_minor(0), |ask| ask.price);
-                let over = ceiling.is_some_and(|ceiling| price.minor() > ceiling);
-                // No live ask: stock alone bites (the step's rule).
-                let affordable = ask.as_ref().map_or(u64::MAX, |_| {
-                    funds_units(funds_amount(funds), reserve, price)
-                });
-                let (q, bounds) = clamp_buy(want, over, stock, room, affordable);
-                if let Some(ask) = &ask {
-                    let slot = drawn.entry(ask.listing).or_insert(0);
-                    *slot = slot.saturating_add(q);
-                }
-                funds =
-                    funds.saturating_sub(i128::from(price.minor()).saturating_mul(i128::from(q)));
-                load_into(goods, &mut readings, good, i128::from(q));
-                match fill_line {
-                    Some((cargo_t, _)) => {
-                        let comps: Vec<Compartment> =
-                            readings.iter().map(|(_, comp, _)| comp.clone()).collect();
+                let units = qty_text(goods, good, trade.units);
+                let short = short_text(goods, good, &trade);
+                match trade.cargo_t {
+                    Some(cargo_t) => {
+                        let comps: Vec<Compartment> = run
+                            .readings
+                            .iter()
+                            .map(|(_, comp, _)| comp.clone())
+                            .collect();
                         let comp = capacity::compartment_for(goods, &comps, good);
                         let word = comp
                             .as_ref()
                             .map_or_else(String::new, |c| gauges::compartment_words(&c.id).0);
-                        let after = consumable.map_or(0, |kind| aboard_of(goods, &readings, kind));
+                        let after = goods
+                            .good(good)
+                            .and_then(|row| row.consumable)
+                            .map_or(0, |kind| aboard_of(goods, &run.readings, kind));
                         let limit = comp
                             .as_ref()
                             .and_then(|c| capacity::max_more(goods, c, &BTreeMap::new(), good).ok())
                             .map_or(0, |(units, _)| units);
                         lines.push(format!(
-                            "  Order {id}, buy {label}, fill: {}, {word} {after}/{limit}, for the {cargo_t} t your orders can load{}.",
-                            qty_text(goods, good, q),
-                            short_text(goods, good, want, q, &bounds)
+                            "  Order {id}, buy {label}, fill: {units}, {word} {after}/{limit}, for the {cargo_t} t your orders can load{short}."
                         ));
                     }
                     None => lines.push(format!(
-                        "  Order {id}, buy {label}: {} at {}{}.",
-                        qty_text(goods, good, q),
-                        per_unit(w, goods, good, price),
-                        short_text(goods, good, want, q, &bounds)
+                        "  Order {id}, buy {label}: {units} at {}{short}.",
+                        per_unit(w, goods, good, trade.price())
                     )),
                 }
             }
@@ -1607,10 +1748,13 @@ pub(crate) fn plan_queue(
                 };
                 // Doc 20 cut SM.3a: the projected hold plus the bay's rigs, as the filing
                 // counts them.
-                let Some(payload) =
-                    payload_of(goods, &readings, occupants, planner.spec.allowance_kg)
-                        .and_then(|payload| payload.checked_add(planner.carried_kg))
-                else {
+                let Some(payload) = payload_of(
+                    goods,
+                    &run.readings,
+                    occupants,
+                    run.planner.spec.allowance_kg,
+                )
+                .and_then(|payload| payload.checked_add(run.planner.carried_kg)) else {
                     return dark;
                 };
                 // Doc 20 cut SM.2 (the SM.2 fixer, the lead's item 3): the dry run reads the
@@ -1672,8 +1816,8 @@ pub(crate) fn plan_queue(
                 };
                 let mut basis = crate::port::voyage::apply_options(basis, &options);
                 basis.payload = payload;
-                basis.tank = aboard_of(goods, &readings, Consumable::Propellant);
-                basis.locker = aboard_of(goods, &readings, Consumable::Provisions);
+                basis.tank = aboard_of(goods, &run.readings, Consumable::Propellant);
+                basis.locker = aboard_of(goods, &run.readings, Consumable::Provisions);
                 basis.depart_ic = plan_instant(w, due);
                 match crate::port::voyage::plan_on(w, &basis, routes) {
                     Ok(mut plan) => {
@@ -1776,7 +1920,7 @@ pub(crate) fn plan_queue(
     // now, less the reserve of the next depart's targets (no exclusion).
     let reserve = reserve_at(
         w,
-        &planner,
+        &run.planner,
         def,
         map,
         orders,
@@ -1786,6 +1930,7 @@ pub(crate) fn plan_queue(
         None,
     )
     .unwrap_or(Amount::from_minor(0));
+    let available = available_to(w, orders.author);
     let mut asked: Vec<&CanonicalId> = Vec::new();
     for ask in def.vendors.iter().flat_map(|vendor| vendor.asks.iter()) {
         if !asked.contains(&&ask.good) {
@@ -1827,7 +1972,6 @@ fn inline_reason(sentence: &str) -> String {
 /// or cannot be asked.
 fn sale_net(
     w: &World,
-    ctx: &Ctx<'_>,
     orders: &Orders,
     def: &PortDef,
     good: &CanonicalId,
@@ -1835,7 +1979,6 @@ fn sale_net(
     qty: u64,
 ) -> Option<i64> {
     use mush_market::ProceedsPolicy;
-    let _ = ctx;
     let market = w.module_state::<MarketStore>()?;
     let listing = market.listing(bid.listing)?;
     let view = crate::port::ship::hull_view(w, orders.hull)?;

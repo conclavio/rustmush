@@ -72,7 +72,7 @@ use crate::port::ship::{
     self, Berth, HullView, SHIP_CLEARED, SHIP_UNDER_WAY, STATUS_CLEARED, STATUS_UNDER_WAY,
     berth_of, hold_vault, hull_view,
 };
-use crate::port_tick::{PortTickState, Step, gone, notify, queue_notice};
+use crate::port_tick::{PortTickState, Reads, Step, gone, notify, queue_notice};
 use crate::sky::Sky;
 use crate::store::{TacsimStore, put_voyage};
 
@@ -1572,10 +1572,10 @@ pub(crate) struct Basis {
 ///
 /// A rig that cannot be described, or a hopper that will not read.
 pub(crate) fn carried_of(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     view: &HullView<'_>,
 ) -> Result<(Vec<crate::port::passage::CarriedRig>, u64), String> {
-    carried_of_with(ctx.w, view, &|endpoint, good| {
+    carried_of_with(ctx.world(), view, &|endpoint, good| {
         // Doc 48e (48c #6): the planner weighs what the hold holds, lots and all.
         crate::port_tick::read_held(ctx, endpoint, good)
     })

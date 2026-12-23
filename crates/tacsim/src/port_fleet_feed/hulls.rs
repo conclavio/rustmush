@@ -10,7 +10,7 @@ use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{berth_debtor, berth_debts};
 use crate::port::board::money;
 use crate::port::coop::{helm_of, name_of, titled_to, trade_hulls};
-use crate::port::orders::{self, Order, OrderState, OrdersState, PlanState, RunsAt, What};
+use crate::port::orders::{self, NextDue, Order, OrderState, OrdersState, PlanState, RunsAt, What};
 use crate::port::owned;
 use crate::port::passenger::store as passenger_store;
 use crate::port::ship::{
@@ -228,20 +228,21 @@ fn build_orders_plan_json(
     };
 
     let goods = store.goods();
-    let next_departure = orders::next_departure(w, doc);
-    let mut steps: Vec<(usize, &Order, Option<RunsAt>)> = (1..)
+    let ports = orders::ports_of_orders(w, doc);
+    let next_due = orders::next_due(w, doc, &ports);
+    let mut steps: Vec<(usize, &Order, Option<&RunsAt>)> = (1..)
         .zip(&doc.orders)
-        .zip(orders::ports_of_orders(w, doc))
-        .map(|((position, step), at)| (position, step, at))
+        .zip(&ports)
+        .map(|((position, step), at)| (position, step, at.as_ref()))
         .filter(|(_, step, _)| include_completed || order_is_unfinished(step.state))
         .collect();
     steps.sort_by_key(|(_, step, _)| !order_is_unfinished(step.state));
     let steps = capped(steps, NO_CAP, |(position, step, at)| {
         let summary = goods.map(|g| orders::order_summary(w, g, &step.what));
-        let venue = at.as_ref().and_then(|at| at.venue.as_ref());
+        let venue = at.and_then(|at| at.venue.as_ref());
         let port = merged(
             port_of_venue_word(w, venue.map(CanonicalId::as_str)),
-            json!({ "port_name": at.as_ref().map(|at| at.name.as_str()) }),
+            json!({ "port_name": at.map(|at| at.name.as_str()) }),
         );
         let row = json!({
             "id": step.id,
@@ -250,7 +251,10 @@ fn build_orders_plan_json(
             "attempt": step.attempt,
             "refusals": step.refusals,
             "retry_utc": step.retry_at,
-            "due_utc": next_departure.filter(|_| doc.cursor == Some(step.id)),
+            "due_utc": match next_due {
+                NextDue::Departs { id, due, .. } if id == step.id => Some(due),
+                _ => None,
+            },
             "awaited_ic": step.awaited,
             "summary": summary,
             "what": build_step_what_json(w, &step.what),
