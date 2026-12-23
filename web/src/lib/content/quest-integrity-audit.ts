@@ -200,13 +200,6 @@ export function auditQuestPack(
           questId: q.entryId,
           message: `Quest giver '${q.npc}' was not found in catalog cast.`,
         });
-      } else if (!giver.interfaces.includes("quest")) {
-        findings.push({
-          severity: "warning",
-          code: "GIVER_MISSING_QUEST_INTERFACE",
-          questId: q.entryId,
-          message: `Quest giver '${giver.name}' does not list the 'quest' interface.`,
-        });
       }
     }
 
@@ -1230,10 +1223,13 @@ export function auditCatalogQuestCoverage(
     score >= 90 ? "A" : score >= 80 ? "B" : score >= 70 ? "C" : score >= 60 ? "D" : "F";
   const totalPortCount = portRows.length;
   const portCoveragePct = roundPctAwayQuest(coveredPortCount, totalPortCount);
-  const summary = `Quest suite advice score ${score}% · ${sortedPacks.length} pack(s) · ${entries.length} quest(s) · ${coveredPortCount}/${totalPortCount} ports (${portCoveragePct}%) · ${coveredPillarCount}/4 pillars · depth ${maxChainDepth} · ${errorCount}e/${warningCount}w`;
+  // The audit sees no other pack. A giver needs no `quest` interface: the server adds it (quest/content.rs).
+  const summary = `Open and staged packs only. Quest suite advice score ${score}% · ${sortedPacks.length} pack(s) · ${entries.length} quest(s) · ${coveredPortCount}/${totalPortCount} ports (${portCoveragePct}%) · ${coveredPillarCount}/4 pillars · depth ${maxChainDepth} · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Catalog Quest Suite & Port Coverage Report",
+    "",
+    "Open and staged packs only.",
     "",
     `- **Advice score:** ${score}% — ${errorCount} error(s), ${warningCount} warning(s)`,
     `- **Suite:** ${sortedPacks.length} pack(s) · ${entries.length} quest(s) · ${crossPackEdgeCount} cross-pack edge(s) · max chain depth ${maxChainDepth}`,

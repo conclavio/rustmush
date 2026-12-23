@@ -18,17 +18,21 @@
 //!   and so are the actor's own carriage grants. A link's hardware, class policy
 //!   and capacity go only to staff and to holders of `relay.inspect` on it, and
 //!   the registry revision only to staff: it moves when a hidden link is added.
+//!   How the operator serves the reader is `mush_propagation::service::standing`,
+//!   which the `+relay` board prints, and why is what `+relay/status` prints.
 //! - Private carriage grants include ONLY grants naming the actor's own
 //!   personal or active represented principals.
 //! - Envelopes are orders and reports. Mail, channel and field traffic is left
 //!   out, because a channel line is one envelope for each listener.
 //! - A sender's row is `mush_propagation::sender_view`, the projection `+orders`
-//!   prints. A recipient never sees an envelope before it arrives. The sender of an
+//!   prints. A recipient never sees an envelope before it arrives, and then reads
+//!   its text, marked as another person's words. The sender of an
 //!   order is named only when `mush_propagation::attribution` names them to the
 //!   actor. The recipient of an order the actor sent goes only to staff: `+orders`
 //!   prints none, and a name that came and went would follow their movement.
 //! - Hidden factions, covert control records, and covert structural edges are
-//!   filtered through `FactionState::faction_listed` and
+//!   filtered through `FactionState::faction_listed`,
+//!   `FactionState::control_visible` and
 //!   `FactionState::visibility_passes`, stances through
 //!   `mush_faction::side_listed`. The backing organization, the strength of a hold,
 //!   the exact dates and the visibility labels go only to staff, except that a
@@ -42,10 +46,11 @@
 //! it until they explicitly query `port.network`.
 
 use std::cmp::Reverse;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
-use mush_core::{CanonicalId, ObjId, QueryHandler, World};
+use mush_core::{CanonicalId, ObjId, QueryHandler, RelayRepresentation, TransportRefusal, World};
 use mush_faction::{
     ControlRecord, Faction, FactionMembership, FactionState, Region, Stance, StanceRow, StanceSide,
     Visibility, public_standing, side_listed, side_name,
@@ -54,9 +59,9 @@ use mush_org::{OrgId, OrgStore, PrincipalId};
 use mush_propagation::record::DispatchKind;
 use mush_propagation::{
     Envelope, EnvelopeState, PropagationStore, access, attribution, routing, schedule, sender_view,
-    service,
+    service, standing_orders,
 };
-use mush_proto::{OutputEvent, RichText};
+use mush_proto::{OutputEvent, PLAYER_TEXT_TAG, RichText};
 use mush_sim::relay::{ClassPolicy, LinkState, RelayPair, RelayRegistry};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -189,6 +194,23 @@ fn org_name(w: &World, id: OrgId) -> String {
         .map_or_else(|| format!("org:{}", id.0), |o| o.name.to_string())
 }
 
+fn service_label(state: service::ServiceState) -> &'static str {
+    match state {
+        service::ServiceState::Served => "served",
+        service::ServiceState::Throttled => "throttled",
+        service::ServiceState::Suspended => "suspended",
+    }
+}
+
+fn service_class_label(class: service::Class) -> &'static str {
+    match class {
+        service::Class::Sovereign => "sovereign",
+        service::Class::Priority => "priority",
+        service::Class::Standard => "standard",
+        service::Class::Deferred => "deferred",
+    }
+}
+
 /// The two ends of a link with their condition, for an inspector only: `+relay`
 /// tells everyone else the state of the link and nothing about either end. That
 /// covers a hidden operator too: both ends have one operator, and the right to
@@ -222,12 +244,13 @@ fn service_state(w: &World) -> Option<&service::State> {
         .as_ref()
 }
 
+/// `chosen` is whom the reader speaks for. While that is refused, so is everything they send.
 fn build_relay_pair_json(
     w: &World,
     actor: ObjId,
     is_staff: bool,
     registry: &RelayRegistry,
-    rep: Option<mush_core::RelayRepresentation>,
+    chosen: Result<Option<RelayRepresentation>, TransportRefusal>,
     pair_id: &CanonicalId,
     pair: &RelayPair,
 ) -> Value {
@@ -236,13 +259,27 @@ fn build_relay_pair_json(
     let (sched_rev, sched) =
         schedule::current(service_state, pair_id, pair.capacity_units_per_ic_second);
     let inspects = is_staff || access::may_inspect(w, actor, pair_id);
+    let standing = service_state.map(|s| service::standing(s, w, actor, pair_id));
+    let suspended =
+        standing.is_some_and(|standing| standing.status == service::ServiceState::Suspended);
+    // The lines name what is wrong, so a link that serves the reader in full has none.
+    let why = service_state
+        .filter(|_| standing.is_some_and(|s| s.status != service::ServiceState::Served))
+        .map(|s| service::reasons(s, w, actor, pair_id).join("\n"))
+        .filter(|lines| !lines.is_empty());
 
     json!({
         "pair": pair_id.as_str(),
         "state": link_state_label(pair.state()),
         "class_policy": inspects.then(|| class_policy_label(pair.class_policy)),
         "is_public": inspects.then(|| access::public(w, pair_id)),
-        "can_use": access::can_use(w, pair_id, actor, rep),
+        "can_use": !suspended
+            && chosen.is_ok_and(|rep| access::can_use(w, pair_id, actor, rep)),
+        "service": standing.map(|standing| service_label(standing.status)),
+        "service_class": standing
+            .and_then(|standing| standing.class)
+            .map(service_class_label),
+        "service_text": why,
         "capacity_units_per_ic_second": inspects.then_some(pair.capacity_units_per_ic_second),
         "endpoints": inspects.then(|| build_endpoints_json(w, registry, pair)),
         "schedule": {
@@ -253,6 +290,7 @@ fn build_relay_pair_json(
             "window_period_ic_secs": sched.window_period_s,
             "window_start_ic_secs": sched.window_start_s,
             "window_duration_ic_secs": sched.window_duration_s,
+            "aging_ic_secs": sched.aging_s,
             "max_bytes": sched.max_bytes,
             "rate": sched.rate,
             "burst": sched.burst,
@@ -261,7 +299,8 @@ fn build_relay_pair_json(
 }
 
 fn build_relays_section(w: &World, actor: ObjId, is_staff: bool) -> Value {
-    let rep = access::selected(w, actor).ok().flatten();
+    let chosen = access::selected(w, actor);
+    let rep = chosen.ok().flatten();
 
     let mut pairs_json = Vec::new();
     let registry = routing::registry(w);
@@ -273,7 +312,7 @@ fn build_relays_section(w: &World, actor: ObjId, is_staff: bool) -> Value {
                 continue;
             }
             pairs_json.push(build_relay_pair_json(
-                w, actor, is_staff, registry, rep, pair_id, pair,
+                w, actor, is_staff, registry, chosen, pair_id, pair,
             ));
         }
     }
@@ -312,11 +351,16 @@ fn build_relays_section(w: &World, actor: ObjId, is_staff: bool) -> Value {
         }
     }
 
-    let rep_json = rep.map(|r| {
+    // The choice outlives the right to speak, and until the reader makes another every send is
+    // refused (B-521). `+relay/represent` then still prints its two numbers and never the name.
+    let stored = service_state(w).and_then(|s| s.access.represented.get(&actor));
+    let rep_json = stored.map(|r| {
         json!({
             "organization_id": r.organization,
-            "organization_name": org_name(w, OrgId(r.organization)),
+            "organization_name": chosen.is_ok().then(|| org_name(w, OrgId(r.organization))),
             "scope_id": r.scope,
+            "valid": chosen.is_ok(),
+            "blocked_text": chosen.err().map(TransportRefusal::message),
         })
     });
 
@@ -340,6 +384,9 @@ fn party_as_seen(w: &World, actor: ObjId, party: ObjId) -> (Option<String>, Opti
 ///
 /// - Recipients never see `Queued` or `Transmitted` envelopes before delivery.
 /// - Senders get [`sender_view`], which `+orders` prints as well.
+///
+/// `standing` are the orders the reader is under. The row's rank in the list comes with it: those
+/// first, then what is live, then what is finished.
 fn project_envelope_for_actor(
     w: &World,
     store: &PropagationStore,
@@ -347,7 +394,8 @@ fn project_envelope_for_actor(
     is_staff: bool,
     env: &Envelope,
     include_terminal: bool,
-) -> Option<(bool, Value)> {
+    standing: &BTreeSet<u64>,
+) -> Option<(u8, Value)> {
     // Mail, channel and field traffic belongs to other surfaces, and `+orders`
     // skips it by this same test: a channel line is one envelope for each
     // listener, so its rows would name who can hear the channel.
@@ -365,6 +413,7 @@ fn project_envelope_for_actor(
         | DispatchKind::DetachmentReply => return None,
     };
 
+    let stands = standing.contains(&env.id());
     let (direction, visible_state, advanced_ic, is_terminal) = if env.issuer() == actor {
         let view = sender_view(store, env, &w.world_ic_now());
         let label = match view.state {
@@ -381,13 +430,16 @@ fn project_envelope_for_actor(
             EnvelopeState::Delivered => ("incoming", "delivered", Some(env.advanced().at), false),
             // The stored time is when the acknowledgement reached the sender,
             // which is as far away as the order was. `+orders` prints no time.
-            EnvelopeState::Acknowledged => ("incoming", "acknowledged", None, true),
+            // The recipient is under the order until a newer one replaces it or it reaches
+            // `ENVELOPE_TTL_SECS`, when the delivery pass takes it out of the book (B-516).
+            EnvelopeState::Acknowledged => ("incoming", "acknowledged", None, !stands),
+            // An order is replaced where it was delivered, so its recipient was there.
+            EnvelopeState::Superseded => ("incoming", "superseded", Some(env.advanced().at), true),
             // Causality gate: recipient cannot learn of in-flight, queued, or
-            // expired/superseded envelopes before delivery.
-            EnvelopeState::Queued
-            | EnvelopeState::Transmitted
-            | EnvelopeState::Expired
-            | EnvelopeState::Superseded => return None,
+            // expired envelopes before delivery.
+            EnvelopeState::Queued | EnvelopeState::Transmitted | EnvelopeState::Expired => {
+                return None;
+            }
         }
     } else {
         return None;
@@ -418,23 +470,46 @@ fn project_envelope_for_actor(
         "issued_ic": env.issued().at,
         "advanced_ic": advanced_ic,
         "is_terminal": is_terminal,
+        // A sender is not told what became of an order at the far end.
+        "standing": (direction == "incoming").then_some(stands),
+        // The key is `mush_proto`'s word for text that another person wrote.
+        (PLAYER_TEXT_TAG): (kind == "order").then(|| env.payload()),
+        "contact": env.shares().map(|contact| contact.to_hex()),
     });
-    Some((is_terminal, row))
+    let rank = match (stands, is_terminal) {
+        (true, _) => 0,
+        (false, false) => 1,
+        (false, true) => 2,
+    };
+    Some((rank, row))
 }
 
-/// The orders and reports the reader may see: live before finished, the newest first.
+/// The orders and reports the reader may see: the orders they are under, then what is live, then what
+/// is finished, the newest first.
 fn build_envelopes_json(w: &World, actor: ObjId, is_staff: bool, include_terminal: bool) -> Value {
-    let mut seen: Vec<(bool, u64, Value)> = w
-        .module_state::<PropagationStore>()
+    let Some(store) = w.module_state::<PropagationStore>() else {
+        return capped(Vec::new(), MAX_ENVELOPES, |row: Value| row);
+    };
+    let standing: BTreeSet<u64> = standing_orders(store, actor)
         .into_iter()
-        .flat_map(|store| store.envelopes().map(move |env| (store, env)))
-        .filter_map(|(store, env)| {
-            let (finished, row) =
-                project_envelope_for_actor(w, store, actor, is_staff, env, include_terminal)?;
-            Some((finished, env.id(), row))
+        .map(Envelope::id)
+        .collect();
+    let mut seen: Vec<(u8, u64, Value)> = store
+        .envelopes()
+        .filter_map(|env| {
+            let (rank, row) = project_envelope_for_actor(
+                w,
+                store,
+                actor,
+                is_staff,
+                env,
+                include_terminal,
+                &standing,
+            )?;
+            Some((rank, env.id(), row))
         })
         .collect();
-    seen.sort_by_key(|(finished, id, _)| (*finished, Reverse(*id)));
+    seen.sort_by_key(|(rank, id, _)| (*rank, Reverse(*id)));
     capped(seen, MAX_ENVELOPES, |(_, _, row)| row)
 }
 
@@ -516,22 +591,13 @@ fn build_membership_json(
     })
 }
 
-/// Whether the reader may see that this hold exists.
-fn control_shown(state: &FactionState, actor: ObjId, is_staff: bool, rec: &ControlRecord) -> bool {
-    state
-        .factions
-        .get(&rec.faction)
-        .is_some_and(|holder| state.faction_listed(actor, is_staff, holder))
-        && state.visibility_passes(actor, is_staff, rec.faction, rec.visibility)
-}
-
 fn build_control_json(
     state: &FactionState,
     actor: ObjId,
     is_staff: bool,
     rec: &ControlRecord,
 ) -> Option<Value> {
-    if !control_shown(state, actor, is_staff, rec) {
+    if !state.control_visible(actor, is_staff, rec) {
         return None;
     }
     let holder = state.factions.get(&rec.faction)?;
@@ -627,7 +693,7 @@ fn build_regions_json(
             .into_iter()
             .flatten()
             .any(|rec| {
-                state.is_member(actor, rec.faction) && control_shown(state, actor, is_staff, rec)
+                state.is_member(actor, rec.faction) && state.control_visible(actor, is_staff, rec)
             })
     };
     let mut seen: Vec<&Region> = state
@@ -895,9 +961,8 @@ mod tests {
             Some(0)
         );
 
-        // Alice is a member of Shadow Cabal, so she sees both factions and the
-        // stance referencing it, plus her own membership, while Covert control
-        // stays staff-only.
+        // Alice is an officer of Shadow Cabal, so she sees both factions and the
+        // stance referencing it, plus her own membership and its covert hold (B-519).
         let alice_frame = build_port_network_frame(w, alice, &PortNetworkParams::default());
         check_eq!(
             alice_frame["factions"]["rows"].as_array().map(Vec::len),
@@ -917,8 +982,90 @@ mod tests {
             alice_frame["regions"]["rows"][0]["control"]
                 .as_array()
                 .map(Vec::len),
-            Some(1)
+            Some(2)
         );
+        Ok(())
+    }
+
+    /// **B-519**: an officer reads their faction's covert hold where `+territory` prints it. A member
+    /// below that rank and an outsider read the frame they would read if there were none.
+    #[test]
+    fn a_covert_hold_is_its_officers_to_read_and_changes_nothing_for_others() -> TestResult {
+        let mut tw = enabled_world();
+        let officer = tw.spawn_player("Officer");
+        let member = tw.spawn_player("Member");
+        let outsider = tw.spawn_player("Outsider");
+        let state = tw
+            .world_mut()
+            .module_state_mut::<FactionState>()
+            .ok_or("factions are composed")?;
+        let guild = FactionId(1);
+        state
+            .factions
+            .insert(guild, Faction::new(guild, "Freeport Guild"));
+        for (who, level) in [(officer, 2), (member, 1)] {
+            state.members.insert(
+                (who, guild),
+                FactionMembership {
+                    character: who,
+                    faction: guild,
+                    title: SmolStr::new("Agent"),
+                    level,
+                    visibility: Visibility::Public,
+                    since: 100,
+                },
+            );
+        }
+        for (id, name) in [(10, "Aft Docks"), (11, "Bore Four")] {
+            state.regions.insert(
+                RegionId(id),
+                Region {
+                    id: RegionId(id),
+                    name: SmolStr::new(name),
+                    note: String::new(),
+                    zones: Vec::new(),
+                    atlas: None,
+                },
+            );
+        }
+        let readers = [officer, member, outsider];
+        let read = |tw: &mut mush_testkit::TestWorld| {
+            readers.map(|who| {
+                let events = tw.run(who, "+territory");
+                let said = tw.seen_by(&events, who).join("\n");
+                (pull(tw, who, PORT_NETWORK_FEED, json!({})), said)
+            })
+        };
+        let before = read(&mut tw);
+        tw.world_mut()
+            .module_state_mut::<FactionState>()
+            .ok_or("factions are composed")?
+            .control
+            .insert(
+                RegionId(11),
+                vec![ControlRecord {
+                    region: RegionId(11),
+                    faction: guild,
+                    kind: ControlKind::Covert,
+                    strength: 3,
+                    contested_by: Vec::new(),
+                    visibility: Visibility::Covert,
+                    since_ic: 1_200,
+                }],
+            );
+        let [hers, rest @ ..] = read(&mut tw);
+        check_eq!(rest.as_slice(), before.get(1..).unwrap_or_default());
+        check!(hers.1.contains("Freeport Guild (covert"), "{}", hers.1);
+        let frame = hers.0.ok_or("the feed answers")?;
+        // Held by her own faction, so it leads the list for her alone.
+        let first = &frame["regions"]["rows"][0];
+        check_eq!(first["name"], json!("Bore Four"));
+        check_eq!(first["control"][0]["faction_name"], json!("Freeport Guild"));
+        check_eq!(first["control"][0]["kind"], json!("covert"));
+        // What `+territory` leaves out stays out for her too.
+        for withheld in ["strength", "visibility", "since_ic"] {
+            check!(first["control"][0][withheld].is_null(), "{first}");
+        }
         Ok(())
     }
 
@@ -1033,13 +1180,14 @@ mod tests {
         // Neither pair is discoverable when no registry or grant authorizes the actor.
         check!(!access::discoverable(w, alice, &priv_id));
         if let Some(pub_pair) = reg.pairs.get(&pub_id) {
-            let staff = build_relay_pair_json(w, alice, true, &reg, None, &pub_id, pub_pair);
+            let personal = Ok(None);
+            let staff = build_relay_pair_json(w, alice, true, &reg, personal, &pub_id, pub_pair);
             check_eq!(staff["pair"], json!("public_trunk"));
             check_eq!(staff["state"], json!("live"));
             check_eq!(staff["class_policy"], json!("exchange"));
             check_eq!(staff["endpoints"].as_array().map(Vec::len), Some(2));
             // A player reads the state, as `+relay` prints it, and no hardware.
-            let player = build_relay_pair_json(w, alice, false, &reg, None, &pub_id, pub_pair);
+            let player = build_relay_pair_json(w, alice, false, &reg, personal, &pub_id, pub_pair);
             check_eq!(player["state"], json!("live"));
             for withheld in [
                 "class_policy",
@@ -1309,6 +1457,65 @@ mod tests {
         let listed = rows(&mut tw, alice, true);
         check_eq!(listed.len(), 32);
         check_eq!(listed[0]["id"], json!(90));
+        Ok(())
+    }
+
+    /// B-516 and B-518: `+orders` prints every standing order whatever else there is, so a cut list
+    /// keeps them. A report has the contact it hands over, and no words of anybody's.
+    #[test]
+    fn the_orders_a_reader_is_under_come_first() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let sent = tw.engine().world.world_ic_now();
+        let contact = mush_core::ContactId::from_bytes([0xd1; 16]);
+        let order = |id, from, to, text: &str, revision| {
+            Envelope::issue(id, from, to, text.to_owned(), revision, sent.clone())
+        };
+        put(
+            &mut tw,
+            order(1, alice, bob, "Hold", 1)?.in_state(EnvelopeState::Superseded, sent.clone()),
+        )?;
+        put(
+            &mut tw,
+            order(2, alice, bob, "Load", 2)?.in_state(EnvelopeState::Acknowledged, sent.clone()),
+        )?;
+        put(
+            &mut tw,
+            Envelope::report(3, alice, bob, contact, 1, sent.clone())?
+                .in_state(EnvelopeState::Delivered, sent.clone()),
+        )?;
+        let shown = |row: &Value| {
+            json!([
+                row["id"],
+                row["standing"],
+                row["is_terminal"],
+                row[PLAYER_TEXT_TAG],
+                row["contact"]
+            ])
+        };
+        let hex = contact.to_hex();
+        let received = rows(&mut tw, bob, true);
+        check_eq!(
+            received.iter().map(shown).collect::<Vec<_>>(),
+            [
+                json!([2, true, false, "Load", null]),
+                json!([3, false, false, null, hex]),
+                json!([1, false, true, "Hold", null]),
+            ]
+        );
+        check_eq!(received[2]["state"], json!("superseded"));
+        for id in 4..=60 {
+            put(&mut tw, order(id, bob, alice, "Wait", 1)?)?;
+        }
+        let args = json!({ "include_terminal_envelopes": true });
+        let frame = pull(&mut tw, bob, PORT_NETWORK_FEED, args).ok_or("the feed answers")?;
+        check_eq!(name_faults(&frame), Vec::<String>::new());
+        let list = rows_of(&frame["envelopes"])?;
+        check_eq!(list.len(), MAX_ENVELOPES);
+        check_eq!(list[0]["id"], json!(2));
+        // What Bob sent: his own words, and nothing on what became of them.
+        check_eq!(shown(&list[1]), json!([60, null, false, "Wait", null]));
         Ok(())
     }
 

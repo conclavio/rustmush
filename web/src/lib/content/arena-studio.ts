@@ -341,14 +341,16 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
 
   const spotByName = new Map<string, ArenaKeySpot>();
   for (const sp of arena.keySpots) {
-    if (sp.name.trim().length < 2 || utf8ByteLength(sp.name) > MAX_SPOT_NAME_BYTES) {
+    // A twin is reported below; every other reason is read here.
+    const problem = arenaSpotNameProblem(sp.name, []);
+    if (problem) {
       diagnostics.push({
         severity: "error",
         code: "SPOT_NAME_INVALID",
-        message: `Key spot '${sp.name}' must be 2..${MAX_SPOT_NAME_BYTES} UTF-8 bytes.`,
+        message: `Key spot '${sp.name}': ${problem}.`,
       });
     }
-    if (spotByName.has(sp.name)) {
+    if ([...spotByName.keys()].some((n) => n.toLowerCase() === sp.name.toLowerCase())) {
       diagnostics.push({
         severity: "error",
         code: "DUPLICATE_SPOT_NAME",
@@ -879,6 +881,21 @@ export function updateArenaTankSpawn(
   return next;
 }
 
+/**
+ * Why the server refuses a key spot's name beside the earlier ones, or null (`check_spot_name` and
+ * `is_designator_shaped`, crates/tacsim/src/definitions/arena.rs). R and B are the teams' letters.
+ */
+export function arenaSpotNameProblem(name: string, earlier: readonly string[]): string | null {
+  const bytes = utf8ByteLength(name);
+  if (bytes < 2 || bytes > MAX_SPOT_NAME_BYTES) return `a spot's name is 2 to ${MAX_SPOT_NAME_BYTES} bytes`;
+  if (!/^[ -~]*$/.test(name)) return "a spot's name is printable ASCII";
+  if (name.trim() !== name || !name.trim()) return "a spot's name neither starts nor ends with a space";
+  const twin = earlier.find((other) => other.toLowerCase() === name.toLowerCase());
+  if (twin !== undefined) return `a spot's name is its own whatever the case; ${twin} is taken`;
+  if (/^([rb][a-z]+|x[0-9]+)$/i.test(name)) return "a spot's name may not read as a contact's designator";
+  return null;
+}
+
 export function addArenaKeySpot(
   doc: JsonValue,
   name: string,
@@ -886,14 +903,11 @@ export function addArenaKeySpot(
   y: number,
 ): JsonValue {
   const cleanName = name.trim();
-  if (cleanName.length < 2 || utf8ByteLength(cleanName) > MAX_SPOT_NAME_BYTES) {
-    return doc;
-  }
   const probe = locateArenaEntry(doc);
   if (!probe) return doc;
   const rawSpots = asArray(probe.def.key_spots);
   if (rawSpots.length >= MAX_KEY_SPOTS) return doc;
-  if (rawSpots.some((s) => asString(asObject(s)?.name) === cleanName)) return doc;
+  if (arenaSpotNameProblem(cleanName, rawSpots.map((s) => asString(asObject(s)?.name)))) return doc;
 
   const next = cloneJson(doc);
   const located = locateArenaEntry(next)!;
@@ -1004,7 +1018,8 @@ export function addArenaHoldMode(
     .map((s) => asString(asObject(s)?.name))
     .filter(Boolean);
   const targetSpot = (spot?.trim() || spots[0] || "").trim();
-  if (!targetSpot) return doc;
+  // The server refuses a mode word declared twice.
+  if (!targetSpot || asArray(probe.def.modes).some((m) => asString(asObject(m)?.mode) === "hold")) return doc;
 
   const next = cloneJson(doc);
   const located = locateArenaEntry(next)!;

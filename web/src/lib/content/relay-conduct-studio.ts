@@ -901,11 +901,6 @@ export interface RelayDailyThroughputReport {
   prioritySharePct: number;
   unitsPerMessage: number;
   totalDailyUnits: number;
-  burstWindowsPerDay: number;
-  windowCapacityUnits: number;
-  utilizationPct: number;
-  backlogUnits: number;
-  congested: boolean;
   dailyRetailRevenueCr: number;
 }
 
@@ -914,8 +909,10 @@ function roundAwayFromZero(val: number): number {
 }
 
 /**
- * Estimate daily relay queue congestion, backlog units, and retail billing revenue
- * under a configurable message volume, average payload size, and priority share.
+ * Estimate a day's units and retail billing revenue under a configurable message volume, average
+ * payload size, and priority share. It says nothing of the queue: the standard delay is one wait
+ * before sending (mush-propagation/src/schedule.rs, `eligible_at`), and the capacity belongs to
+ * the relay pair, which this file does not hold.
  */
 export function estimateRelayDailyThroughput(
   doc: JsonValue,
@@ -932,21 +929,11 @@ export function estimateRelayDailyThroughput(
   const priPct = Math.max(0, Math.min(100, Math.round(prioritySharePct)));
 
   const bytesPerUnit = Math.max(1, Math.round(asNumber(policy.bytes_per_unit, 128)));
-  const burstUnits = Math.max(1, Math.round(asNumber(policy.burst_units, 8)));
-  const stdDelayS = Math.max(1, Math.round(asNumber(policy.standard_delay_s, 60)));
-  const winDurS = Math.max(0, Math.round(asNumber(policy.window_duration_s, 3600)));
   const rStdMinor = Math.max(0, Math.round(asNumber(retail.standard_minor, 100)));
   const rPriMinor = Math.max(0, Math.round(asNumber(retail.priority_minor, 500)));
 
   const unitsPerMessage = Math.max(1, Math.ceil(avgBytes / bytesPerUnit));
   const totalDailyUnits = msgs * unitsPerMessage;
-  const burstWindowsPerDay = Math.floor(winDurS / stdDelayS);
-  const windowCapacityUnits = burstWindowsPerDay * burstUnits;
-  const backlogUnits = Math.max(0, totalDailyUnits - windowCapacityUnits);
-  const utilizationPct =
-    windowCapacityUnits > 0
-      ? roundAwayFromZero((totalDailyUnits / windowCapacityUnits) * 1000) / 10
-      : 100;
   const priorityMsgs = roundAwayFromZero((msgs * priPct) / 100);
   const standardMsgs = Math.max(0, msgs - priorityMsgs);
   const revenueMinor =
@@ -959,11 +946,6 @@ export function estimateRelayDailyThroughput(
     prioritySharePct: priPct,
     unitsPerMessage,
     totalDailyUnits,
-    burstWindowsPerDay,
-    windowCapacityUnits,
-    utilizationPct,
-    backlogUnits,
-    congested: backlogUnits > 0,
     dailyRetailRevenueCr,
   };
 }
@@ -1016,8 +998,6 @@ export interface RelayConductSuiteReadinessReport {
   relayThroughput: RelayDailyThroughputReport | null;
   conductAudit: ProvingConductAuditReport | null;
   itemCount: number;
-  baselineUtilizationPct: number;
-  baselineCongested: boolean;
   escortCaseCount: number;
   transitCaseCount: number;
   totalErrors: number;
@@ -1098,14 +1078,6 @@ export function analyzeRelayConductSuiteReadiness(
       });
     }
 
-    if (relayThroughput.congested) {
-      findings.push({
-        severity: "warning",
-        code: "RELAY_QUEUE_CONGESTED",
-        message: `Baseline corridor load (${relayThroughput.totalDailyUnits} u/d) exceeds daily window capacity (${relayThroughput.windowCapacityUnits} u/d, ${relayThroughput.utilizationPct}% util).`,
-      });
-    }
-
     const totalErrors = findings.filter((f) => f.severity === "error").length;
     const totalWarnings = findings.length - totalErrors;
     const autoFixableCount = repairRelayServiceSla(doc).fixedCount;
@@ -1119,8 +1091,6 @@ export function analyzeRelayConductSuiteReadiness(
       relayThroughput,
       conductAudit: null,
       itemCount: relayRep.governments.length,
-      baselineUtilizationPct: relayThroughput.utilizationPct,
-      baselineCongested: relayThroughput.congested,
       escortCaseCount: 0,
       transitCaseCount: 0,
       totalErrors,
@@ -1161,8 +1131,6 @@ export function analyzeRelayConductSuiteReadiness(
     relayThroughput: null,
     conductAudit,
     itemCount: conductRep.rows.length,
-    baselineUtilizationPct: 0,
-    baselineCongested: false,
     escortCaseCount: conductRep.escortCount,
     transitCaseCount: conductRep.transitCount,
     totalErrors,
