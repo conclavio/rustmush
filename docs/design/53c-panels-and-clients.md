@@ -263,7 +263,7 @@ files named below exist already, unless the text says "new".
 | `port.trade` takes `sections` too. Without it, it still sends everything | `PortTradeParams` in `T/port_trade_feed/mod.rs` | its clients exist |
 | `relay.board` is removed | `crates/mush-propagation/src/service.rs:1072` | it sends printed lines, and nobody reads it |
 | Panel requests get an allowance of their own, as large as today's: 10 a second, 30 at once **(provisional)** | `check_query_flood:1433` in `crates/mush-session/src/manager.rs` | §1.2. Not smaller: content packs come through the same door. After a login the web asks for more than 40 of them at about 11 a second, and a refused one waits 5 seconds |
-| The files of `port.industry`, `port.finance`, `port.operations` and `port.network` are split, one file for each section, in a folder for each feed. `port.trade` leaves `client_sync.rs` in the same way. **`port.fleet` is not split yet:** it is still one file, and its split must land before CL.21 and CL.25 start side by side | `T/port_*_feed/`; still to do: `T/port_fleet_feed.rs` | six units write in them at once. The frames do not change |
+| The files of the five port feeds are split, one file for each section, in a folder for each feed. `port.trade` leaves `client_sync.rs` in the same way | `T/port_*_feed/` | six units write in them at once. The frames do not change |
 
 **Test:** the samples test; and in `port_feed_rules.rs`, one that sends each feed an empty request and reads a
 header alone. In `mush-session`, one that uses up the panel allowance and then takes a typed line, and one that sends
@@ -697,8 +697,8 @@ not wait for them (§7.2).
 | Done when | a recorded voyage with its text removed gives the same strip: cleared, held, sealed, two legs, docked; and one that ends on a pad. **A guest, and somebody seated aboard who owns a docked ship elsewhere, see the flight of the ship they are in.** A ship that docks with her autopilot on shows no autopilot |
 
 **The strip shows the ship that a player is aboard, and not the one they command.** That is why it reads `port.trade`
-and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (`may_see:552` in
-`T/port_fleet_feed.rs`), and for somebody who flies in another's ship the first row can be their own at a berth.
+and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (`may_see:318` in
+`T/port_fleet_feed/hulls.rs`), and for somebody who flies in another's ship the first row can be their own at a berth.
 
 ### 5.6 CL.33 — the filed plan (part two)
 
@@ -943,7 +943,7 @@ client files** are in neither group, and every move writes in them: `tacsim.svel
 |---|---|---|
 | 1 | **CL.17**; **CL.19a**; **CL.30** | the feed files, one new core file, client files |
 | 2 | **CL.18**; **CL.20a**, **b** and **c** | four sets of files |
-| 3 | **CL.19b**, **CL.21**, **CL.22**, **CL.23**, **CL.24**, **CL.25**, **CL.26a** to **d**, **CL.27**, **CL.28a** to **d**, **CL.29** | after CL.17 each section has its own file, except in `port.fleet`: CL.21 and CL.25 run side by side only when `T/port_fleet_feed.rs` is split (§3.1). The small overlaps are named below |
+| 3 | **CL.19b**, **CL.21**, **CL.22**, **CL.23**, **CL.24**, **CL.25**, **CL.26a** to **d**, **CL.27**, **CL.28a** to **d**, **CL.29** | after CL.17 each section has its own file. The small overlaps are named below |
 | 4 | the **trade chain** and the **second chain** below | the two groups of client files. They do meet in the shared client files, by the rule below |
 
 - **The trade chain, one at a time:** CL.32, CL.33, CL.34, CL.35, CL.36, CL.37, CL.38b, CL.39. CL.30 and the two
