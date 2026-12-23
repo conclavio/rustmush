@@ -231,7 +231,7 @@
             : ["npc.lore"],
       commandRefs:
         role === "crew"
-          ? ["+crew"]
+          ? ["+sortie"]
           : role === "passenger"
             ? ["+passage", "+ship"]
             : [],
@@ -346,8 +346,8 @@
       if (!next.interfaces.includes("hire")) {
         next.interfaces = [...next.interfaces.filter((i) => i !== "passenger"), "hire"];
       }
-      if (!next.commandRefs.includes("+crew")) {
-        next.commandRefs = ["+crew"];
+      if (!next.commandRefs.includes("+sortie")) {
+        next.commandRefs = ["+sortie"];
       }
     } else if (nextRole === "passenger") {
       next.passengerTerms = next.passengerTerms ?? newPassengerTerms(next.entryId, port);
@@ -460,7 +460,7 @@
           fallback: [],
           watch: [],
           interfaces: ["hire"],
-          commandRefs: ["+crew"],
+          commandRefs: ["+sortie"],
           tags: ["corridor_trade"],
           lore: [],
           role: "crew",

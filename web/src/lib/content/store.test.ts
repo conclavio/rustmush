@@ -26,7 +26,7 @@ describe("Content Studio store & export helpers (CS.0a)", () => {
       lore_pools: [],
       goods: [],
       interfaces: ["hire", "quest"],
-      command_refs: ["+crew", "+quest"],
+      command_refs: ["+sortie", "+quest"],
       space_clusters: [
         {
           id: "pallas_inclined_belt",

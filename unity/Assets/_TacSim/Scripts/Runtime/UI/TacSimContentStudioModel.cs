@@ -231,7 +231,7 @@ namespace TacSim.UI
         {
             var c = new ContentStudioCatalog();
             c.Interfaces.AddRange(new[] { "hire", "passenger", "quest", "help", "coop" });
-            c.CommandRefs.AddRange(new[] { "+crew", "+passage", "+ship", "+quest", "+market", "+coop" });
+            c.CommandRefs.AddRange(new[] { "+sortie", "+passage", "+ship", "+quest", "+market", "+coop" });
             return c;
         }
 
