@@ -12,6 +12,8 @@ use mush_proto::OutputEvent;
 use mush_testkit::TestWorld;
 use serde_json::{Value, json};
 
+use crate::gate_names::{at, gates_in};
+
 /// Every gate in a row: where in it the gate is, its act, and the command that asks the same. In
 /// the command `{hull}` is the hull of the row, and any other name a field beside the gate.
 pub(crate) const GATES: [(&str, &str, &str); 10] = [
@@ -37,36 +39,6 @@ pub(crate) struct Offer {
     pub command: String,
     /// The line with which it would be refused, none when it would be taken.
     pub blocked: Option<String>,
-}
-
-/// Everything at `path` in `v`, where `*` is each item of a list.
-fn at<'a>(v: &'a Value, path: &str) -> Vec<&'a Value> {
-    let steps = path.split('/').filter(|step| !step.is_empty());
-    steps.fold(vec![v], |found, step| {
-        let inner = |v: &'a Value| -> Vec<&'a Value> {
-            match v {
-                Value::Array(items) if step == "*" => items.iter().collect(),
-                Value::Object(fields) => fields.get(step).into_iter().collect(),
-                _ => Vec::new(),
-            }
-        };
-        found.into_iter().flat_map(inner).collect()
-    })
-}
-
-/// How many gates `v` has, whatever they are called and wherever they stand.
-fn gates_in(v: &Value) -> usize {
-    match v {
-        Value::Array(items) => items.iter().map(gates_in).sum(),
-        Value::Object(fields) => fields
-            .iter()
-            .map(|(key, v)| {
-                let gate = key.starts_with("can_") || key.starts_with("may_");
-                usize::from(gate && !v.is_null()) + gates_in(v)
-            })
-            .sum(),
-        _ => 0,
-    }
 }
 
 /// The acts that `row` speaks of. A gate that is in no row of [`GATES`] fails here.

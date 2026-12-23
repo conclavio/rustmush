@@ -292,9 +292,12 @@ The number after a function's name is its line.
    `check_deliver:1888`, `check_collect:2209` and `cancelable:2730`.
 2. **A query holds a read context and no `Ctx`.** A function that takes `Ctx` only to read must first take
    `&impl Reads`. `read_held_in:2875` and `read_pool_in:2973` in `T/port_tick.rs` are the models.
-3. **One table test covers all gates.** A new test, `port_feed_gates_match_the_commands` in
-   `crates/tacsim/tests/domain_economy/port_feed_rules.rs`, runs the command behind each gate in the same world and
-   compares its refusal with the blocked text. A `can_` or `may_` key in a sample file without a row fails it.
+3. **Every gate has a row in one table.** A test of the unit runs the command behind each gate in the same world and
+   compares its refusal with the blocked text. The tables are `bay_gates.rs`, `operations_gates.rs` and
+   `people_gates.rs` in `crates/tacsim/tests/support/`, that of `port_feed_gates_jobs.rs`, and `HELD_BY_A_TEST` in
+   `port_feed_rules.rs`, both in `crates/tacsim/tests/domain_economy/`. The last one names the test of a gate that has
+   one of its own, in any crate. `every_gate_of_a_sample_is_in_the_table` in `port_feed_rules.rs` reads them all: a
+   `can_` or `may_` key in a sample file must be in exactly one of them.
 
 Each unit also adds its rows to [the feed page](../interface/08-panel-feeds.md) and its objects to the sample files
 in `web/src/lib/fixtures/port/`. `port_feed_samples_match_the_live_frames` holds the files to a live frame. Test
@@ -681,10 +684,8 @@ of one faction what `+faction` tells them. In `mush-scenes`, a participant reads
 **Built, with these differences:**
 - `can_acknowledge` has `acknowledge_blocked_text` beside it, by rule 1 of §3. The gate asks the allowance for
   acknowledgements too. It cannot know whether a link on the way is full, because the way is chosen when it is sent.
-- The table test of rule 3 in §3 is not on this branch, so the gate has no row yet. The test
-  `what_a_reader_can_acknowledge_is_what_the_command_takes` in `T/port_network_feed/envelopes.rs` holds it to
-  `+orders/ack`. The merge with the units that built the table owes it the row
-  `port.network/envelopes/can_acknowledge`, which names that test. Without the row the table test fails.
+- The test `what_a_reader_can_acknowledge_is_what_the_command_takes` in `T/port_network_feed/envelopes.rs` holds
+  `can_acknowledge` to `+orders/ack`. The table of rule 3 in §3 names it.
 - `tariff` says too whether anything can be bought (`is_on_sale`). The board prints that in the line above the prices,
   and the web shows both lines as one.
 - The members, the voices and the pools are null in the list of all factions, and so are the receipts. Staff read no

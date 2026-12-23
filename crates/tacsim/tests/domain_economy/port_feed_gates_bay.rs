@@ -24,9 +24,6 @@ use crate::in8_mass_scrap::{damage, put, record, settled, title_to, two_titled_h
 
 use crate::bay_gates::{agree, hints, offered, offers, row};
 
-#[path = "../support/port_sample.rs"]
-mod port_sample;
-
 /// Every facet of `u` with nothing left on it: her armor gone, and her structure whole.
 fn bare(u: &TacticalUnit) -> Vec<UnitMutationOp> {
     u.cells()
@@ -219,7 +216,8 @@ async fn port_feed_gates_match_the_commands() {
         "/bay/rows/0/stow_targets",
         "/bay/rows/0/scrap/credit_text",
     ];
-    port_sample::hold_sample("port_industry_workshop.json", &frame, &shown).expect("the sample");
+    crate::port_sample::hold_sample("port_industry_workshop.json", &frame, &shown)
+        .expect("the sample");
 
     // ---- (4) Two jobs on one mount, ordered apart ----
     let on_the_cannon: Vec<&str> = quote["jobs"]
@@ -466,24 +464,6 @@ async fn a_hold_is_told_to_those_whom_it_serves() {
     assert_eq!(acts.collect::<Vec<_>>(), [cancel]);
     for kept in ["right", "quote", "facility", "magazines", "stow_targets"] {
         assert!(beside[kept].is_null(), "{kept}: {beside}");
-    }
-}
-
-/// The gates in the clients' samples of the bay are all in the table (doc 53c §3).
-#[test]
-fn every_gate_of_a_sample_is_in_the_table() {
-    let samples =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/lib/fixtures/port");
-    for name in [
-        "port_industry.json",
-        "port_industry_bay.json",
-        "port_industry_workshop.json",
-    ] {
-        let text = std::fs::read_to_string(samples.join(name)).expect("the sample");
-        let sample: Value = serde_json::from_str(&text).expect("json");
-        let rows = sample["bay"]["rows"].as_array().expect("the bay");
-        let shown = rows.iter().map(|row| offers(row).len()).sum::<usize>();
-        assert!(shown > 0, "{name}");
     }
 }
 
