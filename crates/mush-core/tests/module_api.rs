@@ -17,7 +17,7 @@ use mush_core::module::{
     QueryHandler, RecoveryReporter, Registrar, SceneId, TickCadence, WorldEvent, WorldEventKind,
 };
 use mush_core::{
-    ActionError, ActionInvocation, ActionProvider, AliasOutcome, AliasStage, ArgShape,
+    ActionError, ActionInvocation, ActionProvider, AliasOutcome, AliasStage, ArgShape, Attr,
     AuthorityGuard, AuthorityGuardKind, AuthorityGuardValidator, BehaviorCommand, BehaviorId,
     BehaviorSpec, BehaviorTarget, BridgeDescriptor, CanonicalId, CmdError, CommandSpec, Ctx,
     DefinitionDescriptor, DefinitionDigest, DefinitionId, DefinitionKey, DefinitionKind,
@@ -88,6 +88,11 @@ impl EventHook for ToyHook {
         _room: ObjId,
     ) -> Vec<RichText> {
         vec![RichText::plain("A toy glows here.")]
+    }
+
+    fn appearance(&self, ctx: &HookReadContext<'_>, subject: ObjId) -> Option<String> {
+        let hat = ctx.world().attr(subject, "hat")?.as_text()?;
+        Some(format!("Wears a {hat} hat."))
     }
 
     fn connected(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
@@ -229,6 +234,7 @@ impl GameModule for ToyModule {
         for point in [
             HookPoint::MoveAttempt,
             HookPoint::LookRendered,
+            HookPoint::Appearance,
             HookPoint::Connected,
             HookPoint::Linkdead,
             HookPoint::Disconnected,
@@ -2691,6 +2697,62 @@ fn look_appends_hook_lines() {
     let out = run(&mut engine, nick, "look");
     let texts = sys_texts(&out);
     assert!(texts.iter().any(|t| t == "A toy glows here."));
+}
+
+/// CL.14a: the game's line about a player's look comes first and is the game's own; the text the
+/// player wrote is below it and marked as theirs. `@desc` tells both parts apart.
+#[test]
+fn look_shows_the_games_line_above_the_players_own_text() {
+    let (mut engine, nick) = setup();
+    let look = |engine: &mut Engine, at: &str| {
+        let out = run(engine, nick, &format!("look {at}"));
+        let theirs = mush_testkit::player_text(out.events());
+        (sys_texts(&out), theirs)
+    };
+    let words = |s: &str| vec![s.to_owned()];
+
+    // With no line, one line as before: the description, or the stock words.
+    assert_eq!(look(&mut engine, "me").0, ["Nick -- You see nothing special."]);
+    let out = run(&mut engine, nick, "@desc me=A scar on one cheek.");
+    assert_eq!(sys_texts(&out), ["Set."]);
+    assert_eq!(look(&mut engine, "me").0, ["Nick -- A scar on one cheek."]);
+
+    // With one, both parts, each on a line of its own.
+    let hat = |to| Attr::text(to, GOD);
+    engine.world.set_attr(nick, "hat", hat("red")).unwrap();
+    let (lines, theirs) = look(&mut engine, "me");
+    assert_eq!(lines, ["Nick -- Wears a red hat.", "A scar on one cheek."]);
+    assert_eq!(theirs, words("A scar on one cheek."));
+    // It is made at each look, and is nowhere in the text that the player edits.
+    engine.world.set_attr(nick, "hat", hat("blue")).unwrap();
+    assert_eq!(look(&mut engine, "me").0[0], "Nick -- Wears a blue hat.");
+    let own = engine.world.attr(nick, "desc").and_then(|a| a.as_text());
+    assert_eq!(own, Some("A scar on one cheek."));
+
+    // The editing command says what is whose.
+    let out = run(&mut engine, nick, "@desc me=Tall.");
+    let line = "the game's line about the saved look: Wears a blue hat.";
+    assert_eq!(
+        sys_texts(&out),
+        ["Set.".to_owned(), format!("People read it below {line}")]
+    );
+    let out = run(&mut engine, nick, "@desc me=");
+    assert_eq!(
+        sys_texts(&out),
+        ["Description cleared.".to_owned(), format!("People still read {line}")]
+    );
+    // An empty description leaves the game's line alone, and no stock words under it.
+    let (lines, theirs) = look(&mut engine, "me");
+    assert_eq!(lines, ["Nick -- Wears a blue hat."]);
+    assert!(theirs.is_empty());
+
+    // Only a player has a look: an NPC or a thing with the same attribute shows its text alone.
+    for (kind, name) in [(ObjKind::Npc, "Barkeep"), (ObjKind::Thing, "stand")] {
+        let it = engine.world.create(kind, name, GOD, Some(LIMBO)).unwrap();
+        engine.world.set_attr(it, "hat", hat("red")).unwrap();
+        let shown = look(&mut engine, name).0;
+        assert_eq!(shown, [format!("{name} -- You see nothing special.")]);
+    }
 }
 
 #[test]
