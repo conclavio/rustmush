@@ -760,11 +760,12 @@ has no `params` and no sections. Two of its keys follow the rules above:
 ## port.trade
 
 `port.trade` keeps the names its clients read. Its sections are `listings`, `open_quotes`,
-`market_bulletins`, `ship`, `locker`, `berth` and `simulator`. It breaks these rules:
+`market_bulletins`, `ship`, `locker`, `berth`, `simulator` and
+[`simulator_history`](#the-last-matches). It breaks these rules:
 
-- **Asking.** A request without `sections` gets every section, and no `params` in the header. One that
-  names some gets those and `params`, and `[]` gives the header alone. `next_after` comes with
-  `listings`.
+- **Asking.** A request without `sections` gets every section but `simulator_history`, and no `params`
+  in the header. One that names some gets those and `params`, and `[]` gives the header alone.
+  `next_after` comes with `listings`.
 - **Ports.** The header has `venue` and `port_name` but no `port`, and `aboard_docked_port` is a name.
   An open quote's port is `market`, which is the `venue` word. The `port` key is `port_entry` in
   `berth` and `port_id` in a market bulletin.
@@ -785,3 +786,37 @@ has no `params` and no sections. Two of its keys follow the rules above:
 | `eta_real_seconds` | `remaining_utc_secs` | Whole seconds |
 | `eta_ic_days` | `eta_ic_days_text` | Text |
 | `eta_utc` | `eta_text` | Text such as `14:05 UTC today`, not a moment |
+
+### The last matches
+
+`simulator_history` is what `SIM HISTORY` tells where the player stands. It is null away from a
+simulator. In one, it has two arrays: one is null, and the other is whole and newest first:
+
+- **`matches`**, in the simulator center: at most 20. Everybody there reads the same rows, but for
+  `you_flew` and the replay.
+- **`runs`**, in the simulator bay of a ship: at most 10, of this ship alone. A run has no replay.
+
+| Key of a match | Value |
+| --- | --- |
+| `match_id` | Its number, as `SIM REPLAY <match>` takes it |
+| `outcome` | `red`, `blue`, `draw`, `timeout`, `abort` or `void` |
+| `outcome_text` | The same with the reason, such as `blue won (red eliminated)` |
+| `mode` | `skirmish`, `hold` or `range`. Null when the record does not say, as after a restart |
+| `arena_ms` | How long it lasted, in milliseconds of the simulator's own clock |
+| `red_count`, `blue_count` | How many units each side had. Both are 0 when a restart ended it |
+| `ended_utc` | When it ended |
+| `you_flew` | Whether the player flew in it |
+| `can_replay`, `replay_blocked_text` | Whether `SIM REPLAY <match>` shows it, and if not, the line that it answers with |
+
+A replay can still be refused when `can_replay` is true: the server looks at the ground of a match only
+when somebody asks for its replay. Ask for the section again after a refusal, and it is told.
+
+| Key of a run | Value |
+| --- | --- |
+| `label` | What was flown, ready to show |
+| `outcome` | How it ended, ready to show |
+| `elapsed_ms` | How long it lasted, as `arena_ms` |
+| `score` | Points of a drill. Null for any other run, and for a drill that was aborted |
+
+No change of this section is told. Ask when the player opens the list, and give them a way to refresh.
+The samples are `port_trade_matches.json` and `port_trade_ship_runs.json`, beside those of the other feeds.
