@@ -1,9 +1,12 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import type { JsonValue } from "../proto";
 import { UnitDesignRpc } from "./rpc";
-import { designOf, drawsUnit, newDesignFrom } from "./unit-design";
+import { checkLookAgainstUnits } from "../content/look-editor";
+import { unitCatalogRow, unitEntryOf } from "../content/unit-ship-editor";
+import { PixelModule } from "../pixel/wasm";
+import { designOf, drawsUnit, filesOfOldDraft, newDesignFrom } from "./unit-design";
 
 const read = (path: string): JsonValue =>
   JSON.parse(readFileSync(new URL(`../../../../crates/${path}`, import.meta.url), "utf8")) as JsonValue;
@@ -30,10 +33,43 @@ describe("a design of the world's registry (doc 31 D-31-9)", () => {
       ...(TANK_LOOK as object),
       units: ["tacsim.unit.design.heavy_mk1"],
       label: "Heavy Mk1",
+      // The tank's look draws the tank with the laser too, which this one does not carry.
+      weapons: { cannon: "105", machine_gun: "MG" },
     });
+    expect(TANK_LOOK).toHaveProperty("weapons.laser");
     expect(drawsUnit(look.doc, "tacsim.unit.design.heavy_mk1")).toBe(true);
     expect(drawsUnit(TANK_LOOK, "tacsim.unit.design.heavy_mk1")).toBe(false);
     expect(JSON.stringify([TANK, TANK_LOOK])).toBe(before);
+  });
+
+  it("starts with a look that the game takes, from every shipped unit that has one", async () => {
+    const wasm = readFileSync(new URL("../pixel/mush_pixel.wasm", import.meta.url));
+    const module = new PixelModule((await WebAssembly.instantiate(wasm, {})).instance);
+    const files = (dir: string) =>
+      readdirSync(new URL(`../../../../crates/${dir}`, import.meta.url)).filter((name) => name.endsWith(".json"));
+    const looks = files("mush-pixel/looks/").map((name) => read(`mush-pixel/looks/${name}`));
+    const started = files("tacsim/content/units/").flatMap((name) => {
+      const unit = read(`tacsim/content/units/${name}`);
+      const look = looks.find((l) => drawsUnit(l, unitEntryOf(unit)!.unitId));
+      return look ? [{ name, ...newDesignFrom(unit, look, "Probe")! }] : [];
+    });
+    expect(started.length).toBeGreaterThan(12);
+    for (const { name, primary, companions } of started) {
+      const { unitId, def } = unitEntryOf(primary.doc)!;
+      const row = unitCatalogRow(primary.id, primary.repoPath, unitId, def as JsonValue)!;
+      const { refusals } = checkLookAgainstUnits(companions[0]!.doc, [row], (l, rules) => module.checkLook(l, rules));
+      expect(refusals, name).toEqual([]);
+    }
+  });
+
+  it("reads the draft of the old Unit Designer, and nothing else", () => {
+    const [id, version, rules, look] = ["tacsim.unit.design.old", 2, { label: "Old" }, { units: ["tacsim.unit.design.old"] }] as const;
+    const files = filesOfOldDraft(JSON.stringify({ id, version, rules, look }))!;
+    expect(designOf(files.primary.doc)).toEqual({ id, version, rules });
+    expect(files.companions[0]).toMatchObject({ repoPath: "crates/mush-pixel/looks/design_old.json", doc: look });
+    for (const text of ["", "[]", "{", JSON.stringify({ id: "tacsim.unit.old", version, rules, look }), JSON.stringify({ id, version, rules })]) {
+      expect(filesOfOldDraft(text), text).toBeNull();
+    }
   });
 
   it("gives a unit without a look a bare one, and starts from units only", () => {

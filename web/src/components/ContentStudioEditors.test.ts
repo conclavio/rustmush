@@ -8,14 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameApp } from "$lib/game.svelte";
 import { WorldgenStore } from "$lib/stores/worldgen.svelte";
 import type { ContentStudioRequest, ContentStudioResponse, JsonValue, UnitDesignRequest, UnitDesignResponse } from "$lib/proto";
+import { newDesignFrom, OLD_DRAFT_KEY } from "$lib/designer/unit-design";
+import { PixelModule } from "$lib/pixel/wasm";
 import ContentStudio from "./ContentStudio.svelte";
 import WorldgenPanel from "./WorldgenPanel.svelte";
 // Loaded with the file, so that a test does not wait for its compilation.
 import "./MapEditorStudio.svelte";
 
+/** The picture module, for a test that brings one. */
+const picture = vi.hoisted(() => ({ module: null as unknown }));
 vi.mock("../lib/pixel/local", () => ({
-  localCapable: () => false,
-  pixelModule: () => Promise.reject(new Error("no picture module in jsdom")),
+  localCapable: () => picture.module !== null,
+  pixelModule: () => Promise.resolve(picture.module),
 }));
 
 const CRATES = path.resolve(__dirname, "../../../crates");
@@ -29,6 +33,7 @@ const DOCS: Record<string, { repo_path: string; family: string; doc: JsonValue }
   [LOOK_ID]: { repo_path: LOOK_ID, family: "look", doc: LOOK },
   "tacsim.pack.mars_canyon": { repo_path: "arenas/mars_canyon.json", family: "component", doc: ARENA },
 };
+const { primary: MERGED } = newDesignFrom(TANK, LOOK, "Merged")!;
 const CATALOG = {
   packs: Object.entries(DOCS).map(([id, { repo_path, family }]) => ({
     id, repo_path, family, kind: "", version: 1, entry_count: 1, latched_version: null, retired: false,
@@ -94,6 +99,7 @@ describe("each kind of file has one editor", () => {
     cleanup();
     vi.restoreAllMocks();
     localStorage.clear();
+    picture.module = null;
   });
 
   it("the build screen has one way to units, and no Unit Designer beside it", () => {
@@ -153,7 +159,8 @@ describe("each kind of file has one editor", () => {
       request: { op: "publish", id: "tacsim.unit.design.probe", version: 2, rules, look },
     });
     expect(rules.components.find((c: any) => c.id === "cannon").role.weapon).toBe("tacsim.weapon.autocannon_30");
-    expect(look).toEqual({ ...(LOOK as object), units: ["tacsim.unit.design.probe"], label: "Probe" });
+    expect(look).toMatchObject({ units: ["tacsim.unit.design.probe"], label: "Probe", doll: (LOOK as any).doll });
+    expect(screen.getByText(/the look was not checked against its units/), "there is no picture module here").toBeTruthy();
     // The studio's own shelf, which a restart empties, is for the other packs.
     expect(sent.some((s) => s.service === "content_studio" && s.request.op === "publish")).toBe(false);
   });
@@ -172,5 +179,73 @@ describe("each kind of file has one editor", () => {
     await publish();
     await waitFor(() => expect(screen.getByText("the doll names a section twice")).toBeTruthy());
     expect(sent.filter((s) => s.service === "unit_design")).toHaveLength(before);
+  });
+
+  it("does not send a design whose look does not fit it, because the registry keeps both for good", async () => {
+    const wasm = readFileSync(path.resolve(__dirname, "../lib/pixel/mush_pixel.wasm"));
+    picture.module = new PixelModule((await WebAssembly.instantiate(wasm, {})).instance);
+    const { app, sent } = connect(publishedDesign);
+    await startDesign(app);
+    const publish = () => fireEvent.click(screen.getByRole("button", { name: "Publish Design to World Registry" }));
+    // A section under another name is in no doll.
+    await fireEvent.click(screen.getByRole("button", { name: "Show Raw JSON" }));
+    const raw = document.querySelector<HTMLTextAreaElement>("textarea.json-textarea")!;
+    const design = raw.value;
+    await fireEvent.input(raw, { target: { value: design.replaceAll('"turret"', '"tower"') } });
+    await publish();
+    await waitFor(() => expect(screen.getByText(/look: tacsim.unit.design.probe: section tower is not in Probe's doll/)).toBeTruthy());
+    expect(sent.some((s) => s.service === "unit_design")).toBe(false);
+
+    await fireEvent.input(raw, { target: { value: design } });
+    await publish();
+    await waitFor(() => expect(screen.getByText(/^Published tacsim.unit.design.probe@1/).textContent).not.toContain("not checked"));
+    expect(sent.at(-1)!.service).toBe("unit_design");
+  });
+
+  it("publishes a design that is merged to the studio's shelf, because the registry takes no shipped unit", async () => {
+    DOCS[MERGED.id] = { repo_path: MERGED.repoPath, family: "unit", doc: MERGED.doc };
+    const rows = (CATALOG as any).packs as object[];
+    rows.push({ ...rows[0], id: MERGED.id, repo_path: MERGED.repoPath });
+    try {
+      const { app, sent } = connect(publishedDesign);
+      await openTab(app, /Ships & Units/, "units/line_tank.json");
+      await fireEvent.change(screen.getByLabelText("Document:"), { target: { value: MERGED.id } });
+      await waitFor(() => expect(screen.getByRole("button", { name: `Download for Repo (${MERGED.repoPath})` })).toBeTruthy());
+      await fireEvent.click(screen.getByRole("button", { name: "Publish to Running World" }));
+      await waitFor(() => expect(sent.at(-1)).toMatchObject({ service: "content_studio", request: { op: "publish", id: MERGED.id } }));
+    } finally {
+      delete DOCS[MERGED.id];
+      rows.pop();
+    }
+  });
+
+  it("opens the design that the Unit Designer kept in this browser, once and over no other file", async () => {
+    const id = "tacsim.unit.design.old";
+    const rules = { ...(TANK as any).entries["tacsim.unit.line_tank"].def, label: "Old" };
+    const look = { ...(LOOK as object), units: [id], label: "Old" };
+    const kept = JSON.stringify({ id, version: 3, rules, look });
+    localStorage.setItem(OLD_DRAFT_KEY, kept);
+    const { app } = connect(publishedDesign);
+    render(ContentStudio, { props: { app } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download for Repo (units/design_old.json)" })).toBeTruthy());
+    expect(screen.getByText(/Took over the design tacsim.unit.design.old@3/)).toBeTruthy();
+    expect((screen.getByLabelText("Design Version") as HTMLInputElement).value).toBe("3");
+    const [unit, drawn] = [/units\//, /looks\//].map((p) => staged().find((f) => p.test(f.repoPath))!);
+    expect(unit!.currentDoc.manifest).toMatchObject({ id: "tacsim.pack.design.old", version: 3 });
+    expect(unit!.currentDoc.entries).toEqual({ [id]: { kind: "unit", def: rules } });
+    expect(drawn!.currentDoc).toEqual(look);
+    expect(localStorage.getItem(OLD_DRAFT_KEY)).toBeNull();
+
+    // A second one of that name does not take the place of the staged files.
+    cleanup();
+    localStorage.setItem(OLD_DRAFT_KEY, kept.replaceAll('"Old"', '"Other"'));
+    const before = staged();
+    const again = connect(publishedDesign);
+    render(ContentStudio, { props: { app: again.app } });
+    await waitFor(() => expect(screen.queryByText(/no such text/)).toBeTruthy());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(/already exists/)).toBeNull();
+    expect(staged()).toEqual(before);
+    expect(localStorage.getItem(OLD_DRAFT_KEY)).not.toBeNull();
   });
 });

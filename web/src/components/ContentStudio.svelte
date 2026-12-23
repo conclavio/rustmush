@@ -11,7 +11,16 @@
   import { ContentStudioRpc, readForEdit } from "$lib/content/rpc";
   import { readServerGunPacks } from "$lib/content/shipped-guns";
   import { UnitDesignRpc } from "$lib/designer/rpc";
-  import { designOf, drawsUnit, newDesignFrom, type UnitDesign } from "$lib/designer/unit-design";
+  import {
+    designOf,
+    drawsUnit,
+    filesOfOldDraft,
+    newDesignFrom,
+    OLD_DRAFT_KEY,
+    type UnitDesign,
+  } from "$lib/designer/unit-design";
+  import { checkLookAgainstUnits } from "$lib/content/look-editor";
+  import { localCapable, pixelModule } from "$lib/pixel/local";
   import { unitEntryOf } from "$lib/content/unit-ship-editor";
   import { packKinds } from "$lib/content/arena-studio";
   import { hullUnitsCatalog } from "$lib/content/staged-catalog-overlay";
@@ -446,7 +455,10 @@
   let rpc = $state<ContentStudioRpc | null>(null);
   let designRpc: UnitDesignRpc | null = null;
 
-  const openDesign = $derived(designOf(documentJson));
+  // The registry takes no design that the server ships: once merged, a design is a unit like any other.
+  const openDesign = $derived(
+    catalog.packs.some((p) => p.id === selectedPackId && !p.live_only) ? null : designOf(documentJson),
+  );
   const openKinds = $derived(packKinds(documentJson));
   // A look is judged against the units that it draws, also those that are only staged.
   const lookCatalog = $derived(
@@ -704,6 +716,22 @@
     }
   }
 
+  /** Take over the design that the old Unit Designer kept in this browser. */
+  function takeOldDraft(): void {
+    const files = filesOfOldDraft(readStorage(OLD_DRAFT_KEY) ?? "");
+    // Without the catalog nobody can say whether the files are new.
+    if (!files || catalog.packs.length === 0) return;
+    const before = errorMessage;
+    if (!handleWizardGenerate(files)) {
+      // The design is staged or merged already, so the old text just stays where it is.
+      errorMessage = before;
+      return;
+    }
+    if (!readStorage(WORKSPACE_AUTOSAVE_KEY)?.includes(files.primary.id)) return;
+    globalThis.localStorage?.removeItem(OLD_DRAFT_KEY);
+    globalThis.localStorage?.removeItem("mush.unitDesigner.submissions");
+  }
+
   /** Offer saved work that was set aside, in this visit or an earlier one, until it is discarded. */
   function offerKeptAutosave(): void {
     if (keptAutosave) return;
@@ -796,7 +824,7 @@
     offerKeptAutosave();
     rpc = new ContentStudioRpc(app.client);
     designRpc = new UnitDesignRpc(app.client);
-    void refreshCatalogAndLoad("tacsim.crew.ceres");
+    void refreshCatalogAndLoad("tacsim.crew.ceres").then(takeOldDraft);
     return () => {
       rpc?.close();
       rpc = null;
@@ -1324,7 +1352,7 @@
 
   /**
    * Publish the open design to the world's registry (doc 31 D-31-9). The registry checks the rules, and
-   * keeps the look as it is sent, so the look is checked first.
+   * keeps the look for good as it is sent, so the look is checked first, also against its units.
    */
   async function publishDesign(design: UnitDesign): Promise<void> {
     const targetId = selectedPackId;
@@ -1343,10 +1371,10 @@
       workspace.revisionOf(targetId) === sentRevision
         ? ""
         : " Your later edits are kept and are not published yet.";
-    statusMessage = `Published ${design.id}@${design.version}: the game fields it after the next restart.${later}`;
+    statusMessage = `Published ${design.id}@${design.version}: the game fields it after the next restart.${later}${outcome.note ?? ""}`;
   }
 
-  async function sendDesign(design: UnitDesign): Promise<{ error?: string; refusals?: string[] }> {
+  async function sendDesign(design: UnitDesign): Promise<{ error?: string; refusals?: string[]; note?: string }> {
     if (!rpc || !designRpc) return { error: "Not connected to the server." };
     const found = await lookDrawing(design.id);
     if ("failure" in found) return { error: found.failure };
@@ -1357,9 +1385,19 @@
     const checked = await rpc.request({ op: "check", id: look.id, content: look.doc, live_check: false });
     if (checked.status === "error") return { error: checked.message };
     if (checked.status === "checked" && checked.refusals.length > 0) return { refusals: checked.refusals };
+    const picture = localCapable() ? await pixelModule().catch(() => null) : null;
+    const { refusals: unfit } = picture
+      ? checkLookAgainstUnits(look.doc, hullUnitsCatalog(stagedFiles, catalog), (l, rules) =>
+          picture.checkLook(l, rules),
+        )
+      : { refusals: [] };
+    if (unfit.length > 0) return { refusals: unfit.map((line) => `look: ${line}`) };
     const answer = await designRpc.request({ op: "publish", ...design, look: look.doc });
     if (answer.status === "error") return { error: answer.message };
-    return { refusals: answer.refusals };
+    return {
+      refusals: answer.refusals,
+      note: picture ? "" : " The picture module is not here, so the look was not checked against its units.",
+    };
   }
 
   async function publishToWorld(): Promise<void> {
