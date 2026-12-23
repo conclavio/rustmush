@@ -13,16 +13,19 @@ to obey. A test holds the keys and the kinds of value in each file to the frame 
 today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of is in seven more files, each with only the sections it is about:
+What that captain has none of is in ten more files, each with only the sections it is about:
 
 | File | Shows |
 | --- | --- |
 | `port_industry_bay.json` | A ship in the bay with work under way and loose material aboard, and an order to collect |
 | `port_industry_workshop.json` | A shot-up rig in a workshop: her parts, what her work costs, the loose parts that fit her, and where she can be stowed |
+| `port_industry_recipe.json` | One hull at the yard, asked for by `recipe`: the quote of an order, and her price for an organization |
+| `port_industry_core_shop.json` | The fitting shop to a player who stands at its counter with a core in hand, a hull of theirs there and an offer that they made |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
 | `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
 | `port_operations_salvage.json` | A hull under tow in space, with a salvage claim filed on her |
+| `port_operations_end_user.json` | The Registry's end-user register, to a player who may apply |
 | `port_network_operator.json` | The relays to a reader who acts for the organization that operates them: `representation`, and the `endpoints` of each link |
 
 Some objects have a `kind`, and other keys for each one. These kinds are in no sample:
@@ -72,10 +75,10 @@ not covered here.
 
 | Feed | Sections |
 | --- | --- |
-| `port.industry` | `facilities`, `recipes`, `orders`, `bay` |
+| `port.industry` | `facilities`, `recipes`, `orders`, `bay`, `core_shop` |
 | `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `crew_status` |
-| `port.operations` | `license`, `rigs`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
+| `port.operations` | `license`, `end_user`, `rigs`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
 
 Every other parameter changes only the sections named here. The other sections stay as they are.
@@ -83,6 +86,8 @@ Every other parameter changes only the sections named here. The other sections s
 | Feed | Parameter | Changes | What it does |
 | --- | --- | --- | --- |
 | `port.industry` | `include_closed` | `orders` | Adds closed orders |
+| | `recipe` | `recipes` | Only this recipe, by its code, with [what an order of it takes](#the-works-and-the-yard) |
+| | `quantity` | `recipes` | How many runs of that recipe the `quote` is for. One when it is left out |
 | | `hull_id` | `bay` | Only this hull, if `+bay` would tell the player of her, and [all of her row](#the-bay) |
 | | `include_every_organization` | `orders`, `bay` | Adds the business of every organization. Staff only |
 | `port.finance` | `good` | `market_history`, `order_depth` | Only this good, by its code |
@@ -126,6 +131,8 @@ then carry the number of each section in it. Of a section that is not in the tab
 
 | Section | Its number goes up when |
 | --- | --- |
+| `port.industry/orders` | An order that the player reads was booked or written: its draft has landed, a delivery or a collection was sent off or has landed, the output has come, it is closed. Within some seconds it is told too when the work begins or ends, and when bought goods come into the escrow. The progress of work that goes on is not told, nor a change of what somebody sells or of the fee |
+| `port.industry/core_shop` | The counter has taken an order of the player's, reached another stage of it or ended it, and an offer that names them was made, replaced, withdrawn or taken. A core that changes hands in another way is not told, nor what stands in the way of an act |
 | `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
 
 The rules for a client:
@@ -259,7 +266,7 @@ These rules are for `port.network`.
 
 Three places need a rule of their own:
 
-- **A list can carry the flag**: `orders` in `port.industry`, `hulls`, `passengers`, `rigs`, `claims`,
+- **A list can carry the flag**: `orders` and the `offers` of `core_shop` in `port.industry`, `hulls`, `passengers`, `rigs`, `claims`,
   `known_salvage`, `custody`, `open_fields` and `active_fields`. When it is true, `total` is null
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
@@ -302,25 +309,74 @@ starts and logs each one, or can no longer tell whose they are:
 ## What the player may do
 
 Each of these flags is the answer of the command's own check. When it is false, the text beside it is
-the reason, in the words of the command. All but the last are in `port.industry`, and
-[the bay](#the-bay) has a table of its own:
+the reason, in the words of the command. A command can still refuse what only the moment decides, such
+as a second act while the first is being recorded. [The bay](#the-bay) and
+[the fitting shop](#the-fitting-shop) have tables of their own:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
 | A row of `orders` | `can_deliver` | `deliver_blocked_text` | `+works/deliver <order>=all`, or `+yard` |
-| | `can_collect` | `collect_blocked_text` | `+works/collect <order>` |
+| | `can_buy` | `buy_blocked_text` | `+works/buy <order>`, which buys for the first line of the bill that is short |
+| A line of its `bill` | `can_buy` | `buy_blocked_text` | `+works/buy <order>=<good>` |
+| A row of `orders` | `can_collect` | `collect_blocked_text` | `+works/collect <order>` |
 | | `can_cancel` | `cancel_blocked_text` | `+works/cancel <order>` |
 | A facility | `may_order` | `order_blocked_text` | `+works/order <recipe>`, for the player |
 | | `may_order_for_operator` | `order_for_operator_blocked_text` | The same with `=<org>`, for the facility's operator. Null to those who do not act for it |
+| A row of `organizations` in the `fund` of a recipe | `can_fund` | `fund_blocked_text` | `+yard/fund <recipe>=org:<organization_id>` |
+| `end_user` in `port.operations` | `can_apply` | `apply_blocked_text` | `+enduser/apply go` |
 | A row of `obligations` in `port.finance` | `can_pay` | `pay_blocked_text` | `+debts/pay <id>` |
+
+## The works and the yard
 
 `recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
 and almost never changes, so ask for it once at each port. A recipe's `max_order_qty` is the most that
 one order takes.
 
+**What an order takes is asked for one recipe at a time**, with `recipe` and `quantity`. The list then has
+that recipe alone, and beside its fields:
+
+- **`quote`** is for the whole order: `bill`, `work_units`, `ic_days`, the fee and the booking fee. The days
+  and the fees are rounded once for an order, so do not multiply what the recipe says of one run. When
+  no such order is taken `quote` is null, and `quote_blocked_text` says why.
+- **`fund`** is what the hull costs an organization that orders her for itself, with
+  `+yard/fund`: the price, the days, and each organization that the player may spend for. It is null at a
+  yard that takes no such order, and for a player who acts for no organization. The price moves with the
+  market, so ask again before the press.
+
+Without `recipe` all three are null.
+
 `open_contract_count` is the player's own orders, which `max_open_contracts` limits, and not the
 colleagues' orders that are in `orders` too. An order's `requester` is null to a colleague, because no
 command names them.
+
+A row of `orders` has:
+
+| Key | Meaning |
+| --- | --- |
+| `phase` | `"booked"` (it waits for its materials), `"supplied"` (it waits for a slot), `"starting"`, `"running"`, `"awaiting_delivery"`, `"delivered"` (ready to collect), `"canceled"`, `"failed"`, `"collected"` or `"seized"` (taken for its storage). `phase_text` is the same as `+works` says it |
+| `closed` | The `phase` again when the order is over, and null while it is open. A canceled order stays open until its bill is back |
+| `progress_units`, `total_units` | The work done, and the whole. An order that was canceled or failed keeps what it had done |
+| `pinned_fee_minor`, `live_fee_minor` | The fee when it was booked, and the fee now. `fee_risen` is true when the order will be canceled for a higher fee once it has its materials: the booking fee and the bill then come back. The live fee and `fee_risen` are null once the work is submitted, because the fee is settled then |
+| `first_storage_charge_ic`, `storage_grace_remaining_ic_secs` | When storage begins to cost. Null before the output has come, once the order is closed, and for the house's own orders |
+| `cancel_forfeit_minor` | What a cancel would cost for the work done, on top of the `booking_minor`. Null while the order cannot be canceled |
+| `commission` | The hull that the order made, from the moment that she is collected: her `mark`, `is_ship` (or a rig), and `is_done`. `hull_id` and `hull_name` are null until she is titled, and again when she is sold. The order is closed by then, so ask with `include_closed` |
+
+A line of the `bill` has:
+
+| Key | Meaning |
+| --- | --- |
+| `deliverable_units` | How many `+works/deliver <order>=all` would bring now, or null while it would be refused |
+| `next_purchase` | What `+works/buy <order>=<good>` would buy now, from whom, and for how much. One press does not always buy all that the line is short of. Null while it would be refused |
+
+`offer` of `next_purchase` says what the press does:
+
+- `"open"`: it buys from an ask that anybody may take.
+- `"unlisted"`: no ask offers it, so the first press has the port list it for the player alone, and
+  the second buys it.
+- `"private"`: that listing stands, and the press buys it. It lapses at `offer_expires_utc`. After that
+  the player must wait some minutes before the port lists them another.
+
+Bought goods are in `delivered` some seconds later.
 
 ## The bay
 
@@ -394,6 +450,41 @@ One whose business her work is reads the quote, the flags, `facility`, `magazine
 they hold a right over her, or are the one she is held for. To anybody else what `+bay` would not tell
 them is null, and so is the quote. The one who booked the last order reads that order whole and has
 `can_cancel`, also when they hold no right over her any more.
+
+## The fitting shop
+
+`core_shop` in `port.industry` is what `+core` does for the player, wherever they are. It is null on a
+world with no fitting shop. All of it is the player's own.
+
+| Key | Meaning |
+| --- | --- |
+| `shop_name`, `place_name` | The shop and where it stands. `place_name` is null when nobody can go there |
+| `classes` | What a core of each `class`, `"I"` to `"III"`, costs to have made, and how long it takes |
+| `cores` | The governed cores in the player's hands. `sale_credit_minor` is what the shop pays for one, null while it would not buy it, and `fit_ic_hours` how long a fitting takes |
+| `fit` | The fee of a fitting, and the `hulls` at the shop that are titled to the player. Null while they hold no core. `hulls` is empty for one who does not stand at the shop |
+| `work_under_way` | What the counter is doing for the player: `kind` is `"buy"` or `"fit"`. It does one thing at a time for each. A restart of the server forgets it. What was paid stands, and the same order picks it up |
+| `offers` | The private offers of cores from and to the player, in the shape of [a list that can be cut](#lists) |
+
+A row of `offers` says in `role` whether the player is its `"seller"` or its `"buyer"`, and `counterparty` is
+the other. With a `hull_id` the hull is sold with the core that is fitted in her. The buyer pays the
+`price_minor`. The venue's cut and the levy are taken from it, and `seller_net_minor` is left for the seller.
+
+| Where | Flag | The command |
+| --- | --- | --- |
+| A row of `classes` | `can_buy` | `+core/buy <class> go` |
+| A row of `cores` | `can_sell` | `+core/sell <core_id>=go` |
+| | `can_offer` | `+core/offer <core_id>=<player> price=<n>`. The player and the price are asked later |
+| `fit` | `can_fit` | `+core/fit`, whatever the hull. A hull can still be refused |
+| A row of `fit.hulls` | `can_fit` | `+core/fit <core_id>=<hull_id> go` |
+| A row of `offers` | `can_accept` | `+core/accept <object_id>=go`. Null for the seller |
+| | `can_withdraw` | `+core/offer <object_id>=withdraw`. Null for the buyer |
+
+`object_id` of an offer is what these commands name: the hull when she is sold with it, and the core
+otherwise.
+
+`end_user` in `port.operations` is the Registry's register of Class III end users, without which no shop
+makes a player a Class III core. `status` is `"unlisted"`, `"registered"` or `"suspended"`, and
+`fee_minor` is what a registration costs, once. It is null where the Registry takes none.
 
 ## Debts and contracts
 
@@ -535,6 +626,8 @@ cap is cut only when the frame is too large.
 | `port.industry` `orders` | 64 | Open before closed, own, newest |
 | `works` and `yard` of `recipes` | none | By pack and code |
 | `bay` | 16 | The ship, then rigs under the player's right (by a grant last), then other rigs in the room |
+| `organizations` in the `fund` of a recipe | none | By number |
+| `offers` of `core_shop` | none | By the core's number |
 | `fits` of a job in the bay | 32 | By lot |
 | `port.finance` `accounts` | 32 | Open before closed, own, lowest number |
 | `obligations` | 48 | Own, then in grace or delinquent, then newest |
