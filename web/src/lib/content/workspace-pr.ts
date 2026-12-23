@@ -1303,7 +1303,6 @@ export interface PrPayloadVerificationReport {
   warnCount: number;
   autoFixableCount: number;
   score: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   readyToSubmit: boolean;
   bundleFingerprintHex: string;
   findings: PrPayloadFinding[];
@@ -1357,14 +1356,6 @@ function cmpOrdinalPr(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function gradeFromPrScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
-}
-
 function hasUnsafePathTraversal(rawPath: string): boolean {
   if (!rawPath || !rawPath.trim()) return true;
   if (rawPath.includes("\0")) return true;
@@ -1400,10 +1391,9 @@ function buildPrPayloadReportFromFindings(
   const warnCount = findings.filter((f) => f.severity === "warn").length;
   const autoFixableCount = findings.filter((f) => f.autoFixable).length;
   const score = Math.max(0, Math.min(100, 100 - errorCount * 20 - warnCount * 6));
-  const grade = gradeFromPrScore(score);
   const readyToSubmit = errorCount === 0 && files.length > 0;
   const fileCount = files.length;
-  const summary = `PR Payload ${grade} (${score}%) · ${fileCount} ${fileCount === 1 ? "file" : "files"} · ${totalBytes} B · ${errorCount}e/${warnCount}w · fp ${bundleFingerprintHex}`;
+  const summary = `PR Payload: advice score ${score}% · ${fileCount} ${fileCount === 1 ? "file" : "files"} · ${totalBytes} B · ${errorCount}e/${warnCount}w · fp ${bundleFingerprintHex}`;
 
   return {
     fileCount,
@@ -1413,7 +1403,6 @@ function buildPrPayloadReportFromFindings(
     warnCount,
     autoFixableCount,
     score,
-    grade,
     readyToSubmit,
     bundleFingerprintHex,
     findings,

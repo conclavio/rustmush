@@ -1147,8 +1147,6 @@ export function qualifyBareQuestPrerequisites(
   };
 }
 
-export type CastDialogueQaGrade = "A" | "B" | "C" | "D" | "F";
-
 export type CastDialogueFindingCode =
   | "SELF_CONFLICTING_GUARDRAIL"
   | "BANNED_2350_DIALOGUE_TERM"
@@ -1189,7 +1187,6 @@ export interface CastPackDialogueQaReport {
   warningCount: number;
   autoFixableCount: number;
   qaScore: number;
-  grade: CastDialogueQaGrade;
   readyForRelease: boolean;
   rows: CastNpcDialogueQaRow[];
   findings: CastDialogueFinding[];
@@ -1305,14 +1302,6 @@ function runContentAwareDialogueBattery(
 
 function cmpOrdinalDlg(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function gradeForDialogueScore(score: number): CastDialogueQaGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function isWordBoundaryChar(ch: string | undefined): boolean {
@@ -1478,7 +1467,6 @@ export function runCastPackDialogueQa(doc: JsonValue | null): CastPackDialogueQa
     npcs.length > 0 ? roundIntAway(groundingSum / npcs.length) : 100;
   const rawScore = Math.max(0, 100 - errorCount * 18 - warningCount * 6);
   const qaScore = errorCount > 0 ? Math.min(rawScore, 74) : rawScore;
-  const grade = gradeForDialogueScore(qaScore);
   const readyForRelease = errorCount === 0 && qaScore >= 85;
 
   return {
@@ -1491,7 +1479,6 @@ export function runCastPackDialogueQa(doc: JsonValue | null): CastPackDialogueQa
     warningCount,
     autoFixableCount,
     qaScore,
-    grade,
     readyForRelease,
     rows,
     findings,

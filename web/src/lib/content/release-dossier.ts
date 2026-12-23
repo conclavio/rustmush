@@ -14,7 +14,9 @@ import {
 import {
   analyzePrReleaseImpact,
   composeStructuredPrBody,
+  prVerdictLabel,
   suggestPrMetadata,
+  type PrReadinessVerdict,
   type PrReleaseImpactReport,
 } from "./pr-readiness";
 import {
@@ -22,7 +24,6 @@ import {
   analyzeWorkspaceQualityRollup,
   buildPrQualitySectionMarkdown,
   type WorkspaceQualityDeltaReport,
-  type WorkspaceQualityGrade,
   type WorkspaceQualityRollupReport,
 } from "./workspace-quality-rollup";
 import {
@@ -32,7 +33,7 @@ import {
 
 export const RELEASE_DOSSIER_SCHEMA = "tacsim.content_release_dossier.v1";
 
-export type ReleaseDossierVerdict = "ready" | "needs_review" | "blocked";
+export type ReleaseDossierVerdict = PrReadinessVerdict;
 
 export interface ReleaseDossierFileEntry {
   path: string;
@@ -47,7 +48,6 @@ export interface WorkspaceReleaseDossier {
   suggestedBranchSlug: string;
   overallVerdict: ReleaseDossierVerdict;
   releaseScore: number;
-  releaseGrade: WorkspaceQualityGrade;
   stagedFilesCount: number;
   payloadFilesCount: number;
   historicalSnapshotsCount: number;
@@ -72,25 +72,6 @@ function cmpOrdinalDossier(a: string, b: string): number {
 
 function roundAwayFromZeroDossier(v: number): number {
   return v >= 0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5);
-}
-
-function gradeForDossierScore(score: number): WorkspaceQualityGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
-
-function verdictLabelDossier(verdict: ReleaseDossierVerdict): string {
-  switch (verdict) {
-    case "ready":
-      return "Ready";
-    case "needs_review":
-      return "Needs Review";
-    case "blocked":
-      return "Blocked";
-  }
 }
 
 function sortJsonKeysDeep(val: unknown): unknown {
@@ -214,7 +195,6 @@ export function buildWorkspaceReleaseDossier(
   );
   const clamped = Math.max(0, Math.min(100, weighted));
   const releaseScore = overallVerdict === "blocked" ? Math.min(clamped, 74) : clamped;
-  const releaseGrade = gradeForDossierScore(releaseScore);
 
   const auditManifestObj = {
     schema: RELEASE_DOSSIER_SCHEMA,
@@ -222,7 +202,6 @@ export function buildWorkspaceReleaseDossier(
     branchSlug: suggestedBranchSlug,
     verdict: overallVerdict,
     score: releaseScore,
-    grade: releaseGrade,
     stagedFilesCount: sortedStaged.length,
     payloadFilesCount: files.length,
     historicalSnapshotsCount,
@@ -230,7 +209,6 @@ export function buildWorkspaceReleaseDossier(
     publishOrder: impact.readiness.publishOrder,
     blockerReasons,
     quality: {
-      grade: rollup.overallGrade,
       score: rollup.overallScore,
       auditedFiles: rollup.auditedFiles,
       totalErrors: rollup.totalErrors,
@@ -242,7 +220,6 @@ export function buildWorkspaceReleaseDossier(
       netScoreDelta: delta.netScoreDelta,
     },
     crossPack: {
-      grade: crossPack.grade,
       score: crossPack.consistencyScore,
       totalLinksChecked: crossPack.totalLinksChecked,
       brokenLinksCount: crossPack.brokenLinksCount,
@@ -262,10 +239,10 @@ export function buildWorkspaceReleaseDossier(
   const mdLines: string[] = [
     `# Content Studio Release Dossier — ${suggestedTitle}`,
     "",
-    `- **Release Verdict:** ${verdictLabelDossier(overallVerdict)} · **Grade ${releaseGrade} (${releaseScore}%)**`,
+    `- **Release Verdict:** ${prVerdictLabel(overallVerdict)} · **Advice score ${releaseScore}%**`,
     `- **Branch Slug:** \`${suggestedBranchSlug}\``,
     `- **Payload:** ${files.length} file(s) (${historicalSnapshotsCount} historical snapshot(s)) · ${totalBytes} bytes`,
-    `- **Cross-Pack Consistency:** Grade ${crossPack.grade} (${crossPack.consistencyScore}% · ${crossPack.totalLinksChecked} link(s) checked · ${crossPack.brokenLinksCount} broken)`,
+    `- **Cross-Pack Consistency:** ${crossPack.consistencyScore}% (${crossPack.totalLinksChecked} link(s) checked · ${crossPack.brokenLinksCount} broken)`,
   ];
   if (blockerReasons.length > 0) {
     mdLines.push("", "### Blockers");
@@ -290,7 +267,7 @@ export function buildWorkspaceReleaseDossier(
   }
   const releaseNotesMarkdown = mdLines.join("\n") + "\n";
 
-  const summary = `Release Dossier Grade ${releaseGrade} ${releaseScore}% (${verdictLabelDossier(overallVerdict)} · ${files.length} payload file(s) · ${totalBytes} B · ${blockerReasons.length} blocker(s))`;
+  const summary = `Release Dossier: advice score ${releaseScore}% (${prVerdictLabel(overallVerdict)} · ${files.length} payload file(s) · ${totalBytes} B · ${blockerReasons.length} blocker(s))`;
 
   return {
     schema: RELEASE_DOSSIER_SCHEMA,
@@ -298,7 +275,6 @@ export function buildWorkspaceReleaseDossier(
     suggestedBranchSlug,
     overallVerdict,
     releaseScore,
-    releaseGrade,
     stagedFilesCount: sortedStaged.length,
     payloadFilesCount: files.length,
     historicalSnapshotsCount,
@@ -322,7 +298,6 @@ export interface ReleaseDossierSnapshot {
   branchSlug: string;
   verdict: ReleaseDossierVerdict;
   score: number;
-  grade: WorkspaceQualityGrade;
   stagedFilesCount: number;
   payloadFilesCount: number;
   historicalSnapshotsCount: number;
@@ -358,8 +333,6 @@ export interface ReleaseDossierDiffReport {
   scoreBefore: number;
   scoreAfter: number;
   scoreDelta: number;
-  gradeBefore: WorkspaceQualityGrade;
-  gradeAfter: WorkspaceQualityGrade;
   bytesBefore: number;
   bytesAfter: number;
   bytesDelta: number;
@@ -383,11 +356,6 @@ export interface ReleaseDossierDiffReport {
 function normalizeVerdict(raw: unknown): ReleaseDossierVerdict {
   if (raw === "ready" || raw === "needs_review" || raw === "blocked") return raw;
   return "blocked";
-}
-
-function normalizeGrade(raw: unknown, fallbackScore: number): WorkspaceQualityGrade {
-  if (raw === "A" || raw === "B" || raw === "C" || raw === "D" || raw === "F") return raw;
-  return gradeForDossierScore(fallbackScore);
 }
 
 function verdictRank(verdict: ReleaseDossierVerdict): number {
@@ -421,7 +389,6 @@ export function toReleaseDossierSnapshot(
     branchSlug: dossier.suggestedBranchSlug,
     verdict: dossier.overallVerdict,
     score: dossier.releaseScore,
-    grade: dossier.releaseGrade,
     stagedFilesCount: dossier.stagedFilesCount,
     payloadFilesCount: dossier.payloadFilesCount,
     historicalSnapshotsCount: dossier.historicalSnapshotsCount,
@@ -476,7 +443,6 @@ export function parseReleaseDossierManifest(
       branchSlug: typeof raw.branchSlug === "string" ? raw.branchSlug : "",
       verdict: normalizeVerdict(raw.verdict),
       score,
-      grade: normalizeGrade(raw.grade, score),
       stagedFilesCount:
         typeof raw.stagedFilesCount === "number" && Number.isFinite(raw.stagedFilesCount)
           ? Math.round(raw.stagedFilesCount)
@@ -651,13 +617,13 @@ export function compareReleaseDossiers(
   }
 
   const revLabel = revisionVerdictLabel(revisionVerdict);
-  const summary = `Dossier Diff (${revLabel}): Grade ${baseline.grade} (${baseline.score}%) -> ${candidate.grade} (${candidate.score}%, ${fmtSignedInt(scoreDelta)}) · +${addedFilesCount} / ~${modifiedFilesCount} / -${removedFilesCount} file(s) · Blockers -${resolvedBlockers.length} / +${introducedBlockers.length}`;
+  const summary = `Dossier Diff (${revLabel}): advice score ${baseline.score}% -> ${candidate.score}% (${fmtSignedInt(scoreDelta)}) · +${addedFilesCount} / ~${modifiedFilesCount} / -${removedFilesCount} file(s) · Blockers -${resolvedBlockers.length} / +${introducedBlockers.length}`;
 
   const mdLines: string[] = [
     `### Release Dossier Revision Diff (${revLabel})`,
     "",
-    `- **Verdict:** ${verdictLabelDossier(baseline.verdict)} -> ${verdictLabelDossier(candidate.verdict)} (${verdictTransition})`,
-    `- **Score:** Grade ${baseline.grade} (${baseline.score}%) -> Grade ${candidate.grade} (${candidate.score}%, ${fmtSignedInt(scoreDelta)})`,
+    `- **Verdict:** ${prVerdictLabel(baseline.verdict)} -> ${prVerdictLabel(candidate.verdict)} (${verdictTransition})`,
+    `- **Advice score:** ${baseline.score}% -> ${candidate.score}% (${fmtSignedInt(scoreDelta)})`,
     `- **Payload:** ${baseline.totalBytes} B -> ${candidate.totalBytes} B (${fmtSignedInt(bytesDelta)} B) · +${addedFilesCount} added / ~${modifiedFilesCount} modified / -${removedFilesCount} removed / ${unchangedFilesCount} unchanged`,
     `- **Quality & Links Delta:** errors ${fmtSignedInt(qualityErrorsDelta)} · warnings ${fmtSignedInt(qualityWarningsDelta)} · broken links ${fmtSignedInt(brokenLinksDelta)}`,
   ];
@@ -697,8 +663,6 @@ export function compareReleaseDossiers(
     scoreBefore: baseline.score,
     scoreAfter: candidate.score,
     scoreDelta,
-    gradeBefore: baseline.grade,
-    gradeAfter: candidate.grade,
     bytesBefore: baseline.totalBytes,
     bytesAfter: candidate.totalBytes,
     bytesDelta,

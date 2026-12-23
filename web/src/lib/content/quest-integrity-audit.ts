@@ -521,8 +521,6 @@ export function repairQuestIntegrity(
   return { updated, fixedCount };
 }
 
-export type QuestCampaignReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface QuestPackCampaignReadinessReport {
   audit: QuestPackIntegrityReport;
   questCount: number;
@@ -541,7 +539,6 @@ export interface QuestPackCampaignReadinessReport {
   overCapGiverCount: number;
   unbalancedChoiceGroupCount: number;
   campaignReadinessScore: number;
-  campaignReadinessGrade: QuestCampaignReadinessGrade;
   needsHealing: boolean;
 }
 
@@ -650,16 +647,6 @@ export function analyzeQuestPackCampaignReadiness(
   );
 
   const campaignReadinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const campaignReadinessGrade: QuestCampaignReadinessGrade =
-    campaignReadinessScore >= 90
-      ? "A"
-      : campaignReadinessScore >= 75
-        ? "B"
-        : campaignReadinessScore >= 60
-          ? "C"
-          : campaignReadinessScore >= 40
-            ? "D"
-            : "F";
 
   const localQuestIds = new Set(quests.map((q) => q.entryId));
   const needsHealing = quests.some(
@@ -684,7 +671,6 @@ export function analyzeQuestPackCampaignReadiness(
     overCapGiverCount,
     unbalancedChoiceGroupCount,
     campaignReadinessScore,
-    campaignReadinessGrade,
     needsHealing,
   };
 }
@@ -763,8 +749,6 @@ export type QuestActivityPillar =
   | "field_industry"
   | "survey";
 
-export type QuestSuiteCoverageGrade = "A" | "B" | "C" | "D" | "F";
-
 export type QuestSuiteCoverageFindingCode =
   | "EMPTY_QUEST_SUITE"
   | "GLOBAL_GIVER_OVER_CAP"
@@ -819,7 +803,6 @@ export interface CatalogQuestCoverageReport {
   errorCount: number;
   warningCount: number;
   score: number;
-  grade: QuestSuiteCoverageGrade;
   portRows: QuestSuitePortCoverageRow[];
   giverRows: QuestSuiteGiverCoverageRow[];
   findings: QuestSuiteCoverageFinding[];
@@ -1219,8 +1202,6 @@ export function auditCatalogQuestCoverage(
     entries.length === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
-  const grade: QuestSuiteCoverageGrade =
-    score >= 90 ? "A" : score >= 80 ? "B" : score >= 70 ? "C" : score >= 60 ? "D" : "F";
   const totalPortCount = portRows.length;
   const portCoveragePct = roundPctAwayQuest(coveredPortCount, totalPortCount);
   // The audit sees no other pack. A giver needs no `quest` interface: the server adds it (quest/content.rs).
@@ -1288,7 +1269,6 @@ export function auditCatalogQuestCoverage(
     errorCount,
     warningCount,
     score,
-    grade,
     portRows,
     giverRows,
     findings,

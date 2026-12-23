@@ -64,7 +64,7 @@ describe("release-dossier", () => {
     });
 
     expect(dossier.schema).toBe(RELEASE_DOSSIER_SCHEMA);
-    expect(dossier.releaseGrade).toBe("A");
+    expect(dossier.releaseScore).toBeGreaterThanOrEqual(90);
     expect(dossier.payloadFilesCount).toBe(2);
     expect(dossier.historicalSnapshotsCount).toBe(1);
     expect(dossier.blockerReasons).toHaveLength(0);

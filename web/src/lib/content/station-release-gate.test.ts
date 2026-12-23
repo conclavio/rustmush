@@ -205,7 +205,7 @@ describe("station-release-gate", () => {
     expect(second.totalActions).toBe(0);
   });
 
-  it("bootstraps an empty station pack to 100% Grade A idempotently", () => {
+  it("bootstraps an empty station pack to 100% idempotently", () => {
     const emptyDoc: JsonValue = {
       manifest: {
         id: "neighborhood.blank_outpost",
@@ -237,7 +237,6 @@ describe("station-release-gate", () => {
     };
     const before = analyzeStationReleaseGate(emptyDoc, null);
     expect(before.roomCount).toBe(0);
-    expect(before.grade).toBe("F");
     expect(before.readinessScore).toBe(0);
     expect(before.readyForRelease).toBe(false);
     expect(before.findings.map((f) => f.code)).toEqual(["EMPTY_STATION_LAYOUT"]);
@@ -410,7 +409,6 @@ describe("station-release-gate", () => {
 
     const empty = auditCatalogStationPortfolioMatrix([], null);
     expect(empty.portfolioScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_STATION_PORTFOLIO"]);
   });
 

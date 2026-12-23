@@ -236,7 +236,6 @@ namespace TacSim.Tests
                 view.Refresh(committedDoc, cat);
                 Assert.IsFalse(view.LastPortAccessReadiness.NeedsOptimization);
                 Assert.AreEqual(100, view.LastPortAccessReadiness.ReadinessScore);
-                Assert.AreEqual("A", view.LastPortAccessReadiness.ReadinessGrade);
                 Assert.IsTrue(view.LastPortAccessReadiness.GalleryReachableFromArrivals);
 
                 var second = view.TriggerOptimizePortAccess();

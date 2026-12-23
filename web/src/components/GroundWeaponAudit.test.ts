@@ -78,7 +78,7 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     expect(envBox.textContent).toContain("91.7%");
     expect(envBox.textContent).toContain("3 lockouts/min");
     expect(envBox.textContent).toContain("60/60 · cools 3/s");
-    expect(envBox.textContent).toContain("Grade A");
+    expect(envBox.textContent).toMatch(/advice score (9\d|100)%/);
     expect(envBox.querySelector("button")).toBeNull();
   });
 
@@ -105,7 +105,7 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     render(CatalogStudio, { props: { documentJson: doc, onChange } });
 
     const bar = screen.getByTestId("weapon-arsenal-readiness-bar");
-    expect(bar.textContent).toContain("Arsenal Readiness Grade");
+    expect(bar.textContent).toMatch(/Arsenal advice score \d+%/);
     expect(bar.textContent).toContain("Missing requires: tacsim.pack.laser_charge");
     expect(bar.textContent).toContain("1 pull-overheat");
 

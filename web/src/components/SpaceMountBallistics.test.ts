@@ -40,9 +40,7 @@ describe("CatalogStudio Space Mount Ballistics & Engagement Envelope (PR 52)", (
     expect(box.textContent).toContain("15 dmg");
     expect(box.textContent).toContain("DEFENSE_EXCEEDS_MAX_RANGE");
     expect(box.textContent).toContain("LASER_CYCLE_UNDER_FLOOR");
-    expect(getByTestId("space-mount-pack-readiness-bar").textContent).toMatch(
-      /Ordnance Readiness Grade/i,
-    );
+    expect(getByTestId("space-mount-pack-readiness-bar").textContent).toMatch(/Ordnance advice score \d+%/);
 
     await fireEvent.click(getByRole("button", { name: /Normalize Mount Bounds/i }));
     expect(onChange).toHaveBeenCalledTimes(1);

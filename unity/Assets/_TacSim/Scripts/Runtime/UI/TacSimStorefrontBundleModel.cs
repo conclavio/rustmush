@@ -414,15 +414,6 @@ namespace TacSim.UI
 
         private static int RoundAway(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
 
-        private static string GradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
-
         private static string PickStorefrontAnchorRoom(List<StudioRoomEntry> rooms)
         {
             string[] hints = { "exchange", "concourse", "slack", "market", "commons", "plaza" };
@@ -632,7 +623,6 @@ namespace TacSim.UI
             rep.WarningCount = warns;
             rep.AutoFixableCount = autoFix;
             rep.ReadinessScore = errs > 0 ? Math.Min(rawScore, 74) : rawScore;
-            rep.Grade = GradeForScore(rep.ReadinessScore);
             rep.ClientAuditsClean = errs == 0 && rep.ReadinessScore >= 80;
             rep.Summary = $"Storefront {rep.ReadinessScore}% · Stock {inventoryValue} Cr · Bid Exposure {totalBidExposure} Cr · Coverage {coveragePct}% · {errs}e/{warns}w";
             return rep;
@@ -813,7 +803,6 @@ namespace TacSim.UI
         public int WarningCount;
         public int AutoFixableCount;
         public int ReadinessScore = 100;
-        public string Grade = "A";
         /// <summary>This client's own audits found no error. Only the server's Check says a pack is ready.</summary>
         public bool ClientAuditsClean = true;
         public readonly List<StudioStorefrontBundleFinding> Findings = new List<StudioStorefrontBundleFinding>();

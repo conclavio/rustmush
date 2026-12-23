@@ -275,7 +275,6 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     const after = analyzeStationPortAccessReadiness(afterBp, cat);
     expect(after.extraDockMarkerRoomIds).toEqual([]);
     expect(after.readinessScore).toBe(100);
-    expect(after.readinessGrade).toBe("A");
 
     const second = optimizeStationPortAccess(opt.doc, afterBp, cat);
     expect(second.optimized).toBe(false);

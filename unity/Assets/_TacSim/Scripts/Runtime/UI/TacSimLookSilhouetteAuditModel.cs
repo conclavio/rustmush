@@ -50,7 +50,6 @@ namespace TacSim.UI
     {
         public StudioLookSilhouetteAuditReport Audit;
         public int ReadinessScore = 100;
-        public string Grade = "A";
         public bool ReadyForRelease = true;
         public bool HasModel;
         public bool ModelValid = true;
@@ -451,15 +450,6 @@ namespace TacSim.UI
             return next;
         }
 
-        private static string GradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 65) return "C";
-            if (score >= 50) return "D";
-            return "F";
-        }
-
         public static StudioLookVisualReadinessReport AnalyzeVisualReadiness(JsonNode doc, IReadOnlyList<StudioModelCatalogEntry> models = null)
         {
             var audit = Audit(doc, models);
@@ -551,7 +541,6 @@ namespace TacSim.UI
                 - (!audit.HasDoll ? 10 : 0)
                 - rep.MissingRequiredFacings.Count * 8;
             rep.ReadinessScore = Math.Max(0, Math.Min(100, rawScore));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = audit.ErrorCount == 0
                 && rep.MissingRequiredFacings.Count == 0
                 && (rep.HasModel || audit.HasSprites)

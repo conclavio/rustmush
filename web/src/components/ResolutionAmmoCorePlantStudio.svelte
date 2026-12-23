@@ -181,7 +181,7 @@
   <div class="bp-card" data-testid="ballistics-power-readiness-bar">
     <div class="bp-head">
       <strong>
-        Pack Readiness: Grade {packReadiness.grade} ({packReadiness.readinessScore}%)
+        Pack advice score: {packReadiness.readinessScore}%
       </strong>
       <div class="bp-pills">
         <span class="bp-pill">
@@ -216,7 +216,7 @@
   <div class="bp-card" data-testid="catalog-ballistics-power-suite-bar">
     <div class="bp-head">
       <strong>
-        Ground Support Matrix: Grade {catalogSupportSuite.grade} ({catalogSupportSuite.suiteScore}%)
+        Ground Support Matrix: advice score {catalogSupportSuite.suiteScore}%
       </strong>
       <div class="bp-pills">
         <span class="bp-pill">

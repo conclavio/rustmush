@@ -42,7 +42,6 @@ namespace TacSim.UI
         public int WarningCount;
         public int AutoFixableCount;
         public int ReadinessScore;
-        public string Grade = "A";
         public bool ReadyForRelease = true;
         public string NextPriorityAction = string.Empty;
         public readonly List<StudioStationReleaseGateFinding> Findings = new List<StudioStationReleaseGateFinding>();
@@ -111,15 +110,6 @@ namespace TacSim.UI
                 if (charLen == 2) i++;
             }
             return sb.ToString();
-        }
-
-        private static string GradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         /// <summary>The layout errors that `RepairStationLayoutSchema` can mend. The author has to mend the rest.</summary>
@@ -240,7 +230,6 @@ namespace TacSim.UI
                     WarningCount = 0,
                     AutoFixableCount = 1,
                     ReadinessScore = 0,
-                    Grade = "F",
                     ReadyForRelease = false,
                     Walkability = walkability,
                     Evacuation = evacuation,
@@ -565,7 +554,6 @@ namespace TacSim.UI
             int readinessScore = (rawWeighted + 50) / 100;
             if (errorCount > 0 && readinessScore > 89)
                 readinessScore = 89;
-            string grade = GradeForScore(readinessScore);
             bool readyForRelease = errorCount == 0 && readinessScore >= 75;
 
             var report = new StudioStationReleaseGateReport
@@ -591,7 +579,6 @@ namespace TacSim.UI
                 WarningCount = warningCount,
                 AutoFixableCount = autoFixableCount,
                 ReadinessScore = readinessScore,
-                Grade = grade,
                 ReadyForRelease = readyForRelease,
                 NextPriorityAction = ResolveNextPriorityAction(findings),
                 Walkability = walkability,
@@ -1098,7 +1085,6 @@ namespace TacSim.UI
             public bool IsMajorHub;
             public int PlacedNpcCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -1135,7 +1121,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int PortfolioScore;
-            public string Grade = "F";
             public readonly List<StudioStationPortfolioRow> Stations = new List<StudioStationPortfolioRow>();
             public readonly List<StudioCastPortfolioRow> Casts = new List<StudioCastPortfolioRow>();
             public readonly List<StudioStationPortfolioFinding> Findings = new List<StudioStationPortfolioFinding>();
@@ -1280,7 +1265,6 @@ namespace TacSim.UI
                     IsMajorHub = gate.RoomCount >= MajorStationRoomThreshold,
                     PlacedNpcCount = 0,
                     ReadinessScore = gate.ReadinessScore,
-                    Grade = gate.Grade,
                     ReadyForRelease = gate.ReadyForRelease,
                     ErrorCount = gate.ErrorCount,
                     WarningCount = gate.WarningCount,
@@ -1597,7 +1581,6 @@ namespace TacSim.UI
             int portfolioScore = totalPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, baseScore - errorCount * 15 - warningCount * 5));
-            string grade = GradeForScore(portfolioScore);
 
             rep.TotalPacks = totalPacks;
             rep.StationPackCount = stationPackCount;
@@ -1617,7 +1600,6 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.PortfolioScore = portfolioScore;
-            rep.Grade = grade;
             rep.Summary = $"Station portfolio: advice score {portfolioScore}% · {readyStationCount}/{stationPackCount} stations clear ({totalRooms} rooms, {populatedHubCount}/{majorHubCount} hubs) · {placedNpcCount}/{totalNpcs} cast placed{(uncheckedNpcCount > 0 ? $" ({uncheckedNpcCount} not checked)" : string.Empty)} · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();

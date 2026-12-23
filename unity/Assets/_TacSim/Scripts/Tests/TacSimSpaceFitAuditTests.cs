@@ -158,7 +158,6 @@ namespace TacSim.Tests
             var emptyRep = TacSimSpaceFitAuditModel.AnalyzePackReadiness(emptyPack, catalog.Units);
             Assert.AreEqual(0, emptyRep.FitCount);
             Assert.AreEqual(0, emptyRep.ReadinessScore);
-            Assert.AreEqual("F", emptyRep.Grade);
             Assert.AreEqual(2, emptyRep.UncoveredShipUnitIds.Count);
 
             var emptyHeal = TacSimSpaceFitAuditModel.HealPack(emptyPack, catalog.Units);
@@ -189,9 +188,8 @@ namespace TacSim.Tests
 
             Assert.IsNotNull(view.LastSpaceFitPackReadiness);
             Assert.AreEqual(67, view.LastSpaceFitPackReadiness.ReadinessScore);
-            Assert.AreEqual("D", view.LastSpaceFitPackReadiness.Grade);
             Assert.Greater(view.LastSpaceFitPackReadiness.AutoFixableCount, 0);
-            StringAssert.Contains("Fleet Readiness: Grade D", view.TelemetryText);
+            StringAssert.Contains($"Fleet advice score {view.LastSpaceFitPackReadiness.ReadinessScore}%", view.TelemetryText);
 
             var viewHeal = view.TriggerHealSpaceFitPack();
             Assert.IsNotNull(viewHeal);
@@ -204,7 +202,7 @@ namespace TacSim.Tests
             Assert.AreEqual(0, view.LastSpaceFitPackReadiness.AutoFixableCount);
             Assert.IsNotNull(view.LastCatalogSpaceOrdnanceSuite);
             Assert.AreEqual(1, view.LastCatalogSpaceOrdnanceSuite.TotalFits);
-            StringAssert.Contains("Space Ordnance Matrix Grade", view.TelemetryText);
+            StringAssert.Contains("Space Ordnance Matrix: advice score", view.TelemetryText);
 
             var mountDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1 },
@@ -221,12 +219,11 @@ namespace TacSim.Tests
             view.Refresh(mountDoc, "tacsim.space_mount.rotary_pd", catalog);
             Assert.IsNotNull(view.LastCatalogSpaceOrdnanceSuite);
             Assert.AreEqual(1, view.LastCatalogSpaceOrdnanceSuite.TotalMounts);
-            StringAssert.Contains("Space Ordnance Matrix Grade", view.TelemetryText);
+            StringAssert.Contains("Space Ordnance Matrix: advice score", view.TelemetryText);
 
             var emptyOrd = TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(
                 new System.Collections.Generic.List<TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput>());
             Assert.AreEqual(0, emptyOrd.SuiteScore);
-            Assert.AreEqual("F", emptyOrd.Grade);
             Assert.AreEqual(1, emptyOrd.Findings.Count);
             Assert.AreEqual("EMPTY_SPACE_ORDNANCE_SUITE", emptyOrd.Findings[0].Code);
         }

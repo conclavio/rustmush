@@ -676,8 +676,6 @@ export function analyzeSupplyChainBottlenecks(
 // 1-Click 4-Stage Full Industry Healer (PR 213, Engine #95)
 // =========================================================================
 
-export type IndustryReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export type IndustryReadinessFindingCode =
   | "EMPTY_INDUSTRY_PACK"
   | "EMPTY_RECIPE_IO"
@@ -724,18 +722,9 @@ export interface IndustryPackReadinessReport {
   totalErrors: number;
   totalWarnings: number;
   readinessScore: number;
-  grade: IndustryReadinessGrade;
   readyForRelease: boolean;
   findings: IndustryReadinessFinding[];
   nextPriorityAction: string;
-}
-
-function gradeFromIndustryScore(score: number): IndustryReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 function extractValidCommodities(lines: unknown): string[] {
@@ -865,7 +854,6 @@ export function analyzeIndustryPackReadiness(
   }
 
   const readinessScore = Math.max(0, 100 - totalErrors * 15 - totalWarnings * 6);
-  const grade = gradeFromIndustryScore(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 80;
 
   let nextPriorityAction: string;
@@ -903,7 +891,6 @@ export function analyzeIndustryPackReadiness(
     totalErrors,
     totalWarnings,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
     nextPriorityAction,

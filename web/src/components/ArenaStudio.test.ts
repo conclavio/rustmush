@@ -175,7 +175,7 @@ describe("CatalogStudio ArenaStudio view", () => {
     });
 
     const fairBox = getByTestId("arena-match-fairness");
-    expect(fairBox.textContent).toContain("Match Fairness: 75% (Grade B)");
+    expect(fairBox.textContent).toContain("Match Fairness: 75%");
     expect(fairBox.textContent).toContain("Contest +118s");
 
     await fireEvent.click(getByRole("button", { name: "Auto-Balance Fairness" }));
@@ -201,8 +201,8 @@ describe("CatalogStudio ArenaStudio view", () => {
     });
 
     const barBefore = getByTestId("arena-readiness-bar");
-    expect(barBefore.textContent).toContain("Arena Readiness:");
-    expect(barBefore.textContent).not.toContain("Grade A (100%)");
+    expect(barBefore.textContent).toContain("Arena advice score:");
+    expect(barBefore.textContent).not.toContain("score: 100%");
 
     expect(queryByTestId("arena-heal-full-btn")).toBeNull();
   });
@@ -269,7 +269,7 @@ describe("CatalogStudio ArenaStudio view", () => {
     });
 
     const benchBar = getByTestId("arena-suite-benchmark-bar");
-    expect(benchBar.textContent).toContain("Playlist Benchmark:");
+    expect(benchBar.textContent).toContain("Playlist advice score:");
     expect(benchBar.textContent).toContain("2 map(s)");
     expect(benchBar.textContent).toContain("Scales 2/3");
     expect(benchBar.textContent).toContain("Pacings 2/3");

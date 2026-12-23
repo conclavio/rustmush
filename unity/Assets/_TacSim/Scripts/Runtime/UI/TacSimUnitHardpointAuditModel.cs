@@ -387,7 +387,6 @@ namespace TacSim.UI
             public long RecommendedDissipationPerS;
             public string EwProtectionTier = "unprotected";
             public int LoadoutReadinessScore = 100;
-            public string LoadoutReadinessGrade = "A";
             public bool NeedsHealing;
         }
 
@@ -460,15 +459,6 @@ namespace TacSim.UI
             if (missingPowerPlant) penalty += 10;
 
             rep.LoadoutReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.LoadoutReadinessGrade = rep.LoadoutReadinessScore >= 90
-                ? "A"
-                : rep.LoadoutReadinessScore >= 75
-                    ? "B"
-                    : rep.LoadoutReadinessScore >= 60
-                        ? "C"
-                        : rep.LoadoutReadinessScore >= 40
-                            ? "D"
-                            : "F";
             rep.NeedsHealing = audit.ErrorCount > 0;
             return rep;
         }

@@ -1259,7 +1259,6 @@ export interface CatalogLookCoverageReport {
   errorCount: number;
   warnCount: number;
   readinessScore: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   readyForRelease: boolean;
   scaffoldTargets: LookScaffoldTarget[];
   findings: CatalogLookCoverageFinding[];
@@ -1476,23 +1475,13 @@ export function auditCatalogLookCoverage(
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warnCount = findings.length - errorCount;
   const readinessScore = Math.max(0, Math.min(100, 100 - errorCount * 16 - warnCount * 6));
-  const grade: "A" | "B" | "C" | "D" | "F" =
-    readinessScore >= 90
-      ? "A"
-      : readinessScore >= 75
-        ? "B"
-        : readinessScore >= 60
-          ? "C"
-          : readinessScore >= 40
-            ? "D"
-            : "F";
   const readyForRelease =
     errorCount === 0 && uncoveredGroundUnitCount === 0 && readinessScore >= 85;
 
-  const summary = `Look Coverage Grade ${grade} (${readinessScore}%) · ${coveredGroundUnitCount}/${groundUnitCount} ground (${coveragePct}%) · ${looks.length} look(s) (${spritesLookCount} sprites, ${modelLookCount} models) · ${errorCount}e/${warnCount}w`;
+  const summary = `Look Coverage: advice score ${readinessScore}% · ${coveredGroundUnitCount}/${groundUnitCount} ground (${coveragePct}%) · ${looks.length} look(s) (${spritesLookCount} sprites, ${modelLookCount} models) · ${errorCount}e/${warnCount}w`;
 
   const mdLines: string[] = [
-    `### Catalog Look & Sprite Coverage Matrix (Grade ${grade} · ${readinessScore}%)`,
+    `### Catalog Look & Sprite Coverage Matrix (advice score ${readinessScore}%)`,
     `- **Ground Unit Coverage**: ${coveredGroundUnitCount}/${groundUnitCount} (${coveragePct}%) · **Conflicts**: ${conflictUnitCount}`,
     `- **Looks**: ${looks.length} total (${dollReadyLookCount} dolls · ${spritesLookCount} sprites · ${modelLookCount} baked models)`,
   ];
@@ -1522,7 +1511,6 @@ export function auditCatalogLookCoverage(
     errorCount,
     warnCount,
     readinessScore,
-    grade,
     readyForRelease,
     scaffoldTargets,
     findings,

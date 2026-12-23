@@ -215,7 +215,6 @@ namespace TacSim.Tests
             Assert.AreEqual(2, rep.MaxChainDepth);
             Assert.AreEqual(1, rep.ChokepointCommodityIds.Count);
             Assert.AreEqual("refined_alloy", rep.ChokepointCommodityIds[0]);
-            Assert.AreEqual("A", rep.Grade);
             Assert.AreEqual(93, rep.ResilienceScore);
 
             string md = TacSimSupplyChainModel.FormatResilienceMarkdown(rep);
@@ -225,7 +224,6 @@ namespace TacSim.Tests
             var emptyNet = TacSimSupplyChainModel.AuditCatalogEconomyNetwork(
                 new System.Collections.Generic.List<TacSimSupplyChainModel.StudioEconomyNetworkPackInput>());
             Assert.AreEqual(0, emptyNet.NetworkScore);
-            Assert.AreEqual("F", emptyNet.Grade);
             Assert.AreEqual(1, emptyNet.Findings.Count);
             Assert.AreEqual("EMPTY_ECONOMY_NETWORK", emptyNet.Findings[0].Code);
 

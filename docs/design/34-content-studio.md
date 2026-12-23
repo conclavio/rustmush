@@ -28,7 +28,7 @@
 >     until the packs it requires are published. The wizard says so.
 >   - The corridor and raider wizards are hidden on both clients. The game reads one lane file and one
 >     raider file, so a new file of either kind would never be played. Edit the shipped file instead.
->   - A wizard's preview grade is the client's advice. Only the server's Check says that a pack is good.
+>   - A wizard's preview score is the client's advice. Only the server's Check says that a pack is good.
 >   - An arena stands on the Proving Ground, the only ground that every world has.
 > - **Heal All (`Show Heals` in the workspace) changes only what the server refuses, or a pin that is out of date** (Q-53-21 in
 >   [doc 53](53-clients-and-studio-retrospective.md)). The web shows each change first. The author accepts
@@ -55,8 +55,8 @@
 >     resolution tables, rounds, cores, plants, stations and sprite sheets still apply at once. So does the pin sync
 >     inside `Auto-Fix Ready Issues`. In Unity's component view the first press lists the
 >     changes and the second applies them. `Sync Unit` in Unity's look view still applies at once.
-> - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. Some
->   show no letter. The panels of units, hulls, sensors, guns, fits, mounts, goods and hardware still do.
+> - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. They
+>   show a percentage and counts, with no letter, and no panel or report calls content ready.
 > - **A clone gets fresh entry ids.** The clone tool renames the entry ids, the references to them and the
 >   pack's own id, so the quests of a cloned chain follow each other. Goods, prose, organizations and the ids of other packs keep their names.
 > - **The service has five operations (D-34-7):** `Catalog`, `Read`, `Check`, `Publish` and `Assist`.

@@ -590,9 +590,9 @@
       <div class="diag-bar" data-testid="catalog-unit-fleet-matrix-bar" role="region" aria-label="Multi-pack unit fleet release matrix">
         <span>
           <strong>
-            Multi-Pack Fleet Matrix: Grade {catalogUnitFleetMatrix.grade} ({catalogUnitFleetMatrix.fleetScore}%)
+            Multi-Pack Fleet Matrix: advice score {catalogUnitFleetMatrix.fleetScore}%
           </strong>
-          · {catalogUnitFleetMatrix.readyPackCount}/{catalogUnitFleetMatrix.totalPacks} ready ({catalogUnitFleetMatrix.shipCount} ship / {catalogUnitFleetMatrix.groundCount} ground) · Classes {catalogUnitFleetMatrix.coveredClasses.length}/6 · Avg {catalogUnitFleetMatrix.averageReadinessScore}% · {SUITE_SCOPE_NOTE}
+          · {catalogUnitFleetMatrix.readyPackCount}/{catalogUnitFleetMatrix.totalPacks} clear ({catalogUnitFleetMatrix.shipCount} ship / {catalogUnitFleetMatrix.groundCount} ground) · Classes {catalogUnitFleetMatrix.coveredClasses.length}/6 · Avg {catalogUnitFleetMatrix.averageReadinessScore}% · {SUITE_SCOPE_NOTE}
         </span>
         <button
           type="button"
@@ -972,7 +972,7 @@
               <div class="hp-audit-box" aria-label="Hardpoint thermal and manifest audit" data-testid="unit-loadout-readiness-bar">
                 <div class="hp-audit-head">
                   <strong>
-                    Hardpoint Readiness: {hardpointAudit.readinessScore}% (Loadout {loadoutReadiness.loadoutReadinessGrade} · {loadoutReadiness.loadoutReadinessScore}%) · Heat {hardpointAudit.totalHeatPerS}/s vs {hardpointAudit.heatDissipationPerS}/s cooling ({hardpointAudit.sustainableDutyPct}% duty)
+                    Hardpoint Readiness: {hardpointAudit.readinessScore}% (Loadout {loadoutReadiness.loadoutReadinessScore}%) · Heat {hardpointAudit.totalHeatPerS}/s vs {hardpointAudit.heatDissipationPerS}/s cooling ({hardpointAudit.sustainableDutyPct}% duty)
                   </strong>
                   <div class="hp-audit-btns">
                     {#if loadoutReadiness.needsHealing && documentJson}
@@ -1137,7 +1137,7 @@
                 {#if flightReadiness}
                   <div class="hp-head" data-testid="ship-flight-readiness-bar">
                     <strong>
-                      Flight Readiness Grade {flightReadiness.grade} ({flightReadiness.readinessScore}%) · {flightReadiness.nextPriorityAction}
+                      Flight advice score {flightReadiness.readinessScore}% · {flightReadiness.nextPriorityAction}
                     </strong>
                     {#if flightReadiness.autoFixableCount > 0 && documentJson}
                       <HealButton
@@ -1199,7 +1199,7 @@
               <div class="perf-box" data-testid="ship-mission-envelope">
                 <div class="hp-head">
                   <strong>
-                    Mission Endurance &amp; Delta-V Envelope: Grade {missionEnvelope.enduranceGrade} ({missionEnvelope.enduranceScore}%) · Full-Load {missionEnvelope.fullLoadDeltaVKms} km/s ({missionEnvelope.fullLoadMaxRangeAu} AU 1-way / {missionEnvelope.fullLoadRoundTripAu} AU RT) · Unladen {missionEnvelope.unladenMaxRangeAu} AU
+                    Mission Endurance &amp; Delta-V Envelope: advice score {missionEnvelope.enduranceScore}% · Full-Load {missionEnvelope.fullLoadDeltaVKms} km/s ({missionEnvelope.fullLoadMaxRangeAu} AU 1-way / {missionEnvelope.fullLoadRoundTripAu} AU RT) · Unladen {missionEnvelope.unladenMaxRangeAu} AU
                   </strong>
                   <div class="inline-nums">
                     <select aria-label="Target mission profile" bind:value={missionProfileId}>
@@ -1600,7 +1600,7 @@
               </div>
               {#if interiorResilience}
                 <div class="hint" data-testid="ship-interior-resilience-bar">
-                  Resilience {interiorResilience.resilienceGrade} ({interiorResilience.resilienceScore}%) ·
+                  Resilience {interiorResilience.resilienceScore}% ·
                   Airlock Hops: max {interiorResilience.maxHopsFromAirlock} (avg {interiorResilience.avgHopsFromAirlock})
                   {#if interiorResilience.farthestRoomId}
                     · Farthest: {interiorResilience.farthestRoomId}
@@ -1999,7 +1999,7 @@
               >
                 <div class="matchup-parity-head">
                   <span class="chip accent">
-                    Matchup Grade {matchupParity.grade} ({matchupParity.matchupScore}%)
+                    Matchup advice score {matchupParity.matchupScore}%
                   </span>
                   <label class="field compact">
                     <span>Goal</span>
@@ -2031,7 +2031,7 @@
                         if (res.changed) {
                           onChange(res.doc);
                           onStatus?.(
-                            `Auto-tuned unit for ${compareGoalMode} vs ${resolvedCompareOpponent.unit.label} (${res.fixesApplied} fix(es), Grade ${res.afterReport.grade} ${res.afterReport.matchupScore}%).`,
+                            `Auto-tuned unit for ${compareGoalMode} vs ${resolvedCompareOpponent.unit.label} (${res.fixesApplied} fix(es), advice score ${res.afterReport.matchupScore}%).`,
                           );
                         }
                       }}

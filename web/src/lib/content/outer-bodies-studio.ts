@@ -1619,8 +1619,6 @@ export function planFrontierMiningCircuit(
   return planOuterExpedition(doc, route, startDayOffset, accelMg, dwellDaysPerStop, tankageT);
 }
 
-export type OuterBodiesReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface OuterBodiesReadinessReport {
   bodyCount: number;
   planetCount: number;
@@ -1644,7 +1642,6 @@ export interface OuterBodiesReadinessReport {
   miningCircuitFeasibility: ExpeditionFeasibilityVerdict;
   miningCircuitScore: number;
   readinessScore: number;
-  readinessGrade: OuterBodiesReadinessGrade;
   readyForRelease: boolean;
   findings: OuterBodyAuditFinding[];
 }
@@ -1662,14 +1659,6 @@ export interface OuterBodiesHealResult {
 
 function round3AwayOuter(v: number): number {
   return v >= 0 ? Math.floor(v * 1000 + 0.5) / 1000 : -Math.floor(-v * 1000 + 0.5) / 1000;
-}
-
-function outerBodiesGrade(score: number): OuterBodiesReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function compareOrdinal(a: string, b: string): number {
@@ -1795,7 +1784,6 @@ export function analyzeOuterBodiesReadiness(doc: JsonValue): OuterBodiesReadines
       (f.code !== "NESTED_MOON_PARENT" || planetAbove(defs, f.bodyId) !== ""),
   ).length;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const readinessGrade = outerBodiesGrade(readinessScore);
   const readyForRelease = totalErrorCount === 0 && readinessScore >= 85;
 
   const anchorBody =
@@ -1842,7 +1830,6 @@ export function analyzeOuterBodiesReadiness(doc: JsonValue): OuterBodiesReadines
     miningCircuitFeasibility,
     miningCircuitScore,
     readinessScore,
-    readinessGrade,
     readyForRelease,
     findings,
   };

@@ -398,9 +398,9 @@
           <div class="panel-head" data-testid="look-visual-readiness-bar">
             <span>
               <strong>
-                Visual Readiness Grade {visualReadiness.grade} ({visualReadiness.readinessScore}%)
+                Look advice score {visualReadiness.readinessScore}%
               </strong>
-              · {visualReadiness.readyForRelease ? "Release Ready" : visualReadiness.nextPriorityAction}
+              · {visualReadiness.readyForRelease ? "no error found here" : visualReadiness.nextPriorityAction}
               {#if visualReadiness.missingRequiredFacings.length > 0}
                 · Missing facings: {visualReadiness.missingRequiredFacings.join(", ")}
               {/if}

@@ -43,8 +43,6 @@ import {
   type StationPortAccessReadinessReport,
 } from "./station-port-binding-audit";
 
-export type StationReleaseGrade = "A" | "B" | "C" | "D" | "F";
-
 export type StationReleasePillar =
   | "layout"
   | "topology"
@@ -101,7 +99,6 @@ export interface StationReleaseGateReport {
   warningCount: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: StationReleaseGrade;
   readyForRelease: boolean;
   nextPriorityAction: string;
   findings: StationReleaseGateFinding[];
@@ -168,14 +165,6 @@ function truncateUtf8(text: string, maxBytes: number): string {
     used += b;
   }
   return out;
-}
-
-function gradeForScore(score: number): StationReleaseGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function countDetailErrors(r: StationDetailReadinessReport): number {
@@ -328,7 +317,6 @@ export function analyzeStationReleaseGate(
       warningCount: 0,
       autoFixableCount: 1,
       readinessScore: 0,
-      grade: "F",
       readyForRelease: false,
       nextPriorityAction: resolveNextPriorityAction(findings),
       findings,
@@ -560,7 +548,6 @@ export function analyzeStationReleaseGate(
   if (errorCount > 0 && readinessScore > 89) {
     readinessScore = 89;
   }
-  const grade = gradeForScore(readinessScore);
   const readyForRelease = errorCount === 0 && readinessScore >= 75;
 
   return {
@@ -585,7 +572,6 @@ export function analyzeStationReleaseGate(
     warningCount,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     nextPriorityAction: resolveNextPriorityAction(findings),
     findings,
@@ -1011,7 +997,6 @@ export interface StationPortfolioRow {
   isMajorHub: boolean;
   placedNpcCount: number;
   readinessScore: number;
-  grade: StationReleaseGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -1046,7 +1031,6 @@ export interface CatalogStationPortfolioMatrixReport {
   errorCount: number;
   warningCount: number;
   portfolioScore: number;
-  grade: StationReleaseGrade;
   stations: StationPortfolioRow[];
   casts: CastPortfolioRow[];
   findings: StationPortfolioFinding[];
@@ -1157,7 +1141,6 @@ export function auditCatalogStationPortfolioMatrix(
       isMajorHub: gate.roomCount >= MAJOR_STATION_ROOM_THRESHOLD,
       placedNpcCount: 0,
       readinessScore: gate.readinessScore,
-      grade: gate.grade,
       readyForRelease: gate.readyForRelease,
       errorCount: gate.errorCount,
       warningCount: gate.warningCount,
@@ -1402,7 +1385,6 @@ export function auditCatalogStationPortfolioMatrix(
     totalPacks === 0
       ? 0
       : Math.max(0, Math.min(100, baseScore - errorCount * 15 - warningCount * 5));
-  const grade = gradeForScore(portfolioScore);
 
   const summary = `Station portfolio: advice score ${portfolioScore}% · ${readyStationCount}/${stationPackCount} stations clear (${totalRooms} rooms, ${populatedHubCount}/${majorHubCount} hubs) · ${placedNpcCount}/${totalNpcs} cast placed${uncheckedNpcCount > 0 ? ` (${uncheckedNpcCount} not checked)` : ""} · ${errorCount}e/${warningCount}w`;
 
@@ -1470,7 +1452,6 @@ export function auditCatalogStationPortfolioMatrix(
     errorCount,
     warningCount,
     portfolioScore,
-    grade,
     stations: stationRows,
     casts: castRows,
     findings,

@@ -42,6 +42,7 @@
     composeStructuredPrBody,
     planWorkspacePrWaves,
     prepareWorkspaceForPr,
+    prVerdictLabel,
     suggestPrMetadata,
   } from "$lib/content/pr-readiness";
   import { syncStagedRequiresVersions } from "$lib/content/pack-dependency-dag";
@@ -914,7 +915,7 @@
             data-testid="workspace-cross-pack-pill"
             onclick={() => (showCrossPackRefs = !showCrossPackRefs)}
           >
-            Refs {crossPackAudit.grade} ({crossPackAudit.clean ? `${crossPackAudit.totalLinksChecked} ok` : `${crossPackAudit.brokenLinksCount} broken`})
+            Refs {crossPackAudit.consistencyScore}% ({crossPackAudit.clean ? `${crossPackAudit.totalLinksChecked} ok` : `${crossPackAudit.brokenLinksCount} broken`})
           </button>
           {#if crossPackSyncCount > 0 && onApplyBatchEdits}
             <button
@@ -1182,7 +1183,7 @@
           data-testid="dossier-pin-baseline-btn"
           onclick={() => {
             pinnedBaselineDossier = toReleaseDossierSnapshot(releaseDossier);
-            localNotice = `Pinned Release Dossier baseline (Grade ${releaseDossier.releaseGrade} ${releaseDossier.releaseScore}%).`;
+            localNotice = `Pinned Release Dossier baseline (advice score ${releaseDossier.releaseScore}%).`;
           }}
         >
           {pinnedBaselineDossier ? "Update Baseline" : "Pin Baseline"}
@@ -1238,7 +1239,7 @@
     <div class="batch-box" data-testid="workspace-cross-pack-drawer" aria-label="Cross-pack staged reference consistency">
       <div class="ws-toolbar">
         <strong>
-          Cross-Pack Reference Consistency: Grade {crossPackAudit.grade} ({crossPackAudit.consistencyScore}% · {crossPackAudit.totalLinksChecked} link(s) checked · {crossPackAudit.brokenLinksCount} broken{#if crossPackAudit.causedByStagedEditCount > 0} · {crossPackAudit.causedByStagedEditCount} from staged edits{/if})
+          Cross-Pack Reference Consistency: {crossPackAudit.consistencyScore}% ({crossPackAudit.totalLinksChecked} link(s) checked · {crossPackAudit.brokenLinksCount} broken{#if crossPackAudit.causedByStagedEditCount > 0} · {crossPackAudit.causedByStagedEditCount} from staged edits{/if})
         </strong>
         {#if crossPackSyncCount > 0 && onApplyBatchEdits}
           <button
@@ -1353,10 +1354,10 @@
     <div class="batch-box" data-testid="workspace-pr-waves-panel">
       <div class="batch-controls">
         <strong>
-          PR Wave Planner: Grade {prWavePlan.grade} ({prWavePlan.planScore}%)
+          PR Wave Planner: advice score {prWavePlan.planScore}%
         </strong>
         <span>
-          {prWavePlan.totalFiles} file(s) -> {prWavePlan.totalWaves} wave(s) ({prWavePlan.independentWaveCount} parallel, {prWavePlan.stackedWaveCount} stacked · {prWavePlan.readyWaveCount}/{prWavePlan.totalWaves} ready)
+          {prWavePlan.totalFiles} file(s) -> {prWavePlan.totalWaves} wave(s) ({prWavePlan.independentWaveCount} parallel, {prWavePlan.stackedWaveCount} stacked · {prWavePlan.readyWaveCount}/{prWavePlan.totalWaves} clear)
         </span>
         <label class="batch-field pct-field">
           <span>Max/Wave</span>
@@ -1410,7 +1411,7 @@
       </div>
       <div class="batch-controls" data-testid="pr-wave-stack-summary">
         <span>
-          Stack Export: Grade {prWaveStackExport.grade} ({prWaveStackExport.exportScore}%) · {prWaveStackExport.executableWaveCount}/{prWaveStackExport.totalWaves} executable · {prWaveStackExport.unsignedTotalCount} unsigned · {prWaveStackExport.readyToExecute ? "Ready to run" : "Review blockers"}
+          Stack Export: advice score {prWaveStackExport.exportScore}% · {prWaveStackExport.executableWaveCount}/{prWaveStackExport.totalWaves} executable · {prWaveStackExport.unsignedTotalCount} unsigned · {prWaveStackExport.readyToExecute ? "Every file is signed" : "Review blockers"}
         </span>
       </div>
       <div class="batch-presets">
@@ -1420,7 +1421,7 @@
             <code>{wave.suggestedBranch}</code>
             <span>base <code>{wave.baseBranch}</code></span>
             <span>{wave.domains.join(", ")} · {wave.fileCount} file(s)</span>
-            <span>{wave.readyToOpen ? "Ready" : "Blocked"}</span>
+            <span>{wave.readyToOpen ? "Clear" : "Blocked"}</span>
             <button
               type="button"
               class="mini-auto-btn"
@@ -1760,7 +1761,7 @@
     <div class="readiness-box" aria-label="Pull request readiness and risk gate">
       <div class="readiness-head">
         <strong>
-          Readiness Gate: {readinessReport.verdict === "ready" ? "Ready" : readinessReport.verdict === "blocked" ? "Blocked" : "Needs Review"} ({readinessReport.score}%)
+          Readiness Gate: {prVerdictLabel(readinessReport.verdict)} ({readinessReport.score}%)
         </strong>
         <span class="risk-pill risk-{readinessReport.highestRisk}">
           Risk: {readinessReport.highestRisk} · {(readinessReport.totalBytes / 1024).toFixed(1)} KiB · {readinessReport.payloadFileCount} file{readinessReport.payloadFileCount === 1 ? "" : "s"}{readinessReport.historicalSnapshotCount > 0 ? ` (+${readinessReport.historicalSnapshotCount} v-snap)` : ""}
@@ -1836,7 +1837,7 @@
         <div class="remediation-box" data-testid="pr-release-prep-bar">
           <div class="readiness-head">
             <strong>
-              Release Prep {releasePrep.prepGrade} ({releasePrep.prepScore}%) ·
+              Release Prep {releasePrep.prepScore}% ·
               Bump Needed: {releasePrep.latchedNeedsBumpIds.length} ·
               Snapshots Needed: {releasePrep.latchedNeedsSnapshotIds.length} ·
               Pin Drift: {releasePrep.projectedDriftedPinCount}

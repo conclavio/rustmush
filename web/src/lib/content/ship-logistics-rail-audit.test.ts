@@ -229,7 +229,6 @@ describe("auditShipLogisticsRail & repairShipLogisticsRail", () => {
       expect(rep.totalErrors).toBe(0);
       expect(rep.totalWarnings).toBe(0);
       expect(rep.readinessScore).toBe(100);
-      expect(rep.grade).toBe("A");
       expect(rep.readyForFlight).toBe(true);
       expect(healShipFlightLogistics(doc, "inner_corridor").changed).toBe(false);
     }

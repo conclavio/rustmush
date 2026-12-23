@@ -403,8 +403,6 @@ export function repairStationPortBindings(
   return { doc: fixedCount > 0 ? (cloned as JsonValue) : doc, fixedCount };
 }
 
-export type StationPortAccessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface StationPortAccessReadinessReport {
   audit: StationPortBindingReport;
   matchedPort: boolean;
@@ -421,7 +419,6 @@ export interface StationPortAccessReadinessReport {
   sharedRoleRoomIds: string[];
   crossDeckDoorExitIds: string[];
   readinessScore: number;
-  readinessGrade: StationPortAccessGrade;
   needsOptimization: boolean;
 }
 
@@ -446,14 +443,6 @@ function cmpOrdinal(a: string, b: string): number {
 
 function round1(val: number): number {
   return Math.round(val * 10) / 10;
-}
-
-function gradeForAccessScore(score: number): StationPortAccessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function computeHopDistances(
@@ -508,7 +497,6 @@ export function analyzeStationPortAccessReadiness(
       sharedRoleRoomIds: [],
       crossDeckDoorExitIds: [],
       readinessScore: 100,
-      readinessGrade: "A",
       needsOptimization: false,
     };
   }
@@ -614,7 +602,6 @@ export function analyzeStationPortAccessReadiness(
   penalty += Math.min(12, crossDeckDoorExitIds.length * 6);
 
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const readinessGrade = gradeForAccessScore(readinessScore);
   const needsOptimization =
     audit.errorCount > 0 ||
     audit.warningCount > 0 ||
@@ -638,7 +625,6 @@ export function analyzeStationPortAccessReadiness(
     sharedRoleRoomIds,
     crossDeckDoorExitIds,
     readinessScore,
-    readinessGrade,
     needsOptimization,
   };
 }

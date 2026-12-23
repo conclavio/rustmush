@@ -854,7 +854,7 @@ namespace TacSim.UI
             LastUnitBindingAudit = TacSimLookStudioModel.AuditUnitBinding(_look, _catalog != null ? _catalog.Units : null);
             LastDollCoverageReport = TacSimLookStudioModel.AnalyzeDollCoverage(_look.Doll);
             LastCatalogLookCoverage = TacSimLookStudioModel.AuditCatalogLookCoverage(_catalog);
-            sb.AppendLine($"Visual Readiness: Grade {LastVisualReadiness.Grade} ({LastVisualReadiness.ReadinessScore}%) | Auto-fixable: {LastVisualReadiness.AutoFixableCount} | Readability: {LastSilhouetteAudit.ReadabilityScore}%  |  Unit Binding: {LastUnitBindingAudit.BindingScore}% ({LastUnitBindingAudit.CoveredSections.Count}/{LastUnitBindingAudit.CoveredSections.Count + LastUnitBindingAudit.MissingSections.Count} sections)  |  Doll Fill: {LastSilhouetteAudit.DollFillPct}% (Semantic Sym {LastDollCoverageReport.SemanticSymmetryPct}%)");
+            sb.AppendLine($"Look advice score {LastVisualReadiness.ReadinessScore}% | Auto-fixable: {LastVisualReadiness.AutoFixableCount} | Readability: {LastSilhouetteAudit.ReadabilityScore}%  |  Unit Binding: {LastUnitBindingAudit.BindingScore}% ({LastUnitBindingAudit.CoveredSections.Count}/{LastUnitBindingAudit.CoveredSections.Count + LastUnitBindingAudit.MissingSections.Count} sections)  |  Doll Fill: {LastSilhouetteAudit.DollFillPct}% (Semantic Sym {LastDollCoverageReport.SemanticSymmetryPct}%)");
             sb.AppendLine(LastCatalogLookCoverage.Summary);
             sb.AppendLine($"Units ({_look.Units.Count}): {string.Join(", ", _look.Units)}");
             if (_look.Doll != null)

@@ -1564,7 +1564,6 @@ namespace TacSim.Tests
                 view.Refresh(stationDoc, ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastEvacuationReport);
                 Assert.AreEqual(1, view.LastEvacuationReport.TrappedRoomIds.Count);
-                Assert.AreEqual("B", view.LastEvacuationReport.SafetyGrade);
 
                 string exitId = view.TriggerAddEmergencyBulkheadEscape();
                 Assert.IsFalse(string.IsNullOrEmpty(exitId));
@@ -1572,7 +1571,6 @@ namespace TacSim.Tests
                 view.Refresh(committed, ContentStudioCatalog.Empty());
                 Assert.AreEqual(0, view.LastEvacuationReport.TrappedRoomIds.Count);
                 Assert.AreEqual(100, view.LastEvacuationReport.SafetyScore);
-                Assert.AreEqual("A", view.LastEvacuationReport.SafetyGrade);
             }
             finally
             {
@@ -1774,7 +1772,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, view.LastArenaMatchFairness.SpawnDelta);
                 Assert.AreEqual(0, view.LastArenaMatchFairness.EntryAreaDeltaPct);
                 Assert.AreEqual(85, view.LastArenaMatchFairness.MatchFairnessScore);
-                Assert.AreEqual("B", view.LastArenaMatchFairness.FairnessGrade);
             }
             finally
             {

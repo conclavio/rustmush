@@ -143,7 +143,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EmptyStationBootstrapsTo100PercentGradeA()
+        public void EmptyStationBootstrapsTo100Percent()
         {
             var emptyDoc = TacSimStationTestGround.Give(JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""neighborhood.blank_outpost"", ""version"": 1, ""kind"": ""neighborhood"" },
@@ -155,7 +155,6 @@ namespace TacSim.Tests
 
             var before = TacSimStationReleaseGateModel.AnalyzeReleaseGate(emptyDoc, null);
             Assert.AreEqual(0, before.RoomCount);
-            Assert.AreEqual("F", before.Grade);
             Assert.AreEqual(0, before.ReadinessScore);
             Assert.IsFalse(before.ReadyForRelease);
 
@@ -214,7 +213,6 @@ namespace TacSim.Tests
                 var emptyPort = TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(
                     new System.Collections.Generic.List<TacSimStationReleaseGateModel.StudioStationPortfolioPackInput>(), null);
                 Assert.AreEqual(0, emptyPort.PortfolioScore);
-                Assert.AreEqual("F", emptyPort.Grade);
                 Assert.AreEqual(1, emptyPort.Findings.Count);
                 Assert.AreEqual("EMPTY_STATION_PORTFOLIO", emptyPort.Findings[0].Code);
             }

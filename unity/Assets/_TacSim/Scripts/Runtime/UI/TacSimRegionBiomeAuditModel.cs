@@ -39,19 +39,9 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioRegionBiomeFinding> Findings = new List<StudioRegionBiomeFinding>();
             public string NextPriorityAction = string.Empty;
-        }
-
-        private static string GradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         private static bool ContainsOrdinal(string[] arr, string val)
@@ -334,7 +324,6 @@ namespace TacSim.UI
             rep.ErrorCount = errs;
             rep.WarningCount = warns;
             rep.ReadinessScore = errs > 0 ? Math.Min(rawScore, 74) : rawScore;
-            rep.Grade = GradeForScore(rep.ReadinessScore);
             rep.ReadyForRelease = errs == 0 && rep.ReadinessScore >= 80;
             rep.NextPriorityAction = rep.Findings.Count > 0
                 ? rep.Findings[0].Message
@@ -375,7 +364,6 @@ namespace TacSim.UI
             public double TotalAreaKm2;
             public bool Has2350ThemeGuardrails;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -411,7 +399,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int AtlasScore;
-            public string Grade = "F";
             public readonly List<StudioRegionAtlasFinding> Findings = new List<StudioRegionAtlasFinding>();
             public string Summary = string.Empty;
             public string MarkdownReport = string.Empty;
@@ -583,7 +570,6 @@ namespace TacSim.UI
                         TotalAreaKm2 = readiness.TotalAreaKm2,
                         Has2350ThemeGuardrails = readiness.Has2350ThemeGuardrails,
                         ReadinessScore = readiness.ReadinessScore,
-                        Grade = readiness.Grade,
                         ReadyForRelease = readiness.ReadyForRelease,
                         ErrorCount = readiness.ErrorCount,
                         WarningCount = readiness.WarningCount,
@@ -807,7 +793,6 @@ namespace TacSim.UI
             rep.AtlasScore = rep.TotalPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
-            rep.Grade = GradeForScore(rep.AtlasScore);
 
             string totalAreaStr = FormatAreaKm2(rep.TotalAreaKm2);
             rep.Summary = $"Region Atlas advice {rep.AtlasScore}% · {rep.TotalPacks} pack(s) · {rep.DistinctBodies.Count} body(ies) · {rep.DistinctSurfaces.Count} surface(s) · {rep.TotalLocalities} locality(ies) · {totalAreaStr} km² · {rep.ErrorCount}e/{rep.WarningCount}w";

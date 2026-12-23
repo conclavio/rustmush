@@ -14,7 +14,7 @@ import {
 } from "./workspace-quality-rollup";
 
 describe("region-biome-audit", () => {
-  it("audits all 15 shipped atlas/region.*.json packs cleanly at Grade A 100%", () => {
+  it("audits all 15 shipped atlas/region.*.json packs cleanly at 100%", () => {
     const atlasDir = path.resolve(process.cwd(), "../crates/tacsim/content/atlas");
     const files = readdirSync(atlasDir)
       .filter((f) => f.startsWith("region.") && f.endsWith(".json"))
@@ -27,7 +27,6 @@ describe("region-biome-audit", () => {
       const rep = analyzeRegionBiomeReadiness(doc);
       expect(rep.errorCount, `${file} should have 0 errors`).toBe(0);
       expect(rep.warningCount, `${file} should have 0 warnings`).toBe(0);
-      expect(rep.grade, `${file} should be Grade A`).toBe("A");
       expect(rep.readinessScore, `${file} should score 100%`).toBe(100);
       expect(rep.readyForRelease, `${file} should be release ready`).toBe(true);
     }
@@ -61,7 +60,6 @@ describe("region-biome-audit", () => {
     };
 
     const before = analyzeRegionBiomeReadiness(broken);
-    expect(before.grade).toBe("F");
     expect(before.readyForRelease).toBe(false);
     expect(before.errorCount).toBe(7);
     expect(before.warningCount).toBe(2);
@@ -120,8 +118,8 @@ describe("region-biome-audit", () => {
     expect(prev.auditedCount).toBe(3);
     expect(prev.rollup.unsupportedFiles).toBe(0);
     expect(prev.rollup.rows.map((r) => r.domain).sort()).toEqual(["cast", "region", "station"]);
-    expect(prev.rollup.overallGrade).toBe("A");
-    expect(prev.crossPack.grade).toBe("A");
+    expect(prev.rollup.overallScore).toBeGreaterThanOrEqual(90);
+    expect(prev.crossPack.consistencyScore).toBe(100);
     expect(prev.clientAuditsClean).toBe(true);
 
     const brokenRegion: JsonValue = {
@@ -176,13 +174,12 @@ describe("region-biome-audit", () => {
       "NARROW_SURFACE_BIOME_VARIETY",
     ]);
     expect(atlas.atlasScore).toBe(82);
-    expect(atlas.grade).toBe("B");
     expect(atlas.markdownReport).toContain("## Region Biome Atlas & Celestial Body Coverage Matrix");
     expect(atlas.markdownReport).toContain("`ceres`");
     expect(atlas.markdownReport).toContain("atlas/region.kirkwood_depot.json");
   });
 
-  it("reports EMPTY_REGION_ATLAS Grade F (0%) when empty and filters out corridor lane packs", () => {
+  it("reports EMPTY_REGION_ATLAS with a score of 0% when empty and filters out corridor lane packs", () => {
     const corridorWithRegion: JsonValue = {
       manifest: { id: "tacsim.lane.test", kind: "rules_definition", version: 1, requires: [] },
       entries: {
@@ -194,7 +191,6 @@ describe("region-biome-audit", () => {
     const empty = auditCatalogRegionAtlas([{ packId: "corridor/test.json", doc: corridorWithRegion }]);
     expect(empty.totalPacks).toBe(0);
     expect(empty.atlasScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.errorCount).toBe(1);
     expect(empty.findings[0]?.code).toBe("EMPTY_REGION_ATLAS");
   });

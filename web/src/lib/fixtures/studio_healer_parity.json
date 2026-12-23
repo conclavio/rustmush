@@ -19,8 +19,7 @@
       "rootQuestCount": 1,
       "chainedQuestCount": 3,
       "errorCount": 11,
-      "campaignReadinessScore": 20,
-      "campaignReadinessGrade": "F"
+      "campaignReadinessScore": 20
     }
   },
   "charterContractReadinessAndHealer": {
@@ -43,7 +42,6 @@
       "healedFilesCount": 1,
       "totalActions": 5,
       "scoreAfter": 40,
-      "gradeAfter": "D",
       "healedIds": [
         "tacsim.relays.service"
       ],
@@ -55,7 +53,6 @@
       "totalErrorsAfter": 14,
       "totalWarningsAfter": 3,
       "overallScoreAfter": 40,
-      "overallGradeAfter": "D",
       "readyForReleaseAfter": false,
       "healed": true,
       "scoreBefore": 32
@@ -84,13 +81,11 @@
       "healedFilesCount": 0,
       "totalActions": 0,
       "scoreAfter": 42,
-      "gradeAfter": "D",
       "blockedFilesAfter": 2,
       "passingFilesAfter": 0,
       "totalErrorsAfter": 7,
       "totalWarningsAfter": 13,
       "overallScoreAfter": 42,
-      "overallGradeAfter": "D",
       "readyForReleaseAfter": false,
       "healed": false,
       "scoreBefore": 42
@@ -187,7 +182,6 @@
     "expectedMultiBatch": {
       "healedFilesCount": 0,
       "totalActions": 0,
-      "overallGradeAfter": "F",
       "overallScoreAfter": 26
     }
   },
@@ -247,7 +241,6 @@
         "tacsim.cast.vesta_hub"
       ],
       "afterScore": 72,
-      "afterGrade": "C",
       "afterVerdict": "blocked",
       "afterRegressedPackCount": 3,
       "summary": "Command Center fixed 1 file(s) (0 domain heal + 1 cross-pack sync): advice score 69% -> 72%."
@@ -549,8 +542,8 @@
           "rationale": "1 room(s) lack examine detail prose."
         }
       ],
-      "summary": "Backlog Grade F (14%) · 13 action(s) (2 critical, 10 wizard, 3 inspect) · ~91 min",
-      "markdownPlan": "## Studio Authoring Backlog Plan\n\n- **Coverage:** Grade F (14%)\n- **Actions:** 13 total (2 critical, 0 high, 8 medium, 3 low)\n- **Routes:** 0 auto-heal · 3 inspect · 10 wizard (~91 min)\n\n| Priority | Action | Target | Est. | Rationale |\n| :---: | :--- | :--- | :---: | :--- |\n| critical | Resolve region.test_belt | `region.test_belt` | 8m | Region pack contains no region entry. |\n| critical | Resolve tacsim.lane.ceres_phobos | `tacsim.lane.ceres_phobos` | 8m | Port ahuna_port references unknown neighborhood neighborhood.ahuna. |\n| medium | Author pixel Look for tacsim.unit.line_tank | wizard:look (tacsim.unit.line_tank) | 6m | Ground combat unit 'tacsim.unit.line_tank' has no bound pixel Look. |\n| medium | Add storefront bundle at ahuna_port | wizard:storefront (ahuna_port) | 6m | Port 'ahuna_port' has 0 active trade vendors. |\n| medium | Create starter Quest Pack | wizard:quest (station_onboarding) | 8m | No quest packs exist in the catalog yet. |\n| medium | Author Assault Walker (assault_biped) | wizard:unit (assault_biped) | 7m | Campaign fleet roster is missing the Assault Walker role. |\n| medium | Author Bulk Freighter (bulk_hauler) | wizard:unit (bulk_hauler) | 7m | Campaign fleet roster is missing the Bulk Freighter role. |\n| medium | Author Orbital Escort (corvette) | wizard:unit (corvette) | 7m | Campaign fleet roster is missing the Orbital Escort role. |\n| medium | Author Autonomous Drone (drone) | wizard:unit (drone) | 7m | Campaign fleet roster is missing the Autonomous Drone role. |\n| medium | Author Light Recon (scout_recon) | wizard:unit (scout_recon) | 7m | Campaign fleet roster is missing the Light Recon role. |\n| low | Create Tactical Arena map | wizard:arena (crossroads_skirmish) | 8m | No tactical arena packs exist in the catalog yet. |\n| low | Create Frontier Raider encounter table | wizard:encounter (frontier_skirmish) | 8m | No frontier raider encounter packs exist in the catalog yet. |\n| low | Enrich room details in neighborhood.ceres_freeport | `neighborhood.ceres_freeport` | 4m | 1 room(s) lack examine detail prose. |"
+      "summary": "Backlog: advice score 14% · 13 action(s) (2 critical, 10 wizard, 3 inspect) · ~91 min",
+      "markdownPlan": "## Studio Authoring Backlog Plan\n\n- **Coverage advice score:** 14%\n- **Actions:** 13 total (2 critical, 0 high, 8 medium, 3 low)\n- **Routes:** 0 auto-heal · 3 inspect · 10 wizard (~91 min)\n\n| Priority | Action | Target | Est. | Rationale |\n| :---: | :--- | :--- | :---: | :--- |\n| critical | Resolve region.test_belt | `region.test_belt` | 8m | Region pack contains no region entry. |\n| critical | Resolve tacsim.lane.ceres_phobos | `tacsim.lane.ceres_phobos` | 8m | Port ahuna_port references unknown neighborhood neighborhood.ahuna. |\n| medium | Author pixel Look for tacsim.unit.line_tank | wizard:look (tacsim.unit.line_tank) | 6m | Ground combat unit 'tacsim.unit.line_tank' has no bound pixel Look. |\n| medium | Add storefront bundle at ahuna_port | wizard:storefront (ahuna_port) | 6m | Port 'ahuna_port' has 0 active trade vendors. |\n| medium | Create starter Quest Pack | wizard:quest (station_onboarding) | 8m | No quest packs exist in the catalog yet. |\n| medium | Author Assault Walker (assault_biped) | wizard:unit (assault_biped) | 7m | Campaign fleet roster is missing the Assault Walker role. |\n| medium | Author Bulk Freighter (bulk_hauler) | wizard:unit (bulk_hauler) | 7m | Campaign fleet roster is missing the Bulk Freighter role. |\n| medium | Author Orbital Escort (corvette) | wizard:unit (corvette) | 7m | Campaign fleet roster is missing the Orbital Escort role. |\n| medium | Author Autonomous Drone (drone) | wizard:unit (drone) | 7m | Campaign fleet roster is missing the Autonomous Drone role. |\n| medium | Author Light Recon (scout_recon) | wizard:unit (scout_recon) | 7m | Campaign fleet roster is missing the Light Recon role. |\n| low | Create Tactical Arena map | wizard:arena (crossroads_skirmish) | 8m | No tactical arena packs exist in the catalog yet. |\n| low | Create Frontier Raider encounter table | wizard:encounter (frontier_skirmish) | 8m | No frontier raider encounter packs exist in the catalog yet. |\n| low | Enrich room details in neighborhood.ceres_freeport | `neighborhood.ceres_freeport` | 4m | 1 room(s) lack examine detail prose. |"
     }
   },
   "variantFamilyBatchCloner": {
@@ -558,7 +551,6 @@
       "totalFixesApplied": "(removed)",
       "lowestIntegrityScore": 92,
       "averageIntegrityScore": 92,
-      "batchGrade": "(removed)",
       "summary": "Variant family: 2/2 with a free id · 0 duplicate(s) · advice score 92% min / 92% avg",
       "markdownSummary": "### Variant Family Clone Batch (2/2 with a free id)\n- **Source**: `region.old_crater` (`atlas/region.old_crater.json`)\n- **Advice score**: 92% min / 92% avg · **Duplicates**: 0\n\n| Slug | Target pack | Path | Advice score | Ids renamed | Status |\n| :--- | :--- | :--- | :---: | :---: | :---: |\n| `juno_crater` | `region.juno_crater` | `atlas/region.juno_crater.json` | 92% | 1 | free |\n| `pallas_basin` | `region.pallas_basin` | `atlas/region.pallas_basin.json` | 92% | 1 | free |",
       "variants": [
@@ -596,7 +588,6 @@
       "totalFixesApplied": "(removed)",
       "lowestIntegrityScore": 52,
       "averageIntegrityScore": 65,
-      "batchGrade": "(removed)",
       "summary": "Variant family: 1/3 with a free id · 1 duplicate(s) · advice score 52% min / 65% avg",
       "markdownSummary": "### Variant Family Clone Batch (1/3 with a free id)\n- **Source**: `region.old_crater` (`atlas/region.old_crater.json`)\n- **Advice score**: 52% min / 65% avg · **Duplicates**: 1\n\n| Slug | Target pack | Path | Advice score | Ids renamed | Status |\n| :--- | :--- | :--- | :---: | :---: | :---: |\n| `juno_crater` | `region.juno_crater` | `atlas/region.juno_crater.json` | 92% | 1 | free |\n| `juno_crater` | `region.juno_crater` | `atlas/region.juno_crater.json` | 52% | 1 | duplicate |\n| `vesta_ridge` | `region.vesta_ridge` | `atlas/region.vesta_ridge.json` | 52% | 1 | taken |",
       "variants": [
@@ -761,14 +752,12 @@
       "averageDomainScore": 90,
       "lowestDomainScore": 41,
       "executiveScore": 75,
-      "grade": "B",
       "domains": [
         {
           "domainId": "economy_supply",
           "label": "Economy & Supply Network",
           "packCount": 4,
           "score": 41,
-          "grade": "D",
           "errorCount": 3,
           "warningCount": 1,
           "status": "blocked",
@@ -779,29 +768,26 @@
           "label": "Relay & Hardware Ecosystem",
           "packCount": 5,
           "score": 59,
-          "grade": "D",
           "errorCount": 1,
           "warningCount": 5,
           "status": "blocked",
-          "summary": "Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w"
+          "summary": "Relay & Hardware Matrix: advice score 59% · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w"
         },
         {
           "domainId": "field_ops",
           "label": "Surface Mining & Field-Ops Suite",
           "packCount": 6,
           "score": 84,
-          "grade": "B",
           "errorCount": 1,
           "warningCount": 0,
           "status": "blocked",
-          "summary": "Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w"
+          "summary": "Field-Ops Suite Matrix: advice score 84% · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w"
         },
         {
           "domainId": "stations_casts",
           "label": "Stations & Cast Portfolio",
           "packCount": 9,
           "score": 85,
-          "grade": "B",
           "errorCount": 1,
           "warningCount": 0,
           "status": "blocked",
@@ -812,7 +798,6 @@
           "label": "Quest Campaign & Port Coverage",
           "packCount": 3,
           "score": 82,
-          "grade": "B",
           "errorCount": 0,
           "warningCount": 3,
           "status": "warn",
@@ -823,7 +808,6 @@
           "label": "Charter & Corridor Portfolio",
           "packCount": 4,
           "score": 95,
-          "grade": "A",
           "errorCount": 0,
           "warningCount": 1,
           "status": "warn",
@@ -834,18 +818,16 @@
           "label": "Tactical Arena Playlist",
           "packCount": 3,
           "score": 100,
-          "grade": "A",
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
-          "summary": "Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w"
+          "summary": "Arena Suite: advice score 100% · 3 map(s) · 3/3 clear · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w"
         },
         {
           "domainId": "encounters_proving",
           "label": "Encounters & Proving Suite",
           "packCount": 3,
           "score": 100,
-          "grade": "A",
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
@@ -856,29 +838,26 @@
           "label": "Ground Support & Power Suite",
           "packCount": 7,
           "score": 100,
-          "grade": "A",
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
-          "summary": "Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w"
+          "summary": "Ground Support Matrix: advice score 100% · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w"
         },
         {
           "domainId": "ground_weapons",
           "label": "Ground Weapons Arsenal",
           "packCount": 5,
           "score": 100,
-          "grade": "A",
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
-          "summary": "Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w"
+          "summary": "Weapon Arsenal: advice score 100% · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w"
         },
         {
           "domainId": "mind_doctrines",
           "label": "Mind Doctrines & ABI Fleet",
           "packCount": 3,
           "score": 100,
-          "grade": "A",
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
@@ -889,7 +868,6 @@
           "label": "Region & Biome Atlas",
           "packCount": 3,
           "score": 100,
-          "grade": "A",
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
@@ -900,33 +878,30 @@
           "label": "Sensor & EW Suite",
           "packCount": 4,
           "score": 100,
-          "grade": "A",
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
-          "summary": "Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w"
+          "summary": "Sensor EW Suite: advice score 100% · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w"
         },
         {
           "domainId": "space_ordnance",
           "label": "Space Ordnance & Fits",
           "packCount": 2,
           "score": 100,
-          "grade": "A",
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
-          "summary": "Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w"
+          "summary": "Space Ordnance Matrix: advice score 100% · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w"
         },
         {
           "domainId": "unit_fleet",
           "label": "Unit Fleet Matrix",
           "packCount": 6,
           "score": 100,
-          "grade": "A",
           "errorCount": 0,
           "warningCount": 0,
           "status": "ready",
-          "summary": "Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w"
+          "summary": "Unit Fleet Matrix: advice score 100% · 6/6 clear (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w"
         }
       ],
       "topBlockers": [
@@ -960,7 +935,7 @@
           "severity": "error",
           "code": "RESOURCE_TABLE_NOT_READY",
           "targetId": "resources.json",
-          "message": "Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w)."
+          "message": "Resource table 'resources.json' needs work (advice score 28%, 0e/12w)."
         },
         {
           "domainId": "relay_hardware",
@@ -968,7 +943,7 @@
           "severity": "error",
           "code": "HARDWARE_PACK_NOT_READY",
           "targetId": "hardware/governed_hardware.json",
-          "message": "Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w)."
+          "message": "Governed hardware pack 'hardware/governed_hardware.json' needs work (advice score 28%, 6e/0w)."
         },
         {
           "domainId": "stations_casts",
@@ -1062,7 +1037,7 @@
           "targetId": "resources.json",
           "code": "RESOURCE_TABLE_NOT_READY",
           "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources.json': Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w)."
+          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources.json': Resource table 'resources.json' needs work (advice score 28%, 0e/12w)."
         },
         {
           "priority": "critical",
@@ -1071,7 +1046,7 @@
           "targetId": "hardware/governed_hardware.json",
           "code": "HARDWARE_PACK_NOT_READY",
           "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_PACK_NOT_READY on 'hardware/governed_hardware.json': Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w)."
+          "recommendedStep": "Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_PACK_NOT_READY on 'hardware/governed_hardware.json': Governed hardware pack 'hardware/governed_hardware.json' needs work (advice score 28%, 6e/0w)."
         },
         {
           "priority": "critical",
@@ -1167,15 +1142,15 @@
       "autoHealableActionCount": 0,
       "manualActionCount": 15,
       "summary": "Executive Catalog Matrix: advice score 75% (Needs work) — 15/15 domains (9 clear, 2 warn, 4 need work · 6e/10w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** Needs work (advice score 75%). The server's check decides.\n- **Domains Evaluated:** 15/15 (9 clear, 2 warn, 4 need work) across 69 staged pack(s)\n- **Cross-Pack Findings:** 6 error(s), 10 warning(s)\n- **Score Profile:** average 90%, lowest 41%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Economy & Supply Network | 4 | 41% | Needs work | 3e/1w | Economy network: advice score 41% · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Relay & Hardware Ecosystem | 5 | 59% | Needs work | 1e/5w | Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | Needs work | 1e/0w | Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Stations & Cast Portfolio | 9 | 85% | Needs work | 1e/0w | Station portfolio: advice score 85% · 4/4 stations clear (10 rooms, 1/1 hubs) · 2/8 cast placed (6 not checked) · 1e/0w |\n| Quest Campaign & Port Coverage | 3 | 82% | Warn | 0e/3w | Open and staged packs only. Quest suite advice score 82% · 3 pack(s) · 3 quest(s) · 0/0 ports (100%) · 1/4 pillars · depth 1 · 0e/3w |\n| Charter & Corridor Portfolio | 4 | 95% | Warn | 0e/1w | Charter portfolio: advice score 95% · 4/4 packs without errors (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Tactical Arena Playlist | 3 | 100% | Clear | 0e/0w | Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Encounters & Proving Suite | 3 | 100% | Clear | 0e/0w | Encounter portfolio advice score 100% · 3 pack(s) · 3/3 with no fault found · 3/3 pillars · 2 raider(s) · 3 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w |\n| Ground Support & Power Suite | 7 | 100% | Clear | 0e/0w | Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | Clear | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Mind Doctrines & ABI Fleet | 3 | 100% | Clear | 0e/0w | Mind fleet advice score 100% · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 100% · 0e/0w |\n| Region & Biome Atlas | 3 | 100% | Clear | 0e/0w | Region Atlas advice 100% · 3 pack(s) · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | Clear | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | Clear | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | Clear | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[warning] `charter_corridor` / `MISSING_CREW_DUTY_COVERAGE` (`technician`):** Crew roster has zero active 'technician' duty offers across the portfolio.\n- **[warning] `economy_supply` / `SINGLE_SOURCE_CHOKEPOINT` (`structural_alloys`):** Intermediate 'structural_alloys' feeds multiple downstream recipes via a single producer.\n- **[warning] `quest_campaign` / `MISSING_ACTIVITY_PILLAR` (`field_industry`):** Activity pillar 'field_industry' has zero quest objectives across the suite.\n- **[warning] `quest_campaign` / `MISSING_ACTIVITY_PILLAR` (`survey`):** Activity pillar 'survey' has zero quest objectives across the suite.\n- **[warning] `quest_campaign` / `MISSING_ACTIVITY_PILLAR` (`trade`):** Activity pillar 'trade' has zero quest objectives across the suite.\n- **[warning] `relay_hardware` / `HARDWARE_FEEDSTOCK_UNKNOWN_GOOD` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' references 6 unknown die-chain feedstock good(s).\n\n### Prioritized Remediation Plan (15 action(s): 0 for Heal All, 15 manual)\n\n- **[critical · manual] `economy_supply` (`instrument_boards`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'instrument_boards': Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_blank`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_blank': Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_pair`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_pair': Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[critical · manual] `field_ops` (`resources.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources.json': Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[critical · manual] `relay_hardware` (`hardware/governed_hardware.json`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_PACK_NOT_READY on 'hardware/governed_hardware.json': Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID).\n- **[medium · manual] `charter_corridor` (`technician`):** Author or stage missing Charter & Corridor Portfolio coverage for 'technician' (MISSING_CREW_DUTY_COVERAGE).\n- **[high · manual] `economy_supply` (`structural_alloys`):** Resolve cross-pack Economy & Supply Network finding SINGLE_SOURCE_CHOKEPOINT on 'structural_alloys': Intermediate 'structural_alloys' feeds multiple downstream recipes via a single producer.\n- **[medium · manual] `quest_campaign` (`field_industry`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'field_industry' (MISSING_ACTIVITY_PILLAR).\n- **[medium · manual] `quest_campaign` (`survey`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'survey' (MISSING_ACTIVITY_PILLAR).\n- **[medium · manual] `quest_campaign` (`trade`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'trade' (MISSING_ACTIVITY_PILLAR).\n- **[high · manual] `relay_hardware` (`hardware/governed_hardware.json`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'hardware/governed_hardware.json': Governed hardware pack 'hardware/governed_hardware.json' references 6 unknown die-chain feedstock good(s).\n- **[high · manual] `relay_hardware` (`relays/manufacture-v1.json:instrument_boards`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'relays/manufacture-v1.json:instrument_boards': Relay manufacture recipe 'private_pair' (relays/manufacture-v1.json) references unknown feedstock commodity 'instrument_boards'.\n- **[high · manual] `relay_hardware` (`relays/manufacture-v1.json:relay_blank`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'relays/manufacture-v1.json:relay_blank': Relay manufacture recipe 'private_pair' (relays/manufacture-v1.json) references unknown feedstock commodity 'relay_blank'.\n- **[high · manual] `relay_hardware` (`malapert`):** Resolve cross-pack Relay & Hardware Ecosystem finding RELAY_NETWORK_SPOF on 'malapert': Relay pack 'relays/luna_ceres.json' has single-point-of-failure hub 'malapert' (failover resilience 0%)."
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** Needs work (advice score 75%). The server's check decides.\n- **Domains Evaluated:** 15/15 (9 clear, 2 warn, 4 need work) across 69 staged pack(s)\n- **Cross-Pack Findings:** 6 error(s), 10 warning(s)\n- **Score Profile:** average 90%, lowest 41%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Economy & Supply Network | 4 | 41% | Needs work | 3e/1w | Economy network: advice score 41% · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Relay & Hardware Ecosystem | 5 | 59% | Needs work | 1e/5w | Relay & Hardware Matrix: advice score 59% · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | Needs work | 1e/0w | Field-Ops Suite Matrix: advice score 84% · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Stations & Cast Portfolio | 9 | 85% | Needs work | 1e/0w | Station portfolio: advice score 85% · 4/4 stations clear (10 rooms, 1/1 hubs) · 2/8 cast placed (6 not checked) · 1e/0w |\n| Quest Campaign & Port Coverage | 3 | 82% | Warn | 0e/3w | Open and staged packs only. Quest suite advice score 82% · 3 pack(s) · 3 quest(s) · 0/0 ports (100%) · 1/4 pillars · depth 1 · 0e/3w |\n| Charter & Corridor Portfolio | 4 | 95% | Warn | 0e/1w | Charter portfolio: advice score 95% · 4/4 packs without errors (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Tactical Arena Playlist | 3 | 100% | Clear | 0e/0w | Arena Suite: advice score 100% · 3 map(s) · 3/3 clear · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Encounters & Proving Suite | 3 | 100% | Clear | 0e/0w | Encounter portfolio advice score 100% · 3 pack(s) · 3/3 with no fault found · 3/3 pillars · 2 raider(s) · 3 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w |\n| Ground Support & Power Suite | 7 | 100% | Clear | 0e/0w | Ground Support Matrix: advice score 100% · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | Clear | 0e/0w | Weapon Arsenal: advice score 100% · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Mind Doctrines & ABI Fleet | 3 | 100% | Clear | 0e/0w | Mind fleet advice score 100% · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 100% · 0e/0w |\n| Region & Biome Atlas | 3 | 100% | Clear | 0e/0w | Region Atlas advice 100% · 3 pack(s) · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | Clear | 0e/0w | Sensor EW Suite: advice score 100% · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | Clear | 0e/0w | Space Ordnance Matrix: advice score 100% · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | Clear | 0e/0w | Unit Fleet Matrix: advice score 100% · 6/6 clear (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' needs work (advice score 28%, 0e/12w).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' needs work (advice score 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[warning] `charter_corridor` / `MISSING_CREW_DUTY_COVERAGE` (`technician`):** Crew roster has zero active 'technician' duty offers across the portfolio.\n- **[warning] `economy_supply` / `SINGLE_SOURCE_CHOKEPOINT` (`structural_alloys`):** Intermediate 'structural_alloys' feeds multiple downstream recipes via a single producer.\n- **[warning] `quest_campaign` / `MISSING_ACTIVITY_PILLAR` (`field_industry`):** Activity pillar 'field_industry' has zero quest objectives across the suite.\n- **[warning] `quest_campaign` / `MISSING_ACTIVITY_PILLAR` (`survey`):** Activity pillar 'survey' has zero quest objectives across the suite.\n- **[warning] `quest_campaign` / `MISSING_ACTIVITY_PILLAR` (`trade`):** Activity pillar 'trade' has zero quest objectives across the suite.\n- **[warning] `relay_hardware` / `HARDWARE_FEEDSTOCK_UNKNOWN_GOOD` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' references 6 unknown die-chain feedstock good(s).\n\n### Prioritized Remediation Plan (15 action(s): 0 for Heal All, 15 manual)\n\n- **[critical · manual] `economy_supply` (`instrument_boards`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'instrument_boards': Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_blank`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_blank': Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_pair`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_pair': Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[critical · manual] `field_ops` (`resources.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources.json': Resource table 'resources.json' needs work (advice score 28%, 0e/12w).\n- **[critical · manual] `relay_hardware` (`hardware/governed_hardware.json`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_PACK_NOT_READY on 'hardware/governed_hardware.json': Governed hardware pack 'hardware/governed_hardware.json' needs work (advice score 28%, 6e/0w).\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID).\n- **[medium · manual] `charter_corridor` (`technician`):** Author or stage missing Charter & Corridor Portfolio coverage for 'technician' (MISSING_CREW_DUTY_COVERAGE).\n- **[high · manual] `economy_supply` (`structural_alloys`):** Resolve cross-pack Economy & Supply Network finding SINGLE_SOURCE_CHOKEPOINT on 'structural_alloys': Intermediate 'structural_alloys' feeds multiple downstream recipes via a single producer.\n- **[medium · manual] `quest_campaign` (`field_industry`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'field_industry' (MISSING_ACTIVITY_PILLAR).\n- **[medium · manual] `quest_campaign` (`survey`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'survey' (MISSING_ACTIVITY_PILLAR).\n- **[medium · manual] `quest_campaign` (`trade`):** Author or stage missing Quest Campaign & Port Coverage coverage for 'trade' (MISSING_ACTIVITY_PILLAR).\n- **[high · manual] `relay_hardware` (`hardware/governed_hardware.json`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'hardware/governed_hardware.json': Governed hardware pack 'hardware/governed_hardware.json' references 6 unknown die-chain feedstock good(s).\n- **[high · manual] `relay_hardware` (`relays/manufacture-v1.json:instrument_boards`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'relays/manufacture-v1.json:instrument_boards': Relay manufacture recipe 'private_pair' (relays/manufacture-v1.json) references unknown feedstock commodity 'instrument_boards'.\n- **[high · manual] `relay_hardware` (`relays/manufacture-v1.json:relay_blank`):** Resolve cross-pack Relay & Hardware Ecosystem finding HARDWARE_FEEDSTOCK_UNKNOWN_GOOD on 'relays/manufacture-v1.json:relay_blank': Relay manufacture recipe 'private_pair' (relays/manufacture-v1.json) references unknown feedstock commodity 'relay_blank'.\n- **[high · manual] `relay_hardware` (`malapert`):** Resolve cross-pack Relay & Hardware Ecosystem finding RELAY_NETWORK_SPOF on 'malapert': Relay pack 'relays/luna_ceres.json' has single-point-of-failure hub 'malapert' (failover resilience 0%)."
     },
     "expectedCleanReady": {
       "summary": "Executive Catalog Matrix: advice score 100% (No findings) — 4/15 domains (4 clear, 0 warn, 0 need work · 0e/0w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** No findings (advice score 100%). The server's check decides.\n- **Domains Evaluated:** 4/15 (4 clear, 0 warn, 0 need work) across 15 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 0 warning(s)\n- **Score Profile:** average 100%, lowest 100%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Tactical Arena Playlist | 3 | 100% | Clear | 0e/0w | Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | Clear | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | Clear | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | Clear | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |"
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** No findings (advice score 100%). The server's check decides.\n- **Domains Evaluated:** 4/15 (4 clear, 0 warn, 0 need work) across 15 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 0 warning(s)\n- **Score Profile:** average 100%, lowest 100%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Tactical Arena Playlist | 3 | 100% | Clear | 0e/0w | Arena Suite: advice score 100% · 3 map(s) · 3/3 clear · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | Clear | 0e/0w | Sensor EW Suite: advice score 100% · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | Clear | 0e/0w | Space Ordnance Matrix: advice score 100% · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | Clear | 0e/0w | Unit Fleet Matrix: advice score 100% · 6/6 clear (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |"
     },
     "expectedConditional": {
       "summary": "Executive Catalog Matrix: advice score 92% (Warnings) — 2/15 domains (1 clear, 1 warn, 0 need work · 0e/2w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** Warnings (advice score 92%). The server's check decides.\n- **Domains Evaluated:** 2/15 (1 clear, 1 warn, 0 need work) across 6 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 2 warning(s)\n- **Score Profile:** average 94%, lowest 88%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Sensor & EW Suite | 1 | 88% | Warn | 0e/2w | Sensor EW Suite Grade B (88%) · 1 entry(s) in 1 pack(s) · 1 sight / 0 jammer / 0 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/2w |\n| Ground Weapons Arsenal | 5 | 100% | Clear | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 2)\n\n- **[warning] `sensor_ew` / `MISSING_EW_ROLE` (`filter`):** Sensor suite has zero 'filter' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.\n- **[warning] `sensor_ew` / `MISSING_EW_ROLE` (`jammer`):** Sensor suite has zero 'jammer' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.\n\n### Prioritized Remediation Plan (2 action(s): 0 for Heal All, 2 manual)\n\n- **[medium · manual] `sensor_ew` (`filter`):** Author or stage missing Sensor & EW Suite coverage for 'filter' (MISSING_EW_ROLE).\n- **[medium · manual] `sensor_ew` (`jammer`):** Author or stage missing Sensor & EW Suite coverage for 'jammer' (MISSING_EW_ROLE)."
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** Warnings (advice score 92%). The server's check decides.\n- **Domains Evaluated:** 2/15 (1 clear, 1 warn, 0 need work) across 6 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 2 warning(s)\n- **Score Profile:** average 94%, lowest 88%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Sensor & EW Suite | 1 | 88% | Warn | 0e/2w | Sensor EW Suite: advice score 88% · 1 entry(s) in 1 pack(s) · 1 sight / 0 jammer / 0 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/2w |\n| Ground Weapons Arsenal | 5 | 100% | Clear | 0e/0w | Weapon Arsenal: advice score 100% · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 2)\n\n- **[warning] `sensor_ew` / `MISSING_EW_ROLE` (`filter`):** Sensor suite has zero 'filter' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.\n- **[warning] `sensor_ew` / `MISSING_EW_ROLE` (`jammer`):** Sensor suite has zero 'jammer' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.\n\n### Prioritized Remediation Plan (2 action(s): 0 for Heal All, 2 manual)\n\n- **[medium · manual] `sensor_ew` (`filter`):** Author or stage missing Sensor & EW Suite coverage for 'filter' (MISSING_EW_ROLE).\n- **[medium · manual] `sensor_ew` (`jammer`):** Author or stage missing Sensor & EW Suite coverage for 'jammer' (MISSING_EW_ROLE)."
     },
     "expectedMixedBlocked": {
       "remediationPlan": [
@@ -1186,7 +1161,7 @@
           "targetId": "industry/bad_cabs.json",
           "code": "CAB_TEMPLATES_NOT_READY",
           "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding CAB_TEMPLATES_NOT_READY on 'industry/bad_cabs.json': Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w)."
+          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding CAB_TEMPLATES_NOT_READY on 'industry/bad_cabs.json': Cab templates pack 'industry/bad_cabs.json' needs work (advice score 64%, 1e/1w)."
         },
         {
           "priority": "critical",
@@ -1204,7 +1179,7 @@
           "targetId": "tools/tiny_battery.json",
           "code": "MINING_TOOL_NOT_READY",
           "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding MINING_TOOL_NOT_READY on 'tools/tiny_battery.json': Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w)."
+          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding MINING_TOOL_NOT_READY on 'tools/tiny_battery.json': Mining tool pack 'tools/tiny_battery.json' needs work (advice score 82%, 1e/0w)."
         },
         {
           "priority": "critical",
@@ -1213,7 +1188,7 @@
           "targetId": "resources_broken.json",
           "code": "RESOURCE_TABLE_NOT_READY",
           "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources_broken.json': Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w)."
+          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources_broken.json': Resource table 'resources_broken.json' needs work (advice score 64%, 2e/1w)."
         },
         {
           "priority": "critical",
@@ -1231,7 +1206,7 @@
           "targetId": "market/bad_tariff.json",
           "code": "WORKSHOP_TARIFF_NOT_READY",
           "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding WORKSHOP_TARIFF_NOT_READY on 'market/bad_tariff.json': Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w)."
+          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding WORKSHOP_TARIFF_NOT_READY on 'market/bad_tariff.json': Workshop tariff 'market/bad_tariff.json' needs work (advice score 70%, 1e/0w)."
         },
         {
           "priority": "critical",
@@ -1249,7 +1224,7 @@
           "targetId": "weapons/beam_hot_a.json",
           "code": "WEAPON_PACK_NOT_READY",
           "autoHealable": false,
-          "recommendedStep": "Resolve cross-pack Ground Weapons Arsenal finding WEAPON_PACK_NOT_READY on 'weapons/beam_hot_a.json': Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w)."
+          "recommendedStep": "Resolve cross-pack Ground Weapons Arsenal finding WEAPON_PACK_NOT_READY on 'weapons/beam_hot_a.json': Weapon pack 'weapons/beam_hot_a.json' needs work (advice score 62%, 2e/0w)."
         },
         {
           "priority": "critical",
@@ -1316,7 +1291,7 @@
         }
       ],
       "summary": "Executive Catalog Matrix: advice score 8% (Needs work) — 3/15 domains (0 clear, 0 warn, 3 need work · 13e/11w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** Needs work (advice score 8%). The server's check decides.\n- **Domains Evaluated:** 3/15 (0 clear, 0 warn, 3 need work) across 10 staged pack(s)\n- **Cross-Pack Findings:** 13 error(s), 11 warning(s)\n- **Score Profile:** average 11%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Surface Mining & Field-Ops Suite | 5 | 0% | Needs work | 6e/1w | Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w |\n| Mind Doctrines & ABI Fleet | 2 | 0% | Needs work | 5e/5w | Mind fleet advice score 0% · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w |\n| Ground Weapons Arsenal | 2 | 34% | Needs work | 2e/5w | Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `field_ops` / `CAB_TEMPLATES_NOT_READY` (`industry/bad_cabs.json`):** Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[error] `field_ops` / `DUPLICATE_MINING_TOOL_ID` (`tacsim.tool.dup_cell`):** Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json.\n- **[error] `field_ops` / `MINING_TOOL_NOT_READY` (`tools/tiny_battery.json`):** Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources_broken.json`):** Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[error] `field_ops` / `TOOL_BATTERY_ENERGY_INCOMPATIBLE` (`tools/heavy_drill.json`):** Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[error] `field_ops` / `WORKSHOP_TARIFF_NOT_READY` (`market/bad_tariff.json`):** Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[error] `ground_weapons` / `DUPLICATE_WEAPON_ID` (`tacsim.weapon.hot_beam`):** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[error] `ground_weapons` / `WEAPON_PACK_NOT_READY` (`weapons/beam_hot_a.json`):** Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[error] `mind_doctrines` / `ABI_VERSION_DRIFT` (`legacy_alpha`):** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[error] `mind_doctrines` / `CLASS_MISMATCH_IN_BUNDLE` (`legacy_alpha`):** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`broken_beta`):** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`legacy_alpha`):** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n\n### Prioritized Remediation Plan (15 action(s): 0 for Heal All, 15 manual)\n\n- **[critical · manual] `field_ops` (`industry/bad_cabs.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding CAB_TEMPLATES_NOT_READY on 'industry/bad_cabs.json': Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[critical · manual] `field_ops` (`tacsim.tool.dup_cell`):** Deduplicate conflicting ID 'tacsim.tool.dup_cell' across staged Surface Mining & Field-Ops Suite packs (DUPLICATE_MINING_TOOL_ID).\n- **[critical · manual] `field_ops` (`tools/tiny_battery.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding MINING_TOOL_NOT_READY on 'tools/tiny_battery.json': Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[critical · manual] `field_ops` (`resources_broken.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources_broken.json': Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[critical · manual] `field_ops` (`tools/heavy_drill.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding TOOL_BATTERY_ENERGY_INCOMPATIBLE on 'tools/heavy_drill.json': Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[critical · manual] `field_ops` (`market/bad_tariff.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding WORKSHOP_TARIFF_NOT_READY on 'market/bad_tariff.json': Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[critical · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_ID).\n- **[critical · manual] `ground_weapons` (`weapons/beam_hot_a.json`):** Resolve cross-pack Ground Weapons Arsenal finding WEAPON_PACK_NOT_READY on 'weapons/beam_hot_a.json': Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding ABI_VERSION_DRIFT on 'legacy_alpha': Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding CLASS_MISMATCH_IN_BUNDLE on 'legacy_alpha': Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'broken_beta': Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'legacy_alpha': Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Deduplicate conflicting ID 'broken_beta' across staged Mind Doctrines & ABI Fleet packs (DUPLICATE_CONTENT_ID).\n- **[high · manual] `field_ops` (`scanner`):** Author or stage missing Surface Mining & Field-Ops Suite coverage for 'scanner' (MISSING_MINING_TOOL_ROLE).\n- **[high · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_LABEL).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Advice:** Needs work (advice score 8%). The server's check decides.\n- **Domains Evaluated:** 3/15 (0 clear, 0 warn, 3 need work) across 10 staged pack(s)\n- **Cross-Pack Findings:** 13 error(s), 11 warning(s)\n- **Score Profile:** average 11%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Advice score | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- |\n| Surface Mining & Field-Ops Suite | 5 | 0% | Needs work | 6e/1w | Field-Ops Suite Matrix: advice score 0% · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w |\n| Mind Doctrines & ABI Fleet | 2 | 0% | Needs work | 5e/5w | Mind fleet advice score 0% · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w |\n| Ground Weapons Arsenal | 2 | 34% | Needs work | 2e/5w | Weapon Arsenal: advice score 34% · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `field_ops` / `CAB_TEMPLATES_NOT_READY` (`industry/bad_cabs.json`):** Cab templates pack 'industry/bad_cabs.json' needs work (advice score 64%, 1e/1w).\n- **[error] `field_ops` / `DUPLICATE_MINING_TOOL_ID` (`tacsim.tool.dup_cell`):** Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json.\n- **[error] `field_ops` / `MINING_TOOL_NOT_READY` (`tools/tiny_battery.json`):** Mining tool pack 'tools/tiny_battery.json' needs work (advice score 82%, 1e/0w).\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources_broken.json`):** Resource table 'resources_broken.json' needs work (advice score 64%, 2e/1w).\n- **[error] `field_ops` / `TOOL_BATTERY_ENERGY_INCOMPATIBLE` (`tools/heavy_drill.json`):** Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[error] `field_ops` / `WORKSHOP_TARIFF_NOT_READY` (`market/bad_tariff.json`):** Workshop tariff 'market/bad_tariff.json' needs work (advice score 70%, 1e/0w).\n- **[error] `ground_weapons` / `DUPLICATE_WEAPON_ID` (`tacsim.weapon.hot_beam`):** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[error] `ground_weapons` / `WEAPON_PACK_NOT_READY` (`weapons/beam_hot_a.json`):** Weapon pack 'weapons/beam_hot_a.json' needs work (advice score 62%, 2e/0w).\n- **[error] `mind_doctrines` / `ABI_VERSION_DRIFT` (`legacy_alpha`):** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[error] `mind_doctrines` / `CLASS_MISMATCH_IN_BUNDLE` (`legacy_alpha`):** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`broken_beta`):** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`legacy_alpha`):** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n\n### Prioritized Remediation Plan (15 action(s): 0 for Heal All, 15 manual)\n\n- **[critical · manual] `field_ops` (`industry/bad_cabs.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding CAB_TEMPLATES_NOT_READY on 'industry/bad_cabs.json': Cab templates pack 'industry/bad_cabs.json' needs work (advice score 64%, 1e/1w).\n- **[critical · manual] `field_ops` (`tacsim.tool.dup_cell`):** Deduplicate conflicting ID 'tacsim.tool.dup_cell' across staged Surface Mining & Field-Ops Suite packs (DUPLICATE_MINING_TOOL_ID).\n- **[critical · manual] `field_ops` (`tools/tiny_battery.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding MINING_TOOL_NOT_READY on 'tools/tiny_battery.json': Mining tool pack 'tools/tiny_battery.json' needs work (advice score 82%, 1e/0w).\n- **[critical · manual] `field_ops` (`resources_broken.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding RESOURCE_TABLE_NOT_READY on 'resources_broken.json': Resource table 'resources_broken.json' needs work (advice score 64%, 2e/1w).\n- **[critical · manual] `field_ops` (`tools/heavy_drill.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding TOOL_BATTERY_ENERGY_INCOMPATIBLE on 'tools/heavy_drill.json': Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[critical · manual] `field_ops` (`market/bad_tariff.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding WORKSHOP_TARIFF_NOT_READY on 'market/bad_tariff.json': Workshop tariff 'market/bad_tariff.json' needs work (advice score 70%, 1e/0w).\n- **[critical · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_ID).\n- **[critical · manual] `ground_weapons` (`weapons/beam_hot_a.json`):** Resolve cross-pack Ground Weapons Arsenal finding WEAPON_PACK_NOT_READY on 'weapons/beam_hot_a.json': Weapon pack 'weapons/beam_hot_a.json' needs work (advice score 62%, 2e/0w).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding ABI_VERSION_DRIFT on 'legacy_alpha': Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding CLASS_MISMATCH_IN_BUNDLE on 'legacy_alpha': Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'broken_beta': Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'legacy_alpha': Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Deduplicate conflicting ID 'broken_beta' across staged Mind Doctrines & ABI Fleet packs (DUPLICATE_CONTENT_ID).\n- **[high · manual] `field_ops` (`scanner`):** Author or stage missing Surface Mining & Field-Ops Suite coverage for 'scanner' (MISSING_MINING_TOOL_ROLE).\n- **[high · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_LABEL).",
       "autoHealableActionCount": 0,
       "manualActionCount": 15
     },
@@ -1356,7 +1331,6 @@
       "healedFilesCount": 0,
       "totalActions": 0,
       "scoreAfter": 27,
-      "gradeAfter": "F",
       "healedIds": [],
       "perFileActions": [],
       "blockedFilesAfter": 5,
@@ -1364,7 +1338,6 @@
       "totalErrorsAfter": 12,
       "totalWarningsAfter": 6,
       "overallScoreAfter": 27,
-      "overallGradeAfter": "F",
       "readyForReleaseAfter": false
     }
   },
@@ -1392,7 +1365,6 @@
       "totalErrorsAfter": 1,
       "totalWarningsAfter": 4,
       "readinessScoreAfter": 61,
-      "gradeAfter": "D",
       "readyForReleaseAfter": false
     }
   },
@@ -1423,7 +1395,6 @@
       "layoutScoreAfter": 80,
       "errorCountAfter": 2,
       "readinessScoreAfter": 89,
-      "gradeAfter": "B",
       "readyForReleaseAfter": false,
       "detailFixes": 1,
       "detailScoreAfter": 69,
@@ -1444,8 +1415,7 @@
   "castPackHygieneAndTokenBudget": {
     "beforeHeal": {
       "serverDefaultNpcCount": 0,
-      "opsReadinessScore": 65,
-      "opsReadinessGrade": "C"
+      "opsReadinessScore": 65
     }
   },
   "stationDetailRichnessAndPolishHealer": {
@@ -1464,7 +1434,6 @@
       "findingCountAfter": 5,
       "crossRoomDuplicateCountAfter": 1,
       "readinessScoreAfter": 59,
-      "readinessGradeAfter": "D",
       "manualBytesAfter": 2048
     }
   },
@@ -1488,7 +1457,6 @@
           "isMajorHub": false,
           "placedNpcCount": 1,
           "readinessScore": 89,
-          "grade": "B",
           "readyForRelease": false,
           "errorCount": 3,
           "warningCount": 1,
@@ -1503,7 +1471,6 @@
           "isMajorHub": false,
           "placedNpcCount": 1,
           "readinessScore": 89,
-          "grade": "B",
           "readyForRelease": false,
           "errorCount": 2,
           "warningCount": 1,
@@ -1518,7 +1485,6 @@
           "isMajorHub": true,
           "placedNpcCount": 0,
           "readinessScore": 100,
-          "grade": "A",
           "readyForRelease": true,
           "errorCount": 0,
           "warningCount": 1,

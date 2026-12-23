@@ -464,7 +464,6 @@ namespace TacSim.UI
             public readonly List<string> SharedRoleRoomIds = new List<string>();
             public readonly List<string> CrossDeckDoorExitIds = new List<string>();
             public int ReadinessScore = 100;
-            public string ReadinessGrade = "A";
             public bool NeedsOptimization;
         }
 
@@ -485,15 +484,6 @@ namespace TacSim.UI
         {
             "stair", "ramp", "ladder", "hatch",
         };
-
-        private static string GradeForAccessScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
 
         private static Dictionary<string, int> ComputeHopDistances(StationBlueprint blueprint, string startRoomId)
         {
@@ -665,7 +655,6 @@ namespace TacSim.UI
             penalty += Math.Min(12, rep.CrossDeckDoorExitIds.Count * 6);
 
             rep.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.ReadinessGrade = GradeForAccessScore(rep.ReadinessScore);
             rep.NeedsOptimization =
                 audit.ErrorCount > 0 ||
                 audit.WarningCount > 0 ||

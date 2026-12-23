@@ -22,7 +22,6 @@ namespace TacSim.UI
         public string SuggestedBranchSlug = string.Empty;
         public string OverallVerdict = "ready";
         public int ReleaseScore = 100;
-        public string ReleaseGrade = "A";
         public int StagedFilesCount;
         public int PayloadFilesCount;
         public int HistoricalSnapshotsCount;
@@ -42,25 +41,6 @@ namespace TacSim.UI
     public static class TacSimReleaseDossierModel
     {
         public const string ReleaseDossierSchema = "tacsim.content_release_dossier.v1";
-
-        private static string GradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
-
-        private static string VerdictLabel(string verdict)
-        {
-            switch (verdict)
-            {
-                case "ready": return "Ready";
-                case "needs_review": return "Needs Review";
-                default: return "Blocked";
-            }
-        }
 
         public static string ComputeFnv1a32Hex(string text)
         {
@@ -178,7 +158,6 @@ namespace TacSim.UI
                 MidpointRounding.AwayFromZero);
             int clamped = Math.Max(0, Math.Min(100, weighted));
             dossier.ReleaseScore = dossier.OverallVerdict == "blocked" ? Math.Min(clamped, 74) : clamped;
-            dossier.ReleaseGrade = GradeForScore(dossier.ReleaseScore);
 
             // Build deterministic Audit Manifest JSON
             var pubArr = JsonNode.NewArray();
@@ -198,7 +177,6 @@ namespace TacSim.UI
                 filesArr.Add(fe);
             }
             var qObj = JsonNode.NewObject();
-            qObj["grade"] = JsonNode.FromString(rollup.OverallGrade);
             qObj["score"] = JsonNode.FromLong(rollup.OverallScore);
             qObj["auditedFiles"] = JsonNode.FromLong(rollup.AuditedFiles);
             qObj["totalErrors"] = JsonNode.FromLong(rollup.TotalErrors);
@@ -210,7 +188,6 @@ namespace TacSim.UI
             dObj["netScoreDelta"] = JsonNode.FromLong(delta.NetScoreDelta);
 
             var cObj = JsonNode.NewObject();
-            cObj["grade"] = JsonNode.FromString(crossPack.Grade);
             cObj["score"] = JsonNode.FromLong(crossPack.ConsistencyScore);
             cObj["totalLinksChecked"] = JsonNode.FromLong(crossPack.TotalLinksChecked);
             cObj["brokenLinksCount"] = JsonNode.FromLong(crossPack.BrokenLinksCount);
@@ -221,7 +198,6 @@ namespace TacSim.UI
             man["branchSlug"] = JsonNode.FromString(suggestedBranch);
             man["verdict"] = JsonNode.FromString(dossier.OverallVerdict);
             man["score"] = JsonNode.FromLong(dossier.ReleaseScore);
-            man["grade"] = JsonNode.FromString(dossier.ReleaseGrade);
             man["stagedFilesCount"] = JsonNode.FromLong(dossier.StagedFilesCount);
             man["payloadFilesCount"] = JsonNode.FromLong(dossier.PayloadFilesCount);
             man["historicalSnapshotsCount"] = JsonNode.FromLong(dossier.HistoricalSnapshotsCount);
@@ -239,10 +215,10 @@ namespace TacSim.UI
 
             var md = new StringBuilder();
             md.Append($"# Content Studio Release Dossier — {suggestedTitle}\n\n");
-            md.Append($"- **Release Verdict:** {VerdictLabel(dossier.OverallVerdict)} · **Grade {dossier.ReleaseGrade} ({dossier.ReleaseScore}%)**\n");
+            md.Append($"- **Release Verdict:** {TacSimPrReadinessModel.VerdictLabel(dossier.OverallVerdict)} · **Advice score {dossier.ReleaseScore}%**\n");
             md.Append($"- **Branch Slug:** `{suggestedBranch}`\n");
             md.Append($"- **Payload:** {dossier.PayloadFilesCount} file(s) ({dossier.HistoricalSnapshotsCount} historical snapshot(s)) · {dossier.TotalBytes} bytes\n");
-            md.Append($"- **Cross-Pack Consistency:** Grade {crossPack.Grade} ({crossPack.ConsistencyScore}% · {crossPack.TotalLinksChecked} link(s) checked · {crossPack.BrokenLinksCount} broken)\n");
+            md.Append($"- **Cross-Pack Consistency:** {crossPack.ConsistencyScore}% ({crossPack.TotalLinksChecked} link(s) checked · {crossPack.BrokenLinksCount} broken)\n");
             if (dossier.BlockerReasons.Count > 0)
             {
                 md.Append("\n### Blockers\n");
@@ -265,7 +241,7 @@ namespace TacSim.UI
                 md.Append("\n").Append(structuredBody.Trim()).Append("\n");
             }
             dossier.ReleaseNotesMarkdown = md.ToString();
-            dossier.Summary = $"Release Dossier Grade {dossier.ReleaseGrade} {dossier.ReleaseScore}% ({VerdictLabel(dossier.OverallVerdict)} · {dossier.PayloadFilesCount} payload file(s) · {dossier.TotalBytes} B · {dossier.BlockerReasons.Count} blocker(s))";
+            dossier.Summary = $"Release Dossier: advice score {dossier.ReleaseScore}% ({TacSimPrReadinessModel.VerdictLabel(dossier.OverallVerdict)} · {dossier.PayloadFilesCount} payload file(s) · {dossier.TotalBytes} B · {dossier.BlockerReasons.Count} blocker(s))";
             return dossier;
         }
 
@@ -273,12 +249,6 @@ namespace TacSim.UI
         {
             if (raw == "ready" || raw == "needs_review" || raw == "blocked") return raw;
             return "blocked";
-        }
-
-        private static string NormalizeGrade(string raw, int fallbackScore)
-        {
-            if (raw == "A" || raw == "B" || raw == "C" || raw == "D" || raw == "F") return raw;
-            return GradeForScore(fallbackScore);
         }
 
         private static int VerdictRank(string verdict)
@@ -312,7 +282,6 @@ namespace TacSim.UI
             snap.BranchSlug = dossier.SuggestedBranchSlug ?? string.Empty;
             snap.Verdict = NormalizeVerdict(dossier.OverallVerdict);
             snap.Score = dossier.ReleaseScore;
-            snap.Grade = NormalizeGrade(dossier.ReleaseGrade, dossier.ReleaseScore);
             snap.StagedFilesCount = dossier.StagedFilesCount;
             snap.PayloadFilesCount = dossier.PayloadFilesCount;
             snap.HistoricalSnapshotsCount = dossier.HistoricalSnapshotsCount;
@@ -359,7 +328,6 @@ namespace TacSim.UI
                 BranchSlug = raw.Str("branchSlug", string.Empty),
                 Verdict = NormalizeVerdict(raw.Str("verdict", "blocked")),
                 Score = score,
-                Grade = NormalizeGrade(raw.Str("grade", string.Empty), score),
                 StagedFilesCount = raw.Int("stagedFilesCount", 0),
                 QualityErrors = raw["quality"].IsObject ? raw["quality"].Int("totalErrors", 0) : 0,
                 QualityWarnings = raw["quality"].IsObject ? raw["quality"].Int("totalWarnings", 0) : 0,
@@ -429,9 +397,6 @@ namespace TacSim.UI
             int rAfter = VerdictRank(vAfter);
             string transition = rAfter > rBefore ? "promoted" : rAfter < rBefore ? "regressed" : "unchanged";
 
-            string gBefore = NormalizeGrade(bSnap.Grade, bSnap.Score);
-            string gAfter = NormalizeGrade(cSnap.Grade, cSnap.Score);
-
             var rep = new StudioReleaseDossierDiffReport
             {
                 BaselineTitle = bSnap.Title ?? string.Empty,
@@ -442,8 +407,6 @@ namespace TacSim.UI
                 ScoreBefore = bSnap.Score,
                 ScoreAfter = cSnap.Score,
                 ScoreDelta = cSnap.Score - bSnap.Score,
-                GradeBefore = gBefore,
-                GradeAfter = gAfter,
                 BytesBefore = bSnap.TotalBytes,
                 BytesAfter = cSnap.TotalBytes,
                 BytesDelta = cSnap.TotalBytes - bSnap.TotalBytes,
@@ -569,12 +532,12 @@ namespace TacSim.UI
             }
 
             string revLabel = RevisionVerdictLabel(rep.RevisionVerdict);
-            rep.Summary = $"Dossier Diff ({revLabel}): Grade {rep.GradeBefore} ({rep.ScoreBefore}%) -> {rep.GradeAfter} ({rep.ScoreAfter}%, {FmtSigned(rep.ScoreDelta)}) · +{rep.AddedFilesCount} / ~{rep.ModifiedFilesCount} / -{rep.RemovedFilesCount} file(s) · Blockers -{rep.ResolvedBlockers.Count} / +{rep.IntroducedBlockers.Count}";
+            rep.Summary = $"Dossier Diff ({revLabel}): advice score {rep.ScoreBefore}% -> {rep.ScoreAfter}% ({FmtSigned(rep.ScoreDelta)}) · +{rep.AddedFilesCount} / ~{rep.ModifiedFilesCount} / -{rep.RemovedFilesCount} file(s) · Blockers -{rep.ResolvedBlockers.Count} / +{rep.IntroducedBlockers.Count}";
 
             var sb = new StringBuilder();
             sb.Append($"### Release Dossier Revision Diff ({revLabel})\n\n");
-            sb.Append($"- **Verdict:** {VerdictLabel(rep.VerdictBefore)} -> {VerdictLabel(rep.VerdictAfter)} ({rep.VerdictTransition})\n");
-            sb.Append($"- **Score:** Grade {rep.GradeBefore} ({rep.ScoreBefore}%) -> Grade {rep.GradeAfter} ({rep.ScoreAfter}%, {FmtSigned(rep.ScoreDelta)})\n");
+            sb.Append($"- **Verdict:** {TacSimPrReadinessModel.VerdictLabel(rep.VerdictBefore)} -> {TacSimPrReadinessModel.VerdictLabel(rep.VerdictAfter)} ({rep.VerdictTransition})\n");
+            sb.Append($"- **Advice score:** {rep.ScoreBefore}% -> {rep.ScoreAfter}% ({FmtSigned(rep.ScoreDelta)})\n");
             sb.Append($"- **Payload:** {rep.BytesBefore} B -> {rep.BytesAfter} B ({FmtSigned(rep.BytesDelta)} B) · +{rep.AddedFilesCount} added / ~{rep.ModifiedFilesCount} modified / -{rep.RemovedFilesCount} removed / {rep.UnchangedFilesCount} unchanged\n");
             sb.Append($"- **Quality & Links Delta:** errors {FmtSigned(rep.QualityErrorsDelta)} · warnings {FmtSigned(rep.QualityWarningsDelta)} · broken links {FmtSigned(rep.BrokenLinksDelta)}");
             if (rep.ResolvedBlockers.Count > 0)
@@ -617,7 +580,6 @@ namespace TacSim.UI
         public string BranchSlug = string.Empty;
         public string Verdict = "blocked";
         public int Score;
-        public string Grade = "F";
         public int StagedFilesCount;
         public int PayloadFilesCount;
         public int HistoricalSnapshotsCount;
@@ -651,8 +613,6 @@ namespace TacSim.UI
         public int ScoreBefore;
         public int ScoreAfter;
         public int ScoreDelta;
-        public string GradeBefore = "F";
-        public string GradeAfter = "F";
         public int BytesBefore;
         public int BytesAfter;
         public int BytesDelta;

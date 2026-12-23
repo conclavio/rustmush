@@ -541,7 +541,7 @@ describe("ShipUnitStudio component", () => {
 
     await fireEvent.click(getByRole("button", { name: /Drive & Stowage/i }));
     const envBox = getByTestId("ship-mission-envelope");
-    expect(envBox.textContent).toContain("Grade D (46%)");
+    expect(envBox.textContent).toContain("advice score 46%");
     expect(envBox.textContent).toContain("1268.4 km/s");
 
     await fireEvent.click(getByTestId("ship-autosize-mission-btn"));
@@ -549,7 +549,7 @@ describe("ShipUnitStudio component", () => {
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Auto-sized ship"));
     const resizedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: resizedDoc, onChange, onStatus });
-    expect(getByTestId("ship-mission-envelope").textContent).toContain("Grade A (100%)");
+    expect(getByTestId("ship-mission-envelope").textContent).toContain("advice score 100%");
     expect(queryByTestId("ship-autosize-mission-btn")).toBeNull();
   });
 
@@ -587,7 +587,7 @@ describe("ShipUnitStudio component", () => {
     });
 
     await fireEvent.click(getByRole("button", { name: /Drive & Stowage/i }));
-    expect(getByTestId("ship-flight-readiness-bar").textContent).toContain("Flight Readiness Grade F (14%)");
+    expect(getByTestId("ship-flight-readiness-bar").textContent).toContain("Flight advice score 14%");
 
     await fireEvent.click(getByTestId("ship-heal-flight-btn"));
     expect(getByTestId("heal-preview").textContent).toContain("dry_mass_t");
@@ -738,7 +738,7 @@ describe("ShipUnitStudio component", () => {
 
     const tunedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: tunedDoc, onChange, onStatus });
-    expect(getByTestId("unit-matchup-parity").textContent).toContain("Matchup Grade A (100%)");
+    expect(getByTestId("unit-matchup-parity").textContent).toContain("Matchup advice score 100%");
     expect(queryByTestId("unit-matchup-autotune-btn")).toBeNull();
   });
 
@@ -836,7 +836,7 @@ describe("ShipUnitStudio component", () => {
     await fireEvent.click(getByRole("button", { name: /Drive & Stowage/i }));
     const planner = getByTestId("ship-multileg-planner");
     expect(planner.textContent).toContain("Inner Belt Milk Run (3 legs)");
-    expect(planner.textContent).toContain("Grade A (100%)");
+    expect(planner.textContent).toContain("advice score 100%");
 
     await fireEvent.change(getByLabelText("Convoy voyage route"), {
       target: { value: "mars_corridor_express" },

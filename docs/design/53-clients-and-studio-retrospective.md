@@ -916,8 +916,9 @@ The two station buttons that wrote room prose are withdrawn. The full station he
 an empty or a short description to the author. They cut a text that is over the server's limit, and they put a
 stock word in place of a banned one, which the server only warns of. The full heal also drops a blank detail
 keyword. A room that it adds has stock text: the first of a station with no rooms, or a port room that is missing.
-Some of the audits show no letter, those of stations and the wizard previews among them. Those of units,
-hulls, sensors, guns, fits, mounts, goods and hardware still do.
+No score of the studio shows a letter or says that content is ready, on either client. A panel, a summary and a
+copied report give a percentage and counts. A test on each client searches the sources of the studio for a letter
+and for a "ready" (`browser-score-advice.test.ts`, `TacSimBrowserScoreAdviceTests.cs`).
 
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust
 test loads the output of some of them (`content_studio.rs:6454`), offline.

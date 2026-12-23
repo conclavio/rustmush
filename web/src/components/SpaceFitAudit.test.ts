@@ -84,7 +84,7 @@ describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
 
     expect(getByText(/Salvo Screen: Hauler Screen/i)).toBeTruthy();
     expect(getByText(/RCS_DAMPING_UNBALANCED/i)).toBeTruthy();
-    expect(getByTestId("space-fit-pack-readiness-bar").textContent).toMatch(/Fleet Readiness Grade/i);
+    expect(getByTestId("space-fit-pack-readiness-bar").textContent).toMatch(/Fleet advice score \d+%/);
 
     await fireEvent.click(getByRole("button", { name: /Balance RCS Damping/i }));
     expect(onChange).toHaveBeenCalledTimes(1);

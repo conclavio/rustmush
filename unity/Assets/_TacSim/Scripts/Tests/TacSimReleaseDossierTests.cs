@@ -58,7 +58,7 @@ namespace TacSim.Tests
             var dossier = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(
                 staged, null, null, null, null, "feat(atlas): update Vesta High Ridge", "vesta-high-ridge");
             Assert.AreEqual(TacSimReleaseDossierModel.ReleaseDossierSchema, dossier.Schema);
-            Assert.AreEqual("A", dossier.ReleaseGrade);
+            Assert.GreaterOrEqual(dossier.ReleaseScore, 90);
             Assert.AreEqual(2, dossier.PayloadFilesCount);
             Assert.AreEqual(1, dossier.HistoricalSnapshotsCount);
             Assert.AreEqual(0, dossier.BlockerReasons.Count);

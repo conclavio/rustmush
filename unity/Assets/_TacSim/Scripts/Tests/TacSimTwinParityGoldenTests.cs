@@ -7,7 +7,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -25,9 +24,7 @@ namespace TacSim.Tests
                 string candidate = Path.Combine(dir, "crates", "tacsim", "tests", "support", "studio_twin_parity.json");
                 if (File.Exists(candidate))
                 {
-                    // The wizard previews show no letter any more (Q-53-20, B-202 of doc 53a).
-                    string shared = Regex.Replace(File.ReadAllText(candidate), @"(server: Quality|Refs) [A-F] (\d+%)", "$1 $2");
-                    var fixture = TacSimStationTestGround.MendLift(JsonNode.Parse(shared));
+                    var fixture = TacSimStationTestGround.MendLift(JsonNode.Parse(File.ReadAllText(candidate)));
                     foreach (string name in new[] { "studio_gun_parity.json", "studio_unit_parity.json", "studio_healer_parity.json" })
                         fixture = LayFixture(fixture, JsonNode.Parse(File.ReadAllText(
                             Path.Combine(dir, "web", "src", "lib", "fixtures", name))));
@@ -1294,7 +1291,6 @@ namespace TacSim.Tests
             Assert.AreEqual(expBefore.Double("worstPairRetentionPct", -1), beforeFail.WorstPairRetentionPct, 0.01);
             Assert.AreEqual(expBefore.Double("worstBandwidthRetentionPct", -1), beforeFail.WorstBandwidthRetentionPct, 0.01);
             Assert.AreEqual(expBefore.Int("resilienceScore", -1), beforeFail.ResilienceScore);
-            Assert.AreEqual(expBefore.Str("grade", ""), beforeFail.Grade);
             Assert.AreEqual(expBefore.Int("malapertIsolatedSurvivors", -1), beforeFail.Scenarios.Find(s => s.FailedNodeId == "malapert").IsolatedSurvivors);
             Assert.AreEqual(expBefore.Double("ceresPairRetentionPct", -1), beforeFail.SelectedScenario.PairRetentionPct, 0.01);
             Assert.AreEqual(expBefore.Double("ceresBandwidthRetentionPct", -1), beforeFail.SelectedScenario.BandwidthRetentionPct, 0.01);
@@ -1310,7 +1306,6 @@ namespace TacSim.Tests
             Assert.AreEqual(expAfter.Double("worstPairRetentionPct", -1), afterFail.WorstPairRetentionPct, 0.01);
             Assert.AreEqual(expAfter.Double("worstBandwidthRetentionPct", -1), afterFail.WorstBandwidthRetentionPct, 0.01);
             Assert.AreEqual(expAfter.Int("resilienceScore", -1), afterFail.ResilienceScore);
-            Assert.AreEqual(expAfter.Str("grade", ""), afterFail.Grade);
             Assert.AreEqual(expAfter.Double("ceresBandwidthRetentionPct", -1), afterFail.SelectedScenario.BandwidthRetentionPct, 0.01);
             TacSimHardwareRelayModel.HardenRelayRedundancy(hardenedDef, out int secondAdded, out _);
             Assert.AreEqual(0, secondAdded);
@@ -1769,7 +1764,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("bottleneckTrafficCount", -1), evBefore.BottleneckTrafficCount);
                 Assert.AreEqual(expB.Double("bottleneckSharePct", -1), evBefore.BottleneckSharePct, 0.01);
                 Assert.AreEqual(expB.Int("safetyScore", -1), evBefore.SafetyScore);
-                Assert.AreEqual(expB.Str("safetyGrade", ""), evBefore.SafetyGrade);
 
                 var escapedDoc = TacSimStationWalkabilityModel.AddEmergencyBulkheadEscape(
                     evacStationDoc, out string exitId, out string srcId, out string dstId);
@@ -1789,7 +1783,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA.Int("bottleneckTrafficCount", -1), evAfter.BottleneckTrafficCount);
                 Assert.AreEqual(expA.Double("bottleneckSharePct", -1), evAfter.BottleneckSharePct, 0.01);
                 Assert.AreEqual(expA.Int("safetyScore", -1), evAfter.SafetyScore);
-                Assert.AreEqual(expA.Str("safetyGrade", ""), evAfter.SafetyGrade);
             }
 
             // Sprite Material Livery Presets & 8-Facing Consistency Auditor + Auto-Animator (engine #45)
@@ -2121,7 +2114,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("contestMarginS", -999), afBefore.HoldWindows[0].ContestMarginS);
                 Assert.AreEqual(expB.Bool("contestedBeforeCapture", true), afBefore.HoldWindows[0].ContestedBeforeCapture);
                 Assert.AreEqual(expB.Int("matchFairnessScore", -1), afBefore.MatchFairnessScore);
-                Assert.AreEqual(expB.Str("fairnessGrade", ""), afBefore.FairnessGrade);
 
                 var balancedArenaDoc = TacSimArenaRouteAuditModel.AutoBalanceFairness(skewedDoc, out int balFixes);
                 var expA = afSec["afterBalance"];
@@ -2134,7 +2126,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA.Int("contestMarginS", -999), afAfter.HoldWindows[0].ContestMarginS);
                 Assert.AreEqual(expA.Bool("contestedBeforeCapture", false), afAfter.HoldWindows[0].ContestedBeforeCapture);
                 Assert.AreEqual(expA.Int("matchFairnessScore", -1), afAfter.MatchFairnessScore);
-                Assert.AreEqual(expA.Str("fairnessGrade", ""), afAfter.FairnessGrade);
             }
 
             // Studio Health Triage Queue & Release Gate Scorecard (engine #50)
@@ -2531,8 +2522,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expFB.Double("armourSpreadRatio", -1), armB.SpreadRatio, 1e-6);
                 Assert.AreEqual(expFB["armourOvertunedIds"].AsArray()[0].AsString(""), armB.OvertunedIds[0]);
                 Assert.AreEqual(expFB["armourUndertunedIds"].AsArray()[0].AsString(""), armB.UndertunedIds[0]);
-                Assert.AreEqual(expFB.Str("armourGrade", ""), armB.BalanceGrade);
-                Assert.AreEqual(expFB.Str("haulerGrade", ""), haulB.BalanceGrade);
                 Assert.AreEqual(expFB.Int("peerMedianArmor", -1), ftAudBefore.PeerMedianArmor);
                 Assert.AreEqual(expFB.Int("peerMedianInternals", -1), ftAudBefore.PeerMedianInternals);
                 Assert.AreEqual(expFB.Int("peerMedianEhp", -1), ftAudBefore.PeerMedianEhp);
@@ -2566,7 +2555,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expFA.Int("activeEhpDeltaPct", -999), ftAudAfter.ActiveEhpDeltaPct);
                 Assert.AreEqual(expFA.Str("activeVerdict", ""), ftAudAfter.ActiveVerdict);
                 Assert.AreEqual(expFA.Double("armourSpreadRatio", -1), armA.SpreadRatio, 1e-6);
-                Assert.AreEqual(expFA.Str("armourGrade", ""), armA.BalanceGrade);
                 Assert.AreEqual(expFA.Int("fleetBalanceScore", -1), ftAudAfter.FleetBalanceScore);
             }
 
@@ -2792,7 +2780,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("cooldownWarningCount", -1), rcBefore.CooldownWarningCount);
                 Assert.AreEqual(expB.Int("duplicateGateCount", -1), rcBefore.DuplicateGateCount);
                 Assert.AreEqual(expB.Int("campaignCurveScore", -1), rcBefore.CampaignCurveScore);
-                Assert.AreEqual(expB.Str("curveGrade", ""), rcBefore.CurveGrade);
                 var expOrderB = expB["orderedWaveIds"].AsArray();
                 Assert.AreEqual(expOrderB.Count, rcBefore.OrderedWaves.Count);
                 for (int i = 0; i < expOrderB.Count; i++)
@@ -2862,7 +2849,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Long("tomasHeadroomCr", -1), tomas.NegotiationHeadroomCr);
                 Assert.AreEqual(expB.Double("tomasHeadroomPct", -1), tomas.HeadroomPct, 1e-6);
                 Assert.AreEqual(expB.Int("charterReadinessScore", -1), ccBefore.CharterReadinessScore);
-                Assert.AreEqual(expB.Str("readinessGrade", ""), ccBefore.ReadinessGrade);
 
                 var expA = ccSec["afterSeed"];
             }
@@ -2940,7 +2926,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expRr["underpoweredIds"].AsArray()[0].AsString(""), rr.UnderpoweredIds[0]);
                 Assert.AreEqual(expRr.Int("winRateSpreadPct", -1), rr.WinRateSpreadPct);
                 Assert.AreEqual(expRr.Int("metaBalanceScore", -1), rr.MetaBalanceScore);
-                Assert.AreEqual(expRr.Str("metaGrade", ""), rr.MetaGrade);
             }
 
             // Mining Tool 9-Cell Field Envelope Benchmark & Same-Role Preset Ranker (engine #61)
@@ -2968,7 +2953,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expDB.Int("revenueDeltaVsBestPresetCr", 0), mbDrillB.RevenueDeltaVsBestPresetCr);
                 Assert.AreEqual(expDB.Int("currentRank", -1), mbDrillB.CurrentRank);
                 Assert.AreEqual(expDB.Int("benchmarkScore", -1), mbDrillB.BenchmarkScore);
-                Assert.AreEqual(expDB.Str("efficiencyGrade", ""), mbDrillB.EfficiencyGrade);
 
                 var expDA = mbSec["drillAfter"];
                 var mbDrillOptDoc = TacSimResourceToolAuditModel.ApplyOptimalMiningPreset(mbDrillDoc, out string dPid, out int dGain, 8);
@@ -2982,7 +2966,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expDA.Int("peakShiftRevenueCr", -1), mbDrillA.PeakShiftRevenueCr);
                 Assert.AreEqual(expDA.Int("currentRank", -1), mbDrillA.CurrentRank);
                 Assert.AreEqual(expDA.Int("benchmarkScore", -1), mbDrillA.BenchmarkScore);
-                Assert.AreEqual(expDA.Str("efficiencyGrade", ""), mbDrillA.EfficiencyGrade);
 
                 var expBB = mbSec["batteryBefore"];
                 var mbBatB = TacSimResourceToolAuditModel.BenchmarkMiningToolMatrix(mbBatDoc, 8);
@@ -3004,7 +2987,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expBB.Int("revenueDeltaVsBestPresetCr", 0), mbBatB.RevenueDeltaVsBestPresetCr);
                 Assert.AreEqual(expBB.Int("currentRank", -1), mbBatB.CurrentRank);
                 Assert.AreEqual(expBB.Int("benchmarkScore", -1), mbBatB.BenchmarkScore);
-                Assert.AreEqual(expBB.Str("efficiencyGrade", ""), mbBatB.EfficiencyGrade);
 
                 var expBA = mbSec["batteryAfter"];
                 var mbBatOptDoc = TacSimResourceToolAuditModel.ApplyOptimalMiningPreset(mbBatDoc, out string bPid, out int bGain, 8);
@@ -3019,7 +3001,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expBA.Str("dominantBottleneck", ""), mbBatA.DominantBottleneck);
                 Assert.AreEqual(expBA.Int("currentRank", -1), mbBatA.CurrentRank);
                 Assert.AreEqual(expBA.Int("benchmarkScore", -1), mbBatA.BenchmarkScore);
-                Assert.AreEqual(expBA.Str("efficiencyGrade", ""), mbBatA.EfficiencyGrade);
             }
 
             // 1-Click Port Solvency & Stockout Auto-Stabilizer (engine #62)
@@ -3095,7 +3076,6 @@ namespace TacSim.Tests
                 AssertStrList(expB["uninitializedMemoryReads"], cgBefore.UninitializedMemoryReads);
                 Assert.AreEqual(expB.Int("cyclomaticComplexity", -1), cgBefore.CyclomaticComplexity);
                 Assert.AreEqual(expB.Int("qualityScore", -1), cgBefore.QualityScore);
-                Assert.AreEqual(expB.Str("qualityGrade", ""), cgBefore.QualityGrade);
 
                 var expA = cgSec["afterPrune"];
                 string cgPrunedSrc = TacSimMindScriptModel.PruneDeadFunctions(cgDirty, out var prunedFns, out int bytesSaved);
@@ -3106,7 +3086,6 @@ namespace TacSim.Tests
                 var cgAfter = TacSimMindScriptModel.AuditCallGraph(cgPrunedSrc);
                 Assert.AreEqual(0, cgAfter.DeadFunctions.Count);
                 Assert.AreEqual(expA.Int("qualityScore", -1), cgAfter.QualityScore);
-                Assert.AreEqual(expA.Str("qualityGrade", ""), cgAfter.QualityGrade);
 
                 var expR = cgSec["recursionCase"];
                 var cgRec = TacSimMindScriptModel.AuditCallGraph(
@@ -3166,7 +3145,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("redundantRoomCount", -1), srBefore.RedundantRoomCount);
                 Assert.AreEqual(expB.Double("redundancyPct", -1), srBefore.RedundancyPct, 0.01);
                 Assert.AreEqual(expB.Int("resilienceScore", -1), srBefore.ResilienceScore);
-                Assert.AreEqual(expB.Str("resilienceGrade", ""), srBefore.ResilienceGrade);
                 Assert.IsNotNull(srBefore.RecommendedBypass);
                 Assert.AreEqual(expB.Str("recFromRoomId", ""), srBefore.RecommendedBypass.FromRoomId);
                 Assert.AreEqual(expB.Str("recToRoomId", ""), srBefore.RecommendedBypass.ToRoomId);
@@ -3197,7 +3175,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA1.Int("redundantRoomCount", -1), srAfter1.RedundantRoomCount);
                 Assert.AreEqual(expA1.Double("redundancyPct", -1), srAfter1.RedundancyPct, 0.01);
                 Assert.AreEqual(expA1.Int("resilienceScore", -1), srAfter1.ResilienceScore);
-                Assert.AreEqual(expA1.Str("resilienceGrade", ""), srAfter1.ResilienceGrade);
                 Assert.IsNotNull(srAfter1.RecommendedBypass);
                 Assert.AreEqual(expA1.Str("nextRecFromRoomId", ""), srAfter1.RecommendedBypass.FromRoomId);
                 Assert.AreEqual(expA1.Str("nextRecToRoomId", ""), srAfter1.RecommendedBypass.ToRoomId);
@@ -3214,7 +3191,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA2.Int("redundantRoomCount", -1), srAfter2.RedundantRoomCount);
                 Assert.AreEqual(expA2.Double("redundancyPct", -1), srAfter2.RedundancyPct, 0.01);
                 Assert.AreEqual(expA2.Int("resilienceScore", -1), srAfter2.ResilienceScore);
-                Assert.AreEqual(expA2.Str("resilienceGrade", ""), srAfter2.ResilienceGrade);
 
                 var ringDoc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""neighborhood.ring_hub"", ""version"": 1, ""kind"": ""neighborhood"" },
@@ -3238,7 +3214,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expRing.Int("redundantRoomCount", -1), srRing.RedundantRoomCount);
                 Assert.AreEqual(expRing.Double("redundancyPct", -1), srRing.RedundancyPct, 0.01);
                 Assert.AreEqual(expRing.Int("resilienceScore", -1), srRing.ResilienceScore);
-                Assert.AreEqual(expRing.Str("resilienceGrade", ""), srRing.ResilienceGrade);
                 Assert.IsNull(srRing.RecommendedBypass);
             }
 
@@ -3280,7 +3255,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expLB.Str("closestBenchmarkId", ""), lBefore.ClosestBenchmarkId);
                 Assert.AreEqual(expLB.Double("throughputRatioVsPeerPct", -1), lBefore.ThroughputRatioVsPeerPct, 0.01);
                 Assert.AreEqual(expLB.Int("balanceScore", -1), lBefore.BalanceScore);
-                Assert.AreEqual(expLB.Str("balanceGrade", ""), lBefore.BalanceGrade);
 
                 var lockPack = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.hot_ac_golden"", ""version"": 1 },
@@ -3313,7 +3287,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expKB.Double("compositeEffectiveHitsPerMin", -1), kBefore.CompositeEffectiveHitsPerMin, 0.01);
                 Assert.AreEqual(expKB.Str("closestBenchmarkId", ""), kBefore.ClosestBenchmarkId);
                 Assert.AreEqual(expKB.Int("balanceScore", -1), kBefore.BalanceScore);
-                Assert.AreEqual(expKB.Str("balanceGrade", ""), kBefore.BalanceGrade);
 
             }
 
@@ -3366,7 +3339,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expIB.Int("requiredProvisionsKg", -1), smInB.RequiredProvisionsKg);
                 Assert.AreEqual(expIB.Int("provisionsDeficitKg", -1), smInB.ProvisionsDeficitKg);
                 Assert.AreEqual(expIB.Int("enduranceScore", -1), smInB.EnduranceScore);
-                Assert.AreEqual(expIB.Str("enduranceGrade", ""), smInB.EnduranceGrade);
 
                 var inSizedDoc = TacSimShipLogisticsRailAuditModel.AutoSizeForMission(courierDoc, out var inRes, "inner_corridor");
                 var expIA = smSec["innerAfter"];
@@ -3387,14 +3359,12 @@ namespace TacSim.Tests
                 Assert.AreEqual(expIA.Int("oneWayClearedCount", -1), smInA.OneWayClearedCount);
                 Assert.AreEqual(expIA.Int("roundTripClearedCount", -1), smInA.RoundTripClearedCount);
                 Assert.AreEqual(expIA.Int("enduranceScore", -1), smInA.EnduranceScore);
-                Assert.AreEqual(expIA.Str("enduranceGrade", ""), smInA.EnduranceGrade);
 
                 var smDeepB = TacSimShipLogisticsRailAuditModel.AnalyzeMissionEnvelope(inSizedDoc, "deep_roundtrip");
                 var expDB = smSec["deepBefore"];
                 Assert.AreEqual(expDB.Int("requiredPropellantT", -1), smDeepB.RequiredPropellantT);
                 Assert.AreEqual(expDB.Double("propellantDeficitT", -1), smDeepB.PropellantDeficitT, 0.01);
                 Assert.AreEqual(expDB.Int("enduranceScore", -1), smDeepB.EnduranceScore);
-                Assert.AreEqual(expDB.Str("enduranceGrade", ""), smDeepB.EnduranceGrade);
 
                 var deepSizedDoc = TacSimShipLogisticsRailAuditModel.AutoSizeForMission(inSizedDoc, out var deepRes, "deep_roundtrip");
                 var expDA = smSec["deepAfter"];
@@ -3414,7 +3384,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expDA.Int("oneWayClearedCount", -1), smDeepA.OneWayClearedCount);
                 Assert.AreEqual(expDA.Int("roundTripClearedCount", -1), smDeepA.RoundTripClearedCount);
                 Assert.AreEqual(expDA.Int("enduranceScore", -1), smDeepA.EnduranceScore);
-                Assert.AreEqual(expDA.Str("enduranceGrade", ""), smDeepA.EnduranceGrade);
             }
 
             // Goods Catalog Value-Chain Price-Tier Inversion Auditor & 1-Click Normalizer (engine #67)
@@ -3451,7 +3420,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Str("outlierGoodId", ""), gvBefore.HoldOutliers[0].GoodId);
                 Assert.AreEqual(expB.Int("outlierMaxSafeMajor", -1), gvBefore.HoldOutliers[0].MaxSafeRefMajor);
                 Assert.AreEqual(expB.Int("valueChainScore", -1), gvBefore.ValueChainScore);
-                Assert.AreEqual(expB.Str("valueChainGrade", ""), gvBefore.ValueChainGrade);
 
             }
 
@@ -3521,7 +3489,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Double("provisionsCoveragePct", -1), csBefore.ProvisionsCoveragePct, 0.01);
                 Assert.AreEqual(expB.Double("routeSymmetryPct", -1), csBefore.RouteSymmetryPct, 0.01);
                 Assert.AreEqual(expB.Int("readinessScore", -1), csBefore.ReadinessScore);
-                Assert.AreEqual(expB.Str("readinessGrade", ""), csBefore.ReadinessGrade);
 
                 var expA = csSec["afterHeal"];
             }
@@ -3599,7 +3566,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("danglingTagCount", -1), cpBefore.DanglingTagCount);
                 Assert.AreEqual(expB.Int("driftedCommandCount", -1), cpBefore.DriftedCommandCount);
                 Assert.AreEqual(expB.Int("opsReadinessScore", -1), cpBefore.OpsReadinessScore);
-                Assert.AreEqual(expB.Str("opsReadinessGrade", ""), cpBefore.OpsReadinessGrade);
 
                 var expA = cpSec["afterHeal"];
             }
@@ -3649,7 +3615,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Str("cycleBackEdgeTo", ""), beforePlan.CycleBackEdges[0].ToPackId);
                 AssertStrList(expB["unsortedRequiresPackIds"], beforePlan.UnsortedRequiresPackIds);
                 Assert.AreEqual(expB.Int("releaseReadinessScore", -1), beforePlan.ReleaseReadinessScore);
-                Assert.AreEqual(expB.Str("releaseReadinessGrade", ""), beforePlan.ReleaseReadinessGrade);
 
             }
 
@@ -3706,7 +3671,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("integrityErrorCount", -1), uvBefore.IntegrityErrorCount);
                 Assert.AreEqual(expB.Int("integrityWarningCount", -1), uvBefore.IntegrityWarningCount);
                 Assert.AreEqual(expB.Int("survivabilityScore", -1), uvBefore.SurvivabilityScore);
-                Assert.AreEqual(expB.Str("survivabilityGrade", ""), uvBefore.SurvivabilityGrade);
 
                 // Each error is a name that only the author can mend.
                 Assert.IsFalse(uvBefore.NeedsHealing);
@@ -3825,7 +3789,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expB.Int("byteOverflowCount", -1), qpBefore.ByteOverflowCount);
                 Assert.AreEqual(expB.Int("errorCount", -1), qpBefore.Audit.ErrorCount);
                 Assert.AreEqual(expB.Int("campaignReadinessScore", -1), qpBefore.CampaignReadinessScore);
-                Assert.AreEqual(expB.Str("campaignReadinessGrade", ""), qpBefore.CampaignReadinessGrade);
 
                 var qpHealedDoc = TacSimQuestIntegrityModel.HealPackIntegrity(dirtyQuestDoc, qpCat, qpPackId, out var qpHeal);
                 var expA = qpSec["afterHeal"];
@@ -3840,7 +3803,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA.Int("errorCount", -1), qpAfter.Audit.ErrorCount);
                 Assert.AreEqual(expA.Int("warningCount", -1), qpAfter.Audit.WarningCount);
                 Assert.AreEqual(expA.Int("campaignReadinessScore", -1), qpAfter.CampaignReadinessScore);
-                Assert.AreEqual(expA.Str("campaignReadinessGrade", ""), qpAfter.CampaignReadinessGrade);
 
                 TacSimQuestIntegrityModel.HealPackIntegrity(qpHealedDoc, qpCat, qpPackId, out var qpHeal2);
                 Assert.AreEqual(expA.Bool("secondRunHealed", true), qpHeal2.Healed);
@@ -3893,7 +3855,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(hpExpB.Int("missingRequiresCount", -1), hpBefore.Audit.MissingRequires.Count);
                 Assert.AreEqual(hpExpB.Int("unusedRequiresCount", -1), hpBefore.Audit.UnusedRequires.Count);
                 Assert.AreEqual(hpExpB.Int("loadoutReadinessScore", -1), hpBefore.LoadoutReadinessScore);
-                Assert.AreEqual(hpExpB.Str("loadoutReadinessGrade", ""), hpBefore.LoadoutReadinessGrade);
 
                 var hpHealedDoc = TacSimUnitHardpointAuditModel.HealLoadout(dirtyLaserTank, out var hpHeal);
                 var hpExpA = hpSec["afterHeal"];
@@ -3915,7 +3876,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(hpExpA.Int("errorCountAfter", -1), hpAfter.Audit.ErrorCount);
                 Assert.AreEqual(hpExpA.Int("warningCountAfter", -1), hpAfter.Audit.WarningCount);
                 Assert.AreEqual(hpExpA.Int("loadoutReadinessScoreAfter", -1), hpAfter.LoadoutReadinessScore);
-                Assert.AreEqual(hpExpA.Str("loadoutReadinessGradeAfter", ""), hpAfter.LoadoutReadinessGrade);
 
                 TacSimUnitHardpointAuditModel.HealLoadout(hpHealedDoc, out var hpHeal2);
                 Assert.AreEqual(hpExpA.Bool("secondRunHealed", true), hpHeal2.Healed);
@@ -3987,7 +3947,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rcExpB.Int("errorCount", -1), rcBefore.Audit.ErrorCount);
                 Assert.AreEqual(rcExpB.Int("warningCount", -1), rcBefore.Audit.WarningCount);
                 Assert.AreEqual(rcExpB.Int("readinessScore", -1), rcBefore.ReadinessScore);
-                Assert.AreEqual(rcExpB.Str("readinessGrade", ""), rcBefore.ReadinessGrade);
             }
 
             // Station Detail Richness Readiness Auditor & 1-Click Polish Healer (engine #75)
@@ -4084,7 +4043,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sdExpB.Int("uniqueDetailProseCount", -1), sdBefore.UniqueDetailProseCount);
                 Assert.AreEqual(sdExpB.Double("uniquenessPct", -1), sdBefore.UniquenessPct, 0.01);
                 Assert.AreEqual(sdExpB.Int("readinessScore", -1), sdBefore.ReadinessScore);
-                Assert.AreEqual(sdExpB.Str("readinessGrade", ""), sdBefore.ReadinessGrade);
 
                 var sdHealedDoc = TacSimStationDetailAuditModel.HealDetails(dirtyDetailStation, out var sdHeal);
                 var sdExpA = sdSec["afterHeal"];
@@ -4104,7 +4062,6 @@ namespace TacSim.Tests
                 string manualAfter = sdHealedDoc["entries"]["room.c_ops"]["def"]["details"].Str("manual", "");
                 Assert.AreEqual(sdExpA.Int("manualBytesAfter", -1), System.Text.Encoding.UTF8.GetByteCount(manualAfter));
                 Assert.AreEqual(sdExpA.Int("readinessScoreAfter", -1), sdAfter.ReadinessScore);
-                Assert.AreEqual(sdExpA.Str("readinessGradeAfter", ""), sdAfter.ReadinessGrade);
 
                 TacSimStationDetailAuditModel.HealDetails(sdHealedDoc, out var sdHeal2);
                 Assert.AreEqual(sdExpA.Bool("secondRunHealed", true), sdHeal2.TotalFixes > 0);
@@ -4191,7 +4148,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(siExpB.Int("errorCount", -1), siBefore.Audit.ErrorCount);
                 Assert.AreEqual(siExpB.Int("warningCount", -1), siBefore.Audit.WarningCount);
                 Assert.AreEqual(siExpB.Int("resilienceScore", -1), siBefore.ResilienceScore);
-                Assert.AreEqual(siExpB.Str("resilienceGrade", ""), siBefore.ResilienceGrade);
 
                 var siHealedDoc = TacSimShipInteriorAuditModel.HealInteriorFull(dirtyFreighterDoc, out var siHeal);
                 var siExpA = siSec["afterHeal"];
@@ -4217,7 +4173,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(siExpA.Int("errorCountAfter", -1), siAfter.Audit.ErrorCount);
                 Assert.AreEqual(siExpA.Int("warningCountAfter", -1), siAfter.Audit.WarningCount);
                 Assert.AreEqual(siExpA.Int("resilienceScoreAfter", -1), siAfter.ResilienceScore);
-                Assert.AreEqual(siExpA.Str("resilienceGradeAfter", ""), siAfter.ResilienceGrade);
 
                 TacSimShipInteriorAuditModel.HealInteriorFull(siHealedDoc, out var siHeal2);
                 Assert.AreEqual(siExpA.Bool("secondRunHealed", true), siHeal2.Healed);
@@ -4316,7 +4271,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(paExpB.Int("crossDeckRoleCount", -1), paBefore.CrossDeckRoleCount);
                 AssertPaList(paExpB["crossDeckDoorExitIds"], paBefore.CrossDeckDoorExitIds);
                 Assert.AreEqual(paExpB.Int("readinessScore", -1), paBefore.ReadinessScore);
-                Assert.AreEqual(paExpB.Str("readinessGrade", ""), paBefore.ReadinessGrade);
 
                 var paOptDoc = TacSimStationPortBindingAuditModel.OptimizePortAccess(dirtyPortStation, paBpBefore, paCat, out var paOpt);
                 var paExpA = paSec["afterOptimize"];
@@ -4340,7 +4294,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(paExpA.Int("errorCountAfter", -1), paAfter.Audit.ErrorCount);
                 Assert.AreEqual(paExpA.Int("warningCountAfter", -1), paAfter.Audit.WarningCount);
                 Assert.AreEqual(paExpA.Int("readinessScoreAfter", -1), paAfter.ReadinessScore);
-                Assert.AreEqual(paExpA.Str("readinessGradeAfter", ""), paAfter.ReadinessGrade);
 
                 TacSimStationPortBindingAuditModel.OptimizePortAccess(paOptDoc, paBpAfter, paCat, out var paOpt2);
                 Assert.AreEqual(paExpA.Bool("secondRunOptimized", true), paOpt2.Optimized);
@@ -4407,7 +4360,6 @@ namespace TacSim.Tests
                 AssertWpList(wpExpB["breakingRemovalFileIds"], wpBefore.BreakingRemovalFileIds);
                 Assert.AreEqual(wpExpB.Int("breakingRemovedEntriesCount", -1), wpBefore.BreakingRemovedEntriesCount);
                 Assert.AreEqual(wpExpB.Int("prepScore", -1), wpBefore.PrepScore);
-                Assert.AreEqual(wpExpB.Str("prepGrade", ""), wpBefore.PrepGrade);
                 Assert.AreEqual(wpExpB.Bool("needsAutoPrep", false), wpBefore.NeedsAutoPrep);
 
                 var wpRes = TacSimPrReadinessModel.PrepareWorkspaceForPr(wpFiles, wpCatalog);
@@ -4437,7 +4389,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(wpExpA.Int("unchangedPrunableCountAfter", -1), wpAfter.UnchangedPrunableIds.Count);
                 Assert.AreEqual(wpExpA.Int("breakingRemovalFileCountAfter", -1), wpAfter.BreakingRemovalFileIds.Count);
                 Assert.AreEqual(wpExpA.Int("prepScoreAfter", -1), wpAfter.PrepScore);
-                Assert.AreEqual(wpExpA.Str("prepGradeAfter", ""), wpAfter.PrepGrade);
                 Assert.AreEqual(wpExpA.Bool("needsAutoPrepAfter", true), wpAfter.NeedsAutoPrep);
 
                 var wpRes2 = TacSimPrReadinessModel.PrepareWorkspaceForPr(wpRes.Files, wpCatalog);
@@ -4491,7 +4442,6 @@ namespace TacSim.Tests
                 var lvSb = lvSec["spriteBefore"];
                 var lvSpriteBefore = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvSpriteDoc, lvModels);
                 Assert.AreEqual(lvSb.Int("readinessScore", -1), lvSpriteBefore.ReadinessScore);
-                Assert.AreEqual(lvSb.Str("grade", ""), lvSpriteBefore.Grade);
                 Assert.AreEqual(lvSb.Bool("readyForRelease", true), lvSpriteBefore.ReadyForRelease);
                 Assert.AreEqual(lvSb.Bool("hasModel", false), lvSpriteBefore.HasModel);
                 Assert.AreEqual(lvSb.Bool("modelValid", true), lvSpriteBefore.ModelValid);
@@ -4515,7 +4465,6 @@ namespace TacSim.Tests
                 var lvMb = lvSec["modelOnlyBefore"];
                 var lvModelBefore = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvModelOnlyDoc, lvModels);
                 Assert.AreEqual(lvMb.Int("readinessScore", -1), lvModelBefore.ReadinessScore);
-                Assert.AreEqual(lvMb.Str("grade", ""), lvModelBefore.Grade);
                 Assert.AreEqual(lvMb.Bool("readyForRelease", true), lvModelBefore.ReadyForRelease);
                 Assert.AreEqual(lvMb.Int("autoFixableCount", -1), lvModelBefore.AutoFixableCount);
 
@@ -4580,7 +4529,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(wcTb.Int("bayCeilingUtilizationPct", -1), wcTariffBefore.BayCeilingUtilizationPct);
                 Assert.AreEqual(wcTb.Int("autoFixableCount", -1), wcTariffBefore.AutoFixableCount);
                 Assert.AreEqual(wcTb.Int("readinessScore", -1), wcTariffBefore.ReadinessScore);
-                Assert.AreEqual(wcTb.Str("grade", ""), wcTariffBefore.Grade);
                 Assert.AreEqual(wcTb.Bool("readyForRelease", true), wcTariffBefore.ReadyForRelease);
 
                 var wcUnits = new List<StudioUnitCatalogEntry>
@@ -4622,7 +4570,6 @@ namespace TacSim.Tests
                 AssertWcList(wcCb["emptyRoomTemplates"], wcCabBefore.EmptyRoomTemplates);
                 Assert.AreEqual(wcCb.Int("autoFixableCount", -1), wcCabBefore.AutoFixableCount);
                 Assert.AreEqual(wcCb.Int("readinessScore", -1), wcCabBefore.ReadinessScore);
-                Assert.AreEqual(wcCb.Str("grade", ""), wcCabBefore.Grade);
                 Assert.AreEqual(wcCb.Bool("readyForRelease", true), wcCabBefore.ReadyForRelease);
             }
 
@@ -4706,7 +4653,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(hlB.Int("warningCount", -1), hlBefore.Audit.WarningCount);
                 Assert.AreEqual(hlB.Int("autoFixableCount", -1), hlBefore.AutoFixableCount);
                 Assert.AreEqual(hlB.Int("readinessScore", -1), hlBefore.ReadinessScore);
-                Assert.AreEqual(hlB.Str("grade", ""), hlBefore.Grade);
                 Assert.AreEqual(hlB.Bool("readyForRelease", true), hlBefore.ReadyForRelease);
 
                 var hlA = hlSec["afterHeal"];
@@ -4724,7 +4670,6 @@ namespace TacSim.Tests
                 AssertHlList(hlB["uncoveredUnitIds"], hlAfter.UncoveredUnitIds);
                 AssertHlList(hlB["orphanHullEntryIds"], hlAfter.OrphanHullEntryIds);
                 Assert.AreEqual(hlA.Int("readinessScoreAfter", -1), hlAfter.ReadinessScore);
-                Assert.AreEqual(hlA.Str("gradeAfter", ""), hlAfter.Grade);
                 Assert.AreEqual(hlA.Bool("readyForReleaseAfter", false), hlAfter.ReadyForRelease);
                 Assert.AreEqual(hlA.Int("autoFixableCountAfter", -1), hlAfter.AutoFixableCount);
                 Assert.AreEqual(hlA.Bool("secondRunChanged", true), TacSimHullLayupAuditModel.HealFleetPack(hlHeal.Doc, hlUnits, hlGoods).Changed);
@@ -4800,7 +4745,6 @@ namespace TacSim.Tests
                 AssertGwList(gwB["overheatingWeaponIds"], gwBefore.OverheatingWeaponIds);
                 Assert.AreEqual(gwB.Int("autoFixableCount", -1), gwBefore.AutoFixableCount);
                 Assert.AreEqual(gwB.Int("readinessScore", -1), gwBefore.ReadinessScore);
-                Assert.AreEqual(gwB.Str("grade", ""), gwBefore.Grade);
                 Assert.AreEqual(gwB.Bool("readyForRelease", true), gwBefore.ReadyForRelease);
 
                 var gwA = gwSec["afterHeal"];
@@ -4821,7 +4765,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(gwA.Int("weaponErrorCountAfter", -1), gwAfter.WeaponErrorCount);
                 Assert.AreEqual(gwA.Int("weaponWarningCountAfter", -1), gwAfter.WeaponWarningCount);
                 Assert.AreEqual(gwA.Int("readinessScoreAfter", -1), gwAfter.ReadinessScore);
-                Assert.AreEqual(gwA.Str("gradeAfter", ""), gwAfter.Grade);
                 Assert.AreEqual(gwA.Bool("readyForReleaseAfter", false), gwAfter.ReadyForRelease);
                 Assert.AreEqual(gwA.Int("autoFixableCountAfter", -1), gwAfter.AutoFixableCount);
                 Assert.AreEqual(gwA.Bool("secondRunChanged", true), TacSimGroundWeaponAuditModel.HealPack(gwHeal.Doc).Changed);
@@ -4915,7 +4858,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfpB.Int("totalWarnings", -1), sfpBefore.TotalWarnings);
                 Assert.AreEqual(sfpB.Int("autoFixableCount", -1), sfpBefore.AutoFixableCount);
                 Assert.AreEqual(sfpB.Int("readinessScore", -1), sfpBefore.ReadinessScore);
-                Assert.AreEqual(sfpB.Str("grade", ""), sfpBefore.Grade);
                 Assert.AreEqual(sfpB.Bool("readyForRelease", true), sfpBefore.ReadyForRelease);
 
                 var sfpA = sfpSec["afterHeal"];
@@ -4942,7 +4884,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfpA.Int("totalErrorsAfter", -1), sfpAfter.TotalErrors);
                 Assert.AreEqual(sfpA.Int("totalWarningsAfter", -1), sfpAfter.TotalWarnings);
                 Assert.AreEqual(sfpA.Int("readinessScoreAfter", -1), sfpAfter.ReadinessScore);
-                Assert.AreEqual(sfpA.Str("gradeAfter", ""), sfpAfter.Grade);
                 Assert.AreEqual(sfpA.Bool("readyForReleaseAfter", false), sfpAfter.ReadyForRelease);
                 Assert.AreEqual(sfpA.Int("autoFixableCountAfter", -1), sfpAfter.AutoFixableCount);
                 Assert.AreEqual(sfpA.Bool("secondRunChanged", true), TacSimSpaceFitAuditModel.HealPack(sfpHeal.Doc, sfpUnits).Changed);
@@ -5025,7 +4966,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(smpB.Int("totalWarnings", -1), smpBefore.TotalWarnings);
                 Assert.AreEqual(smpB.Int("autoFixableCount", -1), smpBefore.AutoFixableCount);
                 Assert.AreEqual(smpB.Int("readinessScore", -1), smpBefore.ReadinessScore);
-                Assert.AreEqual(smpB.Str("grade", ""), smpBefore.Grade);
                 Assert.AreEqual(smpB.Bool("readyForRelease", true), smpBefore.ReadyForRelease);
 
                 var smpA = smpSec["afterHeal"];
@@ -5053,7 +4993,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(smpA.Int("totalErrorsAfter", -1), smpAfter.TotalErrors);
                 Assert.AreEqual(smpA.Int("totalWarningsAfter", -1), smpAfter.TotalWarnings);
                 Assert.AreEqual(smpA.Int("readinessScoreAfter", -1), smpAfter.ReadinessScore);
-                Assert.AreEqual(smpA.Str("gradeAfter", ""), smpAfter.Grade);
                 Assert.AreEqual(smpA.Bool("readyForReleaseAfter", false), smpAfter.ReadyForRelease);
                 Assert.AreEqual(smpA.Int("autoFixableCountAfter", -1), smpAfter.AutoFixableCount);
                 Assert.AreEqual(smpA.Bool("secondRunChanged", true), TacSimSpaceMountBallisticsModel.HealPack(smpHeal.Doc).Changed);
@@ -5140,7 +5079,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sewB.Int("totalWarnings", -1), sewBefore.TotalWarnings);
                 Assert.AreEqual(sewB.Int("autoFixableCount", -1), sewBefore.AutoFixableCount);
                 Assert.AreEqual(sewB.Int("readinessScore", -1), sewBefore.ReadinessScore);
-                Assert.AreEqual(sewB.Str("grade", ""), sewBefore.Grade);
                 Assert.AreEqual(sewB.Bool("readyForRelease", true), sewBefore.ReadyForRelease);
 
                 var sewA = sewSec["afterHeal"];
@@ -5161,7 +5099,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sewA.Int("totalErrorsAfter", -1), sewAfter.TotalErrors);
                 Assert.AreEqual(sewA.Int("totalWarningsAfter", -1), sewAfter.TotalWarnings);
                 Assert.AreEqual(sewA.Int("readinessScoreAfter", -1), sewAfter.ReadinessScore);
-                Assert.AreEqual(sewA.Str("gradeAfter", ""), sewAfter.Grade);
                 Assert.AreEqual(sewA.Bool("readyForReleaseAfter", false), sewAfter.ReadyForRelease);
                 Assert.AreEqual(sewA.Int("autoFixableCountAfter", -1), sewAfter.AutoFixableCount);
                 Assert.AreEqual(sewA.Bool("secondRunChanged", true), TacSimSensorEwMatrixModel.HealPack(sewHeal.Doc).Changed);
@@ -5208,7 +5145,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sflB.Int("totalWarnings", -1), sflBefore.TotalWarnings);
                 Assert.AreEqual(sflB.Int("autoFixableCount", -1), sflBefore.AutoFixableCount);
                 Assert.AreEqual(sflB.Int("readinessScore", -1), sflBefore.ReadinessScore);
-                Assert.AreEqual(sflB.Str("grade", ""), sflBefore.Grade);
                 Assert.AreEqual(sflB.Bool("readyForFlight", true), sflBefore.ReadyForFlight);
 
                 var sflA = sflSec["afterHeal"];
@@ -5227,7 +5163,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sflA.Int("totalErrorsAfter", -1), sflAfter.TotalErrors);
                 Assert.AreEqual(sflA.Int("totalWarningsAfter", -1), sflAfter.TotalWarnings);
                 Assert.AreEqual(sflA.Int("readinessScoreAfter", -1), sflAfter.ReadinessScore);
-                Assert.AreEqual(sflA.Str("gradeAfter", ""), sflAfter.Grade);
                 Assert.AreEqual(sflA.Bool("readyForFlightAfter", false), sflAfter.ReadyForFlight);
                 Assert.AreEqual(sflA.Int("autoFixableCountAfter", -1), sflAfter.AutoFixableCount);
                 Assert.AreEqual(sflA.Bool("secondRunChanged", true), TacSimShipLogisticsRailAuditModel.HealFlightLogistics(sflHeal.Doc, "inner_corridor").Changed);
@@ -5269,7 +5204,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rtmRB.Int("totalWarnings", -1), rtmResBefore.TotalWarnings);
                 Assert.AreEqual(rtmRB.Int("autoFixableCount", -1), rtmResBefore.AutoFixableCount);
                 Assert.AreEqual(rtmRB.Int("readinessScore", -1), rtmResBefore.ReadinessScore);
-                Assert.AreEqual(rtmRB.Str("grade", ""), rtmResBefore.Grade);
                 Assert.AreEqual(rtmRB.Bool("readyForRelease", true), rtmResBefore.ReadyForRelease);
 
                 var rtmToolDoc = JsonNode.Parse(@"{
@@ -5297,7 +5231,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rtmTB.Int("totalWarnings", -1), rtmToolBefore.TotalWarnings);
                 Assert.AreEqual(rtmTB.Int("autoFixableCount", -1), rtmToolBefore.AutoFixableCount);
                 Assert.AreEqual(rtmTB.Int("readinessScore", -1), rtmToolBefore.ReadinessScore);
-                Assert.AreEqual(rtmTB.Str("grade", ""), rtmToolBefore.Grade);
                 Assert.AreEqual(rtmTB.Bool("readyForRelease", true), rtmToolBefore.ReadyForRelease);
             }
 
@@ -5381,7 +5314,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(obhB.Int("totalWarningCount", -1), obhBefore.TotalWarningCount);
                 Assert.AreEqual(obhB.Int("autoFixableCount", -1), obhBefore.AutoFixableCount);
                 Assert.AreEqual(obhB.Int("readinessScore", -1), obhBefore.ReadinessScore);
-                Assert.AreEqual(obhB.Str("readinessGrade", ""), obhBefore.ReadinessGrade);
                 Assert.AreEqual(obhB.Bool("readyForRelease", true), obhBefore.ReadyForRelease);
 
                 var obhA = obhSec["afterHeal"];
@@ -5405,7 +5337,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(obhA.Int("totalWarningCountAfter", -1), obhAfter.TotalWarningCount);
                 Assert.AreEqual(obhA.Int("autoFixableCountAfter", -1), obhAfter.AutoFixableCount);
                 Assert.AreEqual(obhA.Int("readinessScoreAfter", -1), obhAfter.ReadinessScore);
-                Assert.AreEqual(obhA.Str("readinessGradeAfter", ""), obhAfter.ReadinessGrade);
                 Assert.AreEqual(obhA.Bool("readyForReleaseAfter", false), obhAfter.ReadyForRelease);
 
                 Assert.AreEqual(obhA["brokenClusterOrbitAfter"].AsDouble(-1), obhHealedDoc["entries"]["broken_cluster"]["def"].Double("orbit_au", -1), 0.001);
@@ -5491,7 +5422,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(ghpB.Int("totalWarnings", -1), ghpBefore.TotalWarnings);
                 Assert.AreEqual(ghpB.Int("autoFixableCount", -1), ghpBefore.AutoFixableCount);
                 Assert.AreEqual(ghpB.Int("readinessScore", -1), ghpBefore.ReadinessScore);
-                Assert.AreEqual(ghpB.Str("grade", ""), ghpBefore.Grade);
                 Assert.AreEqual(ghpB.Bool("readyForRelease", true), ghpBefore.ReadyForRelease);
             }
 
@@ -5570,7 +5500,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(bppB.Int("totalWarnings", -1), bppBefore.TotalWarnings);
                 Assert.AreEqual(bppB.Int("autoFixableCount", -1), bppBefore.AutoFixableCount);
                 Assert.AreEqual(bppB.Int("readinessScore", -1), bppBefore.ReadinessScore);
-                Assert.AreEqual(bppB.Str("grade", ""), bppBefore.Grade);
                 Assert.AreEqual(bppB.Bool("readyForRelease", true), bppBefore.ReadyForRelease);
 
                 var bppA = bppSec["afterHeal"];
@@ -5596,7 +5525,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(bppA.Int("totalWarningsAfter", -1), bppAfter.TotalWarnings);
                 Assert.AreEqual(bppA.Int("autoFixableCountAfter", -1), bppAfter.AutoFixableCount);
                 Assert.AreEqual(bppA.Int("readinessScoreAfter", -1), bppAfter.ReadinessScore);
-                Assert.AreEqual(bppA.Str("gradeAfter", ""), bppAfter.Grade);
                 Assert.AreEqual(bppA.Bool("readyForReleaseAfter", false), bppAfter.ReadyForRelease);
 
                 Assert.AreEqual(bppA.Int("pMaxAfter", -1), bppHeal.Doc["entries"]["tacsim.resolution.broken"]["def"].Int("p_max", -1));
@@ -5674,7 +5602,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(esrRbExp.Int("totalWarnings", -1), esrRB.TotalWarnings);
                 Assert.AreEqual(esrRbExp.Int("autoFixableCount", -1), esrRB.AutoFixableCount);
                 Assert.AreEqual(esrRbExp.Int("readinessScore", -1), esrRB.ReadinessScore);
-                Assert.AreEqual(esrRbExp.Str("grade", ""), esrRB.Grade);
                 Assert.AreEqual(esrRbExp.Bool("readyForRelease", true), esrRB.ReadyForRelease);
 
                 var esrRaExp = esrSec["raidersAfter"];
@@ -5687,7 +5614,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(esrRaExp.Int("totalWarningsAfter", -1), esrRH.AfterReadiness.TotalWarnings);
                 Assert.AreEqual(esrRaExp.Int("autoFixableCountAfter", -1), esrRH.AfterReadiness.AutoFixableCount);
                 Assert.AreEqual(esrRaExp.Int("readinessScoreAfter", -1), esrRH.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(esrRaExp.Str("gradeAfter", ""), esrRH.AfterReadiness.Grade);
                 Assert.AreEqual(esrRaExp.Bool("readyForReleaseAfter", false), esrRH.AfterReadiness.ReadyForRelease);
                 Assert.AreEqual(esrRaExp.Bool("secondRunChanged", true), TacSimEncounterStudioModel.HealEncounterSuite(esrRH.Doc, "raiders_table", esrCat).Changed);
 
@@ -5709,7 +5635,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(esrPbExp.Int("totalWarnings", -1), esrPB.TotalWarnings);
                 Assert.AreEqual(esrPbExp.Int("autoFixableCount", -1), esrPB.AutoFixableCount);
                 Assert.AreEqual(esrPbExp.Int("readinessScore", -1), esrPB.ReadinessScore);
-                Assert.AreEqual(esrPbExp.Str("grade", ""), esrPB.Grade);
                 Assert.AreEqual(esrPbExp.Bool("readyForRelease", true), esrPB.ReadyForRelease);
 
                 var esrPaExp = esrSec["provingAfter"];
@@ -5723,7 +5648,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(esrPaExp.Int("totalWarningsAfter", -1), esrPH.AfterReadiness.TotalWarnings);
                 Assert.AreEqual(esrPaExp.Int("autoFixableCountAfter", -1), esrPH.AfterReadiness.AutoFixableCount);
                 Assert.AreEqual(esrPaExp.Int("readinessScoreAfter", -1), esrPH.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(esrPaExp.Str("gradeAfter", ""), esrPH.AfterReadiness.Grade);
                 Assert.AreEqual(esrPaExp.Bool("readyForReleaseAfter", false), esrPH.AfterReadiness.ReadyForRelease);
                 Assert.AreEqual(esrPaExp.Bool("secondRunChanged", true), TacSimEncounterStudioModel.HealEncounterSuite(esrPH.Doc, "proving_scenarios", esrCat).Changed);
 
@@ -5767,7 +5691,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(esrKbExp.Int("totalWarnings", -1), esrKB.TotalWarnings);
                 Assert.AreEqual(esrKbExp.Int("autoFixableCount", -1), esrKB.AutoFixableCount);
                 Assert.AreEqual(esrKbExp.Int("readinessScore", -1), esrKB.ReadinessScore);
-                Assert.AreEqual(esrKbExp.Str("grade", ""), esrKB.Grade);
                 Assert.AreEqual(esrKbExp.Bool("readyForRelease", true), esrKB.ReadyForRelease);
 
                 var esrKaExp = esrSec["picketAfter"];
@@ -5780,7 +5703,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(esrKaExp.Int("totalWarningsAfter", -1), esrKH.AfterReadiness.TotalWarnings);
                 Assert.AreEqual(esrKaExp.Int("autoFixableCountAfter", -1), esrKH.AfterReadiness.AutoFixableCount);
                 Assert.AreEqual(esrKaExp.Int("readinessScoreAfter", -1), esrKH.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(esrKaExp.Str("gradeAfter", ""), esrKH.AfterReadiness.Grade);
                 Assert.AreEqual(esrKaExp.Bool("readyForReleaseAfter", false), esrKH.AfterReadiness.ReadyForRelease);
                 Assert.AreEqual(esrKaExp.Bool("secondRunChanged", true), TacSimEncounterStudioModel.HealEncounterSuite(esrKH.Doc, "picket_cast", esrCat, esrDoctrineSources).Changed);
             }
@@ -5808,7 +5730,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(msrSbExp.Int("autoFixableCount", -1), msrSB.AutoFixableCount);
                 Assert.AreEqual(msrSbExp.Int("manualActionCount", -1), msrSB.ManualActionCount);
                 Assert.AreEqual(msrSbExp.Int("readinessScore", -1), msrSB.ReadinessScore);
-                Assert.AreEqual(msrSbExp.Str("grade", ""), msrSB.Grade);
                 Assert.AreEqual(msrSbExp.Bool("readyForRelease", true), msrSB.ReadyForRelease);
 
                 var msrSaExp = msrSec["scriptAfter"];
@@ -5820,7 +5741,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(msrSaExp.Int("totalWarningsAfter", -1), msrSH.AfterReadiness.TotalWarnings);
                 Assert.AreEqual(msrSaExp.Int("autoFixableCountAfter", -1), msrSH.AfterReadiness.AutoFixableCount);
                 Assert.AreEqual(msrSaExp.Int("readinessScoreAfter", -1), msrSH.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(msrSaExp.Str("gradeAfter", ""), msrSH.AfterReadiness.Grade);
                 Assert.AreEqual(msrSaExp.Bool("readyForReleaseAfter", false), msrSH.AfterReadiness.ReadyForRelease);
                 Assert.AreEqual(msrSaExp.Bool("secondRunChanged", true), TacSimMindEnvelopeModel.HealMindSuite(msrSH.Doc, "mind_script").Changed);
 
@@ -5865,7 +5785,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(msrEbExp.Int("autoFixableCount", -1), msrEB.AutoFixableCount);
                 Assert.AreEqual(msrEbExp.Int("manualActionCount", -1), msrEB.ManualActionCount);
                 Assert.AreEqual(msrEbExp.Int("readinessScore", -1), msrEB.ReadinessScore);
-                Assert.AreEqual(msrEbExp.Str("grade", ""), msrEB.Grade);
                 Assert.AreEqual(msrEbExp.Bool("readyForRelease", true), msrEB.ReadyForRelease);
 
                 Assert.IsFalse(TacSimMindEnvelopeModel.HealMindSuite(msrEnvDoc, "mind_envelope").Changed);
@@ -5898,7 +5817,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(msrMbExp.Int("autoFixableCount", -1), msrMB.AutoFixableCount);
                 Assert.AreEqual(msrMbExp.Int("manualActionCount", -1), msrMB.ManualActionCount);
                 Assert.AreEqual(msrMbExp.Int("readinessScore", -1), msrMB.ReadinessScore);
-                Assert.AreEqual(msrMbExp.Str("grade", ""), msrMB.Grade);
                 Assert.AreEqual(msrMbExp.Bool("readyForRelease", true), msrMB.ReadyForRelease);
 
                 Assert.IsFalse(TacSimMindEnvelopeModel.HealMindSuite(msrManDoc, "mind_manifest").Changed);
@@ -5964,7 +5882,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(arB.Int("autoFixableCount", -1), arBefore.AutoFixableCount);
                 Assert.AreEqual(arB.Int("manualActionCount", -1), arBefore.ManualActionCount);
                 Assert.AreEqual(arB.Int("readinessScore", -1), arBefore.ReadinessScore);
-                Assert.AreEqual(arB.Str("grade", ""), arBefore.Grade);
                 Assert.AreEqual(arB.Bool("readyForRelease", true), arBefore.ReadyForRelease);
             }
 
@@ -5994,7 +5911,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(gcrB.Int("autoFixableCount", -1), gcrBefore.AutoFixableCount);
                 Assert.AreEqual(gcrB.Int("manualActionCount", -1), gcrBefore.ManualActionCount);
                 Assert.AreEqual(gcrB.Int("readinessScore", -1), gcrBefore.ReadinessScore);
-                Assert.AreEqual(gcrB.Str("grade", ""), gcrBefore.Grade);
                 Assert.AreEqual(gcrB.Bool("readyForRelease", true), gcrBefore.ReadyForRelease);
             }
 
@@ -6068,7 +5984,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(iscB.Int("totalErrors", -1), iscBefore.TotalErrors);
                 Assert.AreEqual(iscB.Int("totalWarnings", -1), iscBefore.TotalWarnings);
                 Assert.AreEqual(iscB.Int("readinessScore", -1), iscBefore.ReadinessScore);
-                Assert.AreEqual(iscB.Str("grade", ""), iscBefore.Grade);
                 Assert.AreEqual(iscB.Bool("readyForRelease", true), iscBefore.ReadyForRelease);
 
                 // Empty pack bootstrap
@@ -6082,7 +5997,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(iscEbExp.Int("totalErrors", -1), iscEB.TotalErrors);
                 Assert.AreEqual(iscEbExp.Int("totalWarnings", -1), iscEB.TotalWarnings);
                 Assert.AreEqual(iscEbExp.Int("readinessScore", -1), iscEB.ReadinessScore);
-                Assert.AreEqual(iscEbExp.Str("grade", ""), iscEB.Grade);
                 Assert.AreEqual(iscEbExp.Bool("readyForRelease", true), iscEB.ReadyForRelease);
 
                 // Multi-hop BOM cycle detection
@@ -6173,7 +6087,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(ccrB.Int("totalErrors", -1), ccrBefore.TotalErrors);
                 Assert.AreEqual(ccrB.Int("totalWarnings", -1), ccrBefore.TotalWarnings);
                 Assert.AreEqual(ccrB.Int("readinessScore", -1), ccrBefore.ReadinessScore);
-                Assert.AreEqual(ccrB.Str("grade", ""), ccrBefore.Grade);
                 Assert.AreEqual(ccrB.Bool("readyForRelease", true), ccrBefore.ReadyForRelease);
 
                 // Empty pack bootstrap
@@ -6187,7 +6100,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(ccrEbExp.Int("totalErrors", -1), ccrEB.TotalErrors);
                 Assert.AreEqual(ccrEbExp.Int("totalWarnings", -1), ccrEB.TotalWarnings);
                 Assert.AreEqual(ccrEbExp.Int("readinessScore", -1), ccrEB.ReadinessScore);
-                Assert.AreEqual(ccrEbExp.Str("grade", ""), ccrEB.Grade);
                 Assert.AreEqual(ccrEbExp.Bool("readyForRelease", true), ccrEB.ReadyForRelease);
             }
 
@@ -6235,7 +6147,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rcrRbExp.Int("totalWarnings", -1), rcrRB.TotalWarnings);
                 Assert.AreEqual(rcrRbExp.Int("autoFixableCount", -1), rcrRB.AutoFixableCount);
                 Assert.AreEqual(rcrRbExp.Int("readinessScore", -1), rcrRB.ReadinessScore);
-                Assert.AreEqual(rcrRbExp.Str("grade", ""), rcrRB.Grade);
                 Assert.AreEqual(rcrRbExp.Bool("readyForRelease", true), rcrRB.ReadyForRelease);
 
                 var rcrRaExp = rcrSec["relayAfter"];
@@ -6248,7 +6159,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rcrRaExp.Int("totalWarningsAfter", -1), rcrRH.AfterReadiness.TotalWarnings);
                 Assert.AreEqual(rcrRaExp.Int("autoFixableCountAfter", -1), rcrRH.AfterReadiness.AutoFixableCount);
                 Assert.AreEqual(rcrRaExp.Int("readinessScoreAfter", -1), rcrRH.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(rcrRaExp.Str("gradeAfter", ""), rcrRH.AfterReadiness.Grade);
                 Assert.AreEqual(rcrRaExp.Bool("readyForReleaseAfter", false), rcrRH.AfterReadiness.ReadyForRelease);
                 Assert.AreEqual(rcrRaExp.Bool("secondRunChanged", true), TacSimRelayConductModel.HealSuite(rcrRH.Doc, "relay_service", rcrCatalog).Changed);
 
@@ -6284,7 +6194,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rcrCbExp.Int("totalWarnings", -1), rcrCB.TotalWarnings);
                 Assert.AreEqual(rcrCbExp.Int("autoFixableCount", -1), rcrCB.AutoFixableCount);
                 Assert.AreEqual(rcrCbExp.Int("readinessScore", -1), rcrCB.ReadinessScore);
-                Assert.AreEqual(rcrCbExp.Str("grade", ""), rcrCB.Grade);
                 Assert.AreEqual(rcrCbExp.Bool("readyForRelease", true), rcrCB.ReadyForRelease);
 
                 var rcrCaExp = rcrSec["conductAfter"];
@@ -6298,7 +6207,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rcrCaExp.Int("totalWarningsAfter", -1), rcrCH.AfterReadiness.TotalWarnings);
                 Assert.AreEqual(rcrCaExp.Int("autoFixableCountAfter", -1), rcrCH.AfterReadiness.AutoFixableCount);
                 Assert.AreEqual(rcrCaExp.Int("readinessScoreAfter", -1), rcrCH.AfterReadiness.ReadinessScore);
-                Assert.AreEqual(rcrCaExp.Str("gradeAfter", ""), rcrCH.AfterReadiness.Grade);
                 Assert.AreEqual(rcrCaExp.Bool("readyForReleaseAfter", false), rcrCH.AfterReadiness.ReadyForRelease);
                 Assert.AreEqual(rcrCaExp.Bool("secondRunChanged", true), TacSimRelayConductModel.HealSuite(rcrCH.Doc, "proving_conduct", rcrCatalog).Changed);
             }
@@ -6356,7 +6264,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfrBExp.Int("totalErrors", -1), sfrB.TotalErrors);
                 Assert.AreEqual(sfrBExp.Int("totalWarnings", -1), sfrB.TotalWarnings);
                 Assert.AreEqual(sfrBExp.Int("readinessScore", -1), sfrB.ReadinessScore);
-                Assert.AreEqual(sfrBExp.Str("grade", ""), sfrB.Grade);
                 Assert.AreEqual(sfrBExp.Bool("readyForRelease", true), sfrB.ReadyForRelease);
 
                 var sfrEmptyPort = JsonNode.Parse(@"{
@@ -6371,7 +6278,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfrEbExp.Int("totalErrors", -1), sfrEB.TotalErrors);
                 Assert.AreEqual(sfrEbExp.Int("totalWarnings", -1), sfrEB.TotalWarnings);
                 Assert.AreEqual(sfrEbExp.Int("readinessScore", -1), sfrEB.ReadinessScore);
-                Assert.AreEqual(sfrEbExp.Str("grade", ""), sfrEB.Grade);
                 Assert.AreEqual(sfrEbExp.Bool("readyForRelease", true), sfrEB.ReadyForRelease);
             }
 
@@ -6457,7 +6363,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(srgBExp.Int("warningCount", -1), srgB.WarningCount);
                 Assert.AreEqual(srgBExp.Int("autoFixableCount", -1), srgB.AutoFixableCount);
                 Assert.AreEqual(srgBExp.Int("readinessScore", -1), srgB.ReadinessScore);
-                Assert.AreEqual(srgBExp.Str("grade", ""), srgB.Grade);
                 Assert.AreEqual(srgBExp.Bool("readyForRelease", true), srgB.ReadyForRelease);
 
                 var srgAExp = srgSec["brokenAfter"];
@@ -6486,7 +6391,6 @@ namespace TacSim.Tests
                     srgH.ReportAfter.Findings.FindAll(f => f.Severity == "warning" && f.Code != "STRUCTURAL_CHOKE_ADVISORY").Count);
                 Assert.AreEqual(srgAExp.Int("autoFixableCountAfter", -1), srgH.ReportAfter.AutoFixableCount);
                 Assert.AreEqual(srgAExp.Int("readinessScoreAfter", -1), srgH.ReportAfter.ReadinessScore);
-                Assert.AreEqual(srgAExp.Str("gradeAfter", ""), srgH.ReportAfter.Grade);
                 Assert.AreEqual(srgAExp.Bool("readyForReleaseAfter", false), srgH.ReportAfter.ReadyForRelease);
                 Assert.AreEqual(srgAExp.Bool("secondRunHealed", true), TacSimStationReleaseGateModel.HealStationFull(srgH.Doc, srgCat).Healed);
 
@@ -6504,7 +6408,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(srgEbExp.Int("warningCount", -1), srgEB.WarningCount);
                 Assert.AreEqual(srgEbExp.Int("autoFixableCount", -1), srgEB.AutoFixableCount);
                 Assert.AreEqual(srgEbExp.Int("readinessScore", -1), srgEB.ReadinessScore);
-                Assert.AreEqual(srgEbExp.Str("grade", ""), srgEB.Grade);
                 Assert.AreEqual(srgEbExp.Bool("readyForRelease", true), srgEB.ReadyForRelease);
 
                 var srgEaExp = srgSec["emptyAfter"];
@@ -6514,7 +6417,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(srgEaExp.Int("totalActions", -1), srgEH.TotalActions);
                 Assert.AreEqual(srgEaExp.Int("roomCountAfter", -1), srgEH.ReportAfter.RoomCount);
                 Assert.AreEqual(srgEaExp.Int("readinessScoreAfter", -1), srgEH.ReportAfter.ReadinessScore);
-                Assert.AreEqual(srgEaExp.Str("gradeAfter", ""), srgEH.ReportAfter.Grade);
                 Assert.AreEqual(srgEaExp.Bool("readyForReleaseAfter", false), srgEH.ReportAfter.ReadyForRelease);
                 Assert.AreEqual(srgEaExp.Bool("secondRunHealed", true), TacSimStationReleaseGateModel.HealStationFull(srgEH.Doc, null).Healed);
             }
@@ -6628,7 +6530,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(wqrBExp.Int("lowestScore", -1), wqrB.LowestScore);
                 Assert.AreEqual(wqrBExp.Int("averageScore", -1), wqrB.AverageScore);
                 Assert.AreEqual(wqrBExp.Int("overallScore", -1), wqrB.OverallScore);
-                Assert.AreEqual(wqrBExp.Str("overallGrade", ""), wqrB.OverallGrade);
                 Assert.AreEqual(wqrBExp.Bool("readyForRelease", true), wqrB.ReadyForRelease);
                 Assert.AreEqual(wqrBExp.Str("worstFileId", ""), wqrB.WorstFileId);
                 var wqrExpRowOrder = wqrBExp["rowOrder"].AsArray();
@@ -6643,8 +6544,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(wqrAExp.Int("totalActions", -1), wqrH.TotalActions);
                 Assert.AreEqual(wqrAExp.Int("scoreBefore", -1), wqrH.ScoreBefore);
                 Assert.AreEqual(wqrAExp.Int("scoreAfter", -1), wqrH.ScoreAfter);
-                Assert.AreEqual(wqrAExp.Str("gradeBefore", ""), wqrH.GradeBefore);
-                Assert.AreEqual(wqrAExp.Str("gradeAfter", ""), wqrH.GradeAfter);
                 var wqrExpHealedIds = wqrAExp["healedIds"].AsArray();
                 var wqrExpPerFileActions = wqrAExp["perFileActions"].AsArray();
                 Assert.AreEqual(wqrExpHealedIds.Count, wqrH.HealedFiles.Count);
@@ -6659,7 +6558,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(wqrAExp.Int("totalWarningsAfter", -1), wqrH.ReportAfter.TotalWarnings);
                 Assert.AreEqual(wqrAExp.Int("totalAutoFixableAfter", -1), wqrH.ReportAfter.TotalAutoFixable);
                 Assert.AreEqual(wqrAExp.Int("overallScoreAfter", -1), wqrH.ReportAfter.OverallScore);
-                Assert.AreEqual(wqrAExp.Str("overallGradeAfter", ""), wqrH.ReportAfter.OverallGrade);
                 Assert.AreEqual(wqrAExp.Bool("readyForReleaseAfter", false), wqrH.ReportAfter.ReadyForRelease);
 
                 var wqrNextMap = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
@@ -6743,7 +6641,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(urgSbExp.Int("warningCount", -1), urgSB.WarningCount);
                 Assert.AreEqual(urgSbExp.Int("autoFixableCount", -1), urgSB.AutoFixableCount);
                 Assert.AreEqual(urgSbExp.Int("readinessScore", -1), urgSB.ReadinessScore);
-                Assert.AreEqual(urgSbExp.Str("grade", ""), urgSB.Grade);
                 Assert.AreEqual(urgSbExp.Bool("readyForRelease", true), urgSB.ReadyForRelease);
 
                 var urgSaExp = urgSec["shipAfter"];
@@ -6762,7 +6659,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(urgSaExp.Int("warningCountAfter", -1), urgSH.ReportAfter.WarningCount);
                 Assert.AreEqual(urgSaExp.Int("autoFixableCountAfter", -1), urgSH.ReportAfter.AutoFixableCount);
                 Assert.AreEqual(urgSaExp.Int("readinessScoreAfter", -1), urgSH.ReportAfter.ReadinessScore);
-                Assert.AreEqual(urgSaExp.Str("gradeAfter", ""), urgSH.ReportAfter.Grade);
                 Assert.AreEqual(urgSaExp.Bool("readyForReleaseAfter", false), urgSH.ReportAfter.ReadyForRelease);
                 Assert.AreEqual(urgSaExp.Bool("secondRunHealed", true), TacSimUnitReleaseGateModel.HealUnitFull(urgSH.Doc, "inner_corridor").Healed);
 
@@ -6807,7 +6703,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(urgTbExp.Int("warningCount", -1), urgTB.WarningCount);
                 Assert.AreEqual(urgTbExp.Int("autoFixableCount", -1), urgTB.AutoFixableCount);
                 Assert.AreEqual(urgTbExp.Int("readinessScore", -1), urgTB.ReadinessScore);
-                Assert.AreEqual(urgTbExp.Str("grade", ""), urgTB.Grade);
                 Assert.AreEqual(urgTbExp.Bool("readyForRelease", true), urgTB.ReadyForRelease);
 
                 var urgTaExp = urgSec["tankAfter"];
@@ -6819,7 +6714,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(urgTaExp.Int("interiorFixes", -1), urgTH.InteriorFixes);
                 Assert.AreEqual(urgTaExp.Int("totalActions", -1), urgTH.TotalActions);
                 Assert.AreEqual(urgTaExp.Int("readinessScoreAfter", -1), urgTH.ReportAfter.ReadinessScore);
-                Assert.AreEqual(urgTaExp.Str("gradeAfter", ""), urgTH.ReportAfter.Grade);
                 Assert.AreEqual(urgTaExp.Bool("readyForReleaseAfter", false), urgTH.ReportAfter.ReadyForRelease);
                 Assert.AreEqual(urgTaExp.Bool("secondRunHealed", true), TacSimUnitReleaseGateModel.HealUnitFull(urgTH.Doc).Healed);
             }
@@ -6903,7 +6797,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(w28BExp.Int("totalWarnings", -1), w28B.TotalWarnings);
                 Assert.AreEqual(w28BExp.Int("totalAutoFixable", -1), w28B.TotalAutoFixable);
                 Assert.AreEqual(w28BExp.Int("overallScore", -1), w28B.OverallScore);
-                Assert.AreEqual(w28BExp.Str("overallGrade", ""), w28B.OverallGrade);
                 Assert.AreEqual(w28BExp.Bool("readyForRelease", true), w28B.ReadyForRelease);
                 var w28ExpDoms = w28BExp["domains"].AsArray();
                 Assert.AreEqual(w28ExpDoms.Count, w28B.Rows.Count);
@@ -6917,8 +6810,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(w28AExp.Int("totalActions", -1), w28H.TotalActions);
                 Assert.AreEqual(w28AExp.Int("scoreBefore", -1), w28H.ScoreBefore);
                 Assert.AreEqual(w28AExp.Int("scoreAfter", -1), w28H.ScoreAfter);
-                Assert.AreEqual(w28AExp.Str("gradeBefore", ""), w28H.GradeBefore);
-                Assert.AreEqual(w28AExp.Str("gradeAfter", ""), w28H.GradeAfter);
                 var w28ExpIds = w28AExp["healedIds"].AsArray();
                 var w28ExpAct = w28AExp["perFileActions"].AsArray();
                 Assert.AreEqual(w28ExpIds.Count, w28H.HealedFiles.Count);
@@ -6932,7 +6823,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(w28AExp.Int("totalErrorsAfter", -1), w28H.ReportAfter.TotalErrors);
                 Assert.AreEqual(w28AExp.Int("totalWarningsAfter", -1), w28H.ReportAfter.TotalWarnings);
                 Assert.AreEqual(w28AExp.Int("overallScoreAfter", -1), w28H.ReportAfter.OverallScore);
-                Assert.AreEqual(w28AExp.Str("overallGradeAfter", ""), w28H.ReportAfter.OverallGrade);
                 Assert.AreEqual(w28AExp.Bool("readyForReleaseAfter", false), w28H.ReportAfter.ReadyForRelease);
 
                 var w28NextMap = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
@@ -7054,7 +6944,6 @@ namespace TacSim.Tests
                 var crgGbExp = crgSec["gateBefore"];
                 var crgGb = TacSimCastPackAuditModel.AnalyzeReleaseGate(crgCastDoc, crgCat);
                 Assert.AreEqual(crgGbExp.Int("readinessScore", -1), crgGb.ReadinessScore);
-                Assert.AreEqual(crgGbExp.Str("grade", ""), crgGb.Grade);
                 Assert.AreEqual(crgGbExp.Bool("readyForRelease", true), crgGb.ReadyForRelease);
                 Assert.AreEqual(crgGbExp.Int("errorCount", -1), crgGb.ErrorCount);
                 Assert.AreEqual(crgGbExp.Int("warningCount", -1), crgGb.WarningCount);
@@ -7079,7 +6968,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(crgRbExp.Int("totalWarnings", -1), crgRb.TotalWarnings);
                 Assert.AreEqual(crgRbExp.Int("totalAutoFixable", -1), crgRb.TotalAutoFixable);
                 Assert.AreEqual(crgRbExp.Int("overallScore", -1), crgRb.OverallScore);
-                Assert.AreEqual(crgRbExp.Str("overallGrade", ""), crgRb.OverallGrade);
                 Assert.AreEqual(crgRbExp.Bool("readyForRelease", true), crgRb.ReadyForRelease);
                 var crgExpDoms = crgRbExp["domains"].AsArray();
                 Assert.AreEqual(crgExpDoms.Count, crgRb.Rows.Count);
@@ -7093,14 +6981,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(crgRaExp.Int("totalActions", -1), crgRh.TotalActions);
                 Assert.AreEqual(crgRaExp.Int("scoreBefore", -1), crgRh.ScoreBefore);
                 Assert.AreEqual(crgRaExp.Int("scoreAfter", -1), crgRh.ScoreAfter);
-                Assert.AreEqual(crgRaExp.Str("gradeBefore", ""), crgRh.GradeBefore);
-                Assert.AreEqual(crgRaExp.Str("gradeAfter", ""), crgRh.GradeAfter);
                 Assert.AreEqual(crgRaExp.Int("blockedFilesAfter", -1), crgRh.ReportAfter.BlockedFiles);
                 Assert.AreEqual(crgRaExp.Int("passingFilesAfter", -1), crgRh.ReportAfter.PassingFiles);
                 Assert.AreEqual(crgRaExp.Int("totalErrorsAfter", -1), crgRh.ReportAfter.TotalErrors);
                 Assert.AreEqual(crgRaExp.Int("totalWarningsAfter", -1), crgRh.ReportAfter.TotalWarnings);
                 Assert.AreEqual(crgRaExp.Int("overallScoreAfter", -1), crgRh.ReportAfter.OverallScore);
-                Assert.AreEqual(crgRaExp.Str("overallGradeAfter", ""), crgRh.ReportAfter.OverallGrade);
                 Assert.AreEqual(crgRaExp.Bool("readyForReleaseAfter", false), crgRh.ReportAfter.ReadyForRelease);
 
                 var crgNextMap = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
@@ -7408,7 +7293,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(cpoBExp.Int("causedByStagedEditCount", -1) + 1, cpoB.CausedByStagedEditCount);
                 Assert.AreEqual(cpoBExp.Int("autoSyncableCount", -1), cpoB.AutoSyncableCount);
                 Assert.AreEqual(cpoBExp.Int("consistencyScore", -1), cpoB.ConsistencyScore);
-                Assert.AreEqual(cpoBExp.Str("grade", ""), cpoB.Grade);
                 Assert.AreEqual(cpoBExp.Bool("clean", true), cpoB.Clean);
                 CollectionAssert.AreEquivalent(
                     cpoBExp["findingCodes"].AsArray().ConvertAll(c => c.AsString("")),
@@ -7433,7 +7317,6 @@ namespace TacSim.Tests
                 }
                 Assert.AreEqual(cpoAExp.Int("brokenLinksAfter", -1), cpoS.ReportAfter.BrokenLinksCount);
                 Assert.AreEqual(cpoAExp.Int("consistencyScoreAfter", -1), cpoS.ReportAfter.ConsistencyScore);
-                Assert.AreEqual(cpoAExp.Str("gradeAfter", ""), cpoS.ReportAfter.Grade);
                 Assert.AreEqual(cpoAExp.Bool("cleanAfter", false), cpoS.ReportAfter.Clean);
 
                 Assert.AreEqual(cpoAExp.Str("nadiaRoomAfter", ""), cpoUpdMap["tacsim.cast.ceres_freeport"]["entries"]["npc.nadia"]["def"].Str("room", ""));
@@ -7516,8 +7399,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(bsgBExp.Int("scoreBefore", -1), bsgGB.ScoreBefore);
                 Assert.AreEqual(bsgBExp.Int("scoreAfter", -1), bsgGB.ScoreAfter);
                 Assert.AreEqual(bsgBExp.Int("scoreDelta", -999), bsgGB.ScoreDelta);
-                Assert.AreEqual(bsgBExp.Str("gradeBefore", ""), bsgGB.GradeBefore);
-                Assert.AreEqual(bsgBExp.Str("gradeAfter", ""), bsgGB.GradeAfter);
                 Assert.AreEqual(bsgBExp.Int("newErrorsCount", -1), bsgGB.NewErrorsCount);
                 Assert.AreEqual(bsgBExp["blockedFileIds"].AsArray().Count, bsgGB.BlockedFileIds.Count);
                 Assert.AreEqual(bsgBExp["blockedFileIds"].AsArray()[0].AsString(""), bsgGB.BlockedFileIds[0]);
@@ -7529,8 +7410,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(bsgCExp.Int("scoreBefore", -1), bsgGC.ScoreBefore);
                 Assert.AreEqual(bsgCExp.Int("scoreAfter", -1), bsgGC.ScoreAfter);
                 Assert.AreEqual(bsgCExp.Int("scoreDelta", -999), bsgGC.ScoreDelta);
-                Assert.AreEqual(bsgCExp.Str("gradeBefore", ""), bsgGC.GradeBefore);
-                Assert.AreEqual(bsgCExp.Str("gradeAfter", ""), bsgGC.GradeAfter);
                 Assert.AreEqual(bsgCExp.Int("newWarningsCount", -1), bsgGC.NewWarningsCount);
 
                 var bsgSExp = bsgSec["safeScenario"];
@@ -7556,7 +7435,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rbgBrokenExp.Int("errorCount", -1), rbgBrokenBefore.ErrorCount);
                 Assert.AreEqual(rbgBrokenExp.Int("warningCount", -1), rbgBrokenBefore.WarningCount);
                 Assert.AreEqual(rbgBrokenExp.Int("readinessScore", -1), rbgBrokenBefore.ReadinessScore);
-                Assert.AreEqual(rbgBrokenExp.Str("grade", ""), rbgBrokenBefore.Grade);
                 Assert.AreEqual(rbgBrokenExp.Bool("readyForRelease", true), rbgBrokenBefore.ReadyForRelease);
                 Assert.AreEqual(rbgBrokenExp.Str("nextPriorityAction", ""), rbgBrokenBefore.NextPriorityAction);
                 var rbgBrokenExpFindings = rbgBrokenExp["findings"].AsArray();
@@ -7574,7 +7452,6 @@ namespace TacSim.Tests
                 var rbgWizPrev = TacSimContentWizardModel.PreviewDraftQuality(rbgWizDraft, null);
                 Assert.AreEqual(rbgWizExp.Int("fileCount", -1), rbgWizPrev.FileCount);
                 Assert.AreEqual(rbgWizExp.Int("auditedCount", -1), rbgWizPrev.AuditedCount);
-                Assert.AreEqual(rbgWizExp.Str("overallGrade", ""), rbgWizPrev.Rollup.OverallGrade);
                 Assert.AreEqual(rbgWizExp.Int("overallScore", -1), rbgWizPrev.Rollup.OverallScore);
                 Assert.AreEqual(rbgWizExp.Int("totalErrors", -1), rbgWizPrev.Rollup.TotalErrors);
                 Assert.AreEqual(rbgWizExp.Int("totalWarnings", -1), rbgWizPrev.Rollup.TotalWarnings);
@@ -7582,7 +7459,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(rbgWizDomArr.Count, rbgWizPrev.Rollup.Rows.Count);
                 for (int rbgDi = 0; rbgDi < rbgWizDomArr.Count; rbgDi++)
                     Assert.AreEqual(rbgWizDomArr[rbgDi].AsString(""), rbgWizPrev.Rollup.Rows[rbgDi].Domain);
-                Assert.AreEqual(rbgWizExp.Str("crossPackGrade", ""), rbgWizPrev.CrossPack.Grade);
                 Assert.AreEqual(rbgWizExp.Int("crossPackScore", -1), rbgWizPrev.CrossPack.ConsistencyScore);
                 Assert.AreEqual(rbgWizExp.Bool("clientAuditsClean", false), rbgWizPrev.ClientAuditsClean);
                 Assert.AreEqual(rbgWizExp.Str("summary", ""), rbgWizPrev.Summary);
@@ -7601,14 +7477,11 @@ namespace TacSim.Tests
                 {
                     Assert.AreEqual(rbgMbDomArr[rbgMi].Str("id", ""), rbgRollBefore.Rows[rbgMi].Id);
                     Assert.AreEqual(rbgMbDomArr[rbgMi].Str("domain", ""), rbgRollBefore.Rows[rbgMi].Domain);
-                    Assert.AreEqual(rbgMbDomArr[rbgMi].Str("grade", ""), rbgRollBefore.Rows[rbgMi].Grade);
                     Assert.AreEqual(rbgMbDomArr[rbgMi].Int("score", -1), rbgRollBefore.Rows[rbgMi].ReadinessScore);
                 }
-                Assert.AreEqual(rbgMbExp.Str("overallGradeBefore", ""), rbgRollBefore.OverallGrade);
                 Assert.AreEqual(rbgMbExp.Int("overallScoreBefore", -1), rbgRollBefore.OverallScore);
                 Assert.AreEqual(rbgMbExp.Int("healedFilesCount", -1), rbgRollHeal.HealedFilesCount);
                 Assert.AreEqual(rbgMbExp.Int("totalActions", -1), rbgRollHeal.TotalActions);
-                Assert.AreEqual(rbgMbExp.Str("overallGradeAfter", ""), rbgRollHeal.ReportAfter.OverallGrade);
                 Assert.AreEqual(rbgMbExp.Int("overallScoreAfter", -1), rbgRollHeal.ReportAfter.OverallScore);
             }
 
@@ -7656,7 +7529,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(lccBExp.Int("autoFixableTotal", -1), lccBefore.AutoFixableTotal);
                 Assert.AreEqual(lccBExp.Int("blockerCount", -1), lccBefore.BlockerCount);
                 Assert.AreEqual(lccBExp.Int("liveReadinessScore", -1), lccBefore.LiveReadinessScore);
-                Assert.AreEqual(lccBExp.Str("liveGrade", ""), lccBefore.LiveGrade);
                 Assert.AreEqual(lccBExp.Str("releaseVerdict", ""), lccBefore.ReleaseVerdict);
                 Assert.AreEqual(lccBExp.Bool("oneClickFixAvailable", false), lccBefore.OneClickFixAvailable);
                 Assert.AreEqual(lccBExp.Str("oneClickFixSummary", ""), lccBefore.OneClickFixSummary);
@@ -7693,8 +7565,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(lccUpdIds[lccUi].AsString(""), lccFix1.UpdatedDocs[lccUi].Id);
                 Assert.AreEqual(lccFExp.Int("beforeScore", -1), lccFix1.BeforeScore);
                 Assert.AreEqual(lccFExp.Int("afterScore", -1), lccFix1.AfterScore);
-                Assert.AreEqual(lccFExp.Str("beforeGrade", ""), lccFix1.BeforeGrade);
-                Assert.AreEqual(lccFExp.Str("afterGrade", ""), lccFix1.AfterGrade);
                 Assert.AreEqual(lccFExp.Str("beforeVerdict", ""), lccFix1.BeforeVerdict);
                 Assert.AreEqual(lccFExp.Str("afterVerdict", ""), lccFix1.AfterVerdict);
                 Assert.AreEqual(lccFExp.Int("afterRegressedPackCount", -1), lccFix1.AfterReport.RegressedPackCount);
@@ -7909,7 +7779,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(urdRExp.Str("suggestedBranchSlug", ""), urdReady.SuggestedBranchSlug);
                 Assert.AreEqual(urdRExp.Str("overallVerdict", ""), urdReady.OverallVerdict);
                 Assert.AreEqual(urdRExp.Int("releaseScore", -1), urdReady.ReleaseScore);
-                Assert.AreEqual(urdRExp.Str("releaseGrade", ""), urdReady.ReleaseGrade);
                 Assert.AreEqual(urdRExp.Int("stagedFilesCount", -1), urdReady.StagedFilesCount);
                 Assert.AreEqual(urdRExp.Int("payloadFilesCount", -1), urdReady.PayloadFilesCount);
                 Assert.AreEqual(urdRExp.Int("historicalSnapshotsCount", -1), urdReady.HistoricalSnapshotsCount);
@@ -7942,7 +7811,6 @@ namespace TacSim.Tests
                 var urdBlocked = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(urdBlockedStaged, null);
                 Assert.AreEqual(urdBExp.Str("overallVerdict", ""), urdBlocked.OverallVerdict);
                 Assert.AreEqual(urdBExp.Int("releaseScore", -1), urdBlocked.ReleaseScore);
-                Assert.AreEqual(urdBExp.Str("releaseGrade", ""), urdBlocked.ReleaseGrade);
                 Assert.AreEqual(urdBExp["blockerReasons"].AsArray().Count, urdBlocked.BlockerReasons.Count);
                 Assert.AreEqual(urdBExp["blockerReasons"].AsArray()[0].AsString(""), urdBlocked.BlockerReasons[0]);
                 Assert.AreEqual(urdBExp.Str("summary", ""), urdBlocked.Summary);
@@ -7996,7 +7864,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sbeBExp.Int("warningCount", -1), sbeBefore.WarningCount);
                 Assert.AreEqual(sbeBExp.Int("autoFixableCount", -1), sbeBefore.AutoFixableCount);
                 Assert.AreEqual(sbeBExp.Int("readinessScore", -1), sbeBefore.ReadinessScore);
-                Assert.AreEqual(sbeBExp.Str("grade", ""), sbeBefore.Grade);
                 Assert.AreEqual(sbeBExp.Bool("clientAuditsClean", true), sbeBefore.ClientAuditsClean);
                 Assert.AreEqual(sbeBExp.Str("summary", ""), sbeBefore.Summary);
 
@@ -8011,7 +7878,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sbeTExp.Str("tunedRoomId", ""), sbeTune1.TunedSpec.RoomId);
                 Assert.AreEqual(sbeTExp.Str("tunedPortId", ""), sbeTune1.TunedSpec.PortId);
                 Assert.AreEqual(sbeTExp.Int("tunedCapitalMajor", -1), sbeTune1.TunedSpec.CapitalMajor);
-                Assert.AreEqual(sbeTExp["afterReport"].Str("grade", ""), sbeTune1.AfterReport.Grade);
                 Assert.AreEqual(sbeTExp["afterReport"].Int("readinessScore", -1), sbeTune1.AfterReport.ReadinessScore);
                 Assert.AreEqual(sbeTExp["afterReport"].Int("bidCoveragePct", -1), sbeTune1.AfterReport.BidCoveragePct);
                 Assert.AreEqual(sbeTExp.Str("summary", ""), sbeTune1.Summary);
@@ -8032,7 +7898,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(cdqBExp.Int("warningCount", -1), cdqBefore.WarningCount);
                 Assert.AreEqual(cdqBExp.Int("autoFixableCount", -1), cdqBefore.AutoFixableCount);
                 Assert.AreEqual(cdqBExp.Int("qaScore", -1), cdqBefore.QaScore);
-                Assert.AreEqual(cdqBExp.Str("grade", ""), cdqBefore.Grade);
                 Assert.AreEqual(cdqBExp.Bool("readyForRelease", true), cdqBefore.ReadyForRelease);
                 Assert.AreEqual(cdqBExp.Str("summary", ""), cdqBefore.Summary);
             }
@@ -8061,7 +7926,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(casBExp.Int("errorCount", -1), casBefore.ErrorCount);
                 Assert.AreEqual(casBExp.Int("warnCount", -1), casBefore.WarnCount);
                 Assert.AreEqual(casBExp.Int("score", -1), casBefore.Score);
-                Assert.AreEqual(casBExp.Str("grade", ""), casBefore.Grade);
                 Assert.AreEqual(casBExp.Bool("ready", true), casBefore.Ready);
                 Assert.AreEqual(casBExp.Str("summary", ""), casBefore.Summary);
                 var casBFindings = casBExp["findings"].AsArray();
@@ -8099,7 +7963,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(umpPBExp.Int("warnCount", -1), umpPBefore.WarnCount);
                 Assert.AreEqual(umpPBExp.Int("autoFixableCount", -1), umpPBefore.AutoFixableCount);
                 Assert.AreEqual(umpPBExp.Int("matchupScore", -1), umpPBefore.MatchupScore);
-                Assert.AreEqual(umpPBExp.Str("grade", ""), umpPBefore.Grade);
                 Assert.AreEqual(umpPBExp.Bool("meetsGoal", true), umpPBefore.MeetsGoal);
                 Assert.AreEqual(umpPBExp.Str("summary", ""), umpPBefore.Summary);
 
@@ -8114,7 +7977,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(umpPTExp.Int("heatDissipationBefore", -1), umpPTune1.HeatDissipationBefore.Value);
                 Assert.AreEqual(umpPTExp.Int("heatDissipationAfter", -1), umpPTune1.HeatDissipationAfter.Value);
                 Assert.AreEqual(umpPTExp["afterReport"].Int("matchupScore", -1), umpPTune1.AfterReport.MatchupScore);
-                Assert.AreEqual(umpPTExp["afterReport"].Str("grade", ""), umpPTune1.AfterReport.Grade);
                 Assert.AreEqual(umpPTExp["afterReport"].Bool("meetsGoal", false), umpPTune1.AfterReport.MeetsGoal);
                 Assert.AreEqual(umpPTExp["afterReport"].Str("summary", ""), umpPTune1.AfterReport.Summary);
                 Assert.AreEqual(umpSec.Bool("expectedParityTune2Changed", true), umpPTune2.Changed);
@@ -8135,7 +7997,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(umpCTExp.Int("fixesApplied", -1), umpCTune1.FixesApplied);
                 Assert.AreEqual(umpCTExp.Double("hullScaleFactor", -1), umpCTune1.HullScaleFactor, 1e-6);
                 Assert.AreEqual(umpCTExp["afterReport"].Int("matchupScore", -1), umpCTune1.AfterReport.MatchupScore);
-                Assert.AreEqual(umpCTExp["afterReport"].Str("grade", ""), umpCTune1.AfterReport.Grade);
                 Assert.AreEqual(umpCTExp["afterReport"].Bool("meetsGoal", false), umpCTune1.AfterReport.MeetsGoal);
                 Assert.AreEqual(umpSec.Bool("expectedCounterTune2Changed", true), umpCTune2.Changed);
             }
@@ -8160,7 +8021,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(smgBExp.Int("warnCount", -1), smgBefore.WarnCount);
                 Assert.AreEqual(smgBExp.Int("autoFixableCount", -1), smgBefore.AutoFixableCount);
                 Assert.AreEqual(smgBExp.Int("geometryScore", -1), smgBefore.GeometryScore);
-                Assert.AreEqual(smgBExp.Str("grade", ""), smgBefore.Grade);
                 Assert.AreEqual(smgBExp.Bool("ready", true), smgBefore.Ready);
                 Assert.AreEqual(smgBExp.Str("summary", ""), smgBefore.Summary);
 
@@ -8183,7 +8043,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(smgRExp.Int("alignedShafts", -1), smgRep1.AlignedShafts);
                 var smgAExp = smgRExp["afterReport"];
                 Assert.AreEqual(smgAExp.Int("geometryScore", -1), smgRep1.AfterReport.GeometryScore);
-                Assert.AreEqual(smgAExp.Str("grade", ""), smgRep1.AfterReport.Grade);
                 Assert.AreEqual(smgAExp.Bool("ready", false), smgRep1.AfterReport.Ready);
                 Assert.AreEqual(smgAExp.Int("overlapPairCount", -1), smgRep1.AfterReport.OverlapPairCount);
                 Assert.AreEqual(smgAExp.Int("disconnectedDeckCount", -1), smgRep1.AfterReport.DisconnectedDeckCount);
@@ -8226,7 +8085,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sbcExp.Int("totalRemovedEntries", -1), sbcRep.TotalRemovedEntries);
                 Assert.AreEqual(sbcExp.Int("totalModifiedEntries", -1), sbcRep.TotalModifiedEntries);
                 Assert.AreEqual(sbcExp.Int("safetyScore", -1), sbcRep.SafetyScore);
-                Assert.AreEqual(sbcExp.Str("grade", ""), sbcRep.Grade);
                 Assert.AreEqual(sbcExp.Bool("safeForFastMerge", true), sbcRep.SafeForFastMerge);
                 Assert.AreEqual(sbcExp.Str("summary", ""), sbcRep.Summary);
                 var sbcExpChecklist = sbcExp["reviewerChecklist"].AsArray();
@@ -8292,7 +8150,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(ldrBExp.Int("sourceAheadCount", -1), ldrBefore.SourceAheadCount);
                 Assert.AreEqual(ldrBExp.Int("syncedStagedCount", -1), ldrBefore.SyncedStagedCount);
                 Assert.AreEqual(ldrBExp.Int("syncScore", -1), ldrBefore.SyncScore);
-                Assert.AreEqual(ldrBExp.Str("grade", ""), ldrBefore.Grade);
                 Assert.AreEqual(ldrBExp.Bool("readyForPr", true), ldrBefore.ReadyForPr);
                 Assert.AreEqual(ldrBExp.Str("summary", ""), ldrBefore.Summary);
 
@@ -8302,7 +8159,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(ldrRExp["skippedRetiredIds"].AsArray().Count, ldrRec1.SkippedRetiredIds.Count);
                 Assert.AreEqual(ldrRExp["skippedRetiredIds"].AsArray()[0].AsString(""), ldrRec1.SkippedRetiredIds[0]);
                 Assert.AreEqual(ldrRExp["afterPlan"].Int("syncScore", -1), ldrRec1.AfterPlan.SyncScore);
-                Assert.AreEqual(ldrRExp["afterPlan"].Str("grade", ""), ldrRec1.AfterPlan.Grade);
                 Assert.AreEqual(ldrRExp["afterPlan"].Int("stagedCollisionCount", -1), ldrRec1.AfterPlan.StagedCollisionCount);
                 Assert.AreEqual(ldrRExp["afterPlan"].Str("summary", ""), ldrRec1.AfterPlan.Summary);
 
@@ -8347,7 +8203,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(cwExp.Int("entryCount", -1), cwEntries);
                     Assert.AreEqual(cwExp.Bool("previewClientAuditsClean", false), cwPrev.ClientAuditsClean);
                     Assert.AreEqual(cwExp.Int("previewOverallScore", -1), cwPrev.Rollup.OverallScore);
-                    Assert.AreEqual(cwExp.Str("previewOverallGrade", ""), cwPrev.Rollup.OverallGrade);
                     Assert.AreEqual(cwExp.Str("previewSummary", ""), cwPrev.Summary);
                     Assert.AreEqual(cwExp.Int("networkPortCount", -1), cwNet.PortCount);
                     Assert.AreEqual(cwExp.Int("networkHubCount", -1), cwNet.HubCount);
@@ -8357,14 +8212,12 @@ namespace TacSim.Tests
                     Assert.AreEqual((long)cwExp.Int("networkTotalCapitalCr", -1), cwNet.TotalCorridorCapitalCr);
                     Assert.AreEqual(cwExp.Int("networkFindingCount", -1), cwNet.Findings.Count);
                     Assert.AreEqual(cwExp.Int("serviceReadinessScore", -1), cwSvc.ReadinessScore);
-                    Assert.AreEqual(cwExp.Str("serviceReadinessGrade", ""), cwSvc.ReadinessGrade);
                     Assert.AreEqual(cwExp.Int("arbitrageScore", -1), cwArb.Score);
-                    Assert.AreEqual(cwExp.Str("arbitrageGrade", ""), cwArb.Grade);
                     Assert.AreEqual(cwExp.Bool("arbitrageReady", false), cwArb.Ready);
                     Assert.AreEqual(cwExp.Int("arbitrageProfitableCommodityCount", -1), cwArb.ProfitableCommodityCount);
                     Assert.AreEqual(cwExp.Int("arbitrageMaxMarginPctObserved", -1), cwArb.MaxMarginPctObserved);
                     Assert.AreEqual(cwExp.Int("arbitrageFindingCount", -1), cwArb.Findings.Count);
-                    Assert.AreEqual(cwExp.Str("arbitrageSummary", "").Replace("Grade A (100%)", "Advice score 100%"), cwArb.Summary);
+                    Assert.AreEqual(cwExp.Str("arbitrageSummary", ""), cwArb.Summary);
                 }
             }
 
@@ -8397,7 +8250,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(qwExp.Int("questCount", -1), qwQuests.Count);
                     Assert.AreEqual(qwExp.Bool("previewClientAuditsClean", false), qwPrev.ClientAuditsClean);
                     Assert.AreEqual(qwExp.Int("previewOverallScore", -1), qwPrev.Rollup.OverallScore);
-                    Assert.AreEqual(qwExp.Str("previewOverallGrade", ""), qwPrev.Rollup.OverallGrade);
                     Assert.AreEqual(qwExp.Str("previewSummary", ""), qwPrev.Summary);
                     Assert.AreEqual(qwExp.Int("auditPackScore", -1), qwAudit.PackScore);
                     Assert.AreEqual(qwExp.Int("auditErrorCount", -1), qwAudit.ErrorCount);
@@ -8413,7 +8265,6 @@ namespace TacSim.Tests
                     for (int qwKi = 0; qwKi < qwExpKinds.Count; qwKi++)
                         Assert.AreEqual(qwExpKinds[qwKi].AsString(""), qwCamp.DistinctObjectiveKinds[qwKi]);
                     Assert.AreEqual(qwExp.Int("campaignReadinessScore", -1), qwCamp.CampaignReadinessScore);
-                    Assert.AreEqual(qwExp.Str("campaignReadinessGrade", ""), qwCamp.CampaignReadinessGrade);
                     Assert.AreEqual(qwExp.Bool("needsHealing", true), qwCamp.NeedsHealing);
                 }
             }
@@ -8516,7 +8367,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expR.Int("warnCount", -1), actR.WarnCount);
                     Assert.AreEqual(expR.Int("autoFixableCount", -1), actR.AutoFixableCount);
                     Assert.AreEqual(expR.Int("score", -1), actR.Score);
-                    Assert.AreEqual(expR.Str("grade", ""), actR.Grade);
                     Assert.AreEqual(expR.Bool("readyToSubmit", false), actR.ReadyToSubmit);
                     Assert.AreEqual(expR.Str("bundleFingerprintHex", ""), actR.BundleFingerprintHex);
                     Assert.AreEqual(expR.Str("summary", ""), actR.Summary);
@@ -8605,7 +8455,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expC.Int("errorCount", -1), actC.ErrorCount);
                     Assert.AreEqual(expC.Int("warnCount", -1), actC.WarnCount);
                     Assert.AreEqual(expC.Int("score", -1), actC.Score);
-                    Assert.AreEqual(expC.Str("grade", ""), actC.Grade);
                     Assert.AreEqual(expC.Bool("readyForCampaign", false), actC.ReadyForCampaign);
                     Assert.AreEqual(expC.Str("summary", ""), actC.Summary);
 
@@ -8683,7 +8532,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expS.Int("errorCount", -1), actS.ErrorCount);
                     Assert.AreEqual(expS.Int("warnCount", -1), actS.WarnCount);
                     Assert.AreEqual(expS.Int("resilienceScore", -1), actS.ResilienceScore);
-                    Assert.AreEqual(expS.Str("grade", ""), actS.Grade);
                     Assert.AreEqual(expS.Bool("resilient", false), actS.Resilient);
                     Assert.AreEqual(expS.Str("summary", ""), actS.Summary);
 
@@ -8747,7 +8595,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(awExp.Str("summary", ""), awDraft.Summary);
                     Assert.AreEqual(awExp.Bool("previewClientAuditsClean", false), awPrev.ClientAuditsClean);
                     Assert.AreEqual(awExp.Int("previewOverallScore", -1), awPrev.Rollup.OverallScore);
-                    Assert.AreEqual(awExp.Str("previewOverallGrade", ""), awPrev.Rollup.OverallGrade);
                     Assert.AreEqual(awExp.Str("previewSummary", ""), awPrev.Summary);
                     Assert.AreEqual(awExp.Int("redCount", -1), awPack.RedCount);
                     Assert.AreEqual(awExp.Int("blueCount", -1), awPack.BlueCount);
@@ -8757,10 +8604,8 @@ namespace TacSim.Tests
                     Assert.AreEqual(awExp.Int("routeHealthScore", -1), awRoutes.RouteHealthScore);
                     Assert.AreEqual(awExp.Int("routeFindingCount", -1), awRoutes.Findings.Count);
                     Assert.AreEqual(awExp.Int("matchFairnessScore", -1), awFair.MatchFairnessScore);
-                    Assert.AreEqual(awExp.Str("fairnessGrade", ""), awFair.FairnessGrade);
                     Assert.AreEqual(awExp.Int("fairnessFindingCount", -1), awFair.Findings.Count);
                     Assert.AreEqual(awExp.Int("readinessScore", -1), awReady.ReadinessScore);
-                    Assert.AreEqual(awExp.Str("readinessGrade", ""), awReady.Grade);
                     Assert.AreEqual(awExp.Bool("readyForRelease", false), awReady.ReadyForRelease);
                     Assert.AreEqual(awExp.Int("totalErrors", -1), awReady.TotalErrors);
                     Assert.AreEqual(awExp.Int("totalWarnings", -1), awReady.TotalWarnings);
@@ -8785,7 +8630,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expGw.Int("errorCount", -1), actGw.ErrorCount);
                     Assert.AreEqual(expGw.Int("warnCount", -1), actGw.WarnCount);
                     Assert.AreEqual(expGw.Int("workloadBalanceScore", -1), actGw.WorkloadBalanceScore);
-                    Assert.AreEqual(expGw.Str("grade", ""), actGw.Grade);
                     Assert.AreEqual(expGw.Bool("balanced", false), actGw.Balanced);
                     Assert.AreEqual(expGw.Str("summary", ""), actGw.Summary);
 
@@ -8849,7 +8693,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(rewExp.Str("summary", ""), rewDraft.Summary);
                     Assert.AreEqual(rewExp.Bool("previewClientAuditsClean", false), rewPrev.ClientAuditsClean);
                     Assert.AreEqual(rewExp.Int("previewOverallScore", -1), rewPrev.Rollup.OverallScore);
-                    Assert.AreEqual(rewExp.Str("previewOverallGrade", ""), rewPrev.Rollup.OverallGrade);
                     Assert.AreEqual(rewExp.Str("previewSummary", ""), rewPrev.Summary);
                     Assert.AreEqual(rewExp.Int("schema", -1), rewParsed.Schema);
                     Assert.AreEqual(rewExp.Int("partyCount", -1), rewParsed.Parties.Count);
@@ -8863,9 +8706,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(rewExp.Int("maxBudgetScore", -1), rewCurve.MaxBudgetScore);
                     Assert.AreEqual(rewExp.Double("maxStepRatio", -1.0), rewCurve.MaxStepRatio, 0.001);
                     Assert.AreEqual(rewExp.Int("campaignCurveScore", -1), rewCurve.CampaignCurveScore);
-                    Assert.AreEqual(rewExp.Str("curveGrade", ""), rewCurve.CurveGrade);
                     Assert.AreEqual(rewExp.Int("readinessScore", -1), rewReady.ReadinessScore);
-                    Assert.AreEqual(rewExp.Str("readinessGrade", ""), rewReady.Grade);
                     Assert.AreEqual(rewExp.Bool("readyForRelease", false), rewReady.ReadyForRelease);
                     Assert.AreEqual(rewExp.Int("totalErrors", -1), rewReady.TotalErrors);
                     Assert.AreEqual(rewExp.Int("totalWarnings", -1), rewReady.TotalWarnings);
@@ -8887,7 +8728,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expAbp.Int("autoHealCount", -1), actAbp.AutoHealCount);
                     Assert.AreEqual(expAbp.Int("estimatedTotalMinutes", -1), actAbp.EstimatedTotalMinutes);
                     Assert.AreEqual(expAbp.Int("coverageScore", -1), actAbp.CoverageScore);
-                    Assert.AreEqual(expAbp.Str("coverageGrade", ""), actAbp.CoverageGrade);
                     Assert.AreEqual(expAbp.Str("nextRecommendedActionId", ""), actAbp.NextRecommendedActionId);
                     Assert.AreEqual(expAbp.Str("summary", ""), actAbp.Summary);
                     Assert.AreEqual(expAbp.Str("markdownPlan", ""), actAbp.MarkdownPlan);
@@ -9048,7 +8888,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expClc.Int("errorCount", -1), actClc.ErrorCount);
                     Assert.AreEqual(expClc.Int("warnCount", -1), actClc.WarnCount);
                     Assert.AreEqual(expClc.Int("readinessScore", -1), actClc.ReadinessScore);
-                    Assert.AreEqual(expClc.Str("grade", ""), actClc.Grade);
                     Assert.AreEqual(expClc.Bool("readyForRelease", false), actClc.ReadyForRelease);
                     Assert.AreEqual(expClc.Str("summary", ""), actClc.Summary);
                     Assert.AreEqual(expClc.Str("markdownMatrix", ""), actClc.MarkdownMatrix);
@@ -9168,7 +9007,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expCsa.Int("sparseCount", -1), actCsa.SparseCount);
                     Assert.AreEqual(expCsa.Int("hollowCount", -1), actCsa.HollowCount);
                     Assert.AreEqual(expCsa.Int("meanAtmosphereScore", -1), actCsa.MeanAtmosphereScore);
-                    Assert.AreEqual(expCsa.Str("overallGrade", ""), actCsa.OverallGrade);
                     Assert.AreEqual(expCsa.Int("overallDetailCoveragePct", -1), actCsa.OverallDetailCoveragePct);
                     Assert.AreEqual(expCsa.Str("topStationPackId", ""), actCsa.TopStationPackId);
                     Assert.AreEqual(expCsa.Str("weakestStationPackId", ""), actCsa.WeakestStationPackId);
@@ -9195,7 +9033,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(er.Int("storefrontCount", -1), ar.StorefrontCount);
                         Assert.AreEqual(er.Bool("hasDockMarker", false), ar.HasDockMarker);
                         Assert.AreEqual(er.Int("atmosphereScore", -1), ar.AtmosphereScore);
-                        Assert.AreEqual(er.Str("grade", ""), ar.Grade);
                         Assert.AreEqual(er.Str("tier", ""), ar.Tier);
                         Assert.AreEqual(er.Str("priorityAction", ""), ar.PriorityAction);
                     }
@@ -9226,8 +9063,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expRdd.Int("scoreBefore", -1), actRdd.ScoreBefore);
                     Assert.AreEqual(expRdd.Int("scoreAfter", -1), actRdd.ScoreAfter);
                     Assert.AreEqual(expRdd.Int("scoreDelta", -999), actRdd.ScoreDelta);
-                    Assert.AreEqual(expRdd.Str("gradeBefore", ""), actRdd.GradeBefore);
-                    Assert.AreEqual(expRdd.Str("gradeAfter", ""), actRdd.GradeAfter);
                     Assert.AreEqual(expRdd.Int("bytesBefore", -1), actRdd.BytesBefore);
                     Assert.AreEqual(expRdd.Int("bytesAfter", -1), actRdd.BytesAfter);
                     Assert.AreEqual(expRdd.Int("bytesDelta", -999), actRdd.BytesDelta);
@@ -9293,7 +9128,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expCcc.Int("errorCount", -1), actCcc.ErrorCount);
                     Assert.AreEqual(expCcc.Int("warningCount", -1), actCcc.WarningCount);
                     Assert.AreEqual(expCcc.Int("coverageScore", -1), actCcc.CoverageScore);
-                    Assert.AreEqual(expCcc.Str("grade", ""), actCcc.Grade);
                     Assert.AreEqual(expCcc.Bool("readyForRelease", false), actCcc.ReadyForRelease);
                     Assert.AreEqual(expCcc.Str("summary", ""), actCcc.Summary);
                     Assert.AreEqual(expCcc.Str("markdown", ""), actCcc.Markdown);
@@ -9359,7 +9193,6 @@ namespace TacSim.Tests
                     var gate = TacSimCastPackAuditModel.AnalyzeReleaseGate(draft.Primary.Doc, null);
                     Assert.AreEqual(exp.Int("npcCount", -1), gate.NpcCount);
                     Assert.AreEqual(exp.Int("lorePoolCount", -1), gate.LorePoolCount);
-                    Assert.AreEqual(exp.Str("releaseGrade", ""), gate.Grade);
                     Assert.AreEqual(exp.Int("releaseScore", -1), gate.ReadinessScore);
                     Assert.AreEqual(exp.Int("errorCount", -1), gate.ErrorCount);
                     Assert.AreEqual(exp.Int("warningCount", -1), gate.WarningCount);
@@ -9378,7 +9211,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(expNpcIds[ni].AsString(""), actNpcIds[ni]);
 
                     var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
-                    Assert.AreEqual(exp.Str("previewGrade", ""), prev.Rollup.OverallGrade);
                     Assert.AreEqual(exp.Int("previewScore", -1), prev.Rollup.OverallScore);
                     Assert.AreEqual(exp.Bool("clientAuditsClean", false), prev.ClientAuditsClean);
                 }
@@ -9464,7 +9296,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expGed.Int("medianCrPerTonne", -1), actGed.MedianCrPerTonne);
                     Assert.AreEqual(expGed.Double("priceSpreadRatio", -1), actGed.PriceSpreadRatio, 1e-6);
                     Assert.AreEqual(expGed.Int("diversityScore", -1), actGed.DiversityScore);
-                    Assert.AreEqual(expGed.Str("diversityGrade", ""), actGed.DiversityGrade);
                     Assert.AreEqual(expGed.Str("summary", ""), actGed.Summary);
                     Assert.AreEqual(expGed.Str("markdown", ""), actGed.Markdown);
 
@@ -9531,13 +9362,11 @@ namespace TacSim.Tests
                     Assert.AreEqual(exp.Int("bannedTermCount", -1), ready.BannedTermCount);
                     Assert.AreEqual(exp.Bool("has2350ThemeGuardrails", false), ready.Has2350ThemeGuardrails);
                     Assert.AreEqual(exp.Int("readinessScore", -1), ready.ReadinessScore);
-                    Assert.AreEqual(exp.Str("grade", ""), ready.Grade);
                     Assert.AreEqual(exp.Bool("readyForRelease", false), ready.ReadyForRelease);
                     Assert.AreEqual(exp.Int("errorCount", -1), ready.ErrorCount);
                     Assert.AreEqual(exp.Int("warningCount", -1), ready.WarningCount);
 
                     var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
-                    Assert.AreEqual(exp.Str("previewGrade", ""), prev.Rollup.OverallGrade);
                     Assert.AreEqual(exp.Int("previewScore", -1), prev.Rollup.OverallScore);
                     Assert.AreEqual(exp.Bool("clientAuditsClean", false), prev.ClientAuditsClean);
                 }
@@ -9629,7 +9458,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expCqc.Int("errorCount", -1), actCqc.ErrorCount);
                     Assert.AreEqual(expCqc.Int("warningCount", -1), actCqc.WarningCount);
                     Assert.AreEqual(expCqc.Int("score", -1), actCqc.Score);
-                    Assert.AreEqual(expCqc.Str("grade", ""), actCqc.Grade);
                     Assert.AreEqual(expCqc.Str("summary", ""), actCqc.Summary);
                     Assert.AreEqual(expCqc.Str("markdownReport", ""), actCqc.MarkdownReport);
 
@@ -9696,7 +9524,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expSml.Int("warningCount", -1), actSml.WarningCount);
                     Assert.AreEqual(expSml.Bool("feasible", false), actSml.Feasible);
                     Assert.AreEqual(expSml.Int("missionScore", -1), actSml.MissionScore);
-                    Assert.AreEqual(expSml.Str("grade", ""), actSml.Grade);
                     Assert.AreEqual(expSml.Str("summary", ""), actSml.Summary);
                     Assert.AreEqual(expSml.Str("markdownItinerary", ""), actSml.MarkdownItinerary);
 
@@ -9775,7 +9602,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expMfm.Int("errorCount", -1), actMfm.ErrorCount);
                     Assert.AreEqual(expMfm.Int("warningCount", -1), actMfm.WarningCount);
                     Assert.AreEqual(expMfm.Int("fleetScore", -1), actMfm.FleetScore);
-                    Assert.AreEqual(expMfm.Str("grade", ""), actMfm.Grade);
                     Assert.AreEqual(expMfm.Str("summary", ""), actMfm.Summary);
                     Assert.AreEqual(expMfm.Str("markdownMatrix", ""), actMfm.MarkdownMatrix);
 
@@ -9792,7 +9618,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(er.Bool("triadComplete", false), ar.TriadComplete);
                         Assert.AreEqual(er.Int("presetCount", -1), ar.PresetCount);
                         Assert.AreEqual(er.Int("readinessScore", -1), ar.ReadinessScore);
-                        Assert.AreEqual(er.Str("readinessGrade", ""), ar.ReadinessGrade);
                         Assert.AreEqual(er.Bool("readyForFleet", false), ar.ReadyForFleet);
                     }
 
@@ -9852,7 +9677,6 @@ namespace TacSim.Tests
                             EnvelopeDoc = mdwEnvDoc,
                         });
                     Assert.AreEqual(exp.Int("manifestReadinessScore", -1), mdwManReady.ReadinessScore);
-                    Assert.AreEqual(exp.Str("manifestGrade", ""), mdwManReady.Grade);
                     Assert.AreEqual(exp.Int("manifestErrors", -1), mdwManReady.TotalErrors);
                     Assert.AreEqual(exp.Int("manifestWarnings", -1), mdwManReady.TotalWarnings);
 
@@ -9869,7 +9693,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(exp.Int("triadWarnings", -1), mdwTriad.WarningCount);
 
                     var mdwPrev = TacSimContentWizardModel.PreviewDraftQuality(mdwDraft, null);
-                    Assert.AreEqual(exp.Str("previewGrade", ""), mdwPrev.Rollup.OverallGrade);
                     Assert.AreEqual(exp.Int("previewScore", -1), mdwPrev.Rollup.OverallScore);
                     Assert.AreEqual(exp.Bool("clientAuditsClean", false), mdwPrev.ClientAuditsClean);
 
@@ -9885,7 +9708,6 @@ namespace TacSim.Tests
                 var combinedFleet = TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(mdwFleet);
                 Assert.AreEqual(mdwSec.Str("expectedCombinedFleetSummary", ""), combinedFleet.Summary);
                 Assert.AreEqual(mdwSec.Int("expectedCombinedFleetScore", -1), combinedFleet.FleetScore);
-                Assert.AreEqual(mdwSec.Str("expectedCombinedFleetGrade", ""), combinedFleet.Grade);
                 Assert.AreEqual(mdwSec.Int("expectedCombinedCoveredClasses", -1), combinedFleet.CoveredClassCount);
             }
 
@@ -9899,7 +9721,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expCdc.Int("thinDomainCount", -1), actCdc.ThinDomainCount);
                     Assert.AreEqual(expCdc.Int("missingDomainCount", -1), actCdc.MissingDomainCount);
                     Assert.AreEqual(expCdc.Int("coverageScore", -1), actCdc.CoverageScore);
-                    Assert.AreEqual(expCdc.Str("coverageGrade", ""), actCdc.CoverageGrade);
                     Assert.AreEqual(expCdc.Str("recommendedNextWizardDomain", ""), actCdc.RecommendedNextWizardDomain);
                     Assert.AreEqual(expCdc.Str("summary", ""), actCdc.Summary);
                     Assert.AreEqual(expCdc.Str("markdownMatrix", ""), actCdc.MarkdownMatrix);
@@ -9992,7 +9813,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expAsb.Int("errorCount", -1), actAsb.ErrorCount);
                     Assert.AreEqual(expAsb.Int("warningCount", -1), actAsb.WarningCount);
                     Assert.AreEqual(expAsb.Int("playlistScore", -1), actAsb.PlaylistScore);
-                    Assert.AreEqual(expAsb.Str("grade", ""), actAsb.Grade);
                     Assert.AreEqual(expAsb.Str("summary", ""), actAsb.Summary);
                     Assert.AreEqual(expAsb.Str("markdownReport", ""), actAsb.MarkdownReport);
 
@@ -10020,7 +9840,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(em.Int("routeHealthScore", -1), am.RouteHealthScore);
                         Assert.AreEqual(em.Int("matchFairnessScore", -1), am.MatchFairnessScore);
                         Assert.AreEqual(em.Int("readinessScore", -1), am.ReadinessScore);
-                        Assert.AreEqual(em.Str("grade", ""), am.Grade);
                         Assert.AreEqual(em.Bool("readyForRelease", false), am.ReadyForRelease);
                         Assert.AreEqual(em.Int("errorCount", -1), am.ErrorCount);
                         Assert.AreEqual(em.Int("warningCount", -1), am.WarningCount);
@@ -10087,7 +9906,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expCra.Int("errorCount", -1), actCra.ErrorCount);
                     Assert.AreEqual(expCra.Int("warningCount", -1), actCra.WarningCount);
                     Assert.AreEqual(expCra.Int("atlasScore", -1), actCra.AtlasScore);
-                    Assert.AreEqual(expCra.Str("grade", ""), actCra.Grade);
                     Assert.AreEqual(expCra.Str("summary", ""), actCra.Summary);
                     Assert.AreEqual(expCra.Str("markdownReport", ""), actCra.MarkdownReport);
 
@@ -10124,7 +9942,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(ep.Double("totalAreaKm2", -1), ap.TotalAreaKm2, 1e-6);
                         Assert.AreEqual(ep.Bool("has2350ThemeGuardrails", false), ap.Has2350ThemeGuardrails);
                         Assert.AreEqual(ep.Int("readinessScore", -1), ap.ReadinessScore);
-                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
                         Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
                         Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
                         Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
@@ -10197,7 +10014,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expEpm.Int("errorCount", -1), actEpm.ErrorCount);
                     Assert.AreEqual(expEpm.Int("warningCount", -1), actEpm.WarningCount);
                     Assert.AreEqual(expEpm.Int("portfolioScore", -1), actEpm.PortfolioScore);
-                    Assert.AreEqual(expEpm.Str("grade", ""), actEpm.Grade);
                     Assert.AreEqual(expEpm.Str("summary", ""), actEpm.Summary);
                     Assert.AreEqual(expEpm.Str("markdownReport", ""), actEpm.MarkdownReport);
 
@@ -10212,7 +10028,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(ep.Int("itemCount", -1), ap.ItemCount);
                         Assert.AreEqual(ep.Int("distinctHullCount", -1), ap.DistinctHullCount);
                         Assert.AreEqual(ep.Int("readinessScore", -1), ap.ReadinessScore);
-                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
                         Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
                         Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
                         Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
@@ -10291,7 +10106,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expWpw.Int("errorCount", -1), actWpw.ErrorCount);
                     Assert.AreEqual(expWpw.Int("warningCount", -1), actWpw.WarningCount);
                     Assert.AreEqual(expWpw.Int("planScore", -1), actWpw.PlanScore);
-                    Assert.AreEqual(expWpw.Str("grade", ""), actWpw.Grade);
                     Assert.AreEqual(expWpw.Str("summary", ""), actWpw.Summary);
                     Assert.AreEqual(expWpw.Str("markdownPlan", ""), actWpw.MarkdownPlan);
 
@@ -10386,7 +10200,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expGwa.Int("errorCount", -1), actGwa.ErrorCount);
                     Assert.AreEqual(expGwa.Int("warningCount", -1), actGwa.WarningCount);
                     Assert.AreEqual(expGwa.Int("arsenalScore", -1), actGwa.ArsenalScore);
-                    Assert.AreEqual(expGwa.Str("grade", ""), actGwa.Grade);
                     Assert.AreEqual(expGwa.Str("summary", ""), actGwa.Summary);
                     Assert.AreEqual(expGwa.Str("markdownReport", ""), actGwa.MarkdownReport);
 
@@ -10483,7 +10296,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expSew.Int("errorCount", -1), actSew.ErrorCount);
                     Assert.AreEqual(expSew.Int("warningCount", -1), actSew.WarningCount);
                     Assert.AreEqual(expSew.Int("suiteScore", -1), actSew.SuiteScore);
-                    Assert.AreEqual(expSew.Str("grade", ""), actSew.Grade);
                     Assert.AreEqual(expSew.Str("summary", ""), actSew.Summary);
                     Assert.AreEqual(expSew.Str("markdownReport", ""), actSew.MarkdownReport);
 
@@ -10577,7 +10389,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expUfm.Int("errorCount", -1), actUfm.ErrorCount);
                     Assert.AreEqual(expUfm.Int("warningCount", -1), actUfm.WarningCount);
                     Assert.AreEqual(expUfm.Int("fleetScore", -1), actUfm.FleetScore);
-                    Assert.AreEqual(expUfm.Str("grade", ""), actUfm.Grade);
                     Assert.AreEqual(expUfm.Str("summary", ""), actUfm.Summary);
                     Assert.AreEqual(expUfm.Str("markdownReport", ""), actUfm.MarkdownReport);
 
@@ -10603,7 +10414,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(eu.Int("interiorScore", -1), au.InteriorScore);
                         Assert.AreEqual(eu.Int("flightScore", -1), au.FlightScore);
                         Assert.AreEqual(eu.Int("readinessScore", -1), au.ReadinessScore);
-                        Assert.AreEqual(eu.Str("grade", ""), au.Grade);
                         Assert.AreEqual(eu.Bool("readyForRelease", false), au.ReadyForRelease);
                         Assert.AreEqual(eu.Int("errorCount", -1), au.ErrorCount);
                         Assert.AreEqual(eu.Int("warningCount", -1), au.WarningCount);
@@ -10679,7 +10489,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expSos.Int("errorCount", -1), actSos.ErrorCount);
                     Assert.AreEqual(expSos.Int("warningCount", -1), actSos.WarningCount);
                     Assert.AreEqual(expSos.Int("suiteScore", -1), actSos.SuiteScore);
-                    Assert.AreEqual(expSos.Str("grade", ""), actSos.Grade);
                     Assert.AreEqual(expSos.Str("summary", ""), actSos.Summary);
                     Assert.AreEqual(expSos.Str("markdownReport", ""), actSos.MarkdownReport);
 
@@ -10797,7 +10606,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expEcn.Int("errorCount", -1), actEcn.ErrorCount);
                     Assert.AreEqual(expEcn.Int("warningCount", -1), actEcn.WarningCount);
                     Assert.AreEqual(expEcn.Int("networkScore", -1), actEcn.NetworkScore);
-                    Assert.AreEqual(expEcn.Str("grade", ""), actEcn.Grade);
                     Assert.AreEqual(expEcn.Str("summary", ""), actEcn.Summary);
                     Assert.AreEqual(expEcn.Str("markdownReport", ""), actEcn.MarkdownReport);
 
@@ -10896,7 +10704,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expWse.Int("errorCount", -1), actWse.ErrorCount);
                     Assert.AreEqual(expWse.Int("warningCount", -1), actWse.WarningCount);
                     Assert.AreEqual(expWse.Int("exportScore", -1), actWse.ExportScore);
-                    Assert.AreEqual(expWse.Str("grade", ""), actWse.Grade);
                     Assert.AreEqual(expWse.Str("bashScript", ""), actWse.BashScript);
                     Assert.AreEqual(expWse.Str("powershellScript", ""), actWse.PowershellScript);
                     Assert.AreEqual(expWse.Str("manifestJson", ""), actWse.ManifestJson);
@@ -11003,7 +10810,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expStpm.Int("errorCount", -1), actStpm.ErrorCount);
                     Assert.AreEqual(expStpm.Int("warningCount", -1), actStpm.WarningCount);
                     Assert.AreEqual(expStpm.Int("portfolioScore", -1), actStpm.PortfolioScore);
-                    Assert.AreEqual(expStpm.Str("grade", ""), actStpm.Grade);
                     Assert.AreEqual(expStpm.Str("summary", ""), actStpm.Summary);
                     Assert.AreEqual(expStpm.Str("markdownReport", ""), actStpm.MarkdownReport);
 
@@ -11021,7 +10827,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(es.Bool("isMajorHub", false), actSt.IsMajorHub);
                         Assert.AreEqual(es.Int("placedNpcCount", -1), actSt.PlacedNpcCount);
                         Assert.AreEqual(es.Int("readinessScore", -1), actSt.ReadinessScore);
-                        Assert.AreEqual(es.Str("grade", ""), actSt.Grade);
                         Assert.AreEqual(es.Bool("readyForRelease", false), actSt.ReadyForRelease);
                         Assert.AreEqual(es.Int("errorCount", -1), actSt.ErrorCount);
                         Assert.AreEqual(es.Int("warningCount", -1), actSt.WarningCount);
@@ -11139,7 +10944,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expBps.Int("errorCount", -1), actBps.ErrorCount);
                     Assert.AreEqual(expBps.Int("warningCount", -1), actBps.WarningCount);
                     Assert.AreEqual(expBps.Int("suiteScore", -1), actBps.SuiteScore);
-                    Assert.AreEqual(expBps.Str("grade", ""), actBps.Grade);
                     Assert.AreEqual(expBps.Str("summary", ""), actBps.Summary);
                     Assert.AreEqual(expBps.Str("markdownReport", ""), actBps.MarkdownReport);
 
@@ -11156,7 +10960,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(ep.Int("plantCount", -1), ap.PlantCount);
                         Assert.AreEqual(ep.Int("entryCount", -1), ap.EntryCount);
                         Assert.AreEqual(ep.Int("readinessScore", -1), ap.ReadinessScore);
-                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
                         Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
                         Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
                         Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
@@ -11244,7 +11047,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expRhe.Int("errorCount", -1), actRhe.ErrorCount);
                     Assert.AreEqual(expRhe.Int("warningCount", -1), actRhe.WarningCount);
                     Assert.AreEqual(expRhe.Int("ecosystemScore", -1), actRhe.EcosystemScore);
-                    Assert.AreEqual(expRhe.Str("grade", ""), actRhe.Grade);
                     Assert.AreEqual(expRhe.Str("summary", ""), actRhe.Summary);
                     Assert.AreEqual(expRhe.Str("markdownReport", ""), actRhe.MarkdownReport);
 
@@ -11268,7 +11070,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(ep.Int("recipeCount", -1), ap.RecipeCount);
                         Assert.AreEqual(ep.Int("monthlyDies", -1), ap.MonthlyDies);
                         Assert.AreEqual(ep.Int("readinessScore", -1), ap.ReadinessScore);
-                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
                         Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
                         Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
                         Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
@@ -11343,7 +11144,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expCpm.Int("errorCount", -1), actCpm.ErrorCount);
                     Assert.AreEqual(expCpm.Int("warningCount", -1), actCpm.WarningCount);
                     Assert.AreEqual(expCpm.Int("portfolioScore", -1), actCpm.PortfolioScore);
-                    Assert.AreEqual(expCpm.Str("grade", ""), actCpm.Grade);
                     Assert.AreEqual(expCpm.Str("summary", ""), actCpm.Summary);
                     Assert.AreEqual(expCpm.Str("markdownReport", ""), actCpm.MarkdownReport);
 
@@ -11361,7 +11161,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(ep.Int("passengerCount", -1), ap.PassengerCount);
                         Assert.AreEqual((long)ep.Int("totalPassengerFundingCr", -1), ap.TotalPassengerFundingCr);
                         Assert.AreEqual(ep.Int("contractScore", -1), ap.ContractScore);
-                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
                         Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
                         Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
                         Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
@@ -11438,7 +11237,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expFos.Int("errorCount", -1), actFos.ErrorCount);
                     Assert.AreEqual(expFos.Int("warningCount", -1), actFos.WarningCount);
                     Assert.AreEqual(expFos.Int("suiteScore", -1), actFos.SuiteScore);
-                    Assert.AreEqual(expFos.Str("grade", ""), actFos.Grade);
                     Assert.AreEqual(expFos.Str("summary", ""), actFos.Summary);
                     Assert.AreEqual(expFos.Str("markdownReport", ""), actFos.MarkdownReport);
 
@@ -11453,7 +11251,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(ep.Str("subKind", ""), ap.SubKind);
                         Assert.AreEqual(ep.Int("itemCount", -1), ap.ItemCount);
                         Assert.AreEqual(ep.Int("readinessScore", -1), ap.ReadinessScore);
-                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
                         Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
                         Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
                         Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
@@ -11576,7 +11373,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(expEcm.Int("averageDomainScore", -1), actEcm.AverageDomainScore);
                     Assert.AreEqual(expEcm.Int("lowestDomainScore", -1), actEcm.LowestDomainScore);
                     Assert.AreEqual(expEcm.Int("executiveScore", -1), actEcm.ExecutiveScore);
-                    Assert.AreEqual(expEcm.Str("grade", ""), actEcm.Grade);
                     Assert.AreEqual(expEcm.Str("verdict", ""), actEcm.Verdict);
                     Assert.AreEqual(expEcm.Int("autoHealableActionCount", -1), actEcm.AutoHealableActionCount);
                     Assert.AreEqual(expEcm.Int("manualActionCount", -1), actEcm.ManualActionCount);
@@ -11593,7 +11389,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(ed.Str("label", ""), ad.Label);
                         Assert.AreEqual(ed.Int("packCount", -1), ad.PackCount);
                         Assert.AreEqual(ed.Int("score", -1), ad.Score);
-                        Assert.AreEqual(ed.Str("grade", ""), ad.Grade);
                         Assert.AreEqual(ed.Int("errorCount", -1), ad.ErrorCount);
                         Assert.AreEqual(ed.Int("warningCount", -1), ad.WarningCount);
                         Assert.AreEqual(ed.Str("status", ""), ad.Status);
@@ -11747,8 +11542,6 @@ namespace TacSim.Tests
                         Assert.AreEqual(er.Int("baselineScore", -1), ar.BaselineScore);
                         Assert.AreEqual(er.Int("currentScore", -1), ar.CurrentScore);
                         Assert.AreEqual(er.Int("scoreDelta", -999), ar.ScoreDelta);
-                        Assert.AreEqual(er.Str("baselineGrade", ""), ar.BaselineGrade);
-                        Assert.AreEqual(er.Str("currentGrade", ""), ar.CurrentGrade);
                         Assert.AreEqual(er.Int("baselineErrors", -1), ar.BaselineErrors);
                         Assert.AreEqual(er.Int("currentErrors", -1), ar.CurrentErrors);
                         Assert.AreEqual(er.Int("errorDelta", -999), ar.ErrorDelta);

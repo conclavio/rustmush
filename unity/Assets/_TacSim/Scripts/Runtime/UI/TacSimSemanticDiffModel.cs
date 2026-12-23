@@ -313,7 +313,6 @@ namespace TacSim.UI
             public int TotalRemovedEntries;
             public int TotalModifiedEntries;
             public int SafetyScore = 100;
-            public string Grade = "A";
             public bool SafeForFastMerge = true;
             public readonly List<StudioWorkspaceFileChangeClassification> Files = new List<StudioWorkspaceFileChangeClassification>();
             public readonly List<StudioSemanticMigrationHazard> Hazards = new List<StudioSemanticMigrationHazard>();
@@ -327,15 +326,6 @@ namespace TacSim.UI
             if (bump == "minor") return 2;
             if (bump == "patch") return 1;
             return 0;
-        }
-
-        private static string MigrationGradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         private static List<string> ExtractRequireIds(JsonNode manifest)
@@ -555,7 +545,6 @@ namespace TacSim.UI
             report.SemverBump = topSemver;
             int penalty = Math.Min(100, report.BreakingCount * 24 + report.CautionCount * 8);
             report.SafetyScore = Math.Max(0, 100 - penalty);
-            report.Grade = MigrationGradeFromScore(report.SafetyScore);
             report.SafeForFastMerge = report.BreakingCount == 0 && report.CautionCount == 0;
             report.RiskTier = (report.BreakingCount >= 2 || report.SafetyScore < 50)
                 ? "critical"
@@ -582,7 +571,7 @@ namespace TacSim.UI
             if (seenCodes.Contains("LARGE_NUMERIC_SWING"))
                 report.ReviewerChecklist.Add("Sanity-check >=50% numeric balance swings for accidental typos.");
 
-            report.Summary = $"Grade {report.Grade} ({report.SafetyScore}%): SemVer {report.SemverBump} | Risk {report.RiskTier} | {report.BreakingCount} breaking, {report.CautionCount} caution across {sorted.Count} file(s)";
+            report.Summary = $"Advice score {report.SafetyScore}%: SemVer {report.SemverBump} | Risk {report.RiskTier} | {report.BreakingCount} breaking, {report.CautionCount} caution across {sorted.Count} file(s)";
             return report;
         }
 

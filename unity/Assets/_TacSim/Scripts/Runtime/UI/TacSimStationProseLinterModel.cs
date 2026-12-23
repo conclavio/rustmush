@@ -369,9 +369,6 @@ namespace TacSim.UI
                 });
             }
 
-            rep.ReliefGradePct = (periodCm > 0 && reliefCm > 0)
-                ? Math.Round((reliefCm / (periodCm * 0.5)) * 100.0, 1, MidpointRounding.AwayFromZero)
-                : 0.0;
             if (rep.ReliefGradePct > 45.0)
             {
                 rep.Findings.Add(new StudioRegionBiomeFinding
