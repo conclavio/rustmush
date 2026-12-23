@@ -123,7 +123,12 @@ describe("CL.8: the bridge", () => {
     const fight = sample("space_cockpit.json");
     const hulk = { hull_id: "#42", name: "Drifter", contact_id: "picket.14.1" };
     tacsim.observeSpaceCockpit({ ...fight, tow: hulk, clamp: hulk });
-    expect(bridge()).toEqual(["bubble", "tactical", true, null, null, "#42", "picket.14.1", "picket.14.1"]);
+    expect(bridge()).toEqual(["bubble", "tactical", true, "manual", null, "#42", "picket.14.1", "picket.14.1"]);
+    // The gunner of the sample has a lock and no helm, and the frame gives the reason.
+    const { intercept, match } = tacsim.spaceGuidanceGates;
+    expect(intercept).toEqual(match);
+    expect(intercept.can).toBe(false);
+    expect(intercept.why).toContain("does not control the movement channel");
     tacsim.observeSpaceCockpit(sample("space_cluster_cockpit.json"));
     expect(bridge()).toEqual(["cluster", "command", false, null, null, null, null, null]);
     tacsim.observeSpaceCockpit({
@@ -134,6 +139,7 @@ describe("CL.8: the bridge", () => {
     expect(bridge()).toEqual(["free_flight", "helm", true, "intercept", "Ceres Halo (ceres_halo)", null, null, null]);
     tacsim.observeSpaceCockpit({ active: false });
     expect(bridge()).toEqual([null, null, false, null, null, null, null, null]);
+    expect(tacsim.spaceGuidanceGates.match).toEqual({ can: false, why: null });
   });
 
   // The server refuses each of these orders at a station without the channel (`NO_BRIDGE_STATION`).

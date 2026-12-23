@@ -85,8 +85,6 @@ namespace TacSim.Tests
         {
             Assert.AreEqual("+helm/roll -90", TacSimSpaceCombatTactics.BuildRollManeuverCommand(-90));
             Assert.AreEqual("+helm/roll 180", TacSimSpaceCombatTactics.BuildRollManeuverCommand(240));
-            Assert.AreEqual("+helm/burn 0,5,0 10", TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10));
-            Assert.AreEqual("+helm/burn -100,0,100 1", TacSimSpaceCombatTactics.BuildCombatBurnCommand(-150, 0, 150, 0));
             Assert.AreEqual("+helm/tow derelict_7", TacSimSpaceCombatTactics.BuildSalvageTowCommand("derelict_7", false));
             Assert.AreEqual("+helm/tow release", TacSimSpaceCombatTactics.BuildSalvageTowCommand("derelict_7", true));
             Assert.AreEqual("+helm/heading 345,-10", TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(-15, -10));
@@ -111,8 +109,8 @@ namespace TacSim.Tests
             Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false, "AUTO"));
             Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false, "MAN"));
             Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, true));
-            Assert.AreEqual("+helm/thrust 500,0,1000,0", TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 5, 0, 10, inFreeFlight: false));
-            Assert.AreEqual("+helm/burn 0,5,0 10", TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand(0, 5, 0, 10, inFreeFlight: true));
+            Assert.AreEqual("+helm/thrust 500,starboard", TacSimSpaceCombatTactics.BuildSpaceManeuverCommand("starboard", inFreeFlight: false));
+            Assert.AreEqual("+helm/burn 5,starboard 10", TacSimSpaceCombatTactics.BuildSpaceManeuverCommand("starboard", inFreeFlight: true));
             Assert.AreEqual("combat", TacSimSpaceCombatTactics.NextSpaceEmconPosture("STD"));
 
             Assert.AreEqual("+helm/autopilot stickney", TacSimSpaceCombatTactics.BuildAutopilotCommand("Stickney"));

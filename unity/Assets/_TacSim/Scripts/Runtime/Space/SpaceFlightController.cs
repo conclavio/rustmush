@@ -274,8 +274,14 @@ namespace TacSim.Space
         /// <summary>Whether `+helm/tow` can put this contact on the line now.</summary>
         public bool CanTowContact(string contactId) =>
             ClampedContactId.Length > 0 && ClampedContactId == contactId && ActiveTowTargetId.Length == 0;
-        /// <summary>The guidance mode, by the word `+helm/guidance` takes. Empty out of free flight.</summary>
+        /// <summary>The guidance mode, by the word `+helm/guidance` takes. Empty where no mode is taken.</summary>
         public string GuidanceMode { get; private set; } = string.Empty;
+        /// <summary>Whether `+helm/guidance intercept` works for the player now, by the frame alone.</summary>
+        public bool CanIntercept { get; private set; }
+        /// <summary>The line with which the server would refuse it. Empty when it would not.</summary>
+        public string InterceptBlockedText { get; private set; } = string.Empty;
+        /// <summary>Whether `+helm/guidance match` works for the player now, by the frame alone.</summary>
+        public bool CanMatch { get; private set; }
         /// <summary>The place the ship flies to by itself.</summary>
         public string AutopilotDestination { get; private set; } = string.Empty;
         /// <summary>The player's own station, `none` without one. Empty before a frame.</summary>
@@ -3861,6 +3867,9 @@ namespace TacSim.Space
                 : string.Empty;
             BridgeSeatAssigned = seated && bridge.Bool("assigned", false);
             GuidanceMode = seated ? bridge.Str("guidance", string.Empty) : string.Empty;
+            CanIntercept = seated && bridge.Bool("can_intercept", false);
+            InterceptBlockedText = seated ? bridge.Str("intercept_blocked_text", string.Empty) : string.Empty;
+            CanMatch = seated && bridge.Bool("can_match", false);
             AutopilotDestination = seated ? bridge.Str("autopilot", string.Empty) : string.Empty;
             string HullWord(string key, string word)
             {

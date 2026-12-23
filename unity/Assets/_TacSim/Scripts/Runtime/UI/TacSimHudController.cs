@@ -2111,9 +2111,9 @@ namespace TacSim.UI
             _helmEmconCombatBtn = AddOpsCtrlBtn(controlsRowTop.transform, "COMBAT", new Color(0.48f, 0.22f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/emcon combat"), 0.94f);
             _helmProgradeBtn = AddOpsCtrlBtn(controlsRowTop.transform, "PROGRADE", new Color(0.16f, 0.36f, 0.46f), () => OnCommandSubmitted?.Invoke("+helm/guidance prograde"), 1.04f);
             _helmRetroBtn = AddOpsCtrlBtn(controlsRowTop.transform, "RETRO", new Color(0.20f, 0.32f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/guidance retrograde"), 0.82f);
-            _helmInterceptBtn = AddOpsCtrlBtn(controlsRowTop.transform, "INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke("+helm/guidance intercept"), 1.04f);
+            _helmInterceptBtn = AddOpsCtrlBtn(controlsRowTop.transform, "INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.InterceptCommand), 1.04f);
 
-            _helmMatchBtn = AddOpsCtrlBtn(controlsRowBot.transform, "MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/guidance match"), 0.82f);
+            _helmMatchBtn = AddOpsCtrlBtn(controlsRowBot.transform, "MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.MatchCommand), 0.82f);
             AddOpsCtrlBtn(controlsRowBot.transform, "BATTLE", new Color(0.56f, 0.20f, 0.18f), () =>
             {
                 foreach (var cmd in TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("combat_ready"))
@@ -6835,9 +6835,10 @@ namespace TacSim.UI
             bool isDryDv = sp != null && sp.HasDeltaV && sp.DeltaVMps <= 0;
             string drySuffix = isDryDv ? " | 0 dV" : string.Empty;
             bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
-            // The server takes a guidance mode in free flight only, so the four guidance buttons rest elsewhere.
+            // PROGRADE and RETRO work in free flight only. INTERCEPT and MATCH follow the frame's own gates, and in
+            // a bubble the label gives the server's reason for both.
             string flightMode = sp != null ? sp.FlightMode : string.Empty;
-            string noGuidance = flightMode == "bubble" ? "NO GUIDANCE IN BUBBLE"
+            string noGuidance = flightMode == "bubble" ? MushProtocol.EscapeUnityRichText(sp.InterceptBlockedText)
                 : flightMode == "cluster" ? "NO GUIDANCE AT CLUSTER"
                 : flightMode == "passage" ? "DECOUPLE FOR GUIDANCE"
                 : string.Empty;
@@ -6860,8 +6861,8 @@ namespace TacSim.UI
             if (_helmThrust100Btn != null) _helmThrust100Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmProgradeBtn != null) _helmProgradeBtn.interactable = canGuide;
             if (_helmRetroBtn != null) _helmRetroBtn.interactable = canGuide;
-            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = canGuide;
-            if (_helmMatchBtn != null) _helmMatchBtn.interactable = canGuide;
+            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = sp != null && sp.CanIntercept;
+            if (_helmMatchBtn != null) _helmMatchBtn.interactable = sp != null && sp.CanMatch;
             if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && flightMode != "bubble";
             if (_helmRunPicketBtn != null)
             {

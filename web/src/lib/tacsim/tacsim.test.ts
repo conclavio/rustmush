@@ -9895,11 +9895,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(torpAlert.textContent).toContain("12.0 km");
     expect(torpAlert.textContent).toContain("In PDC Range (1)");
 
-    // Wave BQ: Overshoot Risk intercept advisory. B-007: it offers no button, because the
-    // server refuses every guidance mode inside a bubble
+    // Wave BQ: Overshoot Risk intercept advisory. B-007: its button is open only when the
+    // server says so, and this frame says nothing
     const interceptAdv = screen.getByLabelText("space intercept maneuver advisory");
     expect(interceptAdv.textContent).toContain("Overshoot Risk (+150 m/s)");
-    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Match Velocity" }) as HTMLButtonElement).disabled).toBe(true);
 
     // Wave BR: Stealth EMCON in combat warns and offers 1-click Combat Sensors switch
     app.tacsim.observeSpaceCockpit({
@@ -10011,9 +10011,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave DY + Review B-06: Inside a space bubble, 3D vertical evasion burn buttons emit directional `+helm/thrust`
     await fireEvent.click(screen.getByRole("button", { name: "Evade Up" }));
-    expect(sent).toContain("+helm/thrust 500,0,0,1000");
+    expect(sent).toContain("+helm/thrust 500,up");
     await fireEvent.click(screen.getByRole("button", { name: "Evade Down" }));
-    expect(sent).toContain("+helm/thrust 500,0,0,-1000");
+    expect(sent).toContain("+helm/thrust 500,down");
 
     // Wave EE: Torpedo salvo controls display live magazine count and disable when dry
     app.tacsim.observeSpaceCockpit({
@@ -11238,8 +11238,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     expect(screen.getByLabelText("space weapon firing solution").textContent).toBe("Past Reach · Close Range");
     expect(screen.getByLabelText("space intercept maneuver advisory").textContent).toContain("Overshoot Risk");
-    expect(screen.queryByRole("button", { name: "Close Intercept" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
+    for (const name of ["Close Intercept", "Match Velocity"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    }
 
     // Defense-only laser advisory Switch Offense (+tac/pdc offense) stays enabled even at 0 m/s dV
     app.tacsim.observeSpaceCockpit({
@@ -12098,8 +12099,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 2. Non-threat locked derelict hides offensive 5-band strike diagram
     expect(screen.queryByLabelText("five band strike diagram")).toBeNull();
 
-    // 3. Guidance buttons (Prograde/Retrograde/Intercept/Match) disable when propellant is exhausted (0 m/s dV)
-    for (const label of ["Prograde", "Retrograde", "Intercept", "Match"]) {
+    // 3. Prograde and Retrograde disable when propellant is exhausted (0 m/s dV)
+    for (const label of ["Prograde", "Retrograde"]) {
       const btn = screen.getByRole("button", { name: label }) as HTMLButtonElement;
       expect(btn.disabled).toBe(true);
       expect(btn.getAttribute("data-dry-dv")).toBe("true");
@@ -12136,7 +12137,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("B-005 + B-007: h matches the rock the ship has reached, and the guidance modes are offered only in free flight", async () => {
+  it("B-005 + B-007: h matches the rock the ship has reached, and guidance is offered where the server takes it", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
       webSocketFactory: (u) => new FakeSocket(u),
@@ -12175,15 +12176,35 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd.mock.calls).toEqual([["+helm/match A"]]);
     expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
 
-    // A bubble, with a lock held.
-    feeds([{ id: "raider", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0 }], {
-      mode: "bubble",
-      fire: { lock_id: "raider", lock: { id: "raider", label: "Raider", range_m: 14_000, facet: "front" }, mounts: [] },
-    });
+    // A bubble, with a lock held. The two orders against the lock follow the frame's gates alone, and
+    // so does the button of the advice beside the lock (Q-53-15).
+    const fight = (vx_kms: number, bridge: object): void =>
+      feeds(
+        [{ id: "raider", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0, vx_kms, vy_kms: 0, vz_kms: 0 }],
+        {
+          mode: "bubble",
+          fire: { lock_id: "raider", lock: { id: "raider", label: "Raider", range_m: 14_000, facet: "front" }, mounts: [] },
+          bridge: { seat: "helm", assigned: true, autopilot: null, ...bridge },
+        },
+      );
+    const advice = (): HTMLButtonElement =>
+      screen.getByRole("button", { name: /^(Match Velocity|Chase Intercept)$/ }) as HTMLButtonElement;
+    const why = "Remaining dV is at or below the return reserve.";
+    fight(-0.3, { guidance: "manual", can_intercept: false, intercept_blocked_text: why, can_match: false, match_blocked_text: why });
     await tick();
-    for (const btn of guidance()) {
-      expect(btn.disabled).toBe(true);
-      expect(btn.title).toContain("Guidance modes work only in free flight");
+    expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
+    expect(guidance()[0]!.title).toContain("work only in free flight");
+    for (const btn of [...guidance().slice(2), advice()]) expect([btn.disabled, btn.title]).toEqual([true, why]);
+    const open = { can_intercept: true, intercept_blocked_text: null, can_match: true, match_blocked_text: null };
+    onCmd.mockClear();
+    for (const [vx, order] of [[-0.3, "match"], [0.3, "intercept"]] as const) {
+      fight(vx, { guidance: order, ...open });
+      await tick();
+      expect(guidance().map((b) => b.disabled)).toEqual([true, true, false, false]);
+      expect(guidance().map((b) => b.getAttribute("aria-pressed") === "true")).toEqual([false, false, order === "intercept", order === "match"]);
+      await fireEvent.click(advice());
+      for (const btn of guidance().slice(2)) await fireEvent.click(btn);
+      expect(onCmd.mock.calls.splice(0)).toEqual([order, "intercept", "match"].map((mode) => [`+helm/guidance ${mode}`]));
     }
 
     // A passage to a port.
@@ -12192,7 +12213,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
 
     // Free flight, with no lock and no printed line to say so, as after a reload.
-    feeds([], { mode: "free_flight" });
+    feeds([], { mode: "free_flight", bridge: { seat: "helm", assigned: true, guidance: "manual", autopilot: null, ...open } });
     await tick();
     expect(screen.getByRole("button", { name: "Decoupled" }).getAttribute("aria-pressed")).toBe("true");
     expect(guidance().map((b) => b.disabled)).toEqual([false, false, false, false]);
@@ -17171,7 +17192,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // B-06: Inside bubble, Combat Burn sends directional `+helm/thrust 500,...` (not `+helm/burn`)
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
-    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,0,-1000,0");
+    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,port");
 
     // B-30: Operational ship locked disables Approach Lock & Dock Lock; Helm seat disables Fire Beam & Silent Running
     expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
@@ -17241,7 +17262,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(false);
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
-    expect(onCmd).toHaveBeenCalledWith("+helm/burn 0,-5,0 10");
+    expect(onCmd).toHaveBeenCalledWith("+helm/burn 5,port 10");
 
     deck.unmount();
     helmSpy.mockRestore();

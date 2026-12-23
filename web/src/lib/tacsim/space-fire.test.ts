@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildAttitudeSlewCommand,
   buildAutopilotCommand,
-  buildCombatBurnCommand,
   buildLaserModeToggleCommand,
   buildMineContestCommand,
   buildMountPrimaryCommand,
@@ -195,8 +194,6 @@ describe("space-fire combat tactics", () => {
   it("formats clamped armor-band roll, combat burn, and salvage tow commands", () => {
     expect(buildRollManeuverCommand(-90)).toBe("+helm/roll -90");
     expect(buildRollManeuverCommand(260)).toBe("+helm/roll 180");
-    expect(buildCombatBurnCommand(0, 5, 0, 10)).toBe("+helm/burn 0,5,0 10");
-    expect(buildCombatBurnCommand(-120, 0, 140, 0)).toBe("+helm/burn -100,0,100 1");
     expect(buildSalvageTowCommand("derelict_4")).toBe("+helm/tow derelict_4");
     expect(buildSalvageTowCommand("derelict_4", true)).toBe("+helm/tow release");
     expect(buildAttitudeSlewCommand(-15, -10)).toBe("+helm/heading 345,-10");
@@ -787,6 +784,7 @@ describe("space-fire combat tactics", () => {
     ).toEqual({
       kind: "past_reach",
       label: "Past Reach · Close Range",
+      order: "intercept",
     });
 
     // Wave BK: Space bubble tactical force tally
@@ -846,8 +844,8 @@ describe("space-fire combat tactics", () => {
     expect(mergedPdc.nearestInboundKm).toBe(12);
     expect(mergedPdc.imminent).toBe(true);
 
-    // Wave BQ: Space range-rate intercept maneuver & weak-band advisory. B-007: a lock means a
-    // bubble, where the server refuses every `+helm/guidance` mode, so none of it is a button.
+    // Wave BQ: Space range-rate intercept maneuver & weak-band advisory. B-007 + Q-53-15: the
+    // server steers against a lock, so the first two name the order that answers them.
     const lockRear = decodeSpaceFireFeed({
       fire: {
         lock_id: "raider_1",
@@ -858,10 +856,12 @@ describe("space-fire combat tactics", () => {
     expect(evaluateSpaceInterceptAdvisory(lockRear, 210)).toEqual({
       kind: "overshoot",
       label: "Overshoot Risk (+210 m/s)",
+      order: "match",
     });
     expect(evaluateSpaceInterceptAdvisory(lockRear, -65)).toEqual({
       kind: "opening",
       label: "Target Opening (-65 m/s)",
+      order: "intercept",
     });
     expect(evaluateSpaceInterceptAdvisory(lockRear, 10)).toEqual({
       kind: "weak_band",

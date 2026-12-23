@@ -2296,38 +2296,8 @@ export function buildRollManeuverCommand(rollDeg: number): string {
   return `+helm/roll ${clamped}`;
 }
 
-/** Builds a timed free-flight reaction-mass burn command (`+helm/burn <ax>,<ay>,<az> <dur_s>`). */
-export function buildCombatBurnCommand(
-  axMps2: number,
-  ayMps2: number,
-  azMps2: number,
-  durationIcSec = 10,
-): string {
-  const ax = Math.max(-100, Math.min(100, Math.round(axMps2)));
-  const ay = Math.max(-100, Math.min(100, Math.round(ayMps2)));
-  const az = Math.max(-100, Math.min(100, Math.round(azMps2)));
-  const dur = Math.max(1, Math.min(86_400, Math.round(durationIcSec)));
-  return `+helm/burn ${ax},${ay},${az} ${dur}`;
-}
-
 /** One push button of the ship's bridge, named along the ship's own nose, side and top. */
 export type SpaceManeuver = "ahead" | "brake" | "port" | "starboard" | "up" | "down";
-
-const SPACE_MANEUVER_PUSH: Record<SpaceManeuver, readonly [number, number, number]> = {
-  ahead: [5, 0, 0],
-  brake: [-5, 0, 0],
-  port: [0, -5, 0],
-  starboard: [0, 5, 0],
-  up: [0, 0, 5],
-  down: [0, 0, -5],
-};
-
-function halfThrustAlong(x: number, y: number, z: number): string {
-  const mag = Math.hypot(x, y, z);
-  if (mag < 1e-6) return "+helm/thrust 0";
-  const part = (v: number): number => Math.round((v * 1000) / mag);
-  return `+helm/thrust 500,${part(x)},${part(y)},${part(z)}`;
-}
 
 /** The ship's own velocity from `space.holotank` in m/s along the axes of the map. */
 function ownShipVelocityMps(holotankData: unknown): [number, number, number] {
@@ -2345,32 +2315,21 @@ function ownShipVelocityMps(holotankData: unknown): [number, number, number] {
  * (`TacSimSpaceCombatTactics.BuildSpaceManeuverBurnCommand`), and both read
  * `fixtures/space/maneuver_orders.json` in their tests.
  *
- * The server refuses `+helm/burn` in a bubble and reads the line of `+helm/thrust` along the axes
- * of the map. So in a bubble the push is turned by the ship's yaw and pitch first (roll is not
- * counted), and Brake pushes against the ship's real velocity. The free-flight feeds carry no
- * heading of the hull, so a burn there is sent as it was given.
+ * The server turns the word with the ship (Q-53-15). It refuses `+helm/burn` in a bubble, so there
+ * the push is a throttle order, and Brake pushes against the velocity that the holotank shows.
+ * In free flight Brake pushes astern.
  */
 export function buildSpaceManeuverCommand(
   maneuver: SpaceManeuver,
   inFreeFlight: boolean,
-  fire: Pick<SpaceFireSnapshot, "yawDeg" | "pitchDeg">,
   holotankData: unknown,
 ): string {
-  const [ahead, starboard, up] = SPACE_MANEUVER_PUSH[maneuver];
-  if (inFreeFlight) return buildCombatBurnCommand(ahead, starboard, up);
-  if (maneuver === "brake") {
-    const [vx, vy, vz] = ownShipVelocityMps(holotankData);
-    return Math.hypot(vx, vy, vz) < 1 ? "+helm/thrust 0" : halfThrustAlong(-vx, -vy, -vz);
-  }
-  // The same axes as the server's `select_facet_for_attack`: starboard is +y at yaw 0.
-  const yaw = ((fire.yawDeg ?? 0) * Math.PI) / 180;
-  const pitch = ((fire.pitchDeg ?? 0) * Math.PI) / 180;
-  const level = ahead * Math.cos(pitch) - up * Math.sin(pitch);
-  return halfThrustAlong(
-    level * Math.cos(yaw) - starboard * Math.sin(yaw),
-    level * Math.sin(yaw) + starboard * Math.cos(yaw),
-    ahead * Math.sin(pitch) + up * Math.cos(pitch),
-  );
+  if (inFreeFlight) return `+helm/burn 5,${maneuver === "brake" ? "astern" : maneuver} 10`;
+  if (maneuver !== "brake") return `+helm/thrust 500,${maneuver}`;
+  const velocity = ownShipVelocityMps(holotankData);
+  const speed = Math.hypot(...velocity);
+  if (speed < 1) return "+helm/thrust 0";
+  return `+helm/thrust 500,${velocity.map((v) => Math.round((-v * 1000) / speed)).join(",")}`;
 }
 
 /** Builds a salvage tow attach or release command (`+helm/tow [<id>|release]`). */
@@ -3457,6 +3416,8 @@ export interface SpaceEngagementSolution {
   label: string;
   actionLabel?: string;
   actionCommand?: string;
+  /** The guidance order that answers it. */
+  order?: SpaceLockGuidance;
 }
 
 /**
@@ -3566,6 +3527,7 @@ export function evaluateSpaceEngagementSolution(
       : {
           kind: "past_reach",
           label: "Past Reach · Close Range",
+          order: "intercept",
         };
   }
   if (hasEmpty) {
@@ -3637,16 +3599,35 @@ export type SpaceInterceptAdvisoryKind = "overshoot" | "opening" | "weak_band";
 export interface SpaceInterceptAdvisory {
   kind: SpaceInterceptAdvisoryKind;
   label: string;
+  /** The guidance order that answers it. */
+  order?: SpaceLockGuidance;
+}
+
+/** The two guidance orders that steer against the lock in an encounter (Q-53-15). */
+export type SpaceLockGuidance = "intercept" | "match";
+
+/** Whether the server takes an order now, and the line with which it would refuse. */
+export interface SpaceOrderGate {
+  can: boolean;
+  why: string | null;
+}
+
+/** Reads the gates of both orders from the `bridge` of a frame. What no frame allows is shut. */
+export function readGuidanceGates(
+  bridge: Record<string, unknown> | null | undefined,
+): Record<SpaceLockGuidance, SpaceOrderGate> {
+  const gate = (order: SpaceLockGuidance): SpaceOrderGate => {
+    const why = bridge?.[`${order}_blocked_text`];
+    return { can: bridge?.[`can_${order}`] === true, why: typeof why === "string" ? why : null };
+  };
+  return { intercept: gate("intercept"), match: gate("match") };
 }
 
 /**
  * Evaluates live range-rate and 5-band strike-aspect tactical advice against the active
  * space target lock: warns on close-range overshoot (`>= 150 m/s` within `15 km`), warns
  * when target is opening (`<= -25 m/s`), or highlights exposed `rear` / `top` weak hull bands.
- *
- * The advice carries no order. A lock exists only inside a bubble, and the server refuses every
- * `+helm/guidance` mode there, so the closing and the matching are the pilot's own work until the
- * server steers them (B-007, Q-53-15).
+ * The first two name the guidance order that answers them (B-007, Q-53-15).
  */
 export function evaluateSpaceInterceptAdvisory(
   snap: SpaceFireSnapshot,
@@ -3667,6 +3648,7 @@ export function evaluateSpaceInterceptAdvisory(
     return {
       kind: "overshoot",
       label: `Overshoot Risk (+${Math.round(lockedClosingMps)} m/s)`,
+      order: "match",
     };
   }
   if (
@@ -3677,6 +3659,7 @@ export function evaluateSpaceInterceptAdvisory(
     return {
       kind: "opening",
       label: `Target Opening (${Math.round(lockedClosingMps)} m/s)`,
+      order: "intercept",
     };
   }
   if (!lockedIsNonThreat) {

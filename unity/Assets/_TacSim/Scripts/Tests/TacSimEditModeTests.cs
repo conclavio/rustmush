@@ -30626,8 +30626,8 @@ namespace TacSim.Tests
                 {
                     Assert.IsTrue(hud.Overlays.ClickSpaceEvadeUpForTests());
                     Assert.IsTrue(hud.Overlays.ClickSpaceEvadeDownForTests());
-                    CollectionAssert.Contains(ejCmds, "+helm/thrust 500,0,0,1000");
-                    CollectionAssert.Contains(ejCmds, "+helm/thrust 500,0,0,-1000");
+                    CollectionAssert.Contains(ejCmds, "+helm/thrust 500,up");
+                    CollectionAssert.Contains(ejCmds, "+helm/thrust 500,down");
                 }
                 finally
                 {
@@ -30755,7 +30755,7 @@ namespace TacSim.Tests
                     CollectionAssert.Contains(enCmds, "+helm/heading 45,20");
                     CollectionAssert.Contains(enCmds, "+helm/heading 45,0");
                     CollectionAssert.Contains(enCmds, "+helm/thrust 0", "A ship at rest has nothing to brake");
-                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,-707,707,0", "Starboard of yaw 45");
+                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,starboard");
                 }
                 finally
                 {
@@ -34330,7 +34330,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.ClickSpaceAdvisoryActionForTests());
                 Assert.AreEqual("+helm/thrust 0", cmds[cmds.Count - 1]);
 
-                // 2. Past reach offers no order: the server refuses a guidance mode in a bubble
+                // 2. Past reach offers INTERCEPT, which rests until a frame opens it
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""thrust_permille"": 0, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
@@ -34340,7 +34340,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.AreEqual(string.Empty, overlays.SpaceAdvisoryButtonLabelSnapshot);
+                Assert.AreEqual("INTERCEPT", overlays.SpaceAdvisoryButtonLabelSnapshot);
                 Assert.IsFalse(overlays.IsSpaceAdvisoryInteractable);
 
                 // 3. Space combat engagement log surfaces 1-click LOCK button for newest filtered event with valid TargetId
@@ -38741,7 +38741,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"), "INTERCEPT must disable at 0 dV");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("run_picket"), "RUN PICKET must disable at 0 dV");
 
-                // 2. With propellant & active throttle the torch presets enable. The guidance modes wait for free flight
+                // 2. With propellant & active throttle the torch presets enable. INTERCEPT and MATCH wait for a frame that opens them
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 400, ""thrust_permille"": 350, ""emcon"": ""standard""
                 }"));
@@ -38750,12 +38750,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("70%"), "70% button must enable with propellant");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
-                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
+                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"", ""bridge"": { ""seat"": ""helm"", ""can_intercept"": true, ""can_match"": true } }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
 
-                // In a bubble the server refuses every guidance mode, locked target or not
+                // A lock alone opens neither: the frame does
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_iy"",
                     ""contacts"": [
@@ -45678,12 +45678,12 @@ namespace TacSim.Tests
                 // B-06: Inside bubble uses directional `+helm/thrust`, decoupled free flight uses `+helm/burn`
                 cmds.Clear();
                 Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/thrust 500,0,0,1000" }, cmds);
+                CollectionAssert.AreEqual(new[] { "+helm/thrust 500,up" }, cmds);
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }] }"));
                 coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
                 cmds.Clear();
                 Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/burn 0,0,5 10" }, cmds);
+                CollectionAssert.AreEqual(new[] { "+helm/burn 5,up 10" }, cmds);
             }
             finally
             {

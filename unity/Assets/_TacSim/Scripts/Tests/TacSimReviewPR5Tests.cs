@@ -188,7 +188,7 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 overlays.OnCommandRequested += c => sent.Add(c);
                 Assert.IsTrue(overlays.ClickSpaceEvadeUpForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/burn 0,0,5 10" }, sent, "B-167: Decoupled Tier-1 cluster must emit +helm/burn");
+                CollectionAssert.AreEqual(new[] { "+helm/burn 5,up 10" }, sent, "B-167: Decoupled Tier-1 cluster must emit +helm/burn");
 
                 // B-168: Disabled hull + mining wing telemetry must clear cleanly on ResetSessionState()
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 40, ""disabled"": true, ""hull_status"": ""disabled"" }"));
