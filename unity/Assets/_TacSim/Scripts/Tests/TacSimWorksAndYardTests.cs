@@ -265,6 +265,27 @@ namespace TacSim.Tests
             }
         }
 
+        [Test]
+        public void ACardFromAReplyThatNamesNoHull_ActsOnNoHull()
+        {
+            string berthed = One(Command, @"""(\{name\} is towed out of [^""]+)""").Replace("{name}", "Phoenix");
+            const string taken = "Order 5 taken in the workshop: armor hull. 120.00cr is held until the work is done, in 4h00 IC time.";
+            // The tab keeps only so many lines, so a long log can drop the line that names her and keep her quote.
+            const string quote = "  armor hull                             120.00cr  4h00", all = "  all                                    120.00cr  4h00";
+            foreach (string[] lines in new[] { new[] { berthed }, new[] { taken }, new[] { quote, all } })
+            {
+                string reply = lines[0];
+                var desk = Desk(new List<string>(), lines);
+                Assert.IsTrue(desk.GetComponentsInChildren<Text>(true).Any(t => t.text.Contains("No hull is named: read Bay Status")), reply);
+                Assert.IsFalse(Find(desk, "FULL SVC").interactable, reply);
+                foreach (string label in new[] { "CANCEL BAY", "STOW", "REARM", "ARMOR" }) Assert.IsNull(Find(desk, label), $"{label}: {reply}");
+            }
+            // The report that names her has them all.
+            var report = Desk(new List<string>(), Stands("Phoenix", 88, Workshop), "  Condition: operational.", quote, all,
+                "  Berthed in this workshop; +bay/stow returns her to her carrier.", "  Order 5: workshop for 120.00cr, open, done in 3h30.");
+            foreach (string label in new[] { "CANCEL BAY", "STOW", "ARMOR", "FULL SVC" }) Assert.IsNotNull(Find(report, label), label);
+        }
+
         private static TacSimTradeAndShipState Ship(string hullId, string unit, string cls, params string[] hold)
         {
             string items = string.Join(",", hold.Select(good => $@"{{ ""good"": ""{good}"", ""label"": ""{good}"", ""qty"": 1, ""unit"": ""each"" }}"));

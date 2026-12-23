@@ -12199,6 +12199,7 @@ namespace TacSim.UI
         {
             leftOut = string.Empty;
             price = string.Empty;
+            if (string.IsNullOrEmpty(target)) return string.Empty;
             if (IsBayQuoteFor(bay, target))
             {
                 if (bay.QuotedJobs.Count == 0) return string.Empty;

@@ -89,7 +89,12 @@ describe("the bay desk", () => {
     for (const reply of ["Phoenix is towed out of her carrier's bay and berthed in the workshop.", "Order 5 taken in the workshop: armor hull. 120.00cr is held until the work is done, in 4h00 IC time."]) {
       await openDesk([reply]);
       expect(screen.getByLabelText("ship bay and ordnance status")).toBeTruthy();
-      for (const name of ["Repair Armor", /^Rearm \(/, "Mend & Unjam"]) expect(screen.queryByRole("button", { name }), `${reply}: ${name}`).toBeNull();
+      // No button in the card acts on the default hull in its place.
+      for (const name of ["Repair Armor", /^Rearm \(/, "Mend & Unjam", "Cancel Bay Order", "Stow to Carrier"])
+        expect(screen.queryByRole("button", { name }), `${reply}: ${name}`).toBeNull();
+      expect(button("Full Service").disabled, reply).toBe(true);
+      expect(button("Full Service").title).toContain("names no hull");
+      expect(document.querySelector(".bay-panel h3")?.textContent, reply).not.toContain("#77");
       // No quote is read yet, so the server decides.
       expect(button("Rearm Magazines").disabled).toBe(false);
       cleanup();

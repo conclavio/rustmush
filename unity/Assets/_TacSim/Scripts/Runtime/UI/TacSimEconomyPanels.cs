@@ -7125,10 +7125,9 @@ namespace TacSim.UI
 
         public bool TriggerBayCancelOrderForTests()
         {
-            if (LatestBayReport == null || !LatestBayReport.HasReport || LatestBayReport.ActiveOrderStatus != "open")
+            if (string.IsNullOrEmpty(LatestBayReport?.HullRef) || LatestBayReport.ActiveOrderStatus != "open")
                 return false;
-            string target = !string.IsNullOrEmpty(LatestBayReport.HullRef) ? LatestBayReport.HullRef : ResolveBayTarget();
-            _emitCommand?.Invoke($"+bay/cancel {target}");
+            _emitCommand?.Invoke($"+bay/cancel {LatestBayReport.HullRef}");
             return true;
         }
 
@@ -17290,7 +17289,9 @@ namespace TacSim.UI
             // Wave J: Ship Bay & Ordnance visual summary + 1-click work actions
             if (bay.HasReport)
             {
-                string bayTarget = !string.IsNullOrEmpty(bay.HullRef) ? bay.HullRef : ResolveBayTarget();
+                // The reply to an order or a berth names no hull, and then no button here acts on the default one.
+                string bayTarget = bay.HullRef;
+                string bayName = bayTarget.Length > 0 ? $"{bay.HullName} ({bayTarget})" : "No hull is named: read Bay Status";
                 string condTag = string.IsNullOrEmpty(bay.ConditionState) ? "BAY" : bay.ConditionState.ToUpperInvariant();
                 Color bayBg = bay.HasDamage || bay.HasShortAmmo
                     ? new Color(0.30f, 0.20f, 0.08f, 0.94f)
@@ -17302,11 +17303,11 @@ namespace TacSim.UI
                     : fullLeavesOut.Length > 0 ? $"Full service {(fullPrice.Length > 0 ? fullPrice + ", " : string.Empty)}leaves out {fullLeavesOut}"
                     : (!string.IsNullOrEmpty(bay.AllQuoteCost) ? $"Full service {bay.AllQuoteCost} ({bay.AllQuoteHours})" : bay.FacilitySummary);
                 var bayLbl = CreateText(bayCard.transform,
-                    $"[BAY {condTag}] {bay.HullName} ({bayTarget}) · {bay.Sections.Count} sec · {bay.Components.Count} comp\n{quoteInfo}",
+                    $"[BAY {condTag}] {bayName} · {bay.Sections.Count} sec · {bay.Components.Count} comp\n{quoteInfo}",
                     11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(bayLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-288f, -2f));
 
-                if (bay.ActiveOrderStatus == "open")
+                if (bayTarget.Length > 0 && bay.ActiveOrderStatus == "open")
                 {
                     var canBayBtn = CreateButton(bayCard.transform, "CANCEL BAY", new Color(0.46f, 0.18f, 0.20f), () => _emitCommand?.Invoke($"+bay/cancel {bayTarget}"));
                     SetRect(canBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 5f), new Vector2(-186f, -5f));
@@ -17316,7 +17317,7 @@ namespace TacSim.UI
                     var rearmBtn = CreateButton(bayCard.transform, "REARM", new Color(0.54f, 0.36f, 0.12f), () => _emitCommand?.Invoke(rearmCmd));
                     SetRect(rearmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 5f), new Vector2(-186f, -5f));
                 }
-                if (bay.QuotedJobs.Exists(j => j.Kind == "armor"))
+                if (bayTarget.Length > 0 && bay.QuotedJobs.Exists(j => j.Kind == "armor"))
                 {
                     var armorBtn = CreateButton(bayCard.transform, "ARMOR", new Color(0.18f, 0.42f, 0.50f), () => _emitCommand?.Invoke($"+bay/order {bayTarget}=armor"));
                     SetRect(armorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 5f), new Vector2(-96f, -5f));

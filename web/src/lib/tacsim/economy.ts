@@ -14073,10 +14073,10 @@ export function buildBayBulkOrder(bay: ParsedBayReport, target: string, kinds?: 
 }
 
 /**
- * The order for the jobs of these kinds in the report's own quote. Null when it has none. A mount that is short by
- * less than one unit of its good gets no job, and the reply to an order or a berth names no hull.
+ * The order for the jobs of these kinds, or for all the work, in the report's own quote. Null when it has none. A
+ * mount that is short by less than one unit of its good gets no job, and the reply to an order or a berth names no hull.
  */
-export function buildQuotedBayOrder(bay: ParsedBayReport | null | undefined, kinds: readonly string[]): string | null {
+export function buildQuotedBayOrder(bay: ParsedBayReport | null | undefined, kinds?: readonly string[]): string | null {
   return bay?.hullRef ? buildBayBulkOrder(bay, bay.hullRef, kinds).command : null;
 }
 

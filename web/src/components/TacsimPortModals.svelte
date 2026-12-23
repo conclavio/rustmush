@@ -13677,9 +13677,11 @@
             {/if}
 
             {#if parsedBayReport.hasReport}
-              {@const bayTarget = parsedBayReport.hullRef ?? effectiveBayInspectTarget}
+              <!-- The reply to an order or a berth names no hull, and then no button here acts on the default one. -->
+              {@const bayTarget = parsedBayReport.hullRef ?? ""}
               {@const selectiveBayCmd = buildBaySelectiveOrderCommand(bayTarget, selectedBayWorkTokens)}
               {@const fullService = buildBayBulkOrder(parsedBayReport, bayTarget)}
+              {@const fullServiceCmd = buildQuotedBayOrder(parsedBayReport)}
               {@const rebuildReplace = buildBayBulkOrder(parsedBayReport, bayTarget, ["rebuild", "replace"])}
               {@const rearm = buildQuotedBayOrder(parsedBayReport, ["rearm"])}
               {@const repairArmor = buildQuotedBayOrder(parsedBayReport, ["armor"])}
@@ -13695,7 +13697,7 @@
               <section class="card-section bay-panel" aria-label="ship bay and ordnance status">
                 <div class="card-section-head">
                   <h3>
-                    Ship Bay &amp; Ordnance — {parsedBayReport.hullName ?? bayTarget}{#if parsedBayReport.hullRef}{" "}({parsedBayReport.hullRef}){/if}
+                    Ship Bay &amp; Ordnance{#if bayTarget}{" "}— {parsedBayReport.hullName ?? bayTarget} ({bayTarget}){/if}
                   </h3>
                   <div class="act-row">
                     {#if parsedBayReport.conditionState}
@@ -13739,7 +13741,7 @@
                 {#if parsedBayReport.activeOrderSummary}
                   <div class="bay-order-strip">
                     <span>{parsedBayReport.activeOrderSummary}</span>
-                    {#if parsedBayReport.activeOrderStatus === "open"}
+                    {#if bayTarget && parsedBayReport.activeOrderStatus === "open"}
                       <button
                         type="button"
                         class="sellbtn sm"
@@ -14102,8 +14104,9 @@
                     <button
                       type="button"
                       class="buybtn sm"
-                      disabled={!fullService.command}
-                      onclick={() => fullService.command && onCmd(fullService.command)}
+                      disabled={!fullServiceCmd}
+                      title={bayTarget ? "Order all the work" : "The last reply names no hull. Read Bay & Magazines again."}
+                      onclick={() => fullServiceCmd && onCmd(fullServiceCmd)}
                     >
                       {#if fullService.leftOut}
                         Full Service ({liveBayTriagePlan.fullOverhaul.estimatedCostText}{leavesOut(fullService)})
@@ -14114,7 +14117,7 @@
                     <button
                       type="button"
                       class="ghost sm"
-                      onclick={() => runQuery(`+bay ${bayTarget}`)}
+                      onclick={() => runQuery(`+bay ${bayTarget || effectiveBayInspectTarget}`)}
                     >
                       Refresh Bay
                     </button>
