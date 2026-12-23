@@ -158,7 +158,7 @@ const TERRITORY_ACTIONS: [DeskAction; 3] = [
     },
 ];
 
-const COMPLIANCE_ACTIONS: [DeskAction; 4] = [
+const COMPLIANCE_ACTIONS: [DeskAction; 5] = [
     DeskAction {
         label: "Legal Record & Impounds",
         command: "+record",
@@ -176,6 +176,13 @@ const COMPLIANCE_ACTIONS: [DeskAction; 4] = [
         command: "+enduser/apply go",
         prefill_only: false,
         confirm_required: true,
+    },
+    // The list above has the reader's own tickets. Staff work whole queues.
+    DeskAction {
+        label: "Read Queues",
+        command: "+jobs",
+        prefill_only: false,
+        confirm_required: false,
     },
     DeskAction {
         label: "Open Support Ticket...",
@@ -642,13 +649,14 @@ fn debts(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
                 ),
                 title: format!("Debt #{id}"),
                 act: debt["id"].as_u64().map_or(RowAct::Read, pay),
-                detail: Box::new(move || debt_detail(debt, section.frame())),
+                detail: Box::new(move || debt_detail(debt, section.frame(), feeds.now)),
             })
         })
     })
 }
 
-/// `in 3h (IC)`, or `None` when the server says that there is no such moment.
+/// `in 3h (IC)`, or `None` when the server says that there is no such moment. It counts from the moment
+/// of the answer: no feed says how fast the IC clock runs.
 fn deadline(row: &Value, key: &str, header: &Value) -> Option<String> {
     let moment = match row.get(key) {
         Some(Value::Null) => return None,
@@ -668,11 +676,18 @@ fn deadline(row: &Value, key: &str, header: &Value) -> Option<String> {
     })
 }
 
-fn debt_detail(debt: &Value, header: &Value) -> Vec<Line<'static>> {
+fn debt_detail(debt: &Value, header: &Value, now: i64) -> Vec<Line<'static>> {
     let mut lines = vec![Line::raw(format!("Status: {}", word(debt, "status")))];
     lines.extend(deadline(debt, "due", header).map(|due| Line::raw(format!("Due: {due}"))));
     let grace = deadline(debt, "grace_deadline", header);
     lines.extend(grace.map(|grace| Line::raw(format!("Grace ends: {grace}"))));
+    let counts = |key: &str| matches!(debt[key]["clock"].as_str(), Some("ic" | "utc"));
+    if counts("due") || counts("grace_deadline") {
+        let ago = age(header, "now_utc", Some(now));
+        lines.push(note(&format!(
+            "(as of the last answer, {ago} ago; r asks again)"
+        )));
+    }
     if debt["repeats"] == true {
         let every = |key: &str, clock: &str| {
             let seconds = debt[key].as_i64()?;
@@ -703,7 +718,8 @@ fn tickets<'a>(feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>> 
     let opened = opened.map(str::to_owned);
     let view = feeds.port.view(OPERATIONS, "tickets", &every_ticket());
     section_rows("Support Tickets & Requests", view, |section| {
-        list_rows(section.data(), "No jobs to show.", |ticket| {
+        let empty = "You have opened no ticket, and none is assigned to you.";
+        list_rows(section.data(), empty, |ticket| {
             let id = word(ticket, "id");
             let (queue, name) = (word(ticket, "queue"), word(ticket, "title"));
             let is_open = opened.as_ref() == Some(&id);
@@ -718,7 +734,7 @@ fn tickets<'a>(feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>> 
                     word(ticket, "opener_name"),
                     assignee(ticket, "-"),
                 ),
-                title: format!("Ticket #{id} [{queue}] — {name}"),
+                title: format!("Ticket #{id} [{queue}]"),
                 act: ticket["id"]
                     .as_u64()
                     .map_or(RowAct::Read, |id| RowAct::Open {
@@ -745,7 +761,10 @@ fn ticket_detail(
     opened: bool,
 ) -> Vec<Line<'static>> {
     let now = header["now_utc"].as_i64();
-    let mut lines = vec![
+    // The whole of it: a row of the list has room for its start.
+    let title = format!("Title: {}", word(ticket, "title"));
+    let mut lines: Vec<Line<'static>> = prose(&title).collect();
+    lines.extend([
         Line::raw(format!(
             "Status: {}   Opener: {}   Assignee: {}",
             word(ticket, "status").replace('_', " "),
@@ -757,7 +776,7 @@ fn ticket_detail(
             age(ticket, "opened_utc", now),
             age(ticket, "updated_utc", now),
         )),
-    ];
+    ]);
     let tags = ticket["tags"].as_array().into_iter().flatten();
     let tags: Vec<&str> = tags.filter_map(Value::as_str).collect();
     if !tags.is_empty() {
@@ -1277,6 +1296,24 @@ mod tests {
         );
     }
 
+    /// "in 23h" does not move while the desk is open, so it says of which moment it is.
+    #[test]
+    fn a_countdown_says_how_old_it_is() {
+        let mut server = RecordedServer::new();
+        let finance = server.frames.get_mut("port.finance").unwrap();
+        finance["now_utc"] = json!(1_000);
+        server.app.set_clock(|| 1_300);
+        desk(&mut server, b"3");
+        let old = "(as of the last answer, 5m ago; r asks again)";
+        shows(&mut server, &["Due: in 23h (IC)", old]);
+        let finance = server.frames.get_mut("port.finance").unwrap();
+        finance["obligations"]["rows"][0]["due"] = json!({ "clock": "manual", "at": 0 });
+        server.press(b"r");
+        server.pass(ANSWERED);
+        shows(&mut server, &["Due: no date"]);
+        hides(&mut server, &["as of the last answer"]);
+    }
+
     #[test]
     fn what_others_owe_the_player_is_no_debt_of_theirs() {
         let mut server = RecordedServer::new();
@@ -1310,7 +1347,11 @@ mod tests {
         server.press(b"j");
         shows(
             &mut server,
-            &["Ticket #1 [REQ] — Rig lamp", "Latest of 1 comments:"],
+            &[
+                "Ticket #1 [REQ]",
+                "Title: Rig lamp",
+                "Latest of 1 comments:",
+            ],
         );
         server.press(b"\r");
         server.pass(ANSWERED);
@@ -1329,6 +1370,44 @@ mod tests {
             ],
         );
         assert_eq!(server.commands, [""; 0]);
+    }
+
+    /// The list has room for the start of a title, and the details for all of it.
+    #[test]
+    fn a_long_title_can_be_read_to_its_end() {
+        let mut server = RecordedServer::new();
+        let title = format!("{}and nobody answers", "The north lock is stuck ".repeat(8));
+        let operations = server.frames.get_mut("port.operations").unwrap();
+        operations["tickets"]["rows"][0]["title"] = json!(title);
+        desk(&mut server, b"3");
+        server.press(b"j");
+        shows(&mut server, &["and nobody answers"]);
+        server.press(b"\r");
+        server.pass(ANSWERED);
+        shows(
+            &mut server,
+            &["and nobody answers", "The mast lamp is out."],
+        );
+    }
+
+    /// The feed has the tickets that are the reader's own, for staff too. A queue that they work is
+    /// behind a row, and an empty list does not say that nothing waits there.
+    #[test]
+    fn no_ticket_of_ones_own_does_not_say_that_the_queues_are_empty() {
+        let mut server = RecordedServer::new();
+        let operations = server.frames.get_mut("port.operations").unwrap();
+        operations["tickets"] = json!({ "rows": [], "total": 0, "truncated": false });
+        desk(&mut server, b"3");
+        shows(
+            &mut server,
+            &["You have opened no ticket, and none is assigned to you."],
+        );
+        // The debt, the record, the register and its application come before it.
+        server.press(b"jjjj");
+        shows(&mut server, &["> Read Queues"]);
+        assert_eq!(server.commands, [""; 0]);
+        server.press(b"\r");
+        assert_eq!(server.commands, ["+jobs"]);
     }
 
     /// 53c §5.13: an order's words, a note's words and a ticket's words make no button.
@@ -1559,6 +1638,7 @@ mod tests {
             "+operation",
             "+record",
             "+enduser",
+            "+jobs",
             "+recap",
             "+recap/archive",
             "+build",

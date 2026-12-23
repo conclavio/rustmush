@@ -187,14 +187,16 @@ On the World Affairs desk:
   shows its members, and why you stand with it as you do. A member reads who
   speaks for it too, and an officer its pools (`help faction`).
 - **Clocks & Map**: who holds which territory, since when, and who contests it.
-- **Compliance**: what you owe, fines too, and your tickets to staff. Enter on a
-  debt pays it. Enter on a ticket shows every comment, yours and theirs.
+- **Compliance**: what you owe, fines too, and the tickets that you opened or
+  that are assigned to you. Enter on a debt pays it. Enter on a ticket shows
+  every comment, yours and theirs. Staff find the rest of the queues they work
+  under **Read Queues** (`+jobs`).
 - **Scene & Intel**: the scene you are in, whose turn it is and how its votes
   stand, and what your informants told you.
 
 On the Squad desk, **Quarters & Relay** has the relays you know of and what a
 message costs (`help relay`), and **Travel & Cmd** the orders and reports you
-sent or got. Enter on one that waits for you acknowledges it (`help orders`).
+sent or got. Enter on one that waits for you acknowledges it.
 
 Paying and acknowledging take a second Enter: the first one says what the
 second will do. Where you cannot do it, the reason stands in its place. What
