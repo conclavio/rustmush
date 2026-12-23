@@ -71,6 +71,65 @@ pub(crate) fn object_id<'de, D: Deserializer<'de>>(
     }
 }
 
+/// **Whose business a row is**, the reader's own first: a list is ordered by it and cut from its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Share {
+    /// The reader's own.
+    Own,
+    /// An organization's, for a reader who holds the power over it.
+    Organization,
+    /// Any other organization's, for staff who asked.
+    Staff,
+}
+
+/// **The reader of a list of business** (B-501). Staff may act for every organization, so a feed
+/// that asked only what they may do would bury their own business under everybody's: theirs is what
+/// anybody's is, unless they ask for every organization's.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Reader {
+    pub(crate) actor: ObjId,
+    every_organization: bool,
+}
+
+impl Reader {
+    /// `asked` is the parameter `include_every_organization`, which only staff may send.
+    pub(crate) fn of(
+        w: &World,
+        actor: ObjId,
+        asked: Option<bool>,
+        err_msg: &str,
+    ) -> Result<Self, RichText> {
+        let every_organization = asked.unwrap_or(false);
+        if every_organization && !crate::commands::is_staff(w, actor) {
+            return Err(RichText::plain(err_msg));
+        }
+        Ok(Self {
+            actor,
+            every_organization,
+        })
+    }
+
+    /// Whose business `who`'s is to the reader, `None` when it is not shown to them.
+    pub(crate) fn share(&self, w: &World, who: &PrincipalId) -> Option<Share> {
+        match who {
+            PrincipalId::Object(id) => (*id == self.actor).then_some(Share::Own),
+            PrincipalId::Organization(_) => {
+                self.of_organization(|| mush_economy::acts_for_by_right(w, self.actor, who))
+            }
+            PrincipalId::System(_) => None,
+        }
+    }
+
+    /// The share in a thing of an organization's, where `holds` is whether the reader has the power
+    /// over that very thing.
+    pub(crate) fn of_organization(&self, holds: impl FnOnce() -> bool) -> Option<Share> {
+        if holds() {
+            return Some(Share::Organization);
+        }
+        self.every_organization.then_some(Share::Staff)
+    }
+}
+
 /// The store of a world that runs the game, else none.
 pub(crate) fn enabled_store(w: &World) -> Option<&TacsimStore> {
     w.module_state::<TacsimStore>()

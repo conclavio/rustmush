@@ -28,7 +28,7 @@ use std::collections::BTreeSet;
 
 use mush_core::{
     ArgShape, CanonicalId, CmdError, CommandCompatibility, CommandSpec, Ctx, IdempotencyKeyText,
-    ModError, ObjId, PerceivedRef, Registrar,
+    ModError, ModuleActionStateReadError, ObjId, PerceivedRef, Registrar, World,
 };
 use mush_economy::{CatalogRef, EconomyStore};
 use mush_org::PrincipalId;
@@ -45,8 +45,8 @@ use crate::record::{
 };
 use crate::store::IndustryStore;
 use crate::workorder::{
-    MAX_WORK_ORDERS_PER_REQUESTER, RecipeAuthority, WorkOrder, WorkOrderId, WorkOrderState,
-    quote_duration, quote_price,
+    MAX_WORK_ORDERS_PER_REQUESTER, RecipeAuthority, RequesterOrders, WorkOrder, WorkOrderId,
+    WorkOrderState, quote_duration, quote_price,
 };
 
 /// The one line an unknown, unreadable or unsurveyed ore body renders.
@@ -1154,6 +1154,9 @@ pub const TERMS_KEPT_PUBLIC: &str =
     "That facility was sold to stay open to every customer; its doors cannot be closed.";
 /// The line an unknown, unreadable or unviewable facility renders.
 pub const NO_SUCH_FACILITY: &str = "No such facility.";
+/// The refusal of a draft at a facility whose capacity book was lost
+/// ([`IndustryStore::is_facility_quarantined`]).
+pub const FACILITY_QUARANTINED: &str = "That facility is unavailable.";
 /// The line an unknown or unviewable work order renders — byte-identical to the
 /// nonexistent-id line (the P lens).
 pub const NO_SUCH_WORK_ORDER: &str = "No such work order.";
@@ -1611,7 +1614,7 @@ fn cmd_wo(
             .module_state::<IndustryStore>()
             .is_some_and(|store| store.is_facility_quarantined(order.facility()))
         {
-            return Err(CmdError::msg("That facility is unavailable."));
+            return Err(CmdError::msg(FACILITY_QUARANTINED));
         }
         let facility_ok = facility_rec.capacity_revision() == order.capacity_revision()
             && facility_rec.policy_revision() == order.policy_revision();
@@ -1960,7 +1963,7 @@ pub fn draft(
         .module_state::<IndustryStore>()
         .is_some_and(|store| store.is_facility_quarantined(facility))
     {
-        return Err(CmdError::msg("That facility is unavailable."));
+        return Err(CmdError::msg(FACILITY_QUARANTINED));
     }
     if !facility_rec.offers(pinned.requires()) {
         return Err(CmdError::msg("That facility cannot run that recipe."));
@@ -1985,11 +1988,13 @@ pub fn draft(
     // C2/D2 (m2): a per-requester cap. Terminal orders are never pruned, so
     // without this a single actor could grow the family (and hold a rival's
     // slots) without bound with cheap drafts.
-    if active_work_orders(ctx, families, ctx.actor) >= MAX_WORK_ORDERS_PER_REQUESTER {
-        return Err(CmdError::msg(
-            "you already hold the maximum number of open work orders",
-        ));
-    }
+    check_open_orders(
+        ctx.w,
+        ctx.actor,
+        |token| ctx.action_state(&families.requester_orders, token),
+        |id| ctx.action_state(&families.work_orders, id),
+    )
+    .map_err(CmdError::msg)?;
     let pinned_json = serde_json::to_string(&pinned)
         .map_err(|_| CmdError::msg("that recipe could not be pinned"))?;
     // WS02-S5: `facility_slots`, `capacity_revision`, `policy_revision` and
@@ -2013,43 +2018,48 @@ pub fn draft(
     submit(ctx, IndustryVerb::WoDraft, params, "wo.draft")
 }
 
-/// Count one requester's non-terminal work orders via point lookups over the
-/// durable per-requester index (`requester_orders`) merged with
-/// `IndustryStore::open_order_ids`, failing closed to
-/// [`MAX_WORK_ORDERS_PER_REQUESTER`] when the store reports a truncated boot
-/// scan or typed state is unreadable (CRIT-14).
-fn active_work_orders(ctx: &Ctx<'_>, families: &IndustryFamilies, actor: ObjId) -> usize {
-    let store = ctx.w.module_state::<IndustryStore>();
+/// **Whether `actor` may open one more work order** (CRIT-14): [`draft`]'s own limit, for a caller
+/// that has to know before it drafts. The reads are the caller's, so that a command's context and a
+/// feed's both serve: `index` of [`IndustryFamilies::requester_orders`], `order` of
+/// [`IndustryFamilies::work_orders`].
+///
+/// # Errors
+///
+/// The refusal, when they hold [`MAX_WORK_ORDERS_PER_REQUESTER`] open orders, or when the boot scan
+/// was truncated or a record does not read, so that nobody knows how many they hold.
+pub fn check_open_orders<'a>(
+    w: &World,
+    actor: ObjId,
+    index: impl FnOnce(&SmolStr) -> Result<Option<&'a RequesterOrders>, ModuleActionStateReadError>,
+    order: impl Fn(&WorkOrderId) -> Result<Option<&'a WorkOrder>, ModuleActionStateReadError>,
+) -> Result<(), &'static str> {
+    const AT_LIMIT: &str = "you already hold the maximum number of open work orders";
+    let store = w.module_state::<IndustryStore>();
     if store.is_some_and(IndustryStore::orders_truncated) {
-        return MAX_WORK_ORDERS_PER_REQUESTER;
+        return Err(AT_LIMIT);
     }
     let principal = PrincipalId::Object(actor);
     let token = mush_economy::principal_token(&principal);
     let mut ids: BTreeSet<WorkOrderId> = BTreeSet::new();
-    match ctx.action_state(&families.requester_orders, &token) {
-        Ok(Some(idx)) => ids.extend(idx.orders().iter().copied()),
-        Ok(None) => {}
-        Err(_) => return MAX_WORK_ORDERS_PER_REQUESTER,
+    if let Some(index) = index(&token).map_err(|_| AT_LIMIT)? {
+        ids.extend(index.orders().iter().copied());
     }
     if let Some(store) = store {
         ids.extend(store.open_order_ids(&principal));
     }
     let mut count = 0;
     for id in ids {
-        if count >= MAX_WORK_ORDERS_PER_REQUESTER {
-            break;
+        if order(&id)
+            .map_err(|_| AT_LIMIT)?
+            .is_some_and(|order| order.requester() == &principal && !order.state().is_terminal())
+        {
+            count += 1;
         }
-        match ctx.action_state(&families.work_orders, &id) {
-            Ok(Some(order)) => {
-                if order.requester() == &principal && !order.state().is_terminal() {
-                    count += 1;
-                }
-            }
-            Ok(None) => {}
-            Err(_) => return MAX_WORK_ORDERS_PER_REQUESTER,
+        if count >= MAX_WORK_ORDERS_PER_REQUESTER {
+            return Err(AT_LIMIT);
         }
     }
-    count
+    Ok(())
 }
 
 fn wo_by_id(ctx: &Ctx<'_>, families: &IndustryFamilies, raw: &str) -> Option<WorkOrder> {

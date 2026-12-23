@@ -911,11 +911,14 @@ impl WorldAuth<'_> {
         if matches!(who, PrincipalId::System(_)) {
             return false;
         }
-        if is_staff(self.w, *a) {
-            return true;
-        }
+        is_staff(self.w, *a) || self.acts_for_by_right(*a, who)
+    }
+
+    /// [`Self::acts_for`] without what staff may do for being staff: the question of whose
+    /// business it is, where the other is who may act on it.
+    pub(crate) fn acts_for_by_right(&self, a: ObjId, who: &PrincipalId) -> bool {
         match who {
-            PrincipalId::Object(o) => *a == *o || mush_core::perm::controls(self.w, *a, *o),
+            PrincipalId::Object(o) => a == *o || mush_core::perm::controls(self.w, a, *o),
             PrincipalId::Organization(org) => {
                 let Some(store) = self.w.module_state::<mush_org::OrgStore>() else {
                     return false;
@@ -924,7 +927,7 @@ impl WorldAuth<'_> {
                     return false;
                 };
                 scope_coherent(self.w, Some(root), who)
-                    && holds_capability(self.w, *a, "economy.account.post", root)
+                    && holds_capability(self.w, a, "economy.account.post", root)
             }
             PrincipalId::System(_) => false,
         }

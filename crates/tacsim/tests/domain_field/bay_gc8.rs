@@ -31,6 +31,7 @@ use mush_economy::VaultId;
 use mush_inventory::record::EndpointRef;
 use mush_tactics::field_ops::ComponentCondition;
 use mush_tactics::{CellAddr, UnitMutationOp, UnitMutationPlan};
+use serde_json::json;
 use tacsim::port::HullRow;
 use tacsim::port::bay_work::{BayHullState, FacilityClass, OrderStatus};
 
@@ -570,6 +571,12 @@ async fn gc8_who_may_have_a_hull_worked_on() {
     );
     let _ = granted;
     mint(&mut rig, mechanic);
+    // B-489: a client shows each of them the escort by their right, wherever they stand. Staff have
+    // none for being staff.
+    let block = |rig: &mut Rig, who| crate::support::bay_block(&mut rig.tw, who, escort, json!({}));
+    let seen = block(&mut rig, mechanic).expect("Occator's escort");
+    assert_eq!(seen["standing"], "grant", "{seen}");
+    assert!(block(&mut rig, GOD).is_none());
     put(&mut rig, mechanic, bay, true);
     let quote = run(&mut rig.tw, mechanic, &format!("+bay #{}", escort.0));
     assert!(
@@ -582,6 +589,25 @@ async fn gc8_who_may_have_a_hull_worked_on() {
         &format!("+bay/order #{}=unjam", escort.0),
     );
     assert!(taken.contains("taken in the carrier bay"), "{taken}");
+    // The one who booked it reads it whole. The lessee reads what `+bay` tells them of it.
+    let whole = block(&mut rig, mechanic).expect("the escort");
+    assert_eq!(whole["active_order"]["right"], "grant", "{whole}");
+    assert_eq!(whole["active_order"]["job_count"], 1);
+    let seen = block(&mut rig, pilot).expect("their rig");
+    assert_eq!(seen["standing"], "lessee", "{seen}");
+    for told in ["seq", "status", "fee_text", "due_ic"] {
+        let (seen, whole) = (&seen["active_order"][told], &whole["active_order"][told]);
+        assert!(!seen.is_null(), "{told}");
+        assert_eq!(seen, whole, "{told}");
+    }
+    for kept in ["jobs", "job_count", "right", "started_ic"] {
+        assert!(seen["active_order"][kept].is_null(), "{kept}: {seen}");
+    }
+    for row in [&whole, &seen] {
+        for kept in ["under_sale", "bale", "orders_total", "unit"] {
+            assert!(row[kept].is_null(), "{kept}: {row}");
+        }
+    }
     // A second order on a held hull is refused, and the lessee may cancel it.
     let again = run(
         &mut rig.tw,
