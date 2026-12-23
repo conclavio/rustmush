@@ -153,6 +153,18 @@ describe("crew_offer parsing & auditCharterContracts", () => {
     const prefBefore = auditCharterContracts(prefixedDoc);
     expect(prefBefore.findings.some((f) => f.code === "ORPHAN_CONTRACT_NPC")).toBe(false);
     expect(prefBefore.findings.some((f) => f.code === "MISSING_CHARTER_COMMAND")).toBe(true);
+
+    // B-350: the game has no `+crew`, so an NPC whose only command it is cannot tell a captain how to hire.
+    const withCommands = (refs: string[]): JsonValue => ({
+      manifest: { id: "tacsim.cast.prefixed", version: 1 },
+      entries: {
+        "npc.vera": { kind: "npc", def: { name: "Vera", profile: { command_refs: refs } } },
+        "crew.vera": { kind: "crew_offer", def: { npc: "npc.vera", terms: { port: "ceres", duties: ["mining"] } } },
+      },
+    });
+    const codes = (refs: string[]) => auditCharterContracts(withCommands(refs)).findings.map((f) => f.code);
+    expect(codes(["+crew"])).toContain("MISSING_CHARTER_COMMAND");
+    expect(codes(["+sortie"])).not.toContain("MISSING_CHARTER_COMMAND");
   });
 
   it("asks for the venue when a contract names a port by its entry id (B-191)", () => {
@@ -163,7 +175,7 @@ describe("crew_offer parsing & auditCharterContracts", () => {
     const charters = (port: string, destination: string): JsonValue => ({
       manifest: { id: "tacsim.charters.venues", version: 1, kind: "campaign_seed" },
       entries: {
-        "npc.solo": { kind: "npc", def: { name: "Solo", profile: { command_refs: ["+passage", "+crew"] } } },
+        "npc.solo": { kind: "npc", def: { name: "Solo", profile: { command_refs: ["+passage", "+sortie"] } } },
         "crew.solo": { kind: "crew_offer", def: { npc: "npc.solo", terms: { schema: 1, port, duties: ["mining"] } } },
         "passenger.solo": {
           kind: "passenger",

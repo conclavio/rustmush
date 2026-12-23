@@ -387,7 +387,7 @@ namespace TacSim.UI
                 Fallback = new[] { "Hand me a torque wrench and ask again after this seal holds.", "I fix hulls and drives; talk to the registry desk about port politics." },
                 Watch = new[] { "hull", "repair", "thruster" },
                 Interfaces = new[] { "hire" },
-                CommandRefs = new[] { "+sortie", "+crew" },
+                CommandRefs = new[] { "+sortie" },
                 Tags = new[] { "corridor_trade" },
             },
             new StudioNpcRolePresetSpec
@@ -633,7 +633,7 @@ namespace TacSim.UI
             {
                 npc.CrewTerms = npc.CrewTerms ?? StarterCrewTerms(npc.EntryId, npc.Slug, port);
                 npc.Interfaces.Add("hire");
-                if (!npc.CommandRefs.Contains("+crew")) npc.CommandRefs.Add("+crew");
+                if (!npc.CommandRefs.Contains("+sortie")) npc.CommandRefs.Add("+sortie");
             }
             else if (role == "passenger")
             {

@@ -1008,6 +1008,34 @@
                   </select>
                 </label>
 
+                {#if cp.objective.kind === "trade" || cp.objective.kind === "paid_passage"}
+                  {#each ["origin", "destination"] as const as end (end)}
+                    {@const word = String(cp.objective[end] ?? "")}
+                    <!-- The loader refuses a paid passage off the traveler's own route, so only that one is offered. -->
+                    {@const own =
+                      cp.objective.kind === "paid_passage"
+                        ? catalog.npcs.find((n) => n.entry_id === String(cp.objective.npc))?.[end]
+                        : undefined}
+                    <label class="field-label">
+                      <span>Route {end}</span>
+                      <select
+                        value={word}
+                        onchange={(e) =>
+                          updateCheckpoint(activeQuest, idx, {
+                            ...cp,
+                            objective: {
+                              ...cp.objective,
+                              [end]: (e.currentTarget as HTMLSelectElement).value,
+                            },
+                          })}
+                      >
+                        {#each new Set([word, ...(own ? [own] : catalog.ports.map((p) => p.venue))]) as venue (venue)}
+                          <option value={venue}>{venue}</option>
+                        {/each}
+                      </select>
+                    </label>
+                  {/each}
+                {/if}
                 {#if cp.objective.kind === "observation"}
                   <label class="field-label">
                     <span>Room Detail (`atlas:detail:&lt;kw&gt;`)</span>

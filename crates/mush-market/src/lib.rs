@@ -146,10 +146,10 @@ pub use api::{
     DEFAULT_LISTING_TTL_SECS, ListingSpec, MAX_LISTING_TTL_SECS, MarketError, MarketFilter,
     MarketPage, NO_SUCH_ENTRY, NO_SUCH_LISTING, NO_SUCH_QUOTE, NO_SUCH_SOURCE, NO_SUCH_VENDOR,
     PackLoad, RestockSpec, WantedSpec, account_instrument, budget_source, create_source,
-    fund_from_faucet, halt_source, hidden_seller_orgs, is_hidden_org, is_staff, list_goods,
-    listing_lapsed, load_pack, may_list_vendor, may_view_listing, org_is_closed, org_may_trade,
-    post_wanted, principal_account, refuse_market, register_vendor, restock_ask, retire_vendor,
-    revise_wanted, shrink_ask, visible, withdraw_listing,
+    fund_from_faucet, halt_source, hidden_seller_orgs, is_hidden_org, is_public_listing, is_staff,
+    list_goods, listing_lapsed, load_pack, may_list_vendor, may_view_listing, org_is_closed,
+    org_may_trade, post_wanted, principal_account, refuse_market, register_vendor, restock_ask,
+    retire_vendor, revise_wanted, shrink_ask, visible, withdraw_listing,
 };
 pub use boot::{HOLD_RECHECK_SWEEPS, RESERVE_GRACE_SWEEPS};
 pub use boot::{
@@ -230,8 +230,8 @@ pub use trade::{
     SELL_NEEDS_APPROVAL, SELL_NONE_HELD, SELL_NOT_AGREED, SELL_PREVIEW, SELL_PREVIEW_ALL,
     SELL_PREVIEW_NONE, SELL_QUEUE_FULL, SELL_REMEDY, SELL_SHORT, SELL_USAGE, SELLS_NOT_BUYS,
     SOLD_GENERIC, SOURCE_UNREADABLE, STALE_QUOTE, SaleDisputeGuard, UNFUNDED, UNSETTLEABLE,
-    WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp, bid_take, is_current, quote,
-    restage_deliver, restage_draw, sell, sell_into_bid,
+    WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp, bid_take, bid_units,
+    is_current, quote, restage_deliver, restage_draw, sell, sell_into_bid,
 };
 pub use trade::{WHOLE_LOT, sells_quantity};
 // Doc 48e (exchange G2): whether a hold-backed listing's sale is in force.

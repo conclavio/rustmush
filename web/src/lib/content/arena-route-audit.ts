@@ -924,7 +924,12 @@ export function analyzeArenaReadiness(doc: JsonValue | null): ArenaReadinessRepo
     );
   }
   const spotNames = new Set(arena.keySpots.map((k) => k.name));
+  const modeWords = new Set<string>();
   for (const m of arena.modes) {
+    if (modeWords.has(m.mode)) {
+      pushFinding("error", "DUPLICATE_MODE_WORD", false, `Mode "${m.mode}" is declared twice.`, 16);
+    }
+    modeWords.add(m.mode);
     if (!spotNames.has(m.spot)) {
       pushFinding(
         "error",

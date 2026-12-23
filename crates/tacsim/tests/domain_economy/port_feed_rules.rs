@@ -4,16 +4,17 @@
 //! Every frame here is the engine's answer to a client's query. **Seeds**: the extra listings and
 //! price records, loaded as the market loads its records at a boot; the seats aboard.
 
-use mush_core::{GOD, ObjId};
+use mush_core::{CanonicalId, GOD, ObjId};
 use mush_economy::Amount;
 use mush_market::{
-    ListingId, MarketId, MarketStore, MarketVisibility, PricePeriod, PriceSeries, SidePoint,
+    Listing, ListingId, LotCommodity, LotEndpoint, MarketId, MarketStore, MarketVisibility,
+    PricePeriod, PriceSeries, SidePoint, Supply, Vendor,
 };
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
-use crate::driving_rig::{Rig, board, prospector, station_room, stocked};
+use crate::driving_rig::{Rig, board, prospector, run, station_room, stocked};
 
 fn pull(rig: &mut Rig, who: ObjId, feed: &'static str, args: Value) -> Value {
     crate::support::pull_feed(&mut rig.tw, who, feed, args)
@@ -26,6 +27,62 @@ fn finance(rig: &mut Rig, who: ObjId) -> Value {
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
         json!({}),
     )
+}
+
+/// The market as at a boot, from its own records with `more` beside them.
+fn reload_market(rig: &mut Rig, listings: Vec<Listing>, more: Vec<(SmolStr, Value)>) {
+    let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+    let json = |record: Result<Value, serde_json::Error>| record.expect("a record");
+    let mut kv = more;
+    kv.extend(market.entries().map(|entry| {
+        let key = mush_market::catalog_key(entry.pack.as_str(), entry.catalog.code.as_str());
+        (key, json(serde_json::to_value(entry)))
+    }));
+    kv.extend(market.vendors().map(|vendor| {
+        let key = mush_market::vendor_key(vendor.id);
+        (key, json(serde_json::to_value(vendor)))
+    }));
+    kv.extend(market.live_listings().chain(&listings).map(|l| {
+        let key = mush_market::listing_key(l.id);
+        (key, json(serde_json::to_value(l)))
+    }));
+    *rig.tw
+        .world_mut()
+        .module_state_mut::<MarketStore>()
+        .expect("the market") = mush_market::load(&kv);
+}
+
+/// A house's public listing at Ceres that `chosen` takes.
+fn house_listing(rig: &Rig, chosen: impl Fn(&Listing) -> bool) -> Listing {
+    let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+    market
+        .live_listings()
+        .find(|l| {
+            l.market.as_str() == "ceres"
+                && l.quantity > 1
+                && l.visibility == MarketVisibility::Public
+                && chosen(l)
+        })
+        .cloned()
+        .expect("a house's listing at Ceres")
+}
+
+/// The houses at Ceres.
+fn houses(rig: &Rig) -> Vec<Vendor> {
+    let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+    let here = market.vendors().filter(|v| v.market.as_str() == "ceres");
+    here.cloned().collect()
+}
+
+/// `l` as `house` would post it at `minor`.
+fn posted_by(l: &Listing, id: u64, house: &Vendor, minor: i64) -> Listing {
+    Listing {
+        id: ListingId(id),
+        vendor: house.id,
+        seller: PrincipalId::Organization(house.org),
+        price: Amount::from_minor(minor),
+        ..l.clone()
+    }
 }
 
 /// The order book's row for `good`.
@@ -48,10 +105,12 @@ fn asks(frame: &Value, good: &str) -> (Vec<i64>, u64) {
     (prices, asks["total"].as_u64().unwrap_or(0))
 }
 
-/// A private offer is in the order book of its seller, of the one it is made to and of staff. For
-/// anybody else no price, depth or count tells of it. And the lists of the market have their caps.
+/// **B-494**: the order book is the board that everybody in the port reads. A private offer is in
+/// nobody's, neither its seller's nor that of the one it is made to nor staff's, and a lot that is
+/// sold only whole stands apart from what can be bought in part. And the lists of the market have
+/// their caps.
 #[test]
-fn a_private_listing_is_in_nobody_elses_order_book() {
+fn the_order_book_is_the_public_board_and_the_same_for_everybody() {
     let mut rig = stocked();
     let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     let [seller, buyer, other] = ["Seller", "Buyer", "Other"].map(|name| {
@@ -63,43 +122,47 @@ fn a_private_listing_is_in_nobody_elses_order_book() {
     let public = asks(&before, "metals");
     assert!(!public.0.is_empty(), "Ceres sells metals: {before}");
 
-    // The market's own records and some more, loaded as at a boot.
-    let market = rig.tw.world().module_state::<MarketStore>().expect("one");
     let ceres = MarketId::new("ceres").expect("a market");
-    let ask = market
-        .live_listings()
-        .find(|l| {
-            l.market == ceres
-                && l.catalog.code == "metals"
-                && !l.source.is_wanted()
-                && l.visibility == MarketVisibility::Public
-        })
-        .cloned()
-        .expect("the public ask");
-    let mut listings: Vec<_> = market.live_listings().cloned().collect();
-    let mut kv: Vec<(SmolStr, Value)> = market
-        .entries()
-        .map(|entry| {
-            (
-                mush_market::catalog_key(entry.pack.as_str(), entry.catalog.code.as_str()),
-                serde_json::to_value(entry).expect("an entry"),
-            )
-        })
-        .collect();
+    let ask = house_listing(&rig, |l| l.catalog.code == "metals");
+    let houses = houses(&rig);
     let mut private = ask.clone();
     private.id = ListingId(900_001);
     private.price = Amount::from_minor(777);
     private.visibility = MarketVisibility::Hidden;
     private.seller = PrincipalId::Object(seller);
     private.private_to = Some(PrincipalId::Object(buyer));
-    listings.push(private);
+    let mut listings = vec![private];
+    // A lot of forty and a lot of one, each cheaper than the house.
+    for (id, price, quantity) in [(900_002, 700, 40), (900_003, 800, 1)] {
+        let mut lot = ask.clone();
+        lot.id = ListingId(id);
+        lot.price = Amount::from_minor(price);
+        lot.quantity = quantity;
+        lot.source = Supply::Lot {
+            endpoint: LotEndpoint(mush_inventory::EndpointRef(mush_economy::VaultId(id))),
+            commodity: LotCommodity(CanonicalId::new("metals").expect("a good")),
+            grade: 5,
+            lot: Some(mush_inventory::LotId(id)),
+        };
+        lot.draw = Some(false);
+        listings.push(lot);
+    }
+    let mut kv: Vec<(SmolStr, Value)> = Vec::new();
     for n in 0..70_u32 {
-        // Twenty prices of one good, and fifty goods more than a frame carries.
-        let mut more = ask.clone();
-        more.id = ListingId(900_100 + u64::from(n));
-        more.price = Amount::from_minor(1_000_000 + i64::from(n));
+        // Twenty prices of one good, and as many goods as fill a frame.
+        let house = &houses[n as usize % houses.len()];
+        let (id, price) = (900_100 + u64::from(n), 1_000_000 + i64::from(n));
+        let mut more = posted_by(&ask, id, house, price);
         if n >= 20 {
-            more.catalog.code = SmolStr::new(format!("test_good_{n}"));
+            let code = SmolStr::new(format!("test_good_{n}"));
+            let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+            let mut entry = market.entry_of(&ask.catalog).expect("metals").clone();
+            entry.catalog.code = code.clone();
+            kv.push((
+                mush_market::catalog_key(entry.pack.as_str(), code.as_str()),
+                serde_json::to_value(&entry).expect("an entry"),
+            ));
+            more.catalog.code = code;
         }
         listings.push(more);
         let series = PriceSeries {
@@ -128,30 +191,36 @@ fn a_private_listing_is_in_nobody_elses_order_book() {
             serde_json::to_value(&series).expect("a series"),
         ));
     }
-    kv.extend(listings.iter().map(|l| {
-        (
-            mush_market::listing_key(l.id),
-            serde_json::to_value(l).expect("a listing"),
-        )
-    }));
-    let loaded = mush_market::load(&kv);
-    *rig.tw
-        .world_mut()
-        .module_state_mut::<MarketStore>()
-        .expect("the market") = loaded;
+    reload_market(&mut rig, listings, kv);
 
     let prices = public.0.len() as u64;
     let shown = finance(&mut rig, other);
     let (seen, total) = asks(&shown, "metals");
-    assert_eq!(total, prices + 20, "the public asks alone are counted");
+    assert_eq!(total, prices + 21, "the public asks alone are counted");
     assert_eq!(seen.len(), 12);
-    assert_eq!(book(&shown, "metals")["asks"]["truncated"], true);
-    assert!(!seen.contains(&777), "{seen:?}");
+    let metals = book(&shown, "metals");
+    assert_eq!(metals["asks"]["truncated"], true);
+    // The lot of one can be bought by anybody who wants one; the lot of forty by nobody who wants
+    // less, so it makes no best price.
+    assert_eq!(metals["best_ask_minor"], 800, "{metals}");
+    assert_eq!(metals["asks"]["rows"][0]["grade"], 5, "{metals}");
+    assert_eq!(metals["asks"]["rows"][1]["grade"], Value::Null, "{metals}");
+    assert_eq!(metals["asks"]["rows"][0]["cumulative_qty"], 1, "{metals}");
+    let whole = &metals["whole_lots"]["rows"];
+    assert_eq!(whole.as_array().map(Vec::len), Some(1), "{metals}");
+    for (key, value) in [("unit_price_minor", 700), ("qty", 40), ("grade", 5)] {
+        assert_eq!(whole[0][key], value, "{metals}");
+    }
     for who in [seller, buyer, GOD] {
         rig.tw.world_mut().move_to(who, exchange).expect("a room");
-        let (seen, total) = asks(&finance(&mut rig, who), "metals");
-        assert_eq!(seen.first(), Some(&777), "to #{}", who.0);
-        assert_eq!(total, prices + 21);
+        let theirs = finance(&mut rig, who);
+        assert_eq!(theirs["order_depth"], shown["order_depth"], "#{}", who.0);
+    }
+    // Away from every port there is no board to read, and the bulletin is `port.trade`'s.
+    let away = rig.tw.spawn_player("Away");
+    let away = finance(&mut rig, away);
+    for list in ["order_depth", "market_history"] {
+        assert_eq!(away[list]["total"], 0, "{list}");
     }
     for list in ["order_depth", "market_history"] {
         let list = &shown[list];
@@ -159,6 +228,91 @@ fn a_private_listing_is_in_nobody_elses_order_book() {
         assert!(list["total"].as_u64() > Some(64), "{}", list["total"]);
         assert_eq!(list["truncated"], true);
     }
+}
+
+/// **B-492, B-493**: a bid counts for what its house can pay. One that cannot pay for a unit makes
+/// no best price and stands last, and one that can pay for one of its many units buys one.
+#[test]
+fn a_bid_counts_for_what_its_house_can_pay() {
+    let mut rig = stocked();
+    let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    let who = rig.tw.spawn_player("Seller");
+    rig.tw.world_mut().move_to(who, exchange).expect("a room");
+    let bid = house_listing(&rig, |l| l.source.is_wanted());
+    let good = bid.catalog.code.as_str();
+    let world = rig.tw.world();
+    let economy = world.module_state::<mush_economy::EconomyStore>();
+    let economy = economy.expect("the economy").snapshot();
+    // The other houses, with all the money each has, the richest first.
+    let mut houses: Vec<(i64, Vendor)> = houses(&rig)
+        .into_iter()
+        .filter(|house| house.id != bid.vendor)
+        .filter_map(|house| {
+            let available = economy.account(house.account)?.available()?;
+            Some((available.minor(), house))
+        })
+        .collect();
+    houses.sort_by_key(|(available, _)| std::cmp::Reverse(*available));
+    let ((rich, first), (available, second)) = (&houses[0], &houses[1]);
+    let (rich, available) = (*rich, *available);
+    // The first is just short of the price of a unit, and the second can pay for one.
+    let more = vec![
+        posted_by(&bid, 900_001, first, rich + 1),
+        posted_by(&bid, 900_002, second, available),
+    ];
+    assert!(available > bid.price.minor());
+    reload_market(&mut rig, more, Vec::new());
+
+    let list = run(&mut rig.tw, who, "+market/list market=ceres");
+    for (id, buying) in [(900_001, false), (900_002, true)] {
+        let line = list.lines().find(|line| line.contains(&format!("#{id} ")));
+        let line = line.unwrap_or_else(|| panic!("#{id}: {list}"));
+        assert_eq!(!line.contains("not buying"), buying, "{line}");
+    }
+
+    let traded = book(&finance(&mut rig, who), good);
+    let wanted = i64::try_from(bid.quantity).expect("a count");
+
+    let rows: Vec<[i64; 4]> = traded["bids"]["rows"]
+        .as_array()
+        .expect("the bids")
+        .iter()
+        .map(|row| {
+            [
+                "unit_price_minor",
+                "funded_qty",
+                "unfunded_qty",
+                "cumulative_qty",
+            ]
+            .map(|key| row[key].as_i64().unwrap_or(-1))
+        })
+        .collect();
+    assert_eq!(
+        rows.first(),
+        Some(&[available, 1, wanted - 1, 1]),
+        "{traded}"
+    );
+    let unit = bid.price.minor();
+    let house = rows.iter().find(|row| row[0] == unit);
+    let paid = house.map_or(0, |row| row[1]);
+    assert!(paid > 1, "{traded}");
+    assert_eq!(house, Some(&[unit, paid, wanted - paid, 1 + paid]));
+    let total = rows.iter().map(|row| row[1]).sum::<i64>();
+    assert_eq!(rows.last(), Some(&[rich + 1, 0, wanted, total]), "{traded}");
+    assert_eq!(traded["best_bid_minor"], available, "{traded}");
+    let spread = traded["best_ask_minor"].as_i64().map(|ask| ask - available);
+    assert_eq!(traded["spread_minor"], json!(spread), "{traded}");
+
+    // The daily bulletin, which the other ports read, counts them alike.
+    let bulletin = tacsim::port::bulletin::build_snapshot(rig.tw.world());
+    let row = bulletin
+        .entries
+        .iter()
+        .find(|row| row.venue == "ceres" && row.good == good)
+        .expect("the same good");
+    let bids = (row.best_bid_minor, row.best_bid_qty, row.bid_qty);
+    let total = u64::try_from(total).expect("a count");
+    assert_eq!(bids, (Some(available), 1, total));
 }
 
 /// A passenger aboard a ship reads neither her row in `port.fleet` nor what the bays do to her in

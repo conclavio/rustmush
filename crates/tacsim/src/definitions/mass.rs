@@ -40,8 +40,9 @@ pub const SCRAP_RECOVERY_PERMILLE: u64 = 600;
 /// **A day of the yard's build, work units** ([`mush_industry::cost::WORK_UNITS_PER_DAY`]).
 const WORK_UNITS_PER_DAY: u64 = mush_industry::cost::WORK_UNITS_PER_DAY;
 
-/// **The yard's work unit, minor units** (§4.4's yard row: 68.75 cr), until IN.9 prices the
-/// build from the yard facility's own cost row.
+/// **The yard's work unit, minor units** (§4.4's yard row: 68.75 cr): a **reference** for what a
+/// design costs ([`MassBudget::bill_minor`]) and no yard's price. Each yard charges for a build
+/// by its own cost row, and `+yard/quote` tells that fee.
 pub const YARD_WORK_UNIT_MINOR: u64 = 6_875;
 
 /// **The yard's margin on the build**, per mille (§4.4: 25 %).
@@ -171,7 +172,7 @@ impl MassBudget {
 
     /// **The design's bill, minor units** (§4.4, §4.7): the parts, the core and the two bulk
     /// lines at the references the caller reads (`alloys_minor_t`, `fittings_minor_t` a tonne),
-    /// and the build and its margin at the yard's provisional row. The escort's is 75,495 cr at
+    /// and the build and its margin at the yard's reference row. The escort's is 75,495 cr at
     /// 450 and 520; a scrap's fifth reads it (§4.6).
     #[must_use]
     pub fn bill_minor(&self, alloys_minor_t: u64, fittings_minor_t: u64) -> u64 {

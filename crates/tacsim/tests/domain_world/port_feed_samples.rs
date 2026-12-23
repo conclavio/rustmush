@@ -2,7 +2,8 @@
 //! `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json` in
 //! `web/src/lib/fixtures/port/`, beside `port_trade.json`, `port_fleet_under_way.json` for the
 //! same captain once she has left, and `port_network_operator.json` for a reader who acts for the
-//! relays' operator. The other files there are written by the feeds' own tests.
+//! relays' operator. The other files there are written by the feeds' own tests, and
+//! `port_operations_salvage.json` by `voyage`'s story of a hull under tow in space.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
 //! query there. A client is written against these files, so a key that the server renames, drops
@@ -10,7 +11,8 @@
 //! files from the live frames.
 //!
 //! **Seeds**: the holds' goods; the prospector's claim and the salvage he knows of; the captain's
-//! faction, its stance and one order of hers in flight. The rest is reached by commands.
+//! faction, its stance, one order of hers in flight, one she is under and a report to her. The rest
+//! is reached by commands.
 
 use super::*;
 use mush_propagation::{Envelope, EnvelopeState, PropagationStore};
@@ -22,7 +24,7 @@ use tacsim::surface::site_record::{
 };
 
 #[path = "../support/port_sample.rs"]
-mod port_sample;
+pub(crate) mod port_sample;
 use port_sample::hold_sample;
 
 /// Land everything that is staged, the industry's submissions too.
@@ -135,7 +137,8 @@ fn ground_business(rig: &mut Rig, digger: ObjId, hull: ObjId) {
 }
 
 /// What the captain has in the network: one private relay link to use and one only to know of, a
-/// faction with an enemy and a contract, and an order on its way to the mate, who is returned.
+/// faction with an enemy and a contract, an order on its way to the mate, who is returned, and an order
+/// and a report from the mate. The relays' operator has throttled her service.
 fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
     // Two of the shipped links in private hands: an Exchange link is public, and needs no grant.
     support::with_ctx(&mut rig.tw, |ctx| {
@@ -152,6 +155,10 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
         let out = say(rig, GOD, &line);
         assert!(out.contains("access policy recorded"), "{line}: {out}");
     }
+    let line =
+        format!("+relay/policy luna_ceres/{captain}=throttled,operator.berth,an unpaid berth");
+    let out = say(rig, GOD, &line);
+    assert!(out.contains("policy recorded"), "{line}: {out}");
     let member = format!("@faction/add Dock Guild={captain}/level:2/vis:public/title:Agent");
     for line in [
         "@faction/create Dock Guild",
@@ -166,23 +173,52 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
     }
     let mate = pilot(rig, "Mate", 303);
     let sent = rig.tw.world().world_ic_now();
-    let order = Envelope::issue(
-        1,
-        captain,
-        mate,
-        "Hold the berth.".to_owned(),
-        1,
-        sent.clone(),
-    )
-    .expect("an order")
-    .in_state(EnvelopeState::Transmitted, sent);
-    rig.tw
+    let order = |id, from, to, text: &str| {
+        Envelope::issue(id, from, to, text.to_owned(), 1, sent.clone()).expect("an order")
+    };
+    let contact = mush_core::ContactId::from_bytes([0xd1; 16]);
+    let report = Envelope::report(3, mate, captain, contact, 1, sent.clone()).expect("a report");
+    let book = rig
+        .tw
         .world_mut()
         .module_state_mut::<PropagationStore>()
-        .expect("propagation")
-        .put_envelope(order)
-        .expect("the order is kept");
+        .expect("propagation");
+    for envelope in [
+        order(1, captain, mate, "Hold the berth.")
+            .in_state(EnvelopeState::Transmitted, sent.clone()),
+        order(2, mate, captain, "Load the passengers first.")
+            .in_state(EnvelopeState::Delivered, sent.clone()),
+        report.in_state(EnvelopeState::Delivered, sent.clone()),
+    ] {
+        book.put_envelope(envelope).expect("the envelope is kept");
+    }
     mate
+}
+
+/// Twenty of the captain's alloys posted at Stickney as one lot, which is sold only whole; the
+/// command that takes it down again.
+fn posted_lot(rig: &mut Rig, captain: ObjId, hold: mush_economy::VaultId) -> String {
+    seed_pool(rig, hold, "structural_alloys", 20, LotId(90_011));
+    let _ = say(
+        rig,
+        captain,
+        &format!("@inv/crystallize #{}/structural_alloys=20/4", hold.0),
+    );
+    let lots = say(
+        rig,
+        captain,
+        &format!("@inv/lots #{} structural_alloys", hold.0),
+    );
+    let lot = lots.lines().find_map(|line| line.trim().split_once(" — "));
+    let (lot, _) = lot.unwrap_or_else(|| panic!("the lot: {lots}"));
+    let out = say(rig, captain, &format!("+market/post {lot} price=30000"));
+    let listing = out.split_once("Listed for sale as #").map(|(_, rest)| {
+        rest.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+    });
+    let listing = listing.unwrap_or_else(|| panic!("the listing: {out}"));
+    format!("+market/withdraw {listing}")
 }
 
 /// The first row of the list at `path`, which must have one: an empty list shows a client nothing.
@@ -249,8 +285,15 @@ fn port_feed_samples_match_the_live_frames() {
 
     let mut pull = |feed| support::pull_feed(&mut rig.tw, captain, feed, json!({}));
     let industry = pull(tacsim::port_industry_feed::PORT_INDUSTRY_FEED);
-    let finance = pull(tacsim::port_finance_feed::PORT_FINANCE_FEED);
     let network = pull(tacsim::port_network_feed::PORT_NETWORK_FEED);
+    let withdraw = posted_lot(&mut rig, captain, hold);
+    let finance = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        json!({}),
+    );
+    let _ = say(&mut rig, captain, &withdraw);
 
     let bill = &first(&industry, "/orders")["bill"];
     let held = |line: usize| json!([bill[line]["delivered"], bill[line]["shortfall"]]);
@@ -262,8 +305,10 @@ fn port_feed_samples_match_the_live_frames() {
         let _ = first(&finance, &format!("/{list}"));
     }
     assert_eq!(finance["coop"]["status"], "active");
+    let debt = first(&finance, "/obligations");
+    assert!(debt["counterparty"].is_object() && debt["due"].is_object());
     let book = finance["order_depth"]["rows"].as_array().expect("the book");
-    for side in ["asks", "bids"] {
+    for side in ["asks", "bids", "whole_lots"] {
         let priced = |row: &Value| row[side]["total"].as_u64() > Some(0);
         assert!(book.iter().any(priced), "{side} at Stickney");
     }
@@ -272,7 +317,10 @@ fn port_feed_samples_match_the_live_frames() {
         first(&network, "/relays/private_grants")["pair"],
         "luna_ceres"
     );
-    assert_eq!(first(&network, "/envelopes")["state"], "transmitted");
+    let order = first(&network, "/envelopes");
+    assert_eq!(order["state"], "delivered");
+    assert_eq!(order["player_text"], "Load the passengers first.");
+    assert_eq!(first(&network, "/relays/pairs")["service"], "throttled");
     for list in [
         "relays/pairs",
         "factions",

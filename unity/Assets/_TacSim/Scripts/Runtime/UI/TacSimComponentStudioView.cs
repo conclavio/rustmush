@@ -306,6 +306,22 @@ namespace TacSim.UI
             return string.Join("; ", changes);
         }
 
+        /// <summary>The first catalog good in neither the inputs nor the outputs of a recipe, or null.</summary>
+        private string FirstUnusedRecipeGood(JsonNode def)
+        {
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string side in new[] { "inputs", "outputs" })
+            {
+                var lines = def.IsObject ? def[side].AsArray() : null;
+                for (int i = 0; lines != null && i < lines.Count; i++)
+                    if (lines[i].IsObject) used.Add(lines[i].Str("commodity", string.Empty));
+            }
+            if (_catalog.Goods.Count == 0) return used.Contains("structural_alloys") ? null : "structural_alloys";
+            foreach (var good in _catalog.Goods)
+                if (!used.Contains(good.Id)) return good.Id;
+            return null;
+        }
+
         public void TriggerAction(int slot)
         {
             if (_doc == null || !_doc.IsObject) return;
@@ -391,8 +407,9 @@ namespace TacSim.UI
                 }
                 if (kind == "recipe")
                 {
-                    string defaultGood = _catalog.Goods.Count > 0 ? _catalog.Goods[0].Id : "structural_alloys";
-                    if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddRecipeLine(_doc, _entryId, "inputs", defaultGood, 1), $"Added BOM input {defaultGood} to {_entryId}.");
+                    string defaultGood = FirstUnusedRecipeGood(_doc["entries"][_entryId]["def"]);
+                    if (defaultGood == null && (slot == 1 || slot == 2)) _telemetryText.text = "Every catalog good is already in this recipe.";
+                    else if (slot == 1) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddRecipeLine(_doc, _entryId, "inputs", defaultGood, 1), $"Added BOM input {defaultGood} to {_entryId}.");
                     else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddRecipeLine(_doc, _entryId, "outputs", defaultGood, 1), $"Added BOM output {defaultGood} to {_entryId}.");
                     else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustRecipeWorkUnits(_doc, _entryId, -1), $"Reduced work_units on {_entryId}.");
                     else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustRecipeWorkUnits(_doc, _entryId, 1), $"Increased work_units on {_entryId}.");
@@ -1177,16 +1194,14 @@ namespace TacSim.UI
             LastRelayConductReadiness = readiness;
             LastRelayThroughput = throughput;
             _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs · SLA {audit.SlaScore}% · Advice score {readiness.ReadinessScore}%)";
-            string queueState = throughput.Congested ? $"Congested (+{throughput.BacklogUnits}u)" : "Clear";
             _telemetryText.text =
                 $"Unit: {rep.BytesPerUnit} B  |  Burst: {rep.BurstUnits} u ({audit.BurstBytesCap} B)  |  Duty: {rep.WindowDutyCyclePct:0.##}%  |  Retail: {rep.RetailStandardCr:0.##} / {rep.RetailPriorityCr:0.##} cr\n" +
-                $"Load ({throughput.DailyMessages} msgs/d @ {throughput.PrioritySharePct}% pri): {throughput.UtilizationPct:0.#}% ({queueState})  |  Est. Retail Rev: {throughput.DailyRetailRevenueCr:0.##} cr/d";
+                $"Load ({throughput.DailyMessages} msgs/d @ {throughput.PrioritySharePct}% pri): {throughput.TotalDailyUnits} u/d  |  Est. Retail Rev: {throughput.DailyRetailRevenueCr:0.##} cr/d";
             _chartTitleText.text = "RELAY BILLING TARIFF LADDER (CREDITS / PERIOD)";
             double maxTariff = Math.Max(1.0, rep.BillingSovereignCr);
             bars.Add(("Standard", (float)(rep.BillingStandardCr / maxTariff), $"{rep.BillingStandardCr:0.##} cr", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Priority", (float)(rep.BillingPriorityCr / maxTariff), $"{rep.BillingPriorityCr:0.##} cr", new Color(0.84f, 0.56f, 0.20f)));
             bars.Add(("Sovereign", 1f, $"{rep.BillingSovereignCr:0.##} cr", new Color(0.68f, 0.42f, 0.92f)));
-            bars.Add(("Queue Util", (float)Math.Min(1.0, throughput.UtilizationPct / 100.0), $"{throughput.UtilizationPct:0.#}% ({queueState})", throughput.Congested ? new Color(0.84f, 0.25f, 0.25f) : new Color(0.24f, 0.74f, 0.42f)));
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All relay SLA, window, tariff, and port concession invariants passed.";
@@ -1976,6 +1991,8 @@ namespace TacSim.UI
             var next = TacSimArenaStudioModel.AddKeySpot(_doc, name, x, y);
             if (!ReferenceEquals(next, _doc))
                 _onCommitDoc?.Invoke(next, $"Added arena key spot '{name.Trim()}' at ({x}, {y}).");
+            else
+                _telemetryText.text = $"Key spot not added: {TacSimArenaStudioModel.NewSpotProblem(_doc, name) ?? "the arena takes no more"}.";
         }
 
         public void TriggerRemoveArenaKeySpot(string spotName)

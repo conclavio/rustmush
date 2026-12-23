@@ -64,7 +64,8 @@ namespace TacSim.UI
         public static StudioGroundWeaponAuditReport Analyze(JsonNode def, string gunId = "", GunCatalog guns = null)
         {
             var rep = new StudioGroundWeaponAuditReport();
-            if (def == null || !def.IsObject) return rep;
+            // An entry with no definition fails every check, as on the web.
+            if (def == null || !def.IsObject) def = JsonNode.NewObject();
 
             bool hasExplicitDelivery = def.ContainsKey("delivery");
             string rawDelivery = def["delivery"].Kind == JsonKind.String ? def["delivery"].AsString().Trim() : string.Empty;

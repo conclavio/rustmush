@@ -484,29 +484,34 @@ namespace TacSim.UI
             return res;
         }
 
-        private static readonly (string label, double widthCm, double rangeM, double errMrad)[] ReferenceEngagements =
+        // The widths are the front silhouettes of the unit packs line_tank, scout_mk1, biped_mk1 and drone_mk1;
+        // dispersionMrad is the gun's own band.
+        private static readonly (string label, double widthCm, double rangeM, double dispersionMrad)[] ReferenceEngagements =
         {
             ("Line Tank Front @ 500m", 350.0, 500.0, 3.0),
             ("Line Tank Front @ 1.0km", 350.0, 1000.0, 3.0),
             ("Line Tank Front @ 2.0km", 350.0, 2000.0, 6.0),
-            ("Scout Buggy @ 1.0km", 220.0, 1000.0, 3.0),
-            ("Heavy Walker @ 1.5km", 420.0, 1500.0, 4.0),
-            ("Recon Drone @ 500m", 100.0, 500.0, 3.0),
+            ("Scout Buggy @ 1.0km", 260.0, 1000.0, 3.0),
+            ("Heavy Walker @ 1.5km", 520.0, 1500.0, 4.0),
+            ("Recon Drone @ 500m", 150.0, 500.0, 3.0),
         };
 
+        /// <summary>The reference shots of a sound shooter at a target at rest: the game adds the table's
+        /// gunnery term to every cone then (cone_urad, crates/tacsim/src/arena/resolution.rs).</summary>
         public static List<StudioReferenceEngagementRow> EvaluateReferenceEngagements(StudioResolutionAnalysis analysis)
         {
             var rows = new List<StudioReferenceEngagementRow>(ReferenceEngagements.Length);
             for (int i = 0; i < ReferenceEngagements.Length; i++)
             {
                 var r = ReferenceEngagements[i];
-                var shot = EvaluateShot(analysis, r.widthCm, r.rangeM, r.errMrad);
+                double errMrad = r.dispersionMrad + analysis.ErrorGunnery / 1000.0;
+                var shot = EvaluateShot(analysis, r.widthCm, r.rangeM, errMrad);
                 rows.Add(new StudioReferenceEngagementRow
                 {
                     Label = r.label,
                     TargetWidthCm = r.widthCm,
                     RangeM = r.rangeM,
-                    ErrorConeMrad = r.errMrad,
+                    ErrorConeMrad = errMrad,
                     AngularSizeMrad = shot.AngularSizeMrad,
                     XRatio = shot.XRatio,
                     HitChancePct = shot.HitChancePct,

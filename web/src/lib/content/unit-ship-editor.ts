@@ -489,9 +489,12 @@ export function unitCatalogRow(
   };
 }
 
+/** The studio's one reference chord from Ceres to Phobos, for this chip and the rail audit's leg. */
+export const CERES_PHOBOS_AU = 1.3;
+
 /**
  * Compute Tsiolkovsky delta-v, wet/dry ratio, and Ceres-Phobos flip-burn transit
- * estimate (~2.5 AU = 3.74e11 m chord) for any ship chassis.
+ * estimate over {@link CERES_PHOBOS_AU} for any ship chassis.
  */
 export function computeShipPerformance(model: UnitShipModel): ShipPerformanceMetrics {
   const propBay = model.stowage.find((b) => b.id === "propellant");
@@ -514,9 +517,9 @@ export function computeShipPerformance(model: UnitShipModel): ShipPerformanceMet
   const landingAccelG = model.landingAccelMg / 1000;
   let ceresStickneyDays: number | null = null;
   if (model.hasDrive && model.accelMg > 0) {
-    // 2.5 AU reference chord (~3.74e11 m), constant brachistochrone flip: t = 2 * sqrt(d / a)
+    // Constant brachistochrone flip: t = 2 * sqrt(d / a)
     const accelMps2 = (model.accelMg / 1000) * 9.80665;
-    const distanceM = 3.74e11;
+    const distanceM = CERES_PHOBOS_AU * 149_597_870_700;
     const seconds = 2 * Math.sqrt(distanceM / accelMps2);
     ceresStickneyDays = seconds / 86_400;
   }

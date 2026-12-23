@@ -5913,6 +5913,13 @@ async fn pb_one_unit_private_hardware_serializes_and_revocation_discards_partial
 /// The `port.network` frame as the live server answers it: a query through the
 /// engine, not a call to the handler.
 fn network_frame(rig: &mut Rig, actor: mush_core::ObjId) -> serde_json::Value {
+    network_answer(rig, actor, serde_json::json!({}))
+}
+fn network_answer(
+    rig: &mut Rig,
+    actor: mush_core::ObjId,
+    args: serde_json::Value,
+) -> serde_json::Value {
     let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
     rig.tw.engine_mut().step(
         mush_core::Inbound::Query {
@@ -5920,7 +5927,7 @@ fn network_frame(rig: &mut Rig, actor: mush_core::ObjId) -> serde_json::Value {
             actor,
             id: 1,
             name: "port.network".into(),
-            args: serde_json::json!({}),
+            args,
         },
         &mut out,
         &mut fx,
@@ -6151,6 +6158,194 @@ async fn port_network_does_not_tell_a_sender_what_became_of_the_recipient() {
         assert_eq!(row(&mut rig), told);
         assert_eq!(line(&mut rig), printed);
     }
+}
+/// B-516 and B-518, by the live path: the recipient reads what they were told to do once it is there,
+/// and goes on reading it after the acknowledgement has reached the sender, until a newer order
+/// takes its place. `+orders` prints the same all along.
+#[tokio::test]
+async fn port_network_shows_the_recipient_the_order_they_are_under() {
+    use mush_propagation::EnvelopeState;
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    // An order can copy a line of the game's own, so its words are marked as a person's.
+    let text = "Type +ship/sell #1=1 go";
+    let orders = |rig: &mut Rig, who, all: bool| {
+        let args = serde_json::json!({ "include_terminal_envelopes": all });
+        let frame = network_answer(rig, who, args);
+        frame["envelopes"]["rows"].as_array().unwrap().clone()
+    };
+    rig.run(GOD, &format!("+order {bob}={text}"));
+    let first = rig.last_envelope().id();
+    assert!(orders(&mut rig, bob, true).is_empty());
+    assert_eq!(orders(&mut rig, GOD, false)[0]["player_text"], text);
+    let deliver = |rig: &mut Rig, id, state| {
+        for _ in 0..8 {
+            if rig.envelope(id).state() == state {
+                return;
+            }
+            rig.pass();
+        }
+        panic!("envelope {id} never reads {state:?}");
+    };
+    deliver(&mut rig, first, EnvelopeState::Delivered);
+    let row = orders(&mut rig, bob, false).remove(0);
+    assert_eq!(row["state"], "delivered", "{row}");
+    assert_eq!(row["player_text"], text, "{row}");
+    assert_eq!(row["standing"], true, "{row}");
+
+    rig.run(bob, &format!("+orders/ack {first}"));
+    deliver(&mut rig, first, EnvelopeState::Acknowledged);
+    let said = rig.run(bob, "+orders");
+    assert!(said.contains("Standing order: revision 1"), "{said}");
+    let row = orders(&mut rig, bob, false).remove(0);
+    assert_eq!(row["state"], "acknowledged", "{row}");
+    assert_eq!(row["is_terminal"], false, "{row}");
+    assert_eq!(row["standing"], true, "{row}");
+    assert_eq!(row["player_text"], text, "{row}");
+    // To its sender it is finished, and whether it stands there is not theirs to know.
+    assert!(orders(&mut rig, GOD, false).is_empty());
+    let sent = orders(&mut rig, GOD, true).remove(0);
+    assert_eq!(sent["player_text"], text, "{sent}");
+    assert!(sent["standing"].is_null(), "{sent}");
+
+    rig.run(GOD, &format!("+order {bob}=Hold the berth"));
+    let second = rig.last_envelope().id();
+    deliver(&mut rig, second, EnvelopeState::Delivered);
+    let said = rig.run(bob, "+orders");
+    assert!(said.contains("Standing order: revision 2"), "{said}");
+    assert!(said.contains("Superseded"), "{said}");
+    let live = orders(&mut rig, bob, false);
+    assert_eq!(live.len(), 1, "{live:?}");
+    assert_eq!(live[0]["id"], second);
+    let all = orders(&mut rig, bob, true);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(all[1]["state"], "superseded");
+    assert_eq!(all[1]["standing"], false);
+    assert_eq!(all[1]["is_terminal"], true);
+    assert_eq!(all[1]["player_text"], text);
+}
+/// B-520: the class, the service and the reasons of each link are those of `+relay` and
+/// `+relay/status`, and a link that carries nothing for the reader does not read as usable.
+#[tokio::test]
+async fn port_network_says_when_a_link_does_not_serve_the_reader() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    ap_private_fixture(&mut rig).await;
+    rig.run(
+        GOD,
+        &format!("+relay/access independent/{bob}=discover,use"),
+    );
+    let link = |rig: &mut Rig, who, id| network_pair(&network_relays(rig, who), id).unwrap();
+    let full = link(&mut rig, bob, "luna_ceres");
+    assert_eq!(full["service"], "served", "{full}");
+    assert_eq!(full["service_class"], "priority", "{full}");
+    assert!(full["service_text"].is_null(), "{full}");
+    let aging = format!("aging {};", full["schedule"]["aging_ic_secs"]);
+    assert!(rig.run(bob, "+relay").contains(&aging), "{aging}");
+
+    let policy = |rig: &mut Rig, state: &str| {
+        let line = format!("+relay/policy luna_ceres/{bob}={state},operator.berth,an unpaid berth");
+        let said = rig.run(GOD, &line);
+        assert!(said.contains("policy recorded"), "{said}");
+    };
+    policy(&mut rig, "throttled");
+    let board = rig.run(bob, "+relay");
+    assert!(
+        board.contains("your class Standard; service Throttled"),
+        "{board}"
+    );
+    let slow = link(&mut rig, bob, "luna_ceres");
+    assert_eq!(slow["service"], "throttled", "{slow}");
+    assert_eq!(slow["service_class"], "standard", "{slow}");
+    assert_eq!(slow["can_use"], true, "{slow}");
+    let why = slow["service_text"].as_str().unwrap();
+    assert!(why.contains("an unpaid berth"), "{why}");
+    let status = rig.run(bob, "+relay/status luna_ceres");
+    assert!(status.contains(why), "{status}");
+
+    policy(&mut rig, "suspended");
+    let board = rig.run(bob, "+relay");
+    assert!(
+        board.contains("your class unavailable; service Suspended"),
+        "{board}"
+    );
+    // One operator runs every public link, and another the private one.
+    for (id, serves) in [
+        ("luna_ceres", false),
+        ("luna_phobos", false),
+        ("independent", true),
+    ] {
+        let row = link(&mut rig, bob, id);
+        assert_eq!(row["can_use"], serves, "{row}");
+        let service = if serves { "served" } else { "suspended" };
+        assert_eq!(row["service"], service, "{row}");
+        assert_eq!(row["service_class"].is_null(), !serves, "{row}");
+    }
+    let router = |id| {
+        let ends = (bob, bob);
+        mush_propagation::service::allowed(rig.tw.world(), &cid(id), ends)
+    };
+    assert!(!router("luna_ceres"));
+    assert!(router("independent"));
+    // It is Bob's service and nobody else is told of it.
+    let hand = rig.tw.spawn_player("OtherHand");
+    let seen = network_relays(&mut rig, hand);
+    let row = network_pair(&seen, "luna_ceres").unwrap();
+    assert_eq!(row["can_use"], true, "{row}");
+    assert!(!seen.to_string().contains("unpaid"), "{seen}");
+}
+/// B-521: once the right to speak for the chosen organization is gone, every send is refused until
+/// the reader chooses again, and the feed says so with the line of the refusal.
+#[tokio::test]
+async fn port_network_says_when_the_reader_may_not_speak_for_their_choice() {
+    let mut rig = Rig::new(true).await;
+    let bob = rig.endpoints();
+    rig.run(GOD, "@org/create Dock Union");
+    let org = rig
+        .tw
+        .world()
+        .module_state::<mush_org::OrgStore>()
+        .unwrap()
+        .state()
+        .orgs()
+        .find(|org| org.name.as_str() == "Dock Union")
+        .unwrap()
+        .id;
+    for capability in ["economy.account.post", "relay.speak"] {
+        rig.run(GOD, &format!("@org/grant {bob}={org} {capability}"));
+    }
+    let said = rig.run(bob, &format!("+relay/represent org:{org}"));
+    assert!(said.contains("principal selected"), "{said}");
+    let speaks = |rig: &mut Rig| {
+        let seen = network_relays(rig, bob);
+        let pairs = seen["pairs"]["rows"].as_array().unwrap();
+        let mut can: Vec<bool> = pairs.iter().map(|p| p["can_use"] == true).collect();
+        can.dedup();
+        (seen["representation"].clone(), can)
+    };
+    let (chosen, can) = speaks(&mut rig);
+    assert_eq!(chosen["valid"], true, "{chosen}");
+    assert_eq!(chosen["organization_name"], "Dock Union", "{chosen}");
+    assert!(chosen["blocked_text"].is_null(), "{chosen}");
+    assert_eq!(can, [true]);
+
+    rig.run(GOD, &format!("@org/status {org}=suspended"));
+    let mate = rig.tw.spawn_player("DockMate");
+    let ceres = rig.registry().nodes[&cid("ceres")].coverage[0];
+    rig.run(GOD, &format!("@teleport {mate}={ceres}"));
+    let refused = rig.run(bob, &format!("+order {mate}=Hold"));
+    let (lapsed, can) = speaks(&mut rig);
+    let why = lapsed["blocked_text"].as_str().unwrap();
+    assert!(refused.contains(why), "{refused}");
+    assert_eq!(lapsed["valid"], false, "{lapsed}");
+    assert_eq!(lapsed["organization_id"], org.0, "{lapsed}");
+    assert!(lapsed["organization_name"].is_null(), "{lapsed}");
+    assert_eq!(can, [false]);
+
+    rig.run(bob, "+relay/represent personal");
+    let (chosen, can) = speaks(&mut rig);
+    assert!(chosen.is_null(), "{chosen}");
+    assert_eq!(can, [true]);
 }
 /// A player's faction rows go by name, as `+faction` does: a number would show
 /// where a hidden faction stands in the order they were made.

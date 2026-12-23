@@ -29,6 +29,9 @@ export interface SpaceMountRow {
   family: "laser" | "tubes" | "spinal" | "point_defence";
   /** The modes a laser row works in. */
   laserModes: ReadonlyArray<string>;
+  /** The rounds a rotary or spinal mount fires at once, and the time to its next burst. 0 for the others. */
+  burstRounds: number;
+  cycleMs: number;
 }
 
 /** What one gun does with the ammunition it names. */
@@ -139,7 +142,13 @@ export function spaceMountRow(mountId: string, catalog: GunCatalog = SHIPPED_GUN
   const family = (["laser", "tubes", "spinal", "point_defence"] as const).find((f) => block?.[f]);
   if (!family) return null;
   const modes = asRecord(asRecord(block?.laser)?.modes);
-  return { family, laserModes: ["offence", "defence"].filter((word) => modes?.[word]) };
+  const fires = family === "point_defence" || family === "spinal" ? asRecord(block?.[family]) : null;
+  return {
+    family,
+    laserModes: ["offence", "defence"].filter((word) => modes?.[word]),
+    burstRounds: family === "spinal" ? 1 : num(fires?.burst_rounds),
+    cycleMs: num(fires?.cycle_ms),
+  };
 }
 
 // The unit and gun packs are the copies the unit designer already bundles.

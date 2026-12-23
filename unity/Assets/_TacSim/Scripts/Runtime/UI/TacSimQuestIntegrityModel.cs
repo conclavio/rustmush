@@ -155,8 +155,6 @@ namespace TacSim.UI
                 {
                     if (!npcByEntry.TryGetValue(q.Npc, out var giver))
                         rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_GIVER_NPC", QuestId = q.EntryId, Message = $"Quest giver '{q.Npc}' not found in catalog." });
-                    else if (!giver.Interfaces.Contains("quest"))
-                        rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = false, Code = "GIVER_MISSING_QUEST_INTERFACE", QuestId = q.EntryId, Message = $"Giver '{giver.Name}' lacks 'quest' interface." });
                 }
 
                 if (q.Checkpoints.Count == 0)
@@ -1120,11 +1118,13 @@ namespace TacSim.UI
             rep.TotalPortCount = rep.PortRows.Count;
             rep.CoveredPortCount = coveredPortCount;
             rep.PortCoveragePct = RoundPctAwayQuest(coveredPortCount, rep.TotalPortCount);
-            rep.Summary = $"Quest suite advice score {rep.Score}% · {sortedPacks.Count} pack(s) · {entries.Count} quest(s) · {coveredPortCount}/{rep.TotalPortCount} ports ({rep.PortCoveragePct}%) · {coveredPillarCount}/4 pillars · depth {maxChainDepth} · {errCount}e/{warnCount}w";
+            // The audit sees no other pack. A giver needs no `quest` interface: the server adds it (quest/content.rs).
+            rep.Summary = $"Open and staged packs only. Quest suite advice score {rep.Score}% · {sortedPacks.Count} pack(s) · {entries.Count} quest(s) · {coveredPortCount}/{rep.TotalPortCount} ports ({rep.PortCoveragePct}%) · {coveredPillarCount}/4 pillars · depth {maxChainDepth} · {errCount}e/{warnCount}w";
 
             var md = new StringBuilder();
             md.Append("## Catalog Quest Suite & Port Coverage Report\n");
             md.Append('\n');
+            md.Append("Open and staged packs only.\n\n");
             md.Append($"- **Advice score:** {rep.Score}% — {errCount} error(s), {warnCount} warning(s)\n");
             md.Append($"- **Suite:** {sortedPacks.Count} pack(s) · {entries.Count} quest(s) · {crossPackEdgeCount} cross-pack edge(s) · max chain depth {maxChainDepth}\n");
             md.Append($"- **Port Coverage:** {coveredPortCount}/{rep.TotalPortCount} ({rep.PortCoveragePct}%)\n");

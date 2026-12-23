@@ -772,7 +772,8 @@ mod tests {
     use crate::port::orders::{HoldNote, LogLine, OnShort, Orders};
     use crate::port::passenger::{self, store::BookingKey};
     use crate::port_feed_wire::test_rig::{
-        self, handles_mut, name_faults, port_map_at_ceres, rows, stage_lane, wired_world, yard_ship,
+        self, handles_mut, name_faults, port_map_at_ceres, rows, stage_lane, wired_world, with_ctx,
+        yard_ship,
     };
     use mush_core::{Flags, ObjKind};
     use mush_proto::PanelFrameKind;
@@ -1125,24 +1126,6 @@ mod tests {
             .iter()
             .map(|(_, event)| format!("{event:?}\n"))
             .collect()
-    }
-
-    fn with_ctx<T>(
-        tw: &mut mush_testkit::TestWorld,
-        act: impl FnOnce(&mut mush_core::Ctx<'_>) -> T,
-    ) -> T {
-        let mut out = mush_core::Outbox::new();
-        let engine = tw.engine_mut();
-        act(&mut mush_core::Ctx {
-            w: &mut engine.world,
-            actor: mush_core::GOD,
-            switches: Default::default(),
-            args: Default::default(),
-            out: &mut out,
-            reg: &engine.registry,
-            module: Some(crate::NS.into()),
-            typed_state: mush_core::ModuleActionState::unavailable(),
-        })
     }
 
     /// Put `debtor` in arrears for `hull`'s berth at `port`, as the port's tick does.

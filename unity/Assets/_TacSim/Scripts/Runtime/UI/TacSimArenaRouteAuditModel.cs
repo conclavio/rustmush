@@ -1007,11 +1007,15 @@ namespace TacSim.UI
                     if (rawSpots[i].IsObject) spotNames.Add(rawSpots[i].Str("name", string.Empty));
                 }
             }
+            var modeWords = new HashSet<string>(StringComparer.Ordinal);
             if (rawModes != null)
             {
                 for (int i = 0; i < rawModes.Count; i++)
                 {
                     if (!rawModes[i].IsObject) continue;
+                    string word = rawModes[i].Str("mode", "hold");
+                    if (!modeWords.Add(word))
+                        Push(true, "DUPLICATE_MODE_WORD", false, $"Mode \"{word}\" is declared twice.", 16);
                     string spName = rawModes[i].Str("spot", string.Empty);
                     if (!spotNames.Contains(spName))
                         Push(true, "MODE_UNKNOWN_SPOT", true, $"Mode \"{rawModes[i].Str("mode", "hold")}\" references unknown key spot \"{spName}\".", 16);

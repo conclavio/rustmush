@@ -83,7 +83,8 @@ posts a bid for a good (a port good reads `tacsim:<good>`, as `tacsim:metals`).
 The whole price, quantity times price, is held from your account at once, so
 every seller can see the bid is good. Sellers fill it with `+market/sell
 <listing>=<qty>`; each sale draws its share of the hold and the goods land in
-the vault you named. You hold one bid for a good at a time.
+the vault you named. A sale that the vault has no room for is refused, and
+`=all` sells what fits. You hold one bid for a good at a time.
 
 Bulk goods are poured into a ship's hold only from its port's own counters, so
 a bid for bulk goods receives into a vault, not a hold.
