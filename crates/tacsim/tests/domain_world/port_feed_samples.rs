@@ -247,7 +247,8 @@ fn port_feed_samples_match_the_live_frames() {
         digger,
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         json!({ "sections": [
-            "license", "rigs", "claims", "salvage", "open_fields", "active_fields", "tickets",
+            "license", "end_user", "rigs", "claims", "salvage", "open_fields", "active_fields",
+            "tickets",
         ] }),
     );
     let telemetry = &first(&operations, "/rigs")["telemetry"];
@@ -295,7 +296,7 @@ fn port_feed_samples_match_the_live_frames() {
     let mut pull = |feed, asked| support::pull_feed(&mut rig.tw, captain, feed, asked);
     let industry = pull(
         tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
-        json!({ "sections": ["facilities", "recipes", "orders", "bay"] }),
+        json!({ "sections": ["facilities", "recipes", "orders", "bay", "core_shop"] }),
     );
     let network = pull(
         tacsim::port_network_feed::PORT_NETWORK_FEED,

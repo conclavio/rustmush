@@ -169,6 +169,8 @@ mod mw21_completion;
 mod one_picture;
 #[path = "domain_field/pl7_cores.rs"]
 mod pl7_cores;
+#[path = "domain_field/port_feed_gates_core.rs"]
+mod port_feed_gates_core;
 #[path = "domain_field/review_36a.rs"]
 mod review_36a;
 #[path = "domain_field/salvage_close.rs"]

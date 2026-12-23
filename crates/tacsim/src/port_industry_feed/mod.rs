@@ -12,6 +12,7 @@
 
 mod bay;
 mod bay_desk;
+mod core_shop;
 mod facilities;
 mod orders;
 mod recipes;
@@ -27,6 +28,8 @@ use serde_json::{Value, json};
 
 pub(crate) use self::bay::bay_changed;
 use self::bay::build_bay_section;
+use self::core_shop::build_core_shop_json;
+pub(crate) use self::core_shop::core_shop_changed;
 use self::facilities::build_facility_json;
 use self::orders::{build_orders_section, share_in_order};
 pub(crate) use self::orders::{order_changed, order_stands};
@@ -50,7 +53,7 @@ pub const PORT_INDUSTRY_FEED: &str = "port.industry";
 pub const PORT_INDUSTRY_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 4] = ["facilities", "recipes", "orders", "bay"];
+pub(crate) const SECTIONS: [&str; 5] = ["facilities", "recipes", "orders", "bay", "core_shop"];
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +83,7 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     drop(reg.panel_feed(PORT_INDUSTRY_FEED)?);
     bay::register(reg)?;
     orders::register(reg)?;
+    core_shop::register(reg)?;
     reg.query_handler(PORT_INDUSTRY_FEED, Arc::new(PortIndustryQuery))?;
     Ok(())
 }
@@ -229,6 +233,7 @@ fn build_port_industry_frame(
         let (venue, entry) = (venue.as_ref(), entry.as_ref());
         build_bay_section(ctx, w, store, reader, venue, entry, params.hull_id)
     });
+    frame.section("core_shop", || build_core_shop_json(ctx, w, actor));
     frame.finish()
 }
 

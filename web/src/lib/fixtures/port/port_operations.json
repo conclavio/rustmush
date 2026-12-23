@@ -95,6 +95,7 @@
     "truncated": false
   },
   "enabled": true,
+  "end_user": null,
   "license": {
     "authorized": true,
     "entitlement_account_id": 40,
@@ -126,6 +127,7 @@
   "params": {
     "sections": [
       "license",
+      "end_user",
       "rigs",
       "claims",
       "salvage",

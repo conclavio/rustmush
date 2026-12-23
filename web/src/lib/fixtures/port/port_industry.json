@@ -133,6 +133,7 @@
     "total": 1,
     "truncated": false
   },
+  "core_shop": null,
   "enabled": true,
   "facilities": {
     "works": {
@@ -282,7 +283,8 @@
       "facilities",
       "recipes",
       "orders",
-      "bay"
+      "bay",
+      "core_shop"
     ]
   },
   "port": "stickney_port",

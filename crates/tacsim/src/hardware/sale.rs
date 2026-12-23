@@ -672,6 +672,15 @@ pub(crate) fn boot_audit(ctx: &ModuleCtx<'_>) -> Result<(), ModError> {
     resale::boot_audit(ctx)
 }
 
+/// **What the shop pays `seller` for `core` now**: the one gate of `+core/sell` and `port.industry`.
+///
+/// # Errors
+/// The refusal the seller reads.
+pub(crate) fn check_sell(w: &World, seller: ObjId, core: ObjId) -> Result<Quote, String> {
+    let host = SaleHost::of(w).ok_or(SALE_OFF)?;
+    quote(w, &host.terms, seller, core).map_err(|why| why.line().to_owned())
+}
+
 /// **`+core/sell <core>[=go]`**: the quote, or the sale. Every refusal is one sentence.
 ///
 /// # Errors
@@ -696,8 +705,8 @@ pub(crate) fn sale_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let actor = ctx.actor;
     let (action, quoted, key) = {
         let w: &World = &*ctx.w;
+        let quoted = check_sell(w, actor, core).map_err(CmdError::msg)?;
         let host = SaleHost::of(w).ok_or_else(|| CmdError::msg(SALE_OFF))?;
-        let quoted = quote(w, &host.terms, actor, core).map_err(|why| CmdError::msg(why.line()))?;
         if !go {
             (None, quoted, None)
         } else {

@@ -35,6 +35,7 @@
 
 mod active_fields;
 mod claims;
+mod end_user;
 mod license;
 mod open_fields;
 mod rigs;
@@ -52,6 +53,7 @@ use serde_json::Value;
 
 use self::active_fields::build_active_fields_json;
 use self::claims::build_claims_json;
+use self::end_user::build_end_user_json;
 use self::license::build_license_json;
 use self::open_fields::build_open_fields_json;
 use self::rigs::build_rigs_json;
@@ -75,8 +77,9 @@ pub const PORT_OPERATIONS_FEED: &str = "port.operations";
 pub const PORT_OPERATIONS_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 7] = [
+pub(crate) const SECTIONS: [&str; 8] = [
     "license",
+    "end_user",
     "rigs",
     "claims",
     "salvage",
@@ -234,6 +237,7 @@ fn build_port_operations_frame(
     let sites = collect_site_entries(w, store, params.site.as_deref());
 
     frame.section("license", || build_license_json(w, store, actor, now_ic));
+    frame.section("end_user", || build_end_user_json(w, actor));
     frame.section("rigs", || {
         let returned = params.include_returned_leases.unwrap_or(false);
         build_rigs_json(ctx, w, store, actor, now_ic, returned)
