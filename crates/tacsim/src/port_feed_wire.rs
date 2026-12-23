@@ -872,7 +872,7 @@ mod tests {
             ("port.fleet", "hulls passengers captives crew_status"),
             (
                 "port.operations",
-                "license rigs claims salvage open_fields active_fields tickets",
+                "license rigs claims salvage open_fields active_fields tickets notes",
             ),
             (
                 "port.network",

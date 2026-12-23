@@ -259,6 +259,9 @@ fn port_feed_samples_match_the_live_frames() {
     launched(&mut rig, digger, tvs[0]);
     let out = say(&mut rig, digger, "+request Rig lamp=The mast lamp is out.");
     assert!(out.contains("Request filed"), "{out}");
+    let note = "+note me/route=Block C first, then home by way of Ceres.";
+    let out = run(&mut rig.tw, digger, note);
+    assert!(out.contains("Note 'route' set"), "{out}");
     ground_business(&mut rig, digger, ObjId(digger_row.hull));
     // One pulse after its start a drive is in the rig's telemetry, and not yet at its end.
     let (out, queued) = command(&mut rig, digger, "+tv/1 drive 132,124 go");
@@ -270,7 +273,7 @@ fn port_feed_samples_match_the_live_frames() {
         digger,
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         json!({ "sections": [
-            "license", "rigs", "claims", "salvage", "open_fields", "active_fields", "tickets",
+            "license", "rigs", "claims", "salvage", "open_fields", "active_fields", "tickets", "notes",
         ] }),
     );
     let telemetry = &first(&operations, "/rigs")["telemetry"];
@@ -283,6 +286,7 @@ fn port_feed_samples_match_the_live_frames() {
         "salvage/custody",
         "open_fields",
         "tickets",
+        "notes",
     ] {
         let _ = first(&operations, &format!("/{list}"));
     }

@@ -1134,6 +1134,40 @@ fn visible_notes(w: &World, viewer: ObjId, who: ObjId) -> Vec<&Note> {
     notes
 }
 
+/// One of a character's own notes, as [`own_notes`] gives it.
+#[derive(Clone, Debug)]
+pub struct OwnNote<'w> {
+    /// The note.
+    pub note: &'w Note,
+    /// The line with which `+note me/<category>=` refuses to rewrite or to delete it, if it does.
+    /// The command asks the same for both.
+    pub blocked: Option<String>,
+}
+
+/// `who`'s own notes that they may read, by category, as `+notes` prints them. A staff-only note is
+/// never among them: not for a player, who may not know of it, and not for staff either, whom
+/// `+notes` shows their own.
+#[must_use]
+pub fn own_notes(w: &World, who: ObjId) -> Vec<OwnNote<'_>> {
+    let Some(st) = w.module_state::<JobsState>() else {
+        return Vec::new();
+    };
+    let staff = is_notes_staff(w, who);
+    let name = display_name(w, who);
+    let check = |note: &Note| {
+        let cat = validate_note_category(&note.category)?;
+        written_note(st, staff, who, &name, &cat, StaffFlag::Keep)
+    };
+    visible_notes(w, who, who)
+        .into_iter()
+        .filter(|note| !note.staff_only)
+        .map(|note| OwnNote {
+            note,
+            blocked: check(note).err(),
+        })
+        .collect()
+}
+
 /// The note-list rows for `who` that `viewer` may see: the game's words, then
 /// the note's own text.
 fn note_rows(w: &World, viewer: ObjId, who: ObjId) -> Vec<(String, String)> {
