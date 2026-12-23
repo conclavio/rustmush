@@ -15,6 +15,8 @@
 //! - An order's escrow, while the bill is on its way and while it lies there; and a person's empty
 //!   vault that an order of theirs delivers into, from its draft to its delivery, or an extraction
 //!   run.
+//! - An organization's vault that a member's order delivers into: staff cancel the draft, and an
+//!   order in work ends by itself.
 //!
 //! The scrap vault is in `in8_mass_scrap`'s story, an organization's haul in `op3_hauls`'.
 
@@ -24,8 +26,8 @@ use mush_inventory::LotId;
 use mush_org::PrincipalId;
 use tacsim::port::vault_use::{
     CLOSE_BID, CLOSE_COMING, CLOSE_ESCROW, CLOSE_EXTRACTION, CLOSE_HOLD, CLOSE_LEAVING,
-    CLOSE_LISTING, CLOSE_LOCKER, CLOSE_ORDER, CLOSE_ORDER_DONE, CLOSE_ORDER_LATE, CLOSE_OWED,
-    CLOSE_STORES,
+    CLOSE_LISTING, CLOSE_LOCKER, CLOSE_ORDER, CLOSE_ORDER_BOOKED, CLOSE_ORDER_DONE,
+    CLOSE_ORDER_LATE, CLOSE_ORDER_THEIRS, CLOSE_ORDER_WORK, CLOSE_OWED, CLOSE_STORES,
 };
 
 use crate::driving_rig::{
@@ -93,6 +95,11 @@ fn move_goods(rig: &mut Rig, who: ObjId, good: &str, n: u64, from: VaultId, to: 
 
 /// A thing on Ceres' exchange that backs a vault of `owner`'s, made by staff.
 fn vault_on_the_exchange(rig: &mut Rig, name: &str, owner: ObjId) -> (ObjId, VaultId) {
+    vault_owned_by(rig, name, &format!("#{}", owner.0))
+}
+
+/// The same, the owner as `@vault/create` reads it.
+fn vault_owned_by(rig: &mut Rig, name: &str, owner: &str) -> (ObjId, VaultId) {
     let made = run(&mut rig.tw, GOD, &format!("@create {name}"));
     let thing = made
         .split("(#")
@@ -109,10 +116,7 @@ fn vault_on_the_exchange(rig: &mut Rig, name: &str, owner: ObjId) -> (ObjId, Vau
     let out = run(
         &mut rig.tw,
         GOD,
-        &format!(
-            "@vault/create {name}=container:#{} owner=#{}",
-            thing.0, owner.0
-        ),
+        &format!("@vault/create {name}=container:#{} owner={owner}", thing.0),
     );
     let vault = rig
         .tw
@@ -316,10 +320,10 @@ async fn cl48_an_organizations_storefront_and_a_persons_facility_keep_their_vaul
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cl48_an_orders_escrow_does_not_close() {
     use crate::in3_order_contract::{
-        booked, captain_with_a_bill, contract, order_of, pump, settle,
+        booked, captain_with_a_bill, contract, money, order_of, pump, settle, typed_in,
     };
 
-    let (mut rig, captain, _) = captain_with_a_bill();
+    let (mut rig, captain, hold) = captain_with_a_bill();
     let id = booked(&mut rig, captain, "+works/order hauler_plant");
     let escrow = VaultId(id);
     stays_open(&mut rig, captain, escrow, CLOSE_ESCROW);
@@ -333,9 +337,21 @@ async fn cl48_an_orders_escrow_does_not_close() {
     settle(&mut rig, 1);
     assert_eq!(hold_pool(&mut rig.tw, escrow, "structural_alloys"), 24);
     let order = order_of(&mut rig, id).id().to_string();
-    let line = CLOSE_ORDER.replace("{order}", &order);
+    let line = CLOSE_ORDER_BOOKED.replace("{order}", &order);
     stays_open(&mut rig, GOD, escrow, &line);
     stays_open(&mut rig, captain, escrow, CLOSE_ESCROW);
+
+    // Canceled by staff, as they are told: the bill goes back to her hold, the booking fee does
+    // not come back, and the escrow closes.
+    let booking = contract(&rig, id);
+    let account = mush_economy::AccountId(booking.account);
+    let before = money(&rig, account).0;
+    let _ = typed_in(&mut rig, GOD, &format!("@wo/cancel {order}"), 4);
+    assert_eq!(hold_pool(&mut rig.tw, hold, "structural_alloys"), 24);
+    let fee = i64::try_from(booking.booking_minor).expect("a fee");
+    assert!(fee > 0);
+    assert_eq!(money(&rig, account).0, before - fee);
+    assert_eq!(status(&rig, escrow), VaultStatus::Closed);
 }
 
 /// The orders `@wo/list` names to `who`.
@@ -350,42 +366,52 @@ fn orders(rig: &mut Rig, who: ObjId) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
+/// What the captain types to draft six hours of work: its bill from her hold, and what it makes
+/// into `into`.
+fn fittings(rig: &mut Rig, captain: ObjId, hold: VaultId, into: VaultId) -> String {
+    use crate::in3_order_contract::{booked, contract};
+
+    let booking = booked(rig, captain, "+works/order hauler_plant");
+    let c = contract(rig, booking);
+    format!(
+        "@wo/draft {}/fittings_batch/{}={} 1 {} {} {}",
+        c.pack, c.version, c.facility.0, c.account, hold.0, into.0
+    )
+}
+
+/// `who` drafts an order with `line`: its id.
+fn drafted(rig: &mut Rig, who: ObjId, line: &str) -> String {
+    let before = orders(rig, who);
+    let said = crate::in3_order_contract::typed_in(rig, who, line, 0);
+    orders(rig, who)
+        .into_iter()
+        .find(|order| !before.contains(order))
+        .unwrap_or_else(|| panic!("a new order: {said}"))
+}
+
 /// An order of the captain's own, its bill in her hold: what it makes comes into a vault of hers
 /// that has nothing in it until then. The refusal names what ends the order as it stands.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cl48_a_vault_that_an_order_delivers_into_does_not_close() {
-    use crate::in3_order_contract::{booked, captain_with_a_bill, contract, ic_to, typed_in};
+    use crate::in3_order_contract::{captain_with_a_bill, ic_to, typed_in};
 
     let (mut rig, captain, hold) = captain_with_a_bill();
-    let (_, vault) = vault_on_the_exchange(&mut rig, "coffer", captain);
-    let booking = booked(&mut rig, captain, "+works/order hauler_plant");
-    let c = contract(&rig, booking);
-    // Six hours of work.
-    let draft = format!(
-        "@wo/draft {}/fittings_batch/{}={} 1 {} {} {}",
-        c.pack, c.version, c.facility.0, c.account, hold.0, vault.0
-    );
-    let drafted = |rig: &mut Rig| {
-        let before = orders(rig, captain);
-        let said = typed_in(rig, captain, &draft, 0);
-        orders(rig, captain)
-            .into_iter()
-            .find(|order| !before.contains(order))
-            .unwrap_or_else(|| panic!("a new order: {said}"))
-    };
+    let (coffer, vault) = vault_on_the_exchange(&mut rig, "coffer", captain);
+    let draft = fittings(&mut rig, captain, hold, vault);
 
     // Nothing after the draft asks whether the vault is live, so the draft keeps it open.
-    let order = drafted(&mut rig);
+    let order = drafted(&mut rig, captain, &draft);
     let line = CLOSE_ORDER.replace("{order}", &order);
     stays_open(&mut rig, captain, vault, &line);
     let _ = typed_in(&mut rig, captain, &format!("@wo/cancel {order}"), 0);
     closes(&mut rig, captain, vault);
     let _ = run(&mut rig.tw, GOD, &format!("@vault/unfreeze {}", vault.0));
 
-    let order = drafted(&mut rig);
+    let order = drafted(&mut rig, captain, &draft);
     let start = crate::driving_rig::ic_now(&rig.tw);
     let _ = typed_in(&mut rig, captain, &format!("@wo/submit {order}"), 0);
-    let line = CLOSE_ORDER.replace("{order}", &order);
+    // Canceling costs money from here on.
+    let line = CLOSE_ORDER_WORK.replace("{order}", &order);
     stays_open(&mut rig, captain, vault, &line);
     ic_to(&mut rig, start + 4 * 3_600);
     let line = CLOSE_ORDER_LATE.replace("{order}", &order);
@@ -395,6 +421,66 @@ async fn cl48_a_vault_that_an_order_delivers_into_does_not_close() {
     stays_open(&mut rig, captain, vault, &line);
     let _ = typed_in(&mut rig, captain, &format!("@wo/deliver {order}"), 0);
     full(&mut rig, vault);
+
+    // A vault of a thing of hers: she drafts into it, and the thing cannot end her order.
+    let _ = run(
+        &mut rig.tw,
+        GOD,
+        &format!("@chown #{}=#{}", coffer.0, captain.0),
+    );
+    let (_, bin) = vault_on_the_exchange(&mut rig, "bin", coffer);
+    let into_it = draft.replace(&format!(" {}", vault.0), &format!(" {}", bin.0));
+    let order = drafted(&mut rig, captain, &into_it);
+    let line = CLOSE_ORDER_THEIRS
+        .replace("{order}", &order)
+        .replace("{who}", "somebody else");
+    stays_open(&mut rig, coffer, bin, &line);
+}
+
+/// The captain may take from a vault of an organization, so her order may deliver into it, and
+/// staff alone close it. They cancel her draft. Her order in work they cannot, and it ends by itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl48_a_members_order_does_not_keep_an_organizations_vault_open_for_ever() {
+    use crate::in3_order_contract::{captain_with_a_bill, ic_to, typed_in};
+
+    let (mut rig, captain, hold) = captain_with_a_bill();
+    let _ = run(&mut rig.tw, GOD, "@org/create Carriers");
+    let root = rig
+        .tw
+        .world()
+        .module_state::<mush_org::OrgStore>()
+        .and_then(|s| s.state().orgs().find(|o| o.name.as_str() == "Carriers"))
+        .map(|org| org.root_scope)
+        .expect("the organization");
+    let owner = format!("org:Carriers scope=#{root}");
+    let (_, vault) = vault_owned_by(&mut rig, "depot", &owner);
+    let grant = format!("@org/grant #{}=Carriers vault.withdraw", captain.0);
+    let said = run(&mut rig.tw, GOD, &grant);
+    assert!(said.contains("Granted "), "{said}");
+    let draft = fittings(&mut rig, captain, hold, vault);
+
+    let order = drafted(&mut rig, captain, &draft);
+    let line = CLOSE_ORDER.replace("{order}", &order);
+    stays_open(&mut rig, GOD, vault, &line);
+    let _ = typed_in(&mut rig, GOD, &format!("@wo/cancel {order}"), 0);
+    closes(&mut rig, GOD, vault);
+    let _ = run(&mut rig.tw, GOD, &format!("@vault/unfreeze {}", vault.0));
+
+    let order = drafted(&mut rig, captain, &draft);
+    let start = crate::driving_rig::ic_now(&rig.tw);
+    let _ = typed_in(&mut rig, captain, &format!("@wo/submit {order}"), 0);
+    let name = &rig.tw.world().get(captain).expect("the captain").name;
+    let line = CLOSE_ORDER_THEIRS
+        .replace("{order}", &order)
+        .replace("{who}", &format!("{name} (#{})", captain.0));
+    stays_open(&mut rig, GOD, vault, &line);
+    ic_to(&mut rig, start + 7 * 3_600);
+    stays_open(&mut rig, GOD, vault, &line);
+    ic_to(
+        &mut rig,
+        start + 7 * 3_600 + mush_inventory::RESERVATION_TTL_SECS,
+    );
+    closes(&mut rig, GOD, vault);
 }
 
 /// An ore body that staff opened, and a run of its holder's that has not made anything yet.

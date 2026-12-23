@@ -17,6 +17,7 @@ use mush_economy::{Vault, VaultId, VaultUse};
 use mush_industry::WorkOrderState;
 use mush_industry::provider::cancel_cutoff;
 use mush_inventory::EndpointRef;
+use mush_org::PrincipalId;
 
 use crate::port::bay_work::BayHullState;
 use crate::port::coop::name_of;
@@ -50,13 +51,22 @@ pub const CLOSE_OWED: &str =
 /// The refusal while a haul carries goods to or from the vault: `{job}`.
 pub const CLOSE_HAUL: &str =
     "Haul {job} still carries goods to or from that vault. Close it once the haul is done.";
-/// The refusal while a work order that can be canceled delivers into the vault: `{order}`.
+/// The refusal while a drafted work order delivers into the vault: `{order}`. Canceling it costs
+/// nothing.
 pub const CLOSE_ORDER: &str =
     "Order {order} still delivers into that vault. Cancel it first: @wo/cancel {order}.";
+/// The same to staff, over the escrow of an order booked at a port: `{order}`. A cancel takes the
+/// booking fee of the person who booked it.
+pub const CLOSE_ORDER_BOOKED: &str = "Order {order} still delivers into that vault, which closes by itself once the order is collected or canceled. @wo/cancel {order} cancels it, and its booking fee is forfeit.";
+/// The refusal while a work order in work can still be canceled: `{order}`.
+pub const CLOSE_ORDER_WORK: &str = "Order {order} still delivers into that vault. Wait for it and @wo/deliver {order}, or cancel it and pay for the work done so far: @wo/cancel {order}.";
 /// The refusal while a work order past its cancel cutoff is still in work: `{order}`.
 pub const CLOSE_ORDER_LATE: &str = "Order {order} still delivers into that vault, and it is too late to cancel it. When its work is done, @wo/deliver {order} brings the goods; close the vault once they are out of it.";
 /// The refusal while a finished work order waits to be delivered: `{order}`.
 pub const CLOSE_ORDER_DONE: &str = "Order {order} is done, and its goods are due in that vault: @wo/deliver {order} brings them. Close it once they are out of it.";
+/// The refusal while a work order that the closer cannot end delivers into the vault: `{order}`,
+/// `{who}`. One in work ends when its slot expires, days after its work is done.
+pub const CLOSE_ORDER_THEIRS: &str = "Order {order} of {who} still delivers into that vault, and only they can cancel or deliver it. An order in work ends by itself in time. Close the vault once it has ended.";
 /// The refusal while an extraction run delivers into the vault: `{body}`.
 pub const CLOSE_EXTRACTION: &str =
     "The extraction at {body} still delivers into that vault. Stop it first: @extract/stop {body}.";
@@ -86,24 +96,48 @@ impl VaultUse for PortVaults {
         let w = read.world();
         let kept = if staff { None } else { part_of(w, vault.id) };
         kept.or_else(|| on_its_way(w, vault.id))
-            .or_else(|| made_into(read, vault.id).unwrap_or_else(Some))
+            .or_else(|| made_into(read, vault, staff).unwrap_or_else(Some))
     }
 }
 
 /// What will still be made into `vault`, by an order or an extraction run, as the refusal. An
 /// `Err` is one too: a record that does not read.
-fn made_into(read: &HookReadContext<'_>, vault: VaultId) -> Result<Option<String>, String> {
-    if let Some(order) = crate::port::works::open_order_into(read, vault)? {
-        let line = if cancel_cutoff(order).is_none() {
-            CLOSE_ORDER
+///
+/// An order is its requester's to end, and a draft staff's too. A closer who is not staff owns the
+/// vault. Staff alone are told whose order it is.
+fn made_into(
+    read: &HookReadContext<'_>,
+    vault: &Vault,
+    staff: bool,
+) -> Result<Option<String>, String> {
+    if let Some(order) = crate::port::works::open_order_into(read, vault.id)? {
+        let id = order.id().to_string();
+        let own = !staff && order.requester() == &vault.owner;
+        let line = if (own || staff) && !order.state().holds_resources() {
+            if crate::port::works::is_works_escrow(read.world(), vault.id) {
+                CLOSE_ORDER_BOOKED
+            } else {
+                CLOSE_ORDER
+            }
+        } else if !own {
+            let who = match order.requester() {
+                PrincipalId::Object(who) if staff => {
+                    format!("{} (#{})", name_of(read.world(), *who), who.0)
+                }
+                _ => "somebody else".to_owned(),
+            };
+            let line = CLOSE_ORDER_THEIRS.replace("{order}", &id);
+            return Ok(Some(line.replace("{who}", &who)));
+        } else if cancel_cutoff(order).is_none() {
+            CLOSE_ORDER_WORK
         } else if *order.state() == WorkOrderState::AwaitingDelivery {
             CLOSE_ORDER_DONE
         } else {
             CLOSE_ORDER_LATE
         };
-        return Ok(Some(line.replace("{order}", &order.id().to_string())));
+        return Ok(Some(line.replace("{order}", &id)));
     }
-    let body = crate::port::works::running_extraction_into(read, vault)?;
+    let body = crate::port::works::running_extraction_into(read, vault.id)?;
     Ok(body.map(|id| CLOSE_EXTRACTION.replace("{body}", &id.to_string())))
 }
 
