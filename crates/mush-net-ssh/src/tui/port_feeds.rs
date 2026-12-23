@@ -461,10 +461,11 @@ fn on_screen(windows: &HashMap<&'static str, Vec<PortSections>>, slot: &Slot) ->
 }
 
 /// **One section in a window.** It draws the section when there is one, and otherwise says why there
-/// is none, so that a lost or refused answer never looks like an empty list. `r` is the refresh key
-/// of every window.
+/// is none, so that a lost or refused answer never looks like an empty list. `key` is the one that the
+/// window binds to [`PortFeedStore::refresh`]: some of the port drawers use `r` for something else.
 pub fn section_lines(
     view: &SectionView,
+    key: &str,
     rows: impl FnOnce(&Section) -> Vec<Line<'static>>,
 ) -> Vec<Line<'static>> {
     let failed = |before: &str, trouble: &Trouble| {
@@ -473,7 +474,7 @@ pub fn section_lines(
             Trouble::Refused(text) => text,
         };
         Line::styled(
-            format!("{before}{why} Press r to ask again."),
+            format!("{before}{why} Press {key} to ask again."),
             Style::default().fg(Color::Yellow),
         )
     };
@@ -588,10 +589,10 @@ mod tests {
         SectionView::Failed(Trouble::Refused(line.to_owned()))
     }
 
-    /// A window as text: the section's own row is its data.
+    /// A window as text, with `u` as its refresh key: the section's own row is its data.
     fn drawn(view: &SectionView) -> Vec<String> {
         let rows = |section: &Section| vec![Line::raw(section.data().to_string())];
-        section_lines(view, rows)
+        section_lines(view, "u", rows)
             .iter()
             .map(Line::to_string)
             .collect()
@@ -765,7 +766,7 @@ mod tests {
         assert_eq!(*lost, SectionView::Failed(Trouble::NoAnswer));
         assert_eq!(
             drawn(lost),
-            ["No answer from the game. Press r to ask again."]
+            ["No answer from the game. Press u to ask again."]
         );
         server.pass(HOUR);
         assert_eq!(asked(&mut server).len(), 2);
@@ -894,7 +895,7 @@ mod tests {
         assert_eq!(
             drawn(view(&server, "port.fleet", "hulls")),
             [
-                "This may be out of date. You're doing that too fast. Press r to ask again."
+                "This may be out of date. You're doing that too fast. Press u to ask again."
                     .to_owned(),
                 hulls.to_string(),
             ]
