@@ -2298,6 +2298,16 @@ fn port_name(id: &str) -> &str {
         .map_or(id, |known| known.name)
 }
 
+/// **Whether a treatment waits for a bed** (doc 42 cut CR.5): at the full time in a port whose medical
+/// room's beds are all taken.
+fn waiting_for_bed(w: &World, under: &Treatment) -> bool {
+    !under.medical
+        && crate::ic_return::PORTS
+            .iter()
+            .find(|known| known.id == under.port.as_str())
+            .is_some_and(|port| crate::port::medical::medical_beds(w, port) > 0)
+}
+
 /// **The crew status line** (doc 36 cut GC.13; `+sortie/condition`): where and how `who` is, and
 /// what is under way — an extraction or a treatment, with the IC time left.
 #[must_use]
@@ -2356,12 +2366,7 @@ pub fn status_line(ctx: &Ctx<'_>, who: ObjId) -> String {
         ));
     }
     if let Some(under) = &record.treatment {
-        // Doc 42 cut CR.5: at the full time where a medical room's beds are all taken.
-        let waiting = !under.medical
-            && crate::ic_return::PORTS
-                .iter()
-                .find(|known| known.id == under.port.as_str())
-                .is_some_and(|port| crate::port::medical::medical_beds(ctx.w, port) > 0);
+        let waiting = waiting_for_bed(ctx.w, under);
         line.push_str(&format!(
             "; under treatment at {}{}{}, fit again in about {} IC h",
             port_name(under.port.as_str()),
@@ -2540,23 +2545,24 @@ pub const RELEASED_AT_PORT: &str =
 /// The release anywhere else, told to the released: `{captor}`, `{carrier}`.
 pub const RELEASED_ABOARD: &str = "{captor} releases you aboard the {carrier}: you are a passenger now, free to leave at the next port.";
 
-/// **The captives `actor` holds**: held by them, or held aboard the hull they command.
+/// **Whether `who` holds the captive of `record`**: they took them, or they command the hull that the
+/// captive is held aboard.
+fn holds_captive(w: &World, who: ObjId, record: &CrewRecord) -> bool {
+    let CrewLocation::Captured {
+        carrier, captor, ..
+    } = record.location
+    else {
+        return false;
+    };
+    captor == who || crate::port::coop::helm_of(w, who).is_some_and(|helm| helm.hull == carrier)
+}
+
+/// **The captives `actor` holds** ([`holds_captive`]).
 fn captives_of(w: &World, actor: ObjId) -> Vec<CrewRecord> {
-    let helm = crate::port::coop::helm_of(w, actor).map(|helm| helm.hull);
-    w.module_state::<CrewBook>()
-        .map(|book| {
-            book.0
-                .values()
-                .filter(|record| match &record.location {
-                    CrewLocation::Captured {
-                        carrier, captor, ..
-                    } => *captor == actor || Some(*carrier) == helm,
-                    _ => false,
-                })
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default()
+    records(w)
+        .filter(|record| holds_captive(w, actor, record))
+        .cloned()
+        .collect()
 }
 
 /// **`+ship/captives`** (doc 42 Q-42-9): the captives the actor holds, each with the carrier,
@@ -2600,6 +2606,33 @@ pub(crate) fn captives_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// **Whether `who`, held aboard `carrier`, can be let go now, and where that leaves them**: in the
+/// arrival room of the IC port that she is docked at, or with `None` where they stand, aboard her.
+///
+/// # Errors
+///
+/// The refusal line.
+fn release_open(
+    w: &World,
+    who: ObjId,
+    carrier: ObjId,
+) -> Result<Option<(&'static crate::ic_return::IcPort, ObjId)>, String> {
+    let port = match crate::port::ship::berth_of(w, carrier) {
+        crate::port::ship::Berth::Docked { def, .. } => crate::ic_return::PORTS
+            .iter()
+            .find(|known| known.id == def.venue.as_str()),
+        crate::port::ship::Berth::UnderWay | crate::port::ship::Berth::Elsewhere => None,
+    };
+    let landing =
+        port.and_then(|port| crate::ic_return::arrival_room(w, port).map(|room| (port, room)));
+    // Doc 42b cut SU.4 (Q-42b-19): an NPC set down anywhere but a port has no life support; set
+    // down at one, it leaves play at the next crew tick ([`custody_pass`]).
+    if landing.is_none() && npc_captive(w, who) {
+        return Err(NPC_NO_WAY_OFF.replace("{who}", &crate::port::coop::name_of(w, who)));
+    }
+    Ok(landing)
+}
+
 /// **`+ship/release <who>`** (doc 42 Q-42-9): the captor lets one captive go, at will and for
 /// nothing. With the carrier docked at an IC port the captive is set down in its arrival room, at
 /// the port ([`CrewLocation::Port`]); anywhere else they stay where they stand, in the carrier's
@@ -2632,21 +2665,7 @@ pub(crate) fn release_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     };
     let who = record.character;
     let now = ctx.w.world_ic_now().at;
-    let port = match crate::port::ship::berth_of(ctx.w, carrier) {
-        crate::port::ship::Berth::Docked { def, .. } => crate::ic_return::PORTS
-            .iter()
-            .find(|known| known.id == def.venue.as_str()),
-        crate::port::ship::Berth::UnderWay | crate::port::ship::Berth::Elsewhere => None,
-    };
-    let landing =
-        port.and_then(|port| crate::ic_return::arrival_room(ctx.w, port).map(|room| (port, room)));
-    // Doc 42b cut SU.4 (Q-42b-19): an NPC set down anywhere but a port has no life support; set
-    // down at one, it leaves play at the next crew tick ([`custody_pass`]).
-    if landing.is_none() && npc_captive(ctx.w, who) {
-        return Err(CmdError::msg(
-            NPC_NO_WAY_OFF.replace("{who}", &crate::port::coop::name_of(ctx.w, who)),
-        ));
-    }
+    let landing = release_open(ctx.w, who, carrier).map_err(CmdError::msg)?;
     let captor = crate::port::coop::name_of(ctx.w, actor);
     let line = if let Some((port, room)) = landing {
         set_down(ctx, who, room);
