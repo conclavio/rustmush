@@ -200,7 +200,8 @@ export function buildWorkspaceReleaseDossier(
     schema: RELEASE_DOSSIER_SCHEMA,
     title: suggestedTitle,
     branchSlug: suggestedBranchSlug,
-    verdict: overallVerdict,
+    // The author copies this text. Only the server's Check calls content ready (Q-53-20).
+    verdict: overallVerdict === "ready" ? "clear" : overallVerdict,
     score: releaseScore,
     stagedFilesCount: sortedStaged.length,
     payloadFilesCount: files.length,
@@ -353,7 +354,9 @@ export interface ReleaseDossierDiffReport {
   markdownChangelog: string;
 }
 
+/** The verdict of a manifest. An older manifest says `ready` where a new one says `clear`. */
 function normalizeVerdict(raw: unknown): ReleaseDossierVerdict {
+  if (raw === "clear") return "ready";
   if (raw === "ready" || raw === "needs_review" || raw === "blocked") return raw;
   return "blocked";
 }

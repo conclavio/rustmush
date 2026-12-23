@@ -196,7 +196,8 @@ namespace TacSim.UI
             man["schema"] = JsonNode.FromString(ReleaseDossierSchema);
             man["title"] = JsonNode.FromString(suggestedTitle);
             man["branchSlug"] = JsonNode.FromString(suggestedBranch);
-            man["verdict"] = JsonNode.FromString(dossier.OverallVerdict);
+            // The author copies this text. Only the server's Check calls content ready (Q-53-20).
+            man["verdict"] = JsonNode.FromString(dossier.OverallVerdict == "ready" ? "clear" : dossier.OverallVerdict);
             man["score"] = JsonNode.FromLong(dossier.ReleaseScore);
             man["stagedFilesCount"] = JsonNode.FromLong(dossier.StagedFilesCount);
             man["payloadFilesCount"] = JsonNode.FromLong(dossier.PayloadFilesCount);
@@ -245,8 +246,10 @@ namespace TacSim.UI
             return dossier;
         }
 
+        /// <summary>The verdict of a manifest. An older manifest says `ready` where a new one says `clear`.</summary>
         private static string NormalizeVerdict(string raw)
         {
+            if (raw == "clear") return "ready";
             if (raw == "ready" || raw == "needs_review" || raw == "blocked") return raw;
             return "blocked";
         }
