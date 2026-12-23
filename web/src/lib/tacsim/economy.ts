@@ -8,6 +8,7 @@ import {
   BEFORE_WORKS_FEE,
   bestPaying,
   BULK_MATERIALS_ONLY,
+  COOP_DEFAULT_SHARE_PERMILLE,
   deliverableUnits,
   formatOneClickSellCommand,
   formatVaultMoveCommand,
@@ -21888,6 +21889,8 @@ export type BidVsAskDecision = "post_ask_wins" | "hit_bid_now" | "no_bid_post_as
 export interface BidVsAskNetProceedsRow {
   goodSlug: string;
   quantity: number;
+  /** How many of them the bids here take. The bid and the ask are compared for these alone. */
+  bidTakesQty: number;
   localBidUnitMinor: number | null;
   localAskUnitMinor: number | null;
   suggestedAskUnitMinor: number | null;
@@ -21916,6 +21919,25 @@ export interface BidVsAskNetProceedsPlan {
 /** The Co-op's part of a sale at `unitMinor`. It takes a share of the `sharedQty` that lies in its own ship's hold (53a B-235). */
 function coopShareMinor(unitMinor: number, sharedQty: number, refMinor: number, coopSharePermille: number): number {
   return Math.floor((Math.max(0, unitMinor - refMinor) * sharedQty * coopSharePermille) / 1000);
+}
+
+/** What the bids here pay for as many of `qty` units as they take. The `sharedQty` in the Co-op's hold sells first. */
+function netBidProceeds(
+  levels: readonly PricedUnits[],
+  qty: number,
+  sharedQty: number,
+  refMinor: number,
+  coopSharePermille: number,
+): { takesQty: number; netMinor: number } {
+  let takesQty = 0;
+  let netMinor = 0;
+  for (const level of levels) {
+    const take = Math.min(qty - takesQty, level.qty);
+    const shared = Math.min(take, Math.max(0, sharedQty - takesQty));
+    netMinor += take * level.unitMinor - coopShareMinor(level.unitMinor, shared, refMinor, coopSharePermille);
+    takesQty += take;
+  }
+  return { takesQty, netMinor };
 }
 
 function calcNetPersonalAskProceedsMinor(
@@ -21962,10 +21984,12 @@ export function buildBidVsAskNetProceedsAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   coopStatement?: ParsedCoopStatement | null,
 ): BidVsAskNetProceedsPlan {
-  const sharePermille =
-    trade?.stowage?.charterLocked && coopStatement?.hasStatement && coopStatement.charterStatus === "in_force"
-      ? Math.max(0, coopStatement.sharePermille)
-      : 0;
+  // The server's flag means that each sale from this hold pays the share, also while a buyout waits (`is_chartered_hold`).
+  const sharePermille = !trade?.stowage?.charterLocked
+    ? 0
+    : coopStatement?.hasStatement && coopStatement.sharePermille > 0
+      ? coopStatement.sharePermille
+      : COOP_DEFAULT_SHARE_PERMILLE;
 
   const held = new Map<string, number>();
   const inCoopHold = new Map<string, number>();
@@ -21983,15 +22007,6 @@ export function buildBidVsAskNetProceedsAdvisor(
     }
   }
 
-  const localBidMap = new Map<string, number>();
-  for (const b of trade?.bids ?? []) {
-    if (b.funded === false || b.unitPriceMinor <= 0) continue;
-    const s = (b.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
-    if (!s) continue;
-    if (!localBidMap.has(s) || b.unitPriceMinor > localBidMap.get(s)!) {
-      localBidMap.set(s, b.unitPriceMinor);
-    }
-  }
   const localAskMap = new Map<string, number>();
   for (const a of trade?.asks ?? []) {
     if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
@@ -22008,21 +22023,23 @@ export function buildBidVsAskNetProceedsAdvisor(
   let totalExtraGainFromPostingMinor = 0;
 
   for (const [slug, qty] of held.entries()) {
-    const localBid = localBidMap.get(slug) ?? null;
+    const bidLevels = localBidLevels(trade, slug);
     const localAsk = localAskMap.get(slug) ?? null;
     // Only the Co-op's share is reckoned from the reference price.
     const sharedQty = inCoopHold.get(slug) ?? 0;
     const refMinor = resolveGoodReferencePriceMinor(slug, trade?.stowage);
     if (refMinor <= 0 && sharedQty > 0) continue;
     const suggestedAsk = localAsk !== null ? Math.max(100, localAsk - 100) : null;
+    const { takesQty, netMinor: netBidTotal } = netBidProceeds(bidLevels, qty, sharedQty, refMinor, sharePermille);
 
-    if (localBid === null) {
+    if (takesQty === 0) {
       const netAsk = suggestedAsk !== null
         ? calcNetPersonalAskProceedsMinor(suggestedAsk, qty, sharedQty, refMinor, sharePermille)
         : 0;
       rows.push({
         goodSlug: slug,
         quantity: qty,
+        bidTakesQty: 0,
         localBidUnitMinor: null,
         localAskUnitMinor: localAsk,
         suggestedAskUnitMinor: suggestedAsk,
@@ -22037,11 +22054,11 @@ export function buildBidVsAskNetProceedsAdvisor(
       continue;
     }
 
-    const netBidTotal = localBid * qty - coopShareMinor(localBid, sharedQty, refMinor, sharePermille);
-    const breakEvenAsk = solveBreakEvenAskUnitMinor(netBidTotal, qty, sharedQty, refMinor, sharePermille);
+    const sharedTaken = Math.min(sharedQty, takesQty);
+    const breakEvenAsk = solveBreakEvenAskUnitMinor(netBidTotal, takesQty, sharedTaken, refMinor, sharePermille);
     const netSuggestedAsk =
       suggestedAsk !== null
-        ? calcNetPersonalAskProceedsMinor(suggestedAsk, qty, sharedQty, refMinor, sharePermille)
+        ? calcNetPersonalAskProceedsMinor(suggestedAsk, takesQty, sharedTaken, refMinor, sharePermille)
         : 0;
     const extraNet = suggestedAsk !== null ? netSuggestedAsk - netBidTotal : 0;
 
@@ -22059,7 +22076,8 @@ export function buildBidVsAskNetProceedsAdvisor(
     rows.push({
       goodSlug: slug,
       quantity: qty,
-      localBidUnitMinor: localBid,
+      bidTakesQty: takesQty,
+      localBidUnitMinor: bidLevels[0]!.unitMinor,
       localAskUnitMinor: localAsk,
       suggestedAskUnitMinor: suggestedAsk,
       netBidTotalMinor: netBidTotal,
@@ -22085,14 +22103,16 @@ export function buildBidVsAskNetProceedsAdvisor(
   let advisoryNote = "Load hold or locker cargo to compare instant Bid proceeds vs 5%-fee Personal Ask break-even pricing.";
 
   if (rows.length > 0) {
+    const part = rows.filter((r) => r.bidTakesQty > 0 && r.bidTakesQty < r.quantity).map((r) => `${r.bidTakesQty} of ${r.quantity} ${r.goodSlug}`);
+    const partNote = part.length > 0 ? ` The bids here take only ${part.join(", ")}, and the figures are for those.` : "";
     if (topPostAskRow) {
       status = "post_ask_edge";
       statusLabel = `Post Ask (+${formatMinorCreditsCompact(totalExtraGainFromPostingMinor)})`;
-      advisoryNote = `${postAskWinsCount} lot(s) beat instant bids after 5% exchange fees${sharePermille > 0 ? ` + ${sharePermille / 10}% Co-op share` : ""}: undercut ${topPostAskRow.goodSlug} @ ${formatMinorCreditsCompact(topPostAskRow.suggestedAskUnitMinor!)} (BE ${formatMinorCreditsCompact(topPostAskRow.breakEvenAskUnitMinor)}).`;
+      advisoryNote = `${postAskWinsCount} lot(s) beat instant bids after 5% exchange fees${sharePermille > 0 ? ` + ${sharePermille / 10}% Co-op share` : ""}: undercut ${topPostAskRow.goodSlug} @ ${formatMinorCreditsCompact(topPostAskRow.suggestedAskUnitMinor!)} (BE ${formatMinorCreditsCompact(topPostAskRow.breakEvenAskUnitMinor)}).${partNote}`;
     } else {
       status = "hit_bids";
       statusLabel = `Hit Bid (${hitBidNowCount} lot(s))`;
-      advisoryNote = `Local spreads are too tight to recover the 5% personal listing/cut/levy fee — sell into standing Bids immediately.`;
+      advisoryNote = `Local spreads are too tight to recover the 5% personal listing/cut/levy fee — sell into standing Bids immediately.${partNote}`;
     }
   }
 

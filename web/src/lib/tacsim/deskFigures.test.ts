@@ -270,7 +270,7 @@ describe("the bid versus ask card", () => {
     "Charter: in force.",
     "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
   ]);
-  const card = (charterLocked: boolean, hold: number, locker: number) =>
+  const card = (charterLocked: boolean, hold: number, locker: number, statement: typeof COOP | null = COOP) =>
     buildBidVsAskNetProceedsAdvisor(
       {
         venueId: "ceres",
@@ -279,7 +279,7 @@ describe("the bid versus ask card", () => {
         bids: [{ listingId: 1, goodId: "metal_ore", unitPriceMinor: 7_000, quantity: 240, funded: true }],
         asks: [{ listingId: 2, goodId: "metal_ore", unitPriceMinor: 9_100, quantity: 5 }],
       },
-      COOP,
+      statement,
     ).rows[0]!;
 
   it("takes the Co-op's share from the program's price, of the goods in its own hold (B-235)", () => {
@@ -290,6 +290,35 @@ describe("the bid versus ask card", () => {
     expect(card(true, 20, 0).netSuggestedAskTotalMinor).toBe(180_000 - 9_000 - share(9_000, 20));
     expect(card(true, 5, 15).netBidTotalMinor).toBe(140_000 - share(7_000, 5));
     expect(card(false, 20, 0).netBidTotalMinor).toBe(140_000);
+  });
+
+  it("takes the share from a chartered hold before +coop is read, and while a buyout waits (B-235)", () => {
+    // The server's flag is of every charter that takes a share, and the program's own share is 25%.
+    expect(read("src/port/ship.rs")).toMatch(/let charter_locked =\s*vault\.is_some_and\(\|v\| crate::port::proceeds::is_chartered_hold/);
+    const programme = (LANE["ceres_port"]!.def as unknown as { programme: { share_permille: number } }).programme;
+    expect(programme.share_permille).toBe(250);
+    const inForce = card(true, 20, 0);
+    expect(card(true, 20, 0, null)).toEqual(inForce);
+    expect(card(true, 20, 0, { ...COOP, charterStatus: "buyout_pending" } as typeof COOP)).toEqual(inForce);
+  });
+
+  it("compares the bid and the ask for no more than the bids take (B-041)", () => {
+    const plan = (good: string, qty: number, bids: [number, number][], askMinor: number) =>
+      buildBidVsAskNetProceedsAdvisor({
+        venueId: "stickney",
+        stowage: { cargoLines: [{ good, qty }] },
+        bids: bids.map(([unitPriceMinor, quantity], i) => ({ listingId: i + 1, goodId: good, unitPriceMinor, quantity, funded: true })),
+        asks: [{ listingId: 9, goodId: good, unitPriceMinor: askMinor, quantity: 50 }],
+      });
+    // One tonne at 900 cr, and the rest at 200 cr.
+    const metals = plan("metals", 50, [[90_000, 1], [20_000, 4_000]], 30_000);
+    expect(metals.rows[0]).toMatchObject({ bidTakesQty: 50, netBidTotalMinor: 90_000 + 49 * 20_000, decision: "post_ask_wins" });
+    expect(metals.advisoryNote).not.toContain("take only");
+    const ore = plan("strategic_ore", 86, [[70_000, 12]], 84_100);
+    const net = 12 * 84_000 - 10_080 - 30_240 - 10_080;
+    expect(ore.rows[0]).toMatchObject({ quantity: 86, bidTakesQty: 12, netBidTotalMinor: 840_000, netSuggestedAskTotalMinor: net });
+    expect(ore.advisoryNote).toContain("The bids here take only 12 of 86 strategic_ore, and the figures are for those.");
+    expect(plan("metals", 5, [[90_000, 0]], 30_000).rows[0]!.decision).toBe("no_bid_post_ask");
   });
 
   it("counts the least listing fee (B-235)", () => {

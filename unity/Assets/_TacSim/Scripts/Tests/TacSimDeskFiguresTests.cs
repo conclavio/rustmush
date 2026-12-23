@@ -472,19 +472,51 @@ namespace TacSim.Tests
             }
         }
 
-        private static BidVsAskNetProceedsRow BidVsAsk(bool charter, int hold, int locker) =>
+        private static BidVsAskNetProceedsRow BidVsAsk(bool charter, int hold, int locker, string charterLine = "Charter: in force.") =>
             TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(
                 Trade(
                     hold: hold > 0 ? Lot("metal_ore", hold) : "",
                     locker: locker > 0 ? Lot("metal_ore", locker) : "",
                     listings: Listing(1, "bid", "metal_ore", 240, 7000L) + "," + Listing(2, "ask", "metal_ore", 5, 9100L),
                     charter: charter),
-                TacSimEconomyParsers.ParseCoopStatementLines(new[]
+                charterLine == null ? null : TacSimEconomyParsers.ParseCoopStatementLines(new[]
                 {
                     "The Slack Water (FPC-D-04-01).",
-                    "Charter: in force.",
+                    charterLine,
                     "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr."
                 })).Rows[0];
+
+        [Test]
+        public void TheCoopTakesItsShareBeforeItsStatementIsReadAndWhileABuyoutWaits()
+        {
+            // The server's flag is of every charter that takes a share, and the program's own share is 25%.
+            StringAssert.IsMatch(@"let charter_locked =\s*vault\.is_some_and\(\|v\| crate::port::proceeds::is_chartered_hold", ShippedLane.Rust("tacsim/src/port/ship.rs"));
+            Assert.AreEqual(250, Ports["ceres"]["programme"].Int("share_permille"));
+            var inForce = BidVsAsk(true, 20, 0);
+            foreach (string line in new[] { null, "Charter: buyout being entered." })
+            {
+                var row = BidVsAsk(true, 20, 0, line);
+                Assert.AreEqual((inForce.NetBidTotalMinor, inForce.NetSuggestedAskTotalMinor, inForce.BreakEvenAskUnitMinor),
+                    (row.NetBidTotalMinor, row.NetSuggestedAskTotalMinor, row.BreakEvenAskUnitMinor), "B-235");
+            }
+        }
+
+        [Test]
+        public void TheBidAndTheAskAreComparedForNoMoreThanTheBidsTake()
+        {
+            BidVsAskNetProceedsPlan Plan(string good, int qty, long askMinor, params (long Price, int Qty)[] bids) =>
+                TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(Trade("stickney", hold: Lot(good, qty), listings:
+                    string.Join(",", bids.Select((bid, i) => Listing(i + 1, "bid", good, bid.Qty, bid.Price))) + "," + Listing(9, "ask", good, 50, askMinor)));
+            // One tonne at 900 cr, and the rest at 200 cr.
+            var metals = Plan("metals", 50, 30000L, (90000L, 1), (20000L, 4000));
+            Assert.AreEqual((50, 90000L + 49L * 20000L, "post_ask_wins"), (metals.Rows[0].BidTakesQty, metals.Rows[0].NetBidTotalMinor, metals.Rows[0].Decision), "B-041");
+            StringAssert.DoesNotContain("take only", metals.AdvisoryNote, "B-041");
+            var ore = Plan("strategic_ore", 86, 84100L, (70000L, 12));
+            Assert.AreEqual((86, 12, 840000L, 12L * 84000L - 10080L - 30240L - 10080L),
+                (ore.Rows[0].Quantity, ore.Rows[0].BidTakesQty, ore.Rows[0].NetBidTotalMinor, ore.Rows[0].NetSuggestedAskTotalMinor), "B-041");
+            StringAssert.Contains("The bids here take only 12 of 86 strategic_ore, and the figures are for those.", ore.AdvisoryNote, "B-041");
+            Assert.AreEqual("no_bid_post_ask", Plan("metals", 5, 30000L, (90000L, 0)).Rows[0].Decision, "B-041");
+        }
 
         [Test]
         public void TheCoopTakesItsShareFromItsOwnPriceAndItsOwnHold()

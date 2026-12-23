@@ -18795,6 +18795,24 @@ namespace TacSim.UI
         private static long CoopShareMinor(long unitMinor, int sharedQty, long refMinor, int coopSharePermille) =>
             (Math.Max(0L, unitMinor - refMinor) * sharedQty * coopSharePermille) / 1000L;
 
+        /// <summary>
+        /// What the bids here pay for as many of <paramref name="qty"/> units as they take. The <paramref name="sharedQty"/>
+        /// in the Co-op's hold sells first.
+        /// </summary>
+        private static long NetBidProceedsMinor(List<PricedUnits> levels, int qty, int sharedQty, long refMinor, int coopSharePermille, out int takesQty)
+        {
+            takesQty = 0;
+            long net = 0L;
+            foreach (var level in levels)
+            {
+                int take = Math.Min(qty - takesQty, level.Quantity);
+                int shared = Math.Min(take, Math.Max(0, sharedQty - takesQty));
+                net += take * level.UnitMinor - CoopShareMinor(level.UnitMinor, shared, refMinor, coopSharePermille);
+                takesQty += take;
+            }
+            return net;
+        }
+
         private static long CalcNetPersonalAskProceedsMinor(long unitAskMinor, int qty, int sharedQty, long refMinor, int coopSharePermille)
         {
             long gross = unitAskMinor * qty;
@@ -18827,11 +18845,12 @@ namespace TacSim.UI
             TacSimTradeAndShipState trade,
             ParsedCoopStatement coopStatement = null)
         {
-            int sharePermille = (trade != null && trade.ShipHoldCharterLocked && coopStatement != null && coopStatement.HasStatement &&
-                                 string.Equals(coopStatement.CharterStatus, "in_force", StringComparison.OrdinalIgnoreCase) &&
-                                 coopStatement.SharePermille > 0)
-                ? coopStatement.SharePermille
-                : 0;
+            // The server's flag means that each sale from this hold pays the share, also while a buyout waits (`is_chartered_hold`).
+            int sharePermille = trade?.ShipHoldCharterLocked != true
+                ? 0
+                : coopStatement != null && coopStatement.HasStatement && coopStatement.SharePermille > 0
+                    ? coopStatement.SharePermille
+                    : TacSimTradeAndShipState.CoopDefaultSharePermille;
             var plan = new BidVsAskNetProceedsPlan { CoopSharePermille = sharePermille };
 
             var held = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -18862,7 +18881,6 @@ namespace TacSim.UI
                 }
             }
 
-            var localBidMap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             var localAskMap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             if (trade?.Listings != null)
             {
@@ -18873,11 +18891,7 @@ namespace TacSim.UI
                     string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
                     if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
                     if (string.IsNullOrEmpty(s)) continue;
-                    if (l.IsWantedBid && l.IsFunded)
-                    {
-                        if (!localBidMap.TryGetValue(s, out long pb) || l.UnitPriceMinor > pb) localBidMap[s] = l.UnitPriceMinor;
-                    }
-                    else if (!l.IsWantedBid && l.Quantity > 0)
+                    if (!l.IsWantedBid && l.Quantity > 0)
                     {
                         if (!localAskMap.TryGetValue(s, out long pa) || l.UnitPriceMinor < pa) localAskMap[s] = l.UnitPriceMinor;
                     }
@@ -18892,15 +18906,16 @@ namespace TacSim.UI
             {
                 string slug = kv.Key;
                 int qty = kv.Value;
-                long? localBid = localBidMap.TryGetValue(slug, out long lb) ? (long?)lb : null;
+                var bidLevels = LocalBidLevels(trade, slug);
                 long? localAsk = localAskMap.TryGetValue(slug, out long la) ? (long?)la : null;
                 // Only the Co-op's share is reckoned from the reference price.
                 int sharedQty = inCoopHold.TryGetValue(slug, out int sq) ? sq : 0;
                 long refMinor = trade.ResolveGoodReferencePriceMinor(slug);
                 if (refMinor <= 0L && sharedQty > 0) continue;
                 long? sugAsk = localAsk.HasValue ? (long?)Math.Max(100L, localAsk.Value - 100L) : null;
+                long netBid = NetBidProceedsMinor(bidLevels, qty, sharedQty, refMinor, sharePermille, out int takesQty);
 
-                if (!localBid.HasValue)
+                if (takesQty == 0)
                 {
                     long netAsk = sugAsk.HasValue ? CalcNetPersonalAskProceedsMinor(sugAsk.Value, qty, sharedQty, refMinor, sharePermille) : 0L;
                     plan.Rows.Add(new BidVsAskNetProceedsRow
@@ -18921,9 +18936,9 @@ namespace TacSim.UI
                     continue;
                 }
 
-                long netBid = localBid.Value * qty - CoopShareMinor(localBid.Value, sharedQty, refMinor, sharePermille);
-                long beAsk = SolveBreakEvenAskUnitMinor(netBid, qty, sharedQty, refMinor, sharePermille);
-                long netSug = sugAsk.HasValue ? CalcNetPersonalAskProceedsMinor(sugAsk.Value, qty, sharedQty, refMinor, sharePermille) : 0L;
+                int sharedTaken = Math.Min(sharedQty, takesQty);
+                long beAsk = SolveBreakEvenAskUnitMinor(netBid, takesQty, sharedTaken, refMinor, sharePermille);
+                long netSug = sugAsk.HasValue ? CalcNetPersonalAskProceedsMinor(sugAsk.Value, takesQty, sharedTaken, refMinor, sharePermille) : 0L;
                 long extra = sugAsk.HasValue ? netSug - netBid : 0L;
 
                 string dec = "hit_bid_now";
@@ -18944,7 +18959,8 @@ namespace TacSim.UI
                 {
                     GoodSlug = slug,
                     Quantity = qty,
-                    LocalBidUnitMinor = localBid,
+                    BidTakesQty = takesQty,
+                    LocalBidUnitMinor = bidLevels[0].UnitMinor,
                     LocalAskUnitMinor = localAsk,
                     SuggestedAskUnitMinor = sugAsk,
                     NetBidTotalMinor = netBid,
@@ -18968,6 +18984,9 @@ namespace TacSim.UI
             for (int i = 0; i < plan.Rows.Count; i++)
                 if (plan.Rows[i].Decision == "post_ask_wins") { topPost = plan.Rows[i]; break; }
 
+            var part = plan.Rows.FindAll(r => r.BidTakesQty > 0 && r.BidTakesQty < r.Quantity).ConvertAll(r => $"{r.BidTakesQty} of {r.Quantity} {r.GoodSlug}");
+            string partNote = part.Count > 0 ? $" The bids here take only {string.Join(", ", part)}, and the figures are for those." : string.Empty;
+
             plan.PostAskWinsCount = postWins;
             plan.HitBidNowCount = hitBids;
             plan.TotalExtraGainFromPostingMinor = totalExtra;
@@ -18984,13 +19003,13 @@ namespace TacSim.UI
                 plan.Status = "post_ask_edge";
                 plan.StatusLabel = $"Post Ask (+{FormatMinorCreditsCompact(totalExtra)})";
                 string coopTxt = sharePermille > 0 ? $" + {sharePermille / 10}% Co-op share" : string.Empty;
-                plan.AdvisoryNote = $"{postWins} lot(s) beat instant bids after 5% exchange fees{coopTxt}: undercut {topPost.GoodSlug} @ {FormatMinorCreditsCompact(topPost.SuggestedAskUnitMinor.Value)} (BE {FormatMinorCreditsCompact(topPost.BreakEvenAskUnitMinor)}).";
+                plan.AdvisoryNote = $"{postWins} lot(s) beat instant bids after 5% exchange fees{coopTxt}: undercut {topPost.GoodSlug} @ {FormatMinorCreditsCompact(topPost.SuggestedAskUnitMinor.Value)} (BE {FormatMinorCreditsCompact(topPost.BreakEvenAskUnitMinor)}).{partNote}";
             }
             else
             {
                 plan.Status = "hit_bids";
                 plan.StatusLabel = $"Hit Bid ({hitBids} lot(s))";
-                plan.AdvisoryNote = "Local spreads are too tight to recover the 5% personal listing/cut/levy fee — sell into standing Bids immediately.";
+                plan.AdvisoryNote = "Local spreads are too tight to recover the 5% personal listing/cut/levy fee — sell into standing Bids immediately." + partNote;
             }
             return plan;
         }
@@ -26643,6 +26662,8 @@ namespace TacSim.UI
     {
         public string GoodSlug = string.Empty;
         public int Quantity;
+        /// <summary>How many of them the bids here take. The bid and the ask are compared for these alone.</summary>
+        public int BidTakesQty;
         public long? LocalBidUnitMinor;
         public long? LocalAskUnitMinor;
         public long? SuggestedAskUnitMinor;
