@@ -12663,6 +12663,10 @@ namespace TacSim.UI
                 ? Math.Max(0L, plan.EstimatedShortfallCostMinor.Value - creditsMinor)
                 : 0L;
             plan.Affordable = plan.EstimatedShortfallCostMinor.HasValue && plan.CreditShortfallMinor == 0L;
+            string stockHere = plan.Ingredients.Exists(ing => ing.ShortfallQty > 0 && ing.LocalAvailableQty > 0)
+                ? "Partial local stock, the rest"
+                : (string.IsNullOrEmpty(trade?.ActiveVenue) ? "Exchange not read," : "None sold here,");
+            plan.SoldHere = allLocal ? string.Empty : $"{stockHere} priced from the bulletin and the catalog";
             return plan;
         }
 
@@ -13086,7 +13090,8 @@ namespace TacSim.UI
                 var bom = BuildRecipeProcurementPlan(trade, def.WorksRecipeId, 1);
                 int worksWu = bom != null ? bom.TotalWorkUnits : 60;
                 int worksReadyPct = bom != null ? bom.ReadinessPct : 0;
-                long? worksEstCost = bom?.EstimatedShortfallCostMinor;
+                // A works makes it only from inputs that can be had here.
+                long? worksEstCost = bom != null && bom.AllLocallyBuyable ? bom.EstimatedShortfallCostMinor : null;
 
                 string verdict = "unquoted";
                 if (stowedQty > 0) verdict = "stowed";
@@ -13517,10 +13522,8 @@ namespace TacSim.UI
                 for (int ai = 0; ai < matchingAsks.Count; ai++) askQty += matchingAsks[ai].Quantity;
 
                 int targetQuoteQty = shortfall > 0 ? shortfall : 1;
-                long? buyShortCost = askUnit.HasValue
-                    ? (long?)(askUnit.Value * (shortfall > 0 ? shortfall : def.WorksOutputUnits))
-                    : null;
-                if (shortfall > 0 && askUnit.HasValue) totalBuyCost += askUnit.Value * shortfall;
+                long buyShortCost = CostOfNeed(trade, def.GoodId, shortfall);
+                totalBuyCost += buyShortCost;
 
                 int batches = shortfall > 0
                     ? Math.Max(1, (shortfall + Math.Max(1, def.WorksOutputUnits) - 1) / Math.Max(1, def.WorksOutputUnits))
@@ -13528,13 +13531,13 @@ namespace TacSim.UI
                 var bom = BuildRecipeProcurementPlan(trade, def.WorksRecipeId, batches);
                 int worksWu = bom != null ? bom.TotalWorkUnits : 122 * batches;
                 int worksReadyPct = bom != null ? bom.ReadinessPct : 0;
-                long? worksEstCost = bom?.EstimatedShortfallCostMinor;
+                long? worksEstCost = bom != null && bom.AllLocallyBuyable ? bom.EstimatedShortfallCostMinor : null;
 
                 string verdict = "unquoted";
                 if (unitsNeeded > 0 && shortfall == 0) verdict = "stowed";
                 else if (askUnit.HasValue && worksEstCost.HasValue)
                 {
-                    long buyBatchEquiv = askUnit.Value * (batches * def.WorksOutputUnits);
+                    long buyBatchEquiv = CostOfNeed(trade, def.GoodId, batches * def.WorksOutputUnits);
                     verdict = worksEstCost.Value < buyBatchEquiv ? "ask_fee" : "buy_local";
                 }
                 else if (askUnit.HasValue) verdict = "buy_local";
@@ -16819,10 +16822,11 @@ namespace TacSim.UI
                         actCmd = "+locker";
                     }
                 }
-                else if (localFill >= shortfall)
+                else if (localFill >= shortfall || (localFill > 0 && trade.ActiveVenue.Length == 0))
                 {
                     covStatus = "buy_local";
-                    covLabel = $"Buy {shortfall}t Local";
+                    // Aboard, the bulletin counts only the units at its best price, so more can be on sale (53a B-041).
+                    covLabel = localFill >= shortfall ? $"Buy {shortfall}t Local" : $"{localFill}t at Bulletin Price, Rest Not Read";
                     shortCount++;
                     totalLocalMinor += localFillMinor;
                     // One order takes one seller. The first is for the cheapest listing, so that the cost above holds.
@@ -16945,7 +16949,7 @@ namespace TacSim.UI
             {
                 plan.Status = "procurement_needed";
                 plan.StatusLabel = $"{shortCount} Shortfall(s)";
-                plan.AdvisoryNote = $"{shortCount} material(s) short across hold + locker{(totalLocalMinor > 0L ? $" (~{FormatMinorCreditsCompact(totalLocalMinor)} to buy what is sold here)" : string.Empty)}.";
+                plan.AdvisoryNote = $"{shortCount} material(s) short across hold + locker{(totalLocalMinor > 0L ? $" (~{FormatMinorCreditsCompact(totalLocalMinor)} to buy what is priced here)" : string.Empty)}.";
             }
             return plan;
         }
@@ -18322,7 +18326,7 @@ namespace TacSim.UI
             string storesNote = storesMiss == 0
                 ? string.Empty
                 : (storesBuy is { } stores
-                    ? $"Stores need {storesMiss} crew-days ({FormatMinorCreditsCompact(stores.Quantity * stores.UnitMinor)}{(stores.Quantity < storesMiss ? $" for {stores.Quantity}, the most that one seller here has" : string.Empty)})."
+                    ? $"Stores need {storesMiss} crew-days ({FormatMinorCreditsCompact(stores.Quantity * stores.UnitMinor)}{(stores.Quantity < storesMiss ? $" for {stores.Quantity}, {(atExchange ? "the most that one seller here has" : "all that the bulletin prices here")}" : string.Empty)})."
                     : (atExchange
                         ? NotHere("No stores are sold here.", WhereSold(trade, OtherPortsSelling(trade, "provisions")), "day")
                         : notRead));
@@ -18333,6 +18337,7 @@ namespace TacSim.UI
             int buyFuelQty = fuelBuy?.Quantity ?? 0;
             string orderT = $"{buyFuelQty}t ({FormatMinorCreditsCompact(buyFuelQty * (fuelHere ?? 0L))}{(buyFuelQty < fuelOnSaleT ? ", the most that one seller here has" : string.Empty)})";
             var fuelPort = cheaper;
+            int transitMinT = Math.Min(fuelMissT, Math.Min(20, (int)Math.Ceiling(fuelMaxT * 0.25)));
             if (fuelMissT == 0)
             {
                 fuelPort = null;
@@ -18353,6 +18358,20 @@ namespace TacSim.UI
                 verdictLabel = "No Fuel Here";
                 fuelNote = NotHere("No fuel is sold here.", fuelPort, "t");
             }
+            else if (markupPct > 25 && fuelOnSaleT >= transitMinT && CorridorVenueWordSet.Contains(cheaper.PortId))
+            {
+                verdict = "buy_minimum_only";
+                verdictLabel = $"Markup +{markupPct}% — Buy Min";
+                buyFuelQty = Math.Min(buyFuelQty, transitMinT);
+                fuelNote = $"Local fuel ({FormatMinorCreditsCompact(fuelHere.Value)}/t) is +{markupPct}% above {cheaper.PortName} ({FormatMinorCreditsCompact(cheaper.Ask.UnitMinor)}/t) — buy {buyFuelQty}t transit minimum here and save {FormatMinorCreditsCompact(savings)} bunkering at {cheaper.PortName}.";
+            }
+            else if (fuelOnSaleT < fuelMissT && !atExchange)
+            {
+                // The bulletin counts only the units at its best price, so what else is on sale here is not known (53a B-041).
+                verdict = "not_read";
+                verdictLabel = $"Bulletin: {fuelOnSaleT}t at {FormatMinorCreditsCompact(fuelHere.Value)}/t";
+                fuelNote = $"The bulletin has {fuelOnSaleT}t here at {FormatMinorCreditsCompact(fuelHere.Value)}/t, its best price. What dearer sellers have is not read.";
+            }
             else if (fuelOnSaleT < fuelMissT)
             {
                 fuelPort = cheaper ?? WhereSold(trade, fuelElsewhere);
@@ -18365,13 +18384,6 @@ namespace TacSim.UI
                 verdict = "bunker_now";
                 verdictLabel = "Bunker Full Here";
                 fuelNote = $"Cheap local propellant ({FormatMinorCreditsCompact(fuelHere.Value)}/t) — top up {(buyFuelQty < fuelMissT ? string.Empty : "all ")}{orderT} before sailing.";
-            }
-            else if (markupPct > 25 && CorridorVenueWordSet.Contains(cheaper.PortId))
-            {
-                verdict = "buy_minimum_only";
-                verdictLabel = $"Markup +{markupPct}% — Buy Min";
-                buyFuelQty = Math.Min(buyFuelQty, Math.Max(1, Math.Min(20, (int)Math.Ceiling(fuelMaxT * 0.25))));
-                fuelNote = $"Local fuel ({FormatMinorCreditsCompact(fuelHere.Value)}/t) is +{markupPct}% above {cheaper.PortName} ({FormatMinorCreditsCompact(cheaper.Ask.UnitMinor)}/t) — buy {buyFuelQty}t transit minimum here and save {FormatMinorCreditsCompact(savings)} bunkering at {cheaper.PortName}.";
             }
             else
             {
@@ -20503,25 +20515,7 @@ namespace TacSim.UI
 
             int fuelTonnes = trade != null ? Math.Max(0, trade.TankTonnes) : 0;
             int provDays = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0;
-            long ResolveConsumableAsk(string slug, long fallbackMinor)
-            {
-                long? best = null;
-                if (trade?.Listings != null)
-                {
-                    for (int i = 0; i < trade.Listings.Count; i++)
-                    {
-                        var l = trade.Listings[i];
-                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
-                        string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
-                        if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
-                        if (s == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
-                    }
-                }
-                return best ?? fallbackMinor;
-            }
-            long fuelAsk = ResolveConsumableAsk("propellant", 4000L);
-            long provAsk = ResolveConsumableAsk("provisions", 1000L);
-            long forfeitMinor = fuelTonnes * fuelAsk + provDays * provAsk;
+            long forfeitMinor = CostOfNeed(trade, "propellant", fuelTonnes) + CostOfNeed(trade, "provisions", provDays);
 
             var plan = new HullResaleReadinessPlan
             {
@@ -21557,24 +21551,7 @@ namespace TacSim.UI
 
             int propTonnes = trade != null ? Math.Max(0, trade.TankTonnes) : 0;
             int provDays = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0;
-
-            long? propAsk = null;
-            long? provAsk = null;
-            if (trade?.Listings != null)
-            {
-                for (int i = 0; i < trade.Listings.Count; i++)
-                {
-                    var l = trade.Listings[i];
-                    if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
-                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
-                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
-                    if (s == "propellant" && (!propAsk.HasValue || l.UnitPriceMinor < propAsk.Value)) propAsk = l.UnitPriceMinor;
-                    if (s == "provisions" && (!provAsk.HasValue || l.UnitPriceMinor < provAsk.Value)) provAsk = l.UnitPriceMinor;
-                }
-            }
-            long propUnitMinor = propAsk ?? 4000L;
-            long provUnitMinor = provAsk ?? 1000L;
-            long forfeitValueMinor = propTonnes * propUnitMinor + provDays * provUnitMinor;
+            long forfeitValueMinor = CostOfNeed(trade, "propellant", propTonnes) + CostOfNeed(trade, "provisions", provDays);
 
             var plan = new CoopDormancyAndReleaseGuardPlan
             {
@@ -24618,6 +24595,8 @@ namespace TacSim.UI
         /// <summary>What the readiness and the cost leave out.</summary>
         public string LeavesOut => IsYard ? TacSimEconomyParsers.BulkMaterialsOnly : TacSimEconomyParsers.BeforeWorksFee;
         public bool AllLocallyBuyable;
+        /// <summary>What the exchange here has of the shortfall, and where the rest of its price is from. Empty when it has it all.</summary>
+        public string SoldHere = string.Empty;
         public long? EstimatedShortfallCostMinor;
         public long CreditsMinor;
         public bool Affordable;
@@ -24900,7 +24879,7 @@ namespace TacSim.UI
         public ulong? LocalAskListingId;
         public long? LocalAskUnitMinor;
         public int LocalAskQty;
-        public long? BuyShortfallCostMinor;
+        public long BuyShortfallCostMinor;
         public string WorksRecipeId = string.Empty;
         public int WorksBatchesNeeded;
         public int WorksOutputUnitsTotal;

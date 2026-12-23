@@ -40,7 +40,8 @@ namespace TacSim.Tests
             string stowage = "",
             string more = "",
             bool charter = false,
-            bool ship = true)
+            bool ship = true,
+            bool aboard = false)
         {
             var trade = new TacSimTradeAndShipState();
             string hull = ship
@@ -50,7 +51,9 @@ namespace TacSim.Tests
                     ""items"": [{hold}], ""supplies"": [] }} }}"
                 : "null";
             trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{
-                ""enabled"": true, ""venue"": ""{venue}"", ""port_name"": ""{venue}"", {balance}
+                ""enabled"": true, {(aboard
+                    ? $@"""venue"": null, ""port_name"": null, ""aboard_docked_port"": ""{venue}"","
+                    : $@"""venue"": ""{venue}"", ""port_name"": ""{venue}"",")} {balance}
                 ""listings"": [{listings}], ""ship"": {hull},
                 ""locker"": {{ ""open"": true, ""venue"": ""{venue}"", ""vault_id"": 77, ""mass_kg"": 0, ""mass_limit_kg"": 20000,
                     ""volume_l"": 0, ""volume_limit_l"": 40000, ""arrears_minor"": 0, ""items"": [{locker}] }},
@@ -574,11 +577,18 @@ namespace TacSim.Tests
             var halves = Fuel(Listing(1, "ask", "propellant", 30, 6000L) + "," + Listing(2, "ask", "propellant", 31, 6100L));
             Assert.AreEqual(("bunker_now", "+market/buy propellant 31"), (halves.Verdict, halves.BuyFuelCommand), "B-041");
             StringAssert.Contains("top up 31t (1,891cr, the most that one seller here has)", halves.AdvisoryNote, "B-041");
-            var part = Fuel(Listing(1, "ask", "propellant", 1, 100L) + "," + Listing(2, "ask", "propellant", 30, 6000L), AskAt("ceres", 4000L, 500));
+            var part = Fuel(Listing(1, "ask", "propellant", 1, 100L) + "," + Listing(2, "ask", "propellant", 30, 5000L), AskAt("ceres", 4000L, 500));
             Assert.AreEqual(("part_here", "Only 31t Here", "+market/buy propellant 30"), (part.Verdict, part.VerdictLabel, part.BuyFuelCommand), "B-041");
             Assert.AreEqual(
-                "Of the 60t missing, only 31t is sold here. One order takes 30t (1,800cr, the most that one seller here has). ceres asks 40cr/t.",
+                "Of the 60t missing, only 31t is sold here. One order takes 30t (1,500cr, the most that one seller here has). ceres asks 40cr/t.",
                 part.AdvisoryNote, "B-041");
+            // A dear price is named first, also where the port is a tonne short of the need.
+            foreach (int onSale in new[] { 59, 60 })
+            {
+                var dear = Fuel(Listing(1, "ask", "propellant", onSale, 12000L), AskAt("ceres", 4000L, 500));
+                Assert.AreEqual(("buy_minimum_only", "Markup +200% — Buy Min", "+market/buy propellant 20"), (dear.Verdict, dear.VerdictLabel, dear.BuyFuelCommand), $"B-041: {onSale}");
+            }
+            Assert.AreEqual("Only 19t Here", Fuel(Listing(1, "ask", "propellant", 19, 12000L), AskAt("ceres", 4000L, 500)).VerdictLabel, "B-041");
             // One tonne at 1 cr does not fill the tank.
             Assert.AreEqual("Only 1t Here", Fuel(Listing(1, "ask", "propellant", 1, 100L), AskAt("ceres", 4000L, 500)).VerdictLabel, "B-041");
             var stores = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Trade("stickney",
@@ -591,6 +601,116 @@ namespace TacSim.Tests
             Assert.AreEqual(("bunker_now", 0L), (tonne.Verdict, tonne.FuelFillSavingsMinor), "B-041");
             var cheaper = Fuel(plenty, AskAt("ceres", 4000L, 500));
             Assert.AreEqual((50, 120000L), (cheaper.LocalFuelMarkupPct, cheaper.FuelFillSavingsMinor), "B-041");
+        }
+
+        [Test]
+        public void OneCheapListingIsNotAllThatAPortHasToAPlayerAboard()
+        {
+            // Stickney has 1 t at 1 cr beside 500 t at 60 cr. The bulletin prices the tonne alone.
+            StringAssert.Contains("How much is on offer at `best_ask_minor`", ShippedLane.Rust("tacsim/src/port/bulletin.rs"));
+            TacSimTradeAndShipState Aboard(string good, long price = 100L) => Trade("stickney", aboard: true,
+                bulletins: $@"""{good}"": [{AskAt("stickney", price, 1).Replace(@"""best_ask_qty"": 1", @"""best_ask_qty"": 1, ""ask_qty"": 501")}, {AskAt("ceres", 4000L, 500)}]",
+                stowage: @"""tank_kg"": 20000, ""tank_limit_kg"": 80000, ""stores_days"": 60, ""stores_limit_days"": 120,").Charted();
+            var fuel = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Aboard("propellant"));
+            Assert.AreEqual(("not_read", "Bulletin: 1t at 1cr/t", "", ""),
+                (fuel.Verdict, fuel.VerdictLabel, fuel.BuyFuelCommand, fuel.PlanCheapestFuelPortCommand), "B-041");
+            StringAssert.Contains("The bulletin has 1t here at 1cr/t, its best price. What dearer sellers have is not read.", fuel.AdvisoryNote, "B-041");
+            // Ceres is cheaper than the best price here, and so than every price here.
+            var dear = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Aboard("propellant", 12000L));
+            Assert.AreEqual(("not_read", "+ship/plan ceres"), (dear.Verdict, dear.PlanCheapestFuelPortCommand), "B-041");
+            StringAssert.Contains("(1cr for 1, all that the bulletin prices here)", TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Aboard("provisions")).AdvisoryNote, "B-041");
+
+            var supply = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(Aboard("structural_alloys"), TacSimEconomyParsers.ParseIndustryOrderLines(
+                new[] { "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys." }, out _));
+            Assert.AreEqual(("1t at Bulletin Price, Rest Not Read", 1, ""),
+                (supply.Materials[0].CoverageLabel, supply.Materials[0].LocalFillQty, supply.Materials[0].ActionCommand), "B-041");
+            StringAssert.Contains("(~1cr to buy what is priced here)", supply.AdvisoryNote, "B-041");
+        }
+
+        private static readonly string BatchInputs = string.Join(",", Listing(11, "ask", "structural_alloys", 9, 40000L),
+            Listing(12, "ask", "carbon_ore", 9, 5000L), Listing(13, "ask", "volatiles", 9, 10000L));
+
+        [Test]
+        public void OneCheapListingDoesNotPriceARestockOfTheMagazinesOrAWorksBatchBesideIt()
+        {
+            // The rotary lacks 8 boxes. One is for sale at 1 cr.
+            var bay = TacSimEconomyParsers.ParseBayLines(new[]
+            {
+                "Escort (#88) stands in a workshop.", "  hull      intact     400/400", "      pdc_rotary  intact  0/4000 rounds"
+            });
+            string box = Listing(1, "ask", "pd_box", 1, 100L);
+            MunitionsRestockPlan Restock(string listings) => TacSimEconomyParsers.BuildMunitionsRestockPlan(Trade(listings: listings), bay);
+            MunitionsRestockRow Row(string listings) => Restock(listings).Rows.Single(row => row.GoodId == "pd_box");
+            long eight = 100L + 7L * Reference("pd_box");
+            Assert.AreEqual((8, eight, (long?)55000L), (Row(box + "," + BatchInputs).ShortfallUnits, Row(box + "," + BatchInputs).BuyShortfallCostMinor,
+                Row(box + "," + BatchInputs).WorksEstimatedCostMinor), "B-041");
+            Assert.AreEqual(eight, Restock(box + "," + BatchInputs).TotalEstimatedBuyCostMinor, "B-041");
+            // A batch is 24 boxes, and only one of them costs 1 cr.
+            Assert.AreEqual("Quote Works Fee", Row(box + "," + BatchInputs).VerdictLabel, "B-041");
+            // The works makes none from inputs that nobody here sells.
+            Assert.AreEqual(("Buy Local", (long?)null), (Row(box).VerdictLabel, Row(box).WorksEstimatedCostMinor), "B-041");
+            Assert.AreEqual("Check Works", Row("").VerdictLabel, "B-041");
+        }
+
+        [Test]
+        public void OneCheapListingDoesNotPriceTheFuelAndTheStoresThatStayWithAHull()
+        {
+            var trade = Trade(listings: Listing(1, "ask", "propellant", 1, 100L),
+                stowage: @"""tank_kg"": 50000, ""tank_limit_kg"": 80000, ""stores_days"": 30, ""stores_limit_days"": 120,");
+            long value = 100L + 49L * 4000L + 30L * 1000L;
+            var charter = TacSimEconomyParsers.ParseCoopStatementLines(new[] { "Statement: the Salt Moth (FPC-D-01-01), First Captain program.", "Charter: in force." });
+            var release = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(trade, charter);
+            Assert.AreEqual((value, "high_forfeit_exposure", "Forfeit Risk 2,261cr"), (release.ForfeitValueMinor, release.Status, release.StatusLabel), "B-041");
+            var resale = TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(trade);
+            Assert.AreEqual(value, resale.FuelAndStoresForfeitMinor, "B-041");
+            StringAssert.Contains("Include 2,261cr of onboard fuel/stores", resale.AdvisoryNote, "B-041");
+        }
+
+        [Test]
+        public void AGoodIsNotSaidToBeSoldHereWhenItsPriceIsFromElsewhere()
+        {
+            const string from = "priced from the bulletin and the catalog";
+            string Here(TacSimTradeAndShipState trade) => TacSimEconomyParsers.BuildRecipeProcurementPlan(trade, "fittings").SoldHere;
+            string carbon = Listing(1, "ask", "carbon_ore", 9, 5000L);
+            Assert.AreEqual($"None sold here, {from}", Here(Trade()), "B-041");
+            Assert.AreEqual($"Partial local stock, the rest {from}", Here(Trade(listings: carbon)), "B-041");
+            Assert.AreEqual("", Here(Trade(listings: carbon + "," + Listing(2, "ask", "structural_alloys", 5, 45000L))), "B-041");
+            // Aboard, the exchange is not read.
+            Assert.AreEqual($"Exchange not read, {from}", Here(Trade(aboard: true)), "B-041");
+
+            // The bay's parts: the works makes one only from inputs that can be had here.
+            const string cannon = "tacsim.part.weapon.cannon_105";
+            (string, long?) Part(string listings)
+            {
+                var row = TacSimEconomyParsers.BuildBayRefitPartsPlan(Trade(listings: listings), null).Single(part => part.PartId == cannon);
+                return (row.VerdictLabel, row.WorksEstimatedCostMinor);
+            }
+            string mount = Listing(1, "ask", cannon, 2, 2800000L);
+            Assert.AreEqual(("Buy Local", (long?)null), Part(mount), "B-041");
+            Assert.AreEqual(("Check Works", (long?)null), Part(""), "B-041");
+            Assert.AreEqual("Quote Works Fee", Part(mount + "," + Listing(2, "ask", "structural_alloys", 50, 40000L) + "," + Listing(3, "ask", "industrial_parts", 50, 45000L)).Item1, "B-041");
+
+            // The desk prints both.
+            var root = new GameObject("SoldHereRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                hud.BindTradeState(Trade());
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
+                {
+                    "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."
+                });
+                hud.EconomyPanels.SetProfitAdvisorOpen(true);
+                hud.EconomyPanels.SetBomProcurementSelectionForTests("fittings", 1);
+                var texts = root.GetComponentsInChildren<UnityEngine.UI.Text>(true).Select(text => text.text).ToList();
+                Assert.IsTrue(texts.Any(text => text.Contains($"Shortfall buy 2,050cr · None sold here, {from}")), "B-041: the recipe");
+                Assert.IsTrue(texts.Any(text => text.Contains("Buy 5 (2,000cr, 0 local)")), "B-041: the queue");
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
         }
 
         [Test]
