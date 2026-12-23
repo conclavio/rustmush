@@ -199,7 +199,11 @@
   }
 
   function fromTemplate(): void {
-    if (template) edit(draftFrom(template, name));
+    if (!template) return;
+    edit(draftFrom(template, name));
+    // The text for the pull request was about the design before.
+    prBranchSlug = prTitle = prBody = "";
+    prDefaults = null;
   }
 
   async function check(): Promise<void> {

@@ -436,13 +436,14 @@
             : `assisted_${npcs.length + 1}`;
         // A draft of a new NPC never writes over one that is there.
         if (npcOf(`npc.${slug}`)) slug = nextUniqueEntryId(documentJson, "npc", slug).slug;
+        const at = defaultRoomOf(documentJson, catalog.stations);
         base = {
           slug,
           entryId: `npc.${slug}`,
           name: slug,
           tier: "minor",
-          roomPack: "neighborhood.ceres_freeport",
-          room: "room.c10_slack_line",
+          roomPack: at.roomPack,
+          room: at.room,
           enabled: true,
           cooldownS: null,
           dailyTokens: null,

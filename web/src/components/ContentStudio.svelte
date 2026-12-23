@@ -297,8 +297,13 @@
 
   /** The open document has another text now, so what the last check said of the old one goes. */
   function forgetCheck(): void {
-    computedDigest = null;
+    forgetSignature();
     refusals = [];
+  }
+
+  /** After an edit the refusals stay, because the author works through them. */
+  function forgetSignature(): void {
+    computedDigest = null;
     cascadePacks = [];
   }
 
@@ -997,6 +1002,7 @@
       history.record(documentJson);
     }
     documentJson = nextDoc;
+    forgetSignature();
     rawEditorText = JSON.stringify(nextDoc, null, 2);
     errorMessage = "";
     if (selectedPackId) {
@@ -1014,6 +1020,7 @@
         history.record(documentJson);
       }
       documentJson = parsed;
+      forgetSignature();
       errorMessage = "";
       if (selectedPackId) {
         workspace.setRawDraft(selectedPackId, null);
@@ -1076,7 +1083,7 @@
     if (prev !== null) {
       documentJson = prev;
       rawEditorText = JSON.stringify(prev, null, 2);
-      computedDigest = null;
+      forgetCheck();
       syncActiveDocWithWorkspace(prev);
       syncHistoryFlags();
     }
@@ -1088,7 +1095,7 @@
     if (next !== null) {
       documentJson = next;
       rawEditorText = JSON.stringify(next, null, 2);
-      computedDigest = null;
+      forgetCheck();
       syncActiveDocWithWorkspace(next);
       syncHistoryFlags();
     }

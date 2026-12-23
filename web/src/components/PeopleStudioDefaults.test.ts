@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { emptyCatalog, type CatalogData } from "$lib/content/store";
 import type { JsonValue } from "$lib/proto";
@@ -20,13 +20,14 @@ function twoStations(): CatalogData {
 }
 
 type Entries = Record<string, { def: Record<string, unknown> }>;
-/** The entries that a press of the button adds to `doc`. */
-async function added(studio: typeof NpcStudio | typeof QuestStudio, doc: JsonValue, button: RegExp): Promise<Entries> {
+/** The entries that a press of the button adds to `doc`. `answer` is what the server says to it. */
+async function added(studio: typeof NpcStudio | typeof QuestStudio, doc: JsonValue, button: RegExp, answer?: JsonValue): Promise<Entries> {
   const onChange = vi.fn();
   const view = render(studio as typeof NpcStudio, {
-    documentJson: doc, packId: "tacsim.quests.yard", latchedVersion: null, catalog: twoStations(), stagedFiles: [], rpc: null, onChange, onStatus: vi.fn(), onError: vi.fn(),
+    documentJson: doc, packId: "tacsim.quests.yard", latchedVersion: null, catalog: twoStations(), stagedFiles: [], rpc: answer ? { request: async () => answer } : null, onChange, onStatus: vi.fn(), onError: vi.fn(),
   } as never);
   await fireEvent.click(screen.getByRole("button", { name: button }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
   view.unmount();
   const old = (doc as { entries: Entries }).entries;
   const next = (onChange.mock.calls[0]![0] as { entries: Entries }).entries;
@@ -42,6 +43,12 @@ describe("what the people and quest editors start a new entry with (B-414)", () 
     expect(npc!.def.room_pack).toBe(STICKNEY);
     const rooms = Object.values((cast as { entries: Entries }).entries).map((e) => e.def.room);
     expect(rooms).toContain(npc!.def.room);
+  });
+
+  it("a drafted NPC whose draft names no room starts in Stickney too", async () => {
+    const answer = { status: "assisted", patch: { name: "Ilse Roth", profile: { persona: "Patient." } }, model: "m", prompt_hash: "0123456789" };
+    const [npc] = Object.values(await added(NpcStudio, shipped("cast/stickney_yards.json"), /LLM Draft New NPC/, answer));
+    expect(npc!.def).toMatchObject({ name: "Ilse Roth", room_pack: STICKNEY });
   });
 
   it("a quest starts in the station that its pack requires, and with no giver", async () => {

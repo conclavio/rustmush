@@ -1187,7 +1187,7 @@ describe("ContentStudio.svelte", () => {
       expect(screen.queryByText(/Cascade notice/)).toBeNull();
       expect(screen.queryByText("no such room")).toBeNull();
     };
-    const checkEdited = async (): Promise<void> => {
+    const checkEdited = async (): Promise<FakeStudioClient> => {
       globalThis.localStorage.clear();
       const client = new FakeStudioClient();
       client.autoRespond = answerReads(SAMPLE_DOCS);
@@ -1196,6 +1196,7 @@ describe("ContentStudio.svelte", () => {
       await checkCrew(client, "no such room");
       expect(checkPill()).toBe("refused");
       expect(screen.getByText(/Canonical SHA-256/)).toBeTruthy();
+      return client;
     };
     await checkEdited();
     await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
@@ -1213,6 +1214,29 @@ describe("ContentStudio.svelte", () => {
     await checkEdited();
     await renameKessler();
     noCheckShown("unchecked");
+    cleanup();
+
+    // An edit keeps the refusals, which the author works through. Undo and Redo show another text.
+    const client = await checkEdited();
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Kessler Three") } });
+    expect(screen.queryByText(/Canonical SHA-256/)).toBeNull();
+    expect(screen.queryByText(/Cascade notice/)).toBeNull();
+    expect(screen.getByText("no such room")).toBeTruthy();
+    await fireEvent.click(undo());
+    noCheckShown("unchecked");
+    await checkCrew(client, "no such room");
+    await fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    noCheckShown("unchecked");
+  });
+
+  it("B-386: a field edited in a form drops the digest and the cascade of the check before it", async () => {
+    const client = await openTwoStaged();
+    await checkCrew(client);
+    expect(screen.getByText(/Canonical SHA-256/)).toBeTruthy();
+    await fireEvent.input(screen.getByLabelText(/^Display Name/), { target: { value: "Kessler Four" } });
+    expect(checkPill()).toBe("unchecked");
+    expect(screen.queryByText(/Canonical SHA-256/)).toBeNull();
+    expect(screen.queryByText(/Cascade notice/)).toBeNull();
   });
 
   it("B-387: a reconciled version collision keeps the old version as a -vN copy, and Undo drops it", async () => {

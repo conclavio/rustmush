@@ -296,6 +296,13 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
     expect(field("PR title").value).toBe("A faster scout");
     // A default that nobody touched follows the design.
     expect(field("PR branch slug").value).toBe("unit-design-fast-scout");
+
+    // The text was about that design, so the next one starts with its own.
+    await fireEvent.input(field("Design name"), { target: { value: "Second design" } });
+    await fireEvent.click(screen.getByRole("button", { name: "New from template" }));
+    await check();
+    expect(field("PR title").value).toContain("Second design");
+    expect(field("PR branch slug").value).toBe("unit-design-second-design");
   });
 });
 
