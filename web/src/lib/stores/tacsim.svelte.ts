@@ -290,6 +290,8 @@ interface PendingSysQuery {
 
 const PENDING_QUERY_WINDOW_MS = 6_000;
 const UI_QUERY_THROTTLE_MS = 2_500;
+/** More than an archive page can hold (four chunks of 16 KiB, some 500 events), so an answer stays whole. */
+const DIALOG_LOG_LINES = 1_000;
 const MAIL_HEADER_START_RE = /^MAIL:\s+Message\s+\d+\s+in\s+/i;
 const MAIL_HEADER_LINE_RE = /^(?:From|To|Date|Subject|In-Reply-To|Transit):/i;
 const RECAP_HEADER_RE = /^Recap of .+ \(scene #\d+\)/i;
@@ -769,6 +771,8 @@ export class TacsimPortStore {
   #deskListsAsked = new Map<string, string>();
   /** The line that a dialog's button asks now. Its answer goes in the dialog's log. */
   #askedInLog: string | null = null;
+  /** The line that asked for what the log shows from its start. */
+  #readInLog: string | null = null;
   #recentQuerySentAtMs = new Map<string, number>();
   #mailReadState: "idle" | "header" | "body" = "idle";
   #inRecapStream = false;
@@ -1019,7 +1023,9 @@ export class TacsimPortStore {
    * cannot inject rows or buttons into UI panels.
    */
   recordOutboundCommand(rawCmd: string, silent = false, nowMs = Date.now()): void {
-    const deskAsked = silent && this.#askedInLog !== rawCmd.trim();
+    const inLog = this.#askedInLog === rawCmd.trim();
+    const deskAsked = silent && !inLog;
+    if (!silent && !inLog) this.#readInLog = null;
     this.#askedInLog = null;
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
@@ -2721,6 +2727,18 @@ export class TacsimPortStore {
     this.#askedInLog = cmd.trim();
   }
 
+  /** The same for something that is only read. Its answer can be long, so it gets the log for itself. */
+  logRead(cmd: string): void {
+    this.modalLog = [];
+    this.logAsk(cmd);
+    this.#readInLog = this.modalLog[0] ?? null;
+  }
+
+  /** The log is for one long answer, which is read from its first line, until the next command. */
+  get logReadsFromTop(): boolean {
+    return this.#readInLog !== null && this.modalLog[0] === this.#readInLog;
+  }
+
   /**
    * A run of commands ended early: say why, and how many were not sent. The scrollback has it too, since the
    * run also ends when its dialog closes (53a B-229).
@@ -2739,7 +2757,7 @@ export class TacsimPortStore {
 
   #pushModalLine(line: string): void {
     const next = [...this.modalLog, line];
-    if (next.length > 64) next.splice(0, next.length - 64);
+    if (next.length > DIALOG_LOG_LINES) next.splice(0, next.length - DIALOG_LOG_LINES);
     this.modalLog = next;
   }
 

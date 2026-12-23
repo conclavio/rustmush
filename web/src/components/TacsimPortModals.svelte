@@ -484,13 +484,14 @@
     (onSilentCmd ?? sendCmd)(cmd);
   }
 
-  /** Keeps the newest line of a log in view. */
-  function followTail(node: HTMLElement, _lines: readonly string[]) {
-    const toEnd = (): void => {
-      node.scrollTop = node.scrollHeight;
+  /** Keeps the newest line of a log in view. An answer that is only read stays where the reader put it. */
+  function followTail(node: HTMLElement, lines: readonly string[]) {
+    const follow = (now: readonly string[]): void => {
+      if (!app.tacsim.logReadsFromTop) node.scrollTop = node.scrollHeight;
+      else if (now.length === 1) node.scrollTop = 0;
     };
-    toEnd();
-    return { update: toEnd };
+    follow(lines);
+    return { update: follow };
   }
 
   // Q-53-7: an act that spends or ends something asks again through this one. Unit CL.11 gives the

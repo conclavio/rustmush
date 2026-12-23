@@ -300,9 +300,40 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     ] as const) {
       await fireEvent.click(screen.getByRole("button", { name: button }));
       say([...answer]);
-      expect(app.tacsim.modalLog.slice(-3)).toEqual([`> ${line}`, ...answer]);
+      expect(app.tacsim.modalLog).toEqual([`> ${line}`, ...answer]);
       expect(lists()).toEqual(before);
     }
+  });
+
+  it("Q-53-30: a whole page of an archive shows, from its first line on", async () => {
+    const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(4_000);
+    const { app, socket } = makeConnectedApp();
+    app.tacsim.openModal("world");
+    render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
+    let seq = 50;
+    const say = async (text: string) => {
+      socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+      await tick();
+    };
+    await say("Only the party's leader may do that.");
+    const log = screen.getByLabelText("terminal output");
+    expect(log.scrollTop).toBe(4_000);
+
+    await fireEvent.click(screen.getByRole("button", { name: /Clocks & Chronicle/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    const page = ["Previously, in the chronicle (archive page 0):", ...Array.from({ length: 500 }, (_, i) => `  Event ${500 - i}.`)];
+    for (const text of page) await say(text);
+    expect([...log.children].map((row) => row.textContent)).toEqual(["> +chronicle/archive 0", ...page]);
+    expect(log.scrollTop).toBe(0);
+
+    // The reader stays where they scrolled to, until another command has an answer of its own.
+    log.scrollTop = 700;
+    await say("Kira waves.");
+    expect(log.scrollTop).toBe(700);
+    app.submit("+debts/pay #44");
+    await say("You pay fine #44.");
+    expect(log.scrollTop).toBe(4_000);
+    height.mockRestore();
   });
 
   it("B-343: each site proposal keeps the words that were typed for it", async () => {

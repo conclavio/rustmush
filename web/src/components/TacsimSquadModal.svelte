@@ -133,7 +133,7 @@
   function read(cmd: string | null): void {
     if (!cmd) return;
     twice.disarm();
-    app.tacsim.logAsk(cmd);
+    app.tacsim.logRead(cmd);
     onCmd(cmd);
   }
 
