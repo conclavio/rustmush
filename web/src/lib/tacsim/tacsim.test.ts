@@ -91,7 +91,7 @@ import {
   resolveUnambiguousNpcAddressName,
   supportsKirkwoodViaOption,
   TACSIM_CONTENT_FEED,
-} from "./trade";
+} from "./tradePlans";
 import {
   computeOrbitalMiningCollarState,
   decodeSpaceFireFeed,
@@ -9003,7 +9003,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   });
 
   it("Wave 212: formats verified Sim Run Receipt and wires Copy Receipt + Share in Chat prefill", async () => {
-    const { formatShipSimRunReceipt } = await import("./trade");
+    const { formatShipSimRunReceipt } = await import("./tradePlans");
     const TacsimPortModals = (await import("../../components/TacsimPortModals.svelte")).default;
 
     const receipt = formatShipSimRunReceipt({
@@ -17257,7 +17257,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   });
 
   it("Review PR5 (B-44): arbitrage and ask resale previews return empty/null when remote port bulletins are absent", async () => {
-    const { computeBulletinArbitrageOpportunities, computeAskTradePreview } = await import("./trade");
+    const { computeBulletinArbitrageOpportunities, computeAskTradePreview } = await import("./tradePlans");
     const goods = parseGoodsJson(readRepoContent("market/goods.json"));
     const stow = {
       cargoKg: 0,

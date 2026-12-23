@@ -143,29 +143,6 @@
     UNIT_GRANT_CAPABILITIES,
     type AssetStolenVisibility,
     type UnitGrantCapability,
-    parseFacilityWorkOrderLines,
-    formatFacilityListCommand,
-    formatFacilityTermsCommand,
-    formatWorkOrderDraftCommand,
-    formatWorkOrderListCommand,
-    formatWorkOrderRestampCommand,
-    type FacilityCustomerPolicy,
-    parseExtractionDeskLines,
-    formatDepositListCommand,
-    formatDepositShowCommand,
-    formatDepositSurveyCommand,
-    formatExtractCycleCommand,
-    formatExtractStartCommand,
-    formatExtractStopCommand,
-    formatIndustryClaimEnforceCommand,
-    formatIndustryClaimFileCommand,
-    formatIndustryClaimPledgeCommand,
-    formatIndustryClaimShowCommand,
-    formatIndustryClaimTransferCommand,
-    formatLicenseShowCommand,
-    type IndustryClaimEnforceAction,
-    type IndustryClaimExclusivity,
-    type IndustryClaimTransferability,
     parseWreckAndLedgerLines,
     formatInvReservationsCommand,
     formatInvSalvageRecoverCommand,
@@ -192,7 +169,7 @@
     formatRulesPackShowCommand,
     formatVendorCustodySellCommand,
     formatWorldTimeShowCommand,
-    parseCorridorAtlasAndClockLines,
+    parseVendorCustodyLines,
     SHIPPED_CORRIDOR_PRESETS,
     formatMindAttestCommand,
     formatMindForkCommand,
@@ -208,24 +185,11 @@
     formatMindsResellOfferCommand,
     parseMindMarketLines,
     type MindPublishForm,
-    formatSortieActivateCommand,
-    formatSortieActiveCommand,
-    formatSortieDeactivateCommand,
-    formatSortieDiscardDraftCommand,
-    formatSortieInvitationsCommand,
-    formatSortieOperationCommand,
-    formatSortiePlanInspectCommand,
-    formatSortiePlansCommand,
-    formatSortiePreflightCommand,
-    formatSortieSavePresetCommand,
-    formatSortieSlotActionCommand,
-    formatSortieWorkpointCommand,
     formatStationCancelCommand,
     formatStationReleaseCommand,
     formatStationShowCommand,
     formatStationsListCommand,
-    parseSortiePlanningAndStationLines,
-    type SortieDutyWord,
+    parseStationLines,
     MIND_DOCTRINE_PRESETS,
     MIND_LAUNCH_RECIPES,
     MIND_PROVING_SCENARIOS,
@@ -261,10 +225,7 @@
     formatContactsListCommand,
     formatOrderReportCommand,
     formatPropEnvelopesCommand,
-    formatRecoveryApplyCommand,
-    formatRecoveryReturnCommand,
-    formatRecoveryStatusCommand,
-    parseRecoveryAndContactsLines,
+    parseContactsAndTrafficLines,
     OPERATION_TERM_FIELDS,
     formatForceAssignCommand,
     formatForceAttachCommand,
@@ -302,7 +263,6 @@
     buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
     buildDrayPBayPairingPlanner,
-    buildFacilityWorkOrderRouter,
     buildFieldRepairBalePlanner,
     buildFivePortPriceAtlas,
     buildFleetBayReadinessAdvisor,
@@ -400,7 +360,6 @@
     parsePilotConditionLines,
     parseSailingPlanLines,
     parseSalvageDeskLines,
-    parseSortieBoardLines,
     bindsPlayer,
     isPageTo,
     PASSAGE_NOT_KNOWN,
@@ -423,7 +382,6 @@
   } from "$lib/tacsim/groundCombatTactics";
   import {
     buildNpcTopics,
-    classifyInventoryCategory,
     classifyShipSimMedal,
     computeAskTradePreview,
     computeBestRoundTripBulletinLoops,
@@ -433,7 +391,6 @@
     computeCargoPortfolioSummary,
     computeDockedTurnaroundPlan,
     computeMaxFitQuantity,
-    computeRemainingFitUnits,
     evaluateExchangeHoldLiquidation,
     computeRouteSupplyTopUps,
     computeSellableCargoOffers,
@@ -441,7 +398,6 @@
     CORRIDOR_DESTINATIONS,
     estimateBestDestinationCargoPayout,
     estimateDestinationCargoNetPnl,
-    estimateDestinationCargoPayout,
     evaluateCargoRefiningOpportunity,
     evaluateCoopBuyoutForecast,
     evaluateDestinationBackhaulBrief,
@@ -465,7 +421,6 @@
     formatCorridorPlanCommand,
     formatMassKg,
     formatMinorCredits,
-    formatOneClickAtomicBuyCommand,
     formatOneClickSellCommand,
     formatRealTransitDuration,
     formatShipSimRunReceipt,
@@ -502,7 +457,7 @@
     type InventorySortMode,
     type PortListingRow,
     type TournamentBoardScope,
-  } from "$lib/tacsim/trade";
+  } from "$lib/tacsim/tradePlans";
 
   let {
     app,
@@ -529,13 +484,14 @@
     (onSilentCmd ?? sendCmd)(cmd);
   }
 
-  /** Keeps the newest line of a log in view. */
-  function followTail(node: HTMLElement, _lines: readonly string[]) {
-    const toEnd = (): void => {
-      node.scrollTop = node.scrollHeight;
+  /** Keeps the newest line of a log in view. An answer that is only read stays where the reader put it. */
+  function followTail(node: HTMLElement, lines: readonly string[]) {
+    const follow = (now: readonly string[]): void => {
+      if (!app.tacsim.logReadsFromTop) node.scrollTop = node.scrollHeight;
+      else if (now.length === 1) node.scrollTop = 0;
     };
-    toEnd();
-    return { update: toEnd };
+    follow(lines);
+    return { update: follow };
   }
 
   // Q-53-7: an act that spends or ends something asks again through this one. Unit CL.11 gives the
@@ -613,35 +569,6 @@
   let grantCapDraft = $state<UnitGrantCapability>("operate_crew");
   let grantDelegableDraft = $state<boolean>(false);
   let grantReturnOnlyDraft = $state<boolean>(false);
-  // Wave OG: Facility Terms & Custom Work-Order (`@facility/*`, `@wo/*`) state
-  let facilityWoOpen = $state<boolean>(false);
-  let facTermsIdDraft = $state<string>("");
-  let facTermsCustDraft = $state<FacilityCustomerPolicy>("public");
-  let facTermsMarginDraft = $state<string>("");
-  let woPackDraft = $state<string>("tacsim.industry");
-  let woRecipeDraft = $state<string>("refine_metals");
-  let woVersionDraft = $state<number>(1);
-  let woFacilityDraft = $state<string>("");
-  let woQtyDraft = $state<number>(1);
-  let woAccountDraft = $state<string>("");
-  let woSourceVaultDraft = $state<string>("0");
-  let woDestVaultDraft = $state<string>("");
-  let woBeneficiaryDraft = $state<string>("");
-  let woRestampPolicyDraft = $state<string>("");
-  // Wave OH: Ore Deposits, Surveys, Claim Trading & Collateral Pledging, Extraction & License state
-  let extractionDeskOpen = $state<boolean>(false);
-  let depPlaceDraft = $state<string>("");
-  let depIdDraft = $state<string>("");
-  let extractEndpointDraft = $state<string>("");
-  let indClaimIdDraft = $state<string>("");
-  let indClaimPrincipalDraft = $state<string>("");
-  let indClaimContractDraft = $state<string>("");
-  let indClaimIssuerDraft = $state<string>("");
-  let indClaimExclDraft = $state<IndustryClaimExclusivity>("exclusive");
-  let indClaimPrioDraft = $state<number>(1);
-  let indClaimTermDraft = $state<number>(86400);
-  let indClaimTransDraft = $state<IndustryClaimTransferability>("transferable");
-  let indClaimEnforceDraft = $state<IndustryClaimEnforceAction>("contest");
   // Wave OI: Wreck Stranded-Lot Salvage, Endpoint Pool/Reservations & Ship-Mind Berth Sealing
   let wreckLedgerOpen = $state<boolean>(false);
   /** A desk's lines when the player hid it. The next answer makes new lines, which show the desk again. */
@@ -668,7 +595,7 @@
   let autonomyRigSlotDraft = $state<number>(1);
   let autonomyLaunchMindDraft = $state<string>("");
   let autonomyLaunchOrgDraft = $state<string>("");
-  // Wave OK: Corridor Hazard Atlas, Vendor Custody Asset Sale, and World Time / Rules Pack Inspector
+  // Reading matter of the corridor, and the sale of one object to a vendor
   let corridorAtlasOpen = $state<boolean>(false);
   let corridorRouteDraft = $state<string>("ceres_stickney");
   let custodySellObjDraft = $state<string>("");
@@ -686,15 +613,8 @@
   let mindPubRoyaltyDraft = $state<string>("0");
   let mindPubTransferable = $state<boolean>(true);
   let mindForkDraftName = $state<string>("");
-  // Wave OM: Sortie Planning, Consent Fences, Workpoints, Operations & Station Control
-  let sortiePlanningOpen = $state<boolean>(false);
-  let sortieDraftRevDraft = $state<string>("");
-  let sortieDutyDraft = $state<SortieDutyWord>("mining");
-  let sortieWpXDraft = $state<string>("");
-  let sortieWpYDraft = $state<string>("");
-  let sortiePresetNameDraft = $state<string>("");
-  let sortieOpRefDraft = $state<string>("");
-  let sortieOpSlotDraft = $state<number>(1);
+  // Wave OM: Station Control
+  let stationDeskOpen = $state<boolean>(false);
   // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
   let journeyWorkshopOpen = $state<boolean>(false);
   let journeyCarrierDraft = $state<string>("");
@@ -715,9 +635,8 @@
   let mindProveScenarioDraft = $state<MindProvingScenario>("MUSTER");
   let mindProveSizeDraft = $state<number>(1);
   let mindProveSeedDraft = $state<string>("");
-  // Wave OO: Loss Recovery Loaner Program (@recovery/*) & Sensor Contacts / Traffic (+contacts, @prop/envelopes)
-  let recoveryContactsOpen = $state<boolean>(false);
-  let recoveryTierDraft = $state<string>("");
+  // Wave OO: Sensor Contacts & Traffic (+contacts, @prop/envelopes)
+  let contactsDeskOpen = $state<boolean>(false);
   let contactInspectDraft = $state<string>("");
   let contactReportRecipientDraft = $state<string>("");
   let propEnvelopeSubjectDraft = $state<string>("me");
@@ -1270,57 +1189,6 @@
       returnOnly: grantReturnOnlyDraft,
     }),
   );
-  const parsedFacilityWorkOrders = $derived(
-    parseFacilityWorkOrderLines(app.tacsim.facilityWorkOrderLines ?? []),
-  );
-  const facTermsPreviewCmd = $derived(
-    formatFacilityTermsCommand(
-      facTermsIdDraft,
-      facTermsCustDraft,
-      facTermsMarginDraft.trim() !== "" && Number.isFinite(Number(facTermsMarginDraft))
-        ? Number(facTermsMarginDraft)
-        : null,
-    ),
-  );
-  const woDraftPreviewCmd = $derived(
-    formatWorkOrderDraftCommand({
-      pack: woPackDraft,
-      recipe: woRecipeDraft,
-      version: woVersionDraft,
-      facilityId: woFacilityDraft,
-      quantity: woQtyDraft,
-      accountId: woAccountDraft,
-      sourceVaultId: woSourceVaultDraft,
-      destVaultId: woDestVaultDraft,
-      beneficiary: woBeneficiaryDraft,
-    }),
-  );
-  const parsedExtractionDesk = $derived(
-    parseExtractionDeskLines(app.tacsim.extractionDeskLines ?? []),
-  );
-  const extractStartPreviewCmd = $derived(
-    formatExtractStartCommand(depIdDraft, extractEndpointDraft),
-  );
-  const indClaimFilePreviewCmd = $derived(
-    formatIndustryClaimFileCommand({
-      subject: depIdDraft || depPlaceDraft,
-      issuer: indClaimIssuerDraft,
-      holder: indClaimPrincipalDraft,
-      exclusivity: indClaimExclDraft,
-      priority: indClaimPrioDraft,
-      termSecs: indClaimTermDraft,
-      transferability: indClaimTransDraft,
-    }),
-  );
-  const indClaimTransferPreviewCmd = $derived(
-    formatIndustryClaimTransferCommand(indClaimIdDraft, indClaimPrincipalDraft),
-  );
-  const indClaimPledgePreviewCmd = $derived(
-    formatIndustryClaimPledgeCommand(indClaimIdDraft, indClaimContractDraft),
-  );
-  const indClaimEnforcePreviewCmd = $derived(
-    formatIndustryClaimEnforceCommand(indClaimIdDraft, indClaimEnforceDraft, indClaimContractDraft),
-  );
   const parsedWreckAndLedger = $derived(
     parseWreckAndLedgerLines(app.tacsim.wreckAndLedgerLines ?? []),
   );
@@ -1354,9 +1222,12 @@
   const autonomyLaunchCommitCmd = $derived(
     formatTvLaunchMindCommand(autonomyRigSlotDraft, autonomyLaunchMindDraft, autonomyLaunchOrgDraft, true),
   );
-  const parsedCorridorAtlas = $derived(
-    parseCorridorAtlasAndClockLines(app.tacsim.corridorAtlasLines ?? []),
-  );
+  /** A long pack comes in pages, and the reply names the entry that the next one starts from. */
+  const rulesPackCmd = $derived.by(() => {
+    const [ref = "", from] = rulesPackRefDraft.trim().split(/\s+/, 2);
+    return formatRulesPackShowCommand(ref, from);
+  });
+  const vendorCustodyOffer = $derived(parseVendorCustodyLines(app.tacsim.vendorCustodyLines ?? []));
   const vendorCustodySellPreviewCmd = $derived(
     formatVendorCustodySellCommand(custodySellObjDraft, custodySellVendorDraft),
   );
@@ -1379,19 +1250,7 @@
       mindPubTransferable,
     ),
   );
-  const parsedSortiePlanning = $derived(
-    parseSortiePlanningAndStationLines(app.tacsim.sortiePlanningLines ?? []),
-  );
-  const effectiveSortieDraftRev = $derived(
-    sortieDraftRevDraft.trim() || parsedSortiePlanning.editableDraftRev || "",
-  );
-  // Only the player's own roster comes with a release line: a bare reference means their own.
-  const effectiveSortieOpRef = $derived(
-    sortieOpRefDraft.trim() ||
-      (parsedSortiePlanning.activeRoster?.deactivateCommand
-        ? `${parsedSortiePlanning.activeRoster.draftId}:${parsedSortiePlanning.activeRoster.activationRev}`
-        : ""),
-  );
+  const parsedStations = $derived(parseStationLines(app.tacsim.stationLines ?? []));
   const parsedJourneyWorkshop = $derived(
     parseJourneyAndMindWorkshopLines(app.tacsim.journeyWorkshopLines ?? []),
   );
@@ -1420,14 +1279,11 @@
   const mindRevTitle = $derived(
     effectiveMindRev ? undefined : "Read the draft's info, or give its saved revision",
   );
-  const parsedRecoveryContacts = $derived(
-    parseRecoveryAndContactsLines(app.tacsim.recoveryAndContactsLines ?? []),
-  );
-  const effectiveRecoveryTier = $derived(
-    recoveryTierDraft.trim() || parsedRecoveryContacts.tiers[0] || "",
+  const parsedContacts = $derived(
+    parseContactsAndTrafficLines(app.tacsim.contactsAndTrafficLines ?? []),
   );
   const effectiveContactId = $derived(
-    contactInspectDraft.trim() || parsedRecoveryContacts.contacts[0]?.id || "",
+    contactInspectDraft.trim() || parsedContacts.contacts[0]?.id || "",
   );
   const parsedCampaignOps = $derived(
     parseCampaignForcesAndOpsLines(app.tacsim.campaignForcesOpsLines ?? []),
@@ -1500,7 +1356,7 @@
     parseMiningClaimsLines(app.tacsim.miningClaimLines ?? []),
   );
   const liveMiningYieldAdvisor = $derived(
-    buildMiningYieldAdvisor(app.tacsim.trade, parsedExtractionDesk, parsedMiningClaims),
+    buildMiningYieldAdvisor(app.tacsim.trade, parsedMiningClaims),
   );
   const liveMunitionsRestock = $derived(
     buildMunitionsRestockPlan(
@@ -1547,9 +1403,6 @@
       preflightDestDraft || liveRoundTripCircuits[0]?.destPortId || "stickney",
     ),
   );
-  const liveFacilityRouter = $derived(
-    buildFacilityWorkOrderRouter(parsedFacilityWorkOrders),
-  );
   const liveSalvageAdvisor = $derived(
     buildSalvagePortfolioAdvisor(parsedSalvageDesk, app.tacsim.trade),
   );
@@ -1577,14 +1430,13 @@
     buildCoreUpgradePlanner(parsedCoreDesk, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
   );
   const liveMiningRigCycles = $derived(
-    buildMiningRigCyclePlanner(app.tacsim.trade, parsedExtractionDesk, parsedAutonomyDesk),
+    buildMiningRigCyclePlanner(app.tacsim.trade, parsedAutonomyDesk),
   );
   const liveFleetBayReadiness = $derived(
     buildFleetBayReadinessAdvisor(
       parsedFleetCustody,
       parsedBayReport,
       parsedWreckAndLedger,
-      parsedRecoveryContacts,
       app.tacsim.trade.hullId || "ship",
     ),
   );
@@ -1598,7 +1450,7 @@
     buildMindLicenseEconomicsAdvisor(parsedMindMarket, app.tacsim.trade, parsedWreckAndLedger),
   );
   const liveContractPortfolioAdvisor = $derived(
-    buildActiveContractPortfolioAdvisor(parsedActiveContracts, parsedCorridorAtlas),
+    buildActiveContractPortfolioAdvisor(parsedActiveContracts),
   );
   const liveTreasuryLiquidity = $derived(
     buildTreasuryLiquidityAdvisor(parsedTreasuryDesk),
@@ -1622,11 +1474,8 @@
   const liveSupplyChainBottleneck = $derived(
     buildSupplyChainBottleneckAdvisor(app.tacsim.trade, parsedIndustryBoard, parsedBayReport),
   );
-  const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
-  const sortieEndNames = $derived(`ends the detachment of draft #${parsedSortieBoard.activeDraftId}`);
   const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
-  let sortieBoardOpen = $state(false);
   const personalPostPreviewCmd = $derived(
     formatPersonalPostCommand(
       postTargetDraft,
@@ -2509,7 +2358,7 @@
   const livePolityCustomsDuty = $derived(
     buildPolityCustomsDutyAdvisor(
       app.tacsim.trade,
-      parsedAccountStanding.license?.state ?? parsedExtractionDesk.licenseStatus ?? null,
+      parsedAccountStanding.license?.state ?? null,
       parsedMiningClaims,
     ),
   );
@@ -2537,7 +2386,7 @@
   const liveSurfaceMiningSites = $derived(
     buildSurfaceMiningSiteDirectoryAdvisor(
       app.tacsim.trade,
-      parsedAccountStanding.license?.state ?? parsedExtractionDesk.licenseStatus ?? null,
+      parsedAccountStanding.license?.state ?? null,
     ),
   );
   const liveHullResaleReadiness = $derived(
@@ -3826,14 +3675,13 @@
               >
                 {lotInspectorOpen ? "Hide Lots" : "Inspect Lots"}
               </button>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+market/vendors")}>Vendors</button>
               <button type="button" class="ghost sm" onclick={() => runQuery("+locker")}>Check Locker</button>
               <button type="button" class="ghost sm" onclick={() => onCmd("+locker/open")}>Open Locker</button>
               <button type="button" class="ghost sm" onclick={() => runQuery("+debts")}>Arrears & Debts</button>
             </div>
           </div>
 
-          {#if postListingOpen || postBidOpen || lotInspectorOpen || parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0 || parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders || parsedPersonalMarket.notice || showsLots || parsedMarketDirectory.listingDetail || parsedMarketDirectory.vendors.length > 0 || parsedMarketDirectory.emptyVendors || parsedMarketDirectory.notice}
+          {#if postListingOpen || postBidOpen || lotInspectorOpen || parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0 || parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders || parsedPersonalMarket.notice || showsLots || parsedMarketDirectory.listingDetail || parsedMarketDirectory.notice}
             <section class="personal-desk" aria-label="my listings and open quotes">
               <div class="card-section-head">
                 <h3>
@@ -4429,8 +4277,8 @@
                   {/if}
                 </div>
               {/if}
-              {#if parsedMarketDirectory.listingDetail || parsedMarketDirectory.vendors.length > 0 || parsedMarketDirectory.emptyVendors || parsedMarketDirectory.notice}
-                <div class="post-pricing-assistant" aria-label="listing details and market vendors">
+              {#if parsedMarketDirectory.listingDetail || parsedMarketDirectory.notice}
+                <div class="post-pricing-assistant" aria-label="listing details">
                   {#if parsedMarketDirectory.notice}
                     <div class="ppa-row"><span class="ppa-pill high">{parsedMarketDirectory.notice}</span></div>
                   {/if}
@@ -4443,25 +4291,6 @@
                       {#if ld.isPrivate}<span class="qtag">PRIVATE OTC</span>{/if}
                       <span class="ppa-pill">Supply: {ld.supplyText}</span>
                     </div>
-                  {/if}
-                  {#if parsedMarketDirectory.vendors.length > 0}
-                    <div class="ppa-row" aria-label="active market vendors">
-                      <strong>Active Vendors ({parsedMarketDirectory.vendors.length}):</strong>
-                      {#each parsedMarketDirectory.vendors as v (`ven-${v.vendorId}`)}
-                        <button
-                          type="button"
-                          class="qchip"
-                          title={`Filter exchange by ${v.name}`}
-                          onclick={() => {
-                            exchangeSearchQuery = v.name;
-                          }}
-                        >
-                          #{v.vendorId} {v.name} [{v.venue}]
-                        </button>
-                      {/each}
-                    </div>
-                  {:else if parsedMarketDirectory.emptyVendors}
-                    <p class="muted sailing-empty-hint">Nobody is trading right now.</p>
                   {/if}
                 </div>
               {/if}
@@ -6430,240 +6259,6 @@
               </section>
             {/if}
 
-            {#if sortieBoardOpen || parsedSortieBoard.hasData}
-              <section class="card-section sortie-board" aria-label="sortie roster and launch board">
-                <div class="card-section-head">
-                  <h3>
-                    Sortie Roster &amp; Launch Board{#if parsedSortieBoard.activeDraftId !== null && parsedSortieBoard.activationRev !== null}{" "}— Draft #{parsedSortieBoard.activeDraftId} (Rev {parsedSortieBoard.activationRev}){/if}
-                  </h3>
-                  <div class="act-row">
-                    {#if parsedSortieBoard.dutyLabel}
-                      <span class="pill-info">{parsedSortieBoard.dutyLabel}</span>
-                    {/if}
-                    {#if parsedSortieBoard.workPointText}
-                      <span class="pill-info">WP: {parsedSortieBoard.workPointText}</span>
-                    {/if}
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/plans")}>
-                      Refresh Plans
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/condition")}>
-                      Medical Check
-                    </button>
-                  </div>
-                </div>
-
-                {#if parsedSortieBoard.reservationsOk !== null || parsedSortieBoard.berthReady !== null || parsedSortieBoard.departureBlocked}
-                  <div class="sortie-lights" aria-label="sortie preflight readiness lights">
-                    {#if parsedSortieBoard.reservationsOk !== null}
-                      <span class="light-pill" class:ok={parsedSortieBoard.reservationsOk} class:bad={!parsedSortieBoard.reservationsOk}>
-                        {parsedSortieBoard.reservationsOk ? "✓ Reservations Intact" : "✗ Reservations Stale"}
-                      </span>
-                    {/if}
-                    {#if parsedSortieBoard.berthReady !== null}
-                      <span class="light-pill" class:ok={parsedSortieBoard.berthReady} class:bad={!parsedSortieBoard.berthReady}>
-                        {parsedSortieBoard.berthReady
-                          ? `✓ Berth: ${parsedSortieBoard.berthSummary ?? "Ready"}`
-                          : `✗ Berth: ${parsedSortieBoard.berthSummary ?? "Unavailable"}`}
-                      </span>
-                    {/if}
-                    {#if parsedSortieBoard.departureBlocked}
-                      <span class="light-pill bad">✗ Departure Clearance Blocks Launch</span>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedSortieBoard.activeDraftId !== null && parsedSortieBoard.activationRev !== null}
-                  <div class="act-row">
-                    {#if parsedSortieBoard.preflightCommand}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => runQuery(parsedSortieBoard.preflightCommand!)}
-                      >
-                        Run Preflight
-                      </button>
-                    {/if}
-                    {#if parsedSortieBoard.launchAllCommand && parsedSortieBoard.activeState !== "closed" && parsedSortieBoard.activeState !== "ended_op"}
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() => onCmd(parsedSortieBoard.launchAllCommand!)}
-                      >
-                        Launch All
-                      </button>
-                    {/if}
-                    {#if parsedSortieBoard.operationCommand}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => runQuery(parsedSortieBoard.operationCommand!)}
-                      >
-                        Operation Status
-                      </button>
-                    {/if}
-                    {#if parsedSortieBoard.deactivateCommand && parsedSortieBoard.activeState === "prepared"}
-                      <button
-                        type="button"
-                        class="sellbtn sm"
-                        onclick={() => sendTwice(parsedSortieBoard.deactivateCommand, sortieEndNames)}
-                      >
-                        {twice.armed(parsedSortieBoard.deactivateCommand, sortieEndNames) ? "Confirm Release" : "Release Roster"}
-                      </button>
-                    {/if}
-                    {#if parsedSortieBoard.endOperationCommand && parsedSortieBoard.activeState === "open_op"}
-                      <button
-                        type="button"
-                        class="sellbtn sm"
-                        onclick={() => sendTwice(parsedSortieBoard.endOperationCommand, sortieEndNames)}
-                      >
-                        {twice.armed(parsedSortieBoard.endOperationCommand, sortieEndNames) ? "Confirm End" : "End Operation"}
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedSortieBoard.slots.length > 0}
-                  <div class="action-cards" aria-label="sortie roster slots">
-                    {#each parsedSortieBoard.slots as s (s.slot)}
-                      {@const slotPhaseLow = (s.flightPhase ?? "").toLowerCase()}
-                      {@const canRecover = slotPhaseLow.includes("field") || slotPhaseLow.includes("launched")}
-                      {@const canCancel = slotPhaseLow.includes("pending")}
-                      <div class="action-card">
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill">Slot {s.slot}</span>
-                            <strong>Unit {s.unitId}</strong>
-                            {#if s.controllerId}
-                              <span class="muted">
-                                {s.controllerKind === "npc" ? "NPC" : s.controllerKind === "player" ? "Player" : "Crew"} {s.controllerId}
-                              </span>
-                            {/if}
-                            {#if s.flightPhase}
-                              <span class="pill-info">{s.flightPhase}</span>
-                            {/if}
-                          </div>
-                          <div class="sortie-slot-lights">
-                            {#if s.aboardOk !== null}
-                              <span class="light-chip" class:ok={s.aboardOk} class:bad={!s.aboardOk}>
-                                {s.aboardOk ? "✓ Aboard" : "✗ Not Aboard"}
-                              </span>
-                            {/if}
-                            {#if s.deployOk !== null}
-                              <span class="light-chip" class:ok={s.deployOk} class:bad={!s.deployOk}>
-                                {s.deployOk ? "✓ Deploy Auth" : "✗ Deploy Denied"}
-                              </span>
-                            {/if}
-                            {#if s.operateOk !== null}
-                              <span class="light-chip" class:ok={s.operateOk} class:bad={!s.operateOk}>
-                                {s.operateOk ? "✓ Crew Auth" : "✗ Crew Denied"}
-                              </span>
-                            {/if}
-                            {#if s.unitReady !== null}
-                              <span class="light-chip" class:ok={s.unitReady} class:bad={!s.unitReady}>
-                                {s.unitReady ? `✓ Unit ${s.unitCondition ?? "Ready"}` : `✗ Unit ${s.unitCondition ?? "Fault"}`}
-                              </span>
-                            {/if}
-                            {#if s.personnelStatus}
-                              <span class="light-chip" class:ok={s.personnelOk === true} class:bad={s.personnelOk === false}>
-                                {s.personnelStatus}
-                              </span>
-                            {/if}
-                          </div>
-                        </div>
-                        <div class="ac-btns">
-                          {#if s.historyRef}
-                            <button type="button" class="ghost sm" onclick={() => runQuery(`+sortie/history ${s.historyRef}`)}>
-                              History
-                            </button>
-                          {/if}
-                          {#if s.seatCommand && (s.controllerKind === "npc" || s.needsNpcSeat)}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              onclick={() => onCmd(s.seatCommand!)}
-                            >
-                              Seat NPC
-                            </button>
-                          {/if}
-                          {#if s.launchCommand && !canRecover}
-                            <button
-                              type="button"
-                              class="buybtn sm"
-                              onclick={() => onCmd(s.launchCommand!)}
-                            >
-                              Launch
-                            </button>
-                          {/if}
-                          {#if s.recoverCommand && canRecover}
-                            <button
-                              type="button"
-                              class="qbtn-gold"
-                              onclick={() => onCmd(s.recoverCommand!)}
-                            >
-                              Recover
-                            </button>
-                          {/if}
-                          {#if s.cancelLaunchCommand && canCancel}
-                            <button
-                              type="button"
-                              class="sellbtn sm"
-                              onclick={() => onCmd(s.cancelLaunchCommand!)}
-                            >
-                              Cancel Launch
-                            </button>
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedSortieBoard.drafts.length > 0}
-                  <div class="action-cards" aria-label="sortie plan drafts">
-                    {#each parsedSortieBoard.drafts as d (`${d.organizerId}:${d.draftId}`)}
-                      <div class="action-card">
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill">Draft #{d.draftId}</span>
-                            <strong>Revision {d.revision}</strong>
-                            <span class="muted">Organizer #{d.organizerId}</span>
-                          </div>
-                        </div>
-                        <div class="ac-btns">
-                          <button type="button" class="ghost sm" onclick={() => runQuery(d.inspectCommand)}>
-                            Inspect
-                          </button>
-                          <button type="button" class="ghost sm" onclick={() => runQuery(d.activeCommand)}>
-                            Active Roster
-                          </button>
-                          {#if d.own}
-                            {@const own = d.own}
-                            {@const discardNames = `discards your draft #${d.draftId}, revision ${d.revision}`}
-                            <button type="button" class="buybtn sm" onclick={() => sendTwice(own.activateMiningCommand)}>
-                              {twice.armed(own.activateMiningCommand) ? "Confirm Mining" : "Activate Mining"}
-                            </button>
-                            <button type="button" class="buybtn sm" onclick={() => sendTwice(own.activateCombatCommand)}>
-                              {twice.armed(own.activateCombatCommand) ? "Confirm Combat" : "Activate Combat"}
-                            </button>
-                            <button type="button" class="ghost sm" onclick={() => sendTwice(own.activateRecoveryCommand)}>
-                              {twice.armed(own.activateRecoveryCommand) ? "Confirm Recovery" : "Recovery"}
-                            </button>
-                            <button type="button" class="sellbtn sm" onclick={() => sendTwice(own.discardCommand, discardNames)}>
-                              {twice.armed(own.discardCommand, discardNames) ? "Confirm Discard" : "Discard"}
-                            </button>
-                          {:else}
-                            <span class="muted">Inspect a draft of your own to activate or discard it.</span>
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedSortieBoard.slots.length === 0}
-                  <p class="muted">No active sortie drafts or rosters loaded yet — click Refresh Plans.</p>
-                {/if}
-              </section>
-            {/if}
-
             <div class="tables">
               <section class="tcol">
                 <h3>Surveys &amp; Active Contracts</h3>
@@ -6714,16 +6309,6 @@
                     }}>Used Hulls</button
                   >
                   <button type="button" class="ghost sm" onclick={() => runQuery("+passage")}>Passage</button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => {
-                      sortieBoardOpen = true;
-                      runQuery("+sortie/plans");
-                    }}
-                  >
-                    Sortie Plans
-                  </button>
                   <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/condition")}>
                     Medical Status
                   </button>
@@ -7175,36 +6760,6 @@
                 type="button"
                 class="ghost sm"
                 onclick={() => {
-                  facilityWoOpen = true;
-                  runQuery(formatFacilityListCommand());
-                }}
-              >
-                Facilities
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => {
-                  facilityWoOpen = true;
-                  runQuery(formatWorkOrderListCommand());
-                }}
-              >
-                Work Orders
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => {
-                  extractionDeskOpen = true;
-                  runQuery(formatDepositListCommand());
-                }}
-              >
-                Ore Deposits
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => {
                   wreckLedgerOpen = true;
                   runQuery(formatShipMindStatusCommand());
                 }}
@@ -7224,13 +6779,9 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => {
-                  corridorAtlasOpen = true;
-                  const c = formatCorridorRulesCommand(corridorRouteDraft);
-                  if (c) runQuery(c);
-                }}
+                onclick={() => (corridorAtlasOpen = !corridorAtlasOpen)}
               >
-                Corridor Atlas &amp; Clock
+                Corridor Atlas &amp; Vendor Sale
               </button>
               <button
                 type="button"
@@ -7246,11 +6797,11 @@
                 type="button"
                 class="ghost sm"
                 onclick={() => {
-                  sortiePlanningOpen = true;
-                  runQuery(formatSortiePlansCommand());
+                  stationDeskOpen = true;
+                  runQuery(formatStationsListCommand());
                 }}
               >
-                Sortie Plans &amp; Stations
+                Stations
               </button>
               <button
                 type="button"
@@ -7268,14 +6819,13 @@
                 type="button"
                 class="ghost sm"
                 onclick={() => {
-                  recoveryContactsOpen = true;
-                  runQuery(formatRecoveryStatusCommand());
+                  contactsDeskOpen = true;
                   runQuery(formatContactsListCommand());
                   const envCmd = formatPropEnvelopesCommand(propEnvelopeSubjectDraft);
                   if (envCmd) runQuery(envCmd);
                 }}
               >
-                Loaners &amp; Contacts
+                Contacts
               </button>
               <button
                 type="button"
@@ -7707,10 +7257,10 @@
               </section>
             {/if}
 
-            {#if corridorAtlasOpen || parsedCorridorAtlas.hasData}
-              <section class="card-section bay-panel" aria-label="corridor hazard atlas vendor custody sale and world clock">
+            {#if corridorAtlasOpen || vendorCustodyOffer}
+              <section class="card-section bay-panel" aria-label="corridor atlas, world clock, rules packs and vendor sale">
                 <div class="card-section-head">
-                  <h3>Corridor Hazard Atlas, Vendor Custody Sale &amp; World Clock (@corridor · +market/sell · @tacsim)</h3>
+                  <h3>Corridor Atlas, World Clock, Rules Packs &amp; Vendor Sale (@corridor · @tacsim · +market/sell)</h3>
                   <div class="act-row">
                     <button
                       type="button"
@@ -7751,10 +7301,6 @@
                   </div>
                 </div>
 
-                {#if parsedCorridorAtlas.latestNotice}
-                  <div class="bay-alert muted">{parsedCorridorAtlas.latestNotice}</div>
-                {/if}
-
                 <div class="act-row" aria-label="corridor route selector">
                   <select class="mini-input" aria-label="shipped corridor preset" bind:value={corridorRouteDraft}>
                     {#each SHIPPED_CORRIDOR_PRESETS as preset (preset.id)}
@@ -7769,43 +7315,6 @@
                     bind:value={corridorRouteDraft}
                   />
                 </div>
-
-                {#if parsedCorridorAtlas.corridorId}
-                  <div class="bay-alert" class:warn-txt={parsedCorridorAtlas.interdictedVerdict === "interdicted"}>
-                    <strong>Corridor {parsedCorridorAtlas.corridorId}</strong>
-                    {#if parsedCorridorAtlas.fromPlaceId && parsedCorridorAtlas.toPlaceId}
-                      {" "}· #{parsedCorridorAtlas.fromPlaceId} &rarr; #{parsedCorridorAtlas.toPlaceId} ({parsedCorridorAtlas.legCount} leg(s))
-                    {/if}
-                    {#if parsedCorridorAtlas.controller}
-                      {" "}· Held by {parsedCorridorAtlas.controller}
-                    {/if}
-                    {#if parsedCorridorAtlas.interdictedVerdict === "interdicted"}
-                      {" "}· <strong>INTERDICTED</strong>
-                    {:else if parsedCorridorAtlas.interdictedVerdict === "clear"}
-                      {" "}· Clear (no interdicted legs)
-                    {/if}
-                    {#if parsedCorridorAtlas.directChordText}
-                      <div class="muted">{parsedCorridorAtlas.directChordText}</div>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedCorridorAtlas.legs.length > 0}
-                  <div class="treasury-sublist" aria-label="corridor legs">
-                    {#each parsedCorridorAtlas.legs as leg (leg.legNumber)}
-                      <div class="act-row">
-                        <span class:warn-txt={leg.raisesInterception || leg.domainStatus === "promotes"}>
-                          <strong>Leg {leg.legNumber}</strong>
-                          {#if leg.toPlaceId}{" "}&rarr; #{leg.toPlaceId}{/if}
-                          {#if leg.unladenSeconds !== null}{" "}({leg.unladenSeconds}s unladen){/if}
-                          {#if leg.hazard !== null}{" "}· Hazard {leg.hazard} / Interdict {leg.interdiction ?? 0}{/if}
-                          {#if leg.raisesInterception}{" "}· <strong>INTERCEPTION RISK</strong>{/if}
-                          {#if leg.domainNote}{" "}· {leg.domainNote}{/if}
-                        </span>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
 
                 <div class="act-row" aria-label="direct physical asset vendor custody sale">
                   <input
@@ -7834,40 +7343,25 @@
                   </button>
                 </div>
 
-                {#if parsedCorridorAtlas.vendorCustodyOffer}
+                {#if vendorCustodyOffer}
                   <div class="bay-alert" aria-label="escrowed vendor custody offer">
-                    <strong>Escrowed Vendor Contract #{parsedCorridorAtlas.vendorCustodyOffer.contractId}:</strong>
+                    <strong>Escrowed Vendor Contract #{vendorCustodyOffer.contractId}:</strong>
                     <button
                       type="button"
                       class="ghost sm"
-                      onclick={() => runQuery(parsedCorridorAtlas.vendorCustodyOffer!.showCommand)}
+                      onclick={() => runQuery(vendorCustodyOffer.showCommand)}
                     >
                       Inspect Contract
                     </button>
                     <button
                       type="button"
                       class="buybtn sm"
-                      onclick={() =>
-                        sendTwice(parsedCorridorAtlas.vendorCustodyOffer!.acceptCommand)}
+                      onclick={() => sendTwice(vendorCustodyOffer.acceptCommand)}
                     >
-                      {twice.armed(parsedCorridorAtlas.vendorCustodyOffer.acceptCommand)
-                        ? `Confirm Accept #${parsedCorridorAtlas.vendorCustodyOffer.contractId}`
-                        : `Accept #${parsedCorridorAtlas.vendorCustodyOffer.contractId}`}
+                      {twice.armed(vendorCustodyOffer.acceptCommand)
+                        ? `Confirm Accept #${vendorCustodyOffer.contractId}`
+                        : `Accept #${vendorCustodyOffer.contractId}`}
                     </button>
-                  </div>
-                {/if}
-
-                {#if parsedCorridorAtlas.worldTime.summaryText}
-                  <div class="bay-alert" aria-label="world time generation readout">
-                    <strong>World Time:</strong> {parsedCorridorAtlas.worldTime.summaryText}
-                    {#if parsedCorridorAtlas.worldTime.frozenText}
-                      {" "}· <strong class="warn">{parsedCorridorAtlas.worldTime.frozenText}</strong>
-                    {/if}
-                    {#if parsedCorridorAtlas.worldTime.policies.length > 0}
-                      <div class="muted">
-                        {parsedCorridorAtlas.worldTime.policies.map((p) => `${p.subsystem}: ${p.policy}`).join(" · ")}
-                      </div>
-                    {/if}
                   </div>
                 {/if}
 
@@ -7876,59 +7370,18 @@
                     type="text"
                     class="mini-input"
                     aria-label="rules pack id"
-                    placeholder="Pack id[@ver]"
+                    placeholder="Pack id[@ver], then the entry to go on from"
                     bind:value={rulesPackRefDraft}
                   />
                   <button
                     type="button"
                     class="ghost sm"
-                    disabled={!formatRulesPackShowCommand(rulesPackRefDraft)}
-                    onclick={() => {
-                      const c = formatRulesPackShowCommand(rulesPackRefDraft);
-                      if (c) runQuery(c);
-                    }}
+                    disabled={!rulesPackCmd}
+                    onclick={() => rulesPackCmd && runQuery(rulesPackCmd)}
                   >
                     Inspect Pack
                   </button>
-                  {#if parsedCorridorAtlas.packNextShowCommand}
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => runQuery(parsedCorridorAtlas.packNextShowCommand!)}
-                    >
-                      Next Pack Page
-                    </button>
-                  {/if}
                 </div>
-
-                {#if parsedCorridorAtlas.packs.length > 0}
-                  <div class="treasury-sublist" aria-label="loaded public rules packs">
-                    {#each parsedCorridorAtlas.packs as pk (pk.packRef)}
-                      <div class="act-row">
-                        <span><strong>{pk.packRef}</strong> [{pk.kind}] · {pk.entryCount} entries · {pk.digestShort}</span>
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          onclick={() => {
-                            rulesPackRefDraft = pk.packRef;
-                            runQuery(pk.showCommand);
-                          }}
-                        >
-                          Show
-                        </button>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedCorridorAtlas.packShowHeader}
-                  <div class="treasury-sublist" aria-label="inspected rules pack entries">
-                    <div class="muted"><strong>{parsedCorridorAtlas.packShowHeader}</strong> ({parsedCorridorAtlas.packEntries.length} shown)</div>
-                    {#each parsedCorridorAtlas.packEntries as ent, i (i)}
-                      <div class="muted">{ent}</div>
-                    {/each}
-                  </div>
-                {/if}
               </section>
             {/if}
 
@@ -8289,17 +7742,11 @@
               </section>
             {/if}
 
-            {#if sortiePlanningOpen || parsedSortiePlanning.hasData}
-              <section class="card-section bay-panel" aria-label="sortie planning consent fences workpoints operations and station control">
+            {#if stationDeskOpen || parsedStations.hasData}
+              <section class="card-section bay-panel" aria-label="station control">
                 <div class="card-section-head">
-                  <h3>Sortie Plans, Consent Fences, Operations &amp; Station Control (+sortie · +stations · @station)</h3>
+                  <h3>Station Control (+stations · @station)</h3>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatSortiePlansCommand())}>
-                      Plans
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatSortieInvitationsCommand())}>
-                      Invitations
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatStationsListCommand())}>
                       My Billets
                     </button>
@@ -8309,26 +7756,26 @@
                   </div>
                 </div>
 
-                {#if parsedSortiePlanning.latestNotice}
-                  <div class="bay-alert muted">{parsedSortiePlanning.latestNotice}</div>
+                {#if parsedStations.latestNotice}
+                  <div class="bay-alert muted">{parsedStations.latestNotice}</div>
                 {/if}
 
-                {#if parsedSortiePlanning.drivingStatusText}
+                {#if parsedStations.drivingStatusText}
                   <div class="bay-alert" aria-label="active driving station lease">
-                    <strong>Station Control:</strong> {parsedSortiePlanning.drivingStatusText}
-                    {#if parsedSortiePlanning.drivingUnit && parsedSortiePlanning.drivingStation}
+                    <strong>Station Control:</strong> {parsedStations.drivingStatusText}
+                    {#if parsedStations.drivingUnit && parsedStations.drivingStation}
                       <button
                         type="button"
                         class="sellbtn sm"
                         onclick={() =>
                           sendTwice(
                             formatStationReleaseCommand(
-                              parsedSortiePlanning.drivingUnit!,
-                              parsedSortiePlanning.drivingStation!,
+                              parsedStations.drivingUnit!,
+                              parsedStations.drivingStation!,
                             ),
                           )}
                       >
-                        {twice.armed(formatStationReleaseCommand( parsedSortiePlanning.drivingUnit, parsedSortiePlanning.drivingStation, ))
+                        {twice.armed(formatStationReleaseCommand( parsedStations.drivingUnit, parsedStations.drivingStation, ))
                           ? "Confirm Release Lease"
                           : "Release Lease"}
                       </button>
@@ -8337,8 +7784,8 @@
                         class="ghost sm"
                         onclick={() => {
                           const c = formatStationCancelCommand(
-                            parsedSortiePlanning.drivingUnit!,
-                            parsedSortiePlanning.drivingStation!,
+                            parsedStations.drivingUnit!,
+                            parsedStations.drivingStation!,
                           );
                           if (c) onCmd(c);
                         }}
@@ -8349,9 +7796,9 @@
                   </div>
                 {/if}
 
-                {#if parsedSortiePlanning.billets.length > 0}
+                {#if parsedStations.billets.length > 0}
                   <div class="treasury-sublist" aria-label="station billets">
-                    {#each parsedSortiePlanning.billets as b (`${b.unitLabel}:${b.station}`)}
+                    {#each parsedStations.billets as b (`${b.unitLabel}:${b.station}`)}
                       <div class="act-row">
                         <span>
                           <strong>{b.unitLabel}</strong> · <code>{b.station}</code> ({b.role})
@@ -8375,276 +7822,10 @@
                       </div>
                     {/each}
                   </div>
-                {:else if parsedSortiePlanning.billetsEmpty}
+                {:else if parsedStations.billetsEmpty}
                   <div class="muted">You hold no billets.</div>
                 {/if}
 
-                {#if parsedSortiePlanning.presets.length > 0}
-                  <div class="treasury-sublist" aria-label="saved sortie presets">
-                    {#each parsedSortiePlanning.presets as p (p.id)}
-                      <div class="act-row">
-                        <span><strong>Preset #{p.id}:</strong> {p.name} (rev {p.revision})</span>
-                        <button type="button" class="buybtn sm" onclick={() => onCmd(p.loadCommand)}>Load</button>
-                        <button
-                          type="button"
-                          class="sellbtn sm"
-                          onclick={() => sendTwice(p.dropCommand)}
-                        >
-                          {twice.armed(p.dropCommand) ? "Confirm Drop" : "Drop"}
-                        </button>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedSortiePlanning.drafts.length > 0}
-                  <div class="treasury-sublist" aria-label="sortie plan drafts and invitations">
-                    {#each parsedSortiePlanning.drafts as d (`${d.organizerId}:${d.id}`)}
-                      <div class="act-row">
-                        <span><strong>Draft #{d.id}</strong> (rev {d.revision}, org #{d.organizerId})</span>
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          onclick={() => {
-                            // The desk's commands act on the player's own drafts, by number. The
-                            // reply names the draft again only when it is one of theirs.
-                            sortieDraftRevDraft = "";
-                            runQuery(d.planCommand);
-                          }}
-                        >
-                          Inspect Plan
-                        </button>
-                        <button type="button" class="ghost sm" onclick={() => runQuery(d.activeCommand)}>
-                          Active Roster
-                        </button>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedSortiePlanning.consentFences.acceptCommand || parsedSortiePlanning.consentFences.readyCommand}
-                  <div class="bay-alert" aria-label="signed sortie consent actions">
-                    <strong>
-                      Assignment Consent{parsedSortiePlanning.consentDraft
-                        ? ` for draft #${parsedSortiePlanning.consentDraft.id} of organizer #${parsedSortiePlanning.consentDraft.organizerId}, revision ${parsedSortiePlanning.consentDraft.revision}`
-                        : ""}:
-                    </strong>
-                    {#if parsedSortiePlanning.consentFences.acceptCommand}
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() => onCmd(parsedSortiePlanning.consentFences.acceptCommand!)}
-                      >
-                        Accept Assignment
-                      </button>
-                    {/if}
-                    {#if parsedSortiePlanning.consentFences.readyCommand}
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() => onCmd(parsedSortiePlanning.consentFences.readyCommand!)}
-                      >
-                        Mark Ready
-                      </button>
-                    {/if}
-                    {#if parsedSortiePlanning.consentFences.declineCommand}
-                      <button
-                        type="button"
-                        class="sellbtn sm"
-                        onclick={() =>
-                          sendTwice(parsedSortiePlanning.consentFences.declineCommand)}
-                      >
-                        {twice.armed(parsedSortiePlanning.consentFences.declineCommand) ? "Confirm Decline" : "Decline"}
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedSortiePlanning.workPointText}
-                  <div class="muted"><strong>Work Point:</strong> {parsedSortiePlanning.workPointText}</div>
-                {/if}
-
-                <div class="act-row" aria-label="draft workpoint preset and activation controls">
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Draft:Rev (e.g. 1:2)"
-                    bind:value={sortieDraftRevDraft}
-                  />
-                  <input type="number" min="0" max="511" class="mini-input" placeholder="X" bind:value={sortieWpXDraft} />
-                  <input type="number" min="0" max="511" class="mini-input" placeholder="Y" bind:value={sortieWpYDraft} />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatSortieWorkpointCommand(effectiveSortieDraftRev, sortieWpXDraft, sortieWpYDraft, false)}
-                    onclick={() => {
-                      const c = formatSortieWorkpointCommand(effectiveSortieDraftRev, sortieWpXDraft, sortieWpYDraft, false);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Set Work Point
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatSortieWorkpointCommand(effectiveSortieDraftRev, null, null, true)}
-                    onclick={() => {
-                      const c = formatSortieWorkpointCommand(effectiveSortieDraftRev, null, null, true);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Clear WP
-                  </button>
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Preset name"
-                    bind:value={sortiePresetNameDraft}
-                  />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatSortieSavePresetCommand(effectiveSortieDraftRev, sortiePresetNameDraft)}
-                    onclick={() => {
-                      const c = formatSortieSavePresetCommand(effectiveSortieDraftRev, sortiePresetNameDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Save Preset
-                  </button>
-                  <select class="mini-input" aria-label="sortie activation duty" bind:value={sortieDutyDraft}>
-                    <option value="mining">mining</option>
-                    <option value="combat">combat</option>
-                    <option value="recovery">recovery</option>
-                  </select>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatSortieActivateCommand(effectiveSortieDraftRev, sortieDutyDraft)}
-                    onclick={() =>
-                      sendTwice(formatSortieActivateCommand(effectiveSortieDraftRev, sortieDutyDraft))}
-                  >
-                    {twice.armed(formatSortieActivateCommand(effectiveSortieDraftRev, sortieDutyDraft))
-                      ? "Confirm Activate"
-                      : "Activate"}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    disabled={!formatSortieDiscardDraftCommand(effectiveSortieDraftRev)}
-                    onclick={() =>
-                      sendTwice(formatSortieDiscardDraftCommand(effectiveSortieDraftRev))}
-                  >
-                    {twice.armed(formatSortieDiscardDraftCommand(effectiveSortieDraftRev)) ? "Confirm Discard" : "Discard Draft"}
-                  </button>
-                </div>
-
-                {#if parsedSortiePlanning.activeRoster}
-                  <div class="bay-alert" aria-label="active detachment roster">
-                    <div>
-                      <strong>{parsedSortiePlanning.activeRoster.status} Detachment:</strong> Draft #{parsedSortiePlanning.activeRoster.draftId} · Act rev {parsedSortiePlanning.activeRoster.activationRev} · Duty {parsedSortiePlanning.activeRoster.duty}
-                    </div>
-                    {#each parsedSortiePlanning.activeRoster.slots as sl (sl.slot)}
-                      <div class="act-row">
-                        <span>Slot {sl.slot}: Unit #{sl.unitId} ({sl.controllerLabel})</span>
-                        {#if sl.seatCommand}
-                          <button type="button" class="ghost sm" onclick={() => onCmd(sl.seatCommand!)}>
-                            Seat NPC
-                          </button>
-                        {/if}
-                      </div>
-                    {/each}
-                    <div class="act-row">
-                      {#if parsedSortiePlanning.activeRoster.preflightCommand}
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          onclick={() => runQuery(parsedSortiePlanning.activeRoster!.preflightCommand!)}
-                        >
-                          Preflight
-                        </button>
-                      {/if}
-                      {#if parsedSortiePlanning.activeRoster.deactivateCommand}
-                        <button
-                          type="button"
-                          class="sellbtn sm"
-                          onclick={() =>
-                            sendTwice(parsedSortiePlanning.activeRoster!.deactivateCommand)}
-                        >
-                          {twice.armed(parsedSortiePlanning.activeRoster.deactivateCommand) ? "Confirm Deactivate" : "Deactivate"}
-                        </button>
-                      {/if}
-                    </div>
-                  </div>
-                {/if}
-
-                <div class="act-row" aria-label="live sortie operation launch recovery and end controls">
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Op draft:actRev"
-                    bind:value={sortieOpRefDraft}
-                  />
-                  <select class="mini-input" aria-label="operation slot" bind:value={sortieOpSlotDraft}>
-                    <option value={1}>Slot 1</option>
-                    <option value={2}>Slot 2</option>
-                    <option value={3}>Slot 3</option>
-                    <option value={4}>Slot 4</option>
-                    <option value={5}>Slot 5</option>
-                    <option value={6}>Slot 6</option>
-                  </select>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatSortieOperationCommand(effectiveSortieOpRef, "operation")}
-                    onclick={() => {
-                      const c = formatSortieOperationCommand(effectiveSortieOpRef, "operation");
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Op Status
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatSortieOperationCommand(effectiveSortieOpRef, "command-grants")}
-                    onclick={() => {
-                      const c = formatSortieOperationCommand(effectiveSortieOpRef, "command-grants");
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Cmd Grants
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatSortieSlotActionCommand(effectiveSortieOpRef, "launch", "all")}
-                    onclick={() =>
-                      sendTwice(formatSortieSlotActionCommand(effectiveSortieOpRef, "launch", "all"))}
-                  >
-                    {twice.armed(formatSortieSlotActionCommand(effectiveSortieOpRef, "launch", "all")) ? "Confirm Launch All" : "Launch All"}
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatSortieSlotActionCommand(effectiveSortieOpRef, "recover", sortieOpSlotDraft)}
-                    onclick={() =>
-                      sendTwice(formatSortieSlotActionCommand(effectiveSortieOpRef, "recover", sortieOpSlotDraft))}
-                  >
-                    {twice.armed(formatSortieSlotActionCommand(effectiveSortieOpRef, "recover", sortieOpSlotDraft))
-                      ? `Confirm Recover Slot ${sortieOpSlotDraft}`
-                      : `Recover Slot ${sortieOpSlotDraft}`}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    disabled={!formatSortieOperationCommand(effectiveSortieOpRef, "end")}
-                    onclick={() =>
-                      sendTwice(formatSortieOperationCommand(effectiveSortieOpRef, "end"))}
-                  >
-                    {twice.armed(formatSortieOperationCommand(effectiveSortieOpRef, "end")) ? "Confirm End Op" : "End Op"}
-                  </button>
-                </div>
               </section>
             {/if}
 
@@ -9185,7 +8366,6 @@
                     <button
                       type="button"
                       class="qchip"
-                      class:on={parsedJourneyWorkshop.doctrinePage?.preset === preset}
                       onclick={() => runQuery(formatMindDoctrineCommand(preset))}
                     >
                       {preset}
@@ -9193,45 +8373,14 @@
                   {/each}
                 </div>
 
-                {#if parsedJourneyWorkshop.doctrinePage}
-                  {@const dp = parsedJourneyWorkshop.doctrinePage}
-                  <div class="order-card" aria-label="doctrine teaching page">
-                    <div class="order-card-head">
-                      <strong>Standard Doctrine / {dp.preset}</strong>
-                    </div>
-                    {#if dp.summary}
-                      <div>{dp.summary}</div>
-                    {/if}
-                    {#each dp.cardLines as cline, cIdx (`dl-${cIdx}`)}
-                      <div class="muted">{cline}</div>
-                    {/each}
-                  </div>
-                {:else if parsedJourneyWorkshop.doctrineLessons.length > 0}
-                  <div class="order-cards" aria-label="doctrine library index">
-                    {#each parsedJourneyWorkshop.doctrineLessons as dl (dl.preset)}
-                      <div class="order-card">
-                        <div class="order-card-head">
-                          <strong>{dl.preset}</strong>
-                          <span class="muted">{dl.summary}</span>
-                          <button type="button" class="ghost sm" onclick={() => runQuery(dl.readCommand)}>
-                            Read Card
-                          </button>
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
               </section>
             {/if}
 
-            {#if recoveryContactsOpen || (parsedRecoveryContacts.hasData && !hiddenLines.has(app.tacsim.recoveryAndContactsLines))}
-              <section class="card-section bay-panel" aria-label="loss recovery loaners and sensor contacts desk">
+            {#if contactsDeskOpen || (parsedContacts.hasData && !hiddenLines.has(app.tacsim.contactsAndTrafficLines))}
+              <section class="card-section bay-panel" aria-label="sensor contacts desk">
                 <div class="card-section-head">
-                  <h3>Loss Recovery Loaners &amp; Sensor Contacts (@recovery · +contacts · @prop/envelopes)</h3>
+                  <h3>Sensor Contact Ledger &amp; Intel Propagation (+contacts · +order/report · @prop/envelopes)</h3>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatRecoveryStatusCommand())}>
-                      Recovery Status
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatContactsListCommand())}>
                       Scan Contacts
                     </button>
@@ -9246,112 +8395,14 @@
                     >
                       Traffic Envelopes
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => { recoveryContactsOpen = false; hideLines(app.tacsim.recoveryAndContactsLines); }}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={() => { contactsDeskOpen = false; hideLines(app.tacsim.contactsAndTrafficLines); }}>Hide</button>
                   </div>
                 </div>
 
-                {#if parsedRecoveryContacts.latestNotice}
-                  <div class="bay-alert muted">{parsedRecoveryContacts.latestNotice}</div>
+                {#if parsedContacts.latestNotice}
+                  <div class="bay-alert muted">{parsedContacts.latestNotice}</div>
                 {/if}
 
-                {#if parsedRecoveryContacts.waitingCount !== null}
-                  <div class="bay-alert muted">
-                    <strong>Recovery Pool:</strong> {parsedRecoveryContacts.waitingCount} waiting ·{" "}
-                    {parsedRecoveryContacts.loanersOut ?? 0} loaners out
-                    {#if parsedRecoveryContacts.applicationTier}
-                      {" "}· App: <strong>{parsedRecoveryContacts.applicationTier}</strong> (
-                      {parsedRecoveryContacts.queuePosition !== null
-                        ? `#${parsedRecoveryContacts.queuePosition} in queue`
-                        : parsedRecoveryContacts.applicationState})
-                    {:else if parsedRecoveryContacts.applicationState === "none"}
-                      {" "}· No active application
-                    {/if}
-                    {#if parsedRecoveryContacts.cooldownUntilIc}
-                      {" "}· Cooldown to IC {parsedRecoveryContacts.cooldownUntilIc}
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedRecoveryContacts.lossCovered}
-                  <div class="bay-alert muted">
-                    <strong>Approved-Operation Coverage:</strong> Insured loss recorded — cooldown waived.
-                  </div>
-                {/if}
-                {#if parsedRecoveryContacts.coverVoided}
-                  <div class="bay-alert warn">
-                    <strong>Tycho Cover Voided:</strong> Permanent relay-destruction sanction active; no cooldown waiver.
-                  </div>
-                {/if}
-                {#if parsedRecoveryContacts.eligibilityText}
-                  <div class="bay-alert" class:warn={parsedRecoveryContacts.eligible === false}>
-                    {parsedRecoveryContacts.eligibilityText}
-                  </div>
-                {/if}
-
-                {#if parsedRecoveryContacts.activeLoaner}
-                  {@const ln = parsedRecoveryContacts.activeLoaner}
-                  <div class="order-card" aria-label="active recovery loaner">
-                    <div class="order-card-head">
-                      <strong>Loaner #{ln.loanerId}</strong>
-                      <span class="badge">Tier `{ln.tier}`</span>
-                      <span class="muted">Contract #{ln.contractId}</span>
-                      <button type="button" class="ghost sm" onclick={() => runQuery(ln.contractShowCommand)}>
-                        Inspect Lease
-                      </button>
-                      <button
-                        type="button"
-                        class="sellbtn sm"
-                        onclick={() => sendTwice(ln.returnCommand)}
-                      >
-                        {twice.armed(ln.returnCommand) ? "Confirm Return Loaner" : "Return Loaner"}
-                      </button>
-                    </div>
-                  </div>
-                {/if}
-
-                <div class="act-row" aria-label="recovery application controls">
-                  {#if parsedRecoveryContacts.tiers.length > 0}
-                    <span class="muted">Tiers:</span>
-                    {#each parsedRecoveryContacts.tiers as tier (`rtier-${tier}`)}
-                      <button
-                        type="button"
-                        class="qchip"
-                        class:on={effectiveRecoveryTier === tier}
-                        onclick={() => (recoveryTierDraft = tier)}
-                      >
-                        {tier}
-                      </button>
-                    {/each}
-                  {/if}
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Recovery tier (opt)"
-                    bind:value={recoveryTierDraft}
-                  />
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    onclick={() =>
-                      sendTwice(formatRecoveryApplyCommand(effectiveRecoveryTier))}
-                  >
-                    {twice.armed(formatRecoveryApplyCommand(effectiveRecoveryTier))
-                      ? `Confirm Apply${effectiveRecoveryTier ? ` (${effectiveRecoveryTier})` : ""}`
-                      : `Apply Loaner${effectiveRecoveryTier ? ` (${effectiveRecoveryTier})` : ""}`}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    onclick={() =>
-                      sendTwice(formatRecoveryReturnCommand())}
-                  >
-                    {twice.armed(formatRecoveryReturnCommand()) ? "Confirm Return Loaner" : "Return Loaner"}
-                  </button>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.6rem;">
-                  <h4>Sensor Contact Ledger &amp; Intel Propagation (+contacts · +order/report · @prop/envelopes)</h4>
-                </div>
                 <div class="act-row" aria-label="sensor contact report controls">
                   <input
                     type="text"
@@ -9393,9 +8444,9 @@
                   />
                 </div>
 
-                {#if parsedRecoveryContacts.contacts.length > 0}
+                {#if parsedContacts.contacts.length > 0}
                   <div class="order-cards" aria-label="sensor contact rows">
-                    {#each parsedRecoveryContacts.contacts as c (`ct-${c.id}`)}
+                    {#each parsedContacts.contacts as c (`ct-${c.id}`)}
                       <div class="order-card">
                         <div class="order-card-head">
                           <strong>{c.id}</strong>
@@ -9429,13 +8480,13 @@
                       </div>
                     {/each}
                   </div>
-                {:else if parsedRecoveryContacts.contactsEmpty}
+                {:else if parsedContacts.contactsEmpty}
                   <p class="muted">You hold no sensor contacts on this platform.</p>
                 {/if}
 
-                {#if parsedRecoveryContacts.envelopes.length > 0}
+                {#if parsedContacts.envelopes.length > 0}
                   <div class="order-cards" aria-label="propagation traffic envelopes">
-                    {#each parsedRecoveryContacts.envelopes as env (`env-${env.id}`)}
+                    {#each parsedContacts.envelopes as env (`env-${env.id}`)}
                       <div class="order-card">
                         <div class="order-card-head">
                           <strong>Envelope #{env.id}</strong>
@@ -9455,11 +8506,11 @@
                         {/if}
                       </div>
                     {/each}
-                    {#if parsedRecoveryContacts.olderEnvelopesHidden > 0}
-                      <p class="muted">{parsedRecoveryContacts.olderEnvelopesHidden} older record(s) not shown.</p>
+                    {#if parsedContacts.olderEnvelopesHidden > 0}
+                      <p class="muted">{parsedContacts.olderEnvelopesHidden} older record(s) not shown.</p>
                     {/if}
                   </div>
-                {:else if parsedRecoveryContacts.envelopesEmpty}
+                {:else if parsedContacts.envelopesEmpty}
                   <p class="muted">No propagation traffic envelopes visible for that subject.</p>
                 {/if}
               </section>
@@ -10243,20 +9294,7 @@
                           {#if ore.stowedTonnes > 0}
                             {" "}· <strong>{ore.stowedTonnes}t stowed ({formatMinorCreditsCompact(ore.stowedRawValueMinor)})</strong>
                           {/if}
-                          {#if ore.matchingDepositCount > 0}
-                            {" "}· {ore.matchingDepositCount} deposit(s){#if ore.topDepositGradeBand} ({ore.topDepositGradeBand}){/if}
-                          {/if}
                         </span>
-                        {#if ore.surveyCommand}
-                          <button type="button" class="ghost sm" onclick={() => runQuery(ore.surveyCommand!)}>
-                            Survey
-                          </button>
-                        {/if}
-                        {#if ore.cycleCommand}
-                          <button type="button" class="buybtn sm" onclick={() => onCmd(ore.cycleCommand!)}>
-                            Extract Cycle
-                          </button>
-                        {/if}
                         {#if ore.worksQuoteCommand}
                           <button type="button" class="ghost sm" onclick={() => runQuery(ore.worksQuoteCommand!)}>
                             Quote Smelt
@@ -10703,62 +9741,6 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Private Facility Slot Router &amp; Work-Order Desk</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityRouter.refreshFacilitiesCommand)}>
-                      List Facilities
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityRouter.refreshWorkOrdersCommand)}>
-                      List Orders
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="facility slot router and work order advisor">
-                  <div class="order-card-head">
-                    <strong>Facilities ({liveFacilityRouter.facilityCount})</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveFacilityRouter.availableSlots > 0 ? "ok" : liveFacilityRouter.facilityCount > 0 ? "warn" : "neutral"}
-                    >
-                      {liveFacilityRouter.availableSlots}/{liveFacilityRouter.totalSlots} Open Slots ({liveFacilityRouter.saturationPct}% Busy)
-                    </span>
-                    <span class="muted">
-                      Active WOs: {liveFacilityRouter.activeWorkOrderCount} (To deliver {liveFacilityRouter.readyWorkOrderCount} · Draft {liveFacilityRouter.draftWorkOrderCount} · Halted {liveFacilityRouter.interruptedWorkOrderCount})
-                    </span>
-                    {#if liveFacilityRouter.priorityActionCommand && liveFacilityRouter.priorityActionLabel}
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() =>
-                          sendPriority(liveFacilityRouter.priorityActionCommand, liveFacilityRouter.priorityRequiresConfirm)}
-                      >
-                        {liveFacilityRouter.priorityRequiresConfirm && twice.armed(liveFacilityRouter.priorityActionCommand)
-                          ? `Confirm ${liveFacilityRouter.priorityActionLabel}`
-                          : liveFacilityRouter.priorityActionLabel}
-                      </button>
-                    {/if}
-                  </div>
-                  {#if liveFacilityRouter.rankedFacilities.length > 0}
-                    <div class="order-cards" style="margin-top: 0.35rem;">
-                      {#each liveFacilityRouter.rankedFacilities as fac (`facrt-${fac.id}`)}
-                        <div class="act-row muted">
-                          <strong>Facility #{fac.id}</strong>: {fac.availableSlots}/{fac.maxSlots} open
-                          {#if fac.marginPermille !== null}
-                            <span>· Margin {fac.marginPermille}‰</span>
-                          {/if}
-                          {#if fac.customersText}
-                            <span>· {fac.customersText}</span>
-                          {/if}
-                          <button type="button" class="ghost sm" onclick={() => runQuery(fac.showCommand)}>
-                            Inspect
-                          </button>
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Salvage Claims &amp; Restored Hull Deal Advisor</h4>
                   <div class="act-row">
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSalvageAdvisor.refreshClaimsCommand)}>
@@ -11115,9 +10097,6 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Prospector Rig Hopper &amp; Carrier Fill Cycle Planner</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningRigCycles.refreshDepositsCommand)}>
-                      Deposits
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningRigCycles.refreshClaimsCommand)}>
                       Claims
                     </button>
@@ -11155,16 +10134,6 @@
                     {#each liveMiningRigCycles.ores as ore (`rigore-${ore.oreGood}`)}
                       <div class="act-row muted">
                         <strong>{ore.label}</strong>: {ore.rigHopperTonnes}t/trip ({ore.hopperConstraintLabel}) · {formatMinorCreditsCompact(ore.rigTripRevenueMinor)}/trip · {ore.tripsToFillCarrier} trips to fill ({formatMinorCreditsCompact(ore.carrierFillRevenueMinor)})
-                        {#if ore.surveyCommand}
-                          <button type="button" class="ghost sm" onclick={() => runQuery(ore.surveyCommand!)}>
-                            Survey
-                          </button>
-                        {/if}
-                        {#if ore.cycleCommand}
-                          <button type="button" class="buybtn sm" onclick={() => runQuery(ore.cycleCommand!)}>
-                            Cycle
-                          </button>
-                        {/if}
                       </div>
                     {/each}
                   </div>
@@ -11222,15 +10191,6 @@
                         onclick={() => sendTwice(liveFleetBayReadiness.unsealMindConfirmCommand)}
                       >
                         {twice.armed(liveFleetBayReadiness.unsealMindConfirmCommand) ? "Confirm Unseal Mind" : "Unseal Mind"}
-                      </button>
-                    {/if}
-                    {#if liveFleetBayReadiness.returnLoanerCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveFleetBayReadiness.returnLoanerCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveFleetBayReadiness.returnLoanerCommand)}
-                      >
-                        {twice.armed(liveFleetBayReadiness.returnLoanerCommand) ? "Confirm Return Loaner" : "Return Loaner"}
                       </button>
                     {/if}
                   </div>
@@ -11402,12 +10362,12 @@
                     </button>
                   </div>
                 </div>
-                <div class="order-card" aria-label="active contract portfolio and escort risk advisor">
+                <div class="order-card" aria-label="active contract portfolio">
                   <div class="order-card-head">
                     <strong>Active Commitments ({liveContractPortfolioAdvisor.totalActiveCount})</strong>
                     <span
                       class="badge"
-                      data-tone={liveContractPortfolioAdvisor.unescortedHaulRisk ? "warn" : liveContractPortfolioAdvisor.totalActiveCount > 0 ? "ok" : "neutral"}
+                      data-tone={liveContractPortfolioAdvisor.totalActiveCount > 0 ? "ok" : "neutral"}
                     >
                       {liveContractPortfolioAdvisor.statusLabel}
                     </span>
@@ -11420,11 +10380,6 @@
                     {#if liveContractPortfolioAdvisor.priorityContractCommand && liveContractPortfolioAdvisor.priorityContractLabel}
                       <button type="button" class="buybtn sm" onclick={() => runQuery(liveContractPortfolioAdvisor.priorityContractCommand!)}>
                         {liveContractPortfolioAdvisor.priorityContractLabel}
-                      </button>
-                    {/if}
-                    {#if liveContractPortfolioAdvisor.inspectCorridorRulesCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.inspectCorridorRulesCommand!)}>
-                        Corridor Rules
                       </button>
                     {/if}
                   </div>
@@ -12102,12 +11057,6 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Relay Entanglement Manufacturing Chain</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayManufacturing.listFacilitiesCommand)}>
-                      Facilities
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayManufacturing.listWorkOrdersCommand)}>
-                      Work Orders
-                    </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayManufacturing.relayBlankDepthCommand)}>
                       Blank Depth
                     </button>
@@ -12389,12 +11338,6 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Facility Ownership Upkeep &amp; Mothball Reserve</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityUpkeepOwnership.listFacilitiesCommand)}>
-                      Facilities
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityUpkeepOwnership.listWorkOrdersCommand)}>
-                      Work Orders
-                    </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveFacilityUpkeepOwnership.listAccountsCommand)}>
                       Accounts
                     </button>
@@ -12590,9 +11533,6 @@
                   <div class="act-row">
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSortieCrewSupport.checkCrewCommand)}>
                       Crew Terms
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSortieCrewSupport.checkPlansCommand)}>
-                      Sortie Plans
                     </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveSortieCrewSupport.checkTvCommand)}>
                       Rig Status
@@ -13205,9 +12145,6 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveSlackLineCrew.checkSortieCrewCommand)}>
                       Crew Offers
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSlackLineCrew.checkSortiePlansCommand)}>
-                      Sortie Plans
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSlackLineCrew.checkTvCommand)}>
                       Rig Fleet
                     </button>
@@ -13418,371 +12355,6 @@
               </section>
             {/if}
 
-            {#if extractionDeskOpen || (parsedExtractionDesk.hasData && !hiddenLines.has(app.tacsim.extractionDeskLines))}
-              <section class="card-section bay-panel" aria-label="ore deposits claims extraction and license desk">
-                <div class="card-section-head">
-                  <h3>Ore Deposits, Claim Tenure &amp; Extraction (@deposit / @claim / @extract)</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatDepositListCommand(depPlaceDraft))}>
-                      List Deposits
-                    </button>
-                    {#if parsedExtractionDesk.depositsNextAfter}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => runQuery(formatDepositListCommand(depPlaceDraft, parsedExtractionDesk.depositsNextAfter))}
-                      >
-                        More Deposits
-                      </button>
-                    {/if}
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatLicenseShowCommand())}>
-                      License Standing
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => { extractionDeskOpen = false; hideLines(app.tacsim.extractionDeskLines); }}>Hide</button>
-                  </div>
-                </div>
-
-                {#if parsedExtractionDesk.licenseStatus}
-                  <div class="bay-alert muted"><strong>License:</strong> {parsedExtractionDesk.licenseStatus}</div>
-                {/if}
-                {#if parsedExtractionDesk.latestNotice && parsedExtractionDesk.latestNotice !== parsedExtractionDesk.licenseStatus}
-                  <div class="bay-alert muted">{parsedExtractionDesk.latestNotice}</div>
-                {/if}
-
-                <div class="act-row" aria-label="deposit survey and extraction controls">
-                  <input type="text" class="mini-input" placeholder="Place # (opt)" bind:value={depPlaceDraft} />
-                  <input type="text" class="mini-input" placeholder="deposit#<16hex>" bind:value={depIdDraft} />
-                  <input type="text" class="mini-input" placeholder="Endpoint Vault #" bind:value={extractEndpointDraft} />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={formatDepositShowCommand(depIdDraft) === null}
-                    onclick={() => {
-                      const c = formatDepositShowCommand(depIdDraft);
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Inspect Body
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={formatDepositSurveyCommand(depIdDraft) === null}
-                    onclick={() => {
-                      const c = formatDepositSurveyCommand(depIdDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Survey Body
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={extractStartPreviewCmd === null}
-                    title={extractStartPreviewCmd ?? "Enter deposit#<16hex> and endpoint vault #"}
-                    onclick={() => extractStartPreviewCmd && onCmd(extractStartPreviewCmd)}
-                  >
-                    Start Extract
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={formatExtractCycleCommand(depIdDraft) === null}
-                    onclick={() => {
-                      const c = formatExtractCycleCommand(depIdDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Cycle
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    disabled={formatExtractStopCommand(depIdDraft) === null}
-                    onclick={() => {
-                      const c = formatExtractStopCommand(depIdDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Stop
-                  </button>
-                </div>
-
-                {#if parsedExtractionDesk.deposits.length > 0}
-                  <div class="treasury-sublist" aria-label="surveyed ore deposits">
-                    {#each parsedExtractionDesk.deposits as d (d.id)}
-                      <div class="act-row">
-                        <span>
-                          <strong>{d.id}</strong> · {d.commodity}{#if d.placeId}{" "}@ #{d.placeId}{/if}
-                          {#if d.gradeBand || d.reserveBand}{" "}· Grade {d.gradeBand ?? "?"} / Reserve {d.reserveBand ?? "?"}{/if}
-                        </span>
-                        <button type="button" class="ghost sm" onclick={() => (depIdDraft = d.id)}>Select</button>
-                        <button type="button" class="ghost sm" onclick={() => runQuery(d.showCommand)}>Inspect</button>
-                        <button type="button" class="buybtn sm" onclick={() => onCmd(d.surveyCommand)}>Survey</button>
-                        <button type="button" class="ghost sm" onclick={() => onCmd(d.cycleCommand)}>Cycle</button>
-                        <button type="button" class="sellbtn sm" onclick={() => onCmd(d.stopCommand)}>Stop</button>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <div class="act-row" aria-label="industry claim tenure and collateral controls">
-                  <input type="text" class="mini-input" placeholder="claim#<16hex>" bind:value={indClaimIdDraft} />
-                  <input type="text" class="mini-input" placeholder="Issuer (org:N/sys:...)" bind:value={indClaimIssuerDraft} />
-                  <input type="text" class="mini-input" placeholder="Holder/To (obj:N/org:N)" bind:value={indClaimPrincipalDraft} />
-                  <input type="text" class="mini-input" placeholder="Contract #" bind:value={indClaimContractDraft} />
-                  <select class="mini-input" aria-label="claim exclusivity" bind:value={indClaimExclDraft}>
-                    <option value="exclusive">Exclusive</option>
-                    <option value="shared">Shared</option>
-                  </select>
-                  <select class="mini-input" aria-label="claim transferability" bind:value={indClaimTransDraft}>
-                    <option value="transferable">Transferable</option>
-                    <option value="bound">Bound</option>
-                  </select>
-                  <select class="mini-input" aria-label="claim enforcement action" bind:value={indClaimEnforceDraft}>
-                    <option value="contest">Contest</option>
-                    <option value="release">Release</option>
-                    <option value="suspend">Suspend</option>
-                    <option value="seize">Seize</option>
-                  </select>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={formatIndustryClaimShowCommand(indClaimIdDraft) === null}
-                    onclick={() => {
-                      const c = formatIndustryClaimShowCommand(indClaimIdDraft);
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Show Claim
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    class:armed={twice.armed(indClaimFilePreviewCmd)}
-                    disabled={indClaimFilePreviewCmd === null}
-                    title={indClaimFilePreviewCmd ?? "Enter Deposit/Place, Issuer, and Holder"}
-                    onclick={() => sendTwice(indClaimFilePreviewCmd)}
-                  >
-                    {twice.armed(indClaimFilePreviewCmd) ? "Confirm File" : "File Claim"}
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    class:armed={twice.armed(indClaimTransferPreviewCmd)}
-                    disabled={indClaimTransferPreviewCmd === null}
-                    title={indClaimTransferPreviewCmd ?? "Enter claim#<16hex> and recipient principal (obj:N/org:N)"}
-                    onclick={() => sendTwice(indClaimTransferPreviewCmd)}
-                  >
-                    {twice.armed(indClaimTransferPreviewCmd) ? "Confirm Transfer" : "Transfer Claim"}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    class:armed={twice.armed(indClaimPledgePreviewCmd)}
-                    disabled={indClaimPledgePreviewCmd === null}
-                    title={indClaimPledgePreviewCmd ?? "Enter claim#<16hex> and contract #"}
-                    onclick={() => sendTwice(indClaimPledgePreviewCmd)}
-                  >
-                    {twice.armed(indClaimPledgePreviewCmd) ? "Confirm Pledge" : "Pledge Collateral"}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    class:armed={twice.armed(indClaimEnforcePreviewCmd)}
-                    disabled={indClaimEnforcePreviewCmd === null}
-                    title={indClaimEnforcePreviewCmd ?? "Enter claim#<16hex>"}
-                    onclick={() => sendTwice(indClaimEnforcePreviewCmd)}
-                  >
-                    {twice.armed(indClaimEnforcePreviewCmd) ? `Confirm ${indClaimEnforceDraft}` : `Apply ${indClaimEnforceDraft}`}
-                  </button>
-                </div>
-
-                {#if parsedExtractionDesk.claims.length > 0}
-                  <div class="treasury-sublist" aria-label="inspected ore claims">
-                    {#each parsedExtractionDesk.claims as cl (cl.id)}
-                      <div class="act-row">
-                        <span>
-                          <strong>{cl.id}</strong> · {cl.subject} · issuer {cl.issuer} · holder {cl.holder} · prio {cl.priority} · [{cl.contestState}]
-                          {#if cl.isPledged}{" "}<strong>[PLEDGED]</strong>{/if}
-                        </span>
-                        <button type="button" class="ghost sm" onclick={() => (indClaimIdDraft = cl.id)}>Select</button>
-                        <button type="button" class="ghost sm" onclick={() => runQuery(cl.showCommand)}>Refresh</button>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-              </section>
-            {/if}
-
-            {#if facilityWoOpen || (parsedFacilityWorkOrders.hasData && !hiddenLines.has(app.tacsim.facilityWorkOrderLines))}
-              <section class="card-section bay-panel" aria-label="industrial facilities and custom work orders">
-                <div class="card-section-head">
-                  <h3>Facilities &amp; Work-Order Workbench (@facility / @wo)</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatFacilityListCommand())}>
-                      Refresh Facilities
-                    </button>
-                    {#if parsedFacilityWorkOrders.facilitiesNextAfter}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => runQuery(formatFacilityListCommand(parsedFacilityWorkOrders.facilitiesNextAfter))}
-                      >
-                        More Facilities
-                      </button>
-                    {/if}
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatWorkOrderListCommand())}>
-                      Refresh WOs
-                    </button>
-                    {#if parsedFacilityWorkOrders.workOrdersNextAfter}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => runQuery(formatWorkOrderListCommand(parsedFacilityWorkOrders.workOrdersNextAfter))}
-                      >
-                        More WOs
-                      </button>
-                    {/if}
-                    <button type="button" class="ghost sm" onclick={() => { facilityWoOpen = false; hideLines(app.tacsim.facilityWorkOrderLines); }}>Hide</button>
-                  </div>
-                </div>
-
-                {#if parsedFacilityWorkOrders.latestNotice}
-                  <div class="bay-alert muted">{parsedFacilityWorkOrders.latestNotice}</div>
-                {/if}
-
-                {#if parsedFacilityWorkOrders.facilities.length > 0}
-                  <div class="treasury-sublist" aria-label="production facilities">
-                    {#each parsedFacilityWorkOrders.facilities as fac (fac.id)}
-                      <div class="act-row">
-                        <span>
-                          <strong>Facility #{fac.id}</strong> · {fac.availableSlots}/{fac.maxSlots} slots free
-                          {#if fac.owner}{" "}· owner {fac.owner}{/if}
-                          {#if fac.capabilities.length > 0}{" "}· [{fac.capabilities.join(", ")}]{/if}
-                          {#if fac.customersText}{" "}· {fac.customersText}{#if fac.marginPermille !== null} ({fac.marginPermille}‰){/if}{/if}
-                        </span>
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          onclick={() => {
-                            facTermsIdDraft = fac.id;
-                            woFacilityDraft = fac.id;
-                          }}
-                        >
-                          Select
-                        </button>
-                        <button type="button" class="ghost sm" onclick={() => runQuery(fac.showCommand)}>
-                          Inspect
-                        </button>
-                        <button
-                          type="button"
-                          class="sellbtn sm"
-                          class:armed={twice.armed(fac.reclaimCommand)}
-                          onclick={() => sendTwice(fac.reclaimCommand)}
-                        >
-                          {twice.armed(fac.reclaimCommand) ? "Confirm Reclaim" : "Reclaim Slot"}
-                        </button>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <div class="act-row" aria-label="facility terms editor">
-                  <input type="text" class="mini-input" placeholder="Facility #" bind:value={facTermsIdDraft} />
-                  <select class="mini-input" aria-label="facility customer policy" bind:value={facTermsCustDraft}>
-                    <option value="public">Customers: Public</option>
-                    <option value="owner">Customers: Owner Only</option>
-                  </select>
-                  <input type="text" class="mini-input" placeholder="Margin ‰ (opt)" bind:value={facTermsMarginDraft} />
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={facTermsPreviewCmd === null}
-                    title={facTermsPreviewCmd ?? "Enter Facility # to update owner terms"}
-                    onclick={() => sendNow(facTermsPreviewCmd)}
-                  >
-                    Set Facility Terms
-                  </button>
-                </div>
-
-                <div class="act-row" aria-label="custom work order drafter">
-                  <input type="text" class="mini-input" placeholder="Pack" bind:value={woPackDraft} />
-                  <input type="text" class="mini-input" placeholder="Recipe" bind:value={woRecipeDraft} />
-                  <input type="number" class="mini-input num" min="1" step="1" aria-label="recipe version" bind:value={woVersionDraft} />
-                  <input type="text" class="mini-input" placeholder="Facility #" bind:value={woFacilityDraft} />
-                  <input type="number" class="mini-input num" min="1" step="1" aria-label="work order quantity" bind:value={woQtyDraft} />
-                  <input type="text" class="mini-input" placeholder="Budget Acct #" bind:value={woAccountDraft} />
-                  <input type="text" class="mini-input" placeholder="Src Vault (0=none)" bind:value={woSourceVaultDraft} />
-                  <input type="text" class="mini-input" placeholder="Dest Vault #" bind:value={woDestVaultDraft} />
-                  <input type="text" class="mini-input" placeholder="Beneficiary (opt)" bind:value={woBeneficiaryDraft} />
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={woDraftPreviewCmd === null}
-                    title={woDraftPreviewCmd ?? "Enter pack, recipe, facility #, qty, account #, and destination vault #"}
-                    onclick={() => woDraftPreviewCmd && onCmd(woDraftPreviewCmd)}
-                  >
-                    Draft WO
-                  </button>
-                </div>
-
-                {#if parsedFacilityWorkOrders.workOrders.length > 0}
-                  <div class="treasury-sublist" aria-label="work orders list">
-                    {#each parsedFacilityWorkOrders.workOrders as wo (wo.id)}
-                      <div class="act-row">
-                        <span>
-                          <strong>{wo.id}</strong> · [{wo.state}]
-                          {#if wo.facilityId}{" "}@ Facility #{wo.facilityId}{/if}
-                          {#if wo.quantity !== null}{" "}· qty {wo.quantity}{/if}
-                          {#if wo.quoteSummary}{" "}· <em>{wo.quoteSummary}</em>{/if}
-                        </span>
-                        <button type="button" class="ghost sm" onclick={() => runQuery(wo.showCommand)}>Inspect</button>
-                        <button type="button" class="ghost sm" onclick={() => runQuery(wo.quoteCommand)}>Quote</button>
-                        {#if wo.isDraft}
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            class:armed={twice.armed(wo.submitCommand)}
-                            onclick={() => sendTwice(wo.submitCommand)}
-                          >
-                            {twice.armed(wo.submitCommand) ? "Confirm Submit" : "Submit"}
-                          </button>
-                        {/if}
-                        {#if wo.isDeliverable}
-                          <button type="button" class="buybtn sm" onclick={() => onCmd(wo.deliverCommand)}>
-                            Deliver
-                          </button>
-                        {/if}
-                        {#if wo.isInterrupted}
-                          <input type="text" class="mini-input" placeholder="Policy" bind:value={woRestampPolicyDraft} />
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            class:armed={twice.armed(formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft))}
-                            disabled={formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft) === null}
-                            onclick={() => sendTwice(formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft))}
-                          >
-                            {twice.armed(formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft)) ? "Confirm Restamp" : "Restamp"}
-                          </button>
-                        {/if}
-                        {#if wo.isCancelable}
-                          <button
-                            type="button"
-                            class="sellbtn sm"
-                            class:armed={twice.armed(wo.cancelCommand)}
-                            onclick={() => sendTwice(wo.cancelCommand)}
-                          >
-                            {twice.armed(wo.cancelCommand) ? "Confirm Cancel" : "Cancel"}
-                          </button>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-              </section>
-            {/if}
-
             {#if parsedBayReport.hasReport}
               <!-- The reply to an order or a berth names no hull, and then no button here acts on the default one. -->
               {@const bayTarget = parsedBayReport.hullRef ?? ""}
@@ -13922,25 +12494,7 @@
                   <div class="bay-jobs-box" aria-label="bay quoted jobs">
                     <div class="bay-jobs-head">
                       <strong>Itemized Work Quote ({parsedBayReport.quotedJobs.length})</strong>
-                      <div class="act-row" aria-label="bay battle damage triage presets">
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          disabled={liveBayTriagePlan.flightReady.jobCount === 0}
-                          title="Select structural, armor, drive & reactor repairs"
-                          onclick={() => (selectedBayWorkTokens = [...liveBayTriagePlan.flightReady.tokens])}
-                        >
-                          Flight-Ready ({liveBayTriagePlan.flightReady.jobCount} · {liveBayTriagePlan.flightReady.estimatedCostText}{leavesOut(liveBayTriagePlan.flightReady)})
-                        </button>
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          disabled={liveBayTriagePlan.combatReady.jobCount === 0}
-                          title="Select weapons, mounts, ammo & sensor repairs"
-                          onclick={() => (selectedBayWorkTokens = [...liveBayTriagePlan.combatReady.tokens])}
-                        >
-                          Combat-Ready ({liveBayTriagePlan.combatReady.jobCount} · {liveBayTriagePlan.combatReady.estimatedCostText}{leavesOut(liveBayTriagePlan.combatReady)})
-                        </button>
+                      <div class="act-row" aria-label="bay work selection">
                         <button
                           type="button"
                           class="ghost sm"
@@ -19909,6 +18463,10 @@
   .desk > :global(*) {
     min-height: 0;
   }
+  /* The World and Squad windows are where the longest answers are read. */
+  .desk > .modal-log {
+    max-height: 35vh;
+  }
 
   .modal-log {
     flex: none;
@@ -19921,6 +18479,7 @@
     color: #b8d8f0;
     max-height: 7.5rem;
     overflow-y: auto;
+    white-space: pre-wrap;
   }
 
   .help-page {
@@ -22847,37 +21406,6 @@
   }
 
   /* Wave K: Visual Sortie Roster & Launch Board + Medical Strip */
-  .sortie-lights,
-  .sortie-slot-lights {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
-  .light-pill,
-  .light-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.12rem 0.45rem;
-    border-radius: 4px;
-    font-size: 0.73rem;
-    font-weight: 600;
-    background: rgba(30, 41, 59, 0.85);
-    color: #cbd5e1;
-  }
-
-  .light-pill.ok,
-  .light-chip.ok {
-    background: rgba(20, 83, 45, 0.72);
-    color: #86efac;
-  }
-
-  .light-pill.bad,
-  .light-chip.bad {
-    background: rgba(127, 29, 29, 0.75);
-    color: #fca5a5;
-  }
-
   .medical-strip {
     margin-top: 0.1rem;
   }

@@ -451,18 +451,9 @@ export interface SupplyChainResilienceReport {
   errorCount: number;
   warnCount: number;
   resilienceScore: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   resilient: boolean;
   findings: SupplyChainResilienceFinding[];
   summary: string;
-}
-
-function gradeFromSupplyScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
@@ -629,7 +620,6 @@ export function auditSupplyChainResilience(
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warnCount = findings.filter((f) => f.severity === "warn").length;
   const resilienceScore = Math.max(0, Math.min(100, 100 - errorCount * 18 - warnCount * 7));
-  const grade = gradeFromSupplyScore(resilienceScore);
   const resilient = errorCount === 0 && cycleCommodityIds.length === 0;
   const recipeCount = graph.recipes.length;
   const totalEdgeCount = graph.edges.length;
@@ -652,7 +642,6 @@ export function auditSupplyChainResilience(
     errorCount,
     warnCount,
     resilienceScore,
-    grade,
     resilient,
     findings,
     summary,
@@ -696,8 +685,6 @@ export type EconomyNetworkFindingCode =
   | "MISSING_GOODS_OR_RECIPES_HALF";
 
 export type EconomyPackKind = "goods" | "recipes" | "hulls";
-
-export type EconomyNetworkGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface EconomyNetworkPackInput {
   packId: string;
@@ -746,7 +733,6 @@ export interface CatalogEconomyNetworkReport {
   errorCount: number;
   warningCount: number;
   networkScore: number;
-  grade: EconomyNetworkGrade;
   packs: EconomyPackSummaryRow[];
   findings: EconomyNetworkFinding[];
   summary: string;
@@ -757,14 +743,6 @@ function round1AwayEcon(val: number): number {
   const scaled = val * 10;
   const r = scaled >= 0 ? Math.floor(scaled + 0.5) : -Math.floor(-scaled + 0.5);
   return r / 10;
-}
-
-function economyGradeForScore(score: number): EconomyNetworkGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 /** Returns true if `doc` is a market goods table containing at least one good row with an ID. */
@@ -1103,7 +1081,6 @@ export function auditCatalogEconomyNetwork(
     totalPacks === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 5));
-  const grade = economyGradeForScore(networkScore);
 
   const chokepointCount = resilience.chokepointCommodityIds.length;
   const underwaterCount = resilience.underwaterRecipeIds.length;
@@ -1168,7 +1145,6 @@ export function auditCatalogEconomyNetwork(
     errorCount,
     warningCount,
     networkScore,
-    grade,
     packs: packRows,
     findings,
     summary,

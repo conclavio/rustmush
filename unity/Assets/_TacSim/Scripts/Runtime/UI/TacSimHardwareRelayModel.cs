@@ -1257,15 +1257,6 @@ namespace TacSim.UI
 
         private static readonly string[] CanonicalHardwareProcesses = { "integrate", "refit", "ungovern" };
 
-        private static string ComputeHardwareReadinessGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
-        }
-
         public sealed class StudioGovernedHardwareReadinessFinding
         {
             public string Code = string.Empty;
@@ -1293,7 +1284,6 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioGovernedHardwareReadinessFinding> Findings = new List<StudioGovernedHardwareReadinessFinding>();
         }
@@ -1524,7 +1514,6 @@ namespace TacSim.UI
             res.TotalWarnings = warns;
             res.AutoFixableCount = errs + warns;
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            res.Grade = ComputeHardwareReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
         }
@@ -1564,7 +1553,6 @@ namespace TacSim.UI
             public int RecipeCount;
             public int MonthlyDies;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -1594,7 +1582,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int EcosystemScore;
-            public string Grade = "F";
             public readonly List<StudioRelayHardwarePackSummaryRow> Packs = new List<StudioRelayHardwarePackSummaryRow>();
             public readonly List<StudioRelayHardwareEcosystemFinding> Findings = new List<StudioRelayHardwareEcosystemFinding>();
             public string Summary = string.Empty;
@@ -2016,7 +2003,6 @@ namespace TacSim.UI
                         CoveredRoomCount = net.TotalCoveredRooms,
                         FailoverResiliencePct = failover.ResilienceScore,
                         ReadinessScore = readinessScore,
-                        Grade = ComputeHardwareReadinessGrade(readinessScore),
                         ReadyForRelease = readyForRelease,
                         ErrorCount = packErrs,
                         WarningCount = packWarns,
@@ -2146,7 +2132,6 @@ namespace TacSim.UI
                         IsHistoricalSnapshot = false,
                         BillingGovernmentCount = validGovCount,
                         ReadinessScore = readinessScore,
-                        Grade = ComputeHardwareReadinessGrade(readinessScore),
                         ReadyForRelease = readyForRelease,
                         ErrorCount = packErrs,
                         WarningCount = packWarns,
@@ -2233,7 +2218,6 @@ namespace TacSim.UI
                         IsHistoricalSnapshot = false,
                         RecipeCount = recipeCount,
                         ReadinessScore = readinessScore,
-                        Grade = ComputeHardwareReadinessGrade(readinessScore),
                         ReadyForRelease = readyForRelease,
                         ErrorCount = packErrs,
                         WarningCount = packWarns,
@@ -2252,7 +2236,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "HARDWARE_PACK_NOT_READY",
                             TargetId = ep.packId,
-                            Message = $"Governed hardware pack '{ep.packId}' is not release-ready (Grade {ready.Grade} {ready.ReadinessScore}%, {ready.TotalErrors}e/{ready.TotalWarnings}w).",
+                            Message = $"Governed hardware pack '{ep.packId}' needs work (advice score {ready.ReadinessScore}%, {ready.TotalErrors}e/{ready.TotalWarnings}w).",
                         });
                     }
                     if (knownGoods.Count > 0 && ready.UnknownDieChainGoodCount > 0)
@@ -2276,7 +2260,6 @@ namespace TacSim.UI
                         RecipeCount = ready.RecipeCount,
                         MonthlyDies = ready.TotalMonthlyDies,
                         ReadinessScore = ready.ReadinessScore,
-                        Grade = ready.Grade,
                         ReadyForRelease = ready.ReadyForRelease,
                         ErrorCount = ready.TotalErrors,
                         WarningCount = ready.TotalWarnings,
@@ -2375,7 +2358,6 @@ namespace TacSim.UI
             int ecosystemScore = totalEcosystemPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - errorCount * 16 - warningCount * 5));
-            string grade = ComputeHardwareReadinessGrade(ecosystemScore);
             int distinctStationsCovered = distinctStationsSet.Count;
 
             rep.TotalEcosystemPacks = totalEcosystemPacks;
@@ -2399,21 +2381,20 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.EcosystemScore = ecosystemScore;
-            rep.Grade = grade;
-            rep.Summary = $"Relay & Hardware Matrix Grade {grade} ({ecosystemScore}%) · {readyPackCount}/{totalEcosystemPacks} packs ({historicalSnapshotCount} hist) · {activeRelayNodeCount} nodes / {activeRelayPairCount} pairs ({activeTotalBandwidth} u/s) · {billingGovernmentCount} govs · {totalMonthlyHardwareDies} dies/mo · {errorCount}e/{warningCount}w";
+            rep.Summary = $"Relay & Hardware Matrix: advice score {ecosystemScore}% · {readyPackCount}/{totalEcosystemPacks} packs ({historicalSnapshotCount} hist) · {activeRelayNodeCount} nodes / {activeRelayPairCount} pairs ({activeTotalBandwidth} u/s) · {billingGovernmentCount} govs · {totalMonthlyHardwareDies} dies/mo · {errorCount}e/{warningCount}w";
 
             string productsStr = rep.RelayManufactureProducts.Count > 0 ? string.Join(", ", rep.RelayManufactureProducts) : "none";
             var md = new StringBuilder();
             md.Append("## Multi-Pack Relay Infrastructure & Governed Hardware Ecosystem Matrix\n\n");
-            md.Append($"- **Score:** Grade {grade} ({ecosystemScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
-            md.Append($"- **Packs:** {totalEcosystemPacks} pack(s) ({activePackCount} active, {historicalSnapshotCount} historical, {readyPackCount}/{totalEcosystemPacks} release-ready) · {relayNetworkCount} network / {relayServiceCount} service / {relayManufactureCount} mfg / {governedHardwareCount} hardware\n");
+            md.Append($"- **Advice score:** {ecosystemScore}% — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalEcosystemPacks} pack(s) ({activePackCount} active, {historicalSnapshotCount} historical, {readyPackCount}/{totalEcosystemPacks} clear) · {relayNetworkCount} network / {relayServiceCount} service / {relayManufactureCount} mfg / {governedHardwareCount} hardware\n");
             md.Append($"- **Active Relay Mesh:** {activeRelayNodeCount} node(s), {activeRelayPairCount} pair(s), {activeTotalBandwidth} u/s, {activeCoveredRoomCount} covered rooms across {distinctStationsCovered} station(s) ({verifiedStationRoomRefs} verified / {brokenStationRoomRefs} broken refs)\n");
             md.Append($"- **Governance & Supply:** {billingGovernmentCount} billing government(s) · {totalMonthlyHardwareDies} monthly core dies · Relay products: {productsStr}");
 
             if (rep.Packs.Count > 0)
             {
                 md.Append("\n\n### Ecosystem Packs (Weakest First)\n\n");
-                md.Append("| Pack | Role | Version | Readiness | Key Metric | Status |\n");
+                md.Append("| Pack | Role | Version | Advice score | Key Metric | Status |\n");
                 md.Append("| :--- | :--- | :---: | :---: | :--- | :---: |");
                 for (int i = 0; i < rep.Packs.Count; i++)
                 {
@@ -2428,8 +2409,8 @@ namespace TacSim.UI
                         metric = $"{pr.RecipeCount} recipes";
                     else
                         metric = $"{pr.MonthlyDies} dies/mo · {pr.RecipeCount} recipes";
-                    string status = pr.IsHistoricalSnapshot ? "historical" : (pr.ReadyForRelease ? "ready" : "blocked");
-                    md.Append($"\n| `{pr.PackId}` | {pr.Role} | {verStr} | {pr.Grade} ({pr.ReadinessScore}%) | {metric} | {status} |");
+                    string status = pr.IsHistoricalSnapshot ? "historical" : (pr.ReadyForRelease ? "clear" : "needs work");
+                    md.Append($"\n| `{pr.PackId}` | {pr.Role} | {verStr} | {pr.ReadinessScore}% | {metric} | {status} |");
                 }
             }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Wave O + Wave R: Visual World Affairs Desk — Factions & Reputation, Progress Clocks,
-  // Territory Control & Isidis Operation, Corridor Chronicle, and Compliance / Support Tickets.
+  // Wave O + Wave R: Visual World Affairs Desk — Factions & Reputation, Territory Control & Isidis
+  // Operation, and Compliance / Support Tickets. What is only read (clocks, chronicle, legal record,
+  // recap, relationships, lore) is asked for with a button, and the server's words show below the window.
 
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
@@ -15,6 +16,9 @@
   } from "$lib/tacsim/complianceAndTickets";
   import {
     buildIntelClearCommand,
+    buildNpcLoreCommand,
+    buildNpcRelationshipCommand,
+    buildRecapCommand,
     buildTimestopCommand,
     type TimestopAction,
   } from "$lib/tacsim/sceneAndNpcIntel";
@@ -44,9 +48,8 @@
 
   type WorldTab =
     | "factions"
-    | "clocks"
     | "territory"
-    | "chronicle"
+    | "reading"
     | "compliance"
     | "scene"
     | "intel"
@@ -66,9 +69,7 @@
   const contestedCount = $derived(
     world.territories.filter((r) => r.holdings.some((h) => h.contestedBy.length > 0)).length,
   );
-  const complianceAlertCount = $derived(
-    comp.offenses.length + comp.restrictions.length + comp.impoundedHulls.length,
-  );
+  const unpaidFineIds = $derived([...new Set(comp.restrictions.flatMap((r) => r.unpaidFineIds))]);
 
   let reqTitle = $state("");
   let reqBody = $state("");
@@ -76,6 +77,9 @@
   let intelFilter = $state("");
   let npcTarget = $state("");
   let npcLoreTopic = $state("");
+  /** The archive page last asked for, or null for the newest. */
+  let chroniclePage = $state<number | null>(null);
+  let recapPage = $state<number | null>(null);
   let buildKind = $state("shop");
   let buildWhere = $state("");
   let buildProse = $state("");
@@ -92,17 +96,33 @@
 
   const BUILD_KIND_PRESETS = ["shop", "park", "house", "cantina", "workshop", "office"] as const;
 
+  /** Asks for something that is only read. The answer shows below the window, as it came. */
+  function read(cmd: string | null): void {
+    if (!cmd) return;
+    twice.disarm();
+    app.tacsim.logRead(cmd);
+    onCmd(cmd);
+  }
+  function readChronicle(page: number | null): void {
+    chroniclePage = page;
+    read(page === null ? "+chronicle" : `+chronicle/archive ${page}`);
+  }
+  function readRecap(page: number | null): void {
+    recapPage = page;
+    read(buildRecapCommand(page));
+  }
+
   function refreshCurrentTab(): void {
     twice.disarm();
     if (activeTab === "compliance") {
       app.tacsim.refreshComplianceAndTickets(true);
     } else if (activeTab === "scene") {
-      app.tacsim.refreshSceneAndRecap(true);
+      app.tacsim.refreshScene(true);
     } else if (activeTab === "intel") {
       app.tacsim.refreshIntelLog(intelFilter, true);
     } else if (activeTab === "build") {
       app.tacsim.refreshWorldgenBuilder(true);
-    } else {
+    } else if (activeTab !== "reading") {
       app.tacsim.refreshWorldAffairs(activeTab, true);
     }
   }
@@ -113,12 +133,12 @@
     if (tab === "compliance") {
       app.tacsim.refreshComplianceAndTickets(false);
     } else if (tab === "scene") {
-      app.tacsim.refreshSceneAndRecap(false);
+      app.tacsim.refreshScene(false);
     } else if (tab === "intel") {
       app.tacsim.refreshIntelLog(intelFilter, false);
     } else if (tab === "build") {
       app.tacsim.refreshWorldgenBuilder(false);
-    } else {
+    } else if (tab !== "reading") {
       app.tacsim.refreshWorldAffairs(tab, false);
     }
   }
@@ -160,7 +180,7 @@
     const ends = SCENE_ENDS[action];
     if (ends && !twice.press(buildTimestopCommand(action), ends)) return;
     onCmd(buildTimestopCommand(action));
-    setTimeout(() => app.tacsim.refreshSceneAndRecap(true), 300);
+    setTimeout(() => app.tacsim.refreshScene(true), 300);
   }
 
   function handleClearIntel(): void {
@@ -171,12 +191,7 @@
 
   function pickPresentNpc(name: string): void {
     npcTarget = name;
-    app.tacsim.queryNpcRelationship(name);
-  }
-
-  function submitNpcLore(): void {
-    if (!npcTarget.trim() || !npcLoreTopic.trim()) return;
-    app.tacsim.queryNpcLore(npcTarget, npcLoreTopic);
+    read(buildNpcRelationshipCommand(name));
   }
 
   /** What each fine costs. The offense's own line on the same record names it. */
@@ -192,10 +207,10 @@
   function payFine(fineId: string): void {
     const cmd = buildPayFineCommand(fineId);
     const amount = fineAmounts.get(fineId);
-    if (!amount) app.tacsim.refreshComplianceAndTickets(true);
+    if (!amount) read("+record");
     else if (cmd && twice.press(cmd, `pays ${amount}`)) {
       onCmd(cmd);
-      setTimeout(() => app.tacsim.refreshComplianceAndTickets(true), 350);
+      app.tacsim.forgetRecord();
     }
   }
 
@@ -276,11 +291,6 @@
     return twice.armed(...opWorkAct(offer)) ? `Confirm ${act}` : act;
   }
 
-  function requestArchivePage(page: number): void {
-    if (page < 0) return;
-    app.tacsim.requestChronicleArchivePage(page);
-  }
-
   function formatSigned(n: number): string {
     return n >= 0 ? `+${n}` : `${n}`;
   }
@@ -307,6 +317,19 @@
   }
 </script>
 
+<!-- The newest page of something that is only read, and the pages of its archive. Page 0 is the newest archived one. -->
+{#snippet pages(label: string, page: number | null, open: (page: number | null) => void)}
+  <div class="wm-chron-nav">
+    <button type="button" class="wm-btn-accent" onclick={() => open(null)}>{label}</button>
+    {#if page !== null && page > 0}
+      <button type="button" class="wm-btn-ghost" onclick={() => open(page - 1)}>Newer Page</button>
+    {/if}
+    <button type="button" class="wm-btn-ghost" onclick={() => open(page === null ? 0 : page + 1)}>
+      {page === null ? "Archive" : "Older Page"}
+    </button>
+  </div>
+{/snippet}
+
 <div class="wm-shell" role="dialog" aria-modal="true" aria-label="World Affairs Desk">
   <header class="wm-header">
     <div class="wm-title-group">
@@ -317,6 +340,7 @@
       <button
         type="button"
         class="wm-btn-ghost"
+        disabled={activeTab === "reading"}
         onclick={refreshCurrentTab}
       >
         Refresh
@@ -340,17 +364,6 @@
     <button
       type="button"
       class="wm-tab"
-      class:active={activeTab === "clocks"}
-      onclick={() => selectTab("clocks")}
-    >
-      Progress Clocks
-      {#if world.clocks.length > 0}
-        <span class="wm-pill">{world.clocks.length}</span>
-      {/if}
-    </button>
-    <button
-      type="button"
-      class="wm-tab"
       class:active={activeTab === "territory"}
       onclick={() => selectTab("territory")}
     >
@@ -364,13 +377,10 @@
     <button
       type="button"
       class="wm-tab"
-      class:active={activeTab === "chronicle"}
-      onclick={() => selectTab("chronicle")}
+      class:active={activeTab === "reading"}
+      onclick={() => selectTab("reading")}
     >
-      Corridor Chronicle
-      {#if world.chronicle.length > 0}
-        <span class="wm-pill">{world.chronicle.length}</span>
-      {/if}
+      Clocks &amp; Chronicle
     </button>
     <button
       type="button"
@@ -379,8 +389,8 @@
       onclick={() => selectTab("compliance")}
     >
       Record &amp; Tickets
-      {#if complianceAlertCount > 0}
-        <span class="wm-pill alert">{complianceAlertCount}</span>
+      {#if unpaidFineIds.length > 0}
+        <span class="wm-pill alert">{unpaidFineIds.length}</span>
       {:else if comp.tickets.length > 0}
         <span class="wm-pill">{comp.tickets.length}</span>
       {/if}
@@ -533,35 +543,6 @@
           {/if}
         </section>
       </div>
-    {:else if activeTab === "clocks"}
-      <section class="wm-pane full">
-        <div class="wm-pane-title">Active Faction Progress Clocks</div>
-        {#if world.clocks.length === 0}
-          <div class="wm-empty">
-            No active faction progress clocks are currently visible to you.
-          </div>
-        {:else}
-          <div class="wm-clock-grid">
-            {#each world.clocks as clk, idx (`${clk.faction}-${clk.title}-${idx}`)}
-              {@const urg = clockUrgency(clk.filled, clk.segments)}
-              <div class="wm-clock-card urg-{urg}">
-                <div class="wm-card-top">
-                  <span class="wm-card-name">{clk.title}</span>
-                  <span class="wm-clock-count urg-{urg}">
-                    {clk.filled} / {clk.segments}
-                  </span>
-                </div>
-                <div class="wm-clock-faction">{clk.faction}</div>
-                <div class="wm-pips" aria-label={`${clk.filled} of ${clk.segments} segments filled`}>
-                  {#each segmentSlots(clk.segments) as slot (slot)}
-                    <div class="wm-pip" class:filled={slot < clk.filled}></div>
-                  {/each}
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </section>
     {:else if activeTab === "territory"}
       <div class="wm-split">
         <section class="wm-pane">
@@ -706,85 +687,23 @@
       <div class="wm-split">
         <section class="wm-pane">
           <div class="wm-pane-title">Legal Record &amp; Registry Compliance</div>
-
-          {#if comp.impoundedHulls.length > 0}
-            <div class="wm-impound-banner">
-              <strong>Impounded Core Alert</strong>
-              {#each comp.impoundedHulls as hull (hull)}
-                <div>Registry holds the core fitted on {hull} impounded.</div>
-              {/each}
-            </div>
-          {/if}
-
-          {#if !comp.hasRecordData}
-            <div class="wm-empty compact">
-              Loading your legal standing and restrictions... Click Refresh if empty.
-            </div>
-          {:else if comp.offenses.length === 0 && comp.restrictions.length === 0 && comp.impoundedHulls.length === 0}
-            <div class="wm-notice">
-              Clean legal record — no proven offenses, active restrictions, or impounded cores.
-            </div>
-          {:else}
-            {#if comp.restrictions.length > 0}
-              <div class="wm-subhead">Active Restrictions</div>
-              <div class="wm-card-list">
-                {#each comp.restrictions as res, ri (`${res.polity}-${ri}`)}
-                  <div class="wm-territory-card contested">
-                    <div class="wm-card-top">
-                      <span class="wm-card-name">{res.polity}</span>
-                      <span class="wm-badge alert">Restricted</span>
-                    </div>
-                    <p class="wm-prose">{res.detail}</p>
-                    {#if res.unpaidFineIds.length > 0}
-                      <div class="wm-fine-actions">
-                        {#each res.unpaidFineIds as fid (fid)}
-                          {@const amount = fineAmounts.get(fid)}
-                          {@const armed = twice.armed(buildPayFineCommand(fid), `pays ${amount}`)}
-                          <button
-                            type="button"
-                            class={armed ? "wm-btn-danger" : "wm-btn-accent"}
-                            onclick={() => payFine(fid)}
-                          >
-                            {amount
-                              ? `${armed ? "Confirm Pay" : "Pay Fine"} #${fid} (${amount})`
-                              : `Read Fine #${fid}`}
-                          </button>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-            {/if}
-
-            {#if comp.offenses.length > 0}
-              <div class="wm-subhead">Proven Offenses</div>
-              <div class="wm-card-list">
-                {#each comp.offenses as off, oi (`${off.polity}-${oi}`)}
-                  <div class="wm-territory-card">
-                    <div class="wm-card-top">
-                      <span class="wm-card-name">{off.polity}</span>
-                      <span class="wm-badge warn">Proven</span>
-                    </div>
-                    <p class="wm-prose">{off.detail}</p>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-
-            {#if comp.standingLosses.length > 0}
-              <div class="wm-subhead">Standing Penalty (Permanent)</div>
-              <div class="wm-receipts">
-                {#each comp.standingLosses as loss (loss.polity)}
-                  <div class="wm-receipt">
-                    <span class="wm-delta neg">{loss.score}</span>
-                    <span class="wm-receipt-reason">{loss.polity}</span>
-                    <span class="wm-badge muted">Unrestorable</span>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          {/if}
+          <div class="wm-fine-actions">
+            <button type="button" class="wm-btn-accent" onclick={() => read("+record")}>Read Record</button>
+            {#each unpaidFineIds as fid (fid)}
+              {@const amount = fineAmounts.get(fid)}
+              {@const armed = twice.armed(buildPayFineCommand(fid), `pays ${amount}`)}
+              <button
+                type="button"
+                class={armed ? "wm-btn-danger" : "wm-btn-accent"}
+                onclick={() => payFine(fid)}
+              >
+                {amount
+                  ? `${armed ? "Confirm Pay" : "Pay Fine"} #${fid} (${amount})`
+                  : `Read Fine #${fid}`}
+              </button>
+            {/each}
+          </div>
+          <div class="wm-card-sub">The record shows below. Each unpaid fine in it then has a button here.</div>
 
           <div class="wm-subhead">Class III End-User Registry</div>
           <div class="wm-op-card" class:live={comp.endUserStatus === "registered"}>
@@ -1051,57 +970,9 @@
 
         <section class="wm-pane detail">
           <div class="wm-chron-bar">
-            <div class="wm-pane-title">
-              {si.recapArchivePage === null
-                ? "Witnessed Scene Recap"
-                : `Recap Archive — Page ${si.recapArchivePage}`}
-            </div>
-            <div class="wm-chron-nav">
-              <button
-                type="button"
-                class="wm-btn-ghost"
-                class:active={si.recapArchivePage === null}
-                onclick={() => app.tacsim.refreshSceneAndRecap(true)}
-              >
-                Current
-              </button>
-              {#if si.recapArchivePage !== null && si.recapArchivePage > 0}
-                <button
-                  type="button"
-                  class="wm-btn-ghost"
-                  onclick={() => app.tacsim.requestRecapArchivePage((si.recapArchivePage ?? 1) - 1)}
-                >
-                  Newer
-                </button>
-              {/if}
-              <button
-                type="button"
-                class="wm-btn-ghost"
-                onclick={() =>
-                  app.tacsim.requestRecapArchivePage(
-                    si.recapArchivePage === null ? 0 : si.recapArchivePage + 1,
-                  )}
-              >
-                Older Archive
-              </button>
-            </div>
+            <div class="wm-pane-title">Witnessed Scene Recap</div>
+            {@render pages("Read Recap", recapPage, readRecap)}
           </div>
-
-          {#if si.recapNotice}
-            <div class="wm-notice">{si.recapNotice}</div>
-          {/if}
-
-          {#if si.recapLines.length === 0}
-            <div class="wm-empty compact">
-              No witnessed recap lines loaded for the current scene yet.
-            </div>
-          {:else}
-            <div class="wm-dossier-block">
-              {#each si.recapLines as rLine, ri (ri)}
-                <div class="wm-dossier-line">{rLine}</div>
-              {/each}
-            </div>
-          {/if}
         </section>
       </div>
     {:else if activeTab === "intel"}
@@ -1191,7 +1062,7 @@
             class="wm-reply-bar"
             onsubmit={(e) => {
               e.preventDefault();
-              if (npcTarget.trim()) app.tacsim.queryNpcRelationship(npcTarget);
+              read(buildNpcRelationshipCommand(npcTarget));
             }}
           >
             <input
@@ -1211,41 +1082,12 @@
             </button>
           </form>
 
-          {#if si.relationship.hasData}
-            <div class="wm-op-card live">
-              <div class="wm-card-top">
-                <span class="wm-card-name">
-                  {si.relationship.targetNpc || "Present NPC"}
-                </span>
-                <span class="wm-badge member">{si.relationship.familiarity || "Known"}</span>
-              </div>
-              <div class="wm-badges">
-                {#if si.relationship.trust}
-                  <span class="wm-badge">Trust: {si.relationship.trust}</span>
-                {/if}
-                {#if si.relationship.disposition}
-                  <span class="wm-badge warn">Disposition: {si.relationship.disposition}</span>
-                {/if}
-                {#if si.relationship.factionName}
-                  <span class="wm-badge muted">
-                    {si.relationship.factionName}: {si.relationship.factionStandingBand}
-                  </span>
-                {/if}
-              </div>
-              {#if si.relationship.notice}
-                <div class="wm-card-sub">{si.relationship.notice}</div>
-              {/if}
-            </div>
-          {:else if si.relationship.notice}
-            <div class="wm-notice">{si.relationship.notice}</div>
-          {/if}
-
           <div class="wm-subhead">Ask Private Authored Lore</div>
           <form
             class="wm-reply-bar"
             onsubmit={(e) => {
               e.preventDefault();
-              submitNpcLore();
+              read(buildNpcLoreCommand(npcTarget, npcLoreTopic));
             }}
           >
             <input
@@ -1265,19 +1107,6 @@
             </button>
           </form>
 
-          {#if si.loreNotice}
-            <div class="wm-notice">{si.loreNotice}</div>
-          {:else if si.loreLines.length > 0}
-            <div class="wm-dossier-block">
-              {#each si.loreLines as lLine, li (li)}
-                <div class="wm-dossier-line">{lLine}</div>
-              {/each}
-            </div>
-          {:else}
-            <div class="wm-empty compact">
-              Select a present NPC and enter a lore topic to privately query public or trust-gated facts.
-            </div>
-          {/if}
         </section>
       </div>
     {:else if activeTab === "build"}
@@ -1505,73 +1334,14 @@
       </div>
     {:else}
       <section class="wm-pane full">
-        <div class="wm-chron-bar">
-          <div class="wm-pane-title">
-            {world.chronicleArchivePage === null
-              ? "Recent Corridor Chronicle"
-              : `Chronicle Archive — Page ${world.chronicleArchivePage}`}
-          </div>
-          <div class="wm-chron-nav">
-            <button
-              type="button"
-              class="wm-btn-ghost"
-              class:active={world.chronicleArchivePage === null}
-              onclick={() => app.tacsim.refreshWorldAffairs("chronicle", true)}
-            >
-              Recent
-            </button>
-            {#if world.chronicleArchivePage !== null && world.chronicleArchivePage > 0}
-              <button
-                type="button"
-                class="wm-btn-ghost"
-                onclick={() => requestArchivePage((world.chronicleArchivePage ?? 1) - 1)}
-              >
-                Newer Page
-              </button>
-            {/if}
-            <button
-              type="button"
-              class="wm-btn-ghost"
-              onclick={() =>
-                requestArchivePage(
-                  world.chronicleArchivePage === null ? 0 : world.chronicleArchivePage + 1,
-                )}
-            >
-              Older Archive
-            </button>
-          </div>
+        <div class="wm-pane-title">Faction Progress Clocks</div>
+        <div class="wm-fine-actions">
+          <button type="button" class="wm-btn-accent" onclick={() => read("+clocks")}>Read Clocks</button>
         </div>
-
-        {#if world.chronicleNotice}
-          <div class="wm-notice">{world.chronicleNotice}</div>
-        {/if}
-
-        {#if world.chronicle.length === 0}
-          <div class="wm-empty">
-            No chronicle entries loaded yet. Click Recent to fetch recorded canon events.
-          </div>
-        {:else}
-          <div class="wm-timeline">
-            {#each world.chronicle as entry, idx (idx)}
-              <article class="wm-event" class:retconned={entry.retconned}>
-                <div class="wm-event-dot"></div>
-                <div class="wm-event-content">
-                  <div class="wm-event-summary">{entry.summary}</div>
-                  {#if entry.entities.length > 0 || entry.retconned}
-                    <div class="wm-badges">
-                      {#each entry.entities as ent (ent)}
-                        <span class="wm-badge muted">{ent}</span>
-                      {/each}
-                      {#if entry.retconned}
-                        <span class="wm-badge warn">Retconned</span>
-                      {/if}
-                    </div>
-                  {/if}
-                </div>
-              </article>
-            {/each}
-          </div>
-        {/if}
+        <div class="wm-chron-bar">
+          <div class="wm-pane-title">Corridor Chronicle</div>
+          {@render pages("Read Chronicle", chroniclePage, readChronicle)}
+        </div>
       </section>
     {/if}
   </div>
@@ -1731,7 +1501,6 @@
 
   .wm-faction-card,
   .wm-territory-card,
-  .wm-clock-card,
   .wm-op-card {
     text-align: left;
     background: rgba(16, 30, 48, 0.78);
@@ -1967,35 +1736,6 @@
     color: #88aec9;
   }
 
-  .wm-clock-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 10px;
-  }
-
-  .wm-clock-faction {
-    font-size: 0.78rem;
-    color: #90b5cf;
-  }
-
-  .wm-clock-count {
-    font-size: 0.82rem;
-    font-weight: 800;
-  }
-
-  .wm-clock-count.urg-steady {
-    color: #6de4f5;
-  }
-
-  .wm-clock-count.urg-warn {
-    color: #ffd06b;
-  }
-
-  .wm-clock-count.urg-critical,
-  .wm-clock-count.urg-done {
-    color: #ff6e78;
-  }
-
   .wm-pips {
     display: flex;
     gap: 4px;
@@ -2142,53 +1882,6 @@
     color: #ccefff;
   }
 
-  .wm-timeline {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding-left: 6px;
-    border-left: 2px solid rgba(94, 212, 224, 0.28);
-  }
-
-  .wm-event {
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
-    padding: 8px 11px;
-    border-radius: 7px;
-    background: rgba(15, 29, 46, 0.76);
-  }
-
-  .wm-event.retconned {
-    opacity: 0.62;
-  }
-
-  .wm-event.retconned .wm-event-summary {
-    text-decoration: line-through;
-  }
-
-  .wm-event-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #62e4dc;
-    margin-top: 6px;
-    flex-shrink: 0;
-  }
-
-  .wm-event-content {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    flex: 1;
-  }
-
-  .wm-event-summary {
-    font-size: 0.84rem;
-    line-height: 1.44;
-    color: #eaf5ff;
-  }
-
   .wm-empty {
     padding: 20px 14px;
     text-align: center;
@@ -2244,18 +1937,6 @@
   .wm-btn-accent:disabled {
     opacity: 0.45;
     cursor: not-allowed;
-  }
-
-  .wm-impound-banner {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 9px 11px;
-    border-radius: 7px;
-    background: rgba(154, 34, 46, 0.34);
-    border: 1px solid rgba(255, 114, 126, 0.56);
-    color: #ffd6da;
-    font-size: 0.81rem;
   }
 
   .wm-fine-actions {

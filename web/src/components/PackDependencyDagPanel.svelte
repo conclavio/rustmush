@@ -142,7 +142,7 @@
         class:warn={releasePlan.releaseReadinessScore >= 60 && releasePlan.releaseReadinessScore < 90}
         class:err={releasePlan.releaseReadinessScore < 60}
       >
-        Release Plan: {releasePlan.releaseReadinessGrade} ({releasePlan.releaseReadinessScore}%)
+        Release plan advice score: {releasePlan.releaseReadinessScore}%
       </span>
       <span class="chip">
         Waves: {releasePlan.waveCount} · Parallel: {releasePlan.maxParallelism}

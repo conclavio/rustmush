@@ -633,7 +633,6 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioRelayConductReadinessFinding> Findings = new List<StudioRelayConductReadinessFinding>();
             public string NextPriorityAction = string.Empty;
@@ -652,15 +651,6 @@ namespace TacSim.UI
         private const int DefaultRelayBaselineMsgs = 50;
         private const int DefaultRelayBaselineBytes = 1024;
         private const int DefaultRelayBaselinePriPct = 25;
-
-        private static string GradeFromReadinessScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
-        }
 
         public static StudioRelayConductSuiteReadinessReport AnalyzeSuiteReadiness(
             JsonNode doc,
@@ -759,7 +749,6 @@ namespace TacSim.UI
             if (mode == "relay_service") RepairRelayServiceSla(doc, out rep.AutoFixableCount);
             else RepairProvingConduct(doc, out rep.AutoFixableCount);
             rep.ReadinessScore = Math.Max(0, 100 - errs * 15 - warns * 6);
-            rep.Grade = GradeFromReadinessScore(rep.ReadinessScore);
             rep.ReadyForRelease = errs == 0 && rep.ReadinessScore >= 80;
 
             rep.NextPriorityAction = rep.Findings.Count == 0

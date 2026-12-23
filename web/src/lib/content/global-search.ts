@@ -5,7 +5,6 @@ import type { CatalogData, StudioSubTab } from "./store";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 import {
   analyzeWorkspaceQualityRollup,
-  type WorkspaceQualityGrade,
 } from "./workspace-quality-rollup";
 import { ATLAS_ENTRY_KINDS } from "./station-atlas-rules";
 import {
@@ -906,8 +905,6 @@ export interface WorkspaceRefactorPreview {
   codeBoundMatches: string[];
   qualityScoreBefore: number;
   qualityScoreAfter: number;
-  qualityGradeBefore: WorkspaceQualityGrade;
-  qualityGradeAfter: WorkspaceQualityGrade;
   qualityErrorsDelta: number;
   qualityWarningsDelta: number;
   crossPackScoreBefore: number;
@@ -1181,8 +1178,6 @@ export function previewWorkspaceFindReplace(
       codeBoundMatches: [],
       qualityScoreBefore: rollupBefore.overallScore,
       qualityScoreAfter: rollupBefore.overallScore,
-      qualityGradeBefore: rollupBefore.overallGrade,
-      qualityGradeAfter: rollupBefore.overallGrade,
       qualityErrorsDelta: 0,
       qualityWarningsDelta: 0,
       crossPackScoreBefore: crossBefore.consistencyScore,
@@ -1301,7 +1296,7 @@ export function previewWorkspaceFindReplace(
   const summary =
     totalReplacements === 0
       ? `No matches for '${findText}' across ${scannedFilesCount} staged file(s).`
-      : `Refactor '${findText}' -> '${replaceText}': ${totalReplacements} replacement(s) in ${affectedFiles.length} file(s) · Verdict ${refactorVerdictLabel(safetyVerdict)} (Quality ${rollupBefore.overallGrade} ${rollupBefore.overallScore}% -> ${rollupAfter.overallGrade} ${rollupAfter.overallScore}%, Refs ${crossBefore.consistencyScore}% -> ${crossAfter.consistencyScore}%).${unknownNote}`;
+      : `Refactor '${findText}' -> '${replaceText}': ${totalReplacements} replacement(s) in ${affectedFiles.length} file(s) · Verdict ${refactorVerdictLabel(safetyVerdict)} (advice score ${rollupBefore.overallScore}% -> ${rollupAfter.overallScore}%, Refs ${crossBefore.consistencyScore}% -> ${crossAfter.consistencyScore}%).${unknownNote}`;
 
   return {
     findText,
@@ -1315,8 +1310,6 @@ export function previewWorkspaceFindReplace(
     codeBoundMatches,
     qualityScoreBefore: rollupBefore.overallScore,
     qualityScoreAfter: rollupAfter.overallScore,
-    qualityGradeBefore: rollupBefore.overallGrade,
-    qualityGradeAfter: rollupAfter.overallGrade,
     qualityErrorsDelta,
     qualityWarningsDelta,
     crossPackScoreBefore: crossBefore.consistencyScore,

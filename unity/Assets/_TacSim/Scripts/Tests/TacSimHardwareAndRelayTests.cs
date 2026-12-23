@@ -317,7 +317,6 @@ namespace TacSim.Tests
                     new List<TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput>(), goods);
                 Assert.AreEqual(0, emptyEco.TotalEcosystemPacks);
                 Assert.AreEqual(0, emptyEco.EcosystemScore);
-                Assert.AreEqual("F", emptyEco.Grade);
                 Assert.AreEqual(1, emptyEco.Findings.Count);
                 Assert.AreEqual("EMPTY_INFRASTRUCTURE_ECOSYSTEM", emptyEco.Findings[0].Code);
             }

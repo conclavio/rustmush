@@ -542,7 +542,7 @@ fn captain_at_the_exchange(rig: &mut Rig) -> ObjId {
     captain
 }
 
-/// **A request that names no section gets the header alone** (doc 53c §3.1), from each of the five
+/// **A request that names no section gets the header alone** (doc 53c §3.1), from each of the
 /// feeds, for somebody who has a ship and a market to read of.
 #[test]
 fn an_empty_request_gets_the_header_alone() {
@@ -578,6 +578,7 @@ fn an_empty_request_gets_the_header_alone() {
         ),
         (tacsim::port_operations_feed::PORT_OPERATIONS_FEED, &[]),
         (tacsim::port_network_feed::PORT_NETWORK_FEED, &[]),
+        (tacsim::port_jobs_feed::PORT_JOBS_FEED, &[]),
     ] {
         let mut all = [&header[..], more].concat();
         all.sort_unstable();

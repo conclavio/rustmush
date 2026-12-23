@@ -1,8 +1,9 @@
 /**
  * Wave T: Pure state folders, parsers, and safe command builders for:
- * - RP Turn-Based Scenes & Narrative Recap Archive (`+scene`, `+timestop/*`, `+recap`, `+recap/archive`)
+ * - RP Turn-Based Scenes (`+scene`, `+timestop/*`)
  * - Informant Intel Log (`+intel`, `+intel <subject>`, `+intel/clear`)
- * - Private NPC Relationships & Authored Lore (`+npc/relationship`, `+npc/lore`)
+ * The recap (`+recap`), a relationship and an NPC's lore (`+npc/*`) are only read, so the window shows the
+ * server's words.
  */
 
 export interface SceneParticipantEntry {
@@ -20,25 +21,11 @@ export interface InformantIntelEntry {
   factionPool: string;
 }
 
-export interface NpcRelationshipSnapshot {
-  hasData: boolean;
-  targetNpc: string;
-  familiarity: string;
-  trust: string;
-  disposition: string;
-  factionName: string;
-  factionStandingBand: string;
-  notice: string;
-}
-
 export type SceneIntelStream =
   | "none"
   | "scene_participants"
   | "scene_consent"
-  | "recap_lines"
-  | "intel_list"
-  | "npc_relationship"
-  | "npc_lore";
+  | "intel_list";
 
 export interface SceneAndNpcIntelState {
   hasSceneCheck: boolean;
@@ -52,25 +39,12 @@ export interface SceneAndNpcIntelState {
   participants: SceneParticipantEntry[];
   consentLines: string[];
 
-  recapHeader: string;
-  recapArchivePage: number | null;
-  recapHasOlderArchive: boolean;
-  recapNotice: string;
-  recapLines: string[];
-
   hasIntelData: boolean;
   intelHeader: string;
   intelNotice: string;
   intelRecords: InformantIntelEntry[];
 
-  relationship: NpcRelationshipSnapshot;
-  loreTargetNpc: string;
-  loreTopic: string;
-  loreNotice: string;
-  loreLines: string[];
-
   stream: SceneIntelStream;
-  awaitingLoreReply: boolean;
 }
 
 export function emptySceneAndNpcIntelState(): SceneAndNpcIntelState {
@@ -86,34 +60,12 @@ export function emptySceneAndNpcIntelState(): SceneAndNpcIntelState {
     participants: [],
     consentLines: [],
 
-    recapHeader: "",
-    recapArchivePage: null,
-    recapHasOlderArchive: false,
-    recapNotice: "",
-    recapLines: [],
-
     hasIntelData: false,
     intelHeader: "",
     intelNotice: "",
     intelRecords: [],
 
-    relationship: {
-      hasData: false,
-      targetNpc: "",
-      familiarity: "",
-      trust: "",
-      disposition: "",
-      factionName: "",
-      factionStandingBand: "",
-      notice: "",
-    },
-    loreTargetNpc: "",
-    loreTopic: "",
-    loreNotice: "",
-    loreLines: [],
-
     stream: "none",
-    awaitingLoreReply: false,
   };
 }
 
@@ -159,65 +111,12 @@ export function buildNpcLoreCommand(npcName: string, topic: string): string | nu
   return `+npc/lore ${cleanNpc}=${cleanTopic}`;
 }
 
-export function prepareRecapQuery(
-  state: SceneAndNpcIntelState,
-  archivePage: number | null,
-): SceneAndNpcIntelState {
-  return {
-    ...state,
-    recapArchivePage: archivePage,
-    recapLines: [],
-    recapNotice: "",
-    stream: "recap_lines",
-  };
-}
-
-export function prepareRelationshipQuery(
-  state: SceneAndNpcIntelState,
-  npcName: string,
-): SceneAndNpcIntelState {
-  return {
-    ...state,
-    relationship: {
-      ...state.relationship,
-      targetNpc: sanitizeToken(npcName, 64),
-      notice: "",
-    },
-  };
-}
-
-export function prepareLoreQuery(
-  state: SceneAndNpcIntelState,
-  npcName: string,
-  topic: string,
-): SceneAndNpcIntelState {
-  return {
-    ...state,
-    loreTargetNpc: sanitizeToken(npcName, 64),
-    loreTopic: sanitizeToken(topic, 128),
-    loreNotice: "",
-    loreLines: [],
-    awaitingLoreReply: true,
-    stream: "npc_lore",
-  };
-}
-
 const SCENE_HEADER_RE = /^(.+?)\s+\(scene\s+#(\d+)\)\s+[—-]+\s+(.+)$/;
 const ROUND_TURN_RE = /^Round\s+(\d+)\s+[—-]+\s+(.+)$/;
-const RECAP_HEADER_RE =
-  /^Recap of\s+(.+?)\s+\(scene\s+#(\d+)\)(?:\s+[—-]+\s+as you witnessed it:|:\s*(.+))$/;
-// Review B-43: server emits `Recap of {title} (scene #{id}), archive page {page} — as you witnessed it:` (`mush-scenes/src/commands.rs:1418`).
-const RECAP_ARCHIVE_HEADER_RE =
-  /^(?:Recap of\s+.+?\s+\(scene\s+#\d+\),\s*archive\s+page\s+(\d+)\s+[—-]+\s+as you witnessed it:|(?:Archive recap|Recap archive)\b.*page\s+(\d+))/i;
 const INTEL_HEADER_RE =
   /^(?:Your intel log|Intel about\s+.+?)\s+[—-]+\s+\d+\s+records?,\s+newest first:$/i;
 const INTEL_ROW_RE =
   /^(\S+)\s+ago\s+(.+?)\s+\[([^\]]+)\](?:\s+in\s+([^:]+))?:\s*(.+?)\s{2,}\(([^)]+)\)(?:\s{2,}\[to\s+([^\]]+)\])?$/;
-const REL_FAMILIARITY_RE = /^Familiarity:\s*([^.]+)\.?$/i;
-const REL_TRUST_RE = /^Trust:\s*([^.]+)\.?$/i;
-const REL_DISPOSITION_RE = /^Disposition:\s*([^.]+)\.?$/i;
-const REL_STANDING_RE = /^Public standing with\s+(.+?):\s*([^.]+)\./i;
-const LORE_ENTRY_RE = /^([^:]{1,128}):\s+(.+)$/;
 
 function foldLine(
   state: SceneAndNpcIntelState,
@@ -226,66 +125,6 @@ function foldLine(
   if (!rawLine || !rawLine.trim()) return { next: state, changed: false };
   const indented = rawLine.startsWith("  ");
   const trimmed = rawLine.trim();
-
-  // ---- Narrative Recap (+recap / +recap/archive) — check archive BEFORE RECAP_HEADER_RE ----
-  if (
-    /^Nothing of scene #\d+ is archived yet;/i.test(trimmed) ||
-    trimmed === "No such archive page."
-  ) {
-    return {
-      next: {
-        ...state,
-        recapNotice: trimmed,
-        recapHasOlderArchive: false,
-        stream: "none",
-      },
-      changed: true,
-    };
-  }
-  const rah = trimmed.match(RECAP_ARCHIVE_HEADER_RE);
-  if (rah) {
-    const pageStr = grp(rah, 1) || grp(rah, 2);
-    return {
-      next: {
-        ...state,
-        recapHeader: trimmed,
-        recapArchivePage: Number.parseInt(pageStr, 10) || 0,
-        recapLines: [],
-        recapNotice: "",
-        stream: "recap_lines",
-      },
-      changed: true,
-    };
-  }
-
-  const rh = trimmed.match(RECAP_HEADER_RE);
-  if (rh) {
-    const inlineMsg = grp(rh, 3);
-    if (inlineMsg) {
-      return {
-        next: {
-          ...state,
-          recapHeader: trimmed,
-          recapLines: [],
-          recapNotice: inlineMsg,
-          recapHasOlderArchive: inlineMsg.toLowerCase().includes("+recap/archive"),
-          stream: "none",
-        },
-        changed: true,
-      };
-    }
-    return {
-      next: {
-        ...state,
-        recapHeader: trimmed,
-        recapLines: [],
-        recapNotice: "",
-        recapHasOlderArchive: false,
-        stream: "recap_lines",
-      },
-      changed: true,
-    };
-  }
 
   // ---- RP Scene (+scene / +timestop/who) ----
   if (trimmed === "You are not in a scene.") {
@@ -300,7 +139,6 @@ function foldLine(
         turnLine: "",
         participants: [],
         consentLines: [],
-        recapNotice: trimmed,
         stream: "none",
       },
       changed: true,
@@ -383,19 +221,6 @@ function foldLine(
     };
   }
 
-  if (indented && state.stream === "recap_lines") {
-    if (trimmed.toLowerCase().includes("+recap/archive")) {
-      return {
-        next: { ...state, recapHasOlderArchive: true, recapNotice: trimmed },
-        changed: true,
-      };
-    }
-    return {
-      next: { ...state, recapLines: [...state.recapLines, trimmed] },
-      changed: true,
-    };
-  }
-
   // ---- Informant Intel Log (+intel) ----
   if (
     trimmed.startsWith("You have no intel on file.") ||
@@ -459,126 +284,8 @@ function foldLine(
     }
   }
 
-  // ---- Private NPC Relationship (+npc/relationship) ----
-  if (trimmed === "Your relationship with this NPC:") {
-    return {
-      next: {
-        ...state,
-        relationship: {
-          ...state.relationship,
-          hasData: true,
-          familiarity: "",
-          trust: "",
-          disposition: "",
-          factionName: "",
-          factionStandingBand: "",
-          notice: "",
-        },
-        stream: "npc_relationship",
-      },
-      changed: true,
-    };
-  }
-
-  if (trimmed === "No relationship is available here.") {
-    return {
-      next: {
-        ...state,
-        relationship: {
-          ...state.relationship,
-          hasData: false,
-          notice: trimmed,
-        },
-        stream: "none",
-      },
-      changed: true,
-    };
-  }
-
-  if (state.stream === "npc_relationship") {
-    const fm = trimmed.match(REL_FAMILIARITY_RE);
-    if (fm) {
-      return {
-        next: { ...state, relationship: { ...state.relationship, familiarity: grp(fm, 1) } },
-        changed: true,
-      };
-    }
-    const tm = trimmed.match(REL_TRUST_RE);
-    if (tm) {
-      return {
-        next: { ...state, relationship: { ...state.relationship, trust: grp(tm, 1) } },
-        changed: true,
-      };
-    }
-    const dm = trimmed.match(REL_DISPOSITION_RE);
-    if (dm) {
-      return {
-        next: { ...state, relationship: { ...state.relationship, disposition: grp(dm, 1) } },
-        changed: true,
-      };
-    }
-    const sm = trimmed.match(REL_STANDING_RE);
-    if (sm) {
-      return {
-        next: {
-          ...state,
-          relationship: {
-            ...state.relationship,
-            factionName: grp(sm, 1),
-            factionStandingBand: grp(sm, 2),
-          },
-        },
-        changed: true,
-      };
-    }
-    if (trimmed.startsWith("Personal feelings and public reputation")) {
-      return {
-        next: {
-          ...state,
-          relationship: { ...state.relationship, notice: trimmed },
-          stream: "none",
-        },
-        changed: true,
-      };
-    }
-  }
-
-  // ---- Private NPC Lore (+npc/lore) ----
-  if (trimmed === "No lore is available on that topic.") {
-    return {
-      next: {
-        ...state,
-        loreLines: [],
-        loreNotice: trimmed,
-        awaitingLoreReply: false,
-        stream: "none",
-      },
-      changed: true,
-    };
-  }
-
-  if (state.awaitingLoreReply && state.stream === "npc_lore") {
-    if (LORE_ENTRY_RE.test(trimmed)) {
-      return {
-        next: {
-          ...state,
-          loreLines: [...state.loreLines, trimmed],
-          loreNotice: "",
-        },
-        changed: true,
-      };
-    }
-    return {
-      next: { ...state, awaitingLoreReply: false, stream: "none" },
-      changed: false,
-    };
-  }
-
-  if (!indented && (state.stream !== "none" || state.awaitingLoreReply)) {
-    return {
-      next: { ...state, stream: "none", awaitingLoreReply: false },
-      changed: false,
-    };
+  if (!indented && state.stream !== "none") {
+    return { next: { ...state, stream: "none" }, changed: false };
   }
   return { next: state, changed: false };
 }

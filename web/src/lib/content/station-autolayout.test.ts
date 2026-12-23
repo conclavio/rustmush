@@ -176,7 +176,7 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
     expect(svg).toContain("<line ");
   });
 
-  it("audits all 17 shipped station neighborhoods at Grade A 100% and repairs multi-deck geometry idempotently", () => {
+  it("audits all 17 shipped station neighborhoods at 100% and repairs multi-deck geometry idempotently", () => {
     const atlasDir = path.resolve(process.cwd(), "..", "crates", "tacsim", "content", "atlas");
     const files = fs
       .readdirSync(atlasDir)
@@ -187,7 +187,6 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
       const doc = JSON.parse(fs.readFileSync(path.join(atlasDir, f), "utf8"));
       const rep = auditStationFloorplanGeometry(doc);
       expect(rep.ready, `${f}: ${rep.summary}`).toBe(true);
-      expect(rep.grade, `${f}: ${rep.summary}`).toBe("A");
       expect(rep.geometryScore, `${f}: ${rep.summary}`).toBe(100);
     }
 
@@ -242,7 +241,6 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
     const repair1 = autoPackAndRepairStationGeometry(brokenDoc);
     expect(repair1.changed).toBe(true);
     expect(repair1.afterReport.ready).toBe(true);
-    expect(repair1.afterReport.grade).toBe("A");
     expect(repair1.afterReport.geometryScore).toBe(100);
     expect(repair1.afterReport.overlapPairCount).toBe(0);
     expect(repair1.afterReport.disconnectedDeckCount).toBe(0);

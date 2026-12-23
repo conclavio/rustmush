@@ -316,14 +316,6 @@ namespace TacSim.UI
                 res.TotalOvertuned += summary.OvertunedIds.Count;
                 res.TotalUndertuned += summary.UndertunedIds.Count;
 
-                int outliers = summary.OvertunedIds.Count + summary.UndertunedIds.Count;
-                summary.BalanceGrade = members.Count <= 1
-                    ? "A"
-                    : (outliers == 0 && spread <= 1.8
-                        ? "A"
-                        : (outliers <= 1 && spread <= 2.4
-                            ? "B"
-                            : (spread <= 3.2 ? "C" : "D")));
                 res.Classes.Add(summary);
             }
 
@@ -535,15 +527,6 @@ namespace TacSim.UI
         private static double Round1Away(double v) =>
             v >= 0 ? Math.Floor(v * 10.0 + 0.5) / 10.0 : -Math.Floor(-v * 10.0 + 0.5) / 10.0;
 
-        private static string GradeFromCoverageScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
-        }
-
         private static bool ContainsAnyIgnoreCase(string text, params string[] tokens)
         {
             if (string.IsNullOrEmpty(text)) return false;
@@ -693,9 +676,8 @@ namespace TacSim.UI
             res.ErrorCount = errCount;
             res.WarnCount = warnCount;
             res.Score = Math.Max(0, Math.Min(100, 100 - errCount * 15 - warnCount * 8));
-            res.Grade = GradeFromCoverageScore(res.Score);
             res.ReadyForCampaign = errCount == 0 && coveredRoles == res.Roles.Count;
-            res.Summary = $"Fleet Coverage {res.Grade} ({res.Score}%) \u00b7 {res.CoveredRoleCount}/{res.TotalRoleCount} roles ({res.RoleCoveragePct}%) \u00b7 {res.ShipCount} ships / {res.GroundUnitCount} ground \u00b7 {res.ErrorCount}e/{res.WarnCount}w";
+            res.Summary = $"Fleet Coverage: advice score {res.Score}% \u00b7 {res.CoveredRoleCount}/{res.TotalRoleCount} roles ({res.RoleCoveragePct}%) \u00b7 {res.ShipCount} ships / {res.GroundUnitCount} ground \u00b7 {res.ErrorCount}e/{res.WarnCount}w";
             return res;
         }
     }
@@ -712,7 +694,6 @@ namespace TacSim.UI
         public double SpreadRatio;
         public readonly List<string> OvertunedIds = new List<string>();
         public readonly List<string> UndertunedIds = new List<string>();
-        public string BalanceGrade = "A";
     }
 
     public sealed class StudioFleetClassTierAuditReport
@@ -771,7 +752,6 @@ namespace TacSim.UI
         public int ErrorCount;
         public int WarnCount;
         public int Score = 100;
-        public string Grade = "A";
         public bool ReadyForCampaign;
         public string Summary = string.Empty;
     }

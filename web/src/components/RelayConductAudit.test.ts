@@ -76,13 +76,11 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
 
     const relayReady = analyzeRelayConductSuiteReadiness(loadShipped("relays/service-v1.json"), "relay_service", cat);
     expect(relayReady.readinessScore).toBe(100);
-    expect(relayReady.grade).toBe("A");
     expect(relayReady.readyForRelease).toBe(true);
     expect(relayReady.autoFixableCount).toBe(0);
 
     const conductReady = analyzeRelayConductSuiteReadiness(loadShipped("proving/conduct.json"), "proving_conduct", cat);
     expect(conductReady.readinessScore).toBe(100);
-    expect(conductReady.grade).toBe("A");
     expect(conductReady.readyForRelease).toBe(true);
     expect(conductReady.autoFixableCount).toBe(0);
   });

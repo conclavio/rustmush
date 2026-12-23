@@ -5596,20 +5596,16 @@ namespace TacSim.Tests
                 // 5. [J] Quest Journal capture, tab queries & Pinned Objective Tracker card
                 var journalCmds = new List<string>();
                 hud.QuestJournal.OnCommandRequested += journalCmds.Add;
-                hud.QuestJournal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                hud.QuestJournal.SetOpen(true);
                 Assert.IsTrue(hud.QuestJournal.IsOpen);
                 Assert.IsTrue(hud.IsModalOpen);
                 Assert.Contains("+quest", journalCmds);
 
                 Assert.IsTrue(hud.QuestJournal.IngestServerOutput("Deliver 10t volatiles to Stickney Yards", null));
                 Assert.IsTrue(hud.QuestJournal.IngestServerOutput("Reward: 4,200 cr", null));
-                Assert.AreEqual(2, hud.QuestJournal.GetTabLineCount(TacSim.UI.QuestJournalTab.Quests));
+                Assert.AreEqual(2, hud.QuestJournal.QuestLineCount);
 
-                hud.QuestJournal.SelectTab(TacSim.UI.QuestJournalTab.Claims, queryServer: true);
-                Assert.Contains("+claim/list", journalCmds);
-
-                hud.QuestJournal.SelectTab(TacSim.UI.QuestJournalTab.Quests, queryServer: false);
-                hud.QuestJournal.PinActiveTabSummary();
+                hud.QuestJournal.PinActiveQuestSummary();
                 Assert.IsTrue(hud.QuestJournal.HasPinnedObjective);
                 StringAssert.Contains("Stickney", hud.QuestJournal.PinnedTitle);
 
@@ -13062,7 +13058,7 @@ namespace TacSim.Tests
                 }")));
 
                 // Active & Available Journal sub-tabs + NPC Dialog display Optional · Restartable
-                hud.QuestJournal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
                 StringAssert.Contains("Optional · Restartable", hud.QuestJournal.JournalBodySnapshot);
 
@@ -15253,7 +15249,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Active sub-tab auto-focuses ready turn-in Step 2/7 ahead of side parcel
-                journal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
                 StringAssert.Contains("Stock the Locker and Tanks", journal.JournalBodySnapshot);
                 StringAssert.Contains("[Step 2/7]", journal.JournalBodySnapshot);
@@ -15680,7 +15676,7 @@ namespace TacSim.Tests
                     ""active"": [],
                     ""available"": []
                 }")));
-                journal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
                 Assert.IsTrue(journal.IsJournalPrefillVisible);
                 Assert.AreEqual("SAIL STICKNEY", journal.JournalPrefillLabelSnapshot);
@@ -15689,7 +15685,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(journal.TriggerJournalSuggestedPrefill());
                 Assert.AreEqual("+ship/plan stickney", prefilled);
 
-                journal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
                 journal.TriggerJournalWayfinder();
                 Assert.AreEqual("room.p07_receiving", wayfinderRoom);
@@ -15705,7 +15701,7 @@ namespace TacSim.Tests
                         ""giver_name"": ""Maren Halvorsen""
                     }]
                 }")));
-                journal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
                 Assert.AreEqual("VIEW OFFERS (1)", journal.JournalPrimaryLabelSnapshot);
             }
@@ -15974,7 +15970,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Guided Tour Complete", hud.CharacterSheet.PilotSummarySnapshot);
 
                 // 2. Quest Journal empty Active tab celebrates Corridor Captain, offers JOBS BOARD (+market/jobs) & COMPLETED (7)
-                hud.QuestJournal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
                 StringAssert.Contains("CORRIDOR CAPTAIN", hud.QuestJournal.JournalBodySnapshot);
                 Assert.IsFalse(hud.QuestJournal.JournalBodySnapshot.Contains("Maren Halvorsen"), "Mastered 7/7 player must not see novice Maren prompt");
@@ -15987,7 +15983,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TriggerJournalSuggestedPrefill());
                 Assert.AreEqual("+market/jobs", prefillCmd);
 
-                hud.QuestJournal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
                 hud.QuestJournal.TriggerJournalPrimaryActionForTests();
                 Assert.AreEqual("completed", hud.QuestJournal.ActiveQuestSubTab);
@@ -16347,7 +16343,7 @@ namespace TacSim.Tests
                     ""available"": [],
                     ""completed"": []
                 }")));
-                hud.QuestJournal.SetOpen(true, TacSim.UI.QuestJournalTab.Quests);
+                hud.QuestJournal.SetOpen(true);
                 StringAssert.Contains("[ORE HOLD READY] CARBON ORE: 2/1 t", hud.QuestJournal.JournalBodySnapshot);
 
                 // 2. Step 7 cross-port delivery with 0d provisions -> [CHECK BEFORE UNDOCK] in Journal & Dialog
@@ -46789,7 +46785,7 @@ namespace TacSim.Tests
             Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "unlisted"));
             Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "relay_cargo"));
 
-            // B-185: +home funding/inspection, +relay capitalization pending, +relaypair uncommissioned, +relayfleet absent, +jobs Showing, +recap/archive
+            // B-185: +home funding/inspection, +relay capitalization pending, +relaypair uncommissioned, +relayfleet absent, +jobs Showing
             var qr = new TacSim.UI.TacSimQuartersAndRelayState();
             Assert.IsTrue(qr.IngestOutput("Tenancy #12 — Hab 4B (property #301) · active"));
             Assert.IsTrue(qr.IngestOutput("  funding: auto-pay active (50.00cr/mo)"));
@@ -46804,10 +46800,6 @@ namespace TacSim.Tests
             Assert.IsTrue(comp.IngestOutput("Job   Queue     Status  Title                  Opener / Assignee"));
             Assert.IsTrue(comp.IngestOutput("12    support   Open    Dock issue             Nick / Staff"));
             Assert.IsTrue(comp.IngestOutput("Showing 1 of 1 jobs."));
-
-            var sni = new TacSim.UI.TacSimSceneAndNpcIntelState();
-            Assert.IsTrue(sni.IngestOutput("Nothing of scene #9 is archived yet; its whole log is still live (+timestop/log)."));
-            Assert.IsTrue(sni.IngestOutput("No such archive page."));
 
             // B-186: +party (nobody) consumed and PrepareFreshPartyQuery clears stale parties on invite-only reply
             var sq = new TacSim.UI.TacSimSquadAndLogState();
@@ -46871,10 +46863,10 @@ namespace TacSim.Tests
                 sceneModal.SelectTab(TacSim.UI.SceneIntelTab.FieldRigs);
                 Assert.AreEqual(0, sceneCmds.Count, "B-162: Must NOT auto-send +field/+tv while friendly-fire void offer is armed");
 
-                // B-188 & B-186: SocialModal Quarters tab sends 4 commands (not 6), throttles bounce, and prepares fresh party query
+                // B-188 & B-186: SocialModal Quarters tab sends 3 commands (not 5), throttles bounce, and prepares fresh party query
                 socialCmds.Clear();
                 socialModal.SetOpen(true, TacSim.UI.SocialModalTab.QuartersRelay);
-                Assert.AreEqual(4, socialCmds.Count, "B-188: QuartersRelay auto-open must not burst foundry/fleet queries");
+                Assert.AreEqual(3, socialCmds.Count, "B-188: QuartersRelay auto-open must not burst foundry/fleet queries");
                 socialCmds.Clear();
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.OnlineWho, autoRefresh: true);
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.QuartersRelay, autoRefresh: true);

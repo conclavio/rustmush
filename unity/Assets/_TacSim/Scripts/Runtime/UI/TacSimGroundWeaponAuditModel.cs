@@ -364,7 +364,6 @@ namespace TacSim.UI
             public readonly List<StudioGroundWeaponPackEntrySummary> Entries = new List<StudioGroundWeaponPackEntrySummary>();
             public int AutoFixableCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease;
             public string NextPriorityAction = "No weapon entries in document";
         }
@@ -380,15 +379,6 @@ namespace TacSim.UI
             public int BeforeScore;
             public int AfterScore;
             public string Summary = string.Empty;
-        }
-
-        private static string GradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 65) return "C";
-            if (score >= 50) return "D";
-            return "F";
         }
 
         private static string InferCanonicalAmmoId(string entryId, string delivery)
@@ -508,7 +498,6 @@ namespace TacSim.UI
                 - rep.UnknownAmmoWeaponIds.Count * 12
                 - rep.MissingAmmoPackRequires.Count * 8;
             rep.ReadinessScore = Math.Max(0, Math.Min(100, rawScore));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = rep.IsWeaponPack
                 && rep.WeaponErrorCount == 0
                 && rep.UnknownAmmoWeaponIds.Count == 0
@@ -668,7 +657,7 @@ namespace TacSim.UI
             res.BoundsFixed = boundsFixed;
             res.AmmoRefsRepaired = ammoRefsRepaired;
             res.AfterScore = after.ReadinessScore;
-            res.Summary = $"Healed ground weapon arsenal ({string.Join(", ", summaryParts)}): {beforeScore}% -> {after.ReadinessScore}% (Grade {after.Grade}).";
+            res.Summary = $"Healed ground weapon arsenal ({string.Join(", ", summaryParts)}): {beforeScore}% -> {after.ReadinessScore}%.";
             return res;
         }
 
@@ -733,7 +722,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int ArsenalScore;
-            public string Grade = "F";
             public readonly List<StudioGroundWeaponArsenalRow> Weapons = new List<StudioGroundWeaponArsenalRow>();
             public readonly List<StudioGroundWeaponArsenalFinding> Findings = new List<StudioGroundWeaponArsenalFinding>();
             public string Summary = string.Empty;
@@ -752,15 +740,6 @@ namespace TacSim.UI
         private static int RoundIntAwayArsenal(double v)
         {
             return v >= 0.0 ? (int)Math.Floor(v + 0.5) : -(int)Math.Floor(-v + 0.5);
-        }
-
-        private static string ComputeArsenalGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         public static bool IsGroundWeaponPackDoc(JsonNode doc)
@@ -782,7 +761,6 @@ namespace TacSim.UI
         {
             public string PackId = string.Empty;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool Ready;
             public int ErrorCount;
             public int WarningCount;
@@ -819,7 +797,6 @@ namespace TacSim.UI
                     {
                         PackId = packId,
                         ReadinessScore = packReadiness.ReadinessScore,
-                        Grade = packReadiness.Grade,
                         Ready = packReadiness.ReadyForRelease,
                         ErrorCount = packReadiness.WeaponErrorCount,
                         WarningCount = packReadiness.WeaponWarningCount,
@@ -965,7 +942,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "WEAPON_PACK_NOT_READY",
                             TargetId = pm.PackId,
-                            Message = $"Weapon pack '{pm.PackId}' is not release-ready (Grade {pm.Grade} {pm.ReadinessScore}%, {pm.ErrorCount}e/{pm.WarningCount}w).",
+                            Message = $"Weapon pack '{pm.PackId}' needs work (advice score {pm.ReadinessScore}%, {pm.ErrorCount}e/{pm.WarningCount}w).",
                         });
                     }
                 }
@@ -1059,14 +1036,13 @@ namespace TacSim.UI
             rep.ArsenalScore = rep.TotalWeapons == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
-            rep.Grade = ComputeArsenalGrade(rep.ArsenalScore);
 
-            rep.Summary = $"Weapon Arsenal Grade {rep.Grade} ({rep.ArsenalScore}%) · {rep.TotalWeapons} weapon(s) in {rep.TotalPacks} pack(s) · {rep.DirectCount} direct / {rep.BeamCount} beam · {rep.CoveredRangeBrackets.Count}/3 ranges · {rep.DistinctAmmunitionIds.Count} ammo · {rep.ErrorCount}e/{rep.WarningCount}w";
+            rep.Summary = $"Weapon Arsenal: advice score {rep.ArsenalScore}% · {rep.TotalWeapons} weapon(s) in {rep.TotalPacks} pack(s) · {rep.DirectCount} direct / {rep.BeamCount} beam · {rep.CoveredRangeBrackets.Count}/3 ranges · {rep.DistinctAmmunitionIds.Count} ammo · {rep.ErrorCount}e/{rep.WarningCount}w";
 
             var sb = new StringBuilder();
             sb.Append("## Ground Weapon Arsenal Balance & Range-Band Matrix\n\n");
-            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.ArsenalScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
-            sb.Append($"- **Arsenal:** {rep.TotalWeapons} weapon(s) across {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} release-ready) · avg health {rep.AverageHealthScore}%\n");
+            sb.Append($"- **Advice score:** {rep.ArsenalScore}% — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Arsenal:** {rep.TotalWeapons} weapon(s) across {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} clear) · avg health {rep.AverageHealthScore}%\n");
             sb.Append($"- **Delivery & Thermal:** {rep.DirectCount} direct / {rep.BeamCount} beam · {rep.ThermalSustainableCount} thermally sustained / {rep.ThermalLimitedCount} heat-limited\n");
             sb.Append($"- **Range Coverage:** {rep.CoveredRangeBrackets.Count}/3 ({(rep.CoveredRangeBrackets.Count > 0 ? string.Join(", ", rep.CoveredRangeBrackets) : "none")}) · span {rep.MinArsenalRangeM}–{rep.MaxArsenalRangeM} m\n");
             sb.Append($"- **Ammunition Lines:** {rep.DistinctAmmunitionIds.Count} ({(rep.DistinctAmmunitionIds.Count > 0 ? string.Join(", ", rep.DistinctAmmunitionIds) : "none")})");

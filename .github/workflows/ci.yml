@@ -1788,8 +1788,8 @@ jobs:
         run: npm run build
       # Doc 53 unit CL.15 (ruling Q-53-27): what a browser loads before the
       # login form shows, into the run's summary. The step fails above 5 MB
-      # minified, or when any of it is studio code, and its message says what
-      # to do (web/README.md, "What loads when").
+      # minified, or when any of it is studio code or a trade planner, and its
+      # message says what to do (web/README.md, "What loads when").
       - name: What the login page loads, against its budget
         run: npm run size
 

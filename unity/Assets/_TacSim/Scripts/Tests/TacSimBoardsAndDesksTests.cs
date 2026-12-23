@@ -246,7 +246,7 @@ namespace TacSim.Tests
                 .Replace("{} (#{})", "Slack Water (#77)").Replace("{station}", "helm").Replace("{role}", "operator").Replace("{mark}", string.Empty);
             string driving = One(station, @"""(You are driving `\{station\}` on \{\} \(#\{\}\)\.)""")
                 .Replace("{station}", "helm").Replace("{} (#{})", "Slack Water (#77)");
-            var desk = TacSimEconomyParsers.ParseSortiePlanningAndStationLines(new[] { "Your billets:", "  " + row, driving });
+            var desk = TacSimEconomyParsers.ParseStationLines(new[] { "Your billets:", "  " + row, driving });
             Assert.AreEqual(("+focus #77/helm", "@station/release #77/helm", "@station/cancel #77/helm"),
                 (desk.Billets[0].FocusCommand, desk.Billets[0].ReleaseCommand, desk.Billets[0].CancelCommand), "B-080");
             Assert.AreEqual("@station/release #77/helm", TacSimEconomyParsers.FormatStationReleaseCommand(desk.DrivingUnit, desk.DrivingStation), "B-080");

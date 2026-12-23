@@ -48,14 +48,14 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey/plan #77=ceres_stickney stickney:3600"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/list"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/doctrine Hunter"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/doctrine Hunter"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/proves"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey/depart #77=ceres_stickney stickney:3600"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/file scout@4=Belt Scout"));
         }
 
         [Test]
-        public void Parser_ExtractsJourneysDryRunsDraftInfoChecksReserveFileProvingAndDoctrine()
+        public void Parser_ExtractsJourneysDryRunsDraftInfoChecksReserveFileAndProving()
         {
             var desk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(new[]
             {
@@ -74,14 +74,7 @@ namespace TacSim.Tests
                 "Run 9: Complete; 30 games; 4.250 unit-minutes.",
                 "Run 10: Running; 20 games; 1.100 unit-minutes.",
                 "Run 9 report, page 1/2.",
-                "Win rate: 63.3% (19-11)",
-                "Stickney teaching library: Standard Doctrine",
-                "  Hunter: Pairs its range band with a short hunting delay and permissive firing odds.",
-                "Stickney teaching library: Standard Doctrine / Hunter",
-                "Pairs its range band with a short hunting delay and permissive firing odds.",
-                "Current configured card, armed example:",
-                "range_band = close [inert]",
-                "This page only reads teaching content; it does not change your choice, draft or running sortie."
+                "Win rate: 63.3% (19-11)"
             });
 
             Assert.IsTrue(desk.HasData);
@@ -104,9 +97,6 @@ namespace TacSim.Tests
             Assert.AreEqual("@mind/cancel 10", desk.ProvingRuns[1].CancelCommand);
             Assert.IsNotNull(desk.ProvingReport);
             Assert.AreEqual("@mind/report 9 2", desk.ProvingReport.NextCommand);
-            Assert.AreEqual(1, desk.DoctrineLessons.Count);
-            Assert.IsNotNull(desk.DoctrinePage);
-            Assert.AreEqual("Hunter", desk.DoctrinePage.Preset);
         }
 
         [Test]

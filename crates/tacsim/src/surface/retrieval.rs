@@ -188,6 +188,20 @@ pub enum RetrievalStage {
     Closed,
 }
 
+impl RetrievalStage {
+    /// The stage, for a list of one's own jobs.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Open => "posted, waiting for somebody to take it",
+            Self::Accepted => "taken",
+            Self::House => "Tycho Mutual's now",
+            Self::Delivered => "handed over, waiting for the fee",
+            Self::Closed => "closed",
+        }
+    }
+}
+
 /// **A handover** (the delivery fact's content): where, when, and by whose act.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -315,6 +329,29 @@ pub(crate) fn orders(w: &World) -> Vec<RetrievalOrder> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The retrieval whose contract is `contract`, when it reads.
+pub(crate) fn order_of_contract(w: &World, contract: u64) -> Option<RetrievalOrder> {
+    orders(w)
+        .into_iter()
+        .find(|order| order.contract == contract)
+}
+
+/// Whether a retrieval's record does not read. Nobody knows whose it is.
+pub(crate) fn any_unreadable(w: &World) -> bool {
+    w.module_state::<TacsimStore>().is_some_and(|store| {
+        store
+            .retrievals
+            .values()
+            .any(|slot| matches!(slot, RetrievalSlot::Unreadable))
+    })
+}
+
+/// Whose job `order` is: those who act for its poster or for its acceptor.
+pub(crate) fn readers(w: &World, order: &RetrievalOrder) -> std::collections::BTreeSet<ObjId> {
+    let posters = mush_economy::principal_holders(w, &order.poster);
+    crate::services::readers(w, posters, order.acceptor.as_ref())
 }
 
 /// **Whether `who` acts for `principal`**: the character themself, or one the economy names
@@ -533,14 +570,32 @@ pub(crate) fn port_name(w: &World, entry: &CanonicalId) -> String {
         )
 }
 
-/// Where a hull lies, for the board.
-fn lies_line(w: &World, hull: ObjId) -> String {
+/// Where a hull lies, as the board tells it.
+pub(crate) enum Lies {
+    /// On the ground of a site, by its lane entry.
+    Site(CanonicalId),
+    /// In the bay of a ship.
+    Aboard(ObjId),
+    /// The board does not say.
+    Elsewhere,
+}
+
+/// Where `hull` lies, for the board.
+pub(crate) fn lies(w: &World, hull: ObjId) -> Lies {
     if let Some((site, _)) = crate::surface::tow::ground_pose(w, hull) {
-        return format!("on {}", port_name(w, &site));
+        return Lies::Site(site);
     }
     match crate::surface::act::where_is(w, hull) {
-        crate::surface::act::Where::Bay { hull: carrier } => format!("aboard {}", name(w, carrier)),
-        _ => "elsewhere".to_owned(),
+        crate::surface::act::Where::Bay { hull: carrier } => Lies::Aboard(carrier),
+        _ => Lies::Elsewhere,
+    }
+}
+
+fn lies_line(w: &World, hull: ObjId) -> String {
+    match lies(w, hull) {
+        Lies::Site(site) => format!("on {}", port_name(w, &site)),
+        Lies::Aboard(carrier) => format!("aboard {}", name(w, carrier)),
+        Lies::Elsewhere => "elsewhere".to_owned(),
     }
 }
 
@@ -626,6 +681,44 @@ pub(crate) fn retrieval_bond(fee_minor: i64) -> Option<Amount> {
     (minor > 0).then_some(Amount::from_minor(minor))
 }
 
+/// The terms on which `acceptor` joins `order`. Doc 48 cut EX.5 (Q-48-12, -13) & P2-TSW-14: a
+/// player or their org always escrows a minimum bond on retrieval acceptance (forfeit to the poster
+/// on lapse); the house's fallback posts none.
+fn join_terms(
+    order: &RetrievalOrder,
+    (acceptor, account): (PrincipalId, AccountId),
+    house_acceptance: bool,
+) -> mush_economy::JoinTerms {
+    let bond = (!house_acceptance)
+        .then(|| retrieval_bond(order.fee_minor))
+        .flatten();
+    mush_economy::JoinTerms {
+        acceptor,
+        account,
+        bond,
+        term_ic: None,
+    }
+}
+
+/// Whether `actor`, taking `order` for `acceptor`, posted it or acts for whoever did.
+fn is_own(w: &World, actor: ObjId, order: &RetrievalOrder, acceptor: &PrincipalId) -> bool {
+    acts_for(w, actor, &order.poster) || *acceptor == order.poster
+}
+
+/// **Whether `+salvage/accept` takes the open `order` from `actor` now**, for themselves.
+///
+/// # Errors
+///
+/// The line the verb would answer.
+pub(crate) fn may_take(w: &World, actor: ObjId, order: &RetrievalOrder) -> Result<(), String> {
+    if is_own(w, actor, order, &PrincipalId::Object(actor)) {
+        return Err(OWN_JOB.to_owned());
+    }
+    let terms = join_terms(order, crate::services::own_taker(w, actor)?, false);
+    mush_economy::may_join_job(w, actor, ContractId(order.contract), &terms)
+        .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))
+}
+
 /// **Accept `hull`'s open job** for `acceptor` (Q-41-8): the contract's second party, and the
 /// record's acceptor — with a performance window for a player, none for the house (Tycho's
 /// window is what remains of the contract).
@@ -645,22 +738,9 @@ pub fn accept(
     if order.poster == acceptor {
         return Err(OWN_JOB.to_owned());
     }
-    // Doc 48 cut EX.5 (Q-48-12, -13) & P2-TSW-14: a player or their org always escrows a minimum
-    // bond on retrieval acceptance (forfeit to the poster on lapse); the house's fallback posts none.
-    let bond = (!house_acceptance)
-        .then(|| retrieval_bond(order.fee_minor))
-        .flatten();
-    mush_economy::join_job(
-        ctx,
-        ContractId(order.contract),
-        mush_economy::JoinTerms {
-            acceptor: acceptor.clone(),
-            account,
-            bond,
-            term_ic: None,
-        },
-    )
-    .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))?;
+    let terms = join_terms(&order, (acceptor.clone(), account), house_acceptance);
+    mush_economy::join_job(ctx, ContractId(order.contract), terms)
+        .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))?;
     let now = ctx.w.world_ic_now().at;
     order.acceptor = Some(acceptor);
     if house_acceptance {
@@ -1262,7 +1342,7 @@ pub(crate) fn accept_cmd(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
     let order = order_of(ctx.w, hull)
         .filter(|order| order.stage == RetrievalStage::Open)
         .ok_or_else(|| CmdError::msg(NO_SUCH_JOB.replace("{job}", word.trim())))?;
-    if acts_for(ctx.w, ctx.actor, &order.poster) || acceptor == order.poster {
+    if is_own(ctx.w, ctx.actor, &order, &acceptor) {
         return Err(CmdError::msg(OWN_JOB));
     }
     let bond = retrieval_bond(order.fee_minor)
@@ -1285,9 +1365,11 @@ pub(crate) fn accept_cmd(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
         return Ok(());
     }
     let account = match &acceptor {
-        PrincipalId::Object(_) => crate::port::credit::own_account(ctx.w, ctx.actor)
-            .map(|a| a.id)
-            .ok_or_else(|| CmdError::msg("You have no account to be paid into."))?,
+        PrincipalId::Object(_) => {
+            crate::services::own_taker(ctx.w, ctx.actor)
+                .map_err(CmdError::msg)?
+                .1
+        }
         org => credit_account_of(ctx.w, org).ok_or_else(|| CmdError::msg(ORG_NO_ACCOUNT))?,
     };
     let order = accept(ctx, hull, (acceptor.clone(), account), false).map_err(CmdError::msg)?;

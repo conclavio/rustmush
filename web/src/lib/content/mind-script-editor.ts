@@ -673,7 +673,6 @@ export interface MindCallGraphAuditReport {
   cyclomaticComplexity: number;
   lineToCallCount: number;
   qualityScore: number;
-  qualityGrade: "A" | "B" | "C" | "D";
   findings: MindCallGraphFinding[];
 }
 
@@ -999,14 +998,6 @@ export function auditMindCallGraph(source: string): MindCallGraphAuditReport {
       (analysis.forbiddenSymbols.length > 0 ? 25 : 0) -
       (analysis.unknownCalls.length > 0 ? 15 : 0),
   );
-  const qualityGrade: "A" | "B" | "C" | "D" =
-    qualityScore >= 90
-      ? "A"
-      : qualityScore >= 75
-        ? "B"
-        : qualityScore >= 55
-          ? "C"
-          : "D";
 
   return {
     definedFunctions,
@@ -1022,7 +1013,6 @@ export function auditMindCallGraph(source: string): MindCallGraphAuditReport {
     cyclomaticComplexity,
     lineToCallCount,
     qualityScore,
-    qualityGrade,
     findings,
   };
 }

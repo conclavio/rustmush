@@ -151,7 +151,7 @@ namespace TacSim.Tests
             Assert.AreEqual("source_remote", bySlug["carbon_feedstock"].CoverageStatus);
             Assert.IsEmpty(bySlug["carbon_feedstock"].ActionCommand, "Ceres clears no ship for Deimos.");
             Assert.AreEqual("mine_or_craft", bySlug["strategic_ore"].CoverageStatus);
-            Assert.AreEqual("@deposit/list", bySlug["strategic_ore"].ActionCommand);
+            Assert.AreEqual("+market/depth tacsim:strategic_ore", bySlug["strategic_ore"].ActionCommand);
         }
 
         [Test]

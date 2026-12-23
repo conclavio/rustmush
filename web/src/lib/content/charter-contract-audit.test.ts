@@ -247,13 +247,11 @@ describe("crew_offer parsing & auditCharterContracts", () => {
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(1);
     expect(report.portfolioScore).toBe(95);
-    expect(report.grade).toBe("A");
     expect(report.markdownReport).toContain("## Multi-Pack Passenger, Crew & Corridor Charter Portfolio Matrix");
 
     const emptyRep = auditCatalogCharterPortfolio([], []);
     expect(emptyRep.totalCharterPacks).toBe(0);
     expect(emptyRep.portfolioScore).toBe(0);
-    expect(emptyRep.grade).toBe("F");
     expect(emptyRep.findings.map((f) => f.code)).toEqual(["EMPTY_CHARTER_PORTFOLIO"]);
   });
 });

@@ -1035,7 +1035,7 @@
                 <div class="calc-head" data-testid="weapon-arsenal-readiness-bar">
                   <span>
                     <strong>
-                      Arsenal Readiness Grade {weaponPackReadiness.grade} ({weaponPackReadiness.readinessScore}%)
+                      Arsenal advice score {weaponPackReadiness.readinessScore}%
                     </strong>
                     · {weaponPackReadiness.weaponCount} weapon(s) ({weaponPackReadiness.directCount} direct / {weaponPackReadiness.beamCount} beam) · Max reach {weaponPackReadiness.maxArsenalRangeM}m
                     {#if weaponPackReadiness.missingAmmoPackRequires.length > 0}
@@ -1046,18 +1046,14 @@
                     {/if}
                   </span>
                   {#if documentJson && weaponPackReadiness.autoFixableCount > 0}
-                    <button
-                      type="button"
-                      class="mini-btn"
+                    <HealButton
                       data-testid="weapon-heal-arsenal-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const res = healGroundWeaponPack(documentJson, [], gunCatalog);
-                        if (res.changed) onChange(res.doc);
-                      }}
+                      doc={documentJson}
+                      heal={() => healGroundWeaponPack(documentJson!, [], gunCatalog).doc}
+                      onAccept={onChange}
                     >
                       Heal Weapon Arsenal ({weaponPackReadiness.autoFixableCount})
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
               {/if}
@@ -1065,7 +1061,7 @@
                 <div class="calc-head" data-testid="catalog-weapon-arsenal-bar">
                   <span>
                     <strong>
-                      Multi-Pack Weapon Matrix: Grade {catalogWeaponArsenal.grade} ({catalogWeaponArsenal.arsenalScore}%)
+                      Multi-Pack Weapon Matrix: advice score {catalogWeaponArsenal.arsenalScore}%
                     </strong>
                     · {catalogWeaponArsenal.totalWeapons} weapon(s) in {catalogWeaponArsenal.totalPacks} pack(s) · {catalogWeaponArsenal.directCount} direct / {catalogWeaponArsenal.beamCount} beam · Ranges {catalogWeaponArsenal.coveredRangeBrackets.length}/3 · {catalogWeaponArsenal.distinctAmmunitionIds.length} ammo · {SUITE_SCOPE_NOTE}
                   </span>
@@ -1087,20 +1083,13 @@
                   Combat Cadence &amp; Loader Audit: {weaponAudit.healthScore}% · {weaponAudit.engagedPulsesPerCycle} pulses/cycle · {weaponAudit.arenaDiagonalPct}% arena reach{#if weaponAudit.sustainedFireMin !== null} · {weaponAudit.sustainedFireMin} min load ({weaponAudit.standardLoadRounds} rds){/if}
                 </strong>
                 {#if documentJson && weaponAudit.errorCount > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const { doc: fixed, fixedCount } = normalizeGroundWeaponBounds(
-                        documentJson,
-                        activeRuleEntry.id,
-                      );
-                      if (fixedCount > 0) onChange(fixed);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => normalizeGroundWeaponBounds(documentJson!, activeRuleEntry.id).doc}
+                    onAccept={onChange}
                   >
                     Normalize Weapon Bounds
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               <div class="band-list">
@@ -1207,7 +1196,7 @@
             <div class="calc-box" data-testid="weapon-thermal-envelope">
               <div class="calc-head">
                 <strong>
-                  Thermal Duty-Cycle &amp; Role Envelope — Grade {thermalEnv.balanceGrade} ({thermalEnv.balanceScore}%) · {thermalEnv.thermalStatus}
+                  Thermal Duty-Cycle &amp; Role Envelope — advice score {thermalEnv.balanceScore}% · {thermalEnv.thermalStatus}
                 </strong>
               </div>
               <div class="band-list">
@@ -1493,7 +1482,7 @@
                 <div class="calc-head" data-testid="sensor-ew-pack-readiness-bar">
                   <span>
                     <strong>
-                      EW Suite Readiness Grade {sensorPackReadiness.grade} ({sensorPackReadiness.readinessScore}%)
+                      EW Suite advice score {sensorPackReadiness.readinessScore}%
                     </strong>
                     · {sensorPackReadiness.sensorCount} entry(s) ({sensorPackReadiness.sightCount} sight / {sensorPackReadiness.jammerCount} jammer / {sensorPackReadiness.filterCount} filter) · Triad {sensorPackReadiness.triadClearRangeM}m → {sensorPackReadiness.triadJammedRangeM}m → {sensorPackReadiness.triadBurnThroughRangeM}m
                     {#if sensorPackReadiness.dualRoleConflictIds.length > 0}
@@ -1519,7 +1508,7 @@
                 <div class="calc-head" data-testid="catalog-sensor-ew-suite-bar">
                   <span>
                     <strong>
-                      Multi-Pack EW Suite: Grade {catalogSensorEwSuite.grade} ({catalogSensorEwSuite.suiteScore}%)
+                      Multi-Pack EW Suite: advice score {catalogSensorEwSuite.suiteScore}%
                     </strong>
                     · {catalogSensorEwSuite.totalEntries} entry(s) in {catalogSensorEwSuite.totalPacks} pack(s) · {catalogSensorEwSuite.sightCount} sight / {catalogSensorEwSuite.jammerCount} jammer / {catalogSensorEwSuite.filterCount} filter · Triad {catalogSensorEwSuite.triadClearRangeM}m → {catalogSensorEwSuite.triadJammedOnePodRangeM}m → {catalogSensorEwSuite.triadBurnThroughOnePodRangeM}m (+{catalogSensorEwSuite.filterNetRecoveryPct}%) · {SUITE_SCOPE_NOTE}
                   </span>
@@ -1710,7 +1699,7 @@
                 <div class="calc-head" data-testid="space-mount-pack-readiness-bar">
                   <span>
                     <strong>
-                      Ordnance Readiness Grade {mountPackReadiness.grade} ({mountPackReadiness.readinessScore}%)
+                      Ordnance advice score {mountPackReadiness.readinessScore}%
                     </strong>
                     · {mountPackReadiness.mountCount} mount(s) ({mountPackReadiness.tubesCount} tubes / {mountPackReadiness.laserCount} laser / {mountPackReadiness.spinalCount} spinal / {mountPackReadiness.pointDefenceCount} rotary) · {mountPackReadiness.familyCoveragePct}% family coverage
                     {#if mountPackReadiness.overheatingLaserIds.length > 0}
@@ -1721,18 +1710,14 @@
                     {/if}
                   </span>
                   {#if documentJson && mountPackReadiness.autoFixableCount > 0}
-                    <button
-                      type="button"
-                      class="mini-btn"
+                    <HealButton
                       data-testid="space-mount-heal-pack-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
-                        const res = healSpaceMountPack(documentJson);
-                        if (res.changed) onChange(res.doc);
-                      }}
+                      doc={documentJson}
+                      heal={() => healSpaceMountPack(documentJson!).doc}
+                      onAccept={onChange}
                     >
                       Heal Ordnance Pack ({mountPackReadiness.autoFixableCount})
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
               {/if}
@@ -1740,7 +1725,7 @@
                 <div class="calc-head" data-testid="catalog-space-ordnance-bar">
                   <span>
                     <strong>
-                      Space Ordnance Matrix: Grade {catalogSpaceOrdnanceSuite.grade} ({catalogSpaceOrdnanceSuite.suiteScore}%)
+                      Space Ordnance Matrix: advice score {catalogSpaceOrdnanceSuite.suiteScore}%
                     </strong>
                     · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked · {SUITE_SCOPE_NOTE}
                   </span>
@@ -1762,20 +1747,13 @@
                   Doc 49 Engagement Envelope ({mountBallistics.sustainedDpm} sustained dmg/min · Max {mountBallistics.maxRangeKm} km)
                 </strong>
                 {#if documentJson && mountBallistics.errorCount > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
-                      const { doc: fixed, fixedCount } = normalizeSpaceMountBounds(
-                        documentJson,
-                        activeRuleEntry.id,
-                      );
-                      if (fixedCount > 0) onChange(fixed);
-                    }}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => normalizeSpaceMountBounds(documentJson!, activeRuleEntry.id).doc}
+                    onAccept={onChange}
                   >
                     Normalize Mount Bounds
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               <div class="mind-chip-row" aria-label="Space mount archetype presets">
@@ -2336,7 +2314,7 @@
                   <div class="calc-head" data-testid="space-fit-pack-readiness-bar">
                     <span>
                       <strong>
-                        Fleet Readiness Grade {spaceFitPackReadiness.grade} ({spaceFitPackReadiness.readinessScore}%)
+                        Fleet advice score {spaceFitPackReadiness.readinessScore}%
                       </strong>
                       · {spaceFitPackReadiness.fitCount} fit(s) ({spaceFitPackReadiness.warshipCount} warship / {spaceFitPackReadiness.haulerCount} hauler{#if spaceFitPackReadiness.unscreenedCount > 0} / {spaceFitPackReadiness.unscreenedCount} unscreened{/if}) · Fleet coverage {spaceFitPackReadiness.fleetCoveragePct}%
                       {#if spaceFitPackReadiness.unknownMountRefCount > 0}
@@ -2346,19 +2324,15 @@
                         · Missing requires: tacsim.pack.space_mounts
                       {/if}
                     </span>
-                    {#if spaceFitPackReadiness.autoFixableCount > 0}
-                      <button
-                        type="button"
-                        class="mini-btn"
+                    {#if documentJson && spaceFitPackReadiness.autoFixableCount > 0}
+                      <HealButton
                         data-testid="space-fit-heal-pack-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = healSpaceFitPack(documentJson, unitsCatalog, gunCatalog);
-                          if (res.changed) onChange(res.doc);
-                        }}
+                        doc={documentJson}
+                        heal={() => healSpaceFitPack(documentJson!, unitsCatalog, gunCatalog).doc}
+                        onAccept={onChange}
                       >
                         Heal Fleet Fits ({spaceFitPackReadiness.autoFixableCount})
-                      </button>
+                      </HealButton>
                     {/if}
                   </div>
                 {/if}
@@ -2366,7 +2340,7 @@
                   <div class="calc-head" data-testid="catalog-space-ordnance-bar">
                     <span>
                       <strong>
-                        Space Ordnance Matrix: Grade {catalogSpaceOrdnanceSuite.grade} ({catalogSpaceOrdnanceSuite.suiteScore}%)
+                        Space Ordnance Matrix: advice score {catalogSpaceOrdnanceSuite.suiteScore}%
                       </strong>
                       · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked · {SUITE_SCOPE_NOTE}
                     </span>
@@ -2388,44 +2362,32 @@
                     Salvo Screen: {fitAudit.screenRating === "warship" ? "Warship Screen" : fitAudit.screenRating === "hauler" ? "Hauler Screen" : "Unscreened"} ({fitAudit.screenCapacity} torp/salvo) · Readiness {fitAudit.readinessScore}%
                   </strong>
                   <div class="mind-template-btns">
-                    {#if !fitAudit.rcsBalanced}
-                      <button
-                        type="button"
-                        class="mini-btn"
-                        onclick={() =>
-                          documentJson &&
-                          onChange(balanceSpaceFitRcsDamping(documentJson, activeRuleEntry.id))}
+                    {#if documentJson && !fitAudit.rcsBalanced}
+                      <HealButton
+                        doc={documentJson}
+                        heal={() => balanceSpaceFitRcsDamping(documentJson!, activeRuleEntry.id)}
+                        onAccept={onChange}
                       >
                         Balance RCS Damping (50%)
-                      </button>
+                      </HealButton>
                     {/if}
-                    {#if fitAudit.offenseLasers > 0 && fitAudit.screenRating !== "warship"}
-                      <button
-                        type="button"
-                        class="mini-btn"
-                        onclick={() =>
-                          documentJson &&
-                          onChange(
-                            flipDualModeLaserPosture(documentJson, activeRuleEntry.id, "defence", gunCatalog),
-                          )}
+                    {#if documentJson && fitAudit.offenseLasers > 0 && fitAudit.screenRating !== "warship"}
+                      <HealButton
+                        doc={documentJson}
+                        heal={() => flipDualModeLaserPosture(documentJson!, activeRuleEntry.id, "defence", gunCatalog)}
+                        onAccept={onChange}
                       >
                         Flip Laser to Defense
-                      </button>
+                      </HealButton>
                     {/if}
-                    {#if fitAudit.findings.some((f) => f.severity === "error")}
-                      <button
-                        type="button"
-                        class="mini-btn"
-                        onclick={() => {
-                          if (!documentJson) return;
-                          const res = repairSpaceFit(documentJson, activeRuleEntry.id, gunCatalog);
-                          if (res.fixedCount > 0) {
-                            onChange(res.doc);
-                          }
-                        }}
+                    {#if documentJson && fitAudit.findings.some((f) => f.severity === "error")}
+                      <HealButton
+                        doc={documentJson}
+                        heal={() => repairSpaceFit(documentJson!, activeRuleEntry.id, gunCatalog).doc}
+                        onAccept={onChange}
                       >
                         Heal Space Fit
-                      </button>
+                      </HealButton>
                     {/if}
                   </div>
                 </div>
@@ -2795,7 +2757,7 @@
                   <div class="calc-head" data-testid="hull-layup-readiness-bar">
                     <span>
                       <strong>
-                        Shipyard Fleet Readiness Grade {hullReadiness.grade} ({hullReadiness.readinessScore}%)
+                        Shipyard fleet advice score {hullReadiness.readinessScore}%
                       </strong>
                       · Fleet Coverage {hullReadiness.fleetCoveragePct}%
                       {#if hullReadiness.uncoveredUnitIds.length > 0}
@@ -3002,8 +2964,8 @@
             {#if hwReadiness}
               <div class="readiness-strip" data-testid="governed-hardware-readiness-bar">
                 <span>
-                  Governed Hardware Readiness:
-                  <strong>Grade {hwReadiness.grade} ({hwReadiness.readinessScore}%)</strong>
+                  Governed hardware advice score:
+                  <strong>{hwReadiness.readinessScore}%</strong>
                   · {hwReadiness.coveredProcesses.length}/3 governance processes · {hwReadiness.totalMonthlyDies} dies/mo
                   · {hwReadiness.totalErrors} err / {hwReadiness.totalWarnings} warn
                 </span>
@@ -3013,7 +2975,7 @@
               <div class="readiness-strip" data-testid="catalog-relay-hardware-ecosystem-bar">
                 <span>
                   Relay &amp; Hardware Ecosystem:
-                  <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
+                  <strong>advice score {catalogRelayHardwareEcosystem.ecosystemScore}%</strong>
                   · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
                   · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
                   · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}
@@ -3303,8 +3265,8 @@
             {#if hwReadiness}
               <div class="readiness-strip" data-testid="governed-hardware-readiness-bar">
                 <span>
-                  Governed Hardware Readiness:
-                  <strong>Grade {hwReadiness.grade} ({hwReadiness.readinessScore}%)</strong>
+                  Governed hardware advice score:
+                  <strong>{hwReadiness.readinessScore}%</strong>
                   · {hwReadiness.coveredProcesses.length}/3 governance processes · {hwReadiness.totalErrors} err / {hwReadiness.totalWarnings} warn
                 </span>
               </div>
@@ -3313,7 +3275,7 @@
               <div class="readiness-strip" data-testid="catalog-relay-hardware-ecosystem-bar">
                 <span>
                   Relay &amp; Hardware Ecosystem:
-                  <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
+                  <strong>advice score {catalogRelayHardwareEcosystem.ecosystemScore}%</strong>
                   · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
                   · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
                   · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}
@@ -3648,7 +3610,7 @@
             <div class="calc-box" data-testid="goods-catalog-readiness-bar">
               <div class="calc-head">
                 <strong>
-                  Goods Catalog Readiness: Grade {goodsReadiness.grade} ({goodsReadiness.readinessScore}%) · {goodsReadiness.totalGoods} goods · {goodsReadiness.totalErrors} err / {goodsReadiness.totalWarnings} warn
+                  Goods catalog advice score: {goodsReadiness.readinessScore}% · {goodsReadiness.totalGoods} goods · {goodsReadiness.totalErrors} err / {goodsReadiness.totalWarnings} warn
                 </strong>
               </div>
               {#if economyDensity.totalBenchmarkedGoods > 0}
@@ -3739,7 +3701,7 @@
             <div class="calc-box" data-testid="goods-value-chain-panel" aria-label="Goods value-chain price tier audit">
               <div class="calc-head">
                 <strong>
-                  Value-Chain Price Tiers: Grade {valueChain.valueChainGrade} ({valueChain.valueChainScore}%) · Ore avg {valueChain.oreAvgCrPerTonne} cr/t -&gt; Refined avg {valueChain.refinedAvgCrPerTonne} cr/t ({valueChain.overallRefinedToOreRatio}x)
+                  Value-Chain Price Tiers: advice score {valueChain.valueChainScore}% · Ore avg {valueChain.oreAvgCrPerTonne} cr/t -&gt; Refined avg {valueChain.refinedAvgCrPerTonne} cr/t ({valueChain.overallRefinedToOreRatio}x)
                 </strong>
               </div>
               <div class="band-list">
@@ -3829,7 +3791,7 @@
         <div class="readiness-strip" data-testid="catalog-field-ops-suite-bar">
           <span>
             Field-Ops Suite Matrix:
-            <strong>Grade {catalogFieldOpsSuite.grade} ({catalogFieldOpsSuite.suiteScore}%)</strong>
+            <strong>advice score {catalogFieldOpsSuite.suiteScore}%</strong>
             · {catalogFieldOpsSuite.readyPackCount}/{catalogFieldOpsSuite.totalFieldOpsPacks} packs
             · Tools {catalogFieldOpsSuite.coveredToolRoles.length}/3
             {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
@@ -3987,10 +3949,10 @@
           <div class="calc-head" data-testid="workshop-tariff-readiness-bar">
             <span>
               <strong>
-                Tariff Readiness Grade {tariffReadiness.grade} ({tariffReadiness.readinessScore}%)
+                Tariff advice score {tariffReadiness.readinessScore}%
               </strong>
               · Headroom {tariffReadiness.bayCeilingHeadroomCr} cr ({tariffReadiness.bayCeilingUtilizationPct}% of ceiling)
-              · {tariffReadiness.readyForRelease ? "Release Ready" : tariffReadiness.nextPriorityAction}
+              · {tariffReadiness.readyForRelease ? "no error found here" : tariffReadiness.nextPriorityAction}
             </span>
           </div>
           <div class="calc-head">
@@ -4067,7 +4029,7 @@
       <div class="readiness-strip" data-testid="catalog-field-ops-suite-bar">
         <span>
           Field-Ops Suite Matrix:
-          <strong>Grade {catalogFieldOpsSuite.grade} ({catalogFieldOpsSuite.suiteScore}%)</strong>
+          <strong>advice score {catalogFieldOpsSuite.suiteScore}%</strong>
           · {catalogFieldOpsSuite.readyPackCount}/{catalogFieldOpsSuite.totalFieldOpsPacks} packs
           · Tools {catalogFieldOpsSuite.coveredToolRoles.length}/3
           {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
@@ -4092,13 +4054,13 @@
       <div class="calc-head" data-testid="cab-templates-readiness-bar">
         <span>
           <strong>
-            Cab Fleet Readiness Grade {cabReadiness.grade} ({cabReadiness.readinessScore}%)
+            Cab fleet advice score {cabReadiness.readinessScore}%
           </strong>
           · Coverage {cabReadiness.fleetCoveragePct}% · Min margin {cabReadiness.minCargoMarginKg} kg
           {#if cabReadiness.misclassifiedUnits.length > 0}
             · {cabReadiness.misclassifiedUnits.length} misclassified
           {/if}
-          · {cabReadiness.readyForRelease ? "Release Ready" : cabReadiness.nextPriorityAction}
+          · {cabReadiness.readyForRelease ? "no error found here" : cabReadiness.nextPriorityAction}
         </span>
       </div>
       <div class="calc-head">
@@ -4106,20 +4068,13 @@
           Cab Template Fleet Coverage Audit ({cabAudit.templateCount} templates · {cabAudit.coveredUnitCount} units covered · {cabAudit.errorCount} errors, {cabAudit.warnCount} warnings)
         </strong>
         {#if cabAudit.uncoveredGroundUnits.length > 0}
-          <button
-            type="button"
-            class="mini-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { doc: assigned, assignedCount } = autoAssignUncoveredCabUnits(
-                documentJson,
-                unitsCatalog,
-              );
-              if (assignedCount > 0) onChange(assigned);
-            }}
+          <HealButton
+            doc={documentJson}
+            heal={() => autoAssignUncoveredCabUnits(documentJson, unitsCatalog).doc}
+            onAccept={onChange}
           >
             Assign {cabAudit.uncoveredGroundUnits.length} Uncovered Unit(s)
-          </button>
+          </HealButton>
         {/if}
         {#if cabAudit.errorCount > 0}
           <HealButton
@@ -4276,7 +4231,7 @@
       <div class="readiness-strip" data-testid="catalog-field-ops-suite-bar">
         <span>
           Field-Ops Suite Matrix:
-          <strong>Grade {catalogFieldOpsSuite.grade} ({catalogFieldOpsSuite.suiteScore}%)</strong>
+          <strong>advice score {catalogFieldOpsSuite.suiteScore}%</strong>
           · {catalogFieldOpsSuite.readyPackCount}/{catalogFieldOpsSuite.totalFieldOpsPacks} packs
           · Tools {catalogFieldOpsSuite.coveredToolRoles.length}/3
           {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
@@ -4301,7 +4256,7 @@
       <div class="calc-head" data-testid="resource-table-readiness-bar">
         <span>
           <strong>
-            Resource Table Readiness Grade {resReadiness.grade} ({resReadiness.readinessScore}%)
+            Resource table advice score {resReadiness.readinessScore}%
           </strong>
           · {resReadiness.resourceCount} resource(s) · {resReadiness.goodsFamilyCoveragePct}% market family coverage
           {#if resReadiness.missingGoodsFamilies.length > 0}
@@ -4380,7 +4335,7 @@
         <div class="readiness-strip" data-testid="catalog-field-ops-suite-bar">
           <span>
             Field-Ops Suite Matrix:
-            <strong>Grade {catalogFieldOpsSuite.grade} ({catalogFieldOpsSuite.suiteScore}%)</strong>
+            <strong>advice score {catalogFieldOpsSuite.suiteScore}%</strong>
             · {catalogFieldOpsSuite.readyPackCount}/{catalogFieldOpsSuite.totalFieldOpsPacks} packs
             · Tools {catalogFieldOpsSuite.coveredToolRoles.length}/3
             {#if catalogFieldOpsSuite.pairedDrillCycles > 0}
@@ -4420,7 +4375,7 @@
         <div class="calc-head" data-testid="mining-tool-readiness-bar">
           <span>
             <strong>
-              Tool Compliance Grade {toolReadiness.grade} ({toolReadiness.readinessScore}%)
+              Tool advice score {toolReadiness.readinessScore}%
             </strong>
             · {toolReadiness.nextPriorityAction}
           </span>
@@ -4496,23 +4451,19 @@
         <div class="calc-box" data-testid="mining-tool-benchmark">
           <div class="calc-head">
             <strong>
-              9-Cell Field Envelope Benchmark: {toolBench.benchmarkScore}% (Grade {toolBench.efficiencyGrade} · Rank #{toolBench.currentRank})
+              9-Cell Field Envelope Benchmark: {toolBench.benchmarkScore}% (Rank #{toolBench.currentRank})
             </strong>
             <span class="band-pill">
               Avg {toolBench.avgShiftRevenueCr.toLocaleString()} cr/shift ({toolBench.avgTonnesPerHour} t/hr) · Reach {toolBench.reachableCellCount}/9 · Bottleneck: {toolBench.dominantBottleneck}
             </span>
-            {#if toolBench.revenueDeltaVsBestPresetCr < 0 && toolBench.bestPresetId}
-              <button
-                type="button"
-                class="mini-btn"
-                onclick={() => {
-                  if (!documentJson) return;
-                  const res = applyOptimalMiningPreset(documentJson, { shiftHours });
-                  if (res.appliedPresetId) onChange(res.doc);
-                }}
+            {#if documentJson && toolBench.revenueDeltaVsBestPresetCr < 0 && toolBench.bestPresetId}
+              <HealButton
+                doc={documentJson}
+                heal={() => applyOptimalMiningPreset(documentJson!, { shiftHours }).doc}
+                onAccept={onChange}
               >
                 Apply Optimal Preset (+{Math.abs(toolBench.revenueDeltaVsBestPresetCr).toLocaleString()} cr)
-              </button>
+              </HealButton>
             {/if}
           </div>
           <div class="band-list">
@@ -4829,18 +4780,13 @@
               Depth {callGraph.maxCallDepth} · Complexity {callGraph.cyclomaticComplexity}
             </strong>
             {#if !houseMind && callGraph.deadFunctions.length > 0 && callGraph.reachableFunctions.includes("think")}
-              <button
-                type="button"
-                class="mini-btn"
-                onclick={() => {
-                  const res = pruneDeadMindFunctions(sourceText);
-                  if (res.prunedFunctions.length > 0) {
-                    onChange({ ...mindDoc, source: res.source } as JsonValue);
-                  }
-                }}
+              <HealButton
+                doc={mindDoc as JsonValue}
+                heal={() => ({ ...mindDoc, source: pruneDeadMindFunctions(sourceText).source }) as JsonValue}
+                onAccept={onChange}
               >
                 Prune Dead Functions ({callGraph.deadFunctions.length})
-              </button>
+              </HealButton>
             {/if}
           </div>
           {#each callGraph.findings as f, idx (`${f.code}-${f.symbol}-${idx}`)}
@@ -4912,7 +4858,7 @@
       <div class="readiness-strip" data-testid="catalog-relay-hardware-ecosystem-bar">
         <span>
           Relay &amp; Hardware Ecosystem:
-          <strong>Grade {catalogRelayHardwareEcosystem.grade} ({catalogRelayHardwareEcosystem.ecosystemScore}%)</strong>
+          <strong>advice score {catalogRelayHardwareEcosystem.ecosystemScore}%</strong>
           · {catalogRelayHardwareEcosystem.readyPackCount}/{catalogRelayHardwareEcosystem.totalEcosystemPacks} packs
           · {catalogRelayHardwareEcosystem.activeRelayNodeCount} nodes / {catalogRelayHardwareEcosystem.activeRelayPairCount} pairs ({catalogRelayHardwareEcosystem.activeTotalBandwidth} u/s)
           · {catalogRelayHardwareEcosystem.billingGovernmentCount} govs · {catalogRelayHardwareEcosystem.totalMonthlyHardwareDies} dies/mo · {SUITE_SCOPE_NOTE}

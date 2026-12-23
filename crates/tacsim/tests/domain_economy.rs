@@ -157,6 +157,8 @@ mod plans;
 mod plumbing;
 #[path = "domain_economy/port_feed_gates_finance.rs"]
 mod port_feed_gates_finance;
+#[path = "domain_economy/port_feed_gates_jobs.rs"]
+mod port_feed_gates_jobs;
 #[path = "domain_economy/port_feed_rules.rs"]
 mod port_feed_rules;
 #[path = "domain_economy/port_security_rs7.rs"]

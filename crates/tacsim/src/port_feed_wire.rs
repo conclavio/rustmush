@@ -1,8 +1,8 @@
-//! **The wire rules the five port feeds share** (doc 53a, batch F3): `port.industry`,
-//! `port.finance`, `port.fleet`, `port.operations` and `port.network`.
+//! **The wire rules the port feeds share** (doc 53a, batch F3): `port.industry`,
+//! `port.finance`, `port.fleet`, `port.operations`, `port.network` and `port.jobs`.
 //!
 //! `docs/interface/08-panel-feeds.md` states the rules for a client author. A shape that more than
-//! one feed sends is made here, so that the page stays true of all five.
+//! one feed sends is made here, so that the page stays true of them all.
 
 use mush_core::{CanonicalId, ObjId, World};
 use mush_economy::{EconomicClock, EconomicDeadline};
@@ -431,7 +431,7 @@ pub(crate) fn is_active_member(w: &World, actor: ObjId, org: OrgId) -> bool {
 #[path = "../tests/support/port_sample.rs"]
 pub(crate) mod port_sample;
 
-/// What the five feeds' own tests share.
+/// What the feeds' own tests share.
 #[cfg(test)]
 pub(crate) mod test_rig {
     use super::*;
@@ -609,6 +609,7 @@ pub(crate) mod test_rig {
             "port.fleet" => &crate::port_fleet_feed::SECTIONS,
             "port.operations" => &crate::port_operations_feed::SECTIONS,
             "port.network" => &crate::port_network_feed::SECTIONS,
+            "port.jobs" => &crate::port_jobs_feed::SECTIONS,
             _ => return ask(tw, actor, feed, args),
         };
         if let Some(asked) = args.as_object_mut() {
@@ -857,7 +858,7 @@ mod tests {
         Ok(())
     }
 
-    /// The five feeds by the live path. Each sends its header alone until sections are named, then
+    /// The feeds by the live path. Each sends its header alone until sections are named, then
     /// those and no other, and refuses a name it does not have. The answer repeats the request.
     #[test]
     fn a_client_can_ask_for_named_sections_only() -> TestResult {
@@ -869,7 +870,7 @@ mod tests {
                 "port.finance",
                 "credit accounts coop obligations contracts my_listings my_orders market_history order_depth",
             ),
-            ("port.fleet", "hulls passengers crew_status"),
+            ("port.fleet", "hulls passengers captives crew_status"),
             (
                 "port.operations",
                 "license rigs claims salvage open_fields active_fields tickets",
@@ -878,6 +879,7 @@ mod tests {
                 "port.network",
                 "relays envelopes factions my_memberships regions stances",
             ),
+            ("port.jobs", "board work crew_for_hire crew"),
         ] {
             let mut keys = |args: Value| -> Result<BTreeSet<String>, String> {
                 let frame =

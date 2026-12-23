@@ -195,7 +195,7 @@ pub use module::venue_fees;
 // Doc 48 cut EX.5: services on the exchange.
 pub use module::service_board;
 pub use record::{MAX_SERVICES_SHOWN, Service, ServiceKind, ServiceSide, ServiceTerm};
-pub use services::{ServiceBoard, service_lines, services_at};
+pub use services::{ServiceBoard, board_to_read, service_lines, services_at};
 // Doc 48 cut EX.8: the price history and the in-place reprice.
 pub use api::reprice_listing;
 pub use history::{

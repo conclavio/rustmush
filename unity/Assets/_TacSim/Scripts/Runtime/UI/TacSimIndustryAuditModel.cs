@@ -563,19 +563,9 @@ namespace TacSim.UI
             public int TotalErrors;
             public int TotalWarnings;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioIndustryReadinessFinding> Findings = new List<StudioIndustryReadinessFinding>();
             public string NextPriorityAction = string.Empty;
-        }
-
-        private static string GradeFromReadinessScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         private static List<string> ExtractValidCommodities(JsonNode arrNode)
@@ -765,7 +755,6 @@ namespace TacSim.UI
             rep.TotalErrors = errs;
             rep.TotalWarnings = warns;
             rep.ReadinessScore = Math.Max(0, 100 - errs * 15 - warns * 6);
-            rep.Grade = GradeFromReadinessScore(rep.ReadinessScore);
             rep.ReadyForRelease = errs == 0 && rep.ReadinessScore >= 80;
 
             if (errs == 0 && warns == 0)
