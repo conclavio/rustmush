@@ -3545,8 +3545,8 @@ fn validate_document(
     let pack = mush_content::load_pack(&signed_bytes).map_err(|e| vec![e.to_string()])?;
 
     let mut refusals = Vec::new();
-    // Once the file ships, a boot finds both this pack and the registry's, and stops when one version
-    // has two texts (doc 31 D-31-8).
+    // One version has one text (doc 31 D-31-8): once the file ships, a boot loads the file and leaves
+    // out a registry copy that differs.
     let published = ctx.w.module_state::<TacsimStore>().and_then(|store| {
         store.designs().find(|design| {
             design.version == pack.manifest().version()

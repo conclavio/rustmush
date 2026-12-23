@@ -240,8 +240,8 @@ fn ud3_a_published_design_is_kept_never_republished_and_loads_after_a_restart() 
     );
 }
 
-/// Doc 31 D-31-8: once the file of a published design ships, a boot has two copies of that version, and it
-/// stops when their digests differ. The web starts a design from a shipped file and keeps its `requires`.
+/// Doc 31 D-31-8: once the file of a published design ships, a boot has two copies of that version, and they
+/// must be one text. The web starts a design from a shipped file and keeps its `requires`.
 #[test]
 fn cs10a_the_studio_signs_a_design_as_the_registry_keeps_it() {
     let mut tw = boot(enabled());

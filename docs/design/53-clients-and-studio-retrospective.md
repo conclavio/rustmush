@@ -1834,8 +1834,10 @@ recipes, relays, regions, outer bodies, raiders, scenarios and pickets. The raw 
   `tacsim.unit.design.` and the server does not ship that design yet. The picture module checks the look against its units
   first, because the registry keeps a look for good as it is sent.
 - **A design has one digest, in its file and in the registry** (D-31-8). Check & Sign gives it the `requires` that the
-  registry's own check does. It refuses another text of a version that this world has published. Two texts of one version
-  would stop the next boot after the file is merged.
+  registry's own check does. It refuses another text of a version that this world has published.
+- **A merged design does not stop a boot.** The registry keeps every version. Once the server ships the design, a boot
+  leaves out, with a warning, each registry version that is below the shipped one or has another text. A registry
+  version above the shipped one still takes its place.
 - **The draft that the Unit Designer kept in a browser** is staged as the two files of a design, when the studio opens.
 - **Unity** keeps its own editors. Its half of this unit is still open.
 
