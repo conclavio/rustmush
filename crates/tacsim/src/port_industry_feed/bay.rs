@@ -1,33 +1,135 @@
 //! The `bay` section of `port.industry`: ships and rigs under repair.
 
-use mush_core::{CanonicalId, Flags, HookReadContext, ObjId, World};
+use mush_core::module::{ModError, Registrar};
+use mush_core::{CanonicalId, Ctx, Flags, HookReadContext, ObjId, PanelSectionHandle, World};
 use mush_economy::Amount;
 use mush_market::MarketId;
 use serde_json::{Value, json};
 
-use crate::port::bay_work::{self, BayHull, BayHullState, BayJob, BayQuote, OrderStatus, Right};
+use super::bay_desk::{BayDesk, DESK, amount, build_components_json, build_magazines_json};
+use crate::port::bay_work::command::{doll, may_inspect, right_words, stands_by};
+use crate::port::bay_work::{
+    self, BayHull, BayHullState, BayJob, BayQuote, FacilityClass, OrderStatus, QuotedJob, Right,
+};
 use crate::port::board::money;
 use crate::port::coop::name_of;
 use crate::port::ship::{
-    Berth, berth_of, hull_view, may_view_stowage, resolve_actor_hull, standing_for_hull,
+    Berth, berth_of, hull_view, is_crew_of, may_view_stowage, resolve_actor_hull, standing_for_hull,
 };
-use crate::port_feed_wire::{Reader, Share, capped, merged, port_of_entry};
+use crate::port_feed_wire::{Reader, Share, capped, merged, port_of_entry, principal_json};
 use crate::store::TacsimStore;
 
 /// Maximum hulls in the bay section of one frame.
 const MAX_BAY_HULLS: usize = 16;
 
-/// A bay job as its record has it, with the feed's names for its kind and its lot.
+/// The section, as `panel.changed` counts it.
+#[derive(Clone)]
+struct BaySection(PanelSectionHandle);
+
+/// Register the count of the section's changes.
+pub(super) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
+    let section = reg.panel_section("port.industry/bay")?;
+    reg.state(BaySection(section));
+    Ok(())
+}
+
+/// **`record` was written in place of `before`**: count the change for everybody who is on and
+/// reads her row. Those are her crew, whoever holds a right over her and the one she is held for;
+/// and, when what `+bay` tells anybody is new, those who stand by her. Org's registry answers for
+/// nobody but its caller, so one who works on her by a grant over this one hull is told of the order
+/// that they booked, and of nothing else.
+pub(crate) fn bay_changed(ctx: &mut Ctx<'_>, before: Option<&BayHullState>, record: &BayHull) {
+    let Some(BaySection(section)) = ctx.w.module_state::<BaySection>().cloned() else {
+        return;
+    };
+    let hull = record.hull;
+    let blank = BayHull::new(hull);
+    let before = match before {
+        Some(BayHullState::Unreadable) => None,
+        Some(BayHullState::Present(before)) => Some(before),
+        None => Some(&blank),
+    };
+    let told = before.is_none_or(|before| told_of_record(before) != told_of_record(record));
+    let worked = before.is_none_or(|before| told_of_order(before) != told_of_order(record));
+    let news = |ctx: &Ctx<'_>, reader: ObjId| {
+        let w = &*ctx.w;
+        is_crew_of(w, reader, hull)
+            || held_for(w, record, reader)
+            || bay_work::right_of_other(ctx, reader, hull).is_some()
+            || (worked && booked_by(record, reader))
+            || (told
+                && stands_by(w, reader, hull)
+                && !is_dark(w, hull)
+                && ctx.can_perceive(reader, hull))
+    };
+    let readers: Vec<ObjId> = ctx.w.connected().collect();
+    for reader in readers {
+        if news(ctx, reader) {
+            section.mark(ctx.w, reader);
+        }
+    }
+}
+
+/// What a record tells anybody whom `+bay` answers. A change of the rest is no news to them.
+fn told_of_record(record: &BayHull) -> impl PartialEq + '_ {
+    let BayHull {
+        berth,
+        order,
+        owed,
+        scrapped_ic,
+        ..
+    } = record;
+    (berth, order, owed.is_some(), scrapped_ic)
+}
+
+/// What a record tells the one who booked the last order in it, of that order.
+fn told_of_order(record: &BayHull) -> impl PartialEq + '_ {
+    (&record.order, record.owed.is_some())
+}
+
+/// Whether `reader` answers for the one whom a vacated hull is held for.
+fn held_for(w: &World, record: &BayHull, reader: ObjId) -> bool {
+    let owner = record.held_for.as_ref();
+    owner.is_some_and(|owner| bay_work::answers_for(w, reader, owner))
+}
+
+/// Whether `hull` is out of the sight of those in her room.
+fn is_dark(w: &World, hull: ObjId) -> bool {
+    w.get(hull).is_none_or(|o| o.flags.contains(Flags::DARK))
+}
+
+/// A bay job as its record has it, with the feed's name for its kind, and its lot in the form that
+/// the commands take.
 fn build_bay_job_json(job: &BayJob) -> Value {
     let mut fields = json!(job);
     if let Some(fields) = fields.as_object_mut() {
-        for (stored, sent) in [("job", "kind"), ("lot", "lot_id")] {
-            if let Some(value) = fields.remove(stored) {
-                fields.insert(sent.to_owned(), value);
-            }
+        if let Some(kind) = fields.remove("job") {
+            fields.insert("kind".to_owned(), kind);
+        }
+        if let BayJob::Replace { lot: Some(lot), .. } = job {
+            fields.insert("lot".to_owned(), json!(lot.to_string()));
         }
     }
     fields
+}
+
+/// One job with its price and its time in a place of `class`. Where nobody is `charged`, no line
+/// has a price.
+pub(super) fn build_job_line_json(
+    w: &World,
+    job: &QuotedJob,
+    class: FacilityClass,
+    charged: bool,
+) -> Value {
+    let line = json!({
+        "job": build_bay_job_json(&job.job),
+        "text": job.job.describe(),
+        "needs_facility": job.job.needs().word(),
+        "duration_ic_secs": BayQuote::secs(std::slice::from_ref(job), class),
+        "points": job.points,
+    });
+    let line = merged(line, amount(w, "cost", charged.then_some(job.cost_minor)));
+    merged(line, amount(w, "part", charged.then_some(job.part_minor)))
 }
 
 /// What the bays have ever done to a hull, and whether they still owe her an inventory act. A hull with
@@ -71,6 +173,15 @@ fn build_shop_bale_json(w: &World, store: &TacsimStore, port: &CanonicalId) -> V
     merged(kept, port_of_entry(w, Some(port)))
 }
 
+/// The word for where an order stands.
+const fn status_word(status: OrderStatus) -> &'static str {
+    match status {
+        OrderStatus::Open => "open",
+        OrderStatus::Done => "done",
+        OrderStatus::Cancelled => "canceled",
+    }
+}
+
 /// A hull's open or last order in the bays.
 fn build_bay_order_json(w: &World, rec: &BayHull, now_ic: i64) -> Option<Value> {
     let ord = rec.order.as_ref()?;
@@ -85,21 +196,12 @@ fn build_bay_order_json(w: &World, rec: &BayHull, now_ic: i64) -> Option<Value> 
     let jobs: Vec<Value> = ord
         .jobs
         .iter()
-        .map(|j| {
-            json!({
-                "job": build_bay_job_json(&j.job),
-                "needs_facility": j.job.needs().word(),
-                // An order that files no fee charges for no line of it.
-                "cost_minor": ord.contract.map(|_| j.cost_minor),
-                "part_minor": ord.contract.map(|_| j.part_minor),
-                "duration_ic_secs": BayQuote::secs(std::slice::from_ref(j), ord.class),
-                "points": j.points,
-            })
-        })
+        // An order that files no fee charges for no line of it.
+        .map(|job| build_job_line_json(w, job, ord.class, ord.contract.is_some()))
         .collect();
     Some(json!({
         "seq": ord.seq,
-        "status": ord.status,
+        "status": status_word(ord.status),
         "right": ord.right,
         "facility_id": ord.facility.to_string(),
         "facility_class": ord.class.word(),
@@ -119,7 +221,7 @@ fn build_bay_order_json(w: &World, rec: &BayHull, now_ic: i64) -> Option<Value> 
 
 /// **What `+bay <hull>` tells anybody it answers**, of a block's fields: one who stands by her, or
 /// who holds a right that is less than her title. The rest is for her crew and her title holder.
-const TOLD_TO_ANYBODY: [&str; 12] = [
+const TOLD_TO_ANYBODY: [&str; 18] = [
     "hull_id",
     "hull_name",
     "docked",
@@ -127,12 +229,21 @@ const TOLD_TO_ANYBODY: [&str; 12] = [
     "venue",
     "port_name",
     "standing",
-    "damage_summary",
+    "right",
+    "condition",
+    "needs_repair",
+    "structure_damage",
+    "sections",
+    "components",
+    "scrapped_ic",
     "berthed",
-    "active_order",
+    "last_order",
     "settling",
     "record_unreadable",
 ];
+/// The same to one whose business her work is, beside what `+bay` tells anybody and the fields of
+/// [`DESK`]: where she is worked on, what her magazines hold and whom she is held for.
+const TOLD_TO_A_HOLDER: [&str; 4] = ["facility", "facility_blocked_text", "magazines", "held_for"];
 /// The same of her berth.
 const BERTH_TOLD: [&str; 2] = ["workshop_id", "workshop_name"];
 /// The same of her open or last order, which the one who booked it reads whole.
@@ -148,13 +259,13 @@ const ORDER_TOLD: [&str; 9] = [
     "note",
 ];
 
-/// Null every field of `block` that is not in `told`.
-fn withhold(block: &mut Value, told: &[&str]) {
+/// Null every field of `block` that is in none of the lists `told`.
+fn withhold(block: &mut Value, told: &[&[&str]]) {
     for (_, value) in block
         .as_object_mut()
         .into_iter()
         .flatten()
-        .filter(|(name, _)| !told.contains(&name.as_str()))
+        .filter(|(name, _)| !told.iter().any(|names| names.contains(&name.as_str())))
     {
         *value = Value::Null;
     }
@@ -180,8 +291,7 @@ fn booked_by(record: &BayHull, actor: ObjId) -> bool {
 /// the reader of her. Else the ship they act from, then the rigs in a bay or a workshop that they
 /// hold a right over, then the other rigs that stand in the room.
 fn bay_hulls(
-    ctx: Option<&HookReadContext<'_>>,
-    w: &World,
+    hook: &HookReadContext<'_>,
     store: &TacsimStore,
     reader: Reader,
     room: Option<ObjId>,
@@ -189,13 +299,11 @@ fn bay_hulls(
     named: Option<ObjId>,
 ) -> Vec<ObjId> {
     let actor = reader.actor;
-    let Some(hook) = ctx else {
-        return Vec::new();
-    };
+    let w = hook.world();
     if let Some(hull) = named {
         let known =
             hull_view(w, hull).is_some() || mush_tactics::module::unit_of(w, hull).is_some();
-        let told = known && bay_work::command::may_inspect(hook, actor, hull);
+        let told = known && may_inspect(hook, actor, hull);
         return told.then_some(hull).into_iter().collect();
     }
     let is_staff = crate::commands::is_staff(w, actor);
@@ -228,26 +336,35 @@ fn bay_hulls(
         .iter()
         .copied()
         .filter(|hull| !theirs.contains(hull) && bay_work::is_rig(w, *hull))
-        .filter(|hull| {
-            let dark = w.get(*hull).is_none_or(|o| o.flags.contains(Flags::DARK));
-            is_staff || (!dark && hook.can_perceive(actor, *hull))
-        });
+        .filter(|hull| is_staff || (!is_dark(w, *hull) && hook.can_perceive(actor, *hull)));
     ship.into_iter()
         .chain(theirs.iter().copied())
         .chain(beside)
         .collect()
 }
 
-/// `hull`'s bay block. `standing` is the reader's word for the ship they act from.
+/// The hull of one row, and how it is told of.
+struct Row {
+    hull: ObjId,
+    /// The reader's word for the ship they act from.
+    standing: Option<&'static str>,
+    /// Whether the row has the parts that run the workshop's engine.
+    whole: bool,
+}
+
+/// `row`'s bay block. `port_id` is the port the reader stands in.
 fn build_bay_json(
-    ctx: Option<&HookReadContext<'_>>,
-    w: &World,
+    hook: &HookReadContext<'_>,
     store: &TacsimStore,
     actor: ObjId,
-    hull: ObjId,
-    standing: Option<&'static str>,
+    Row {
+        hull,
+        standing,
+        whole,
+    }: Row,
     port_id: Option<&CanonicalId>,
 ) -> Value {
+    let w = hook.world();
     let now_ic = w.world_ic_now().at;
     let view = hull_view(w, hull);
     let rig_mark = || {
@@ -255,7 +372,7 @@ fn build_bay_json(
             .map(|rig| rig.mark.clone())
             .or_else(|| crate::port::yard::rig_lease(w, hull).map(|lease| lease.mark))
     };
-    let right = ctx.and_then(|hook| bay_work::right_in(hook, actor, hull));
+    let right = bay_work::right_in(hook, actor, hull);
     let crew = view.is_some() && may_view_stowage(w, actor, hull);
     // Same P2-TSW-45 authorization gate as `port.trade`: never expose bay/repair internals
     // to passengers, visitors, stowaways, or captives.
@@ -266,19 +383,23 @@ fn build_bay_json(
         None => json!(right),
         Some(word) => json!(word),
     };
+    let facility = bay_work::facility_of(w, hull);
     let (docked, docked_port) = match berth_of(w, hull) {
         Berth::Docked { map, .. } => (true, Some(map.entry.clone())),
         // A rig is where the port's workshop, or her carrier there, has her.
         Berth::UnderWay | Berth::Elsewhere => {
-            let facility = bay_work::facility_of(w, hull).ok();
-            (false, facility.and_then(|at| at.port))
+            (false, facility.as_ref().ok().and_then(|at| at.port.clone()))
         }
     };
     let under_sale = bay_work::under_sale(w, hull);
-    let damage_summary = crate::port::ship::damage_line(w, hull);
 
     let bay_state = store.bay_hull(hull);
     let bay_record = present(bay_state);
+    let booked = free && bay_record.is_some_and(|rec| booked_by(rec, actor));
+    // Whose business her work is: they may order it, or have.
+    let holder = full
+        || booked
+        || (free && (right.is_some() || bay_record.is_some_and(|rec| held_for(w, rec, actor))));
 
     let mut berthed_json = bay_record.and_then(|rec| {
         rec.berth.as_ref().map(|b| {
@@ -292,17 +413,33 @@ fn build_bay_json(
         })
     });
 
-    let mut active_order_json = bay_record.and_then(|rec| build_bay_order_json(w, rec, now_ic));
+    let mut last_order_json = bay_record.and_then(|rec| build_bay_order_json(w, rec, now_ic));
 
-    let booked = free && bay_record.is_some_and(|rec| booked_by(rec, actor));
     for (block, told, whole) in [
         (&mut berthed_json, &BERTH_TOLD[..], full),
-        (&mut active_order_json, &ORDER_TOLD, full || booked),
+        (&mut last_order_json, &ORDER_TOLD, full || booked),
     ] {
         if let Some(block) = block.as_mut().filter(|_| !whole) {
-            withhold(block, told);
+            withhold(block, &[told]);
         }
     }
+
+    let desk = (whole && holder).then(|| BayDesk::new(hook, store, actor, hull));
+    let doll = doll(w, hull);
+    let shown = doll.as_ref().filter(|_| whole);
+    let sections = shown.map(|doll| {
+        let row = |section: &bay_work::command::DollSection| {
+            let (points, most) = section.points;
+            json!({
+                "section": section.section.as_str(),
+                "condition": section.condition.as_str(),
+                "points": points,
+                "points_max": most,
+            })
+        };
+        doll.sections.iter().map(row).collect::<Vec<_>>()
+    });
+    let components = shown.map(|doll| build_components_json(w, hull, doll, desk.as_ref()));
 
     let bale_json = bay_record.and_then(|rec| {
         rec.bale.map(|b| {
@@ -325,18 +462,46 @@ fn build_bay_json(
         "class": view.as_ref().map_or("rig", |view| view.class_word()),
         "docked": docked,
         "standing": standing,
+        "right": right.map(|right| json!({ "kind": right, "text": right_words(right) })),
+        "facility": facility.as_ref().ok().map(|at| {
+            json!({
+                "facility_id": at.room.to_string(),
+                "class": at.class.word(),
+                "away": at.away(),
+                "multiplier_permille": at.multiplier_permille,
+            })
+        }),
+        "facility_blocked_text": facility.as_ref().err(),
+        "condition": doll.as_ref().map(|doll| doll.state.as_str()),
+        "needs_repair": bay_work::needs_repair_here(w, hull).ok(),
+        "structure_damage": crate::port::ship::damage_line(w, hull),
+        "sections": sections,
+        "components": components,
+        "magazines": whole.then(|| build_magazines_json(w, store, hull)),
+        "held_for": bay_record
+            .and_then(|rec| rec.held_for.as_ref())
+            .map(|owner| principal_json(w, owner)),
         "under_sale": under_sale,
-        "damage_summary": damage_summary,
         "scrapped_ic": bay_record.and_then(|r| r.scrapped_ic),
         "bale": bale_json,
         "berthed": berthed_json,
-        "active_order": active_order_json,
+        "last_order": last_order_json,
         "shop_bale": shop_bale_json,
     });
+    let bale = match bay_state {
+        Some(BayHullState::Unreadable) => Err(()),
+        _ => Ok(bay_record.and_then(|rec| rec.bale)),
+    };
+    let none = || DESK.map(|name| (name.to_owned(), Value::Null));
+    bay = merged(
+        bay,
+        desk.map_or_else(|| none().into_iter().collect(), |desk| desk.build(bale)),
+    );
     bay = merged(bay, bay_totals(bay_state));
     bay = merged(bay, port_of_entry(w, docked_port.as_ref()));
     if !full {
-        withhold(&mut bay, &TOLD_TO_ANYBODY);
+        let told: [&[&str]; 3] = [&TOLD_TO_ANYBODY, &TOLD_TO_A_HOLDER, &DESK];
+        withhold(&mut bay, if holder { &told[..] } else { &told[..1] });
     }
     bay
 }
@@ -353,23 +518,31 @@ pub(super) fn build_bay_section(
     named: Option<ObjId>,
 ) -> Value {
     let actor = reader.actor;
+    let Some(hook) = ctx else {
+        return capped(Vec::<ObjId>::new(), MAX_BAY_HULLS, |_| Value::Null);
+    };
     let actor_room = w.get(actor).and_then(|o| o.location);
     let ship = resolve_actor_hull(w, actor, actor_room, venue)
         .filter(|ship| may_view_stowage(w, actor, ship.hull));
     let hulls = bay_hulls(
-        ctx,
-        w,
+        hook,
         store,
         reader,
         actor_room,
         ship.map(|ship| ship.hull),
         named,
     );
+    let first = hulls.first().copied();
     capped(hulls, MAX_BAY_HULLS, |hull| {
         let standing = ship
             .filter(|ship| ship.hull == hull)
             .map(|ship| ship.standing_word);
-        build_bay_json(ctx, w, store, actor, hull, standing, entry)
+        let row = Row {
+            hull,
+            standing,
+            whole: Some(hull) == first,
+        };
+        build_bay_json(hook, store, actor, row, entry)
     })
 }
 
@@ -380,7 +553,7 @@ mod tests {
     use mush_org::PrincipalId;
     use mush_tactics::unit::SectionId;
 
-    use crate::port::bay_work::{Bale, BayOrder, FacilityClass, QuotedJob};
+    use crate::port::bay_work::{Bale, BayOrder};
     use crate::port::works::WorksState;
     use crate::port_feed_wire::enabled_store;
     use crate::port_feed_wire::test_rig::{name_faults, pull};
@@ -483,11 +656,54 @@ mod tests {
             "port_industry_bay.json",
             &frame,
             &[
-                "/bay/rows/0/active_order",
+                "/bay/rows/0/last_order",
                 "/bay/rows/0/bale",
                 "/bay/rows/0/berthed",
             ],
         )?;
+        Ok(())
+    }
+
+    /// What stands in the way of every act of the bay is said of each of them. One who waits for the
+    /// pickup after an ejection works nothing, and `+bay` refuses them before it looks at her.
+    #[test]
+    fn who_may_work_nothing_is_offered_nothing() -> TestResult {
+        use crate::field::crew::{CrewBook, CrewRecord, PICKUP};
+        use crate::port_feed_wire::test_rig::{port_map_at_ceres, wired_world, yard_ship};
+
+        let mut tw = wired_world();
+        port_map_at_ceres(&mut tw)?;
+        let alice = tw.spawn_player("Alice");
+        let hull = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;
+        for waits in [false, true] {
+            if waits {
+                let record: CrewRecord = serde_json::from_value(json!({
+                    "format": 1, "character": alice.0, "condition": "injured", "at_ic": 0,
+                    "location": { "at": "port", "port": "ceres" },
+                    "extraction": {
+                        "port": "ceres", "requested_ic": 0, "due_ic": 100,
+                        "abandoned": false, "forced": true,
+                    },
+                }))?;
+                tw.world_mut()
+                    .module_state_mut::<CrewBook>()
+                    .ok_or("the crew's book")?
+                    .insert_for_test(record);
+            }
+            let args = json!({ "sections": ["bay"], "hull_id": hull.to_string() });
+            let frame = pull(&mut tw, alice, PORT_INDUSTRY_FEED, args).ok_or("answers")?;
+            let row = &frame["bay"]["rows"][0];
+            for line in [
+                &row["order_blocked_text"],
+                &row["cancel_blocked_text"],
+                &row["berth_blocked_text"],
+                &row["scrap"]["scrap_blocked_text"],
+                &row["bale_return"]["return_blocked_text"],
+            ] {
+                check!(line.is_string(), "{row}");
+                check_eq!(line == PICKUP, waits, "{row}");
+            }
+        }
         Ok(())
     }
 
@@ -515,7 +731,7 @@ mod tests {
             .filter_map(|line| line.split('|').nth(2))
             .collect();
         for kind in kinds {
-            let shown = sample["bay"]["rows"][0]["active_order"]["jobs"]
+            let shown = sample["bay"]["rows"][0]["last_order"]["jobs"]
                 .as_array()
                 .ok_or("the jobs")?
                 .iter()
@@ -621,7 +837,7 @@ mod tests {
         };
         check_eq!(
             build_bay_job_json(&part),
-            json!({ "kind": "replace", "component": "drive", "lot_id": 9 })
+            json!({ "kind": "replace", "component": "drive", "lot": "lot#0000000000000009" })
         );
         Ok(())
     }

@@ -152,6 +152,8 @@ pub const NO_RIGHT: &str = "You hold no right to have that hull worked on.";
 /// An inventory act is still owed.
 pub const SETTLING: &str =
     "That hull's last work is still settling in the bay's stores; try again shortly.";
+/// A carrier's bay has no slot left for the hull.
+const BAY_FULL: &str = "Her bay will not take her: every slot is taken.";
 /// The fee contract was not filed.
 const NOT_WRITTEN: &str = "The workshop could not write the order; nothing changed.";
 /// The good a section's points consume (Q-36-31).
@@ -244,7 +246,7 @@ fn stores_of<'w>(w: &'w World, facility: &Facility) -> Option<&'w crate::port::m
 
 /// **The part a slot stocks as and its catalogue price** (doc 39 cut IN.1, IN.6): the good, its
 /// label and its reference, minor units.
-fn part_price(
+pub(crate) fn part_price(
     w: &World,
     hull: ObjId,
     component: &ComponentId,
@@ -705,6 +707,13 @@ pub(crate) fn right_in(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Ri
 pub(crate) fn own_right_in(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Option<Right> {
     let grant = || unit_grant(ctx, hull, UnitCapability::MaintainRefit);
     right_by(ctx, actor, hull, mush_economy::acts_for_by_right, grant)
+}
+
+/// [`own_right_in`] for `who`, when somebody else does the asking. Org's registry answers for its
+/// caller alone, so a grant over this one hull is not seen here; one over an organization's is.
+pub(crate) fn right_of_other(ctx: &impl Reads, who: ObjId, hull: ObjId) -> Option<Right> {
+    let grant = || mush_economy::unit_authority::may_maintain_refit(ctx.world(), who, hull);
+    right_by(ctx, who, hull, mush_economy::acts_for_by_right, grant)
 }
 
 fn right_by(
@@ -3008,6 +3017,27 @@ pub fn stow(ctx: &mut Ctx<'_>, hull: ObjId, carrier: Option<ObjId>) -> Result<Ob
     Ok(target)
 }
 
+/// **The carriers that `actor` might stow `hull` in**: the one she came off, then each that they
+/// have the run of and that stands where she does. None for a hull that is stowed already. Whether
+/// one takes her now is [`check_stow`]'s to say.
+pub(crate) fn stow_candidates(w: &World, actor: ObjId, hull: ObjId) -> Option<Vec<ObjId>> {
+    let record = record_of(w, hull).ok()?;
+    if record.berth.is_none() && record.held_for.is_none() {
+        return None;
+    }
+    let facility = facility_of(w, hull).ok()?;
+    let here = facility.port.or_else(|| standing(w, facility.carrier?));
+    let home = record.berth.and_then(|berth| berth.carrier);
+    let others = bay_carriers(w).into_iter().filter(|carrier| {
+        Some(*carrier) != home
+            && Some(*carrier) != facility.carrier
+            && here.is_some()
+            && standing(w, *carrier) == here
+            && carrier_right(w, actor, *carrier)
+    });
+    Some(home.into_iter().chain(others).collect())
+}
+
 /// **What a stow does**, once nothing refuses it: the carrier, and the place in her bay.
 pub(crate) struct Stowing {
     record: BayHull,
@@ -3086,6 +3116,13 @@ pub(crate) fn check_stow(
             if !docked_here(carrier) {
                 return Err("Her carrier is not docked at this port.".to_owned());
             }
+            if row
+                .slot
+                .as_ref()
+                .is_some_and(|slot| slot_full(w, bay_room, slot))
+            {
+                return Err(BAY_FULL.to_owned());
+            }
             (carrier, bay_room, row.slot.clone())
         }
         Some(named) => {
@@ -3126,7 +3163,7 @@ pub fn held_for(w: &World, hull: ObjId) -> Option<PrincipalId> {
 }
 
 /// Whether `actor` answers for `principal`: the character, or one acting for the organization.
-fn answers_for(w: &World, actor: ObjId, principal: &PrincipalId) -> bool {
+pub(crate) fn answers_for(w: &World, actor: ObjId, principal: &PrincipalId) -> bool {
     match principal {
         PrincipalId::Object(who) => *who == actor,
         other => mush_economy::principal_holders(w, other).contains(&actor),
@@ -3332,12 +3369,8 @@ fn free_bay_slot(
         .ok_or("Her bay will not take her: that carrier has no bay.")?;
     let slot = mush_sim::SlotId::new(bay.slot.id.as_str())
         .ok_or("Her bay will not take her: the bay's slot is misconfigured.")?;
-    let maximum = usize::try_from(bay.slot.maximum_items).unwrap_or(0);
-    let full = w
-        .module_state::<SpatialState>()
-        .is_some_and(|state| state.occupants(room, Some(&slot)) >= maximum);
-    if full {
-        return Err("Her bay will not take her: every slot is taken.".to_owned());
+    if slot_full(w, room, &slot) {
+        return Err(BAY_FULL.to_owned());
     }
     let limit = crate::port::owned::slot_mass_limit_kg(bay);
     let mass = crate::port::owned::catalogue_mass_kg(w, hull);
@@ -3351,6 +3384,17 @@ fn free_bay_slot(
         ));
     }
     Ok((room, slot))
+}
+
+/// Whether `slot` of the bay `room` holds as many as [`mush_sim::place_interior`] lets into it.
+fn slot_full(w: &World, room: ObjId, slot: &mush_sim::SlotId) -> bool {
+    w.module_state::<SpatialState>().is_some_and(|state| {
+        let space = state.spaces.get(&room);
+        space
+            .and_then(|space| space.compartments.get(slot)?.maximum_items)
+            .and_then(|most| usize::try_from(most).ok())
+            .is_some_and(|most| state.occupants(room, Some(slot)) >= most)
+    })
 }
 
 /// **The commission's yard berth** (doc 39 cut IN.9, §4.13): a rig the yard built on the

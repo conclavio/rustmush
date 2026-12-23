@@ -304,7 +304,16 @@ fn story(venue: &str, entry: &str, side: u16) {
     let shown = run(&mut rig.tw, t, &format!("+bay #{}", a.0));
     assert!(shown.contains("is held for Pilot"), "{shown}");
 
-    // 2. Nothing O does moves her; T aboard T's carrier on the same pad takes `a` bay to bay.
+    // 2. Nothing O does moves her; T aboard T's carrier on the same pad takes `a` bay to bay, as a
+    // client is shown (doc 53 unit CL.22).
+    let (seen, _) = crate::bay_gates::agree(&mut rig.tw, t, a);
+    assert_eq!(seen["held_for"]["id"], t.to_string(), "{seen}");
+    let targets = seen["stow_targets"].as_array().expect("the carriers");
+    let [target] = &targets[..] else {
+        panic!("T's carrier alone: {seen}");
+    };
+    assert_eq!(target["hull_id"], t_hull.to_string());
+    assert_eq!(target["can_stow"], true, "{target}");
     let refused = run(&mut rig.tw, o, &format!("+bay/stow #{}=#{}", a.0, o_hull.0));
     assert!(!refused.contains("is stowed"), "{refused}");
     let taken = run(&mut rig.tw, t, &format!("+bay/stow #{}=#{}", a.0, t_hull.0));
@@ -341,6 +350,10 @@ fn story(venue: &str, entry: &str, side: u16) {
     teleport(&mut rig.tw, t, floor);
     let shown = run(&mut rig.tw, t, &format!("+bay #{}", d.0));
     assert!(shown.contains("is held for Pilot"), "{shown}");
+    // An officer of the organization she is held for is shown where she can go.
+    let (seen, _) = crate::bay_gates::agree(&mut rig.tw, t, d);
+    assert_eq!(seen["held_for"]["kind"], "organization", "{seen}");
+    assert_eq!(seen["stow_targets"][0]["can_stow"], true, "{seen}");
     let taken = run(&mut rig.tw, t, &format!("+bay/stow #{}=#{}", d.0, t_hull.0));
     assert!(
         taken.contains("is stowed in the Salt Moth's bay"),

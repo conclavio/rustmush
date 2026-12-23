@@ -2904,12 +2904,10 @@ fn load_locker(store: &mut TacsimStore, key: &str, value: &serde_json::Value) {
 /// then one whole-document `JsonSet` ([`put_tv_lease`]'s shape).
 pub(crate) fn put_bay_hull(ctx: &mut Ctx<'_>, record: &crate::port::bay_work::BayHull) {
     let key = crate::port::bay_work::bay_key(record.hull);
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.bay_hulls.insert(
-            record.hull,
-            crate::port::bay_work::BayHullState::Present(record.clone()),
-        );
-    }
+    let state = crate::port::bay_work::BayHullState::Present(record.clone());
+    let store = ctx.w.module_state_mut::<TacsimStore>();
+    let before = store.and_then(|store| store.bay_hulls.insert(record.hull, state));
+    crate::port_industry_feed::bay_changed(ctx, before.as_ref(), record);
     let value = match serde_json::to_value(record) {
         Ok(value) => value,
         Err(error) => {
