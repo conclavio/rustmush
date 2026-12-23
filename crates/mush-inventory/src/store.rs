@@ -129,6 +129,8 @@ pub struct InventoryStore {
     /// intents are two requests; one submission driven twice is still one.
     attempt_at: i64,
     attempt_seq: u32,
+    /// Which lots lie where ([`crate::places`]).
+    pub(crate) places: crate::places::LotPlaces,
 }
 
 impl Default for InventoryStore {
@@ -144,6 +146,7 @@ impl Default for InventoryStore {
             // second is ordinal zero.
             attempt_at: i64::MIN,
             attempt_seq: 0,
+            places: crate::places::LotPlaces::default(),
         }
     }
 }
@@ -438,6 +441,7 @@ pub fn reconcile(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
             "inventory: exact core-input history disagrees; quantity readiness remains unavailable"
         );
     }
+    let places = crate::places::LotPlaces::build(ctx, families);
     let (reconciliations, attempt_at, attempt_seq) = ctx
         .w
         .module_state::<InventoryStore>()
@@ -454,6 +458,7 @@ pub fn reconcile(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
             reconciliations: reconciliations.saturating_add(1),
             attempt_at,
             attempt_seq,
+            places,
         };
     }
 }

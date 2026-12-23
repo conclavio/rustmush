@@ -559,6 +559,14 @@ impl GameModule for InventoryModule {
             ),
         )?;
 
+        // Doc 53c §3.2: which lots lie where, kept with each commit that touches one.
+        reg.subscribe(
+            mush_core::WorldEventKind::ActionStateChanged,
+            Arc::new(crate::places::LotIndex {
+                lots: families.lots.clone(),
+            }),
+        );
+
         // ---- E7c2: B7 — commands ----
         crate::commands::register(reg, &families, self.move_policy.clone())?;
         if let Some(cell) = &self.cell {
