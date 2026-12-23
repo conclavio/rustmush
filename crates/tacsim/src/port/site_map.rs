@@ -52,9 +52,7 @@ use crate::port_tick::PoolReadError;
 use crate::surface::address::{self, Octant, Scheme};
 use crate::surface::chart::{self, ChartKey, ChartRecord, SitePeek};
 use crate::surface::cursor::PocketCursor;
-use crate::surface::excursion::{
-    LAUNCH_S, LegWaypoint, RigKey, RigRecord, cells_apart, charge_shown, site_cell,
-};
+use crate::surface::excursion::{LAUNCH_S, LegWaypoint, RigKey, RigRecord, cells_apart, site_cell};
 use crate::surface::geology::{FieldGround, OreFamily, Word, by_family};
 use crate::surface::reading::{FieldReading, Footing, READING_RULE_VERSION, read_r1, read_r2};
 
@@ -2515,21 +2513,9 @@ fn rig_row(
     now: i64,
 ) -> RigRow {
     use crate::port::tv;
-    let battery = w
-        .module_state::<PortHandles>()
-        .and_then(|handles| handles.surface_tools.clone())
-        .and_then(|tools| {
-            crate::surface::act::rig_battery_id(w, lease.tv)
-                .and_then(|id| crate::surface::act::battery_of(&tools, &id).cloned())
-        });
     let pool_unit = tv::pool_unit(w);
     let read = |endpoint: EndpointRef, good: &CanonicalId| reads.pool(endpoint, good);
-    let charge = battery.as_ref().map(|battery| {
-        let record = record
-            .cloned()
-            .unwrap_or_else(|| RigRecord::fresh(lease.tv, battery));
-        crate::surface::act::percent(charge_shown(&record, now, battery), battery)
-    });
+    let charge = tv::rig_charge_pct(w, lease.tv, record, now);
     let hopper = tv::hopper_load_with(w, lease.tv, pool_unit.as_ref(), &read)
         .map_or_else(|_| "?".to_owned(), |(kg, cap)| tv::hopper_text(kg, cap));
     let act = record.and_then(|record| record.act.as_ref());

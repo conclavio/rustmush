@@ -2117,6 +2117,21 @@ fn refuse_after_writes(ctx: &mut Ctx<'_>, line: String) -> CmdError {
     CmdError::msg(line)
 }
 
+/// **The account that pays `fee_minor` for `actor`** (reviewer F1), once it has the money.
+fn payer(w: &World, actor: ObjId, fee_minor: i64) -> Result<AccountId, String> {
+    let credit = crate::port::credit::own_account(w, actor);
+    let available = credit.and_then(Account::available).map_or(0, Amount::minor);
+    let money = |minor| crate::port::board::money(w, Amount::from_minor(minor));
+    credit
+        .filter(|_| available >= fee_minor)
+        .map(|credit| credit.id)
+        .ok_or_else(|| {
+            CLAIM_FUNDS
+                .replace("{total}", &money(fee_minor))
+                .replace("{available}", &money(available))
+        })
+}
+
 /// **`go`** — the plan, the funds, the offer, the escrow, the order and ONE submission (the
 /// brief's 3.6 item 17).
 #[allow(clippy::too_many_lines)]
@@ -2142,23 +2157,7 @@ fn go(ctx: &mut Ctx<'_>, ask: ClaimAsk) -> Result<(), CmdError> {
     let block = plan.core.letter.to_ascii_lowercase();
     let mut contract: Option<ContractId> = None;
     if plan.core.kind != ClaimKind::Release {
-        // The funds (reviewer F1).
-        let Some(credit) = crate::port::credit::own_account(ctx.w, actor) else {
-            return Err(CmdError::msg(
-                CLAIM_FUNDS
-                    .replace("{total}", &money_minor(ctx, plan.core.fee_minor))
-                    .replace("{available}", &money_minor(ctx, 0)),
-            ));
-        };
-        let pilot_account = credit.id;
-        let available = credit.available().map_or(0, Amount::minor);
-        if available < plan.core.fee_minor {
-            return Err(CmdError::msg(
-                CLAIM_FUNDS
-                    .replace("{total}", &money_minor(ctx, plan.core.fee_minor))
-                    .replace("{available}", &money_minor(ctx, available)),
-            ));
-        }
+        let pilot_account = payer(ctx.w, actor, plan.core.fee_minor).map_err(CmdError::msg)?;
         // The offer, as the pilot.
         let spec = claim_fee_spec(
             pilot_account,
@@ -2354,6 +2353,54 @@ pub(crate) fn registry_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// The claim that the Registry has on a block, standing or past its term; not one that has lapsed.
+fn unlapsed(record: &BlockTenure) -> Option<&BlockClaim> {
+    record
+        .claim
+        .as_ref()
+        .filter(|claim| claim.lapsed_ic.is_none())
+}
+
+/// **The blocks of one site that nobody claims**, as `+registry` counts them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Unclaimed {
+    /// Those that can be staked.
+    pub open: usize,
+    /// Those that anybody licensed works and nobody stakes.
+    pub commons: usize,
+}
+
+/// Count them. A block that an organization holds and the clerk has not written down yet is in
+/// neither.
+///
+/// # Errors
+///
+/// A block record that does not read.
+pub(crate) fn unclaimed(
+    reads: &dyn SurfaceReads,
+    entry: &CanonicalId,
+    site: &crate::port::def::SiteDef,
+) -> Result<Unclaimed, String> {
+    use crate::surface::act::{Authored, authored_of};
+    let mut found = Unclaimed::default();
+    for letter in crate::port::def::BLOCK_LETTERS {
+        let record = reads.block_tenure(&BlockKey {
+            site: entry.clone(),
+            letter,
+        })?;
+        if record.as_ref().and_then(unlapsed).is_some() {
+            continue;
+        }
+        let count = match authored_of(site, letter) {
+            Authored::Open => &mut found.open,
+            Authored::Commons => &mut found.commons,
+            Authored::Held => continue,
+        };
+        *count = count.saturating_add(1);
+    }
+    Ok(found)
+}
+
 /// The registry's lines for one site (pure over the reads).
 fn registry_lines(
     w: &World,
@@ -2370,19 +2417,13 @@ fn registry_lines(
             .replace("{site}", name),
     ];
     let mut rows = 0_usize;
-    let (mut open, mut commons) = (0_usize, 0_usize);
     for letter in crate::port::def::BLOCK_LETTERS {
         let block = letter.to_string();
         let record = reads.block_tenure(&BlockKey {
             site: entry.clone(),
             letter,
         })?;
-        let claim = record
-            .as_ref()
-            .and_then(|record| record.claim.as_ref())
-            .filter(|claim| claim.lapsed_ic.is_none());
-        let authored = crate::surface::act::authored_of(&site, letter);
-        match claim {
+        match record.as_ref().and_then(unlapsed) {
             Some(claim) if !claim.player_held() => {
                 lines.push(
                     REGISTRY_HELD
@@ -2433,21 +2474,20 @@ fn registry_lines(
                 );
                 rows = rows.saturating_add(1);
             }
-            None => match authored {
-                crate::surface::act::Authored::Commons => commons = commons.saturating_add(1),
-                crate::surface::act::Authored::Held => {
-                    // R5's fallback: a held block the clerk has not seeded yet.
-                    if let Some(holder) = site.block(letter).holder {
-                        lines.push(
-                            REGISTRY_HELD
-                                .replace("{block}", &block)
-                                .replace("{org}", &org_word(w, holder)),
-                        );
-                        rows = rows.saturating_add(1);
-                    }
+            None if crate::surface::act::authored_of(&site, letter)
+                == crate::surface::act::Authored::Held =>
+            {
+                // R5's fallback: a held block the clerk has not seeded yet.
+                if let Some(holder) = site.block(letter).holder {
+                    lines.push(
+                        REGISTRY_HELD
+                            .replace("{block}", &block)
+                            .replace("{org}", &org_word(w, holder)),
+                    );
+                    rows = rows.saturating_add(1);
                 }
-                crate::surface::act::Authored::Open => open = open.saturating_add(1),
-            },
+            }
+            None => {}
         }
         if let Some(paper) = record.as_ref().and_then(|record| record.paper.as_ref()) {
             let state = match paper.state {
@@ -2466,6 +2506,7 @@ fn registry_lines(
     if rows == 0 {
         lines.push(REGISTRY_NONE.to_owned());
     } else {
+        let Unclaimed { open, commons } = unclaimed(reads, entry, &site)?;
         lines.push(
             REGISTRY_TAIL
                 .replace("{open}", &open.to_string())

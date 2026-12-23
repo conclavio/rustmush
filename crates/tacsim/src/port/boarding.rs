@@ -1,5 +1,6 @@
 //! Physical rig boarding and leaving through ordinary Sim writers.
 use crate::detachment::planning::{PlanningHandles, projection};
+use crate::port_tick::Reads;
 use mush_core::{Ctx, Flags, ObjId, ObjKind, World};
 use mush_org::unit_authority::{
     UnitCapability,
@@ -24,14 +25,13 @@ pub(crate) fn bay(w: &World, unit: ObjId, carrier: ObjId) -> Result<ObjId, Strin
 }
 
 pub(crate) fn console(
-    ctx: &Ctx<'_>,
+    w: &World,
     unit: ObjId,
     carrier: ObjId,
     actor: ObjId,
 ) -> Result<(StationId, ObjId, bool), String> {
-    bay(ctx.w, unit, carrier)?;
-    let state = ctx
-        .w
+    bay(w, unit, carrier)?;
+    let state = w
         .module_state::<SpatialState>()
         .ok_or("Spatial state unavailable.")?;
     let stations = state
@@ -46,7 +46,7 @@ pub(crate) fn console(
             continue;
         }
         let Some(room) = spec.space else { continue };
-        let Some(space) = mush_sim::anchored_space_of(ctx.w, room) else {
+        let Some(space) = mush_sim::anchored_space_of(w, room) else {
             continue;
         };
         if !matches!(state.spaces.get(&space).map(|s|&s.anchor),Some(mush_sim::SpaceAnchor::MovingObject{host}) if *host==unit)
@@ -83,18 +83,16 @@ fn move_person(ctx: &mut Ctx<'_>, actor: ObjId, room: ObjId) -> Result<(), Strin
     Ok(())
 }
 
-fn released(ctx: &mut Ctx<'_>, unit: ObjId, actor: ObjId, carrier: ObjId) -> Result<bool, String> {
+/// Refuse while `unit` has a flight that is not over.
+fn flight_over(ctx: &impl Reads, unit: ObjId) -> Result<(), String> {
     let h = ctx
-        .w
+        .world()
         .module_state::<crate::detachment::sortie::SortieHandles>()
         .ok_or("Flight history unavailable.")?;
-    if let Some(head) = ctx
-        .action_state(&h.heads, &unit)
-        .map_err(|e| e.to_string())?
-    {
+    if let Some(head) = ctx.record(&h.heads, &unit).map_err(|e| e.to_string())? {
         head.validate()?;
         let flight = ctx
-            .action_state(&h.flights, &head.flight)
+            .record(&h.flights, &head.flight)
             .map_err(|e| e.to_string())?
             .ok_or("Flight history unavailable.")?;
         flight.validate()?;
@@ -102,6 +100,11 @@ fn released(ctx: &mut Ctx<'_>, unit: ObjId, actor: ObjId, carrier: ObjId) -> Res
             return Err("The unit still has an open flight. Wait for return confirmation or cancel its pending departure before leaving.".into());
         }
     }
+    Ok(())
+}
+
+fn released(ctx: &mut Ctx<'_>, unit: ObjId, actor: ObjId, carrier: ObjId) -> Result<bool, String> {
+    flight_over(&*ctx, unit)?;
     let reader = ctx
         .w
         .module_state::<crate::detachment::sortie::SortieHandles>()
@@ -121,7 +124,7 @@ fn released(ctx: &mut Ctx<'_>, unit: ObjId, actor: ObjId, carrier: ObjId) -> Res
         [true] => {}
         _ => return Err("Crew control unavailable.".into()),
     }
-    let (station, _, _) = console(ctx, unit, carrier, actor)?;
+    let (station, _, _) = console(ctx.w, unit, carrier, actor)?;
     mush_sim::station::request_control_release(ctx, unit, &station, actor)
         .map_err(|e| e.to_string())?;
     Ok(false)
@@ -175,7 +178,57 @@ fn occupied_rig_for_leave(w: &World, actor: ObjId) -> Result<(ObjId, ObjId, ObjI
         .ok_or("Unit must be in the selected carrier's actual vehicle bay.")?;
     let carrier = view.hull();
     let bay = bay(w, unit, carrier)?;
+    if !projection::physically_aboard(w, actor, unit) {
+        return Err("You are not inside that rig.".into());
+    }
     Ok((unit, bay, carrier))
+}
+
+/// **Who steps into a rig's cab, and where**, once `+tv/<n> board` would let them.
+pub(crate) struct Boarding {
+    /// The helm console.
+    pub station: StationId,
+    /// The room it stands in.
+    room: ObjId,
+    /// Whether the billet is theirs already.
+    assigned: bool,
+}
+
+/// **Whether `actor` may board `rental`'s rig now.**
+///
+/// # Errors
+///
+/// The refusal of `+tv/<n> board`.
+pub(crate) fn may_board(
+    ctx: &impl Reads,
+    actor: ObjId,
+    rental: &super::tv::TvLease,
+) -> Result<Boarding, String> {
+    let w = ctx.world();
+    // A title view is never stored, so it carries no lease to check.
+    if crate::port::owned::rig_row(w, rental.tv).is_none() {
+        rental.check()?;
+    }
+    let unit = rental.tv;
+    let bay = bay(w, unit, rental.hull)?;
+    if authority_reader(w).is_none() {
+        return Err("Unit authority unavailable.".into());
+    }
+    if !operate_crew(ctx, unit) {
+        return Err(
+            "Current OperateCrew permission is required; inspect +tv/<n>/permissions.".into(),
+        );
+    }
+    let (station, room, assigned) = console(w, unit, rental.hull, actor)?;
+    let here = w.get(actor).and_then(|o| o.location);
+    if here != Some(bay) && here != Some(room) {
+        return Err("Stand in the carrier's actual vehicle bay to board.".into());
+    }
+    Ok(Boarding {
+        station,
+        room,
+        assigned,
+    })
 }
 
 /// Only the lessee boards themself. The actual K6 control request remains a
@@ -224,9 +277,6 @@ pub(crate) fn player(ctx: &mut Ctx<'_>) -> Result<(), String> {
     if leave {
         let actor = ctx.actor;
         let (unit, bay, carrier) = occupied_rig_for_leave(ctx.w, actor)?;
-        if !projection::physically_aboard(ctx.w, actor, unit) {
-            return Err("You are not inside that rig.".into());
-        }
         if !released(ctx, unit, actor, carrier)? {
             super::coop::say(
                 ctx,
@@ -273,46 +323,19 @@ pub(crate) fn player(ctx: &mut Ctx<'_>) -> Result<(), String> {
             .collect();
         rentals = delegated
             .into_iter()
-            .filter(|r| operate_crew(ctx, r.tv))
+            .filter(|r| operate_crew(&*ctx, r.tv))
             .collect();
     }
     let [rental] = rentals.as_slice() else {
         return Err("Name one of your current rental rig slots.".into());
     };
-    // A title view is never stored, so it carries no lease to check.
-    if crate::port::owned::rig_row(ctx.w, rental.tv).is_none() {
-        rental.check()?;
-    }
-    let unit = rental.tv;
-    let bay = bay(ctx.w, unit, rental.hull)?;
-    let actor = ctx.actor;
-    let reader = ctx
-        .w
-        .module_state::<PlanningHandles>()
-        .and_then(|h| h.unit_authority_reader.as_ref())
-        .ok_or("Unit authority unavailable.")?;
-    if !matches!(
-        ctx.read_owner(
-            reader,
-            UnitAuthorityRequest::Authorize {
-                unit,
-                capability: UnitCapability::OperateCrew,
-                delegate: false,
-                mission: None,
-            }
-        ),
-        Ok(UnitAuthorityResponse::Authority { allowed: true })
-    ) {
-        return Err(
-            "Current OperateCrew permission is required; inspect +tv/<n>/permissions.".into(),
-        );
-    }
-    let (station, room, assigned) = console(ctx, unit, rental.hull, actor)?;
-    let here = ctx.w.get(actor).and_then(|o| o.location);
-    if here != Some(bay) && here != Some(room) {
-        return Err("Stand in the carrier's actual vehicle bay to board.".into());
-    }
-    if here != Some(room) {
+    let (unit, actor) = (rental.tv, ctx.actor);
+    let Boarding {
+        station,
+        room,
+        assigned,
+    } = may_board(&*ctx, actor, rental)?;
+    if ctx.w.get(actor).and_then(|o| o.location) != Some(room) {
         move_person(ctx, actor, room)?;
     }
     if !assigned {
@@ -337,16 +360,12 @@ pub(crate) fn player(ctx: &mut Ctx<'_>) -> Result<(), String> {
 
 /// **Whether the actor holds a current OperateCrew permission on `unit`** (the owner read
 /// `+tv/<n> board` makes; doc 36a lane 3, P1-6 reads it for a delegate too).
-fn operate_crew(ctx: &Ctx<'_>, unit: ObjId) -> bool {
-    let Some(reader) = ctx
-        .w
-        .module_state::<PlanningHandles>()
-        .and_then(|h| h.unit_authority_reader.as_ref())
-    else {
+fn operate_crew(ctx: &impl Reads, unit: ObjId) -> bool {
+    let Some(reader) = authority_reader(ctx.world()) else {
         return false;
     };
     matches!(
-        ctx.read_owner(
+        ctx.owner(
             reader,
             UnitAuthorityRequest::Authorize {
                 unit,
@@ -357,6 +376,18 @@ fn operate_crew(ctx: &Ctx<'_>, unit: ObjId) -> bool {
         ),
         Ok(UnitAuthorityResponse::Authority { allowed: true })
     )
+}
+
+fn authority_reader(
+    w: &World,
+) -> Option<
+    &mush_core::read_service::OwnerReadHandle<
+        mush_org::unit_authority::reader::UnitAuthorityReader,
+    >,
+> {
+    w.module_state::<PlanningHandles>()?
+        .unit_authority_reader
+        .as_ref()
 }
 
 pub(crate) fn unseat_npc(

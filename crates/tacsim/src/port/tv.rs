@@ -60,13 +60,13 @@ use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
 
 use crate::port::coop::{
-    NO_CHARTER, NOT_OPEN_HERE, ProgrammePort, money_minor, name_of, office_of, port_name,
-    programme_port, say,
+    NO_CHARTER, NOT_OPEN_HERE, ProgrammePort, name_of, office_of, port_name, programme_port, say,
 };
 use crate::port::def::{LeaseGate, VehiclesDef};
 use crate::port::ship::{Berth, HullView, berth_of, hull_view};
 use crate::port::vehicle::RigRows;
 use crate::port::vehicle::{RigInBay, hopper_of, occator_lease_on, rigs_in_bay};
+use crate::port_tick::Reads;
 use crate::store::{TacsimStore, put_tv_lease};
 
 /// The verb.
@@ -1378,8 +1378,8 @@ fn where_line(template: &str, lessor: &Lessor) -> String {
 }
 
 /// A money amount in minor units through the economy's render.
-fn money(ctx: &Ctx<'_>, minor: i64) -> String {
-    money_minor(ctx, minor)
+fn money(ctx: &impl Reads, minor: i64) -> String {
+    crate::port::board::money(ctx.world(), Amount::from_minor(minor))
 }
 
 /// Whole IC days, rounded up, from `now` to `until` (never below 0).
@@ -1429,12 +1429,12 @@ fn hopper_goods(
 /// pool read through [`crate::port_tick::read_pool`]. `Err` when the rig has no
 /// hopper or a pool will not read.
 fn hopper_load(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     tv: ObjId,
     pool_unit: Option<&CanonicalId>,
 ) -> Result<(u64, u64), String> {
-    hopper_load_with(ctx.w, tv, pool_unit, &|endpoint, good| {
-        crate::port_tick::read_pool(ctx, endpoint, good)
+    hopper_load_with(ctx.world(), tv, pool_unit, &|endpoint, good| {
+        ctx.pool(endpoint, good)
     })
 }
 
@@ -2874,16 +2874,17 @@ fn status(ctx: &mut Ctx<'_>, only: Option<u8>) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// The status, read-only; `Err` is the refusal. `wants` gathers the cold sites the ground
-/// lines peeked (doc 20 cut SM.4a), for the caller to ask for.
-#[allow(clippy::too_many_lines)] // one slot walk, one line per state
-fn status_lines(
-    ctx: &Ctx<'_>,
-    only: Option<u8>,
-    wants: &mut Vec<CanonicalId>,
-) -> Result<Vec<String>, String> {
-    let w: &World = ctx.w;
-    let actor = ctx.actor;
+/// The bay whose slots `+tv` numbers for somebody.
+struct StatusBay<'w> {
+    hull: ObjId,
+    view: HullView<'w>,
+    lessor: Lessor,
+    /// How many slots it has.
+    max: u8,
+}
+
+/// **Which bay `+tv` reads for `actor`**; `Err` is the refusal.
+fn status_bay(w: &World, actor: ObjId) -> Result<StatusBay<'_>, String> {
     let port = programme_port(w).ok_or_else(|| NOT_OPEN_HERE.to_owned())?;
     // 1. The hull: (doc 20 cut SM.12b) a dispatcher's yard hull first; else the current helm's,
     // else the one the actor's live records name; with neither, an unreadable record of the
@@ -2891,7 +2892,8 @@ fn status_lines(
     // charter's own refusal is said.
     let yard_hull = crate::port::yard::yard_of_dispatcher(w, actor)
         .and_then(|yard| yard.row.hulls.first().map(|row| ObjId(row.hull)));
-    let hull = match yard_hull.map_or_else(|| crate::port::coop::mining_hull(ctx), Ok) {
+    let own = || crate::port::recall::mining_hull_of(w, actor);
+    let hull = match yard_hull.map_or_else(own, Ok) {
         Ok(hull) => hull,
         Err(line) => match live_records(w, actor).first() {
             Some(record) => record.hull,
@@ -2952,12 +2954,32 @@ fn status_lines(
         tracing::error!("tacsim: +tv: the program port authors no rig lessor");
         dark()
     })?;
-    let pool_unit = Some(&lessor.pool.unit);
-    let now = w.world_ic_now().at;
-    let records = live_on_hull(w, hull);
-    let rigs = rigs_in_bay(w, &view);
-    let unlisted: Vec<&RigInBay> = rigs.iter().filter(|rig| rig.slot == 0).collect();
     let max = u8::try_from(bay.slot.maximum_items).unwrap_or(u8::MAX);
+    Ok(StatusBay {
+        hull,
+        view,
+        lessor,
+        max,
+    })
+}
+
+/// **Who has each slot of a bay.**
+struct BaySlots {
+    /// The live records on the hull, whoever leases.
+    records: Vec<TvLease>,
+    /// The rigs in the bay that no live record names.
+    unlisted: Vec<RigInBay>,
+    /// Every slot, in order.
+    slots: Vec<u8>,
+    /// The slots that the unlisted rigs fill, in the same order as they.
+    filled_unlisted: Vec<u8>,
+}
+
+/// The slots of `view`'s bay, which has `max` of them.
+fn bay_slots(w: &World, view: &HullView<'_>, max: u8) -> BaySlots {
+    let records = live_on_hull(w, view.hull());
+    let rigs = rigs_in_bay(w, view);
+    let unlisted: Vec<RigInBay> = rigs.iter().filter(|rig| rig.slot == 0).cloned().collect();
     // Slots no live record names, in order: the first `unlisted.len()` are filled by
     // the unlisted rigs, the rest are empty.
     let mut free: Vec<u8> = (1..=max)
@@ -2974,6 +2996,40 @@ fn status_lines(
     slots.extend(&free);
     slots.sort_unstable();
     slots.dedup();
+    let filled_unlisted = free.iter().copied().take(unlisted.len()).collect();
+    BaySlots {
+        records,
+        unlisted,
+        slots,
+        filled_unlisted,
+    }
+}
+
+/// The status, read-only; `Err` is the refusal. `wants` gathers the cold sites the ground
+/// lines peeked (doc 20 cut SM.4a), for the caller to ask for.
+#[allow(clippy::too_many_lines)] // one slot walk, one line per state
+fn status_lines(
+    ctx: &Ctx<'_>,
+    only: Option<u8>,
+    wants: &mut Vec<CanonicalId>,
+) -> Result<Vec<String>, String> {
+    let w: &World = ctx.w;
+    let StatusBay {
+        hull,
+        view,
+        lessor,
+        max,
+    } = status_bay(w, ctx.actor)?;
+    let name = hull_name(w, hull);
+    let dark = || TV_DARK.replace("{name}", &name);
+    let pool_unit = Some(&lessor.pool.unit);
+    let now = w.world_ic_now().at;
+    let BaySlots {
+        records,
+        unlisted,
+        slots,
+        filled_unlisted,
+    } = bay_slots(w, &view, max);
     // Doc 20 cut SM.3b: any other slot past the bay's names no rig (the switches run to
     // `MAX_BAY_ITEMS`, the bay may hold fewer).
     if let Some(n) = only.filter(|n| !slots.contains(n)) {
@@ -2988,7 +3044,6 @@ fn status_lines(
     // Doc 20 cut SM.4a (the brief's reviewer finding F5): each site's composite is peeked at
     // most once for the whole status.
     let mut peeks = crate::surface::Peeks::default();
-    let filled_unlisted: Vec<u8> = free.iter().copied().take(unlisted.len()).collect();
     let mut lines = Vec::new();
     for n in slots {
         if only.is_some_and(|want| want != n) {
@@ -3080,6 +3135,93 @@ fn status_lines(
     Ok(lines)
 }
 
+/// **Where a rig of a hull's is**, as `+tv` tells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RigPlace {
+    /// In that hull's bay.
+    Bay,
+    /// On the ground of the site she stands at, so many metres from her ramp.
+    Ground {
+        /// Zero in the ramp's own cell.
+        ramp_m: u64,
+    },
+    /// Anywhere else.
+    Away,
+}
+
+/// Where `tv` is, for the hull of `view` at `berth`.
+pub(crate) fn rig_place(
+    w: &World,
+    view: &HullView<'_>,
+    berth: Option<&crate::surface::act::SiteBerth<'_>>,
+    tv: ObjId,
+) -> RigPlace {
+    use crate::surface::act::{Where, where_is};
+    use crate::surface::excursion::{cells_apart, site_cell};
+    match (where_is(w, tv), berth) {
+        (Where::Bay { hull }, _) if hull == view.hull() => RigPlace::Bay,
+        (
+            Where::Ground {
+                domain, x_cm, y_cm, ..
+            },
+            Some(berth),
+        ) if domain == berth.domain => {
+            let cells = cells_apart(
+                site_cell(x_cm, y_cm),
+                site_cell(berth.ramp.x_cm, berth.ramp.y_cm),
+            );
+            RigPlace::Ground {
+                ramp_m: cells.saturating_mul(10),
+            }
+        }
+        _ => RigPlace::Away,
+    }
+}
+
+/// `{where}` of a rig's line.
+pub(crate) fn place_words(
+    w: &World,
+    view: &HullView<'_>,
+    berth: Option<&crate::surface::act::SiteBerth<'_>>,
+    place: RigPlace,
+) -> String {
+    let ramp = crate::surface::act::ramp_label(w, view.hull());
+    match (place, berth) {
+        (RigPlace::Bay, _) => WHERE_BAY.to_owned(),
+        (RigPlace::Ground { ramp_m: 0 }, Some(berth)) => WHERE_RAMP
+            .replace("{ramp}", &ramp)
+            .replace("{site}", &berth.name),
+        (RigPlace::Ground { ramp_m }, Some(berth)) => WHERE_GROUND
+            .replace("{site}", &berth.name)
+            .replace("{m}", &ramp_m.to_string())
+            .replace("{ramp}", &ramp),
+        (RigPlace::Ground { .. }, None) | (RigPlace::Away, _) => {
+            WHERE_AWAY.replace("{name}", &hull_name(w, view.hull()))
+        }
+    }
+}
+
+/// **A rig's charge now**, percent of its battery; `record` is `None` for a rig that has never
+/// worked. `None` when its battery does not read.
+pub(crate) fn rig_charge_pct(
+    w: &World,
+    tv: ObjId,
+    record: Option<&crate::surface::excursion::RigRecord>,
+    now: i64,
+) -> Option<u32> {
+    use crate::surface::act;
+    use crate::surface::excursion::{RigRecord, charge_shown};
+    let tools = w
+        .module_state::<crate::port::families::PortHandles>()?
+        .surface_tools
+        .clone()?;
+    let battery = act::battery_of(&tools, &act::rig_battery_id(w, tv)?)?;
+    let fresh = record.is_none().then(|| RigRecord::fresh(tv, battery));
+    let record = record.or(fresh.as_ref())?;
+    // Doc 20 cut SM.4a (D22): an implied launch's bay credit is read no later than its launch half.
+    Some(act::percent(charge_shown(record, now, battery), battery))
+}
+
 /// **One rig's `{where}`, `{charge}` and act line** (doc 20 cut SM.3b; lead ruling 9,
 /// finding F9): `WHERE_BAY` in this hull's bay; on this hull's site domain `WHERE_RAMP`
 /// within the ramp's cell, else `WHERE_GROUND` (`{m}` = cells × 10); anything else
@@ -3095,42 +3237,10 @@ fn rig_state(
     tv: ObjId,
     now: i64,
 ) -> (String, String, Vec<String>) {
-    use crate::surface::act::{Where, where_is};
-    use crate::surface::excursion::{RigKey, RigRecord, cells_apart, charge_shown, site_cell};
+    use crate::surface::excursion::RigKey;
     let w: &World = ctx.w;
-    let name = hull_name(w, view.hull());
     let ramp = crate::surface::act::ramp_label(w, view.hull());
-    let place = match (where_is(w, tv), berth) {
-        (Where::Bay { hull }, _) if hull == view.hull() => WHERE_BAY.to_owned(),
-        (
-            Where::Ground {
-                domain, x_cm, y_cm, ..
-            },
-            Some(berth),
-        ) if domain == berth.domain => {
-            let cells = cells_apart(
-                site_cell(x_cm, y_cm),
-                site_cell(berth.ramp.x_cm, berth.ramp.y_cm),
-            );
-            if cells == 0 {
-                WHERE_RAMP
-                    .replace("{ramp}", &ramp)
-                    .replace("{site}", &berth.name)
-            } else {
-                WHERE_GROUND
-                    .replace("{site}", &berth.name)
-                    .replace("{m}", &cells.saturating_mul(10).to_string())
-                    .replace("{ramp}", &ramp)
-            }
-        }
-        _ => WHERE_AWAY.replace("{name}", &name),
-    };
-    let battery = handles
-        .and_then(|handles| handles.surface_tools.clone())
-        .and_then(|tools| {
-            crate::surface::act::rig_battery_id(w, tv)
-                .and_then(|id| crate::surface::act::battery_of(&tools, &id).cloned())
-        });
+    let place = place_words(w, view, berth, rig_place(w, view, berth, tv));
     let record = handles.and_then(|handles| {
         match ctx.action_state(&handles.families.excursions, &RigKey(tv)) {
             Ok(found) => Some(found.cloned()),
@@ -3223,16 +3333,9 @@ fn rig_state(
         };
         acts.push(line);
     }
-    let charge = match (battery, record) {
-        (Some(battery), Some(record)) => {
-            let record = record.unwrap_or_else(|| RigRecord::fresh(tv, &battery));
-            // Doc 20 cut SM.4a (D22): an implied launch's bay credit is read no later than its
-            // launch half.
-            let now_cu = charge_shown(&record, now, &battery);
-            crate::surface::act::percent(now_cu, &battery).to_string()
-        }
-        _ => "?".to_owned(),
-    };
+    let charge = record
+        .and_then(|record| rig_charge_pct(w, tv, record.as_ref(), now))
+        .map_or_else(|| "?".to_owned(), |pct| pct.to_string());
     (place, charge, acts)
 }
 
@@ -4056,12 +4159,12 @@ fn escort_settle_check(gate: LeaseGate, settle: &[Settle]) -> Result<(), String>
 /// carries the refusal.
 #[allow(clippy::too_many_lines)] // one ordered check list
 fn plan_take(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
+    actor: ObjId,
     named: Option<u8>,
     design: Option<&str>,
 ) -> Result<TakePlan, TakeRefusal> {
-    let w: &World = ctx.w;
-    let actor = ctx.actor;
+    let w = ctx.world();
     let port = programme_port(w).ok_or_else(|| NOT_OPEN_HERE.to_owned())?;
     let failed = |what: &str| {
         tracing::error!(
@@ -4081,7 +4184,7 @@ fn plan_take(
         )));
     }
     // 1. The current charter or title, never graduation alone.
-    let hull = crate::port::coop::mining_hull(ctx)?;
+    let hull = crate::port::recall::mining_hull_of(w, actor)?;
     let name = hull_name(w, hull);
     // 2. A prospector hull.
     let view = hull_view(w, hull).ok_or_else(|| failed("the hull's view"))?;
@@ -4332,7 +4435,7 @@ fn take(
     if crate::surface::retrieval::refused_at_desk(ctx) {
         return Ok(());
     }
-    let plan = match plan_take(ctx, named, design) {
+    let plan = match plan_take(&*ctx, ctx.actor, named, design) {
         Ok(plan) => plan,
         Err(TakeRefusal::Line(line)) => return Err(CmdError::msg(line)),
         // Doc 20b RK-1: a lapsed licence refuses the lease, never the term settle (D8's
@@ -4589,12 +4692,34 @@ struct ReturnPlan {
     pilot_account: Option<AccountId>,
 }
 
+impl ReturnPlan {
+    /// Whether the deposit is gone already, or goes with the term that the return settles first.
+    fn deposit_is_forfeit(&self) -> bool {
+        self.record.status == TvLeaseStatus::Forfeit || settle_forfeits(&self.settle, &self.record)
+    }
+
+    /// The deposit that is left to pay with.
+    fn deposit_left_minor(&self) -> i64 {
+        if self.deposit_is_forfeit() {
+            0
+        } else {
+            self.record.deposit_minor
+        }
+    }
+
+    /// What the restoration costs beyond the deposit, as a debt.
+    fn debt_minor(&self) -> i64 {
+        self.charge
+            .as_ref()
+            .map_or(0, |charge| charge.debt_minor(self.deposit_left_minor(), 0))
+    }
+}
+
 /// **The return's checks, in order** (reviewer F1(b): keyed on the lessee's own
 /// live record, not on a live charter). Read-only; `Err` carries the refusal.
 #[allow(clippy::too_many_lines)] // one ordered check list
-fn plan_return(ctx: &Ctx<'_>, named: Option<u8>) -> Result<ReturnPlan, String> {
-    let w: &World = ctx.w;
-    let actor = ctx.actor;
+fn plan_return(ctx: &impl Reads, actor: ObjId, named: Option<u8>) -> Result<ReturnPlan, String> {
+    let w = ctx.world();
     let port = programme_port(w).ok_or_else(|| NOT_OPEN_HERE.to_owned())?;
     let failed = |what: &str| {
         tracing::error!(
@@ -4607,7 +4732,7 @@ fn plan_return(ctx: &Ctx<'_>, named: Option<u8>) -> Result<ReturnPlan, String> {
     let store = w
         .module_state::<TacsimStore>()
         .ok_or_else(|| NOT_OPEN_HERE.to_owned())?;
-    let charter = crate::port::coop::mining_hull(ctx);
+    let charter = crate::port::recall::mining_hull_of(w, actor);
     let charter_name = charter
         .as_ref()
         .map_or_else(|_| String::new(), |hull| hull_name(w, *hull));
@@ -5212,10 +5337,9 @@ fn settle_forfeits(steps: &[Settle], record: &TvLease) -> bool {
 
 /// **`+tv[/n]/lease return [go]`** — the return (doc 20 §4.3).
 fn give_back(ctx: &mut Ctx<'_>, named: Option<u8>, go: bool) -> Result<(), CmdError> {
-    let plan = plan_return(ctx, named).map_err(CmdError::msg)?;
+    let plan = plan_return(&*ctx, ctx.actor, named).map_err(CmdError::msg)?;
     let now = ctx.w.world_ic_now().at;
-    let forfeit_now =
-        plan.record.status == TvLeaseStatus::Forfeit || settle_forfeits(&plan.settle, &plan.record);
+    let forfeit_now = plan.deposit_is_forfeit();
     let slot = plan.record.slot.to_string();
     if !go {
         for step in &plan.settle {
@@ -5242,7 +5366,7 @@ fn give_back(ctx: &mut Ctx<'_>, named: Option<u8>, go: bool) -> Result<(), CmdEr
             && forfeit_now
             && let Some(charge) = &plan.charge
         {
-            let owed = charge.debt_minor(0, 0);
+            let owed = plan.debt_minor();
             if owed > 0 {
                 line.push(' ');
                 line.push_str(&charge_text(
@@ -5906,12 +6030,13 @@ pub(crate) enum RigFlight {
 ///
 /// The record will not read, or disagrees with its own key (the families rule: readers
 /// re-check the key). Every caller fails closed on it.
-pub(crate) fn rig_flight(ctx: &Ctx<'_>, tv: ObjId) -> Result<RigFlight, String> {
-    let Some(handles) = ctx.w.module_state::<crate::port::families::PortHandles>() else {
+pub(crate) fn rig_flight(ctx: &impl Reads, tv: ObjId) -> Result<RigFlight, String> {
+    let w = ctx.world();
+    let Some(handles) = w.module_state::<crate::port::families::PortHandles>() else {
         return Ok(RigFlight::Idle);
     };
     let found = ctx
-        .action_state(
+        .record(
             &handles.families.excursions,
             &crate::surface::excursion::RigKey(tv),
         )
@@ -5938,7 +6063,7 @@ pub(crate) fn rig_flight(ctx: &Ctx<'_>, tv: ObjId) -> Result<RigFlight, String> 
     // outranks the open excursion it drills from (the SM.7 lead's pre-commit round, item 2); doc
     // 20 cut SM.11: a live plan of the rig's lessee is read between the two.
     // Doc 20 cut SM.12b: the one lessee reader (a yard rig's is its dispatcher).
-    let lessee = crate::port::yard::rig_lease(ctx.w, tv).map(|lease| lease.pilot);
+    let lessee = crate::port::yard::rig_lease(w, tv).map(|lease| lease.pilot);
     let planning = lessee
         .and_then(|lessee| record.live_plan_for(lessee))
         .map(|plan| plan.no);
@@ -5956,7 +6081,7 @@ pub(crate) fn rig_flight(ctx: &Ctx<'_>, tv: ObjId) -> Result<RigFlight, String> 
             (None, None, Some(no), _) => RigFlight::Planning {
                 no,
                 in_bay: matches!(
-                    crate::surface::act::where_is(ctx.w, tv),
+                    crate::surface::act::where_is(w, tv),
                     crate::surface::act::Where::Bay { .. }
                 ),
             },

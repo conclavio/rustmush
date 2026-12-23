@@ -1509,14 +1509,8 @@ pub fn refused_at_desk(ctx: &mut Ctx<'_>) -> bool {
 /// delinquent; else the sentence naming the amount — and every such debt is reinstated, so the
 /// next sweep tries it once more.
 pub fn desk_refusal(ctx: &mut Ctx<'_>) -> Option<String> {
-    let owed = delinquent_debts(ctx.w, ctx.actor);
-    if owed.is_empty() {
-        return None;
-    }
-    let total = owed
-        .iter()
-        .fold(0_i64, |sum, o| sum.saturating_add(o.amount.minor()));
-    for o in owed
+    let line = desk_line(ctx.w, ctx.actor)?;
+    for o in delinquent_debts(ctx.w, ctx.actor)
         .iter()
         .filter(|o| matches!(o.status, mush_economy::ObligationStatus::Delinquent))
     {
@@ -1533,10 +1527,22 @@ pub fn desk_refusal(ctx: &mut Ctx<'_>) -> Option<String> {
             tracing::warn!(obligation = o.id.0, %error, "tacsim: a delinquent debt could not be reinstated at the desk");
         }
     }
+    Some(line)
+}
+
+/// The sentence of [`desk_refusal`]. It only reads.
+pub(crate) fn desk_line(w: &World, actor: ObjId) -> Option<String> {
+    let owed = delinquent_debts(w, actor);
+    if owed.is_empty() {
+        return None;
+    }
+    let total = owed
+        .iter()
+        .fold(0_i64, |sum, o| sum.saturating_add(o.amount.minor()));
     Some(format!(
         "You owe {} in delinquent debts; the desk will not deal with you until they are paid \
          (+debts lists them; +debts/pay <id> pays one).",
-        crate::port::coop::money_minor(ctx, total)
+        crate::port::board::money(w, Amount::from_minor(total))
     ))
 }
 
