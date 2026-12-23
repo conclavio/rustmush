@@ -1251,20 +1251,6 @@
                 />
               </label>
               <label class="field-label">
-                <span>Penetration Class (`he` | `ap` | `beam`)</span>
-                <select
-                  value={String(def.penetration_class ?? "he")}
-                  onchange={(e) =>
-                    patchRuleDef(activeRuleEntry.id, {
-                      penetration_class: (e.currentTarget as HTMLSelectElement).value,
-                    })}
-                >
-                  <option value="he">he</option>
-                  <option value="ap">ap</option>
-                  <option value="beam">beam</option>
-                </select>
-              </label>
-              <label class="field-label">
                 <span>Count per Load</span>
                 <input
                   type="number"
