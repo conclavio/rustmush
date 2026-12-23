@@ -4,6 +4,7 @@
   // while keeping identical numbered keycap ergonomics, focus readout, stance-swap chime, and
   // keypress pulse feedback across every Web gameplay viewport.
 
+  import { dialogIsOpen } from "$lib/keys";
   import { tacsimAudio } from "$lib/tacsim/audio";
 
   export type ActionBarContext =
@@ -104,7 +105,7 @@
     if (!enableHotkeys) return;
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (isEditableTarget(ev.target)) return;
-    if (document.querySelector('[role="dialog"], .tac-backdrop')) return;
+    if (dialogIsOpen()) return;
     const digit = Number(ev.key);
     if (!Number.isInteger(digit) || digit < 1 || digit > 8) return;
     const slot = visibleSlots[digit - 1];

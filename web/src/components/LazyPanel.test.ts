@@ -145,5 +145,16 @@ describe("a window over the screen", () => {
     await rerender({ open: false });
     await fireEvent.keyDown(window, { key: "1" });
     expect(undock, "the bar has its keys back").toHaveBeenCalledTimes(1);
+
+    // The mind workshop and a question from the server are native dialogs, once they are drawn.
+    const native = document.createElement("dialog");
+    document.body.append(native);
+    native.open = true;
+    await fireEvent.keyDown(window, { key: "1" });
+    expect(undock).toHaveBeenCalledTimes(1);
+    native.open = false;
+    await fireEvent.keyDown(window, { key: "1" });
+    expect(undock, "a closed dialog holds no keys").toHaveBeenCalledTimes(2);
+    native.remove();
   });
 });

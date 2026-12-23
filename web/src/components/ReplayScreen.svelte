@@ -67,7 +67,7 @@
     type ReplayCameraMode,
   } from "$lib/pixel/local";
   import { TERRAIN_COLOURS } from "$lib/stores/map.svelte";
-  import { isInteractiveControl } from "$lib/keys";
+  import { dialogIsOpen, isInteractiveControl } from "$lib/keys";
 
   const HD_STORAGE_KEY = "rustmush.pictureHd";
 
@@ -167,12 +167,7 @@
     const tag = tgt?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tgt?.isContentEditable) return;
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-    if (
-      typeof document !== "undefined" &&
-      document.querySelector('[role="dialog"], .tac-backdrop') !== null
-    ) {
-      return;
-    }
+    if (dialogIsOpen()) return;
     if (doc === null) return;
     const hasTimeline = !live && doc.end_ms > 0;
     const onControl = isInteractiveControl(tgt);

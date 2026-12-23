@@ -843,6 +843,14 @@ describe("interactive cockpit controls", () => {
     const cycleBtn = screen.getByRole("button", { name: /Cycle Lock/i });
     expect(cycleBtn.textContent).toContain("1/2 · 84%");
 
+    // The sealed mind card is a native dialog, and Tab is its own while it is open.
+    const native = document.createElement("dialog");
+    native.open = true;
+    document.body.append(native);
+    await fireEvent.keyDown(window, { key: "Tab" });
+    expect(app.focusComposer).not.toHaveBeenCalled();
+    native.remove();
+
     await fireEvent.keyDown(window, { key: "Tab" });
     expect(app.focusComposer).toHaveBeenLastCalledWith("lock H2");
 

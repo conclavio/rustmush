@@ -476,14 +476,17 @@ describe("a window whose code is fetched when it first opens (doc 53 unit CL.15)
     expect(screen.getByRole("dialog", { name: "port terminal dialog" })).toBeTruthy();
   });
 
-  it("draws the mind workshop after F10", async () => {
-    const { app } = await mountGame([...PANELS, "arena.mind"]);
+  it("draws the mind workshop after F10, and the scene behind it takes no keys", async () => {
+    const { app } = await mountGame([...PANELS, "arena.mind", "port.trade"]);
     vi.useRealTimers();
     await fireEvent.keyDown(window, { key: "F10" });
     expect(app.minds.open).toBe(true);
     const workshop = await screen.findByRole("dialog", { name: "Mind workshop" });
     expect((workshop as HTMLDialogElement).open).toBe(true);
-    await fireEvent.click(within(workshop).getByRole("button", { name: "Close" }));
+    const close = within(workshop).getByRole("button", { name: "Close" });
+    await fireEvent.keyDown(close, { key: "i" });
+    expect(app.tacsim.activeModal).toBeNull();
+    await fireEvent.click(close);
     expect(app.minds.open).toBe(false);
   });
 });

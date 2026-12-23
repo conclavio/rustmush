@@ -5,7 +5,7 @@
 
   import { untrack } from "svelte";
   import type { GameApp } from "$lib/game.svelte";
-  import { isInteractiveControl, isTextField } from "$lib/keys";
+  import { dialogIsOpen, isInteractiveControl, isTextField } from "$lib/keys";
   import { PICTURE_PREF_KEY } from "$lib/picture";
   import { storageGet, storageSet } from "$lib/storage";
   import { tacsimAudio } from "$lib/tacsim/audio";
@@ -2394,8 +2394,7 @@
       app.requests.current !== null ||
       app.screens.helpOpen ||
       app.screens.paletteOpen ||
-      (typeof document !== "undefined" &&
-        document.querySelector('[role="dialog"], .tac-backdrop') !== null)
+      dialogIsOpen()
     ) {
       return;
     }
