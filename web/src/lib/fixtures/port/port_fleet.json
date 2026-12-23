@@ -10,12 +10,15 @@
     "rows": [
       {
         "aboard": true,
-        "berth": "docked",
         "berth_arrears": {
-          "ports": [],
+          "debts": [],
           "total_minor": 0,
           "total_text": "0.00cr"
         },
+        "berth_state": "docked",
+        "board_blocked_text": "You are already aboard.",
+        "can_board": false,
+        "can_leave": false,
         "can_order": true,
         "can_undock": false,
         "class": "Dray",
@@ -24,12 +27,16 @@
         "hull_name": "Passenger Moth",
         "is_active": true,
         "is_commanded": true,
+        "leave_blocked_text": "The Passenger Moth has clearance; the lock is sealed.",
         "mark": "FPC-D-0402",
+        "may_set_posture": true,
         "may_trade_hold": true,
         "order_blocked_text": null,
         "orders_plan": {
-          "author_id": "#893",
-          "cursor_step_id": 1,
+          "author_id": "#894",
+          "can_pause": true,
+          "can_resume": false,
+          "cursor_step_id": 4,
           "departs_utc": null,
           "hold": null,
           "inflight": {
@@ -41,32 +48,50 @@
             "quote_id": null,
             "restaged": 0,
             "staged_utc": 292607,
-            "step_id": 1,
+            "step_id": 4,
             "ticket": "430:2",
             "want": 0
           },
-          "next_step_id": 2,
+          "max_step_count": 16,
+          "next_due": {
+            "due_utc": null,
+            "state": "inflight",
+            "step_id": 4,
+            "text": "order 4 is at the counter.",
+            "waits_for": null
+          },
+          "next_step_id": 5,
+          "pause_blocked_text": null,
           "recent_log": {
             "rows": [],
             "total": 0,
             "truncated": false
           },
           "record_unreadable": false,
-          "rev": 1,
+          "resume_blocked_text": "The sailing plan is running; there is nothing to resume.",
+          "rev": 5,
           "state": "running",
           "steps": {
             "rows": [
               {
                 "attempt": 1,
                 "awaited_ic": null,
-                "due_utc": null,
-                "id": 1,
+                "can_move": false,
+                "can_skip": false,
+                "can_strike": false,
+                "forecast": null,
+                "id": 4,
+                "move_blocked_text": "Order 4 is being carried out at the counter; it cannot be changed now.",
+                "move_max": null,
+                "move_min": null,
                 "port": "stickney_port",
                 "port_name": "Stickney Yards",
                 "position": 1,
                 "refusals": 0,
                 "retry_utc": null,
+                "skip_blocked_text": "Order 4 is being carried out at the counter; it cannot be changed now.",
                 "state": "inflight",
+                "strike_blocked_text": "Order 4 is being carried out at the counter; it cannot be changed now.",
                 "summary": "depart for Ceres Freeport now",
                 "venue": "stickney",
                 "what": {
@@ -85,6 +110,7 @@
                     "venue": "ceres"
                   },
                   "via": null,
+                  "via_label": null,
                   "when": "now",
                   "window_utc_secs": null
                 }
@@ -98,6 +124,8 @@
         },
         "port": "stickney_port",
         "port_name": "Stickney Yards",
+        "posture": "return",
+        "set_posture_blocked_text": null,
         "standing": "charter",
         "status_line": "Passenger Moth (Dray): cleared for Ceres Freeport; the lock is sealing.",
         "undock_blocked_text": "The Passenger Moth already has clearance for Ceres Freeport; the lock is sealing.",
@@ -107,6 +135,8 @@
           "departed": null,
           "last_seq": 1,
           "passage": {
+            "arrival_ic": null,
+            "is_held": false,
             "progress_permille": 0,
             "status": "departing",
             "summary": "Cleared for Ceres Freeport — departing",
@@ -117,10 +147,11 @@
             "carried_rig_count": 0,
             "filed_ic": 292607,
             "filed_utc": 292607,
+            "held_text": null,
             "left_behind_count": 0,
             "occupants": 2,
             "payload_kg": 128784,
-            "pilot_id": "#893",
+            "pilot_id": "#894",
             "plan": {
               "burn_t": 41,
               "crew_days": 8,
@@ -133,7 +164,7 @@
               "total_ic_secs": 277338
             },
             "seq": 2,
-            "step_id": 1,
+            "step_id": 4,
             "to": {
               "port": "ceres_port",
               "port_name": "Ceres Freeport",
@@ -147,6 +178,7 @@
     "total": 1,
     "truncated": false
   },
+  "no_ship_text": null,
   "now_ic": 292607,
   "now_utc": 292607,
   "params": {
@@ -166,7 +198,7 @@
         "can_cancel": false,
         "cancel_blocked_text": "Cancel before departure, alongside the original port.",
         "canceled_at_ic": null,
-        "captain_id": "#893",
+        "captain_id": "#894",
         "contract_id": 12,
         "deadline_ic": 31828421,
         "delivered_at_ic": null,

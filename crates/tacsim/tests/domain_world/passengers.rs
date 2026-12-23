@@ -967,9 +967,10 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
 
     // Docked at Stickney after a flight from Ceres.
     let (own, frame) = fleet_row(&mut rig, captain, hull);
-    assert_eq!(own["berth"], "docked");
+    assert_eq!(own["berth_state"], "docked");
     assert_eq!(own["voyage"]["departed"], Value::Null, "she has arrived");
     assert_eq!(own["orders_plan"]["author_id"], json!(captain.to_string()));
+    assert_eq!(own["posture"], "return");
     assert_eq!(
         own["orders_plan"]["steps"]["rows"].as_array().map(Vec::len),
         Some(1)
@@ -990,6 +991,9 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
     let (seen, frame) = fleet_row(&mut rig, mate, hull);
     assert_eq!(seen["voyage"]["departed"], Value::Null, "nor for the mate");
     assert_eq!(seen["orders_plan"], Value::Null, "the plan is its author's");
+    // `+ship/posture` tells it of the ship that it sets, and the mate sets none.
+    assert_eq!(seen["posture"], Value::Null);
+    assert_eq!(seen["may_set_posture"], false);
     assert_eq!(
         frame["passengers"],
         json!({ "rows": [], "total": 0, "truncated": false, "record_unreadable": false }),
@@ -1034,7 +1038,7 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
     land_quietly(&mut rig, &queued);
     for reader in [captain, mate] {
         let (row, _) = fleet_row(&mut rig, reader, hull);
-        assert_eq!(row["berth"], "under_way");
+        assert_eq!(row["berth_state"], "under_way");
         let departed = &row["voyage"]["departed"];
         assert_eq!(departed["pilot_id"], json!(captain.to_string()));
         assert_eq!(departed["depart_ic"], json!(ticket.plan.depart_ic));
@@ -1251,8 +1255,9 @@ fn the_plan_says_when_the_next_departure_is_due_and_where_each_step_runs() {
             .iter()
             .map(|step| json!(ports.map(|key| step[key].clone())))
             .collect();
-        assert_eq!(steps[1]["due_utc"], Value::Null, "only the next departure");
-        (steps[0]["due_utc"].as_i64(), ports, plan)
+        let next = &plan["next_due"];
+        assert_eq!(next["step_id"], steps[0]["id"], "{next}");
+        (next["due_utc"].as_i64(), ports, plan)
     };
     let (due, ports, sent) = plan(&mut rig);
     let due = due.expect("the next departure is due");
@@ -1281,4 +1286,24 @@ fn the_plan_says_when_the_next_departure_is_due_and_where_each_step_runs() {
     assert_eq!(plan(&mut rig).0, None);
     let out = run(&mut rig.tw, captain, "+ship/orders");
     assert!(out.contains("Next due: nothing while"), "{out}");
+
+    // Without the departure the sale is next, and it waits until she docks.
+    for edit in ["del 1", "resume"] {
+        let _ = run(&mut rig.tw, captain, &format!("+ship/order {edit}"));
+    }
+    let (row, _) = fleet_row(&mut rig, captain, hull);
+    let next = &row["orders_plan"]["next_due"];
+    let text = "order 2 when the Passenger Moth docks at Ceres Freeport.";
+    assert_eq!(
+        *next,
+        json!({
+            "step_id": 2,
+            "state": "waiting",
+            "due_utc": null,
+            "waits_for": "docking",
+            "text": text,
+        })
+    );
+    let out = run(&mut rig.tw, captain, "+ship/orders");
+    assert!(out.contains(text), "{out}");
 }

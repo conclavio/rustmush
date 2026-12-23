@@ -1368,6 +1368,26 @@ fn ic9_a_held_launch_pages_and_recovers() {
     let hull = ObjId(row.hull);
     let vault = hold_vault(&rig.tw, &row);
     let pending = undock_and_burn(&mut rig, pilot, hull);
+    // What the feeds say of the clearance: the status, whether it is held, and why.
+    let guest = guest_aboard(&mut rig, &row);
+    let clearance = |rig: &mut Rig| {
+        assert_the_guest_reads_the_voyage(rig, guest, pilot);
+        let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+        let asked = serde_json::json!({ "sections": ["hulls"] });
+        let frame = support::pull_feed(&mut rig.tw, pilot, feed, asked);
+        let voyage = &frame["hulls"]["rows"][0]["voyage"];
+        let passage = trade_ship(rig, guest)["voyage"].clone();
+        assert_eq!(passage["is_held"], voyage["passage"]["is_held"]);
+        serde_json::json!([
+            passage["status"],
+            passage["is_held"],
+            voyage["pending"]["held_text"]
+        ])
+    };
+    assert_eq!(
+        clearance(&mut rig),
+        serde_json::json!(["departing", false, null])
+    );
     let stickney = domain_of(&rig.tw, "stickney_port");
     let _ = run(&mut rig.tw, GOD, &format!("@domain/pause {stickney}"));
     let held = LAUNCH_HELD
@@ -1379,6 +1399,13 @@ fn ic9_a_held_launch_pages_and_recovers() {
         told += said(&rig.tw, &events, pilot).matches(&held).count();
     }
     assert_eq!(told, 1, "the pilot is told once");
+    assert_eq!(
+        clearance(&mut rig),
+        serde_json::json!(["departing", true, held])
+    );
+    // The guest reads that she is held, and not the line that the pilot was told.
+    let ship = trade_ship(&mut rig, guest).to_string();
+    assert!(!ship.contains("Staff have been told"), "{ship}");
     assert!(journey(&rig.tw, hull).is_none(), "no journey while held");
     assert_eq!(
         voyage(&rig.tw, hull).and_then(|v| v.pending),
@@ -1401,6 +1428,12 @@ fn ic9_a_held_launch_pages_and_recovers() {
         "the frozen plan's own instant"
     );
     assert_eq!(granted, 1, "CLEARANCE_GRANTED is told once");
+    assert_eq!(
+        clearance(&mut rig),
+        serde_json::json!(["under_way", false, null])
+    );
+    let arrival = trade_ship(&mut rig, guest)["voyage"]["arrival_ic"].as_i64();
+    assert_eq!(arrival, j.arrival_at());
     assert_eq!(
         pool(&mut rig.tw, vault, "propellant"),
         1,
@@ -1626,8 +1659,36 @@ fn feed_undock_refusal(rig: &mut Rig, who: ObjId) -> Option<String> {
     why
 }
 
+/// The ship that `port.trade` shows `who`: the one they are aboard.
+fn trade_ship(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let feed = tacsim::client_sync::PORT_TRADE_FEED;
+    let asked = serde_json::json!({ "sections": ["ship"] });
+    support::pull_feed(&mut rig.tw, who, feed, asked)["ship"].clone()
+}
+
+/// A guest who stands aboard `row`'s ship.
+fn guest_aboard(rig: &mut Rig, row: &HullRow) -> ObjId {
+    let guest = rig.tw.spawn_player("Guest");
+    teleport(&mut rig.tw, guest, room_of(row, "airlock"));
+    guest
+}
+
+/// A guest aboard reads where the ship is and how her passage stands, just as her pilot does in the
+/// same feed, and `port.fleet` has no row of hers for them.
+fn assert_the_guest_reads_the_voyage(rig: &mut Rig, guest: ObjId, pilot: ObjId) {
+    let (theirs, pilots) = (trade_ship(rig, guest), trade_ship(rig, pilot));
+    for key in ["hull_id", "berth_state", "port", "port_name", "voyage"] {
+        assert_eq!(theirs[key], pilots[key], "{key}");
+    }
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let asked = serde_json::json!({ "sections": ["hulls"] });
+    let fleet = support::pull_feed(&mut rig.tw, guest, feed, asked);
+    assert_eq!(fleet["hulls"]["total"], 0, "{fleet}");
+}
+
 /// B-540: where `port.fleet` says the reader's one ship is, and whether it shows a passage. Its line
 /// for people names one only then, and so does the line of the room that the reader stands in, aboard.
+/// `port.trade` has the same place, and the moment of her arrival while she is on the lanes.
 fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     let frame = support::pull_feed(
         &mut rig.tw,
@@ -1636,8 +1697,15 @@ fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
         serde_json::json!({ "sections": ["hulls"] }),
     );
     let row = &frame["hulls"]["rows"][0];
-    let berth = row["berth"].as_str().expect("a word").to_owned();
+    let berth = row["berth_state"].as_str().expect("a word").to_owned();
     let passage = row["voyage"]["passage"].is_object();
+    let ship = trade_ship(rig, who);
+    for key in ["berth_state", "port", "port_name"] {
+        assert_eq!(ship[key], row[key], "{key}");
+    }
+    let arrival = &ship["voyage"]["arrival_ic"];
+    assert_eq!(arrival.is_i64(), passage, "{ship}");
+    assert_eq!(*arrival, row["voyage"]["passage"]["arrival_ic"]);
     let line = row["status_line"].as_str().expect("a line");
     assert_eq!(line.contains(", leg "), passage, "{row}");
     let look = run(&mut rig.tw, who, "look");
@@ -4559,6 +4627,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
 
     // Advance 6 IC hours into the first leg.
     let _ = to_ic(&mut rig, depart_ic + 21_600);
+    let guest = guest_aboard(&mut rig, &row);
 
     let tank_before_decouple = pool(&mut rig.tw, vault_id, "propellant");
     assert!(
@@ -4588,6 +4657,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         feed_berth(&mut rig, pilot_actor),
         ("under_way".to_owned(), true)
     );
+    assert_the_guest_reads_the_voyage(&mut rig, guest, pilot_actor);
     let (stickney, ceres) = ("stickney_port".to_owned(), "ceres_port".to_owned());
     assert_eq!(
         feed_step_ports(&mut rig, pilot_actor),
@@ -4607,6 +4677,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         feed_berth(&mut rig, pilot_actor),
         ("free_flight".to_owned(), false)
     );
+    assert_the_guest_reads_the_voyage(&mut rig, guest, pilot_actor);
     // She may dock at any port now, so the plan names none before its next departure.
     assert_eq!(
         feed_step_ports(&mut rig, pilot_actor),
@@ -4749,6 +4820,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         feed_berth(&mut rig, pilot_actor),
         ("docked".to_owned(), false)
     );
+    assert_the_guest_reads_the_voyage(&mut rig, guest, pilot_actor);
     let ship_after = run(&mut rig.tw, pilot_actor, "+ship");
     assert!(
         ship_after.contains("Stickney Yards"),

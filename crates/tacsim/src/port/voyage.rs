@@ -817,6 +817,8 @@ pub(crate) fn passage_summary_json(w: &World, hull: ObjId) -> Option<serde_json:
             "status": "departing",
             "destination": port,
             "progress_permille": 0,
+            "arrival_ic": serde_json::Value::Null,
+            "is_held": launch_held(w, hull),
             "summary": format!("Cleared for {port} — departing"),
         })),
         Passage::UnderWay {
@@ -869,6 +871,9 @@ pub(crate) fn passage_summary_json(w: &World, hull: ObjId) -> Option<serde_json:
                 "eta_ic_days": ic_days_text,
                 "eta_real_seconds": eta_real_seconds,
                 "eta_utc": eta_utc,
+                // Off the lanes her journey is paused, and its arrival moves back with the clock.
+                "arrival_ic": arrival_at.filter(|_| !ship::off_the_lanes(w, hull)),
+                "is_held": false,
                 "progress_permille": progress_permille,
                 "astern": astern,
                 "summary": summary,
@@ -4466,15 +4471,28 @@ pub(crate) fn launch_hold(
                        clearance down",
             "tacsim: a burned launch is held"
         );
-        let line = LAUNCH_HELD
-            .replace("{name}", &name_of(ctx.w, hull))
-            .replace("{port}", &venue_name(ctx.w, &pending.to_venue));
+        let line = held_line(ctx.w, hull, pending);
         notify(ctx, pending.pilot, &line);
     }
     state.launch_backoff.insert(hull.0, state.fires);
     // Doc 18 cut IC14 row 20 (lead ruling L16): already paged, so a held step — never
     // the walk's generic refusal warning, which re-fired every backoff cycle.
     Step::Held
+}
+
+/// [`LAUNCH_HELD`] for `hull`'s `pending` passage.
+pub(crate) fn held_line(w: &World, hull: ObjId, pending: &PendingVoyage) -> String {
+    LAUNCH_HELD
+        .replace("{name}", &name_of(w, hull))
+        .replace("{port}", &venue_name(w, &pending.to_venue))
+}
+
+/// **Whether `hull`'s clearance is held** ([`launch_hold`]): from the page until she launches or the
+/// clearance is stood down. A restart forgets it, and the first fire that holds her again says so.
+pub(crate) fn launch_held(w: &World, hull: ObjId) -> bool {
+    pending_of(w, hull).is_some()
+        && w.module_state::<PortTickState>()
+            .is_some_and(|state| state.launch_warned.contains(&hull.0))
 }
 
 /// **The launch's pull verification** (top of every fire; no swap): a launch

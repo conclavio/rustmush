@@ -357,17 +357,21 @@ fn parse_berth_namespace(ns: &str) -> Option<(&str, ObjId)> {
     (!entry.is_empty() && hull.0 > 0).then_some((entry, hull))
 }
 
-/// **The berth arrears `who` owes for `hull`, at every port**: the amount in minor units by port
-/// entry, from the debts that `+debts` lists.
-pub(crate) fn berth_debts(w: &World, who: &PrincipalId, hull: ObjId) -> BTreeMap<String, i64> {
-    let mut by_port = BTreeMap::new();
+/// **The berth arrears `who` owes for `hull`, at every port**: the debts that `+debts` lists, by port
+/// entry. A port has one for each stay that was not paid.
+pub(crate) fn berth_debts(
+    w: &World,
+    who: &PrincipalId,
+    hull: ObjId,
+) -> BTreeMap<String, Vec<Obligation>> {
+    let mut by_port: BTreeMap<String, Vec<Obligation>> = BTreeMap::new();
     for debt in crate::surface::retrieval::owed(w, who) {
         if let mush_economy::ObligationCause::Ruleset { namespace } = &debt.cause
             && let Some((port, of)) = parse_berth_namespace(namespace.as_str())
             && of == hull
         {
-            let sum: &mut i64 = by_port.entry(port.to_owned()).or_default();
-            *sum = sum.saturating_add(debt.amount.minor());
+            let port = port.to_owned();
+            by_port.entry(port).or_default().push(debt);
         }
     }
     by_port

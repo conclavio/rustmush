@@ -1755,6 +1755,18 @@ fn move_open(orders: &Orders, n: u32, pos: usize) -> Result<usize, CmdError> {
     Ok(from)
 }
 
+/// **The places that `+ship/order move` can put order `n` of `orders` in**: the first and the last,
+/// from 1.
+///
+/// # Errors
+///
+/// [`move_open`]'s, where there is none: the last place is refused only when every place is.
+pub(crate) fn move_places(orders: &Orders, n: u32) -> Result<(usize, usize), CmdError> {
+    let last = orders.orders.len();
+    move_open(orders, n, last)?;
+    Ok((first_place(orders), last))
+}
+
 /// **Whether `+ship/order resume` has anything to resume.**
 ///
 /// # Errors

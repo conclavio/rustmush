@@ -34,7 +34,7 @@ use self::passengers::build_passengers_json;
 use crate::client_sync::decode_closed_params;
 use crate::port::coop::helm_of;
 use crate::port::owned;
-use crate::port::ship::resolve_actor_hull;
+use crate::port::ship::{no_charter, resolve_actor_hull};
 use crate::port_feed_wire::{
     FeedFrame, Sections, disabled_frame, enabled_store, object_id, panel_reply,
 };
@@ -145,6 +145,12 @@ fn build_port_fleet_frame(
             && !owned::dark_hulls_of(w, actor).contains(&hull)
     });
     frame.put("hull_refused_text", json!(refused.then_some(NO_SUCH_HULL)));
+    // Nobody who commands a ship has none, so only the others look for one.
+    let shipless = commanded.is_none()
+        && hulls_in_view(w, actor, active, None).is_empty()
+        && owned::dark_hulls_of(w, actor).is_empty();
+    let no_ship = shipless.then(|| no_charter(w, actor).to_string());
+    frame.put("no_ship_text", json!(no_ship));
 
     frame.section("hulls", || {
         let completed = params.include_completed_orders.unwrap_or(false);
@@ -316,6 +322,23 @@ mod tests {
                 &row["can_undock"],
                 &row["undock_blocked_text"],
                 "+ship/undock stickney",
+            ),
+            (&row["can_board"], &row["board_blocked_text"], "+ship/board"),
+            (&row["can_leave"], &row["leave_blocked_text"], "+ship/leave"),
+            (
+                &row["may_set_posture"],
+                &row["set_posture_blocked_text"],
+                "+ship/posture hold",
+            ),
+            (
+                &row["orders_plan"]["can_pause"],
+                &row["orders_plan"]["pause_blocked_text"],
+                "+ship/order pause",
+            ),
+            (
+                &row["orders_plan"]["can_resume"],
+                &row["orders_plan"]["resume_blocked_text"],
+                "+ship/order resume",
             ),
             (
                 &status["can_extract"],
@@ -537,7 +560,7 @@ mod tests {
             "port_fleet_held.json",
             &frame,
             &[
-                "/hulls/rows/0/berth_arrears/ports",
+                "/hulls/rows/0/berth_arrears/debts",
                 "/hulls/rows/0/orders_plan/hold",
                 "/hulls/rows/0/orders_plan/recent_log/rows",
                 "/crew_status/location",

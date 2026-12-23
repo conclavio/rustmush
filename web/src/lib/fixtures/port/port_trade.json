@@ -1633,6 +1633,7 @@
     "version": 2
   },
   "ship": {
+    "berth_state": "docked",
     "buyout_minor": 9000000,
     "buyout_text": "90000.00cr",
     "class": "Dray",
@@ -1641,6 +1642,7 @@
     "hull_name": "Salt Moth",
     "mark": "FPC-D-0401",
     "port": "ceres_port",
+    "port_name": "Ceres Freeport",
     "sales": 0,
     "standing": "charter",
     "stowage": {

@@ -1131,6 +1131,29 @@ fn burn_keys(landed: &[AuthoritativeSubmit]) -> Vec<String> {
 // 1. The verbs (item 3)
 // ---------------------------------------------------------------------------
 
+/// The sailing plan of `who`'s first ship as `port.fleet` sends it to them.
+fn feed_plan(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let asked = serde_json::json!({ "sections": ["hulls"] });
+    let frame = support::pull_feed(&mut rig.tw, who, feed, asked);
+    frame["hulls"]["rows"][0]["orders_plan"].clone()
+}
+
+/// What `port.fleet` says that `who`'s plan does next: the state, the step, the moment and what it
+/// waits for. Its text is what `+ship/orders` prints after "Next due:".
+fn feed_next_due(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let next = feed_plan(rig, who)["next_due"].clone();
+    let line = format!("Next due: {}", next["text"].as_str().expect("a text"));
+    let out = run(&mut rig.tw, who, "+ship/orders");
+    assert!(out.lines().any(|l| l == line), "{line}: {out}");
+    serde_json::json!([
+        next["state"],
+        next["step_id"],
+        next["due_utc"],
+        next["waits_for"]
+    ])
+}
+
 /// **Every sub-verb edits the plan** (doc 18 §4.4 "Verbs"; the IC11 brief's item 3):
 /// the replies and the document's effect, `rev` bumped by each edit and never by
 /// `+ship/orders`, the render's lines, the refusals, the 16-order rule.
@@ -1226,6 +1249,11 @@ fn ic11_the_verbs_edit_the_plan() {
         "{out}"
     );
     assert_eq!(orders(&rig.tw, hull).rev, 4);
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["next_tick", 1, null, null])
+    );
+    assert_eq!(feed_plan(&mut rig, pilot)["max_step_count"], 16);
 
     // Refusals write nothing.
     for (line, want) in [
@@ -1293,6 +1321,10 @@ fn ic11_the_verbs_edit_the_plan() {
         out.contains("Next due: nothing while the plan is paused (order 2 is next)."),
         "{out}"
     );
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["paused", 2, null, null])
+    );
     let out = order(&mut rig, pilot, "resume");
     assert!(out.contains(&RESUMED.replace("{n}", "2")), "{out}");
     let out = order(&mut rig, pilot, "resume");
@@ -1303,6 +1335,10 @@ fn ic11_the_verbs_edit_the_plan() {
         "{out}"
     );
     assert!(out.contains("; in 2 h 0 min)"), "{out}");
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["scheduled", 2, at, null])
+    );
 
     // Sixteen orders: a 17th drops the skipped one; then sixteen open refuse.
     for _ in 0..13 {
@@ -1355,6 +1391,10 @@ fn ic11_the_verbs_edit_the_plan() {
     ] {
         assert!(out.lines().any(|l| l == want), "missing {want:?}:\n{out}");
     }
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["held", first, null, null])
+    );
     let out = order(&mut rig, pilot, &format!("del {first}"));
     assert!(
         out.contains(&DELETED.replace("{n}", &first.to_string())),
@@ -1383,6 +1423,10 @@ fn ic11_the_verbs_edit_the_plan() {
     ] {
         assert!(out.lines().any(|l| l == want), "missing {want:?}:\n{out}");
     }
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["done", null, null, null])
+    );
     // A skip of an order already passed over is refused, writing nothing.
     let rev = orders(&rig.tw, hull).rev;
     let out = order(&mut rig, pilot, &format!("skip {second}"));
@@ -3959,6 +4003,35 @@ fn ic11_the_plan_dry_runs_the_queue() {
         - i64::try_from(fill_d).expect("d") * food
         - 38 * parts)
         / alloys;
+    // `port.fleet` sends the same dry run as values, to the pilot and for the trades alone.
+    let house = |org: &str| {
+        let def = port_def("stickney_port");
+        let org = def.orgs.iter().find(|row| row.id.as_str() == org);
+        org.expect("a house").name.clone()
+    };
+    let steps = feed_plan(&mut rig, pilot)["steps"]["rows"].clone();
+    let forecast = |units: u64, price: i64, org: &str, cut: Option<&str>| {
+        serde_json::json!({
+            "units": units,
+            "unit_price_minor": price,
+            "unit_price_text": cr(price),
+            "vendor_name": house(org),
+            "cut_by_text": cut,
+        })
+    };
+    let short = u64::try_from(k).expect("tonnes");
+    for (step, want) in [
+        forecast(fill_t, fuel, "kasei", None),
+        forecast(fill_d, food, "yard_commissary", None),
+        forecast(38, parts, "stickney_yards", None),
+        forecast(short, alloys, "kasei", Some("funds")),
+        serde_json::Value::Null,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(steps[step]["forecast"], want, "{}", steps[step]);
+    }
     let _ = rig.tw.take_module_ops();
     let out = run(&mut rig.tw, pilot, "+ship/plan");
     let lines: Vec<&str> = out.lines().collect();
@@ -4527,6 +4600,10 @@ fn sm11_await_tv_files_renders_and_runs() {
     ] {
         assert!(out.lines().any(|l| l == want), "missing {want:?}:\n{out}");
     }
+    assert_eq!(
+        feed_next_due(&mut rig, pilot),
+        serde_json::json!(["waiting", 1, null, "parking"])
+    );
     let rev = orders(&rig.tw, hull).rev;
     for (line, want) in [
         ("await rig", tacsim::port::orders::ORDER_USAGE),

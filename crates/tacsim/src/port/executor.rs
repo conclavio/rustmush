@@ -1358,7 +1358,8 @@ pub(crate) enum NoTrade {
 }
 
 /// **A dry run of a plan's trades, one order after another** (doc 18 §4.4): the hold, the money and
-/// the boards as they stand, less what the orders before would take.
+/// the boards as they stand, less what the orders before would take. `+ship/plan` prints it, and
+/// [`forecasts`] sends it.
 struct DryRun<'w> {
     w: &'w World,
     planner: Planner<'w>,
@@ -1573,6 +1574,55 @@ fn available_to(w: &World, pilot: ObjId) -> Amount {
     crate::port::credit::own_account(w, pilot)
         .and_then(mush_economy::Account::available)
         .unwrap_or(Amount::from_minor(0))
+}
+
+/// **What each buy and sell of `orders` would do as things stand**, by the order's id: those from the
+/// cursor up to the next stop or departure, after which nothing runs, or another port's board counts.
+/// The trade, or the sentence that says why there is none. `+ship/plan` prints the same. Nothing for a
+/// ship away from every port, and where what is aboard does not read.
+pub(crate) fn forecasts(
+    reads: &impl Reads,
+    view: &HullView<'_>,
+    orders: &Orders,
+) -> BTreeMap<u32, Result<Trade, String>> {
+    let mut seen = BTreeMap::new();
+    let Berth::Docked { map, def } = berth_of(reads.world(), view.hull()) else {
+        return seen;
+    };
+    let Some(mut run) = DryRun::start(reads, view, (def, map), orders) else {
+        return seen;
+    };
+    let start = orders.cursor.and_then(|id| orders.position(id));
+    let start = start.unwrap_or(orders.orders.len());
+    for (index, order) in orders.orders.iter().enumerate().skip(start) {
+        if matches!(order.state, OrderState::Done | OrderState::Skipped) {
+            continue;
+        }
+        let trade = match &order.what {
+            What::Stop | What::Depart { .. } => break,
+            What::AwaitTv { .. } => continue,
+            _ if order.state == OrderState::Inflight => continue,
+            What::Sell {
+                good,
+                qty,
+                min_major,
+                ..
+            } => run.sell(good, *qty, *min_major),
+            What::Buy {
+                good,
+                qty,
+                max_major,
+                on_short,
+            } => run.buy(index, good, *qty, *max_major, *on_short),
+        };
+        let trade = match trade {
+            Ok(trade) => Ok(trade),
+            Err(NoTrade::Because(why)) => Err(why),
+            Err(NoTrade::Dark) => return BTreeMap::new(),
+        };
+        seen.insert(order.id, trade);
+    }
+    seen
 }
 
 /// **`+ship/plan`'s queue block** (doc 18 §4.4 "`+ship/plan [<port>]` (a dry run of the

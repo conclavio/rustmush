@@ -2,7 +2,11 @@
 //! that need a market, a berth and a ship. Those that need none are tested beside each feed.
 //!
 //! Every frame here is the engine's answer to a client's query. **Seeds**: the extra listings and
-//! price records, loaded as the market loads its records at a boot; the seats aboard.
+//! price records, loaded as the market loads its records at a boot; the seats aboard; a hold's fuel
+//! and stores.
+
+use std::collections::BTreeSet;
+use std::path::Path;
 
 use mush_core::{CanonicalId, GOD, ObjId};
 use mush_economy::Amount;
@@ -14,7 +18,9 @@ use mush_org::PrincipalId;
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
-use crate::driving_rig::{Rig, board, prospector, run, station_room, stocked};
+use crate::driving_rig::{
+    Rig, board, cid, fire, land_quietly, load, prospector, run, station_room, stocked, teleport,
+};
 
 fn pull(rig: &mut Rig, who: ObjId, feed: &'static str, args: Value) -> Value {
     crate::support::pull_feed(&mut rig.tw, who, feed, args)
@@ -427,7 +433,12 @@ fn an_empty_request_gets_the_header_alone() {
         ),
         (
             tacsim::port_fleet_feed::PORT_FLEET_FEED,
-            &["active_hull_id", "commanded_hull_id", "hull_refused_text"],
+            &[
+                "active_hull_id",
+                "commanded_hull_id",
+                "hull_refused_text",
+                "no_ship_text",
+            ],
         ),
         (tacsim::port_operations_feed::PORT_OPERATIONS_FEED, &[]),
         (tacsim::port_network_feed::PORT_NETWORK_FEED, &[]),
@@ -511,4 +522,377 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
         crate::support::query(&mut rig.tw, captain, feed, unknown),
         None
     );
+}
+
+/// How a gate is held to its command.
+enum Held {
+    /// The story below runs it: the command, and the words with which it is taken. In the command
+    /// `{id}` is the step, and `{place}` the last place that it may move to.
+    Here(&'static str, &'static str),
+    /// Another test does: its file, from this crate, and its name.
+    By(&'static str, &'static str),
+}
+use Held::{By, Here};
+
+const PASSENGERS: &str = "tests/domain_world/passengers.rs";
+const FLEET_FEED: &str = "src/port_fleet_feed/mod.rs";
+const HULLS: &str = "src/port_fleet_feed/hulls.rs";
+const WORKS: &str = "tests/domain_economy/in3_order_contract.rs";
+const WHICH_SHIP: &str = "the_feed_says_which_ship_the_commands_take_and_why_not";
+const MOTHBALLED: &str = "ex9_the_running_cost_follows_the_work_and_an_insolvent_house_mothballs";
+const FARES: &str = "the_feed_tells_a_fare_that_is_held_from_one_that_is_paid";
+const A_CAPTIVE: &str = "a_captive_keeps_their_own_ships_and_is_told_when_they_may_leave";
+const A_COLLEAGUE: &str = "b484_a_colleague_is_told_what_they_may_do_with_an_order";
+
+/// **Every gate of the port feeds, and where it is held to its command** (doc 53c §3). A unit that
+/// adds a `can_` or a `may_` to a feed adds its row. The name is the path in the frame, without
+/// `rows`. The gates that are held here stand in the order in which the story can take them.
+const GATES: [(&str, Held); 25] = [
+    (
+        "port.fleet/hulls/can_board",
+        Here("+ship/board", "You cycle the lock into the"),
+    ),
+    (
+        "port.fleet/hulls/may_set_posture",
+        Here("+ship/posture guard", "now holds GUARD"),
+    ),
+    (
+        "port.fleet/hulls/can_leave",
+        Here("+ship/leave", "You cycle the lock out into"),
+    ),
+    (
+        "port.fleet/hulls/orders_plan/can_pause",
+        Here("+ship/order pause", "The sailing plan is paused"),
+    ),
+    (
+        "port.fleet/hulls/orders_plan/can_resume",
+        Here("+ship/order resume", "The sailing plan runs again"),
+    ),
+    (
+        "port.fleet/hulls/orders_plan/steps/can_move",
+        Here("+ship/order move {id}={place}", "moves to place"),
+    ),
+    (
+        "port.fleet/hulls/orders_plan/steps/can_skip",
+        Here("+ship/order skip {id}", "will be passed over"),
+    ),
+    (
+        "port.fleet/hulls/orders_plan/steps/can_strike",
+        Here("+ship/order del {id}", "is struck from the sailing plan"),
+    ),
+    ("port.fleet/hulls/can_order", By(PASSENGERS, WHICH_SHIP)),
+    ("port.fleet/hulls/can_undock", By(PASSENGERS, WHICH_SHIP)),
+    (
+        "port.fleet/hulls/may_trade_hold",
+        By(
+            HULLS,
+            "a_pilot_without_office_is_told_that_the_ship_does_not_read",
+        ),
+    ),
+    (
+        "port.fleet/hulls/berth_arrears/debts/can_pay",
+        By(HULLS, "berth_arrears_are_the_debtors_at_every_port"),
+    ),
+    ("port.fleet/passengers/can_board", By(PASSENGERS, FARES)),
+    ("port.fleet/passengers/can_cancel", By(PASSENGERS, FARES)),
+    (
+        "port.fleet/crew_status/can_extract",
+        By(FLEET_FEED, A_CAPTIVE),
+    ),
+    ("port.industry/orders/can_deliver", By(WORKS, A_COLLEAGUE)),
+    ("port.industry/orders/can_collect", By(WORKS, A_COLLEAGUE)),
+    ("port.industry/orders/can_cancel", By(WORKS, A_COLLEAGUE)),
+    (
+        "port.industry/facilities/works/may_order",
+        By(
+            "tests/domain_economy/security_t1b_port.rs",
+            "high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders",
+        ),
+    ),
+    (
+        "port.industry/facilities/works/may_order_for_operator",
+        By("tests/domain_economy/ex9_balance.rs", MOTHBALLED),
+    ),
+    (
+        "port.industry/facilities/yard/may_order",
+        By(
+            "tests/domain_economy/yard_in9.rs",
+            "g1_a_facility_owing_running_costs_is_not_sold_and_one_on_sale_takes_no_order",
+        ),
+    ),
+    // One function answers for the works and for the yard.
+    (
+        "port.industry/facilities/yard/may_order_for_operator",
+        By("tests/domain_economy/ex9_balance.rs", MOTHBALLED),
+    ),
+    (
+        "port.finance/obligations/can_pay",
+        By(
+            "tests/domain_economy/coop.rs",
+            "b495_the_debts_are_those_that_the_debts_command_lists_and_pays",
+        ),
+    ),
+    (
+        "port.network/relays/pairs/can_use",
+        By(
+            "../mush-server/tests/split_boundary/relay_registry.rs",
+            "port_network_says_when_a_link_does_not_serve_the_reader",
+        ),
+    ),
+    (
+        "port.network/my_memberships/can_read_intel",
+        By(
+            "src/port_network_feed/mod.rs",
+            "faction_lists_are_cut_at_their_caps_and_count_only_what_is_listed",
+        ),
+    ),
+];
+
+/// Every gate in `v`, by its name in [`GATES`], with the object that it stands in.
+fn find_gates<'a>(v: &'a Value, at: &str, found: &mut Vec<(String, &'a Value)>) {
+    match v {
+        Value::Array(items) => {
+            for item in items {
+                find_gates(item, at, found);
+            }
+        }
+        Value::Object(fields) => {
+            for (key, inner) in fields {
+                if key == "rows" {
+                    find_gates(inner, at, found);
+                    continue;
+                }
+                let path = format!("{at}/{key}");
+                if key.starts_with("can_") || key.starts_with("may_") {
+                    found.push((path, v));
+                } else {
+                    find_gates(inner, &path, found);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn gates(frame: &Value) -> Vec<(String, &Value)> {
+    let mut found = Vec::new();
+    let feed = frame["schema"]["id"].as_str().expect("a feed");
+    find_gates(frame, feed, &mut found);
+    found
+}
+
+/// The reason beside `gate` in `row`, none when it is open.
+fn blocked<'a>(gate: &str, row: &'a Value) -> Option<&'a str> {
+    let (_, key) = gate.rsplit_once('/').expect("a path");
+    let (_, act) = key.split_once('_').expect("can_ or may_");
+    let why = row[format!("{act}_blocked_text")].as_str();
+    assert_eq!(row[key], json!(why.is_none()), "{gate}: {row}");
+    why
+}
+
+/// What the player types for a gate of `row`.
+fn typed(command: &str, row: &Value) -> String {
+    // A step that may not move says no place. It is refused the one it has.
+    let place = [&row["move_max"], &row["position"]];
+    let place = place.into_iter().find(|place| !place.is_null());
+    command
+        .replace("{id}", &row["id"].to_string())
+        .replace("{place}", &place.unwrap_or(&Value::Null).to_string())
+}
+
+/// The ships of `who`, with the finished steps of their plans.
+fn ships(rig: &mut Rig, who: ObjId) -> Value {
+    let asked = json!({ "sections": ["hulls"], "include_completed_orders": true });
+    pull(rig, who, tacsim::port_fleet_feed::PORT_FLEET_FEED, asked)
+}
+
+/// **What the feed says no to, the command refuses with the same words**, and no refusal changes
+/// what the feed says. **What it says yes to is taken**: each gate once in a story, in the order of
+/// [`GATES`], since it changes the world. `held` has each gate that was seen shut and open.
+fn hold_to_the_commands(rig: &mut Rig, who: ObjId, held: &mut BTreeSet<(&'static str, bool)>) {
+    let shown = ships(rig, who);
+    for (gate, how) in &GATES {
+        let Here(command, _) = how else { continue };
+        for (path, row) in gates(&shown) {
+            let Some(why) = blocked(&path, row).filter(|_| path == *gate) else {
+                continue;
+            };
+            let line = typed(command, row);
+            assert_eq!(run(&mut rig.tw, who, &line).trim(), why, "{line}");
+            held.insert((gate, false));
+        }
+    }
+    assert_eq!(ships(rig, who), shown, "a refusal changed something");
+    for (gate, how) in &GATES {
+        let Here(command, taken) = how else { continue };
+        let shown = ships(rig, who);
+        let open = gates(&shown)
+            .into_iter()
+            .find(|(path, row)| path == gate && blocked(path, row).is_none());
+        let Some((_, row)) = open.filter(|_| !held.contains(&(*gate, true))) else {
+            continue;
+        };
+        let line = typed(command, row);
+        let said = run(&mut rig.tw, who, &line);
+        assert!(said.contains(taken), "{line}: {said}");
+        held.insert((gate, true));
+    }
+}
+
+/// **Every gate of the port feeds is the answer of its command** (doc 53c §3, rule 3). The gates of a
+/// ship and of her plan are held here, at each turn of a captain's day: ashore in her port, out of
+/// reach, at the gallery, aboard, cleared and under way. A gate in a sample file that is not in
+/// [`GATES`] fails.
+#[test]
+fn port_feed_gates_match_the_commands() {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let samples = crate_dir.join("../../web/src/lib/fixtures/port");
+    let mut sampled = BTreeSet::new();
+    for file in std::fs::read_dir(samples).expect("the samples") {
+        let text = std::fs::read_to_string(file.expect("a sample").path()).expect("its text");
+        let sample: Value = serde_json::from_str(&text).expect("a frame");
+        sampled.extend(gates(&sample).into_iter().map(|(gate, _)| gate));
+    }
+    let listed: BTreeSet<String> = GATES.iter().map(|(gate, _)| (*gate).to_owned()).collect();
+    assert_eq!(
+        sampled, listed,
+        "the gates in the samples, and those in GATES"
+    );
+    for (gate, how) in &GATES {
+        if let By(file, test) = how {
+            let text = std::fs::read_to_string(crate_dir.join(file)).expect("a test file");
+            assert!(text.contains(&format!("fn {test}(")), "{gate}: {file}");
+        }
+    }
+
+    let mut rig = stocked();
+    let (captain, row) = prospector(&mut rig, "Captain", 301, "Quiet Finch");
+    let hull = ObjId(row.hull);
+    load(&mut rig, &row, 60, 20, 98_600);
+    let [exchange, bar, gallery] = [
+        "room.c07_exchange",
+        "room.c10_slack_line",
+        "room.c01_berth_gallery",
+    ]
+    .map(|room| station_room(&rig.tw, "ceres_port", room));
+    let order = |rig: &mut Rig, line: &str| {
+        let said = run(&mut rig.tw, captain, &format!("+ship/order {line}"));
+        assert!(!said.contains("Usage"), "{line}: {said}");
+        said
+    };
+    let mut held = BTreeSet::new();
+    let mut check = |rig: &mut Rig| hold_to_the_commands(rig, captain, &mut held);
+
+    // Ashore in her port the plan is hers to amend, and the lock is elsewhere.
+    teleport(&mut rig.tw, captain, exchange);
+    for step in ["sell metals 1", "stop", "depart stickney at=+2h", "stop"] {
+        let said = order(&mut rig, step);
+        assert!(said.contains("filed"), "{said}");
+    }
+    // What her sale would do is the board's to tell, so it is told in that port alone (Q-53-10).
+    for (room, told) in [(bar, false), (exchange, true)] {
+        teleport(&mut rig.tw, captain, room);
+        let shown = ships(&mut rig, captain);
+        let sale = &shown["hulls"]["rows"][0]["orders_plan"]["steps"]["rows"][0];
+        assert_eq!(sale["forecast"].is_object(), told, "{sale}");
+    }
+    check(&mut rig);
+    // One step is passed over now, and not again.
+    check(&mut rig);
+    // The places that a step may move to are the only ones.
+    let step =
+        ships(&mut rig, captain)["hulls"]["rows"][0]["orders_plan"]["steps"]["rows"][0].clone();
+    assert_eq!([&step["move_min"], &step["move_max"]], [1, 3], "{step}");
+    let said = order(&mut rig, &format!("move {}=1", step["id"]));
+    assert!(said.contains("moves to place 1"), "{said}");
+    let said = run(
+        &mut rig.tw,
+        captain,
+        &format!("+ship/order move {}=4", step["id"]),
+    );
+    assert!(said.contains("Usage"), "{said}");
+    // Out of the port's reach nothing is taken.
+    teleport(&mut rig.tw, captain, bar);
+    check(&mut rig);
+    // At the gallery she boards, sets the posture and leaves again.
+    teleport(&mut rig.tw, captain, gallery);
+    check(&mut rig);
+    board(&mut rig, captain);
+    check(&mut rig);
+
+    // A guest with a ship of their own is aboard another's. The way out is hers, and not theirs.
+    let (guest, own) = prospector(&mut rig, "Guest", 302, "Tally Moth");
+    let airlock = row.rooms[&cid("airlock")];
+    let said = [
+        format!("@behavior/add #{}=sim.participant", guest.0),
+        format!("@spatial/place/interior #{}=#{airlock},berths", guest.0),
+    ]
+    .map(|line| run(&mut rig.tw, GOD, &line));
+    assert!(said[1].contains("Placed"), "{said:?}");
+    let theirs = ships(&mut rig, guest);
+    assert_eq!(theirs["hulls"]["total"], 1, "{theirs}");
+    let theirs = &theirs["hulls"]["rows"][0];
+    assert_eq!(theirs["hull_id"], ObjId(own.hull).to_string());
+    assert_eq!(theirs["can_leave"], false);
+    assert_eq!(
+        theirs["leave_blocked_text"],
+        "You are aboard the Quiet Finch."
+    );
+    let said = run(&mut rig.tw, guest, "+ship/leave");
+    assert!(said.contains("You cycle the lock out into"), "{said}");
+
+    // Her departure is at the counter: neither it nor what stands before it moves.
+    let _ = order(&mut rig, "clear");
+    let _ = (order(&mut rig, "stop"), order(&mut rig, "depart stickney"));
+    let first =
+        ships(&mut rig, captain)["hulls"]["rows"][0]["orders_plan"]["cursor_step_id"].clone();
+    let _ = order(&mut rig, &format!("skip {first}"));
+    let (_, burn) = fire(&mut rig);
+    let shown = ships(&mut rig, captain);
+    let plan = &shown["hulls"]["rows"][0]["orders_plan"];
+    assert!(plan["inflight"].is_object(), "{plan}");
+    let finished = &plan["steps"]["rows"][1];
+    assert_eq!(finished["state"], "skipped", "{plan}");
+    let why = finished["move_blocked_text"].as_str().expect("a reason");
+    assert!(why.contains("cannot go ahead of order"), "{why}");
+    check(&mut rig);
+    // What she trades after it is another port's, and is not counted here.
+    let _ = order(&mut rig, "sell metals all");
+    let shown = ships(&mut rig, captain);
+    let sale = &shown["hulls"]["rows"][0]["orders_plan"]["steps"]["rows"][1];
+    assert_eq!(sale["what"]["kind"], "sell", "{sale}");
+    assert_eq!(sale["forecast"], Value::Null, "{sale}");
+    assert_eq!([&sale["move_min"], &sale["move_max"]], [3, 3], "{sale}");
+
+    // Under way nothing crosses the lock.
+    land_quietly(&mut rig, &burn);
+    let (_, queued) = fire(&mut rig);
+    land_quietly(&mut rig, &queued);
+    let shown = ships(&mut rig, captain);
+    let her = &shown["hulls"]["rows"][0];
+    assert_eq!(her["hull_id"], hull.to_string());
+    assert_eq!(her["berth_state"], "under_way", "{her}");
+    check(&mut rig);
+
+    for (gate, how) in &GATES {
+        if matches!(how, Here(..)) {
+            for open in [false, true] {
+                assert!(held.contains(&(*gate, open)), "{gate} was never {open}");
+            }
+        }
+    }
+}
+
+/// `port.fleet` says why the list of ships is empty, in the words of `+ship`.
+#[test]
+fn who_has_no_ship_is_told_why() {
+    let mut rig = stocked();
+    let captain = captain_at_the_exchange(&mut rig);
+    let stranger = rig.tw.spawn_player("Stranger");
+    let shown = ships(&mut rig, stranger);
+    assert_eq!(shown["hulls"]["total"], 0, "{shown}");
+    let why = shown["no_ship_text"].as_str().expect("a reason").to_owned();
+    assert_eq!(run(&mut rig.tw, stranger, "+ship").trim(), why);
+    let shown = ships(&mut rig, captain);
+    assert_eq!(shown["no_ship_text"], Value::Null, "{shown}");
 }

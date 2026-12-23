@@ -1,7 +1,8 @@
 //! **The clients' samples of the five port feeds** (doc 53a, B-557): `port_industry.json`,
 //! `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json` in
 //! `web/src/lib/fixtures/port/`, beside `port_trade.json`, `port_fleet_under_way.json` for the
-//! same captain once she has left, and `port_network_operator.json` for a reader who acts for the
+//! same captain once she has left, `port_fleet_plan.json` for a plan of hers that has not begun, and
+//! `port_network_operator.json` for a reader who acts for the
 //! relays' operator. The other files there are written by the feeds' own tests, and
 //! `port_operations_salvage.json` by `voyage`'s story of a hull under tow in space.
 //!
@@ -276,8 +277,23 @@ fn port_feed_samples_match_the_live_frames() {
         json!({ "sections": ["hulls"] }),
     );
     let hull = first(&settled, "/hulls");
-    assert_eq!(hull["berth"], "settled", "{hull}");
+    assert_eq!(hull["berth_state"], "settled", "{hull}");
     assert_eq!(hull["port"], AHUNA, "{hull}");
+    // So `port.trade` says to everybody aboard, a guest too.
+    let guest = rig.tw.spawn_player("Guest");
+    let airlock = ObjId(digger_row.rooms[&cid("airlock")]);
+    teleport(&mut rig.tw, guest, airlock);
+    for who in [digger, guest] {
+        let trade = support::pull_feed(
+            &mut rig.tw,
+            who,
+            tacsim::client_sync::PORT_TRADE_FEED,
+            json!({ "sections": ["ship"] }),
+        );
+        for key in ["hull_id", "berth_state", "port", "port_name"] {
+            assert_eq!(trade["ship"][key], hull[key], "{key}: {trade}");
+        }
+    }
 
     // ---- A captain at Stickney Yards ----
     let (captain, row) = passengers::charter(&mut rig, "Captain", 301, "Passenger Moth");
@@ -405,6 +421,22 @@ fn port_feed_samples_match_the_live_frames() {
     // ---- Her passenger aboard and her sailing plan at work ----
     passengers::invite(&mut rig, captain, traveler, booking);
     passengers::captain_boards_at_stickney(&mut rig, captain);
+    // First a plan that has not begun, with what each trade would do as the board stands.
+    for step in [
+        "buy structural_alloys 2 max=500",
+        "sell instrument_boards all",
+        "depart ceres at=+2h via=kirkwood",
+    ] {
+        let out = run(&mut rig.tw, captain, &format!("+ship/order {step}"));
+        assert!(out.contains("filed"), "{step}: {out}");
+    }
+    let planned = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        json!({ "sections": ["hulls"] }),
+    );
+    let _ = run(&mut rig.tw, captain, "+ship/order clear");
     let out = run(&mut rig.tw, captain, "+ship/order depart ceres");
     assert!(out.contains("filed"), "{out}");
     // The burn is staged and not landed, so the step is in flight.
@@ -437,6 +469,15 @@ fn port_feed_samples_match_the_live_frames() {
         ("port_industry.json", &industry, &[][..]),
         ("port_finance.json", &finance, &[]),
         ("port_fleet.json", &fleet, &[]),
+        (
+            "port_fleet_plan.json",
+            &planned,
+            &[
+                "/hulls/rows/0/orders_plan/steps/rows/0/forecast/vendor_name",
+                "/hulls/rows/0/orders_plan/steps/rows/1/forecast/cut_by_text",
+                "/hulls/rows/0/orders_plan/steps/rows/2/what/via_label",
+            ],
+        ),
         (
             "port_fleet_under_way.json",
             &under_way,

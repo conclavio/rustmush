@@ -9,12 +9,15 @@
     "rows": [
       {
         "aboard": true,
-        "berth": "under_way",
         "berth_arrears": {
-          "ports": [],
+          "debts": [],
           "total_minor": 0,
           "total_text": "0.00cr"
         },
+        "berth_state": "under_way",
+        "board_blocked_text": "You are already aboard.",
+        "can_board": false,
+        "can_leave": false,
         "can_order": true,
         "can_undock": false,
         "class": "Dray",
@@ -23,22 +26,35 @@
         "hull_name": "Passenger Moth",
         "is_active": true,
         "is_commanded": true,
+        "leave_blocked_text": "Passenger Moth is under way; nothing crosses its lock.",
         "mark": "FPC-D-0402",
+        "may_set_posture": true,
         "may_trade_hold": true,
         "order_blocked_text": null,
         "orders_plan": {
-          "author_id": "#893",
+          "author_id": "#894",
+          "can_pause": true,
+          "can_resume": false,
           "cursor_step_id": null,
           "departs_utc": null,
           "hold": null,
           "inflight": null,
-          "next_step_id": 2,
+          "max_step_count": 16,
+          "next_due": {
+            "due_utc": null,
+            "state": "done",
+            "step_id": null,
+            "text": "nothing; the plan is done.",
+            "waits_for": null
+          },
+          "next_step_id": 5,
+          "pause_blocked_text": null,
           "recent_log": {
             "rows": [
               {
                 "at_ic": 292619,
                 "at_utc": 292619,
-                "step_id": 1,
+                "step_id": 4,
                 "text": "Clearance granted. 41 t reaction mass and 8 crew-days committed; the Passenger Moth is under way for Ceres Freeport, arrival in 3.2 IC days."
               }
             ],
@@ -46,7 +62,8 @@
             "truncated": false
           },
           "record_unreadable": false,
-          "rev": 1,
+          "resume_blocked_text": "The sailing plan is running; there is nothing to resume.",
+          "rev": 5,
           "state": "running",
           "steps": {
             "rows": [],
@@ -58,6 +75,8 @@
         },
         "port": null,
         "port_name": null,
+        "posture": "return",
+        "set_posture_blocked_text": null,
         "standing": "charter",
         "status_line": "Passenger Moth (Dray): under way for Ceres Freeport, leg 1 of 1; arrives in 3.2 IC days, about 14:19 UTC on 1970-01-07.",
         "undock_blocked_text": "The Passenger Moth is already under way.",
@@ -73,7 +92,7 @@
               "port_name": "Stickney Yards",
               "venue": "stickney"
             },
-            "pilot_id": "#893",
+            "pilot_id": "#894",
             "seq": 2,
             "to": {
               "port": "ceres_port",
@@ -83,10 +102,12 @@
           },
           "last_seq": 2,
           "passage": {
+            "arrival_ic": 569945,
             "astern": null,
             "eta_ic_days_text": "3.2",
             "eta_text": "14:19 UTC on 1970-01-07",
             "from_port_name": "Stickney Yards",
+            "is_held": false,
             "leg": 1,
             "legs": 1,
             "progress_permille": 0,
@@ -103,6 +124,7 @@
     "total": 1,
     "truncated": false
   },
+  "no_ship_text": null,
   "now_ic": 292619,
   "now_utc": 292619,
   "params": {

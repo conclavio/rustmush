@@ -994,7 +994,7 @@ fn posture(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let Some(helm) = helm_of(ctx.w, actor) else {
         return Err(no_charter(ctx.w, actor));
     };
-    let name = format!("The {}", name_of(ctx.w, helm.hull));
+    let name = posture_name(ctx.w, helm.hull);
     let aboard = crate::port::voyage::aboard(ctx.w, helm.hull, actor);
     let typed = ctx.args.raw().to_owned();
     for line in crate::posture::order::ship(ctx, helm.hull, &name, aboard, &typed)? {
@@ -1779,6 +1779,17 @@ pub(crate) fn operates(w: &World, actor: ObjId, hull: ObjId) -> bool {
         || crate::port::coop::trade_hulls(w, actor).contains(&hull)
 }
 
+/// Where a ship is, in one word (B-540). `port.fleet` and `port.trade` both send it.
+pub(crate) fn berth_state(w: &World, hull: ObjId, berth: &Berth<'_>) -> &'static str {
+    match berth {
+        Berth::Docked { def, .. } if is_hangar_port(def) => "docked",
+        Berth::Docked { .. } => "settled",
+        Berth::UnderWay if off_the_lanes(w, hull) => "free_flight",
+        Berth::UnderWay => "under_way",
+        Berth::Elsewhere => "elsewhere",
+    }
+}
+
 /// Of a ship `+ship` does not act on: `{name}` is the one it does.
 pub(crate) const COMMANDS_OTHER: &str = "Your +ship commands go to the {name}.";
 
@@ -1794,6 +1805,58 @@ pub(crate) fn command_refusal(w: &World, actor: ObjId, hull: ObjId) -> Option<St
         Some(helm) => Some(COMMANDS_OTHER.replace("{name}", &name_of(w, helm.hull))),
         None => Some(no_charter(w, actor).to_string()),
     }
+}
+
+/// Of a ship that `+ship/leave` does not leave: `{name}` is the one it does.
+pub(crate) const ABOARD_OTHER: &str = "You are aboard the {name}.";
+
+/// **Why `+ship/board` does not take `actor` aboard `hull` now**: the gate it passes first, what
+/// [`board_open`] checks, then the one ship that it boards. `None` when it does, but for a lock that
+/// will not cycle or berths that are full.
+pub(crate) fn board_refusal(w: &World, actor: ObjId, hull: ObjId) -> Option<String> {
+    let boarded = board_open(w, actor).map(|(lock, _)| lock.hull);
+    lock_refusal(w, actor, hull, boarded, COMMANDS_OTHER)
+}
+
+/// **Why `+ship/leave` does not take `actor` off `hull` now**, as [`board_refusal`] has it.
+pub(crate) fn leave_refusal(w: &World, actor: ObjId, hull: ObjId) -> Option<String> {
+    let left = leave_open(w, actor).map(|lock| lock.hull);
+    lock_refusal(w, actor, hull, left, ABOARD_OTHER)
+}
+
+/// The refusal of a command through a lock that would cross `taken`'s, asked about `hull`: `other`
+/// says that it is another ship's.
+fn lock_refusal(
+    w: &World,
+    actor: ObjId,
+    hull: ObjId,
+    taken: Result<ObjId, CmdError>,
+    other: &str,
+) -> Option<String> {
+    use crate::field::crew::{Gate, refusal};
+    if let Some(line) = refusal(w, actor, Gate::Move) {
+        return Some(line);
+    }
+    match taken {
+        Ok(ship) if ship == hull => None,
+        Ok(ship) => Some(other.replace("{name}", &name_of(w, ship))),
+        Err(refused) => Some(refused.to_string()),
+    }
+}
+
+/// **Whether `actor`, whose ship `hull` is, may set her posture now** (`+ship/posture <word>`).
+///
+/// # Errors
+///
+/// [`crate::posture::order::ship_open`]'s.
+pub(crate) fn posture_open(w: &World, actor: ObjId, hull: ObjId) -> Result<(), CmdError> {
+    let aboard = crate::port::voyage::aboard(w, hull, actor);
+    crate::posture::order::ship_open(w, actor, &posture_name(w, hull), aboard)
+}
+
+/// How the lines of `+ship/posture` name a ship.
+fn posture_name(w: &World, hull: ObjId) -> String {
+    format!("The {}", name_of(w, hull))
 }
 
 /// All live (non-`GOING`, and non-`DARK` unless `looker` is staff or owns the hull) hulls

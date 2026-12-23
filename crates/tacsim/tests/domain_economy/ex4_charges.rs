@@ -158,13 +158,34 @@ fn ex4_a_week_offline_costs_a_hull_840_cr_as_arrears_and_she_still_undocks() {
         serde_json::json!({ "sections": ["hulls"] }),
     );
     let her = &frame["hulls"]["rows"][0];
-    assert_eq!(her["berth"], "under_way");
+    assert_eq!(her["berth_state"], "under_way");
     let owed = &her["berth_arrears"];
     assert_eq!(owed["total_minor"], 84_000, "{owed}");
-    assert_eq!(owed["ports"][0]["port"], "ceres_port", "{owed}");
+    let debt = &owed["debts"][0];
+    assert_eq!(debt["port"], "ceres_port", "{owed}");
     let listed = run(&mut rig.tw, who, "+debts");
-    let text = owed["total_text"].as_str().expect("the amount");
-    assert!(listed.contains(text), "{listed}: {text}");
+    let line = format!(
+        "#{}  {} to ",
+        debt["debt_id"],
+        debt["amount_text"].as_str().expect("the amount")
+    );
+    assert!(listed.contains(&line), "{listed}: {line}");
+    // She cannot pay it, and then she can.
+    let pay = format!("+debts/pay {}", debt["debt_id"]);
+    assert_eq!(debt["can_pay"], false, "{debt}");
+    let said = run(&mut rig.tw, who, &pay);
+    assert_eq!(debt["pay_blocked_text"], said.trim());
+    mint(&mut rig, who, 84_000);
+    let frame = crate::support::pull_feed(
+        &mut rig.tw,
+        who,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({ "sections": ["hulls"] }),
+    );
+    let owed = &frame["hulls"]["rows"][0]["berth_arrears"];
+    assert_eq!(owed["debts"][0]["can_pay"], true, "{owed}");
+    let said = run(&mut rig.tw, who, &pay);
+    assert!(said.contains("paid: "), "{said}");
 }
 
 /// **The fees land where they should, once, and the lien collects at her next sale at the port.**
