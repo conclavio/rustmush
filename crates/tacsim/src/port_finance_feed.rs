@@ -30,7 +30,7 @@ use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::client_sync::{decode_closed_params, format_price};
+use crate::client_sync::decode_closed_params;
 use crate::economy::CREDIT;
 use crate::port::board::money;
 use crate::port::coop::{Books, Enrolment, EnrolmentStatus, account_books, share_words};
@@ -39,6 +39,7 @@ use crate::port_feed_wire::{
     FeedFrame, Reader, Sections, Share, capped, deadline_json, disabled_frame, enabled_store,
     merged, panel_reply, port_of_entry, principal_json,
 };
+use crate::port_trade_feed::format_price;
 use crate::store::TacsimStore;
 use crate::surface::retrieval::{owed, payable, principal_name};
 
