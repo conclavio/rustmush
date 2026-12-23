@@ -4223,6 +4223,10 @@ impl TuiApp {
             if let Some(msg) = out.close_notice {
                 self.push_local_line(&msg);
             }
+            if let Some(prefill) = out.prefill_input {
+                self.mode = Mode::Input;
+                self.line.set(&prefill);
+            }
             self.port_walk.observe_avatar_tints(
                 self.avatar_modal.self_tint_hex(),
                 self.avatar_modal.room_tints(),
@@ -8130,6 +8134,13 @@ impl TuiApp {
                     }
                     for line in self.port_walk.sim_honors_sheet_lines() {
                         rows.rows.push(PaneRow::plain(line));
+                    }
+                    if let Some(parts) = &self.avatar_modal.parts {
+                        // The sheet is the one pane of its screen: all but the frame and its margin.
+                        let width = usize::from(self.caps.width.saturating_sub(4));
+                        rows.rows.push(PaneRow::plain(Line::from("")));
+                        rows.rows
+                            .extend(parts.rows(width).into_iter().map(PaneRow::plain));
                     }
                     rows
                 }
@@ -21933,9 +21944,9 @@ mod tests {
             data: serde_json::json!({
                 "schema_version": 1,
                 "self_id": "#42",
-                "self_avatar": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=0;g=16;p=a8323c;x=f0b83c",
+                "self_avatar": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=5;g=16;p=a8323c;x=f0b83c",
                 "avatars": {
-                    "#42": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=0;g=16;p=a8323c;x=f0b83c"
+                    "#42": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=5;g=16;p=a8323c;x=f0b83c"
                 }
             }),
         });
@@ -22643,7 +22654,7 @@ mod tests {
                 data: serde_json::json!({
                     "schema_version": 1,
                     "self_id": "#42",
-                    "self_avatar": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=0;g=16;p=a8323c;x=f0b83c",
+                    "self_avatar": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=5;g=16;p=a8323c;x=f0b83c",
                     "avatars": {}
                 }),
             });
@@ -22658,6 +22669,69 @@ mod tests {
             assert!(!app.avatar_modal.open);
             assert_eq!(color(&app).as_deref(), Some("a8323c"), "{close:?}");
         }
+    }
+
+    /// CL.14a: the sheet and the avatar window show both parts of what people read, each by its name,
+    /// and `d` puts the player's own in the box to edit. Nothing is sent before Enter.
+    #[test]
+    fn the_sheet_and_the_avatar_window_show_what_people_read_in_two_parts() {
+        let mut app = app();
+        let frame = |kind, data| OutputEvent::Panel {
+            feed: crate::tui::avatar_modal::AVATAR_FEED.into(),
+            kind,
+            data,
+        };
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static("tacsim.sheet"),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({ "schema": 1, "sections": [] }),
+        });
+        app.active = ScreenId(2);
+        let shows = |app: &mut TuiApp, words: &str| {
+            let buf = painted(app, 120, 32);
+            find_in(&buf, words, 0).is_some()
+        };
+        assert!(
+            !shows(&mut app, "What people read"),
+            "not before it is known"
+        );
+
+        let line = "Blue eyes, fair skin and dark brown hair. Wears a steel blue pressure suit and a backpack.";
+        app.apply_event(&frame(
+            PanelFrameKind::Keyframe,
+            serde_json::json!({
+                "self_id": "#42", "self_avatar": "v1:a=trooper_f", "avatars": {},
+                "self_line": line, "self_description": null,
+            }),
+        ));
+        assert!(shows(
+            &mut app,
+            "First, the game's line about your saved look: Blue eyes, fair"
+        ));
+        assert!(shows(
+            &mut app,
+            "Below it, your own description: you have written none."
+        ));
+        // A change brings one part, and the other stays.
+        app.apply_event(&frame(
+            PanelFrameKind::Delta,
+            serde_json::json!({ "self_description": "A scar." }),
+        ));
+        for open in [false, true] {
+            if open {
+                app.feed_input(b"\x06");
+                assert!(app.avatar_modal.open);
+            }
+            assert!(
+                shows(&mut app, "line about your saved look: Blue"),
+                "{open}"
+            );
+            assert!(shows(&mut app, "your own description: A scar."), "{open}");
+        }
+        let typed = app.feed_input(b"d");
+        assert!(typed.submit.is_empty());
+        assert!(!app.avatar_modal.open);
+        assert_eq!(app.input_text(), "@desc me=A scar.");
     }
 
     /// B-376: a chat line opened over the docking picture ends the held thrust, although the
