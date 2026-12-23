@@ -78,7 +78,9 @@ describe("CatalogStudio RelayService & ProvingConduct views", () => {
         onChange,
       },
     });
-    expect(getByTestId("relay-congestion-result").textContent).toContain("Congested (+320u backlog)");
+    // B-402: the file holds no relay capacity, so the page claims no congestion.
+    expect(getByTestId("relay-congestion-result").textContent).not.toContain("Congested");
+    expect(getByTestId("relay-congestion-result").textContent).not.toContain("Util");
     expect(getByTestId("relay-congestion-result").textContent).toContain("1600 cr");
 
     await fireEvent.click(getByRole("button", { name: "500 msgs/d" }));

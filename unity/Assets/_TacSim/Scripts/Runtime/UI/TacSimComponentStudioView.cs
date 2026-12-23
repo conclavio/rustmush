@@ -1177,16 +1177,14 @@ namespace TacSim.UI
             LastRelayConductReadiness = readiness;
             LastRelayThroughput = throughput;
             _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs · SLA {audit.SlaScore}% · Advice score {readiness.ReadinessScore}%)";
-            string queueState = throughput.Congested ? $"Congested (+{throughput.BacklogUnits}u)" : "Clear";
             _telemetryText.text =
                 $"Unit: {rep.BytesPerUnit} B  |  Burst: {rep.BurstUnits} u ({audit.BurstBytesCap} B)  |  Duty: {rep.WindowDutyCyclePct:0.##}%  |  Retail: {rep.RetailStandardCr:0.##} / {rep.RetailPriorityCr:0.##} cr\n" +
-                $"Load ({throughput.DailyMessages} msgs/d @ {throughput.PrioritySharePct}% pri): {throughput.UtilizationPct:0.#}% ({queueState})  |  Est. Retail Rev: {throughput.DailyRetailRevenueCr:0.##} cr/d";
+                $"Load ({throughput.DailyMessages} msgs/d @ {throughput.PrioritySharePct}% pri): {throughput.TotalDailyUnits} u/d  |  Est. Retail Rev: {throughput.DailyRetailRevenueCr:0.##} cr/d";
             _chartTitleText.text = "RELAY BILLING TARIFF LADDER (CREDITS / PERIOD)";
             double maxTariff = Math.Max(1.0, rep.BillingSovereignCr);
             bars.Add(("Standard", (float)(rep.BillingStandardCr / maxTariff), $"{rep.BillingStandardCr:0.##} cr", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Priority", (float)(rep.BillingPriorityCr / maxTariff), $"{rep.BillingPriorityCr:0.##} cr", new Color(0.84f, 0.56f, 0.20f)));
             bars.Add(("Sovereign", 1f, $"{rep.BillingSovereignCr:0.##} cr", new Color(0.68f, 0.42f, 0.92f)));
-            bars.Add(("Queue Util", (float)Math.Min(1.0, throughput.UtilizationPct / 100.0), $"{throughput.UtilizationPct:0.#}% ({queueState})", throughput.Congested ? new Color(0.84f, 0.25f, 0.25f) : new Color(0.24f, 0.74f, 0.42f)));
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All relay SLA, window, tariff, and port concession invariants passed.";
