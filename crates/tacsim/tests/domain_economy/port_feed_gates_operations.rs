@@ -20,7 +20,7 @@ use crate::driving_rig::{
 use crate::operations_gates::{Seen, hints, offered, offers, pull, refusal};
 
 #[path = "../support/port_sample.rs"]
-mod port_sample;
+pub(crate) mod port_sample;
 
 /// The first row of the list at `path`.
 fn first<'a>(frame: &'a Value, path: &str) -> &'a Value {
@@ -267,9 +267,10 @@ fn port_feed_gates_match_the_commands() {
     ];
     assert_eq!(answers, [&json!(false); 3], "{seat}");
 
-    // Every act was seen both ways, but for the three that `claims.rs` shows.
+    // Every act was seen both ways, but for the three that `claims.rs` shows, and those of a salvage claim
+    // and of a field: `salvage_close.rs`, `field_fr1.rs` and `field_fr2.rs` in `domain_field` show them.
     for act in crate::operations_gates::acts() {
-        if ["renew", "release", "contest"].contains(&act) {
+        if ["renew", "release", "contest", "file", "mark", "void"].contains(&act) {
             continue;
         }
         for taken in [false, true] {
@@ -303,6 +304,8 @@ fn every_gate_of_a_sample_is_in_the_table() {
         "port_operations.json",
         "port_operations_field.json",
         "port_operations_cab.json",
+        "port_operations_salvage.json",
+        "port_operations_used_hulls.json",
     ] {
         let text = std::fs::read_to_string(samples.join(name)).expect("the sample");
         let sample: Value = serde_json::from_str(&text).expect("json");
@@ -390,6 +393,109 @@ fn a_license_and_a_rig_are_told_to_their_own() {
     assert_eq!(first(&frame, "/rigs/rows")["posture"], "guard");
     assert!(!set(&mut rig, tacsim::posture::Posture::Guard));
     assert_eq!(hints(&mut rig.tw), BTreeMap::new());
+}
+
+/// Ahuna's record with field 1 open on it, or with none, and a hull in `holder`'s custody.
+fn field_there(rig: &Rig, open: bool, holder: ObjId) -> tacsim::surface::site_record::SiteRecord {
+    use tacsim::surface::salvage::{ClaimSeam, SalvageCustody};
+    use tacsim::surface::site_record::{PromotedBy, Promotion, SiteRecord};
+    let now = rig.tw.world().world_ic_now().at;
+    let mut record = SiteRecord::new(cid("ahuna_port"));
+    record.ordinal = 1;
+    record.promoted = open.then(|| Promotion {
+        ordinal: 1,
+        at_ic: now,
+        by: PromotedBy::Fire {
+            pilot: holder,
+            shooter: holder,
+            target: holder,
+        },
+        settled: Vec::new(),
+        exits: Vec::new(),
+    });
+    record.custody.push(SalvageCustody {
+        hull: holder,
+        holder,
+        carrier: holder,
+        recovered_by: holder,
+        recovered_ic: 1,
+        left_ic: None,
+        claim: ClaimSeam::Owed,
+        operation: None,
+        pin: None,
+        file: None,
+        told: Vec::new(),
+        evidence: Vec::new(),
+        at_risk: Vec::new(),
+    });
+    record
+}
+
+/// Write Ahuna's record, and announce it as the live server does.
+fn write_site(rig: &mut Rig, record: tacsim::surface::site_record::SiteRecord) {
+    let handles = rig.tw.world().module_state::<tacsim::port::PortHandles>();
+    let sites = handles.expect("the port's handles").families.sites.clone();
+    let key = tacsim::surface::site_record::SiteKey(record.site.clone());
+    let txn = rig.tw.engine_mut().action_transaction(&sites);
+    let mut txn = txn.expect("a write");
+    if txn.get(&sites, &key).expect("it reads").is_some() {
+        txn.replace(&sites, &key, record).expect("the record");
+    } else {
+        txn.insert(&sites, &key, record).expect("the record");
+    }
+    let (_, install) = txn.prepare().expect("prepares").into_parts();
+    let _ = rig.tw.install_prepared_action_announcing(install);
+}
+
+/// **An open field is told to those with a ship or a rig at the site** (Q-53-32), when it opens and when it
+/// settles, also when the server went down in between. Whoever else asks reads it all the same.
+#[test]
+fn an_open_field_is_told_to_those_with_a_ship_or_a_rig_there() {
+    let mut rig = stocked();
+    let (away, _) = prospector(&mut rig, "Away", 301, "Quiet Finch");
+    let stranger = pilot(&mut rig, "Stranger", 9);
+    let (parked, _, _) = on_pad_as(&mut rig, "Parked", 303, "Grey Tern", 0);
+    let (digger, _, tvs) = on_pad_as(&mut rig, "Digger", 302, "Salt Moth", 1);
+    launched(&mut rig, digger, tvs[0]);
+    let site = field_there(&rig, false, digger);
+    write_site(&mut rig, site);
+    let _ = hints(&mut rig.tw);
+    for (open, count) in [(true, 1), (false, 2)] {
+        let site = field_there(&rig, open, digger);
+        write_site(&mut rig, site);
+        let told = hints(&mut rig.tw);
+        let who: Vec<ObjId> = told.keys().copied().collect();
+        assert_eq!(who, [parked, digger], "{told:?}");
+        assert!(told.values().all(|numbers| numbers["open_fields"] == count));
+        for who in [away, stranger, parked, digger] {
+            let feed = tacsim::port_operations_feed::PORT_OPERATIONS_FEED;
+            let args = json!({ "sections": ["open_fields"] });
+            let frame = crate::support::pull_feed(&mut rig.tw, who, feed, args);
+            assert_eq!(frame["open_fields"]["total"], usize::from(open), "{frame}");
+        }
+        // The Registry's books wait for the field, and the feed says so of a claim as the command does.
+        let frame = Seen::default().agree(&mut rig.tw, digger);
+        let held = first(&frame, "/salvage/custody/rows");
+        let said = held["file_blocked_text"].as_str().expect("a reason");
+        assert_eq!(said.contains("while a field is open"), open, "{said}");
+    }
+
+    let record = field_there(&rig, true, digger);
+    let handles = rig.tw.world().module_state::<tacsim::port::PortHandles>();
+    let sites = handles.expect("the port's handles").families.sites.clone();
+    let key = tacsim::surface::site_record::SiteKey(record.site.clone());
+    crate::driving_rig::reseed_typed(&mut rig, &sites, &key, record);
+    let mut rig = crate::driving_rig::reboot(rig, &[away, stranger, parked, digger]);
+    let before = hints(&mut rig.tw);
+    let site = field_there(&rig, false, digger);
+    write_site(&mut rig, site);
+    let told = hints(&mut rig.tw);
+    let who: Vec<ObjId> = told.keys().copied().collect();
+    assert_eq!(who, [parked, digger], "{told:?}");
+    // The custody is as it was, so nobody hears of it.
+    let salvage =
+        |numbers: &BTreeMap<ObjId, BTreeMap<String, u64>>| numbers[&digger].get("salvage").copied();
+    assert_eq!(salvage(&told), salvage(&before));
 }
 
 /// **A launch that waits for its mind's claim is in the rig's queue, and empties no hopper.** The feed,

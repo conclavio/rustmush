@@ -255,8 +255,8 @@ fn port_feed_samples_match_the_live_frames() {
         digger,
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         json!({ "sections": [
-            "license", "rigs", "stations", "claims", "salvage", "open_fields", "active_fields",
-            "tickets",
+            "license", "rigs", "stations", "claims", "salvage", "used_hulls", "open_fields",
+            "active_fields", "tickets",
         ] }),
     );
     let telemetry = &first(&operations, "/rigs")["telemetry"];

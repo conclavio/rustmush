@@ -1,8 +1,8 @@
 {
   "aboard_docked_port_name": null,
   "enabled": true,
-  "now_ic": 291972,
-  "now_utc": 453,
+  "now_ic": 299172,
+  "now_utc": 455,
   "params": {
     "sections": [
       "salvage"
@@ -15,6 +15,8 @@
       "record_unreadable": false,
       "rows": [
         {
+          "can_contest": null,
+          "can_file": false,
           "carrier_id": "#411",
           "carrier_name": "Salt Moth",
           "claim_contest_count": 0,
@@ -22,6 +24,8 @@
           "claim_status": "filed",
           "claim_window_ends_utc": 1605,
           "claim_window_paused": false,
+          "contest_blocked_text": null,
+          "file_blocked_text": "The claim on the Belt Raider is filed already (contract #12).",
           "hull_id": "#896",
           "hull_name": "Belt Raider",
           "in_space": true,

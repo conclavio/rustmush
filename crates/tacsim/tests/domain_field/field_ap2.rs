@@ -290,6 +290,12 @@ async fn waiting_gate(at: &At, then: Then) {
     assert!(refused.contains(NOTHING_TO_VOID), "{refused}");
     assert_eq!(score(&rig, a), delta);
 
+    // The same in the feed (doc 53c unit CL.26d). An offer that waited runs from the leader's return.
+    let feed_offer = |rig: &mut Rig| {
+        let args = serde_json::json!({});
+        let frame = crate::operations_gates::pull(&mut rig.tw, a, args);
+        frame["active_fields"]["void_offer"].clone()
+    };
     let voided_by = |rig: &Rig| {
         mush_faction::standing_receipt(rig.tw.world(), &causes[0])
             .expect("the receipt")
@@ -300,6 +306,12 @@ async fn waiting_gate(at: &At, then: Then) {
             let events = rig.tw.connect(a);
             let heard = said(&rig.tw, &events, a);
             assert!(heard.contains(&offer(1)), "offered on login: {heard}");
+            let back = ic_now(&rig.tw);
+            let told = crate::operations_gates::hints(&mut rig.tw);
+            assert!(told[&a].contains_key("active_fields"), "{told:?}");
+            let offered = feed_offer(&mut rig);
+            assert_eq!(offered["can_void"], true, "{offered}");
+            assert_eq!(offered["until_ic"], back + VOID_WINDOW_IC_S);
             let voided = run(&mut rig.tw, a, "+field/void");
             assert!(voided.contains("Voided as friendly fire"), "{voided}");
             assert_eq!(score(&rig, a), 0, "the void cancels the change");
@@ -313,7 +325,9 @@ async fn waiting_gate(at: &At, then: Then) {
             assert!(heard.contains(&offer(1)), "offered on login: {heard}");
             // Ten IC minutes from the return, and no command of Pilot's: it has lapsed.
             let lapsed = ic_now(&rig.tw) + VOID_WINDOW_IC_S + 60;
+            assert!(feed_offer(&mut rig).is_object());
             let _ = to_ic(&mut rig, lapsed);
+            assert!(feed_offer(&mut rig).is_null(), "it has lapsed");
             let late = run(&mut rig.tw, a, "+field/void");
             assert!(
                 late.contains(NOTHING_TO_VOID),
@@ -340,6 +354,7 @@ async fn waiting_gate(at: &At, then: Then) {
                 !heard.contains("+field/void"),
                 "28 IC days on, nothing is offered: {heard}"
             );
+            assert!(feed_offer(&mut rig).is_null());
             let late = run(&mut rig.tw, a, "+field/void");
             assert!(late.contains(NOTHING_TO_VOID), "gone: {late}");
             assert_eq!(score(&rig, a), delta, "the change stands");

@@ -4,7 +4,8 @@
     "record_unreadable": false,
     "rows": [],
     "total": 0,
-    "truncated": false
+    "truncated": false,
+    "void_offer": null
   },
   "claims": {
     "claims_held": 1,
@@ -231,7 +232,6 @@
     "record_unreadable": false,
     "rows": [
       {
-        "opened_ic": 4604,
         "ordinal": 1,
         "port_name": "Occator Rim",
         "site": "occator_port"
@@ -247,6 +247,7 @@
       "stations",
       "claims",
       "salvage",
+      "used_hulls",
       "open_fields",
       "active_fields",
       "tickets"
@@ -426,6 +427,8 @@
       "record_unreadable": false,
       "rows": [
         {
+          "can_contest": null,
+          "can_file": false,
           "carrier_id": "#411",
           "carrier_name": "Salt Moth",
           "claim_contest_count": null,
@@ -433,6 +436,8 @@
           "claim_status": "owed",
           "claim_window_ends_utc": null,
           "claim_window_paused": null,
+          "contest_blocked_text": null,
+          "file_blocked_text": "The registry's books for Occator Rim wait while a field is open there.",
           "hull_id": "#892",
           "hull_name": "Grey Tern",
           "in_space": false,
@@ -519,6 +524,11 @@
       }
     ],
     "total": 1,
+    "truncated": false
+  },
+  "used_hulls": {
+    "rows": [],
+    "total": 0,
     "truncated": false
   },
   "venue": null

@@ -10084,6 +10084,17 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
     // B-513 and B-514: the salvor's feed has the hull, in space and at no site, with the end of the
     // contest window on the real clock. The other tug saw the tow, so her pilot has a part in it too,
     // and somebody with none reads nothing, staff or not.
+    let told = crate::operations_gates::hints(&mut rig.tw);
+    for who in told.keys() {
+        let counts = told[who].contains_key("salvage");
+        assert_eq!(counts, [pilot_a, pilot_b].contains(who), "{told:?}");
+    }
+    assert!([pilot_a, pilot_b].iter().all(|who| told.contains_key(who)));
+    for (who, act) in [(pilot_a, "can_file"), (pilot_b, "can_contest")] {
+        let frame = crate::operations_gates::Seen::default().agree(&mut rig.tw, who);
+        let row = &frame["salvage"]["custody"]["rows"][0];
+        assert_eq!(row[act], act == "can_contest", "{row}");
+    }
     let held = feed_salvage(&mut rig, pilot_a);
     let row = &held["salvage"]["custody"]["rows"][0];
     assert_eq!(row["hull_id"], raider_hull.to_string(), "{held}");

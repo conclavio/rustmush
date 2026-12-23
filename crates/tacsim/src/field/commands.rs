@@ -334,6 +334,66 @@ fn own_books(
     std::iter::once(by).chain(led).chain(seated).collect()
 }
 
+/// **`+field/mark <letter>` names a party of another field than the one asked about**: `{site}`. The
+/// command never says it: it marks in the first field that the actor leads a party in.
+const MARKS_ELSEWHERE: &str = "+field/mark marks from your party in the field on {site} now.";
+
+/// **One party of a field, as the leader of another reads it**: their own party's mark on it, and
+/// never anybody else's (Q-CF-7).
+pub(crate) struct PartyRow {
+    /// Its letter.
+    pub party: PartyId,
+    /// Whether it is the leader's own ([`own_books`]).
+    pub own: bool,
+    /// The leader's mark on it, from whichever of their own parties' books has one.
+    pub mark: Option<Mark>,
+    /// Whether a clear returns to a standing Hostile ([`super::PARTY_CLEARED_TO_STANDING`]).
+    pub standing: bool,
+    /// Whether `+field/mark` would be taken for it, `None` for their own.
+    pub may_mark: Option<Result<(), String>>,
+}
+
+/// **The parties in `site`'s field, for `actor` who leads one of them**, and for nobody else: the
+/// letters and the marks are what `+field/mark` tells a leader. `None` for whoever leads none.
+pub(crate) fn party_rows(
+    reads: &impl Reads,
+    site: &CanonicalId,
+    actor: ObjId,
+) -> Option<Vec<PartyRow>> {
+    let w = reads.world();
+    let book = w.module_state::<super::FieldBook>()?;
+    let live = &book.hosted(site)?.live;
+    let by = parties::led_now(reads, live, actor)?;
+    let own = own_books(reads, live, actor, by);
+    let held = super::crew::refusal(w, actor, super::crew::Gate::Operate);
+    let marks_in = in_field(reads, actor).map(|(site, _)| site);
+    let may = match (held, marks_in) {
+        (Some(line), _) => Err(line),
+        (None, Some(other)) if other != *site => {
+            let name = crate::surface::act::site_name(w, &other);
+            Err(MARKS_ELSEWHERE.replace("{site}", &name))
+        }
+        (None, _) => Ok(()),
+    };
+    let rows = live.parties.iter().map(|row| {
+        let of = row.party;
+        // The mark that opened the field is in the book of the party that saw the other, which need
+        // not be the first that the leader leads. Each later one goes to all of them.
+        let mut books = own.iter().copied();
+        let mark = books.clone().find_map(|by| book.mark_of(site, (by, of)));
+        let standing = books.any(|by| live.stands_hostile(by, of));
+        let own = own.contains(&of);
+        PartyRow {
+            party: of,
+            own,
+            mark: mark.filter(|_| !own),
+            standing: standing && !own,
+            may_mark: (!own).then(|| may.clone()),
+        }
+    });
+    Some(rows.collect())
+}
+
 /// Whether a running field holds a unit `actor` sits in (doc 36a §11 row 7): a seated
 /// subordinate is told to fire from the cockpit, as a leader is, never that they lead nothing.
 fn seated_in_field(ctx: &Ctx<'_>, actor: ObjId) -> bool {
@@ -413,7 +473,11 @@ fn mark_in_field(
                 },
             )
             .map_err(|_| CmdError::msg("The field is busy; try the mark again."))?;
+        if let Some(field) = ctx.w.module_state_mut::<super::FieldBook>() {
+            field.note_mark(&site, (book, of), marked);
+        }
     }
+    crate::port_operations_feed::field_written(ctx, &site);
     let word = match mark {
         Some(Mark::Hostile) => "Hostile",
         Some(Mark::Friendly) => "Friendly",

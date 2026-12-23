@@ -410,6 +410,7 @@ pub(crate) fn write_live(ctx: &mut Ctx<'_>, live: &FieldLive) {
         ),
         Err(error) => tracing::error!(%error, "tacsim: a field's live record did not encode"),
     }
+    crate::port_operations_feed::field_written(ctx, &live.field.site);
 }
 
 /// **Write a snapshot document.**
@@ -452,6 +453,7 @@ pub(crate) fn delete(ctx: &mut Ctx<'_>, site: &CanonicalId) {
     for key in [live_key(site), snapshot_key(site)] {
         push_op(ctx.out, mush_core::ModuleWrite::Del { key });
     }
+    crate::port_operations_feed::field_written(ctx, site);
 }
 
 #[cfg(test)]

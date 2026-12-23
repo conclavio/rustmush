@@ -87,6 +87,7 @@ use mush_core::module::{ModError, Registrar};
 use mush_core::{ArgShape, CanonicalId, CommandSpec, Ctx, ObjId, TickCadence, World};
 
 use crate::arena::PartyId;
+use crate::arena::party::Mark;
 use crate::arena_task::MatchId;
 pub use commands::mark_from_order;
 pub use crew::{
@@ -155,6 +156,10 @@ pub struct FieldBook {
     /// cut GC.10's tally, `standing::note_chunk`): counted a chunk, laid on the live record at
     /// each snapshot (doc 40 cut FR.2, [`FieldLive::tally`]) and seeded from it by a resume.
     pub(crate) tally: BTreeMap<CanonicalId, BTreeMap<(PartyId, PartyId), u32>>,
+    /// **The marks each party's book holds on another**, by site, then (by, of): a copy of what the
+    /// host has sent the field's task, which keeps the books and tells nobody. Laid at admission,
+    /// kept with each mark sent, and read back from the snapshot at a resume.
+    pub(crate) marks: BTreeMap<CanonicalId, BTreeMap<(PartyId, PartyId), Mark>>,
     /// The last snapshot document each running field's world holds (the void rule's source).
     snapshots: BTreeMap<CanonicalId, serde_json::Value>,
     /// What the boot read: each site's live record and snapshot, for [`boot::phase`].
@@ -221,6 +226,31 @@ impl FieldBook {
         let task = self.next_task();
         self.live
             .insert(live.field.site.clone(), Hosted { task, live });
+    }
+
+    /// **The host sent `by`'s book a mark on `of`** in `site`'s field, `None` for a clear.
+    pub(crate) fn note_mark(
+        &mut self,
+        site: &CanonicalId,
+        (by, of): (PartyId, PartyId),
+        mark: Option<Mark>,
+    ) {
+        let marks = self.marks.entry(site.clone()).or_default();
+        match mark {
+            Some(mark) => marks.insert((by, of), mark),
+            None => marks.remove(&(by, of)),
+        };
+    }
+
+    /// **The mark `by`'s book holds on `of`** in `site`'s field: the last one sent, else the standing
+    /// Hostile that a party which joined since brought with it.
+    pub(crate) fn mark_of(&self, site: &CanonicalId, (by, of): (PartyId, PartyId)) -> Option<Mark> {
+        let sent = self.marks.get(site).and_then(|marks| marks.get(&(by, of)));
+        let standing = || {
+            let live = &self.hosted(site)?.live;
+            live.stands_hostile(by, of).then_some(Mark::Hostile)
+        };
+        sent.copied().or_else(standing)
     }
 
     /// The site whose field runs on task `task`.
@@ -314,6 +344,7 @@ pub(crate) fn purge_site_ephemera(ctx: &mut Ctx<'_>, site: &CanonicalId, task: O
         book.rejoining.remove(site);
         book.fire.remove(site);
         book.tally.remove(site);
+        book.marks.remove(site);
         book.stakes.remove(site);
         book.seeds.remove(site);
         book.forget_snapshot(site);

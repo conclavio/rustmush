@@ -30,6 +30,7 @@ use crate::driving_rig::{
     Rig, cid, fire, land_quietly, on_pad_as_at, port_map, ramp_at, run, stocked_tuned, to_cell_on,
 };
 use crate::field_host_rig::{second, set_section, tune};
+use crate::operations_gates::{Seen, offers, pull};
 use crate::site_record_rig::{staff, staff_member};
 
 /// The compressed claim window, real seconds.
@@ -321,6 +322,23 @@ fn story(venue: &str, entry: &str) {
     assert!(listed.contains(&format!("#{}", wreck.0)), "{listed}");
     let preview = run(&mut rig.tw, pilot, &format!("+salvage/buy #{}", wreck.0));
     assert!(preview.contains("Add go"), "{preview}");
+    // The feed has the same list for anybody, and says to each what the command would (doc 53c unit
+    // CL.26c). The pilot has no money yet.
+    let offer = |frame: &serde_json::Value| {
+        let row = frame["used_hulls"]["rows"][0].clone();
+        assert_eq!(row["hull_id"], wreck.to_string(), "{frame}");
+        row
+    };
+    let row = offer(&Seen::default().agree(&mut rig.tw, pilot));
+    assert_eq!(row["price_minor"], listing.price_minor);
+    for (key, word) in [("class", "rig"), ("port", "ceres_port"), ("venue", "ceres")] {
+        assert_eq!(row[key], word, "{row}");
+    }
+    for key in ["hull_name", "house_name", "port_name", "price_text"] {
+        let word = row[key].as_str().expect("a word");
+        assert!(preview.contains(word), "{word}: {preview}");
+    }
+    assert_eq!(row["can_buy"], false, "{row}");
     // The pilot's money (a fixture), then the buy.
     let account = tacsim::port::credit::own_account(rig.tw.world(), pilot)
         .expect("the pilot's account")
@@ -339,8 +357,23 @@ fn story(venue: &str, entry: &str) {
     );
     assert!(!out.contains("Usage"), "{out}");
     let before = balance(&rig, house_account);
+    let row = offer(&Seen::default().agree(&mut rig.tw, pilot));
+    assert_eq!(row["can_buy"], true, "{row}");
+    let theirs = offer(&pull(&mut rig.tw, griefer, serde_json::json!({})));
+    assert_eq!(theirs["can_buy"], false, "the list is anybody's: {theirs}");
+    let shown = pull(&mut rig.tw, pilot, serde_json::json!({}));
+    let shown = serde_json::json!({ "used_hulls": shown["used_hulls"] });
+    assert_eq!(offers(&shown).len(), 1);
+    crate::port_feed_gates_operations::port_sample::hold_sample(
+        "port_operations_used_hulls.json",
+        &shown,
+        &["/used_hulls/rows"],
+    )
+    .expect("the sample");
     let filed = run(&mut rig.tw, pilot, &format!("+salvage/buy #{} go", wreck.0));
     assert!(filed.contains("Registry writes the sale"), "{filed}");
+    let sold = pull(&mut rig.tw, pilot, serde_json::json!({}));
+    assert_eq!(sold["used_hulls"]["total"], 0, "she is being sold: {sold}");
     let again = run(&mut rig.tw, pilot, &format!("+salvage/buy #{} go", wreck.0));
     assert!(!again.contains("Registry writes the sale"), "{again}");
     for _ in 0..600 {

@@ -373,6 +373,7 @@ pub(crate) fn at_demotion(ctx: &mut Ctx<'_>, site: &CanonicalId, void: bool) {
         }
         let line = VOID_OFFERED.replace("{party}", &victim.letter().to_string());
         ctx.out.sys_to_actor(leader, "tacsim.field", line);
+        crate::port_operations_feed::void_changed(ctx.w, leader);
     }
     if !fire_pairs.is_empty()
         && let Some(book) = ctx.w.module_state_mut::<FieldBook>()
@@ -449,6 +450,69 @@ fn voidable(w: &World, actor: ObjId, prev_input: Option<i64>) -> Vec<(String, i6
         .collect()
 }
 
+/// **One change of the leader's own standing that they may void.**
+pub(crate) struct OwnChange {
+    /// Where the field was.
+    pub site: CanonicalId,
+    /// Its number there.
+    pub ordinal: u32,
+    /// The letter that the friend they fired on had in it.
+    pub party: char,
+    /// By how much, with each faction.
+    pub effects: Vec<mush_faction::StandingEffect>,
+}
+
+/// **What `+field/void` would cancel if `actor` typed it now** ([`offer_to`]).
+pub(crate) struct Offer {
+    /// How many changes: the leader's own, and those of whoever organized their party.
+    pub count: usize,
+    /// When the first of them can no longer be voided, if they type nothing before.
+    pub until_ic: i64,
+    /// Their own, as [`STANDING_CHANGED`] told them.
+    pub own: Vec<OwnChange>,
+}
+
+/// **The void offered to `actor`**, for a panel: nobody but the one who may void a change is told of it.
+///
+/// To ask is no input, so it closes nothing. The input before a void typed now would be the last one,
+/// where the command itself reads the one before it.
+pub(crate) fn offer_to(w: &World, actor: ObjId) -> Option<Offer> {
+    let typed = w
+        .session_stat(actor)
+        .and_then(|stat| stat.prev_input.map(|_| stat.last_input));
+    let changes = voidable(w, actor, typed);
+    let until_ic = changes.iter().map(|(_, until)| *until).min()?;
+    let own = changes
+        .iter()
+        .filter_map(|(cause, _)| own_change(w, actor, cause))
+        .collect();
+    Some(Offer {
+        count: changes.len(),
+        until_ic,
+        own,
+    })
+}
+
+/// The change that `cause` recorded, when it is of `actor`'s own standing: `at_demotion` wrote the
+/// field and the two parties into the cause.
+fn own_change(w: &World, actor: ObjId, cause: &str) -> Option<OwnChange> {
+    let receipt =
+        mush_faction::standing_receipt(w, cause).filter(|receipt| receipt.subject == actor)?;
+    let mut parts = cause.split(':').skip(2);
+    let ordinal: u32 = parts.next()?.parse().ok()?;
+    let party = parts.next()?.chars().nth(1)?.to_ascii_uppercase();
+    let site = crate::surface::chart::lane_sites(w)
+        .into_iter()
+        .map(|site| site.entry)
+        .find(|site| cause.starts_with(&cause_prefix(site, ordinal)))?;
+    Some(OwnChange {
+        site,
+        ordinal,
+        party,
+        effects: receipt.effects,
+    })
+}
+
 /// **Whether the field waits for `leader`** (doc 45 cut AP.2; Q-45-20): a player who is not on
 /// watch, which is not connected or linkdead. An NPC is never waited for.
 #[must_use]
@@ -481,6 +545,7 @@ impl LeaderReturns {
         if let Some(book) = ctx.w.module_state_mut::<Returned>() {
             book.0.insert(actor, now_ic);
         }
+        crate::port_operations_feed::void_changed(ctx.w, actor);
         ctx.out.sys_to_actor(
             actor,
             "tacsim.field",
@@ -519,6 +584,7 @@ pub(crate) fn void(ctx: &mut Ctx<'_>) {
         ctx.out.info(actor, NOTHING_TO_VOID.to_owned());
         return;
     }
+    crate::port_operations_feed::void_changed(ctx.w, actor);
     ctx.out.sys_to_actor(
         actor,
         "tacsim.field",

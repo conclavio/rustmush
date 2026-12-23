@@ -36,6 +36,7 @@ use crate::driving_rig::{
     staff_hand, stocked_tuned, to_cell_on,
 };
 use crate::field_host_rig::{second, site_record_at, tune};
+use crate::operations_gates::Seen;
 use crate::site_record_rig::{staff, staff_member};
 
 /// The compressed contest window, real seconds.
@@ -228,6 +229,15 @@ fn recover(rig: &mut Rig, entry: &str, (o, tug): (ObjId, ObjId), casualty: ObjId
     );
 }
 
+/// **What `who` reads of the claim on `hull` in `port.operations`**, null when they have no part in it:
+/// what it says they may do is what the commands do (doc 53c unit CL.26c).
+fn feed_row(rig: &mut Rig, who: ObjId, hull: ObjId) -> serde_json::Value {
+    let frame = Seen::default().agree(&mut rig.tw, who);
+    let rows = frame["salvage"]["custody"]["rows"].as_array();
+    let row = rows.and_then(|rows| rows.iter().find(|row| row["hull_id"] == hull.to_string()));
+    row.cloned().unwrap_or_default()
+}
+
 /// O files the claim on `hull`; the filed contract.
 fn file(rig: &mut Rig, entry: &str, o: ObjId, hull: ObjId) -> u64 {
     let out = go(rig, o, &format!("+salvage/claim #{} go", hull.0));
@@ -249,6 +259,7 @@ fn story(venue: &str, entry: &str, side: u16) {
     let (p, _, p_tvs) = on_pad_as_at(&mut rig, ("Third", 4, "Ash Moth"), (venue, entry), 1);
     let p_tug = p_tvs[0];
     let l = pilot(&mut rig, "Lander", 3);
+    let stranger = pilot(&mut rig, "Stranger", 5);
     // Brask Freight: a player organization whose grantee T is.
     for line in [
         "@org/create Brask".to_owned(),
@@ -427,6 +438,18 @@ fn story(venue: &str, entry: &str, side: u16) {
         .collect();
     assert_eq!(unlawful, vec![a.0], "only `a`'s recovery was unauthorized");
 
+    // The feed offers the custodian the claim, and those with a part in it nothing yet. P's carrier on the
+    // pad saw the recovery, so P has a part. A stranger is not told that O holds her.
+    let hers = feed_row(&mut rig, o, a);
+    assert_eq!(hers["can_file"], true, "{hers}");
+    assert_eq!(hers["can_contest"], serde_json::Value::Null, "{hers}");
+    for who in [t, l, p] {
+        let row = feed_row(&mut rig, who, a);
+        assert_eq!(row["can_file"], serde_json::Value::Null, "{row}");
+        assert_eq!(row["can_contest"], false, "nothing is filed: {row}");
+    }
+    assert!(feed_row(&mut rig, stranger, a).is_null());
+
     // 3. Filing tells everyone who answers for each title (Q-41-22, Q-41-28).
     let (c_a, c_b, c_c) = (
         file(&mut rig, entry, o, a),
@@ -447,6 +470,19 @@ fn story(venue: &str, entry: &str, side: u16) {
             .is_some_and(|file| file.entitlement_at_attach.is_lawful())
     };
     assert!(!lawful(&mut rig, a) && lawful(&mut rig, c) && lawful(&mut rig, b));
+
+    let hers = feed_row(&mut rig, o, a);
+    assert_eq!(hers["can_file"], false, "{hers}");
+    let said = hers["file_blocked_text"].as_str().expect("a reason");
+    assert!(said.contains(&format!("contract #{c_a}")), "{said}");
+    // T answers for `a` and saw her taken, L has only the ground that she lay on.
+    let theirs = feed_row(&mut rig, t, a);
+    assert_eq!(theirs["can_contest"], true, "{theirs}");
+    let theirs = feed_row(&mut rig, l, a);
+    let ground = custody(&mut rig, entry, a).expect("in custody");
+    let holds = tacsim::surface::claim::evidence_of(&ground, l).is_some();
+    assert_eq!(theirs["can_contest"], holds, "{theirs}");
+    assert!(feed_row(&mut rig, stranger, a).is_null());
 
     // 4. `a`: procedure fails on the registry's own records (everyone told, the pin O's tug's,
     //    no box line to contradict the custody), right finds nothing that bound O, and T's
