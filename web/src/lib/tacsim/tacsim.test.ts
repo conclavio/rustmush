@@ -14,6 +14,8 @@ import Game from "../../components/Game.svelte";
 import QuarryScreen from "../../components/QuarryScreen.svelte";
 import RoomBand from "../../components/RoomBand.svelte";
 import SheetPanel from "../../components/SheetPanel.svelte";
+// The deck fetches its windows when one first opens: here they are loaded with the file.
+import "../../components/TacsimPortModals.svelte";
 import TacsimSceneDeck from "../../components/TacsimSceneDeck.svelte";
 import { GameApp } from "../game.svelte";
 import type { Envelope, OutputEvent, RoomView } from "../proto";
@@ -2570,7 +2572,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       isNpc: true,
     });
     render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const questBtn = screen.getByRole("button", { name: /\[\?\] Open Quest Dialog/i });
     await fireEvent.click(questBtn);
@@ -2654,7 +2656,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.selectedQtyPreset = 25;
     app.tacsim.activeModal = "trade";
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     // 1. Trade banner + 1-click Set Quest Qty (5)
     expect(screen.getByRole("status", { name: /active quest trade guidance/i }).textContent).toContain("METALS");
@@ -4570,7 +4572,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       bio: "Occator Water & Propellant desk.",
       isNpc: true,
     });
-    await tick();
+    await vi.dynamicImportSettled();
     const directBuyBtn = screen.getByRole("button", { name: /Buy 70 reaction mass \(2800\.00cr\)/i });
     expect(screen.getByRole("button", { name: /Open Shop \(Buy & Sell\)/i })).toBeTruthy();
     await fireEvent.click(directBuyBtn);
@@ -4711,7 +4713,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       bio: "Kasei Metals receiving clerk.",
       isNpc: true,
     });
-    await tick();
+    await vi.dynamicImportSettled();
     const sellBtn = screen.getByRole("button", { name: /Sell 60 Metal Concentrate \(\+16800\.00cr\)/i });
     await fireEvent.click(sellBtn);
     await tick();
@@ -4929,7 +4931,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
     const charterBtn = screen.getByRole("button", { name: /Charter Dray Ship \(Enroll Co-op\)/i });
     await fireEvent.click(charterBtn);
     await tick();
@@ -5010,7 +5012,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       isNpc: true,
     });
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
     const topUpBtn = screen.getByRole("button", { name: /Top Up \+50 Reaction Mass \(2000\.00cr\)/i });
     await fireEvent.click(topUpBtn);
     await tick();
@@ -5189,7 +5191,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       bio: "Occator Water & Propellant desk.",
       isNpc: true,
     });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const buyLic = screen.getByRole("button", { name: /Buy Mining License \(\+license\/buy go\)/i });
     const leaseRig = screen.getByRole("button", { name: /Lease Surface Rig \(\+tv\/lease go\)/i });
@@ -5446,7 +5448,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const sent: string[] = [];
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
     app.tacsim.openModal("trade");
-    await tick();
+    await vi.dynamicImportSettled();
 
     // 2. Port Asks column shows corridor margin badge + live Fits hint
     expect(document.body.textContent).toContain("→ Stickney (~280cr bid, +80cr/t ref)");
@@ -5716,7 +5718,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.selectedDestination = "stickney";
     app.tacsim.openModal("sailing");
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     // Destination card displays live sky.chart real-time ETA, burn, stores, and LOW FUEL state
     expect(document.body.textContent).toContain("~4h 08m real · empty hull 50t · 5d · LOW FUEL");
@@ -5903,7 +5905,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.selectedDestination = "stickney";
     app.tacsim.openModal("trade");
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const profitBanner = screen.getByRole("status", { name: "profitable corridor cargo loader" });
     expect(profitBanner.textContent).toContain("[BULLETIN TRADE]");
@@ -6138,7 +6140,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const emitted: string[] = [];
     app.tacsim.openModal("trade");
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (cmd: string) => emitted.push(cmd) } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const sellBanner = screen.getByRole("status", { name: "sell cargo payday" });
     expect(sellBanner.textContent).toContain("[SELL CARGO]");
@@ -6306,7 +6308,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const emitted: string[] = [];
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (cmd: string) => emitted.push(cmd) } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
     expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~9900cr at Stickney Yards");
@@ -6533,7 +6535,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.openModal("trade");
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const banner = screen.getByRole("status", { name: "route supply top-up" });
     expect(banner.textContent).toContain("[ROUTE TOP-UP]");
@@ -6826,7 +6828,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     const rosalindBefore = socket.sent.length;
     const rosalindBtn = screen.getByRole("button", { name: /Top Up \+40 Reaction Mass · Route-Ready \(1600\.00cr\)/i });
@@ -7158,7 +7160,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.openModal("trade");
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     // 1. Top-bar hull pill shows live Fuel / Stores / Hold while ashore in station
     const hullPill = screen.getByLabelText("ship vitals summary");
@@ -7346,7 +7348,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.openModal("sailing");
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     // 1. Clear & Undock button warns "Low Fuel — Clear & Undock" with warn-undock class
     const warnUndockBtn = screen.getByRole("button", { name: /Low Fuel — Clear & Undock \(\+ship\/undock stickney\)/i });
@@ -7877,7 +7879,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.activeModal = "rig";
     const cmds: string[] = [];
     const modals = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
-    await tick();
+    await vi.dynamicImportSettled();
 
     // 2. Docked sandbox prospector with empty tank/stores -> amber Check Supplies + Step Ashore CTA
     const cardLow = screen.getByLabelText("vehicle bay ship vitals and ore status");
