@@ -1,0 +1,464 @@
+// @vitest-environment jsdom
+// The request layer of the port feeds (doc 53 unit CL.20a) against a recorded server. Every window
+// that moves onto a feed gets a test here: open it, and expect no command from it.
+import { render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import PortWindow from "../fixtures/PortWindow.svelte";
+import { LATENCY_MS, RecordedServer, sample } from "../fixtures/recordedServer";
+import { ANSWER_MS, GATHER_MS, gateButton, type SectionView } from "./portFeeds.svelte";
+
+const ANSWERED_MS = GATHER_MS + LATENCY_MS;
+
+let server: RecordedServer;
+beforeEach(() => {
+  vi.useFakeTimers();
+  server = new RecordedServer();
+  vi.advanceTimersByTime(ANSWERED_MS);
+});
+afterEach(() => vi.useRealTimers());
+
+const feeds = () => server.app.portFeeds;
+const view = (feed: string, section: string, params = {}) => feeds().view(feed, section, params);
+
+/** The section as data, or a failed test. */
+function data(feed: string, section: string, params = {}): SectionView & { state: "data" } {
+  const got = view(feed, section, params);
+  if (got.state !== "data") throw new Error(`${feed} ${section} is ${JSON.stringify(got)}`);
+  return got;
+}
+
+describe("asking", () => {
+  it("asks once for each feed, for all the sections on the screen, and sends no command", () => {
+    feeds().show("port.fleet", ["hulls"]);
+    feeds().show("port.finance", ["credit"]);
+    vi.advanceTimersByTime(GATHER_MS - 1);
+    feeds().show("port.fleet", ["passengers"]);
+    expect(server.asked).toEqual([]);
+    expect(view("port.fleet", "hulls")).toEqual({ state: "loading" });
+
+    vi.advanceTimersByTime(1);
+    expect(server.asked).toEqual([
+      { feed: "port.fleet", params: { sections: ["hulls", "passengers"] } },
+      { feed: "port.finance", params: { sections: ["credit"] } },
+    ]);
+    vi.advanceTimersByTime(LATENCY_MS);
+    const fleet = sample("port_fleet.json");
+    expect(data("port.fleet", "hulls")).toMatchObject({ data: fleet["hulls"], old: false, trouble: null });
+    expect(data("port.fleet", "hulls").frame["now_utc"]).toBe(fleet["now_utc"]);
+    expect(server.commands).toEqual([]);
+  });
+
+  it("reads every section of every sample file", () => {
+    for (const [feed, frame] of Object.entries(server.frames)) {
+      const { sections } = frame["params"] as { sections: string[] };
+      feeds().show(feed, sections);
+      vi.advanceTimersByTime(ANSWERED_MS);
+      for (const section of sections) {
+        const sent = frame[section];
+        expect(view(feed, section), `${feed} ${section}`).toMatchObject(
+          sent === null ? { state: "not_here" } : { state: "data", data: sent },
+        );
+      }
+    }
+  });
+
+  it("keeps two windows filled that ask one feed for different sections, or in different ways", () => {
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    feeds().show("port.fleet", ["passengers"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(data("port.fleet", "hulls").old).toBe(false);
+    expect(data("port.fleet", "passengers").old).toBe(false);
+
+    const finished = { include_completed_passengers: true };
+    server.frames["port.fleet"] = {
+      ...sample("port_fleet_held.json"),
+      params: sample("port_fleet.json")["params"],
+    };
+    feeds().show("port.fleet", ["passengers"], finished);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(data("port.fleet", "passengers").data).toEqual(sample("port_fleet.json")["passengers"]);
+    expect(data("port.fleet", "passengers", finished).data).toEqual(
+      sample("port_fleet_held.json")["passengers"],
+    );
+  });
+
+  it("sends sections with other parameters in a request of their own", () => {
+    const finished = { include_completed_passengers: true };
+    feeds().show("port.fleet", ["hulls", "passengers"]);
+    feeds().show("port.fleet", ["passengers"], finished);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked.map(({ params }) => params)).toEqual([
+      { sections: ["hulls", "passengers"] },
+      { sections: ["passengers"], ...finished },
+    ]);
+  });
+
+  it("asks nothing by itself, and nothing for a window that closed", () => {
+    const close = feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    vi.advanceTimersByTime(3_600_000);
+    expect(server.asked).toHaveLength(1);
+
+    close();
+    feeds().refresh("port.fleet", ["hulls"]);
+    feeds().show("port.fleet", ["passengers"])();
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(1);
+    expect(data("port.fleet", "hulls").old).toBe(true);
+  });
+
+  it("asks after the player's own act, for that section alone, and shows the old one meanwhile", () => {
+    feeds().show("port.industry", ["orders", "recipes"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    feeds().refresh("port.industry", ["orders"]);
+    expect(data("port.industry", "orders").old).toBe(true);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked.at(-1)!.params).toEqual({ sections: ["orders"] });
+    expect(data("port.industry", "orders").old).toBe(false);
+  });
+});
+
+describe("no answer", () => {
+  it("gives up after 5 seconds, asks once more, and then says so", () => {
+    server.silent = true;
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(GATHER_MS + ANSWER_MS - 1);
+    expect(server.asked).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(server.asked).toHaveLength(2);
+    expect(server.asked[1]).toEqual(server.asked[0]);
+    expect(view("port.fleet", "hulls")).toEqual({ state: "loading" });
+    vi.advanceTimersByTime(ANSWER_MS);
+    expect(view("port.fleet", "hulls")).toEqual({ state: "no_answer" });
+    vi.advanceTimersByTime(3_600_000);
+    expect(server.asked).toHaveLength(2);
+
+    server.silent = false;
+    feeds().refresh("port.fleet", ["hulls"]);
+    expect(view("port.fleet", "hulls")).toEqual({ state: "loading" });
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(data("port.fleet", "hulls").trouble).toBeNull();
+  });
+
+  it("shows a refusal in the server's words, and keeps it out of the scrollback", () => {
+    const lines = server.app.scrollback.entries.length;
+    feeds().show("port.fleet", ["no_such_section"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    const refused = { state: "refused", text: "Invalid port fleet query." };
+    expect(view("port.fleet", "no_such_section")).toEqual(refused);
+    expect(server.app.scrollback.entries).toHaveLength(lines);
+  });
+
+  it("takes a refusal for the answer until the section changes", () => {
+    server.refusal = "Not now.";
+    server.change("port.fleet/hulls");
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    server.change("port.finance/credit");
+    vi.advanceTimersByTime(2 * ANSWER_MS);
+    expect(server.asked).toHaveLength(1);
+    server.change("port.fleet/hulls");
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
+  });
+
+  it("shows no refusal while a newer request is out", () => {
+    server.latencyMs = 2 * GATHER_MS;
+    server.refusal = "Not now.";
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(GATHER_MS);
+    server.refusal = null;
+    feeds().refresh("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(server.latencyMs);
+    expect(server.asked).toHaveLength(2);
+    expect(view("port.fleet", "hulls")).toEqual({ state: "loading" });
+    vi.advanceTimersByTime(GATHER_MS);
+    expect(data("port.fleet", "hulls").old).toBe(false);
+  });
+
+  it("does not ask a second time for a window that closed", () => {
+    server.silent = true;
+    const close = feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(GATHER_MS);
+    close();
+    vi.advanceTimersByTime(2 * ANSWER_MS);
+    expect(server.asked).toHaveLength(1);
+  });
+
+  it("keeps what it holds, marked, when the next answer is refused or lost", () => {
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    const { hulls } = sample("port_fleet.json");
+
+    server.refusal = "You're doing that too fast.";
+    feeds().refresh("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    const refused = { state: "refused", text: server.refusal };
+    expect(data("port.fleet", "hulls")).toMatchObject({ data: hulls, old: true, trouble: refused });
+
+    server.silent = true;
+    feeds().refresh("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(GATHER_MS + 2 * ANSWER_MS);
+    const lost = { state: "no_answer" };
+    expect(data("port.fleet", "hulls")).toMatchObject({ data: hulls, old: true, trouble: lost });
+  });
+
+  it("takes no answer to another question, no unknown version, and no section that was left out", () => {
+    const sent = vi.spyOn(server, "send").mockImplementation(() => {});
+    const answer = (frame: object) => {
+      const { id } = (JSON.parse(sent.mock.lastCall![0]) as { d: { id: number } }).d;
+      const event = { t: "panel", d: { feed: "port.fleet", kind: "keyframe", data: frame } };
+      server.deliver("reply", { id, event });
+    };
+    const show = (section: string) => {
+      feeds().show("port.fleet", [section]);
+      vi.advanceTimersByTime(GATHER_MS);
+    };
+    const fleet = sample("port_fleet.json");
+    const params = { sections: ["hulls"] };
+    show("hulls");
+    answer({ ...fleet, params: { ...params, hull_id: "#9" } });
+    expect(view("port.fleet", "hulls")).toEqual({ state: "loading" });
+    vi.advanceTimersByTime(ANSWER_MS);
+    answer({ ...fleet, params, schema: { id: "port.finance", version: 1 } });
+    vi.advanceTimersByTime(ANSWER_MS);
+    expect(view("port.fleet", "hulls")).toEqual({ state: "no_answer" });
+    show("hulls");
+    answer({ ...fleet, params });
+    expect(data("port.fleet", "hulls").data).toEqual(fleet["hulls"]);
+
+    show("passengers");
+    answer({ ...fleet, schema: { id: "port.fleet", version: 2 } });
+    expect(view("port.fleet", "passengers").state).toBe("refused");
+
+    show("crew_status");
+    const { crew_status: _, ...without } = fleet;
+    answer({ ...without, params: { sections: ["crew_status"] } });
+    expect(view("port.fleet", "crew_status")).toEqual({ state: "no_answer" });
+  });
+
+  it("says that nothing is here when the game is off", () => {
+    server.frames["port.fleet"] = {
+      schema: { id: "port.fleet", version: 1 },
+      enabled: false,
+      params: sample("port_fleet.json")["params"],
+    };
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(view("port.fleet", "hulls")).toEqual({ state: "not_here" });
+  });
+});
+
+describe("panel.changed", () => {
+  it.each([true, false])("asks for what is on the screen and marks the rest old (header %s)", (inHeader) => {
+    server.numbersInHeader = inHeader;
+    server.change();
+    const close = feeds().show("port.fleet", ["passengers"]);
+    feeds().show("port.fleet", ["hulls"]);
+    feeds().show("port.finance", ["credit"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    close();
+    server.asked.length = 0;
+
+    server.change("port.fleet/hulls", "port.fleet/passengers");
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toEqual([{ feed: "port.fleet", params: { sections: ["hulls"] } }]);
+    expect(data("port.fleet", "hulls").old).toBe(false);
+    expect(data("port.fleet", "passengers").old).toBe(true);
+
+    // The same numbers again, and one of a section that nobody has opened.
+    server.change("port.jobs/work");
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(1);
+  });
+
+  it("does not ask again on the hint for a change that the answer already had", () => {
+    server.numbersInHeader = true;
+    server.change();
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    server.revisions["port.fleet/hulls"] = 1;
+    feeds().refresh("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    server.change();
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
+  });
+
+  it("asks again when a change comes while an answer is on its way", () => {
+    server.change();
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(GATHER_MS);
+    server.change("port.fleet/hulls");
+    vi.advanceTimersByTime(LATENCY_MS);
+    expect(data("port.fleet", "hulls").old).toBe(true);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
+    expect(data("port.fleet", "hulls").old).toBe(false);
+  });
+
+  it("does not ask twice for one change when a frame comes for something else", () => {
+    server.change("port.fleet/hulls");
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(GATHER_MS);
+    server.change("port.finance/credit");
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(1);
+  });
+
+  it("drops everything when the server counts anew, even where the numbers agree", () => {
+    server.change("port.fleet/hulls", "port.fleet/passengers");
+    const close = feeds().show("port.fleet", ["passengers"]);
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    close();
+    server.asked.length = 0;
+
+    server.startedUtc += 60;
+    server.change();
+    expect(view("port.fleet", "hulls")).toEqual({ state: "loading" });
+    expect(view("port.fleet", "passengers")).toEqual({ state: "loading" });
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toEqual([{ feed: "port.fleet", params: { sections: ["hulls"] } }]);
+    expect(data("port.fleet", "hulls").old).toBe(false);
+  });
+});
+
+describe("a new connection", () => {
+  it("takes what it holds for old after a login, and asks for what is on the screen", () => {
+    server.change("port.fleet/hulls");
+    const close = feeds().show("port.fleet", ["passengers"]);
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    close();
+    server.asked.length = 0;
+    server.login("#7");
+    expect(data("port.fleet", "hulls").old).toBe(true);
+    expect(data("port.fleet", "passengers").old).toBe(true);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toEqual([{ feed: "port.fleet", params: { sections: ["hulls"] } }]);
+    // The first count of a connection is a start: nothing has changed since the answer.
+    server.startedUtc += 60;
+    server.revisions = {};
+    server.change();
+    expect(data("port.fleet", "hulls").old).toBe(false);
+  });
+
+  it("shows another character nothing of the last one's, not even an answer on its way", () => {
+    const close = feeds().show("port.finance", ["credit"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    feeds().refresh("port.finance", ["credit"]);
+    vi.advanceTimersByTime(GATHER_MS);
+    close();
+    const character = { id: "#8", name: "Ben", kind: "player" };
+    server.deliver("session_info", { character, account: "ann", connections: 1 });
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(view("port.finance", "credit")).toEqual({ state: "loading" });
+
+    feeds().show("port.finance", ["credit"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(data("port.finance", "credit").old).toBe(false);
+  });
+
+  it("drops everything at once when the player picks a character", () => {
+    localStorage.setItem("rustmush.token", "token");
+    server = new RecordedServer();
+    localStorage.clear();
+    feeds().show("port.finance", ["credit"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(data("port.finance", "credit").old).toBe(false);
+    server.app.enterGame(8);
+    expect(view("port.finance", "credit")).toEqual({ state: "loading" });
+  });
+});
+
+describe("a window", () => {
+  const open = (sections: string[]) =>
+    render(PortWindow, { props: { app: server.app, feed: "port.fleet", sections } });
+  const pass = async (ms: number) => {
+    await tick();
+    vi.advanceTimersByTime(ms);
+    await tick();
+  };
+  const read = (section: string) => screen.getByRole("region", { name: section });
+  const list = (section: string) => read(section).querySelector("output")?.textContent ?? null;
+
+  it("stays filled beside another one of the same feed, and stops asking when it closes", async () => {
+    const fleet = sample("port_fleet.json");
+    const one = open(["hulls"]);
+    expect(read("hulls").textContent).toContain("Loading");
+    await pass(ANSWERED_MS);
+    open(["passengers"]);
+    await pass(ANSWERED_MS);
+    server.change("port.fleet/hulls");
+    await pass(ANSWERED_MS);
+    expect(list("hulls")).toBe(JSON.stringify(fleet["hulls"]));
+    expect(list("passengers")).toBe(JSON.stringify(fleet["passengers"]));
+    expect(read("hulls").querySelector("time")!.textContent).toBe(String(fleet["now_utc"]));
+    const asked = [["hulls"], ["passengers"], ["hulls"]].map((sections) => ({ sections }));
+    expect(server.asked.map(({ params }) => params)).toEqual(asked);
+
+    one.unmount();
+    server.change("port.fleet/hulls");
+    await pass(ANSWERED_MS);
+    expect(server.asked).toHaveLength(3);
+    expect(server.commands).toEqual([]);
+  });
+
+  it("says that nobody answered, and shows no empty list", async () => {
+    server.silent = true;
+    open(["passengers"]);
+    await pass(GATHER_MS + 2 * ANSWER_MS);
+    expect(read("passengers").textContent).toContain("No answer from the game.");
+    expect(list("passengers")).toBeNull();
+
+    server.silent = false;
+    screen.getByRole("button", { name: "Ask again" }).click();
+    await pass(ANSWERED_MS);
+    expect(list("passengers")).not.toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows a refusal, and keeps the list that it has beside it", async () => {
+    server.refusal = "You're doing that too fast.";
+    open(["hulls", "crew_status"]);
+    await pass(ANSWERED_MS);
+    expect(read("hulls").textContent).toContain(server.refusal);
+    expect(list("hulls")).toBeNull();
+
+    server.refusal = null;
+    server.app.portFeeds.refresh("port.fleet", ["hulls", "crew_status"]);
+    await pass(ANSWERED_MS);
+    // This captain is on nobody's crew: the server sends null.
+    expect(read("crew_status").textContent).toContain("nothing here for you");
+    const filled = list("hulls");
+    expect(filled).not.toBeNull();
+
+    server.refusal = "You're doing that too fast.";
+    server.change("port.fleet/hulls");
+    await pass(ANSWERED_MS);
+    expect(list("hulls")).toBe(filled);
+    expect(read("hulls").textContent).toContain("This may be out of date. You're doing that too fast.");
+  });
+});
+
+describe("a button from its gate", () => {
+  it("is off with the server's reason, gone when it is not for the player, and never on by a guess", () => {
+    const { rows } = sample("port_industry.json")["orders"] as { rows: Record<string, unknown>[] };
+    const order = rows[0]!;
+    expect(gateButton(order, "can_cancel")).toEqual({ offered: true, disabled: false, reason: null });
+    expect(gateButton(order, "can_collect")).toEqual({
+      offered: true,
+      disabled: true,
+      reason: order["collect_blocked_text"],
+    });
+    const { works } = sample("port_industry.json")["facilities"] as { works: Record<string, unknown> };
+    expect(gateButton(works, "may_order_for_operator").offered).toBe(false);
+    const unknown = gateButton({}, "can_cancel");
+    expect(unknown.disabled).toBe(true);
+    expect(unknown.reason).toMatch(/did not say/);
+  });
+});

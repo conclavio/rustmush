@@ -1,0 +1,325 @@
+// The request layer of the port feeds (doc 53 unit CL.20a): it asks for the sections that a window
+// shows and keeps the answers. The server's rules are in `docs/interface/08-panel-feeds.md`.
+//
+// A window says what it shows, reads it, and never sends the request itself:
+//
+//   $effect(() => app.portFeeds.show("port.fleet", ["hulls"]));
+//   const hulls = $derived(app.portFeeds.view("port.fleet", "hulls"));
+//
+// The store asks when a window opens, when `panel.changed` says that a section on the screen has
+// changed, after a new login, and when `refresh` is called. No timer asks.
+
+import { untrack } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
+
+import type { OutputEvent } from "../proto";
+import { plainText } from "../render";
+
+export const PANEL_CHANGED_FEED = "panel.changed";
+
+/** The one version of these feeds that this client reads. */
+const VERSION = 1;
+/** How long the store collects sections before it asks (provisional). */
+export const GATHER_MS = 250;
+/** How long it waits for an answer. */
+export const ANSWER_MS = 5_000;
+
+type Json = Record<string, unknown>;
+
+/** The parameters of a feed besides `sections`. */
+export type FeedParams = Readonly<Record<string, string | number | boolean>>;
+
+/** Why there is no answer to show. */
+export type Trouble =
+  | { readonly state: "no_answer" }
+  | { readonly state: "refused"; readonly text: string };
+
+/** What a window knows about one section. */
+export type SectionView =
+  | { readonly state: "loading" }
+  | Trouble
+  /** The server sent `null`: it does not apply to this player, or the game is switched off. */
+  | { readonly state: "not_here" }
+  | {
+      readonly state: "data";
+      readonly data: unknown;
+      /** The whole answer, for its header: `now_utc`, `port` and what else the feed adds. */
+      readonly frame: Json;
+      /** It may have changed since. */
+      readonly old: boolean;
+      /** Why the last try to renew it failed. */
+      readonly trouble: Trouble | null;
+    };
+
+const LOADING: SectionView = { state: "loading" };
+const NOT_HERE: SectionView = { state: "not_here" };
+const NO_ANSWER: Trouble = { state: "no_answer" };
+
+/** One section with one set of parameters, and who shows it. */
+interface Slot {
+  readonly key: string;
+  readonly feed: string;
+  readonly section: string;
+  readonly params: FeedParams;
+  /** How many windows show it. */
+  shown: number;
+  /** It goes into the next request. */
+  due: boolean;
+  /** The newest request for it that is still open. */
+  ask: Ask | null;
+  /** The section's number in `panel.changed` when the answer was made. */
+  revision: number;
+}
+
+/** One request. It keeps its number when it is sent a second time. */
+interface Ask {
+  readonly id: number;
+  readonly feed: string;
+  readonly params: Json;
+  readonly slots: readonly Slot[];
+  /** The numbers of `panel.changed` when it was sent: the answer is at least as new. */
+  readonly revisions: Json;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+export class PortFeedStore {
+  #views = new SvelteMap<string, SectionView>();
+  #slots = new Map<string, Slot>();
+  #asks = new Map<number, Ask>();
+  #nextAsk = 1;
+  #gather: ReturnType<typeof setTimeout> | null = null;
+  /** The last `panel.changed`, and null before the first one of a connection. */
+  #startedUtc: number | null = null;
+  #revisions: Json = {};
+
+  /** `send` puts one request on the wire. Its answer comes back to `answer` with the same `ask`. */
+  constructor(private send: (ask: number, feed: string, params: Json) => void) {}
+
+  /** A window shows these sections until it calls what this returns. */
+  show(feed: string, sections: readonly string[], params: FeedParams = {}): () => void {
+    return untrack(() => {
+      const slots = sections.map((section) => this.#slot(feed, section, params));
+      for (const slot of slots) {
+        slot.shown += 1;
+        this.#want(slot);
+      }
+      return () => {
+        for (const slot of slots) slot.shown -= 1;
+      };
+    });
+  }
+
+  view(feed: string, section: string, params: FeedParams = {}): SectionView {
+    return this.#views.get(slotKey(feed, section, params)) ?? LOADING;
+  }
+
+  /**
+   * Ask again, whatever the parameters: after the player's own act, once when a time on the screen
+   * has passed, and for a Refresh button.
+   */
+  refresh(feed: string, sections: readonly string[]): void {
+    for (const slot of this.#slots.values()) {
+      if (slot.feed === feed && sections.includes(slot.section)) this.#outdated(slot);
+    }
+  }
+
+  /** The answer to request `id`: a frame, or the server's line of refusal. */
+  answer(id: number, event: OutputEvent): void {
+    const ask = this.#asks.get(id);
+    if (!ask) return;
+    if (event.t === "sys") {
+      this.#fail(ask, { state: "refused", text: plainText(event.d) });
+      return;
+    }
+    const frame = event.t === "panel" ? asObj(event.d.data) : null;
+    const schema = asObj(frame?.["schema"]);
+    if (frame === null || schema?.["id"] !== ask.feed) return;
+    if (schema["version"] !== VERSION) {
+      const text = "This page is older than the game. Reload it to read this.";
+      this.#fail(ask, { state: "refused", text });
+      return;
+    }
+    const off = frame["enabled"] === false;
+    if (!off && paramsKey(asObj(frame["params"])) !== paramsKey(ask.params)) return;
+    this.#close(ask);
+    for (const slot of ask.slots) {
+      if (slot.ask === ask) slot.ask = null;
+      slot.revision = numberOf(asObj(frame["revisions"]) ?? ask.revisions, slot);
+      this.#views.set(slot.key, sectionView(frame, off, slot));
+    }
+  }
+
+  /** A `panel.changed` frame: ask again for what is on the screen, and mark the rest old. */
+  changed(raw: unknown): void {
+    const frame = asObj(raw);
+    const schema = asObj(frame?.["schema"]);
+    const started = frame?.["started_utc"];
+    const revisions = asObj(frame?.["revisions"]);
+    if (schema?.["id"] !== PANEL_CHANGED_FEED || schema["version"] !== VERSION) return;
+    if (typeof started !== "number" || revisions === null) return;
+    if (this.#startedUtc !== null && this.#startedUtc !== started) this.clear();
+    this.#startedUtc = started;
+    this.#revisions = revisions;
+    for (const slot of this.#slots.values()) {
+      const held = slot.ask ? numberOf(slot.ask.revisions, slot) : slot.revision;
+      if (numberOf(revisions, slot) !== held) this.#outdated(slot);
+    }
+  }
+
+  /** A new login. The requests of the last one are never answered, and what is held may be old. */
+  connected(): void {
+    for (const ask of this.#asks.values()) this.#close(ask);
+    this.#startedUtc = null;
+    this.#revisions = {};
+    for (const slot of this.#slots.values()) this.#outdated(slot);
+  }
+
+  /** Another character, or a server that counts anew: nothing that is held is good. */
+  clear(): void {
+    this.#views.clear();
+    this.connected();
+  }
+
+  #slot(feed: string, section: string, params: FeedParams): Slot {
+    const key = slotKey(feed, section, params);
+    let slot = this.#slots.get(key);
+    if (!slot) {
+      slot = { key, feed, section, params, shown: 0, due: false, ask: null, revision: 0 };
+      this.#slots.set(key, slot);
+    }
+    return slot;
+  }
+
+  #outdated(slot: Slot): void {
+    const view = this.#views.get(slot.key);
+    if (view?.state === "data" && !view.old) this.#views.set(slot.key, { ...view, old: true });
+    this.#want(slot);
+  }
+
+  /**
+   * Put it into the next request, if a window shows it then. What is held stays on the screen until
+   * the answer comes.
+   */
+  #want(slot: Slot): void {
+    slot.due = true;
+    const state = this.#views.get(slot.key)?.state;
+    if (state !== "data" && state !== "not_here") this.#views.set(slot.key, LOADING);
+    this.#gather ??= setTimeout(() => this.#askForAllDue(), GATHER_MS);
+  }
+
+  /**
+   * One request for each feed. Sections with other parameters go in one of their own, because a
+   * parameter can change what another window reads.
+   */
+  #askForAllDue(): void {
+    this.#gather = null;
+    const requests = new Map<string, Slot[]>();
+    for (const slot of this.#slots.values()) {
+      if (!slot.due) continue;
+      slot.due = false;
+      if (slot.shown === 0) continue;
+      const key = slotKey(slot.feed, "", slot.params);
+      requests.set(key, [...(requests.get(key) ?? []), slot]);
+    }
+    for (const slots of requests.values()) {
+      const { feed, params } = slots[0]!;
+      const ask: Ask = {
+        id: this.#nextAsk++,
+        feed,
+        params: { ...params, sections: slots.map((slot) => slot.section) },
+        slots,
+        revisions: this.#revisions,
+        timer: null,
+      };
+      for (const slot of slots) slot.ask = ask;
+      this.#asks.set(ask.id, ask);
+      this.#transmit(ask, true);
+    }
+  }
+
+  /** Send it, and once more when nobody answers. */
+  #transmit(ask: Ask, again: boolean): void {
+    this.send(ask.id, ask.feed, ask.params);
+    ask.timer = setTimeout(() => {
+      const wanted = ask.slots.some((slot) => slot.ask === ask && slot.shown > 0);
+      if (again && wanted) this.#transmit(ask, false);
+      else this.#fail(ask, NO_ANSWER);
+    }, ANSWER_MS);
+  }
+
+  /** There is no answer. A section with a newer request waits for that one. */
+  #fail(ask: Ask, trouble: Trouble): void {
+    this.#close(ask);
+    for (const slot of ask.slots) {
+      if (slot.ask !== ask) continue;
+      slot.ask = null;
+      // A refusal is the answer until the section changes. A lost answer is none.
+      if (trouble.state === "refused") slot.revision = numberOf(ask.revisions, slot);
+      const view = this.#views.get(slot.key);
+      this.#views.set(slot.key, view?.state === "data" ? { ...view, old: true, trouble } : trouble);
+    }
+  }
+
+  #close(ask: Ask): void {
+    if (ask.timer !== null) clearTimeout(ask.timer);
+    this.#asks.delete(ask.id);
+  }
+}
+
+function sectionView(frame: Json, off: boolean, slot: Slot): SectionView {
+  const data = frame[slot.section];
+  if (off || data === null) return NOT_HERE;
+  // An answer without a section that was asked for does not say that it is empty.
+  if (data === undefined) return NO_ANSWER;
+  // With a newer request out, this answer may already be old.
+  return { state: "data", data, frame, old: slot.due || slot.ask !== null, trouble: null };
+}
+
+/**
+ * The section's number. One that is not there has not changed, and its number is 0. The header of an
+ * answer may leave out the feed's name.
+ */
+function numberOf(revisions: Json, slot: Slot): number {
+  const told = revisions[`${slot.feed}/${slot.section}`] ?? revisions[slot.section];
+  return typeof told === "number" ? told : 0;
+}
+
+function slotKey(feed: string, section: string, params: FeedParams): string {
+  return `${feed}/${section} ${paramsKey(params)}`;
+}
+
+function paramsKey(params: Json | null): string {
+  return JSON.stringify(Object.entries(params ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+function asObj(value: unknown): Json | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Json)
+    : null;
+}
+
+/** How a button that acts is drawn. */
+export interface GateButton {
+  /** Whether to draw it. The act is not for this player when the server sent `null`. */
+  readonly offered: boolean;
+  readonly disabled: boolean;
+  /** The server's reason, in the words of the command. */
+  readonly reason: string | null;
+}
+
+/**
+ * **A button is drawn from its gate** (Q-53-1): `can_cancel` of a row, with its reason in
+ * `cancel_blocked_text`. A gate that is not there is unknown, and that is neither yes nor no.
+ */
+export function gateButton(row: Json, gate: `can_${string}` | `may_${string}`): GateButton {
+  const allowed = row[gate];
+  if (allowed === undefined) {
+    return { offered: true, disabled: true, reason: "The server did not say whether you can." };
+  }
+  const reason = row[`${gate.slice(4)}_blocked_text`];
+  return {
+    offered: allowed !== null,
+    disabled: allowed !== true,
+    reason: allowed === false && typeof reason === "string" ? reason : null,
+  };
+}
