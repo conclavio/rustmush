@@ -430,7 +430,8 @@ fn project_envelope_for_actor(
             EnvelopeState::Delivered => ("incoming", "delivered", Some(env.advanced().at), false),
             // The stored time is when the acknowledgement reached the sender,
             // which is as far away as the order was. `+orders` prints no time.
-            // The recipient is under the order until a newer one replaces it (B-516).
+            // The recipient is under the order until a newer one replaces it or it reaches
+            // `ENVELOPE_TTL_SECS`, when the delivery pass takes it out of the book (B-516).
             EnvelopeState::Acknowledged => ("incoming", "acknowledged", None, !stands),
             // An order is replaced where it was delivered, so its recipient was there.
             EnvelopeState::Superseded => ("incoming", "superseded", Some(env.advanced().at), true),

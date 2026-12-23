@@ -142,10 +142,14 @@ These rules are for `port.operations`.
   null for the others, because `+salvage` does not print them.
 - **`in_space`** is true for a hull under tow that is not at a port yet. Its `site` is null then, and
   once it is docked `site` is the key of that port, which need not be a place that can be mined.
-- **A claim becomes the custodian's title** unless it is defeated before its contest window ends.
-  `claim_window_ends_utc` is that moment in real time, so count down against `now_utc`. It is null while
-  `claim_window_paused` is true, when nobody knows it. With a `claim_status` of `"filed"`, no end and no
-  pause, the window has closed. `claim_contest_count` is how many have contested the claim.
+- **`claim_window_ends_utc`** is when the contest window of the claim ends, in real time, so count down
+  against `now_utc`. It is null while `claim_window_paused` is true, when nobody knows it. With a
+  `claim_status` of `"filed"`, no end and no pause, the window has closed. `claim_contest_count` is how
+  many have contested the claim.
+- **The end of the window alone passes no title.** A claim that no contest has defeated is settled after
+  it, but not while `in_space` is true: a port must have her first, and letting her go before that
+  withdraws the claim. It also waits while an organization's hull is leased or chartered, and while a
+  field is open at the site. The custodian has the title when the row is gone and she is listed as theirs.
 
 ## Relays, orders and holds
 
@@ -162,9 +166,11 @@ These rules are for `port.network`.
   null when they speak for themselves. When `valid` is false they have lost the right to. Everything they
   send is then refused, with the line in `blocked_text`, until they choose again.
 - **`player_text`** of an order is what it says. The one who sent it and the one who got it both read it.
-- **`standing`** of an order: whether the reader is under it. An order stands from its arrival until a
-  newer one from the same sender replaces it, also when its `state` is `"acknowledged"`. A report never
-  stands. It is null for an order that the reader sent, because nothing tells them what became of it.
+- **`standing`** of an order: whether the reader is under it. An order stands from its arrival, also when
+  its `state` is `"acknowledged"`, until a newer one from the same sender replaces it or until 30 IC days
+  after `issued_ic`. At that limit it ends and its row is gone, also with `include_terminal_envelopes`. A
+  report never stands. `standing` is null for an order that the reader sent, because nothing tells them
+  what became of it.
 - **`contact`** of a report is the contact it hands over.
 - **A covert hold** of a region is in `control` for the officers of the faction that holds it, and for
   staff. To everybody else the region looks as if there were no such hold.
