@@ -6836,7 +6836,7 @@ namespace TacSim.UI
             string drySuffix = isDryDv ? " | 0 dV" : string.Empty;
             bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
             // PROGRADE and RETRO work in free flight only. INTERCEPT and MATCH follow the frame's own gates, and in
-            // a bubble the label gives the server's reason for both.
+            // a bubble the label gives the server's reason against INTERCEPT.
             string flightMode = sp != null ? sp.FlightMode : string.Empty;
             string noGuidance = flightMode == "bubble" ? MushProtocol.EscapeUnityRichText(sp.InterceptBlockedText)
                 : flightMode == "cluster" ? "NO GUIDANCE AT CLUSTER"
@@ -6855,7 +6855,7 @@ namespace TacSim.UI
             bool helmMotionBlocked = isWrecked || isDocking || isDocked || !seatCanMove;
             bool canGuide = !helmMotionBlocked && !isDryDv && flightMode == "free_flight";
 
-            if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && pct > 0;
+            if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && (pct > 0 || (sp != null && sp.CanCutThrust));
             if (_helmThrust35Btn != null) _helmThrust35Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmThrust70Btn != null) _helmThrust70Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmThrust100Btn != null) _helmThrust100Btn.interactable = !helmMotionBlocked && !isDryDv;

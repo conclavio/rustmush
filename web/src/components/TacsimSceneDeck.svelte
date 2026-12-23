@@ -1554,6 +1554,12 @@
   let minimapRadarZoomIdx = $state<number>(1);
   const inActiveSpaceBubble = $derived(app.tacsim.spaceFlightMode === "bubble");
   const inDecoupledFreeFlight = $derived(app.tacsim.spaceFlightMode === "free_flight");
+  /** `+helm/thrust 0` has nothing to end: the drive rests and no order steers her against her lock. */
+  const spaceCutIdle = $derived(
+    app.tacsim.spaceFire.thrustPermille !== null &&
+      app.tacsim.spaceFire.thrustPermille <= 0 &&
+      !app.tacsim.spaceLockGuided,
+  );
   function maneuverCmd(maneuver: SpaceManeuver): string {
     return buildSpaceManeuverCommand(maneuver, inDecoupledFreeFlight, app.picture?.spaceHolotankData);
   }
@@ -3444,8 +3450,7 @@
                     class:active={!spaceHullWrecked && app.tacsim.spaceFire.thrustPermille === 0}
                     disabled={spaceHullWrecked ||
                       !spaceCanMove ||
-                      (app.tacsim.spaceFire.thrustPermille !== null &&
-                        app.tacsim.spaceFire.thrustPermille <= 0)}
+                      spaceCutIdle}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
                       : !spaceCanMove
@@ -3784,19 +3789,18 @@
                     class:warn={!spaceHullWrecked && !dockingActive && spaceBurnEndurance.low}
                     aria-label="ship burn endurance">{spaceBurnEndurance.label}</span
                   >
-                  {@const burnCutIdle =
-                    app.tacsim.spaceFire.thrustPermille !== null &&
-                    app.tacsim.spaceFire.thrustPermille <= 0}
+                {/if}
+                {#if spaceBurnEndurance || app.tacsim.spaceLockGuided}
                   <button
                     type="button"
                     class="qbtn"
                     aria-label="cut burn thrust to zero"
-                    disabled={spaceHullWrecked || burnCutIdle || !spaceCanMove}
+                    disabled={spaceHullWrecked || spaceCutIdle || !spaceCanMove}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
                       : !spaceCanMove
                         ? "Requires Command or Helm bridge station"
-                        : burnCutIdle
+                        : spaceCutIdle
                           ? "Throttle already at 0%"
                           : "+helm/thrust 0"}
                     onclick={() => {
@@ -3969,9 +3973,7 @@
                     <span>{alert.detail}</span>
                     {#if alert.actionLabel && alert.actionCommand}
                       {@const alertCutIdle =
-                        alert.actionCommand === "+helm/thrust 0" &&
-                        app.tacsim.spaceFire.thrustPermille !== null &&
-                        app.tacsim.spaceFire.thrustPermille <= 0}
+                        alert.actionCommand === "+helm/thrust 0" && spaceCutIdle}
                       {@const alertDockBlocked =
                         dockingActive &&
                         alert.actionCommand.startsWith("+helm/") &&
@@ -4045,9 +4047,7 @@
                     spaceFireSolution.actionCommand.startsWith("+helm/approach") ||
                     spaceFireSolution.actionCommand.startsWith("+helm/match")}
                   {@const solCutIdle =
-                    spaceFireSolution.actionCommand === "+helm/thrust 0" &&
-                    app.tacsim.spaceFire.thrustPermille !== null &&
-                    app.tacsim.spaceFire.thrustPermille <= 0}
+                    spaceFireSolution.actionCommand === "+helm/thrust 0" && spaceCutIdle}
                   {@const solSeatBlocked = !spaceSeatMaySend(
                     app.tacsim.spaceBridgeSeat,
                     spaceFireSolution.actionCommand,

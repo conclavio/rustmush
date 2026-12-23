@@ -706,6 +706,16 @@ namespace TacSim.Tests
 
             hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
             AssertGuidance(hud, false, string.Empty, againstTheLock: true);
+
+            // She coasts, and the order against her lock can still be ended with the thrust.
+            foreach (var (guidance, live) in new[] { ("intercept", true), ("match", true), ("manual", false) })
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(Frame(guidance).Replace(@"""hull_pct""", @"""thrust_permille"": 0, ""hull_pct""")));
+                hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual(live, hud.GetHelmOpsButtonInteractableForTests("0%"), guidance);
+                Assert.AreEqual(live, OverlayButton(hud.Overlays, "_spaceManeuverCutThrustBtn").interactable, guidance);
+            }
         }
 
         [Test]

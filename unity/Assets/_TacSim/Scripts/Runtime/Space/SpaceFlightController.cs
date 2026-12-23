@@ -276,6 +276,10 @@ namespace TacSim.Space
             ClampedContactId.Length > 0 && ClampedContactId == contactId && ActiveTowTargetId.Length == 0;
         /// <summary>The guidance mode, by the word `+helm/guidance` takes. Empty where no mode is taken.</summary>
         public string GuidanceMode { get; private set; } = string.Empty;
+        /// <summary>Whether `+helm/thrust 0` ends anything: a burn, or an order that steers her against her lock, also
+        /// while she coasts.</summary>
+        public bool CanCutThrust => ThrottlePermille > 0f
+            || (FlightMode == "bubble" && (GuidanceMode == "intercept" || GuidanceMode == "match"));
         /// <summary>Whether `+helm/guidance intercept` works for the player now, by the frame alone.</summary>
         public bool CanIntercept { get; private set; }
         /// <summary>The line with which the server would refuse it. Empty when it would not.</summary>

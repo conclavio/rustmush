@@ -282,6 +282,13 @@ impl SpaceBridge {
         self.mode == "bubble"
     }
 
+    /// Whether an order steers the ship against her lock. `+helm/thrust 0` ends it, also while she
+    /// coasts.
+    #[must_use]
+    pub fn lock_guided(&self) -> bool {
+        self.in_encounter() && matches!(self.guidance.as_deref(), Some("intercept" | "match"))
+    }
+
     /// Who the player is on the bridge and what the ship is doing, or `None` before a frame.
     #[must_use]
     pub fn text(&self) -> Option<String> {

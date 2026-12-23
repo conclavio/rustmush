@@ -7435,7 +7435,7 @@ impl TuiApp {
                     detail: emcon_cmd.clone(),
                     quest_action: Some(PaletteQuestAction::SubmitCommands(vec![emcon_cmd.clone()])),
                 });
-                if snap.thrust_permille > 0 {
+                if snap.thrust_permille > 0 || snap.bridge.lock_guided() {
                     consider("cut torch thrust 0", &|| PaletteEntry {
                         insert: "+helm/thrust 0".to_string(),
                         label: "[Space] Cut Torch Thrust".to_string(),
@@ -17540,6 +17540,29 @@ mod tests {
                 let order = format!("+helm/guidance {mode}");
                 assert_eq!(listed.contains(&order), open, "{listed:?}");
             }
+        }
+    }
+
+    /// CL.8b: while an order steers her against her lock, the palette lists the order that ends it,
+    /// also when she coasts.
+    #[test]
+    fn cl8b_the_palette_cuts_the_thrust_of_a_ship_under_guidance() {
+        for (mode, guidance, listed) in [
+            ("bubble", "match", true),
+            ("bubble", "manual", false),
+            ("free_flight", "match", false),
+        ] {
+            let mut app = app();
+            app.apply_event(&panel(
+                mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+                serde_json::json!({
+                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": mode, "contacts": [],
+                    "thrust_permille": 0, "bridge": { "seat": "helm", "guidance": guidance }
+                }),
+            ));
+            app.feed_input(b"\x0bcut torch");
+            let order = "+helm/thrust 0".to_owned();
+            assert_eq!(app.palette_entries().contains(&order), listed, "{mode}");
         }
     }
 

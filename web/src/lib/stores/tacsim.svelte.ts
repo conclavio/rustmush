@@ -756,6 +756,10 @@ export class TacsimPortStore {
   spaceGuidanceMode = $state<string | null>(null);
   /** Whether `+helm/guidance intercept` and `+helm/guidance match` work for the player now. */
   spaceGuidanceGates = $state<Record<SpaceLockGuidance, SpaceOrderGate>>(readGuidanceGates(null));
+  /** Whether an order steers the ship against her lock. `+helm/thrust 0` ends it, also while she coasts. */
+  get spaceLockGuided(): boolean {
+    return this.spaceFlightMode === "bubble" && ["intercept", "match"].includes(this.spaceGuidanceMode ?? "");
+  }
   /** The derelict on the tow line, as `#42`. */
   spaceTowTarget = $state<string | null>(null);
   /** The same derelict's id among the contacts, which is another word; null when none of them is hers. */

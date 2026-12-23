@@ -12178,13 +12178,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // A bubble, with a lock held. The two orders against the lock follow the frame's gates alone, and
     // so does the button of the advice beside the lock (Q-53-15).
-    const fight = (vx_kms: number, bridge: object): void =>
+    const fight = (vx_kms: number, bridge: object, more: object = {}): void =>
       feeds(
         [{ id: "raider", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0, vx_kms, vy_kms: 0, vz_kms: 0 }],
         {
           mode: "bubble",
           fire: { lock_id: "raider", lock: { id: "raider", label: "Raider", range_m: 14_000, facet: "front" }, mounts: [] },
           bridge: { seat: "helm", assigned: true, autopilot: null, ...bridge },
+          ...more,
         },
       );
     const advice = (): HTMLButtonElement =>
@@ -12206,6 +12207,19 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       for (const btn of guidance().slice(2)) await fireEvent.click(btn);
       expect(onCmd.mock.calls.splice(0)).toEqual([order, "intercept", "match"].map((mode) => [`+helm/guidance ${mode}`]));
     }
+
+    // While an order steers her against her lock, she can be told to cut the thrust, also as she coasts.
+    const vitals = { delta_v_mps: 500, thrust_permille: 0, picket: { hailed: true } };
+    const cuts = (): (boolean | undefined)[] =>
+      ["Heave To (0%)", "cut burn thrust to zero"].map(
+        (name) => (screen.queryByRole("button", { name }) as HTMLButtonElement | null)?.disabled,
+      );
+    fight(0.3, { guidance: "match", ...open }, vitals);
+    await tick();
+    expect(cuts()).toEqual([false, false]);
+    fight(0.3, { guidance: "manual", ...open }, vitals);
+    await tick();
+    expect(cuts()).toEqual([true, undefined]);
 
     // A passage to a port.
     feeds([], { mode: "passage" });

@@ -3483,7 +3483,7 @@ export class GameApp {
           keywords: `space emcon stealth radar ${nextEmcon}`,
         });
       }
-      if (canMoveSeat && sf.thrustPermille !== null && sf.thrustPermille > 0) {
+      if (canMoveSeat && ((sf.thrustPermille ?? 0) > 0 || this.tacsim.spaceLockGuided)) {
         combatItems.push({
           command: "+helm/thrust 0",
           label: "Cut Torch Thrust (0%)",
