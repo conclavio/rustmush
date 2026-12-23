@@ -172,12 +172,11 @@ describe("the desk that a reply feeds", () => {
     fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
     wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1", "+ship/mind", "+bay"],
     autonomyAndCaptives: ["+ship", "+ship/posture", "+ship/captives", "@station/handoff", "+tv"],
-    vendorCustody: ["+market/sell"],
     mindMarket: ["+minds", "+minds/mine", "@mind/publish"],
     stations: ["@station/show", "+stations"],
     journeyWorkshop: ["@journey", "@mind", "@mind/show 1"],
     contactsAndTraffic: ["+contacts", "+order/report", "@prop/envelopes"],
-    campaignForcesOps: ["@formation", "@force", "@op"],
+    campaignForcesOps: ["@op", "@op/full op1"],
     personalMarket: ["+market/mine", "+market/quote 1", "+market/orders"],
     inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
     marketDirectory: ["+market/show 1"],
@@ -209,6 +208,7 @@ describe("the desk that a reply feeds", () => {
       "+clocks", "+chronicle", "+chronicle/archive 0", "+recap", "+npc/lore Ilse=charter", "+hull/box #91 24", "+relay/receipts",
       "@corridor/show ceres_stickney", "@tacsim/time show", "@tacsim/pack list", "@mind/doctrine Line",
       "@facility/list", "@wo/list", "@deposit/list", "@license/show", "@recovery/status", "+market/vendors",
+      "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);
   });

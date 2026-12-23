@@ -124,10 +124,6 @@ import {
   FLEET_VAULT_HOLDS_RE,
   FLEET_VAULT_ROW_RE,
   FLEET_VAULT_SHOW_HEAD_RE,
-  FORMATION_CREATED_RE,
-  FORMATION_MUTATION_RE,
-  FORMATION_QUAL_ROW_RE,
-  FORMATION_SHOW_ROW_RE,
   HAUL_ROW_RE,
   INDUSTRY_QUOTE_RE,
   INV_CONT_RES_RE,
@@ -232,7 +228,6 @@ import {
   TREASURY_EMPTY_OR_NOTICE_RE,
   TREASURY_HOLD_ROW_RE,
   TREASURY_OBLIGATION_ROW_RE,
-  VENDOR_CUSTODY_OFFER_RE,
   WRECK_LEDGER_NOTICE_RE,
   WRECK_SITE_RE,
   WRECK_TRUNC_RE,
@@ -6931,8 +6926,7 @@ export function parseAutonomyAndCaptivesLines(
 
 // ---------------------------------------------------------------------------
 // Reading matter of the corridor (`@corridor/show|rules|domain <route>`, `@tacsim/time show`,
-// `@tacsim/pack list|show`): the dialog shows the reply as it came. And the sale of one object to a
-// vendor (`+market/sell <obj>=<vendor>`), whose offer waits for an accept.
+// `@tacsim/pack list|show`): the dialog shows the reply as it came.
 // ---------------------------------------------------------------------------
 
 export interface ShippedCorridorPreset {
@@ -6956,8 +6950,6 @@ export const SHIPPED_CORRIDOR_PRESETS: readonly ShippedCorridorPreset[] = [
 
 const CORRIDOR_ROUTE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}$/;
 const PACK_ID_REF_RE = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}$/;
-const CUSTODY_OBJ_NAME_RE = /^[A-Za-z0-9#][A-Za-z0-9_ .:#-]{0,47}$/;
-const VENDOR_NAME_RE = /^[A-Za-z0-9#][A-Za-z0-9_ .:#-]{0,47}$/;
 
 export function formatCorridorShowCommand(routeId: string): string | null {
   const clean = (routeId ?? "").trim();
@@ -6977,20 +6969,6 @@ export function formatCorridorDomainCommand(routeId: string): string | null {
   return `@corridor/domain ${clean}`;
 }
 
-/**
- * Direct physical asset custody sale (`+market/sell <obj>=<vendor>`).
- * Rejects bare digits on LHS so it never collides with numeric listing-id bid sales
- * (`+market/sell <listing>=<qty>`): objects passed as digits are prefixed with `#`.
- */
-export function formatVendorCustodySellCommand(objectRef: string, vendorRef: string): string | null {
-  const rawObj = (objectRef ?? "").trim();
-  const rawVendor = (vendorRef ?? "").trim();
-  if (!rawObj || !rawVendor || /[\r\n=]/.test(rawObj) || /[\r\n=]/.test(rawVendor)) return null;
-  if (!CUSTODY_OBJ_NAME_RE.test(rawObj) || !VENDOR_NAME_RE.test(rawVendor)) return null;
-  const objToken = /^\d+$/.test(rawObj) ? `#${rawObj}` : rawObj;
-  return `+market/sell ${objToken}=${rawVendor}`;
-}
-
 export function formatWorldTimeShowCommand(): string {
   return "@tacsim/time show";
 }
@@ -7008,21 +6986,6 @@ export function formatRulesPackShowCommand(
   const cur = (cursor ?? "").trim();
   if (cur && !PACK_ID_REF_RE.test(cur)) return null;
   return cur ? `@tacsim/pack show ${clean} ${cur}` : `@tacsim/pack show ${clean}`;
-}
-
-export interface ParsedVendorCustodyOffer {
-  contractId: string;
-  acceptCommand: string;
-  showCommand: string;
-}
-
-/** The last offer of a vendor for an object of the player's. */
-export function parseVendorCustodyLines(lines: readonly string[]): ParsedVendorCustodyOffer | null {
-  for (const line of [...lines].reverse()) {
-    const id = VENDOR_CUSTODY_OFFER_RE.exec(line.trim())?.[1];
-    if (id) return { contractId: id, acceptCommand: `@contract/accept #${id}`, showCommand: `@contract/show #${id}` };
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -8109,7 +8072,7 @@ export function parseContactsAndTrafficLines(lines: readonly string[]): ParsedCo
 }
 
 // ---------------------------------------------------------------------------
-// Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
+// Wave OP: Declared Operations (@op/*)
 // ---------------------------------------------------------------------------
 
 export type OperationTermField =
@@ -8149,17 +8112,6 @@ export const OPERATION_TERM_FIELDS: readonly OperationTermField[] = [
   "window",
 ];
 
-export interface ParsedFormationRow {
-  id: string;
-  kind: string;
-  scopeId: string;
-  memberCount: number;
-  parentId: string | null;
-  qualifications: Array<{ scope: string; status: string }>;
-  showCommand: string;
-  detachCommand: string | null;
-}
-
 export interface ParsedCampaignOperationRow {
   id: string;
   declaredBy: string | null;
@@ -8180,23 +8132,11 @@ export interface ParsedCampaignOperationRow {
 }
 
 export interface ParsedCampaignForcesAndOpsDesk {
-  formations: ParsedFormationRow[];
-  formationsEmpty: boolean;
   operations: ParsedCampaignOperationRow[];
   operationsEmpty: boolean;
-  latestCreatedFormationId: string | null;
   latestDeclaredOpId: string | null;
   latestNotice: string | null;
   hasData: boolean;
-}
-
-function normalizeFormationId(raw: string | number | null | undefined): string | null {
-  const s = String(raw ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/^fm/, "")
-    .replace(/^#/, "");
-  return /^[1-9]\d*$/.test(s) ? `fm${s}` : null;
 }
 
 function normalizeOperationId(raw: string | number | null | undefined): string | null {
@@ -8206,51 +8146,6 @@ function normalizeOperationId(raw: string | number | null | undefined): string |
     .replace(/^op/, "")
     .replace(/^#/, "");
   return /^[1-9]\d*$/.test(s) ? `op${s}` : null;
-}
-
-export function formatFormationListCommand(): string {
-  return "@formation/list";
-}
-
-export function formatFormationShowCommand(formationId: string | number): string | null {
-  const fm = normalizeFormationId(formationId);
-  return fm ? `@formation/show ${fm}` : null;
-}
-
-export function formatForceCreateCommand(
-  kind: string,
-  scopeId: string | number,
-): string | null {
-  const k = cleanSingleLineToken(kind, 48);
-  const sc = cleanPositiveIntStr(scopeId);
-  if (!k || !sc || /[=\s]/.test(k)) return null;
-  return `@force/create ${k}=${sc}`;
-}
-
-export function formatForceAttachCommand(
-  childFormationId: string | number,
-  parentFormationId: string | number,
-): string | null {
-  const child = normalizeFormationId(childFormationId);
-  const parent = normalizeFormationId(parentFormationId);
-  if (!child || !parent || child === parent) return null;
-  return `@force/attach ${child}=${parent}`;
-}
-
-export function formatForceDetachCommand(formationId: string | number): string | null {
-  const fm = normalizeFormationId(formationId);
-  return fm ? `@force/detach ${fm}` : null;
-}
-
-export function formatForceAssignCommand(
-  formationId: string | number,
-  unitId: string | number,
-  remove = false,
-): string | null {
-  const fm = normalizeFormationId(formationId);
-  const u = cleanPositiveIntStr(unitId);
-  if (!fm || !u) return null;
-  return remove ? `@force/assign ${fm}=-#${u}` : `@force/assign ${fm}=#${u}`;
 }
 
 export function formatOpListCommand(): string {
@@ -8292,16 +8187,12 @@ export function formatOpActivateCommand(opId: string | number): string | null {
 
 export function formatOpJoinCommand(
   opId: string | number,
-  unitOrFormation: string,
+  unitId: string,
 ): string | null {
   const op = normalizeOperationId(opId);
-  const raw = (unitOrFormation ?? "").trim();
-  if (!op || !raw) return null;
-  if (/^fm[1-9]\d*$/i.test(raw)) {
-    return `@op/join ${op}=${raw.toLowerCase()}`;
-  }
-  const u = cleanPositiveIntStr(raw);
-  return u ? `@op/join ${op}=#${u}` : null;
+  const u = cleanPositiveIntStr(unitId);
+  if (!op || !u) return null;
+  return `@op/join ${op}=#${u}`;
 }
 
 export function formatOpWithdrawCommand(
@@ -8322,27 +8213,15 @@ export function formatOpConcedeFailureCommand(opId: string | number): string | n
 export function parseCampaignForcesAndOpsLines(
   lines: readonly string[],
 ): ParsedCampaignForcesAndOpsDesk {
-  const fmMap = new Map<string, ParsedFormationRow>();
-  let formationsEmpty = false;
-  let activeFm: ParsedFormationRow | null = null;
   const opMap = new Map<string, ParsedCampaignOperationRow>();
   let operationsEmpty = false;
   let activeOp: ParsedCampaignOperationRow | null = null;
-  let latestCreatedFormationId: string | null = null;
   let latestDeclaredOpId: string | null = null;
   let latestNotice: string | null = null;
 
   for (const raw of lines) {
     const s = (raw ?? "").trim();
     if (!s) continue;
-
-    if (/^No formations exist\.$/i.test(s)) {
-      fmMap.clear();
-      formationsEmpty = true;
-      activeFm = null;
-      latestNotice = s;
-      continue;
-    }
 
     if (/^No operations are declared\.$/i.test(s)) {
       opMap.clear();
@@ -8352,55 +8231,9 @@ export function parseCampaignForcesAndOpsLines(
       continue;
     }
 
-    const mFm = s.match(FORMATION_SHOW_ROW_RE);
-    if (mFm) {
-      formationsEmpty = false;
-      activeOp = null;
-      const id = mFm[1]!.toLowerCase();
-      const parentRaw = mFm[5]?.toLowerCase() ?? null;
-      const parentId = parentRaw && parentRaw !== "none" ? parentRaw : null;
-      const existing = fmMap.get(id);
-      const row: ParsedFormationRow = {
-        id,
-        kind: mFm[2]!,
-        scopeId: mFm[3]!,
-        memberCount: Number.parseInt(mFm[4]!, 10) || 0,
-        parentId: mFm[5] !== undefined ? parentId : (existing?.parentId ?? null),
-        qualifications: mFm[5] !== undefined ? [] : (existing?.qualifications ?? []),
-        showCommand: `@formation/show ${id}`,
-        detachCommand:
-          (mFm[5] !== undefined ? parentId : existing?.parentId) ? `@force/detach ${id}` : null,
-      };
-      fmMap.set(id, row);
-      activeFm = row;
-      continue;
-    }
-
-    const mQual = s.match(FORMATION_QUAL_ROW_RE);
-    if (mQual && activeFm) {
-      activeFm.qualifications.push({
-        scope: mQual[1]!.toLowerCase(),
-        status: mQual[2]!.trim(),
-      });
-      continue;
-    }
-
-    const mFmCreate = s.match(FORMATION_CREATED_RE);
-    if (mFmCreate) {
-      latestCreatedFormationId = mFmCreate[1]!.toLowerCase();
-      latestNotice = s;
-      continue;
-    }
-
-    if (FORMATION_MUTATION_RE.test(s)) {
-      latestNotice = s;
-      continue;
-    }
-
     const mOpHead = s.match(OP_HEAD_ROW_RE);
     if (mOpHead) {
       operationsEmpty = false;
-      activeFm = null;
       const id = mOpHead[1]!.toLowerCase();
       const existing = opMap.get(id);
       const row: ParsedCampaignOperationRow = {
@@ -8494,23 +8327,16 @@ export function parseCampaignForcesAndOpsLines(
     }
   }
 
-  const formations = [...fmMap.values()];
   const operations = [...opMap.values()];
   const hasData =
-    formations.length > 0 ||
-    formationsEmpty ||
     operations.length > 0 ||
     operationsEmpty ||
-    latestCreatedFormationId !== null ||
     latestDeclaredOpId !== null ||
     latestNotice !== null;
 
   return {
-    formations,
-    formationsEmpty,
     operations,
     operationsEmpty,
-    latestCreatedFormationId,
     latestDeclaredOpId,
     latestNotice,
     hasData,
