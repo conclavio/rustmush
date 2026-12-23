@@ -1,9 +1,9 @@
 //! **The port's typed families** (doc 18 cut IC5; §4.2 "the ticket", §4.3
 //! "Finite seeded stock", §4.8 "the seams", D-18-11, D-18-33, D-18-46).
 //!
-//! Nine production families, all registered unconditionally (a family is a fact
-//! about the composition, and hydrating a later cut's records must never depend
-//! on a flag):
+//! Every family is registered unconditionally (a family is a fact about the
+//! composition, and hydrating a later cut's records must never depend on a flag).
+//! The first of them, and [`PortFamilies`] names them all:
 //!
 //! - **`tacsim.port_stock`** — one [`StockReceipt`] per stock mint, keyed by its
 //!   [`StockIssueId`] (§4.3: *the durable replay guard of one mint; idempotency
@@ -495,7 +495,7 @@ impl StockReceipt {
 
 // ---- the families and the handles ------------------------------------------
 
-/// The port's nine production family handles.
+/// The port's production family handles.
 #[derive(Clone, Debug)]
 pub struct PortFamilies {
     /// Conserved private relay production receipts, one bounded book per foundry.
@@ -646,12 +646,8 @@ pub(crate) fn family_descriptor(
     .map_err(|error| ModError::msg(error.to_string()))
 }
 
-/// Register the nine production families (doc 18 cut IC5; doc 20 cut SM.3b's
-/// `tacsim.excursion`; doc 20 cut SM.4a's `tacsim.chart`; doc 20 cut SM.6's
-/// `tacsim.pockets`; doc 20 cut SM.10's `tacsim.claims`; relay cut R9a's
-/// `tacsim.relay_fabrications`; doc 20 cut SM.12a's `tacsim.port_mill`; doc 20 cut SM.12b's
-/// `tacsim.dispatch`; doc 23 cut S.2's `tacsim.ship_epoch`; doc 32 cut CF.1's `tacsim.field`),
-/// unconditionally.
+/// Register the production families of [`PortFamilies`] (doc 18 cut IC5, and each later cut's
+/// own), unconditionally.
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<PortFamilies, ModError> {
     let port_stock = reg.state_family::<StockIssueId, StockReceipt, _, _, _, _>(
         family_descriptor(
