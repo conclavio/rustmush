@@ -36,7 +36,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::Value;
 
 use super::action_bar::{
@@ -10493,13 +10493,17 @@ impl TuiApp {
                             })
                     })
                 });
-                let tracker_lines = render_quest_tracker_lines_full(
+                let tracker_lines: Vec<Line<'static>> = render_quest_tracker_lines_full(
                     &self.quests_snap,
                     self.quests_overlay.tracked_key.as_deref(),
                     route_hop.as_ref(),
                     stowage.as_ref(),
                     cur_port,
-                );
+                )
+                .iter()
+                .flat_map(|line| wrap_spans(&line.spans, usize::from(inner.width)))
+                .map(Line::from)
+                .collect();
                 if !tracker_lines.is_empty() && inner.height >= 5 {
                     let max_tracker = inner.height.saturating_sub(2);
                     let tracker_h = (tracker_lines.len() as u16 + 1).min(max_tracker).max(3);
@@ -10512,9 +10516,7 @@ impl TuiApp {
                         .border_style(Style::default().fg(Color::Yellow))
                         .title(" Quests [F11] ");
                     frame.render_widget(
-                        Paragraph::new(Text::from(tracker_lines))
-                            .block(q_block)
-                            .wrap(Wrap { trim: true }),
+                        Paragraph::new(Text::from(tracker_lines)).block(q_block),
                         tracker_rect,
                     );
                 } else {
@@ -17112,6 +17114,50 @@ mod tests {
             added_short, MAX_TUI_BURST_OPS,
             "short /local burst must be bounded by MAX_TUI_BURST_OPS"
         );
+    }
+
+    #[test]
+    fn the_quest_rail_and_the_dialog_show_the_whole_next_step() {
+        let mut app = app();
+        app.manifest.panels.push(QUESTS_FEED.into());
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.safe_passage/quest.ma_safe_passage",
+                    "title": "See her safely there",
+                    "next_step": "Record this step at The Slack Line, Ceres Freeport (+quest/check)",
+                    "checkpoints": [{
+                        "id": "paid_arrival",
+                        "title": "Bring Nadia to Stickney and settle the fare",
+                        "checked": false,
+                        "live_ready": true
+                    }]
+                }],
+                "completed": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                    "title": "First Berth"
+                }]
+            }),
+        });
+        let rail = painted(&mut app, 120, 40);
+        assert!(find_in(&rail, "Tour [", 90).is_none(), "a side quest");
+        let (_, first) =
+            find_in(&rail, "Next: Record this step", 90).expect("the rail's next step");
+        for (below, words) in (1..).zip(["at The Slack Line,", "Ceres Freeport", "(+quest/check)"])
+        {
+            assert_eq!(
+                find_in(&rail, words, 90).map(|(_, y)| y),
+                Some(first + below),
+                "{words}"
+            );
+        }
+
+        app.feed_input(b"\x1b[23~");
+        let dialog = painted(&mut app, 120, 40);
+        assert!(find_in(&dialog, "Next: Record this step at The Slack Line", 0).is_some());
     }
 
     #[test]

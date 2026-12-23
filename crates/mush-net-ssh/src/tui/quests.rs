@@ -3397,6 +3397,17 @@ impl QuestOverlayState {
     }
 }
 
+/// The server's word on what the quest needs next. It stands near the title, because a rail or a
+/// window too low for the whole quest cuts the last lines.
+fn next_step_line(q: &ActiveQuest) -> Option<Line<'static>> {
+    (!q.next_step.is_empty()).then(|| {
+        Line::from(vec![
+            Span::styled("Next: ", Style::default().fg(Color::Cyan)),
+            Span::raw(q.next_step.clone()),
+        ])
+    })
+}
+
 /// Build compact tracker lines for the Scene screen right rail.
 #[must_use]
 pub fn render_quest_tracker_lines(
@@ -3446,25 +3457,16 @@ pub fn render_quest_tracker_lines_full(
     let tracked = snap.ordered_active(tracked_key).into_iter().next();
 
     if let Some(q) = tracked {
-        if let Some(ref t) = tour {
-            let text = if t.all_done {
-                format!(
-                    "Corridor Captain {} {}/{}",
-                    t.progress_bar(),
-                    t.completed,
-                    t.total
-                )
-            } else {
-                format!("Tour {} {}/{}", t.progress_bar(), t.completed, t.total)
-            };
-            let col = if t.all_done {
-                Color::Green
-            } else {
-                Color::Yellow
-            };
+        let step_badge = guided_step_badge(&q.key);
+        // A side quest does not wear the count of the tour.
+        if let Some(ref t) = tour
+            && !step_badge.is_empty()
+        {
             lines.push(Line::from(Span::styled(
-                text,
-                Style::default().fg(col).add_modifier(Modifier::BOLD),
+                format!("Tour {} {}/{}", t.progress_bar(), t.completed, t.total),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
             )));
         }
         let hold_info = stowage.and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
@@ -3489,7 +3491,6 @@ pub fn render_quest_tracker_lines_full(
         } else {
             String::new()
         };
-        let step_badge = guided_step_badge(&q.key);
         lines.push(Line::from(vec![
             Span::styled(
                 format!("{sym} "),
@@ -3506,6 +3507,7 @@ pub fn render_quest_tracker_lines_full(
                 Style::default().add_modifier(Modifier::DIM),
             ),
         ]));
+        lines.extend(next_step_line(q));
         for cp in &q.checkpoints {
             let live_badge = stowage.and_then(|st| QuestsSnapshot::checkpoint_live_badge(cp, st));
             let (mark, style) = if cp.checked {
@@ -3580,12 +3582,6 @@ pub fn render_quest_tracker_lines_full(
                     Style::default().fg(route_col).add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(route_text, Style::default().fg(route_col)),
-            ]));
-        }
-        if !q.next_step.is_empty() {
-            lines.push(Line::from(vec![
-                Span::styled("Next: ", Style::default().fg(Color::Cyan)),
-                Span::raw(q.next_step.clone()),
             ]));
         }
         let other_ready_here: Vec<&ActiveQuest> = snap
@@ -4428,7 +4424,7 @@ pub fn render_quest_overlay_full(
                     format!("Giver: {}  |  Turn in: {}", q.giver_name, q.turn_in_name),
                     Style::default().fg(Color::Cyan),
                 )));
-                detail_lines.push(Line::from(""));
+                detail_lines.push(next_step_line(q).unwrap_or_default());
                 detail_lines.push(Line::from(q.introduction.clone()));
                 detail_lines.push(Line::from(""));
                 detail_lines.push(Line::from(Span::styled(
