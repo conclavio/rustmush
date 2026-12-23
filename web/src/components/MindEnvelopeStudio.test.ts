@@ -140,7 +140,7 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     expect(queryByRole("button", { name: /Template|Heal|Prune/ })).toBeNull();
   });
 
-  it("audits Mind Script call-graph & memory hygiene and prunes unreachable helpers in one click", async () => {
+  it("audits Mind Script call-graph & memory hygiene and prunes unreachable helpers once the author accepts", async () => {
     const dirtySrc = [
       "fn helper_live(v) { return contact(v, 1); }",
       "fn dead_legacy(v) { return range_to(v, 0); }",
@@ -163,6 +163,9 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     expect(boxBefore.textContent).toContain("DEAD_FUNCTION");
 
     await fireEvent.click(getByRole("button", { name: "Prune Dead Functions (2)" }));
+    // It shows the script that it would leave first (Q-53-21).
+    expect((mindDoc as { source: string }).source).toBe(dirtySrc);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     await rerender({
       documentJson: mindDoc,
       catalog: null,

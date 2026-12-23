@@ -52,19 +52,25 @@
 >     that it does not know. No heal adds a hatch or a road. The gap above is the exception.
 >   - Other repair buttons of the panels stay. On the web each shows its changes first, and the author accepts
 >     them. That is so for units, ships, hulls, sensors, guns, ship fits, space mounts, resolution tables, rounds,
->     cores, plants, stations, arenas, dolls and sprite sheets, and for the pin sync of the dependency graph. It is
->     so too for the three buttons that retune legal figures: `Auto-Balance Fairness` of an arena, and
->     `Auto-Tune Matchup` and `Normalize to Class Median` of a unit. In Unity's component view and look view a
->     repair button lists its changes before a press applies them.
+>     cores, plants, stations, arenas, dolls and sprite sheets, and for the pin sync of the dependency graph. In
+>     Unity's component view and look view a repair button lists its changes before a press applies them.
+>   - The web shows the changes first for these buttons too, which act on the advice of an audit:
+>     `Auto-Balance Fairness` of an arena; `Auto-Tune Matchup` and `Normalize to Class Median` of a unit;
+>     `Balance RCS Damping` and `Flip Laser to Defense` of a ship fit; `Apply Optimal Preset` of a mining
+>     tool; `Assign N Uncovered Unit(s)` of the cab templates; `Prune Dead Functions` of a mind script; `Add
+>     Emergency Escape Hatch` and `Link Bypass Corridor` of a station; `Harden Redundancy Ring` of the relay
+>     network; `Qualify Bare Prereqs` and `Auto-Wire Rooms` of a quest; and `Sync Commands` of an NPC. In
+>     Unity no button reaches these.
 >   - **Gap:** five buttons of the web for the whole workspace still change the staged packs at once:
 >     `Auto-Fix Ready Issues`, `Sync Cross-Pack Refs`, `Reconcile Staged Drift`, `Prepare PR` and `Prepare PR
 >     Workspace`. The last two raise the version of a changed pack, move the pins that name it, and drop the
 >     files that nobody changed. The tools of a panel that draw or size something at the author's word, such as
->     `Auto-Tidy Deck` and `Auto-Size Tank & Provisions`, apply at once too.
+>     `Auto-Tidy Deck`, `Auto-Size Tank & Provisions`, `Auto-Fit Doll` and `Boost Contrast`, apply at once too.
 >   - **No repair of a station writes a room, or the text of one.** It cuts a text that is over the server's
 >     limit. The author writes an empty description, replaces a banned word, and adds the first room of a station
 >     (`Add Room`). A room that the port names and the station lacks has its own button, `Add room.<id>`,
->     because the port finds a room by its id. **Gap:** the full heal still puts a stock value in place of a
+>     because the port finds a room by its id. The port's staff spine comes back as a staff room. No repair opens a
+>     way into it, so the author links it, behind a staff lock. **Gap:** the full heal still puts a stock value in place of a
 >     room's kind, access, floor or size that the server refuses, and it names an exit that has no name.
 > - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. They
 >   show a percentage and counts, with no letter, and no panel or report calls content ready.

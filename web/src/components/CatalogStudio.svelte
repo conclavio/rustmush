@@ -2362,29 +2362,23 @@
                     Salvo Screen: {fitAudit.screenRating === "warship" ? "Warship Screen" : fitAudit.screenRating === "hauler" ? "Hauler Screen" : "Unscreened"} ({fitAudit.screenCapacity} torp/salvo) · Readiness {fitAudit.readinessScore}%
                   </strong>
                   <div class="mind-template-btns">
-                    {#if !fitAudit.rcsBalanced}
-                      <button
-                        type="button"
-                        class="mini-btn"
-                        onclick={() =>
-                          documentJson &&
-                          onChange(balanceSpaceFitRcsDamping(documentJson, activeRuleEntry.id))}
+                    {#if documentJson && !fitAudit.rcsBalanced}
+                      <HealButton
+                        doc={documentJson}
+                        heal={() => balanceSpaceFitRcsDamping(documentJson!, activeRuleEntry.id)}
+                        onAccept={onChange}
                       >
                         Balance RCS Damping (50%)
-                      </button>
+                      </HealButton>
                     {/if}
-                    {#if fitAudit.offenseLasers > 0 && fitAudit.screenRating !== "warship"}
-                      <button
-                        type="button"
-                        class="mini-btn"
-                        onclick={() =>
-                          documentJson &&
-                          onChange(
-                            flipDualModeLaserPosture(documentJson, activeRuleEntry.id, "defence", gunCatalog),
-                          )}
+                    {#if documentJson && fitAudit.offenseLasers > 0 && fitAudit.screenRating !== "warship"}
+                      <HealButton
+                        doc={documentJson}
+                        heal={() => flipDualModeLaserPosture(documentJson!, activeRuleEntry.id, "defence", gunCatalog)}
+                        onAccept={onChange}
                       >
                         Flip Laser to Defense
-                      </button>
+                      </HealButton>
                     {/if}
                     {#if documentJson && fitAudit.findings.some((f) => f.severity === "error")}
                       <HealButton
@@ -4074,20 +4068,13 @@
           Cab Template Fleet Coverage Audit ({cabAudit.templateCount} templates · {cabAudit.coveredUnitCount} units covered · {cabAudit.errorCount} errors, {cabAudit.warnCount} warnings)
         </strong>
         {#if cabAudit.uncoveredGroundUnits.length > 0}
-          <button
-            type="button"
-            class="mini-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { doc: assigned, assignedCount } = autoAssignUncoveredCabUnits(
-                documentJson,
-                unitsCatalog,
-              );
-              if (assignedCount > 0) onChange(assigned);
-            }}
+          <HealButton
+            doc={documentJson}
+            heal={() => autoAssignUncoveredCabUnits(documentJson, unitsCatalog).doc}
+            onAccept={onChange}
           >
             Assign {cabAudit.uncoveredGroundUnits.length} Uncovered Unit(s)
-          </button>
+          </HealButton>
         {/if}
         {#if cabAudit.errorCount > 0}
           <HealButton
@@ -4469,18 +4456,14 @@
             <span class="band-pill">
               Avg {toolBench.avgShiftRevenueCr.toLocaleString()} cr/shift ({toolBench.avgTonnesPerHour} t/hr) · Reach {toolBench.reachableCellCount}/9 · Bottleneck: {toolBench.dominantBottleneck}
             </span>
-            {#if toolBench.revenueDeltaVsBestPresetCr < 0 && toolBench.bestPresetId}
-              <button
-                type="button"
-                class="mini-btn"
-                onclick={() => {
-                  if (!documentJson) return;
-                  const res = applyOptimalMiningPreset(documentJson, { shiftHours });
-                  if (res.appliedPresetId) onChange(res.doc);
-                }}
+            {#if documentJson && toolBench.revenueDeltaVsBestPresetCr < 0 && toolBench.bestPresetId}
+              <HealButton
+                doc={documentJson}
+                heal={() => applyOptimalMiningPreset(documentJson!, { shiftHours }).doc}
+                onAccept={onChange}
               >
                 Apply Optimal Preset (+{Math.abs(toolBench.revenueDeltaVsBestPresetCr).toLocaleString()} cr)
-              </button>
+              </HealButton>
             {/if}
           </div>
           <div class="band-list">
@@ -4797,18 +4780,13 @@
               Depth {callGraph.maxCallDepth} · Complexity {callGraph.cyclomaticComplexity}
             </strong>
             {#if !houseMind && callGraph.deadFunctions.length > 0 && callGraph.reachableFunctions.includes("think")}
-              <button
-                type="button"
-                class="mini-btn"
-                onclick={() => {
-                  const res = pruneDeadMindFunctions(sourceText);
-                  if (res.prunedFunctions.length > 0) {
-                    onChange({ ...mindDoc, source: res.source } as JsonValue);
-                  }
-                }}
+              <HealButton
+                doc={mindDoc as JsonValue}
+                heal={() => ({ ...mindDoc, source: pruneDeadMindFunctions(sourceText).source }) as JsonValue}
+                onAccept={onChange}
               >
                 Prune Dead Functions ({callGraph.deadFunctions.length})
-              </button>
+              </HealButton>
             {/if}
           </div>
           {#each callGraph.findings as f, idx (`${f.code}-${f.symbol}-${idx}`)}

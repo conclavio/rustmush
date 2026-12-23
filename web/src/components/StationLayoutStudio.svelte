@@ -1691,22 +1691,16 @@
             Emergency Evacuation Safety: {evacuation.safetyScore}% · Egress: {evacuation.egressRoomIds.join(", ") || "none"} · Max {evacuation.maxEvacuationS}s (Avg {evacuation.averageEvacuationS}s){evacuation.bottleneckRoomId ? ` · Choke-point: ${evacuation.bottleneckRoomId} (${evacuation.bottleneckTrafficCount} rooms, ${evacuation.bottleneckSharePct}%)` : ""}
           </strong>
           {#if evacuation.priorityFixRoomId && documentJson}
-            <button
-              type="button"
-              class="walk-fix-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = addEmergencyBulkheadEscape(documentJson, evacuation.priorityFixRoomId);
-                if (res.exitId) {
-                  onChange(res.doc);
-                  onStatus?.(
-                    `Wired emergency escape hatch (${res.exitId}) from ${res.fromRoomId} to ${res.toEgressId}.`,
-                  );
-                }
+            <HealButton
+              doc={documentJson}
+              heal={() => addEmergencyBulkheadEscape(documentJson!, evacuation.priorityFixRoomId).doc}
+              onAccept={(next) => {
+                const res = addEmergencyBulkheadEscape(documentJson!, evacuation.priorityFixRoomId);
+                acceptRepair(next, `Wired emergency escape hatch (${res.exitId}) from ${res.fromRoomId} to ${res.toEgressId}.`);
               }}
             >
               Add Emergency Escape Hatch ({evacuation.priorityFixRoomId})
-            </button>
+            </HealButton>
           {/if}
         </div>
         <div class="prose-findings-list">
@@ -1739,23 +1733,17 @@
             Structural Resilience: {resilience.resilienceScore}% · {resilience.articulationPoints.length} choke room(s) · {resilience.bridgeCorridors.length} bridge corridor(s) · {resilience.redundancyPct}% 2-connected{resilience.singleEgressRisk ? " · Single-egress risk" : ""}
           </strong>
           {#if resilience.recommendedBypass && documentJson}
-            <button
-              type="button"
-              class="walk-fix-btn"
+            <HealButton
               data-testid="station-link-bypass-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = linkRedundantBypassCorridor(documentJson);
-                if (res.exitId) {
-                  onChange(res.doc);
-                  onStatus?.(
-                    `Linked bypass corridor (${res.exitId}) between ${res.fromRoomId} and ${res.toRoomId} around ${res.bypassedChokeId}.`,
-                  );
-                }
+              doc={documentJson}
+              heal={() => linkRedundantBypassCorridor(documentJson!).doc}
+              onAccept={(next) => {
+                const res = linkRedundantBypassCorridor(documentJson!);
+                acceptRepair(next, `Linked bypass corridor (${res.exitId}) between ${res.fromRoomId} and ${res.toRoomId} around ${res.bypassedChokeId}.`);
               }}
             >
               Link Bypass Corridor ({resilience.recommendedBypass.fromRoomId} &lt;-&gt; {resilience.recommendedBypass.toRoomId})
-            </button>
+            </HealButton>
           {/if}
         </div>
         <div class="prose-findings-list">

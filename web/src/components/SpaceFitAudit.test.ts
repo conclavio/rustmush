@@ -87,9 +87,14 @@ describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
     expect(getByTestId("space-fit-pack-readiness-bar").textContent).toMatch(/Fleet advice score \d+%/);
 
     await fireEvent.click(getByRole("button", { name: /Balance RCS Damping/i }));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
 
     await fireEvent.click(getByRole("button", { name: /Flip Laser to Defense/i }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(2);
 
     await fireEvent.click(getByTestId("space-fit-heal-pack-btn"));

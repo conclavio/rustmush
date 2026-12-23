@@ -70,7 +70,7 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     expect(updated.role?.scanner?.quiet_radius_cells).toBe(8);
   });
 
-  it("renders 9-cell Mining Tool Field Envelope Benchmark and upgrades to optimal preset in one click", async () => {
+  it("renders 9-cell Mining Tool Field Envelope Benchmark and upgrades to the optimal preset once the author accepts", async () => {
     let drillDoc: JsonValue = {
       version: 1,
       id: "tacsim.tool.slow_drill",
@@ -93,7 +93,11 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     expect(benchBefore.textContent).toContain("38% (Rank #4)");
     expect(benchBefore.textContent).toContain("Fast Regolith Auger");
 
+    const authored = structuredClone(drillDoc);
     await fireEvent.click(getByRole("button", { name: /Apply Optimal Preset/i }));
+    // It shows the new figures first (Q-53-21).
+    expect(drillDoc).toEqual(authored);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     await rerender({
       documentJson: drillDoc,
       catalog: null,

@@ -1855,16 +1855,13 @@
                   {/if}
                 </strong>
                 {#if relayFailover.resilienceScore < 75 || relayReport.articulationNodes.length > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      const { def: hardened, addedPairs } = hardenRelayRedundancy(activeEntry.def);
-                      if (addedPairs > 0) commitDef(hardened);
-                    }}
+                  <HealButton
+                    doc={activeEntry.def as JsonValue}
+                    heal={() => hardenRelayRedundancy(activeEntry.def).def as JsonValue}
+                    onAccept={(def) => commitDef(def as Record<string, unknown>)}
                   >
                     Harden Redundancy Ring
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
               {#if relayFailover.scenarios.length > 0}

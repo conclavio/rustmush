@@ -919,9 +919,10 @@ studio says when a station has no room, and the author adds one with Add Room. A
 station lacks has its own button, which adds it under the id that the port names. The full heal still puts a stock value where the server refuses what is written: the kind, access, floor
 or size of a room, the names of an exit that has none, and the room of a counter whose room is gone.
 Each repair of one pack in a panel of the web shows its changes first, and the author accepts them. So do the
-buttons that balance an arena, and tune a unit to a matchup or to its class. In Unity a repair button lists its
-changes before a press applies them. Five buttons for the whole workspace still apply at once, and
-[doc 34](34-content-studio.md) names them.
+buttons that act on the advice of an audit, such as those that balance an arena, tune a unit or link a bypass
+corridor. In Unity a repair button lists its changes before a press applies them. Five buttons for the whole
+workspace still apply at once, and so do the tools that draw or size something.
+[Doc 34](34-content-studio.md) names them.
 No score of the studio shows a letter or says that content is ready, on either client. A panel, a summary and a
 copied report give a percentage and counts. A test on each client searches the sources of the studio for a letter
 and for a "ready" (`browser-score-advice.test.ts`, `TacSimBrowserScoreAdviceTests.cs`).

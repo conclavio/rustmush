@@ -628,7 +628,7 @@ describe("StationLayoutStudio component", () => {
     expect(dockRooms).toHaveLength(1);
   });
 
-  it("simulates emergency evacuation safety, detects trapped rooms, and wires 1-click escape hatch", async () => {
+  it("simulates emergency evacuation safety, detects trapped rooms, and wires an escape hatch once the author accepts", async () => {
     const doc = makeStationDoc() as Record<string, unknown>;
     const entries = doc.entries as Record<string, unknown>;
     entries["room.isolated_vault"] = {
@@ -655,6 +655,9 @@ describe("StationLayoutStudio component", () => {
     expect(drawer.textContent).toContain("Trapped (no egress route)");
 
     await fireEvent.click(getByRole("button", { name: /Add Emergency Escape Hatch \(room\.isolated_vault\)/i }));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const fixedDoc = onChange.mock.calls[0]![0] as JsonValue;
 
@@ -800,7 +803,7 @@ describe("StationLayoutStudio component", () => {
     expect(queryByTestId("station-prose-cut-btn")).toBeNull();
   });
 
-  it("renders structural resilience choke/bridge drawer and wires a redundant bypass corridor in one click", async () => {
+  it("renders structural resilience choke/bridge drawer and wires a redundant bypass corridor once the author accepts", async () => {
     const doc = makeStationDoc() as {
       entries: Record<string, unknown>;
     };
@@ -843,6 +846,9 @@ describe("StationLayoutStudio component", () => {
     expect(drawer.textContent).toContain("Choke Room:");
 
     await fireEvent.click(getByTestId("station-link-bypass-btn"));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Linked bypass corridor"));
 
