@@ -2570,30 +2570,36 @@ pub const RELEASED_AT_PORT: &str =
 /// The release anywhere else, told to the released: `{captor}`, `{carrier}`.
 pub const RELEASED_ABOARD: &str = "{captor} releases you aboard the {carrier}: you are a passenger now, free to leave at the next port.";
 
-/// **Whether `who` holds the captive of `record`**: they took them, or they command the hull that the
-/// captive is held aboard.
-fn holds_captive(w: &World, who: ObjId, record: &CrewRecord) -> bool {
-    let CrewLocation::Captured {
-        carrier, captor, ..
-    } = record.location
-    else {
-        return false;
-    };
-    captor == who || crate::port::coop::helm_of(w, who).is_some_and(|helm| helm.hull == carrier)
+/// **Those of `records` whose captive `who` holds**: they took them, or they command the hull that the
+/// captive is held aboard. Which hull that is, is looked up once and not for each record, because that
+/// reads every contract (B-555).
+fn held_by<'a>(
+    w: &World,
+    who: ObjId,
+    records: impl Iterator<Item = &'a CrewRecord>,
+) -> impl Iterator<Item = &'a CrewRecord> {
+    let helm = crate::port::coop::helm_of(w, who).map(|helm| helm.hull);
+    records.filter(move |record| match record.location {
+        CrewLocation::Captured {
+            carrier, captor, ..
+        } => captor == who || helm == Some(carrier),
+        _ => false,
+    })
 }
 
-/// **Whether `+ship/captives` would list the captive of `record` to `who`**: they hold them, and are not
-/// refused every `+ship` as somebody who is held themselves.
-pub(crate) fn shows_captive(w: &World, who: ObjId, record: &CrewRecord) -> bool {
-    holds_captive(w, who, record) && refusal(w, who, Gate::Operate).is_none()
+/// **Whether `+ship/captives` would list the captive of one of `records` to `who`**: they are not refused
+/// every `+ship` as somebody who is held themselves, and they hold them.
+pub(crate) fn shows_captive<'a>(
+    w: &World,
+    who: ObjId,
+    records: impl Iterator<Item = &'a CrewRecord>,
+) -> bool {
+    refusal(w, who, Gate::Operate).is_none() && held_by(w, who, records).next().is_some()
 }
 
-/// **The captives `actor` holds** ([`holds_captive`]).
+/// **The captives `actor` holds** ([`held_by`]).
 pub(crate) fn captives_of(w: &World, actor: ObjId) -> Vec<CrewRecord> {
-    records(w)
-        .filter(|record| holds_captive(w, actor, record))
-        .cloned()
-        .collect()
+    held_by(w, actor, records(w)).cloned().collect()
 }
 
 /// **`+ship/captives`** (doc 42 Q-42-9): the captives the actor holds, each with the carrier,

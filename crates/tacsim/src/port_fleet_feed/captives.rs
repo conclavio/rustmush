@@ -65,10 +65,11 @@ pub(super) fn readers_of_change(
     };
     let mut readers = Vec::new();
     if before.and_then(row) != row(after) {
-        readers.extend(w.connected().filter(|who| {
-            let mut records = before.into_iter().chain([after]);
-            records.any(|record| crew::shows_captive(w, *who, record))
-        }));
+        let records = || before.into_iter().chain([after]);
+        readers.extend(
+            w.connected()
+                .filter(|who| crew::shows_captive(w, *who, records())),
+        );
     }
     if before.and_then(CrewRecord::hold) != after.hold() {
         readers.push(after.character);
