@@ -205,11 +205,15 @@ out a sentence that begins with "it would be passed over" or "it would hold", wi
 the next departure holds. A `fill` with enough aboard buys 0, and nothing cuts it. Nothing is promised, and
 another trader can come first.
 
-`forecast` is null for a step that is no trade, that is finished or in flight, or that comes after the next
-departure or stop, or after a step that would hold. It is null for every step while she is at no port, or
-while `can_order` is false: the prices of a port are for those who are there. It takes work, so a reader
-gets it 8 times at once and then once in 2 seconds. In between it is null, and the rest of the plan is
-there.
+`forecast` is null for a step that is no trade, that is finished, or that comes after the next departure or
+stop, or after a step that would hold. It is null for every step in three cases:
+
+- She is at no port, or `can_order` is false. The prices of a port are for those who are there.
+- A step is being carried out, so `inflight` is not null. What a sale pays and what a buy brings aboard are
+  not there to count until it is done, as a rule in a minute or two.
+- The reader asked too often. A forecast takes work, so a reader gets it 8 times at once and then once in
+  2 seconds. `forecasts_from_utc` of the plan is the second from which they get it again, so ask once more
+  then. It is null in every other case. The rest of the plan is there all the same.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |

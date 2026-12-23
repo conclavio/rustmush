@@ -320,6 +320,9 @@ a landing on a pad and a ship that leaves her lane, each read by the pilot and b
   at a step that would hold.
 - The forecast has the limit of the sky chart, 8 at once and then one in 2 seconds. Before a departure for a mining
   site on another body, each buy plans the leg home for 31 days. Fifteen buys take about 35 ms in a release build.
+  `forecasts_from_utc` of the plan is null, or the second from which a reader who asked too often gets it again.
+- Nothing is forecast while a trade is at the counter, and `+ship/plan` says so. A sale is paid only when its
+  contract settles, and for a buy nobody can tell whether the goods are in the hold yet: the market learns it later.
 - A departure waits for `docking` while she is under way, and has its hour in `due_utc` as long as that is ahead.
 
 **The marks that these fields need,** none of which is made yet (CL.19b, or this unit after it):
