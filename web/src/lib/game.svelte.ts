@@ -381,7 +381,8 @@ export class GameApp {
   requests = new RequestStore();
   notifications = new NotificationStore();
   minds = new MindsStore((request, progress) => this.#mindRpc!.request(request, progress),
-    (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }));
+    (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }),
+    (answer) => this.tacsim.mindSaved(answer));
   mindTrace = $state<MindTrace | null>(null);
   mindReadoutOpen = $state(false);
   #mindRpc: MindRpcClient | null = null;

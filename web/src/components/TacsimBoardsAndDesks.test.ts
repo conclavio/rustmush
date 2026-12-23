@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { GameApp } from "$lib/game.svelte";
+import { MindRpcClient } from "$lib/mind-rpc";
 import type { TacsimModalKind } from "$lib/stores/tacsim.svelte";
 
 afterEach(cleanup);
@@ -172,6 +173,35 @@ describe("the mind workshop", () => {
     expect(rate().disabled).toBe(true);
     await fireEvent.input(screen.getByLabelText("mind revision"), { target: { value: "2" } });
     expect(rate().textContent?.trim()).toBe("Rate @2");
+  });
+
+  it("does not file the old revision after a save in the mind editor, which answers by RPC (B-093)", async () => {
+    const { app } = open("trade");
+    await fireEvent.click(button("Works & Yard"));
+    await fireEvent.click(button("Journeys & Mind Bench"));
+    app.tacsim.journeyWorkshopLines = ["scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions."];
+    flushSync();
+    expect(button("File Revision @4").disabled).toBe(false);
+    const base = { edit: 5, revision: 4 };
+    const draft = { source: "", schema: {}, presets: {}, profiles: {}, rules: {}, declared_class: "II", mind_abi: "v1" };
+    const read = { status: "read" as const, name: "scout", revision: null, base, draft, rules_text: {}, rules_source: {}, diagnostics: [] };
+    const digest = "9f2c41aa".repeat(8);
+    const rpc = vi.spyOn(MindRpcClient.prototype, "request").mockImplementation(async (request) =>
+      request.op === "save" ? { status: "saved", job: 3, revision: 5, digest, base: { edit: 6, revision: 5 } } : read,
+    );
+    const asked = vi.spyOn(app.tacsim, "recordOutboundCommand");
+    await app.minds.load("scout");
+    expect(asked).not.toHaveBeenCalled();
+    await app.minds.save("", null);
+    flushSync();
+    expect(app.minds.error).toBe("");
+    expect(button("File Revision").disabled).toBe(true);
+    expect(button("Rate").disabled).toBe(true);
+    expect([...new Set(asked.mock.calls.map(([line]) => line))]).toEqual(["@mind/info scout"]);
+    app.tacsim.observeSys("scout: 1850 bytes; class II; edit 6; revision 5; 2 named versions.");
+    flushSync();
+    expect(button("File Revision @5").disabled).toBe(false);
+    rpc.mockRestore();
   });
 });
 

@@ -1366,6 +1366,17 @@ export class TacsimPortStore {
   }
 
   /**
+   * A save makes a newer revision, so the one that the workshop desk read is old. The desk keeps the
+   * answer, which blanks it, and asks for the info again (53a B-093). The mind editor saves by RPC, so
+   * no line of the server says it, and the editor calls this itself.
+   */
+  mindSaved(answer: string): void {
+    this.journeyWorkshopLines = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, answer) ?? this.journeyWorkshopLines;
+    const read = formatMindInfoCommand(parseJourneyAndMindWorkshopLines(this.journeyWorkshopLines).draftInfo?.name ?? "");
+    if (read) this.#dispatchUiQuery(read, true);
+  }
+
+  /**
    * `serverOffers`: the commands the server marked as its own offers in this line.
    * `playerText`: how much of the line another person wrote (`playerTextIn`).
    */
@@ -1609,19 +1620,17 @@ export class TacsimPortStore {
         markConsumed(pSortiePlan);
       }
     }
+    const pJourneyWorkshop = pending("journeyWorkshop");
     // A save is checked by a worker first, so its answer can come after the time that a question waits.
-    const mindSaved = serverLine && MIND_SAVED_RE.test(trimmed);
-    const pJourneyWorkshop = pending("journeyWorkshop") ?? (mindSaved ? { silent: false } : null);
-    if (pJourneyWorkshop) {
+    if (serverLine && MIND_SAVED_RE.test(trimmed)) {
+      this.mindSaved(line);
+      markConsumed(pJourneyWorkshop);
+    } else if (pJourneyWorkshop) {
       const jw = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, line);
       if (jw !== null) {
         this.journeyWorkshopLines = jw;
         markConsumed(pJourneyWorkshop);
       }
-    }
-    if (mindSaved) {
-      const read = formatMindInfoCommand(parseJourneyAndMindWorkshopLines(this.journeyWorkshopLines).draftInfo?.name ?? "");
-      if (read) this.#dispatchUiQuery(read, true);
     }
     const pRecoveryContacts = pending("recoveryAndContacts");
     if (pRecoveryContacts) {
