@@ -3666,7 +3666,7 @@ advertises (who / channels / mail / `<ruleset>.sheet`) — carried from the
 server's boot `Hello` over the `[ipc]` boundary and cached in the gateway,
 refreshed on every server restart.
 
-**What a visit downloads** (doc 53 unit CL.15). The login page loads about 3 MB of script and styles, and
+**What a visit downloads** (doc 53 unit CL.15). The login page loads about 2.5 MB of script and styles, and
 the studios, the trade desk and the mind workshop come when they are opened. CI fails when the login page
 passes 5 MB (`web/README.md`, "What loads when"). The files are compressed in two places:
 

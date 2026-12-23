@@ -930,12 +930,15 @@ its own test still closes it: opening a moved tab sends no command, and its pars
 | **CL.40** | World and Squad windows (§5.13) | the World and Squad files | CL.20, CL.29, Q-53-34 |
 | **CL.41** | Last (§5.14) | the stores and coordinators of all three clients | CL.30, CL.31, CL.38a, CL.39, CL.40, round 2 |
 
-**The trade files** are `economy.ts`, `trade.ts`, `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`,
-`TacSimEconomyPanels.cs`, `TacSimTradeAndShipState.cs`, `port_walk.rs` and `trade_desk.rs`. **The World and Squad
-files** are the nine readers beside `economy.ts` with their windows, their nine Unity twins with
-`TacSimSceneAndIntelModal.cs` and `TacSimSocialAndMailModal.cs`, and `world_desk.rs` and `squad_desk.rs`. **The shared
-client files** are in neither group, and every move writes in them: `tacsim.svelte.ts`, `chatOffers.ts`,
-`TacSimGameCoordinator.cs`, `TacSimUiCommandSanitizer.cs`, `chat_offers.rs` and `app.rs` of the terminal.
+**The trade files** are `economy.ts` with `economyLines.ts`, `trade.ts` with `tradePlans.ts`,
+`TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`, `TacSimEconomyPanels.cs`, `TacSimTradeAndShipState.cs`,
+`port_walk.rs` and `trade_desk.rs`. Since 2026-12-23 (CL.15), `economyLines.ts` holds the part of `economy.ts` that
+the login page loads, and `tradePlans.ts` the part of `trade.ts` that it does not. The line numbers above are from
+before that. **The World and Squad files** are the nine readers beside `economy.ts` with their windows, their nine
+Unity twins with `TacSimSceneAndIntelModal.cs` and `TacSimSocialAndMailModal.cs`, and `world_desk.rs` and
+`squad_desk.rs`. **The shared client files** are in neither group, and every move writes in them:
+`tacsim.svelte.ts`, `chatOffers.ts`, `TacSimGameCoordinator.cs`, `TacSimUiCommandSanitizer.cs`, `chat_offers.rs` and
+`app.rs` of the terminal.
 
 ### 7.2 What can run side by side
 
@@ -947,8 +950,8 @@ client files** are in neither group, and every move writes in them: `tacsim.svel
 | 4 | the **trade chain** and the **second chain** below | the two groups of client files. They do meet in the shared client files, by the rule below |
 
 - **The trade chain, one at a time:** CL.32, CL.33, CL.34, CL.35, CL.36, CL.37, CL.38b, CL.39. CL.30 and the two
-  halves of CL.31 go into its gaps. All of them write the trade files. `economy.ts` has 29,764 lines and
-  `TacsimPortModals.svelte` 23,101, so two writers there would spend their time on merging. Within one move, the web,
+  halves of CL.31 go into its gaps. All of them write the trade files. `economy.ts` has 26,527 lines and
+  `TacsimPortModals.svelte` 23,258, so two writers there would spend their time on merging. Within one move, the web,
   Unity and the terminal can each have a writer, and they land together.
 - **The second chain:** CL.40 and CL.38a, one at a time, because both write the World and Squad files. CL.40 is
   likely to be ready first. If Q-53-34 goes the other way, CL.38a joins the trade chain after CL.37, and CL.40 comes

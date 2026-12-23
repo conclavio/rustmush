@@ -5,8 +5,6 @@ import { describe, expect, it } from "vitest";
 
 import { TRADE_HELP_PAGES } from "./tradeHelp";
 
-const economy = resolve(process.cwd(), "src/lib/tacsim/economy.ts");
-
 /** The exported functions of a source that take arguments and use none of them. */
 function ignoresItsArguments(source: string): string[] {
   const file = ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true);
@@ -47,7 +45,8 @@ describe("rules text lives in the help pages (Q-53-3)", () => {
     expect(ignoresItsArguments(card + planner)).toEqual(["buildCard"]);
   });
 
-  it("has no builder in economy.ts that ignores all its arguments", () => {
-    expect(ignoresItsArguments(readFileSync(economy, "utf8"))).toEqual([]);
+  it.each(["economy.ts", "economyLines.ts"])("has no builder in %s that ignores all its arguments", (name) => {
+    const source = readFileSync(resolve(process.cwd(), "src/lib/tacsim", name), "utf8");
+    expect(ignoresItsArguments(source)).toEqual([]);
   });
 });
