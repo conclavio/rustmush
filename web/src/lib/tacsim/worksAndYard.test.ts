@@ -77,6 +77,8 @@ const WORKSHOP = one(JOBS, /Self::Workshop => "([^"]+)"/);
 const CARRIER_BAY = one(JOBS, /Self::CarrierBay => "([^"]+)"/);
 const FACTOR = one(COMMAND, /format!\("( \(at \{\}x the workshop's time\))"/).replace("{}", "2");
 const AWAY = one(COMMAND, /"( away from port \(at \{\}x the workshop's time, from her hold; no fee\))"/).replace("{}", "2");
+/** What the workshop says of a slot whose part its stores lack. */
+const noPart = (label: string) => one(MOD, /NO_PART: &str =\s*"([^"]+)"/).replace("{part}", label.toLowerCase());
 
 const stands = (name: string, id: number, word: string, factor = "") =>
   STANDS.replace("{name}", name).replace("{}", String(id)).replace("{}", word).replace("{factor}", factor);
@@ -164,6 +166,52 @@ describe("the bay report", () => {
     const berthed = one(COMMAND, /"(\{name\} is towed out of [^"]+)"/).replace("{name}", "Phoenix");
     expect(orders(berthed)).toEqual([null, null, null, null]);
     for (const kinds of [["rearm"], ["armor"], ["mend", "unjam"]]) expect(buildQuotedBayOrder(parseBayLines([berthed]), kinds)).toBeNull();
+  });
+});
+
+describe("the strip or repair card (B-059, B-067)", () => {
+  const guns = ["cannon", "machine_gun", "visual_sensor"];
+  const appraise = (head: string, slots: string[], ...quote: string[]) =>
+    buildBayStripVsRepairPlan(
+      parseBayLines([[head, "  Condition: operational.", "    hull                         damaged       40/100", ...slots.map((s) => `      ${s}  intact`), ...quote].join("\n")]),
+      null,
+    );
+  const armor = (cost: string) => `  armor hull                             ${cost}  9h00`;
+  const facilities = [stands("Phoenix", 88, WORKSHOP), stands("Phoenix", 88, CARRIER_BAY, FACTOR)];
+
+  it("counts the parts of a hull in any facility, and strips them only in a workshop", () => {
+    for (const head of facilities) {
+      const workshop = head === facilities[0];
+      const dear = appraise(head, guns, armor("35,000.00cr"));
+      expect(dear, head).toMatchObject({ totalIntactPartsValueMinor: 3_950_000, verdict: "strip_first", strippableCount: workshop ? 3 : 0 });
+      expect(dear.verdictNote.includes("Parts come off only in a workshop."), head).toBe(!workshop);
+      expect(dear.parts.map((part) => part.stripCommand !== null), head).toEqual([workshop, workshop, workshop]);
+      expect(appraise(head, guns, armor("10,000.00cr")).verdict, head).toBe("repair");
+    }
+  });
+
+  it("names the slots whose part it does not know, and gives no verdict that they could turn", () => {
+    for (const head of facilities) {
+      const dear = appraise(head, [...guns, "power", "core"], armor("35,000.00cr"));
+      expect(dear, head).toMatchObject({ totalIntactPartsValueMinor: 3_950_000, verdict: "unknown", verdictLabel: "No Verdict" });
+      // More hardware makes this repair no worse, so the verdict stands.
+      const cheap = appraise(head, [...guns, "power", "core"], armor("10,000.00cr"));
+      expect(cheap.verdict, head).toBe("repair");
+      for (const plan of [dear, cheap]) expect(plan.verdictNote, head).toContain("leaves out power, core");
+    }
+    // The player's own ship is known, so her plant counts.
+    const own = parseBayLines([[facilities[0], "  Condition: operational.", "      power  intact", armor("29,000.00cr")].join("\n")]);
+    expect(buildBayStripVsRepairPlan(own, { hullId: "#88", hullUnit: "tacsim.unit.dray" })).toMatchObject({ totalIntactPartsValueMinor: 3_000_000, verdict: "strip_first" });
+  });
+
+  it("calls no hull sound or worth a repair when the report has no price or no part to weigh", () => {
+    const away = appraise(stands("Phoenix", 88, CARRIER_BAY, AWAY), guns, "  armor hull                                   no fee  9h00");
+    const nowhere = appraise(reason("Phoenix", 88, "That hull is in no bay and no workshop."), guns);
+    for (const plan of [away, nowhere]) expect(plan).toMatchObject({ verdict: "unknown", verdictNote: "The report has no price for the damage." });
+    expect(appraise(facilities[0]!, [], armor("500.00cr")).verdict).toBe("unknown");
+    // The figures decide for a wreck too: she is no reason to call a cheap repair dear.
+    const cheap = parseBayLines([[facilities[0], "  Condition: wreck.", ...guns.map((s) => `      ${s}  intact`), armor("2,400.00cr")].join("\n")]);
+    expect(buildBayStripVsRepairPlan(cheap, null).verdict).toBe("repair");
   });
 });
 
@@ -277,9 +325,11 @@ describe("the refit planner (B-067)", () => {
     expect(plan.filter((row) => row.neededByCurrentBay).map((row) => row.partId)).toEqual(["tacsim.part.weapon.autocannon_30"]);
     expect(plan.map((row) => row.fitCommand).filter(Boolean)).toEqual(["+bay/fit #88=autocannon tacsim.part.weapon.autocannon_30"]);
 
-    const noPart = one(MOD, /NO_PART: &str =\s*"([^"]+)"/).replace("{part}", "light power plant");
-    const quoted = report(["power  destroyed"], ["  replace power                          400.00cr  4h00", `    ${noPart}`]);
-    expect([...bayPartsNeeded(quoted, null).slots]).toEqual([["tacsim.part.plant.light_mk1", "power"]]);
+    // One label can hold another: the counter-jamming pod's has the jamming pod's in it.
+    for (const part of SHIPPED_REFIT_PARTS) {
+      const quoted = report([`${part.slot}  destroyed`], [`  replace ${part.slot}                          400.00cr  4h00`, `    ${noPart(part.label)}`]);
+      expect(bayPartsNeeded(quoted, null), part.partId).toEqual({ slots: new Map([[part.partId, part.slot]]), unnamed: [] });
+    }
     const own = { hullId: "#88", hullClass: "Dray-P", hullUnit: "tacsim.unit.dray_p" };
     expect([...bayPartsNeeded(report(["power  destroyed"]), own).slots]).toEqual([["tacsim.part.plant.hauler_mk1", "power"]]);
   });

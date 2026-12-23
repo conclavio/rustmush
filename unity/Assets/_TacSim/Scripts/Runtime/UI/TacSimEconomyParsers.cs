@@ -13168,19 +13168,19 @@ namespace TacSim.UI
         };
 
         /// <summary>
-        /// The part that goes into <paramref name="slot"/> of the hull in the report. <paramref name="words"/> is what
-        /// the workshop said of it: NO_PART names the part. A power or core slot takes one of several parts, by the
-        /// hull's design. The report does not give the design, so only the player's own ship is known. Null when
-        /// nothing names the part.
+        /// The part that goes into <paramref name="slot"/> of the hull in the report. A power or core slot takes one of
+        /// several parts, by the hull's design, which the report does not give. <paramref name="words"/> is what the
+        /// workshop said of the slot, and its NO_PART names the part. Without it only the player's own ship is known.
+        /// Null when nothing names the part.
         /// </summary>
         private static ShippedRefitPartDef PartForSlot(string slot, string words, ParsedBayReport bay, TacSimTradeAndShipState trade)
         {
-            string said = words ?? string.Empty;
-            var named = Array.Find(ShippedRefitParts, p => said.IndexOf(p.Label, StringComparison.OrdinalIgnoreCase) >= 0);
-            if (named != null) return named;
             string id = slot.Substring(slot.LastIndexOf('.') + 1);
             var fits = Array.FindAll(ShippedRefitParts, p => p.Slot == id);
             if (fits.Length == 1) return fits[0];
+            string said = words ?? string.Empty;
+            var named = Array.Find(fits, p => said.IndexOf(p.Label, StringComparison.OrdinalIgnoreCase) >= 0);
+            if (named != null) return named;
             bool ownShip = trade != null && !string.IsNullOrEmpty(bay.HullRef) &&
                 string.Equals((trade.ShipHullId ?? string.Empty).Trim().TrimStart('#'), bay.HullRef.TrimStart('#'), StringComparison.Ordinal);
             return ownShip && ShipUnitKey(trade).StartsWith("dray", StringComparison.Ordinal)
@@ -13343,6 +13343,7 @@ namespace TacSim.UI
 
             long intactPartsVal = 0L;
             int strippableCount = 0;
+            var leftOut = new List<string>();
 
             if (bay != null)
             {
@@ -13359,12 +13360,14 @@ namespace TacSim.UI
                         long baseVal = TryBestBidUnit(trade, matched.PartId, out long liveBid) ? liveBid : matched.ReferenceMinor;
                         estVal = destroyed ? 0L : (damaged ? (long)Math.Round(baseVal * 0.4) : baseVal);
                     }
-                    bool strippable = !destroyed && !bay.IsScrapped && bay.InWorkshop;
-                    if (strippable)
+                    bool intact = !destroyed && !bay.IsScrapped;
+                    if (intact)
                     {
-                        strippableCount++;
                         intactPartsVal += estVal;
+                        if (matched == null) leftOut.Add(comp.Name);
                     }
+                    bool strippable = intact && bay.InWorkshop;
+                    if (strippable) strippableCount++;
                     string stripCmd = (strippable && !string.IsNullOrEmpty(hullRef)) ? BuildBayStripCommand(hullRef, comp.Name) : string.Empty;
                     plan.Parts.Add(new BayStrippablePartRow
                     {
@@ -13398,23 +13401,33 @@ namespace TacSim.UI
             }
             plan.TotalBaleMetalsValueMinor = baleVal;
 
-            string condState = (bay?.ConditionState ?? string.Empty).ToLowerInvariant();
-            bool isWrecked = condState.Contains("wreck") || condState.Contains("crippl") || condState.Contains("hulk");
-            if (bay != null && bay.HasReport && !bay.NothingNeedsDoing && (repairCost > 0L || isWrecked))
+            if (bay != null && bay.HasReport && !bay.NothingNeedsDoing && repairCost > 0L)
             {
-                bool highRatio = intactPartsVal > 0L && repairCost >= (long)Math.Round(intactPartsVal * 0.8);
-                if ((isWrecked || highRatio) && strippableCount > 0)
-                {
-                    plan.Verdict = "strip_first";
-                    plan.VerdictLabel = "Strip Parts First";
-                    plan.VerdictNote = $"Repair est. ({FormatMinorCreditsCompact(repairCost)}) approaches or exceeds salvageable hardware ({FormatMinorCreditsCompact(intactPartsVal)}) — strip intact parts before scrapping.";
-                }
-                else
+                string repairText = $"Repair est. ({FormatMinorCreditsCompact(repairCost)})";
+                string hardwareText = FormatMinorCreditsCompact(intactPartsVal);
+                // A part that is left out only adds to the total, so it can not turn this verdict. It can turn the next one.
+                if (repairCost < (long)Math.Round(intactPartsVal * 0.8))
                 {
                     plan.Verdict = "repair";
                     plan.VerdictLabel = "Repair Worthwhile";
-                    plan.VerdictNote = $"Repair est. ({FormatMinorCreditsCompact(repairCost)}) is economical relative to installed hardware ({FormatMinorCreditsCompact(intactPartsVal)}).";
+                    plan.VerdictNote = $"{repairText} is economical relative to installed hardware ({hardwareText}).";
                 }
+                else if (intactPartsVal > 0L && leftOut.Count == 0)
+                {
+                    plan.Verdict = "strip_first";
+                    plan.VerdictLabel = "Strip Parts First";
+                    plan.VerdictNote = $"{repairText} approaches or exceeds salvageable hardware ({hardwareText}) — strip intact parts before scrapping.{(bay.InWorkshop ? string.Empty : " Parts come off only in a workshop.")}";
+                }
+                else
+                {
+                    plan.Verdict = "unknown";
+                    plan.VerdictNote = $"{repairText} against {hardwareText} of known hardware.";
+                }
+            }
+            else if (bay != null && bay.HasDamage && !bay.NothingNeedsDoing)
+            {
+                plan.Verdict = "unknown";
+                plan.VerdictNote = "The report has no price for the damage.";
             }
             else
             {
@@ -13422,6 +13435,9 @@ namespace TacSim.UI
                 plan.VerdictLabel = "No Damage";
                 plan.VerdictNote = "Hull is intact — no strip or major repair required.";
             }
+            if (plan.Verdict == "unknown") plan.VerdictLabel = "No Verdict";
+            if (leftOut.Count > 0)
+                plan.VerdictNote += $" The parts total leaves out {string.Join(", ", leftOut)}: the report does not say which part is there.";
 
             return plan;
         }
@@ -37807,9 +37823,11 @@ namespace TacSim.UI
         public string HullRef = string.Empty;
         public string HullName = string.Empty;
         public long TotalRepairCostMinor;
+        /// <summary>Every part that is not destroyed, in any facility, less those that the report does not name.</summary>
         public long TotalIntactPartsValueMinor;
         public long TotalBaleMetalsValueMinor;
         public int StrippableCount;
+        /// <summary>`unknown` when the report does not give what the verdict needs.</summary>
         public string Verdict = "clean";
         public string VerdictLabel = "No Damage";
         public string VerdictNote = string.Empty;

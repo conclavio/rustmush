@@ -23,6 +23,7 @@ namespace TacSim.Tests
         private static readonly string CarrierBay = One(Jobs, @"Self::CarrierBay => ""([^""]+)""");
         private static readonly string Factor = One(Command, @"format!\(""( \(at \{\}x the workshop's time\))""").Replace("{}", "2");
         private static readonly string Away = One(Command, @"""( away from port \(at \{\}x the workshop's time, from her hold; no fee\))""").Replace("{}", "2");
+        private static readonly string NoPart = One(Rust("tacsim/src/port/bay_work/mod.rs"), @"NO_PART: &str =\s*""([^""]+)""");
         private GameObject _root;
 
         [TearDown]
@@ -188,6 +189,46 @@ namespace TacSim.Tests
             Assert.IsNull(Find(desk, "REARM"));
         }
 
+        [Test]
+        public void TheStripCardCountsThePartsInAnyFacility_AndGivesNoVerdictThatAnUnknownPartCouldTurn()
+        {
+            string[] Report(string head, string slots, string quote) =>
+                new[] { head, "  Condition: operational.", "    hull                         damaged       40/100" }
+                    .Concat(slots.Split(' ').Select(slot => $"      {slot}  intact")).Append(quote).ToArray();
+            BayStripVsRepairPlan Appraise(string head, string slots, string quote) =>
+                TacSimEconomyParsers.BuildBayStripVsRepairPlan(TacSimEconomyParsers.ParseBayLines(Report(head, slots, quote)), null);
+            const string guns = "cannon machine_gun visual_sensor";
+            const string dear = "  armor hull                             35,000.00cr  9h00", cheap = "  armor hull                             10,000.00cr  9h00";
+            foreach (string head in new[] { Stands("Phoenix", 88, Workshop), Stands("Phoenix", 88, CarrierBay, Factor) })
+            {
+                bool workshop = head == Stands("Phoenix", 88, Workshop);
+                var known = Appraise(head, guns, dear);
+                Assert.AreEqual((3_950_000L, "strip_first", workshop ? 3 : 0), (known.TotalIntactPartsValueMinor, known.Verdict, known.StrippableCount), "B-059 " + head);
+                Assert.AreEqual(!workshop, known.VerdictNote.Contains("Parts come off only in a workshop."), head);
+                Assert.AreEqual("repair", Appraise(head, guns, cheap).Verdict, head);
+
+                var unknown = Appraise(head, guns + " power core", dear);
+                Assert.AreEqual((3_950_000L, "unknown", "No Verdict"), (unknown.TotalIntactPartsValueMinor, unknown.Verdict, unknown.VerdictLabel), head);
+                // More hardware makes this repair no worse, so the verdict stands.
+                Assert.AreEqual("repair", Appraise(head, guns + " power core", cheap).Verdict, head);
+                Assert.IsTrue(Desk(new List<string>(), Report(head, guns + " power core", dear)).GetComponentsInChildren<Text>(true)
+                    .Any(t => t.text.StartsWith("[NO VERDICT]") && t.text.Contains("leaves out power, core")), head);
+            }
+
+            // Away from port there is no fee, and in no facility there is no quote.
+            foreach (var plan in new[]
+            {
+                Appraise(Stands("Phoenix", 88, CarrierBay, Away), guns, "  armor hull                                   no fee  9h00"),
+                Appraise("Phoenix (#88): That hull is in no bay and no workshop.", guns, "  Your right: title (everything).")
+            })
+                Assert.AreEqual(("unknown", "The report has no price for the damage."), (plan.Verdict, plan.VerdictNote));
+
+            // The figures decide for a wreck too: she is no reason to call a cheap repair dear.
+            var wreck = Report(Stands("Phoenix", 88, Workshop), guns, "  armor hull                              2,400.00cr  9h00");
+            wreck[1] = "  Condition: wreck.";
+            Assert.AreEqual("repair", TacSimEconomyParsers.BuildBayStripVsRepairPlan(TacSimEconomyParsers.ParseBayLines(wreck), null).Verdict);
+        }
+
         private static TacSimTradeAndShipState Ship(string hullId, string unit, string cls, params string[] hold)
         {
             string items = string.Join(",", hold.Select(good => $@"{{ ""good"": ""{good}"", ""label"": ""{good}"", ""qty"": 1, ""unit"": ""each"" }}"));
@@ -247,9 +288,11 @@ namespace TacSim.Tests
                 plan.Select(r => r.FitCommand).Where(c => !string.IsNullOrEmpty(c)));
 
             // The workshop's own words name the plant, and so does the player's own ship.
-            string noPart = One(Rust("tacsim/src/port/bay_work/mod.rs"), @"NO_PART: &str =\s*""([^""]+)""").Replace("{part}", "light power plant");
-            Assert.AreEqual("power=tacsim.part.plant.light_mk1",
-                Needs(Report("      power  destroyed", "  replace power                          400.00cr  4h00", "    " + noPart), null));
+            // One label can hold another: the counter-jamming pod's has the jamming pod's in it.
+            foreach (var part in TacSimEconomyParsers.ShippedRefitParts)
+                Assert.AreEqual($"{part.Slot}={part.PartId}",
+                    Needs(Report($"      {part.Slot}  destroyed", $"  replace {part.Slot}                          400.00cr  4h00",
+                        "    " + NoPart.Replace("{part}", part.Label.ToLowerInvariant())), null));
             Assert.AreEqual("power=tacsim.part.plant.hauler_mk1", Needs(Report("      power  destroyed"), Ship("#88", "tacsim.unit.dray_p", "Dray-P")));
         }
 

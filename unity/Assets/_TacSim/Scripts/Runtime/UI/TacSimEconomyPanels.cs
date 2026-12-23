@@ -17561,7 +17561,7 @@ namespace TacSim.UI
                         ? $" · Bale ~{TacSimEconomyParsers.FormatMinorCreditsCompact(sp.TotalBaleMetalsValueMinor)}"
                         : string.Empty;
                     var spCard = CreateCardRow(_industryOrderCardsRoot, "BayStripVsRepairCard", sp.Verdict == "strip_first" ? new Color(0.32f, 0.18f, 0.14f, 0.96f) : new Color(0.08f, 0.24f, 0.22f, 0.96f), 38f);
-                    var spLbl = CreateText(spCard.transform, $"[{sp.VerdictLabel.ToUpperInvariant()}] Repair {TacSimEconomyParsers.FormatMinorCreditsCompact(sp.TotalRepairCostMinor)} vs Intact Parts ~{TacSimEconomyParsers.FormatMinorCreditsCompact(sp.TotalIntactPartsValueMinor)}{baleTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    var spLbl = CreateText(spCard.transform, $"[{sp.VerdictLabel.ToUpperInvariant()}] Repair {TacSimEconomyParsers.FormatMinorCreditsCompact(sp.TotalRepairCostMinor)} vs Intact Parts ~{TacSimEconomyParsers.FormatMinorCreditsCompact(sp.TotalIntactPartsValueMinor)}{baleTxt}\n{sp.VerdictNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(spLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
                     baySb.Add($"Appraisal: {sp.VerdictLabel}");
 

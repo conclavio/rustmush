@@ -15287,9 +15287,9 @@ export interface BayRefitPartRow {
 }
 
 /**
- * The part that goes into `slot` of the hull in the report. `words` is what the workshop said of it: `NO_PART` names
- * the part. A power or core slot takes one of several parts, by the hull's design. The report does not give the
- * design, so only the player's own ship is known. Null when nothing names the part.
+ * The part that goes into `slot` of the hull in the report. A power or core slot takes one of several parts, by the
+ * hull's design, which the report does not give. `words` is what the workshop said of the slot, and its `NO_PART` names
+ * the part. Without it only the player's own ship is known. Null when nothing names the part.
  */
 function partForSlot(
   slot: string,
@@ -15297,11 +15297,11 @@ function partForSlot(
   bay: Pick<ParsedBayReport, "hullRef">,
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): ShippedRefitPartDef | null {
-  const said = (words ?? "").toLowerCase();
-  const named = SHIPPED_REFIT_PARTS.find((p) => said.includes(p.label.toLowerCase()));
-  if (named) return named;
   const fits = SHIPPED_REFIT_PARTS.filter((p) => p.slot === slot.slice(slot.lastIndexOf(".") + 1));
   if (fits.length === 1) return fits[0]!;
+  const said = (words ?? "").toLowerCase();
+  const named = fits.find((p) => said.includes(p.label.toLowerCase()));
+  if (named) return named;
   const ownShip = bay.hullRef !== null && normalizeNumericIdToken(trade?.hullId) === normalizeNumericIdToken(bay.hullRef);
   return ownShip && shipUnitKey(trade).startsWith("dray") ? (fits.find((p) => p.shortSlug === "hauler_mk1") ?? null) : null;
 }
@@ -15448,13 +15448,15 @@ export interface BayStrippablePartRow {
   stripCommand: string | null;
 }
 
-export type BayStripVsRepairVerdict = "clean" | "repair" | "strip_first";
+/** `unknown` when the report does not give what the verdict needs. */
+export type BayStripVsRepairVerdict = "clean" | "repair" | "strip_first" | "unknown";
 
 export interface BayStripVsRepairPlan {
   hasReport: boolean;
   hullRef: string | null;
   hullName: string | null;
   totalRepairCostMinor: number;
+  /** Every part that is not destroyed, in any facility, less those that the report does not name. */
   totalIntactPartsValueMinor: number;
   totalBaleMetalsValueMinor: number;
   strippableCount: number;
@@ -15475,6 +15477,7 @@ export function buildBayStripVsRepairPlan(
   const parts: BayStrippablePartRow[] = [];
   let totalIntactPartsValueMinor = 0;
   let strippableCount = 0;
+  const leftOut: string[] = [];
 
   for (const comp of bay.components ?? []) {
     const condLower = (comp.condition ?? "").trim().toLowerCase();
@@ -15489,11 +15492,13 @@ export function buildBayStripVsRepairPlan(
       const baseVal = liveBid ? liveBid.unitMinor : matched.referenceMinor;
       estValueMinor = isDestroyedOrMissing ? 0 : isDamaged ? Math.round(baseVal * 0.4) : baseVal;
     }
-    const strippable = !isDestroyedOrMissing && !bay.isScrapped && bay.inWorkshop;
-    if (strippable) {
-      strippableCount += 1;
+    const intact = !isDestroyedOrMissing && !bay.isScrapped;
+    if (intact) {
       totalIntactPartsValueMinor += estValueMinor;
+      if (!matched) leftOut.push(comp.name);
     }
+    const strippable = intact && bay.inWorkshop;
+    if (strippable) strippableCount += 1;
     const stripCommand = strippable && hullRef ? buildBayStripCommand(hullRef, comp.name) : null;
     parts.push({
       componentName: comp.name,
@@ -15520,25 +15525,33 @@ export function buildBayStripVsRepairPlan(
     totalBaleMetalsValueMinor += Math.round(((bay.baleFittingsKg ?? 0) / 1000) * fitUnit);
   }
 
-  const condState = (bay.conditionState ?? "").toLowerCase();
-  const isWrecked = condState.includes("wreck") || condState.includes("crippl") || condState.includes("hulk");
   let verdict: BayStripVsRepairVerdict = "clean";
   let verdictLabel = "No Damage";
   let verdictNote = "Hull is intact — no strip or major repair required.";
 
-  if (bay.hasReport && !bay.nothingNeedsDoing && (totalRepairCostMinor > 0 || isWrecked)) {
-    const highRepairRatio =
-      totalIntactPartsValueMinor > 0 && totalRepairCostMinor >= Math.round(totalIntactPartsValueMinor * 0.8);
-    if ((isWrecked || highRepairRatio) && strippableCount > 0) {
-      verdict = "strip_first";
-      verdictLabel = "Strip Parts First";
-      verdictNote = `Repair est. (${formatMinorCreditsCompact(totalRepairCostMinor)}) approaches or exceeds salvageable hardware (${formatMinorCreditsCompact(totalIntactPartsValueMinor)}) — strip intact parts before scrapping.`;
-    } else {
+  if (bay.hasReport && !bay.nothingNeedsDoing && totalRepairCostMinor > 0) {
+    const repairText = `Repair est. (${formatMinorCreditsCompact(totalRepairCostMinor)})`;
+    const hardwareText = formatMinorCreditsCompact(totalIntactPartsValueMinor);
+    // A part that is left out only adds to the total, so it can not turn this verdict. It can turn the next one.
+    if (totalRepairCostMinor < Math.round(totalIntactPartsValueMinor * 0.8)) {
       verdict = "repair";
       verdictLabel = "Repair Worthwhile";
-      verdictNote = `Repair est. (${formatMinorCreditsCompact(totalRepairCostMinor)}) is economical relative to installed hardware (${formatMinorCreditsCompact(totalIntactPartsValueMinor)}).`;
+      verdictNote = `${repairText} is economical relative to installed hardware (${hardwareText}).`;
+    } else if (totalIntactPartsValueMinor > 0 && leftOut.length === 0) {
+      verdict = "strip_first";
+      verdictLabel = "Strip Parts First";
+      verdictNote = `${repairText} approaches or exceeds salvageable hardware (${hardwareText}) — strip intact parts before scrapping.${bay.inWorkshop ? "" : " Parts come off only in a workshop."}`;
+    } else {
+      verdict = "unknown";
+      verdictNote = `${repairText} against ${hardwareText} of known hardware.`;
     }
+  } else if (bay.hasDamage && !bay.nothingNeedsDoing) {
+    verdict = "unknown";
+    verdictNote = "The report has no price for the damage.";
   }
+  if (verdict === "unknown") verdictLabel = "No Verdict";
+  if (leftOut.length > 0)
+    verdictNote += ` The parts total leaves out ${leftOut.join(", ")}: the report does not say which part is there.`;
 
   return {
     hasReport: bay.hasReport,

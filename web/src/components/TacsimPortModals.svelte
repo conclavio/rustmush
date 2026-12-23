@@ -14014,7 +14014,7 @@
                       <strong>Strip vs Repair Hardware Appraisal</strong>
                       <span
                         class="badge"
-                        data-tone={liveBayStripVsRepair.verdict === "strip_first" ? "warn" : "ok"}
+                        data-tone={liveBayStripVsRepair.verdict === "strip_first" ? "warn" : liveBayStripVsRepair.verdict === "unknown" ? "neutral" : "ok"}
                       >
                         {liveBayStripVsRepair.verdictLabel}
                       </span>
