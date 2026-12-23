@@ -304,6 +304,27 @@ everybody aboard, as the lines of a voyage do today, and it gets `berth_state`, 
 **Test:** `domain_economy/orders.rs` for the plan, `domain_world/voyage.rs` for the passage, with a held clearance,
 a landing on a pad and a ship that leaves her lane, each read by the pilot and by a guest aboard.
 
+**Built, with these differences:**
+- A step has `port`, `venue` and `port_name` side by side, as the page has it for one port, and not under `at`.
+- `berth` of a row of `hulls` is now `berth_state`, one name in both feeds. `due_utc` of a step is now in `next_due`.
+- `seller` of a forecast is `vendor_name`, as `port.trade` calls the other side of an ask and of a bid. Its price has
+  the text beside it that the page asks for. A departure has no forecast: `port.passage` (CL.7) has what it would do.
+- Each gate has its text beside it. `posture` is null but for the ship that `+ship/posture` acts on.
+- `berth_arrears.ports` is now `berth_arrears.debts`, one row for each debt. A ship that comes back to a port has a
+  second debt there, and `+debts/pay` pays one at a time.
+- `held_text` is the line that the pilot is told. The cause itself goes to the log of staff, as before.
+- `+ship/plan` counted the trades after a departure at the counter on the board of the port she was leaving. It says
+  now that they run at the next one, as the forecast has it.
+
+**The marks that these fields need,** none of which is made yet (CL.19b, or this unit after it):
+- `launch_hold` in `voyage.rs`, where `launch_warned` takes her in: `port.fleet/hulls` and `port.trade/ship`. It writes
+  no record, so nothing else can tell. What ends a hold goes through `put_voyage`.
+- `put_orders`, which every edit and every step of a plan goes through: `port.fleet/hulls`, for its author alone.
+- `write` in `T/posture/record.rs`: `port.fleet/hulls`, for whoever commands her.
+- `ObligationChanged` for a debt of a berth, and `TransactionPosted` for what `can_pay` counts: `port.fleet/hulls`,
+  for the debtor.
+- None for a forecast: the board moves with every trade of others. It is as old as the frame.
+
 ### 3.4 CL.7 — `port.passage`, and a plan filed whole
 
 **The query.** Parameters `to`, `via` and `throttle`. One destination for each request, with a limit of its own like

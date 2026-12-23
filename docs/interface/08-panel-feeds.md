@@ -13,11 +13,12 @@ to obey. A test holds the keys and the kinds of value in each file to the frame 
 today, so write a decoder against them. It is `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
-What that captain has none of is in six more files, each with only the sections it is about:
+What that captain has none of is in seven more files, each with only the sections it is about:
 
 | File | Shows |
 | --- | --- |
 | `port_industry_bay.json` | A ship in the bay with work under way and loose material aboard, and an order to collect |
+| `port_fleet_plan.json` | A sailing plan that has not begun, with what each of its trades would do |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
 | `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
@@ -119,44 +120,52 @@ frame for it.
 
 A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the ship to show first,
 and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
-`/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
+`/lift`, `/plan`, `/hold`, `/board` and `/posture`. They can differ. `+ship/leave` leaves the ship that the player
 is aboard, whichever that is. `hull_refused_text` is null, or a line that says why `hulls` has no row for
 the `hull_id` that was asked for. The line is the same when there is no such ship and when the player may
 not see her. When the record of a yard-built ship cannot be read, a player who would have her in the list
 gets the mark in `hulls` instead ([see below](#null-absent-and-unreadable)). Any other ship is listed in
-the map of a port, and when that map cannot be read the line comes for her too.
+the map of a port, and when that map cannot be read the line comes for her too. `no_ship_text` is null, or
+the line with which `+ship` tells the player that they have no ship.
 
 ## A ship and her crew
 
 These rules are for `port.fleet`. Each flag is the answer of the check that the command itself makes,
-and the text beside it is the line with which the command would refuse. **A row without
-`is_commanded` is the exception:** its text names the ship that the commands would act on. They do
-not refuse there. They edit or launch that other ship, so send none for this row.
+and the text beside it is the line with which the command would refuse. **Another ship is the
+exception:** the text can name the ship that the command would act on instead. That is the one with
+`is_commanded`, and for `can_leave` the one that the reader is aboard. The command does not refuse
+there. It edits, launches or leaves that other ship, so send none for this row.
 
 - **`can_order`, `can_undock`**: whether `+ship/order` and `+ship/undock` take this ship from the reader
   now. Only the row with `is_commanded` can say yes. What is typed is checked later: the step, or the
   destination with its stores, load and bay. `can_undock` also says no for a ship on sale, or one with
   goods still promised into or out of her hold.
-- **`berth`** says where she is: `"docked"` at a port, `"settled"` on the pad of a mining site,
+- **`can_board`, `can_leave`**: whether `+ship/board` takes the reader aboard her now, and whether
+  `+ship/leave` takes them ashore. Whether the lock cycles and a berth aboard is free is checked later.
+- **`posture`** is what a mind flies her on while her crew has no link: `"return"`, `"guard"` or `"hold"`.
+  `+ship/posture` tells it of the commanded ship alone, so it is null in every other row.
+  `may_set_posture` is whether the command sets it now.
+- **`berth_state`** says where she is: `"docked"` at a port, `"settled"` on the pad of a mining site,
   `"under_way"` on a passage, `"free_flight"` when she has left the lanes or is at an orbital cluster, or
   `"elsewhere"` when it is none of these. The first two come with the port. In free flight
   `voyage.passage` is null, because she is on no passage, and `voyage.departed` is the one she last left
   on.
+- **`voyage.passage`** has the `status` `"departing"` from the clearance until she leaves, and then
+  `"under_way"` with `arrival_ic`. `is_held` is true when her clearance is filed and the passage cannot
+  begin. She stays `"departing"` until staff mend the cause or stand the clearance down.
+  `voyage.pending.held_text` is the line with which the pilot was told, and null while nothing holds her.
 - **`aboard`**: whether the reader is aboard her.
 - **`status_line`** is the first line of `+ship`, for people. In free flight it says only that she is
   under way.
 - **`may_trade_hold`**: whether the reader may buy and sell from her hold, by `+market` or by a step of
   a plan. A pilot of an organization's ship may fly her without it.
-- **`berth_arrears`** is what is owed for her berths at every port. It is null for a reader who is not
+- **`berth_arrears`** is what is owed for her berths at every port. `debts` has a row for each debt, since
+  `+debts/pay <debt_id>` pays one at a time, so a port can come twice. It is null for a reader who is not
   the debtor and does not act for the organization that is. `+debts` lists only a player's own debts,
-  so an organization's arrears show here and not there.
+  so an organization's arrears show here and not there, and their `can_pay` is false.
 - **A step of a sailing plan** has the port where it will run, when that is known. For a `depart` that is
   the port she leaves, and `what.to` is where she goes. In free flight she may dock at any port, so only
-  the steps after the next `depart` have one. `due_utc` is on the next step alone, and only when
-  that step is a departure: it is what `+ship/orders` prints after "Next due", so it is null while the plan
-  is paused or held and while the step is in flight. A `due_utc` that is not after `now_utc` is due now.
-  `departs_utc` of the plan is the hour that `status_line` names, so it is null when she is neither docked
-  nor settled.
+  the steps after the next `depart` have one.
 - **`fare_reserved`, `paid`** in a row of `passengers`: whether the traveler's fare is held for the passage,
   and whether it was paid to the captain. A booking is `"booked"` before the fare is held, and
   `"delivered"` before it is paid. When a passage is canceled the fare goes back, and `paid` stays false.
@@ -166,6 +175,44 @@ not refuse there. They edit or launch that other ship, so send none for this row
 - **`can_extract`** in `crew_status`: whether `+sortie/extract` is open. For a captive it opens at
   `extract_from_ic` of the `location`.
 - **A captive** still sees the ships that are theirs, and none that they only had a station on.
+
+### Her sailing plan
+
+`orders_plan` goes to the author of the plan alone. It is null for everybody else.
+
+`next_due` is what the plan does next, and its `text` is what `+ship/orders` prints after "Next due:".
+`step_id` is the step, and null when none is left. `state` is one of:
+
+| `state` | Meaning |
+| --- | --- |
+| `done` | Nothing is left to do |
+| `paused`, `held` | Nothing happens until `+ship/order resume`. For `held`, `hold` says why |
+| `inflight` | The step is being carried out |
+| `next_tick` | The step runs on the next tick, some seconds from now |
+| `scheduled` | The step is a departure, due at `due_utc`. One that is not after `now_utc` is due now |
+| `waiting` | The step waits for what `waits_for` says: `"docking"`, until she docks, or `"parking"`, until her rigs are parked |
+
+`due_utc` is there for `scheduled` alone. `departs_utc` of the plan is another thing: the hour that
+`status_line` names, so it is null when she is neither docked nor settled.
+
+`forecast` of a step is what a buy or a sell would do as the hold, the money and the board stand, after
+the steps before it. `+ship/plan` prints the same. `units` is what it would trade, at
+`unit_price_minor` each, with `vendor_name` at the other side. `cut_by_text` is null, or says why that is
+less than the step asks for: what runs short, or why nothing is traded at all. Nothing is promised, and
+another trader can come first. It is null for a step that is no trade, that is finished or in flight, or
+that comes after the next departure or stop. It is null for every step while she is at no port, or while
+`can_order` is false: the prices of a port are for those who are there.
+
+| Object | Flag | Reason | The command |
+| --- | --- | --- | --- |
+| The plan | `can_pause` | `pause_blocked_text` | `+ship/order pause`. A plan that is paused already takes it too |
+| | `can_resume` | `resume_blocked_text` | `+ship/order resume` |
+| A row of `steps` | `can_strike` | `strike_blocked_text` | `+ship/order del <id>` |
+| | `can_skip` | `skip_blocked_text` | `+ship/order skip <id>` |
+| | `can_move` | `move_blocked_text` | `+ship/order move <id>=<place>`, with a place from `move_min` to `move_max`. They count as `position` does |
+
+A plan holds `max_step_count` steps. When it is full, a new step takes the place of a finished one, and
+is refused when there is none.
 
 ## Rigs and salvage
 
@@ -285,6 +332,10 @@ the reason, in the words of the command. All but the last are in `port.industry`
 | A facility | `may_order` | `order_blocked_text` | `+works/order <recipe>`, for the player |
 | | `may_order_for_operator` | `order_for_operator_blocked_text` | The same with `=<org>`, for the facility's operator. Null to those who do not act for it |
 | A row of `obligations` in `port.finance` | `can_pay` | `pay_blocked_text` | `+debts/pay <id>` |
+
+The flags of a ship, her crew and her sailing plan are [above](#a-ship-and-her-crew).
+`port_feed_gates_match_the_commands` in `crates/tacsim/tests/domain_economy/port_feed_rules.rs` lists
+every flag of the five feeds, with the test that holds it to its command.
 
 `recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
 and almost never changes, so ask for it once at each port. A recipe's `max_order_qty` is the most that
@@ -491,6 +542,10 @@ A frame that is too large even with every list empty is refused with one line, s
 - **A bid's quantity.** `available_qty` of a bid is what its buyer takes and can pay for now, the
   `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is
   all that the buyer asks for, and null on an ask.
+- **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her
+  `berth_state`, and `arrival_ic` and `is_held` of her `voyage`, are those of `port.fleet`
+  ([above](#a-ship-and-her-crew)). In free flight her `voyage` is still the passage that she left, with a
+  null `arrival_ic`, so read `berth_state` first.
 - **A passage** has other names, and two of its times are texts. `port.fleet` sends the same passage
   by the rules of this page:
 
