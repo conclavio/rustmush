@@ -580,6 +580,11 @@ fn build_crew_status_json(w: &World, now_ic: i64, rec: &CrewRecord) -> Value {
     })
 }
 
+/// The `crew_status` section: the reader's own record.
+fn build_crew_status_section(w: &World, actor: ObjId, now_ic: i64) -> Value {
+    json!(crew::crew_of(w, actor).map(|rec| build_crew_status_json(w, now_ic, rec)))
+}
+
 /// Whether `actor` may see `hull`. A captive sees the ships that are theirs, as `+ship` has it, and
 /// not one they had a station on (B-504).
 fn may_see(w: &World, actor: ObjId, hull: ObjId) -> bool {
@@ -726,6 +731,28 @@ fn build_hull_json(
     merged(row, port_of_entry(w, docked_port))
 }
 
+/// The `hulls` section: the ships of [`hulls_in_view`].
+fn build_hulls_section(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    active: Option<ObjId>,
+    requested: Option<ObjId>,
+    include_completed_orders: bool,
+) -> Value {
+    let seen = hulls_in_view(w, actor, active, requested);
+    let list = capped(seen, MAX_FLEET_HULLS, |hull| {
+        build_hull_json(ctx, w, store, actor, active, hull, include_completed_orders)
+    });
+    // Whoever would have a yard-built ship in their list is told when her register row does not
+    // read.
+    let unreadable = owned::dark_hulls_of(w, actor)
+        .into_iter()
+        .any(|hull| requested.is_none_or(|asked| asked == hull));
+    marked(list, unreadable)
+}
+
 /// The captain's own agreements, as `+passage` lists them: crew aboard and her next captain do not
 /// read the fares (B-507). Those on the hull asked for alone, when the reader named one. Live before
 /// finished, the newest first.
@@ -797,24 +824,15 @@ fn build_port_fleet_frame(
     frame.put("hull_refused_text", json!(refused.then_some(NO_SUCH_HULL)));
 
     frame.section("hulls", || {
-        let seen = hulls_in_view(w, actor, active, params.hull_id);
         let completed = params.include_completed_orders.unwrap_or(false);
-        let list = capped(seen, MAX_FLEET_HULLS, |hull| {
-            build_hull_json(ctx, w, store, actor, active, hull, completed)
-        });
-        // Whoever would have a yard-built ship in their list is told when her register row does not
-        // read.
-        let unreadable = owned::dark_hulls_of(w, actor)
-            .into_iter()
-            .any(|hull| params.hull_id.is_none_or(|asked| asked == hull));
-        marked(list, unreadable)
+        build_hulls_section(ctx, w, store, actor, active, params.hull_id, completed)
     });
     frame.section("passengers", || {
         let completed = params.include_completed_passengers.unwrap_or(false);
         build_passengers_json(ctx, w, actor, now_ic, params.hull_id, completed)
     });
     frame.section("crew_status", || {
-        json!(crew::crew_of(w, actor).map(|rec| build_crew_status_json(w, now_ic, rec)))
+        build_crew_status_section(w, actor, now_ic)
     });
     frame.finish()
 }
