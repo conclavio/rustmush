@@ -1,0 +1,29 @@
+# The source files that are longer than 10,000 lines, each with the most lines that it may have (doc 53 unit
+# CL.15, ruling Q-53-27). tests/ci_policy/long_files.rs reads it and says what to do about a failure.
+#
+# Each row is the count of 2026-12-23, rounded up to leave the open branches 100 to 200 lines of room. A row
+# may only be lowered: when a file has shrunk, set its row to the new count, and take the row out at 10,000
+# lines or fewer. No row is raised or added. New code and new tests go in a file of their own.
+[files]
+"crates/mush-bot/src/arena/pilot.rs" = 12100
+"crates/mush-net-ssh/src/tui/app.rs" = 23100
+"crates/mush-net-ssh/src/tui/port_walk.rs" = 19200
+"crates/mush-net-ssh/src/tui/render.rs" = 10600
+"crates/mush-server/src/world_task/tests.rs" = 14700
+"crates/tacsim/tests/domain_arena/cockpit.rs" = 20700
+"crates/tacsim/tests/domain_arena/extensions.rs" = 12000
+"crates/tacsim/tests/domain_arena/match_lifecycle.rs" = 12900
+"crates/tacsim/tests/domain_arena/minds.rs" = 11000
+"crates/tacsim/tests/domain_arena/reflex.rs" = 12700
+"crates/tacsim/tests/domain_world/voyage.rs" = 19500
+"crates/tacsim/tests/harness.rs" = 13800
+"unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs" = 13700
+"unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyParsers.cs" = 28200
+"unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimHudController.cs" = 12000
+"unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMissionOverlays.cs" = 11600
+"unity/Assets/_TacSim/Scripts/Tests/TacSimEditModeTests.cs" = 47200
+"unity/Assets/_TacSim/Scripts/Tests/TacSimTwinParityGoldenTests.cs" = 12000
+"web/src/components/TacsimPortModals.svelte" = 23400
+"web/src/lib/content/twin-parity-golden.test.ts" = 10600
+"web/src/lib/tacsim/economy.ts" = 26700
+"web/src/lib/tacsim/tacsim.test.ts" = 17900

@@ -19,6 +19,7 @@
 //! nextest retry they generate.
 //! `one_reader` (doc 51 unit FL.7) refuses a story reader of its own in a
 //! crate that has moved onto the story kit's.
+//! `long_files` (doc 53 unit CL.15) holds every source file to 10,000 lines.
 //!
 //! One module: `cargo nextest run -p mush-contract-tests --test ci_policy -E 'test(/^ci_gated_test_inventory::/)'`
 //! or `cargo test -p mush-contract-tests --test ci_policy ci_gated_test_inventory::` (a substring filter, so no
@@ -43,6 +44,8 @@ mod flaky_known;
 mod gate5_fault_matrix;
 #[path = "ci_policy/legacy_handler_allowlist.rs"]
 mod legacy_handler_allowlist;
+#[path = "ci_policy/long_files.rs"]
+mod long_files;
 #[path = "ci_policy/matcher_call_sites.rs"]
 mod matcher_call_sites;
 #[path = "ci_policy/nightly_paths.rs"]
