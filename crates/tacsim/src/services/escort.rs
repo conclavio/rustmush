@@ -1195,14 +1195,14 @@ fn name(w: &World, hull: ObjId) -> String {
         .map_or_else(|| format!("#{}", hull.0), |o| o.name.to_string())
 }
 
+/// Who reads `job` in their list: its poster, and those who act for its escort.
+pub(crate) fn readers(w: &World, job: &EscortJob) -> std::collections::BTreeSet<ObjId> {
+    super::readers(w, [job.poster], job.escort.as_ref())
+}
+
 fn list(ctx: &Ctx<'_>) -> String {
     let rows: Vec<String> = live_escorts(ctx.w)
-        .filter(|j| {
-            j.poster == ctx.actor
-                || j.escort
-                    .as_ref()
-                    .is_some_and(|e| crate::surface::retrieval::acts_for(ctx.w, ctx.actor, e))
-        })
+        .filter(|j| readers(ctx.w, j).contains(&ctx.actor))
         .map(|j| {
             ROW.replace("{job}", &j.job())
                 .replace("{name}", &name(ctx.w, j.protected))
@@ -1238,6 +1238,39 @@ fn holds(w: &World, who: ObjId, hull: ObjId) -> bool {
                 .any(|lease| lease.live() && lease.tv == hull)
         })
         || crate::field::crew::seated_in(w, hull) == Some(who)
+}
+
+/// Every hull and rig that `who` answers for by [`holds`], for a list to choose from.
+fn held_by(w: &World, who: ObjId) -> std::collections::BTreeSet<ObjId> {
+    let owner = PrincipalId::Object(who);
+    let titled = w
+        .module_state::<mush_economy::EconomyStore>()
+        .into_iter()
+        .flat_map(|store| store.snapshot().assets_of(&owner))
+        .map(|asset| asset.object);
+    let leased = w
+        .module_state::<TacsimStore>()
+        .into_iter()
+        .flat_map(|store| store.tv_leases_of(who))
+        .map(|lease| lease.tv);
+    let seated = w
+        .module_state::<mush_sim::SpatialState>()
+        .and_then(|state| state.derived.assignments_by_actor.get(&who))
+        .into_iter()
+        .flatten()
+        .copied();
+    crate::port::coop::helm_of(w, who)
+        .map(|helm| helm.hull)
+        .into_iter()
+        .chain(titled)
+        .chain(leased)
+        .chain(seated)
+        .filter(|hull| {
+            crate::port::ship::hull_view(w, *hull).is_some()
+                || mush_tactics::module::unit_of(w, *hull).is_some()
+        })
+        .filter(|hull| holds(w, who, *hull))
+        .collect()
 }
 
 /// Whether the poster may post for `principal`'s haul or hull: themself, or the organization.
@@ -1462,6 +1495,83 @@ fn post_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String> {
         .replace("{fee}", &money_minor(ctx, fee)))
 }
 
+/// Whether `job` is `actor`'s to take, whatever they take it with. `word` is the job as typed.
+fn open_to(w: &World, actor: ObjId, job: &EscortJob, word: &str) -> Result<(), String> {
+    if job
+        .haul
+        .is_some_and(|contract| haul_cancelled_before_journey(w, contract))
+    {
+        return Err(NO_SUCH_JOB.replace("{job}", word));
+    }
+    if job.poster == actor {
+        return Err(OWN_JOB.to_owned());
+    }
+    Ok(())
+}
+
+/// Whether `actor` may guard the hull of `job` with `with`.
+fn may_guard(w: &World, actor: ObjId, job: &EscortJob, with: ObjId) -> Result<(), String> {
+    if with == job.protected {
+        return Err(SAME_HULL.to_owned());
+    }
+    if !holds(w, actor, with) {
+        return Err(NOT_YOURS.to_owned());
+    }
+    escort_matches_journey(w, &job.journey, with).map_err(|why| ACCEPT_FAILED.replace("{why}", why))
+}
+
+/// The terms on which `taker` joins `job`. Its poster does not.
+fn join_terms(
+    job: &EscortJob,
+    (acceptor, account): (PrincipalId, mush_economy::AccountId),
+) -> Result<mush_economy::JoinTerms, String> {
+    if acceptor == PrincipalId::Object(job.poster)
+        || job
+            .poster_org
+            .is_some_and(|org| acceptor == PrincipalId::Organization(mush_org::OrgId(org)))
+    {
+        return Err(OWN_JOB.to_owned());
+    }
+    let term = ESCORT_TERM_IC_DAYS.saturating_mul(DAY);
+    Ok(mush_economy::JoinTerms {
+        acceptor,
+        account,
+        bond: (job.bond_minor > 0).then(|| Amount::from_minor(job.bond_minor)),
+        term_ic: Some(term.saturating_add(DECIDE_LEAD_IC)),
+    })
+}
+
+/// **Whether `+escort/accept` takes `job` from `actor` now**, for themselves: once for each hull
+/// and rig that they answer for, with the line the verb would answer, or none.
+pub(crate) fn may_take(
+    w: &World,
+    actor: ObjId,
+    job: &EscortJob,
+) -> (Result<(), String>, Vec<(ObjId, Result<(), String>)>) {
+    let open = open_to(w, actor, job, &job.job());
+    let joins = super::own_taker(w, actor)
+        .and_then(|taker| join_terms(job, taker))
+        .and_then(|terms| {
+            mush_economy::may_join_job(w, actor, ContractId(job.contract), &terms)
+                .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))
+        });
+    let with: Vec<_> = held_by(w, actor)
+        .into_iter()
+        .map(|hull| {
+            let taken = open
+                .clone()
+                .and_then(|()| may_guard(w, actor, job, hull))
+                .and_then(|()| joins.clone());
+            (hull, taken)
+        })
+        .collect();
+    let answers = || with.iter().map(|(_, taken)| taken);
+    let first = answers().find(|taken| taken.is_ok()).or(answers().next());
+    // With no hull of theirs, every one that they could name is somebody else's.
+    let whole = first.map_or_else(|| open.and(Err(NOT_YOURS.to_owned())), Clone::clone);
+    (whole, with)
+}
+
 fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String> {
     let (words, opts) = super::options(rest);
     let [word] = words.as_slice() else {
@@ -1474,28 +1584,12 @@ fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String>
         .and_then(|c| escort_of(ctx.w, c))
         .filter(|j| j.stage == EscortStage::Posted)
         .ok_or_else(|| NO_SUCH_JOB.replace("{job}", word))?;
-    if job
-        .haul
-        .is_some_and(|contract| haul_cancelled_before_journey(ctx.w, contract))
-    {
-        return Err(NO_SUCH_JOB.replace("{job}", word));
-    }
-    if job.poster == ctx.actor {
-        return Err(OWN_JOB.to_owned());
-    }
+    open_to(ctx.w, ctx.actor, &job, word)?;
     let with = opts
         .get("with")
         .and_then(|w| hull_word(w))
         .ok_or_else(|| ESCORT_USAGE.to_owned())?;
-    if with == job.protected {
-        return Err(SAME_HULL.to_owned());
-    }
-    if !holds(ctx.w, ctx.actor, with) {
-        return Err(NOT_YOURS.to_owned());
-    }
-    if let Err(why) = escort_matches_journey(ctx.w, &job.journey, with) {
-        return Err(ACCEPT_FAILED.replace("{why}", why));
-    }
+    may_guard(ctx.w, ctx.actor, &job, with)?;
     let bond = if job.bond_minor > 0 {
         BOND_CLAUSE.replace("{bond}", &money_minor(ctx, job.bond_minor))
     } else {
@@ -1510,26 +1604,12 @@ fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String>
         line.push_str(&bond);
         return Ok(line);
     }
-    let (taker, account) = super::taker(ctx, opts.get("as").map(String::as_str))?;
-    if taker == PrincipalId::Object(job.poster)
-        || job
-            .poster_org
-            .is_some_and(|org| taker == PrincipalId::Organization(mush_org::OrgId(org)))
-    {
-        return Err(OWN_JOB.to_owned());
-    }
+    let taker = super::taker(ctx, opts.get("as").map(String::as_str))?;
+    let terms = join_terms(&job, taker)?;
+    let taker = terms.acceptor.clone();
+    mush_economy::join_job(ctx, ContractId(job.contract), terms)
+        .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))?;
     let term = ESCORT_TERM_IC_DAYS.saturating_mul(DAY);
-    mush_economy::join_job(
-        ctx,
-        ContractId(job.contract),
-        mush_economy::JoinTerms {
-            acceptor: taker.clone(),
-            account,
-            bond: (job.bond_minor > 0).then(|| Amount::from_minor(job.bond_minor)),
-            term_ic: Some(term.saturating_add(DECIDE_LEAD_IC)),
-        },
-    )
-    .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))?;
     let now = ctx.w.world_ic_now().at;
     job.escort = Some(taker.clone());
     job.with = Some(with);
@@ -1551,13 +1631,22 @@ fn accept_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String>
     Ok(line)
 }
 
-/// Whether `actor` may withdraw `job` (`P2-TSW-48`): for an organization-owned job, live
-/// [`super::JOBS_POST_CAPABILITY`] on the posting organization; for a personal job, the poster.
-fn may_withdraw(w: &World, actor: ObjId, job: &EscortJob) -> bool {
-    match job.poster_org {
+/// **Whether `+escort/withdraw` takes `job` from `actor` now** (`P2-TSW-48`): nobody has taken it,
+/// and they hold [`super::JOBS_POST_CAPABILITY`] on the organization that posted it, or are its
+/// poster when none did.
+///
+/// # Errors
+///
+/// The line the verb would answer.
+pub(crate) fn may_withdraw(w: &World, actor: ObjId, job: &EscortJob) -> Result<(), &'static str> {
+    let posts = match job.poster_org {
         Some(org) => super::may_post_for_org(w, actor, mush_org::OrgId(org)),
         None => job.poster == actor,
+    };
+    if posts && job.stage == EscortStage::Posted {
+        return Ok(());
     }
+    Err(NOT_WITHDRAWABLE)
 }
 
 fn withdraw_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, String> {
@@ -1567,8 +1656,8 @@ fn withdraw_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, Strin
         .parse::<u64>()
         .ok()
         .and_then(|c| escort_of(ctx.w, c))
-        .filter(|j| j.stage == EscortStage::Posted && may_withdraw(ctx.w, ctx.actor, j))
-        .ok_or_else(|| NOT_WITHDRAWABLE.to_owned())?;
+        .ok_or(NOT_WITHDRAWABLE)?;
+    may_withdraw(ctx.w, ctx.actor, &job)?;
     if !go {
         return Ok(format!(
             "Escort {} is {}. To withdraw it, type: +escort/withdraw {} go",
@@ -2034,11 +2123,11 @@ mod tests {
             why: None,
             stage: EscortStage::Posted,
         };
-        assert!(!may_withdraw(tw.world(), ex_poster, &org_job));
-        assert!(may_withdraw(tw.world(), officer, &org_job));
+        assert!(may_withdraw(tw.world(), ex_poster, &org_job).is_err());
+        assert!(may_withdraw(tw.world(), officer, &org_job).is_ok());
 
         org_job.poster_org = None;
-        assert!(may_withdraw(tw.world(), ex_poster, &org_job));
-        assert!(!may_withdraw(tw.world(), officer, &org_job));
+        assert!(may_withdraw(tw.world(), ex_poster, &org_job).is_ok());
+        assert!(may_withdraw(tw.world(), officer, &org_job).is_err());
     }
 }
