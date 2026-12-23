@@ -220,10 +220,33 @@ pub struct SpaceBridge {
     /// The player's own station; `None` for a person who holds none.
     pub seat: Option<String>,
     pub guidance: Option<String>,
+    /// Whether `+helm/guidance intercept` and `+helm/guidance match` work for the player now.
+    pub intercept: OrderGate,
+    pub match_lock: OrderGate,
     pub autopilot: Option<String>,
     /// The derelict on the tow line, and the one in the collar, as `#42`.
     pub tow: Option<String>,
     pub clamp: Option<String>,
+}
+
+/// Whether the server takes an order now, and the line with which it would refuse. Shut, with no
+/// line, when no frame speaks of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OrderGate {
+    pub can: bool,
+    pub why: Option<String>,
+}
+
+impl OrderGate {
+    fn decode(space: &Value, order: &str) -> Self {
+        let bridge = &space["bridge"];
+        Self {
+            can: bridge[format!("can_{order}")] == true,
+            why: bridge[format!("{order}_blocked_text")]
+                .as_str()
+                .map(str::to_owned),
+        }
+    }
 }
 
 impl SpaceBridge {
@@ -238,16 +261,25 @@ impl SpaceBridge {
             mode: word("/mode").unwrap_or_default(),
             seat: word("/bridge/seat"),
             guidance: word("/bridge/guidance"),
+            intercept: OrderGate::decode(space, "intercept"),
+            match_lock: OrderGate::decode(space, "match"),
             autopilot: word("/bridge/autopilot"),
             tow: word("/tow/hull_id"),
             clamp: word("/clamp/hull_id"),
         }
     }
 
-    /// Whether `+helm/guidance` takes no mode, because the ship does not fly free (B-007).
+    /// Whether `+helm/guidance` takes neither `prograde` nor `retrograde`, because the ship does not
+    /// fly free (B-007).
     #[must_use]
-    pub fn takes_no_guidance(&self) -> bool {
+    pub fn takes_no_course_guidance(&self) -> bool {
         !matches!(self.mode.as_str(), "" | "free_flight")
+    }
+
+    /// Whether the ship is in an encounter, where guidance steers against the lock (Q-53-15).
+    #[must_use]
+    pub fn in_encounter(&self) -> bool {
+        self.mode == "bubble"
     }
 
     /// Who the player is on the bridge and what the ship is doing, or `None` before a frame.

@@ -7445,7 +7445,30 @@ impl TuiApp {
                         ])),
                     });
                 }
-                if !snap.is_zero_dv() && !snap.bridge.takes_no_guidance() {
+                for (order, gate, label) in [
+                    (
+                        "+helm/guidance intercept",
+                        &snap.bridge.intercept,
+                        "[Space] Intercept the Target",
+                    ),
+                    (
+                        "+helm/guidance match",
+                        &snap.bridge.match_lock,
+                        "[Space] Match the Target's Velocity",
+                    ),
+                ] {
+                    if gate.can {
+                        consider(&format!("helm guidance {label}"), &|| PaletteEntry {
+                            insert: order.to_string(),
+                            label: label.to_string(),
+                            detail: order.to_string(),
+                            quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
+                                order.to_string(),
+                            ])),
+                        });
+                    }
+                }
+                if !snap.is_zero_dv() && !snap.bridge.takes_no_course_guidance() {
                     consider("align prograde helm guidance", &|| PaletteEntry {
                         insert: "+helm/guidance prograde".to_string(),
                         label: "[Space] Align Prograde".to_string(),
@@ -17495,6 +17518,27 @@ mod tests {
             for mode in ["prograde", "retrograde"] {
                 let order = format!("+helm/guidance {mode}");
                 assert_eq!(listed.contains(&order), free, "{listed:?}");
+            }
+        }
+    }
+
+    /// Q-53-15: the palette lists `intercept` and `match` where the frame opens them, and nowhere else.
+    #[test]
+    fn cl8b_the_palette_lists_the_guidance_that_the_frame_opens() {
+        for (intercept, matching) in [(true, false), (false, true), (false, false)] {
+            let mut app = app();
+            app.apply_event(&panel(
+                mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+                serde_json::json!({
+                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": "bubble", "contacts": [],
+                    "bridge": { "seat": "helm", "can_intercept": intercept, "can_match": matching }
+                }),
+            ));
+            app.feed_input(b"\x0bhelm guidance");
+            let listed = app.palette_entries();
+            for (mode, open) in [("intercept", intercept), ("match", matching)] {
+                let order = format!("+helm/guidance {mode}");
+                assert_eq!(listed.contains(&order), open, "{listed:?}");
             }
         }
     }
