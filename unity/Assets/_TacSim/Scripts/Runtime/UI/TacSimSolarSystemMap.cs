@@ -177,6 +177,8 @@ namespace TacSim.UI
         private bool _dirty = true;
         // The chart selects a route by itself when it opens. An order to depart needs one that the player picked.
         private bool _routePicked;
+        // The port that FocusPort was asked for. The frame at hand may be from before a trip, so the next one decides.
+        private string _focusAwaitsFrame;
         // A trade update came while the chart was closed. It is drawn once, when the chart opens.
         private bool _staleWhileClosed;
         private bool _needsRigRecovery;
@@ -611,6 +613,7 @@ namespace TacSim.UI
             CurrentFrame = null;
             SelectedBodyId = null;
             SelectedPortId = null;
+            _focusAwaitsFrame = null;
             LastOrreryHasQuestDestinationRing = false;
             QuestDestinationPortId = string.Empty;
             QuestDestinationPortLabel = string.Empty;
@@ -664,12 +667,20 @@ namespace TacSim.UI
         {
             if (frame == null) return;
             _statusMessage = null;
+            // A pick does not outlast the trip: at another port the chart starts anew.
+            bool moved = CurrentFrame != null && CurrentFrame.Vantage.Port != frame.Vantage.Port;
             CurrentFrame = frame;
 
             // Default selection: first cleared route's body/port, else the vantage body
-            if (string.IsNullOrEmpty(SelectedBodyId) || frame.FindBody(SelectedBodyId) == null)
+            if (_focusAwaitsFrame != null)
+            {
+                PickPort(_focusAwaitsFrame);
+                _focusAwaitsFrame = null;
+            }
+            else if (moved || string.IsNullOrEmpty(SelectedBodyId) || frame.FindBody(SelectedBodyId) == null)
             {
                 _routePicked = false;
+                SelectedClusterId = string.Empty;
                 if (frame.Routes.Count > 0)
                 {
                     SelectedPortId = frame.Routes[0].PortId;
@@ -699,18 +710,13 @@ namespace TacSim.UI
         public void SelectBody(string bodyId, string explicitPortId = null)
         {
             if (CurrentFrame == null) return;
-            _routePicked = true;
+            _focusAwaitsFrame = null;
             SelectedClusterId = string.Empty;
             SelectedBodyId = bodyId;
-            if (!string.IsNullOrEmpty(explicitPortId))
-            {
-                SelectedPortId = explicitPortId;
-            }
-            else
-            {
-                var route = CurrentFrame.FindRouteForBodyOrPort(bodyId);
-                SelectedPortId = route != null ? route.PortId : null;
-            }
+            SelectedPortId = !string.IsNullOrEmpty(explicitPortId)
+                ? explicitPortId
+                : CurrentFrame.FindRouteForBodyOrPort(bodyId)?.PortId;
+            _routePicked = SelectedPortId != null;
             RebuildSidebarList();
             RefreshSelectedDossier();
             _dirty = true;
@@ -724,28 +730,31 @@ namespace TacSim.UI
                 SetOpen(true);
                 return;
             }
-            string cleanSlug = portSlug.Trim().ToLowerInvariant();
-            _routePicked = true;
-            SelectedPortId = cleanSlug;
-            if (CurrentFrame != null)
-            {
-                var route = CurrentFrame.FindRouteForBodyOrPort(cleanSlug);
-                if (route != null)
-                {
-                    SelectedBodyId = !string.IsNullOrEmpty(route.Body) ? route.Body : route.To;
-                    SelectedPortId = route.PortId;
-                }
-                else
-                {
-                    var body = CurrentFrame.FindBody(cleanSlug);
-                    if (body != null)
-                        SelectedBodyId = body.Id;
-                }
-            }
+            _focusAwaitsFrame = portSlug.Trim().ToLowerInvariant();
+            PickPort(_focusAwaitsFrame);
             SetOpen(true);
             RefreshSelectedDossier();
             _dirty = true;
             RedrawOrreryTexture();
+        }
+
+        private void PickPort(string slug)
+        {
+            SelectedClusterId = string.Empty;
+            SelectedPortId = slug;
+            var route = CurrentFrame?.FindRouteForBodyOrPort(slug);
+            _routePicked = route != null;
+            if (route != null)
+            {
+                SelectedBodyId = !string.IsNullOrEmpty(route.Body) ? route.Body : route.To;
+                SelectedPortId = route.PortId;
+            }
+            else
+            {
+                var body = CurrentFrame?.FindBody(slug);
+                if (body != null)
+                    SelectedBodyId = body.Id;
+            }
         }
 
         public void ToggleTiltMode()
@@ -1166,6 +1175,7 @@ namespace TacSim.UI
 
         public void SelectOrbitalCluster(string clusterId)
         {
+            _focusAwaitsFrame = null;
             _routePicked = true;
             SelectedClusterId = (clusterId ?? string.Empty).Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(SelectedClusterId))
@@ -1592,9 +1602,12 @@ namespace TacSim.UI
             bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.PortId, out _, maxLen: 48);
             bool departBlocked = IsDepartureBlocked(out string departLabel);
             // Review B-208: Clarify that the port DEPART CTA targets the cluster's anchor port (not the belt itself).
-            if (!departBlocked && hasPort && !string.IsNullOrEmpty(SelectedClusterId))
+            if (!departBlocked && !string.IsNullOrEmpty(SelectedClusterId))
             {
-                departLabel = $"ANCHOR PORT ({route.PortId.ToUpperInvariant()})";
+                if (hasPort)
+                    departLabel = $"ANCHOR PORT ({route.PortId.ToUpperInvariant()})";
+                else if (string.Equals(SelectedBodyId, CurrentFrame.Vantage.Body, StringComparison.OrdinalIgnoreCase))
+                    departLabel = "AT ANCHOR PORT";
             }
             if (_departBtn != null) _departBtn.interactable = hasPort && !departBlocked;
             if (_departBtnLbl != null) _departBtnLbl.text = departLabel;

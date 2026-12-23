@@ -1384,6 +1384,7 @@ namespace TacSim.UI
             _musterOpInput = CreateInputField(seatPane.transform, "Op id (op12)...", new Vector2(0f, 0f), new Vector2(0.46f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
             var musterBtn = CreateButton(seatPane.transform, "MUSTER", new Color(0.14f, 0.44f, 0.50f), SubmitMusterCheck);
             SetRect(musterBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0f), new Vector2(0.73f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            _musterOpInput.onValueChanged.AddListener(_ => RefreshMusterLockButton());
             _musterLockBtn = CreateButton(seatPane.transform, "LOCK", new Color(0.50f, 0.18f, 0.20f), HandleMusterLockClicked);
             SetRect(_musterLockBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
 
@@ -1486,15 +1487,26 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke(cmd);
         }
 
+        /// <summary>The id in the box is what the player means. The operation checked last counts only for an empty box.</summary>
+        private string MusterLockOperation() => TacSimTravelSeatsOrdersState.NormalizeOperationId(
+            _musterOpInput != null && !string.IsNullOrWhiteSpace(_musterOpInput.text)
+                ? _musterOpInput.text
+                : _relayFoundryMuster.Snapshot.MusterOperationId);
+
+        private void RefreshMusterLockButton()
+        {
+            var rfm = _relayFoundryMuster.Snapshot;
+            if (_musterLockBtn != null)
+                _musterLockBtn.interactable = !rfm.RosterLocked ||
+                    MusterLockOperation() != TacSimTravelSeatsOrdersState.NormalizeOperationId(rfm.MusterOperationId);
+        }
+
         private void HandleMusterLockClicked()
         {
-            // The id in the box is what the player means. The operation checked last counts only for an empty box.
-            string op = _musterOpInput != null && !string.IsNullOrWhiteSpace(_musterOpInput.text)
-                ? _musterOpInput.text
-                : _relayFoundryMuster.Snapshot.MusterOperationId;
+            string op = MusterLockOperation();
             string cmd = TacSimRelayFoundryAndMusterState.BuildMusterCommand(op, lockRoster: true);
             if (string.IsNullOrEmpty(cmd)) return;
-            string named = TacSimTravelSeatsOrdersState.NormalizeOperationId(op).ToUpperInvariant();
+            string named = op.ToUpperInvariant();
             if (!_twice.Press(cmd, named, _musterLockBtn, "LOCK", $"CONFIRM {named}")) return;
             OnCommandRequested?.Invoke(cmd);
         }
@@ -2404,11 +2416,7 @@ namespace TacSim.UI
                     _musterSummaryText.text = sb.ToString().TrimEnd();
                 }
             }
-            if (_musterLockBtn != null)
-            {
-                var rfm = _relayFoundryMuster.Snapshot;
-                _musterLockBtn.interactable = !rfm.RosterLocked;
-            }
+            RefreshMusterLockButton();
         }
 
         private void RefreshQuartersAndRelayUi()

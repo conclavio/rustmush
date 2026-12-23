@@ -23,6 +23,8 @@ namespace TacSim.World
         public bool IsPersonal;
         public bool IsWantedBid;
         public bool IsFunded = true;
+        /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
+        public bool SoldWhole;
     }
 
     [Serializable]
@@ -986,6 +988,33 @@ namespace TacSim.World
         }
 
         /// <summary>
+        /// The cheapest ask in stock for a good. The caller sets the amount, so a lot that is sold only
+        /// whole is passed over.
+        /// </summary>
+        private MarketListingRow PickCheapestAsk(string wantSlug)
+        {
+            MarketListingRow best = null;
+            for (int i = 0; i < Listings.Count; i++)
+            {
+                var row = Listings[i];
+                if (row == null || row.IsWantedBid || row.SoldWhole || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
+                    continue;
+                string slug = CanonicalCargoGoodSlug(row.GoodCode);
+                if (string.IsNullOrEmpty(slug))
+                    slug = CanonicalCargoGoodSlug(row.ItemName);
+                if (slug != wantSlug)
+                    continue;
+                if (best == null ||
+                    row.UnitPriceMinor < best.UnitPriceMinor ||
+                    (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
+                {
+                    best = row;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
         /// Wave 174: Computes exact route propellant &amp; provisions top-up recommendations against
         /// live `sky.chart` burn/crew-day requirements, picking the cheapest in-stock port ask for
         /// each consumable and flagging `CanBuyAll` when both are needed and affordable together.
@@ -1003,29 +1032,6 @@ namespace TacSim.World
             plan.DestinationLabel = string.IsNullOrWhiteSpace(destinationLabel)
                 ? "Corridor Destination"
                 : destinationLabel.Trim();
-
-            MarketListingRow PickCheapestAsk(string wantSlug)
-            {
-                MarketListingRow best = null;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
-                        continue;
-                    string slug = CanonicalCargoGoodSlug(row.GoodCode);
-                    if (string.IsNullOrEmpty(slug))
-                        slug = CanonicalCargoGoodSlug(row.ItemName);
-                    if (slug != wantSlug)
-                        continue;
-                    if (best == null ||
-                        row.UnitPriceMinor < best.UnitPriceMinor ||
-                        (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
-                    {
-                        best = row;
-                    }
-                }
-                return best;
-            }
 
             if (needFuelTonnes > 0 && TankTonnes < needFuelTonnes)
             {
@@ -1180,7 +1186,7 @@ namespace TacSim.World
                             continue;
                         long unitMargin = q.BestBidMinor.Value - row.UnitPriceMinor;
                         int qty = Math.Min(row.Quantity, Math.Min(q.BidQuantity, Math.Min(fitUnits, affordUnits)));
-                        if (qty <= 0) continue;
+                        if (qty <= 0 || (row.SoldWhole && qty < row.Quantity)) continue;
                         string destId = !string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue;
                         string destLbl = !string.IsNullOrEmpty(q.PortName) ? q.PortName : FormatArrivalPortDisplayName(destId);
                         var candidate = new ProfitableCorridorLoadPlan
@@ -1570,29 +1576,6 @@ namespace TacSim.World
                 StoresMissingDays = missingStores,
                 BothSuppliesReady = missingFuel <= 0 && missingStores <= 0
             };
-
-            MarketListingRow PickCheapestAsk(string wantSlug)
-            {
-                if (Listings == null || Listings.Count == 0) return null;
-                MarketListingRow best = null;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
-                        continue;
-                    string slug = CanonicalCargoGoodSlug(row.GoodCode);
-                    if (string.IsNullOrEmpty(slug))
-                        slug = CanonicalCargoGoodSlug(row.ItemName);
-                    if (slug != wantSlug) continue;
-                    if (best == null ||
-                        row.UnitPriceMinor < best.UnitPriceMinor ||
-                        (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
-                    {
-                        best = row;
-                    }
-                }
-                return best;
-            }
 
             if (missingFuel > 0)
             {
@@ -2211,6 +2194,7 @@ namespace TacSim.World
                     int affordable = (int)Math.Min(int.MaxValue, Math.Max(0L, CreditsMinor) / askMinor);
                     loadable = Math.Min(loadable, affordable);
                 }
+                if (row.SoldWhole && loadable < row.Quantity) continue;
                 long totalCost = loadable > 0 ? askMinor * loadable : 0L;
                 long totalProfit = loadable > 0 ? unitSpread * loadable : 0L;
 
@@ -6128,7 +6112,8 @@ namespace TacSim.World
                         VendorName = vendor,
                         IsPersonal = l.Bool("is_personal", false),
                         IsWantedBid = isBid,
-                        IsFunded = funded
+                        IsFunded = funded,
+                        SoldWhole = l.Bool("is_exact_lot", false)
                     };
 
                     int existing = Listings.FindIndex(r => r.ListingId == id);

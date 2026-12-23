@@ -1288,8 +1288,9 @@ namespace TacSim.Core
         // Review B-150 / B-154: Coordinator-level commit-paced batch queue for turnaround buys.
         private readonly TacSimBatchCommandQueue _coordinatorBatchQueue = new TacSimBatchCommandQueue();
         public TacSimBatchCommandQueue CoordinatorBatchQueueForTests => _coordinatorBatchQueue;
-        // The cursor of the further market page that was asked for; 0 when none is awaited.
-        private ulong _awaitedTradePageAfter;
+        // The highest listing id that a further market page was asked after; 0 when none was. Every such page
+        // lies below it, one that is answered twice included.
+        private ulong _tradePageAskedAfter;
         private float _lastVisibleCommandUnscaled = -100f;
         private readonly Dictionary<string, PendingSysQueryWindow> _pendingSysQueries =
             new Dictionary<string, PendingSysQueryWindow>(StringComparer.Ordinal);
@@ -3374,7 +3375,7 @@ namespace TacSim.Core
             _navWalker.Cancel();
             _nextMoveStepAllowedAt = 0f;
             _currentHullBadge = "NO CHARTER";
-            _awaitedTradePageAfter = 0;
+            _tradePageAskedAfter = 0;
             _lastAutoTradeRefreshAt = -10f;
             ClearAllBatchQueues();
 
@@ -4816,27 +4817,27 @@ namespace TacSim.Core
         {
             if (_ws == null || !_ws.IsConnected || !_ws.HasAdvertisedPanel("port.trade"))
                 return;
-            _awaitedTradePageAfter = afterListingId;
+            _tradePageAskedAfter = Math.Max(_tradePageAskedAfter, afterListingId);
             var p = JsonNode.NewObject();
             p["after"] = JsonNode.FromLong((long)afterListingId);
             _ws.SendPanelSubscribe("port.trade", p);
         }
 
         /// <summary>
-        /// Whether a trade frame is the further page that was asked for. The server lists from the newest
+        /// Whether a trade frame is a further page that was asked for. The server lists from the newest
         /// listing down, so that page holds only ids below its cursor. The reply to a refresh does not.
         /// </summary>
-        private bool IsAwaitedTradePage(JsonNode data)
+        private bool IsFurtherTradePage(JsonNode data)
         {
             var rows = data?["listings"].AsArray();
-            if (_awaitedTradePageAfter == 0 || TradeState == null || rows == null) return false;
+            if (_tradePageAskedAfter == 0 || TradeState == null || rows == null) return false;
             if (!string.Equals(data.Str("venue", string.Empty), TradeState.ActiveVenue, StringComparison.Ordinal))
             {
-                _awaitedTradePageAfter = 0;
+                _tradePageAskedAfter = 0;
                 return false;
             }
             foreach (var row in rows)
-                if ((ulong)Math.Max(0L, row.Long("id", 0)) >= _awaitedTradePageAfter) return false;
+                if ((ulong)Math.Max(0L, row.Long("id", 0)) >= _tradePageAskedAfter) return false;
             return true;
         }
 
@@ -4935,7 +4936,7 @@ namespace TacSim.Core
             for (int i = 0; i < listings.Count; i++)
             {
                 var row = listings[i];
-                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
+                if (row == null || row.IsWantedBid || row.SoldWhole || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
                     continue;
                 string code = TacSimTradeAndShipState.CanonicalGoodSlug(row.GoodCode);
                 if (string.IsNullOrEmpty(code))
@@ -6962,8 +6963,7 @@ namespace TacSim.Core
                     break;
                 case "port.trade":
                 {
-                    bool append = IsAwaitedTradePage(data);
-                    if (append) _awaitedTradePageAfter = 0;
+                    bool append = IsFurtherTradePage(data);
                     bool prevUnderWayFeed = TradeState != null && TradeState.HasActiveVoyage;
                     bool prevDockedFeed = _hullIsDocked;
                     TradeState?.ApplyPortTradeFeed(data, appendPage: append);

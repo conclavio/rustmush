@@ -10145,8 +10145,8 @@ namespace TacSim.UI
                 }
 
                 bool hasRowOverride = _listingRowQuantities.TryGetValue(row.ListingId, out int rowStepQty) && rowStepQty > 0;
-                int desiredQty = hasRowOverride ? rowStepQty : Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
-                bool useMaxMode = !hasRowOverride && _boundTradeState.SelectedSellAll;
+                int desiredQty = row.SoldWhole ? row.Quantity : hasRowOverride ? rowStepQty : Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
+                bool useMaxMode = !row.SoldWhole && !hasRowOverride && _boundTradeState.SelectedSellAll;
                 long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
 
                 int ownedQty = Math.Max(
@@ -10227,16 +10227,17 @@ namespace TacSim.UI
                             askGuidance += "  <color=#AABBCC>[Break-even]</color>";
                     }
                 }
-                string unfundedNote = row.IsWantedBid && !row.IsFunded
+                string lotNote = row.IsWantedBid && !row.IsFunded
                     ? "  <color=#CC8877>(unfunded)</color>"
-                    : string.Empty;
-                slot.Description.text = $"{questPrefix}{badge} <b>{safeItem}</b>{measureInfo}{ownedBadge}\n<b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color> <color=#99B8CC>[{vendorClause}]</color>{askGuidance}{unfundedNote}";
+                    : row.SoldWhole ? "  <color=#FFCC66>(sold whole)</color>" : string.Empty;
+                slot.Description.text = $"{questPrefix}{badge} <b>{safeItem}</b>{measureInfo}{ownedBadge}\n<b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color> <color=#99B8CC>[{vendorClause}]</color>{askGuidance}{lotNote}";
                 if (i == 0) FirstExchangeListingTextSnapshot = slot.Description.text;
 
                 ulong capturedId = row.ListingId;
                 slot.OnDecClick = () => StepListingQuantityForTests(capturedId, -1);
                 slot.OnIncClick = () => StepListingQuantityForTests(capturedId, +1);
                 slot.OnMaxClick = () => SetListingMaxQuantityForTests(capturedId);
+                slot.DecButton.interactable = slot.IncButton.interactable = slot.MaxButton.interactable = !row.SoldWhole;
 
                 if (!row.IsWantedBid)
                 {

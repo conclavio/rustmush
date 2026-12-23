@@ -570,6 +570,7 @@ namespace TacSim.UI
 
         private Button _fieldOpenFireBtn;
         private Button _fieldMarkHostileBtn;
+        private readonly List<Button> _partyMarkBtns = new List<Button>();
         /// <summary>The second press of every button in this window that spends or ends something.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
 
@@ -1171,9 +1172,9 @@ namespace TacSim.UI
                 _selectedPartyLetter = next.ToString();
                 RefreshFieldRigsUi();
             });
-            CreateButton(ptyRow.transform, "HOSTILE", new Color(0.54f, 0.18f, 0.20f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldMarkPartyCommand(_selectedPartyLetter, "hostile")); RequestFieldAndRigsRefresh(); });
-            CreateButton(ptyRow.transform, "FRIENDLY", new Color(0.14f, 0.46f, 0.36f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldMarkPartyCommand(_selectedPartyLetter, "friendly")); RequestFieldAndRigsRefresh(); });
-            CreateButton(ptyRow.transform, "CLEAR", new Color(0.22f, 0.30f, 0.38f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldMarkPartyCommand(_selectedPartyLetter, "clear")); RequestFieldAndRigsRefresh(); });
+            _partyMarkBtns.Add(CreateButton(ptyRow.transform, "HOSTILE", new Color(0.54f, 0.18f, 0.20f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldMarkPartyCommand(_selectedPartyLetter, "hostile")); RequestFieldAndRigsRefresh(); }));
+            _partyMarkBtns.Add(CreateButton(ptyRow.transform, "FRIENDLY", new Color(0.14f, 0.46f, 0.36f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldMarkPartyCommand(_selectedPartyLetter, "friendly")); RequestFieldAndRigsRefresh(); }));
+            _partyMarkBtns.Add(CreateButton(ptyRow.transform, "CLEAR", new Color(0.22f, 0.30f, 0.38f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldMarkPartyCommand(_selectedPartyLetter, "clear")); RequestFieldAndRigsRefresh(); }));
 
             // Right: Dray-P Terrain Vehicle Rig Bay (+tv)
             var rPane = CreatePanel(body, "TvRigBayPane", new Vector2(0.50f, 0f), new Vector2(1f, 1f), new Vector2(4f, 4f), Vector2.zero, new Color(0.03f, 0.06f, 0.11f, 0.94f));
@@ -1978,6 +1979,8 @@ namespace TacSim.UI
             // These two open a field. Inside one the server refuses the fire, and reads N, E, S and W as parties.
             if (_fieldMarkHostileBtn != null) _fieldMarkHostileBtn.interactable = !snap.InField;
             if (_fieldOpenFireBtn != null) _fieldOpenFireBtn.interactable = !snap.InField;
+            // These mark a party of the field. Outside one the server reads E as east, and HOSTILE opens a field.
+            foreach (var btn in _partyMarkBtns) btn.interactable = snap.InField;
 
             if (_rigsSummaryText != null)
             {
