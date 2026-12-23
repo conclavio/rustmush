@@ -1,12 +1,15 @@
 # 53c. Panels and clients — what the five port feeds still need, and how the clients move onto them
 
-**Draft 0.2, 2026-12-22, docs only.** Follows Q-53-1, Q-53-2, Q-53-8, Q-53-9, Q-53-10 and Q-53-26 of
-[doc 53](53-clients-and-studio-retrospective.md), and cuts its units CL.7 and CL.9 into pieces. Five questions
-are open (§6), each with a proposed default.
+**Draft 0.3, 2026-12-23, docs only.** Follows Q-53-1, Q-53-2, Q-53-8, Q-53-9, Q-53-10 and Q-53-26 of
+[doc 53](53-clients-and-studio-retrospective.md), and cuts its units CL.7 and CL.9 into pieces. Its five questions,
+Q-53-30 to Q-53-34, are ruled (§6). By the last ruling the small desks move in this round too, so that at the end no
+desk on any client reads printed text (CL.42 to CL.62). They bring four new questions, Q-53-35 to Q-53-38, each with
+a proposed default.
 
 Read at `e93adf7f1`. `port.operations` and `port.network` were read at `70769acb8` (branch
 `claude/w2-feeds-fleet`), where they are still being mended, so line numbers for those two feeds are from there.
-Line numbers will drift. Nothing was built or run.
+Line numbers will drift. Nothing was built or run. **The small desks were read later, at `8341ef88d`,** so the line
+numbers in the units CL.42 to CL.62 and in rows 71 to 92 of the map are from there.
 
 **Short names used below:**
 - `T/` is `crates/tacsim/src/`.
@@ -23,17 +26,19 @@ right, but they are not the whole set. None of the six desks that Q-53-2 puts in
 
 | Feed | Right? | What it serves | What it still needs |
 |---|---|---|---|
-| `port.fleet` (#2367) | yes | the ship, her sailing plan, the people aboard | gates for each step, what is due next, captives |
+| `port.fleet` (#2367) | yes | the ship, her sailing plan, the people aboard | gates for each step, what is due next, captives; who may use a hull or a rig |
 | `port.industry` (#2365) | yes | the Works & Yard tab | the bay's condition, quote and gates; the core shop |
 | `port.operations` (#2368) | yes | rigs, claims, salvage, the field, licenses | its first gates: it has none; two lists moved or renamed; a ticket's whole thread |
-| `port.finance` (#2366) | yes | history, debts, the Co-op's money, the treasury | own listings and orders, approvals, holds; six open faults mended |
-| `port.network` (#2370) | yes | factions, territory, the relay board, orders | the people and the receipts of a faction's dossier, and three small fields. It serves none of the six ruled desks |
+| `port.finance` (#2366) | yes | history, debts, the Co-op's money, the treasury | own listings and orders, approvals, holds; assets and vaults; six open faults mended |
+| `port.network` (#2370) | yes | factions, territory, the relay board, orders | the people and the receipts of a faction's dossier, and three small fields; the relay foundry, the relief cruiser and the Isidis operation. It serves none of the six ruled desks |
 
 1. **A client asks by section, and only the sections it names are built.** So a feed is a folder. Splitting or
    merging folders saves no request and no code.
 2. **Four things are missing beside the five.** Three are feeds: `port.jobs`, because no feed has the job board;
    `party`, because no feed has the party; and `port.passage`, a query that works out a voyage before it is
-   filed. The fourth is one signal, `panel.changed`, that says "ask again" (§4).
+   filed. The fourth is one signal, `panel.changed`, that says "ask again" (§4). **The small desks need four more
+   feeds:** `home`, `atlas.travel`, `campaign` and `build`. Each stands in the crate that owns its records (§3.14 to
+   §3.17), because tacsim has no edge to three of those crates, and the fourth is below it.
 3. **Change the wire first (§3.1).** No client reads the five yet, so names and homes are free to change. After
    the first client, each change costs three clients.
 4. **What can move early:** the exchange board, price history, the credit line, the hold gauges and the proving
@@ -43,9 +48,13 @@ right, but they are not the whole set. None of the six desks that Q-53-2 puts in
    28 to 37 commands that go out when a player only opens a window (§1.1).
 6. **The order.** The wire, the cost of a pull and one request layer on each client come first. Then the ruled
    order: sailing plan, bay, works and yard, jobs, party and field, treasury. A second chain for the World and
-   Squad windows can run beside it.
-7. **Five questions for the owner:** which desks get no feed, what happens to the two sortie desks, whether an
-   open field is public, whether another port's job board may be read, and how far this round goes.
+   Squad windows runs beside it. The small desks go to the ends of the two chains, and CL.41 comes last (§7.2).
+7. **Five questions are ruled** (§6): which desks get no feed, what happens to the two sortie desks, whether an open
+   field is public, whether another port's job board may be read, and how far this round goes.
+8. **Four questions are open,** all about the small desks: whether three desks with nothing behind them go
+   (Q-53-35), whether a captain may commit their ship to a declared operation (Q-53-36), whether the cargo of a lost
+   ship comes in from anywhere (Q-53-37), and which acts of the asset card keep a button (Q-53-38). Only the three
+   deletions and the two changed commands wait for an answer.
 
 ## 1. How it is today
 
@@ -659,13 +668,14 @@ that nobody answers shows "no answer" and not an empty list.
 
 | | |
 |---|---|
-| Server must have | nothing. Waits on Q-53-30 and Q-53-31 |
-| Web deletes | `parseFacilityWorkOrderLines`, `parseExtractionDeskLines`, `parseCampaignForcesAndOpsLines`, `parseSortieBoardLines`, the sortie half of `parseSortiePlanningAndStationLines`, `RECOVERY_*`, `MARKET_VENDOR_ROW_RE`, `VENDOR_CUSTODY_OFFER_RE`, the muster patterns, and the advisor cards that rest on them |
+| Server must have | nothing. Q-53-30 and Q-53-31 are ruled |
+| Web deletes | `parseFacilityWorkOrderLines`, `parseExtractionDeskLines`, `parseSortieBoardLines`, the sortie half of `parseSortiePlanningAndStationLines`, `RECOVERY_*`, `MARKET_VENDOR_ROW_RE`, and the advisor cards that rest on them |
+| | **not** the declared operations with the order of battle and the muster, and not the sale to a vendor: by the ruling they stay, and move with CL.55 and CL.58 |
 | | the two bay presets, Flight-Ready and Combat-Ready. They choose repairs from word lists in the client (`E:13930`), which Q-53-1 forbids |
 | Unity deletes | the twins; the quest journal tabs for fares, surveys and claims (`TacSimQuestJournal.cs:337`), which get no reply because lines reach the journal only while a quest command waits |
-| Terminal deletes | the rows `@facility/list` and `+muster`; the counters that count again at each refresh (`world_desk.rs:352`) |
-| Lists | 4 of the web's 42 families; 26 of its 144 hidden commands, and those that are in the other two lists |
-| Tests | their cases in `economy.test.ts` and `worksAndYard.test.ts`; `TacSimWaveOGFacilityAndWorkOrderTests`, `TacSimWaveOHOreDepositsAndExtractionTests`, `TacSimWaveOPForcesAndOperationsTests`, half of `TacSimWaveOMSortiePlanningAndStationTests` |
+| Terminal deletes | the row `@facility/list`; the counters that count again at each refresh (`world_desk.rs:352`) |
+| Lists | 3 of the web's 42 families; 19 of its 144 hidden commands, and those that are in the other two lists |
+| Tests | their cases in `economy.test.ts` and `worksAndYard.test.ts`; `TacSimWaveOGFacilityAndWorkOrderTests`, `TacSimWaveOHOreDepositsAndExtractionTests`, half of `TacSimWaveOMSortiePlanningAndStationTests` |
 | Done when | the four tests pass, and each typed command still answers |
 
 ### 5.4 CL.31 — the exchange and the history tab
@@ -752,7 +762,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | | |
 |---|---|
 | Server must have | CL.24; `passengers` of CL.25; part c of CL.26 |
-| Web deletes | `parseJobBoardLines`, `parseActiveContractsLines`, `parseActiveRosterLines`, `parseSalvageDeskLines`, `parseDailyCrewWageMinor`, `OP_HAUL_RE`, `OP_ESCORT_RE`; the tables `SURVEY_OFFERS` (`E:955`) and `ESCORT_FIELD_SITES` (`E:977`); the tables of mass and volume for each good |
+| Web deletes | `parseJobBoardLines`, `parseActiveContractsLines`, `parseActiveRosterLines`, `parseSalvageDeskLines`, `parseDailyCrewWageMinor`; the tables `SURVEY_OFFERS` (`E:955`) and `ESCORT_FIELD_SITES` (`E:977`); the tables of mass and volume for each good |
 | Unity deletes | the twins; the search for a survey id (`TacSimEconomyPanels.cs:5420`) |
 | Terminal | the Jobs tab draws rows, and the drawer's log is no longer a source |
 | Lists | families `jobBoard`, `activeContracts`, `activeRoster`, `salvageDesk`; 10 hidden commands |
@@ -791,10 +801,10 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Server must have | CL.17, CL.29, and `port.network` merged in its mended form. Fines read `obligations`, which is there |
 | Moves | factions, territory, relay board, orders, tickets, fines, scene, intel, contacts; the end-user register when CL.23 has it |
 | Shown as text | the reading matter (desks 62 and 63). **The window sends the command only when the player presses its button,** and shows the reply as it came |
-| Web deletes | those readers in `worldAffairs.ts`, `complianceAndTickets.ts`, `sceneAndNpcIntel.ts`, `quartersAndRelay.ts`, `travelSeatsOrders.ts` and `squadAndLog.ts`; the rest of `parseRecoveryAndContactsLines`; `parseCorridorAtlasAndClockLines` |
+| Web deletes | those readers in `worldAffairs.ts`, `complianceAndTickets.ts`, `sceneAndNpcIntel.ts`, `quartersAndRelay.ts`, `travelSeatsOrders.ts` and `squadAndLog.ts`; the rest of `parseRecoveryAndContactsLines`; `parseCorridorAtlasAndClockLines` but for the sale to a vendor (CL.55) |
 | Unity deletes | the same parts of the six twins; the reader of a contact's detail (`TacSimSceneAndIntelModal.cs:1740`) |
 | Terminal | the matching panes of `world_desk.rs` and `squad_desk.rs` draw rows |
-| Lists | families `recoveryAndContacts`, `corridorAtlas`, and those of the six files as far as round 2 allows; 14 hidden commands for the moved desks, and those of the reading matter, since a pressed button hides nothing |
+| Lists | families `recoveryAndContacts`, `complianceAndTickets`, `sceneAndNpcIntel`, and `squadAndLog` with CL.38a. Those of the other three files end with the small desks (CL.56 to CL.60); 14 hidden commands for the moved desks, and those of the reading matter, since a pressed button hides nothing |
 | Tests | the matching cases in the six web test files and their Unity twins |
 | Done when | an order's words, a note's words and a ticket's words make no button on any client; the dossier of a faction shows its receipts and its people; a player reads their own request after staff have replied; the facilitator sees who gave which consent |
 
@@ -807,8 +817,8 @@ When every row but those of CL.8 and CL.10 is gone:
 - the urgent-line tests, and what is left of the three lists of hidden commands;
 - the guard that holds commands back while a void offer is open.
 
-The desks of round 2 still use these. So this unit waits for round 2, or for the owner's word to show those desks as
-text too.
+The small desks use all of these too, so this unit comes after CL.52 to CL.62. With it no desk on any client reads
+printed text.
 
 ### 5.15 What stays text, and why
 
@@ -825,9 +835,10 @@ text too.
 
 ## 6. Questions for the owner
 
-Numbered on from doc 53. Four things that look like questions are not, because a ruling answers them: another port's
-price history closes (Q-53-10), the two bay presets go (Q-53-1), the terminal gets no planners (Q-53-26), and a plan
-is filed by one act (Q-53-8).
+Numbered on from doc 53. **Q-53-30 to Q-53-34 were ruled on 2026-12-23. Q-53-35 to Q-53-38 came with the small desks
+and are open.** Four things that look like questions are not, because a ruling answers them: another port's price
+history closes (Q-53-10), the two bay presets go (Q-53-1), the terminal gets no planners (Q-53-26), and a plan is filed
+by one act (Q-53-8).
 
 **Q-53-30 — Which desks get no feed?**
 - **Proposed default:** two groups.
@@ -844,14 +855,15 @@ is filed by one act (Q-53-8).
       battle and the muster, and selling one object to a vendor. The web has a form that declares an operation and
       activates it.
 - **Alternative (a):** the first two reasons only. The desks of the third stay as they are, on their text parsers,
-  until round 2.
+  until the small desks move.
 - **Alternative (b):** a typed section for each, with a decoder on each client.
 - **Why:** a player acts on no value in the first group, so a few cards only lose their layout. The third reason is the
   one to weigh: a player loses a form that works, and has the typed `@op` until operations are in play.
 - **Expensive to reverse:** no. Text can become a feed at any time.
 - **Ruled 2026-12-23: at the default, but the two desks of the third reason stay.** Declared operations, with the order
   of battle and the muster, and the sale of one object to a vendor keep their windows, and move to a feed with the
-  small desks of Q-53-34.
+  small desks of Q-53-34. *Found since: of these only the declared operations and the muster can work. Q-53-35 asks
+  about the other two.*
 
 **Q-53-31 — What happens to the two sortie desks?**
 - **Proposed default:** both go for now. No client can make a draft; only a typed line of JSON does. So both are
@@ -885,9 +897,9 @@ is filed by one act (Q-53-8).
 **Q-53-34 — How far does this round go, and may two chains run at once?**
 - **Proposed default:** Q-53-2 says one desk at a time. That holds inside a chain. The World and Squad windows run as a
   second chain beside the trade desks, because they use other files and most of their data is in a feed already.
-  The small desks that have no feed wait for a second round after the treasury: home and guests, travel, stakeout,
-  seats, relay foundry and fleet, the Isidis operation, the site builder, carrier journeys, asset custody, simulator
-  history. Until then they keep their parsers, held by a Rust test as Q-53-2 rules.
+  The small desks that have no feed would wait until after the treasury, for a round of their own: home and guests,
+  travel, stakeout, seats, relay foundry and fleet, the Isidis operation, the site builder, carrier journeys, asset
+  custody, simulator history. Until then they keep their parsers, held by a Rust test as Q-53-2 rules.
   Two units are not in the order of Q-53-2: the subtraction (CL.30) and the exchange tab (CL.31). They run only while
   the next ruled desk waits for its server part, and no ruled desk waits for them.
 - **Alternative (a):** strictly one desk at a time. Simpler to review, but the work on `port.network` stands idle until
@@ -895,8 +907,63 @@ is filed by one act (Q-53-8).
 - **Alternative (b):** the small desks in this round too, so that no desk parser is left at the end. It takes about
   eight more sections or feeds.
 - **Expensive to reverse:** no.
-- **Ruled 2026-12-23: two chains, as in the default, and alternative (b): the small desks move in this round too.** At the
-  end no desk reads printed text on any client.
+- **Ruled 2026-12-23: two chains, as in the default, and alternative (b): the small desks move in this round too.** At
+  the end no desk reads printed text on any client.
+
+**Q-53-35 — Three small desks have nothing behind them. Do they go?**
+- **Proposed default:** yes, all three, as Q-53-30 ruled for what is off or empty. The typed commands stay, and a desk
+  comes back when its system is in play.
+  - *The order of battle.* No pack authors a kind of formation; the only ones are in a test fixture. So nobody can make
+    a formation, staff included, and the list is always empty.
+  - *The sale of one object to a vendor.* Every vendor that the game makes is registered with a buying rate of 0
+    (`T/port/vendor.rs:667`, `T/port/seized.rs:166`), so the answer is always "That vendor is not buying that."
+    Q-53-30 kept this desk and the one above because this document said that they work. That was wrong.
+  - *The list of roads, and setting out on one.* The packs hold one road, the studio tour, and only its bus may take
+    it. Between ports a player travels by ship (doc 18, Q-18-6). The other half of that desk stays: the bus that a
+    player rides, and the stakeout.
+- **Alternative:** a section for each (§3.15, §3.16; the vendors in `port.trade`). The order of battle would then show
+  why nothing can be made, and the sale a refusal.
+- **Why not the others that are empty today:** a home and a seat are given by staff, with commands that exist. The
+  relay foundry is run by officials, whom staff appoint.
+- **Expensive to reverse:** no.
+- **Until it is ruled** they keep their windows and their parsers. CL.55 and CL.57 land without that part, and CL.41
+  waits.
+
+**Q-53-36 — May a captain commit their ship to an operation that they declared?**
+- **Proposed default:** yes, whoever may command her. Today `@op/join` asks who controls the object, and no player
+  controls a ship, so it refuses every one of them. An operation then has no effect in play, and its muster is empty for
+  every player. The declarer alone moves the roster, so this is about their own ship and not about an ally's.
+- **Alternative:** no. Both desks move as they are.
+- **Why:** the ruling kept this desk as one that works.
+- **Expensive to reverse:** yes, after launch. Players will build on it.
+
+**Q-53-37 — May the cargo of a lost ship come in from anywhere?**
+- **Proposed default:** yes, wherever she drifts, but only into a hold or a locker at the port where the player stands,
+  and never cargo that is under a charter of the Co-op. `@inv/move` asks this already (`PortMovePolicy:934` in
+  `T/port/market.rs`), and `@salvage/recover` does not.
+- **Alternative:** as today: into any vault that they may use, at any port. A pilot of the Co-op then gets the cargo of
+  a lost ship past the Co-op's share.
+- **Why:** the command is older than that rule, and asks for four numbers. A list with a button makes it easy.
+- **Expensive to reverse:** no.
+
+**Q-53-38 — Which acts of the asset card keep a button?**
+- **Proposed default:** Assign and Unassign. The typed commands of the others stay.
+  - *Transfer Title and Release Claim* are refused each time to the player who sees them. A person must take a title
+    themselves, and only staff lift a claim, or a creditor, who cannot see the card.
+  - *Set Upkeep* changes nothing. No rule reads the account that it sets.
+  - *Write Off and Report Stolen* work, and harm only the owner. A ship that is written off is lost to them for good.
+    A report stops the bay and every sale until staff lift it.
+- **Alternative:** the last two keep a button, with a second press that says what is lost.
+- **Expensive to reverse:** no.
+
+**Decided here, and cheap to change:**
+- Somebody who is offered a seat reads the unit, the NPC and the task, because they are asked to consent.
+- A seat offer stands 28 IC days. The owner's rule for a wait on a player
+  ([doc 10b](10b-e7-implementation-plan.md) §16) would let it stay short, because nothing is taken when it lapses. But
+  7 IC days are 7 real hours.
+- A declarer, and staff, read back all the terms of an operation.
+- The desk of carrier journeys ends, and its legs go to the ship's card (§5.15). Its Plan and Depart never work for a
+  player, and the rest is about their own ship.
 
 **What is expensive to reverse in the rest of this plan,** without being a question: the home and the name of a
 section once a client reads it, a fact once it is public, and who gets a hint. New fields, gates, limits and rates
