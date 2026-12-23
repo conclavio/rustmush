@@ -89,7 +89,7 @@ use crate::detachment::planning::PlanningHandles;
 use crate::port::def::PortDef;
 use crate::port::map::PortMap;
 use crate::port_tick::Reads;
-use crate::store::{TacsimStore, put_bay_hull};
+use crate::store::{TacsimStore, put_bay_hull, put_moved_hull};
 
 /// **What a right may do** (Q-36-33).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2909,7 +2909,7 @@ pub fn berth(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<ObjId, String> {
         by: ctx.actor,
         at_ic: ctx.w.world_ic_now().at,
     });
-    put_bay_hull(ctx, &record);
+    put_moved_hull(ctx, &record, Some(bay_room));
     // Doc 41 cut RS.5 (Q-41-8): the first handover — berthed into the destination's workshop
     // by the acceptor's hand.
     let _ = crate::surface::retrieval::deliver(ctx, hull, &port, ctx.actor);
@@ -3017,11 +3017,12 @@ pub fn stow(ctx: &mut Ctx<'_>, hull: ObjId, carrier: Option<ObjId>) -> Result<Ob
         room,
         slot,
     } = check_stow(ctx, ctx.actor, hull, carrier)?;
+    let left = ctx.w.get(hull).and_then(|o| o.location);
     mush_sim::place_interior(ctx, hull, room, slot)
         .map_err(|e| format!("Her bay will not take her: {e}"))?;
     let from_workshop = record.berth.take().is_some();
     record.held_for = None;
-    put_bay_hull(ctx, &record);
+    put_moved_hull(ctx, &record, left);
     // Doc 41 cut RS.5 (Q-41-8): the second handover — stowed into the poster's own carrier
     // docked at the destination.
     if from_workshop
@@ -3320,6 +3321,7 @@ pub(crate) fn berth_held(ctx: &mut Ctx<'_>, carrier: ObjId) {
         {
             continue;
         }
+        let left = ctx.w.get(hull).and_then(|o| o.location);
         let lease = ctx
             .w
             .module_state::<TacsimStore>()
@@ -3329,7 +3331,7 @@ pub(crate) fn berth_held(ctx: &mut Ctx<'_>, carrier: ObjId) {
                 && let Ok(mut record) = record_of(ctx.w, hull)
             {
                 record.held_for = None;
-                put_bay_hull(ctx, &record);
+                put_moved_hull(ctx, &record, left);
             }
             continue;
         }
@@ -3352,7 +3354,7 @@ pub(crate) fn berth_held(ctx: &mut Ctx<'_>, carrier: ObjId) {
             by,
             at_ic: ctx.w.world_ic_now().at,
         });
-        put_bay_hull(ctx, &record);
+        put_moved_hull(ctx, &record, left);
     }
 }
 
@@ -3371,10 +3373,11 @@ pub(crate) fn stow_house(ctx: &mut Ctx<'_>, hull: ObjId, carrier: ObjId) -> Resu
     }
     let mut record = record_of(ctx.w, hull).map_err(str::to_owned)?;
     let (room, slot) = free_bay_slot(ctx.w, carrier, hull)?;
+    let left = ctx.w.get(hull).and_then(|o| o.location);
     mush_sim::place_interior(ctx, hull, room, Some(slot))
         .map_err(|e| format!("Her bay will not take her: {e}"))?;
     record.berth = None;
-    put_bay_hull(ctx, &record);
+    put_moved_hull(ctx, &record, left);
     Ok(())
 }
 

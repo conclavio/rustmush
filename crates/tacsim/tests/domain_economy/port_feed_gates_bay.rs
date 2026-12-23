@@ -476,29 +476,35 @@ fn every_gate_of_a_sample_is_in_the_table() {
 }
 
 /// **A change of a hull in the bay is told to those who read her row** (doc 53c §4): her title
-/// holder wherever they are, and one who stands by her when what `+bay` tells them is new. Nobody
-/// else is told, not even staff or somebody who had a right over her once, and nothing is told of what
+/// holder wherever they are, one who stands by her when what `+bay` tells them is new, and one whose
+/// room a berthing or a stow takes her out of. Nobody else is told, not even staff or somebody who had a right over her once, and nothing is told of what
 /// was refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_change_in_the_bay_is_told_to_those_who_read_it() {
     let mut rig = stocked();
-    let (captain, _, escort, _) = two_titled_hulls(&mut rig);
+    let (captain, dray, escort, _) = two_titled_hulls(&mut rig);
+    let bay = ObjId(dray.rooms[&crate::driving_rig::cid("bay")]);
     let workshop = station_room(&rig.tw, "ceres_port", "room.c14_dockmaster");
     let u = unit(&rig, escort);
     let jam = in_condition(&part(&u, "cannon"), ComponentCondition::Jammed);
     damage(&mut rig, escort, vec![jam]);
     let bystander = rig.tw.spawn_player("Bystander");
     let elsewhere = rig.tw.spawn_player("Elsewhere");
+    let aboard = rig.tw.spawn_player("Aboard");
     for who in [captain, bystander] {
         put(&mut rig, who, workshop, false);
     }
+    put(&mut rig, aboard, bay, true);
     // Everybody who is on gets a first frame, and then nobody one without a change.
     assert!(hints(&mut rig.tw).contains_key(&elsewhere));
     assert_eq!(hints(&mut rig.tw), BTreeMap::new());
 
-    let said = run(&mut rig.tw, captain, &format!("+bay/berth {escort}"));
-    assert!(said.contains("berthed"), "{said}");
-    assert_eq!(hints(&mut rig.tw), [(captain, 1), (bystander, 1)].into());
+    // She comes into the one room and leaves the other, whichever way she goes.
+    for (turn, act) in (1..).zip(["berth", "stow", "berth"]) {
+        let said = run(&mut rig.tw, captain, &format!("+bay/{act} {escort}"));
+        let told = [captain, bystander, aboard].map(|who| (who, turn));
+        assert_eq!(hints(&mut rig.tw), told.into(), "{act}: {said}");
+    }
     let refused = run(
         &mut rig.tw,
         bystander,
@@ -508,12 +514,12 @@ async fn a_change_in_the_bay_is_told_to_those_who_read_it() {
     assert_eq!(hints(&mut rig.tw), BTreeMap::new());
     let said = run(&mut rig.tw, captain, &format!("+bay/order {escort}=unjam"));
     assert!(said.contains("taken"), "{said}");
-    assert_eq!(hints(&mut rig.tw), [(captain, 2), (bystander, 2)].into());
+    assert_eq!(hints(&mut rig.tw), [(captain, 4), (bystander, 4)].into());
     // What her record says of a claim is on no line of `+bay`.
     staff_hand(&mut rig, |ctx| {
         tacsim::port::bay_work::strip::list_under_claim(ctx, escort, LotId(1), 7).expect("listed");
     });
-    assert_eq!(hints(&mut rig.tw), [(captain, 3)].into());
+    assert_eq!(hints(&mut rig.tw), [(captain, 5)].into());
     // The holder is told wherever they are, and one who has left the room no more.
     let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     for who in [captain, bystander] {

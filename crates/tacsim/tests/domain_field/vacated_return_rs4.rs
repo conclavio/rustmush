@@ -304,6 +304,16 @@ fn story(venue: &str, entry: &str, side: u16) {
     let shown = run(&mut rig.tw, t, &format!("+bay #{}", a.0));
     assert!(shown.contains("is held for Pilot"), "{shown}");
 
+    // Somebody stands in O's bay. They are told of each of the two when she leaves it (doc 53 unit
+    // CL.22).
+    let aboard = rig.tw.spawn_player("Aboard");
+    let bay = ObjId(o_row.rooms[&cid("bay")]);
+    staff_hand(&mut rig, |ctx| {
+        mush_sim::place_interior(ctx, aboard, bay, None).expect("into the bay");
+    });
+    let told = |rig: &mut Rig| crate::bay_gates::hints(&mut rig.tw).get(&aboard).copied();
+    assert_eq!(told(&mut rig), Some(0));
+
     // 2. Nothing O does moves her; T aboard T's carrier on the same pad takes `a` bay to bay, as a
     // client is shown (doc 53 unit CL.22).
     let (seen, _) = crate::bay_gates::agree(&mut rig.tw, t, a);
@@ -323,6 +333,7 @@ fn story(venue: &str, entry: &str, side: u16) {
     );
     assert_eq!(where_is(rig.tw.world(), a), Where::Bay { hull: t_hull });
     assert_eq!(held_for(&rig, a), None, "the hold clears");
+    assert_eq!(told(&mut rig), Some(1), "she is in another bay");
 
     // 3. O sails home to Ceres with `d`: the port berths her in the workshop, held for T, with no
     //    carrier and no stand taken; O's slot frees.
@@ -337,6 +348,7 @@ fn story(venue: &str, entry: &str, side: u16) {
     assert_eq!((berth.workshop, berth.carrier), (floor, None));
     assert_eq!(held_for(&rig, d), Some(brask.clone()));
     assert_ne!(where_is(rig.tw.world(), d), Where::Bay { hull: o_hull });
+    assert_eq!(told(&mut rig), Some(2), "she is in the workshop");
 
     // 4. T's carrier docks at Ceres and T, Brask's officer, stows `d` from the workshop floor.
     let ticket = file_and_launch(&mut rig, t, t_hull, "+ship/undock ceres");

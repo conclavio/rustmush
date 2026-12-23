@@ -126,7 +126,7 @@ then carry the number of each section in it. Of a section that is not in the tab
 
 | Section | Its number goes up when |
 | --- | --- |
-| `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and to one who works on her by a grant over that hull alone only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
+| `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
 
 The rules for a client:
 

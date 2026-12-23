@@ -35,10 +35,16 @@ pub(super) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
 
 /// **`record` was written in place of `before`**: count the change for everybody who is on and
 /// reads her row. Those are her crew, whoever holds a right over her and the one she is held for;
-/// and, when what `+bay` tells anybody is new, those who stand by her. Org's registry answers for
+/// and, when what `+bay` tells anybody is new, those who stand by her. When the bay has moved her out
+/// of the room `left`, those who stand there had her row until now. Org's registry answers for
 /// nobody but its caller, so one who works on her by a grant over this one hull is told of the order
 /// that they booked, and of nothing else.
-pub(crate) fn bay_changed(ctx: &mut Ctx<'_>, before: Option<&BayHullState>, record: &BayHull) {
+pub(crate) fn bay_changed(
+    ctx: &mut Ctx<'_>,
+    before: Option<&BayHullState>,
+    record: &BayHull,
+    left: Option<ObjId>,
+) {
     let Some(BaySection(section)) = ctx.w.module_state::<BaySection>().cloned() else {
         return;
     };
@@ -49,7 +55,8 @@ pub(crate) fn bay_changed(ctx: &mut Ctx<'_>, before: Option<&BayHullState>, reco
         Some(BayHullState::Present(before)) => Some(before),
         None => Some(&blank),
     };
-    let told = before.is_none_or(|before| told_of_record(before) != told_of_record(record));
+    let told = left.is_some()
+        || before.is_none_or(|before| told_of_record(before) != told_of_record(record));
     let worked = before.is_none_or(|before| told_of_order(before) != told_of_order(record));
     let news = |ctx: &Ctx<'_>, reader: ObjId| {
         let w = &*ctx.w;
@@ -58,7 +65,8 @@ pub(crate) fn bay_changed(ctx: &mut Ctx<'_>, before: Option<&BayHullState>, reco
             || bay_work::right_of_other(ctx, reader, hull).is_some()
             || (worked && booked_by(record, reader))
             || (told
-                && stands_by(w, reader, hull)
+                && (stands_by(w, reader, hull)
+                    || left.is_some_and(|room| w.contents_of(room).contains(&reader)))
                 && !is_dark(w, hull)
                 && ctx.can_perceive(reader, hull))
     };
