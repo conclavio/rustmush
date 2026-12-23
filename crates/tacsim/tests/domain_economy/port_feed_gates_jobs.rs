@@ -21,8 +21,7 @@ use crate::driving_rig::{
 use crate::ex6_haul::{account, mint};
 use crate::ex7_wages::{MENDES, OKONKWO, day, npc};
 
-#[path = "../support/port_sample.rs"]
-mod port_sample;
+use crate::port_sample;
 
 /// Every gate of the feed: its section, the kind of its row (none where all rows are of one), where in
 /// the row it stands, its act, and the command that asks the same. A name in braces is a field beside

@@ -22,8 +22,7 @@ use crate::driving_rig::{
     seed_lot, station_room, teleport, to_ic,
 };
 
-#[path = "../support/port_sample.rs"]
-mod port_sample;
+use crate::port_sample;
 
 const CERES: &str = "ceres_port";
 

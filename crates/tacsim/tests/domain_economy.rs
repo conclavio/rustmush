@@ -29,6 +29,8 @@ mod field_raiders_rig;
 mod geology_keyed;
 #[path = "support/field/grounds_rig.rs"]
 mod grounds_rig;
+#[path = "support/port_sample.rs"]
+mod port_sample;
 #[path = "support/field/site_record_rig.rs"]
 mod site_record_rig;
 mod support;
