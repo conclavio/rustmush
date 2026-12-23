@@ -17707,6 +17707,8 @@
               </div>
             </div>
             <div class="sim-debrief-actions">
+              <!-- B-471: the server flies a drill only in a ship's own simulator bay. -->
+              {#if isShipSimBay}
               <button
                 type="button"
                 class="buybtn"
@@ -17726,6 +17728,7 @@
                 >
                   Next: {lastDebrief.nextDrillId.replaceAll("_", " ").toUpperCase()}
                 </button>
+              {/if}
               {/if}
               <button
                 type="button"
@@ -17765,7 +17768,7 @@
                 <span class="muted">· Run your first transit drill</span>
               {/if}
             </div>
-            {#if simCareer.recommendedDrillId}
+            {#if isShipSimBay && simCareer.recommendedDrillId}
               <button
                 type="button"
                 class="qbtn-gold"
@@ -17784,10 +17787,12 @@
         {/if}
         <div class="act-row" aria-label="async tournament drills">
           <span class="muted">Async Drills:</span>
+          {#if isShipSimBay}
           <button type="button" class="buybtn" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL gunnery"); } }}>Drill: Gunnery (1v3)</button>
           <button type="button" class="buybtn" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL gauntlet"); } }}>Drill: Gauntlet (1v2)</button>
           <button type="button" class="ghost" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL ford_hold"); } }}>Drill: Hold Ford (2v2)</button>
           <button type="button" class="ghost" disabled={simLaunchBlocked} title={simLaunchBlocked ? simLaunchBlockReason : undefined} onclick={() => { if (!simLaunchBlocked) { app.tacsim.closeModal(); onCmd("SIM DRILL biped_duel"); } }}>Drill: Biped Duel (1v1)</button>
+          {/if}
           <button type="button" class="qchip" onclick={() => onCmd("SIM TOURNAMENT")}>Leaderboard</button>
         </div>
         {#if tourDrills.length > 0}

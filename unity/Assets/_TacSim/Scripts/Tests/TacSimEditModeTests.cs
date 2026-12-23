@@ -41719,7 +41719,11 @@ namespace TacSim.Tests
                 arena.IsShipSimBay = false;
                 overlays.RefreshLobbySelectionHighlights();
                 Assert.IsTrue(overlays.IsLobbyStartInteractable, "Station OOC Simulator Center must not be blocked by ship hull wreck");
-                Assert.IsTrue(overlays.IsLobbyDrillsInteractable);
+                Assert.IsFalse(overlays.IsLobbyDrillsInteractable, "The server refuses a drill in the simulator center (B-471)");
+                Assert.IsFalse(overlays.IsLobbyRecommendedDrillInteractable);
+                cmds.Clear();
+                overlays.LaunchTournamentDrillForTests("gunnery");
+                Assert.IsEmpty(cmds);
                 Assert.IsTrue(overlays.IsLobbyModeInteractable);
                 Assert.IsTrue(overlays.IsLobbyQuickPresetInteractable);
             }

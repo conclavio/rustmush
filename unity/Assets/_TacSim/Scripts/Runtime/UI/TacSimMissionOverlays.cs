@@ -7441,6 +7441,7 @@ namespace TacSim.UI
         private void LaunchTournamentDrill(string drillSlug)
         {
             if (string.IsNullOrWhiteSpace(drillSlug)) return;
+            if (_arena == null || !_arena.IsShipSimBay) return;
             if (IsLobbyLaunchBlocked()) return;
             if (_arenaLobbyModal != null) _arenaLobbyModal.SetActive(false);
             OnCommandRequested?.Invoke($"sim drill {drillSlug}");
@@ -7746,7 +7747,7 @@ namespace TacSim.UI
 
             if (_arenaLobbyRecommendedBtn != null)
             {
-                bool hasRec = !string.IsNullOrEmpty(_recommendedDrillId);
+                bool hasRec = _arena.IsShipSimBay && !string.IsNullOrEmpty(_recommendedDrillId);
                 _arenaLobbyRecommendedBtn.gameObject.SetActive(hasRec);
                 _arenaLobbyRecommendedBtn.interactable = hasRec && !IsLobbyLaunchBlocked();
                 if (hasRec && _arenaLobbyRecommendedBtnLabel != null)
@@ -8056,7 +8057,7 @@ namespace TacSim.UI
         public bool IsLobbyStartInteractable => _arenaLobbyStartBtn != null && _arenaLobbyStartBtn.interactable;
         public string LobbyStartButtonLabelForTests => _arenaLobbyStartBtnLabel != null ? _arenaLobbyStartBtnLabel.text : string.Empty;
         public bool IsLobbyRangeInteractable => _arenaLobbyRangeButton != null && _arenaLobbyRangeButton.interactable;
-        public bool IsLobbyDrillsInteractable => _arenaLobbyDrillButtons.Count > 0 && _arenaLobbyDrillButtons[0] != null && _arenaLobbyDrillButtons[0].interactable;
+        public bool IsLobbyDrillsInteractable => _arenaLobbyDrillButtons.Count > 0 && _arenaLobbyDrillButtons[0] != null && _arenaLobbyDrillButtons[0].gameObject.activeSelf && _arenaLobbyDrillButtons[0].interactable;
         public bool IsLobbyRecommendedDrillInteractable => _arenaLobbyRecommendedBtn != null && _arenaLobbyRecommendedBtn.gameObject.activeSelf && _arenaLobbyRecommendedBtn.interactable;
         public bool IsLobbyDebriefReflyInteractable => _arenaLobbyReflyBtn != null && _arenaLobbyReflyBtn.interactable;
         public bool IsLobbyDebriefNextDrillInteractable => _arenaLobbyNextDrillBtn != null && _arenaLobbyNextDrillBtn.gameObject.activeSelf && _arenaLobbyNextDrillBtn.interactable;
@@ -8273,8 +8274,10 @@ namespace TacSim.UI
             if (_arenaLobbyRangeButton != null) _arenaLobbyRangeButton.interactable = !launchBlocked;
             for (int di = 0; di < _arenaLobbyDrillButtons.Count; di++)
             {
-                if (_arenaLobbyDrillButtons[di] != null)
-                    _arenaLobbyDrillButtons[di].interactable = !launchBlocked;
+                if (_arenaLobbyDrillButtons[di] == null) continue;
+                // B-471: the server flies a drill only in a ship's own simulator bay.
+                _arenaLobbyDrillButtons[di].gameObject.SetActive(shipBay);
+                _arenaLobbyDrillButtons[di].interactable = !launchBlocked;
             }
             for (int mi = 0; mi < _modeButtons.Count; mi++)
             {

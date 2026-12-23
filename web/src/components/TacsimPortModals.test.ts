@@ -5032,8 +5032,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // 3. Station OOC Simulator Center stays enabled even when ship hullPct is 0
     const rCenter = render(TacsimPortModals, { props: { app: makeSimBayApp("idle", 0, false), onCmd } });
     expect((screen.getByRole("button", { name: "Start Match (SIM START)" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Drill: Gunnery (1v3)" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "skirmish" }) as HTMLButtonElement).disabled).toBe(false);
+    // B-471: the server refuses every drill there, and answers the leaderboard.
+    expect(screen.queryAllByRole("button", { name: /^(Drill:|Re-fly Drill|Next:|Launch Next:)/ })).toEqual([]);
+    expect(screen.getByRole("button", { name: "Leaderboard" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy Receipt" })).toBeTruthy();
     rCenter.unmount();
   });
 
