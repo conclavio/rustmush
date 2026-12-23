@@ -159,10 +159,15 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.industry/bay": 0,
+    "port.industry/orders": 0
+  },
   "schema": {
     "id": "port.industry",
     "version": 1
   },
+  "started_utc": 0,
   "storage_grace_ic_days": 28,
   "venue": null
 }

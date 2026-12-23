@@ -136,6 +136,15 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.operations/active_fields": 0,
+    "port.operations/claims": 0,
+    "port.operations/license": 0,
+    "port.operations/open_fields": 0,
+    "port.operations/rigs": 0,
+    "port.operations/salvage": 0,
+    "port.operations/tickets": 0
+  },
   "rigs": {
     "record_unreadable": false,
     "rows": [
@@ -250,6 +259,7 @@
     "id": "port.operations",
     "version": 1
   },
+  "started_utc": 372,
   "tickets": {
     "rows": [
       {
