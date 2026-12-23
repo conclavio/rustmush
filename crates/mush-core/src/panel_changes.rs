@@ -21,7 +21,9 @@
 //!
 //! The counts belong to the character, whatever the number of their connections. A player whose
 //! link dropped is still on, so their counts go on, and the session keeps the newest frame for
-//! the resume. Nothing is persisted: `started_utc` tells a client that the counts began again.
+//! the resume. Every new connection brings a frame: it tells a second client where the counts
+//! stand, and it replaces one that was lost while a gateway was away. Nothing is persisted:
+//! `started_utc` tells a client that the counts began again.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -93,8 +95,9 @@ struct Counts {
 }
 
 impl PanelChanges {
-    /// `reader` came on. They get a frame even before the first mark: what their client still
-    /// holds from an earlier visit, or from before a restart, is old.
+    /// `reader` has a new connection. They get a frame even before the first mark: what their
+    /// client still holds from an earlier visit, or from before a restart, is old. Their counts go
+    /// on if they were on already.
     pub(crate) fn arrive(&mut self, reader: ObjId, now: i64) {
         self.readers.entry(reader).or_insert_with(|| Counts {
             started_utc: now,
@@ -479,6 +482,42 @@ mod tests {
         let ann = rig.ann;
         rig.engine.reattach(1, ann, true, &mut Outbox::new());
         assert_eq!(rig.second(), [(ann, frame(START, &json!({})))]);
+        assert_eq!(rig.second(), []);
+    }
+
+    /// A gateway can lose its link while the server runs on. A frame sent then reaches nobody, and
+    /// the mark behind it is spent, so the frame comes again when the gateway is back.
+    #[test]
+    fn a_frame_that_was_lost_while_the_gateway_was_away_comes_again() {
+        let mut rig = Rig::online();
+        let (hulls, ann) = (rig.hulls.clone(), rig.ann);
+        let hint = json!({ "port.fleet/hulls": 1 });
+        rig.disconnect(1, ann, DisconnectKind::Lost);
+        rig.mark(&hulls, ann);
+        assert_eq!(rig.second(), [(ann, frame(START, &hint))], "the lost one");
+        assert_eq!(rig.second(), []);
+        rig.engine.reattach(1, ann, true, &mut Outbox::new());
+        assert_eq!(rig.second(), [(ann, frame(START, &hint))]);
+    }
+
+    /// A client that connects to a player who is on already has seen no frame yet. It has to learn
+    /// when the count began, or it cannot tell a count that begins again from the old one.
+    #[test]
+    fn every_new_connection_is_told_when_the_count_began() {
+        let mut rig = Rig::online();
+        let (hulls, ann) = (rig.hulls.clone(), rig.ann);
+        rig.mark(&hulls, ann);
+        rig.second();
+        let told = [(ann, frame(START, &json!({ "port.fleet/hulls": 1 })))];
+        // A second device.
+        rig.connect(3, ann);
+        assert_eq!(rig.second(), told);
+        // A page that is loaded again, after its old link dropped.
+        for conn in [1, 3] {
+            rig.disconnect(conn, ann, DisconnectKind::Lost);
+        }
+        rig.connect(4, ann);
+        assert_eq!(rig.second(), told);
         assert_eq!(rig.second(), []);
     }
 

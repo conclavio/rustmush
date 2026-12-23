@@ -130,11 +130,15 @@ The rules for a client:
   screen, and otherwise when it next is.
 - **When `started_utc` is another one than before, everything you hold is old,** even where the
   numbers agree. The count begins again when a player comes back after they left the game, and when
-  the server restarts. They get a frame then, with `revisions` empty if nothing has changed since.
-- **After a new login or a refused resume everything you hold is old too.** The count may have gone
-  on without you, and then no frame says so.
+  the server restarts.
+- **Every new connection gets a frame within about a second,** even when nothing has changed: after a
+  login, after a resume, and when the server is back after a restart. `revisions` is empty if
+  nothing has changed since `started_utc`. Compare what you hold with it as with any other frame.
+- **Before the first frame you have no `started_utc` to compare with.** Take the one in that frame as
+  the start for what you asked for while you waited, and compare only the numbers.
 - **An answer is at least as new as the frame that you ask on,** even when you ask at once.
-- **At most one frame comes in a second,** and none when nothing has changed.
+- **At most one frame comes in a second.** Apart from the first frame of a new connection, which goes
+  to the player's other connections too, none comes when nothing has changed.
 - **A frame can come for nothing.** The new answer may then be the one you hold, so do not tell the
   player that something changed.
 - **The numbers belong to the character.** Each of their connections gets the same frame.

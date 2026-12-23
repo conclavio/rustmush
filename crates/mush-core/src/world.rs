@@ -318,8 +318,9 @@ pub struct World {
     /// live connections — nothing sent to them is actually delivered.
     live_conns: HashMap<ObjId, u32>,
     /// How often each panel section changed for each actor who is connected
-    /// ([`panel_changes`](crate::panel_changes)). Transient, like `connected`,
-    /// and kept in step with it by [`World::set_connected`].
+    /// ([`panel_changes`](crate::panel_changes)). Transient, like `connected`:
+    /// the engine begins a count with a connection, and
+    /// [`World::set_connected`] ends it.
     pub(crate) panel_changes: crate::panel_changes::PanelChanges,
     /// Per-connection reply brackets (16b cut AP.4, 16c `N20`): PennMUSH's
     /// `OUTPUTPREFIX`/`OUTPUTSUFFIX`, keyed by the transport connection.
@@ -1077,8 +1078,8 @@ impl World {
     /// and does not dirty the object. Marking a missing object is a no-op.
     pub fn set_connected(&mut self, id: ObjId, on: bool) {
         if on {
-            if self.get(id).is_some() && self.connected.insert(id) {
-                self.panel_changes.arrive(id, self.now);
+            if self.get(id).is_some() {
+                self.connected.insert(id);
             }
         } else if self.connected.remove(&id) {
             self.panel_changes.leave(id);
