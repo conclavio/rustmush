@@ -3614,8 +3614,8 @@ namespace TacSim.UI
                 if (_trackerCycleBtn != null)
                     _trackerCycleBtn.gameObject.SetActive(LatestPanel.Active.Count > 1);
 
-                string tourSuffix = hasTour ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
                 int activeStepNo = GuidedStepNumber(active.Key);
+                string tourSuffix = hasTour && activeStepNo > 0 ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
                 string activeStepSuffix = activeStepNo > 0 ? $" [Step {activeStepNo}/7]" : string.Empty;
                 PinnedCategory = $"QUEST ({done}/{active.Checkpoints.Count}){tourSuffix} [J]";
                 PinnedTitle = active.Title;
@@ -3657,10 +3657,10 @@ namespace TacSim.UI
             var topOffer = GetPrioritizedAvailableOffer(LatestPanel);
             if (topOffer != null)
             {
-                string tourSuffix = hasTour ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
                 int extraOffers = Mathf.Max(0, LatestPanel.Available.Count - 1);
                 string extraSuffix = extraOffers > 0 ? $" (+{extraOffers} more)" : string.Empty;
                 int offerStepNo = GuidedStepNumber(topOffer.Key);
+                string tourSuffix = hasTour && offerStepNo > 0 ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
                 string offerStepSuffix = offerStepNo > 0 ? $" [Step {offerStepNo}/7]" : string.Empty;
                 bool isGuided = string.Equals(topOffer.Category, "guided", StringComparison.OrdinalIgnoreCase) || offerStepNo > 0;
                 PinnedCategory = $"QUEST AVAILABLE [!]{tourSuffix}";

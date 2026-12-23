@@ -8142,6 +8142,45 @@ mod tests {
     }
 
     #[test]
+    fn a_passage_that_is_done_and_paid_sends_the_captain_home_to_record_it() {
+        let snap = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": "tacsim.quests.safe_passage/quest.ma_safe_passage",
+                "title": "See her safely there",
+                "next_step": "Record this step at The Slack Line, Ceres Freeport (+quest/check)",
+                "next_room_entry": "room.c10_slack_line",
+                "next_room_name": "The Slack Line",
+                "checkpoints": [{
+                    "id": "paid_arrival",
+                    "title": "Bring Nadia to Stickney and settle the fare",
+                    "instructions": "Read +ship/plan stickney and prepare your ship. Then return to Ma in the Slack Line.",
+                    "room_entry": "room.c10_slack_line",
+                    "checked": false,
+                    "live_ready": true
+                }]
+            }],
+            "available": [],
+            "completed": []
+        }));
+        let port = snap.active_destination_port(None).map(|dest| dest.port_id);
+        assert_eq!(port.as_deref(), Some("ceres"));
+        assert_eq!(
+            snap.active_objective_room(None),
+            Some(("room.c10_slack_line".to_owned(), false))
+        );
+        let action = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+            &snap.active[0],
+            None,
+            Some("stickney"),
+        );
+        assert_eq!(
+            action.map(|a| a.command).as_deref(),
+            Some("+ship/plan ceres")
+        );
+    }
+
+    #[test]
     fn render_quest_sheet_lines_shows_stowage_aware_next_cmd_cargo_preflight_and_rig_recovery() {
         let join = |lines: Vec<Line<'static>>| -> String {
             lines
