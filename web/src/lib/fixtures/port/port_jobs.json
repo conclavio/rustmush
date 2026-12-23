@@ -329,13 +329,27 @@
     "truncated": false,
     "venue": "ceres"
   },
+  "crew": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
+  "crew_for_hire": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
   "enabled": true,
   "now_ic": 416,
   "now_utc": 416,
   "params": {
     "sections": [
       "board",
-      "work"
+      "work",
+      "crew_for_hire",
+      "crew"
     ],
     "venue": "ceres"
   },

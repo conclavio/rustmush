@@ -879,7 +879,7 @@ mod tests {
                 "port.network",
                 "relays envelopes factions my_memberships regions stances",
             ),
-            ("port.jobs", "board work"),
+            ("port.jobs", "board work crew_for_hire crew"),
         ] {
             let mut keys = |args: Value| -> Result<BTreeSet<String>, String> {
                 let frame =

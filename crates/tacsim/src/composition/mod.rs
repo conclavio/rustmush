@@ -449,7 +449,7 @@ fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
         Arc::new(crate::port::coop::CoopObserver),
         // Doc 48 cut EX.2: a sold hull's hold goes with her.
         Arc::new(crate::port::hull_sale::HullSaleObserver),
-        // Doc 53 unit CL.24: what a contract changes in `port.jobs` is told.
+        // Doc 53 unit CL.24: what a contract or a wage changes in `port.jobs` is told.
         Arc::new(crate::port_jobs_feed::JobEconomyObserver),
     ]
 }

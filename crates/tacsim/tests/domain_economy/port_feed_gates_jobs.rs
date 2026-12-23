@@ -1,8 +1,9 @@
 //! **`port.jobs`, held to its commands** (doc 53 unit CL.24): every gate of the feed at the turns of a
-//! haul, an escort, a survey, a retrieval and a fare, who reads which job, and whom a change is told to.
+//! haul, an escort, a survey, a retrieval, a fare and a hire, who reads which job, and whom a change is
+//! told to.
 //!
 //! **Seeds**: money by `@econ/mint`, a poster's rig by `@asset/transfer`, and stock by staff, as the
-//! stories of EX.5 and EX.6 have them.
+//! stories of EX.5 to EX.7b have them; the seat of a hire in a rig; the custody of a hire.
 
 use std::collections::BTreeMap;
 
@@ -13,10 +14,12 @@ use tacsim::port_jobs_feed::PORT_JOBS_FEED;
 use tacsim::services::escort;
 
 use crate::driving_rig::{
-    Rig, command, drain, file_and_launch, fire, handles, land_all, load, pilot, port_map,
-    prospector, run, seed_hold, station_room, stocked_tuned, teleport, to_ic,
+    Rig, command, drain, file_and_launch, fire, handles, land_all, land_composed, load, pilot,
+    port_map, prospector, run, seed_hold, set_rate, staff_hand, station_room, stocked,
+    stocked_tuned, sweep, teleport, to_ic,
 };
 use crate::ex6_haul::{account, mint};
+use crate::ex7_wages::{MENDES, OKONKWO, day, npc};
 
 #[path = "../support/port_sample.rs"]
 mod port_sample;
@@ -24,7 +27,7 @@ mod port_sample;
 /// Every gate of the feed: its section, the kind of its row (none where all rows are of one), where in
 /// the row it stands, its act, and the command that asks the same. A name in braces is a field beside
 /// the gate or of the row.
-const GATES: [(&str, &str, &str, &str, &str); 10] = [
+const GATES: [(&str, &str, &str, &str, &str); 14] = [
     ("board", "haul", "", "take", "+haul/accept {job} go"),
     (
         "board",
@@ -53,9 +56,19 @@ const GATES: [(&str, &str, &str, &str, &str); 10] = [
         "+escort/withdraw {job} go",
     ),
     ("work", "survey", "", "withdraw", "+survey/cancel {job} go"),
+    (
+        "crew_for_hire",
+        "",
+        "",
+        "hire",
+        "+sortie/hire {person}={terms_hash}",
+    ),
+    ("crew", "", "", "board", "+sortie/board {person}"),
+    ("crew", "", "", "unseat", "+sortie/unseat {person}"),
+    ("crew", "", "", "discharge", "+sortie/discharge {person}"),
 ];
 
-const SECTIONS: [&str; 2] = ["board", "work"];
+const SECTIONS: [&str; 4] = ["board", "work", "crew_for_hire", "crew"];
 
 /// One act that the feed speaks of.
 #[derive(Debug)]
@@ -191,13 +204,14 @@ fn offered(frame: &Value, words: &str) -> String {
     offer.command.clone()
 }
 
-/// The number that `panel.changed` last gave each player for their jobs.
+/// The numbers that `panel.changed` last gave each player for their jobs and their crew.
 #[derive(Default)]
-struct Heard(BTreeMap<ObjId, u64>);
+struct Heard(BTreeMap<ObjId, [u64; 2]>);
 
-/// Who is told since the last time.
+/// Who is told of what since the last time.
 struct News {
     work: Vec<ObjId>,
+    crew: Vec<ObjId>,
 }
 
 impl Heard {
@@ -207,7 +221,7 @@ impl Heard {
         let mut out = mush_core::Outbox::new();
         let engine = rig.tw.engine_mut();
         mush_core::panel_changes::send_due(&mut engine.world, &engine.registry, &mut out);
-        let mut work = Vec::new();
+        let mut told: [Vec<ObjId>; 2] = Default::default();
         for (audience, event) in out.events() {
             let (Audience::Actor(who), OutputEvent::Panel { feed, data, .. }) = (audience, event)
             else {
@@ -216,13 +230,19 @@ impl Heard {
             if feed.as_str() != "panel.changed" {
                 continue;
             }
-            let new = data["revisions"]["port.jobs/work"].as_u64().unwrap_or(0);
-            if self.0.insert(*who, new).unwrap_or_default() != new {
-                work.push(*who);
+            let count = |section: &str| data["revisions"][section].as_u64().unwrap_or(0);
+            let new = [count("port.jobs/work"), count("port.jobs/crew")];
+            let old = self.0.insert(*who, new).unwrap_or_default();
+            for (section, told) in told.iter_mut().enumerate() {
+                if new[section] != old[section] {
+                    told.push(*who);
+                }
             }
         }
+        let [mut work, mut crew] = told;
         work.sort();
-        News { work }
+        crew.sort();
+        News { work, crew }
     }
 }
 
@@ -285,7 +305,9 @@ async fn port_feed_gates_match_the_commands() {
     let seen = agree(&mut rig, walker, "ceres");
     assert_eq!(seen["board"]["port"], "ceres_port");
     assert_eq!(seen["board"]["more_posted"], false);
-    assert_eq!(rows(&seen, "work"), &[] as &[Value]);
+    for list in ["work", "crew_for_hire", "crew"] {
+        assert_eq!(rows(&seen, list), &[] as &[Value], "{list}");
+    }
     let job = row(&seen, "board", of_kind("haul"));
     assert_eq!(job["job"], haul.contract.to_string());
     assert_eq!(job["side"], "wanted");
@@ -600,8 +622,9 @@ async fn port_feed_gates_match_the_commands() {
     assert!(out.contains("is withdrawn"), "{out}");
     assert_eq!(heard.news(&mut rig).work, vec![shipper]);
     let seen = agree(&mut rig, shipper, "ceres");
+    let gone = small[1].to_string();
     let mut left = rows(&seen, "work").iter();
-    assert!(left.all(|row| row["job"] != small[1].to_string()), "{seen}");
+    assert!(left.all(|row| row["job"] != gone), "{seen}");
 }
 
 fn sorted<const N: usize>(mut who: [ObjId; N]) -> Vec<ObjId> {
@@ -609,12 +632,225 @@ fn sorted<const N: usize>(mut who: [ObjId; N]) -> Vec<ObjId> {
     who.to_vec()
 }
 
+/// The room that `who` stands in.
+fn room_of(rig: &Rig, who: ObjId) -> ObjId {
+    let who = rig.tw.world().get(who).and_then(|o| o.location);
+    who.expect("a location")
+}
+
+/// **My Crew lists the people a player hired** (doc 53c §1.3), through every turn of a hire: the offer
+/// taken by the terms that the feed itself gives, the wage, the ship, the seat of a rig, custody, days
+/// unpaid and the discharge. Their employer alone reads it, and is told.
+#[test]
+#[allow(clippy::too_many_lines)] // one story, in order
+fn port_feed_gates_match_the_commands_for_a_hire() {
+    let mut rig = stocked();
+    let (who, ship) = prospector(&mut rig, "Employer", 1, "Salt Moth");
+    fund(&mut rig, who);
+    set_rate(&mut rig.tw, 24);
+    let (mendes, okonkwo) = (npc(&rig, MENDES), npc(&rig, OKONKWO));
+    let is = |who: ObjId| move |row: &Value| row["person"]["id"] == who.to_string();
+    let contracts = rig
+        .tw
+        .world()
+        .module_state::<tacsim::detachment::crew::CrewHandles>()
+        .expect("the crew contracts")
+        .contracts
+        .clone();
+
+    // ---- (1) For hire: to somebody with no account, and to a captain who has read no list ----
+    let hall = room_of(&rig, mendes);
+    let walker = pilot(&mut rig, "Walker", 63);
+    assert_eq!(
+        rows(&jobs(&mut rig, walker, "ceres"), "crew_for_hire"),
+        &[] as &[Value]
+    );
+    teleport(&mut rig.tw, walker, hall);
+    let seen = agree(&mut rig, walker, "ceres");
+    let offer = row(&seen, "crew_for_hire", is(mendes));
+    assert_eq!(
+        offer["hire_blocked_text"],
+        tacsim::detachment::crew::wages::HIRE_NO_ACCOUNT
+    );
+    assert_eq!(offer["rank"], "rating");
+    assert_eq!(offer["daily_wage_minor"], 1_000);
+    assert_eq!(offer["payee"]["kind"], "organization");
+    teleport(&mut rig.tw, who, hall);
+    let seen = agree(&mut rig, who, "ceres");
+    assert_eq!(rows(&seen, "crew"), &[] as &[Value]);
+    let hash = row(&seen, "crew_for_hire", is(mendes))["terms_hash"].clone();
+    let line = format!("+sortie/hire {mendes}={}", hash.as_str().expect("a hash"));
+    assert!(offers(&seen).iter().any(|offer| offer.command == line));
+    let _ = drain(&mut rig.tw);
+    let (out, queued) = command(&mut rig, who, &line);
+    assert_eq!(queued.len(), 1, "one hire: {out}");
+    land_composed(&mut rig, &queued[0]).expect("the hire lands");
+    let mut heard = Heard::default();
+    let _ = heard.news(&mut rig);
+    announce(&mut rig, &contracts, &mendes.0.to_string());
+    assert_eq!(heard.news(&mut rig).crew, vec![who]);
+
+    // ---- (2) Hired, in the hall ----
+    let seen = agree(&mut rig, who, "ceres");
+    assert!(
+        rows(&seen, "crew_for_hire")
+            .iter()
+            .all(|row| !is(mendes)(row))
+    );
+    let hire = row(&seen, "crew", is(mendes));
+    assert_eq!(hire["person"]["name"], MENDES);
+    assert_eq!(hire["location"]["kind"], "port");
+    assert_eq!(hire["hired_in"]["port"], "ceres_port");
+    assert_eq!(hire["daily_wage_minor"], Value::Null, "no wage runs yet");
+    let seen = agree(&mut rig, walker, "ceres");
+    assert_eq!(
+        rows(&seen, "crew"),
+        &[] as &[Value],
+        "their employer's alone"
+    );
+    sweep(&mut rig.tw, 60);
+    let seen = agree(&mut rig, who, "ceres");
+    let hire = row(&seen, "crew", is(mendes));
+    assert_eq!(hire["daily_wage_minor"], 1_000);
+    assert_eq!(hire["arrears_minor"], 0);
+    let whole = json!({ "sections": SECTIONS, "venue": "ceres" });
+    let sample = crate::support::pull_feed(&mut rig.tw, who, PORT_JOBS_FEED, whole);
+    let shown = [
+        "/crew/rows/0/payee",
+        "/crew_for_hire/rows/0/payee",
+        "/board/rows/0",
+    ];
+    port_sample::hold_sample("port_jobs_crew.json", &sample, &shown).expect("the sample");
+    // The index of the hires, filled at a boot, finds the same.
+    let mut rig = crate::driving_rig::reboot(rig, &[who, walker]);
+    let mut heard = Heard::default();
+    assert_eq!(
+        rows(&jobs(&mut rig, who, "ceres"), "crew").len(),
+        1,
+        "before a fire"
+    );
+    sweep(&mut rig.tw, 60);
+    assert_eq!(
+        rows(&jobs(&mut rig, who, "ceres"), "crew").len(),
+        1,
+        "after it"
+    );
+
+    // ---- (3) Aboard ----
+    let _ = drain(&mut rig.tw);
+    let seen = agree(&mut rig, who, "ceres");
+    let out = run(&mut rig.tw, who, &offered(&seen, "+sortie/board"));
+    assert!(out.contains("has come aboard"), "{out}");
+    let seen = agree(&mut rig, who, "ceres");
+    let hire = row(&seen, "crew", is(mendes));
+    assert_eq!(hire["location"]["kind"], "ship");
+    assert_eq!(hire["location"]["hull_name"], "Salt Moth");
+    assert_eq!(hire["can_board"], false);
+
+    // ---- (4) In the seat of a rig in the bay ----
+    crate::driving_rig::lease_one(&mut rig, who);
+    let unit = crate::driving_rig::rigs_of(&rig.tw, who)[0];
+    let rigs = port_map(&rig.tw, "ceres_port").vehicles.expect("the rigs");
+    let mut rigs = rigs.rigs.into_iter();
+    let cab = rigs.find(|row| row.tv == unit.0).expect("the rig's row");
+    let cab = ObjId(*cab.rooms.values().next().expect("a room in the rig"));
+    staff_hand(&mut rig, |ctx| {
+        mush_sim::place_interior(ctx, mendes, cab, None).expect("the rating climbs in");
+    });
+    crate::field_raiders_rig::seat_npc(&mut rig, unit, mendes);
+    let seen = agree(&mut rig, who, "ceres");
+    let hire = row(&seen, "crew", is(mendes));
+    assert_eq!(hire["location"]["kind"], "unit", "{hire}");
+    assert_eq!(hire["location"]["unit_id"], unit.to_string());
+    assert_eq!(hire["can_unseat"], false, "from the exchange: {hire}");
+    crate::driving_rig::board(&mut rig, who);
+    let seen = agree(&mut rig, who, "ceres");
+    let out = run(&mut rig.tw, who, &offered(&seen, "+sortie/unseat"));
+    assert!(out.contains("gives back their unit billet"), "{out}");
+    let seen = agree(&mut rig, who, "ceres");
+    let hire = row(&seen, "crew", is(mendes));
+    assert_eq!(hire["location"]["kind"], "ship", "{hire}");
+
+    // ---- (5) The officer, held by somebody else: nobody says who or where ----
+    ashore(&mut rig, who);
+    teleport(&mut rig.tw, who, hall);
+    let _ = crate::ex7_wages::hire(&mut rig, who, okonkwo);
+    announce(&mut rig, &contracts, &okonkwo.0.to_string());
+    staff_hand(&mut rig, |ctx| {
+        tacsim::field::crew::hold_for_tests(
+            ctx.w,
+            tacsim::field::CrewRecord {
+                format: tacsim::field::crew::CREW_FORMAT,
+                character: okonkwo,
+                location: tacsim::field::CrewLocation::Captured {
+                    carrier: ObjId(ship.hull),
+                    captor: walker,
+                    since_ic: 0,
+                },
+                condition: tacsim::field::CrewCondition::Fit,
+                at_ic: 0,
+                organizer: None,
+                extraction: None,
+                treatment: None,
+                resolve_permille: None,
+            },
+        );
+    });
+    let seen = agree(&mut rig, who, "ceres");
+    let hire = row(&seen, "crew", is(okonkwo));
+    assert_eq!(hire["location"], json!({ "kind": "captured" }));
+    assert_eq!(hire["rank"], "officer");
+    let why = hire["discharge_blocked_text"].as_str().expect("a refusal");
+    assert!(why.contains("in custody"), "{why}");
+
+    // ---- (6) Days unpaid ----
+    emptied(&mut rig, who);
+    let _ = heard.news(&mut rig);
+    for _ in 0..3 {
+        day(&mut rig);
+    }
+    assert_eq!(heard.news(&mut rig).crew, vec![who], "a wage is missed");
+    let _ = drain(&mut rig.tw);
+    let seen = agree(&mut rig, who, "ceres");
+    let hire = row(&seen, "crew", is(mendes));
+    assert!(hire["arrears_minor"].as_i64() > Some(0), "{hire}");
+
+    // ---- (7) Discharged ----
+    let line = format!("+sortie/discharge {mendes}");
+    let offer = offers(&seen)
+        .into_iter()
+        .find(|offer| offer.command == line);
+    assert_eq!(offer.expect("the act").blocked, None);
+    let (out, queued) = command(&mut rig, who, &line);
+    assert!(out.contains("is discharged"), "{out}");
+    let seen = agree(&mut rig, who, "ceres");
+    assert!(rows(&seen, "crew").iter().all(|row| !is(mendes)(row)));
+    land_composed(&mut rig, &queued[0]).expect("the roster's half lands");
+    let _ = heard.news(&mut rig);
+    announce(&mut rig, &contracts, &mendes.0.to_string());
+    assert_eq!(heard.news(&mut rig).crew, vec![who], "whose hire it was");
+    // Owing a wage, they hire nobody.
+    let seen = agree(&mut rig, who, "ceres");
+    let offers = rows(&seen, "crew_for_hire");
+    assert!(!offers.is_empty(), "{seen}");
+    for offer in offers {
+        assert_eq!(
+            offer["hire_blocked_text"],
+            tacsim::detachment::crew::wages::HIRE_UNPAID_WAGES
+        );
+    }
+}
+
 /// The gates in the clients' samples of the feed are all in the table (doc 53c §3).
 #[test]
 fn every_gate_of_a_jobs_sample_is_in_the_table() {
     let samples =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/lib/fixtures/port");
-    for name in ["port_jobs.json", "port_jobs_passage.json"] {
+    for name in [
+        "port_jobs.json",
+        "port_jobs_passage.json",
+        "port_jobs_crew.json",
+    ] {
         let text = std::fs::read_to_string(samples.join(name)).expect("the sample");
         let sample: Value = serde_json::from_str(&text).expect("json");
         assert!(!offers(&sample).is_empty(), "{name}");

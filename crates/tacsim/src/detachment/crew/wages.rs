@@ -254,6 +254,18 @@ pub fn contract_line(w: &World, contract: &CrewContract) -> String {
         .replace("{arrears}", &money(w, Amount::from_minor(arrears)))
 }
 
+/// The employer whose hire `o` is the wage of, or the debt that a wage left.
+pub(crate) fn employer_of(o: &Obligation) -> Option<ObjId> {
+    match (&o.cause, &o.debtor) {
+        (mush_economy::ObligationCause::Ruleset { namespace }, PrincipalId::Object(employer))
+            if namespace.starts_with(WAGE_NS_PREFIX) =>
+        {
+            Some(*employer)
+        }
+        _ => None,
+    }
+}
+
 fn live(o: &Obligation) -> bool {
     !matches!(
         o.status,
@@ -347,6 +359,7 @@ fn obligation_matches_want(o: &Obligation, want: &Want) -> bool {
 /// hires whose recurring wage reached delinquency past grace. Never panics; a refusal is logged
 /// and retried next fire.
 pub(crate) fn tick(ctx: &mut Ctx<'_>) {
+    super::hires::fill(ctx);
     let wanted = wanted(ctx);
     let mut live = live_wages(ctx.w);
     let mut terminated = BTreeSet::new();
@@ -790,7 +803,7 @@ pub fn listing_of(w: &World, who: ObjId) -> Option<CrewListing> {
 }
 
 /// The port whose station `who` stands in, by venue.
-pub(super) fn port_here(w: &World, who: ObjId) -> Option<SmolStr> {
+pub(crate) fn port_here(w: &World, who: ObjId) -> Option<SmolStr> {
     crate::port::market::ports(w)
         .into_iter()
         .map(|(_, def, _)| def.venue.as_str().to_owned())

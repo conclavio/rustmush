@@ -1,16 +1,21 @@
-//! **Structured port jobs feed** (`port.jobs`, doc 53c unit CL.24): a port's job board, and the
-//! reader's own hauls, escorts, surveys and retrievals.
+//! **Structured port jobs feed** (`port.jobs`, doc 53c unit CL.24): a port's job board, the reader's
+//! own hauls, escorts, surveys and retrievals, the people for hire where they stand, and the people
+//! whom they have hired.
 //!
 //! It is asked for and never pushed, by the rules in `docs/interface/08-panel-feeds.md`.
 //!
 //! **What a player reads here is never more than the commands tell them.** The board is the one that
 //! `+market/jobs` prints, and [`mush_market::board_to_read`] says whose. `work` has the jobs of the
 //! reader's own lists: `+haul`, `+escort` and `+survey`, and the retrievals that they or their
-//! organization posted or took. Each `can_*` is the answer of the check that the command itself makes.
+//! organization posted or took. `crew_for_hire` is what `+sortie/crew` offers, and `crew` what
+//! `+sortie/contract` tells an employer. Each `can_*` is the answer of the check that the command
+//! itself makes.
 //!
 //! Its name does not end in any auto-subscribed suffix, so a client gets it only when it asks.
 
 mod board;
+mod crew;
+mod crew_for_hire;
 mod kinds;
 mod work;
 
@@ -25,6 +30,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use self::board::build_board_json;
+use self::crew::build_crew_json;
+use self::crew_for_hire::build_crew_for_hire_json;
 use self::work::build_work_json;
 use crate::client_sync::decode_closed_params;
 use crate::port_feed_wire::{FeedFrame, Sections, disabled_frame, enabled_store, panel_reply};
@@ -36,7 +43,7 @@ pub const PORT_JOBS_FEED: &str = "port.jobs";
 pub const PORT_JOBS_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 2] = ["board", "work"];
+pub(crate) const SECTIONS: [&str; 4] = ["board", "work", "crew_for_hire", "crew"];
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,13 +58,15 @@ struct PortJobsParams {
     sections: Sections,
 }
 
-/// The section that `panel.changed` counts. The board has no hint: it is asked for when it opens.
+/// The sections that `panel.changed` counts. The board and the people for hire have no hint: they are
+/// asked for when they open.
 #[derive(Clone)]
 struct Counted {
     work: PanelSectionHandle,
+    crew: PanelSectionHandle,
 }
 
-/// Register the `port.jobs` pulled panel feed, its query handler and its counted section.
+/// Register the `port.jobs` pulled panel feed, its query handler and its counted sections.
 ///
 /// # Errors
 ///
@@ -65,6 +74,7 @@ struct Counted {
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     let counted = Counted {
         work: reg.panel_section("port.jobs/work")?,
+        crew: reg.panel_section("port.jobs/crew")?,
     };
     reg.state(counted);
     work::register(reg);
@@ -83,20 +93,40 @@ pub(crate) fn work_changed(w: &mut World, readers: impl IntoIterator<Item = ObjI
     }
 }
 
+/// Whom `employers` have hired, or what they owe for it, is not what it was: count it for each.
+pub(crate) fn crew_changed(w: &mut World, employers: impl IntoIterator<Item = ObjId>) {
+    let Some(counted) = w.module_state::<Counted>().cloned() else {
+        return;
+    };
+    for employer in employers {
+        counted.crew.mark(w, employer);
+    }
+}
+
 /// **What the economy settles on its own, told to whom it concerns**: the pilot of a survey, when its
-/// contract is funded, paid or refunded. The record of the job does not change then.
+/// contract is funded, paid or refunded, and an employer, when a wage or its debt changes state. The
+/// records of the job and of the hire do not change then.
 #[derive(Debug)]
 pub(crate) struct JobEconomyObserver;
 
 impl EconomyObserver for JobEconomyObserver {
     fn on_economic_event(&self, ctx: &mut Ctx<'_>, event: &EconomicEvent) {
-        let EconomicEvent::ContractChanged { id, .. } = event else {
+        let Some(economy) = ctx.w.module_state::<EconomyStore>() else {
             return;
         };
-        let economy = ctx.w.module_state::<EconomyStore>();
-        let contract = economy.and_then(|economy| economy.snapshot().contract(*id));
-        let pilot = contract.and_then(work::survey_pilot);
-        work_changed(ctx.w, pilot);
+        match event {
+            EconomicEvent::ContractChanged { id, .. } => {
+                let contract = economy.snapshot().contract(*id);
+                let pilot = contract.and_then(work::survey_pilot);
+                work_changed(ctx.w, pilot);
+            }
+            EconomicEvent::ObligationChanged { id, .. } => {
+                let obligation = economy.snapshot().obligation(*id);
+                let employer = obligation.and_then(crate::detachment::crew::wages::employer_of);
+                crew_changed(ctx.w, employer);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -149,6 +179,8 @@ fn build_port_jobs_frame(
         build_board_json(hook, actor, venue.as_ref(), kind)
     });
     frame.section("work", || build_work_json(hook, actor));
+    frame.section("crew_for_hire", || build_crew_for_hire_json(hook, actor));
+    frame.section("crew", || build_crew_json(hook, actor));
     frame.finish()
 }
 
