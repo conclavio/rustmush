@@ -4553,6 +4553,8 @@ const BAY_STORE_PART_PRICE_RE = /^the\s+part\s{2,}(.+?)\s{2,}from\s+the\s+worksh
 const BAY_STORE_PART_NONE_RE = /^(?:The\s+workshop\s+has\s+no\s+.+\s+in\s+its\s+stores;|That\s+workshop\s+keeps\s+no\s+stores\.)/i;
 const BAY_HOLD_DRAW_RE = /^From\s+the\s+carrier's\s+hold,\s+all\s+of\s+it:\s*(.+?)\.?$/i;
 const BAY_MAG_SPLIT_RE = /^Rounds\s+(?:from\s+her\s+hold|bought\s+from\s+the\s+workshop's\s+stores):.+$/i;
+/** `SHORT_OF_ROUNDS` in `port/bay_work/magazines.rs`, which `show` prints in the place of the line above. */
+const BAY_ROUNDS_SHORT_RE = /^The\s+rearm\s+needs\s+.+?:\s+her\s+hold\s+carries\s/i;
 const BAY_BALE_AFTER_RE = /^Her\s+bale\s+after\s+it:\s*(\d+)\s+kg\s+of\s+alloys\s+and\s+(\d+)\s+kg\s+of\s+fittings\s+left\.?$/i;
 const BAY_ELSEWHERE_RE = /^(.+?)\s+needs\s+a\s+workshop\.?$/i;
 const BAY_HELD_FOR_RE = /^(.+?)\s+is\s+held\s+for\s+(.+?):/i;
@@ -4903,7 +4905,7 @@ export function parseBayLines(lines: readonly string[]): ParsedBayReport {
         continue;
       }
 
-      if (BAY_MAG_SPLIT_RE.test(line)) {
+      if (BAY_MAG_SPLIT_RE.test(line) || BAY_ROUNDS_SHORT_RE.test(line)) {
         rep.hasReport = true;
         rep.magazineSplitSummary = line;
         continue;
@@ -15455,6 +15457,7 @@ export interface BayStripVsRepairPlan {
   hasReport: boolean;
   hullRef: string | null;
   hullName: string | null;
+  /** The report's own price for all the work that it prices. */
   totalRepairCostMinor: number;
   /** Every part that is not destroyed, in any facility, less those that the report does not name. */
   totalIntactPartsValueMinor: number;
@@ -15466,13 +15469,29 @@ export interface BayStripVsRepairPlan {
   parts: BayStrippablePartRow[];
 }
 
+/**
+ * The work in the report that its `all` price leaves out. That price counts a part that the stores lack, at its list
+ * price (`quote_here` in `port/bay_work/mod.rs`). It does not count a part that has no list price (`NO_PART` then names
+ * the slot), rounds that nobody here holds, or work that only a workshop does.
+ */
+function bayWorkWithNoPrice(bay: ParsedBayReport): string[] {
+  return [
+    ...bay.quotedJobs
+      .filter((job) => job.storePartUnavailable?.includes(` no ${job.target} in its stores`))
+      .map((job) => `the part for ${job.target}`),
+    ...(BAY_ROUNDS_SHORT_RE.test(bay.magazineSplitSummary ?? "") ? ["the rounds that are short"] : []),
+    ...bay.elsewhereNotices.map((line) => BAY_ELSEWHERE_RE.exec(line)?.[1] ?? line),
+  ];
+}
+
 export function buildBayStripVsRepairPlan(
   bay: ParsedBayReport,
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   fallbackHullRef?: string | null,
 ): BayStripVsRepairPlan {
   const hullRef = bay.hullRef || fallbackHullRef || null;
-  const totalRepairCostMinor = bay.quotedJobs.reduce((sum, job) => sum + bayJobCostMinor(job), 0);
+  const totalRepairCostMinor = parseBayQuoteCreditsMinor(bay.allQuoteCost);
+  const noPrice = bayWorkWithNoPrice(bay);
 
   const parts: BayStrippablePartRow[] = [];
   let totalIntactPartsValueMinor = 0;
@@ -15532,12 +15551,14 @@ export function buildBayStripVsRepairPlan(
   if (bay.hasReport && !bay.nothingNeedsDoing && totalRepairCostMinor > 0) {
     const repairText = `Repair est. (${formatMinorCreditsCompact(totalRepairCostMinor)})`;
     const hardwareText = formatMinorCreditsCompact(totalIntactPartsValueMinor);
-    // A part that is left out only adds to the total, so it can not turn this verdict. It can turn the next one.
-    if (totalRepairCostMinor < Math.round(totalIntactPartsValueMinor * 0.8)) {
+    // Work with no price makes the repair dearer, so it can turn the first verdict and not the second. A part that is
+    // left out makes the hardware dearer, so it can turn the second and not the first.
+    const cheap = totalRepairCostMinor < Math.round(totalIntactPartsValueMinor * 0.8);
+    if (cheap && noPrice.length === 0) {
       verdict = "repair";
       verdictLabel = "Repair Worthwhile";
       verdictNote = `${repairText} is economical relative to installed hardware (${hardwareText}).`;
-    } else if (totalIntactPartsValueMinor > 0 && leftOut.length === 0) {
+    } else if (!cheap && totalIntactPartsValueMinor > 0 && leftOut.length === 0) {
       verdict = "strip_first";
       verdictLabel = "Strip Parts First";
       verdictNote = `${repairText} approaches or exceeds salvageable hardware (${hardwareText}) — strip intact parts before scrapping.${bay.inWorkshop ? "" : " Parts come off only in a workshop."}`;
@@ -15545,6 +15566,7 @@ export function buildBayStripVsRepairPlan(
       verdict = "unknown";
       verdictNote = `${repairText} against ${hardwareText} of known hardware.`;
     }
+    if (noPrice.length > 0) verdictNote += ` The repair price leaves out ${noPrice.join(", ")}: the report has no price for that.`;
   } else if (bay.hasDamage && !bay.nothingNeedsDoing) {
     verdict = "unknown";
     verdictNote = "The report has no price for the damage.";

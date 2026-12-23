@@ -61,6 +61,7 @@ namespace TacSim.Tests
             "rebuild hull  45,000.00cr  18h00",
             "replace thermal_sensor  15,000.00cr  4h00",
             "The workshop has no thermal sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
+            "all  78,000.00cr  22h00",
             "Her bale after it: 2000 kg of alloys and 1000 kg of fittings left."
         };
 
@@ -99,7 +100,7 @@ namespace TacSim.Tests
             var strip = TacSimEconomyParsers.BuildBayStripVsRepairPlan(bay, trade, "#88");
             Assert.AreEqual("strip_first", strip.Verdict);
             Assert.AreEqual(2, strip.StrippableCount);
-            Assert.AreEqual(6000000L, strip.TotalRepairCostMinor);
+            Assert.AreEqual(7800000L, strip.TotalRepairCostMinor);
             Assert.AreEqual(4600000L, strip.TotalIntactPartsValueMinor);
             Assert.AreEqual(125000L, strip.TotalBaleMetalsValueMinor);
             var cannonStrip = strip.Parts.Find(x => x.ComponentName == "cannon");
@@ -116,7 +117,8 @@ namespace TacSim.Tests
                 "Condition: operational.",
                 "hull  damaged  360/400",
                 "      cannon  intact",
-                "armor hull  500.00cr  1h00"
+                "armor hull  500.00cr  1h00",
+                "all  500.00cr  1h00"
             });
             var lightStrip = TacSimEconomyParsers.BuildBayStripVsRepairPlan(lightBay, trade, "#88");
             Assert.AreEqual("repair", lightStrip.Verdict);

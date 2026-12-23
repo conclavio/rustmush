@@ -194,11 +194,13 @@ namespace TacSim.Tests
         {
             string[] Report(string head, string slots, string quote) =>
                 new[] { head, "  Condition: operational.", "    hull                         damaged       40/100" }
-                    .Concat(slots.Split(' ').Select(slot => $"      {slot}  intact")).Append(quote).ToArray();
+                    .Concat(slots.Split(' ').Select(slot => $"      {slot}  intact")).Concat(quote.Split('\n')).ToArray();
             BayStripVsRepairPlan Appraise(string head, string slots, string quote) =>
                 TacSimEconomyParsers.BuildBayStripVsRepairPlan(TacSimEconomyParsers.ParseBayLines(Report(head, slots, quote)), null);
             const string guns = "cannon machine_gun visual_sensor";
-            const string dear = "  armor hull                             35,000.00cr  9h00", cheap = "  armor hull                             10,000.00cr  9h00";
+            string All(string cost) => $"  all                                    {cost}  9h00";
+            string Armor(string cost) => $"  armor hull                             {cost}  9h00\n{All(cost)}";
+            string dear = Armor("35,000.00cr"), cheap = Armor("10,000.00cr");
             foreach (string head in new[] { Stands("Phoenix", 88, Workshop), Stands("Phoenix", 88, CarrierBay, Factor) })
             {
                 bool workshop = head == Stands("Phoenix", 88, Workshop);
@@ -224,9 +226,43 @@ namespace TacSim.Tests
                 Assert.AreEqual(("unknown", "The report has no price for the damage."), (plan.Verdict, plan.VerdictNote));
 
             // The figures decide for a wreck too: she is no reason to call a cheap repair dear.
-            var wreck = Report(Stands("Phoenix", 88, Workshop), guns, "  armor hull                              2,400.00cr  9h00");
+            var wreck = Report(Stands("Phoenix", 88, Workshop), guns, Armor("2,400.00cr"));
             wreck[1] = "  Condition: wreck.";
             Assert.AreEqual("repair", TacSimEconomyParsers.BuildBayStripVsRepairPlan(TacSimEconomyParsers.ParseBayLines(wreck), null).Verdict);
+
+            // The total counts each part at its list price, in the stores or not.
+            string mod = Rust("tacsim/src/port/bay_work/mod.rs");
+            StringAssert.IsMatch(@"for job in quote\.jobs\.iter_mut\(\)[^{]*\{\s*if let BayJob::Replace [^=]*= &job\.job \{\s*job\.part_minor = part_price\(", mod);
+            StringAssert.IsMatch(@"""all"",\s*price\(ctx, BayQuote::fee_minor\(&priced\)\)", Command);
+            string Replace(string slot, string part) => $"  replace {slot,-26}         400.00cr  4h00\n    {NoPart.Replace("{part}", part)}";
+            string workshopHead = Stands("Phoenix", 88, Workshop), bayHead = Stands("Phoenix", 88, CarrierBay, Factor);
+            var gutted = Appraise(workshopHead, "machine_gun visual_sensor",
+                string.Join("\n", Replace("cannon", "105 mm cannon mount"), Replace("laser", "laser mount, mark 1"), All("66,930.00cr")));
+            Assert.AreEqual((6_693_000L, 1_150_000L, "strip_first"), (gutted.TotalRepairCostMinor, gutted.TotalIntactPartsValueMinor, gutted.Verdict));
+            Assert.AreEqual("repair", Appraise(workshopHead, guns, Replace("laser", "laser mount, mark 1") + "\n" + All("30,400.00cr")).Verdict);
+
+            // A part with no list price: the server names the slot. The plant of a corvette is one.
+            StringAssert.IsMatch(@"part_price\(ctx\.w, hull, component\)\s*\.ok_or_else\(\|\| NO_PART\.replace\(""\{part\}"", component\.as_str\(\)\)\)", mod);
+            // Rounds that neither the hold nor the stores have, and work that a carrier's bay can not do.
+            string shortOf = One(Rust("tacsim/src/port/bay_work/magazines.rs"), @"SHORT_OF_ROUNDS: &str =\s*""([^""]+)""")
+                .Replace("{need}", "3").Replace("{good}", "pd_box").Replace("{hold}", "1").Replace("{store}", "0");
+            string elsewhere = One(Command, @"""(  \{:<34\} needs a \{\})""");
+            string Elsewhere(string job) => elsewhere.Replace("{:<34}", job.PadRight(34)).Replace("{}", Workshop);
+            foreach (var (head, unpriced, words) in new[]
+            {
+                (workshopHead, Replace("power", "power"), "the part for power"),
+                (workshopHead, "  " + shortOf, "the rounds that are short"),
+                (bayHead, string.Join("\n", new[] { "rebuild turret", "replace cannon", "replace laser" }.Select(Elsewhere)), "rebuild turret, replace cannon, replace laser")
+            })
+            {
+                var low = Appraise(head, "machine_gun visual_sensor", Armor("250.00cr") + "\n" + unpriced);
+                Assert.AreEqual((25_000L, "unknown", "No Verdict"), (low.TotalRepairCostMinor, low.Verdict, low.VerdictLabel), words);
+                StringAssert.Contains($"leaves out {words}: the report has no price for that", low.VerdictNote);
+                // More work makes this repair no better, so the verdict stands.
+                var high = Appraise(head, "machine_gun visual_sensor", Armor("35,000.00cr") + "\n" + unpriced);
+                Assert.AreEqual("strip_first", high.Verdict, words);
+                StringAssert.Contains($"leaves out {words}", high.VerdictNote);
+            }
         }
 
         private static TacSimTradeAndShipState Ship(string hullId, string unit, string cls, params string[] hold)

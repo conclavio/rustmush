@@ -176,7 +176,8 @@ describe("the strip or repair card (B-059, B-067)", () => {
       parseBayLines([[head, "  Condition: operational.", "    hull                         damaged       40/100", ...slots.map((s) => `      ${s}  intact`), ...quote].join("\n")]),
       null,
     );
-  const armor = (cost: string) => `  armor hull                             ${cost}  9h00`;
+  const all = (cost: string) => `  all                                    ${cost}  9h00`;
+  const armor = (cost: string) => `  armor hull                             ${cost}  9h00\n${all(cost)}`;
   const facilities = [stands("Phoenix", 88, WORKSHOP), stands("Phoenix", 88, CARRIER_BAY, FACTOR)];
 
   it("counts the parts of a hull in any facility, and strips them only in a workshop", () => {
@@ -202,6 +203,38 @@ describe("the strip or repair card (B-059, B-067)", () => {
     // The player's own ship is known, so her plant counts.
     const own = parseBayLines([[facilities[0], "  Condition: operational.", "      power  intact", armor("29,000.00cr")].join("\n")]);
     expect(buildBayStripVsRepairPlan(own, { hullId: "#88", hullUnit: "tacsim.unit.dray" })).toMatchObject({ totalIntactPartsValueMinor: 3_000_000, verdict: "strip_first" });
+  });
+
+  it("weighs the report's own total, and gives no verdict that work with no price could turn", () => {
+    // The total counts each part at its list price, in the stores or not.
+    expect(MOD).toMatch(/for job in quote\.jobs\.iter_mut\(\)[^{]*\{\s*if let BayJob::Replace [^=]*= &job\.job \{\s*job\.part_minor = part_price\(/);
+    expect(COMMAND).toMatch(/"all",\s*price\(ctx, BayQuote::fee_minor\(&priced\)\)/);
+    const replace = (slot: string, part: string) => `  replace ${slot.padEnd(26)}         400.00cr  4h00\n    ${noPart(part)}`;
+    const [workshop, bay] = [facilities[0]!, facilities[1]!];
+    const wreck = appraise(workshop, ["machine_gun", "visual_sensor"], replace("cannon", "105 mm cannon mount"), replace("laser", "Laser mount, mark 1"), all("66,930.00cr"));
+    expect(wreck).toMatchObject({ totalRepairCostMinor: 6_693_000, totalIntactPartsValueMinor: 1_150_000, verdict: "strip_first" });
+    expect(appraise(workshop, guns, replace("laser", "Laser mount, mark 1"), all("30,400.00cr")).verdict).toBe("repair");
+
+    // A part with no list price: the server names the slot. The plant of a corvette is one.
+    expect(MOD).toMatch(/part_price\(ctx\.w, hull, component\)\s*\.ok_or_else\(\|\| NO_PART\.replace\("\{part\}", component\.as_str\(\)\)\)/);
+    // Rounds that neither the hold nor the stores have, and work that a carrier's bay can not do.
+    const short = one(rust("tacsim/src/port/bay_work/magazines.rs"), /SHORT_OF_ROUNDS: &str =\s*"([^"]+)"/)
+      .replace("{need}", "3").replace("{good}", "pd_box").replace("{hold}", "1").replace("{store}", "0");
+    const elsewhere = one(COMMAND, /"(  \{:<34\} needs a \{\})"/);
+    const away = (job: string) => elsewhere.replace("{:<34}", job.padEnd(34)).replace("{}", WORKSHOP);
+    for (const [head, unpriced, words] of [
+      [workshop, [replace("power", "power")], "the part for power"],
+      [workshop, [`  ${short}`], "the rounds that are short"],
+      [bay, ["rebuild turret", "replace cannon", "replace laser"].map(away), "rebuild turret, replace cannon, replace laser"],
+    ] as const) {
+      const cheap = appraise(head, ["machine_gun", "visual_sensor"], armor("250.00cr"), ...unpriced);
+      expect(cheap, words).toMatchObject({ totalRepairCostMinor: 25_000, verdict: "unknown", verdictLabel: "No Verdict" });
+      expect(cheap.verdictNote).toContain(`leaves out ${words}: the report has no price for that`);
+      // More work makes this repair no better, so the verdict stands.
+      const dear = appraise(head, ["machine_gun", "visual_sensor"], armor("35,000.00cr"), ...unpriced);
+      expect(dear.verdict, words).toBe("strip_first");
+      expect(dear.verdictNote).toContain(`leaves out ${words}`);
+    }
   });
 
   it("calls no hull sound or worth a repair when the report has no price or no part to weigh", () => {

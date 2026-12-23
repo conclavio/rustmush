@@ -3230,6 +3230,11 @@ namespace TacSim.UI
             @"^Rounds\s+(?:from\s+her\s+hold|bought\s+from\s+the\s+workshop's\s+stores):.+$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        // SHORT_OF_ROUNDS in port/bay_work/magazines.rs, which the report prints in the place of the line above.
+        private static readonly Regex RxBayRoundsShort = new Regex(
+            @"^The\s+rearm\s+needs\s+.+?:\s+her\s+hold\s+carries\s",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static readonly Regex RxBayBaleAfter = new Regex(
             @"^Her\s+bale\s+after\s+it:\s*(\d+)\s+kg\s+of\s+alloys\s+and\s+(\d+)\s+kg\s+of\s+fittings\s+left\.?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -3430,7 +3435,7 @@ namespace TacSim.UI
                     continue;
                 }
 
-                if (RxBayMagSplit.IsMatch(line))
+                if (RxBayMagSplit.IsMatch(line) || RxBayRoundsShort.IsMatch(line))
                 {
                     rep.HasReport = true;
                     rep.MagazineSplitSummary = line;
@@ -13323,15 +13328,28 @@ namespace TacSim.UI
             return rows;
         }
 
+        /// <summary>
+        /// The work in the report that its `all` price leaves out. That price counts a part that the stores lack, at its
+        /// list price (quote_here in port/bay_work/mod.rs). It does not count a part that has no list price (NO_PART then
+        /// names the slot), rounds that nobody here holds, or work that only a workshop does.
+        /// </summary>
+        private static List<string> BayWorkWithNoPrice(ParsedBayReport bay)
+        {
+            var noPrice = new List<string>();
+            foreach (var job in bay.QuotedJobs)
+                if (job.StorePartUnavailable.Contains($" no {job.Target} in its stores")) noPrice.Add($"the part for {job.Target}");
+            if (RxBayRoundsShort.IsMatch(bay.MagazineSplitSummary)) noPrice.Add("the rounds that are short");
+            foreach (string line in bay.ElsewhereNotices) noPrice.Add(RxBayElsewhere.Match(line).Groups[1].Value);
+            return noPrice;
+        }
+
         public static BayStripVsRepairPlan BuildBayStripVsRepairPlan(
             ParsedBayReport bay,
             TacSimTradeAndShipState trade,
             string fallbackHullRef = null)
         {
             string hullRef = !string.IsNullOrEmpty(bay?.HullRef) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
-            long repairCost = 0L;
-            if (bay != null)
-                foreach (var job in bay.QuotedJobs) repairCost += BayJobCostMinor(job);
+            long repairCost = ParseBayQuoteCreditsMinor(bay?.AllQuoteCost);
 
             var plan = new BayStripVsRepairPlan
             {
@@ -13405,14 +13423,17 @@ namespace TacSim.UI
             {
                 string repairText = $"Repair est. ({FormatMinorCreditsCompact(repairCost)})";
                 string hardwareText = FormatMinorCreditsCompact(intactPartsVal);
-                // A part that is left out only adds to the total, so it can not turn this verdict. It can turn the next one.
-                if (repairCost < (long)Math.Round(intactPartsVal * 0.8))
+                // Work with no price makes the repair dearer, so it can turn the first verdict and not the second. A part
+                // that is left out makes the hardware dearer, so it can turn the second and not the first.
+                var noPrice = BayWorkWithNoPrice(bay);
+                bool cheap = repairCost < (long)Math.Round(intactPartsVal * 0.8);
+                if (cheap && noPrice.Count == 0)
                 {
                     plan.Verdict = "repair";
                     plan.VerdictLabel = "Repair Worthwhile";
                     plan.VerdictNote = $"{repairText} is economical relative to installed hardware ({hardwareText}).";
                 }
-                else if (intactPartsVal > 0L && leftOut.Count == 0)
+                else if (!cheap && intactPartsVal > 0L && leftOut.Count == 0)
                 {
                     plan.Verdict = "strip_first";
                     plan.VerdictLabel = "Strip Parts First";
@@ -13423,6 +13444,8 @@ namespace TacSim.UI
                     plan.Verdict = "unknown";
                     plan.VerdictNote = $"{repairText} against {hardwareText} of known hardware.";
                 }
+                if (noPrice.Count > 0)
+                    plan.VerdictNote += $" The repair price leaves out {string.Join(", ", noPrice)}: the report has no price for that.";
             }
             else if (bay != null && bay.HasDamage && !bay.NothingNeedsDoing)
             {
@@ -37822,6 +37845,7 @@ namespace TacSim.UI
         public bool HasReport;
         public string HullRef = string.Empty;
         public string HullName = string.Empty;
+        /// <summary>The report's own price for all the work that it prices.</summary>
         public long TotalRepairCostMinor;
         /// <summary>Every part that is not destroyed, in any facility, less those that the report does not name.</summary>
         public long TotalIntactPartsValueMinor;

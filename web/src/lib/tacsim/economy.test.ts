@@ -3530,6 +3530,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "rearm pdc  200.00cr  1h00",
       "replace sight  500.00cr  2h00",
       "The workshop has no visual sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
+      "all  10,900.00cr  9h00",
     ]);
     const triage = buildBayTriagePlan(bayReport, 100_000, ["hull", "reactor"]);
     expect(triage.flightReady.jobCount).toBe(2);
@@ -3543,7 +3544,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(triage.combatReady.tokens).toEqual(["autocannon", "pdc"]);
     expect(triage.combatReady.missingStorePartsCount).toBe(1);
     expect(triage.fullOverhaul.jobCount).toBe(4);
-    expect(buildBayStripVsRepairPlan(bayReport, null).totalRepairCostMinor).toBe(190_000);
+    // The server's own total, with the sight at its list price.
+    expect(buildBayStripVsRepairPlan(bayReport, null).totalRepairCostMinor).toBe(1_090_000);
     expect(triage.selected.jobCount).toBe(2);
     expect(triage.selected.orderCommand).toBe("+bay/order #77=hull,reactor");
   });
@@ -3811,6 +3813,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "rebuild hull  45,000.00cr  18h00",
       "replace thermal_sensor  15,000.00cr  4h00",
       "The workshop has no thermal sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
+      "all  78,000.00cr  22h00",
       "Her bale after it: 2000 kg of alloys and 1000 kg of fittings left.",
     ]);
 
@@ -3858,11 +3861,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cannonRow?.marketQuoteCommand).toBe("+market/quote 901=1");
     expect(cannonRow?.worksQuoteCommand).toBe("+works/quote mount_105");
 
-    // Strip vs Repair appraisal: crippled hull with 60,000cr repair vs 46,000cr of intact parts -> strip_first!
+    // Strip vs Repair appraisal: crippled hull with 78,000cr repair vs 46,000cr of intact parts -> strip_first!
     const stripPlan = buildBayStripVsRepairPlan(bayReport, trade, "#88");
     expect(stripPlan.verdict).toBe("strip_first");
     expect(stripPlan.strippableCount).toBe(2); // thermal_sensor and cannon; laser and ecm_pod are destroyed
-    expect(stripPlan.totalRepairCostMinor).toBe(6_000_000);
+    expect(stripPlan.totalRepairCostMinor).toBe(7_800_000);
     expect(stripPlan.totalIntactPartsValueMinor).toBe(4_600_000); // 18,000cr + 28,000cr
     const cannonStrip = stripPlan.parts.find((p) => p.componentName === "cannon");
     expect(cannonStrip?.stripCommand).toBe("+bay/strip #88=cannon");
@@ -3877,6 +3880,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "hull  damaged  360/400",
       "      cannon  intact",
       "armor hull  500.00cr  1h00",
+      "all  500.00cr  1h00",
     ]);
     const lightPlan = buildBayStripVsRepairPlan(lightBay, trade, "#88");
     expect(lightPlan.verdict).toBe("repair");

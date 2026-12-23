@@ -98,7 +98,8 @@ namespace TacSim.Tests
                 "unjam autocannon  150.00cr  0h30",
                 "rearm pdc  200.00cr  1h00",
                 "replace sight  500.00cr  2h00",
-                "The workshop has no visual sight, mark 1 in its stores; +market/list the yard, or bring one in the hold."
+                "The workshop has no visual sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
+                "all  10,900.00cr  9h00"
             });
             var triage = TacSimEconomyParsers.BuildBayTriagePlan(bayReport, 100000L, new[] { "hull", "reactor" });
             Assert.AreEqual(2, triage.FlightReady.JobCount);
@@ -111,7 +112,8 @@ namespace TacSim.Tests
             Assert.AreEqual("1 without a part in the stores", triage.CombatReady.LeftOut);
             Assert.AreEqual(1, triage.CombatReady.MissingStorePartsCount);
             Assert.AreEqual(4, triage.FullOverhaul.JobCount);
-            Assert.AreEqual(190000L, TacSimEconomyParsers.BuildBayStripVsRepairPlan(bayReport, null).TotalRepairCostMinor);
+            // The server's own total, with the sight at its list price.
+            Assert.AreEqual(1090000L, TacSimEconomyParsers.BuildBayStripVsRepairPlan(bayReport, null).TotalRepairCostMinor);
             Assert.AreEqual("+bay/order #77=hull,reactor", triage.Selected.OrderCommand);
         }
 
