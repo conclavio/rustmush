@@ -29,7 +29,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use self::crew_status::build_crew_status_section;
-use self::hulls::{build_hulls_section, hulls_in_view, may_see};
+use self::hulls::{ForecastLimiter, build_hulls_section, hulls_in_view, may_see};
 use self::passengers::build_passengers_json;
 use crate::client_sync::decode_closed_params;
 use crate::port::coop::helm_of;
@@ -72,6 +72,7 @@ struct PortFleetParams {
 /// [`ModError`] if the feed or query handler name is already taken.
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     drop(reg.panel_feed(PORT_FLEET_FEED)?);
+    reg.state(ForecastLimiter::default());
     reg.query_handler(PORT_FLEET_FEED, Arc::new(PortFleetQuery))?;
     Ok(())
 }

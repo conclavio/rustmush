@@ -2,6 +2,7 @@
 //! sailing plans and berth debts.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use mush_core::{CanonicalId, CmdError, HookReadContext, ObjId, World};
 use mush_economy::Amount;
@@ -11,6 +12,7 @@ use serde_json::{Value, json};
 use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{berth_debtor, berth_debts};
 use crate::port::board::{label_of, money};
+use crate::port::chart::ChartRateLimiter;
 use crate::port::coop::{helm_of, name_of, titled_to, trade_hulls};
 use crate::port::executor::{self, Trade};
 use crate::port::orders::{
@@ -33,6 +35,11 @@ use crate::surface::retrieval::{owed, payable};
 const MAX_FLEET_HULLS: usize = 16;
 /// Maximum recent sailing-plan log lines returned per hull.
 const MAX_RECENT_ORDER_LOGS: usize = 8;
+
+/// How often a reader gets the forecasts of their plan: as often as the sky chart, which plans passages
+/// too.
+#[derive(Clone, Debug, Default)]
+pub(super) struct ForecastLimiter(Arc<Mutex<ChartRateLimiter>>);
 
 fn plan_state_label(state: PlanState) -> &'static str {
     match state {
@@ -531,17 +538,26 @@ fn build_commands_json(
 }
 
 /// The dry run of the reader's plan for `view`'s ship. It tells the prices on the board where she
-/// lies, so it is for whoever may amend her plan: they are aboard, or in that port (Q-53-10).
+/// lies, so it is for whoever may amend her plan: they are aboard, or in that port (Q-53-10). It has
+/// nothing for one who asks too often.
 fn forecasts_of(
     ctx: Option<&HookReadContext<'_>>,
     store: &TacsimStore,
     actor: ObjId,
     view: &HullView<'_>,
 ) -> BTreeMap<u32, Result<Trade, String>> {
-    match (ctx, store.orders_state(view.hull()).read_by(actor)) {
-        (Some(ctx), OrdersState::Present(plan)) => executor::forecasts(ctx, view, plan),
-        _ => BTreeMap::new(),
-    }
+    let (Some(ctx), OrdersState::Present(plan)) =
+        (ctx, store.orders_state(view.hull()).read_by(actor))
+    else {
+        return BTreeMap::new();
+    };
+    let w = ctx.world();
+    executor::forecasts(ctx, view, plan, || {
+        w.module_state::<ForecastLimiter>().is_some_and(|limiter| {
+            let mut limiter = limiter.0.lock().unwrap_or_else(PoisonError::into_inner);
+            limiter.admit(actor, w.now())
+        })
+    })
 }
 
 fn build_hull_json(

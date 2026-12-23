@@ -1673,10 +1673,14 @@ fn available_to(w: &World, pilot: ObjId) -> Amount {
 /// runs, or another port's board counts. The trade, or what would come of the order in its place.
 /// `+ship/plan` prints the same. Nothing for a ship away from every port, and where what is aboard does
 /// not read.
+///
+/// A buy before a departure for a mining site plans the passage out and a month of passages home, so
+/// `admit` is asked before the first one, and nothing is worked out when it says no.
 pub(crate) fn forecasts(
     reads: &impl Reads,
     view: &HullView<'_>,
     orders: &Orders,
+    admit: impl FnOnce() -> bool,
 ) -> BTreeMap<u32, Result<Trade, String>> {
     let mut seen = BTreeMap::new();
     let Berth::Docked { map, def } = berth_of(reads.world(), view.hull()) else {
@@ -1689,7 +1693,8 @@ pub(crate) fn forecasts(
         matches!(order.state, OrderState::Pending | OrderState::Held)
             && !matches!(order.what, What::AwaitTv { .. })
     });
-    if !next.is_some_and(|order| matches!(order.what, What::Buy { .. } | What::Sell { .. })) {
+    let trades = next.is_some_and(|o| matches!(o.what, What::Buy { .. } | What::Sell { .. }));
+    if !trades || !admit() {
         return seen;
     }
     let Some(mut run) = DryRun::start(reads, view, (def, map), orders) else {

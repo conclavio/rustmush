@@ -710,6 +710,9 @@ fn ships(rig: &mut Rig, who: ObjId) -> Value {
 /// what the feed says. **What it says yes to is taken**: each gate once in a story, in the order of
 /// [`GATES`], since it changes the world. `held` has each gate that was seen shut and open.
 fn hold_to_the_commands(rig: &mut Rig, who: ObjId, held: &mut BTreeSet<(&'static str, bool)>) {
+    // The forecasts are worked out for so many questions at once, and one more in two seconds.
+    let now = rig.tw.world().now();
+    rig.tw.set_now(now + 16);
     let shown = ships(rig, who);
     for (gate, how) in &GATES {
         let Here(command, _) = how else { continue };

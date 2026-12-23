@@ -4197,6 +4197,33 @@ fn a_forecast_of_nothing_is_what_the_next_fire_does() {
     }
 }
 
+/// **A reader who asks too often gets no forecast** (CL.21), and the rest of the plan all the same: it
+/// works out a passage for each buy. A plan with no trade ahead costs nothing and is not counted.
+#[test]
+fn a_reader_who_asks_too_often_gets_no_forecast() {
+    let mut rig = stocked();
+    let (pilot, _) = docked_at_stickney(&mut rig, &[("metals", 20)]);
+    let _ = order(&mut rig, pilot, "stop");
+    for _ in 0..9 {
+        let _ = feed_plan(&mut rig, pilot);
+    }
+    let _ = order(&mut rig, pilot, "clear");
+    let _ = order(&mut rig, pilot, "sell metals all");
+    let told = |rig: &mut Rig| {
+        let plan = feed_plan(rig, pilot);
+        assert_eq!(plan["next_due"]["state"], "next_tick", "{plan}");
+        plan["steps"]["rows"][0]["forecast"]["units"].as_u64()
+    };
+    for _ in 0..8 {
+        assert_eq!(told(&mut rig), Some(20));
+    }
+    assert_eq!(told(&mut rig), None);
+    let now = rig.tw.world().now();
+    rig.tw.set_now(now + 2);
+    assert_eq!(told(&mut rig), Some(20));
+    assert_eq!(told(&mut rig), None);
+}
+
 /// **The status line names the departure hour** (doc 18 §2 step 15): `look` aboard
 /// and `+ship` show the `departs` clause while a depart is the next order; with no
 /// plan both read as before.
