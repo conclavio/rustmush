@@ -2711,6 +2711,8 @@ pub trait Reads {
         handle: &mush_core::read_service::OwnerReadHandle<S>,
         request: S::Request,
     ) -> Result<S::Output, mush_core::read_service::OwnerReadError>;
+    /// Whether `looker` finds `item` by looking at `holder`, a thing near them, as `look` has it.
+    fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool;
 }
 
 impl Reads for Ctx<'_> {
@@ -2758,6 +2760,10 @@ impl Reads for Ctx<'_> {
     ) -> Result<S::Output, mush_core::read_service::OwnerReadError> {
         self.read_owner(handle, request)
     }
+
+    fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool {
+        Ctx::look_shows(self, looker, holder, item)
+    }
 }
 
 impl Reads for mush_core::HookReadContext<'_> {
@@ -2804,6 +2810,10 @@ impl Reads for mush_core::HookReadContext<'_> {
         request: S::Request,
     ) -> Result<S::Output, mush_core::read_service::OwnerReadError> {
         self.read_owner(handle, request)
+    }
+
+    fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool {
+        mush_core::HookReadContext::look_shows(self, looker, holder, item)
     }
 }
 

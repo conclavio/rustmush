@@ -41,6 +41,18 @@ pub const HALF_KG: u64 = 5_000;
 /// The stock's or the receive's refusal past the registry's room: `{limit}`, `{issued}`.
 pub const BLANKS_PAST_LIMIT: &str = "The relay registry can host {limit} private pairs, and the \
      foundry has issued {issued} blanks for them; it takes no more.";
+/// The refusal of a collection. A pair of somebody else's gets the same as an order that has none.
+const NOT_COLLECTED: &str = "Output owner must collect a claimed pair at the lunar foundry.";
+/// The refusal of an installation. A half of somebody else's gets the same as a number that is none.
+const NOT_INSTALLED: &str =
+    "Local cargo title, owned empty mount and operator authority are required.";
+/// The refusal of a refit. A pair of somebody else's gets the same as an order that has none.
+const NOT_FITTED: &str = "Refit needs both titled, usable halves on the Lunar dock, an idle \
+     cruiser and Fleet authority";
+const NO_CAPACITY: &str = "No independent relay installation capacity";
+/// The refusal of a discovery, whatever is missing: whether there is such a half, whether it stands here, and
+/// whether its pair is complete.
+const NOT_DISCOVERED: &str = "Inspect an installed private relay in person.";
 /// The claim's refusal past the registry's room: `{limit}`, `{fabricated}`.
 pub const PAIRS_PAST_LIMIT: &str = "The relay registry can host {limit} private pairs, and the \
      foundry has fabricated {fabricated}; it fabricates no more.";
@@ -995,12 +1007,9 @@ pub(crate) fn may_collect(
     let w = ctx.world();
     let receipt = book(ctx, f)?
         .and_then(|b| b.receipts.get(&order).cloned())
-        .ok_or("No committed fabrication receipt")?;
-    if !mush_economy::acts_for(w, actor, &receipt.owner)
-        || w.get(actor).and_then(|o| o.location) != Some(f.place)
-    {
-        return Err("Output owner must collect at the lunar foundry.".into());
-    }
+        .filter(|r| mush_economy::acts_for(w, actor, &r.owner))
+        .filter(|_| w.get(actor).and_then(|o| o.location) == Some(f.place))
+        .ok_or(NOT_COLLECTED)?;
     let economy = w.module_state::<EconomyStore>().ok_or("Economy missing")?;
     if economy.is_frozen() {
         return Err("Economy held for repair".into());
@@ -1317,6 +1326,16 @@ fn healthy(w: &World, object: ObjId) -> bool {
         })
     })
 }
+/// The relay registry, when every machine in it is in its place. What is wrong goes to the log alone, because it
+/// names a pair that need not be the reader's.
+fn sound_registry(w: &World) -> Result<&mush_sim::relay::RelayRegistry, String> {
+    let registry = mush_propagation::routing::registry(w).ok_or("Relay registry missing")?;
+    registry.reconcile(w).map_err(|error| {
+        tracing::warn!(%error, "relay: the registry does not agree with the world");
+        "The relay registry needs repair"
+    })?;
+    Ok(registry)
+}
 fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
     let half = object(ctx.args.lhs())?;
     let mut args = ctx.args.rhs().unwrap_or_default().split_whitespace();
@@ -1339,7 +1358,8 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
                 .position(|h| *h == half)
                 .map(|n| (*order, n))
         })
-        .ok_or("No such fabricated half")?;
+        .filter(|_| owns(ctx.w, ctx.actor, half))
+        .ok_or(NOT_INSTALLED)?;
     let mut m = f
         .machines
         .get(&order)
@@ -1363,7 +1383,6 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
         .ok_or("No physical room")?;
     let mount = ctx.w.get(node).ok_or("No mounting object")?;
     if !cargo(ctx.w, half)
-        || !owns(ctx.w, ctx.actor, half)
         || ctx.w.get(half).and_then(|o| o.location) != Some(here)
         || mount.flags.contains(mush_core::Flags::GOING)
         || mount.kind != mush_core::ObjKind::Thing
@@ -1384,13 +1403,9 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
         || !mush_economy::acts_for(ctx.w, ctx.actor, &PrincipalId::Organization(operator))
         || m.operator.is_some_and(|o| o != operator)
     {
-        return Err(
-            "Local cargo title, owned empty mount and operator authority are required.".into(),
-        );
+        return Err(NOT_INSTALLED.into());
     }
-    let mut registry = mush_propagation::routing::registry(ctx.w)
-        .cloned()
-        .ok_or("Relay registry missing")?;
+    let mut registry = sound_registry(ctx.w)?.clone();
     if operator == registry.operator {
         return Err("Use an independent private operator".into());
     }
@@ -1415,7 +1430,6 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
             );
         }
     }
-    registry.reconcile(ctx.w)?;
     mush_sim::relay::check_installer(ctx)?;
     registry
         .revision
@@ -1516,28 +1530,37 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
     ctx.out.info(ctx.actor,format!("Half #{} installed at #{}. Pair private_{order:016x} activates when both distinct stations are installed.",half.0,node.0));
     Ok(())
 }
+/// **The halves that stand installed in `actor`'s room and that `look` at their mounts shows them**, each with the
+/// order of its pair, by number. Where the other half of one is, and whether it is up, is for no reader of this.
+pub(crate) fn halves_here(ctx: &impl Reads, actor: ObjId) -> Vec<(ObjId, u64)> {
+    let w = ctx.world();
+    let here = w.get(actor).and_then(|o| o.location);
+    let machines = current(w).into_iter().flat_map(|f| &f.machines);
+    let mut found: Vec<(ObjId, u64)> = machines
+        .flat_map(|(order, m)| {
+            let mounts = m.halves.into_iter().zip(m.installed);
+            mounts.filter_map(|(half, mount)| Some((half, mount?, *order)))
+        })
+        .filter(|(half, mount, _)| {
+            here.is_some()
+                && w.get(*mount).and_then(|o| o.location) == here
+                && ctx.look_shows(actor, *mount, *half)
+        })
+        .map(|(half, _, order)| (half, order))
+        .collect();
+    found.sort_unstable();
+    found
+}
 fn discover(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
     let half = object(ctx.args.lhs())?;
-    let (order, m) = f
-        .machines
-        .iter()
-        .find(|(_, m)| m.halves.contains(&half))
-        .map(|(o, m)| (*o, m.clone()))
-        .ok_or("No visible private relay")?;
-    let here = ctx
-        .w
-        .get(ctx.actor)
-        .and_then(|o| o.location)
-        .ok_or("No physical location")?;
-    if !m
-        .installed
-        .iter()
-        .flatten()
-        .any(|n| ctx.w.get(*n).and_then(|o| o.location) == Some(here))
-        || m.installed.iter().any(Option::is_none)
-    {
-        return Err("Inspect an installed private relay in person.".into());
-    }
+    let here = ctx.w.get(ctx.actor).and_then(|o| o.location);
+    let (order, m) = halves_here(ctx, ctx.actor)
+        .into_iter()
+        .find(|(found, _)| *found == half)
+        .and_then(|(_, order)| Some((order, f.machines.get(&order)?.clone())))
+        .filter(|(_, m)| m.installed.iter().all(Option::is_some))
+        .ok_or(NOT_DISCOVERED)?;
+    let here = here.ok_or(NOT_DISCOVERED)?;
     if let Some(front) = m.discovery {
         ctx.out.info(
             ctx.actor,
@@ -1654,7 +1677,8 @@ pub(crate) struct Fit {
     node_ids: [CanonicalId; 2],
     places: [ObjId; 2],
 }
-/// Whether `actor` may fit the pair of `order` to `hull` for `operator`.
+/// Whether `actor` may fit the pair of `order` to `hull` for `operator`. That the registry has no room for
+/// another pair is for [`fit_mobile`] to say: it tells how many private pairs there are.
 pub(crate) fn may_fit(
     w: &World,
     actor: ObjId,
@@ -1663,7 +1687,11 @@ pub(crate) fn may_fit(
     operator: OrgId,
 ) -> Result<Fit, String> {
     let f = current(w).ok_or("Foundry missing")?;
-    let m = f.machines.get(&order).ok_or("Fabricated pair missing")?;
+    let m = f
+        .machines
+        .get(&order)
+        .filter(|m| m.halves.iter().all(|half| owns(w, actor, *half)))
+        .ok_or(NOT_FITTED)?;
     let (_, room) = crate::relay_mobile::capability(w, hull)
         .ok_or("A checked capital relay socket is required")?;
     let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(w, hull) else {
@@ -1674,14 +1702,12 @@ pub(crate) fn may_fit(
         || w.get(actor).and_then(|o| o.location) != Some(f.place)
         || crate::port::voyage::voyage_blocks(w, hull)
         || m.installed.iter().any(Option::is_some)
-        || m.halves.iter().any(|h| {
-            !cargo(w, *h)
-                || !owns(w, actor, *h)
-                || w.get(*h).and_then(|o| o.location) != Some(f.place)
-        })
+        || m.halves
+            .iter()
+            .any(|h| !cargo(w, *h) || w.get(*h).and_then(|o| o.location) != Some(f.place))
         || !mush_economy::acts_for(w, actor, &PrincipalId::Organization(operator))
     {
-        return Err("Refit needs both titled, usable halves on the Lunar dock, an idle cruiser and Fleet authority".into());
+        return Err(NOT_FITTED.into());
     }
     let unit = mush_tactics::module::unit_of(w, hull).ok_or("Capital structure missing")?;
     if ["hull", "power"]
@@ -1690,15 +1716,10 @@ pub(crate) fn may_fit(
     {
         return Err("Repair the cruiser before refitting".into());
     }
-    let r = mush_propagation::routing::registry(w).ok_or("Registry missing")?;
-    r.reconcile(w)?;
+    let r = sound_registry(w)?;
     let pair = id(&format!("private_{order:016x}"))?;
-    if r.pairs.contains_key(&pair)
-        || r.pairs.len() + 1 > mush_sim::relay::MAX_PAIRS
-        || r.nodes.len() + 2 > mush_sim::relay::MAX_NODES
-        || operator == r.operator
-    {
-        return Err("No independent relay installation capacity".into());
+    if r.pairs.contains_key(&pair) || operator == r.operator {
+        return Err(NO_CAPACITY.into());
     }
     let revision = r
         .revision
@@ -1747,6 +1768,11 @@ pub(crate) fn fit_mobile(ctx: &mut Ctx<'_>, fit: Fit) -> Result<(), String> {
         node_ids,
         places,
     } = fit;
+    if r.pairs.len() + 1 > mush_sim::relay::MAX_PAIRS
+        || r.nodes.len() + 2 > mush_sim::relay::MAX_NODES
+    {
+        return Err(NO_CAPACITY.into());
+    }
     mush_sim::relay::check_installer(ctx)?;
     let mut f = current(ctx.w).cloned().ok_or("Foundry missing")?;
     let catalog = crate::builtin_definitions()?;
@@ -1856,8 +1882,7 @@ pub(crate) fn may_remove(
     {
         return Err("Removal requires an idle cruiser and its commander on the Lunar dock".into());
     }
-    let r = mush_propagation::routing::registry(w).ok_or("Registry absent")?;
-    r.reconcile(w)?;
+    let r = sound_registry(w)?;
     let pair_id = id(&format!("private_{order:016x}"))?;
     let pair = r.pairs.get(&pair_id).cloned().ok_or("Fleet pair absent")?;
     if pair.halves.iter().enumerate().any(|(n, h)| {

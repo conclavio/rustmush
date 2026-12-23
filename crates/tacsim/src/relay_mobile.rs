@@ -450,10 +450,11 @@ pub(crate) fn may_refit(
     p: &Programme,
     order: u64,
 ) -> Result<crate::relay_foundry::Fit, String> {
+    // First, so that nobody else can try which order the cruiser's pair has.
+    commands_fleet(w, actor, p)?;
     if p.refit.is_some() && !remounts(w, p, order) {
         return Err("Fleet relay refit already completed".into());
     }
-    commands_fleet(w, actor, p)?;
     crate::relay_foundry::may_fit(w, actor, order, p.hull, p.fleet)
 }
 fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
