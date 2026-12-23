@@ -2661,20 +2661,6 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
   return null;
 }
 
-/** How long the server lets one docking approach run, wall seconds
- * (`DOCKING_SESSION_TIMEOUT_WALL_S` in `crates/tacsim/src/space/docking.rs`). */
-export const DOCKING_SESSION_TIMEOUT_S = 60;
-
-/**
- * The most seconds a docking approach can have left, counted from when this client first saw it.
- * The feed carries no start time, so a page opened partway through reads high, and the display
- * says "at most" (B-118).
- */
-export function dockingSecondsLeftAtMost(firstSeenMs: number, nowMs: number): number {
-  const spent = Math.max(0, Math.floor((nowMs - firstSeenMs) / 1_000));
-  return Math.max(0, DOCKING_SESSION_TIMEOUT_S - spent);
-}
-
 export interface DockingHudTelemetry {
   targetLabel: string;
   dxMm: number;
