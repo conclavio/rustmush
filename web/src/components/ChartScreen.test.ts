@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
-
 import ChartScreen from "./ChartScreen.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { ChartStore } from "$lib/stores/chart.svelte";
@@ -134,6 +134,53 @@ describe("ChartScreen quest destination guidance", () => {
     expect(quarry.mode).toBe("ground");
     expect(quarry.family).toBe("carbon");
     expect(switchScreen).toHaveBeenCalledWith("quarry");
+  });
+
+  it("B-338: a pick means the port itself, and ends when the ship is at another port", async () => {
+    const at = (port: string, body: string) => {
+      const raw = skyChartFixture() as {
+        chart: { vantage: { port: string; body: string }; routes: Array<{ to: string; venue: string; body: string }> };
+      };
+      // From Stickney the server lists Ceres Freeport too, after the first site on Ceres.
+      if (body !== "ceres") raw.chart.routes.push({ ...raw.chart.routes[0]!, to: "Ceres Freeport", venue: "ceres" });
+      Object.assign(raw.chart.vantage, { port, body });
+      return raw;
+    };
+    const chart = new ChartStore();
+    chart.applyKeyframe(at("Stickney Yards", "phobos"));
+    const submit = vi.fn();
+    const app = {
+      chart,
+      quests: new QuestsStore(),
+      tacsim: { selectedDestination: "stickney" },
+      focusComposer: vi.fn(),
+      submit,
+    } as unknown as GameApp;
+    const { container } = render(ChartScreen, { props: { app } });
+    const depart = () => container.querySelector<HTMLButtonElement>(".drawer-btn.depart")!;
+    const press = async (body: string) => {
+      await fireEvent.click(container.querySelector(`[data-map-body="${body}"]`)!);
+      await fireEvent.click(depart());
+    };
+
+    // Both Ahuna Flank and Ceres Freeport are on Ceres, and Ahuna Flank is listed first.
+    await press("ceres");
+    expect(submit.mock.calls).toEqual([["+ship/undock ceres"]]);
+
+    // The ship arrives, and the player asks for a new chart.
+    chart.applyKeyframe(at("Ceres Freeport", "ceres"));
+    await tick();
+    expect(depart().textContent?.trim()).toBe("Pick a Route First");
+    // The body that the ship is at names no one port.
+    await press("ceres");
+    expect(depart().disabled).toBe(true);
+    expect(submit).toHaveBeenCalledTimes(1);
+    await press("vesta");
+    expect(submit).toHaveBeenLastCalledWith("+ship/undock rheasilvia");
+    // The next port lists that route too, but nobody picked it there.
+    chart.applyKeyframe(at("Stickney Yards", "phobos"));
+    await tick();
+    expect(depart().textContent?.trim()).toBe("Pick a Route First");
   });
 
   it("sorts the quest destination passage row first and prefills +ship/plan when clicked", async () => {

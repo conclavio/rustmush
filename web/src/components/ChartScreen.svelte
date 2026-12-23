@@ -263,7 +263,8 @@
   /** The picture's size in its own units; it scales to the pane. */
   const SIZE = 640;
   let flat = $state(false);
-  let selectedRouteKey = $state<string | null>(null);
+  /** The port that the player picked, and where the ship was then: a pick does not outlast the trip. */
+  let picked = $state<{ port: string; at: string } | null>(null);
 
   const points = $derived<ChartPoint[]>(chart ? bodyPoints(chart, SIZE) : []);
   const pointOf = $derived(new Map(points.map((p) => [p.id, p])));
@@ -413,9 +414,13 @@
     return out;
   });
 
+  function pickPort(portId: string): void {
+    picked = { port: portId, at: chart?.vantage.port ?? "" };
+  }
+
   function prefillRoutePlan(portId: string | undefined): void {
     if (!portId || chartPlanBlocked) return;
-    selectedRouteKey = portId.toLowerCase();
+    pickPort(portId);
     if (app.tacsim) {
       app.tacsim.selectedDestination = portId;
     }
@@ -424,20 +429,24 @@
 
   function selectMapBody(bodyId: string): void {
     const low = bodyId.toLowerCase();
-    const matched = orderedRouteItems.find(
-      (it) =>
-        it.route &&
-        (it.route.body.toLowerCase() === low ||
-          it.route.venue.toLowerCase() === low ||
-          it.route.to.toLowerCase() === low ||
-          (chart?.bodies.some(
-            (cb) => cb.parent?.toLowerCase() === low && cb.id.toLowerCase() === it.route?.body.toLowerCase(),
-          ) ??
-            false)),
-    );
+    // A body with more than one port means the port of its own name, or else the first. The body that
+    // the ship is at means none of them.
+    const here = chart?.vantage.body.toLowerCase() === low;
+    const matched =
+      routeItemFor(low) ??
+      orderedRouteItems.find(
+        (it) =>
+          !here &&
+          it.route &&
+          (it.route.body.toLowerCase() === low ||
+            (chart?.bodies.some(
+              (cb) => cb.parent?.toLowerCase() === low && cb.id.toLowerCase() === it.route?.body.toLowerCase(),
+            ) ??
+              false)),
+      );
     if (matched?.route) {
       const portId = matched.route.venue || matched.route.to;
-      selectedRouteKey = portId.toLowerCase();
+      pickPort(portId);
       if (app.tacsim) {
         app.tacsim.selectedDestination = portId;
       }
@@ -457,21 +466,18 @@
     app.focusComposer?.(cmd);
   }
 
+  /** The route to a port, by its id or its name. */
   function routeItemFor(key: string | null | undefined) {
     const want = (key ?? "").trim().toLowerCase();
     if (!want) return null;
     return (
       orderedRouteItems.find(
-        (it) =>
-          it.route &&
-          (it.route.venue.toLowerCase() === want ||
-            it.route.to.toLowerCase() === want ||
-            it.route.body.toLowerCase() === want),
+        (it) => it.route && (it.route.venue.toLowerCase() === want || it.route.to.toLowerCase() === want),
       ) ?? null
     );
   }
   /** The route that the player picked here. Without one the drawer shows a route, and no ship leaves for it. */
-  const pickedRouteItem = $derived(routeItemFor(selectedRouteKey));
+  const pickedRouteItem = $derived(picked?.at === chart?.vantage.port ? routeItemFor(picked?.port) : null);
   const activeDrawerItem = $derived(
     pickedRouteItem ??
       routeItemFor(app.tacsim?.selectedDestination || questDest?.portId) ??
