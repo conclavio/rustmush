@@ -441,7 +441,7 @@ describe("ShipUnitStudio component", () => {
     expect(cpBox.textContent).toContain("Corvette-class customs patrol cutter @");
   });
 
-  it("audits fleet class tier budget and normalizes overtuned draft to class median in one click", async () => {
+  it("audits fleet class tier budget and normalizes an overtuned draft to the class median once the author accepts", async () => {
     const superTankDoc: JsonValue = {
       manifest: { id: "tacsim.pack.super_tank", version: 1, kind: "rules_definition" },
       entries: {
@@ -683,7 +683,7 @@ describe("ShipUnitStudio component", () => {
     expect(getByTestId("unit-release-gate-drawer").textContent).toContain("no error found here");
   });
 
-  it("renders matchup parity gate & 3-range envelope in Compare tab and auto-tunes unit in 1 click", async () => {
+  it("renders matchup parity gate & 3-range envelope in Compare tab and auto-tunes the unit once the author accepts", async () => {
     const protoDoc: JsonValue = {
       manifest: { id: "tacsim.pack.proto_ui", version: 1, kind: "rules_definition" },
       entries: {
