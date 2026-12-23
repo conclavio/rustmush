@@ -3073,7 +3073,7 @@ describe("space-fire combat tactics", () => {
     expect(resolveCollectorDroneLaunchCount(2, proGuard.freeSlots, 4)).toBe(2);
     expect(resolveCollectorDroneLaunchCount(0, proGuard.freeSlots, 4)).toBe(1);
 
-    // Live Ore Hold Return compares raw ore liquidation against Works milling uplift.
+    // Live Ore Hold Return compares the raw ore's price with the milled goods' price before the works fee.
     const ret = evaluateOrbitalOreHoldReturn(
       {
         cargoKg: 20_000,
@@ -3082,13 +3082,13 @@ describe("space-fire combat tactics", () => {
       } as never,
       null,
     );
-    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ 220cr = 1,760cr (+360cr uplift).
+    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ 220cr = 1,760cr (+360cr before the fee).
     expect(ret?.estGrossMinor).toBe(140_000);
     expect(ret?.refinedEstGrossMinor).toBe(176_000);
     expect(ret?.refinedUpliftMinor).toBe(36_000);
     expect(ret?.recommendedWorksRecipeId).toBe("metals");
     expect(ret?.recommendedWorksBatches).toBe(2);
-    expect(ret?.recommendedWorksSummary).toBe("Mill +360cr @ Works (2x metals)");
-    expect(ret?.recommendedWorksCommand).toBe("+works/order metals 2");
+    expect(ret?.recommendedWorksSummary).toBe("Mill +360cr before works fee @ Works (2x metals)");
+    expect(ret?.recommendedWorksCommand).toBe("+works/quote metals 2");
   });
 });

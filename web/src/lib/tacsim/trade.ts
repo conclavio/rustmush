@@ -5292,13 +5292,13 @@ export function evaluateOrbitalOreHoldReturn(
   const recommendedWorksBatches = refinedUpliftMinor > 0 ? topRecipeBatches : 0;
   const recommendedWorksSummary =
     refinedUpliftMinor > 0 && recommendedWorksRecipeId
-      ? `Mill +${Math.round(refinedUpliftMinor / 100)}cr @ Works (${recommendedWorksBatches}x ${recommendedWorksRecipeId})`
+      ? `Mill +${Math.round(refinedUpliftMinor / 100)}cr ${BEFORE_WORKS_FEE} @ Works (${recommendedWorksBatches}x ${recommendedWorksRecipeId})`
       : hasCraftableMillBatch
         ? "Sell Raw (Beats Works)"
         : null;
   const recommendedWorksCommand =
     recommendedWorksRecipeId && recommendedWorksBatches > 0
-      ? `+works/order ${recommendedWorksRecipeId} ${recommendedWorksBatches}`
+      ? `+works/quote ${recommendedWorksRecipeId} ${recommendedWorksBatches}`
       : null;
 
   return {

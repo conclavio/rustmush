@@ -232,7 +232,7 @@ namespace TacSim.Tests
 
         // No card may give a verdict that the fee, or the rest of a hull's bill, can turn.
         private static readonly Regex Verdict = new Regex(
-            @"profit|sav(?:e|ing)s?\b|afford|cheaper|\bROI\b|bargain|premium price|pays back|payback|break-even|\bfunded\b|frees|\+[\d,.]+k?cr", RegexOptions.IgnoreCase);
+            @"profit|sav(?:e|ing)s?\b|% off|afford|cheaper|\bROI\b|bargain|premium price|pays back|payback|break-even|\bfunded\b|frees|\+[\d,.]+k?cr", RegexOptions.IgnoreCase);
 
         [Test]
         public void NoCardClaimsAProfitOrABillThatOnlyTheServerCanPrice()
@@ -254,7 +254,8 @@ namespace TacSim.Tests
                 (TacSimEconomyParsers.BuildTwoStageRelayChainPlanner(rich).StatusLabel, TacSimEconomyParsers.BuildTwoStageRelayChainPlanner(rich).AdvisoryNote),
                 (TacSimEconomyParsers.BuildRelayServiceTariffAdvisor(rich).StatusLabel, TacSimEconomyParsers.BuildRelayServiceTariffAdvisor(rich).AdvisoryNote),
                 (TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(rich).StatusLabel, TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(rich).AdvisoryNote),
-                (TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(rich).StatusLabel, TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(rich).AdvisoryNote)
+                (TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(rich).StatusLabel, TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(rich).AdvisoryNote),
+                (TacSimEconomyParsers.BuildWorksRefiningAndAmmoMatrix(rich).StatusLabel, TacSimEconomyParsers.BuildWorksRefiningAndAmmoMatrix(rich).AdvisoryNote)
             };
             foreach (var (label, note) in craft)
             {

@@ -33,7 +33,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WorksRefiningAndAmmoMatrix_ComputesRefiningCompressionAnd90PctAmmoSavings()
+        public void WorksRefiningAndAmmoMatrix_ComputesRefiningCompressionAndAmmoInputs()
         {
             var works = TacSimEconomyParsers.BuildWorksRefiningAndAmmoMatrix(BuildWaveQKTradeFixture());
             Assert.AreEqual(9, works.Rows.Count);
@@ -41,10 +41,7 @@ namespace TacSim.Tests
             Assert.AreEqual(4, works.GroundAmmoCount);
             Assert.AreEqual(60000L, works.SharedAmmoBomMinor);
             Assert.AreEqual(600000L, works.SharedAmmoVendorValueMinor);
-            Assert.AreEqual(90, works.SharedAmmoSavingsPct);
             Assert.AreEqual(122, works.SharedAmmoWorkUnits);
-            Assert.AreEqual("volatiles", works.BestRefiningWuRecipeId);
-            Assert.AreEqual(45000L, works.BestRefiningWuMinor);
 
             var fittings = works.Rows.Find(r => r.RecipeId == "fittings");
             Assert.IsNotNull(fittings);
@@ -53,7 +50,6 @@ namespace TacSim.Tests
             var he105 = works.Rows.Find(r => r.RecipeId == "he_105");
             Assert.IsNotNull(he105);
             Assert.AreEqual(40, he105.OutputQty);
-            Assert.AreEqual(90, he105.SavingsPctVsVendor);
 
             Assert.AreEqual("+works/quote metals", works.QuoteMetalsCommand);
             Assert.AreEqual("+works/quote structural_alloys", works.QuoteAlloysCommand);

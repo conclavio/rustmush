@@ -6587,16 +6587,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(works.groundAmmoCount).toBe(4);
     expect(works.sharedAmmoBomMinor).toBe(60_000); // 600cr
     expect(works.sharedAmmoVendorValueMinor).toBe(600_000); // 6,000cr
-    expect(works.sharedAmmoSavingsPct).toBe(90);
     expect(works.sharedAmmoWorkUnits).toBe(122);
-    expect(works.bestRefiningWuRecipeId).toBe("volatiles");
-    expect(works.bestRefiningWuMinor).toBe(45_000);
 
     const fittings = works.rows.find((r) => r.recipeId === "fittings")!;
     expect(fittings.volumeDeltaLiters).toBe(8_800); // expands volume!
     const he105 = works.rows.find((r) => r.recipeId === "he_105")!;
     expect(he105.outputQty).toBe(40);
-    expect(he105.savingsPctVsVendor).toBe(90);
     expect(works.quoteMetalsCommand).toBe("+works/quote metals");
     expect(works.quoteAlloysCommand).toBe("+works/quote structural_alloys");
     expect(works.quoteHe105Command).toBe("+works/quote he_105");

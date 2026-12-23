@@ -41,6 +41,7 @@ import {
   buildTwoStageRelayChainPlanner,
   buildVendorOreIntakeSaturationAdvisor,
   buildWorkshopThroughputOptimizer,
+  buildWorksRefiningAndAmmoMatrix,
   foldBayLines,
   foldRecoveryAndContactsLines,
   parseBayLines,
@@ -51,6 +52,7 @@ import {
   SHIPPED_REFIT_PARTS,
   YARD_RECIPES,
 } from "./economy";
+import { RULES_CARDS } from "./rulesCards";
 import { BEFORE_WORKS_FEE, BULK_MATERIALS_ONLY } from "./trade";
 
 /** The server's own source, so a sentence that changes there fails here. */
@@ -282,7 +284,7 @@ describe("a price that only the server has", () => {
     stowage: { cargoMaxKg: 100_000, cargoMaxL: 120_000, cargoLines: [{ good: "metal_ore", qty: 20 }, { good: "structural_alloys", qty: 5 }, { good: "industrial_parts", qty: 5 }] },
   };
   // No card may give a verdict that the fee, or the rest of a hull's bill, can turn.
-  const VERDICT = /profit|sav(?:e|ing)s?\b|afford|cheaper|\bROI\b|bargain|premium price|pays back|payback|break-even|\bfunded\b|frees|\+[\d,.]+k?cr/i;
+  const VERDICT = /profit|sav(?:e|ing)s?\b|% off|afford|cheaper|\bROI\b|bargain|premium price|pays back|payback|break-even|\bfunded\b|frees|\+[\d,.]+k?cr/i;
 
   it("is in the server's quote: a works's fee, and a hull's parts beside her bulk goods", () => {
     expect(one(WORKS, /FEE_CLAUSE: &str = "([^"]+)"/)).toBe("; fee ");
@@ -304,11 +306,18 @@ describe("a price that only the server has", () => {
       relayTariff: buildRelayServiceTariffAdvisor(rich),
       reload: buildSpaceOrdnanceReadinessAdvisor(rich),
       smelt: buildHullSelfSmeltAdvisor(rich),
+      refining: buildWorksRefiningAndAmmoMatrix(rich),
     };
     for (const [name, card] of Object.entries(cards)) {
       expect(card.advisoryNote, name).toContain(BEFORE_WORKS_FEE);
       expect(`${card.statusLabel} ${card.advisoryNote}`, name).not.toMatch(VERDICT);
     }
+    // The rule cards that speak of a batch. The others use these words of insurance, shares and orders.
+    const batches = RULES_CARDS.map((card) => ({ name: card.name, ...card.read() })).filter(
+      (card) => card.asks.some((ask) => ask.command.startsWith("+works/quote")) || /\bBOM\b/.test(card.statusLabel + card.advisoryNote),
+    );
+    expect(batches.map((card) => card.name)).toContain("Works Refining & Ammo");
+    for (const card of batches) expect(`${card.statusLabel} ${card.advisoryNote}`, card.name).not.toMatch(VERDICT);
     const intake = buildVendorOreIntakeSaturationAdvisor(rich).rows.find((row) => row.verdict === "refine_beats_bid");
     if (intake) expect(intake.verdictLabel).toContain(BEFORE_WORKS_FEE);
     expect(analyzeRefiningMargins(rich).find((row) => row.recipeId === "metals")?.verdict).toBe("ask_fee");

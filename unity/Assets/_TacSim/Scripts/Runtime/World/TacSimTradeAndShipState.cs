@@ -4089,14 +4089,14 @@ namespace TacSim.World
             if (refinedUpliftMinor > 0L && !string.IsNullOrEmpty(recRecipeId))
             {
                 long upliftCr = RoundHalfUp(refinedUpliftMinor / 100.0);
-                recSummary = $"Mill +{upliftCr}cr @ Works ({recBatches}x {recRecipeId})";
+                recSummary = $"Mill +{upliftCr}cr {BeforeWorksFee} @ Works ({recBatches}x {recRecipeId})";
             }
             else if (hasCraftableMillBatch)
             {
                 recSummary = "Sell Raw (Beats Works)";
             }
             string recCmd = !string.IsNullOrEmpty(recRecipeId) && recBatches > 0
-                ? $"+works/order {recRecipeId} {recBatches}"
+                ? $"+works/quote {recRecipeId} {recBatches}"
                 : string.Empty;
 
             summary = new OrbitalOreHoldReturnSummary

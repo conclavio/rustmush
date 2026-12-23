@@ -29647,22 +29647,16 @@ export interface WorksRefiningOrAmmoBatchRow {
   bomMinor: number;
   refOutputValueMinor: number;
   bestPortValueMinor: number;
-  bestPortNetMinor: number;
-  bestPortMarginPerWuMinor: number;
   volumeDeltaLiters: number;
-  savingsPctVsVendor: number;
   quoteCommand: string;
 }
 
 export interface WorksRefiningAndAmmoPlan {
   sharedAmmoBomMinor: number;
   sharedAmmoVendorValueMinor: number;
-  sharedAmmoSavingsPct: number;
   sharedAmmoWorkUnits: number;
   refiningCount: number;
   groundAmmoCount: number;
-  bestRefiningWuRecipeId: string;
-  bestRefiningWuMinor: number;
   rows: WorksRefiningOrAmmoBatchRow[];
   status: "works_refining_ready";
   statusLabel: string;
@@ -29687,10 +29681,7 @@ export function buildWorksRefiningAndAmmoMatrix(
       bomMinor: 70_000, // 10 * 70cr
       refOutputValueMinor: 80_000, // 4 * 200cr Ceres
       bestPortValueMinor: 112_000, // 4 * 280cr Stickney
-      bestPortNetMinor: 42_000, // +420cr
-      bestPortMarginPerWuMinor: 21_000, // 210 cr/WU
       volumeDeltaLiters: -3_400, // 5,000 L -> 1,600 L
-      savingsPctVsVendor: 13,
       quoteCommand: "+works/quote metals",
     },
     {
@@ -29703,10 +29694,7 @@ export function buildWorksRefiningAndAmmoMatrix(
       bomMinor: 70_000, // 20 * 35cr
       refOutputValueMinor: 80_000, // 8 * 100cr Ceres
       bestPortValueMinor: 160_000, // 8 * 200cr Stickney
-      bestPortNetMinor: 90_000, // +900cr
-      bestPortMarginPerWuMinor: 45_000, // 450 cr/WU (top WU velocity!)
       volumeDeltaLiters: -8_800, // 20,000 L -> 11,200 L
-      savingsPctVsVendor: 13,
       quoteCommand: "+works/quote volatiles",
     },
     {
@@ -29719,10 +29707,7 @@ export function buildWorksRefiningAndAmmoMatrix(
       bomMinor: 25_000, // 5 * 50cr
       refOutputValueMinor: 100_000, // 4 * 250cr Titan
       bestPortValueMinor: 152_000, // 4 * 380cr Deimos/Luna
-      bestPortNetMinor: 127_000, // +1,270cr
-      bestPortMarginPerWuMinor: 31_750, // 317.50 cr/WU
       volumeDeltaLiters: -3_600, // 6,000 L -> 2,400 L
-      savingsPctVsVendor: 75,
       quoteCommand: "+works/quote carbon_feedstock",
     },
     {
@@ -29735,10 +29720,7 @@ export function buildWorksRefiningAndAmmoMatrix(
       bomMinor: 100_000, // 5 * 200cr
       refOutputValueMinor: 180_000, // 4 * 450cr Stickney
       bestPortValueMinor: 304_000, // 4 * 760cr Titan
-      bestPortNetMinor: 204_000, // +2,040cr
-      bestPortMarginPerWuMinor: 22_667, // 226.67 cr/WU
       volumeDeltaLiters: -800, // 2,000 L -> 1,200 L
-      savingsPctVsVendor: 44,
       quoteCommand: "+works/quote structural_alloys",
     },
     {
@@ -29751,15 +29733,12 @@ export function buildWorksRefiningAndAmmoMatrix(
       bomMinor: 230_000, // 5*450 + 50 = 2,300cr
       refOutputValueMinor: 260_000, // 5 * 520cr
       bestPortValueMinor: 260_000,
-      bestPortNetMinor: 30_000, // +300cr
-      bestPortMarginPerWuMinor: 5_000, // 50 cr/WU
       volumeDeltaLiters: 8_800, // 2,700 L -> 11,500 L (expands volume!)
-      savingsPctVsVendor: 12,
       quoteCommand: "+works/quote fittings",
     },
     {
       recipeId: "ap_30",
-      label: "30 mm AP Rounds (500 rds @ 1.20cr vs 12cr)",
+      label: "30 mm AP Rounds (500 rds)",
       group: "ground_ammo",
       workUnits: 122,
       outputGood: "ammo_ap_30",
@@ -29767,15 +29746,12 @@ export function buildWorksRefiningAndAmmoMatrix(
       bomMinor: 60_000, // 1 alloy (450) + 1 carbon_ore (50) + 1 volatiles (100) = 600cr
       refOutputValueMinor: 600_000, // 500 * 12cr = 6,000cr
       bestPortValueMinor: 600_000,
-      bestPortNetMinor: 540_000, // +5,400cr savings
-      bestPortMarginPerWuMinor: 4_426,
       volumeDeltaLiters: -2_400, // 2,900 L -> 500 L
-      savingsPctVsVendor: 90,
       quoteCommand: "+works/quote ap_30",
     },
     {
       recipeId: "ball_762",
-      label: "7.62 mm Ball Boxed (240 boxes @ 2.50cr vs 25cr)",
+      label: "7.62 mm Ball Boxed (240 boxes)",
       group: "ground_ammo",
       workUnits: 122,
       outputGood: "ammo_ball_762",
@@ -29783,15 +29759,12 @@ export function buildWorksRefiningAndAmmoMatrix(
       bomMinor: 60_000,
       refOutputValueMinor: 600_000, // 240 * 25cr = 6,000cr
       bestPortValueMinor: 600_000,
-      bestPortNetMinor: 540_000,
-      bestPortMarginPerWuMinor: 4_426,
       volumeDeltaLiters: -2_180,
-      savingsPctVsVendor: 90,
       quoteCommand: "+works/quote ball_762",
     },
     {
       recipeId: "he_105",
-      label: "105 mm HE Shells (40 shells @ 15cr vs 150cr)",
+      label: "105 mm HE Shells (40 shells)",
       group: "ground_ammo",
       workUnits: 122,
       outputGood: "ammo_he_105",
@@ -29799,15 +29772,12 @@ export function buildWorksRefiningAndAmmoMatrix(
       bomMinor: 60_000,
       refOutputValueMinor: 600_000, // 40 * 150cr = 6,000cr
       bestPortValueMinor: 600_000,
-      bestPortNetMinor: 540_000,
-      bestPortMarginPerWuMinor: 4_426,
       volumeDeltaLiters: -1_700,
-      savingsPctVsVendor: 90,
       quoteCommand: "+works/quote he_105",
     },
     {
       recipeId: "missile",
-      label: "Anti-Armor Missiles (4 rounds @ 150cr vs 1,500cr)",
+      label: "Anti-Armor Missiles (4 rounds)",
       group: "ground_ammo",
       workUnits: 122,
       outputGood: "ammo_missile",
@@ -29815,10 +29785,7 @@ export function buildWorksRefiningAndAmmoMatrix(
       bomMinor: 60_000,
       refOutputValueMinor: 600_000, // 4 * 1,500cr = 6,000cr
       bestPortValueMinor: 600_000,
-      bestPortNetMinor: 540_000,
-      bestPortMarginPerWuMinor: 4_426,
       volumeDeltaLiters: -2_500,
-      savingsPctVsVendor: 90,
       quoteCommand: "+works/quote missile",
     },
   ];
@@ -29826,17 +29793,14 @@ export function buildWorksRefiningAndAmmoMatrix(
   return {
     sharedAmmoBomMinor: 60_000,
     sharedAmmoVendorValueMinor: 600_000,
-    sharedAmmoSavingsPct: 90,
     sharedAmmoWorkUnits: 122,
     refiningCount: 5,
     groundAmmoCount: 4,
-    bestRefiningWuRecipeId: "volatiles",
-    bestRefiningWuMinor: 45_000,
     rows,
     status: "works_refining_ready",
-    statusLabel: "Refining 2–9 WU · Ground Ammo 90% Off (600cr BOM)",
+    statusLabel: `Refining 2–9 WU · Ground Ammo 600cr BOM ${BEFORE_WORKS_FEE}`,
     advisoryNote:
-      "Works refining compresses ore before hauling in 2–9 WU: ice_ore -> volatiles (2 WU, -8.8m3, up to 450cr/WU at Stickney), carbon_ore -> feedstock (4 WU, 317.5cr/WU to Luna/Deimos), metals -> alloys (9 WU, +2,040cr to Titan); note fittings EXPANDS volume +8.8m3. All 4 ground ammo batches (ap_30 500x, ball_762 240x, he_105 40x, missile 4x) share an identical 600cr BOM / 122 WU for 6,000cr retail (90% off!).",
+      `Works refining compresses ore before hauling in 2–9 WU: ice_ore -> volatiles (2 WU, -8.8m3), carbon_ore -> feedstock (4 WU, -3.6m3), metals -> alloys (9 WU, -0.8m3); note fittings EXPANDS volume +8.8m3. All 4 ground ammo batches (ap_30 500x, ball_762 240x, he_105 40x, missile 4x) share an identical 600cr BOM / 122 WU ${BEFORE_WORKS_FEE}, for 6,000cr at retail. The quote has the fee.`,
     quoteMetalsCommand: "+works/quote metals",
     quoteAlloysCommand: "+works/quote structural_alloys",
     quoteHe105Command: "+works/quote he_105",

@@ -24341,29 +24341,26 @@ namespace TacSim.UI
             {
                 SharedAmmoBomMinor = 60000L,
                 SharedAmmoVendorValueMinor = 600000L,
-                SharedAmmoSavingsPct = 90,
                 SharedAmmoWorkUnits = 122,
                 RefiningCount = 5,
                 GroundAmmoCount = 4,
-                BestRefiningWuRecipeId = "volatiles",
-                BestRefiningWuMinor = 45000L,
                 Status = "works_refining_ready",
-                StatusLabel = "Refining 2–9 WU · Ground Ammo 90% Off (600cr BOM)",
-                AdvisoryNote = "Works refining compresses ore before hauling in 2–9 WU: ice_ore -> volatiles (2 WU, -8.8m3, up to 450cr/WU at Stickney), carbon_ore -> feedstock (4 WU, 317.5cr/WU to Luna/Deimos), metals -> alloys (9 WU, +2,040cr to Titan); note fittings EXPANDS volume +8.8m3. All 4 ground ammo batches (ap_30 500x, ball_762 240x, he_105 40x, missile 4x) share an identical 600cr BOM / 122 WU for 6,000cr retail (90% off!).",
+                StatusLabel = $"Refining 2–9 WU · Ground Ammo 600cr BOM {BeforeWorksFee}",
+                AdvisoryNote = $"Works refining compresses ore before hauling in 2–9 WU: ice_ore -> volatiles (2 WU, -8.8m3), carbon_ore -> feedstock (4 WU, -3.6m3), metals -> alloys (9 WU, -0.8m3); note fittings EXPANDS volume +8.8m3. All 4 ground ammo batches (ap_30 500x, ball_762 240x, he_105 40x, missile 4x) share an identical 600cr BOM / 122 WU {BeforeWorksFee}, for 6,000cr at retail. The quote has the fee.",
                 QuoteMetalsCommand = "+works/quote metals",
                 QuoteAlloysCommand = "+works/quote structural_alloys",
                 QuoteHe105Command = "+works/quote he_105"
             };
 
-            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "metals", Label = "Metal Ore Milling (10 -> 4 metals)", Group = "refining", WorkUnits = 2, OutputGood = "metals", OutputQty = 4, BomMinor = 70000L, RefOutputValueMinor = 80000L, BestPortValueMinor = 112000L, BestPortNetMinor = 42000L, BestPortMarginPerWuMinor = 21000L, VolumeDeltaLiters = -3400, SavingsPctVsVendor = 13, QuoteCommand = "+works/quote metals" });
-            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "volatiles", Label = "Ice Ore Milling (20 -> 8 volatiles)", Group = "refining", WorkUnits = 2, OutputGood = "volatiles", OutputQty = 8, BomMinor = 70000L, RefOutputValueMinor = 80000L, BestPortValueMinor = 160000L, BestPortNetMinor = 90000L, BestPortMarginPerWuMinor = 45000L, VolumeDeltaLiters = -8800, SavingsPctVsVendor = 13, QuoteCommand = "+works/quote volatiles" });
-            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "carbon_feedstock", Label = "Carbon Feedstock Pressing (5 -> 4 carbon)", Group = "refining", WorkUnits = 4, OutputGood = "carbon_feedstock", OutputQty = 4, BomMinor = 25000L, RefOutputValueMinor = 100000L, BestPortValueMinor = 152000L, BestPortNetMinor = 127000L, BestPortMarginPerWuMinor = 31750L, VolumeDeltaLiters = -3600, SavingsPctVsVendor = 75, QuoteCommand = "+works/quote carbon_feedstock" });
-            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "structural_alloys", Label = "Alloy Refining (5 metals -> 4 alloys)", Group = "refining", WorkUnits = 9, OutputGood = "structural_alloys", OutputQty = 4, BomMinor = 100000L, RefOutputValueMinor = 180000L, BestPortValueMinor = 304000L, BestPortNetMinor = 204000L, BestPortMarginPerWuMinor = 22667L, VolumeDeltaLiters = -800, SavingsPctVsVendor = 44, QuoteCommand = "+works/quote structural_alloys" });
-            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "fittings", Label = "Fittings Batch (5 alloys + 1 carbon_ore -> 5 parts)", Group = "refining", WorkUnits = 6, OutputGood = "industrial_parts", OutputQty = 5, BomMinor = 230000L, RefOutputValueMinor = 260000L, BestPortValueMinor = 260000L, BestPortNetMinor = 30000L, BestPortMarginPerWuMinor = 5000L, VolumeDeltaLiters = 8800, SavingsPctVsVendor = 12, QuoteCommand = "+works/quote fittings" });
-            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "ap_30", Label = "30 mm AP Rounds (500 rds @ 1.20cr vs 12cr)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_ap_30", OutputQty = 500, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, BestPortNetMinor = 540000L, BestPortMarginPerWuMinor = 4426L, VolumeDeltaLiters = -2400, SavingsPctVsVendor = 90, QuoteCommand = "+works/quote ap_30" });
-            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "ball_762", Label = "7.62 mm Ball Boxed (240 boxes @ 2.50cr vs 25cr)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_ball_762", OutputQty = 240, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, BestPortNetMinor = 540000L, BestPortMarginPerWuMinor = 4426L, VolumeDeltaLiters = -2180, SavingsPctVsVendor = 90, QuoteCommand = "+works/quote ball_762" });
-            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "he_105", Label = "105 mm HE Shells (40 shells @ 15cr vs 150cr)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_he_105", OutputQty = 40, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, BestPortNetMinor = 540000L, BestPortMarginPerWuMinor = 4426L, VolumeDeltaLiters = -1700, SavingsPctVsVendor = 90, QuoteCommand = "+works/quote he_105" });
-            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "missile", Label = "Anti-Armor Missiles (4 rounds @ 150cr vs 1,500cr)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_missile", OutputQty = 4, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, BestPortNetMinor = 540000L, BestPortMarginPerWuMinor = 4426L, VolumeDeltaLiters = -2500, SavingsPctVsVendor = 90, QuoteCommand = "+works/quote missile" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "metals", Label = "Metal Ore Milling (10 -> 4 metals)", Group = "refining", WorkUnits = 2, OutputGood = "metals", OutputQty = 4, BomMinor = 70000L, RefOutputValueMinor = 80000L, BestPortValueMinor = 112000L, VolumeDeltaLiters = -3400, QuoteCommand = "+works/quote metals" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "volatiles", Label = "Ice Ore Milling (20 -> 8 volatiles)", Group = "refining", WorkUnits = 2, OutputGood = "volatiles", OutputQty = 8, BomMinor = 70000L, RefOutputValueMinor = 80000L, BestPortValueMinor = 160000L, VolumeDeltaLiters = -8800, QuoteCommand = "+works/quote volatiles" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "carbon_feedstock", Label = "Carbon Feedstock Pressing (5 -> 4 carbon)", Group = "refining", WorkUnits = 4, OutputGood = "carbon_feedstock", OutputQty = 4, BomMinor = 25000L, RefOutputValueMinor = 100000L, BestPortValueMinor = 152000L, VolumeDeltaLiters = -3600, QuoteCommand = "+works/quote carbon_feedstock" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "structural_alloys", Label = "Alloy Refining (5 metals -> 4 alloys)", Group = "refining", WorkUnits = 9, OutputGood = "structural_alloys", OutputQty = 4, BomMinor = 100000L, RefOutputValueMinor = 180000L, BestPortValueMinor = 304000L, VolumeDeltaLiters = -800, QuoteCommand = "+works/quote structural_alloys" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "fittings", Label = "Fittings Batch (5 alloys + 1 carbon_ore -> 5 parts)", Group = "refining", WorkUnits = 6, OutputGood = "industrial_parts", OutputQty = 5, BomMinor = 230000L, RefOutputValueMinor = 260000L, BestPortValueMinor = 260000L, VolumeDeltaLiters = 8800, QuoteCommand = "+works/quote fittings" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "ap_30", Label = "30 mm AP Rounds (500 rds)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_ap_30", OutputQty = 500, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, VolumeDeltaLiters = -2400, QuoteCommand = "+works/quote ap_30" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "ball_762", Label = "7.62 mm Ball Boxed (240 boxes)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_ball_762", OutputQty = 240, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, VolumeDeltaLiters = -2180, QuoteCommand = "+works/quote ball_762" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "he_105", Label = "105 mm HE Shells (40 shells)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_he_105", OutputQty = 40, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, VolumeDeltaLiters = -1700, QuoteCommand = "+works/quote he_105" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "missile", Label = "Anti-Armor Missiles (4 rounds)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_missile", OutputQty = 4, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, VolumeDeltaLiters = -2500, QuoteCommand = "+works/quote missile" });
             return plan;
         }
 
@@ -41031,10 +41028,7 @@ namespace TacSim.UI
         public long BomMinor;
         public long RefOutputValueMinor;
         public long BestPortValueMinor;
-        public long BestPortNetMinor;
-        public long BestPortMarginPerWuMinor;
         public int VolumeDeltaLiters;
-        public int SavingsPctVsVendor;
         public string QuoteCommand = string.Empty;
     }
 
@@ -41042,12 +41036,9 @@ namespace TacSim.UI
     {
         public long SharedAmmoBomMinor = 60000L;
         public long SharedAmmoVendorValueMinor = 600000L;
-        public int SharedAmmoSavingsPct = 90;
         public int SharedAmmoWorkUnits = 122;
         public int RefiningCount = 5;
         public int GroundAmmoCount = 4;
-        public string BestRefiningWuRecipeId = "volatiles";
-        public long BestRefiningWuMinor = 45000L;
         public List<WorksRefiningOrAmmoBatchRow> Rows { get; } = new List<WorksRefiningOrAmmoBatchRow>();
         public string Status = "works_refining_ready";
         public string StatusLabel = string.Empty;

@@ -3382,9 +3382,8 @@
             {#if orbitalOreReturn.recommendedWorksSummary}
               <span
                 class="or-works-bonus"
-                class:uplift={orbitalOreReturn.refinedUpliftMinor > 0}
                 title={orbitalOreReturn.recommendedWorksCommand
-                  ? `Post-dock Works milling command: ${orbitalOreReturn.recommendedWorksCommand}`
+                  ? `The works quotes its fee once docked: ${orbitalOreReturn.recommendedWorksCommand}`
                   : "Live raw ore vs Works milling comparison"}
               >
                 {orbitalOreReturn.recommendedWorksSummary}
@@ -8004,13 +8003,6 @@
     border: 1px solid rgb(148 163 184 / 48%);
     color: #cbd5e1;
     font-weight: 600;
-  }
-
-  .or-works-bonus.uplift {
-    background: rgb(6 78 59 / 82%);
-    border-color: rgb(52 211 153 / 68%);
-    color: #a7f3d0;
-    font-weight: 700;
   }
 
   .oc-drone-qty-group {
