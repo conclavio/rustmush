@@ -352,7 +352,7 @@ namespace TacSim.Tests
                     {
                         "Phoenix (#77) stands in a workshop.", "Condition: operational.", "armor hull  400.00cr  2h00", "all  400.00cr  2h00"
                     });
-                    Assert.IsTrue(hud.EconomyPanels.TriggerBayTriagePresetForTests("all"));
+                    Assert.IsTrue(hud.EconomyPanels.TriggerBayTriageForTests("all"));
                     return hud.EconomyPanels.BayTriageBudgetSnapshot;
                 }
                 finally

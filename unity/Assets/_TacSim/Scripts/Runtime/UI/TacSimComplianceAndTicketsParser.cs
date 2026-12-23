@@ -18,12 +18,6 @@ namespace TacSim.UI
         public readonly List<string> UnpaidFineIds = new List<string>();
     }
 
-    public sealed class LegalStandingLossEntry
-    {
-        public string Polity = string.Empty;
-        public int Score;
-    }
-
     public enum EndUserRegistryStatus
     {
         Unknown = 0,
@@ -66,12 +60,8 @@ namespace TacSim.UI
 
     public sealed class ComplianceAndTicketsSnapshot
     {
-        public bool HasRecordData;
         public readonly List<LegalOffenseEntry> Offenses = new List<LegalOffenseEntry>();
         public readonly List<LegalRestrictionEntry> Restrictions = new List<LegalRestrictionEntry>();
-        public readonly List<LegalStandingLossEntry> StandingLosses = new List<LegalStandingLossEntry>();
-        public readonly List<string> ImpoundedHulls = new List<string>();
-        public string RecordNotice = string.Empty;
 
         public EndUserRegistryStatus EndUserStatus = EndUserRegistryStatus.Unknown;
         public string EndUserAccountId = string.Empty;
@@ -86,7 +76,7 @@ namespace TacSim.UI
 
     /// <summary>
     /// Wave R: Pure, headless-testable state collector and command builder for:
-    /// - Legal Record &amp; Impounds (`+record`)
+    /// - The fines in the Legal Record (`+record`): the window shows the record as it came, with a button for each fine
     /// - Class III End-User Registry (`+enduser`, `+enduser/apply [go]`)
     /// - Support Tickets &amp; Requests (`+jobs`, `+job &lt;#&gt;`, `+request`, `+job/comment`)
     /// </summary>
@@ -95,12 +85,11 @@ namespace TacSim.UI
         private enum StreamMode
         {
             None = 0,
-            Offenses = 1,
-            Restrictions = 2,
-            StandingLost = 3,
-            JobsTable = 4,
-            JobDetail = 5,
-            JobComments = 6
+            Offenses,
+            Restrictions,
+            JobsTable,
+            JobDetail,
+            JobComments
         }
 
         private static readonly Regex RxPolityDetail = new Regex(
@@ -114,14 +103,6 @@ namespace TacSim.UI
         private static readonly Regex RxFineId = new Regex(
             @"#(?<id>\d+)",
             RegexOptions.Compiled);
-
-        private static readonly Regex RxStandingLoss = new Regex(
-            @"^(?<polity>[^:]{2,64}):\s*(?<score>-?\d+)\.?$",
-            RegexOptions.Compiled);
-
-        private static readonly Regex RxImpoundedHull = new Regex(
-            @"^The Registry holds the core fitted on the\s+(?<hull>.+?)\s+impounded\.$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static readonly Regex RxEndUserUnlisted = new Regex(
             @"^The Registry does not list you as a Class III end user\.\s+\+enduser/apply registers you:\s*(?<fee>[^,]+),",
@@ -162,12 +143,8 @@ namespace TacSim.UI
 
         public void Reset()
         {
-            _snapshot.HasRecordData = false;
             _snapshot.Offenses.Clear();
             _snapshot.Restrictions.Clear();
-            _snapshot.StandingLosses.Clear();
-            _snapshot.ImpoundedHulls.Clear();
-            _snapshot.RecordNotice = string.Empty;
             _snapshot.EndUserStatus = EndUserRegistryStatus.Unknown;
             _snapshot.EndUserAccountId = string.Empty;
             _snapshot.EndUserFeeText = string.Empty;
@@ -181,12 +158,8 @@ namespace TacSim.UI
 
         public void PrepareFreshRecordQuery()
         {
-            _snapshot.HasRecordData = false;
             _snapshot.Offenses.Clear();
             _snapshot.Restrictions.Clear();
-            _snapshot.StandingLosses.Clear();
-            _snapshot.ImpoundedHulls.Clear();
-            _snapshot.RecordNotice = string.Empty;
         }
 
         public static string BuildPayFineCommand(string fineId)
@@ -250,53 +223,26 @@ namespace TacSim.UI
             // --- +record sections ---
             if (string.Equals(trimmed, "No offense is proven against you.", StringComparison.Ordinal))
             {
-                _snapshot.HasRecordData = true;
                 _snapshot.Offenses.Clear();
-                _snapshot.ImpoundedHulls.Clear();
-                _snapshot.StandingLosses.Clear();
-                _snapshot.RecordNotice = trimmed;
                 _stream = StreamMode.None;
                 return true;
             }
             if (string.Equals(trimmed, "Proven offenses:", StringComparison.Ordinal))
             {
-                _snapshot.HasRecordData = true;
                 _snapshot.Offenses.Clear();
-                _snapshot.ImpoundedHulls.Clear();
-                _snapshot.StandingLosses.Clear();
-                _snapshot.RecordNotice = string.Empty;
                 _stream = StreamMode.Offenses;
                 return true;
             }
             if (string.Equals(trimmed, "No restriction is in force.", StringComparison.Ordinal))
             {
-                _snapshot.HasRecordData = true;
                 _snapshot.Restrictions.Clear();
                 _stream = StreamMode.None;
                 return true;
             }
             if (string.Equals(trimmed, "Restrictions in force:", StringComparison.Ordinal))
             {
-                _snapshot.HasRecordData = true;
                 _snapshot.Restrictions.Clear();
                 _stream = StreamMode.Restrictions;
-                return true;
-            }
-            if (trimmed.StartsWith("Your standing where an offense is proven", StringComparison.Ordinal))
-            {
-                _snapshot.HasRecordData = true;
-                _snapshot.StandingLosses.Clear();
-                _stream = StreamMode.StandingLost;
-                return true;
-            }
-            var imp = RxImpoundedHull.Match(trimmed);
-            if (imp.Success)
-            {
-                _snapshot.HasRecordData = true;
-                string hull = imp.Groups["hull"].Value.Trim();
-                if (!_snapshot.ImpoundedHulls.Contains(hull))
-                    _snapshot.ImpoundedHulls.Add(hull);
-                _stream = StreamMode.None;
                 return true;
             }
 
@@ -412,18 +358,6 @@ namespace TacSim.UI
                         }
                     }
                     _snapshot.Restrictions.Add(entry);
-                    return true;
-
-                case StreamMode.StandingLost:
-                    if (!indented) { _stream = StreamMode.None; return false; }
-                    var sm = RxStandingLoss.Match(trimmed);
-                    if (!sm.Success) return false;
-                    int sc = int.TryParse(sm.Groups["score"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
-                    _snapshot.StandingLosses.Add(new LegalStandingLossEntry
-                    {
-                        Polity = sm.Groups["polity"].Value.Trim(),
-                        Score = sc
-                    });
                     return true;
 
                 case StreamMode.JobsTable:

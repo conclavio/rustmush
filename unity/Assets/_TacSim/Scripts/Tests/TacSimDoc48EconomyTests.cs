@@ -1682,50 +1682,16 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveK_SortieRosterLaunchBoard_AndPilotMedicalConditionStrip()
+        public void WaveK_PilotMedicalConditionStrip()
         {
-            var rootGo = new UnityEngine.GameObject("WaveKSortieMedicalTest");
+            var rootGo = new UnityEngine.GameObject("WaveKMedicalTest");
             try
             {
                 var hud = rootGo.AddComponent<TacSimHudController>();
                 hud.BuildHud();
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
 
-                // 1. Sortie Draft + Active Roster + Preflight Lights + 1-click Activate / Seat / Preflight / Launch All
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4",
-                    "Discard: +sortie/discard 4:2",
-                    "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).",
-                    "Accepted unit/person reservations intact: yes.",
-                    "Carrier surface berth: Freeport Commons; Pad Ramp A.",
-                    "Slot 1: unit #201 — player #12.",
-                    "  Unit currently aboard selected carrier: yes.",
-                    "  Your Deploy authority: allowed now.",
-                    "  Operator OperateCrew authority: allowed now.",
-                    "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.",
-                    "Slot 2: unit #202 — NPC #802.",
-                    "Arrange NPC station: +sortie/seat 4:3=2",
-                    "Release: +sortie/deactivate 4:3"
-                });
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.HasData);
-                Assert.AreEqual(4, hud.EconomyPanels.LatestSortieBoard.ActiveDraftId);
-                Assert.AreEqual(3, hud.EconomyPanels.LatestSortieBoard.ActivationRev);
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.ReservationsOk == true);
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.BerthReady == true);
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieActivateForTests(4, "mining"));
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortiePreflightForTests());
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieSeatForTests(2));
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieLaunchAllForTests());
-                CollectionAssert.Contains(emitted, "+sortie/activate 4:2=mining");
-                CollectionAssert.Contains(emitted, "+sortie/preflight 4:3");
-                CollectionAssert.Contains(emitted, "+sortie/seat 4:3=2");
-                CollectionAssert.Contains(emitted, "+sortie/launch 4:3=all");
-
-                // 2. Pilot Medical & Condition strip in Character Sheet Pilot tab
                 var sheet = rootGo.AddComponent<TacSimCharacterSheet>();
                 sheet.BuildModal(rootGo.transform, null);
                 sheet.BindTradeState(trade);
@@ -6596,20 +6562,6 @@ namespace TacSim.Tests
             Assert.AreEqual(0, squad.Snapshot.Parties.Count);
             Assert.AreEqual(1, squad.Snapshot.Invitations.Count);
 
-            // B-15: Real +hull/box ic_stamp format `MM-DD HH:MM` (no year)
-            squad.PrepareFreshBlackBoxQuery();
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "06-01 08:00 out · surface from the bay of Phoenix",
-                "  Valkyrie · Class I · ungoverned · license active · seal 9f8e7d6c",
-                "06-01 11:30 in · returned",
-                "06-02 04:15 out · port from Ceres Freeport · no seal"
-            }));
-            Assert.AreEqual(3, squad.Snapshot.BlackBoxTrips.Count);
-            Assert.AreEqual("06-01 08:00", squad.Snapshot.BlackBoxTrips[0].Timestamp);
-            Assert.IsTrue(squad.Snapshot.BlackBoxTrips[0].Ungoverned);
-            Assert.IsTrue(squad.Snapshot.BlackBoxTrips[2].HasNoSeal);
-
             // B-17: Real +law/report preview emits literal `<quote>`; client resolves it from PrepareLawReportPreview
             squad.IngestOutput(string.Join("\n", new[]
             {
@@ -6634,16 +6586,6 @@ namespace TacSim.Tests
             Assert.AreEqual("March 1, 2350", affairs.Snapshot.Territories[0].Holdings[0].SinceDate);
             Assert.IsTrue(affairs.Snapshot.Territories[0].IsContested);
             Assert.AreEqual("January 1, 2348", affairs.Snapshot.Territories[0].Holdings[1].SinceDate);
-
-            // B-43: Real +recap/archive header (`Recap of ... (scene #N), archive page P — as you witnessed it:`)
-            var scene = new TacSimSceneAndNpcIntelState();
-            scene.IngestOutput(string.Join("\n", new[]
-            {
-                "Recap of Docking Bay Confrontation (scene #42), archive page 2 — as you witnessed it:",
-                "  Elena Vance said, \"Hold the clamps.\""
-            }));
-            Assert.AreEqual(2, scene.Snapshot.RecapArchivePage);
-            Assert.AreEqual(1, scene.Snapshot.RecapLines.Count);
 
             // B-14: Escort take command replaces `<hull>` and refuses unresolved `<...>` placeholders
             Assert.AreEqual("+escort/accept 42 with=#99", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99"));
