@@ -2016,6 +2016,12 @@ namespace TacSim.Arena
                 ActiveObserverPicture = null;
                 IsReplayModeActive = true;
                 ActiveSpectatorMatchId = doc.MatchId;
+                if (doc.Mode == "hold")
+                {
+                    var arena = TacSimTerrainDecoder.LoadStaticArena(doc.ArenaName.Substring(doc.ArenaName.LastIndexOf('.') + 1));
+                    doc.HoldSpot = arena.HoldSpot;
+                    doc.HoldRadiusCells = arena.HoldRadiusCells;
+                }
                 ActiveReplayDoc = doc;
                 if (TerrainGrid == null)
                     BuildArenaTerrain(Catalog, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
@@ -2285,6 +2291,8 @@ namespace TacSim.Arena
 
             if (PlayerRig?.Root != null && PlayerRig.Root.activeSelf)
                 PlayerRig.Root.SetActive(false);
+            var hold = ActiveReplayDoc.HoldSpot;
+            PlaceObjectiveBeacon(hold != null, hold?.CellX ?? 0, hold?.CellY ?? 0, ActiveReplayDoc.HoldRadiusCells, hold?.Letter);
 
             int n = ActiveReplayDoc.Roster.Count;
             for (int i = 0; i < n; i++)
@@ -4161,30 +4169,26 @@ namespace TacSim.Arena
             }
         }
 
+        private void PlaceObjectiveBeacon(bool show, int cellX, int cellY, int radiusCells, string letter)
+        {
+            if (_dynamicObjectiveRoot == null || TerrainGrid == null) return;
+            if (_dynamicObjectiveRoot.gameObject.activeSelf != show)
+                _dynamicObjectiveRoot.gameObject.SetActive(show);
+            if (!show) return;
+            _dynamicObjectiveRoot.position = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(cellX, cellY, 0f);
+            if (_dynamicObjectiveRing != null)
+            {
+                float dia = Mathf.Max(20f, radiusCells * TerrainGrid.CellSizeM * 2f);
+                _dynamicObjectiveRing.localScale = new Vector3(dia, 0.14f, dia);
+            }
+            if (_dynamicObjectiveLabel != null)
+                _dynamicObjectiveLabel.text = !string.IsNullOrEmpty(letter) ? $"[{letter}] HOLD ZONE" : "HOLD OBJECTIVE";
+        }
+
         public void SyncArenaTacticalVisuals()
         {
-            if (_dynamicObjectiveRoot != null && TerrainGrid != null)
-            {
-                bool showObj = State != null && State.HasDynamicObjective;
-                if (_dynamicObjectiveRoot.gameObject.activeSelf != showObj)
-                    _dynamicObjectiveRoot.gameObject.SetActive(showObj);
-                if (showObj)
-                {
-                    Vector3 objWorld = ArenaStageOrigin + TerrainGrid.SiteCellToLocalPos(State.ObjectiveCellX, State.ObjectiveCellY, 0f);
-                    _dynamicObjectiveRoot.position = objWorld;
-                    if (_dynamicObjectiveRing != null)
-                    {
-                        float dia = Mathf.Max(20f, State.ObjectiveRadiusCells * TerrainGrid.CellSizeM * 2f);
-                        _dynamicObjectiveRing.localScale = new Vector3(dia, 0.14f, dia);
-                    }
-                    if (_dynamicObjectiveLabel != null)
-                    {
-                        _dynamicObjectiveLabel.text = !string.IsNullOrEmpty(State.ObjectiveLetter)
-                            ? $"[{State.ObjectiveLetter}] HOLD ZONE"
-                            : "HOLD OBJECTIVE";
-                    }
-                }
-            }
+            if (State != null)
+                PlaceObjectiveBeacon(State.HasDynamicObjective, State.ObjectiveCellX, State.ObjectiveCellY, State.ObjectiveRadiusCells, State.ObjectiveLetter);
 
             if (PlayerRig?.Root == null || TerrainGrid == null || State == null || State.IsWreck)
             {

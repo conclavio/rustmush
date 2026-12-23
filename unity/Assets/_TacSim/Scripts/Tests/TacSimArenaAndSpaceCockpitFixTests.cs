@@ -1101,5 +1101,40 @@ namespace TacSim.Tests
             Assert.IsTrue(arena.TryGetActiveObjectiveWorldPos(out _, out string letter));
             Assert.AreEqual(last.Letter, letter);
         }
+
+        [Test]
+        public void B468_AReplayOfAHoldMatchShowsTheZoneThatDecidedIt()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            var hud = BuildHud(arena, null);
+            hud.Minimap.BindWorldSources(null, null, null, null, arena);
+            void Watch(string mode)
+            {
+                arena.HandleReplayPanelFrame(JsonNode.Parse(WebFixture("replay", "replay.json")
+                    .Replace(@"""fixture_yard""", @"""tacsim.arena.proving_ground""").Replace(@"""mode"": ""skirmish""", $@"""mode"": ""{mode}""")));
+                Assert.AreEqual(mode, arena.ActiveReplayDoc.Mode);
+            }
+            void Shows(bool zone)
+            {
+                hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.AreEqual(zone, hud.Minimap.LastArenaMinimapHasObjective);
+                Assert.AreEqual(zone, arena.IsDynamicObjectiveRingVisible);
+            }
+
+            Watch("skirmish");
+            Shows(false);
+            Watch("hold");
+            Shows(true);
+            Assert.AreEqual("The Crossroads", arena.ActiveReplayDoc.HoldSpot.Name);
+            Assert.AreEqual(6, arena.ActiveReplayDoc.HoldRadiusCells);
+            // The match's own ground comes after the tape, and the beacons are built again.
+            arena.ApplyLiveArenaMap(JsonNode.Parse(WebFixture("cockpit", "arena_map.json")
+                .Replace(@"""width"": 96", @"""width"": 256").Replace(@"""height"": 64", @"""height"": 256")));
+            Assert.AreEqual(256, arena.TerrainGrid.Width);
+            Assert.IsNull(arena.TerrainGrid.HoldSpot, "The map names no zone");
+            Shows(true);
+            Watch("skirmish");
+            Shows(false);
+        }
     }
 }

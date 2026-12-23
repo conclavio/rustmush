@@ -114,6 +114,10 @@ namespace TacSim.World
         public ArenaZoneRect RedEntryZone;
         public ArenaZoneRect BlueEntryZone;
         public List<ArenaKeySpotDef> KeySpots = new List<ArenaKeySpotDef>();
+        /// <summary>The zone of a hold match on this ground, from the arena's own `modes`, or null. It says nothing of
+        /// the match in play: a pilot's zone is the frame's objective (B-468).</summary>
+        public ArenaKeySpotDef HoldSpot;
+        public int HoldRadiusCells;
         public List<ArenaSpawnPoseDef> Spawns = new List<ArenaSpawnPoseDef>();
 
         public float SampleElevationMeters(float localX, float localZ)
@@ -678,6 +682,15 @@ namespace TacSim.World
                             CellY = cy
                         });
                     }
+                }
+
+                var modesArr = aDef["modes"].AsArray();
+                for (int i = 0; modesArr != null && i < modesArr.Count; i++)
+                {
+                    if (modesArr[i].Str("mode", string.Empty) != "hold") continue;
+                    string spotName = modesArr[i].Str("spot", string.Empty);
+                    grid.HoldSpot = grid.KeySpots.Find(s => s.Name == spotName);
+                    grid.HoldRadiusCells = modesArr[i].Int("radius_cells", 6);
                 }
 
                 var tanksNode = aDef["tanks"];
