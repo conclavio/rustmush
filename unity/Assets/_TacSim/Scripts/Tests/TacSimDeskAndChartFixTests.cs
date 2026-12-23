@@ -222,6 +222,8 @@ namespace TacSim.Tests
             Assert.AreEqual(65UL, trade.ComputeDockedTurnaroundPlan().FuelBuy.Ask.ListingId);
             Assert.IsTrue(trade.TryComputeRouteSupplyTopUps(50, 0, "Stickney", out var topUp));
             Assert.AreEqual(65UL, topUp.Fuel.Ask.ListingId);
+            // The cargo load holds back what those 40 t cost at that ask.
+            Assert.AreEqual(160_000L, trade.EstimateRouteSupplyReserveMinor(50, 0));
             var vendor = typeof(TacSimGameCoordinator).GetMethod("FindBestVendorAskListing", BindingFlags.Static | BindingFlags.NonPublic);
             Assert.AreEqual(65UL, ((MarketListingRow)vendor.Invoke(null, new object[] { trade.Listings, "propellant", "" })).ListingId);
             Assert.IsFalse(trade.TryFindBestOutboundArbitrageForPort("stickney", out _));

@@ -1093,6 +1093,7 @@ namespace TacSim.World
         /// <summary>
         /// Wave 171: Estimates minor-unit credits to hold back for missing route fuel &amp; provisions
         /// so the 1-click corridor cargo loader never spends a new player's fuel money on cargo.
+        /// The prices are those of the asks that the top-up buys from.
         /// </summary>
         public long EstimateRouteSupplyReserveMinor(int needFuelTonnes, int needStoresDays)
         {
@@ -1102,17 +1103,7 @@ namespace TacSim.World
             {
                 int roomFuel = TankLimitTonnes > 0 ? Math.Max(0, TankLimitTonnes - TankTonnes) : missingFuel;
                 int buyFuel = Math.Min(missingFuel, roomFuel);
-                long bestFuelPrice = 0;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0) continue;
-                    string g = NormalizeGoodSlug(row.GoodCode);
-                    if (g == "propellant" && (bestFuelPrice == 0 || row.UnitPriceMinor < bestFuelPrice))
-                        bestFuelPrice = row.UnitPriceMinor;
-                }
-                if (bestFuelPrice > 0 && buyFuel > 0)
-                    reserve += bestFuelPrice * buyFuel;
+                reserve += (PickCheapestAsk("propellant")?.UnitPriceMinor ?? 0L) * buyFuel;
             }
 
             int missingStores = Math.Max(0, needStoresDays - StoresCrewDays);
@@ -1120,17 +1111,7 @@ namespace TacSim.World
             {
                 int roomStores = StoresLimitCrewDays > 0 ? Math.Max(0, StoresLimitCrewDays - StoresCrewDays) : missingStores;
                 int buyStores = Math.Min(missingStores, roomStores);
-                long bestStoresPrice = 0;
-                for (int i = 0; i < Listings.Count; i++)
-                {
-                    var row = Listings[i];
-                    if (row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0) continue;
-                    string g = NormalizeGoodSlug(row.GoodCode);
-                    if (g == "provisions" && (bestStoresPrice == 0 || row.UnitPriceMinor < bestStoresPrice))
-                        bestStoresPrice = row.UnitPriceMinor;
-                }
-                if (bestStoresPrice > 0 && buyStores > 0)
-                    reserve += bestStoresPrice * buyStores;
+                reserve += (PickCheapestAsk("provisions")?.UnitPriceMinor ?? 0L) * buyStores;
             }
             return reserve;
         }
