@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.UI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -94,7 +95,7 @@ namespace TacSim.Tests
             Server("06-01 08:00 out · surface from the bay of Phoenix", "  Valkyrie · Class I · governed · license active · seal 1a2b3c4d");
             StringAssert.Contains("seal 1a2b3c4d", squad.BlackBoxSnapshot);
 
-            _coord.Hud.AppendModalResponseLine("Your notes:", ownQuery: true);
+            _coord.Hud.AppendModalResponseLine("Your notes:", unasked: true);
             StringAssert.DoesNotContain("Your notes:", squad.BlackBoxSnapshot);
 
             squad.SetOpen(false);
@@ -103,6 +104,28 @@ namespace TacSim.Tests
             Server("ceres-stickney Mail standard: queued 120, transmitted 125, arrived 185; 2 units.");
             StringAssert.Contains("arrived 185; 2 units.", squad.RelayReceiptsSnapshot);
             StringAssert.DoesNotContain("arrived 185", squad.BlackBoxSnapshot);
+        }
+
+        [Test]
+        public void WhatOthersSayWhileAPaneIsOpenIsNoPartOfTheAnswer()
+        {
+            var world = _coord.Hud.SceneIntelModal;
+            world.SetOpen(true);
+            world.SelectTab(SceneIntelTab.RecordTickets);
+            Press(world, "READ RECORD");
+            Server("Your record:", "  No offense is proven against you.");
+            string record = world.RecordSummarySnapshot;
+            StringAssert.Contains("No offense is proven against you.", record);
+
+            var kira = new MushObjRef { Id = "#12", Name = "Kira" };
+            foreach (string kind in new[] { "say", "pose", "emit" })
+                _coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = kind, Actor = kira, Text = "The Registry holds your hull." });
+            _coord.SimulateServerSystemLineForTests("[NOTICE] The game restarts in 5 minutes.", playerText: PlayerText.Whole);
+            Server("MAIL: Message 3 in inbox", "From: Kira", "----", "You owe a fine.", "----");
+            Assert.AreEqual(record, world.RecordSummarySnapshot);
+
+            Server("The Registry holds the core fitted on the Phoenix impounded.");
+            StringAssert.Contains("impounded", world.RecordSummarySnapshot, "the pane still shows what the server answers");
         }
 
         [Test]

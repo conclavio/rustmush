@@ -6440,7 +6440,7 @@ namespace TacSim.Core
 
             Hud.AppendLogLine(formatted);
             if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(formatted, playerText: true);
+                Hud.AppendModalResponseLine(formatted, playerText: true, unasked: true);
 
             if (nar.Actor != null)
             {
@@ -6535,7 +6535,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(mailDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp, playerText: true);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp, playerText: true, unasked: true);
                 Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
@@ -6565,7 +6565,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(bodyDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp, playerText: true);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp, playerText: true, unasked: true);
                 Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
@@ -6603,7 +6603,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(theirDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(theirDisp, playerText: true);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(theirDisp, playerText: true, unasked: true);
                 if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
                 else StationWorld?.AppendBoardLine(plainLine);
                 return;
@@ -6758,7 +6758,7 @@ namespace TacSim.Core
                     playerText: consumedByPlayerAuthored,
                     serverOffers: serverOffers,
                     tabLine: serverLine ? null : TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(plainLine),
-                    ownQuery: answersWindow && suppressCommsSpam);
+                    unasked: answersWindow && suppressCommsSpam);
 
             // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))

@@ -11463,8 +11463,9 @@ namespace TacSim.UI
         /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
         /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
         /// marked as its own offers in this line. `tabLine` is what the tab logs keep in place of `richLine`: the
-        /// server's own words from a line that also quotes a player. `ownQuery` marks the answer to a query that a
-        /// window sent by itself: the panes that show what a player asked to read leave it out.
+        /// server's own words from a line that also quotes a player. `unasked` marks what is no answer to the player's last
+        /// command (speech, a mail, a notice, the answer to a query that a window sent by itself): the panes that show
+        /// what a player asked to read leave it out.
         /// </summary>
         public void AppendModalResponseLine(
             string richLine,
@@ -11472,9 +11473,9 @@ namespace TacSim.UI
             bool playerText = false,
             IReadOnlyList<string> serverOffers = null,
             string tabLine = null,
-            bool ownQuery = false)
+            bool unasked = false)
         {
-            if (!ownQuery)
+            if (!unasked)
             {
                 SceneIntelModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
                 SocialModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
