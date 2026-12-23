@@ -849,6 +849,9 @@ is filed by one act (Q-53-8).
 - **Why:** a player acts on no value in the first group, so a few cards only lose their layout. The third reason is the
   one to weigh: a player loses a form that works, and has the typed `@op` until operations are in play.
 - **Expensive to reverse:** no. Text can become a feed at any time.
+- **Ruled 2026-12-23: at the default, but the two desks of the third reason stay.** Declared operations, with the order
+  of battle and the muster, and the sale of one object to a vendor keep their windows, and move to a feed with the
+  small desks of Q-53-34.
 
 **Q-53-31 — What happens to the two sortie desks?**
 - **Proposed default:** both go for now. No client can make a draft; only a typed line of JSON does. So both are
@@ -857,6 +860,7 @@ is filed by one act (Q-53-8).
 - **Alternative:** build the form and the section now, as part of party and field. It is one of the largest sections,
   and it holds that step and the treasury back.
 - **Expensive to reverse:** no. The typed commands stay as they are.
+- **Ruled 2026-12-23: at the default.**
 
 **Q-53-32 — May every player know that a field is open at a mining site?** (B-544)
 - **Proposed default:** yes to those who ask, as `+salvage/ask` tells anybody today. The `open_fields` section gives
@@ -866,6 +870,7 @@ is filed by one act (Q-53-8).
 - **Why:** doc 32 calls an open field a fact for everyone on the site. The feed made it a list of all sites at once,
   for a player who sits in a bar at Ceres.
 - **Expensive to reverse:** yes, after launch. Players will build on what they can see.
+- **Ruled 2026-12-23: at the default.**
 
 **Q-53-33 — May a player read another port's job board?**
 - **Proposed default:** yes, as `+market/jobs market=` allows today. `port.jobs` takes a `venue`. A trader can then
@@ -875,6 +880,7 @@ is filed by one act (Q-53-8).
 - **Why:** a job is an offer looking for a taker, and its poster wants it known. A price is worth something because it
   is not known.
 - **Expensive to reverse:** yes, after launch. Closing it takes away what players then use to plan.
+- **Ruled 2026-12-23: at the default.**
 
 **Q-53-34 — How far does this round go, and may two chains run at once?**
 - **Proposed default:** Q-53-2 says one desk at a time. That holds inside a chain. The World and Squad windows run as a
@@ -889,6 +895,8 @@ is filed by one act (Q-53-8).
 - **Alternative (b):** the small desks in this round too, so that no desk parser is left at the end. It takes about
   eight more sections or feeds.
 - **Expensive to reverse:** no.
+- **Ruled 2026-12-23: two chains, as in the default, and alternative (b): the small desks move in this round too.** At the
+  end no desk reads printed text on any client.
 
 **What is expensive to reverse in the rest of this plan,** without being a question: the home and the name of a
 section once a client reads it, a fact once it is public, and who gets a hint. New fields, gates, limits and rates
